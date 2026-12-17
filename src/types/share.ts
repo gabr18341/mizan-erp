@@ -85,4 +85,23 @@ export type SharedPurchaseOrder = {
   lines: { line_no: number; item_name_ar: string; item_name_en: string | null; unit_name_ar: string; unit_name_en: string | null; qty: number }[];
 };
 
-export type SharedDocument = SharedInvoice | SharedReturn | SharedReceipt | SharedQuote | SharedPurchaseOrder;
+/**
+ * A payslip (migration 20270120000009 D): one employee's line of an approved or paid run. No bank account, no id, no account, no other
+ * employee, no employer contribution, no adjustment reason. A correction run's slip holds its deltas only; the corrected run's number is
+ * not returned (carry 5: the page says it is a correction of the month).
+ */
+export type SharedPayslip = {
+  type: "payslip";
+  company: { name: string };
+  branch: { name_ar: string; name_en: string | null; address: string | null; phone: string | null } | null;
+  employee: { name: string; code: string };
+  document: {
+    number: string; month: string; kind: "regular" | "correction"; status: "approved" | "paid"; currency: "SDG"; salary_currency: "SDG" | "USD"; salary_basic: number;
+    days_served: number; absent_days: number; late_minutes: number; overtime_hours: number; basic: number; absence: number; late: number; overtime: number;
+    allowances: number; deductions: number; adjustments: number; advances: number; net: number; paid_amount: number;
+  };
+  lines: { kind: "allowance" | "deduction"; code: string; name_ar: string; amount: number }[];
+  adjustments: { kind: "bonus" | "penalty" | "end_of_service" | "other"; amount: number }[];
+};
+
+export type SharedDocument = SharedInvoice | SharedReturn | SharedReceipt | SharedQuote | SharedPurchaseOrder | SharedPayslip;

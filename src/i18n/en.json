@@ -703,7 +703,8 @@
     "inventory": "Inventory",
     "sales": "Sales",
     "pos": "Point of sale",
-    "purchases": "Purchases"
+    "purchases": "Purchases",
+    "hr": "HR"
   },
   "banner": {
     "trial": "Free trial — {days, plural, =0 {ends today} one {ends in # day} other {ends in # days}}",
@@ -1466,7 +1467,9 @@
       "USD": "USD"
     },
     "requestConflict": "This expense may have been recorded by your previous attempt — check «Latest activity» before recording it again",
-    "periodClosed": "This month is closed in the books, so no expense can be recorded now — the owner reopens it"
+    "periodClosed": "This month is closed in the books, so no expense can be recorded now — the owner reopens it",
+    "payrollHint": "For registered employees use the payroll run — do not record a salary twice.",
+    "payrollLink": "Open payroll"
   },
   "accounting": {
     "eyebrow": "Accounting",
@@ -3222,7 +3225,50 @@
       "cancelled": "Cancelled"
     },
     "orderStoppedNotice": "This order is no longer wanted in full: do not send what was not received.",
-    "orderPriceNote": "Prices go on your invoice; this order names the items and quantities only."
+    "orderPriceNote": "Prices go on your invoice; this order names the items and quantities only.",
+    "payslip": {
+      "title": "Payslip",
+      "print": "Print",
+      "correction": "A correction slip for {month}: it carries the differences only.",
+      "employee": "Employee",
+      "code": "Code",
+      "number": "Run",
+      "daysServed": "Days worked",
+      "absentDays": "Days absent",
+      "lateMinutes": "Minutes late",
+      "overtimeHours": "Overtime hours",
+      "usdSalary": "Salary in dollars",
+      "linesLabel": "Pay details",
+      "item": "Item",
+      "amount": "Amount",
+      "net": "Net",
+      "row": {
+        "basic": "Basic salary",
+        "absence": "Absence",
+        "late": "Lateness",
+        "overtime": "Overtime",
+        "allowances": "Allowances",
+        "deductions": "Deductions",
+        "adjustments": "Adjustments",
+        "advances": "Advance installment"
+      },
+      "componentsLabel": "Allowances and deductions",
+      "kind": "Kind",
+      "lineKind": {
+        "allowance": "Allowance",
+        "deduction": "Deduction"
+      },
+      "adjKind": {
+        "bonus": "Bonus",
+        "penalty": "Penalty",
+        "end_of_service": "End of service",
+        "other": "Adjustment"
+      },
+      "paid": "Paid",
+      "owed": "Still owed to you",
+      "privacy": "This payslip is for you alone: do not share it.",
+      "issuedBy": "Issued by Mizan"
+    }
   },
   "pos": {
     "title": "Point of sale",
@@ -4984,6 +5030,18 @@
     "writeOffs": {
       "label": "Record a write-off",
       "who": "Write-offs are recorded by the storekeeper, a branch manager or the owner."
+    },
+    "employee": {
+      "label": "Open the employee's card",
+      "who": "Employee details are changed by the owner or the HR officer."
+    },
+    "hrSettings": {
+      "label": "HR settings",
+      "who": "Leave types and settings are changed by the owner or the HR officer."
+    },
+    "payroll": {
+      "label": "Open payroll",
+      "who": "An approved run is corrected by whoever has the payroll rights (the owner or the HR officer)."
     }
   },
   "billing": {
@@ -6013,6 +6071,643 @@
       },
       "name": {
         "duplicate": "A supplier with the same name and phone exists."
+      }
+    }
+  },
+  "hr": {
+    "eyebrow": "HR",
+    "title": "HR",
+    "intro": "Employees, attendance, advances and payroll in one place.",
+    "hub": {
+      "attendance": "Today's attendance",
+      "attendanceDesc": "Everyone is present unless you say otherwise: one tap for an absence or a leave.",
+      "employees": "Employees",
+      "employeesDesc": "Employee details, branches and departments; import from a file.",
+      "advances": "Advances",
+      "advancesDesc": "Pay an advance, its installment schedule, postpone an installment.",
+      "payroll": "Payroll",
+      "payrollDesc": "The month's run: review, approve, pay, payslips on WhatsApp.",
+      "reports": "HR reports",
+      "reportsDesc": "Payroll summary, advances, attendance and leave balances.",
+      "settings": "HR settings",
+      "settingsDesc": "Absence divisor, overtime, lateness, leave types and departments."
+    },
+    "who": {
+      "payrollTitle": "Payroll is not among your rights",
+      "payroll": "Pay is read and prepared by whoever may view payroll (the owner, the HR officer or the accountant). Ask them if you need something.",
+      "employeesTitle": "The employee list is not among your rights",
+      "employees": "Employees are managed by the owner or the HR officer. You can record attendance from «Today's attendance» if you have that right.",
+      "advancesTitle": "Advances are not among your rights",
+      "advances": "Advances are paid and followed by the owner or the HR officer.",
+      "attendanceTitle": "Recording attendance is not among your rights",
+      "attendance": "Attendance is recorded by the branch manager, the HR officer or the owner.",
+      "settingsTitle": "The settings are not among your rights",
+      "settings": "HR settings are changed by the owner or the HR officer.",
+      "reportsTitle": "The reports are not among your rights",
+      "reports": "HR reports are read by the owner or the HR officer; the payroll report by whoever may view payroll."
+    },
+    "employees": {
+      "title": "Employees",
+      "intro": "Search by name, code or phone. The salary is on the employee's card, for payroll viewers only.",
+      "add": "Add an employee",
+      "import": "Import from a file",
+      "search": "Search",
+      "status": "Status",
+      "statusActive": "Working",
+      "statusEnded": "Service ended",
+      "statusAll": "All",
+      "apply": "Show",
+      "empty": "No employees yet. Add the first one or import a file.",
+      "noMatch": "No employee matches the search.",
+      "name": "Name",
+      "code": "Code",
+      "branch": "Branch",
+      "department": "Department",
+      "job": "Job",
+      "phone": "Phone",
+      "hiredOn": "Hired on",
+      "state": "Status",
+      "active": "Working",
+      "ended": "Service ended"
+    },
+    "employee": {
+      "newTitle": "New employee",
+      "newIntro": "Set the salary on the card after saving.",
+      "saved": "Employee saved.",
+      "name": "Full name",
+      "nameRequired": "Enter the employee's name.",
+      "phone": "Phone number",
+      "phoneHint": "The payslip is sent to it on WhatsApp.",
+      "branch": "Branch",
+      "department": "Department",
+      "noDepartment": "No department",
+      "newDepartment": "New department…",
+      "departmentName": "New department name",
+      "deptRequired": "Enter the department name.",
+      "job": "Job",
+      "member": "Mizan user",
+      "memberHint": "If the employee uses Mizan (a cashier, say), link their account.",
+      "noMember": "Not linked to a user",
+      "payMethod": "How the salary is paid",
+      "payCash": "Cash",
+      "payBank": "Bank transfer",
+      "bankAccount": "Bank account number",
+      "bankHint": "For display only; nothing is sent to the bank.",
+      "hiredOn": "Hired on",
+      "notes": "Notes",
+      "save": "Save the employee",
+      "saving": "Saving…",
+      "end": "End service",
+      "endTitle": "End the employee's service",
+      "endDetail": "Their record and past runs stay. The last run counts up to the last working day, and the advance installments left fall due in it.",
+      "endedOn": "Last working day",
+      "endedNotice": "This employee's service ended on {date}.",
+      "reactivate": "Bring back to work",
+      "readOnly": "You can view this employee only. The owner or the HR officer changes the details.",
+      "giveAdvance": "Pay an advance"
+    },
+    "pay": {
+      "title": "Salary and components",
+      "current": "Basic salary {amount} since {date}.",
+      "noSalary": "No salary is set for this employee yet: the run will show zero.",
+      "history": "Salary history",
+      "from": "Effective from",
+      "fromHint": "An approved run does not change: new runs and draft recalculations use it.",
+      "basic": "Basic salary",
+      "components": "Pay components",
+      "noComponents": "No components: the basic salary only.",
+      "component": "Component",
+      "kind": "Kind",
+      "rate": "Value",
+      "defaultRate": "The component's value ({rate})",
+      "change": "Change the salary",
+      "set": "Set the salary",
+      "addComponent": "Add a component",
+      "salaryTitle": "Basic salary",
+      "componentTitle": "A component for the employee",
+      "currency": "Currency",
+      "sdg": "Sudanese pound",
+      "usd": "US dollar",
+      "usdNote": "Paid in pounds at the rate of the run's approval day.",
+      "basicInvalid": "Enter the salary as a number (up to 2 decimals).",
+      "ratePercent": "Percent of the basic (%)",
+      "rateAmount": "Monthly amount",
+      "rateHint": "Leave empty to use the component's value ({rate}).",
+      "rateInvalid": "Enter the value as a number.",
+      "kindName": {
+        "allowance": "Allowance",
+        "deduction": "Deduction",
+        "employer_contribution": "Employer contribution"
+      }
+    },
+    "attendance": {
+      "title": "Today's attendance",
+      "intro": "Everyone is present unless you say otherwise. Tap the exception once, then save.",
+      "day": "Day",
+      "import": "Import the fingerprint file",
+      "defaultToday": "Everyone is present today unless you say otherwise.",
+      "defaultDay": "Everyone is present on this day unless set otherwise.",
+      "absent": "Absent",
+      "leave": "Leave",
+      "late": "Late",
+      "overtime": "Overtime",
+      "leaveType": "Leave type",
+      "lateMinutes": "Minutes late",
+      "overtimeHours": "Overtime hours",
+      "listLabel": "The branch's employees",
+      "noEmployees": "No working employees in this branch on this day.",
+      "noLeaveTypes": "No active leave type: the HR officer adds them in the settings.",
+      "allPresent": "Everyone present",
+      "exceptions": "{count, plural, =0 {Everyone present} one {# exception} other {# exceptions}}",
+      "save": "Save attendance",
+      "saving": "Saving…",
+      "saved": "{count, plural, =0 {No change} one {# change saved.} other {# changes saved.}}",
+      "fixRows": "Complete the marked rows, then save.",
+      "lostAnswer": "The answer did not arrive. Press «Save attendance» again: sending it twice changes nothing.",
+      "problem": {
+        "late_minutes": "Enter the minutes late as a whole number.",
+        "overtime_hours": "Enter the hours as a number from 0 to 24.",
+        "leave_type_id": "Pick the leave type."
+      }
+    },
+    "import": {
+      "title": {
+        "employees": "Import employees",
+        "attendance": "Import an attendance file"
+      },
+      "intro": {
+        "employees": "An Excel or CSV file with at least the name and the hire date, up to {max} rows. A salary column needs the payroll right.",
+        "attendance": "A fingerprint device file or a sheet with the employee code, the day and the status, up to {max} rows. The whole file is applied, or none of it."
+      },
+      "fileName": {
+        "employees": "employees-template",
+        "attendance": "attendance-template"
+      },
+      "apply": {
+        "employees": "Add the employees",
+        "attendance": "Record the attendance"
+      },
+      "done": {
+        "employees": "{count} employees added; a salary set for {salaries} of them.",
+        "attendance": "Attendance recorded: {created} new, {updated} changed, {cleared} back to «present»."
+      },
+      "toList": {
+        "employees": "To the employee list",
+        "attendance": "To today's attendance"
+      },
+      "template": "Download the template",
+      "file": "File",
+      "choose": "Choose the file",
+      "fileHint": "Excel (xlsx) or CSV",
+      "loading": "Reading the file…",
+      "checking": "Checking the rows…",
+      "problem": {
+        "empty": "The file is empty.",
+        "missing": "The column «{column}» is missing.",
+        "unknown": "Unknown column «{column}» will be ignored.",
+        "duplicate": "The column «{column}» is repeated.",
+        "tooMany": "The file has more than {max} rows: split it.",
+        "tooLarge": "The file is larger than {max}.",
+        "wrongType": "Choose an xlsx or csv file."
+      },
+      "unreadable": "The file could not be read. Save it again from Excel and retry.",
+      "clean": "{count, plural, =0 {No rows} one {# row ready.} other {# rows ready.}}",
+      "hasErrors": "{count, plural, =0 {No errors} one {# row has an error: fix the file and upload it again.} other {# rows have errors: fix the file and upload it again.}}",
+      "truncated": "Only the first 500 problems are shown.",
+      "rows": "File rows",
+      "line": "Line",
+      "state": "Result",
+      "ok": "OK",
+      "cancel": "Start over",
+      "another": "Import another file",
+      "atomic": "If one row is refused, nothing of the file is recorded."
+    },
+    "advances": {
+      "title": "Advances",
+      "intro": "What each employee was paid, what was deducted and what is left.",
+      "new": "Pay an advance",
+      "statusLabel": "Advance status",
+      "status": {
+        "active": "Open",
+        "settled": "Settled",
+        "cancelled": "Cancelled"
+      },
+      "empty": "No advances here.",
+      "failed": "The advances could not be loaded. Refresh the page.",
+      "number": "Number",
+      "employee": "Employee",
+      "date": "Date",
+      "source": "Source",
+      "fromCorrection": "Overpayment in correction {run}",
+      "amount": "Amount",
+      "deducted": "Deducted",
+      "remaining": "Left",
+      "next": "Next installment",
+      "state": "Status"
+    },
+    "advance": {
+      "title": "Pay an advance",
+      "intro": "Paid from a pound box and deducted from the salary in installments.",
+      "eyebrow": "Advance",
+      "employee": "Employee",
+      "pickEmployee": "Pick the employee",
+      "employeeRequired": "Pick the employee.",
+      "amount": "Amount (SDG)",
+      "how": "How is it repaid?",
+      "byCount": "Number of installments",
+      "byAmount": "Installment amount",
+      "installments": "Number of installments",
+      "installmentsHint": "From 1 to 60.",
+      "installmentAmount": "Installment amount",
+      "startMonth": "Deductions start in",
+      "box": "From box",
+      "boxHint": "Pound boxes only: salaries are paid in pounds.",
+      "noBox": "No pound box yet.",
+      "notes": "Note",
+      "schedule": "Installment schedule",
+      "scheduleHint": "Enter the amount and how it is repaid to see the schedule.",
+      "seq": "Installment",
+      "month": "Month",
+      "installment": "Amount",
+      "submit": "Pay the advance",
+      "paying": "Paying…",
+      "lost": "The answer did not arrive. Press «Pay the advance» again: it will not be paid twice.",
+      "invalid": {
+        "amount": "Enter an amount above zero.",
+        "installments": "Enter 1 to 60 installments.",
+        "installment_amount": "The installment is too small: more than 60 installments.",
+        "start_month": "Pick the start month."
+      },
+      "done": "Advance {number} paid.",
+      "date": "Date",
+      "source": "Source",
+      "sourceVoucher": "Paid from the box by a payment voucher",
+      "sourceCorrection": "An overpayment turned into an advance by a payroll correction",
+      "advStatus": {
+        "active": "Open",
+        "settled": "Settled",
+        "cancelled": "Cancelled"
+      },
+      "instStatus": {
+        "scheduled": "Scheduled",
+        "deducted": "Deducted",
+        "postponed": "Postponed"
+      },
+      "state": "Status",
+      "reason": "Reason",
+      "actions": "Action",
+      "postpone": "Postpone the installment",
+      "postponeTitle": "Postpone an installment",
+      "postponeDetail": "An installment of the same amount is added after the last one.",
+      "cancel": "Cancel the advance",
+      "cancelTitle": "Cancel the advance",
+      "cancelDetailVoucher": "The payment voucher is cancelled and its entry reversed; the money is back in the box. Not possible once an installment was deducted by a run.",
+      "cancelDetailConverted": "The conversion entry is reversed and the difference is owed on the payroll account again, to settle by hand. Not possible once an installment was deducted.",
+      "cancelWho": "Advances are cancelled by the owner or the HR officer.",
+      "cancelWhoVoucher": "The advance's voucher is cancelled by whoever manages cash vouchers (the owner or the accountant)."
+    },
+    "payroll": {
+      "title": "Payroll",
+      "eyebrow": "Payroll run",
+      "intro": "Create the month's run, review and adjust it with a reason, then approve and pay.",
+      "month": "Month",
+      "branch": "Branch",
+      "allBranches": "All branches",
+      "create": "Create the run",
+      "creating": "Creating…",
+      "openExisting": "Open the existing run",
+      "empty": "No runs yet.",
+      "number": "Number",
+      "kind": "Kind",
+      "state": "Status",
+      "corrects": "Corrects run",
+      "reason": "Reason",
+      "cancelReason": "Cancel reason",
+      "kindName": {
+        "regular": "Monthly run",
+        "correction": "Correction"
+      },
+      "status": {
+        "draft": "Draft",
+        "approved": "Approved",
+        "paid": "Paid",
+        "cancelled": "Cancelled"
+      }
+    },
+    "run": {
+      "lines": "Run lines",
+      "employee": "Employee",
+      "branch": "Branch",
+      "days": "Days worked",
+      "basic": "Basic",
+      "plus": "Overtime and allowances",
+      "minus": "Absence, lateness, deductions",
+      "adjustments": "Adjustments",
+      "advances": "Advance installments",
+      "net": "Net",
+      "paidCol": "Paid",
+      "actions": "Action",
+      "total": "Total",
+      "recalc": "Recalculate",
+      "approve": "Approve the run",
+      "pay": "Pay salaries",
+      "correct": "Correct the run",
+      "cancel": "Cancel the run",
+      "adjust": "Adjust",
+      "openCorrection": "Open correction {number}",
+      "approveWho": "Runs are approved by whoever may post payroll (the owner or the accountant).",
+      "recalculated": "Recalculated with the current attendance, advances and settings.",
+      "dropped": "Recalculated; the adjustments of employees who left the run were removed.",
+      "approved": "The run is approved and posted.",
+      "approvedWithAdvances": "{count, plural, =0 {Correction approved.} one {Correction approved; # overpayment became an advance.} other {Correction approved; # overpayments became advances.}}",
+      "toAdvances": "Open the advances",
+      "cancelled": "The run is cancelled.",
+      "changed": "The month changed after the draft was prepared ({added} added, {removed} left, {dropped} adjustments would drop). Recalculate, review, then approve.",
+      "negative": "A negative net cannot be approved: {names}. Lower the deduction or postpone the advance installment, then recalculate.",
+      "paid": "{amount} paid by voucher {number}.",
+      "paidNetted": "{amount} paid in cash by voucher {number}; {offset} netted against negative corrections.",
+      "paidNoCash": "{count, plural, =0 {Nothing to pay.} one {# employee settled by negative corrections, no cash paid.} other {# employees settled by negative corrections, no cash paid.}}",
+      "correctionNotice": "This is a correction: each line holds the difference only (positive or negative). The original run does not change.",
+      "rateDraft": "Estimated dollar rate today {rate}; fixed at the approval day's rate.",
+      "rateApproved": "Dollar rate on the approval day {rate}.",
+      "adjustTitle": "Adjust {name}'s pay",
+      "existing": "Current adjustments",
+      "remove": "Remove",
+      "addAdjustment": "Add the adjustment",
+      "kindLabel": "Adjustment kind",
+      "kind": {
+        "bonus": "Bonus",
+        "penalty": "Penalty",
+        "end_of_service": "End of service",
+        "other": "Other"
+      },
+      "amount": "Amount",
+      "deltaAmount": "Difference (positive or negative)",
+      "deltaHint": "Enter -5000 to recover an overpayment.",
+      "reason": "Reason",
+      "amountPositive": "Enter an amount above zero.",
+      "amountSigned": "Enter a non-zero difference.",
+      "reasonRequired": "Enter the reason for the adjustment.",
+      "payTitle": "Pay salaries",
+      "box": "From box",
+      "noBox": "No pound box yet.",
+      "payWho": "Who?",
+      "payAll": "{count, plural, =0 {Nobody} one {The employee owed} other {Everyone owed (#)}}",
+      "payPick": "Employees I pick",
+      "pickSomeone": "Pick at least one employee.",
+      "payConfirm": "Pay {amount}",
+      "payNote": "An employee's approved negative corrections are netted from the pay, so the cash may be less than the net.",
+      "approveTitle": "Approve the run",
+      "approveDetail": "It is recalculated at the moment of approval (attendance, advances, dollar rate), posted, and changed afterwards only by a correction.",
+      "cancelTitle": "Cancel the draft",
+      "cancelDetail": "The draft is cancelled; nothing is posted. You can create a new run for the month.",
+      "correctTitle": "Correct an approved run",
+      "correctDetail": "A correction run of the same month opens; add the differences only, then approve it."
+    },
+    "payslip": {
+      "send": "Send the payslip",
+      "print": "Print",
+      "addPhone": "Add the phone",
+      "failed": "The payslip link could not be prepared. Try again.",
+      "badPhone": "The phone number is not valid for WhatsApp.",
+      "open": "Open WhatsApp",
+      "message": "Hello {name}, your payslip for {month} is here: {link} (the link works for 7 days)"
+    },
+    "reports": {
+      "title": "HR reports",
+      "intro": "Pick the report and the period. Export and print from the top.",
+      "print": "Print",
+      "tabsLabel": "Report",
+      "groupLabel": "Group by",
+      "from": "From",
+      "to": "To",
+      "apply": "Show",
+      "empty": "No data in this period.",
+      "failed": "The report could not be loaded.",
+      "who": "This report is not among your rights.",
+      "truncated": "Only part of the rows is shown; narrow the period.",
+      "total": "Total",
+      "tab": {
+        "payroll": "Payroll summary",
+        "advances": "Advances",
+        "attendance": "Attendance",
+        "leave": "Leave balances"
+      },
+      "file": {
+        "payroll": "payroll-summary",
+        "advances": "advances",
+        "attendance": "attendance",
+        "leave": "leave-balances"
+      },
+      "group": {
+        "branch": "Branch",
+        "month": "Month",
+        "employee": "Employee"
+      },
+      "advStatus": {
+        "active": "Open",
+        "settled": "Settled",
+        "cancelled": "Cancelled"
+      },
+      "col": {
+        "branch": "Branch",
+        "month": "Month",
+        "employee": "Employee",
+        "employees": "Employees",
+        "basic": "Basic",
+        "absence": "Absence",
+        "late": "Lateness",
+        "overtime": "Overtime",
+        "allowances": "Allowances",
+        "deductions": "Deductions",
+        "adjustments": "Adjustments",
+        "advances": "Advances",
+        "net": "Net",
+        "paid": "Paid",
+        "outstanding": "Left",
+        "employer_contributions": "Employer contribution",
+        "number": "Number",
+        "date": "Date",
+        "status": "Status",
+        "amount": "Amount",
+        "deducted": "Deducted",
+        "remaining": "Left",
+        "days": "Days worked",
+        "present_days": "Present",
+        "absent_days": "Absent",
+        "leave_days": "Leave",
+        "late_days": "Days late",
+        "late_minutes": "Minutes late",
+        "overtime_hours": "Overtime hours",
+        "type": "Leave type",
+        "entitled": "Entitled",
+        "used": "Used",
+        "available": "Available"
+      }
+    },
+    "settings": {
+      "title": "HR settings",
+      "intro": "The values the payroll computes with, the leave types and the departments.",
+      "appliesTo": "Changes apply to new runs and to recalculating drafts. An approved run does not change.",
+      "values": "Calculation values",
+      "divisor": "Absence divisor (days in a month)",
+      "divisorHint": "A day's pay = salary ÷ this number. Default 30.",
+      "overtime": "Overtime factor",
+      "overtimeHint": "An overtime hour = hourly pay × this factor. Default 1.5.",
+      "grace": "Grace minutes for lateness",
+      "graceHint": "Nothing is deducted below them in a day.",
+      "unit": "Lateness is counted by",
+      "unitMinute": "The minute",
+      "unitHour": "The hour (any part counts as a whole hour)",
+      "save": "Save the values",
+      "saved": "Values saved.",
+      "payWho": "These values change pay: whoever also views payroll changes them (the owner or the HR officer).",
+      "invalid": {
+        "divisor": "Enter a number from 1 to 31.",
+        "overtime": "Enter a number from 0 to 10.",
+        "grace": "Enter minutes from 0 to 240.",
+        "name": "Enter the name.",
+        "days": "Enter 0 to 366 days, or leave it empty.",
+        "rate": "Enter the value as a number (a percent up to 100)."
+      },
+      "leaveTypes": "Leave types",
+      "name": "Name",
+      "annualDays": "Days a year",
+      "noBalance": "No balance",
+      "paid": "Paid?",
+      "paidYes": "Paid",
+      "paidNo": "Unpaid",
+      "state": "Status",
+      "active": "Active",
+      "stopped": "Stopped",
+      "actions": "Action",
+      "addLeave": "Add a leave type",
+      "leaveTitle": "Leave type",
+      "annualDaysHint": "This year's balances follow it. Empty = no balance kept.",
+      "paidLabel": "Paid leave",
+      "paidWho": "Whether it is paid changes pay: whoever views payroll changes it.",
+      "activeLabel": "Active",
+      "departments": "Departments",
+      "noDepartments": "No departments yet.",
+      "addDepartment": "Add a department",
+      "deptTitle": "Department",
+      "components": "Pay components",
+      "componentsNote": "The template values are zero until the legal accountant reviews them.",
+      "kind": "Kind",
+      "rate": "Value",
+      "componentTitle": "Component value",
+      "ratePercent": "Percent of the basic (%)",
+      "rateAmount": "Monthly amount",
+      "kindName": {
+        "allowance": "Allowance",
+        "deduction": "Deduction",
+        "employer_contribution": "Employer contribution"
+      }
+    },
+    "errors": {
+      "permission": {
+        "hr_view": "Reading HR is not among your rights.",
+        "hr_employees_manage": "Managing employees is not among your rights: the owner or the HR officer does it.",
+        "hr_attendance_manage": "Recording attendance is not among your rights: the branch manager or the HR officer records it.",
+        "hr_advances_manage": "Advances are not among your rights: the owner or the HR officer pays them.",
+        "hr_payroll_view": "This needs the payroll-view right (the owner, the HR officer or the accountant).",
+        "hr_payroll_prepare": "Preparing the run is not among your rights: the HR officer or the owner prepares it.",
+        "hr_payroll_post": "Approving and paying salaries is not among your rights: the owner or the accountant does it."
+      },
+      "inUse": {
+        "has_deductions": "An installment of this advance was deducted by a run, so it cannot be cancelled. Correct the run with an adjustment, or postpone the installments left."
+      },
+      "duplicateRequest": "Another user sent the same request. Refresh the page.",
+      "duplicateRun": "A run of this month already covers the same employees.",
+      "duplicate": {
+        "member_id": "This user is linked to another employee.",
+        "code": "The code is used by another employee.",
+        "name_ar": "One with this name exists.",
+        "employee_id": "The employee is repeated."
+      },
+      "notDraft": "The run is no longer a draft: refresh the page.",
+      "branchScope": "This employee is in a branch outside your rights.",
+      "rowsRefused": "{count, plural, =0 {No refused rows} one {# row refused: see the reason on its line.} other {# rows refused: see the reason on each line.}}",
+      "day": {
+        "payroll_approved": "This month's run is approved: correct it with a correction run, not by changing attendance.",
+        "future": "An absence or lateness cannot be recorded for a day still to come.",
+        "before_hire": "The day is before the employee's hire date.",
+        "after_end": "The day is after the employee's service ended.",
+        "duplicate_row": "The employee and day are repeated in the file.",
+        "invalid": "Write the day as 2026-12-31."
+      },
+      "leave": {
+        "insufficient_balance": "Not enough leave balance (available {available})."
+      },
+      "leave_type_id": {
+        "inactive": "The leave type is stopped: activate it in the settings or pick another.",
+        "not_found": "The leave type was not found.",
+        "required": "Pick the leave type."
+      },
+      "leave_type_code": {
+        "not_found": "Leave type «{value}» was not found."
+      },
+      "employee_code": {
+        "not_found": "No employee with code «{value}»."
+      },
+      "employee_id": {
+        "not_found": "The employee was not found.",
+        "ended": "The employee's service ended.",
+        "already_paid": "This employee was paid already."
+      },
+      "status": {
+        "invalid": "Status: absent, leave or present."
+      },
+      "late_minutes": {
+        "invalid": "Minutes late: a number from 0 to 1440."
+      },
+      "overtime_hours": {
+        "invalid": "Overtime hours: a number from 0 to 24."
+      },
+      "rows": {
+        "too_many_rows": "The file has more than {max} rows: split it."
+      },
+      "net": {
+        "negative": "A negative net cannot be approved."
+      },
+      "run_id": {
+        "not_approved": "The run is not approved yet.",
+        "not_regular": "A correction applies to a monthly run, not to a correction.",
+        "changed": "The month changed after the draft: recalculate."
+      },
+      "cash_account_id": {
+        "currency_mismatch": "Pick a pound box.",
+        "inactive": "The box is stopped."
+      },
+      "installment_amount": {
+        "too_small": "The installment is too small: more than 60 installments."
+      },
+      "installment_id": {
+        "not_scheduled": "This installment was deducted or postponed already.",
+        "not_active": "The advance is no longer open."
+      },
+      "advance_id": {
+        "has_voucher": "This advance was paid by a voucher: cancel the voucher."
+      },
+      "annual_days": {
+        "below_used": "An employee used {used} days this year: the balance cannot be lower."
+      },
+      "effective_from": {
+        "before_hire": "The date is before the hire date.",
+        "after_end": "The date is after the service ended.",
+        "not_latest": "A later start exists for this component."
+      },
+      "hired_on": {
+        "required": "Enter the hire date.",
+        "invalid": "Write the date as 2026-12-31 or 31/12/2026."
+      },
+      "full_name": {
+        "required": "Enter the name.",
+        "duplicate": "An employee with the same name and phone exists.",
+        "duplicate_row": "The name and phone are repeated in the file."
+      },
+      "basic_salary": {
+        "not_allowed": "A salary column needs the payroll-view right."
       }
     }
   }

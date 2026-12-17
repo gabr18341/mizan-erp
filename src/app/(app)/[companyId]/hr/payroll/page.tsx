@@ -1,0 +1,52 @@
+import { todayIso } from "@/lib/date/dates";
+import { getTranslations } from "next-intl/server";
+import { Suspense } from "react";
+import { RouteSkeleton } from "@/components/Loaders";
+import { DataTable } from "@/components/ui/DataTable";
+import { Stack } from "@/components/ui/layout";
+import { Link } from "@/components/ui/Link";
+import { StatusBadge } from "@/components/ui/StatusBadge";
+import { EmptyState } from "@/components/ui/states";
+import { PageHeader } from "@/components/ui/text";
+import { RunCreate } from "@/features/hr/components/RunCreate";
+import { hrService } from "@/features/hr/service";
+import { hrShell } from "../hr-ctx";
+
+const tone = (s: string) => (s === "paid" ? "posted" : s === "approved" ? "posted" : s === "draft" ? "draft" : "cancelled");
+
+export default function PayrollPage({ params }: PageProps<"/[companyId]/hr/payroll">) {
+  return (
+    <Suspense fallback={<RouteSkeleton variant="list" />}>
+      <Payroll params={params} />
+    </Suspense>
+  );
+}
+
+/**
+ * «الرواتب» (PRD 06 §6): the runs of the latest months and «أنشئ مسير الشهر». hr.payroll.view only (q9): the branch manager has no entry in
+ * the menu, and a direct link shows who can (carry 3).
+ */
+async function Payroll({ params }: { params: Promise<{ companyId: string }> }) {
+  const { companyId } = await params;
+  const { shell, refusal } = await hrShell(companyId, (c) => !!c.hrPayrollView, "payroll");
+  if (refusal || !shell) return refusal;
+  const [t, runs, zone] = await Promise.all([getTranslations("hr.payroll"), hrService.runs(companyId), hrService.companyZone(companyId)]);
+  const month = todayIso(zone).slice(0, 7);
+  const branch = new Map(shell.branches.map((b) => [b.id, b.nameAr]));
+  const base = `/${companyId}/hr/payroll`;
+  return (
+    <Stack gap="lg">
+      <PageHeader title={t("title")} intro={t("intro")} />
+      {shell.can.hrPayrollPrepare ? <RunCreate companyId={companyId} month={month} branches={shell.branches.filter((b) => b.isActive).map((b) => ({ value: b.id, label: b.nameAr }))} /> : null}
+      {runs.length === 0 ? <EmptyState>{t("empty")}</EmptyState> : (
+        <DataTable label={t("title")} rows={runs} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `run-${r.number}` })} columns={[
+          { key: "number", header: t("number"), rowHeader: true, cell: (r) => <Link href={`${base}/${r.id}`}><bdi dir="ltr">{r.number}</bdi></Link> },
+          { key: "month", header: t("month"), cell: (r) => <bdi dir="ltr">{r.month.slice(0, 7)}</bdi> },
+          { key: "branch", header: t("branch"), cell: (r) => (r.branchId ? <bdi>{branch.get(r.branchId) ?? "—"}</bdi> : t("allBranches")) },
+          { key: "kind", header: t("kind"), cell: (r) => t(`kindName.${r.kind}`) },
+          { key: "state", header: t("state"), cell: (r) => <StatusBadge tone={tone(r.status)}>{t(`status.${r.status}`)}</StatusBadge> },
+        ]} />
+      )}
+    </Stack>
+  );
+}

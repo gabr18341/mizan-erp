@@ -23,10 +23,16 @@ export function ExpenseForm({
   companyId,
   boxes,
   kinds,
+  payrollHint = null,
 }: {
   companyId: string;
   boxes: CashAccountRow[];
   kinds: AccountRow[];
+  /**
+   * T005 Task 12 (H20): the company pays employees through a payroll. Choosing «أجور نقدية» (5214) then says to use the payroll for them
+   * (never record a salary twice); `href` = the payroll page for a member who may open it, null = the sentence alone.
+   */
+  payrollHint?: { href: string | null } | null;
 }) {
   const t = useTranslations("expense");
   const locale = useLocale();
@@ -37,6 +43,8 @@ export function ExpenseForm({
   const [formKey, setFormKey] = useState(0);
   const requestId = useRequestId();
   const [boxId, setBoxId] = useState(boxes[0]?.id ?? "");
+  const [kindId, setKindId] = useState(kinds[0]?.id ?? "");
+  const wages = payrollHint !== null && kinds.find((k) => k.id === kindId)?.code === "5214";
   // the amount is in the chosen box's currency: the label says which (a USD box takes dollars)
   const currency = (boxes.find((b) => b.id === boxId) ?? boxes[0])?.currency ?? "SDG";
 
@@ -95,13 +103,18 @@ export function ExpenseForm({
           required
           error={form.fields.amount}
         />
-        <Field as="select" label={t("kind")} name="kind" required defaultValue={kinds[0]?.id} error={form.fields.categoryAccountId}>
+        <Field as="select" label={t("kind")} name="kind" required value={kindId} onChange={(e) => setKindId(e.target.value)} error={form.fields.categoryAccountId}>
           {kinds.map((k) => (
             <option key={k.id} value={k.id}>
               {expenseLabel(k, t, locale)}
             </option>
           ))}
         </Field>
+        {wages ? (
+          <Banner tone="info" action={payrollHint?.href ? <Button variant="ghost" href={payrollHint.href}>{t("payrollLink")}</Button> : undefined}>
+            <span data-testid="expense-payroll-hint">{t("payrollHint")}</span>
+          </Banner>
+        ) : null}
         <Field as="select" label={t("box")} name="box" required value={boxId} onChange={(e) => setBoxId(e.target.value)}
           error={form.fields.cashAccountId}>
           {boxes.map((b) => (

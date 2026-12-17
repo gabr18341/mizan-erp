@@ -1,0 +1,139 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
+import type { FormEvent } from "react";
+import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { DateInput } from "@/components/ui/DateInput";
+import { ConfirmDialog } from "@/components/ui/dialogs";
+import { FixLink } from "@/components/ui/FixLink";
+import { Form } from "@/components/ui/Form";
+import { RadioGroup, Textarea, TextInput } from "@/components/ui/inputs";
+import { Actions, Stack } from "@/components/ui/layout";
+import { LeaveGuard } from "@/components/ui/LeaveGuard";
+import { SearchSelect } from "@/components/ui/SearchSelect";
+import { Text } from "@/components/ui/text";
+import { isStaleActionError } from "@/lib/actions/stale-action";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
+import type { EmployeeRow } from "@/types/hr";
+import { saveEmployeeAction } from "../actions";
+import { NO_HR_ERRORS, hrErrorsOf } from "./hr-errors";
+import type { HrErrors } from "./hr-errors";
+
+type Opt = { value: string; label: string };
+const NEW_DEPT = "__new__";
+
+/**
+ * An employee's card (PRD 06 §2, T005 Task 12): name, phone (the payslip goes to it on WhatsApp), branch, department (a new one is typed),
+ * job, the member he is (a cashier is an employee too: H2), how he is paid and his bank account (shown to hr.employees.manage only, carry 3),
+ * the hire date and, to end his service, the last day. Saved by employee_upsert; only what changed is sent on an edit.
+ */
+export function EmployeeForm({ companyId, employee, branches, departments, members, canManage, back, today }: {
+  companyId: string; employee: EmployeeRow | null; branches: Opt[]; departments: Opt[]; members: Opt[]; canManage: boolean; back?: string | null; today: string;
+}) {
+  const t = useTranslations("hr.employee");
+  const th = useTranslations("hr.errors");
+  const te = useTranslations("errors");
+  const c = useTranslations("common");
+  const ui = useUiMessages();
+  const router = useRouter();
+  const busy = useRef(false);
+  const e = employee;
+  const [name, setName] = useState(e?.fullName ?? "");
+  const [phone, setPhone] = useState(e?.phone ?? "");
+  const [branchId, setBranchId] = useState(e?.branchId ?? branches[0]?.value ?? "");
+  const [dept, setDept] = useState(e?.departmentId ?? "");
+  const [deptName, setDeptName] = useState("");
+  const [job, setJob] = useState(e?.jobTitle ?? "");
+  const [memberId, setMemberId] = useState(e?.memberId ?? "");
+  const [pay, setPay] = useState<"cash" | "bank">(e?.payMethod ?? "cash");
+  const [bank, setBank] = useState(e?.bankAccount ?? "");
+  const [hired, setHired] = useState(e?.hiredOn ?? today);
+  const [notes, setNotes] = useState(e?.notes ?? "");
+  const [ending, setEnding] = useState(false);
+  const [endOn, setEndOn] = useState(today);
+  const [errors, setErrors] = useState<HrErrors>(NO_HR_ERRORS);
+  const [pending, setPending] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const edit = <T,>(set: (v: T) => void) => (v: T) => { set(v); setDirty(true); setErrors(NO_HR_ERRORS); };
+
+  async function save(extra: { endedOn?: string | null } = {}) {
+    if (busy.current) return;
+    if (!name.trim()) return setErrors({ ...NO_HR_ERRORS, fields: { full_name: t("nameRequired") } });
+    if (dept === NEW_DEPT && !deptName.trim()) return setErrors({ ...NO_HR_ERRORS, fields: { department_name: t("deptRequired") } });
+    const body = {
+      ...(e ? { id: e.id } : {}),
+      fullName: name.trim(), phone: phone.trim() || null, branchId, jobTitle: job.trim() || null, memberId: memberId || null, payMethod: pay,
+      hiredOn: hired, notes: notes.trim() || null,
+      ...(dept === NEW_DEPT ? { departmentName: deptName.trim() } : { departmentId: dept || null }),
+      ...(canManage ? { bankAccount: pay === "bank" ? bank.trim() || null : null } : {}),
+      ...extra,
+    };
+    busy.current = true;
+    setPending(true);
+    let stale = false;
+    const res = await saveEmployeeAction({ companyId, ...body }).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
+    busy.current = false;
+    setPending(false);
+    setEnding(false);
+    if (res?.ok) {
+      setDirty(false);
+      const id = String((res.data as { id?: unknown } | null)?.id ?? e?.id ?? "");
+      if (back) { router.push(back); return; }
+      router.push(`/${companyId}/hr/employees/${id}?saved=1`);
+      router.refresh();
+      return;
+    }
+    setErrors(res ? hrErrorsOf(th, te, res, ["full_name", "phone", "branch_id", "department_name", "member_id", "hired_on", "ended_on", "bank_account_display", "code"])
+      : { ...NO_HR_ERRORS, form: te(stale ? "staleVersion" : "network") });
+  }
+  function submit(ev: FormEvent<HTMLFormElement>) { ev.preventDefault(); void save(); }
+
+  const ended = e?.status === "ended";
+  return (
+    <Card>
+      <Form onSubmit={submit}>
+        <LeaveGuard when={dirty && !pending} messages={ui.leave} />
+        {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}><span data-testid="hr-error">{errors.form}</span></Alert> : null}
+        {ended ? <Alert tone="info">{t("endedNotice", { date: e!.endedOn ?? "" })}</Alert> : null}
+        <TextInput label={t("name")} value={name} onChange={(x) => edit(setName)(x.target.value)} maxLength={200} autoComplete="off" required error={errors.fields.full_name}
+          disabled={!canManage} data-testid="employee-name" />
+        <TextInput label={t("phone")} hint={t("phoneHint")} dir="ltr" inputMode="tel" value={phone} onChange={(x) => edit(setPhone)(x.target.value)} maxLength={30}
+          autoComplete="off" error={errors.fields.phone} disabled={!canManage} data-testid="employee-phone" />
+        <SearchSelect label={t("branch")} options={branches} messages={ui.select} value={branchId} onChange={edit(setBranchId)} error={errors.fields.branch_id} disabled={!canManage} />
+        <SearchSelect label={t("department")} options={[...departments, ...(canManage ? [{ value: NEW_DEPT, label: t("newDepartment") }] : [])]} messages={ui.select}
+          value={dept} onChange={edit(setDept)} clearable placeholder={t("noDepartment")} disabled={!canManage} />
+        {dept === NEW_DEPT ? <TextInput label={t("departmentName")} value={deptName} onChange={(x) => edit(setDeptName)(x.target.value)} maxLength={120} error={errors.fields.department_name} /> : null}
+        <TextInput label={t("job")} value={job} onChange={(x) => edit(setJob)(x.target.value)} maxLength={120} disabled={!canManage} />
+        <SearchSelect label={t("member")} hint={t("memberHint")} options={members} messages={ui.select} value={memberId} onChange={edit(setMemberId)} clearable
+          placeholder={t("noMember")} error={errors.fields.member_id} disabled={!canManage} />
+        <RadioGroup legend={t("payMethod")} name="pay-method" value={pay} onChange={(v) => edit(setPay)(v as "cash" | "bank")} disabled={!canManage}
+          options={[{ value: "cash", label: t("payCash") }, { value: "bank", label: t("payBank") }]} />
+        {canManage && pay === "bank" ? (
+          <TextInput label={t("bankAccount")} hint={t("bankHint")} dir="ltr" value={bank} onChange={(x) => edit(setBank)(x.target.value)} maxLength={60} autoComplete="off"
+            error={errors.fields.bank_account_display} />
+        ) : null}
+        <DateInput label={t("hiredOn")} value={hired} onChange={edit(setHired)} messages={ui.date} required error={errors.fields.hired_on} disabled={!canManage} />
+        <Textarea label={t("notes")} value={notes} onChange={(x) => edit(setNotes)(x.target.value)} maxLength={1000} disabled={!canManage} />
+        {canManage ? (
+          <Actions>
+            <Button variant="primary" type="submit" pending={pending} pendingLabel={t("saving")} data-testid="employee-save">{t("save")}</Button>
+            {e && !ended ? <Button variant="danger" type="button" disabled={pending} onClick={() => setEnding(true)}>{t("end")}</Button> : null}
+            {e && ended ? <Button type="button" disabled={pending} onClick={() => void save({ endedOn: null })}>{t("reactivate")}</Button> : null}
+          </Actions>
+        ) : <Text variant="meta">{t("readOnly")}</Text>}
+        {errors.fields.ended_on ? <Alert tone="error">{errors.fields.ended_on}</Alert> : null}
+      </Form>
+      <ConfirmDialog open={ending} tone="warning" title={t("endTitle")} onClose={() => setEnding(false)} onConfirm={() => void save({ endedOn: endOn })}
+        confirmLabel={t("end")} cancelLabel={c("cancel")} pending={pending}>
+        <Stack>
+          <Text>{t("endDetail")}</Text>
+          <DateInput label={t("endedOn")} value={endOn} onChange={setEndOn} messages={ui.date} required />
+        </Stack>
+      </ConfirmDialog>
+    </Card>
+  );
+}
