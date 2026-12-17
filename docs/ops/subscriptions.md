@@ -36,3 +36,22 @@ lists the names only.
 
 Bucket `subscription-receipts` (private, 5 MB, JPEG / PNG / WebP / PDF). Images are readable by the company's settings managers (the owner)
 and platform admins only, through 60-second signed links.
+
+## 5. Manual «فعّل الاشتراك» in /admin (fix round 1, I1)
+
+The older company actions in /admin («فعّل الاشتراك», `admin_subscription_activate`) reset the company's limits to the chosen plan's base and
+start the period TODAY (end = today + months). A company that paid for add-ons or still has paid time loses them. The screen therefore asks
+for a blocking confirmation naming what would be lost (extra branches, users, terminals, paid days) and points to the requests queue.
+Renew a paying company by approving its request; use «مدّد» (extend: keeps the plan and limits, adds months after the current end) for a
+goodwill extension.
+Follow-up (not done, owner to decide): redefine `admin_subscription_activate` to keep the add-ons and extend from the current end.
+
+## 6. Pending owner decisions
+
+- **Proration (m5)**: there is none today. A request for another plan or more add-ons takes effect at approval: the new limits apply at
+  once, and the paid period starts at the CURRENT end (the remaining days of the old plan are not credited or charged). Decide whether an
+  upgrade mid-period should be prorated.
+- **Terminals on a downgrade (m4, deferred)**: a request that lowers `max_terminals` below the active terminals is not refused; the
+  existing terminals keep working and no new one is approved until the count is under the limit.
+- **Suspended companies**: the banner says «الشركة موقوفة — تواصل مع ميزان» with no pay link; approving a request of a suspended company
+  extends the period but keeps it suspended (as «مدّد» does).

@@ -50,6 +50,8 @@ export const FIXES = {
   receipts: { to: "sales/receipts", can: "receiptPost" },
   // a plan limit or a read-only company: the owner's «الاشتراك» page (T005 Task 10b); everyone else is told to ask the owner
   subscription: { to: "settings/subscription", can: "settings" },
+  // a plan whose seats are fewer than the members and open invites: suspend a member first (T005 Task 10b fix round 1, I2)
+  members: { to: "settings/members", can: "members" },
 } satisfies Record<string, Fix>;
 
 export type FixId = keyof typeof FIXES;
@@ -106,6 +108,9 @@ export const BY_FIELD: Record<string, FixId> = {
   "max_branches/limit": "subscription",
   "max_users/limit": "subscription",
   "max_terminals/limit": "subscription",
+  // a request (or its approval) whose limits are under what the company uses: stop a branch or a member first (fix round 1, I2)
+  "extra_branches/below_usage": "branches",
+  "extra_users/below_usage": "members",
 };
 
 /** error code → its fix. */

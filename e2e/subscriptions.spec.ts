@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { expect, test } from "@playwright/test";
+import { devices, expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
 import { Client } from "pg";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
@@ -8,7 +8,7 @@ import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 // on the dashboard, follows it to «الاشتراك», sends a request with the transfer receipt image; a platform admin approves it in /admin; the
 // owner's banner is gone and the request is approved with its receipt. CI only (local Supabase stack, E2E_REQUIRE_SUPABASE=1): the
 // platform admin row and the "trial ends in 3 days" date are set with the stack's postgres URL (LOCAL_DB_URL, a CI fixture only: the
-// app never uses it). NOT run locally by the implementer.
+// app never uses it). NOT run locally by the implementer. Fix round 1: the receipt is also printed from an emulated phone.
 const PASSWORD = "E2e-pass-" + Date.now();
 const stamp = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 const E2E_EMAIL = process.env.E2E_EMAIL ?? "e2e@mizan.test";
@@ -122,6 +122,25 @@ test.describe("subscriptions (database)", () => {
     await row.getByRole("link", { name: "إيصال الاشتراك" }).click();
     await expect(owner.getByTestId("receipt-number")).toHaveText(/^SUBR-\d{6}$/);
     await expect(owner.getByText("TX-E2E-1")).toBeVisible();
+    const receiptUrl = owner.url();
+
+    // fix round 1 (spec 3): the receipt printed from a phone (Pixel 7 emulated, the pos-print pattern): only the document, one A4 page,
+    // nothing wider than the screen, no navigation, no buttons
+    const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices["Pixel 7"];
+    const phoneCtx = await browser.newContext({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, storageState: await owner.context().storageState() });
+    const phone = await phoneCtx.newPage();
+    await phone.goto(receiptUrl);
+    await expect(phone.getByTestId("receipt-number")).toHaveText(/^SUBR-\d{6}$/);
+    expect(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+    await phone.emulateMedia({ media: "print" });
+    await expect(phone.getByTestId("receipt-number")).toBeVisible();
+    await expect(phone.getByRole("button", { name: "اطبع الإيصال" })).toBeHidden();
+    await expect(phone.locator(".mz-side")).toBeHidden();
+    await expect(phone.getByText("TX-E2E-1")).toBeVisible();
+    const pdf = await phone.pdf({ format: "A4" });
+    expect((pdf.toString("latin1").match(/\/Type\s*\/Page[^s]/g) ?? []).length).toBe(1);
+    await phoneCtx.close();
+
     // the new limit (1 + 1 branch) is on the company
     expect((await sql<{ max_branches: number }>("select max_branches from public.companies where id = $1", [companyId]))[0].max_branches).toBe(2);
   });

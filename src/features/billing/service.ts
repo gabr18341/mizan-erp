@@ -4,6 +4,8 @@ import type { ActionResult } from "@/lib/actions/result";
 import { billingRepo } from "./repository";
 import type { BillingRepo } from "./repository";
 import { sendRequestEmail } from "./mailer";
+import { adminRequestsUrl } from "./email-payload";
+import { normalizePhone } from "@/lib/whatsapp";
 import type { SendResult } from "./mailer";
 import type { ApproveInput, MethodInput, PlanInput, RejectInput, SettingsInput, SubmitRequestInput } from "./schemas";
 
@@ -42,7 +44,7 @@ export function makeBillingService(repo: BillingRepo, send: typeof sendRequestEm
           requestId: r.id, number: r.number, companyName: o.data.company.name, referenceCode: o.data.company.referenceCode,
           planName: plan?.name ?? r.planCode, period: r.period, extraBranches: r.extraBranches, extraUsers: r.extraUsers, total: r.total,
           amountPaid: r.amountPaid, currency: r.currency, methodName: r.methodName, transactionNo: r.transactionNo, transferDate: r.transferDate,
-          adminUrl: `${origin ?? ""}/admin#requests`,
+          adminUrl: adminRequestsUrl(origin),
         });
       } catch {
         console.error("subscription email failed", { reason: "unexpected" });
@@ -67,7 +69,8 @@ export function makeBillingService(repo: BillingRepo, send: typeof sendRequestEm
         account_holder: m.accountHolder ?? null, account_number: m.accountNumber ?? null, instructions_ar: m.instructionsAr ?? null,
         instructions_en: m.instructionsEn ?? null, is_active: m.isActive, sort: m.sort,
       }),
-    settingsSet: (s: SettingsInput): Res => repo.settingsSet({ whatsapp_number: s.whatsappNumber ? s.whatsappNumber : null }),
+    // stored as the digits wa.me opens (country code first), never as typed
+    settingsSet: (s: SettingsInput): Res => repo.settingsSet({ whatsapp_number: s.whatsappNumber ? normalizePhone(s.whatsappNumber) : null }),
   };
 }
 

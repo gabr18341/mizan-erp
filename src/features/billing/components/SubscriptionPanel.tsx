@@ -92,7 +92,8 @@ export function SubscriptionPanel({ companyId, data, today }: { companyId: strin
     }
   }
 
-  const waFor = (r: Pick<RequestRow, "number" | "transactionNo">) =>
+  // fix round 1 (m2): no platform number = no button (an empty wa.me would ask the owner whom to write to)
+  const waFor = (r: Pick<RequestRow, "number" | "transactionNo">) => !data.whatsappNumber ? null :
     whatsappLink(data.whatsappNumber, t("whatsappText", { number: r.number, company: company.name, reference: company.referenceCode, tx: r.transactionNo }));
   const shown = pending ?? null;
 
@@ -115,7 +116,7 @@ export function SubscriptionPanel({ companyId, data, today }: { companyId: strin
         <Stack>
           <Heading>{t("current")}</Heading>
           <FactGrid columns={4} items={[
-            { label: t("plan"), value: company.planCode ? planLabel(company.planCode) : t("noPlan") },
+            { label: t("plan"), value: company.planCode ? planLabel(company.planCode) : company.state === "trial" ? t("noPlan") : t("noPlanEnded") },
             { label: t("state"), value: <span data-testid="subscription-state">{t(`states.${company.state}`)}</span>, tone: company.state === "active" || company.state === "trial" ? "good" : "warn" },
             { label: t("endsAt"), value: day(company.endsAt) },
             { label: t("writeUntil"), value: day(company.writeUntil) },
@@ -141,7 +142,7 @@ export function SubscriptionPanel({ companyId, data, today }: { companyId: strin
               options={plans.map((p) => ({ value: p.code, label: p.name }))} />
             {plan ? (
               <Text variant="meta">
-                {t("planLimits", { branches: plan.maxBranches, users: limit(plan.maxUsers) })} · {t("planPrice", {
+                {t("planLimits", { branches: plan.maxBranches, users: plan.maxUsers ?? 0, unlimited: plan.maxUsers === null ? "yes" : "no" })} · {t("planPrice", {
                   price: `${money(plan.priceMonthly)} ${plan.currency}`, yearly: `${money(plan.priceYearly ?? plan.priceMonthly * 12)} ${plan.currency}` })}
               </Text>
             ) : null}
@@ -164,7 +165,7 @@ export function SubscriptionPanel({ companyId, data, today }: { companyId: strin
                   { label: t("addOns"), value: <Amount value={money(price.addOns)} currency={plan.currency} /> },
                   { label: t("total"), value: <span data-testid="subscription-total"><Amount value={money(price.total)} currency={plan.currency} large /></span> },
                 ]} />
-                <Text variant="meta">{t("granted", { branches: price.maxBranches, users: limit(price.maxUsers) })}</Text>
+                <Text variant="meta">{t("granted", { branches: price.maxBranches, users: price.maxUsers ?? 0, unlimited: price.maxUsers === null ? "yes" : "no" })}</Text>
               </Stack>
             ) : null}
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildRequestEmail, parseAdminEmails } from "../email-payload";
+import { adminRequestsUrl, buildRequestEmail, parseAdminEmails } from "../email-payload";
 import type { RequestEmailInput } from "../email-payload";
 import { sendRequestEmail } from "../mailer";
 
@@ -37,6 +37,22 @@ describe("buildRequestEmail (owner decision 6b: the request details and a link t
     expect(mail.html).not.toContain("<الأمل>");
     expect(mail.html).toContain(`href="${input.adminUrl}"`);
     expect(mail.html).toContain('dir="rtl"');
+  });
+});
+
+describe("adminRequestsUrl (fix round 1 m1: never a link to a host the request named)", () => {
+  it("keeps the production host and forces https", () => {
+    expect(adminRequestsUrl("http://app.mizan-erp-sd.com")).toBe("https://app.mizan-erp-sd.com/admin#requests");
+  });
+  it("any other host, a bad value or none gives the canonical host", () => {
+    for (const o of ["https://evil.example", "https://app.mizan-erp-sd.com.evil.example", "http://localhost:3000", "not a url", null, undefined]) {
+      expect(adminRequestsUrl(o)).toBe("https://app.mizan-erp-sd.com/admin#requests");
+    }
+  });
+  it("the admin link is the only link of the HTML; the owner's fields are labelled", () => {
+    const mail = buildRequestEmail(input);
+    expect(mail.html.match(/<a /g)).toHaveLength(1);
+    expect(mail.text).toContain("رقم العملية (كتبه المالك): TX-778899");
   });
 });
 

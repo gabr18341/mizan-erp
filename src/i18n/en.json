@@ -121,7 +121,9 @@
       "not_reversible": "This document cannot be undone",
       "period_closed": "This date's period is closed",
       "fraction_not_allowed": "This unit does not take fractions — enter a whole number",
-      "fraction_base_qty": "{qty} {unit} = {base_qty} {base_unit}: the base unit «{base_unit}» does not take fractions — enter a quantity that is a whole number of «{base_unit}»"
+      "fraction_base_qty": "{qty} {unit} = {base_qty} {base_unit}: the base unit «{base_unit}» does not take fractions — enter a quantity that is a whole number of «{base_unit}»",
+      "not_offered": "Not available on this plan",
+      "too_long": "The text is too long — shorten it"
     },
     "limit": {
       "max_branches": "You have reached the branch limit of your plan — deactivate a branch or add branches from «Subscription»",
@@ -268,13 +270,23 @@
       "is_default_sales": {
         "inactive": "The default sales warehouse cannot be stopped — make another warehouse in the branch the default first, then stop this one",
         "required": "The branch's default warehouse for sales cannot be un-ticked here — make another warehouse of the branch the default and the default moves to it"
+      },
+      "status": {
+        "not_pending": "This request was already decided — refresh the page"
+      },
+      "extra_branches": {
+        "below_usage": "You have more active branches than this plan allows — stop a branch or add branches"
+      },
+      "extra_users": {
+        "below_usage": "Your members and open invites exceed this plan — suspend a member or add users"
       }
     },
     "duplicate": {
       "code": "The code is used by another item — choose a different one",
       "scale_code": "The scale code is used by another item — choose a different one",
       "barcode": "The barcode {barcode} is used by another item or unit — choose a different one",
-      "name_ar": "That name already exists — choose a different one"
+      "name_ar": "That name already exists — choose a different one",
+      "status": "You already have a request under review: {number}"
     },
     "fieldAt": {
       "units": {
@@ -419,6 +431,12 @@
       },
       "party_type": {
         "not_allowed": "Only someone with the payroll or advances permission (HR or the owner) writes an employee voucher: ask them"
+      },
+      "extra_branches": {
+        "below_usage": "You have more active branches than this plan allows — stop a branch or add branches"
+      },
+      "extra_users": {
+        "below_usage": "Your members and open invites exceed this plan — suspend a member or add users"
       }
     },
     "voucher": {
@@ -1360,7 +1378,11 @@
     "pinState": "Approval PIN: {pin} · POS PIN: {pos}",
     "pinSet": "set",
     "pinNone": "none",
-    "clear": "Clear the PINs"
+    "clear": "Clear the PINs",
+    "activateAnyway": "Activate anyway",
+    "activateLoss": "Paid add-ons will be dropped ({branches, plural, =0 {no extra branches} one {one branch} other {# branches}}, users: {users}, POS terminals: {terminals}) and the period starts today{days, plural, =0 {} one {, losing one paid day} other {, losing # paid days}}. To renew what the company paid for, approve its request in «Subscription requests».",
+    "unlimitedUsers": "unlimited",
+    "activateUseQueue": "Go to subscription requests"
   },
   "design": {
     "title": "Design system",
@@ -4856,6 +4878,10 @@
     "subscription": {
       "label": "Open subscription",
       "who": "The company owner renews the subscription and upgrades the plan from «Subscription»."
+    },
+    "members": {
+      "label": "Users",
+      "who": "The owner, or whoever manages users, suspends members and manages invites."
     }
   },
   "billing": {
@@ -4880,7 +4906,7 @@
     },
     "renew": "Renew or change plan",
     "choosePlan": "Choose a plan",
-    "planLimits": "{branches} branches · {users} users",
+    "planLimits": "{branches, plural, one {# branch} other {# branches}} · {unlimited, select, yes {unlimited users} other {{users, plural, one {# user} other {# users}}}}",
     "planPrice": "{price} monthly · {yearly} yearly",
     "period": "Period",
     "month": "Month",
@@ -4893,7 +4919,7 @@
     "base": "Plan price",
     "addOns": "Add-ons",
     "total": "Total",
-    "granted": "After activation: {branches} branches and {users} users",
+    "granted": "After activation: {branches, plural, one {# branch} other {# branches}} and {unlimited, select, yes {unlimited users} other {{users, plural, one {# user} other {# users}}}}",
     "howToPay": "How to pay",
     "noMethods": "No payment method is active right now — contact Mizan.",
     "bank": "Bank",
@@ -4956,7 +4982,7 @@
       "print": "Print receipt",
       "back": "Back to subscription",
       "notFound": "There is no receipt for this request.",
-      "addOnsText": "{branches} extra branches · {users} extra users"
+      "addOnsText": "{branches, plural, =0 {no extra branches} one {# extra branch} other {# extra branches}} · {users, plural, =0 {no extra users} one {# extra user} other {# extra users}}"
     },
     "banner": {
       "trialEnding": "Your free trial ends {days, plural, =0 {today} one {in one day} other {in # days}} — subscribe to keep working",
@@ -5012,6 +5038,7 @@
       "settings": "Platform settings",
       "whatsappNumber": "Platform WhatsApp number (the owner reaches it after sending a request)",
       "inactive": "Stopped"
-    }
+    },
+    "noPlanEnded": "No plan — the trial has ended"
   }
 }

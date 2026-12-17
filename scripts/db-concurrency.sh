@@ -111,6 +111,9 @@
 #      corrected run (an overpayment of the employee being paid), both orders - both commit (on fd8f45b the approve-first order
 #      deadlocked); the pay absorbs an approved delta, a delta left after the full pay becomes an advance. Every case: one entry per approved run, 2121 = approved net - paid,
 #      1151 per employee = the scheduled installments of his active advances, no deadlock.
+#  30. (T005 Task 10b, fix round 1 m10) subscription requests from two sessions: (a) two submits of one company at once (different request
+#      ids): the company row queues them, one request is pending, the other DUPLICATE pending_exists; (b) two approves of one request at once:
+#      one approval, one subscription_events row, one receipt number; the other VALIDATION_FAILED status/not_pending; no deadlock.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -2327,3 +2330,51 @@ pr_both "29g-2"
 pr_ties "29g-2"
 "${P[@]}" -c "drop trigger zz_conc_pause on public.journal_entries; drop function public.zz_conc_pause();" >/dev/null || fail "29 pause fixture drop"
 echo "ok - 29: payroll from two sessions: approve vs attendance (the attendance waits, then payroll_approved), attendance + postpone vs approve (the approve waits and sees both), two pays (one voucher, already_paid), two approves (one entry, DOCUMENT_NOT_DRAFT), approve / pay vs an advance / pay voucher cancel and a correction approve vs a pay of its run, in both orders (both commit, no deadlock); 2121 = net - paid, 1151 = scheduled installments, no deadlock"
+
+# ---------------------------------------------------------------- 30. (T005 Task 10b) subscription requests from two sessions
+"${P[@]}" <<'SQL' >/dev/null || fail "30 fixture"
+do $$
+declare v_o uuid := gen_random_uuid(); v_a uuid := gen_random_uuid(); r jsonb; v_c uuid; v_m jsonb;
+begin
+  insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+  values (v_o, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'conc-sub-owner@x.test', now(), now()),
+         (v_a, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'conc-sub-admin@x.test', now(), now());
+  insert into public.platform_admins (user_id) values (v_a);
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o, 'role', 'authenticated')::text, true);
+  r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'conc sub', 'branch_name', 'main'));
+  v_c := (r ->> 'company_id')::uuid;
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_a, 'role', 'authenticated')::text, true);
+  v_m := public.admin_payment_method_upsert('{"name_ar": "بنكك"}');
+  insert into storage.objects (bucket_id, name) values ('subscription-receipts', v_c || '/r1.jpg'), ('subscription-receipts', v_c || '/r2.jpg');
+  drop table if exists public.zz_sub;
+  create table public.zz_sub (company uuid, owner uuid, admin uuid, method uuid);
+  insert into public.zz_sub values (v_c, v_o, v_a, (v_m ->> 'id')::uuid);
+end $$;
+SQL
+read -r SC SO SA SM < <("${P[@]}" -F ' ' -c "select company, owner, admin, method from public.zz_sub")
+claims() { echo "select set_config('request.jwt.claims', '{\"sub\":\"$1\",\"role\":\"authenticated\"}', true);"; }
+sub_payload() { echo "jsonb_build_object('request_id', gen_random_uuid(), 'plan_code', 'dukkan', 'period', 'month', 'payment_method_id', '$SM', 'transaction_no', 'TX$1', 'transfer_date', to_char(current_date, 'YYYY-MM-DD'), 'amount', 12, 'receipt_path', '$SC/r$1.jpg')"; }
+sub_two() { # expr1 (holds its transaction 1 s after the call), expr2 (0.3 s later); claims of $1 for both
+  rm -f "$T"/s*.err "$T"/s*.out
+  "${P[@]}" -c "begin; $(claims "$1") select ($2)::text; select pg_sleep(1); commit;" >"$T/s1.out" 2>"$T/s1.err" & p1=$!
+  sleep 0.3
+  "${P[@]}" -c "begin; $(claims "$1") select ($3)::text; commit;" >"$T/s2.out" 2>"$T/s2.err" & p2=$!
+  wait $p1; r1=$?; wait $p2; r2=$?
+  ! grep -qi deadlock "$T"/s*.err || fail "30: deadlock: $(cat "$T"/s*.err)"
+}
+# 30a. two submits at once: one pending, the other DUPLICATE pending_exists
+sub_two "$SO" "public.subscription_request_submit('$SC', $(sub_payload 1))" "public.subscription_request_submit('$SC', $(sub_payload 2))"
+[ $r1 -eq 0 ] || fail "30a: the first submit commits: $(cat "$T"/s1.err)"
+[ $r2 -ne 0 ] && grep -q "DUPLICATE" "$T/s2.err" && grep -q "pending_exists" "$T/s2.err" || fail "30a: the second submit is DUPLICATE pending_exists (exit $r2): $(cat "$T"/s2.err)"
+[ "$("${P[@]}" -c "select count(*) from public.subscription_requests where company_id = '$SC'")" = "1" ] || fail "30a: one request"
+SR=$("${P[@]}" -c "select id from public.subscription_requests where company_id = '$SC'")
+# 30b. two approves at once: one approval, one event, one receipt number; the other not_pending
+RS0=$("${P[@]}" -c "select receipt_seq from private.platform_settings")
+sub_two "$SA" "public.admin_subscription_request_approve('$SR', null)" "public.admin_subscription_request_approve('$SR', null)"
+[ $r1 -eq 0 ] || fail "30b: the first approve commits: $(cat "$T"/s1.err)"
+[ $r2 -ne 0 ] && grep -q "not_pending" "$T/s2.err" || fail "30b: the second approve is refused not_pending (exit $r2): $(cat "$T"/s2.err)"
+[ "$("${P[@]}" -c "select count(*) from public.subscription_events where request_id = '$SR'")" = "1" ] || fail "30b: one subscription event"
+[ "$("${P[@]}" -c "select receipt_seq - $RS0 from private.platform_settings")" = "1" ] || fail "30b: one receipt number issued"
+[ "$("${P[@]}" -c "select status from public.companies where id = '$SC'")" = "active" ] || fail "30b: the company is active"
+"${P[@]}" -c "drop table public.zz_sub" >/dev/null
+echo "ok - 30: subscription requests from two sessions: two submits of one company (one pending, the other DUPLICATE pending_exists), two approves of one request (one approval, one event, one receipt number, the other not_pending); no deadlock"

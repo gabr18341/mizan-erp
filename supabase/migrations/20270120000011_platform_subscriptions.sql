@@ -52,6 +52,7 @@ set local lock_timeout = '5s';
 --     subscription_ends_at, else trial_ends_at); end = start + 1 or 12 months. The company becomes active (a suspended one stays suspended,
 --     as admin_subscription_extend), takes the plan and the frozen limits. subscription_events 'activated' (no plan before, on trial, expired,
 --     or another plan) or 'extended', with amount = amount paid and request_id. A receipt number SUBR-000001.. (gapless) is issued.
+--     (fix round 1, m3) approve also refuses below_usage (extra_branches | extra_users) when the company now uses more than the request grants.
 --     admin_subscription_request_reject(request, reason 1..500): reason shown to the owner.
 --     admin_plan_upsert(plan jsonb), admin_payment_method_upsert(method jsonb), admin_platform_settings_set(settings jsonb: whatsapp_number
 --     digits 8..15 with an optional '+', or null) and admin_billing_overview(). Every write is audited (audit.log; platform-level rows have
@@ -60,6 +61,8 @@ set local lock_timeout = '5s';
 --     subscription_requests row the caller can read names the object (RLS: settings.manage of the company), or the caller is a platform
 --     admin. An upload no request names is readable by nobody (the payment-attachments rule, 20270113000019).
 --  G. EMAIL and WHATSAPP are sent by the app after the RPC succeeds (src/features/billing), never by the database.
+--  H. (fix round 1, m8) re-runnable: every table, index, policy and trigger is created with if-not-exists / drop-if-exists guards, the
+--     backfills touch only NULL / 0 values, and the settings row is inserted on conflict do nothing.
 -- Rulings: R1 private.is_platform_admin (above). R2 approve does not redefine admin_subscription_activate: it writes the same company columns
 --   plus the add-on limits and links the event to the request. R3 extra branch also adds a terminal (B).
 
@@ -84,7 +87,7 @@ update public.plans set sort = case code when 'dukkan' then 1 when 'matjar' then
  where sort = 0 and code in ('dukkan', 'matjar', 'muassasa');
 
 -- ================================================================ private.payment_methods
-create table private.payment_methods (
+create table if not exists private.payment_methods (
   id              uuid primary key default gen_random_uuid(),
   kind            text not null default 'bank_transfer' check (kind in ('bank_transfer')),
   name_ar         text not null check (char_length(name_ar) between 1 and 120),
@@ -106,7 +109,7 @@ alter table private.payment_methods force row level security;   -- no policy: de
 revoke all on private.payment_methods from public, anon, authenticated;
 
 -- ================================================================ private.platform_settings (one row)
-create table private.platform_settings (
+create table if not exists private.platform_settings (
   id              boolean primary key default true check (id),
   whatsapp_number text check (whatsapp_number is null or whatsapp_number ~ '^\+?[0-9]{8,15}$'),
   request_seq     bigint not null default 0,
@@ -120,7 +123,7 @@ revoke all on private.platform_settings from public, anon, authenticated;
 insert into private.platform_settings (id) values (true) on conflict (id) do nothing;
 
 -- ================================================================ public.subscription_requests
-create table public.subscription_requests (
+create table if not exists public.subscription_requests (
   id                  uuid primary key default gen_random_uuid(),
   company_id          uuid not null references public.companies (id) on delete restrict,
   number              text not null unique,
@@ -158,20 +161,22 @@ create table public.subscription_requests (
   check ((status = 'rejected') = (reject_reason is not null)),
   check ((status = 'approved') = (receipt_number is not null))
 );
-create index subscription_requests_company_idx on public.subscription_requests (company_id, created_at desc);
-create unique index subscription_requests_request_uq on public.subscription_requests (company_id, request_id);
-create unique index subscription_requests_one_pending on public.subscription_requests (company_id) where status = 'pending';
-create index subscription_requests_queue_idx on public.subscription_requests (status, created_at);
-create index subscription_requests_plan_idx on public.subscription_requests (plan_code);
-create index subscription_requests_method_idx on public.subscription_requests (payment_method_id);
-create index subscription_requests_receipt_idx on public.subscription_requests (company_id, receipt_path);
+create index if not exists subscription_requests_company_idx on public.subscription_requests (company_id, created_at desc);
+create unique index if not exists subscription_requests_request_uq on public.subscription_requests (company_id, request_id);
+create unique index if not exists subscription_requests_one_pending on public.subscription_requests (company_id) where status = 'pending';
+create index if not exists subscription_requests_queue_idx on public.subscription_requests (status, created_at);
+create index if not exists subscription_requests_plan_idx on public.subscription_requests (plan_code);
+create index if not exists subscription_requests_method_idx on public.subscription_requests (payment_method_id);
+create index if not exists subscription_requests_receipt_idx on public.subscription_requests (company_id, receipt_path);
 
 alter table public.subscription_requests enable row level security;
 alter table public.subscription_requests force row level security;
 revoke all on public.subscription_requests from public, anon, authenticated;
 grant select on public.subscription_requests to authenticated;
+drop policy if exists subscription_requests_select on public.subscription_requests;
 create policy subscription_requests_select on public.subscription_requests
   for select to authenticated using ((select private.has_permission(company_id, 'settings.manage')));
+drop trigger if exists audit_subscription_requests on public.subscription_requests;
 create trigger audit_subscription_requests after insert or update or delete on public.subscription_requests
   for each row execute function private.audit_trigger();
 
@@ -207,7 +212,7 @@ create policy subscription_receipts_select on storage.objects for select to auth
         case when (storage.foldername(name))[1] ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
              then (exists (select 1 from public.subscription_requests r
                             where r.company_id = ((storage.foldername(name))[1])::uuid and r.receipt_path = name)
-                   or private.is_platform_admin())
+                   or (select private.is_platform_admin()))   -- fix round 1 m9: evaluated once per statement
              else false end));
 
 -- ================================================================ subscription_overview
@@ -577,6 +582,20 @@ begin
   v_cur := case when v_c.status = 'trial' then v_c.trial_ends_at else coalesce(v_c.subscription_ends_at, v_c.trial_ends_at) end;
   v_start := greatest(now(), v_cur);
   v_end := v_start + make_interval(months => case when v_r.period = 'year' then 12 else 1 end);
+  -- fix round 1 (m3): the limits granted must still cover what the company uses now (a branch or a member may have been added since the
+  -- request was sent); otherwise the approval would set limits under the usage. The admin refuses it and the owner sends a new request.
+  if (select count(*) from public.branches b where b.company_id = v_company and b.is_active) > v_r.max_branches then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'extra_branches', 'code', 'below_usage')))::text;
+  end if;
+  if v_r.max_users is not null
+     and (select count(*) from public.company_members m
+           where m.company_id = v_company and m.status in ('active', 'invited')
+             and (m.user_id is not null or m.invite_expires_at > now())) > v_r.max_users then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'extra_users', 'code', 'below_usage')))::text;
+  end if;
+
   v_event := case when v_c.plan_code is null or v_c.status in ('trial', 'read_only') or v_cur <= now() or v_c.plan_code <> v_r.plan_code
                   then 'activated' else 'extended' end;
 

@@ -223,8 +223,9 @@ export function AppShell({
             {logout.isError || (logout.data && !logout.data.ok) ? <Banner tone="error">{t("shell.logoutFailed")}</Banner> : null}
             {/* the trial's days are a reminder: it closes itself; a status that blocks work (ended, suspended…) stays */}
             {renewal ? (
-              <Banner tone={renewal.tone} action={data.can.settings
-                ? <Link className="mz-btn" href={`/${company.id}/settings/subscription`} data-testid="renewal-link">{t("billing.banner.action")}</Link>
+              // fix round 1: a suspended company is told to contact Mizan, with no pay link (m5); the link carries the way back (m11)
+              <Banner tone={renewal.tone} action={renewal.key === "suspended" ? null : data.can.settings
+                ? <Link className="mz-btn" href={`/${company.id}/settings/subscription${pathname.endsWith("/settings/subscription") ? "" : `?return=${encodeURIComponent(pathname)}`}`} data-testid="renewal-link">{t("billing.banner.action")}</Link>
                 : <span className="mz-meta">{t("billing.banner.askOwner")}</span>}>
                 <span data-testid="renewal-banner">{t(`billing.banner.${renewal.key}`, { days: renewal.days })}</span>
               </Banner>

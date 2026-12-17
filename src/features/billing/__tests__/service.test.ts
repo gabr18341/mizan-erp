@@ -27,7 +27,7 @@ describe("notifyNewRequest (owner decision 6b)", () => {
     const { svc, send } = make({ overview: vi.fn().mockResolvedValue(ok(overview)) });
     await svc.notifyNewRequest("c1", { id: "r1", number: "SR-000007", status: "pending", total: 17, currency: "USD", replayed: false }, "https://app.test");
     expect(send).toHaveBeenCalledWith(expect.objectContaining({
-      number: "SR-000007", companyName: "بقالة الأمل", planName: "دكان", transactionNo: "TX-9", adminUrl: "https://app.test/admin#requests",
+      number: "SR-000007", companyName: "بقالة الأمل", planName: "دكان", transactionNo: "TX-9", adminUrl: "https://app.mizan-erp-sd.com/admin#requests",
     }));
   });
   it("a replayed request is not mailed again", async () => {

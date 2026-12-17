@@ -376,3 +376,27 @@ begin
   return next ok(exists (select 1 from audit.log where action = 'platform_settings_set' and new_data -> 'new' ->> 'whatsapp_number' = '+249912345678'),
                  'payment-method and settings changes are audited');
 end $$;
+
+-- ------------------------------------------------------------------ sub_11 (fix round 1, m3) approve re-checks the usage against the limits granted
+create or replace function tests.test_sub_11_approve_below_usage()
+returns setof text language plpgsql as $$
+declare w jsonb := tests.sub_world('11'); c uuid := (w ->> 'company')::uuid; r jsonb; e jsonb;
+begin
+  -- dukkan grants 1 branch, 3 users; the company has 1 branch and 2 seats when the owner sends it
+  r := tests.sub_submit(w, tests.sub_payload(w));
+  -- a branch is added afterwards (the trial allows 3)
+  insert into public.branches (company_id, code, name_ar) values (c, 'B2', 'فرع 2');
+  e := tests.sub_err((w ->> 'admin')::uuid, format('select public.admin_subscription_request_approve(%L, null)', r ->> 'id'));
+  return next is(e ->> 'code' || ' ' || (e -> 'detail' -> 'errors' -> 0 ->> 'field') || '/' || (e -> 'detail' -> 'errors' -> 0 ->> 'code'),
+                 'VALIDATION_FAILED extra_branches/below_usage', 'the approval refuses limits under the usage now (2 branches > 1)');
+  return next is((select status from public.subscription_requests where id = (r ->> 'id')::uuid), 'pending', '... the request stays pending');
+  return next is((select status || '|' || max_branches from public.companies where id = c), 'trial|3', '... and the company is unchanged');
+  -- seats: back to 1 branch, then 2 more invites (4 seats > 3)
+  update public.branches set is_active = false where company_id = c and code = 'B2';
+  insert into public.company_members (company_id, invited_email, role, all_branches, status, invite_expires_at)
+  values (c, 's11a@x.test', 'accountant', true, 'invited', now() + interval '7 days'),
+         (c, 's11b@x.test', 'accountant', true, 'invited', now() + interval '7 days');
+  e := tests.sub_err((w ->> 'admin')::uuid, format('select public.admin_subscription_request_approve(%L, null)', r ->> 'id'));
+  return next is((e -> 'detail' -> 'errors' -> 0 ->> 'field') || '/' || (e -> 'detail' -> 'errors' -> 0 ->> 'code'), 'extra_users/below_usage',
+                 'seats above the granted users: extra_users/below_usage');
+end $$;

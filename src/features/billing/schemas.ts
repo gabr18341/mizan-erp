@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizePhone } from "@/lib/whatsapp";
 import { isReceiptPath, receiptProblem } from "./receipt-file";
 
 // Light UX-level validation for the subscription Actions; the RPCs remain the authority (TRD 08 §2).
@@ -67,5 +68,8 @@ export const methodSchema = z.object({
 });
 export type MethodInput = z.infer<typeof methodSchema>;
 
-export const settingsSchema = z.object({ whatsappNumber: z.string().trim().max(30).nullable() });
+/** fix round 1 (m2): the platform WhatsApp number must be one wa.me can open (src/lib/whatsapp normalizePhone); empty = none. */
+export const settingsSchema = z.object({
+  whatsappNumber: z.string().trim().max(30).nullable().refine((v) => !v || normalizePhone(v) !== null, { message: "invalid" }),
+});
 export type SettingsInput = z.infer<typeof settingsSchema>;

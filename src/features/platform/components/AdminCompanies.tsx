@@ -10,6 +10,9 @@ import { Card } from "@/components/ui/Card";
 import { Field } from "@/components/ui/Field";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
+import { ConfirmDialog } from "@/components/ui/dialogs";
+import { activationLoss } from "@/features/billing/activation-loss";
+import type { ActivationLoss } from "@/features/billing/activation-loss";
 import type { AdminCompanyRow, AdminMemberMatch, PlanRow } from "@/types/platform";
 import { adminActivateAction, adminClearPinsAction, adminExtendAction, adminFindMemberAction, adminSuspendAction } from "../actions";
 
@@ -27,6 +30,8 @@ export function AdminCompanies({ companies, plans }: { companies: AdminCompanyRo
   const suspend = useActionForm(adminSuspendAction);
   const [open, setOpen] = useState<{ id: string; kind: Kind } | null>(null);
   const [done, setDone] = useState(false);
+  // fix round 1 (I1): a manual activation that would drop paid add-ons or paid days waits for this blocking confirmation
+  const [confirm, setConfirm] = useState<{ input: { companyId: string; planCode: string; months: number; paymentNote?: string }; loss: ActivationLoss } | null>(null);
   const active = open?.kind === "activate" ? activate : open?.kind === "extend" ? extend : suspend;
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -36,6 +41,15 @@ export function AdminCompanies({ companies, plans }: { companies: AdminCompanyRo
     const months = Number(data.get("months"));
     const paymentNote = String(data.get("paymentNote") ?? "").trim() || undefined;
     setDone(false);
+    if (open.kind === "activate") {
+      const co = companies.find((x) => x.id === open.id);
+      const plan = plans.find((p) => p.code === String(data.get("planCode")));
+      const loss = co && plan ? activationLoss(co, plan) : null;
+      if (loss) {
+        setConfirm({ input: { companyId: open.id, planCode: String(data.get("planCode")), months, paymentNote }, loss });
+        return;
+      }
+    }
     const res =
       open.kind === "activate"
         ? await activate.submit({ companyId: open.id, planCode: String(data.get("planCode")), months, paymentNote })
@@ -98,6 +112,24 @@ export function AdminCompanies({ companies, plans }: { companies: AdminCompanyRo
           </div>
         )}
       </Card>
+
+      {confirm ? (
+        <ConfirmDialog open title={t("activate")} tone="danger" pending={activate.pending}
+          confirmLabel={t("activateAnyway")} cancelLabel={c("cancel")} onClose={() => setConfirm(null)}
+          notices={activate.error ? <Banner tone="error">{activate.error}</Banner> : null}
+          onConfirm={async () => {
+            const res = await activate.submit(confirm.input);
+            if (res?.ok) { setConfirm(null); setDone(true); setOpen(null); router.refresh(); }
+          }}>
+          <p className="mz-body">{t("activateLoss", {
+            branches: confirm.loss.branches,
+            users: confirm.loss.users === "unlimited" ? t("unlimitedUsers") : confirm.loss.users,
+            terminals: confirm.loss.terminals === "unlimited" ? t("unlimitedUsers") : confirm.loss.terminals,
+            days: confirm.loss.daysLeft,
+          })}</p>
+          <p className="mz-body"><a className="mz-link" href="#requests">{t("activateUseQueue")}</a></p>
+        </ConfirmDialog>
+      ) : null}
 
       {open?.kind === "pins" ? (
         <ClearPins key={open.id} companyId={open.id} onCancel={() => setOpen(null)} onDone={() => { setDone(true); setOpen(null); }} />
