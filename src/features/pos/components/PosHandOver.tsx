@@ -59,6 +59,13 @@ export function HandOverDialog({ online, shiftOpen, unsent, syncing, reviewHref,
       <Stack>
         <Text>{t("handOver.intro")}</Text>
         {step === "offline" ? <Alert tone="warning">{t("handOver.offline")}</Alert> : null}
+        {/* M5: the shift is closed from here (the drawer panel no longer has it); a close needs no connection, so offline too */}
+        {step === "offline" && shiftOpen ? (
+          <>
+            <Text>{t("handOver.closeOffline")}</Text>
+            <Row><Button onClick={onCloseShift}>{t("handOver.closeShift")}</Button></Row>
+          </>
+        ) : null}
         {step === "held" ? (
           <>
             <Alert tone="error">{t("handOver.held")}</Alert>

@@ -3207,7 +3207,7 @@
     "sold": "Sold {number}",
     "soldChange": "Sold {number} — change: {change}",
     "cashSaved": "The drawer movement is saved.",
-    "subscriptionEnded": "The subscription ended more than 3 days ago, so new invoices are stopped. Renew it to sell again.",
+    "subscriptionEnded": "The subscription ended more than 3 days ago, so selling stopped on this device. The company owner renews it; selling resumes once the device is online.",
     "rateStale": "The saved dollar rate is older than 24 hours. It updates when the connection returns and selling goes on at this rate; a sale at a rate older than 48 hours is flagged for the manager's review.",
     "total": "Due",
     "currency": "SDG",
@@ -3215,7 +3215,7 @@
     "customerIs": "Customer: {name}",
     "heldCarts": "Held invoices",
     "resume": "Bring back the invoice of {time}",
-    "drawer": "Drawer and shift",
+    "drawer": "Drawer",
     "cancel": "Cancel",
     "conn": {
       "online": "Online",
@@ -3237,13 +3237,16 @@
       "weightOf": "Weight required: type the weight of “{name}” in the quantity field before paying."
     },
     "actions": {
-      "pay": "Pay (F12)",
-      "discount": "Discount (F4)",
-      "customer": "Customer (F2)",
-      "hold": "Hold (F8)",
+      "pay": "Pay",
+      "discount": "Discount on the invoice",
+      "customer": "Customer",
+      "hold": "Hold",
       "cash": "Cash in or out",
       "close": "Close the shift",
-      "reprint": "Print the last receipt again"
+      "reprint": "Print the last receipt again",
+      "cashIn": "Cash in",
+      "cashOut": "Cash out",
+      "lineDiscount": "Discount on “{name}”"
     },
     "methods": {
       "cash": "Cash",
@@ -3252,7 +3255,7 @@
       "cash_usd": "Cash in dollars"
     },
     "pay": {
-      "title": "Payment — {total}",
+      "title": "Payment — {total} {currency}",
       "submit": "Complete the sale",
       "cash": "Amount received",
       "cashHint": "Leave it empty when the customer pays the exact amount.",
@@ -3261,7 +3264,22 @@
       "usd": "Dollars in cash (USD)",
       "usdHint": "The change is in SDG at today's rate.",
       "credit": "The rest on the customer's account",
-      "changePreview": "Give back: {change}"
+      "changePreview": "Give back: {change}",
+      "titlePlain": "Payment",
+      "methods": "Payment method",
+      "method": {
+        "cash": "Cash",
+        "bank": "Bankak",
+        "usd": "Dollars",
+        "credit": "On account"
+      },
+      "usdRate": "$1 = {rate} SDG · due in dollars {usd} $",
+      "creditOn": "On the account of: {customer}",
+      "creditPick": "Choose the customer whose account takes the rest:",
+      "change": "Give back",
+      "owed": "Still owed",
+      "restCash": "The rest in cash",
+      "creditAmount": "On the account"
     },
     "discount": {
       "title": "Discount",
@@ -3269,13 +3287,17 @@
       "target": "On",
       "invoice": "The whole invoice",
       "line": "The line: {name}",
-      "pct": "Discount %"
+      "pct": "Discount %",
+      "titleInvoice": "Discount on the whole invoice",
+      "titleLine": "Discount on “{name}”",
+      "limit": "Your limit is {pct}% — more needs a supervisor's PIN."
     },
     "discountErrors": {
       "INVALID": "Type a percentage from 0 to 100.",
       "DISCOUNT_EXCEEDS": "The discount is larger than the amount.",
       "APPROVAL_REQUIRED": "This discount needs a manager's approval.",
-      "APPROVER_BOTH": "Another supervisor approved part of this sale, and this one may not approve both."
+      "APPROVER_BOTH": "Another supervisor approved part of this sale, and this one may not approve both.",
+      "NO_APPROVER": "This discount is above your limit and no supervisor on this device has a POS PIN to approve it. A supervisor sets one in their account: “My POS PIN”, then refresh the device's data. Or type a percentage within your limit."
     },
     "approval": {
       "title": "Manager approval",
@@ -3292,7 +3314,8 @@
       "title": "Customer",
       "search": "Search by name or phone",
       "none": "No customer matches.",
-      "row": "{name} — balance {balance} of a {limit} limit"
+      "row": "{name} — balance {balance} of a {limit} limit",
+      "rowNoLimit": "{name} — balance {balance}, no limit"
     },
     "cash": {
       "title": "Cash in or out of the drawer",
@@ -3310,7 +3333,11 @@
         "cash": "Cash box",
         "bank": "Bank"
       },
-      "refresh": "Refresh the data"
+      "refresh": "Refresh the data",
+      "titleIn": "Cash into the drawer",
+      "titleOut": "Cash out of the drawer",
+      "submitIn": "Save the cash in",
+      "submitOut": "Save the cash out"
     },
     "shift": {
       "openTitle": "Open a shift",
@@ -3319,7 +3346,8 @@
       "closeTitle": "Close the shift",
       "close": "Close the shift",
       "closeHint": "Count the cash in the drawer. The expected amount and the difference show in the closing report.",
-      "counted": "Cash counted in the drawer"
+      "counted": "Cash counted in the drawer",
+      "lastClose": "This device's last close: {amount}. Type the count if it differs."
     },
     "z": {
       "title": "Shift closing report (Z)",
@@ -3375,7 +3403,10 @@
       "COUNTER_REQUIRED": "Choose the counter account of the drawer movement.",
       "NOT_SIGNED_IN": "This sale is not under the account signed in on the device. Open the till again with your PIN.",
       "FOREIGN_QUEUE": "The device holds another cashier's sales that are not uploaded yet, so nothing is saved under your name until they are.",
-      "SHIFT_FOREIGN": "The shift open on the device is another cashier's. They or a branch supervisor close it before you sell."
+      "SHIFT_FOREIGN": "The shift open on the device is another cashier's. They or a branch supervisor close it before you sell.",
+      "NO_PRICE": "“{name}” has no price on this device, so it was not added. The owner, or a member with the pricing right, sets it in Inventory → Items; it arrives with the next update.",
+      "PRICE_REQUIRED": "Type the price of “{name}” on its line before paying.",
+      "BANK_REF_REQUIRED": "Type the Bankak transaction number."
     },
     "signInAgain": "Sign in again",
     "review": {
@@ -3388,7 +3419,13 @@
     "soldReview": "Sold {number} — the manager will review it.",
     "blocked": {
       "title": "Selling has stopped on this device",
-      "kept": "The sales saved on this device are kept and upload once this is solved."
+      "kept": "The sales saved on this device are kept and upload once this is solved.",
+      "whoBy": {
+        "NOT_A_MEMBER": "The company owner lifts it: they add your account in Settings → Members.",
+        "INSUFFICIENT_PERMISSION": "The company owner lifts it: they give your role the point-of-sale right in Settings → Members.",
+        "BRANCH_OUT_OF_SCOPE": "The company owner lifts it: they add this device's branch to your branches in Settings → Members.",
+        "SUBSCRIPTION_READ_ONLY": "The company owner lifts it by renewing the subscription."
+      }
     },
     "update": {
       "ready": "A newer version of the app is out and uploads wait for a reload. The till reloads by itself when the sale is empty.",
@@ -3488,7 +3525,8 @@
       "held": "The server refused your shift's open or close, so nothing after it uploads, and the shift may still be open on the server. No sign-out before it is resolved, or the next cashier is stuck behind it.",
       "heldWho": "A branch supervisor resolves it from their account in the app: retry or discard the document on «POS review», and if the shift stays open, close it from «POS shifts». A supervisor's PIN on this device cannot do this: the server does not take that from the device. After it is resolved, press «Check now».",
       "recheck": "Check now",
-      "cartsCleared": "{count, plural, one {# parked cart is} other {# parked carts are}} cleared from the device at sign-out."
+      "cartsCleared": "{count, plural, one {# parked cart is} other {# parked carts are}} cleared from the device at sign-out.",
+      "closeOffline": "Closing the shift needs no connection: close it now if your day is over; it uploads with the sales once the connection is back."
     },
     "foreign": {
       "title": "This device holds another cashier's sales that are not uploaded",
@@ -3574,12 +3612,39 @@
       "restored": "“{name}” is back in the invoice.",
       "restoreFailed": "“{name}” could not be put back. Add it again.",
       "added": "“{name}” — quantity {qty}",
-      "restoreFailedRate": "“{name}” could not be put back because the invoice's dollar rate changed. Add it again."
+      "restoreFailedRate": "“{name}” could not be put back because the invoice's dollar rate changed. Add it again.",
+      "priceMissing": "An item has no price yet"
     },
     "mobile": {
       "cart": "Invoice",
-      "pay": "Pay"
-    }
+      "pay": "Pay",
+      "held": "Held ({count})"
+    },
+    "lastSale": {
+      "label": "Last sale",
+      "change": "Give back",
+      "done": "Sold",
+      "number": "Invoice {number}",
+      "reprint": "Print again",
+      "whatsapp": "WhatsApp",
+      "message": "Invoice {number} from {company}\nTotal: {total} SDG\n{url}",
+      "next": "Scan or tap an item to start the next invoice."
+    },
+    "heldRow": {
+      "lines": "{count, plural, one {# item} other {# items}}",
+      "resume": "Bring back the invoice of {detail}",
+      "resumed": "Brought back the invoice of {time}.",
+      "swapped": "The current invoice is on hold; brought back the invoice of {time}."
+    },
+    "dashboard": {
+      "link": "Back to the company dashboard",
+      "offline": "The company dashboard needs an internet connection."
+    },
+    "notices": {
+      "button": "Notice ({count})",
+      "title": "Device notices"
+    },
+    "drawerCloseHint": "Close the shift from “Hand over / sign out” at the top."
   },
   "sales": {
     "eyebrow": "Sales",

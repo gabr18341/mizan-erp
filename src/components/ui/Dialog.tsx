@@ -24,6 +24,7 @@ export function Dialog({
   dismissible = true,
   tone,
   description,
+  closeButton = true,
 }: {
   open: boolean;
   onClose: () => void;
@@ -37,6 +38,11 @@ export function Dialog({
   tone?: DialogTone;
   /** One line under the title (what will happen); read with the title when the dialog opens. */
   description?: string;
+  /**
+   * false: no close button in the header, for a form whose own footer has the way back (the till's dialogs: one «إلغاء», and the
+   * dialog's first field, not «إلغاء», takes the focus when it opens). Escape still closes it when dismissible.
+   */
+  closeButton?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -51,7 +57,11 @@ export function Dialog({
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    if (open && !el.open) el.showModal();
+    if (open && !el.open) {
+      el.showModal();
+      // the field the dialog is for takes the focus (data-autofocus), not the first button of the sheet
+      el.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+    }
     if (!open && el.open) el.close();
   }, [open]);
 
@@ -93,9 +103,11 @@ export function Dialog({
                 {description ? <p id={descId} className="mz-dialog__desc">{description}</p> : null}
               </div>
             </div>
-            <button type="button" className="mz-btn mz-btn--ghost" onClick={onClose} disabled={!dismissible}>
-              {closeLabel}
-            </button>
+            {closeButton ? (
+              <button type="button" className="mz-btn mz-btn--ghost" onClick={onClose} disabled={!dismissible}>
+                {closeLabel}
+              </button>
+            ) : null}
           </div>
           {children}
         </div>

@@ -32,6 +32,8 @@ export type PosLineView = {
   needsWeight?: { hint: string } | null;
   /** a refused quantity or price, shown under the line */
   error?: string | null;
+  /** the line's own discount (M2): shown on the selected line only; label = the button's accessible name */
+  discountAction?: { label: string } | null;
 };
 
 /** The cart's heading row: its title, the counts and an action (empty the cart). */
@@ -45,7 +47,7 @@ export function PosCartHead({ title, count, action }: { title: string; count?: s
   );
 }
 
-export function PosCartLines({ label, lines, selectedId, flashId, empty, onSelect, onStep, onQty, onPrice, onRemove }: {
+export function PosCartLines({ label, lines, selectedId, flashId, empty, onSelect, onStep, onQty, onPrice, onRemove, onDiscount }: {
   label: string;
   lines: PosLineView[];
   selectedId: string | null;
@@ -59,6 +61,8 @@ export function PosCartLines({ label, lines, selectedId, flashId, empty, onSelec
   onQty: (id: string, raw: string, viaEnter: boolean) => void;
   onPrice: (id: string, raw: string) => void;
   onRemove: (id: string, via: Via) => void;
+  /** the selected line's «خصم» (its discountAction) */
+  onDiscount?: (id: string) => void;
 }) {
   const items = useRef(new Map<string, HTMLLIElement>());
   const list = useRef<HTMLUListElement>(null);
@@ -128,6 +132,7 @@ export function PosCartLines({ label, lines, selectedId, flashId, empty, onSelec
               </div>
               {l.needsPrice ? (
                 <input
+                  id={`pos-price-${l.id}`}
                   className="mz-pos-line__price"
                   aria-label={l.needsPrice.label}
                   placeholder={l.needsPrice.label}
@@ -138,6 +143,12 @@ export function PosCartLines({ label, lines, selectedId, flashId, empty, onSelec
                   onBlur={(e) => onPrice(l.id, e.currentTarget.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onPrice(l.id, e.currentTarget.value); } }}
                 />
+              ) : null}
+              {selected && l.discountAction && onDiscount ? (
+                <button type="button" className="mz-pos-line__tool" aria-label={l.discountAction.label} title={l.discountAction.label}
+                  onClick={() => onDiscount(l.id)}>
+                  <Icon name="percent" />
+                </button>
               ) : null}
               <button type="button" className="mz-pos-line__remove" aria-label={l.labels.remove} title={l.labels.remove} onClick={(e) => onRemove(l.id, viaOf(e))}>
                 <Icon name="trash" />
@@ -214,11 +225,13 @@ export function PosUndo({ text, actionLabel, onAction, focus, ms, onExpire, onFo
  * The phone's bottom bar: the amount due, the counts, a jump to the cart and the pay button. Hidden from a tablet up. Its height is
  * measured (safe-area padding included) and kept as the page's bottom padding, so the last controls of the cart never hide behind it.
  */
-export function PosMobileBar({ totalLabel, total, count, cartLabel, onCart, payLabel, onPay, payDisabled }: {
+export function PosMobileBar({ totalLabel, total, count, cartLabel, onCart, payLabel, onPay, payDisabled, held }: {
   totalLabel: string; total: string;
   /** the cart's counts; none when the cart is empty */
   count?: string;
   cartLabel: string; onCart: () => void; payLabel: string; onPay: () => void; payDisabled: boolean;
+  /** the held invoices on the device (M3): a badge that jumps to their list; none when there are none */
+  held?: { label: string; onClick: () => void } | null;
 }) {
   const ref = useHeightVar<HTMLDivElement>("--mz-pos-mbar-h");
   return (
@@ -229,6 +242,7 @@ export function PosMobileBar({ totalLabel, total, count, cartLabel, onCart, payL
         <span className="mz-pos-mbar__total" dir="ltr">{total}</span>
         {count ? <span className="mz-pos-mbar__count">{count}</span> : null}
       </span>
+      {held ? <button type="button" className="mz-pos-mbar__held" onClick={held.onClick}><Icon name="clock" size="sm" />{held.label}</button> : null}
       <button type="button" className="mz-pos-mbar__cart" onClick={onCart}><Icon name="cart" size="sm" />{cartLabel}</button>
       <button type="button" className="mz-pos-mbar__pay" onClick={onPay} disabled={payDisabled}>{payLabel}</button>
     </div>
