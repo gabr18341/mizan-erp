@@ -490,7 +490,7 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-pos__main { grid-area: main; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 .mz-pos__side { grid-area: side; padding: var(--space-4); background: var(--paper); border-inline-start: 1px solid var(--rule);
   display: flex; flex-direction: column; gap: var(--space-4);
-  /* the cart, totals and pay stay in view while the products scroll (feat/pos-manual-entry) */
+  /* the cart, totals and pay stay in view while the products scroll (feat/pos-manual-entry); from a tablet up see the screen-high frame below */
   position: sticky; inset-block-start: 0; align-self: start; max-block-size: 100dvh; overflow-y: auto; overscroll-behavior: contain; }
 .mz-pos__side:focus { outline: none; }
 .mz-pos__panel { display: flex; flex-direction: column; gap: var(--space-2); }
@@ -501,6 +501,14 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-pos__total-sub { font-size: 0.875rem; text-align: end; }
 .mz-pos__panel .mz-btn--primary { min-height: 56px; font-size: 18px; }
 .mz-pos__side .mz-dl__row { padding-block: var(--space-1); }
+/* From a tablet up the till is one screen high: the status bar stays on top and the products and the cart each scroll on their own.
+   (fix/till-scroll: the sticky cart was a full 100dvh tall but began under the bar, so its foot — the drawer — sat below the window,
+   and its overscroll containment kept the wheel from scrolling the page to it.) Print hides the till, so this is for the screen only. */
+@media screen and (min-width: 768px) {
+  .mz-pos { block-size: 100vh; block-size: 100dvh; min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
+  .mz-pos__main { min-block-size: 0; overflow-y: auto; }
+  .mz-pos__side { position: static; align-self: stretch; min-block-size: 0; max-block-size: none; overflow-y: auto; }
+}
 
 /* ---- the till's product browser and touch cart (feat/pos-manual-entry; components/ui/PosCatalog.tsx, PosCart.tsx) ---- */
 .mz-pos-tools { display: flex; flex-direction: column; gap: var(--space-3); position: sticky; inset-block-start: 0; z-index: 5;

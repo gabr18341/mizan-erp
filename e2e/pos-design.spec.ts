@@ -113,6 +113,34 @@ test.describe("till design preview", () => {
     await expect(cards).toHaveCount(1, { timeout: 5000 });
   });
 
+  // fix/till-scroll (owner's report, 2026-12-17): on a laptop window the cart pane ran below the window under the status bar and the wheel
+  // could not reach the drawer. The pane now ends at the window's foot and scrolls on its own.
+  for (const vp of [{ width: 1280, height: 640 }, { width: 1366, height: 768 }, { width: 1024, height: 768 }]) {
+    test(`${vp.width}×${vp.height}: the cart pane scrolls with the wheel to the drawer, whose buttons work`, async ({ page }) => {
+      await page.setViewportSize(vp);
+      await open(page);
+      await expect(lines(page)).toHaveCount(5); // the sample cart: several lines
+      const pane = page.locator(".mz-pos__side");
+      const m = await pane.evaluate((el) => ({
+        bottom: el.getBoundingClientRect().bottom, sh: el.scrollHeight, ch: el.clientHeight, oy: getComputedStyle(el).overflowY,
+        pageOverflow: document.scrollingElement!.scrollHeight - innerHeight,
+      }));
+      expect(m.bottom).toBeLessThanOrEqual(vp.height + 0.5); // nothing of the pane below the window
+      expect(m.pageOverflow).toBeLessThanOrEqual(0); // and nothing to scroll the page to
+      if (m.sh > m.ch) expect(["auto", "scroll"]).toContain(m.oy); // what overflows can be scrolled
+
+      const cashOut = pane.getByRole("button", { name: "سحب", exact: true });
+      const hint = pane.getByText("إقفال الوردية من");
+      const inView = (l: typeof cashOut) => l.evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
+      const box = (await pane.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height - 40);
+      await expect.poll(async () => { await page.mouse.wheel(0, 200); return (await inView(cashOut)) && (await inView(hint)); }).toBe(true);
+      await cashOut.click({ trial: true }); // nothing covers it
+      await cashOut.click();
+      await expect(page.getByRole("dialog", { name: "سحب من الدرج" })).toBeVisible();
+    });
+  }
+
   test("a phone: no page-wide sideways scroll, the bottom bar carries the total, a tap on a card does not scroll the page", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await open(page);
