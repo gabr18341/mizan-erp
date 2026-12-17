@@ -5341,11 +5341,13 @@
       "field": {
         "supplier": "Choose the supplier.",
         "noLines": "Add at least one item.",
-        "qty": "The quantity is above zero.",
+        "qty": "Write a quantity above zero.",
         "cost": "Write the purchase price.",
         "discount": "The discount is a percent from 0 to below 100, at most four decimals.",
         "batch": "Write the batch number and expiry date.",
-        "payAmount": "Write the amount paid."
+        "payAmount": "Write the amount paid.",
+        "rate": "The exchange rate is not a valid number.",
+        "extraAmount": "An extra cost amount is not a valid number."
       },
       "post": "Post the invoice",
       "postQuick": "Record the purchase",
@@ -5373,7 +5375,9 @@
       "cancelDetail": "Refused when some of its goods were sold, it was paid, or goods were returned from it.",
       "cancelDraftDetail": "The draft is cancelled and nothing is recorded.",
       "cancelReason": "Reason",
-      "cancelConfirm": "Yes, cancel"
+      "cancelConfirm": "Yes, cancel",
+      "checkList": "The invoice may be recorded: check the purchase invoices before pressing again.",
+      "openList": "Open the purchase invoices"
     },
     "invoices": {
       "title": "Purchase invoices",
@@ -5401,12 +5405,15 @@
       "margin": "Margin",
       "noPrice": "No price",
       "newPrice": "New price",
-      "newPriceOf": "New sale price of {item}",
+      "newPriceOf": "New sale price of {item} ({currency})",
       "save": "Save the price",
       "saved": "The price was saved.",
       "invalid": "Write a valid price.",
       "open": "Open the item",
-      "editWho": "Prices are changed here by members who manage items and prices; open the item to change its price."
+      "editWho": "Prices are changed here by members who manage items and prices; open the item to change its price.",
+      "inPounds": "About {amount} at today's rate",
+      "inCurrency": "In the item's currency ({currency})",
+      "noRate": "There is no dollar rate today to show it in pounds."
     },
     "orders": {
       "title": "Purchase orders",
@@ -5466,7 +5473,8 @@
       "closeReason": "Reason",
       "cancelDraft": "Cancel the draft",
       "cancelDraftTitle": "Cancel the order draft",
-      "cancelDraftDetail": "The draft is cancelled; the supplier sees so if its link was sent."
+      "cancelDraftDetail": "The draft is cancelled; the supplier sees so if its link was sent.",
+      "markSentFailed": "The order went on WhatsApp, but it could not be marked «sent» — reload the page and check its status."
     },
     "shortages": {
       "title": "Turn shortages into orders",
@@ -5542,7 +5550,21 @@
       "warehouse": "Warehouse",
       "lineAmount": "Value",
       "nettedNote": "Some lines are worth less than quantity × price: an earlier credit note on the same invoice was set off against them.",
-      "creditOnly": "A note for an amount, without items."
+      "creditOnly": "A note for an amount, without items.",
+      "batchRequired": "Choose the batch.",
+      "goodsNoInvoice": "Goods return without an invoice",
+      "goodsWithoutInvoice": "Goods whose invoice you do not know: the supplier, the warehouse, and the items at the price the supplier credits.",
+      "goodsFreeIntro": "The goods leave the chosen warehouse and what you owe the supplier goes down at the price you write. A batch item leaves the batch you choose.",
+      "warehouseClears": "Changing the warehouse clears the items added.",
+      "creditPrice": "Credit price ({currency})",
+      "creditPriceOf": "Credit price of {item}",
+      "taxOf": "Tax of {item}",
+      "batchColumn": "Batch",
+      "batchOf": "Batch of {item}",
+      "batchOption": "{batch} ({qty} in stock)",
+      "noBatches": "This item has no batch in stock in the warehouse.",
+      "newGoods": "Goods return without an invoice",
+      "newGoodsTitle": "Goods return without an invoice"
     },
     "pay": {
       "title": "Pay a supplier",
@@ -5605,7 +5627,9 @@
       "open": "Open the payment",
       "returnBack": "Back to where you were",
       "noSuppliers": "No suppliers yet.",
-      "agingUnknown": "The suppliers' balances could not be read; the list shows no amounts."
+      "agingUnknown": "The suppliers' balances could not be read; the list shows no amounts.",
+      "discountInvalid": "The earned discount is not a valid number.",
+      "discountNotHere": "No earned discount when a dollar supplier is paid from a pound box: remove it or choose a dollar box."
     },
     "payments": {
       "title": "Supplier payments",
@@ -5750,7 +5774,7 @@
       "unreadable": "The file could not be read.",
       "tooManyOpenings": "More than {max} rows with an opening balance: split the file.",
       "openingWho": "The file has opening balances, which only members allowed to record opening balances (the owner or the accountant) may import. Remove the balance column or ask them to import it.",
-      "clean": "The file is clean: {rows} rows, {openings} of them with an opening balance.",
+      "clean": "The file is clean: {rows, plural, one {# row} other {# rows}}, {openings, plural, =0 {no opening balances} one {# with an opening balance} other {# with an opening balance}}.",
       "hasErrors": "{count, plural, one {# row has an error} other {# rows have errors}} — correct them in the file and choose it again.",
       "truncated": "Only the first 500 problems are shown.",
       "rows": "Rows",
@@ -5764,8 +5788,8 @@
       "cancel": "Cancel",
       "applyBlocked": "Nothing is imported until the whole file is clean.",
       "done": {
-        "suppliers": "{count} suppliers and {openings} opening balances were imported.",
-        "customers": "{count} customers and {openings} opening balances were imported."
+        "suppliers": "{count, plural, one {# supplier} other {# suppliers}} and {openings, plural, =0 {no opening balances} one {# opening balance} other {# opening balances}} were imported.",
+        "customers": "{count, plural, one {# customer} other {# customers}} and {openings, plural, =0 {no opening balances} one {# opening balance} other {# opening balances}} were imported."
       },
       "toList": {
         "suppliers": "To the suppliers",
@@ -5785,7 +5809,8 @@
         "no_exchange_rate": "There is no dollar rate to record the balance.",
         "unknown": "Unknown column.",
         "too_long": "Longer than allowed."
-      }
+      },
+      "applyRows": "Rows were refused at import and nothing was imported: correct them in the file and choose it again."
     },
     "errors": {
       "DRAFT_NOT_OWN": "This draft belongs to another member: he completes it, or a member who records purchase invoices at its branch.",

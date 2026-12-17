@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PARTY_COLUMNS, keyOfPartyHeader, partyRows, partyTemplate } from "../party-import-model";
+import { PARTY_COLUMNS, applyRowErrors, keyOfPartyHeader, partyRows, partyTemplate } from "../party-import-model";
 
 describe("the suppliers / customers import: columns (carry 2)", () => {
   it("reads Arabic, English and key headers, spaces and case ignored", () => {
@@ -39,5 +39,17 @@ describe("rows", () => {
       expect(r.problems).toEqual([]);
       expect(r.rows.length).toBe(2);
     }
+  });
+});
+
+describe("the row errors of an apply (fix round 1, M-6)", () => {
+  it("rows found again at apply, a row's own refusal, or none", () => {
+    expect(applyRowErrors({ ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ row: 3, field: "name", code: "duplicate" }] } }))
+      .toEqual([{ row: 3, field: "name", code: "duplicate" }]);
+    expect(applyRowErrors({ ok: false, code: "VALIDATION_FAILED", detail: { row: 7, errors: [{ field: "opening_balance", code: "no_exchange_rate" }] } }))
+      .toEqual([{ row: 7, field: "opening_balance", code: "no_exchange_rate" }]);
+    expect(applyRowErrors({ ok: false, code: "PERIOD_CLOSED", detail: { row: 2 } })).toEqual([{ row: 2, field: "name", code: "period_closed" }]);
+    expect(applyRowErrors({ ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ field: "rows", code: "too_many_rows", max: 1000 }] } })).toEqual([]);
+    expect(applyRowErrors({ ok: true })).toEqual([]);
   });
 });

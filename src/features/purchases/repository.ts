@@ -386,6 +386,29 @@ export const purchasesRepo = {
     return [...(await itemsOf(db, companyId, ids)).values()];
   },
 
+  /** The batches of an item that hold stock in a warehouse, earliest expiry first (a goods return without an invoice names one). */
+  async itemBatches(companyId: string, itemId: string, warehouseId: string): Promise<{ id: string; batchNo: string; expiry: string | null; qty: number }[]> {
+    const db = await createServerClient();
+    const bal = await db.from("stock_balances").select("batch_id,qty").eq("company_id", companyId).eq("item_id", itemId).eq("warehouse_id", warehouseId).gt("qty", 0);
+    if (bal.error) readFailed("stock_balances", bal.error);
+    const ids = uniq((bal.data ?? []).map((b) => b.batch_id));
+    if (ids.length === 0) return [];
+    const { data, error } = await db.from("batches").select("id,batch_no,expiry_date").eq("company_id", companyId).in("id", ids);
+    if (error) readFailed("batches", error);
+    const qty = new Map((bal.data ?? []).filter((b) => b.batch_id).map((b) => [b.batch_id as string, n(b.qty)]));
+    return (data ?? []).map((b) => ({ id: b.id, batchNo: b.batch_no, expiry: b.expiry_date, qty: qty.get(b.id) ?? 0 }))
+      .sort((a, b) => (a.expiry ?? "\uffff").localeCompare(b.expiry ?? "\uffff") || a.batchNo.localeCompare(b.batchNo));
+  },
+
+  /** An active supplier of this exact name and phone (the quick add after a lost answer finds the one it made, M-5). */
+  async findSupplier(companyId: string, name: string, phone: string | null): Promise<SupplierRow | null> {
+    const db = await createServerClient();
+    let q = db.from("suppliers").select("*").eq("company_id", companyId).eq("name", name).eq("is_active", true);
+    q = phone ? q.eq("phone", phone) : q.is("phone", null);
+    const { data } = await q.order("created_at", { ascending: false }).limit(1).maybeSingle();
+    return data ? supplierRow(data) : null;
+  },
+
   /** Today in the company's zone (the server's date of a document without one). */
   async companyZone(companyId: string): Promise<string> {
     const db = await createServerClient();

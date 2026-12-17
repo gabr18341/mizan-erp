@@ -202,7 +202,8 @@ test.describe("purchases", () => {
     const tracked = await makeItem(w, "حليب نيدو 400 جرام", { track_batches: true });
     const sup = await supplier(w, "شركة الألبان");
     const invoiceId = await postedInvoice(w, sup.id, [{ item_id: tracked.id, unit_id: w.unitId, qty: 10, unit_cost: 3000, batch_no: "B-77", expiry_date: "2030-01-31" }]);
-    // a sale takes 4 of the batch (the sale form's payload; FEFO picks the only batch)
+    // a sale takes 4 of the batch (the sale form's payload). No batch_id: sales_invoice_post allocates a batch item's lines itself by FEFO
+    // (private.allocate_fefo, 20270112000006_pos_server.sql), so it takes the only batch, B-77
     const iu = must(await w.owner.from("item_units").select("id").eq("company_id", w.companyId).eq("item_id", tracked.id).single(), "item unit") as { id: string };
     const sale = must(await w.owner.rpc("sales_invoice_save_draft", { p_company_id: w.companyId, p_invoice: {
       request_id: crypto.randomUUID(), warehouse_id: w.warehouseId, lines: [{ item_id: tracked.id, item_unit_id: iu.id, qty: 4, unit_price: 5000 }],
@@ -230,6 +231,28 @@ test.describe("purchases", () => {
     await page.getByRole("button", { name: "سجّل المرتجع" }).click();
     await page.getByRole("dialog", { name: "تسجيل مرتجع البضاعة" }).getByRole("button", { name: "نعم، سجّل" }).click();
     await expect(page.getByTestId("return-saved")).toBeVisible({ timeout: 20_000 });
+  });
+
+  test("a goods return without an invoice: from the returns list, the supplier, the item and its price; confirmed, then posted", async ({ page }) => {
+    test.setTimeout(180_000);
+    const w = await world(page);
+    const sup = await supplier(w, "مورد بلا فاتورة");
+    await postedInvoice(w, sup.id, [{ item_id: w.item.id, unit_id: w.unitId, qty: 5, unit_cost: 2000 }]);
+    await page.goto(`/${w.companyId}`);
+    await openSection(page, "المرتجعات والإشعارات");
+    await page.getByRole("link", { name: "مرتجع بضاعة بلا فاتورة" }).click();
+    await chooseSupplier(page, "مورد بلا فاتورة");
+    const picker = page.getByRole("combobox", { name: PICKER });
+    await picker.fill(w.item.code);
+    await picker.press("Enter");
+    await page.getByLabel(`كمية ${w.item.name} المرتجعة`).fill("٢");
+    await page.getByLabel(`سعر خصم ${w.item.name}`).fill("٢٬٠٠٠");
+    await page.getByRole("button", { name: "سجّل المرتجع" }).click();
+    const confirm = page.getByRole("dialog", { name: "تسجيل مرتجع البضاعة" });
+    await expect(confirm).toContainText("لا يمكن التراجع عنه");
+    await confirm.getByRole("button", { name: "نعم، سجّل" }).click();
+    await expect(page.getByTestId("return-saved")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("return-total")).toContainText("4,000");
   });
 
   test("two presses on «سجّل الشراء» make one invoice (Review Focus 2)", async ({ page }) => {
@@ -305,7 +328,7 @@ test.describe("purchases", () => {
     const ok = "الاسم,الهاتف,الرصيد الافتتاحي\r\nأحمد علي,0911111111,5000\r\nسارة محمد,0922222222,\r\n";
     await page.getByLabel("الملف").setInputFiles({ name: "customers.csv", mimeType: "text/csv", buffer: Buffer.from(ok, "utf8") });
     await page.getByRole("button", { name: "استورد العملاء" }).click();
-    await expect(page.getByTestId("import-done")).toContainText("استُورد 2 عميل", { timeout: 20_000 });
+    await expect(page.getByTestId("import-done")).toContainText("استُورد عميلان", { timeout: 20_000 });
     void w;
   });
 });

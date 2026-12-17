@@ -22,9 +22,9 @@ import { PriceSuggestions } from "./PriceSuggestions";
  * cancelled with a reason (refused when its goods were sold, it was paid or returned: the message says which and where). The price
  * suggestions of a post made here are shown under it.
  */
-export function InvoiceDocActions({ companyId, invoiceId, status, supplierId, canPost, canCancel, canPrices, canItems, names }: {
+export function InvoiceDocActions({ companyId, invoiceId, status, supplierId, canPost, canCancel, canPrices, canItems, names, usdRate }: {
   companyId: string; invoiceId: string; status: "draft" | "posted" | "cancelled"; supplierId: string; canPost: boolean; canCancel: boolean;
-  canPrices: boolean; canItems: boolean; names: [string, string][];
+  canPrices: boolean; canItems: boolean; names: [string, string][]; usdRate: string | null;
 }) {
   const t = useTranslations("purchases.invoice");
   const tp = useTranslations("purchases.errors");
@@ -81,7 +81,7 @@ export function InvoiceDocActions({ companyId, invoiceId, status, supplierId, ca
     <Stack>
       {error ? <Alert tone="error" action={<FixLink fix={fix} refusal={fix ? null : error.refusal} />}><span data-testid="purchase-error">{error.text}</span></Alert> : null}
       {warnings.map((w, i) => <Alert key={i} tone="warning">{w}</Alert>)}
-      {canPrices && suggestions.length > 0 ? <PriceSuggestions companyId={companyId} suggestions={suggestions} canEdit={canItems} names={new Map(names)} /> : null}
+      {canPrices && suggestions.length > 0 ? <PriceSuggestions companyId={companyId} suggestions={suggestions} canEdit={canItems} names={new Map(names)} usdRate={usdRate} /> : null}
       <Actions>
         {status === "draft" && canPost ? <Button variant="primary" pending={pending === "post"} pendingLabel={t("posting")} onClick={() => void post()}>{t("post")}</Button> : null}
         {status !== "cancelled" && canCancel ? <Button variant="danger" disabled={pending !== null} onClick={() => setConfirm(true)}>{status === "draft" ? t("cancelDraft") : t("cancel")}</Button> : null}

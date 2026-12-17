@@ -20,10 +20,10 @@ async function Invoice({ params, searchParams }: { params: Promise<{ companyId: 
   const { shell, refusal } = await purchaseShell(companyId, (c) => !!(c.purchaseInvoice || c.purchaseOrder));
   if (refusal || !shell) return refusal;
   if (!z.uuid().safeParse(id).success) notFound();
-  const [inv, boxes] = await Promise.all([purchasesService.invoice(companyId, id), salesService.cashBoxes(companyId)]);
+  const [inv, boxes, usdRate] = await Promise.all([purchasesService.invoice(companyId, id), salesService.cashBoxes(companyId), salesService.usdRate(companyId)]);
   if (!inv) notFound();
   const c = shell.can;
-  return <PurchaseInvoiceView companyId={companyId} inv={inv} boxes={boxes} saved={sp.saved === "1"}
+  return <PurchaseInvoiceView companyId={companyId} inv={inv} boxes={boxes} saved={sp.saved === "1"} usdRate={usdRate}
     can={{ post: !!c.purchaseInvoice, cancel: !!c.purchaseInvoice || (inv.status === "draft" && !!c.purchaseOrder), prices: c.pricesManage, items: c.itemsManage,
       returns: !!c.purchaseReturn, pay: !!c.purchasePayment }} />;
 }

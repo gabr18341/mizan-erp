@@ -20,22 +20,25 @@ export default function NewReturnPage({ params, searchParams }: PageProps<"/[com
   );
 }
 
-/** A goods return or a credit note on an invoice (?invoice=, ?kind=price_credit), or a credit note on a supplier's account. */
+/** A goods return or a credit note on an invoice (?invoice=, ?kind=price_credit), or without one: a credit note, or goods (?kind=goods). */
 async function NewReturn({ params, searchParams }: { params: Promise<{ companyId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [{ companyId }, sp] = await Promise.all([params, searchParams]);
   const { shell, refusal } = await purchaseShell(companyId, (c) => !!c.purchaseReturn);
   if (refusal || !shell) return refusal;
   const invoiceId = typeof sp.invoice === "string" && z.uuid().safeParse(sp.invoice).success ? sp.invoice : null;
-  const [t, invoice, suppliers, taxes] = await Promise.all([
+  const [t, invoice, suppliers, taxes, warehouses] = await Promise.all([
     getTranslations("purchases.returns"), invoiceId ? purchasesService.invoice(companyId, invoiceId) : null,
-    purchasesService.suppliers(companyId, { status: "all" }), salesService.taxes(companyId),
+    purchasesService.suppliers(companyId, { status: "all" }), salesService.taxes(companyId), salesService.warehouses(companyId),
   ]);
+  const scoped = shell.allBranches ? warehouses : warehouses.filter((w) => shell.branches.some((b) => b.id === w.branchId));
+  // with an invoice: goods unless ?kind=price_credit; without one: a credit note unless ?kind=goods (a goods return without an invoice)
+  const kind = invoice ? (sp.kind === "price_credit" ? "price_credit" : "goods") : sp.kind === "goods" ? "goods" : "price_credit";
   if (invoiceId && !invoice) notFound();
   return (
     <Stack gap="lg">
-      <PageHeader eyebrow={t("eyebrow")} title={invoice ? t("newTitleOf", { number: invoice.number ?? "" }) : t("newCreditTitle")} intro={t("newIntro")} />
+      <PageHeader eyebrow={t("eyebrow")} title={invoice ? t("newTitleOf", { number: invoice.number ?? "" }) : kind === "goods" ? t("newGoodsTitle") : t("newCreditTitle")} intro={t("newIntro")} />
       {invoice && invoice.status !== "posted" ? <Alert tone="warning">{t("notPosted")}</Alert> : (
-        <ReturnForm companyId={companyId} invoice={invoice} kind={sp.kind === "price_credit" ? "price_credit" : "goods"} suppliers={suppliers} taxes={taxes}
+        <ReturnForm companyId={companyId} invoice={invoice} kind={kind} suppliers={suppliers} taxes={taxes} warehouses={scoped}
           branches={shell.branches.filter((b) => b.isActive).map((b) => ({ id: b.id, name: b.nameAr }))} back={safeReturnPath(sp[RETURN_PARAM], companyId)} />
       )}
     </Stack>

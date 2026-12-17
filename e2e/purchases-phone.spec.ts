@@ -58,8 +58,9 @@ async function world(page: Page) {
     request_id: crypto.randomUUID(), warehouse_id: wh.id, supplier_id: sup.id, status: "sent", notes: "التسليم صباحاً من فضلك",
     lines: [{ item_id: item.id, unit_id: unit.id, qty: 40, unit_cost: 18500 }],
   } }), "order") as { id: string; number: string };
-  const link = must(await db.rpc("share_link_create", { p_company_id: companyId, p_doc_type: "purchase_order", p_doc_id: order.id }), "share") as { token: string };
-  return { companyId, supplierId: sup.id, invoiceId: draft.id, order, token: link.token };
+  // share_link_create answers the token itself (text), as salesService.shareToken reads it
+  const token = must(await db.rpc("share_link_create", { p_company_id: companyId, p_doc_type: "purchase_order", p_doc_id: order.id }), "share") as unknown as string;
+  return { companyId, supplierId: sup.id, invoiceId: draft.id, order, token: String(token) };
 }
 
 /** In print media: the document's heading is visible and the app's chrome (menu, buttons) is not. */

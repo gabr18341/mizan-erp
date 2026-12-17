@@ -10,7 +10,7 @@ type Flag = keyof ShellPermissions;
  * `can`: the shell flag(s) the member needs there (all of them), "owner" for what only the owner does, null for everyone's own.
  * `back: false`: the target does not offer the way back, so no `?return=` is added (a return makes no sense there).
  */
-export type Fix = { to: string | null; can: Flag | readonly Flag[] | "owner" | null; back?: false };
+export type Fix = { to: string | null; can: Flag | readonly Flag[] | "owner" | null; back?: false; /** true: any one of the flags is enough (else all of them) */ any?: true };
 
 export const FIXES = {
   rate: { to: "", can: "rates" },
@@ -56,7 +56,8 @@ export const FIXES = {
   supplier: { to: "purchases/suppliers/{id}", can: "suppliersManage" },
   suppliers: { to: "purchases/suppliers", can: "suppliersManage" },
   // a goods return the credit notes already brought to zero (total/not_positive): what is left is written off, not returned (carry 5)
-  writeOffs: { to: "inventory/write-offs/new", can: "stockTransfer", back: false },
+  // the write-offs list, opened by whoever prepares (inventory.transfer) or approves (inventory.adjust) one (M-7)
+  writeOffs: { to: "inventory/write-offs", can: ["stockTransfer", "stockAdjust"], any: true, back: false },
 } satisfies Record<string, Fix>;
 
 export type FixId = keyof typeof FIXES;
@@ -77,7 +78,8 @@ export function canFix(scope: { can: Partial<ShellPermissions>; owner?: boolean 
   const need = (FIXES[id] as Fix).can;
   if (need === null) return true;
   if (need === "owner") return !!scope.owner;
-  return (typeof need === "string" ? [need] : need).every((f) => !!scope.can[f]);
+  const flags = typeof need === "string" ? [need] : need;
+  return (FIXES[id] as Fix).any ? flags.some((f) => !!scope.can[f]) : flags.every((f) => !!scope.can[f]);
 }
 
 /**

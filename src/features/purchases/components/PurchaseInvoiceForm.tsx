@@ -6,10 +6,8 @@ import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
-import { List, ListItem } from "@/components/ui/List";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
-import { DateInput } from "@/components/ui/DateInput";
 import { FixLink } from "@/components/ui/FixLink";
 import { Form } from "@/components/ui/Form";
 import { ItemPicker } from "@/components/ui/ItemPicker";
@@ -27,7 +25,7 @@ import type { LookupItem } from "@/types/inventory";
 import type { OrderDetail, PriceSuggestion, PurchaseInvoiceDetail, SupplierRow } from "@/types/purchases";
 import type { CashBoxRef, SaleTax, WarehouseRef } from "@/types/sales";
 import { confirmPurchaseAction, itemFlagsAction, orderLinesAction, savePurchaseDraftAction } from "../actions";
-import { allocateByValue, centsText, fractionToPercent, lineAmounts, percentToFraction, sumLines, toBase } from "../purchase-model";
+import { allocateByValue, badNumber, centsText, fractionToPercent, lineAmounts, percentToFraction, sumLines, toBase, typed } from "../purchase-model";
 import { NO_PURCHASE_ERRORS, purchaseErrorsOf, purchaseWarning, recordFix } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
 import { lazyRetry } from "@/components/ui/lazy-retry";
@@ -36,6 +34,9 @@ import { money } from "./format";
 
 // fetched when first needed (the 200 KB budget of this route): the price suggestions after a post, the supplier dialog when opened
 const PriceSuggestions = lazyRetry(() => import("./PriceSuggestions").then((m) => m.PriceSuggestions));
+// the accountant's parts (the supplier's number and date, the rate, the extra costs): not in the merchant's quick form (M-10)
+const InvoiceHeaderFields = lazyRetry(() => import("./InvoiceFullParts").then((m) => m.InvoiceHeaderFields));
+const ExtrasCard = lazyRetry(() => import("./InvoiceFullParts").then((m) => m.ExtrasCard));
 const SupplierQuickAdd = lazyRetry(() => import("./SupplierQuickAdd").then((m) => m.SupplierQuickAdd));
 
 type Unit = { unitId: string; name: string; factor: string };
@@ -43,7 +44,7 @@ type Line = {
   key: string; itemId: string; itemCode: string; itemName: string; units: Unit[]; unitId: string; qty: string; unitCost: string;
   discount: string; taxId: string; batchNo: string; expiryDate: string; trackBatches: boolean | null; orderLineId?: string;
 };
-type Extra = { key: string; description: string; amount: string; paidBy: "cash" | "supplier"; cashAccountId: string };
+export type Extra = { key: string; description: string; amount: string; paidBy: "cash" | "supplier"; cashAccountId: string };
 type PayMode = "credit" | "paid" | "part";
 type Posted = { id: string; number: string; suggestions: PriceSuggestion[]; warnings: string[]; replayed: boolean };
 
@@ -104,6 +105,7 @@ export function PurchaseInvoiceForm({ companyId, mode, suppliers: initialSupplie
   const [posted, setPosted] = useState<Posted | null>(null);
   const [draftId, setDraftId] = useState(draft?.id ?? "");
   const [quickAdd, setQuickAdd] = useState(false);
+  const [lost, setLost] = useState(false);
 
   const usableBoxes = boxes.filter((b) => (!branchId || b.branchId === branchId) && b.currency === currency);
   const sdgBoxes = boxes.filter((b) => (!branchId || b.branchId === branchId) && b.currency === "SDG");
@@ -114,8 +116,9 @@ export function PurchaseInvoiceForm({ companyId, mode, suppliers: initialSupplie
     return lineAmounts(l.qty || "0", l.unitCost || "0", percentToFraction(l.discount) ?? "0", tax ? { rate: tax.rate, inclusive: tax.inclusive } : null);
   };
   const totals = sumLines(lines.map(amountsOf));
-  const effectiveRate = currency === "USD" ? (rate.trim() || usdRate || "") : "1";
-  const extraCents = extras.reduce((a, x) => a + (/^\d+(\.\d{1,2})?$/.test(x.amount.trim()) ? parseUnits(x.amount.trim(), 2) ?? BigInt(0) : BigInt(0)), BigInt(0));
+  const effectiveRate = currency === "USD" ? (typed(rate) || usdRate || "") : "1";
+  // every typed number is read once through typed() (Arabic digits, separators: fix round 1, I-2)
+  const extraCents = extras.reduce((a, x) => a + (/^\d+(\.\d{1,2})?$/.test(typed(x.amount)) ? parseUnits(typed(x.amount), 2) ?? BigInt(0) : BigInt(0)), BigInt(0));
   const shares = allocateByValue(lines.map((l) => toBase(amountsOf(l)?.net ?? BigInt(0), effectiveRate || "0") ?? BigInt(0)), extraCents);
 
   function edited() { setErrors(NO_PURCHASE_ERRORS); }
@@ -126,7 +129,7 @@ export function PurchaseInvoiceForm({ companyId, mode, suppliers: initialSupplie
     edited();
     const unit = item.units.find((u) => u.itemUnitId === item.matchedItemUnitId) ?? item.units.find((u) => Number(u.factor) === 1) ?? item.units[0];
     const same = lines.find((l) => l.itemId === item.id && l.unitId === unit?.unitId && !l.orderLineId);
-    if (same) { patch(same.key, { qty: String(Number(same.qty || "0") + 1) }); return; }
+    if (same) { patch(same.key, { qty: String(Number(typed(same.qty) || "0") + 1) }); return; }
     const key = nextKey();
     setLines((ls) => [...ls, {
       key, itemId: item.id, itemCode: item.code, itemName: item.nameAr, units: item.units.map((u) => ({ unitId: u.unitId, name: u.nameAr, factor: u.factor })),
@@ -151,7 +154,7 @@ export function PurchaseInvoiceForm({ companyId, mode, suppliers: initialSupplie
   // ------------------------------------------------------------------ the payload
   function payments() {
     if (payMode === "credit" || !box) return [];
-    const amount = payMode === "paid" ? centsText(totals.total) : payAmount.trim();
+    const amount = payMode === "paid" ? centsText(totals.total) : typed(payAmount);
     return [{ method: box.kind === "bank" ? "bank" as const : "cash" as const, amount, cashAccountId: box.id, ...(reference.trim() ? { reference: reference.trim() } : {}) }];
   }
   function invoiceBody() {
@@ -160,17 +163,17 @@ export function PurchaseInvoiceForm({ companyId, mode, suppliers: initialSupplie
       warehouseId, supplierId,
       ...(invoiceNo.trim() ? { supplierInvoiceNo: invoiceNo.trim() } : {}),
       ...(invoiceDate ? { invoiceDate } : {}),
-      ...(currency === "USD" && rate.trim() ? { exchangeRate: rate.trim() } : {}),
+      ...(currency === "USD" && typed(rate) ? { exchangeRate: typed(rate) } : {}),
       ...(orderId ? { orderId } : {}),
       ...(notes.trim() ? { notes: notes.trim() } : {}),
       lines: lines.map((l) => ({
-        itemId: l.itemId, unitId: l.unitId, qty: l.qty, unitCost: l.unitCost,
-        ...(l.discount.trim() ? { discountPercent: l.discount.trim() } : {}), ...(l.taxId ? { taxId: l.taxId } : {}),
+        itemId: l.itemId, unitId: l.unitId, qty: typed(l.qty), unitCost: typed(l.unitCost),
+        ...(l.discount.trim() ? { discountPercent: typed(l.discount) } : {}), ...(l.taxId ? { taxId: l.taxId } : {}),
         ...(l.batchNo.trim() ? { batchNo: l.batchNo.trim() } : {}), ...(l.expiryDate ? { expiryDate: l.expiryDate } : {}),
         ...(l.orderLineId ? { orderLineId: l.orderLineId } : {}),
       })),
       extraCosts: extras.filter((x) => x.amount.trim() !== "").map((x) => ({
-        ...(x.description.trim() ? { description: x.description.trim() } : {}), amount: x.amount.trim(), paidBy: x.paidBy, ...(x.paidBy === "cash" && x.cashAccountId ? { cashAccountId: x.cashAccountId } : {}),
+        ...(x.description.trim() ? { description: x.description.trim() } : {}), amount: typed(x.amount), paidBy: x.paidBy, ...(x.paidBy === "cash" && x.cashAccountId ? { cashAccountId: x.cashAccountId } : {}),
       })),
       payments: payments(),
     };
@@ -183,19 +186,23 @@ export function PurchaseInvoiceForm({ companyId, mode, suppliers: initialSupplie
     if (lines.length === 0) out.form = t("field.noLines");
     lines.forEach((l, i) => {
       const problems: string[] = [];
-      if (!(Number(l.qty) > 0)) problems.push(t("field.qty"));
-      if (l.unitCost.trim() === "" || !(Number(l.unitCost) >= 0)) problems.push(t("field.cost"));
+      if (!(Number(typed(l.qty)) > 0)) problems.push(t("field.qty"));
+      if (typed(l.unitCost) === "" || !(Number(typed(l.unitCost)) >= 0)) problems.push(t("field.cost"));
       if (percentToFraction(l.discount) === null) problems.push(t("field.discount"));
       if (l.trackBatches && (!l.batchNo.trim() || !l.expiryDate)) problems.push(t("field.batch"));
       if (problems.length) out.lines[i + 1] = problems.join(" · ");
     });
-    if (payMode === "part" && !(Number(payAmount) > 0)) out.fields.payment = t("field.payAmount");
+    if (payMode === "part" && !(Number(typed(payAmount)) > 0)) out.fields.payment = t("field.payAmount");
+    if (currency === "USD" && badNumber(rate)) out.fields.exchange_rate = t("field.rate");
+    extras.forEach((x) => { if (badNumber(x.amount)) out.fields.extras = t("field.extraAmount"); });
     if (payMode !== "credit" && !box) out.fields.payment = t("noBox", { currency });
     return out.form || Object.keys(out.fields).length || Object.keys(out.lines).length ? out : null;
   }
 
   function failed(res: ActionResult<unknown> | undefined | null, stale = false) {
-    if (!res) return setErrors({ ...NO_PURCHASE_ERRORS, form: te(stale ? "staleVersion" : "network") });
+    // the answer was lost (M-2): the invoice may be recorded already; the same press again is safe (same request id), but say where to look
+    if (!res) { setLost(true); return setErrors({ ...NO_PURCHASE_ERRORS, form: `${te(stale ? "staleVersion" : "network")} ${t("checkList")}` }); }
+    setLost(false);
     if (isRequestConflict(res)) ids.reset();
     const names = new Map(lines.map((l) => [l.itemId, l.itemName]));
     setErrors(purchaseErrorsOf(tp, te, res, { currency, shown: SHOWN, itemName: (id) => names.get(id) }));
@@ -220,6 +227,7 @@ export function PurchaseInvoiceForm({ companyId, mode, suppliers: initialSupplie
       if (res.data.failed) return failed(res.data.failed);
       const p = (res.data.post ?? {}) as { id?: string; number?: string; price_suggestions?: PriceSuggestion[]; replayed?: boolean };
       ids.reset();
+      setLost(false);
       setPosted({ id: String(p.id ?? res.data.draftId), number: String(p.number ?? ""), suggestions: Array.isArray(p.price_suggestions) ? p.price_suggestions : [],
         warnings: res.warnings.map((w) => purchaseWarning(tp, w)), replayed: p.replayed === true });
       router.refresh();
@@ -259,7 +267,7 @@ export function PurchaseInvoiceForm({ companyId, mode, suppliers: initialSupplie
         </Alert>
         {posted.warnings.map((w, i) => <Alert key={i} tone="warning">{w}</Alert>)}
         {can.prices && posted.suggestions.length > 0 ? (
-          <PriceSuggestions companyId={companyId} suggestions={posted.suggestions} canEdit={can.itemsManage}
+          <PriceSuggestions companyId={companyId} suggestions={posted.suggestions} canEdit={can.itemsManage} usdRate={usdRate}
             names={new Map(lines.map((l) => [`${l.itemId}:${l.unitId}`, `${l.itemName} — ${l.units.find((u) => u.unitId === l.unitId)?.name ?? ""}`]))} />
         ) : null}
         <Actions>
@@ -281,7 +289,8 @@ export function PurchaseInvoiceForm({ companyId, mode, suppliers: initialSupplie
     <Form onSubmit={submit} gap="lg">
       <LeaveGuard when={dirty} messages={ui.leave} />
       {errors.form ? (
-        <Alert tone="error" action={<FixLink fix={recordFix(errors.refusal, { supplierId })} refusal={recordFix(errors.refusal, { supplierId }) ? null : errors.refusal} />}>
+        <Alert tone="error" action={errors.refusal ? <FixLink fix={recordFix(errors.refusal, { supplierId })} refusal={recordFix(errors.refusal, { supplierId }) ? null : errors.refusal} />
+          : lost && can.openInvoice ? <Button variant="ghost" href={`/${companyId}/purchases/invoices`}>{t("openList")}</Button> : undefined}>
           <span data-testid="purchase-error">{errors.form}</span>
         </Alert>
       ) : null}
@@ -301,19 +310,9 @@ export function PurchaseInvoiceForm({ companyId, mode, suppliers: initialSupplie
           ) : null}
           {warehouses.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "warehouses" }} />}>{t("noWarehouse")}</Alert> : null}
           {full ? (
-            <>
-              <Row>
-                <TextInput label={t("supplierInvoiceNo")} value={invoiceNo} onChange={(e) => { edited(); setInvoiceNo(e.target.value); }} maxLength={60} dir="ltr"
-                  autoComplete="off" hint={t("supplierInvoiceNoHint")} error={errors.fields.supplier_invoice_no} />
-                <DateInput label={t("invoiceDate")} value={invoiceDate} onChange={(v) => { edited(); setInvoiceDate(v); }} messages={ui.date} max={today}
-                  hint={t("invoiceDateHint")} error={errors.fields.invoice_date} />
-              </Row>
-              {currency === "USD" ? (
-                <TextInput label={t("rate")} value={rate} onChange={(e) => { edited(); setRate(e.target.value); }} inputMode="decimal" dir="ltr" autoComplete="off"
-                  disabled={!can.rateOverride} error={errors.fields.exchange_rate}
-                  hint={can.rateOverride ? (usdRate ? t("rateHint", { rate: usdRate }) : t("rateNone")) : t("rateWho")} />
-              ) : null}
-            </>
+            <InvoiceHeaderFields invoiceNo={invoiceNo} invoiceDate={invoiceDate} rate={rate} currency={currency} today={today} usdRate={usdRate}
+              canRate={can.rateOverride} errors={errors.fields} onChange={(p) => { edited(); if (p.invoiceNo !== undefined) setInvoiceNo(p.invoiceNo);
+                if (p.invoiceDate !== undefined) setInvoiceDate(p.invoiceDate); if (p.rate !== undefined) setRate(p.rate); }} />
           ) : null}
           {order ? <Text variant="meta">{t("fromOrder", { number: order.number })}</Text> : null}
           {/* an open order of the chosen supplier to receive: its lines fill the invoice */}
@@ -361,31 +360,8 @@ export function PurchaseInvoiceForm({ companyId, mode, suppliers: initialSupplie
       </Card>
 
       {full ? (
-        <Card>
-          <Stack>
-            <Heading>{t("extras")}</Heading>
-            <Text variant="meta">{t("extrasIntro")}</Text>
-            {extras.map((x, i) => (
-              <Row key={x.key}>
-                <TextInput label={t("extraDescription")} value={x.description} maxLength={200} onChange={(e) => setExtras((xs) => xs.map((y) => (y.key === x.key ? { ...y, description: e.target.value } : y)))} />
-                <TextInput label={t("extraAmount")} value={x.amount} inputMode="decimal" dir="ltr" onChange={(e) => setExtras((xs) => xs.map((y) => (y.key === x.key ? { ...y, amount: e.target.value } : y)))} />
-                <Select label={t("extraPaidBy")} value={x.paidBy} onChange={(e) => setExtras((xs) => xs.map((y) => (y.key === x.key ? { ...y, paidBy: e.target.value as Extra["paidBy"] } : y)))}
-                  options={[{ value: "cash", label: t("extraCash") }, { value: "supplier", label: t("extraSupplier") }]} />
-                {x.paidBy === "cash" ? (
-                  <Select label={t("box")} value={x.cashAccountId} onChange={(e) => setExtras((xs) => xs.map((y) => (y.key === x.key ? { ...y, cashAccountId: e.target.value } : y)))}
-                    options={[{ value: "", label: t("defaultBox") }, ...sdgBoxes.map((b) => ({ value: b.id, label: b.name }))]} />
-                ) : null}
-                <Button type="button" variant="ghost" icon="trash" onClick={() => setExtras((xs) => xs.filter((y) => y.key !== x.key))}>{t("removeExtra", { n: i + 1 })}</Button>
-              </Row>
-            ))}
-            {extras.length < 20 ? <Button type="button" variant="ghost" icon="plus" onClick={() => setExtras((xs) => [...xs, { key: nextKey(), description: "", amount: "", paidBy: "cash", cashAccountId: "" }])}>{t("addExtra")}</Button> : null}
-            {extraCents > BigInt(0) && lines.length > 0 ? (
-              <List>
-                {lines.map((l, i) => <ListItem key={l.key}>{t("shareOf", { item: l.itemName, amount: money(centsText(shares[i] ?? BigInt(0)), "SDG") })}</ListItem>)}
-              </List>
-            ) : null}
-          </Stack>
-        </Card>
+        <ExtrasCard extras={extras} onChange={(xs) => { edited(); setExtras(xs); }} boxes={sdgBoxes} newKey={nextKey} error={errors.fields.extras}
+          shares={extraCents > BigInt(0) ? lines.map((l, i) => ({ key: l.key, item: l.itemName, amount: centsText(shares[i] ?? BigInt(0)) })) : []} />
       ) : null}
 
       <Card>

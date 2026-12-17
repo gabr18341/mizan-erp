@@ -2,7 +2,7 @@ import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { RouteSkeleton } from "@/components/Loaders";
 import { Button } from "@/components/ui/Button";
-import { Stack } from "@/components/ui/layout";
+import { Actions, Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { ReturnsTable } from "@/features/purchases/components/PurchaseLists";
 import { purchasesService } from "@/features/purchases/service";
@@ -26,7 +26,12 @@ async function Returns({ params }: { params: Promise<{ companyId: string }> }) {
   return (
     <Stack gap="lg">
       <PageHeader title={t("title")} intro={t("intro")}
-        actions={shell.can.purchaseReturn ? <Button icon="percent" href={`/${companyId}/purchases/returns/new`}>{t("newCredit")}</Button> : undefined} />
+        actions={shell.can.purchaseReturn ? (
+          <Actions>
+            <Button icon="swap" href={`/${companyId}/purchases/returns/new?kind=goods`}>{t("newGoods")}</Button>
+            <Button icon="percent" href={`/${companyId}/purchases/returns/new`}>{t("newCredit")}</Button>
+          </Actions>
+        ) : undefined} />
       <ReturnsTable companyId={companyId} rows={rows} />
     </Stack>
   );

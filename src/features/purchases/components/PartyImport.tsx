@@ -19,7 +19,7 @@ import { useRequestId } from "@/lib/hooks/useRequestId";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { ActionResult } from "@/lib/actions/result";
 import { applyPartyImportAction, validatePartyImportAction } from "../actions";
-import { PARTY_COLUMNS, PARTY_MAX_OPENINGS, PARTY_MAX_ROWS, partyRows, partyTemplate } from "../party-import-model";
+import { PARTY_COLUMNS, PARTY_MAX_OPENINGS, PARTY_MAX_ROWS, applyRowErrors, partyRows, partyTemplate } from "../party-import-model";
 import type { PartyKind, PartyProblem, PartyRow } from "../party-import-model";
 
 type RowError = { row: number; field: string; code: string; max?: number };
@@ -101,6 +101,13 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
       const d = res.data as Record<string, unknown>;
       setDone({ count: Number(d[kind] ?? 0), openings: Number(d.openings ?? 0) });
       ids.reset();
+      return;
+    }
+    // a row refused at apply (M-6): marked on its row as at validation, the file must be corrected first
+    const rows = res ? applyRowErrors(res) : [];
+    if (rows.length && validation) {
+      setValidation({ ...validation, valid: false, errors: rows });
+      setError(t("applyRows"));
       return;
     }
     setError(res ? fileRefusal(res) : te(stale ? "staleVersion" : "network"));

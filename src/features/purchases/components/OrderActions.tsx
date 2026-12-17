@@ -61,7 +61,9 @@ export function OrderActions({ companyId, orderId, number, status, supplierName,
       if (!win.go(target)) setFallback(target);
       // the order went to the supplier: a draft is now «sent» (the save is idempotent by its request id)
       if (kind === "send" && status === "draft") {
-        await saveOrderAction({ companyId, id: orderId, status: "sent", requestId: ids.forAttempt(`${orderId}:sent`) }).catch(() => null);
+        const saved = await saveOrderAction({ companyId, id: orderId, status: "sent", requestId: ids.forAttempt(`${orderId}:sent`) }).catch(() => undefined);
+        // the message went; the order still reads «مسودة» when its save failed (M-4): said, with the reason when there is one
+        if (!saved?.ok) setError(`${t("markSentFailed")}${saved ? ` ${purchaseMessage(tp, te, saved) ?? ""}` : ""}`);
         router.refresh();
       }
     } finally {

@@ -24,7 +24,7 @@ import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { Currency } from "@/types/purchases";
 import type { CashBoxRef } from "@/types/sales";
 import { postSupplierPaymentAction, supplierDebtsAction } from "../actions";
-import { apItemCap, apItemKey, autoAllocations, centsText, checkPlan, oldestFirst } from "../purchase-model";
+import { apItemCap, apItemKey, autoAllocations, badNumber, centsText, checkPlan, oldestFirst, typed } from "../purchase-model";
 import type { Allocation, ApItem } from "../purchase-model";
 import { NO_PURCHASE_ERRORS, purchaseErrorsOf } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
@@ -73,7 +73,9 @@ export function SupplierPaymentForm({ companyId, suppliers, boxes, initialSuppli
   const debts = items.supplier === supplierId && Array.isArray(items.list) ? oldestFirst(items.list) : [];
   const picking = mode === "pick" && !invoicesOnly;
   const plan = checkPlan(debts, picking ? picked : [], amount, discount);
-  const withDiscount = !invoicesOnly && discount.trim() !== "" && Number(discount) > 0;
+  // the earned discount as typed, normalised once (I-2): a value that is not a number is refused on its field, never dropped
+  const discountText = typed(discount);
+  const withDiscount = !invoicesOnly && Number(discountText) > 0;
 
   async function load(id: string) {
     const res = await supplierDebtsAction({ companyId, supplierId: id }).catch(() => null);
@@ -109,10 +111,10 @@ export function SupplierPaymentForm({ companyId, suppliers, boxes, initialSuppli
       const byKey = new Map(debts.map((d) => [apItemKey(d), d]));
       return picked.map((p) => {
         const d = byKey.get(p.key)!;
-        return { documentType: d.kind === "invoice" ? "purchase_invoice" : "supplier_credit", documentId: (d.kind === "invoice" ? d.invoice_id : d.credit_id) ?? "", amount: p.amount.trim() };
+        return { documentType: d.kind === "invoice" ? "purchase_invoice" : "supplier_credit", documentId: (d.kind === "invoice" ? d.invoice_id : d.credit_id) ?? "", amount: typed(p.amount) };
       });
     }
-    if (withDiscount) return autoAllocations(debts, amount, discount)?.allocations ?? "bad";
+    if (withDiscount) return autoAllocations(debts, amount, discountText)?.allocations ?? "bad";
     return undefined;
   }
 
@@ -120,15 +122,17 @@ export function SupplierPaymentForm({ companyId, suppliers, boxes, initialSuppli
     e.preventDefault();
     if (busy.current) return;
     edited();
-    if (!(Number(amount) > 0)) return setErrors({ ...NO_PURCHASE_ERRORS, fields: { amount: t("amountRequired") } });
+    if (!(Number(typed(amount)) > 0)) return setErrors({ ...NO_PURCHASE_ERRORS, fields: { amount: t("amountRequired") } });
+    if (badNumber(discount)) return setErrors({ ...NO_PURCHASE_ERRORS, fields: { discount_earned: t("discountInvalid") } });
+    if (invoicesOnly && Number(discountText) > 0) return setErrors({ ...NO_PURCHASE_ERRORS, form: t("discountNotHere") });
     if (picking && (picked.length === 0 || Object.keys(plan.problems).length > 0 || plan.rest === null)) return setErrors({ ...NO_PURCHASE_ERRORS, form: t("fixSplit") });
     if (withDiscount && (picking ? plan.discountUncovered : false)) return setErrors({ ...NO_PURCHASE_ERRORS, form: t("discountUncovered") });
     const allocs = allocations();
     if (allocs === "bad") return setErrors({ ...NO_PURCHASE_ERRORS, form: t("discountOnAccount") });
     if (upload.state === "uploading") return;
     const body = {
-      supplierId, cashAccountId: boxId, amount: amount.trim(), ...(reference.trim() ? { reference: reference.trim() } : {}),
-      ...(withDiscount ? { discountEarned: discount.trim() } : {}), ...(upload.state === "ready" ? { attachmentPath: upload.path } : {}),
+      supplierId, cashAccountId: boxId, amount: typed(amount), ...(reference.trim() ? { reference: reference.trim() } : {}),
+      ...(withDiscount ? { discountEarned: discountText } : {}), ...(upload.state === "ready" ? { attachmentPath: upload.path } : {}),
       ...(allocs !== undefined ? { allocations: allocs } : {}),
     };
     busy.current = true;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  allocateByValue, apItemKey, autoAllocations, centsText, checkPlan, fractionToPercent, lineAmounts, oldestFirst, percentToFraction, returnLineShown,
+  allocateByValue, apItemKey, badNumber, priceInPounds, typed, autoAllocations, centsText, checkPlan, fractionToPercent, lineAmounts, oldestFirst, percentToFraction, returnLineShown,
   statementText, sumLines, toBase, unitCostBase,
 } from "../purchase-model";
 import type { ApItem } from "../purchase-model";
@@ -148,5 +148,35 @@ describe("a supplier payment's plan (decision D of 20270120000006)", () => {
 describe("the statement as a WhatsApp text", () => {
   it("one line each, empty lines dropped", () => {
     expect(statementText({ title: "كشف حساب", lines: ["أ", " "], balance: "الرصيد: 5" })).toBe("كشف حساب\nأ\nالرصيد: 5");
+  });
+});
+
+describe("typed numbers are normalised once (fix round 1, I-2)", () => {
+  it("Arabic-Indic digits, the Arabic separators and grouping become plain ASCII; text stays text", () => {
+    expect(typed("٢٬٦٥٠")).toBe("2650");
+    expect(typed(" ١٢٫٥ ")).toBe("12.5");
+    expect(typed("1,500.25")).toBe("1500.25");
+    expect(typed("")).toBe("");
+    expect(typed("abc")).toBe("abc");
+    expect(badNumber("abc")).toBe(true);
+    expect(badNumber("")).toBe(false);
+    expect(badNumber("٥")).toBe(false);
+  });
+  it("the percent, the line, the plan and the conversion read them", () => {
+    expect(percentToFraction("١٢٫٥")).toBe("0.125");
+    expect(c(lineAmounts("١٠", "٣٬٠٠٠", "0", null)!.total)).toBe("30000.00");
+    expect(c(toBase(BigInt(100), "٢٦٠٠"))).toBe("2600.00");
+    const p = autoAllocations([{ kind: "credit", invoice_id: null, credit_id: "o", number: null, currency: "SDG", doc_date: "2026-01-01", due_date: null, owed: "1000", open: "1000" }], "٩٠٠", "١٠٠")!;
+    expect(p.allocations[0].amount).toBe("1000.00");
+    expect(checkPlan([], [], "1,000", "").rest).toBe("1000.00");
+  });
+});
+
+describe("the quick price edit in pounds (fix round 1, I-3)", () => {
+  it("a USD price at today's rate; an SDG price as it is", () => {
+    expect(priceInPounds("2.5", "USD", "2600")).toBe("6500.00");
+    expect(priceInPounds("٥٬٥٠٠", "SDG", null)).toBe("5500.00");
+    expect(priceInPounds("3", "USD", null)).toBeNull();
+    expect(priceInPounds("x", "SDG", "1")).toBeNull();
   });
 });

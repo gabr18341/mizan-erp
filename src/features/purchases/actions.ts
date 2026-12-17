@@ -7,7 +7,7 @@ import { purchasesService } from "./service";
 import {
   invoiceCancelSchema, invoiceConfirmSchema, invoicePostSchema, invoiceSaveSchema, orderCloseSchema, orderSchema, partyImportApplySchema, partyImportValidateSchema,
   paymentAttachmentSchema, paymentSchema, priceSetSchema, returnSchema, shortagesSchema, supplierDebtsSchema, supplierIdSchema, supplierOpeningSchema,
-  supplierOpeningUndoSchema, supplierSchema, itemFlagsSchema, orderReadSchema,
+  supplierOpeningUndoSchema, supplierSchema, itemFlagsSchema, orderReadSchema, itemBatchesSchema, supplierFindSchema,
 } from "./schemas";
 
 // Order per TRD 08 §2: zod first, then the session, then exactly one service call. Not exported (a "use server" module may only export
@@ -110,4 +110,13 @@ export async function orderLinesAction(input: z.input<typeof orderReadSchema>) {
     const o = await purchasesService.order(d.companyId, d.orderId);
     return o ? ok(o) : fail("NOT_FOUND");
   });
+}
+
+/** The batches of an item with stock in a warehouse (a goods return without an invoice names its batch). */
+export async function itemBatchesAction(input: z.input<typeof itemBatchesSchema>) {
+  return run(itemBatchesSchema, input, async (d) => ok(await purchasesService.itemBatches(d.companyId, d.itemId, d.warehouseId)));
+}
+/** The supplier the quick add may have made already when its answer was lost (M-5). */
+export async function findSupplierAction(input: z.input<typeof supplierFindSchema>) {
+  return run(supplierFindSchema, input, async (d) => ok(await purchasesService.findSupplier(d.companyId, d.name, d.phone)));
 }

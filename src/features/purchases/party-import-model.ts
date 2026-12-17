@@ -88,3 +88,21 @@ export function partyTemplate(kind: PartyKind, lang: "ar" | "en"): string {
   };
   return "\uFEFF" + [head, ...sample[kind]].map((r) => r.map(quote).join(",")).join("\r\n") + "\r\n";
 }
+
+export type PartyRowError = { row: number; field: string; code: string; max?: number };
+
+/**
+ * The row errors an APPLY refused with (M-6): a VALIDATION_FAILED of rows found again at apply (the file changed meanwhile, another import
+ * ran), or a row's own refusal raised with {row} (a duplicate code, a closed period of the opening…). [] = not a row's refusal.
+ */
+export function applyRowErrors(result: { ok: boolean; code?: string; detail?: unknown }): PartyRowError[] {
+  if (result.ok) return [];
+  const d = (result.detail ?? {}) as { row?: unknown; field?: unknown; errors?: unknown };
+  const errs = Array.isArray(d.errors) ? (d.errors as Record<string, unknown>[]) : [];
+  const rows = errs.filter((e) => typeof e.row === "number" && typeof e.field === "string" && typeof e.code === "string")
+    .map((e) => ({ row: e.row as number, field: e.field as string, code: e.code as string, ...(typeof e.max === "number" ? { max: e.max } : {}) }));
+  if (rows.length) return rows;
+  if (typeof d.row !== "number") return [];
+  const first = errs.find((e) => typeof e.field === "string" && typeof e.code === "string");
+  return [{ row: d.row, field: first ? String(first.field) : typeof d.field === "string" ? d.field : "name", code: first ? String(first.code) : String(result.code ?? "invalid").toLowerCase() }];
+}

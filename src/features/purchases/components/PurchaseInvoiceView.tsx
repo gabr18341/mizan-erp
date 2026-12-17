@@ -14,8 +14,8 @@ import { InvoiceDocActions } from "./InvoiceDocActions";
 import { day, money, qty } from "./format";
 
 /** One purchase invoice: its figures in its currency (and pounds), the items with their discount as a percent, the extra costs, the payments. */
-export async function PurchaseInvoiceView({ companyId, inv, boxes, saved, can }: {
-  companyId: string; inv: PurchaseInvoiceDetail; boxes: CashBoxRef[]; saved: boolean;
+export async function PurchaseInvoiceView({ companyId, inv, boxes, saved, can, usdRate }: {
+  companyId: string; inv: PurchaseInvoiceDetail; boxes: CashBoxRef[]; saved: boolean; usdRate: string | null;
   can: { post: boolean; cancel: boolean; prices: boolean; items: boolean; returns: boolean; pay: boolean };
 }) {
   const [t, ts] = await Promise.all([getTranslations("purchases.invoice"), getTranslations("purchases.status")]);
@@ -67,7 +67,7 @@ export async function PurchaseInvoiceView({ companyId, inv, boxes, saved, can }:
           <Heading>{t("payment")}</Heading>
           <DataTable label={t("payment")} rows={inv.payments} rowKey={(p) => String(p.lineNo)} columns={[
             { key: "box", header: t("box"), kind: "name", cell: (p) => box(p.cashAccountId) },
-            { key: "amount", header: t("payAmount", { currency: p0(inv) }), kind: "num", cell: (p) => <bdi dir="ltr">{money(p.amount, p.currency)}</bdi> },
+            { key: "amount", header: t("payAmount", { currency: cur }), kind: "num", cell: (p) => <bdi dir="ltr">{money(p.amount, p.currency)}</bdi> },
             { key: "ref", header: t("reference"), cell: (p) => (p.reference ? <bdi dir="ltr">{p.reference}</bdi> : "") },
           ]} />
         </Stack>
@@ -80,9 +80,8 @@ export async function PurchaseInvoiceView({ companyId, inv, boxes, saved, can }:
         {inv.status === "posted" && can.pay && inv.balanceDue > 0 ? <Button icon="cash" href={`/${companyId}/purchases/payments/new?supplier=${inv.supplierId}`}>{t("pay")}</Button> : null}
       </Actions>
       <InvoiceDocActions companyId={companyId} invoiceId={inv.id} status={inv.status} supplierId={inv.supplierId} canPost={can.post} canCancel={can.cancel}
-        canPrices={can.prices} canItems={can.items} names={inv.lines.map((l) => [`${l.itemId}:${l.unitId}`, `${l.itemName} — ${l.unitName}`])} />
+        canPrices={can.prices} canItems={can.items} names={inv.lines.map((l) => [`${l.itemId}:${l.unitId}`, `${l.itemName} — ${l.unitName}`])} usdRate={usdRate} />
     </Stack>
   );
 }
 
-const p0 = (inv: PurchaseInvoiceDetail) => inv.currency;

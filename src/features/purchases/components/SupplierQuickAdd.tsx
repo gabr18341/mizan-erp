@@ -1,13 +1,13 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { FormDialog } from "@/components/ui/dialogs";
 import { Select, TextInput } from "@/components/ui/inputs";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import type { SupplierRow } from "@/types/purchases";
-import { saveSupplierAction } from "../actions";
+import { findSupplierAction, saveSupplierAction } from "../actions";
 import { NO_PURCHASE_ERRORS, purchaseErrorsOf } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
 
@@ -27,6 +27,7 @@ export function SupplierQuickAdd({ companyId, open, onClose, onAdded }: {
   const [currency, setCurrency] = useState<"SDG" | "USD">("SDG");
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<PurchaseErrors>(NO_PURCHASE_ERRORS);
+  const lost = useRef(false);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -35,10 +36,22 @@ export function SupplierQuickAdd({ companyId, open, onClose, onAdded }: {
     if (phone.trim() !== "" && !/^[+0-9][0-9 ()+-]{3,29}$/.test(phone.trim())) return setErrors({ ...NO_PURCHASE_ERRORS, fields: { phone: t("field.phone") } });
     setPending(true);
     setErrors(NO_PURCHASE_ERRORS);
+    // the last press's answer was lost (M-5; supplier_upsert takes no request id): the supplier it made, if any, is chosen, not made twice
+    if (lost.current) {
+      const found = await findSupplierAction({ companyId, name: name.trim(), phone: phone.trim() || null }).catch(() => null);
+      if (found?.ok && found.data) {
+        lost.current = false;
+        setPending(false);
+        onAdded(found.data);
+        setName(""); setPhone(""); setCurrency("SDG");
+        return;
+      }
+    }
     let stale = false;
     const res = await saveSupplierAction({ companyId, name: name.trim(), phone: phone.trim() || null, currency })
       .catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     setPending(false);
+    lost.current = !res;
     if (res?.ok) {
       onAdded({ id: res.data.id, code: res.data.code, name: name.trim(), phone: phone.trim() || null, address: null, currency, paymentTermsDays: null, notes: null, isActive: true });
       setName(""); setPhone(""); setCurrency("SDG");

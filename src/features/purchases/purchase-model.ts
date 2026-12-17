@@ -2,6 +2,7 @@
 // stores every figure; these functions only PREVIEW what it will compute (the same rounding: half-up, ties away from zero), turn the
 // percent a person types into the fraction the RPC stores, and plan a supplier payment the way the RPC would.
 import { parseUnits, roundDiv, unitsToFixed } from "@/lib/money/decimal-text";
+import { parseAmountInput } from "@/lib/money/parse";
 
 const ZERO = BigInt(0);
 const ONE = BigInt(1);
@@ -9,9 +10,23 @@ const TEN = BigInt(10);
 const HUNDRED = BigInt(100);
 const pow10 = (n: number) => TEN ** BigInt(n);
 
-/** Text of a non-negative decimal with at most `scale` decimals (Arabic digits are normalized by the caller); null otherwise. */
+/**
+ * A number as a person typed it, normalised ONCE (fix round 1, I-2): Arabic-Indic and Persian digits, the Arabic separators and 3-digit
+ * grouping become plain ASCII ("٢٬٦٥٠" -> "2650", "1,500.5" -> "1500.5"), as the sale form does (parseAmountInput). Empty stays "". Text
+ * that is not a number is returned trimmed as it is, so every later check refuses it (never silently dropped).
+ */
+export function typed(text: string | null | undefined): string {
+  const t = (text ?? "").trim();
+  if (t === "") return "";
+  return parseAmountInput(t) ?? t;
+}
+
+/** A typed field that holds something that is not a number (an empty field is not "bad": it is absent). */
+export const badNumber = (text: string | null | undefined): boolean => (text ?? "").trim() !== "" && parseAmountInput((text ?? "").trim()) === null;
+
+/** Text of a non-negative decimal with at most `scale` decimals (typed digits normalised first); null otherwise. */
 function strictUnits(text: string, scale: number): bigint | null {
-  const t = text.trim();
+  const t = typed(text);
   if (!new RegExp(`^\\d+(\\.\\d{1,${scale}})?$`).test(t)) return null;
   return parseUnits(t, scale);
 }
@@ -53,9 +68,9 @@ export type LineAmounts = { gross: bigint; discount: bigint; net: bigint; tax: b
  * then the tax of private.compute_tax on gross - discount (an inclusive tax is taken out of it). null when a figure is not a number.
  */
 export function lineAmounts(qty: string, unitCost: string, fraction: string, tax: LineTax): LineAmounts | null {
-  const q = parseUnits(qty, 6);
-  const c = parseUnits(unitCost, 4);
-  const f = parseUnits(fraction || "0", 6);
+  const q = parseUnits(typed(qty) || "x", 6);
+  const c = parseUnits(typed(unitCost) || "x", 4);
+  const f = parseUnits(typed(fraction) || "0", 6);
   if (q === null || c === null || f === null || q < ZERO || c < ZERO) return null;
   const gross = roundDiv(q * c, pow10(8));
   const discount = roundDiv(gross * f, pow10(6));
@@ -87,7 +102,7 @@ export const centsText = (u: bigint) => unitsToFixed(u, 2);
 
 /** round(amount x rate, 2): a document amount in its currency at a rate (the server's round_money). null when either is not a number. */
 export function toBase(amountCents: bigint, rate: string): bigint | null {
-  const r = parseUnits(rate, 6);
+  const r = parseUnits(typed(rate) || "x", 6);
   if (r === null) return null;
   return roundDiv(amountCents * r, pow10(6));
 }
@@ -122,7 +137,7 @@ export function allocateByValue(values: bigint[], total: bigint): bigint[] {
  * share of the extra costs, over the base quantity; 6 decimals (the engine's unit cost). null without a positive base quantity.
  */
 export function unitCostBase(netCents: bigint, rate: string, extraCents: bigint, baseQty: string): string | null {
-  const base = parseUnits(baseQty, 6);
+  const base = parseUnits(typed(baseQty) || "x", 6);
   const sdg = toBase(netCents, rate);
   if (base === null || base <= ZERO || sdg === null) return null;
   // (cents x 10^4) / (base x 10^-6) = units of 10^-6 per base unit
@@ -142,6 +157,12 @@ export function returnLineShown(l: { qty: number | string; unit_cost: number | s
   // an exclusive tax is on top of the gross; an inclusive one is inside it: either way gross <= naive when nothing was netted
   const netted = amount - tax < naive && amount < naive;
   return { amount: centsText(amount), netted };
+}
+
+/** What an invoice line may still give back, in its own unit: received - returned before (base quantity / factor), 6 decimals, never below 0. */
+export function returnableQty(l: { id: string; qty: number; factor: number }, returnedBase: Record<string, number>): number {
+  const back = (returnedBase[l.id] ?? 0) / (l.factor || 1);
+  return Math.max(0, Number((l.qty - back).toFixed(6)));
 }
 
 // ------------------------------------------------------------------ a supplier payment's plan (decision D of 20270120000006)
@@ -217,6 +238,21 @@ export function checkPlan(items: ApItem[], picked: { key: string; amount: string
   const d = discount.trim() === "" ? ZERO : strictUnits(discount, 2) ?? ZERO;
   const rest = a + d - assigned;
   return { assigned: centsText(assigned), rest: rest < ZERO ? null : centsText(rest), problems, discountUncovered: d > ZERO && assigned < d };
+}
+
+// ------------------------------------------------------------------ a sale price in pounds (the quick price edit, fix round 1 I-3)
+
+/**
+ * What a typed sale price is in pounds at today's rate: a USD-priced item's price x rate, to the cent; an SDG price as it is; null when the
+ * price is not a number or a USD price has no rate. The edit itself is stored in the item's own currency.
+ */
+export function priceInPounds(price: string, currency: "SDG" | "USD", rate: string | null): string | null {
+  const p = parseUnits(typed(price) || "x", 4);
+  if (p === null || p < ZERO) return null;
+  if (currency === "SDG") return centsText(roundDiv(p, BigInt(100)));
+  if (!rate) return null;
+  const r = parseUnits(typed(rate) || "x", 6);
+  return r === null ? null : centsText(roundDiv(p * r, pow10(8)));
 }
 
 // ------------------------------------------------------------------ the supplier's balance as text for WhatsApp (no public link)

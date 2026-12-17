@@ -12,6 +12,7 @@ import { Heading, Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import type { PriceSuggestion } from "@/types/purchases";
 import { setSalePriceAction } from "../actions";
+import { priceInPounds, typed } from "../purchase-model";
 import { purchaseMessage } from "./purchase-errors";
 import { money } from "./format";
 
@@ -20,8 +21,10 @@ import { money } from "./format";
  * quick edit of the price on the default list. Shown only to a holder of inventory.prices.manage (the page hides it otherwise); the edit
  * itself also needs inventory.items.manage (item_upsert), else the item's page is offered.
  */
-export function PriceSuggestions({ companyId, suggestions, names, canEdit }: {
+export function PriceSuggestions({ companyId, suggestions, names, canEdit, usdRate }: {
   companyId: string; suggestions: PriceSuggestion[]; names: Map<string, string>; canEdit: boolean;
+  /** today's USD rate: a USD-priced item's new price is also shown in pounds (I-3) */
+  usdRate: string | null;
 }) {
   const t = useTranslations("purchases.prices");
   const tp = useTranslations("purchases.errors");
@@ -32,7 +35,8 @@ export function PriceSuggestions({ companyId, suggestions, names, canEdit }: {
 
   async function save(s: PriceSuggestion) {
     const k = key(s);
-    const price = (values[k] ?? "").trim();
+    // the price as typed, normalised once (I-2): Arabic digits and separators are a price too
+    const price = typed(values[k]);
     if (!/^\d+(\.\d{1,4})?$/.test(price)) return setState((x) => ({ ...x, [k]: { error: t("invalid") } }));
     setState((x) => ({ ...x, [k]: { pending: true } }));
     let stale = false;
@@ -53,15 +57,22 @@ export function PriceSuggestions({ companyId, suggestions, names, canEdit }: {
             { key: "now", header: t("now"), kind: "num", cell: (s) => <bdi dir="ltr">{money(s.new_cost)}</bdi> },
             { key: "price", header: t("price"), kind: "num", cell: (s) => (s.current_price === null ? t("noPrice") : <bdi dir="ltr">{money(s.current_price, s.price_currency)}</bdi>) },
             { key: "margin", header: t("margin"), kind: "num", cell: (s) => (s.margin_pct === null ? "—" : <bdi dir="ltr">{`${s.margin_pct}%`}</bdi>) },
-            { key: "edit", header: t("newPrice", { currency: "" }), kind: "num", size: "m", hidden: !canEdit, cell: (s) => (
+            { key: "edit", header: t("newPrice"), kind: "num", size: "l", hidden: !canEdit, cell: (s) => {
+              // the price is stored in the item's own currency (I-3); a USD price is also shown in pounds at today's rate
+              const pounds = s.price_currency === "USD" && (values[key(s)] ?? "").trim() ? priceInPounds(values[key(s)] ?? "", "USD", usdRate) : null;
+              return (
               <Stack>
-                <CellInput label={t("newPriceOf", { item: names.get(key(s)) ?? "" })} value={values[key(s)] ?? ""} inputMode="decimal" dir="ltr"
-                  onChange={(e) => setValues((v) => ({ ...v, [key(s)]: e.target.value }))} />
+                <CellInput label={t("newPriceOf", { item: names.get(key(s)) ?? "", currency: s.price_currency })} value={values[key(s)] ?? ""} inputMode="decimal" dir="ltr"
+                  placeholder={s.price_currency} onChange={(e) => setValues((v) => ({ ...v, [key(s)]: e.target.value }))} />
+                <Text variant="meta">{s.price_currency === "USD"
+                  ? (pounds ? t("inPounds", { amount: money(pounds, "SDG") }) : usdRate ? t("inCurrency", { currency: s.price_currency }) : t("noRate"))
+                  : t("inCurrency", { currency: s.price_currency })}</Text>
                 <Button type="button" variant="ghost" pending={state[key(s)]?.pending} onClick={() => void save(s)}>{t("save")}</Button>
                 {state[key(s)]?.done ? <Text variant="meta">{t("saved")}</Text> : null}
                 {state[key(s)]?.error ? <Text variant="meta">{state[key(s)]?.error}</Text> : null}
               </Stack>
-            ) },
+              );
+            } },
             { key: "open", header: t("open"), kind: "actions", hidden: canEdit, cell: (s) => <Button variant="ghost" href={`/${companyId}/inventory/items/${s.item_id}`}>{t("open")}</Button> },
           ]} />
         {!canEdit ? <Alert tone="info">{t("editWho")}</Alert> : null}

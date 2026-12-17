@@ -118,7 +118,11 @@ export const returnSchema = z.object({
   returnDate: date.optional(),
   supplierRef: text(60),
   notes: text(1000),
-  lines: z.array(z.object({ originalLineId: z.uuid(), qty: decimalText(6) })).max(200).optional(),
+  /** with an invoice: its lines; without one (fix round 1): the items, their price and, for a batch item, the batch */
+  lines: z.array(z.union([
+    z.object({ originalLineId: z.uuid(), qty: decimalText(6) }),
+    z.object({ itemId: z.uuid(), unitId: z.uuid(), qty: decimalText(6), unitCost: decimalText(4, true), taxId: z.uuid().optional(), batchId: z.uuid().optional() }),
+  ])).max(200).optional(),
   amount: decimalText(2).optional(),
   taxId: z.uuid().optional(),
 });
@@ -145,3 +149,5 @@ export const paymentAttachmentSchema = z.object({ companyId: z.uuid(), voucherId
 
 export const itemFlagsSchema = z.object({ companyId: z.uuid(), itemIds: z.array(z.uuid()).min(1).max(200) });
 export const orderReadSchema = z.object({ companyId: z.uuid(), orderId: z.uuid() });
+export const itemBatchesSchema = z.object({ companyId: z.uuid(), itemId: z.uuid(), warehouseId: z.uuid() });
+export const supplierFindSchema = z.object({ companyId: z.uuid(), name: z.string().trim().min(1).max(200), phone: z.string().trim().max(30).nullable() });

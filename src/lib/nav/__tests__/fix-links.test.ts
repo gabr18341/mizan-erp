@@ -101,6 +101,16 @@ describe("every fix has its words in both languages", () => {
   });
 });
 
+describe("a fix any one of whose flags is enough (T005 Task 11 fix round 1, M-7)", () => {
+  it("the write-offs list: whoever prepares or approves a write-off; nobody else", () => {
+    expect(canFix({ can: { stockTransfer: true } }, "writeOffs")).toBe(true);
+    expect(canFix({ can: { stockAdjust: true } }, "writeOffs")).toBe(true);
+    expect(canFix({ can: { inventory: true } }, "writeOffs")).toBe(false);
+    // the rule of all flags stays for the others
+    expect(canFix({ can: { stockOpening: true } }, "stockOpening")).toBe(false);
+  });
+});
+
 describe("a closed period is reopened by the owner only (review N3 I-2)", () => {
   it("the accountant (period close) is not sent to a page where he cannot reopen; the owner is", () => {
     expect(canFix({ can: { periods: true } }, "reopen")).toBe(false);

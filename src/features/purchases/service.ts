@@ -62,7 +62,10 @@ export function returnPayload(i: Omit<ReturnInput, "companyId" | "requestId">): 
   if (i.kind === "price_credit") {
     return compact({ ...common, branch_id: i.invoiceId ? undefined : i.branchId, amount: i.amount === undefined ? undefined : Number(i.amount), tax_id: i.taxId });
   }
-  return compact({ ...common, warehouse_id: i.warehouseId, lines: (i.lines ?? []).map((l) => ({ original_line_id: l.originalLineId, qty: Number(l.qty) })) });
+  // a line of the invoice, or (no invoice) an item with its price and, for a batch item, its batch (20270120000005 A)
+  return compact({ ...common, warehouse_id: i.warehouseId, lines: (i.lines ?? []).map((l) => ("originalLineId" in l
+    ? { original_line_id: l.originalLineId, qty: Number(l.qty) }
+    : compact({ item_id: l.itemId, unit_id: l.unitId, qty: Number(l.qty), unit_cost: Number(l.unitCost), tax_id: l.taxId, batch_id: l.batchId }))) });
 }
 
 /** The p_payment of supplier_payment_post (20270120000006 C). */
@@ -92,6 +95,8 @@ export const purchasesService = {
   payment: repo.payment,
   companyZone: repo.companyZone,
   itemFlags: repo.itemFlags,
+  itemBatches: repo.itemBatches,
+  findSupplier: repo.findSupplier,
 
   saveSupplier: (companyId: string, i: Omit<SupplierInput, "companyId">) => asRes<{ id: string; code: string; created: boolean }>(repo.upsertSupplier(companyId, supplierPayload(i))),
   deactivateSupplier: repo.deactivateSupplier,

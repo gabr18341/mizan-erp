@@ -28,6 +28,7 @@ import { NO_PURCHASE_ERRORS, purchaseErrorsOf, recordFix } from "./purchase-erro
 import type { PurchaseErrors } from "./purchase-errors";
 import { lazyRetry } from "@/components/ui/lazy-retry";
 import { useItemSearch } from "./use-item-search";
+import { badNumber, typed } from "../purchase-model";
 
 const SupplierQuickAdd = lazyRetry(() => import("./SupplierQuickAdd").then((m) => m.SupplierQuickAdd));
 
@@ -73,7 +74,7 @@ export function OrderForm({ companyId, suppliers: initialSuppliers, warehouses, 
     edited();
     const unit = item.units.find((u) => u.itemUnitId === item.matchedItemUnitId) ?? item.units.find((u) => Number(u.factor) === 1) ?? item.units[0];
     const same = lines.find((l) => l.itemId === item.id && l.unitId === unit?.unitId);
-    if (same) return patch(same.key, { qty: String(Number(same.qty || "0") + 1) });
+    if (same) return patch(same.key, { qty: String(Number(typed(same.qty) || "0") + 1) });
     setLines((ls) => [...ls, { key: nextKey(), itemId: item.id, itemCode: item.code, itemName: item.nameAr, units: item.units.map((u) => ({ unitId: u.unitId, name: u.nameAr })),
       unitId: unit?.unitId ?? "", qty: "1", unitCost: "" }]);
   }
@@ -84,11 +85,11 @@ export function OrderForm({ companyId, suppliers: initialSuppliers, warehouses, 
     const local: PurchaseErrors = { ...NO_PURCHASE_ERRORS, fields: {}, lines: {} };
     if (!supplierId) local.fields.supplier_id = ti("field.supplier");
     if (lines.length === 0) local.form = ti("field.noLines");
-    lines.forEach((l, i) => { if (!(Number(l.qty) > 0)) local.lines[i + 1] = ti("field.qty"); });
+    lines.forEach((l, i) => { if (!(Number(typed(l.qty)) > 0) || badNumber(l.unitCost)) local.lines[i + 1] = badNumber(l.unitCost) ? ti("field.cost") : ti("field.qty"); });
     if (local.form || Object.keys(local.fields).length || Object.keys(local.lines).length) return setErrors(local);
     const body = {
       ...(order ? { id: order.id } : {}), warehouseId, supplierId, expectedDate: expected || null, notes: notes.trim() || null, status,
-      lines: lines.map((l) => ({ itemId: l.itemId, unitId: l.unitId, qty: l.qty, ...(l.unitCost.trim() ? { unitCost: l.unitCost.trim() } : {}) })),
+      lines: lines.map((l) => ({ itemId: l.itemId, unitId: l.unitId, qty: typed(l.qty), ...(typed(l.unitCost) ? { unitCost: typed(l.unitCost) } : {}) })),
     };
     busy.current = true;
     setPending(status);
