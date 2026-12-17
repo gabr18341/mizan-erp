@@ -642,6 +642,7 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 /* the pay dialog's methods and the drawer's accounts: even, touch-sized */
 .mz-pos-methods { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .mz-pos-methods .mz-pos-chip { flex: 1 1 0; justify-content: center; min-height: 48px; }
+.mz-pos-chip:disabled { opacity: 0.5; cursor: not-allowed; }
 /* the figure the cashier acts on in the pay dialog */
 .mz-pos-preview { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); min-height: 56px;
   padding-block: var(--space-3) 0; border-block-start: 1px solid var(--rule); }

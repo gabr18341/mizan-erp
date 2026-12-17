@@ -108,6 +108,8 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
   /** the sale just made (H3): shown in the total's place until the next item; phone = its customer's, for WhatsApp (H5) */
   const [lastSale, setLastSale] = useState<{ invoice: PosInvoice; phone: string | null } | null>(null);
   const [lastSaleAt, setLastSaleAt] = useState<number | null>(null);
+  /** the last invoice of this till: «أعد طباعة آخر فاتورة» stays in the drawer panel after the last-sale panel goes (review M-c) */
+  const [lastInvoice, setLastInvoice] = useState<PosInvoice | null>(null);
   /** the sale's customer (not the cash customer): its name under the total, its balance and limit for «آجل» */
   const [customer, setCustomerState] = useState<LocalCustomer | null>(null);
   /** what the pay dialog settles against (read from the cart as checkout reads it, when the dialog opens) */
@@ -342,7 +344,11 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
       line = await pos.addByBarcode(code);
     } catch (e) {
       // an item with no price, for a cashier who may not type one (owner decision 1): refused with where the price is set
-      if (e instanceof PosError && e.code === "NO_PRICE") return refuse(errorText(e));
+      if (e instanceof PosError && e.code === "NO_PRICE") {
+        // the item's name in the screen's language (review M-f)
+        const item = e.itemId ? itemsById.get(e.itemId) : undefined;
+        return refuse(t("errors.NO_PRICE", { name: item ? displayName(item, locale) : e.detail ?? "" }));
+      }
       throw e;
     }
     if (line) {
@@ -528,6 +534,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
     }
     const buyer = invoice.customer_id ? await db.customers.get(invoice.customer_id) : undefined;
     setLastSale({ invoice, phone: buyer && !buyer.is_cash_customer ? buyer.phone : null });
+    setLastInvoice(invoice);
     setLastSaleAt(Date.now());
     setUndo(null);
     setLineErrors({});
@@ -590,9 +597,11 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
   // M8: the device's notices that do not stop selling. From a tablet up they are banners above the search; on a phone they fold into
   // «تنبيه (n)» in the bar (a sheet lists them), so the search and the cards stay at the top. A new build is not announced while the till
   // is idle: it reloads by itself then (above).
+  // the reload cannot happen by itself now (offline, or it just reloaded: the loop guard): the notice shows even when idle (review M-g)
+  const updateHeld = status.updateReady && (!status.online || (typeof window !== "undefined" && !mayAutoReload(window.sessionStorage, Date.now(), null)));
   const notices: { key: string; tone: "warn" | "info"; text: string; action?: ReactNode }[] = [
     ...(rateStale ? [{ key: "rate", tone: "warn" as const, text: t("rateStale") }] : []),
-    ...(status.updateReady && !idle ? [{ key: "update", tone: "info" as const, text: t("update.ready"),
+    ...(status.updateReady && (!idle || updateHeld) ? [{ key: "update", tone: "info" as const, text: t("update.ready"),
       action: <Button onClick={() => window.location.reload()}>{t("update.now")}</Button> }] : []),
     ...(status.persisted === false ? [{ key: "storage", tone: "warn" as const, text: t("storageNotPersisted") }] : []),
   ];
@@ -723,7 +732,9 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
       const s = heldSummary(h.cart);
       const c = s.customerId ? await db.customers.get(s.customerId) : undefined;
       const time = heldTime(h.saved_at);
-      const text = [time, t("heldRow.lines", { count: s.lines }), s.total === null ? null : money(s.total), c && !c.is_cash_customer ? c.name : null]
+      // review M-k: a held cart with a line still waiting for its price says so (it cannot be paid as it is)
+      const text = [time, t("heldRow.lines", { count: s.lines }), s.total === null ? null : money(s.total), c && !c.is_cash_customer ? c.name : null,
+        s.unpriced > 0 ? t("heldRow.unpriced") : null]
         .filter(Boolean).join(" · ");
       return { id: h.id, time, text };
     })).then((rows) => { if (live) setHeldRows(rows); });
@@ -837,7 +848,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
         // H3: the sale just made, until the next item: the change to give back is the large figure
         <LastSaleDisplay testId="pos-last-sale"
           label={Number(sold.invoice.change_due) > 0 ? t("lastSale.change") : t("lastSale.done")}
-          figure={Number(sold.invoice.change_due) > 0 ? money(sold.invoice.change_due) : null}
+          figure={Number(sold.invoice.change_due) > 0 ? `${money(sold.invoice.change_due)} ${t("currency")}` : null}
           number={t("lastSale.number", { number: sold.invoice.number })}
           actions={<>
             <Button icon="print" onClick={() => void printInvoice(sold.invoice)}>{t("lastSale.reprint")}</Button>
@@ -880,6 +891,9 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
           <Button icon="plus" disabled={!shift} onClick={() => { setCashKind("in"); setOpen("cash"); }}>{t("actions.cashIn")}</Button>
           <Button icon="minus" disabled={!shift} onClick={() => { setCashKind("out"); setOpen("cash"); }}>{t("actions.cashOut")}</Button>
         </Row>
+        {lastInvoice && !sold ? (
+          <Button variant="ghost" icon="print" onClick={() => void printInvoice(lastInvoice)}>{t("lastSale.reprintLast", { number: lastInvoice.number })}</Button>
+        ) : null}
         <Text variant="meta">{t("drawerCloseHint")}</Text>
       </PosPanel>
     </>

@@ -469,6 +469,11 @@ test.describe("point of sale", () => {
     test.setTimeout(240_000);
     const w = await world(page);
     must(await w.owner.rpc("exchange_rate_set", { p_company_id: w.companyId, p_currency: "USD", p_rate: 2500 }), "exchange_rate_set");
+    // a new company has only the main branch's SDG cash box: a Bankak sale posts to an SDG bank box and a dollar sale to a USD cash box
+    // of the branch (else the server refuses with cash_account_required); both before the till bootstraps
+    const branch = must(await w.owner.from("branches").select("id").eq("company_id", w.companyId).limit(1).single(), "branch") as { id: string };
+    must(await w.owner.rpc("cash_account_upsert", { p_company_id: w.companyId, p_cash_account: { kind: "bank", currency: "SDG", branch_id: branch.id, name: "بنكك" } }), "bank box");
+    must(await w.owner.rpc("cash_account_upsert", { p_company_id: w.companyId, p_cash_account: { kind: "cash", currency: "USD", branch_id: branch.id, name: "خزينة الدولار" } }), "USD box");
     const c = await cashier(page, browser, w);
     await startSelling(c.page, w);
     const p = c.page;
@@ -524,6 +529,13 @@ test.describe("point of sale", () => {
     }, { timeout: 60_000 }).toBe(3);
     const issues = must(await w.owner.from("sync_issues").select("id").eq("company_id", w.companyId), "issues") as unknown[];
     expect(issues).toHaveLength(0);
+    const pays = must(await w.owner.from("document_payments").select("method,reference,change_amount,currency,amount")
+      .eq("company_id", w.companyId).eq("document_type", "sales_invoice"), "payments") as
+      { method: string; reference: string | null; change_amount: number | string; currency: string; amount: number | string }[];
+    expect(pays.filter((x) => x.method === "bank").map((x) => x.reference)).toEqual(["TX778899"]);
+    const usd = pays.filter((x) => x.method === "cash_usd");
+    expect(usd).toHaveLength(1);
+    expect({ currency: usd[0].currency, amount: Number(usd[0].amount), change: Number(usd[0].change_amount) }).toEqual({ currency: "USD", amount: 3, change: 2500 });
     await c.context.close();
   });
 

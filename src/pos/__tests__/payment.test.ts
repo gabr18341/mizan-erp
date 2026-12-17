@@ -172,6 +172,43 @@ describe("owner decision 1 and H2: an item with no price", () => {
   });
 });
 
+describe("owner decision 1 on the other ways in (review M-e, M-m)", () => {
+  const NO_PRICE_W = { ...ITEMS.weighed, units: [{ ...ITEMS.weighed.units[0], prices: [] }] };
+  const items = () => [...Object.values(ITEMS).filter((i) => i.id !== ITEMS.weighed.id), NO_PRICE_W];
+  const override = (perms: boolean) => bootstrap().users.map((u) => (u.member_id === IDS.cashier && perms
+    ? { ...u, permissions: [...u.permissions, "pos.price.override" as const] } : u));
+
+  it("a scale label of an item with no price: refused for a cashier who may not type one", async () => {
+    const { pos } = await client({ items: items() });
+    // 20 | 00123 | 01250 | check: 1.250 kg of the weighed item (scale code 123)
+    await expect(pos.addByBarcode("2000123012506")).rejects.toMatchObject({ code: "NO_PRICE", itemId: ITEMS.weighed.id });
+    expect(pos.lines()).toHaveLength(0);
+  });
+
+  it("a quick button (an item and its unit, as addItem with a unit): refused the same way", async () => {
+    const { pos } = await client({ items: items() });
+    await expect(pos.addItem(NO_PRICE_W.id, NO_PRICE_W.units[0].id)).rejects.toMatchObject({ code: "NO_PRICE" });
+    expect(pos.lines()).toHaveLength(0);
+  });
+
+  it("one more of a line waiting for its price (a cart held by a member who may type it) is refused too", async () => {
+    const NP = { ...ITEMS.b, id: "00000000-0000-4000-8000-000000000161", code: "NP2",
+      units: [{ ...ITEMS.b.units[0], id: "00000000-0000-4000-8000-000000000261", barcodes: ["6299999999986"], prices: [] }] };
+    const db = await freshDb({ items: [...Object.values(ITEMS), NP], users: override(true) });
+    const manager = createPosClient({ db, cashierMemberId: IDS.cashier, now: NOW, print: vi.fn() });
+    await manager.openShift("0");
+    await manager.addItem(NP.id);
+    await manager.hold();
+    // the same device, now a cashier without the right resumes it
+    await db.users.update(IDS.cashier, { permissions: ["pos.use"] });
+    const cashier = createPosClient({ db, cashierMemberId: IDS.cashier, now: NOW, print: vi.fn() });
+    const [h] = await db.held.toArray();
+    await cashier.resume(h.id);
+    await expect(cashier.addItem(NP.id)).rejects.toMatchObject({ code: "NO_PRICE" });
+    expect(cashier.lines()[0].qty).toBe("1");
+  });
+});
+
 describe("discountLimit (M2)", () => {
   it("the branch limit and whether the cashier may go above it alone", async () => {
     const { pos } = await client();

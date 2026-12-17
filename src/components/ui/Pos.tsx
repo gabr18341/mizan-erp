@@ -102,13 +102,15 @@ export function PosPanel({ children }: { children: ReactNode }) {
  * Two to six touch-sized choices in a row (the pay dialog's methods, the drawer's accounts): each a button; `pressed` marks the ones in use
  * (aria-pressed; undefined = a plain action, as «نقداً» which only moves the focus).
  */
-export function PosChoices({ label, options, onChoose }: {
+export function PosChoices({ label, options, onChoose, disabled }: {
   label: string; options: { id: string; label: string; pressed?: boolean }[]; onChoose: (id: string) => void;
+  /** all off for a moment (the pay dialog reads the cart again after a customer was picked) */
+  disabled?: boolean;
 }) {
   return (
     <div className="mz-pos-methods" role="group" aria-label={label}>
       {options.map((o) => (
-        <button key={o.id} type="button" className="mz-pos-chip" aria-pressed={o.pressed} onClick={() => onChoose(o.id)}>{o.label}</button>
+        <button key={o.id} type="button" className="mz-pos-chip" aria-pressed={o.pressed} disabled={disabled} onClick={() => onChoose(o.id)}>{o.label}</button>
       ))}
     </div>
   );

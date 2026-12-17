@@ -156,6 +156,8 @@ export function PayDialog({ open, ctx, customer, db, focusAmount, onPickCustomer
   const [form, setForm] = useState<PayForm>(EMPTY_FORM);
   const [shown, setShown] = useState<{ bank: boolean; usd: boolean }>({ bank: false, usd: false });
   const [picking, setPicking] = useState(false);
+  /** the till reads the cart again after a customer was picked here (its prices may change): nothing is sent meanwhile (review M-a) */
+  const [refreshing, setRefreshing] = useState(false);
   const [refError, setRefError] = useState<string | null>(null);
   const s = useSubmit(errorText);
   const cashRef = useRef<HTMLInputElement>(null);
@@ -183,7 +185,9 @@ export function PayDialog({ open, ctx, customer, db, focusAmount, onPickCustomer
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!ctx || !preview) return;
+    if (refreshing) return;
+    // the cart could not be totalled (a discount above its amount): said, never a silent no-op
+    if (!ctx || !preview) return s.setError(codeError("DISCOUNT_EXCEEDS"));
     if (preview.code === "BANK_REF_REQUIRED") {
       setRefError(t("errors.BANK_REF_REQUIRED"));
       return refRef.current?.focus();
@@ -193,13 +197,15 @@ export function PayDialog({ open, ctx, customer, db, focusAmount, onPickCustomer
     void s.run(() => onPay(payments));
   }
 
-  const pressed = { cash: false, bank: shown.bank || !!form.bank, usd: shown.usd || !!form.usd, credit: form.credit };
+  const pressed0 = { bank: shown.bank || !!form.bank, usd: shown.usd || !!form.usd, credit: form.credit };
+  // «نقداً» is a method like the others (review M-h): in use when cash is typed, or when nothing else is (the exact total in cash)
+  const pressed = { ...pressed0, cash: !!form.cash || (!pressed0.bank && !pressed0.usd && !pressed0.credit) };
   const title = ctx ? t("pay.title", { total: money(ctx.total), currency: t("currency") }) : t("pay.titlePlain");
   return (
     <FormDialog open={open} title={title} onClose={onClose} onSubmit={submit} pending={s.pending} error={s.error}
-      submitLabel={t("pay.submit")} cancelLabel={t("cancel")} wide headerClose={false}>
-      <PosChoices label={t("pay.methods")} onChoose={(m) => choose(m as Method)}
-        options={(["cash", "bank", "usd", "credit"] as const).map((m) => ({ id: m, label: t(`pay.method.${m}`), pressed: m === "cash" ? undefined : pressed[m] }))} />
+      submitLabel={t("pay.submit")} cancelLabel={t("cancel")} wide headerClose={false} submitDisabled={refreshing}>
+      <PosChoices label={t("pay.methods")} onChoose={(m) => choose(m as Method)} disabled={refreshing}
+        options={(["cash", "bank", "usd", "credit"] as const).map((m) => ({ id: m, label: t(`pay.method.${m}`), pressed: pressed[m] }))} />
       <TextInput ref={cashRef} label={t("pay.cash")} inputMode="decimal" dir="ltr" value={form.cash} onChange={(e) => set("cash", e.target.value)}
         hint={t("pay.cashHint")} {...(focusAmount ? { "data-autofocus": "" } : {})} />
       {pressed.bank ? (
@@ -219,7 +225,8 @@ export function PayDialog({ open, ctx, customer, db, focusAmount, onPickCustomer
           <Text>{t("pay.creditPick")}</Text>
           <CustomerSearch db={db} onPick={(c) => {
             if (!c) return;
-            void onPickCustomer(c).then(() => { setPicking(false); set("credit", true); });
+            setRefreshing(true);
+            void onPickCustomer(c).then(() => { setPicking(false); set("credit", true); }).finally(() => setRefreshing(false));
           }} />
         </Stack>
       ) : null}

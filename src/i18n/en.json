@@ -3607,13 +3607,15 @@
       "reprint": "Print again",
       "whatsapp": "WhatsApp",
       "message": "Invoice {number} from {company}\nTotal: {total} SDG\n{url}",
-      "next": "Scan or tap an item to start the next invoice."
+      "next": "Scan or tap an item to start the next invoice.",
+      "reprintLast": "Print the last invoice again ({number})"
     },
     "heldRow": {
       "lines": "{count, plural, one {# item} other {# items}}",
       "resume": "Bring back the invoice of {detail}",
       "resumed": "Brought back the invoice of {time}.",
-      "swapped": "The current invoice is on hold; brought back the invoice of {time}."
+      "swapped": "The current invoice is on hold; brought back the invoice of {time}.",
+      "unpriced": "a price is missing"
     },
     "dashboard": {
       "link": "Back to the company dashboard",

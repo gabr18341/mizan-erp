@@ -74,8 +74,8 @@ export type PosErrorCode =
   | "SHIFT_FOREIGN";
 
 export class PosError extends Error {
-  /** detail: what the refusal is about, for the message (NO_PRICE: the item's name) */
-  constructor(readonly code: PosErrorCode, readonly detail?: string) {
+  /** detail: what the refusal is about, for the message (NO_PRICE: the item's Arabic name); itemId: the item (its name in the screen's language) */
+  constructor(readonly code: PosErrorCode, readonly detail?: string, readonly itemId?: string) {
     super(code);
     this.name = "PosError";
   }
@@ -193,7 +193,7 @@ function headerAmountOf(lines: CartLine[], headerPct: Dec | null): Dec {
  * What a held cart's row says (M3): how many lines, its total as the till would charge it now (null = it cannot be totalled) and its
  * customer. Reads the stored cart only.
  */
-export function heldSummary(raw: unknown): { lines: number; total: Dec | null; customerId: string | null } {
+export function heldSummary(raw: unknown): { lines: number; total: Dec | null; customerId: string | null; unpriced: number } {
   const c = (raw ?? {}) as Partial<Cart>;
   const lines = (c.lines ?? []).map((l) => ({ ...l, discount: lineDiscountOf(l) }));
   let total: Dec | null = null;
@@ -205,7 +205,7 @@ export function heldSummary(raw: unknown): { lines: number; total: Dec | null; c
   } catch {
     total = null;
   }
-  return { lines: lines.length, total, customerId: c.customerId ?? null };
+  return { lines: lines.length, total, customerId: c.customerId ?? null, unpriced: lines.filter((l) => l.needs_price).length };
 }
 
 export type PosClientDeps = {
@@ -334,7 +334,7 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     const price = await unitPrice(item, itemUnitId);
     // no price on the device: only a cashier who may type one gets the line (it asks for the price); anyone else is refused before the
     // line exists, with where the price is set (owner decision 2026-12-17)
-    if (price === null && !(await rights("pos.price.override")).cashier) throw new PosError("NO_PRICE", item.name_ar);
+    if (price === null && !(await rights("pos.price.override")).cashier) throw new PosError("NO_PRICE", item.name_ar, item.id);
     return {
       id: uuidv7(now().getTime()), item_id: item.id, item_unit_id: itemUnitId, name_ar: item.name_ar, qty,
       unit_price: price ?? "0.00", list_price: price, discount: "0.00", discount_pct: null, tax_id: item.tax_id,
@@ -357,6 +357,9 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
 
   async function addUnit(item: LocalItem, itemUnitId: string): Promise<CartLine> {
     const same = mergeTarget(itemUnitId, item.is_weighed);
+    // a line still waiting for its price (a cart held by a member who may type one): one more of it is refused too, for a cashier who may
+    // not type the price (owner decision 1, review M-e)
+    if (same?.needs_price && !(await rights("pos.price.override")).cashier) throw new PosError("NO_PRICE", item.name_ar, item.id);
     if (same) {
       same.qty = new Decimal(same.qty).plus(1).toString();
       return { ...same };

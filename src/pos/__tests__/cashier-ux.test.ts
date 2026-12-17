@@ -25,12 +25,12 @@ describe("held carts (M3): what each row says", () => {
     const before = pos.totals().total;
     await pos.hold();
     const [h] = await db.held.toArray();
-    expect(heldSummary(h.cart)).toEqual({ lines: 2, total: before, customerId: IDS.credit });
+    expect(heldSummary(h.cart)).toEqual({ lines: 2, total: before, customerId: IDS.credit, unpriced: 0 });
     expect(before).toBe("16200.00"); // 18,000 less 10 %
   });
 
   it("an unreadable cart: no lines, no total", () => {
-    expect(heldSummary(null)).toEqual({ lines: 0, total: "0.00", customerId: null });
+    expect(heldSummary(null)).toEqual({ lines: 0, total: "0.00", customerId: null, unpriced: 0 });
   });
 });
 
