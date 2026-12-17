@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
+import { shellLogos } from "@/components/ShellLogos";
 import { DesignGate } from "@/components/DesignGate";
 import { Eyebrow } from "@/components/ui/Eyebrow";
 import { getTranslations } from "next-intl/server";
@@ -32,7 +33,7 @@ export default function PriceListsPreview({ searchParams }: PageProps<"/design/i
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   return (
-    <AppShell data={sampleShell} rate={sampleRate}>
+    <AppShell logos={shellLogos} data={sampleShell} rate={sampleRate}>
       <div className="mz-stack mz-stack--lg">
         <Heading />
         <PriceListsManager companyId={sampleShell.company.id} lists={samplePriceLists} categories={sampleCategories} canManage

@@ -40,6 +40,9 @@ export const ICON_PATHS = {
   alert: "M12 3l10 18H2L12 3zM12 10v4M12 17h.01",
   info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01",
   check: "M5 12l5 5 9-10",
+  checkCircle: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12l3 3 5-6",
+  question: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 0 1 4.9.7c0 1.6-2.4 2.1-2.4 3.6M12 17h.01",
+  octagon: "M8 3h8l5 5v8l-5 5H8l-5-5V8zM12 8v5M12 16h.01",
   plus: "M12 5v14M5 12h14",
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4",
   print: "M7 9V3h10v6M7 17H4v-8h16v8h-3M7 14h10v7H7z",
@@ -55,4 +58,10 @@ export const ICON_PATHS = {
   eyeOff: "M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2",
   scale: "M12 4v15M8 19h8M4 8h16M4 8l-2.5 6h5zM20 8l-2.5 6h5zM12 2.5v.01",
   shield: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z",
+  // the till (feat/pos-manual-entry): the quantity stepper, the undo after a removal, the favourites chip, the cart
+  minus: "M5 12h14",
+  // undo: the arrow turns back toward the start (left in English); flip it in RTL
+  undo: "M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11",
+  star: "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z",
+  cart: "M3 4h2.5l2.2 10.5h10.6L20.5 7H6.4M9.5 20.5a1.25 1.25 0 1 0 0-2.5 1.25 1.25 0 0 0 0 2.5zM17 20.5a1.25 1.25 0 1 0 0-2.5 1.25 1.25 0 0 0 0 2.5z",
 } as const;

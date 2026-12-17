@@ -373,3 +373,30 @@ export function SyncIssuesDialog({ open, db, onClose }: { open: boolean; db: Pos
     </Dialog>
   );
 }
+
+/**
+ * Another unit of an item (a carton instead of a piece): each unit with the price a line would get, one button each (feat/pos-manual-entry).
+ * Reached from a card's unit button (touch, mouse, or Tab from the card); Escape closes it.
+ */
+export function UnitsDialog({ open, name, units, onPick, onClose }: {
+  open: boolean;
+  name: string;
+  units: { id: string; label: string; price: string | null; base: boolean }[];
+  onPick: (itemUnitId: string) => void;
+  onClose: () => void;
+}) {
+  const t = useTranslations("pos");
+  return (
+    <Dialog open={open} onClose={onClose} title={t("units.title", { name })} closeLabel={t("cancel")}>
+      <List>
+        {units.map((u) => (
+          <ListItem key={u.id}>
+            <Button block onClick={() => onPick(u.id)}>
+              {`${u.label}${u.base ? ` (${t("units.base")})` : ""} — ${u.price ?? t("units.noPrice")}`}
+            </Button>
+          </ListItem>
+        ))}
+      </List>
+    </Dialog>
+  );
+}

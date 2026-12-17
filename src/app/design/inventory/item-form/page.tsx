@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
+import { shellLogos } from "@/components/ShellLogos";
 import { DesignGate } from "@/components/DesignGate";
 import { Eyebrow } from "@/components/ui/Eyebrow";
 import { getTranslations } from "next-intl/server";
@@ -35,7 +36,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const detail = which === "usd" ? sampleUsd : which === "sugar" ? sampleSugar : null;
   const costT = await getTranslations("inventoryCost");
   return (
-    <AppShell data={sampleShell} rate={sampleRate}>
+    <AppShell logos={shellLogos} data={sampleShell} rate={sampleRate}>
       <div className="mz-stack mz-stack--lg">
         <Heading title={detail?.nameAr} />
         <ItemForm

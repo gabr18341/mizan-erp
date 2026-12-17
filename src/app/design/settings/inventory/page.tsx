@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
+import { shellLogos } from "@/components/ShellLogos";
 import { DesignGate } from "@/components/DesignGate";
 import { InventorySettings } from "@/features/inventory/components/settings/InventorySettings";
 import type { MatrixCell } from "@/features/inventory/components/settings/InventorySettings";
@@ -39,7 +40,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     : sp.reasonError === "account" ? { editing: sampleReasons[0].id, dialogError: { ok: false as const, code: "VALIDATION_FAILED" as const, detail: { errors: [{ field: "account_id", code: "system_account" }] } } }
     : sp.reasonError === "row" ? { rowError: { ok: false as const, code: "INSUFFICIENT_PERMISSION" as const, detail: {} } } : undefined;
   return (
-    <AppShell data={shell} rate={sampleRate}>
+    <AppShell logos={shellLogos} data={shell} rate={sampleRate}>
       <InventorySettings reasonsPreview={reasonsPreview} data={{
         reasons: sp.reasons === "none" ? null : store ? reasonsWithoutAccounts(sampleReasons) : sampleReasons, reasonAccounts: sampleReasonAccounts, canManageReasons: !store,
         companyId: shell.company.id, isOwner: !store, negativeAllowed: sp.negative !== "off", mine: myInventoryPermissions(shell.can),

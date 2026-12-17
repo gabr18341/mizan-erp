@@ -1,22 +1,29 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
-import { DataTable } from "@/components/ui/DataTable";
 import { Link } from "@/components/ui/Link";
-import { CellInput, TextInput } from "@/components/ui/inputs";
+import { ConfirmDialog } from "@/components/ui/dialogs";
+import { TextInput } from "@/components/ui/inputs";
 import { Row, Stack } from "@/components/ui/layout";
 import { DescriptionList, List, ListItem } from "@/components/ui/List";
-import { ConnectionBar, PosPanel, PosShell, QuickGrid, TotalDisplay } from "@/components/ui/Pos";
+import { ConnectionBar, PosPanel, PosShell, TotalDisplay } from "@/components/ui/Pos";
+import { PosCartHead, PosCartLines, PosMobileBar, PosUndo } from "@/components/ui/PosCart";
+import type { PosLineView, Via } from "@/components/ui/PosCart";
+import type { PosGridHandle } from "@/components/ui/PosCatalog";
 import { LiveStatus } from "@/components/ui/states";
 import { Heading, Text } from "@/components/ui/text";
 import { createPosClient, normalizeDigits, PosError } from "@/pos/client-service";
-import type { CartLine, ReviewFlag } from "@/pos/client-service";
-import { getMeta } from "@/pos/local-repository";
+import type { CartLine, RemovedLine, ReviewFlag } from "@/pos/client-service";
+import Decimal from "decimal.js";
+import { catalogIndex, displayName, filterCards, searchCards } from "@/pos/catalog";
+import type { CatalogCard, CatalogFilter, QuickButtonRow } from "@/pos/catalog";
+import { getMeta, ITEMS_AT } from "@/pos/local-repository";
+import { scanMayTakeFocus } from "./scan-focus";
 import { cachedLogo } from "@/pos/logo-cache";
 import { printHtml } from "@/pos/print/print-frame";
 import { money, qty as fmtQty, receiptFooter } from "@/pos/print/receipt-core";
@@ -24,7 +31,7 @@ import type { ReceiptData, ReceiptLabels } from "@/pos/print/receipt-core";
 import { receipt58 } from "@/pos/print/receipt58";
 import { receipt80 } from "@/pos/print/receipt80";
 import type { Terminal, TerminalStatus } from "@/pos/terminal";
-import type { CashCounter, HeldCart, LocalItem, LocalShift, LocalUser, PosCommon, PosInvoice, PosPayment, ServerPermission } from "@/pos/types";
+import type { CashCounter, Dec, HeldCart, LocalItem, LocalShift, LocalUser, PosCommon, PosInvoice, PosPayment, ServerCategory, ServerPermission, ServerUnit } from "@/pos/types";
 import { markAutoReload, mayAutoReload, AFTER_SALE_MS } from "@/pos/reload-guard";
 import { zReport } from "@/pos/z-report";
 import type { ZReport } from "@/pos/z-report";
@@ -32,22 +39,38 @@ import { useMemberLabel } from "./member-label";
 import { ParkedMovements } from "./PosParked";
 import { connectionState } from "./connection-state";
 import { receiptWidth } from "./receipt-width";
-import { ApproveDiscount, CashDialog, CloseShiftDialog, CustomerDialog, DiscountDialog, OpenShiftDialog, PayDialog, SyncIssuesDialog, ZDialog } from "./PosDialogs";
+import { ApproveDiscount, CashDialog, CloseShiftDialog, CustomerDialog, DiscountDialog, OpenShiftDialog, PayDialog, SyncIssuesDialog, UnitsDialog, ZDialog } from "./PosDialogs";
+import { PosBrowser, unitName } from "./PosBrowser";
+import type { PosCatalogData } from "./PosBrowser";
 
-type Open = null | "pay" | "discount" | "customer" | "cash" | "close" | "held" | "issues" | "handover";
+type Open = null | "pay" | "discount" | "customer" | "cash" | "close" | "held" | "issues" | "handover" | "units" | "clear";
 // the hand-over dialog is opened once a shift: its own chunk, loaded when the cashier asks for it
 const HandOverDialog = dynamic(() => import("./PosHandOver").then((m) => m.HandOverDialog));
 type Pending = { kind: "discount"; lineId: string | null; pct: string } | { kind: "credit"; payments: PosPayment[] };
 const DAY = 86_400_000;
+const SEARCH_MS = 150; // the live filter waits this long after the last key (a scanner's burst never filters per digit)
+const UNDO_MS = 8000; // how long «تراجع» stays after a removal
+const FLASH_MS = 1200;
 const GRACE = 3 * DAY;
+/** input types a key typed into is not text (a redirect to the scan field is right there) */
+const NOT_TEXT = new Set(["button", "checkbox", "radio", "submit", "reset", "range", "color", "file", "image"]);
+/** the focus is in a control that takes typed text: a key typed there stays there */
+function takesText(el: Element | null): boolean {
+  if (!(el instanceof HTMLElement)) return false;
+  if (el.isContentEditable || el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
+  return el.tagName === "INPUT" && !NOT_TEXT.has((el as HTMLInputElement).type);
+}
 
-export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWithHandOver = false }: {
+export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWithHandOver = false, seedCart }: {
   /** O41: the till's cashier is the account signed in on the device; onSignOut signs that account out (false = it failed) */
   terminal: Terminal; status: TerminalStatus; cashierMemberId: string; onSignOut: () => Promise<boolean>;
   /** opened from the lock's «اخرج لتدخل بحساب آخر» (round 1, D1): the hand-over at once */
   startWithHandOver?: boolean;
+  /** the design preview (/design/pos) puts sample lines in the cart once; the real till never passes it */
+  seedCart?: (pos: ReturnType<typeof createPosClient>) => Promise<void>;
 }) {
   const t = useTranslations("pos");
+  const locale = useLocale();
   const db = terminal.db;
   const memberLabel = useMemberLabel();
   const scanRef = useRef<HTMLInputElement>(null);
@@ -60,14 +83,29 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
   const [shift, setShift] = useState<LocalShift | null | undefined>(undefined);
   const [z, setZ] = useState<ZReport | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [results, setResults] = useState<LocalItem[]>([]);
+  const [catalog, setCatalog] = useState<PosCatalogData>({ items: [], categories: null, units: [], stock: [] });
+  const [prices, setPrices] = useState<Record<string, Dec | null>>({});
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<CatalogFilter>({ kind: "all" });
+  const [unitsItem, setUnitsItem] = useState<LocalItem | null>(null);
+  /** the line just added or changed: scrolled into view and marked for a moment */
+  const [flash, setFlash] = useState<string | null>(null);
+  /** the last removal, for «تراجع»; focus = removed from the keyboard (the undo button takes the focus) */
+  const [undo, setUndo] = useState<{ removed: RemovedLine; name: string; focus: boolean } | null>(null);
+  /** a refused quantity / price, under its line */
+  const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
+  const [focusGrid, setFocusGrid] = useState(false);
+  const gridRef = useRef<PosGridHandle>(null);
+  /** the last pointer: after a touch the scan field is not focused again (that would open the phone's keyboard) */
+  const lastPointer = useRef<string>("mouse");
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [held, setHeld] = useState<HeldCart[]>([]);
   const [lastInvoice, setLastInvoice] = useState<PosInvoice | null>(null);
   const [lastSaleAt, setLastSaleAt] = useState<number | null>(null);
   /** the shift was closed as the hand-over's first step: the hand-over comes back once the Z report is closed */
   const [handingOver, setHandingOver] = useState(startWithHandOver);
   const [info, setInfo] = useState<{ users: LocalUser[]; counters: CashCounter[]; terminal?: PosCommon["terminal"]; company?: PosCommon["company"]; branch?: PosCommon["branch"];
-    subscriptionEndsAt?: string | null; rateAt?: string; quick: { id: string; item_id: string; item_unit_id: string | null; label: string | null }[]; customerName: string | null }>({ users: [], counters: [], quick: [], customerName: null });
+    subscriptionEndsAt?: string | null; rateAt?: string; quick: QuickButtonRow[]; customerName: string | null }>({ users: [], counters: [], quick: [], customerName: null });
 
   const labels: ReceiptLabels = useMemo(() => ({
     invoice: t("receipt.invoice"), date: t("receipt.date"), cashier: t("receipt.cashier"), customer: t("receipt.customer"), qty: t("receipt.qty"),
@@ -102,18 +140,65 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
 
   const pos = useMemo(() => createPosClient({ db, cashierMemberId, print: printInvoice }), [db, cashierMemberId, printInvoice]);
 
-  const focusScan = () => setTimeout(() => scanRef.current?.focus(), 30);
+  /**
+   * The scan field takes the focus again (the scanner types there). Not after a touch, which would open the phone's keyboard, unless
+   * force (F1).
+   */
+  const focusScan = (force = false) => {
+    const from = typeof document === "undefined" ? null : document.activeElement;
+    return setTimeout(() => {
+      const now = document.activeElement;
+      if (!scanMayTakeFocus({ force, touch: lastPointer.current === "touch", from, now, scan: scanRef.current, nowTakesText: takesText(now) })) return;
+      scanRef.current?.focus();
+      if (force) scanRef.current?.select();
+    }, 30);
+  };
+  useEffect(() => {
+    const h = (e: PointerEvent) => { lastPointer.current = e.pointerType || "mouse"; };
+    window.addEventListener("pointerdown", h, true);
+    return () => window.removeEventListener("pointerdown", h, true);
+  }, []);
+
+  /**
+   * A typed character with the focus on no text field (a card tapped on a touchscreen till, the page after a dialog closed by touch):
+   * the scan field takes the focus before the key is delivered, so the key, and a barcode scanner's whole code and its Enter, land there.
+   * The text already in the field is selected, so the scan replaces it. Only printable keys: Enter or Space on a focused card still press
+   * the card, the arrows still move between cards, and no soft keyboard opens until a key is actually typed.
+   */
+  const redirect = useRef<(e: KeyboardEvent) => void>(() => {});
+  redirect.current = (e: KeyboardEvent) => {
+    if (e.key.length !== 1 || e.key === " " || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    const field = scanRef.current;
+    if (!field || field.disabled || !shift || open || approval || z || document.querySelector("dialog[open]")) return;
+    const a = document.activeElement;
+    if (a === field || takesText(a)) return;
+    field.focus({ preventScroll: true });
+    field.select();
+  };
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => redirect.current(e);
+    window.addEventListener("keydown", h, true);
+    return () => window.removeEventListener("keydown", h, true);
+  }, []);
 
   // the cached reference data the screen shows (read again whenever a bootstrap or delta changed it)
   const dataVersion = status.dataVersion;
+  // review M1: the items are read again only when they changed (a bootstrap, or a delta that carried items: the ITEMS_AT stamp); a
+  // device without the stamp yet (an older cache) reads them every time, as before
+  const itemsStamp = useRef<{ stamp: unknown; items: LocalItem[] } | null>(null);
   useEffect(() => {
     void (async () => {
-      const [users, term, company, branch, ends, rate, quick, current, counters] = await Promise.all([
+      const [users, term, company, branch, ends, rate, quick, current, counters, stamp, categories, units, stock] = await Promise.all([
         db.users.toArray(), getMeta<PosCommon["terminal"]>(db, "terminal"), getMeta<PosCommon["company"]>(db, "company"),
         getMeta<PosCommon["branch"]>(db, "branch"), getMeta<string | null>(db, "subscriptionEndsAt"), db.rates.get("USD"),
         db.quickButtons.orderBy("position").toArray(), pos.currentShift(), pos.cashCounters(),
+        getMeta<string>(db, ITEMS_AT), getMeta<ServerCategory[] | null>(db, "categories"), getMeta<ServerUnit[]>(db, "units"), db.stock.toArray(),
       ]);
+      const kept = itemsStamp.current;
+      const items = kept && stamp !== undefined && kept.stamp === stamp ? kept.items : await db.items.toArray();
+      itemsStamp.current = { stamp, items };
       setInfo((i) => ({ ...i, users, counters, terminal: term, company, branch, subscriptionEndsAt: ends, rateAt: rate?.effective_at, quick }));
+      setCatalog({ items, categories: categories ?? null, units: units ?? [], stock });
       setShift(current ?? null);
       setHeld(await db.held.toArray());
     })();
@@ -123,6 +208,48 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
     if (shift) focusScan();
   }, [shift]);
 
+  // the design preview's sample cart (once)
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (!seedCart || seeded.current) return;
+    seeded.current = true;
+    void seedCart(pos).then(() => {
+      for (const l of pos.lines()) namesRef.current[l.item_unit_id] = l.name_ar;
+      bump();
+    });
+  }, [seedCart, pos]);
+
+  // what each card costs now, as a new line would get it: the cart's price list (its customer's) and its dollar rate (the rate the cart's
+  // dollar lines use, else the cached one: it changes with the first dollar line, and after a sale, a hold, a resume or emptying the cart)
+  // review M1: after a sync the catalogue is priced again only when what prices it changed (the items, the price list, the rate the
+  // cards use, the rounding step: pricingKey), not on every data bump
+  const customerId = pos.customerId();
+  const cartRate = pos.rate();
+  const [pricingKey, setPricingKey] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void pos.pricingKey().then((k) => { if (live) setPricingKey(k); });
+    return () => { live = false; };
+  }, [pos, customerId, cartRate, dataVersion]);
+  useEffect(() => {
+    if (pricingKey === null) return;
+    let live = true;
+    void pos.catalogPrices(catalog.items).then((p) => { if (live) setPrices(p); });
+    return () => { live = false; };
+  }, [pos, catalog.items, pricingKey]);
+
+  useEffect(() => {
+    if (!flash) return;
+    const timer = setTimeout(() => setFlash(null), FLASH_MS);
+    return () => clearTimeout(timer);
+  }, [flash]);
+
+  useEffect(() => {
+    if (!focusGrid) return;
+    gridRef.current?.focusFirst();
+    setFocusGrid(false);
+  }, [focusGrid, query]);
+
   const lines = pos.lines();
   let totals = null;
   try {
@@ -131,6 +258,24 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
     totals = null;
   }
 
+  const itemsById = useMemo(() => new Map(catalog.items.map((i) => [i.id, i])), [catalog.items]);
+  // the catalogue prepared once per load: sorted by name, search keys computed (a search then only compares strings)
+  const index = useMemo(() => catalogIndex(catalog.items, locale), [catalog.items, locale]);
+  /** a line's name in the screen's language (the receipt keeps the Arabic name), with its unit when it is not the base unit */
+  const lineName = (l: CartLine) => {
+    const item = itemsById.get(l.item_id);
+    const name = item ? displayName(item, locale) : l.name_ar;
+    const iu = item?.units.find((u) => u.id === l.item_unit_id);
+    return iu && iu.unit_id !== item?.base_unit_id ? `${name} (${unitName(catalog.units, iu.unit_id, locale)})` : name;
+  };
+
+  const dropError = (id: string) => setLineErrors((x) => {
+    if (!(id in x)) return x;
+    const n = { ...x };
+    delete n[id];
+    return n;
+  });
+
   const remember = (l: CartLine | null) => {
     if (l) {
       namesRef.current[l.item_unit_id] = l.name_ar;
@@ -138,48 +283,141 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
     }
   };
 
+  /** a line was added (or took one more): it is selected, scrolled into view and marked; the status says what and how many */
+  function added(line: CartLine) {
+    remember(line);
+    setFlash(line.id);
+    dropError(line.id);
+    setMessage(t("cart.added", { name: lineName(line), qty: fmtQty(line.qty) }));
+    bump();
+  }
+
+  /**
+   * The search text comes back after a code that sold nothing (or matched several names), selected: the cards show what it matches, it
+   * can be corrected, and the next scan replaces it. Not when the next scan is already being typed into the field.
+   */
+  function keepSearch(raw: string) {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    const field = scanRef.current;
+    if (field && field.value === "") {
+      field.value = raw;
+      if (document.activeElement === field) field.select();
+    }
+    setQuery(raw);
+  }
+
+  function onSearchInput(value: string) {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(() => setQuery(value), SEARCH_MS);
+  }
+
+  /**
+   * Enter in the scan field (a scanner, or a typed code / name). Added at once only for a barcode or an exact item code; a name (or part of
+   * a code) never adds: the cards show what matches, and ArrowDown moves into them. The field was emptied on Enter already (onScanKey), so a
+   * scanner's next code never runs into this one.
+   */
   async function scan(raw: string) {
     const code = normalizeDigits(raw.trim());
     if (!code) return;
     const line = await pos.addByBarcode(code);
     if (line) {
-      remember(line);
-      setResults([]);
-      setMessage("");
-      if (scanRef.current) scanRef.current.value = "";
-      bump();
+      added(line);
       return;
     }
-    // not a barcode: the item code, then the name
-    const byCode = await db.items.where("code").equalsIgnoreCase(code).first();
-    const found = byCode ? [byCode] : (await db.items.filter((i) => i.is_active && i.name_ar.includes(code)).limit(8).toArray());
-    if (found.length === 1) return pick(found[0]);
-    setResults(found);
-    setMessage(found.length === 0 ? t("notFound", { code }) : "");
+    const exact = await db.items.where("code").equalsIgnoreCase(code).first();
+    const found = searchCards(filterCards(index, { quick: [], filter: { kind: "all" } }), code, index);
+    const byCode = exact && exact.is_active ? exact : found.filter((x) => x.rank === 0).length === 1 ? found[0].card.item : null;
+    if (byCode) {
+      if (!(await pick(byCode))) keepSearch(raw);
+      return;
+    }
+    keepSearch(raw);
+    if (found.length === 0) {
+      setMessage(t("notFound", { code }));
+      return;
+    }
+    setFilter({ kind: "all" });
+    setMessage(t("browser.matches", { count: found.length }));
   }
 
-  async function pick(item: LocalItem, unitId?: string) {
-    const unit = unitId ?? item.units.find((u) => u.unit_id === item.base_unit_id)?.id ?? item.units[0]?.id;
-    const bc = unit ? await db.barcodes.where("item_id").equals(item.id).filter((b) => b.item_unit_id === unit).first() : undefined;
-    const line = bc ? await pos.addByBarcode(bc.barcode) : null;
+  /** One of an item's unit, from a card, a quick button or the unit choice (no barcode needed). true = added. */
+  async function pick(item: LocalItem, unitId?: string): Promise<boolean> {
+    const line = await pos.addItem(item.id, unitId ?? null);
     if (!line) {
-      setMessage(t("noBarcode", { name: item.name_ar }));
-      return;
+      // the item or that unit is no longer sellable on the device (made inactive, or the unit removed, by the last update)
+      setMessage(t("browser.unavailable", { name: displayName(item, locale) }));
+      return false;
     }
-    remember(line);
-    setResults([]);
-    setMessage("");
-    if (scanRef.current) scanRef.current.value = "";
+    added(line);
+    // a weighed item tapped in: its quantity field takes the focus, so the weight is typed at once
+    if (line.is_weighed && !line.weight_from_barcode) {
+      setTimeout(() => document.getElementById(`pos-qty-${line.id}`)?.focus(), 60);
+    }
+    return true;
+  }
+
+  async function onCard(card: CatalogCard, via: "keyboard" | "mouse" | "touch") {
+    await pick(card.item, card.unitId);
+    // a mouse click: back to the scan field. Keyboard: stay on the card. Touch: stay too (no soft keyboard); a scanner's first key moves
+    // the focus to the scan field (redirect)
+    if (via === "mouse") focusScan();
+  }
+
+  function removeLine(l: CartLine, via: Via) {
+    const removed = pos.removeLine(l.id);
+    if (!removed) return;
+    if (selected === l.id) setSelected(null);
+    dropError(l.id);
+    setUndo({ removed, name: lineName(l), focus: via === "keyboard" });
+    setMessage(t("cart.removed", { name: lineName(l) }));
+    bump();
+    if (via === "pointer") focusScan();
+  }
+
+  async function restore() {
+    if (!undo) return;
+    const u = undo;
+    setUndo(null);
+    const r = await pos.restoreLine(u.removed);
+    if (r.ok) {
+      remember(r.line);
+      setFlash(r.line.id);
+      setMessage(t("cart.restored", { name: u.name }));
+    } else {
+      setMessage(t(r.reason === "rate" ? "cart.restoreFailedRate" : "cart.restoreFailed", { name: u.name }));
+    }
     bump();
     focusScan();
+  }
+
+  function step(l: CartLine, delta: 1 | -1, via: Via) {
+    const next = new Decimal(l.qty).plus(delta);
+    // − at one (or below one, a weight): the line goes, with «تراجع»
+    if (next.lte(0)) return removeLine(l, via);
+    commitQty(l, next.toString());
+    setFlash(l.id);
+    if (via === "pointer") focusScan();
   }
 
   // a scan still reading IndexedDB: F12 / F4 pressed right after the scanner's Enter wait for it (the line is there when they act)
   const scanning = useRef<Promise<void>>(Promise.resolve());
   function onScanKey(e: ReactKeyboardEvent<HTMLInputElement>) {
+    // ArrowDown: into the cards (the first one), with the search as typed so far
+    if (e.key === "ArrowDown" && !e.altKey) {
+      e.preventDefault();
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+      setQuery(e.currentTarget.value);
+      setFocusGrid(true);
+      return;
+    }
     if (e.key !== "Enter") return;
     e.preventDefault();
-    scanning.current = scan(e.currentTarget.value).catch(() => {});
+    const raw = e.currentTarget.value;
+    // the field is emptied at once: a scanner's next code starts on an empty field even while this one is still being looked up
+    e.currentTarget.value = "";
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    setQuery("");
+    scanning.current = scan(raw).catch(() => {});
   }
 
   // keyboard: F1 search, F2 customer, F4 discount, F8 hold, F12 pay (PRD 04 §5.2)
@@ -189,11 +427,11 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
     // the browser keeps its keys (help, devtools…) whenever the till does not act on them: in a dialog, before the shift opens (E4-M4)
     if (open || approval || z || !shift) return;
     e.preventDefault();
-    if (e.key === "F1") focusScan();
+    if (e.key === "F1") focusScan(true);
     if (e.key === "F2") setOpen("customer");
     if (e.key === "F4") void scanning.current.then(() => { if (pos.lines().length > 0) setOpen("discount"); });
     if (e.key === "F8") void scanning.current.then(hold);
-    if (e.key === "F12") void scanning.current.then(() => { if (pos.lines().length > 0) setOpen("pay"); });
+    if (e.key === "F12") void scanning.current.then(() => { if (pos.lines().length > 0) openPay(); });
   };
   useEffect(() => {
     const h = (e: KeyboardEvent) => keys.current(e);
@@ -202,8 +440,11 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
   }, []);
 
   async function hold() {
+    await pos.settled(); // a tap still being looked up belongs to this cart
     if (pos.lines().length === 0) return;
     await pos.hold();
+    setUndo(null);
+    setLineErrors({});
     setHeld(await db.held.toArray());
     setInfo((i) => ({ ...i, customerName: null }));
     setMessage(t("held"));
@@ -212,8 +453,9 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
   }
 
   async function resume(id: string) {
-    if (lines.length > 0) await pos.hold();
-    await pos.resume(id);
+    await pos.resume(id, { holdCurrent: true }); // the cart on screen (with any tap still being looked up) is parked first
+    setUndo(null);
+    setLineErrors({});
     for (const l of pos.lines()) namesRef.current[l.item_unit_id] = l.name_ar;
     const cid = pos.customerId();
     const c = cid ? await db.customers.get(cid) : undefined;
@@ -244,6 +486,8 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
     }
     setLastInvoice(invoice);
     setLastSaleAt(Date.now());
+    setUndo(null);
+    setLineErrors({});
     setInfo((i) => ({ ...i, customerName: null }));
     setSelected(null);
     const sold = Number(invoice.change_due) > 0 ? t("soldChange", { number: invoice.number, change: money(invoice.change_due) }) : t("sold", { number: invoice.number });
@@ -279,6 +523,10 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
   const cashier = info.users.find((u) => u.member_id === cashierMemberId);
   // the back office's POS review board, for a cashier who resolves the device's documents there (pos.sync.resolve; the page decides)
   const reviewHref = cashier?.permissions.includes("pos.sync.resolve") && info.company ? `/${info.company.id}/sales/pos-review` : null;
+  // where the items and the quick buttons are set up (review M4): a link for the owner, who holds every right (the device does not carry
+  // the back-office rights inventory.items.manage / terminals.manage of other members); the page checks the right again
+  const setupHrefs = cashier?.role === "owner" && info.company
+    ? { items: `/${info.company.id}/inventory/items`, quick: `/${info.company.id}/settings/terminals` } : { items: null, quick: null };
   // who may approve on this device: another member with the right, pos.use and a POS PIN; those without a POS PIN are named
   const approvalPerm: ServerPermission = approval?.kind === "credit" ? "sales.credit.override" : "sales.discount.approve";
   const holders = info.users.filter((u) => u.member_id !== cashierMemberId && u.permissions.includes("pos.use") && u.permissions.includes(approvalPerm));
@@ -322,51 +570,61 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
           {`${status.stuck.number ? t("stuck.which", { number: status.stuck.number }) : ""}${t(`stuck.${status.stuck.code}`)}`}
         </Banner>
       ) : null}
-      <TextInput ref={scanRef} label={t("scan")} autoComplete="off" onKeyDown={onScanKey} disabled={!shift} enterKeyHint="enter"
-        onBlur={(e) => { if (!e.relatedTarget && shift && !open && !approval && !z) focusScan(); }} />
-      <LiveStatus>{message}</LiveStatus>
-      {results.length > 0 ? (
-        <List variant="results">
-          {results.map((r) => (
-            <ListItem key={r.id}><Button variant="ghost" onClick={() => void pick(r)}>{`${r.code} — ${r.name_ar}`}</Button></ListItem>
-          ))}
-        </List>
-      ) : null}
-      <QuickGrid label={t("quick")} items={info.quick.map((q) => ({ id: q.id, label: q.label ?? "", onPick: () => void db.items.get(q.item_id).then((i) => i && pick(i, q.item_unit_id ?? undefined)) }))} />
-      <DataTable<CartLine>
-        label={t("lines.label")}
-        rows={lines}
-        rowKey={(l) => l.id}
-        columns={[
-          { key: "name", header: t("lines.item"), kind: "name", cell: (l) => l.name_ar },
-          { key: "qty", header: t("lines.qty"), kind: "num", cell: (l) => (
-            <CellInput key={`${l.id}:${l.qty}`} label={t("lines.qtyOf", { name: l.name_ar })} defaultValue={fmtQty(l.qty)} inputMode="decimal" dir="ltr"
-              onFocus={() => setSelected(l.id)}
-              onBlur={(e) => commitQty(l, e.currentTarget.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commitQty(l, e.currentTarget.value); focusScan(); } }} />
-          ) },
-          { key: "price", header: t("lines.price"), kind: "num", cell: (l) => (l.needs_price ? (
-            <CellInput label={t("lines.priceOf", { name: l.name_ar })} inputMode="decimal" dir="ltr" invalid
-              onBlur={(e) => void commitPrice(l, e.currentTarget.value)} />
-          ) : money(l.unit_price)) },
-          { key: "discount", header: t("lines.discount"), kind: "num", cell: (l) => (l.discount_pct ? `${l.discount_pct}%` : "") },
-          { key: "total", header: t("lines.total"), kind: "num", cell: (_l, i) => (totals ? money(totals.rows[i].lineTotal) : "") },
-          { key: "remove", header: t("lines.actions"), kind: "actions", cell: (l) => (
-            <Button variant="ghost" aria-label={t("lines.remove", { name: l.name_ar })} onClick={() => { pos.removeLine(l.id); bump(); focusScan(); }}>{t("lines.removeShort")}</Button>
-          ) },
-        ]}
+      <PosBrowser
+        setup={setupHrefs}
+        search={(
+          <>
+            {/* the scanner types here and presses Enter (scan); typing filters the cards below as you go */}
+            <TextInput ref={scanRef} label={t("scan")} autoComplete="off" onKeyDown={onScanKey} disabled={!shift} enterKeyHint="enter" type="search"
+              onChange={(e) => onSearchInput(e.currentTarget.value)}
+              onBlur={() => {
+                // only when the focus went nowhere (a click on the page's background): never away from a card, a quantity, the undo
+                setTimeout(() => {
+                  const a = document.activeElement;
+                  if ((a === null || a === document.body) && shift && !open && !approval && !z) focusScan();
+                }, 0);
+              }} />
+            <LiveStatus>{message}</LiveStatus>
+          </>
+        )}
+        data={catalog}
+        index={index}
+        quick={info.quick}
+        prices={prices}
+        lines={lines}
+        query={query}
+        filter={filter}
+        onFilter={(f) => { setFilter(f); }}
+        onAdd={(card, via) => void onCard(card, via)}
+        onUnits={(item) => { setUnitsItem(item); setOpen("units"); }}
+        grid={gridRef}
       />
-      {lines.length === 0 ? <Text variant="meta">{t("lines.empty")}</Text> : null}
     </Stack>
   );
 
+  /** a typed or stepped quantity: refused ones (a fraction of a whole unit, zero) are shown under the line and announced */
+  /**
+   * «الدفع» (the button, F12, the phone bar): a weighed line added from a card still waiting for its weight stops it first (review M2),
+   * with the reason and the focus in that line's quantity field; the sale itself refuses it too (WEIGHT_REQUIRED).
+   */
+  function openPay() {
+    const waiting = pos.lines().find((l) => l.needs_weight);
+    if (!waiting) return setOpen("pay");
+    setMessage(t("errors.WEIGHT_REQUIRED"));
+    setSelected(waiting.id);
+    document.getElementById(`pos-qty-${waiting.id}`)?.focus();
+  }
+
   function commitQty(l: CartLine, raw: string) {
     const v = normalizeDigits(raw.trim());
-    if (v === fmtQty(l.qty)) return;
+    // a line waiting for its weight (review M2): any weight typed counts, even the 1 it holds meanwhile; an empty field is no answer yet
+    if (l.needs_weight ? !v : v === fmtQty(l.qty) || v === l.qty) return;
     try {
       pos.setQty(l.id, v);
+      dropError(l.id);
       setMessage("");
     } catch (e) {
+      setLineErrors((x) => ({ ...x, [l.id]: errorText(e) }));
       setMessage(errorText(e));
     }
     bump();
@@ -377,15 +635,66 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
     if (!v) return;
     try {
       await pos.setPrice(l.id, v);
+      dropError(l.id);
       setMessage(reviewNote(pos.reviewFlags()));
     } catch (e) {
+      setLineErrors((x) => ({ ...x, [l.id]: errorText(e) }));
       setMessage(errorText(e));
     }
     bump();
   }
 
+  const lineViews: PosLineView[] = lines.map((l, i) => {
+    const name = lineName(l);
+    return {
+      id: l.id,
+      name,
+      detail: `${l.needs_price ? "—" : money(l.unit_price)} × ${fmtQty(l.qty)}`,
+      total: totals ? money(totals.rows[i].lineTotal) : "",
+      discount: l.discount_pct ? t("lines.discountPct", { pct: fmtQty(l.discount_pct) }) : null,
+      qty: fmtQty(l.qty),
+      decimal: l.fraction.weighedBase || l.fraction.unitAllows !== false,
+      labels: { qty: t("lines.qtyOf", { name }), minus: t("lines.minusOf", { name }), plus: t("lines.plusOf", { name }), remove: t("lines.remove", { name }) },
+      needsPrice: l.needs_price ? { label: t("lines.priceOf", { name }) } : null,
+      needsWeight: l.needs_weight ? { hint: t("lines.weightOf", { name }) } : null,
+      error: lineErrors[l.id] ?? null,
+    };
+  });
+  // the pieces in the cart: a weighed line counts as one
+  const pieces = lines.reduce((a, l) => a.plus(l.is_weighed ? 1 : l.qty), new Decimal(0)).toNumber();
+  // none for an empty cart (no «0 صنف · 0 قطعة»)
+  const countText = lines.length > 0 ? t("cart.count", { lines: lines.length, items: pieces }) : undefined;
+  const byLineId = new Map(lines.map((l) => [l.id, l]));
+
+  /** the phone bar's «الفاتورة»: scrolls to the cart and puts the focus there (no #fragment: no history entry for the back button) */
+  function showCart() {
+    const el = document.getElementById("pos-cart");
+    if (!el) return;
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
+    el.focus({ preventScroll: true });
+  }
+
   const side = (
     <>
+      <PosCartHead title={t("cart.title")} count={countText}
+        action={lines.length > 0 ? <Button variant="ghost" icon="trash" onClick={() => setOpen("clear")}>{t("cart.clear")}</Button> : null} />
+      <PosCartLines
+        label={t("lines.label")}
+        lines={lineViews}
+        selectedId={selected}
+        flashId={flash}
+        empty={t("lines.empty")}
+        onSelect={(id) => setSelected(id)}
+        onStep={(id, delta, via) => { const l = byLineId.get(id); if (l) step(l, delta, via); }}
+        onQty={(id, raw, viaEnter) => { const l = byLineId.get(id); if (l) commitQty(l, raw); if (viaEnter) focusScan(); }}
+        onPrice={(id, raw) => { const l = byLineId.get(id); if (l) void commitPrice(l, raw); }}
+        onRemove={(id, via) => { const l = byLineId.get(id); if (l) removeLine(l, via); }}
+      />
+      {undo ? (
+        <PosUndo key={undo.removed.line.id} text={t("cart.removed", { name: undo.name })} actionLabel={t("cart.undo")} onAction={() => void restore()}
+          focus={undo.focus} ms={UNDO_MS} onExpire={() => setUndo(null)} onFocusGone={() => focusScan()} />
+      ) : null}
       <TotalDisplay label={t("total")} value={totals ? money(totals.total) : "0.00"} testId="pos-total"
         sub={info.customerName ? t("customerIs", { name: info.customerName }) : t("cashCustomer")} />
       {totals ? (
@@ -397,7 +706,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
       ) : null}
       {cartReview ? <Text variant="meta">{cartReview}</Text> : null}
       <PosPanel>
-        <Button variant="primary" block disabled={lines.length === 0 || !shift} onClick={() => setOpen("pay")}>{t("actions.pay")}</Button>
+        <Button variant="primary" block disabled={lines.length === 0 || !shift} onClick={openPay}>{t("actions.pay")}</Button>
         <Row>
           <Button disabled={lines.length === 0} onClick={() => setOpen("discount")}>{t("actions.discount")}</Button>
           <Button disabled={!shift} onClick={() => setOpen("customer")}>{t("actions.customer")}</Button>
@@ -431,7 +740,12 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
 
   return (
     <>
-      <PosShell label={t("title")} bar={bar} main={main} side={side} />
+      <PosShell label={t("title")} bar={bar} main={main} side={side} sideId="pos-cart" sideLabel={t("cart.label")}
+        bottom={(
+          <PosMobileBar totalLabel={t("total")} total={totals ? money(totals.total) : "0.00"} count={countText}
+            cartLabel={t("mobile.cart")} onCart={showCart} payLabel={t("mobile.pay")} payDisabled={lines.length === 0 || !shift}
+            onPay={openPay} />
+        )} />
       <OpenShiftDialog open={shift === null && !z && !handingOver} onHandOver={() => { setHandingOver(true); setOpen("handover"); }} onOpen={async (cash) => {
         try {
           const doc = await pos.openShift(cash);
@@ -486,7 +800,14 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
       ) : null}
       {open === "customer" ? (
         <CustomerDialog open={open === "customer"} db={db} onClose={() => { setOpen(null); focusScan(); }}
-          onPick={async (c) => { await pos.setCustomer(c ? c.id : null); setInfo((i) => ({ ...i, customerName: c && !c.is_cash_customer ? c.name : null })); setOpen(null); bump(); focusScan(); }} />
+          onPick={async (c) => {
+            await pos.setCustomer(c ? c.id : null);
+            setUndo(null); // a removed line's price belonged to the other customer's list
+            setInfo((i) => ({ ...i, customerName: c && !c.is_cash_customer ? c.name : null }));
+            setOpen(null);
+            bump();
+            focusScan();
+          }} />
       ) : null}
       {open === "cash" ? (
         <CashDialog open={open === "cash"} counters={info.counters} onClose={() => { setOpen(null); focusScan(); }} errorText={errorText}
@@ -519,6 +840,33 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
           onClose={() => { setHandingOver(false); setOpen(null); focusScan(); }} />
       ) : null}
       <SyncIssuesDialog open={open === "issues"} db={db} onClose={() => { setOpen(null); focusScan(); }} />
+      {open === "units" && unitsItem ? (
+        <UnitsDialog open name={displayName(unitsItem, locale)}
+          units={unitsItem.units.map((u) => {
+            // a unit whose name is not on the device (review M5): "base unit" for the base, else the unit's id; never the item's code
+            const base = u.unit_id === unitsItem.base_unit_id;
+            const named = unitName(catalog.units, u.unit_id, locale);
+            return { id: u.id, label: named || (base ? t("units.base") : u.unit_id), base: base && !!named,
+              price: prices[u.id] === undefined || prices[u.id] === null ? null : money(prices[u.id]!) };
+          })}
+          onClose={() => { setOpen(null); setUnitsItem(null); focusScan(); }}
+          onPick={async (unitId) => { const item = unitsItem; setOpen(null); setUnitsItem(null); await pick(item, unitId); focusScan(); }} />
+      ) : null}
+      <ConfirmDialog open={open === "clear"} tone="danger" title={t("cart.clearTitle")} confirmLabel={t("cart.clearConfirm")} cancelLabel={t("cancel")}
+        onClose={() => { setOpen(null); focusScan(); }}
+        onConfirm={async () => {
+          await pos.clear();
+          setInfo((i) => ({ ...i, customerName: null }));
+          setSelected(null);
+          setUndo(null);
+          setLineErrors({});
+          setOpen(null);
+          setMessage(t("cart.cleared"));
+          bump();
+          focusScan();
+        }}>
+        <Text>{t("cart.clearBody", { count: countText ?? "" })}</Text>
+      </ConfirmDialog>
     </>
   );
 }

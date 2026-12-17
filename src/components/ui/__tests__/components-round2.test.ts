@@ -41,6 +41,38 @@ describe("Dialog dismissal (N-2, m-8)", () => {
   });
 });
 
+describe("dialog tones (colour and icon say what the dialog is about)", () => {
+  const props = { open: true, title: "حذف الصنف", onClose: () => {}, onConfirm: () => {}, confirmLabel: "احذف", cancelLabel: "إلغاء" };
+  it("a confirmation is a question by default: teal edge and a question icon, not an alert dialog", () => {
+    const out = html(h(ConfirmDialog, props, "x"));
+    expect(out).toContain("mz-dialog--confirm");
+    expect(out).toContain("#mz-i-question");
+    expect(out).toContain("mz-btn--primary");
+  });
+  it("warning: amber with the warning triangle", () => {
+    const out = html(h(ConfirmDialog, { ...props, tone: "warning" }, "x"));
+    expect(out).toContain("mz-dialog--warning");
+    expect(out).toContain("#mz-i-alert");
+  });
+  it("danger: red with the stop sign, a destructive button, and its description read with the title", () => {
+    const out = html(h(ConfirmDialog, { ...props, tone: "danger", description: "لا يمكن التراجع عن الحذف." }, "x"));
+    expect(out).toContain("mz-dialog--danger");
+    expect(out).toContain("#mz-i-octagon");
+    expect(out).toContain("mz-btn--danger");
+    const desc = out.match(/aria-describedby="([^"]+)"/)?.[1];
+    expect(out).toContain(`id="${desc}" class="mz-dialog__desc">لا يمكن التراجع عن الحذف.`);
+  });
+  it("the icon is decorative: the title names the dialog", () => {
+    const out = html(h(ConfirmDialog, { ...props, tone: "success" }, "x"));
+    expect(out).toMatch(/class="mz-dialog__badge"><svg[^>]*aria-hidden="true"/);
+  });
+  it("a plain FormDialog has no tone; a FormDialog can take one", () => {
+    const form = { open: true, title: "ت", onClose: () => {}, onSubmit: () => {}, submitLabel: "احفظ", cancelLabel: "إلغاء" };
+    expect(html(h(FormDialog, form, "x"))).not.toContain("mz-dialog__badge");
+    expect(html(h(FormDialog, { ...form, tone: "danger" }, "x"))).toContain("mz-btn--danger");
+  });
+});
+
 describe("ConfirmDialog danger tone and required reason", () => {
   const props = { open: true, title: "عكس القيد", onClose: () => {}, onConfirm: () => {}, confirmLabel: "اعكس", cancelLabel: "إلغاء" };
   it("danger tone styles the confirm button as danger", () => {

@@ -1,6 +1,7 @@
 import { useTranslations } from "next-intl";
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
+import { shellLogos } from "@/components/ShellLogos";
 import { DesignGate } from "@/components/DesignGate";
 import { Eyebrow } from "@/components/ui/Eyebrow";
 import { ExpenseForm } from "@/features/accounting/components/ExpenseForm";
@@ -25,7 +26,7 @@ export default function ExpensePreview() {
   return (
     <Suspense fallback={null}>
       <DesignGate>
-        <AppShell data={sampleShell} rate={sampleStaleRate}>
+        <AppShell logos={shellLogos} data={sampleShell} rate={sampleStaleRate}>
           <div className="mz-stack mz-stack--lg" style={{ maxWidth: 560 }}>
             <Heading />
             <ExpenseForm companyId={sampleShell.company.id} boxes={sampleCashAccounts.filter((b) => b.kind === "cash")} kinds={merchantExpenseAccounts(sampleAccounts)} />

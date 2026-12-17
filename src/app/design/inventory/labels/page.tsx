@@ -1,6 +1,7 @@
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
+import { shellLogos } from "@/components/ShellLogos";
 import { DesignGate } from "@/components/DesignGate";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
@@ -27,7 +28,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const layout = typeof sp.layout === "string" ? sp.layout : "a4-3x8";
   const t = await getTranslations("inventory.labels");
   return (
-    <AppShell data={sampleShell} rate={sampleRate}>
+    <AppShell logos={shellLogos} data={sampleShell} rate={sampleRate}>
       <Stack gap="lg">
         <PageHeader noPrint eyebrow={t("eyebrow")} title={t("title")} intro={t("intro")} />
         <LabelsPrint companyId={sampleShell.company.id} priceLists={samplePriceLists} branches={sampleShell.branches} defaultBranchId={currentBranchId(sp, sampleShell.branches)} preview={{ entries: sampleLabelEntries, layoutId: layout, failed: sp.failed === "1" ? t("failedNetwork") : undefined, live: sp.live === "1" }} />

@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
+import { shellLogos } from "@/components/ShellLogos";
 import { DesignGate } from "@/components/DesignGate";
 import { Eyebrow } from "@/components/ui/Eyebrow";
 import { getTranslations } from "next-intl/server";
@@ -33,7 +34,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const sp = await searchParams;
   const state = sp.state === "ok" || sp.state === "done" ? sp.state : "bad";
   return (
-    <AppShell data={sampleShell} rate={sampleRate}>
+    <AppShell logos={shellLogos} data={sampleShell} rate={sampleRate}>
       <div className="mz-stack mz-stack--lg">
         <Heading />
         <ItemsImport companyId={sampleShell.company.id} canManage preview={sampleImport(state)} />

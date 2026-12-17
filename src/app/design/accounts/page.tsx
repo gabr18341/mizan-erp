@@ -1,6 +1,7 @@
 import { useTranslations } from "next-intl";
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
+import { shellLogos } from "@/components/ShellLogos";
 import { DesignGate } from "@/components/DesignGate";
 import { Eyebrow } from "@/components/ui/Eyebrow";
 import { ChartOfAccounts } from "@/features/accounting/components/ChartOfAccounts";
@@ -22,7 +23,7 @@ export default function AccountsPreview() {
   return (
     <Suspense fallback={null}>
       <DesignGate>
-        <AppShell data={{ ...sampleShell, role: "accountant" }} rate={sampleRate}>
+        <AppShell logos={shellLogos} data={{ ...sampleShell, role: "accountant" }} rate={sampleRate}>
           <div className="mz-stack mz-stack--lg">
             <Heading />
             <ChartOfAccounts companyId={sampleShell.company.id} accounts={sampleAccounts} canManage initialAdd={{ parentCode: "551" }} />
