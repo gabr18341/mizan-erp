@@ -174,8 +174,13 @@ async function startSelling(page: Page, w: World) {
 }
 
 async function sellOne(page: Page, w: World) {
+  // T005 Task 13b (the flaky O41 round 1, CI): the till ignores F12 while a dialog is up (the open-shift dialog just answered, a Z
+  // report, an approval: PosTill `keys`, E4-M4) and acts on the cart only once the scanned line is in it. So wait for the real signals,
+  // never a sleep: no dialog, then the scanned line in the cart, then F12.
+  await expect(page.getByRole("dialog")).toHaveCount(0, { timeout: 30_000 });
   await page.getByLabel(SCAN).fill(w.barcode);
   await page.getByLabel(SCAN).press("Enter");
+  await expect(page.getByLabel(`كمية ${w.itemName}`, { exact: true })).toBeVisible({ timeout: 15_000 });
   await page.keyboard.press("F12");
   await page.getByLabel("المبلغ المستلم").fill("5000");
   await page.getByRole("button", { name: "أكمل البيع" }).click();
@@ -350,6 +355,8 @@ test.describe("point of sale", () => {
     await c.page.getByRole("button", { name: "ابدأ البيع" }).click();
     await c.page.getByLabel("النقدية الافتتاحية في الدرج").fill("0");
     await c.page.getByRole("button", { name: "افتح الوردية" }).click();
+    // B's shift is open when the till puts the focus back on its scan field (as startSelling waits for A)
+    await expect(c.page.getByLabel(SCAN)).toBeFocused({ timeout: 30_000 });
     await sellOne(c.page, w);
     await expect(c.page.getByText("متصل", { exact: true })).toBeVisible({ timeout: 30_000 });
     const after = must(await w.owner.from("sales_invoices").select("cashier_member_id").eq("company_id", w.companyId).eq("terminal_id", w.terminalId), "invoices") as { cashier_member_id: string }[];
