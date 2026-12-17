@@ -108,6 +108,7 @@ export function OrderForm({ companyId, suppliers: initialSuppliers, warehouses, 
 
   const fix = recordFix(errors.refusal, { supplierId });
   return (
+    <>
     <Form onSubmit={(e: FormEvent<HTMLFormElement>) => { e.preventDefault(); void save("sent"); }} gap="lg">
       <LeaveGuard when={lines.length > 0 && pending === null} messages={ui.leave} />
       {errors.form ? <Alert tone="error" action={<FixLink fix={fix} refusal={fix ? null : errors.refusal} />}><span data-testid="purchase-error">{errors.form}</span></Alert> : null}
@@ -151,10 +152,13 @@ export function OrderForm({ companyId, suppliers: initialSuppliers, warehouses, 
         <Button type="button" pending={pending === "draft"} disabled={pending !== null} onClick={() => void save("draft")}>{t("saveDraft")}</Button>
         {back ? <Button variant="ghost" href={back}>{ti("returnBack")}</Button> : null}
       </Actions>
+    </Form>
+      {/* final fix wave: the quick-add dialog holds a <form> of its own, so it is rendered after this form, never inside it: a nested
+          <form> lost the «أضف واختره» submit (the dialog closed, the supplier was not chosen; e2e purchases.spec) */}
       {canManageSuppliers && quickAdd ? (
         <SupplierQuickAdd companyId={companyId} open={quickAdd} onClose={() => setQuickAdd(false)}
           onAdded={(s) => { setSuppliers((xs) => [...xs, s]); setSupplierId(s.id); setQuickAdd(false); }} />
       ) : null}
-    </Form>
+    </>
   );
 }

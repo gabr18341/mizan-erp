@@ -286,6 +286,7 @@ export function PurchaseInvoiceForm({ companyId, mode, suppliers: initialSupplie
   const dirty = lines.length > 0 && !pending;
 
   return (
+    <>
     <Form onSubmit={submit} gap="lg">
       <LeaveGuard when={dirty} messages={ui.leave} />
       {errors.form ? (
@@ -406,11 +407,14 @@ export function PurchaseInvoiceForm({ companyId, mode, suppliers: initialSupplie
         {back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : null}
       </Actions>
 
+    </Form>
+      {/* final fix wave: the quick-add dialog holds a <form> of its own, so it is rendered after this form, never inside it: a nested
+          <form> lost the «أضف واختره» submit (the dialog closed, the supplier was not chosen; e2e purchases.spec) */}
       {can.manageSuppliers && quickAdd ? (
         <SupplierQuickAdd companyId={companyId} open={quickAdd} onClose={() => setQuickAdd(false)}
           onAdded={(s) => { setSuppliers((xs) => [...xs, s]); setSupplierId(s.id); setQuickAdd(false); }} />
       ) : null}
-    </Form>
+    </>
   );
 }
 
