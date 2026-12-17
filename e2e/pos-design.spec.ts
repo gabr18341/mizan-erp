@@ -148,8 +148,10 @@ test.describe("till design preview", () => {
     const toCart = page.getByRole("button", { name: "الفاتورة", exact: true });
     await expect(toCart).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, 0));
-    await card(page, /سكر كنانة/).click();
-    await expect(page.getByLabel("كمية سكر كنانة 1 كجم", { exact: true })).toHaveValue("1");
+    // a card in view above the bottom bar (pos-compact-cart: the first row is no longer under the search, so the rows sit lower; a card
+    // under the fixed bar would make Playwright scroll the page to reach it, which is not what this checks)
+    await card(page, /جبنة بيضاء/).click();
+    await expect(page.getByLabel("كمية جبنة بيضاء 500 جم", { exact: true })).toHaveValue("1");
     await page.waitForTimeout(600); // a smooth scroll would have moved by now
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
     // «الفاتورة» scrolls to the cart without a history entry
