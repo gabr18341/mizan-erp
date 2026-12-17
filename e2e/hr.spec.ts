@@ -84,8 +84,8 @@ async function openHr(page: Page, card: string) {
   await openMenu(page);
   await page.getByRole("navigation").getByRole("link", { name: "الموارد البشرية", exact: true }).filter({ visible: true }).first().click();
   // the hub's own cards, once the hub is shown (on a phone the closing menu still shows its sublinks for a moment)
-  await expect(page.getByRole("heading", { name: "الموارد البشرية", level: 1 })).toBeVisible({ timeout: 20_000 });
-  await page.getByRole("main").getByRole("navigation", { name: "الموارد البشرية" }).getByRole("link", { name: new RegExp(`^${card}`) }).first().click();
+  await expect(page.getByRole("heading", { name: "الموارد البشرية", exact: true, level: 1 })).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("main").getByRole("navigation", { name: "الموارد البشرية", exact: true }).getByRole("link", { name: new RegExp(`^${card}`) }).first().click();
 }
 
 async function choose(page: Page, label: string, option: RegExp) {
@@ -152,7 +152,7 @@ test.describe("HR", () => {
     // 3. he has no «الرواتب» in the menu, and the address typed by hand says who can (carry 3)
     await openMenu(m);
     await m.getByRole("navigation").getByRole("link", { name: "الموارد البشرية", exact: true }).filter({ visible: true }).first().click();
-    await expect(m.getByRole("heading", { name: "الموارد البشرية", level: 1 })).toBeVisible({ timeout: 20_000 });
+    await expect(m.getByRole("heading", { name: "الموارد البشرية", exact: true, level: 1 })).toBeVisible({ timeout: 20_000 });
     await expect(m.getByRole("link", { name: "الرواتب" })).toHaveCount(0);
     await expect(m.getByRole("link", { name: "الموظفون" })).toHaveCount(0);
     await m.goto(`/${w.companyId}/hr/payroll`);
