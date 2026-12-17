@@ -82,6 +82,12 @@ export function EmployeeForm({ companyId, employee, branches, departments, membe
     setEnding(false);
     if (res?.ok) {
       setDirty(false);
+      // a new employee saved: the form is emptied (final fix wave, e2e hr.spec). Next keeps the visited /hr/employees/new alive but
+      // hidden (cacheComponents / Activity), so «أضف موظفاً» would otherwise open again with the employee just saved filled in
+      if (!e) {
+        setName(""); setPhone(""); setBranchId(branches[0]?.value ?? ""); setDept(""); setDeptName(""); setJob(""); setMemberId("");
+        setPay("cash"); setBank(""); setHired(today); setNotes("");
+      }
       const id = String((res.data as { id?: unknown } | null)?.id ?? e?.id ?? "");
       if (back) { router.push(back); return; }
       router.push(`/${companyId}/hr/employees/${id}?saved=1`);

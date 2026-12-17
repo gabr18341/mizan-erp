@@ -94,14 +94,19 @@ async function choose(page: Page, label: string, option: RegExp) {
 
 /** «أضف موظفاً» through the screen, hired on 1 January of last year (a whole month of service). */
 async function addEmployee(page: Page, name: string, phone: string, member?: RegExp) {
-  await page.getByTestId("employee-add").click();
-  await page.getByTestId("employee-name").fill(name);
-  await page.getByTestId("employee-phone").fill(phone);
-  await page.getByLabel("تاريخ التعيين", { exact: true }).fill(`01/01/${new Date().getFullYear() - 1}`);
-  await page.getByLabel("تاريخ التعيين", { exact: true }).press("Tab");
+  await page.getByTestId("employee-add").filter({ visible: true }).click();
+  // Next keeps visited pages alive but hidden (the last employee's card holds a form with the same test ids): the visible form only.
+  // A new employee's form opens empty, also on a second «أضف موظفاً» (final fix wave: it opened with the last employee filled in)
+  const nameField = page.getByTestId("employee-name").filter({ visible: true });
+  await expect(nameField).toHaveValue("", { timeout: 20_000 });
+  await nameField.fill(name);
+  await page.getByTestId("employee-phone").filter({ visible: true }).fill(phone);
+  const hired = page.getByLabel("تاريخ التعيين", { exact: true }).filter({ visible: true });
+  await hired.fill(`01/01/${new Date().getFullYear() - 1}`);
+  await hired.press("Tab");
   if (member) await choose(page, "مستخدم في النظام", member);
-  await page.getByTestId("employee-save").click();
-  await expect(page.getByText("حُفظت بيانات الموظف.")).toBeVisible({ timeout: 20_000 });
+  await page.getByTestId("employee-save").filter({ visible: true }).click();
+  await expect(page.getByText("حُفظت بيانات الموظف.").filter({ visible: true })).toBeVisible({ timeout: 20_000 });
 }
 
 test.describe("HR", () => {
