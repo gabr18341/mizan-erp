@@ -84,7 +84,7 @@ async function openSection(page: Page, card: string) {
   await page.getByRole("navigation").getByRole("link", { name: "المشتريات", exact: true }).filter({ visible: true }).first().click();
   // the hub's own cards (not the side menu's sublink, which a closing menu can still show for a moment)
   await expect(page.getByRole("heading", { name: "المشتريات", level: 1 })).toBeVisible({ timeout: 20_000 });
-  await page.getByRole("main").getByRole("navigation", { name: "المشتريات" }).getByRole("link", { name: card }).first().click();
+  await page.getByRole("main").getByRole("navigation", { name: "المشتريات" }).getByRole("link", { name: new RegExp(`^${card}`) }).first().click();
 }
 
 async function chooseSupplier(page: Page, name: string) {

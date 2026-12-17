@@ -79,6 +79,13 @@ test.describe("subscriptions (database)", () => {
     await admin.getByLabel("رقم الحساب").fill("1234567");
     await admin.getByRole("button", { name: "احفظ" }).first().click();
     await expect(admin.getByText("1234567")).toBeVisible({ timeout: 20_000 });
+    // the platform WhatsApp number (production-deploy E3): without it the owner is offered no «أبلغ ميزان» button (fix round 1, m2);
+    // final fix wave: the spec never set it, so the button it checks below was never there
+    const settings = admin.locator("form").filter({ has: admin.getByLabel(/رقم واتساب المنصة/) });
+    await settings.getByLabel(/رقم واتساب المنصة/).fill("0912345678");
+    await settings.getByRole("button", { name: "احفظ" }).click();
+    await admin.reload();
+    await expect(admin.getByLabel(/رقم واتساب المنصة/)).toHaveValue(/912345678$/, { timeout: 20_000 });
     const plan = await adminDb.rpc("admin_plan_upsert", { p_plan: { code: "dukkan", price_monthly: 12, extra_branch_monthly: 5 } });
     expect(plan.error).toBeNull();
 
@@ -112,7 +119,7 @@ test.describe("subscriptions (database)", () => {
     await expect(owner.getByTestId("receipt-status")).toHaveText("رُفعت الصورة", { timeout: 20_000 });
     await owner.getByRole("button", { name: "أرسل طلب الاشتراك" }).click();
     await expect(owner.getByTestId("pending-request")).toContainText("قيد المراجعة", { timeout: 20_000 });
-    await expect(owner.getByRole("link", { name: "أبلغ ميزان عبر واتساب" })).toHaveAttribute("href", /^https:\/\/wa\.me\//);
+    await expect(owner.getByRole("link", { name: "أبلغ ميزان عبر واتساب" })).toHaveAttribute("href", /^https:\/\/wa\.me\/249912345678\?/);
     const number = (await sql<{ number: string }>("select number from public.subscription_requests where company_id = $1", [companyId]))[0].number;
 
     // ------------------------------------------------------------ the platform approves it in /admin
