@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { needsChallenge, normalizeCode, staleFactors, twoStepHref, twoStepMode } from "../two-step";
+import { leaveTwoStep, needsChallenge, normalizeCode, staleFactors, twoStepHref, twoStepMode } from "../two-step";
 
 // T005 Task 13b: the proxy's gate and the /two-step page's choice (pure).
 const page = { method: "GET", pathname: "/c1/sales/new", isPublic: false };
@@ -57,5 +57,21 @@ describe("normalizeCode", () => {
     expect(normalizeCode("12345")).toBeNull();
     expect(normalizeCode("1234567")).toBeNull();
     expect(normalizeCode("12a456")).toBeNull();
+  });
+});
+
+describe("leaveTwoStep (after the code)", () => {
+  // final fix wave: a full document load, never the client router (its cache keeps the proxy's redirect of `next` to /two-step)
+  it("replaces /two-step with `next` through location.replace", () => {
+    const calls: string[] = [];
+    leaveTwoStep("/admin", { replace: (u) => calls.push(u) });
+    leaveTwoStep("/c1?x=1", { replace: (u) => calls.push(u) });
+    expect(calls).toEqual(["/admin", "/c1?x=1"]);
+  });
+  it("anything but a same-origin path goes to /", () => {
+    const calls: string[] = [];
+    leaveTwoStep("//evil.example", { replace: (u) => calls.push(u) });
+    leaveTwoStep("https://evil.example/", { replace: (u) => calls.push(u) });
+    expect(calls).toEqual(["/", "/"]);
   });
 });

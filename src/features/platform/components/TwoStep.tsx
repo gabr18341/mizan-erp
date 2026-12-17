@@ -12,6 +12,7 @@ import { Stack } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
 import { TotpKey } from "@/components/ui/TotpKey";
 import type { ActionResult } from "@/lib/actions/result";
+import { leaveTwoStep } from "@/lib/actions/two-step";
 import { twoStepAuth } from "@/lib/auth/two-step-auth";
 import type { TwoStepEnrollment, TwoStepStatus } from "@/lib/auth/two-step-auth";
 import { useActionMutation } from "@/lib/hooks/useActionMutation";
@@ -133,7 +134,11 @@ export function TwoStepGate({ next, admin }: { next: string; admin: boolean }) {
   const router = useRouter();
   const status = useStatus();
   const logout = useActionMutation(logoutAction);
-  const done = () => { router.replace(next); router.refresh(); };
+  // A full document load, not router.replace (final fix wave, CI on f8be6e9): when the proxy sent this aal1 session here from a client
+  // navigation to `next`, the router cached `next` as a redirect to /two-step (Next 16 segment cache keeps the redirected route tree);
+  // router.replace(next) then reused it, the aal2 page redirected back to `next`, and the user stayed on /two-step. A new document
+  // carries the aal2 cookies and starts with an empty router cache.
+  const done = () => leaveTwoStep(next, window.location);
 
   return (
     <Stack>

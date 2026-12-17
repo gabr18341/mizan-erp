@@ -57,15 +57,18 @@ test.describe("subscriptions (database)", () => {
     const adminEmail = testEmail("sub-admin");
     const admin = await signUp(browser, adminEmail);
     await sql("insert into public.platform_admins (user_id) select id from auth.users where email = $1", [adminEmail]);
-    const adminDb = createClient(SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "", { auth: { persistSession: false } });
-    const signed = await adminDb.auth.signInWithPassword({ email: adminEmail, password: PASSWORD });
-    if (signed.error) throw new Error(`admin sign-in: ${signed.error.message}`);
     // T005 Task 13b: a platform admin works only after the second step: /admin sends him to the setup of an authenticator first;
     // the API client then answers a code of the same authenticator (aal2) before it may call admin_plan_upsert
     await admin.goto("/admin");
     await expect(admin).toHaveURL(/\/two-step\?next=%2Fadmin$/, { timeout: 20_000 });
     const totpSecret = await enrollOnPage(admin);
     await expect(admin).toHaveURL(/\/admin$/, { timeout: 20_000 });
+    // signed in only now (final fix wave): every successful TOTP verify makes GoTrue revoke the account's sessions below aal2
+    // (auth internal/api/mfa.go, InvalidateSessionsWithAALLessThan), so a password session opened before the setup was gone
+    // ("listFactors: Auth session missing!")
+    const adminDb = createClient(SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "", { auth: { persistSession: false } });
+    const signed = await adminDb.auth.signInWithPassword({ email: adminEmail, password: PASSWORD });
+    if (signed.error) throw new Error(`admin sign-in: ${signed.error.message}`);
     await verifyClient(adminDb, totpSecret);
     // through /admin's own screen: the plan's add-on price and the payment method (account numbers are typed by the owner, never seeded)
     await admin.goto("/admin");

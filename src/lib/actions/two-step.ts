@@ -26,6 +26,15 @@ export function twoStepHref(next: string): string {
   return next && next !== "/" && next !== TWO_STEP_PATH ? `${TWO_STEP_PATH}?next=${encodeURIComponent(next)}` : TWO_STEP_PATH;
 }
 
+/**
+ * After the second step: on to `next` (a safeNext same-origin path) with a full document load that replaces /two-step in the history.
+ * Not the client router: a page the proxy redirected here during a client navigation is cached by the router as «a redirect to
+ * /two-step», so router.replace(next) would come straight back (final fix wave; e2e/two-step.spec.ts).
+ */
+export function leaveTwoStep(next: string, location: { replace(url: string): void }): void {
+  location.replace(next.startsWith("/") && !next.startsWith("//") ? next : "/");
+}
+
 export type Factor = { id: string; factor_type: string; status: string };
 
 /** What the /two-step page shows: the code of the verified authenticator, or the setup of a new one. */
