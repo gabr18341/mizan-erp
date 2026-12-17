@@ -4,7 +4,7 @@ import type { OtpType } from "@/lib/actions/auth-confirm";
 import type { ActionResult } from "@/lib/actions/result";
 import type { AdminMemberMatch, ShellData, TerminalRow } from "@/types/platform";
 import { ok } from "@/lib/actions/result";
-import { subscriptionState } from "@/features/billing/price-model";
+import { renewalBanner, subscriptionState } from "@/features/billing/price-model";
 import { platformRepo } from "./repository";
 import type { PlatformRepo } from "./repository";
 import type {
@@ -67,7 +67,8 @@ export function makePlatformService(repo: PlatformRepo) {
       const subscription = subscriptionState({
         status: data.company.status, trialEndsAt: data.company.trialEndsAt, subscriptionEndsAt: data.company.subscriptionEndsAt ?? null,
       });
-      return { ...data, trialDaysLeft, subscription };
+      const banner = renewalBanner(subscription);
+      return { ...data, trialDaysLeft, renewal: banner ? { ...banner, days: Math.max(0, subscription.daysLeft) } : null };
     },
     /** The document behind a public share link (TRD 08 §4): pass-through, the token alone decides (no session is used). */
     publicDocument: (token: string) => repo.publicDocumentView(token),

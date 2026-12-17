@@ -1,5 +1,3 @@
-import type { Subscription } from "@/features/billing/price-model";
-
 // View models returned by platformService reads and consumed by pages and components.
 export type CompanyStatus = "trial" | "active" | "past_due" | "read_only" | "suspended";
 export type MemberStatus = "invited" | "active" | "suspended";
@@ -86,8 +84,11 @@ export type ShellData = {
   trialDaysLeft: number | null;
   userId: string;
   company: CompanySummary & { trialEndsAt: string; subscriptionEndsAt?: string | null };
-  /** T005 Task 10b: where the subscription stands (trial / active / grace / read_only / suspended) for the renewal banner; UX only. */
-  subscription?: Subscription;
+  /**
+   * T005 Task 10b: the renewal banner, decided on the server (src/features/billing/price-model renewalBanner, so the shell ships no billing
+   * code): within 7 days of the end, in the grace, read-only or suspended; null otherwise. `days` = days left (to the end, or of the grace).
+   */
+  renewal?: { key: "trialEnding" | "ending" | "grace" | "readOnly" | "suspended"; tone: "warn" | "error"; days: number } | null;
   companies: CompanySummary[];
   role: string;
   allBranches: boolean;

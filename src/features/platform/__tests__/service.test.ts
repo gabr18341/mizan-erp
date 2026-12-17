@@ -86,6 +86,23 @@ describe("platformService", () => {
       }
     };
 
+    it("T005 10b: the renewal banner is decided here (7 days before the end, the grace, read-only), none earlier", async () => {
+      const renewal = async (status: string, ends: string, now: string) => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date(now));
+        try {
+          const repo = { shellData: vi.fn(async () => shell(status, ends)) } as unknown as PlatformRepo;
+          return (await makePlatformService(repo).shellData(C))?.renewal;
+        } finally {
+          vi.useRealTimers();
+        }
+      };
+      expect(await renewal("trial", "2026-12-20T00:00:00Z", "2026-12-09T00:00:00Z")).toBeNull();
+      expect(await renewal("trial", "2026-12-12T00:00:00Z", "2026-12-09T00:00:00Z")).toEqual({ key: "trialEnding", tone: "warn", days: 3 });
+      expect(await renewal("trial", "2026-12-08T00:00:00Z", "2026-12-09T00:00:00Z")).toEqual({ key: "grace", tone: "warn", days: 2 });
+      expect(await renewal("trial", "2026-12-01T00:00:00Z", "2026-12-09T00:00:00Z")).toEqual({ key: "readOnly", tone: "error", days: 0 });
+    });
+
     it("rounds partial days up and reaches 0 at the end", async () => {
       expect(await run("trial", "2026-12-10T00:00:00Z", "2026-12-09T12:00:00Z")).toBe(1);
       expect(await run("trial", "2026-12-10T00:00:00Z", "2026-12-10T00:00:00Z")).toBe(0);
