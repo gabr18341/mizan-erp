@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { pickOption, selectField } from "./search-select";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 
 // The customers screen and the links that lead to it (nav round N1), against a real database (CI: local stack). NOT RUN in the
@@ -88,7 +89,7 @@ test.describe("customers (nav round N1)", () => {
     const w = await world(page);
     const c = must(await w.owner.rpc("customer_upsert", { p_company_id: w.companyId, p_customer: { name: "عمر بلا هاتف", currency: "SDG" } }), "customer") as { id: string };
     await page.goto(`/${w.companyId}/sales/new`);
-    await page.getByRole("combobox", { name: "العميل" }).selectOption(c.id);
+    await pickOption(selectField(page, "العميل"), "عمر بلا هاتف");
     const picker = page.getByRole("combobox", { name: "أضف صنفاً (الاسم أو الكود أو الباركود)" });
     await expect(picker).toBeEnabled();
     await picker.fill(w.itemCode);
@@ -122,6 +123,8 @@ test.describe("customers (nav round N1)", () => {
     await dialog.getByRole("button", { name: "احفظ العميل" }).click();
     await expect(page.getByText("أُضيف العميل «خالد الطيب» واختير لهذه الفاتورة.")).toBeVisible({ timeout: 20_000 });
     const created = must(await w.owner.from("customers").select("id").eq("company_id", w.companyId).eq("name", "خالد الطيب").single(), "new customer") as { id: string };
-    await expect(page.getByRole("combobox", { name: "العميل" })).toHaveValue(created.id);
+    // the searchable select shows the chosen customer's name
+    await expect(selectField(page, "العميل")).toHaveValue("خالد الطيب");
+    expect(created.id).toBeTruthy();
   });
 });

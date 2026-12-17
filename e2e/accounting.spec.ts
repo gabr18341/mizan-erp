@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
 
 import { fingerprintRows } from "../src/features/accounting/components/opening-import";
+import { openOptions, pickOption, selectField } from "./search-select";
 import { dbSkipReason, probeSupabase } from "./support";
 
 // The rows the opening flow below pastes, as the screen sends them (for the saved-import fingerprint).
@@ -90,7 +91,7 @@ test.describe("accounting screens (no database needed)", () => {
     await expect(dialog.getByText("الكود يجب أن يبدأ بـ 551 ويزيد عليه رقماً واحداً")).toBeVisible();
     await expect(dialog.getByRole("button", { name: "احفظ" })).toBeDisabled();
     // 522 already has nine children: the dialog says the group is full.
-    await dialog.getByLabel("الحساب الرئيسي").selectOption({ label: "522 — مصروفات التشغيل" });
+    await pickOption(selectField(dialog, "الحساب الرئيسي"), "522", "مصروفات التشغيل");
     await expect(dialog.getByText(/المجموعة 522 ممتلئة/)).toBeVisible();
   });
 
@@ -150,7 +151,7 @@ test.describe("accounting screens (no database needed)", () => {
     await page.goto("/design/journal");
     // Every line control is reachable by its full name (the same locators the DB flow uses).
     await expect(page.getByLabel("مدين — السطر 1", { exact: true })).toHaveValue("600000");
-    await expect(page.getByLabel("الحساب — السطر 3", { exact: true })).toHaveValue(/.+/);
+    await expect(selectField(page, "الحساب — السطر 3")).toHaveValue(/.+/);
     await page.getByLabel("دائن — السطر 3", { exact: true }).fill("٦٤٠٬٠٠٠");
     await expect(page.getByTestId("journal-difference")).toContainText("5,000.00");
     await expect(page.getByRole("button", { name: "رحّل القيد" })).toBeDisabled();
@@ -161,12 +162,14 @@ test.describe("accounting screens (no database needed)", () => {
 
   test("control accounts (T003 Task CA): the journal picker will not take 1141, the chart tags them «مراقبة»", async ({ page }) => {
     await page.goto("/design/journal");
-    const picker = page.getByLabel("الحساب — السطر 1", { exact: true });
-    const inv = picker.locator("option", { hasText: "1141" });
+    // the searchable picker lists a control account greyed out (aria-disabled): it is shown, and cannot be chosen
+    const list = await openOptions(selectField(page, "الحساب — السطر 1"));
+    const inv = list.getByRole("option", { name: "1141" });
     await expect(inv).toHaveText(/مراقبة/);
-    await expect(inv).toBeDisabled();
-    await expect(picker.locator("option", { hasText: "1131" })).toBeDisabled();
-    await expect(picker.locator("option", { hasText: "5221" })).toBeEnabled();
+    await expect(inv).toHaveAttribute("aria-disabled", "true");
+    await expect(list.getByRole("option", { name: "1131" })).toHaveAttribute("aria-disabled", "true");
+    await expect(list.getByRole("option", { name: "5221" })).not.toHaveAttribute("aria-disabled", "true");
+    await page.keyboard.press("Escape");
     await page.goto("/design/accounts");
     for (const code of ["1131", "1141", "2111"]) await expect(page.getByTestId(`control-tag-${code}`)).toHaveText("مراقبة");
     await expect(page.getByTestId("control-tag-1111")).toHaveCount(0);
@@ -237,9 +240,9 @@ test.describe("accounting flows (need the database)", () => {
     const acc = await accountantOf(page, browser, companyUrl);
     await acc.goto(`${companyUrl}/accounting/journals/new`);
     await acc.getByLabel("البيان").fill("إيجار ديسمبر");
-    await acc.getByLabel("الحساب — السطر 1", { exact: true }).selectOption({ label: "5221 — الإيجارات" });
+    await pickOption(selectField(acc, "الحساب — السطر 1"), "5221", "الإيجارات");
     await acc.getByLabel("مدين — السطر 1", { exact: true }).fill("600000");
-    await acc.getByLabel("الحساب — السطر 2", { exact: true }).selectOption({ label: "1111 — الخزينة الرئيسية" });
+    await pickOption(selectField(acc, "الحساب — السطر 2"), "1111", "الخزينة الرئيسية");
     await acc.getByLabel("دائن — السطر 2", { exact: true }).fill("٥٩٠٠٠٠");
     await expect(acc.getByTestId("journal-difference")).toContainText("10,000.00");
     await expect(acc.getByText("القيد غير متوازن")).toBeVisible();
@@ -261,20 +264,26 @@ test.describe("accounting flows (need the database)", () => {
     const companyUrl = await ownerWithCompany(page, "ctl");
     const acc = await accountantOf(page, browser, companyUrl);
     await acc.goto(`${companyUrl}/accounting/journals/new`);
-    const picker = acc.getByLabel("الحساب — السطر 1", { exact: true });
-    await expect(picker.locator("option", { hasText: "1141" })).toBeDisabled();
-    await expect(picker.locator("option", { hasText: "1131" })).toBeDisabled();
-    // force the value the screen would never offer: the server stays the authority
+    const picker = selectField(acc, "الحساب — السطر 1");
+    const list = await openOptions(picker);
+    await expect(list.getByRole("option", { name: "1141" })).toHaveAttribute("aria-disabled", "true");
+    await expect(list.getByRole("option", { name: "1131" })).toHaveAttribute("aria-disabled", "true");
+    await acc.keyboard.press("Escape");
+    await expect(picker).toHaveValue("");
+    // force the value the screen would never offer: the server stays the authority. The picker keeps its choice in React state, so
+    // the test calls the field's own onChange (found on the SearchSelect's React fiber) with the control account's id.
     await acc.getByLabel("البيان").fill("محاولة على حساب مراقبة");
-    await picker.evaluate((el: HTMLSelectElement) => {
-      const o = [...el.options].find((x) => x.textContent?.includes("1141"))!;
-      o.disabled = false;
-      el.value = o.value;
-      el.dispatchEvent(new Event("change", { bubbles: true }));
+    await picker.evaluate((el: HTMLInputElement) => {
+      type Fiber = { memoizedProps?: { options?: { value: string; hint?: string }[]; onChange?: (v: string) => void }; return: Fiber | null };
+      const key = Object.keys(el).find((k) => k.startsWith("__reactFiber$"))!;
+      let f: Fiber | null = (el as unknown as Record<string, Fiber>)[key];
+      while (f && !(f.memoizedProps?.options && f.memoizedProps.onChange)) f = f.return;
+      const o = f!.memoizedProps!.options!.find((x) => x.hint === "1141")!;
+      f!.memoizedProps!.onChange!(o.value);
     });
-    await expect(picker).toHaveValue(/.+/);
+    await expect(picker).toHaveValue(/مراقبة/);
     await acc.getByLabel("مدين — السطر 1", { exact: true }).fill("100");
-    await acc.getByLabel("الحساب — السطر 2", { exact: true }).selectOption({ label: "1111 — الخزينة الرئيسية" });
+    await pickOption(selectField(acc, "الحساب — السطر 2"), "1111", "الخزينة الرئيسية");
     await acc.getByLabel("دائن — السطر 2", { exact: true }).fill("100");
     await acc.getByRole("button", { name: "رحّل القيد" }).click();
     await expect(acc.getByText("حساب مراقبة: يتغذى من المستندات وحدها، فلا يقبل قيداً يدوياً ولا ربطاً بدور آخر")).toBeVisible({ timeout: 20_000 });
@@ -286,7 +295,7 @@ test.describe("accounting flows (need the database)", () => {
     await page.goto(`${companyUrl}/accounting/accounts`);
     await page.getByRole("button", { name: "أضف حساب" }).click();
     let dialog = page.getByRole("dialog", { name: "حساب جديد" });
-    await dialog.getByLabel("الحساب الرئيسي").selectOption({ label: "551 — مصروفات متنوعة" });
+    await pickOption(selectField(dialog, "الحساب الرئيسي"), "551", "مصروفات متنوعة");
     await expect(dialog.getByLabel("الكود")).toHaveValue("5519");
     await dialog.getByLabel("الاسم بالعربية").fill("مصروفات طارئة");
     await dialog.getByRole("button", { name: "احفظ" }).click();
@@ -295,12 +304,12 @@ test.describe("accounting flows (need the database)", () => {
 
     await page.getByRole("button", { name: "أضف حساب" }).click();
     dialog = page.getByRole("dialog", { name: "حساب جديد" });
-    await expect(dialog.getByLabel("الحساب الرئيسي")).toHaveValue("");
+    await expect(selectField(dialog, "الحساب الرئيسي")).toHaveValue("");
     await expect(dialog.getByLabel("الكود")).toHaveValue("");
     await expect(dialog.getByLabel("الاسم بالعربية")).toHaveValue("");
     await expect(dialog.getByRole("button", { name: "احفظ" })).toBeDisabled();
     // the suggestion is recomputed from the refreshed chart: 551 now holds 5511..5519
-    await dialog.getByLabel("الحساب الرئيسي").selectOption({ label: "551 — مصروفات متنوعة" });
+    await pickOption(selectField(dialog, "الحساب الرئيسي"), "551", "مصروفات متنوعة");
     await expect(dialog.getByText(/المجموعة 551 ممتلئة/)).toBeVisible();
   });
 
@@ -442,7 +451,7 @@ test.describe("accounting flows (need the database)", () => {
     await page.getByRole("link", { name: "دفعت مصروف" }).first().click();
     await expect(page).toHaveURL(`${companyUrl}/expense`);
     await page.getByLabel("المبلغ").fill("٤٥٬٠٠٠");
-    await page.getByLabel("نوع المصروف").selectOption({ label: "كهرباء" });
+    await pickOption(selectField(page, "نوع المصروف"), "كهرباء");
     await page.getByRole("button", { name: "سجّل المصروف" }).click();
     await expect(page.getByText("تم تسجيل المصروف")).toBeVisible({ timeout: 20_000 });
     const recent = page.getByTestId("recent-activity");

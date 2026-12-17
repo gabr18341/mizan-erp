@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { clickHydrated } from "./hydration";
 import { dbSkipReason, probeSupabase } from "./support";
+import { openOptions, selectField } from "./search-select";
 
 // The warehouses screen against a real database (CI runs it on the local stack with E2E_REQUIRE_SUPABASE=1; elsewhere it names why it skips).
 // The owner adds a second warehouse, the stock documents offer it, a repeated code is refused in Arabic, the default warehouse cannot be stopped.
@@ -58,7 +59,8 @@ test("the owner adds a warehouse from the inventory section and the stock docume
 
   // the new warehouse is a choice in a new write-off
   await page.goto(`${company}/inventory/write-offs/new`);
-  await expect(page.getByRole("combobox", { name: "المخزن" }).getByRole("option", { name: /مخزن الخلف/ })).toHaveCount(1);
+  await expect((await openOptions(selectField(page, "المخزن"))).getByRole("option", { name: /مخزن الخلف/ })).toHaveCount(1);
+  await page.keyboard.press("Escape");
 
   // the default warehouse of the branch cannot be stopped: the RPC's refusal is shown
   await page.goto(`${company}/inventory/warehouses`);

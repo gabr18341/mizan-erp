@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { pickOption, selectField } from "./search-select";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 
 // Nav round N4b: the POS shifts and their Z report (with a supervisor's online close, O41), «ألغِ الرابط» on a document, and the audit log,
@@ -101,9 +102,9 @@ test.describe("nav round N4b screens", () => {
   test("«ألغِ الرابط»: nothing to cancel before a send; after the WhatsApp send the link is cancelled and stops opening", async ({ page }) => {
     const w = await world(page);
     const itemCode = await withItem(w);
-    const c = must(await w.owner.rpc("customer_upsert", { p_company_id: w.companyId, p_customer: { name: "ليلى آدم", currency: "SDG", phone: "0912345678" } }), "customer") as { id: string };
+    must(await w.owner.rpc("customer_upsert", { p_company_id: w.companyId, p_customer: { name: "ليلى آدم", currency: "SDG", phone: "0912345678" } }), "customer");
     await page.goto(`/${w.companyId}/sales/new`);
-    await page.getByRole("combobox", { name: "العميل" }).selectOption(c.id);
+    await pickOption(selectField(page, "العميل"), "ليلى آدم");
     const picker = page.getByRole("combobox", { name: "أضف صنفاً (الاسم أو الكود أو الباركود)" });
     await picker.fill(itemCode);
     await picker.press("Enter");

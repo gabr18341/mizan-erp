@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { pickOption, selectField } from "./search-select";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 
 // Quotes (عروض الأسعار) against a real database (CI: local stack, E2E_REQUIRE_SUPABASE=1; elsewhere it names why it skips), T004 follow-ups
@@ -80,7 +81,7 @@ test.describe("sales quotes", () => {
     await page.goto(`/${w.companyId}/sales/quotes`);
     await page.getByRole("link", { name: "عرض سعر جديد" }).first().click();
     await expect(page).toHaveURL(/\/sales\/quotes\/new$/);
-    await page.getByRole("combobox", { name: "العميل" }).selectOption(w.customer.id);
+    await pickOption(selectField(page, "العميل"), w.customer.code, w.customer.name);
     const picker = page.getByRole("combobox", { name: "أضف صنفاً (الاسم أو الكود أو الباركود)" });
     await expect(picker).toBeEnabled();
     await picker.fill(w.itemCode);

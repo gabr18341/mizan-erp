@@ -7,6 +7,7 @@ import { cutBoxes } from "./box-checks";
 
 import { SUPABASE_URL, dbSkipReason, probeSupabase, readBody } from "./support";
 import { clickHydrated, hydrated } from "./hydration";
+import { openOptions, pickOption, selectField } from "./search-select";
 
 // T003 Task 9b: the stock document screens. DB-backed flows (CI, local Supabase, E2E_REQUIRE_SUPABASE=1) and preview flows (no DB).
 const PASSWORD = "E2e-pass-" + Date.now();
@@ -142,13 +143,13 @@ test.describe("stock documents with the database", () => {
 
     // the owner: a transfer from the main warehouse to Khartoum, saved then sent
     await page.goto(`${w.url}/inventory/transfers/new?branch=${w.main.branch}`);
-    await expect(page.getByLabel("من مخزن")).toHaveValue(w.main.warehouse); // the current branch is the default (R42)
+    await expect(selectField(page, "من مخزن")).toHaveValue(/— الفرع الرئيسي$/); // the current branch is the default (R42)
     // CI round 2: a choice made on the server-rendered select before React hydrated it was put back to «—» by hydration (the controlled
     // value), and «احفظ المسودة» stayed off: choose once React holds the field, and check the choice stuck
-    const to = page.getByLabel("إلى مخزن");
+    const to = selectField(page, "إلى مخزن");
     await hydrated(to);
-    await to.selectOption(w.kh.warehouse);
-    await expect(to).toHaveValue(w.kh.warehouse);
+    await pickOption(to, "فرع الخرطوم"); // Khartoum's one warehouse («… — فرع الخرطوم»)
+    await expect(to).toHaveValue(/— فرع الخرطوم$/);
     await addLine(page, w.code, "10");
     await page.getByRole("button", { name: "احفظ المسودة" }).click();
     await expect(page).toHaveURL(/\/inventory\/transfers\/[0-9a-f-]{36}/, { timeout: 20_000 });
@@ -159,7 +160,8 @@ test.describe("stock documents with the database", () => {
 
     // the storekeeper sees only Khartoum's warehouse for a new document, and the incoming transfer
     await store.goto(`${w.url}/inventory/transfers/new`);
-    await expect(store.getByLabel("من مخزن").locator("option")).toHaveCount(1);
+    await expect((await openOptions(selectField(store, "من مخزن"))).getByRole("option")).toHaveCount(1);
+    await store.keyboard.press("Escape");
     await store.goto(`${w.url}/inventory/transfers?tab=incoming`);
     await store.getByRole("link", { name: /^TRF-/ }).first().click();
     await expect(store).toHaveURL(new RegExp(transferUrl.split("/").pop()!));
@@ -362,7 +364,9 @@ test.describe("inventory reports, settings and effective permissions (T003 9c, d
     // O21: the Khartoum storekeeper chooses the main branch's warehouse as a destination
     const main = (await w.db.from("warehouses").select("name_ar").eq("id", w.main.warehouse).single()).data as { name_ar: string };
     await store.goto(`${w.url}/inventory/transfers/new`);
-    await expect(store.getByRole("combobox", { name: "إلى مخزن" }).getByRole("option", { name: `${main.name_ar} — الفرع الرئيسي`, exact: true })).toHaveCount(1, { timeout: 20_000 });
+    await expect(selectField(store, "إلى مخزن")).toBeEnabled({ timeout: 20_000 });
+    await expect((await openOptions(selectField(store, "إلى مخزن"))).getByRole("option", { name: `${main.name_ar} — الفرع الرئيسي`, exact: true })).toHaveCount(1, { timeout: 20_000 });
+    await store.keyboard.press("Escape");
     await expect(store.getByText("التحويل إلى فرع آخر يحتاج من يعمل على الفرعين")).toHaveCount(0);
     expect(await responses()).not.toMatch(COST_LEAK);
     expect(await responses()).not.toMatch(/367,?512/);
@@ -442,10 +446,12 @@ test.describe("live report page and the current branch (R44, database)", () => {
     await page.goto(`${w.url}/accounting/reports/trial-balance`);
     // the shown page's filter: after the switch Next may keep the previous rendering alive but hidden (cacheComponents / Activity), with
     // its own hidden #rf-branch (CI on PR #31): the visible one is the page shown
-    await expect(page.locator("#rf-branch").locator("visible=true")).toHaveValue("");
+    // (the report's branch is a searchable select: a role locator only sees the shown page's field, and it shows the branch's name)
+    const reportBranch = page.locator("form").getByRole("combobox", { name: "الفرع", exact: true });
+    await expect(reportBranch).toHaveValue("");
     await page.locator("#branch-switcher").selectOption(w.kh.branch);
     await expect(page).toHaveURL(new RegExp(`branch=${w.kh.branch}`));
-    await expect(page.locator("#rf-branch").locator("visible=true")).toHaveValue(w.kh.branch);
+    await expect(reportBranch).toHaveValue("فرع الخرطوم");
   });
 });
 
@@ -490,7 +496,8 @@ test.describe("stock documents (previews, no database)", () => {
 
   test("a member limited to one branch is offered the other branches' warehouses (O21, migration 12) and no 'needs both branches' notice; the restricted opening screen holds no cost word", async ({ page }) => {
     await page.goto("/design/inventory/stock/transfer-new?as=store");
-    await expect(page.getByRole("combobox", { name: "إلى مخزن" }).getByRole("option", { name: "المخزن الرئيسي — الفرع الرئيسي", exact: true })).toHaveCount(1);
+    await expect((await openOptions(selectField(page, "إلى مخزن"))).getByRole("option", { name: "المخزن الرئيسي — الفرع الرئيسي", exact: true })).toHaveCount(1);
+    await page.keyboard.press("Escape");
     await expect(page.getByText("التحويل إلى فرع آخر يحتاج من يعمل على الفرعين")).toHaveCount(0);
     await page.goto("/design/inventory/stock/transfer-new");
     await expect(page.getByText("التحويل إلى فرع آخر يحتاج من يعمل على الفرعين")).toHaveCount(0);
@@ -737,7 +744,7 @@ test.describe("stock documents (previews, no database)", () => {
     const page = await ctx.newPage();
     await page.goto("/design/inventory/stock/opening");
     await clickHydrated(page.getByRole("button", { name: "أضف سطراً" }));
-    await expect(page.getByLabel("رمز المخزن — السطر 2", { exact: true })).toBeFocused();
+    await expect(selectField(page, "رمز المخزن — السطر 2")).toBeFocused();
     const heights = await page.locator(".mz-table--edit tbody tr").evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().height));
     expect(Math.max(...heights)).toBeLessThan(300); // one column of label-over-field was 465px; in columns about 283
     await ctx.close();
@@ -791,7 +798,7 @@ test.describe("stock documents (previews, no database)", () => {
     await picker.fill("BBB");
     await picker.press("Enter");
     await expect(page.getByLabel(/^الكمية — /)).toHaveCount(4);
-    await expect(page.getByLabel("التشغيلة — حليب مجفف")).toBeVisible({ timeout: 5000 });
+    await expect(selectField(page, "التشغيلة — حليب مجفف")).toBeVisible({ timeout: 5000 });
     await expect(page.getByLabel(/^الكمية — عدس أحمر/)).toBeVisible();
   });
 

@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import type { Browser, Page, Response } from "@playwright/test";
 import { SUPABASE_URL, dbSkipReason, probeSupabase, readBody } from "./support";
 import { clickHydrated } from "./hydration";
+import { selectField } from "./search-select";
 
 // Manual stock vouchers (إذن صرف / إذن إضافة) against a real database (CI: local stack, E2E_REQUIRE_SUPABASE=1; elsewhere it names why it
 // skips). The owner receives stock with a receipt voucher, a storekeeper (who may post by default) issues some with an issue voucher: the
@@ -198,13 +199,14 @@ test.describe("stock vouchers with the database", () => {
     const w = await world(page);
     await page.goto(`${w.url}/inventory/receipt-vouchers/new`);
     await expect(page.getByRole("heading", { level: 1, name: "إذن إضافة جديد" })).toBeVisible();
-    await expect(page.getByLabel("المخزن", { exact: true })).toHaveValue(w.main.warehouse);
+    // the searchable field shows «warehouse — branch»
+    await expect(selectField(page, "المخزن")).toHaveValue(/— الفرع الرئيسي$/);
     // the same for a write-off
     await page.goto(`${w.url}/inventory/write-offs/new`);
-    await expect(page.getByLabel("المخزن", { exact: true })).toHaveValue(w.main.warehouse);
+    await expect(selectField(page, "المخزن")).toHaveValue(/— الفرع الرئيسي$/);
     // a branch chosen in the shell is kept
     await page.goto(`${w.url}/inventory/receipt-vouchers/new?branch=${w.kh.branch}`);
-    await expect(page.getByLabel("المخزن", { exact: true })).toHaveValue(w.kh.warehouse);
+    await expect(selectField(page, "المخزن")).toHaveValue(/— فرع الخرطوم$/);
   });
 
   test("a back-dated receipt (O32): saved with yesterday's date, the draft keeps it, posting uses it; the list and the header show the document date, the real days stay beside it", async ({ page }) => {
