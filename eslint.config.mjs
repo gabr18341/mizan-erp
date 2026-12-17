@@ -135,6 +135,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // The marketing site is a separate Next.js project with its own checks (marketing/landing).
     "marketing/**",
+    // The POS service worker, generated (minified) by scripts/build-sw.mjs after next build.
+    "public/serwist/**",
   ]),
 ]);
 

@@ -197,14 +197,15 @@ describe("prices", () => {
   const noPrice = { items: [{ ...ITEMS.a, units: [{ ...ITEMS.a.units[0], prices: [] }] }] };
 
   it("E3-M6: typing a price needs pos.price.override (O41: the signed-in cashier's own right, then clean)", async () => {
+    // owner decision 2026-12-17: without the right the item is refused outright (NO_PRICE), never a line waiting for a price
     const cashier = await client(noPrice);
-    const l = await cashier.pos.addByBarcode(barcode(ITEMS.a));
-    expect(l).toMatchObject({ needs_price: true, list_price: null });
-    await expect(cashier.pos.setPrice(l!.id, "4000")).rejects.toMatchObject({ code: "PRICE_NOT_ALLOWED" });
-    await expect(cashier.pos.checkout(CASH("4000"))).rejects.toMatchObject({ code: "INVALID_AMOUNT" });
+    await expect(cashier.pos.addByBarcode(barcode(ITEMS.a))).rejects.toMatchObject({ code: "NO_PRICE" });
+    expect(cashier.pos.lines()).toHaveLength(0);
 
     const own = await client(noPrice, { cashier: IDS.manager, me: "u2" });
     const o = await own.pos.addByBarcode(barcode(ITEMS.a));
+    expect(o).toMatchObject({ needs_price: true, list_price: null });
+    await expect(own.pos.checkout(CASH("4000"))).rejects.toMatchObject({ code: "PRICE_REQUIRED" });
     await own.pos.setPrice(o!.id, "4000");
     expect(own.pos.reviewFlags()).toEqual([]);
   });

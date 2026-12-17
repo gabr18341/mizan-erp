@@ -1,20 +1,21 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { ApprovalDialog } from "@/components/ui/ApprovalDialog";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { FormDialog } from "@/components/ui/dialogs";
 import { Alert } from "@/components/ui/Alert";
-import { Checkbox, RadioGroup, Select, TextInput } from "@/components/ui/inputs";
+import { TextInput } from "@/components/ui/inputs";
 import { Row, Stack } from "@/components/ui/layout";
 import { DescriptionList, List, ListItem } from "@/components/ui/List";
+import { PosChoices, PosPayFigure } from "@/components/ui/Pos";
 import { Text } from "@/components/ui/text";
-import { parseAmountInput } from "@/lib/money/parse";
-import type { CartLine } from "@/pos/client-service";
 import type { PosDb } from "@/pos/local-repository";
+import { bankFill, EMPTY_FORM, previewPayment, typedAmount } from "@/pos/payment";
+import type { PayContext, PayForm } from "@/pos/payment";
 import { createPinGuard } from "@/pos/pin";
 import { printHtml } from "@/pos/print/print-frame";
 import { money } from "@/pos/print/receipt-core";
@@ -28,11 +29,7 @@ import { useMemberLabel } from "./member-label";
 type ErrorText = (e: unknown) => string;
 
 /** A typed amount (Arabic digits too) as an ASCII decimal, "" when empty, null when it is not an amount. */
-function amount(raw: string): string | null | "" {
-  if (raw.trim() === "") return "";
-  const v = parseAmountInput(raw);
-  return v === null || v.startsWith("-") ? null : v;
-}
+const amount = typedAmount;
 
 /** Runs an async submit with a busy state and the error it throws shown in the dialog. */
 function useSubmit(errorText: ErrorText) {
@@ -53,13 +50,27 @@ function useSubmit(errorText: ErrorText) {
 }
 
 /**
- * onHandOver (N4b round 2): a cashier who closed the shift from the drawer panel is not forced to open another one: the dialog's second
- * button is «سلّم الوردية / خروج», which opens the hand-over (upload, sign out).
+ * onHandOver (N4b round 2): a cashier who closed the shift is not forced to open another one: the dialog's second button is
+ * «سلّم الوردية / خروج», which opens the hand-over (upload, sign out). Escape does nothing here (M6): an Escape meant for something else
+ * never starts a hand-over. lastClose (M6, owner decision 6): the cash counted at this terminal's last close on this device, filled in and
+ * selected (typing replaces it); null = not known on this device, the field starts empty.
  */
-export function OpenShiftDialog({ open, onOpen, errorText, onHandOver }: { open: boolean; onOpen: (cash: string) => Promise<void>; errorText: ErrorText; onHandOver?: () => void }) {
+export function OpenShiftDialog({ open, onOpen, errorText, onHandOver, lastClose = null }: {
+  open: boolean; onOpen: (cash: string) => Promise<void>; errorText: ErrorText; onHandOver?: () => void; lastClose?: string | null;
+}) {
   const t = useTranslations("pos");
   const [cash, setCash] = useState("");
   const s = useSubmit(errorText);
+  const field = useRef<HTMLInputElement>(null);
+  // the last close arrives after the dialog opened (read from the device's storage): filled in once, selected so a typed amount replaces it
+  const filled = useRef<string | null>(null);
+  useEffect(() => {
+    if (!open) { filled.current = null; return; }
+    if (lastClose === null || filled.current !== null) return;
+    filled.current = lastClose;
+    setCash((typed) => (typed === "" ? lastClose : typed)); // never over an amount the cashier already typed
+    setTimeout(() => { if (document.activeElement === field.current) field.current?.select(); }, 0);
+  }, [open, lastClose]);
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const v = amount(cash);
@@ -70,66 +81,191 @@ export function OpenShiftDialog({ open, onOpen, errorText, onHandOver }: { open:
     // the native dialog also reports a close when the till closed it (the shift is open: open=false): only a close the cashier asked for,
     // while the dialog is shown, is the hand-over (otherwise every opened shift went straight into the hand-over)
     <FormDialog open={open} title={t("shift.openTitle")} onClose={() => { if (open) onHandOver?.(); }} onSubmit={submit} pending={s.pending} error={s.error}
-      submitLabel={t("shift.open")} cancelLabel={onHandOver ? t("handOver.action") : t("cancel")}>
-      <TextInput label={t("shift.opening")} inputMode="decimal" dir="ltr" value={cash} onChange={(e) => setCash(e.target.value)} />
+      submitLabel={t("shift.open")} cancelLabel={onHandOver ? t("handOver.action") : t("cancel")} headerClose={false} escapeCloses={false}>
+      <TextInput ref={field} label={t("shift.opening")} inputMode="decimal" dir="ltr" value={cash} onChange={(e) => setCash(e.target.value)}
+        onFocus={(e) => e.currentTarget.select()} data-autofocus=""
+        hint={lastClose !== null ? t("shift.lastClose", { amount: money(lastClose) }) : undefined} />
     </FormDialog>
   );
 }
 
-export function PayDialog({ open, total, hasCustomer, onClose, onPay, errorText }: {
-  open: boolean; total: string; hasCustomer: boolean; onClose: () => void; onPay: (p: PosPayment[]) => Promise<void>; errorText: ErrorText;
+/** «فلان — الرصيد X من حد Y»: what a cashier needs to sell on credit to them (balance and limit; no limit = the balance alone). */
+function useCustomerLine() {
+  const t = useTranslations("pos");
+  return (c: LocalCustomer) => c.credit_limit === null
+    ? t("customer.rowNoLimit", { name: c.name, balance: money(c.balance) })
+    : t("customer.row", { name: c.name, balance: money(c.balance), limit: money(c.credit_limit) });
+}
+
+/** The customers on the device matching a search (name, phone or exact code): the customer dialog and «آجل» in the pay dialog. */
+function CustomerSearch({ db, onPick, focusFirst, cash }: { db: PosDb; onPick: (c: LocalCustomer | null) => void; focusFirst?: boolean; cash?: boolean }) {
+  const t = useTranslations("pos");
+  const line = useCustomerLine();
+  const [q, setQ] = useState("");
+  const [rows, setRows] = useState<LocalCustomer[]>([]);
+  useEffect(() => {
+    const term = q.trim();
+    void db.customers.filter((c) => c.is_active && !c.is_cash_customer && (!term || c.name.includes(term) || (c.phone ?? "").includes(term) || (c.code ?? "") === term))
+      .limit(20).toArray().then(setRows);
+  }, [q, db]);
+  return (
+    <Stack>
+      <TextInput label={t("customer.search")} value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" type="search"
+        {...(focusFirst ? { "data-autofocus": "" } : {})} />
+      {cash ? <Button onClick={() => onPick(null)}>{t("cashCustomer")}</Button> : null}
+      {rows.length === 0 ? <Text variant="meta">{t("customer.none")}</Text> : (
+        <List variant="results">
+          {rows.map((c) => (
+            <ListItem key={c.id}>
+              <Button variant="ghost" onClick={() => onPick(c)}>{line(c)}</Button>
+            </ListItem>
+          ))}
+        </List>
+      )}
+    </Stack>
+  );
+}
+
+type Method = "cash" | "bank" | "usd" | "credit";
+
+/**
+ * «الدفع» (H4, H6, M1): the methods at the top (نقداً | بنكك | دولار | آجل), the received amount, and a live preview from the same rules
+ * the sale is posted with (payment.ts: previewPayment = buildPayments + settlePayments, at the rate and rounding step of `ctx`, which the
+ * till reads from the cart as checkout does). Bankak fills what is still owed and asks for its operation number (required); dollars
+ * show the rate and the total in dollars; «آجل» puts the rest on the customer, picked here when the sale has none. Nothing typed =
+ * the exact total in cash (F12, Enter). autoFocus=false after a touch: the amount field is not focused (no soft keyboard pops up).
+ */
+export function PayDialog({ open, ctx, customer, db, focusAmount, onPickCustomer, onClose, onPay, errorText, codeError }: {
+  open: boolean;
+  /** null while it is read (a moment) */
+  ctx: PayContext | null;
+  /** the sale's customer (not the cash customer) */
+  customer: LocalCustomer | null;
+  db: PosDb;
+  /** the received amount takes the focus (false after a touch: no soft keyboard) */
+  focusAmount: boolean;
+  onPickCustomer: (c: LocalCustomer) => Promise<void>;
+  onClose: () => void;
+  onPay: (p: PosPayment[]) => Promise<void>;
+  errorText: ErrorText;
+  /** a local refusal code as the till words it */
+  codeError: (code: string) => string;
 }) {
   const t = useTranslations("pos");
-  const [cash, setCash] = useState("");
-  const [bank, setBank] = useState("");
-  const [ref, setRef] = useState("");
-  const [usd, setUsd] = useState("");
-  const [credit, setCredit] = useState(false);
+  const line = useCustomerLine();
+  const [form, setForm] = useState<PayForm>(EMPTY_FORM);
+  const [shown, setShown] = useState<{ bank: boolean; usd: boolean }>({ bank: false, usd: false });
+  const [picking, setPicking] = useState(false);
+  /** the till reads the cart again after a customer was picked here (its prices may change): nothing is sent meanwhile (review M-a) */
+  const [refreshing, setRefreshing] = useState(false);
+  const [refError, setRefError] = useState<string | null>(null);
   const s = useSubmit(errorText);
+  const cashRef = useRef<HTMLInputElement>(null);
+  const refRef = useRef<HTMLInputElement>(null);
+  const usdRef = useRef<HTMLInputElement>(null);
+  const set = (k: keyof PayForm, v: string | boolean) => { setForm((f) => ({ ...f, [k]: v })); s.setError(null); if (k === "ref" || k === "bank") setRefError(null); };
+  const focusSoon = (el: { current: HTMLInputElement | null }) => setTimeout(() => el.current?.focus(), 0);
+  const preview = ctx ? previewPayment(form, ctx) : null;
 
-  const parts = { cash: amount(cash), bank: amount(bank), usd: amount(usd) };
-  const sdg = [parts.cash, parts.bank].reduce((a, v) => a + (v ? Number(v) : 0), 0);
-  const back = Math.round((sdg - Number(total)) * 100) / 100;
+  function choose(m: Method) {
+    if (m === "cash") return cashRef.current?.focus();
+    if (m === "bank") {
+      setShown((x) => ({ ...x, bank: true }));
+      if (ctx) set("bank", bankFill(form, ctx));
+      return focusSoon(refRef);
+    }
+    if (m === "usd") {
+      setShown((x) => ({ ...x, usd: true }));
+      return focusSoon(usdRef);
+    }
+    // «آجل»: on the sale's customer; none yet: picked here
+    if (!customer) return setPicking(true);
+    set("credit", !form.credit);
+  }
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (parts.cash === null || parts.bank === null || parts.usd === null) return s.setError(t("errors.INVALID_AMOUNT"));
-    const payments: PosPayment[] = [];
-    if (parts.cash) payments.push({ method: "cash", amount: parts.cash, currency: "SDG" });
-    if (parts.bank) payments.push({ method: "bank", amount: parts.bank, currency: "SDG", ...(ref.trim() ? { reference: ref.trim() } : {}) });
-    if (parts.usd) payments.push({ method: "cash_usd", amount: parts.usd, currency: "USD" });
-    const paid = Math.round(sdg * 100) / 100;
-    if (credit) {
-      const rest = Math.round((Number(total) - paid) * 100) / 100;
-      if (rest > 0) payments.push({ method: "credit", amount: rest.toFixed(2), currency: "SDG" });
+    if (refreshing) return;
+    // the cart could not be totalled (a discount above its amount): said, never a silent no-op
+    if (!ctx || !preview) return s.setError(codeError("DISCOUNT_EXCEEDS"));
+    if (preview.code === "BANK_REF_REQUIRED") {
+      setRefError(t("errors.BANK_REF_REQUIRED"));
+      return refRef.current?.focus();
     }
-    // nothing typed: the exact total in cash (the quickest sale)
-    if (payments.length === 0) payments.push({ method: "cash", amount: Number(total).toFixed(2), currency: "SDG" });
+    if (preview.code || !preview.payments) return s.setError(codeError(preview.code ?? "INVALID_AMOUNT"));
+    const payments = preview.payments;
     void s.run(() => onPay(payments));
   }
 
+  const pressed0 = { bank: shown.bank || !!form.bank, usd: shown.usd || !!form.usd, credit: form.credit };
+  // «نقداً» is a method like the others (review M-h): in use when cash is typed, or when nothing else is (the exact total in cash)
+  const pressed = { ...pressed0, cash: !!form.cash || (!pressed0.bank && !pressed0.usd && !pressed0.credit) };
+  const title = ctx ? t("pay.title", { total: money(ctx.total), currency: t("currency") }) : t("pay.titlePlain");
   return (
-    <FormDialog open={open} title={t("pay.title", { total: money(total) })} onClose={onClose} onSubmit={submit} pending={s.pending} error={s.error}
-      submitLabel={t("pay.submit")} cancelLabel={t("cancel")} wide>
-      <TextInput label={t("pay.cash")} inputMode="decimal" dir="ltr" value={cash} onChange={(e) => setCash(e.target.value)}
-        hint={t("pay.cashHint")} />
-      <Row>
-        <TextInput label={t("pay.bank")} inputMode="decimal" dir="ltr" value={bank} onChange={(e) => setBank(e.target.value)} />
-        <TextInput label={t("pay.bankRef")} dir="ltr" value={ref} onChange={(e) => setRef(e.target.value)} />
-      </Row>
-      <TextInput label={t("pay.usd")} inputMode="decimal" dir="ltr" value={usd} onChange={(e) => setUsd(e.target.value)} hint={t("pay.usdHint")} />
-      {hasCustomer ? <Checkbox label={t("pay.credit")} checked={credit} onChange={(e) => setCredit(e.target.checked)} /> : null}
-      {back > 0 && !parts.usd ? <Text variant="num">{t("pay.changePreview", { change: money(back.toFixed(2)) })}</Text> : null}
+    <FormDialog open={open} title={title} onClose={onClose} onSubmit={submit} pending={s.pending} error={s.error}
+      submitLabel={t("pay.submit")} cancelLabel={t("cancel")} wide headerClose={false} submitDisabled={refreshing}>
+      <PosChoices label={t("pay.methods")} onChoose={(m) => choose(m as Method)} disabled={refreshing}
+        options={(["cash", "bank", "usd", "credit"] as const).map((m) => ({ id: m, label: t(`pay.method.${m}`), pressed: pressed[m] }))} />
+      <TextInput ref={cashRef} label={t("pay.cash")} inputMode="decimal" dir="ltr" value={form.cash} onChange={(e) => set("cash", e.target.value)}
+        hint={t("pay.cashHint")} {...(focusAmount ? { "data-autofocus": "" } : {})} />
+      {pressed.bank ? (
+        <Row>
+          <TextInput label={t("pay.bank")} inputMode="decimal" dir="ltr" value={form.bank} onChange={(e) => set("bank", e.target.value)} />
+          <TextInput ref={refRef} label={t("pay.bankRef")} dir="ltr" value={form.ref} onChange={(e) => set("ref", e.target.value)}
+            autoComplete="off" required={!!form.bank} error={refError ?? undefined} />
+        </Row>
+      ) : null}
+      {pressed.usd ? (
+        <TextInput ref={usdRef} label={t("pay.usd")} inputMode="decimal" dir="ltr" value={form.usd} onChange={(e) => set("usd", e.target.value)}
+          hint={preview?.rate ? t("pay.usdRate", { rate: money(preview.rate), usd: preview.totalUsd ?? "" }) : t("errors.RATE_MISSING")} />
+      ) : null}
+      {form.credit && customer ? <Text>{t("pay.creditOn", { customer: line(customer) })}</Text> : null}
+      {picking && !customer ? (
+        <Stack>
+          <Text>{t("pay.creditPick")}</Text>
+          <CustomerSearch db={db} onPick={(c) => {
+            if (!c) return;
+            setRefreshing(true);
+            void onPickCustomer(c).then(() => { setPicking(false); set("credit", true); }).finally(() => setRefreshing(false));
+          }} />
+        </Stack>
+      ) : null}
+      {preview ? <PayPreview preview={preview} /> : null}
     </FormDialog>
   );
 }
 
-export function DiscountDialog({ open, line, onClose, onApply }: {
-  open: boolean; line: CartLine | null; onClose: () => void; onApply: (lineId: string | null, pct: string) => Promise<string | null>;
+/** The figure the cashier acts on, read politely as it changes: the change to give back, what is still owed, the rest in cash, the credit. */
+function PayPreview({ preview }: { preview: ReturnType<typeof previewPayment> }) {
+  const t = useTranslations("pos");
+  let label: string | null = null;
+  let value: string | null = null;
+  let due = false;
+  if (preview.ok && Number(preview.change) > 0) { label = t("pay.change"); value = money(preview.change); }
+  else if (!preview.ok && Number(preview.owed) > 0) { label = t("pay.owed"); value = money(preview.owed); due = true; }
+  else if (preview.ok && preview.autoCash) { label = t("pay.restCash"); value = money(preview.autoCash); }
+  else if (preview.ok && preview.credit) { label = t("pay.creditAmount"); value = money(preview.credit); }
+  // covered, but not as the sale takes it: change only comes out of cash (not Bankak, not a sale partly on credit)
+  else if (!preview.ok && preview.code === "PAYMENT_SUM") { label = t("pay.overNonCash"); due = true; }
+  return <PosPayFigure label={label} value={value ? `${value} ${t("currency")}` : null} due={due} testId="pos-pay-preview" />;
+}
+
+/**
+ * The discount (M2): on the whole invoice (F4, the button) or on one line (that line's own «خصم»), as a percentage only (owner decision 4).
+ * Under the field, the cashier's own limit; above it a supervisor's POS PIN (the approval dialog), and when no supervisor on this device has
+ * a PIN the dialog says so with the fix, instead of an approval nobody can give.
+ */
+export function DiscountDialog({ open, lineName, limit, onClose, onApply }: {
+  open: boolean;
+  /** the line's name in the screen's language; null = the whole invoice */
+  lineName: string | null;
+  /** the branch limit and whether the cashier may go above it alone; null while it is read */
+  limit: { pct: string; free: boolean } | null;
+  onClose: () => void;
+  onApply: (pct: string) => Promise<string | null>;
 }) {
   const t = useTranslations("pos");
   const [pct, setPct] = useState("");
-  const [target, setTarget] = useState<"invoice" | "line">("invoice");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -138,19 +274,16 @@ export function DiscountDialog({ open, line, onClose, onApply }: {
     if (!v) return setError(t("discountErrors.INVALID"));
     setPending(true);
     try {
-      setError(await onApply(target === "line" && line ? line.id : null, v));
+      setError(await onApply(v));
     } finally {
       setPending(false);
     }
   }
   return (
-    <FormDialog open={open} title={t("discount.title")} onClose={onClose} onSubmit={submit} pending={pending} error={error}
-      submitLabel={t("discount.submit")} cancelLabel={t("cancel")}>
-      {line ? (
-        <RadioGroup legend={t("discount.target")} name="pos-discount-target" value={target} onChange={(v) => setTarget(v as "invoice" | "line")}
-          options={[{ value: "invoice", label: t("discount.invoice") }, { value: "line", label: t("discount.line", { name: line.name_ar }) }]} />
-      ) : null}
-      <TextInput label={t("discount.pct")} inputMode="decimal" dir="ltr" value={pct} onChange={(e) => setPct(e.target.value)} />
+    <FormDialog open={open} title={lineName ? t("discount.titleLine", { name: lineName }) : t("discount.titleInvoice")} onClose={onClose}
+      onSubmit={submit} pending={pending} error={error} submitLabel={t("discount.submit")} cancelLabel={t("cancel")} headerClose={false}>
+      <TextInput label={t("discount.pct")} inputMode="decimal" dir="ltr" value={pct} onChange={(e) => { setPct(e.target.value); setError(null); }}
+        data-autofocus="" hint={limit && !limit.free ? t("discount.limit", { pct: limit.pct }) : undefined} />
     </FormDialog>
   );
 }
@@ -192,48 +325,31 @@ export function ApproveDiscount({ open, kind = "discount", approvers, withoutPin
   );
 }
 
+/** The sale's customer (F2): the search takes the focus; «عميل نقدي» goes back to the cash customer. Escape or «إلغاء» closes it. */
 export function CustomerDialog({ open, db, onClose, onPick }: { open: boolean; db: PosDb; onClose: () => void; onPick: (c: LocalCustomer | null) => void }) {
   const t = useTranslations("pos");
-  const [q, setQ] = useState("");
-  const [rows, setRows] = useState<LocalCustomer[]>([]);
-  useEffect(() => {
-    if (!open) return;
-    const term = q.trim();
-    void db.customers.filter((c) => c.is_active && !c.is_cash_customer && (!term || c.name.includes(term) || (c.phone ?? "").includes(term) || (c.code ?? "") === term))
-      .limit(20).toArray().then(setRows);
-  }, [open, q, db]);
   return (
     <Dialog open={open} onClose={onClose} title={t("customer.title")} closeLabel={t("cancel")}>
-      <Stack>
-        <TextInput label={t("customer.search")} value={q} onChange={(e) => setQ(e.target.value)} />
-        <Button onClick={() => onPick(null)}>{t("cashCustomer")}</Button>
-        {rows.length === 0 ? <Text variant="meta">{t("customer.none")}</Text> : (
-          <List variant="results">
-            {rows.map((c) => (
-              <ListItem key={c.id}>
-                <Button variant="ghost" onClick={() => onPick(c)}>
-                  {c.credit_limit === null ? `${c.name}` : t("customer.row", { name: c.name, balance: money(c.balance), limit: money(c.credit_limit) })}
-                </Button>
-              </ListItem>
-            ))}
-          </List>
-        )}
-      </Stack>
+      {open ? <CustomerSearch db={db} onPick={onPick} focusFirst cash /> : null}
     </Dialog>
   );
 }
 
-/** Cash in or out of the drawer, always against a counter account of the bootstrap's list (an expense, another cash box: E2-I3). */
-export function CashDialog({ open, counters, onClose, onSave, errorText, onRefresh }: {
-  open: boolean; counters: CashCounter[]; onClose: () => void;
+/**
+ * Cash in or out of the drawer (M4), always against a counter account of the bootstrap's list (an expense, another cash box: E2-I3).
+ * Opened in its mode («إيداع» or «سحب»); the accounts are big buttons by name (no codes on the till), the only one chosen at once.
+ * What is posted is unchanged.
+ */
+export function CashDialog({ open, kind, counters, onClose, onSave, errorText, onRefresh }: {
+  open: boolean; kind: "in" | "out"; counters: CashCounter[]; onClose: () => void;
   /** the device asks the server again (C8, nav N3): the accountant set the counter accounts meanwhile */
   onRefresh?: () => void;
   onSave: (kind: "in" | "out", amount: string, counterAccountId: string, reason?: string) => Promise<void>; errorText: ErrorText;
 }) {
   const t = useTranslations("pos");
-  const [kind, setKind] = useState<"in" | "out">("out");
   const [value, setValue] = useState("");
-  const [counter, setCounter] = useState("");
+  const [picked, setPicked] = useState("");
+  const counter = counters.length === 1 ? counters[0].account_id : picked;
   const [reason, setReason] = useState("");
   const s = useSubmit(errorText);
   const en = typeof document !== "undefined" && document.documentElement.lang === "en";
@@ -245,20 +361,20 @@ export function CashDialog({ open, counters, onClose, onSave, errorText, onRefre
     void s.run(() => onSave(kind, v, counter, reason.trim() || undefined));
   }
   return (
-    <FormDialog open={open} title={t("cash.title")} onClose={onClose} onSubmit={submit} pending={s.pending} error={s.error}
-      submitLabel={t("cash.submit")} cancelLabel={t("cancel")} submitDisabled={counters.length === 0}>
+    <FormDialog open={open} title={kind === "in" ? t("cash.titleIn") : t("cash.titleOut")} onClose={onClose} onSubmit={submit} pending={s.pending}
+      error={s.error} submitLabel={kind === "in" ? t("cash.submitIn") : t("cash.submitOut")} cancelLabel={t("cancel")}
+      submitDisabled={counters.length === 0} headerClose={false}>
       {counters.length === 0 ? <Alert tone="warning" action={onRefresh ? <Button type="button" variant="ghost" onClick={onRefresh}>{t("cash.refresh")}</Button> : undefined}>{t("cash.counterNone")}</Alert> : null}
-      <RadioGroup legend={t("cash.kind")} name="pos-cash-kind" value={kind} onChange={(v) => setKind(v as "in" | "out")}
-        options={[{ value: "out", label: t("cash.out") }, { value: "in", label: t("cash.in") }]} />
-      <Select label={t("cash.counter")} value={counter} onChange={(e) => setCounter(e.target.value)}
-        options={[{ value: "", label: t("cash.counterPick") }, ...counters.map((c) => ({
-          value: c.account_id, label: `${c.code} — ${en && c.name_en ? c.name_en : c.name_ar} (${t(`cash.kinds.${c.kind}`)})`,
-        }))]} />
-      <TextInput label={t("cash.amount")} inputMode="decimal" dir="ltr" value={value} onChange={(e) => setValue(e.target.value)} />
+      <TextInput label={t("cash.amount")} inputMode="decimal" dir="ltr" value={value} onChange={(e) => setValue(e.target.value)} data-autofocus="" />
+      {counters.length > 0 ? (
+        <PosChoices label={t("cash.counter")} onChoose={(id) => { setPicked(id); s.setError(null); }}
+          options={counters.map((c) => ({ id: c.account_id, label: en && c.name_en ? c.name_en : c.name_ar, pressed: counter === c.account_id }))} />
+      ) : null}
       <TextInput label={t("cash.reason")} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} />
     </FormDialog>
   );
 }
+
 
 export function CloseShiftDialog({ open, onClose, onCloseShift, errorText }: {
   open: boolean; onClose: () => void; onCloseShift: (counted: string) => Promise<void>; errorText: ErrorText;
@@ -274,9 +390,9 @@ export function CloseShiftDialog({ open, onClose, onCloseShift, errorText }: {
   }
   return (
     <FormDialog open={open} title={t("shift.closeTitle")} onClose={onClose} onSubmit={submit} pending={s.pending} error={s.error}
-      submitLabel={t("shift.close")} cancelLabel={t("cancel")}>
+      submitLabel={t("shift.close")} cancelLabel={t("cancel")} headerClose={false}>
       <Text>{t("shift.closeHint")}</Text>
-      <TextInput label={t("shift.counted")} inputMode="decimal" dir="ltr" value={counted} onChange={(e) => setCounted(e.target.value)} />
+      <TextInput label={t("shift.counted")} inputMode="decimal" dir="ltr" value={counted} onChange={(e) => setCounted(e.target.value)} data-autofocus="" />
     </FormDialog>
   );
 }

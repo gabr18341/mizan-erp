@@ -80,9 +80,12 @@ describe("addItem: selling without a scanner, with exactly the barcode's rules",
     expect(pos.lines()[0].qty).toBe("1.250");
   });
 
-  it("no price on the device: the line asks for one (needs_price), as a scan would", async () => {
-    const { pos } = await client();
+  it("no price on the device: the line asks for one (needs_price), as a scan would, for a cashier who may type a price", async () => {
+    const { pos } = await client({ users: bootstrap().users.map((u) => (u.member_id === IDS.cashier ? { ...u, permissions: [...u.permissions, "pos.price.override" as const] } : u)) });
     expect(await pos.addItem(NO_PRICE.id)).toMatchObject({ needs_price: true, unit_price: "0.00", list_price: null });
+    // owner decision 2026-12-17: refused for a cashier who may not
+    const { pos: plain } = await client();
+    await expect(plain.addItem(NO_PRICE.id)).rejects.toMatchObject({ code: "NO_PRICE", detail: NO_PRICE.name_ar });
   });
 
   it("a USD item at the cached rate and the rounding step", async () => {
@@ -279,7 +282,7 @@ describe("removeLine / restoreLine: the undo after a removal", () => {
   });
 
   it("a line still waiting for a price is never merged, either way", async () => {
-    const { pos } = await client();
+    const { pos } = await client(override());
     const waiting = await pos.addItem(NO_PRICE.id);
     const removed = pos.removeLine(waiting!.id)!;
     await pos.addItem(NO_PRICE.id);

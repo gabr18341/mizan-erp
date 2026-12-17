@@ -490,7 +490,7 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-pos__main { grid-area: main; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 .mz-pos__side { grid-area: side; padding: var(--space-4); background: var(--paper); border-inline-start: 1px solid var(--rule);
   display: flex; flex-direction: column; gap: var(--space-4);
-  /* the cart, totals and pay stay in view while the products scroll (feat/pos-manual-entry) */
+  /* the cart, totals and pay stay in view while the products scroll (feat/pos-manual-entry); from a tablet up see the screen-high frame below */
   position: sticky; inset-block-start: 0; align-self: start; max-block-size: 100dvh; overflow-y: auto; overscroll-behavior: contain; }
 .mz-pos__side:focus { outline: none; }
 .mz-pos__panel { display: flex; flex-direction: column; gap: var(--space-2); }
@@ -501,6 +501,14 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-pos__total-sub { font-size: 0.875rem; text-align: end; }
 .mz-pos__panel .mz-btn--primary { min-height: 56px; font-size: 18px; }
 .mz-pos__side .mz-dl__row { padding-block: var(--space-1); }
+/* From a tablet up the till is one screen high: the status bar stays on top and the products and the cart each scroll on their own.
+   (fix/till-scroll: the sticky cart was a full 100dvh tall but began under the bar, so its foot — the drawer — sat below the window,
+   and its overscroll containment kept the wheel from scrolling the page to it.) Print hides the till, so this is for the screen only. */
+@media screen and (min-width: 768px) {
+  .mz-pos { block-size: 100vh; block-size: 100dvh; min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
+  .mz-pos__main { min-block-size: 0; overflow-y: auto; }
+  .mz-pos__side { position: static; align-self: stretch; min-block-size: 0; max-block-size: none; overflow-y: auto; }
+}
 
 /* ---- the till's product browser and touch cart (feat/pos-manual-entry; components/ui/PosCatalog.tsx, PosCart.tsx) ---- */
 .mz-pos-tools { display: flex; flex-direction: column; gap: var(--space-3); position: sticky; inset-block-start: 0; z-index: 5;
@@ -615,6 +623,58 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
   font: inherit; font-weight: 600; cursor: pointer; }
 .mz-pos-mbar__pay[disabled] { border-color: var(--rule); background: var(--ground); color: var(--muted); cursor: not-allowed; }
 .mz-pos-mbar__cart:focus-visible, .mz-pos-mbar__pay:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+
+/* ---- the cashier's screen, round 2 (feat/pos-cashier-ux) ---- */
+.mz-pos__bar-action { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+/* a shortcut key beside a button's label: only where there is a keyboard */
+.mz-pos-key { margin-inline-start: var(--space-2); padding: 0 var(--space-1); border: 1px solid currentColor; font-family: var(--font-mono);
+  font-size: 11px; line-height: 1.5; opacity: 0.7; }
+@media (pointer: coarse), (max-width: 767px) { .mz-pos-key { display: none; } }
+/* the status line under the scan field; a refusal stands out with the fix it names */
+.mz-pos-status--warn:not(:empty) { padding-inline-start: var(--space-3); border-inline-start: 4px solid var(--danger); color: var(--danger); font-weight: 600; }
+/* everything that sells, switched off together when selling stopped */
+.mz-pos-sell { margin: 0; padding: 0; border: 0; min-width: 0; }
+.mz-pos-sell:disabled .mz-pos-grid, .mz-pos-sell:disabled .mz-pos-chips { opacity: 0.45; }
+/* the amount due: what still stops the sale */
+.mz-pos__total-note { font-size: 0.875rem; font-weight: 600; color: var(--sand); }
+/* the sale just made: sand, not the nile of the amount due, so «give back» is never read as «due» */
+.mz-pos__sold { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-4); background: var(--sand); color: var(--ink);
+  border-inline-start: 6px solid var(--gold); }
+.mz-pos__sold-label { font-size: 0.9375rem; font-weight: 600; color: var(--graphite); }
+.mz-pos__sold-value { font-family: var(--font-display); font-size: clamp(2.25rem, 4.5vw, 3rem); font-weight: 600; font-variant-numeric: tabular-nums;
+  line-height: 1.1; text-align: end; }
+.mz-pos__sold-value--text { font-size: clamp(1.75rem, 3.5vw, 2.25rem); text-align: start; }
+.mz-pos__sold-number { font-size: 0.875rem; color: var(--graphite); font-variant-numeric: tabular-nums; }
+.mz-pos__sold-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-2); }
+.mz-pos__sold-actions .mz-btn { flex: 1 1 auto; }
+/* the pay dialog's methods and the drawer's accounts: even, touch-sized */
+.mz-pos-methods { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.mz-pos-methods .mz-pos-chip { flex: 1 1 0; justify-content: center; min-height: 48px; }
+.mz-pos-chip:disabled { opacity: 0.5; cursor: not-allowed; }
+/* the figure the cashier acts on in the pay dialog */
+.mz-pos-preview { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); min-height: 56px;
+  padding-block: var(--space-3) 0; border-block-start: 1px solid var(--rule); }
+.mz-pos-preview:empty { min-height: 0; padding: 0; border: 0; }
+.mz-pos-preview--due .mz-pos-preview__label:only-child { color: var(--danger); }
+.mz-pos-preview__label { font-weight: 600; color: var(--graphite); }
+.mz-pos-preview__value { font-family: var(--font-display); font-size: 1.75rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--nile); }
+.mz-pos-preview--due .mz-pos-preview__value { color: var(--danger); }
+/* a selected line's own discount */
+.mz-pos-line__tool { inline-size: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--rule); background: var(--paper); color: var(--nile-link); cursor: pointer; }
+.mz-pos-line__tool:hover { border-color: var(--nile); background: var(--tint); }
+.mz-pos-line__tool:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+/* the phone bar's held invoices */
+.mz-pos-mbar__held { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 44px; padding-inline: var(--space-2);
+  border: 1px solid var(--gold-ink); background: var(--paper); color: var(--gold-ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.mz-pos-mbar__held:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+/* notices that do not stop selling: banners from a tablet up, «تنبيه (n)» in the bar on a phone */
+.mz-pos-notices { display: flex; flex-direction: column; gap: var(--space-2); }
+.mz-pos-notices-btn { display: none; }
+@media (max-width: 767px) {
+  .mz-pos-notices { display: none; }
+  .mz-pos-notices-btn { display: inline-flex; }
+}
 
 /* a portrait tablet: the products and a narrower cart side by side */
 @media (min-width: 768px) and (max-width: 1099px) {
