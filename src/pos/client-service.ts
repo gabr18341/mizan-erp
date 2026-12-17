@@ -175,6 +175,39 @@ export function fractionError(rule: FractionRule, qty: Dec): "fraction_not_allow
 const emptyCart = (): Cart => ({ lines: [], customerId: null, headerPct: null, rate: null, approvals: {} });
 const fix2 = (d: Decimal) => d.toFixed(2);
 
+/** a line's discount amount from its percentage (recomputed whenever the quantity changes) */
+function lineDiscountOf(l: CartLine): Dec {
+  if (!l.discount_pct) return "0.00";
+  const gross = roundMoney(new Decimal(l.qty).times(l.unit_price));
+  return fix2(roundMoney(gross.times(l.discount_pct).div(100)));
+}
+
+/** the invoice discount amount from its percentage, on the lines after their own discounts */
+function headerAmountOf(lines: CartLine[], headerPct: Dec | null): Dec {
+  if (!headerPct) return "0";
+  const base = lines.reduce((a, l) => a.plus(roundMoney(new Decimal(l.qty).times(l.unit_price))).minus(l.discount), new Decimal(0));
+  return fix2(roundMoney(base.times(headerPct).div(100)));
+}
+
+/**
+ * What a held cart's row says (M3): how many lines, its total as the till would charge it now (null = it cannot be totalled) and its
+ * customer. Reads the stored cart only.
+ */
+export function heldSummary(raw: unknown): { lines: number; total: Dec | null; customerId: string | null } {
+  const c = (raw ?? {}) as Partial<Cart>;
+  const lines = (c.lines ?? []).map((l) => ({ ...l, discount: lineDiscountOf(l) }));
+  let total: Dec | null = null;
+  try {
+    total = computeInvoice(
+      lines.map((l) => ({ qty: l.qty, unitPrice: l.unit_price, discount: l.discount, taxRate: l.tax_rate, taxInclusive: l.tax_inclusive })),
+      headerAmountOf(lines, c.headerPct ?? null),
+    ).total;
+  } catch {
+    total = null;
+  }
+  return { lines: lines.length, total, customerId: c.customerId ?? null };
+}
+
 export type PosClientDeps = {
   db: PosDb;
   cashierMemberId: string;
@@ -421,17 +454,8 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     return { ok: true, line: { ...line }, merged: false };
   }
 
-  function lineDiscount(l: CartLine): Dec {
-    if (!l.discount_pct) return "0.00";
-    const gross = roundMoney(new Decimal(l.qty).times(l.unit_price));
-    return fix2(roundMoney(gross.times(l.discount_pct).div(100)));
-  }
-
-  function headerAmount(): Dec {
-    if (!cart.headerPct) return "0";
-    const base = cart.lines.reduce((a, l) => a.plus(roundMoney(new Decimal(l.qty).times(l.unit_price))).minus(l.discount), new Decimal(0));
-    return fix2(roundMoney(base.times(cart.headerPct).div(100)));
-  }
+  const lineDiscount = lineDiscountOf;
+  const headerAmount = (): Dec => headerAmountOf(cart.lines, cart.headerPct);
 
   function refresh() {
     cart.lines = cart.lines.map((l) => ({ ...l, discount: lineDiscount(l) }));
@@ -741,6 +765,17 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
       return { pct: (await maxDiscountPct()).toString(), free: (await rights("sales.discount.approve")).cashier };
     },
 
+    /**
+     * The cash counted at this terminal's last shift close on this device (M6, owner decision 6): the newest close in the outbox (the
+     * device's database belongs to one terminal; synced rows are kept 30 days). null = none on this device (a new device, a cleared
+     * storage, or a close older than that).
+     */
+    async lastCloseCount(): Promise<Dec | null> {
+      const rows = await db.outbox.filter((r) => r.kind === "shift_close" && r.status !== "discarded").toArray();
+      const last = rows.map((r) => r.doc as PosShiftCloseDoc).sort((a, b) => b.closed_at.localeCompare(a.closed_at))[0];
+      return last ? last.counted_cash : null;
+    },
+
     /** The cashier may type the price of a line the device has none for (pos.price.override). */
     async mayTypePrice(): Promise<boolean> {
       return (await rights("pos.price.override")).cashier;
@@ -838,7 +873,8 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     const at = now();
     await assertCanSell(at);
     await assertSeller();
-    if (cart.lines.some((l) => l.needs_price)) throw new PosError("PRICE_REQUIRED");
+    const unpriced = cart.lines.find((l) => l.needs_price);
+    if (unpriced) throw new PosError("PRICE_REQUIRED", unpriced.name_ar);
     if (cart.lines.some((l) => l.needs_weight)) throw new PosError("WEIGHT_REQUIRED");
     let t: ArithResult;
     try {
