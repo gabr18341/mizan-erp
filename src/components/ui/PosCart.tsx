@@ -38,8 +38,10 @@ export type PosLineView = {
 
 /** The cart's heading row: its title, the counts and an action (empty the cart). */
 export function PosCartHead({ title, count, action }: { title: string; count?: string; action?: ReactNode }) {
+  // its height keeps a scrolled-to line out from under it while it stays at the top of the cart pane (the pane's scroll padding)
+  const ref = useHeightVar<HTMLDivElement>("--mz-pos-head-h");
   return (
-    <div className="mz-pos-cart__head">
+    <div ref={ref} className="mz-pos-cart__head">
       <h2 className="mz-pos-cart__title"><Icon name="cart" />{title}</h2>
       {count ? <span className="mz-pos-cart__count">{count}</span> : null}
       {action ? <span className="mz-pos-cart__action">{action}</span> : null}
@@ -69,15 +71,19 @@ export function PosCartLines({ label, lines, selectedId, flashId, empty, onSelec
   useEffect(() => {
     if (!flashId) return;
     const el = items.current.get(flashId);
-    const box = list.current;
+    // the cart pane scrolls (a tablet and up), the lines with it between its pinned head and foot (pos-compact-cart)
+    const box = list.current?.closest<HTMLElement>(".mz-pos__side") ?? list.current;
     if (!el || !box) return;
-    // only inside the list when the list scrolls itself (a tablet and up): never the page (on a phone the cart is below the products,
-    // and scrolling there on every tap would take the cashier away from the cards)
+    // only inside the pane when the pane scrolls itself: never the page (on a phone the cart is below the products, and scrolling there
+    // on every tap would take the cashier away from the cards)
     const style = getComputedStyle(box);
     if (!/(auto|scroll)/.test(style.overflowY) || box.scrollHeight <= box.clientHeight) return;
     const r = el.getBoundingClientRect();
     const c = box.getBoundingClientRect();
-    const by = r.top < c.top ? r.top - c.top : r.bottom > c.bottom ? r.bottom - c.bottom : 0;
+    // the part of the pane the sticky head and foot leave open (its scroll padding is their heights)
+    const top = c.top + (parseFloat(style.scrollPaddingTop) || 0);
+    const bottom = c.bottom - (parseFloat(style.scrollPaddingBottom) || 0);
+    const by = r.top < top ? r.top - top : r.bottom > bottom ? r.bottom - bottom : 0;
     if (by === 0) return;
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     box.scrollBy({ top: by, behavior: reduce ? "auto" : "smooth" });
@@ -160,6 +166,20 @@ export function PosCartLines({ label, lines, selectedId, flashId, empty, onSelec
       })}
     </ul>
   );
+}
+
+/**
+ * The cart's foot (pos-compact-cart): the amount due, the actions and «الدفع», pinned to the bottom of the cart pane from a tablet up while
+ * the lines, the held invoices and the drawer scroll above it. Its height is measured: the pane's bottom scroll padding.
+ */
+export function PosCartFoot({ children }: { children: ReactNode }) {
+  const ref = useHeightVar<HTMLDivElement>("--mz-pos-foot-h");
+  return <div ref={ref} className="mz-pos-foot">{children}</div>;
+}
+
+/** «الدفع» and the amount due side by side as one block: the total keeps its own output (not inside the button's name). */
+export function PosPayBar({ children }: { children: ReactNode }) {
+  return <div className="mz-pos-paybar">{children}</div>;
 }
 
 /**

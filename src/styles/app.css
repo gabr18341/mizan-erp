@@ -512,7 +512,10 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 
 /* ---- the till's product browser and touch cart (feat/pos-manual-entry; components/ui/PosCatalog.tsx, PosCart.tsx) ---- */
 .mz-pos-tools { display: flex; flex-direction: column; gap: var(--space-3); position: sticky; inset-block-start: 0; z-index: 5;
-  background: var(--ground); padding-block: var(--space-2); margin-block: calc(-1 * var(--space-2)); }
+  /* pos-compact-cart: no negative margin below (the grid is its next sibling in a plain block, with no gap: the margin pulled the first row
+     of cards 16px up under the sticky tools); a rule marks where the cards start */
+  background: var(--ground); padding-block: var(--space-2); margin-block-start: calc(-1 * var(--space-2)); border-block-end: 1px solid var(--rule); }
+.mz-pos-tools + .mz-pos-grid { margin-block-start: var(--space-2); }
 .mz-pos-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .mz-pos-chip { flex: none; display: inline-flex; align-items: center; gap: var(--space-1); min-height: 44px; padding-inline: var(--space-4);
   border: 1px solid var(--rule); background: var(--paper); color: var(--ink); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
@@ -564,13 +567,7 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-pos-cart__action { margin-inline-start: auto; }
 .mz-pos-cart__empty { margin: 0; padding: var(--space-6) var(--space-4); border: 1px dashed var(--edge); color: var(--muted); text-align: center; }
 .mz-pos-lines { list-style: none; margin: 0; padding: 2px; display: flex; flex-direction: column; gap: var(--space-2); }
-/* from a tablet up the lines scroll inside the cart, so the amount due and the pay button stay on screen */
-@media (min-width: 768px) {
-  /* room left for the status bar, the cart head, the amount due, the breakdown and the pay row (pay stays on a 768px-tall screen) */
-  .mz-pos-lines { flex: none; max-block-size: max(176px, calc(100dvh - 600px)); overflow-y: auto; overscroll-behavior: contain; }
-  .mz-pos__side .mz-pos__total { padding: var(--space-3) var(--space-4); }
-  .mz-pos__side .mz-pos__total-value { font-size: clamp(1.75rem, 3vw, 2.5rem); }
-}
+/* from a tablet up the lines scroll with the cart pane between its pinned head and foot (pos-compact-cart, at the end of this file) */
 .mz-pos-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "pick total" "controls controls" "error error";
   gap: var(--space-2) var(--space-3); padding: var(--space-3); background: var(--paper); border: 1px solid var(--rule);
   border-inline-start: 4px solid var(--rule); scroll-margin-block: var(--space-4); }
@@ -1167,3 +1164,49 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
   .mz-notfound__actions .mz-btn { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .mz-notfound__card { animation: none; } }
+
+/* ---- pos-compact-cart: more invoice lines in view, the amount due merged with «الدفع» and pinned to the cart pane's foot ---- */
+.mz-pos-line { gap: var(--space-1) var(--space-2); padding: var(--space-2) var(--space-3); border-inline-start-width: 3px; }
+.mz-pos-line__total { line-height: 1.2; }
+.mz-pos-line__controls { gap: var(--space-1); }
+.mz-pos-lines { gap: var(--space-1); }
+.mz-pos-foot { display: flex; flex-direction: column; gap: var(--space-2); }
+.mz-pos-foot .mz-row { gap: var(--space-2); }
+.mz-pos-foot .mz-row .mz-btn { flex: 1 1 auto; padding-inline: var(--space-2); white-space: nowrap; }
+.mz-pos-foot .mz-dl { flex-direction: row; flex-wrap: wrap; gap: 0 var(--space-4); font-size: 13px; }
+.mz-pos-foot .mz-dl__row { display: flex; gap: var(--space-2); padding-block: 0; border: 0; }
+.mz-pos-foot .mz-dl__term { color: var(--muted); }
+.mz-pos-paybar { display: flex; align-items: stretch; background: var(--nile); color: var(--on-nile); }
+.mz-pos-paybar > .mz-btn { flex: none; min-height: 64px; padding-inline: var(--space-4); font-size: 18px;
+  border-inline-end: 1px solid color-mix(in srgb, var(--on-nile) 25%, transparent); }
+.mz-pos-paybar > .mz-btn:disabled { border-color: transparent; }
+.mz-pos-paybar .mz-pos__total { flex: 1; min-width: 0; gap: 0; padding: var(--space-2) var(--space-3); }
+.mz-pos-paybar .mz-pos__total-label, .mz-pos-paybar .mz-pos__total-sub { font-size: 12px; text-align: end; }
+.mz-pos-paybar .mz-pos__total-value { font-size: clamp(1.5rem, 2.4vw, 2rem); }
+.mz-pos-paybar .mz-pos__total-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a mouse and a keyboard (a desktop till): smaller line controls; a touchscreen keeps 44px targets */
+@media (pointer: fine) {
+  .mz-pos-stepper__btn, .mz-pos-line__tool, .mz-pos-line__remove { inline-size: 32px; min-height: 32px; }
+  .mz-pos-stepper__input { inline-size: 48px; min-height: 32px; }
+  .mz-pos-line__price { min-height: 32px; }
+  .mz-pos-foot .mz-row .mz-btn { min-height: 40px; }
+}
+/* ...and a cart pane beside the products: each line is two rows, the name and its price on one side, the total over the controls on the
+   other (a touchscreen keeps the name above full-width controls: its 44px targets do not fit beside the name) */
+@media (pointer: fine) and (min-width: 768px) {
+  .mz-pos-line { grid-template-columns: minmax(7.5rem, 1fr) auto; grid-template-areas: "pick total" "pick controls" "error error";
+    row-gap: 2px; padding-block: 6px; }
+  .mz-pos-line__pick { min-height: 0; justify-content: center; }
+  /* the name keeps room for a few words; wide controls (a price to type) wrap under it instead of squeezing it */
+  .mz-pos-line__controls { justify-self: end; align-self: end; justify-content: flex-end; min-width: 0; }
+  .mz-pos-line__remove { margin-inline-start: 0; }
+}
+@media screen and (min-width: 768px) {
+  /* the pane scrolls: the head stays at its top and the foot at its bottom; a line scrolled to is never under them (scroll padding) */
+  .mz-pos__side { padding-block: 0; gap: var(--space-3);
+    scroll-padding-block: calc(var(--mz-pos-head-h, 0px) + var(--space-2)) calc(var(--mz-pos-foot-h, 0px) + var(--space-2)); }
+  .mz-pos__side > .mz-pos-cart__head { position: sticky; inset-block-start: 0; z-index: 2; padding-block: var(--space-3);
+    background: var(--paper); border-block-end: 1px solid var(--rule); }
+  .mz-pos__side > .mz-pos-foot { position: sticky; inset-block-end: 0; z-index: 2; margin-block-start: auto; padding-block: var(--space-3);
+    background: var(--paper); border-block-start: 1px solid var(--rule); }
+}
