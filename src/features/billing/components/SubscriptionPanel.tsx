@@ -20,6 +20,7 @@ import { Link } from "@/components/ui/Link";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Heading, Text } from "@/components/ui/text";
 import { useActionForm } from "@/lib/hooks/useActionForm";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { isoToDisplay } from "@/lib/date/dates";
 import { whatsappLink } from "@/lib/whatsapp";
 import { submitSubscriptionRequestAction, uploadSubscriptionReceiptAction } from "../actions";
@@ -41,6 +42,7 @@ type Upload = { state: "none" } | { state: "uploading" } | { state: "ready"; pat
  */
 export function SubscriptionPanel({ companyId, data, today }: { companyId: string; data: SubscriptionOverview; today: string }) {
   const t = useTranslations("billing");
+  const ui = useUiMessages();
   const router = useRouter();
   const { company, usage, plans, methods } = data;
   const pending = data.requests.find((r) => r.status === "pending") ?? null;
@@ -193,7 +195,7 @@ export function SubscriptionPanel({ companyId, data, today }: { companyId: strin
             <Field label={t("transferDate")} name="transferDate" type="date" required defaultValue={today} max={today} dir="ltr" error={form.fields.transferDate} />
             <Field label={t("amount")} name="amount" type="number" step="0.01" min={0.01} required dir="ltr" inputMode="decimal"
               value={amount ?? (price ? price.total.toFixed(2) : "")} onChange={(e) => setAmount(e.target.value)} error={form.fields.amount} />
-            <FileInput label={t("receipt")} buttonLabel={t("receiptButton")} loadingHint={t("receiptLoading")} accept={RECEIPT_TYPES.join(",")}
+            <FileInput messages={ui.file} label={t("receipt")} buttonLabel={t("receiptButton")} loadingHint={t("receiptLoading")} accept={RECEIPT_TYPES.join(",")}
               statusTestId="receipt-status" disabled={upload.state === "uploading"} onFile={(f) => void onFile(f)}
               statusText={upload.state === "ready" ? t("receiptReady") : upload.state === "uploading" ? t("receiptUploading") : upload.state === "error" ? upload.message : t("receiptNone")} />
             {form.fields.receiptPath ? <Alert tone="error">{form.fields.receiptPath}</Alert> : null}
