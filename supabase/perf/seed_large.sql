@@ -21,6 +21,8 @@
 --      tables' user triggers off (the guards and audit triggers; the deferred balance checks would only re-prove the template's balance) and
 --      the template's audit rows are copied for the first :audit_k clones (copying them all would need ~6 GB; the report measures audit size
 --      per 1000 documents on the template documents, which went through the RPCs).
+--   3b. A small SECOND company through the RPCs (2,000 sales invoices, 102 purchase invoices, ~90 receipts): scripts/perf-check.ts flags a
+--      read of a big table that is not bound to the caller's company (fix round 1, I3).
 --   4. VACUUM ANALYZE.
 -- Defaults (the brief): 1,000 + 99,000 sales invoices = 100,000; 500 + 4,500 purchase invoices = 5,000; ~1,000,000 stock moves.
 -- The fixture's identities (company, users) are kept in perf.k for explain_checks.sql. No real e-mail address: the users are <role>@perf.invalid.
@@ -44,7 +46,15 @@ select set_config('perf.sales_tpl', :'sales_tpl', false), set_config('perf.pur_t
        set_config('perf.audit_k', :'audit_k', false);
 \o
 
-create schema if not exists perf;
+-- refuse anything but an empty local database: the seed writes straight into tables (fix round 1, I4)
+do $$
+begin
+  if exists (select 1 from public.companies) or to_regclass('perf.k') is not null then
+    raise exception 'seed_large: not an empty local database (it holds companies or an earlier seed); run it only right after the migrations';
+  end if;
+end $$;
+
+create schema perf;
 create table perf.k (k text primary key, v uuid not null);
 create or replace function perf.k(p text) returns uuid language sql stable as $$ select v from perf.k where k = p $$;
 create or replace function perf.as_(p text) returns void language sql as $$
@@ -419,6 +429,94 @@ begin
    where l.company_id = perf.k('company');
   get diagnostics n = row_count;
   insert into perf.log (step, took) values ('clone audit.log (' || n || ' rows)', clock_timestamp() - t0);
+end $$;
+
+-- ======================================================================= 3b. a small second company (fix round 1, I3)
+-- So that a read across companies is visible to scripts/perf-check.ts: a scan of a big table must name company_id and read no more rows
+-- than the caller's company holds. Through the RPCs: 200 items, 50 customers, 5 suppliers, opening stock, 100 purchase invoices,
+-- 2,000 sales invoices (one in three on credit) and 100 customer receipts over the same year.
+do $$
+declare
+  u uuid := gen_random_uuid(); r jsonb; c uuid; p uuid; pl uuid; w uuid; box uuid; v_cash uuid; ln jsonb; tot numeric; d date; cu uuid;
+  t0 timestamptz := clock_timestamp(); n_sales int := 0; n_pur int := 0;
+begin
+  insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+  values (u, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'owner2@perf.invalid', now(), now());
+  insert into public.profiles (user_id, full_name) values (u, 'owner2') on conflict (user_id) do nothing;
+  insert into perf.k values ('owner2', u);
+  perform perf.as_('owner2');
+  r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'الشركة الثانية', 'branch_name', 'الرئيسي'));
+  c := (r ->> 'company_id')::uuid;
+  insert into perf.k values ('company2', c);
+  perform set_config('request.jwt.claims', '', false);
+  update public.companies set status = 'active', subscription_ends_at = now() + interval '400 days' where id = c;
+  insert into public.fiscal_years (company_id, start_date, end_date)
+  select c, f.start_date, f.end_date from public.fiscal_years f where f.company_id = perf.k('company')
+     and not exists (select 1 from public.fiscal_years x where x.company_id = c and x.start_date = f.start_date);
+  insert into public.fiscal_periods (company_id, fiscal_year_id, start_date, end_date)
+  select c, y.id, fp.start_date, fp.end_date
+    from public.fiscal_periods fp join public.fiscal_years f on f.id = fp.fiscal_year_id
+    join public.fiscal_years y on y.company_id = c and y.start_date = f.start_date
+   where fp.company_id = perf.k('company') and not exists (select 1 from public.fiscal_periods x where x.company_id = c and x.start_date = fp.start_date);
+  perform perf.as_('owner2');
+  select id into p from public.units where company_id = c and name_ar = 'حبة';
+  select id into pl from public.price_lists where company_id = c order by is_default desc, created_at limit 1;
+  select id into w from public.warehouses where company_id = c and kind = 'normal' and is_default_sales limit 1;
+  select id into box from public.cash_accounts where company_id = c and kind = 'cash' and currency = 'SDG' order by created_at limit 1;
+  select id into v_cash from public.customers where company_id = c and is_cash_customer;
+  for i in 1 .. 200 loop
+    perform public.item_upsert(c, jsonb_build_object('code', 'J' || lpad(i::text, 5, '0'), 'name_ar', 'صنف ' || i, 'kind', 'stock', 'base_unit_id', p,
+       'price_currency', 'SDG', 'track_batches', false, 'is_weighed', false,
+       'prices', jsonb_build_array(jsonb_build_object('price_list_id', pl, 'unit_id', p, 'price', 200 + i)),
+       'units', jsonb_build_array(jsonb_build_object('unit_id', p, 'factor', 1, 'barcodes', jsonb_build_array('64' || lpad(i::text, 11, '0'))))));
+  end loop;
+  for i in 1 .. 5 loop
+    perform public.supplier_upsert(c, jsonb_build_object('name', 'مورد ' || i, 'currency', 'SDG', 'payment_terms_days', 30));
+  end loop;
+  for i in 1 .. 50 loop
+    perform public.customer_upsert(c, jsonb_build_object('name', 'عميل ' || i, 'currency', 'SDG', 'credit_limit', 1000000000, 'payment_terms_days', 30));
+  end loop;
+  create temp table c2item as select row_number() over (order by i.code) as n, i.id, ip.price
+    from public.items i join public.item_prices ip on ip.company_id = i.company_id and ip.item_id = i.id where i.company_id = c;
+  for g in 0 .. 1 loop
+    select jsonb_agg(jsonb_build_object('item_id', x.id, 'qty', 100000, 'unit_cost', 50) order by x.n) into ln from c2item x where (x.n - 1) / 100 = g;
+    r := public.purchase_invoice_save_draft(c, jsonb_build_object('warehouse_id', w, 'invoice_date', current_date - 364, 'supplier_invoice_no', 'C2-OPEN-' || g,
+           'supplier_id', (select id from public.suppliers where company_id = c order by code limit 1), 'lines', ln));
+    perform public.purchase_invoice_post(c, (r ->> 'id')::uuid, gen_random_uuid());
+  end loop;
+  for a in reverse 363 .. 0 loop
+    d := current_date - a;
+    while n_pur < 100 * (364 - a) / 364 loop
+      n_pur := n_pur + 1;
+      select jsonb_agg(jsonb_build_object('item_id', x.id, 'qty', 20, 'unit_cost', 55) order by x.n) into ln
+        from c2item x where x.n in (select 1 + (n_pur * 17 + k * 19) % 200 from generate_series(1, 10) k);
+      r := public.purchase_invoice_save_draft(c, jsonb_build_object('warehouse_id', w, 'invoice_date', d, 'supplier_invoice_no', 'C2-' || n_pur,
+             'supplier_id', (select id from public.suppliers where company_id = c order by code offset n_pur % 5 limit 1), 'lines', ln));
+      perform public.purchase_invoice_post(c, (r ->> 'id')::uuid, gen_random_uuid());
+    end loop;
+    while n_sales < 2000 * (364 - a) / 364 loop
+      n_sales := n_sales + 1;
+      select jsonb_agg(jsonb_build_object('item_id', x.id, 'qty', 1, 'unit_price', x.price) order by x.n), round(sum(x.price), 2) into ln, tot
+        from c2item x where x.n in (select distinct 1 + (n_sales * 7 + k * 13) % 200 from generate_series(1, 1 + n_sales % 5) k);
+      if n_sales % 3 = 0 then
+        select id into cu from public.customers where company_id = c and not is_cash_customer order by code offset n_sales % 50 limit 1;
+        r := public.sales_invoice_save_draft(c, jsonb_build_object('warehouse_id', w, 'customer_id', cu, 'invoice_date', d, 'lines', ln,
+               'payments', jsonb_build_array(jsonb_build_object('method', 'credit', 'amount', tot, 'currency', 'SDG'))));
+      else
+        r := public.sales_invoice_save_draft(c, jsonb_build_object('warehouse_id', w, 'customer_id', v_cash, 'invoice_date', d, 'lines', ln,
+               'payments', jsonb_build_array(jsonb_build_object('method', 'cash', 'amount', tot, 'currency', 'SDG'))));
+      end if;
+      perform public.sales_invoice_post(c, (r ->> 'id')::uuid, null);
+    end loop;
+    if a % 4 = 0 then
+      select id into cu from public.customers where company_id = c and not is_cash_customer order by code offset a % 50 limit 1;
+      perform public.customer_receipt_post(c, jsonb_build_object('request_id', gen_random_uuid(), 'customer_id', cu, 'amount', 300,
+        'currency', 'SDG', 'cash_account_id', box, 'receipt_date', d));
+    end if;
+  end loop;
+  drop table pg_temp.c2item;
+  perform set_config('request.jwt.claims', '', false);
+  insert into perf.log (step, took) values ('second company', clock_timestamp() - t0);
 end $$;
 
 -- ======================================================================= 4. statistics

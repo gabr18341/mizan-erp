@@ -95,6 +95,21 @@ select public.customer_receipt_post(perf.k('company'), jsonb_build_object('reque
 -- @check report_owner_dashboard | as=owner | budget_ms=3000 | kind=report
 select public.report_owner_dashboard(perf.k('company'), '{}');
 
+-- the restricted callers (fix round 1, m6): the branch manager (one branch, no payroll rights) and the external accountant whose cost view
+-- the owner revoked (O5) take report_scope_restricted's new branch. report_ap_aging has no such variant: it refuses both (purchases are
+-- cost: INSUFFICIENT_PERMISSION inventory.cost.view for the external accountant, purchases.payment.post for the branch manager).
+-- @check report_owner_dashboard_mgr | as=mgr | budget_ms=3000 | kind=report
+select public.report_owner_dashboard(perf.k('company'), '{}');
+
+-- @check report_owner_dashboard_cost_restricted | as=ext | budget_ms=3000 | kind=report
+select public.report_owner_dashboard(perf.k('company'), '{}');
+
+-- @check report_ar_aging_mgr | as=mgr | budget_ms=3000 | kind=report
+select public.report_ar_aging(perf.k('company'), '{}');
+
+-- @check report_ar_aging_cost_restricted | as=ext | budget_ms=3000 | kind=report
+select public.report_ar_aging(perf.k('company'), '{}');
+
 -- ============================================================== purchases
 -- @check purchase_invoices_list | as=owner | budget_ms=3000 | kind=list
 select id, number, status, supplier_id, invoice_date, total, balance_due from public.purchase_invoices

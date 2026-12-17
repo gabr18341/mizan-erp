@@ -12,6 +12,15 @@
 begin;
 set local client_min_messages = warning;
 
+-- refuse anything but the seeded perf database: every company must be a fixture of seed_large.sql (fix round 1, I4)
+do $$
+begin
+  if to_regclass('perf.k') is null
+     or exists (select 1 from public.companies c where c.id not in (select v from perf.k where k like 'company%')) then
+    raise exception 'mfa_cost: not the local perf database of supabase/perf/seed_large.sql';
+  end if;
+end $$;
+
 do $$
 begin
   if to_regclass('auth.mfa_factors') is null then   -- GoTrue's table (supabase/auth migrations), the columns the check reads

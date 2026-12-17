@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { assertLocalUrl, findSeqScans, median, parseChecks, planOfNotice, verdict } from "../perf-check";
+import { assertLocalUrl, BIG_TABLES, findSeqScans, findTenantLeaks, median, parseChecks, planOfNotice, verdict } from "../perf-check";
 
 const checksFile = fs.readFileSync(path.join(__dirname, "..", "..", "supabase", "perf", "explain_checks.sql"), "utf8");
 
@@ -58,7 +58,7 @@ describe("perf-check: plans", () => {
   };
 
   it("finds every Seq Scan on a big table, nested, and none on small tables", () => {
-    expect(findSeqScans(plan)).toEqual([{ relation: "journal_lines", rows: 12 }, { relation: "log", rows: 900 }]);
+    expect(findSeqScans(plan)).toEqual([{ relation: "journal_lines", rows: 12, why: "seq_scan" }, { relation: "log", rows: 900, why: "seq_scan" }]);
     expect(findSeqScans([{ Plan: { "Node Type": "Index Only Scan", "Relation Name": "sales_invoices" } }])).toEqual([]);
   });
 
@@ -66,6 +66,37 @@ describe("perf-check: plans", () => {
     expect(planOfNotice(`duration: 1.2 ms  plan:\n${JSON.stringify(plan)}`)).toEqual(plan);
     expect(planOfNotice("some other notice")).toBeNull();
     expect(planOfNotice("duration: 1 ms  plan:\n{not json")).toBeNull();
+  });
+});
+
+describe("perf-check: reads across companies (fix round 1, I3)", () => {
+  const rows = { journal_lines: 1000, stock_move_costs: 500 };
+  const unique = new Set(["journal_lines_pkey", "stock_move_costs_pkey"]);
+  const scan = (x: Record<string, unknown>) => ({ Plan: { "Node Type": "Nested Loop", Plans: [x] } });
+
+  it("covers the line and cost tables too", () => {
+    for (const t of ["stock_move_costs", "sales_invoice_lines", "purchase_invoice_lines", "document_payments"]) expect(BIG_TABLES.has(t)).toBe(true);
+  });
+
+  it("a read bound to company_id within the company's rows passes", () => {
+    expect(findTenantLeaks(scan({ "Node Type": "Index Scan", "Relation Name": "journal_lines", "Index Name": "journal_lines_account_date_idx",
+      "Index Cond": "((company_id = $1) AND (account_id = $2))", "Actual Rows": 900, "Rows Removed by Filter": 50 }), rows, unique)).toEqual([]);
+    expect(findTenantLeaks(scan({ "Node Type": "Bitmap Heap Scan", "Relation Name": "journal_lines", "Recheck Cond": "(account_id = $2)",
+      "Actual Rows": 10, Plans: [{ "Node Type": "Bitmap Index Scan", "Index Cond": "((company_id = $1) AND (account_id = $2))" }] }), rows, unique)).toEqual([]);
+  });
+
+  it("a row by a unique key passes; a unique index read without a condition (the whole index) does not", () => {
+    expect(findTenantLeaks(scan({ "Node Type": "Index Scan", "Relation Name": "stock_move_costs", "Index Name": "stock_move_costs_pkey",
+      "Index Cond": "(move_id = m.id)", "Actual Rows": 1 }), rows, unique)).toEqual([]);
+    expect(findTenantLeaks(scan({ "Node Type": "Index Only Scan", "Relation Name": "stock_move_costs", "Index Name": "stock_move_costs_pkey",
+      "Actual Rows": 1200 }), rows, unique)).toEqual([{ relation: "stock_move_costs", rows: 1200, why: "no_company" }]);
+  });
+
+  it("a scan that never names company_id, or reads more than the company holds, is a leak", () => {
+    expect(findTenantLeaks(scan({ "Node Type": "Index Scan", "Relation Name": "journal_lines", "Index Name": "journal_lines_entry_idx",
+      "Index Cond": "(entry_id = c.entry_id)", "Actual Rows": 2 }), rows, unique)).toEqual([{ relation: "journal_lines", rows: 2, why: "no_company" }]);
+    expect(findTenantLeaks(scan({ "Node Type": "Seq Scan", "Relation Name": "journal_lines", "Filter": "(company_id = $1)",
+      "Actual Rows": 1000, "Rows Removed by Filter": 300 }), rows, unique)).toEqual([{ relation: "journal_lines", rows: 1300, why: "beyond_company" }]);
   });
 });
 
