@@ -12,6 +12,7 @@ import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { DataTable } from "@/components/ui/DataTable";
 import { Form } from "@/components/ui/Form";
 import { CellInput, Select } from "@/components/ui/inputs";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Row, Stack } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
@@ -130,7 +131,7 @@ export function ReturnForm({ companyId, inv, boxes }: { companyId: string; inv: 
             <Select label={t("refund")} value={method} error={errors.payments[1] ?? errors.fields.payments}
               onChange={(e) => { const m = e.target.value as Method | ""; setErrors(NO_SALES_ERRORS); setMethod(m); setBox(m && m !== "credit" ? boxesOf(m)[0]?.id ?? "" : ""); }}
               options={[...(method === "" ? [{ value: "", label: t("chooseMethod") }] : []), ...(["credit", "cash", "bank"] as Method[]).map((m) => ({ value: m, label: t(`methods.${m}`) }))]} />
-            {method && method !== "credit" ? <Select label={t("box")} value={box} onChange={(e) => setBox(e.target.value)} options={options.map((b) => ({ value: b.id, label: b.name }))} /> : null}
+            {method && method !== "credit" ? <SearchSelect label={t("box")} messages={ui.select} value={box} onChange={setBox} options={options.map((b) => ({ value: b.id, label: b.name }))} /> : null}
           </Row>
           {/* E5 (nav N3): no box of the invoice's currency in its branch for this refund method: the boxes page, or who adds one */}
           {method && method !== "credit" && options.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "cash" }} />}>{t("noRefundBox")}</Alert> : null}

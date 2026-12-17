@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { clippedTables, cutBoxes, thinBoxes } from "./box-checks";
+import { selectField } from "./search-select";
 
 // T003 Task 9b screenshots for review: the stock document screens from their /design previews (real components, fabricated data).
 // Written to STOCK_SHOTS_DIR when set (the review folder), else to Playwright's output dir; never committed.
@@ -71,7 +72,7 @@ const SCREENS: [string, string, (p: Page) => Locator, Prepare?][] = [
       await p.getByRole("button", { name: "احفظ المسودة" }).click();
       await expect(p.getByText(/تعذّر تحديث الصفحة بعد الحفظ/)).toBeVisible({ timeout: 10_000 });
     }],
-  ["35-report-filter-branch", "/design/report-branch?branch=22222222-2222-4222-8222-222222222222", (p) => p.locator("#rf-branch")],
+  ["35-report-filter-branch", "/design/report-branch?branch=22222222-2222-4222-8222-222222222222", (p) => selectField(p.locator("form"), "الفرع")],
 ];
 
 for (const [size, viewport] of Object.entries(SIZES)) {
@@ -82,7 +83,10 @@ for (const [size, viewport] of Object.entries(SIZES)) {
       await page.goto(path);
       if (prepare) await prepare(page);
       await expect(ready(page)).toBeVisible();
-      if (name === "35-report-filter-branch") await expect(page.locator("#rf-branch")).toHaveValue("22222222-2222-4222-8222-222222222222");
+      if (name === "35-report-filter-branch") {
+        await expect(selectField(page.locator("form"), "الفرع")).toHaveValue("فرع الخرطوم");
+        await expect(page.locator('form input[type="hidden"][name="branch"]')).toHaveValue("22222222-2222-4222-8222-222222222222");
+      }
       await page.evaluate(() => document.fonts.ready);
       const dialog = (await page.getByRole("dialog").count()) > 0;
       if (!dialog) {

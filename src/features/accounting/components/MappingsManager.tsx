@@ -11,11 +11,13 @@ import { DataTable } from "@/components/ui/DataTable";
 import { Stack } from "@/components/ui/layout";
 import { FixLink } from "@/components/ui/FixLink";
 import { FormDialog } from "@/components/ui/dialogs";
-import { Select } from "@/components/ui/inputs";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { SrOnly, Text } from "@/components/ui/text";
 import { useActionForm } from "@/lib/hooks/useActionForm";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { AccountRow, MappingRow } from "@/types/accounting";
 import { setMappingAction } from "../actions";
+import { accountOptions } from "./account-options";
 import { mappingAccess, mappingCandidates, mappingRows } from "./mapping-model";
 
 type Branch = { id: string; name: string };
@@ -30,6 +32,8 @@ export function MappingsManager({ companyId, accounts, mappings, branches, isOwn
 }) {
   const t = useTranslations("accounting.mappings");
   const c = useTranslations("common");
+  const types = useTranslations("accounting.type");
+  const ui = useUiMessages();
   const locale = useLocale();
   const router = useRouter();
   const form = useActionForm(setMappingAction);
@@ -101,14 +105,12 @@ export function MappingsManager({ companyId, accounts, mappings, branches, isOwn
           pending={form.pending} submitLabel={c("save")} cancelLabel={c("cancel")} submitDisabled={!accountId}>
           {error ? <Alert tone="error" action={ownerRefusal ? undefined : <FixLink refusal={res} />}>{error}</Alert> : null}
           {branches.length > 0 ? (
-            <Select label={t("scope")} value={editing.branchId} onChange={(e) => scope(e.target.value)}
+            <SearchSelect label={t("scope")} messages={ui.select} value={editing.branchId} onChange={scope}
               options={[{ value: "", label: t("scopeCompany") }, ...branches.map((b) => ({ value: b.id, label: t("scopeBranch", { name: b.name }) }))]} />
           ) : null}
-          <Select label={t("account")} value={accountId} onChange={(e) => setAccountId(e.target.value)} error={form.fields.accountId}
-            hint={current ? t("currentAccount", { account: label(current) }) : undefined}>
-            <option value="">{t("chooseAccount")}</option>
-            {mappingCandidates(editing.key, accounts, current).map((a) => <option key={a.id} value={a.id}>{label(a.id)}</option>)}
-          </Select>
+          <SearchSelect label={t("account")} messages={ui.select} value={accountId} onChange={setAccountId} error={form.fields.accountId}
+            placeholder={t("chooseAccount")} required limit={400} hint={current ? t("currentAccount", { account: label(current) }) : undefined}
+            options={accountOptions(mappingCandidates(editing.key, accounts, current), { locale, typeName: (k) => types(k) })} />
           <Text variant="meta">{t(`rule.${mappingRule(editing.key)}`)}</Text>
         </FormDialog>
       ) : null}

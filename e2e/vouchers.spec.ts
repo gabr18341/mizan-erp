@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { clickHydrated } from "./hydration";
+import { openOptions, selectField } from "./search-select";
 
 // Manual stock vouchers (إذن صرف / إذن إضافة), reasons settings and the warehouse refusals, from their /design previews: real components,
 // fabricated data, no database. Screenshots go to VOUCHERS_SHOTS_DIR when set (never committed), else to Playwright's output dir.
@@ -41,9 +42,10 @@ test.describe("vouchers: lists", () => {
 
   test("the warehouse filter is offered and keeps the tab", async ({ page }) => {
     await page.goto(`${P}/issue-vouchers?tab=all`);
-    const filter = page.getByLabel("المخزن", { exact: true });
-    await expect(filter).toContainText("كل المخازن");
-    await expect(filter).toContainText("مخزن الخلف");
+    const filter = selectField(page, "المخزن");
+    await expect(filter).toHaveAttribute("placeholder", "كل المخازن");
+    await expect(await openOptions(filter)).toContainText("مخزن الخلف");
+    await page.keyboard.press("Escape");
     // a draft shows no posting date, a posted voucher shows both
     await expect(page.getByRole("row", { name: /ISS-MAIN-0003/ })).toContainText("—");
   });
@@ -59,7 +61,7 @@ test.describe("vouchers: the editor", () => {
   test("issue: warehouse, reason (the issue reasons only), note, lines with an optional batch pick, no cost column even for a cost holder", async ({ page }) => {
     await page.goto(`${P}/issue-voucher-new?filled=1`);
     await expect(page.getByRole("heading", { level: 1, name: "إذن صرف جديد" })).toBeVisible();
-    await expect(page.getByLabel("المخزن", { exact: true })).toBeVisible();
+    await expect(selectField(page, "المخزن")).toBeVisible();
     const reason = page.getByLabel("السبب", { exact: true });
     await expect(reason).toContainText("عينات ومجاملات");
     await expect(reason).toContainText("غير مربوط بحساب");
@@ -67,7 +69,9 @@ test.describe("vouchers: the editor", () => {
     await expect(page.getByRole("columnheader", { name: "تكلفة الوحدة" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "احفظ المسودة" })).toBeVisible();
     await expect(page.getByText("يُرحَّل الإذن في يوم ترحيله")).toBeVisible();
-    await expect(page.locator("main").getByRole("combobox").filter({ hasText: "تلقائياً — الأقدم انتهاءً أولاً" }).first()).toBeAttached();
+    // the batch of a line is a searchable select whose empty choice is «تلقائياً»: a line without a batch shows it as its value
+    const batches = page.locator("main").getByRole("combobox", { name: /^التشغيلة — / });
+    await expect.poll(() => batches.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).toContain("تلقائياً — الأقدم انتهاءً أولاً");
   });
 
   test("receipt with inventory.cost.view: the unit-cost column is there and prefilled with the average", async ({ page }) => {
@@ -197,7 +201,12 @@ test.describe("vouchers: reasons in the inventory settings", () => {
     const dialog = page.getByRole("dialog", { name: "سبب صرف جديد" });
     await expect(dialog.getByLabel("الاسم بالعربية")).toBeVisible();
     await expect(dialog.getByLabel("الاسم بالإنجليزية (اختياري)")).toBeVisible();
-    await expect(dialog.getByLabel("الحساب المقابل")).toContainText("5330");
+    const counter = selectField(dialog, "الحساب المقابل");
+    await expect(await openOptions(counter)).toContainText("5330");
+    // Escape closes the list only: the dialog around it stays open (M10)
+    await page.keyboard.press("Escape");
+    await expect(counter).toHaveAttribute("aria-expanded", "false");
+    await expect(dialog).toBeVisible();
     await expect(dialog.getByText(/ليس صندوقاً ولا حساب ضريبة/)).toBeVisible();
   });
 

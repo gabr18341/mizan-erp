@@ -39,6 +39,19 @@ export function foldSearch(text: string): string {
  * The options that match `query`: every word of the query must appear somewhere in the label, hint or keywords (so «سكر ٥»
  * finds «سكر الأمل ٥ كيلو»). Options whose label starts with the query come first; otherwise the given order is kept.
  */
+// An option's folded texts, kept per option object: a list of hundreds of accounts is folded once, not on every keystroke.
+const folded = new WeakMap<SelectOption, { label: string; hint: string; hay: string }>();
+function foldedOf(o: SelectOption) {
+  let f = folded.get(o);
+  if (!f) {
+    const label = foldSearch(o.label);
+    const hint = foldSearch(o.hint ?? "");
+    f = { label, hint, hay: `${label} ${hint} ${foldSearch(o.keywords ?? "")}` };
+    folded.set(o, f);
+  }
+  return f;
+}
+
 export function filterOptions(options: readonly SelectOption[], query: string): SelectOption[] {
   const q = foldSearch(query);
   if (q === "") return [...options];
@@ -46,12 +59,29 @@ export function filterOptions(options: readonly SelectOption[], query: string): 
   const starts: SelectOption[] = [];
   const rest: SelectOption[] = [];
   for (const o of options) {
-    const label = foldSearch(o.label);
-    const hay = `${label} ${foldSearch(o.hint ?? "")} ${foldSearch(o.keywords ?? "")}`;
-    if (!words.every((w) => hay.includes(w))) continue;
-    (label.startsWith(q) || foldSearch(o.hint ?? "").startsWith(q) ? starts : rest).push(o);
+    const f = foldedOf(o);
+    if (!words.every((w) => f.hay.includes(w))) continue;
+    (f.label.startsWith(q) || f.hint.startsWith(q) ? starts : rest).push(o);
   }
   return [...starts, ...rest];
+}
+
+/**
+ * What the open list shows for `query`: the matches (in display order, grouped), the first `limit` of them drawn, and how many match in
+ * all. `shown` is the order the keyboard walks.
+ */
+export function visibleOptions(options: readonly SelectOption[], query: string, limit: number) {
+  const matches = filterOptions(options, query);
+  const groups = groupOptions(matches.slice(0, limit));
+  return { groups, shown: groups.flatMap((g) => g.items), total: matches.length };
+}
+
+/**
+ * The option highlighted while typing: the first one that can be chosen, so Enter or Tab takes the best match (a native select's
+ * typeahead chose as you typed). Nothing is highlighted while the box is empty.
+ */
+export function typedActive(shown: readonly SelectOption[], query: string): number {
+  return query.trim() === "" ? -1 : nextEnabled(shown, -1, 1);
 }
 
 /** The options in display order (grouped), each with its group heading if it opens one. */
@@ -76,6 +106,13 @@ export function nextEnabled(options: readonly SelectOption[], from: number, step
   return -1;
 }
 
+/** The option Enter or Tab takes: the highlighted one if it can be chosen, else the only one that can; -1 for none. */
+function pickable(options: readonly SelectOption[], active: number): number {
+  if (active >= 0 && !options[active]?.disabled) return active;
+  const enabled = options.flatMap((o, i) => (o.disabled ? [] : [i]));
+  return enabled.length === 1 ? enabled[0]! : -1;
+}
+
 export type SelectKeyState = { open: boolean; active: number; options: readonly SelectOption[] };
 export type SelectKeyAction =
   | { type: "open"; active: number }
@@ -85,8 +122,9 @@ export type SelectKeyAction =
   | { type: "none" };
 
 /**
- * What a key does in the search box. Enter never submits the surrounding form while the list is open: it picks the highlighted
- * option, or the only one left. `prevent` says whether the browser's own handling must be stopped.
+ * What a key does in the search box. Enter never submits the surrounding form: on a closed field it opens the list, on an open one it
+ * picks the highlighted option, or the only one left. Tab picks the same way and lets the focus move on. `prevent` says whether the
+ * browser's own handling must be stopped. An "open" action with active -1 means: highlight the chosen option.
  */
 export function selectKey(key: string, alt: boolean, s: SelectKeyState): { action: SelectKeyAction; prevent: boolean } {
   const { open, active, options } = s;
@@ -118,11 +156,17 @@ export function selectKey(key: string, alt: boolean, s: SelectKeyState): { actio
       return { action: { type: "move", active: i }, prevent: true };
     }
     case "Enter": {
+      // a closed field opens its list: Enter never submits the form from this field (a voucher or an expense posts at once)
+      if (!open) return { action: { type: "open", active: -1 }, prevent: true };
+      const i = pickable(options, active);
+      return { action: i >= 0 ? { type: "pick", index: i } : { type: "none" }, prevent: true };
+    }
+    case "Tab": {
+      // leaving the field takes what was typed (the highlighted match, or the only one left); with no match the old choice stays.
+      // Focus moves on as usual.
       if (!open) return { action: { type: "none" }, prevent: false };
-      if (active >= 0 && !options[active]?.disabled) return { action: { type: "pick", index: active }, prevent: true };
-      const enabled = options.flatMap((o, i) => (o.disabled ? [] : [i]));
-      if (enabled.length === 1) return { action: { type: "pick", index: enabled[0]! }, prevent: true };
-      return { action: { type: "none" }, prevent: true };
+      const i = pickable(options, active);
+      return { action: i >= 0 ? { type: "pick", index: i } : { type: "close" }, prevent: false };
     }
     case "Escape":
       // only an open list swallows Escape; a closed one lets it reach a dialog around the field
@@ -130,4 +174,14 @@ export function selectKey(key: string, alt: boolean, s: SelectKeyState): { actio
     default:
       return { action: { type: "none" }, prevent: false };
   }
+}
+
+/**
+ * What the typed text chooses when the field is left (Tab or a click elsewhere) before the list could answer: the option Enter or Tab
+ * would take, the first one that can be chosen among the matches or the only one left, or null (no match: the old choice stays).
+ */
+export function typedChoice(options: readonly SelectOption[], query: string, limit: number): SelectOption | null {
+  const { shown } = visibleOptions(options, query, limit);
+  const { action } = selectKey("Tab", false, { open: true, active: typedActive(shown, query), options: shown });
+  return action.type === "pick" ? shown[action.index] ?? null : null;
 }

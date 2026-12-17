@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
 
 import { SUPABASE_URL, dbSkipReason, probeSupabase, readBody } from "./support";
+import { openOptions, pickOption, selectField } from "./search-select";
 
 // T003 Task 9a: the inventory catalog screens. DB-backed flows skip themselves (reason named) when Supabase is unreachable or
 // would send real emails; CI runs them against the local stack with E2E_REQUIRE_SUPABASE=1, where they must run.
@@ -160,11 +161,12 @@ test.describe("inventory catalog screens (no database needed)", () => {
 
   test("labels: the branch of the prices is chosen on the screen and named in the summary (N-1)", async ({ page }) => {
     await page.goto("/design/inventory/labels?layout=roll-50x30");
-    const branch = page.getByRole("main").getByLabel("الفرع");
+    const branch = selectField(page.getByRole("main"), "الفرع");
     await expect(branch).toBeVisible();
-    await expect(branch.locator("option")).toHaveCount(2);
+    await expect((await openOptions(branch)).getByRole("option")).toHaveCount(2);
+    await page.keyboard.press("Escape");
     await expect(page.getByTestId("label-priced-from")).toContainText("الفرع الرئيسي");
-    await branch.selectOption({ label: "فرع الخرطوم" });
+    await pickOption(branch, "فرع الخرطوم");
     await expect(page.getByTestId("label-priced-from")).toContainText("فرع الخرطوم");
   });
 

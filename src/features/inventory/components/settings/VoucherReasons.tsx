@@ -9,15 +9,17 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
 import { FormDialog } from "@/components/ui/dialogs";
-import { CodeInput, Select, TextInput } from "@/components/ui/inputs";
+import { CodeInput, TextInput } from "@/components/ui/inputs";
 import { Stack } from "@/components/ui/layout";
 import { Restricted } from "@/components/ui/Restricted";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { LiveStatus } from "@/components/ui/states";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Tag } from "@/components/ui/Tag";
 import { Heading, SrOnly, Text } from "@/components/ui/text";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { NO_REFUSAL, rowRefusalReducer } from "@/lib/hooks/row-refusal";
 import type { ActionResult } from "@/lib/actions/result";
 import type { VoucherDirection, VoucherReason } from "@/types/voucher";
@@ -119,6 +121,7 @@ function ReasonDialog({ companyId, editing, accounts, onClose, onSaved, preview 
   const t = useTranslations("settings.inventory.reasons");
   const e = useTranslations("errors");
   const c = useTranslations("common");
+  const ui = useUiMessages();
   const locale = useLocale();
   const form = useActionForm(saveVoucherReasonAction);
   const { message, fieldErrors } = useErrorMessages();
@@ -160,10 +163,9 @@ function ReasonDialog({ companyId, editing, accounts, onClose, onSaved, preview 
       {row ? <Text variant="meta">{t("directionFixed")}</Text> : null}
       <TextInput label={t("nameAr")} value={nameAr} onChange={(ev) => setNameAr(ev.target.value)} maxLength={80} required error={fields.nameAr} />
       <CodeInput label={t("nameEn")} value={nameEn} onChange={(ev) => setNameEn(ev.target.value)} maxLength={80} error={fields.nameEn} />
-      <Select label={t("account")} hint={t("accountHint")} value={accountId} onChange={(ev) => setAccountId(ev.target.value)} error={fields.accountId}>
-        <option value="">{t("accountNone")}</option>
-        {options.map((a) => <option key={a.id} value={a.id}>{`${a.code} — ${locale === "en" && a.nameEn ? a.nameEn : a.nameAr}`}</option>)}
-      </Select>
+      <SearchSelect label={t("account")} hint={t("accountHint")} value={accountId} onChange={setAccountId} error={fields.accountId}
+        messages={ui.select} placeholder={t("accountNone")} clearable
+        options={options.map((a) => ({ value: a.id, label: locale === "en" && a.nameEn ? a.nameEn : a.nameAr, hint: a.code, keywords: locale === "en" ? a.nameAr : a.nameEn ?? undefined }))} />
       {row && !row.usable && row.accountMapped ? <Alert tone="warning">{t("unusableHint")}</Alert> : null}
     </FormDialog>
   );

@@ -9,8 +9,10 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { FactGrid } from "@/components/ui/FactGrid";
 import { Form } from "@/components/ui/Form";
-import { Select, TextInput } from "@/components/ui/inputs";
+import { TextInput } from "@/components/ui/inputs";
 import { Actions, Stack } from "@/components/ui/layout";
+import { SearchSelect } from "@/components/ui/SearchSelect";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Heading, Text } from "@/components/ui/text";
 import type { ActionResult } from "@/lib/actions/result";
@@ -53,6 +55,7 @@ export function PosEntry({ companyId, terminals, branches, canApprove, hasPosPin
   const t = useTranslations("posEntry");
   const te = useTranslations("settings.terminals.errors");
   const st = useTranslations("status.terminal");
+  const ui = useUiMessages();
   const router = useRouter();
   const stored = useSyncExternalStore(subscribe, () => terminalsOnDevice(window.localStorage, companyId).join(","), () => null);
   // rows learnt from an answer before the page's refresh brings them (just registered, or adopted after a lost answer)
@@ -199,8 +202,8 @@ export function PosEntry({ companyId, terminals, branches, canApprove, hasPosPin
             {msg ? <Alert tone="error">{msg}</Alert> : null}
             {blockedNotice ?? (open.length === 0 ? <Alert tone="warning">{t("register.noBranch")}</Alert> : (
               <>
-                <Select name="branch" label={t("register.branch")} defaultValue={open.length === 1 ? open[0].id : ""}
-                  options={[...(open.length === 1 ? [] : [{ value: "", label: t("register.pickBranch") }]), ...open.map((b) => ({ value: b.id, label: b.name }))]} />
+                <SearchSelect name="branch" label={t("register.branch")} messages={ui.select} defaultValue={open.length === 1 ? open[0].id : ""} required
+                  placeholder={open.length === 1 ? undefined : t("register.pickBranch")} options={open.map((b) => ({ value: b.id, label: b.name }))} />
                 <TextInput name="name" label={t("register.name")} hint={t("register.nameHint")} maxLength={80} autoComplete="off" />
                 <Actions>
                   <Button type="submit" variant="primary" icon="terminal" pending={pending}>{t("register.submit")}</Button>

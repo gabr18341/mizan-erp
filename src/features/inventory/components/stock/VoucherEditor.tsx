@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Form } from "@/components/ui/Form";
 import { Select, Textarea } from "@/components/ui/inputs";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Columns, Row, StickyBar, Stack } from "@/components/ui/layout";
 import { Heading, Text } from "@/components/ui/text";
 import { usePendingStall } from "@/components/ui/use-pending-stall";
@@ -121,7 +122,7 @@ export function VoucherEditor({ companyId, today, direction, warehouses, reasons
       <Card>
         <Stack>
           <Columns>
-            <Select label={tc("warehouse")} value={v.warehouseId} disabled={!canSave || busy} error={errors.fields.warehouse_id} onChange={(e) => setV((cur) => ({ ...cur, warehouseId: e.target.value }))}
+            <SearchSelect label={tc("warehouse")} messages={ui.select} value={v.warehouseId} disabled={!canSave || busy} error={errors.fields.warehouse_id} onChange={(id) => setV((cur) => ({ ...cur, warehouseId: id }))}
               options={warehouses.map((w) => ({ value: w.id, label: `${nameOf(w, locale)} — ${branchNames[w.branchId] ?? ""}` }))} />
             <Select label={t("reason")} value={v.reasonId} disabled={!canSave || busy} error={errors.fields.reason_id} onChange={(e) => setV((cur) => ({ ...cur, reasonId: e.target.value }))}>
               {v.reasonId === "" ? <option value="">{t("chooseReason")}</option> : null}
