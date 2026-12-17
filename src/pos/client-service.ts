@@ -377,7 +377,11 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
       cart.rate = cart.rate ?? removed.rate;
     }
     const into = !line.weight_from_barcode && !line.discount_pct ? mergeTarget(line.item_unit_id, line.is_weighed) : undefined;
-    if (into) {
+    // review I1: merge only into a line at the same price; a typed price (or a line still waiting for one) on either side would be
+    // lost in the merge, so the line goes back on its own at its old place instead
+    const samePrice = !!into && into.unit_price === line.unit_price && into.list_price === line.list_price
+      && !into.needs_price && !line.needs_price;
+    if (into && samePrice) {
       into.qty = new Decimal(into.qty).plus(line.qty).toString();
       return { ok: true, line: { ...into }, merged: true };
     }

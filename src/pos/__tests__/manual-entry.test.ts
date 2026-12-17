@@ -204,6 +204,44 @@ describe("removeLine / restoreLine: the undo after a removal", () => {
     expect(pos.lines().map((l) => [l.item_id, l.qty])).toEqual([[NO_BC.id, "4"]]);
   });
 
+  // review I1: a merge never loses a price the cashier typed
+  const override = () => ({ users: bootstrap().users.map((u) => (u.member_id === IDS.cashier ? { ...u, permissions: [...u.permissions, "pos.price.override"] } : u)) });
+
+  it("a removed line with a typed price is not merged into a list-priced line added since: it comes back at its place, its price kept", async () => {
+    const { pos } = await client(override());
+    await pos.addItem(ITEMS.a.id);
+    const typed = await pos.addItem(NO_BC.id);
+    await pos.setPrice(typed!.id, "700");
+    pos.setQty(typed!.id, "2");
+    const removed = pos.removeLine(typed!.id)!;
+    expect(removed.index).toBe(1);
+    await pos.addItem(NO_BC.id); // list price 500, at the end
+    expect(await pos.restoreLine(removed)).toMatchObject({ ok: true, merged: false });
+    expect(pos.lines().map((l) => [l.item_id, l.qty])).toEqual([[ITEMS.a.id, "1"], [NO_BC.id, "2"], [NO_BC.id, "1"]]);
+    expect(pos.lines().slice(1).map((l) => [l.unit_price, l.list_price])).toEqual([["700.00", "500.00"], ["500.00", "500.00"]]);
+  });
+
+  it("a list-priced removed line is not merged into a line added since whose price was typed: the typed price stays", async () => {
+    const { pos } = await client(override());
+    const listed = await pos.addItem(NO_BC.id);
+    pos.setQty(listed!.id, "3");
+    const removed = pos.removeLine(listed!.id)!;
+    const again = await pos.addItem(NO_BC.id);
+    await pos.setPrice(again!.id, "450");
+    expect(await pos.restoreLine(removed)).toMatchObject({ ok: true, merged: false });
+    expect(pos.lines().map((l) => [l.qty, l.unit_price, l.list_price])).toEqual([["3", "500.00", "500.00"], ["1", "450.00", "500.00"]]);
+  });
+
+  it("a line still waiting for a price is never merged, either way", async () => {
+    const { pos } = await client();
+    const waiting = await pos.addItem(NO_PRICE.id);
+    const removed = pos.removeLine(waiting!.id)!;
+    await pos.addItem(NO_PRICE.id);
+    expect(await pos.restoreLine(removed)).toMatchObject({ ok: true, merged: false });
+    expect(pos.lines()).toHaveLength(2);
+    expect(pos.lines().every((l) => l.needs_price)).toBe(true);
+  });
+
   it("a weighed line is never merged: it comes back as its own line", async () => {
     const { pos } = await client();
     const w = await pos.addItem(ITEMS.weighed.id);
