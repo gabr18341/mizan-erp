@@ -110,6 +110,19 @@ describe("SearchSelect markup", () => {
     expect(out.match(/role="group"/g)).toHaveLength(2);
     expect(out).toContain('aria-disabled="true"');
   });
+  it("group ids come from the group's index, not its text: valid ids even for labels with spaces, each group named by its own", () => {
+    const options = [
+      { value: "a", label: "أ", group: "المصروفات العمومية والإدارية" },
+      { value: "b", label: "ب", group: "x\"y <z>" },
+    ];
+    const out = html(h(SearchSelect, { ...base, options, open: true }));
+    const ids = [...out.matchAll(/class="mz-select__group"[^>]*|id="([^"]+)" class="mz-select__group"/g)].map((m) => m[1]).filter(Boolean);
+    const labelled = [...out.matchAll(/role="group" aria-labelledby="([^"]+)"/g)].map((m) => m[1]);
+    expect(labelled).toHaveLength(2);
+    expect(ids).toEqual(labelled);
+    for (const gid of labelled) expect(gid).toMatch(/^[^\s"<>]+-g[0-9]+$/);
+    expect(new Set(labelled).size).toBe(2);
+  });
   it("shows the chosen label and code; the list is hidden while closed", () => {
     const out = html(h(SearchSelect, { ...base, value: "4" }));
     expect(out).toContain('value="مصروف الإيجار"');

@@ -183,7 +183,7 @@ export function SearchSelect({
       <p className="mz-sr" role="status" aria-live="polite">{status}</p>
       <div ref={listRef} className="mz-select__pop" style={place} hidden={!open}>
         <ul className="mz-select__list" role="listbox" id={listId} aria-label={label}>
-          {groups.map((g) => {
+          {groups.map((g, gi) => {
             const items = g.items.map((o) => {
               const i = indexOf.get(o.value) ?? -1;
               const cls = ["mz-select__option", i === active ? "is-active" : "", o.value === selected ? "is-selected" : ""].filter(Boolean).join(" ");
@@ -197,7 +197,8 @@ export function SearchSelect({
               );
             });
             if (g.group === undefined) return items;
-            const gid = `${id}-g-${g.group}`;
+            // the group's index, not its text: a label may hold spaces or anything else an id must not (review)
+            const gid = `${id}-g${gi}`;
             return (
               <li key={`g:${g.group}`} role="presentation">
                 <span id={gid} className="mz-select__group" aria-hidden="true">{g.group}</span>
