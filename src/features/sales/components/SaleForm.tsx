@@ -114,7 +114,11 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   const [locked, setLocked] = useState(false);
   // every active customer the member sees, dollar customers too: their invoice is in dollars (A11, nav round N1); plus the ones added here
   const [added, setAdded] = useState<CustomerRow[]>([]);
-  const allCustomers = [...customers, ...added.filter((a) => !customers.some((c) => c.id === a.id))];
+  const allCustomers = useMemo(() => [...customers, ...added.filter((a) => !customers.some((c) => c.id === a.id))], [customers, added]);
+  // memoized: the pickers keep the same options while the sale's lines change (their folded search text stays cached)
+  const cashLabel = t("cashCustomer");
+  const customerChoices = useMemo(() => customerOptions(allCustomers, { cashLabel }), [allCustomers, cashLabel]);
+  const warehouseChoices = useMemo(() => warehouses.map((w) => ({ value: w.id, label: w.name, hint: w.code })), [warehouses]);
   const [quickAdd, setQuickAdd] = useState(false);
   /**
    * a credit refusal: what the banner offers (nav round N1, review I1): «حصّل من العميل» only when he owes or is overdue (creditRefusal),
@@ -620,9 +624,9 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
         <Stack>
           <Row>
             <SearchSelect label={t("warehouse")} messages={ui.select} value={warehouseId} onChange={chooseWarehouse} error={errors.fields.warehouse_id}
-              options={warehouses.map((w) => ({ value: w.id, label: w.name, hint: w.code }))} />
+              options={warehouseChoices} />
             <SearchSelect label={t("customer")} messages={ui.select} value={customerId} onChange={(v) => { setAddedNotice(null); void chooseCustomer(v); }}
-              error={errors.fields.customer_id} disabled={repricing} options={customerOptions(allCustomers, { cashLabel: t("cashCustomer") })} />
+              error={errors.fields.customer_id} disabled={repricing} options={customerChoices} />
           </Row>
           {canManageCustomers ? (
             <Row><Button type="button" variant="ghost" icon="plus" disabled={repricing || pending} onClick={() => setQuickAdd(true)}>{t("addCustomer")}</Button></Row>

@@ -163,13 +163,25 @@ test.describe("accounting screens (no database needed)", () => {
   test("control accounts (T003 Task CA): the journal picker will not take 1141, the chart tags them «مراقبة»", async ({ page }) => {
     await page.goto("/design/journal");
     // the searchable picker lists a control account greyed out (aria-disabled): it is shown, and cannot be chosen
-    const list = await openOptions(selectField(page, "الحساب — السطر 1"));
+    const picker = selectField(page, "الحساب — السطر 1");
+    const before = await picker.inputValue();
+    const list = await openOptions(picker);
     const inv = list.getByRole("option", { name: "1141" });
     await expect(inv).toHaveText(/مراقبة/);
     await expect(inv).toHaveAttribute("aria-disabled", "true");
     await expect(list.getByRole("option", { name: "1131" })).toHaveAttribute("aria-disabled", "true");
     await expect(list.getByRole("option", { name: "5221" })).not.toHaveAttribute("aria-disabled", "true");
+    // a click on it changes nothing: the list stays open and the line keeps its account (force: the option is aria-disabled)
+    await inv.click({ force: true });
+    await expect(picker).toHaveAttribute("aria-expanded", "true");
     await page.keyboard.press("Escape");
+    await expect(picker).toHaveValue(before);
+    // nor does the keyboard: typing its number then Enter or Tab picks nothing (it is the only match, and it cannot be chosen)
+    await picker.fill("1141");
+    await picker.press("Enter");
+    await expect(picker).toHaveAttribute("aria-expanded", "true");
+    await picker.press("Tab");
+    await expect(picker).toHaveValue(before);
     await page.goto("/design/accounts");
     for (const code of ["1131", "1141", "2111"]) await expect(page.getByTestId(`control-tag-${code}`)).toHaveText("مراقبة");
     await expect(page.getByTestId("control-tag-1111")).toHaveCount(0);
@@ -268,25 +280,35 @@ test.describe("accounting flows (need the database)", () => {
     const list = await openOptions(picker);
     await expect(list.getByRole("option", { name: "1141" })).toHaveAttribute("aria-disabled", "true");
     await expect(list.getByRole("option", { name: "1131" })).toHaveAttribute("aria-disabled", "true");
+    await list.getByRole("option", { name: "1141" }).click({ force: true });
+    await expect(picker).toHaveAttribute("aria-expanded", "true"); // nothing chosen
     await acc.keyboard.press("Escape");
     await expect(picker).toHaveValue("");
-    // force the value the screen would never offer: the server stays the authority. The picker keeps its choice in React state, so
-    // the test calls the field's own onChange (found on the SearchSelect's React fiber) with the control account's id.
-    await acc.getByLabel("البيان").fill("محاولة على حساب مراقبة");
-    await picker.evaluate((el: HTMLInputElement) => {
-      type Fiber = { memoizedProps?: { options?: { value: string; hint?: string }[]; onChange?: (v: string) => void }; return: Fiber | null };
-      const key = Object.keys(el).find((k) => k.startsWith("__reactFiber$"))!;
-      let f: Fiber | null = (el as unknown as Record<string, Fiber>)[key];
-      while (f && !(f.memoizedProps?.options && f.memoizedProps.onChange)) f = f.return;
-      const o = f!.memoizedProps!.options!.find((x) => x.hint === "1141")!;
-      f!.memoizedProps!.onChange!(o.value);
+    // force the value the screen would never offer, at the request: line 1 is chosen as 5221 on the screen, and the post's request is
+    // rewritten to carry 1141's id. The server stays the authority. The ids are read from the page's own data (the accounts it was given).
+    const html = await acc.content();
+    const idOf = (code: string) => {
+      const m = html.match(new RegExp(String.raw`\\?"id\\?":\\?"([0-9a-f-]{36})\\?",\\?"parentId\\?":(?:null|\\?"[0-9a-f-]{36}\\?"),\\?"code\\?":\\?"${code}\\?"`));
+      expect(m, `the page's data holds account ${code}`).not.toBeNull();
+      return m![1]!;
+    };
+    const [rent, control] = [idOf("5221"), idOf("1141")];
+    expect(rent).not.toBe(control);
+    let rewritten = 0;
+    await acc.route("**/accounting/journals/new", async (route) => {
+      const body = route.request().postData();
+      if (route.request().method() !== "POST" || !body?.includes(rent)) return route.continue();
+      rewritten++;
+      return route.continue({ postData: body.split(rent).join(control) });
     });
-    await expect(picker).toHaveValue(/مراقبة/);
+    await acc.getByLabel("البيان").fill("محاولة على حساب مراقبة");
+    await pickOption(picker, "5221", "الإيجارات");
     await acc.getByLabel("مدين — السطر 1", { exact: true }).fill("100");
     await pickOption(selectField(acc, "الحساب — السطر 2"), "1111", "الخزينة الرئيسية");
     await acc.getByLabel("دائن — السطر 2", { exact: true }).fill("100");
     await acc.getByRole("button", { name: "رحّل القيد" }).click();
     await expect(acc.getByText("حساب مراقبة: يتغذى من المستندات وحدها، فلا يقبل قيداً يدوياً ولا ربطاً بدور آخر")).toBeVisible({ timeout: 20_000 });
+    expect(rewritten).toBeGreaterThan(0);
     await acc.context().close();
   });
 

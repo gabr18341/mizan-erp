@@ -20,6 +20,7 @@ export function ReportFilters({ kind, companyId, filters, branches, accounts, ex
   const locale = useLocale();
   const statement = kind === "trial-balance" || kind === "income-statement" || kind === "balance-sheet";
   const ledgerAccounts = accounts.filter((a) => !a.isGroup);
+  const branchParam = filters.branchIds?.[0] ?? "";
   const id = (k: string) => `rf-${k}`;
   return (
     <form method="get" className="mz-card mz-no-print" action={`/${companyId}/accounting/reports/${kind}`}>
@@ -38,8 +39,12 @@ export function ReportFilters({ kind, companyId, filters, branches, accounts, ex
             </Field>
           </>
         )}
-        <SearchSelectField label={t("branch")} name="branch" defaultValue={filters.branchIds?.[0] ?? ""} placeholder={t("allBranches")} clearable
-          options={branches.map((b) => ({ value: b.id, label: locale === "en" && b.nameEn ? b.nameEn : b.nameAr }))} />
+        <SearchSelectField label={t("branch")} name="branch" defaultValue={branchParam} placeholder={t("allBranches")} clearable
+          options={[
+            ...branches.map((b) => ({ value: b.id, label: locale === "en" && b.nameEn ? b.nameEn : b.nameAr })),
+            // a branch in the URL that is not in the list (another company's, a stale link) is shown as itself, not as «all branches»
+            ...(branchParam && !branches.some((b) => b.id === branchParam) ? [{ value: branchParam, label: branchParam }] : []),
+          ]} />
         {statement ? (
           <Field id={id("level")} label={t("level")}>
             <select id={id("level")} name="level" className="mz-field__input" defaultValue={filters.level ? String(filters.level) : ""}>
@@ -49,7 +54,7 @@ export function ReportFilters({ kind, companyId, filters, branches, accounts, ex
           </Field>
         ) : null}
         {kind === "general-ledger" ? (
-          <SearchSelectField label={t("account")} name="account" defaultValue={filters.accountId ?? ""} placeholder={t("chooseAccount")} required
+          <SearchSelectField label={t("account")} name="account" defaultValue={filters.accountId ?? ""} placeholder={t("chooseAccount")} required limit={400}
             options={accountOptions(ledgerAccounts, { locale, typeName: (k) => types(k) })} />
         ) : null}
         {statement ? (

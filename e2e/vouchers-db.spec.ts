@@ -199,14 +199,17 @@ test.describe("stock vouchers with the database", () => {
     const w = await world(page);
     await page.goto(`${w.url}/inventory/receipt-vouchers/new`);
     await expect(page.getByRole("heading", { level: 1, name: "إذن إضافة جديد" })).toBeVisible();
-    // the searchable field shows «warehouse — branch»
-    await expect(selectField(page, "المخزن")).toHaveValue(/— الفرع الرئيسي$/);
+    // the searchable field shows «warehouse — branch»: exactly the main warehouse, then Khartoum's
+    const nameOf = async (id: string) => ((await w.db.from("warehouses").select("name_ar").eq("id", id).single()).data as { name_ar: string }).name_ar;
+    const main = `${await nameOf(w.main.warehouse)} — الفرع الرئيسي`;
+    const kh = `${await nameOf(w.kh.warehouse)} — فرع الخرطوم`;
+    await expect(selectField(page, "المخزن")).toHaveValue(main);
     // the same for a write-off
     await page.goto(`${w.url}/inventory/write-offs/new`);
-    await expect(selectField(page, "المخزن")).toHaveValue(/— الفرع الرئيسي$/);
+    await expect(selectField(page, "المخزن")).toHaveValue(main);
     // a branch chosen in the shell is kept
     await page.goto(`${w.url}/inventory/receipt-vouchers/new?branch=${w.kh.branch}`);
-    await expect(selectField(page, "المخزن")).toHaveValue(/— فرع الخرطوم$/);
+    await expect(selectField(page, "المخزن")).toHaveValue(kh);
   });
 
   test("a back-dated receipt (O32): saved with yesterday's date, the draft keeps it, posting uses it; the list and the header show the document date, the real days stay beside it", async ({ page }) => {

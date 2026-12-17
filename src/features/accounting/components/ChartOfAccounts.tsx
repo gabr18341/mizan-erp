@@ -253,7 +253,7 @@ function AddAccountDialog({
           <span className="mz-field__hint">{isGroup ? t("kindGroupHint") : t("kindLeafHint")}</span>
         </fieldset>
         <SearchSelect label={t("parent")} messages={ui.select} value={parentId} required onChange={chooseParent} error={form.fields.parentId}
-          placeholder={t("parentChoose")} options={accountOptions(groups, { locale, typeName: (k) => types(k) })} />
+          placeholder={t("parentChoose")} limit={400} options={accountOptions(groups, { locale, typeName: (k) => types(k) })} />
         {full && parent ? (
           <Banner tone="warn">
             {grand ? t("full", { parent: parent.code, grand: `${grand.code} ${nameOf(grand, locale)}` }) : t("fullRoot", { parent: parent.code })}

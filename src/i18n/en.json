@@ -1565,6 +1565,7 @@
       "toBox": "To box",
       "counter": "Counter account",
       "counterChoose": "Choose the counter account",
+      "toBoxChoose": "Choose the receiving box",
       "counterHint": "Posting accounts that are neither system accounts nor linked to a box",
       "amount": "Amount",
       "reference": "Reference",

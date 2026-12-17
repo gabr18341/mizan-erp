@@ -2,18 +2,18 @@ import { expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
 // The searchable select (src/components/ui/SearchSelect.tsx) is a text box with role combobox and a separate listbox, not a native
-// <select>: `selectOption` does not work on it, its options are not inside it, and its list carries the same name as the field, so
-// `getByLabel(name)` finds two elements. Reach the field by its role, then type and pick the option by its role.
+// <select>: `selectOption` does not work on it, its options are not inside it (and are drawn only while the list is open), and the
+// open list carries the same name as the field. Reach the field by its role, then type and pick the option by its role.
 
 /** The SearchSelect field named `name` (its combobox). */
 export function selectField(scope: Page | Locator, name: string | RegExp, exact = true): Locator {
   return scope.getByRole("combobox", { name, exact });
 }
 
-/** The field's list (found through aria-controls). Hidden while closed: role locators see its options only after `openOptions`. */
+/** The open field's list (found through aria-controls, which the field carries only while its list is drawn: while open). */
 export async function optionsOf(field: Locator): Promise<Locator> {
+  await expect(field).toHaveAttribute("aria-controls", /.+/);
   const id = await field.getAttribute("aria-controls");
-  expect(id, "a SearchSelect field controls its list").toBeTruthy();
   return field.page().locator(`[id="${id}"]`);
 }
 

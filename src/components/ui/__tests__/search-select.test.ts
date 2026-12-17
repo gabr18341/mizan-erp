@@ -3,7 +3,8 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup as html } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { SearchSelect } from "../SearchSelect";
-import { filterOptions, foldSearch, groupOptions, nextEnabled, selectKey } from "../search-select-model";
+import { SearchSelectList } from "../search-select-engine";
+import { filterOptions, foldSearch, groupOptions, nextEnabled, selectKey, typedActive, visibleOptions } from "../search-select-model";
 import type { SelectOption } from "../search-select-model";
 
 const h = createElement as unknown as (type: unknown, props?: unknown, ...children: unknown[]) => ReactElement;
@@ -89,7 +90,18 @@ describe("selectKey (keyboard)", () => {
     expect(selectKey("Enter", false, s(true, -1, [accounts[4]!]))).toEqual({ action: { type: "pick", index: 0 }, prevent: true });
     expect(selectKey("Enter", false, s(true, -1))).toEqual({ action: { type: "none" }, prevent: true });
     expect(selectKey("Enter", false, s(true, 2)).action).toEqual({ type: "none" }); // disabled
-    expect(selectKey("Enter", false, s(false, -1)).prevent).toBe(false); // closed: the form may submit
+  });
+  it("Enter on a closed field opens the list (highlighting the chosen option) and never submits the form", () => {
+    expect(selectKey("Enter", false, s(false, -1))).toEqual({ action: { type: "open", active: -1 }, prevent: true });
+  });
+  it("Tab takes the highlighted option, or the only one left, and lets the focus move on", () => {
+    expect(selectKey("Tab", false, s(true, 3))).toEqual({ action: { type: "pick", index: 3 }, prevent: false });
+    expect(selectKey("Tab", false, s(true, -1, [accounts[4]!]))).toEqual({ action: { type: "pick", index: 0 }, prevent: false });
+    // several matches and none highlighted, or nothing matches: the list closes and the old choice stays
+    expect(selectKey("Tab", false, s(true, -1))).toEqual({ action: { type: "close" }, prevent: false });
+    expect(selectKey("Tab", false, s(true, -1, []))).toEqual({ action: { type: "close" }, prevent: false });
+    expect(selectKey("Tab", false, s(true, 2))).toEqual({ action: { type: "close" }, prevent: false }); // disabled highlighted, several left
+    expect(selectKey("Tab", false, s(false, -1))).toEqual({ action: { type: "none" }, prevent: false });
   });
   it("Escape closes an open list only; a closed one lets a dialog have it", () => {
     expect(selectKey("Escape", false, s(true, 0))).toEqual({ action: { type: "close" }, prevent: true });
@@ -97,15 +109,53 @@ describe("selectKey (keyboard)", () => {
   });
 });
 
+describe("typing: the first match is highlighted, so Enter or Tab takes it (C1)", () => {
+  const typeThenTab = (query: string) => {
+    const { shown } = visibleOptions(accounts, query, 80);
+    const active = typedActive(shown, query);
+    const { action } = selectKey("Tab", false, { open: true, active, options: shown });
+    return action.type === "pick" ? shown[action.index]!.value : null;
+  };
+  it("type 5101 then Tab chooses 5101; a name typed without hamza and Tab chooses it", () => {
+    expect(typeThenTab("5101")).toBe("4");
+    expect(typeThenTab("ايجار")).toBe("4");
+  });
+  it("several matches: the first that can be chosen (a disabled one is skipped)", () => {
+    expect(typeThenTab("مصروف")).toBe("4");
+    expect(typeThenTab("12")).toBe(null); // 1200 is disabled: «12» matches nothing else that can be chosen
+  });
+  it("type with no match then Tab keeps the old value (nothing picked)", () => {
+    expect(typeThenTab("zzz")).toBe(null);
+  });
+  it("an empty box highlights nothing", () => {
+    expect(typedActive(visibleOptions(accounts, "", 80).shown, " ")).toBe(-1);
+  });
+  it("visibleOptions draws `limit` options in grouped order and counts every match", () => {
+    const v = visibleOptions(accounts, "", 3);
+    expect(v.total).toBe(5);
+    expect(v.shown.map((o) => o.value)).toEqual(["1", "2", "3"]);
+    expect(visibleOptions(accounts, "مصروف", 80).groups.map((g) => g.group)).toEqual(["المصروفات"]);
+  });
+  it("filtering is the same when the folded texts come from the cache (second pass)", () => {
+    expect(filterOptions(accounts, "khartoum").map((o) => o.value)).toEqual(["2"]);
+    expect(filterOptions(accounts, "khartoum").map((o) => o.value)).toEqual(["2"]);
+  });
+});
+
 describe("SearchSelect markup", () => {
   const base = { label: "الحساب", options: accounts, messages };
-  it("is an ARIA combobox bound to a listbox, with groups", () => {
-    const out = html(h(SearchSelect, { ...base, open: true }));
-    expect(out).toContain('role="combobox"');
-    expect(out).toContain('aria-expanded="true"');
-    expect(out).toContain('aria-haspopup="listbox"');
-    const controls = out.match(/aria-controls="([^"]+)"/)?.[1];
-    expect(out).toContain(`id="${controls}"`);
+  const list = (options: SelectOption[], limit = 80) => {
+    const v = visibleOptions(options, "", limit);
+    return html(h(SearchSelectList, { id: "f", label: "الحساب", groups: v.groups, total: v.total, active: -1, selected: "", messages, onChoose: () => {}, onActive: () => {} }));
+  };
+  it("is an ARIA combobox; its listbox (drawn while open) has the id the field controls, with groups", () => {
+    const closed = html(h(SearchSelect, base));
+    expect(closed).toContain('role="combobox"');
+    expect(closed).toContain('aria-haspopup="listbox"');
+    expect(closed).not.toContain("aria-controls"); // only while expanded
+    const out = list(accounts);
+    expect(out).toContain('id="f-list"');
+    expect(out).toContain('role="listbox"');
     expect(out.match(/role="option"/g)).toHaveLength(5);
     expect(out.match(/role="group"/g)).toHaveLength(2);
     expect(out).toContain('aria-disabled="true"');
@@ -115,7 +165,7 @@ describe("SearchSelect markup", () => {
       { value: "a", label: "أ", group: "المصروفات العمومية والإدارية" },
       { value: "b", label: "ب", group: "x\"y <z>" },
     ];
-    const out = html(h(SearchSelect, { ...base, options, open: true }));
+    const out = list(options);
     const ids = [...out.matchAll(/class="mz-select__group"[^>]*|id="([^"]+)" class="mz-select__group"/g)].map((m) => m[1]).filter(Boolean);
     const labelled = [...out.matchAll(/role="group" aria-labelledby="([^"]+)"/g)].map((m) => m[1]);
     expect(labelled).toHaveLength(2);
@@ -128,8 +178,20 @@ describe("SearchSelect markup", () => {
     expect(out).toContain('value="مصروف الإيجار"');
     expect(out).toContain("5101");
     expect(out).toContain('aria-expanded="false"');
-    expect(out).toMatch(/class="mz-select__pop"[^>]*hidden=""/);
-    expect(out).toMatch(/aria-selected="true"[^>]*>|aria-selected="true"/);
+    // closed: no list is drawn at all (a page of pickers carries no options in its markup)
+    expect(out).not.toContain("mz-select__pop");
+    expect(out).not.toContain('role="option"');
+    // the code is read with the field
+    const code = out.match(/id="([^"]+-code)"/)?.[1];
+    expect(out).toMatch(new RegExp(`aria-describedby="${code}"`));
+  });
+  it("compact (a table cell) marks the field for the narrower arrow; a plain field does not", () => {
+    expect(html(h(SearchSelect, { ...base, compact: true }))).toContain("mz-select--compact");
+    expect(html(h(SearchSelect, base))).not.toContain("mz-select--compact");
+  });
+  it("Enter, Tab and the list are the engine's: the field alone holds no option text", () => {
+    const out = html(h(SearchSelect, { ...base, open: true }));
+    expect(out).not.toContain("مصروف الكهرباء");
   });
   it("a named field sends its value with the form (defaultValue)", () => {
     const out = html(h(SearchSelect, { ...base, name: "account", defaultValue: "2" }));
@@ -149,7 +211,7 @@ describe("SearchSelect markup", () => {
   });
   it("a long list draws `limit` options and says how many more match", () => {
     const many = Array.from({ length: 120 }, (_, i) => ({ value: String(i), label: `عميل ${i}` }));
-    const out = html(h(SearchSelect, { ...base, options: many, open: true, limit: 50 }));
+    const out = list(many, 50);
     expect(out.match(/role="option"/g)).toHaveLength(50);
     expect(out).toContain("70 أخرى");
   });

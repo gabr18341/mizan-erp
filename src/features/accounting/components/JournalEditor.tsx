@@ -117,6 +117,16 @@ export function JournalEditor({
   function update(key: number, patch: Partial<Line>) {
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   }
+  // one stable account handler per line, so a line's picker (memo) does not redraw when another line changes
+  const [accountSetters] = useState(() => new Map<number, (v: string) => void>());
+  const setAccountOf = (key: number) => {
+    let f = accountSetters.get(key);
+    if (!f) {
+      f = (v: string) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, accountId: v } : l)));
+      accountSetters.set(key, f);
+    }
+    return f;
+  };
 
   const isSent = (l: Line) => !!(l.accountId || l.debit || l.credit);
   // Which on-screen line each sent line is, frozen at submit (errors refer to the sent list).
@@ -198,7 +208,7 @@ export function JournalEditor({
               <div key={l.key} className="mz-line" data-testid={`journal-line-${n}`}>
                 <LineField short={t("account")} first={i === 0}>
                   <SearchSelect label={`${t("account")} — ${t("line", { n })}`} labelHidden messages={ui.select} placeholder={t("accountChoose")}
-                    value={l.accountId} onChange={(v) => update(l.key, { accountId: v })} options={accountChoices} disabled={readOnly}
+                    value={l.accountId} onChange={setAccountOf(l.key)} options={accountChoices} limit={400} disabled={readOnly}
                     error={lineError(l.key, "accountId")} />
                 </LineField>
                 <LineField id={`${ids}-d${l.key}`} label={`${t("debit")} — ${t("line", { n })}`} first={i === 0} short={t("debit")}

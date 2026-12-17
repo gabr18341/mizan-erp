@@ -80,8 +80,15 @@ export function QuoteForm({ companyId, branches, initialBranchId, customers, tax
   const [pending, setPending] = useState(false);
   const [added, setAdded] = useState<CustomerRow[]>([]);
   // the quote's customer stays on the form even when stopped since (Task 9 fix round 1): the form says so and saves for no one silently
-  const offered = formCustomers(customers, ownCustomer);
-  const allCustomers = [...offered.list, ...added.filter((a) => !offered.list.some((c) => c.id === a.id))];
+  const offered = useMemo(() => formCustomers(customers, ownCustomer), [customers, ownCustomer]);
+  const allCustomers = useMemo(() => [...offered.list, ...added.filter((a) => !offered.list.some((c) => c.id === a.id))], [offered.list, added]);
+  // memoized: the picker keeps the same options while the quote's lines change (their folded search text stays cached)
+  const cashLabel = tsale("cashCustomer");
+  const stoppedTag = t("stopped");
+  const customerChoices = useMemo(
+    () => customerOptions(allCustomers, { cashLabel, stopped: { id: offered.inactiveId, tag: stoppedTag } }),
+    [allCustomers, cashLabel, offered.inactiveId, stoppedTag],
+  );
   const [quickAdd, setQuickAdd] = useState(false);
   const [branchId, setBranchId] = useState(quote?.branchId ?? (branches.some((b) => b.id === initialBranchId) ? initialBranchId as string : branches[0]?.id ?? ""));
   const [customerId, setCustomerId] = useState(quote && allCustomers.some((c) => c.id === quote.customerId) ? quote.customerId
@@ -258,7 +265,7 @@ export function QuoteForm({ companyId, branches, initialBranchId, customers, tax
               options={branches.map((b) => ({ value: b.id, label: b.name }))} />
             <SearchSelect label={t("customer")} messages={ui.select} value={customerId} onChange={(v) => { setAddedNotice(null); chooseCustomer(v); }}
               error={errors.fields.customer_id} disabled={repricing}
-              options={customerOptions(allCustomers, { cashLabel: tsale("cashCustomer"), stopped: { id: offered.inactiveId, tag: t("stopped") } })} />
+              options={customerChoices} />
           </Row>
           {canManageCustomers ? (
             <Row><Button type="button" variant="ghost" icon="plus" disabled={repricing || pending} onClick={() => setQuickAdd(true)}>{tsale("addCustomer")}</Button></Row>

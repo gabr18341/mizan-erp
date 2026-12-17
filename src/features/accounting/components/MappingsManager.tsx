@@ -109,7 +109,7 @@ export function MappingsManager({ companyId, accounts, mappings, branches, isOwn
               options={[{ value: "", label: t("scopeCompany") }, ...branches.map((b) => ({ value: b.id, label: t("scopeBranch", { name: b.name }) }))]} />
           ) : null}
           <SearchSelect label={t("account")} messages={ui.select} value={accountId} onChange={setAccountId} error={form.fields.accountId}
-            placeholder={t("chooseAccount")} required hint={current ? t("currentAccount", { account: label(current) }) : undefined}
+            placeholder={t("chooseAccount")} required limit={400} hint={current ? t("currentAccount", { account: label(current) }) : undefined}
             options={accountOptions(mappingCandidates(editing.key, accounts, current), { locale, typeName: (k) => types(k) })} />
           <Text variant="meta">{t(`rule.${mappingRule(editing.key)}`)}</Text>
         </FormDialog>

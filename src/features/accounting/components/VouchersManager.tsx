@@ -135,12 +135,14 @@ function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: 
   // Counter accounts: posting accounts that are neither system accounts nor linked to a box (voucher_save_draft rule).
   const counters = accounts.filter((x) => !x.isGroup && x.isActive && x.systemKey === null && !x.isControl && !x.isCashBox);
   const destinations = active.filter((b) => b.id !== boxId && b.currency === box?.currency);
+  const [toId, setToId] = useState("");
+  const toBox = destinations.some((b) => b.id === toId) ? toId : "";
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const d = new FormData(e.currentTarget);
     const voucherDate = String(d.get("date") ?? "") || undefined;
-    const toCashAccountId = type === "transfer" ? String(d.get("to") ?? "") || undefined : undefined;
+    const toCashAccountId = type === "transfer" ? toBox || undefined : undefined;
     const counterAccountId = type !== "transfer" ? String(d.get("counter") ?? "") || undefined : undefined;
     const amount = String(d.get("amount") ?? "");
     const res = await form.submit({
@@ -189,12 +191,12 @@ function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: 
             required error={form.fields.cashAccountId}
             options={active.map((b) => ({ value: b.id, label: `${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}` }))} />
           {type === "transfer" ? (
-            // a new «from» box changes the destinations: start again from the first, as the plain select did
-            <SearchSelect key={boxId} label={t("toBox")} name="to" required messages={ui.select} error={form.fields.toCashAccountId}
-              defaultValue={destinations[0]?.id} options={destinations.map((b) => ({ value: b.id, label: b.name }))} />
+            // the destination stays when the new «from» box still allows it; otherwise it is emptied and must be chosen again
+            <SearchSelect label={t("toBox")} name="to" required messages={ui.select} error={form.fields.toCashAccountId}
+              value={toBox} onChange={setToId} placeholder={t("toBoxChoose")} options={destinations.map((b) => ({ value: b.id, label: b.name }))} />
           ) : (
             <SearchSelect label={t("counter")} name="counter" required hint={t("counterHint")} error={form.fields.counterAccountId}
-              messages={ui.select} placeholder={t("counterChoose")} options={accountOptions(counters, { locale, typeName: (k) => types(k) })} />
+              messages={ui.select} placeholder={t("counterChoose")} limit={400} options={accountOptions(counters, { locale, typeName: (k) => types(k) })} />
           )}
           <Field label={`${t("amount")}${box ? ` (${box.currency})` : ""}`} name="amount" inputMode="decimal" dir="ltr" autoComplete="off"
             required error={form.fields.amount} />

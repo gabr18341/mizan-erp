@@ -285,25 +285,26 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 /* SearchSelect: a select whose list can be searched; the list floats (fixed) so table cells and dialogs do not cut it */
 .mz-select { position: relative; }
 .mz-select__box { position: relative; display: flex; align-items: center; }
-.mz-select__input { padding-inline-end: 44px; text-overflow: ellipsis; cursor: pointer; }
+/* min-width 0: the flex box may shrink the field to its cell (a table cell, a narrow grid column), as .mz-date__row does */
+.mz-select__input { flex: 1 1 auto; min-width: 0; padding-inline-end: 48px; text-overflow: ellipsis; cursor: pointer; }
 .mz-select__input:focus { cursor: text; }
-.mz-select--clear .mz-select__input { padding-inline-end: 84px; }
-.mz-select--code .mz-select__input { padding-inline-end: 120px; }
-.mz-select--code.mz-select--clear .mz-select__input { padding-inline-end: 160px; }
-.mz-select__code { position: absolute; inset-inline-end: 44px; color: var(--muted); pointer-events: none; }
-.mz-select--clear .mz-select__code { inset-inline-end: 84px; }
-.mz-select__btn { position: absolute; inset-inline-end: 0; inset-block: 0; display: inline-flex; align-items: center; justify-content: center; width: 40px; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; }
-.mz-select__btn:not(.mz-select__toggle) { inset-inline-end: 40px; }
+.mz-select--clear .mz-select__input { padding-inline-end: 92px; }
+.mz-select--code .mz-select__input { padding-inline-end: 124px; }
+.mz-select--code.mz-select--clear .mz-select__input { padding-inline-end: 168px; }
+.mz-select__code { position: absolute; inset-inline-end: 48px; color: var(--muted); pointer-events: none; }
+.mz-select--clear .mz-select__code { inset-inline-end: 92px; }
+.mz-select__btn { position: absolute; inset-inline-end: 0; inset-block: 0; display: inline-flex; align-items: center; justify-content: center; width: 44px; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.mz-select__btn:not(.mz-select__toggle) { inset-inline-end: 44px; }
 .mz-select__btn:hover { color: var(--ink); }
 .mz-select__btn:focus-visible { box-shadow: var(--shadow-focus); }
 .mz-select__toggle .mz-icon { transition: transform 160ms ease-out; }
 .mz-select.is-open .mz-select__toggle .mz-icon { transform: rotate(180deg); }
 .mz-select__btn:disabled { cursor: not-allowed; }
-/* in an editable table's cell (compact): a narrower arrow, so a code keeps the room a plain select gave it (R48 slack) */
+/* in an editable table's cell (compact): a narrower arrow, so a code keeps the room a plain select gave it (R48 slack); the input
+   itself is the touch target there (a tap anywhere on it opens the list) */
 .mz-select--compact .mz-select__input { padding-inline-end: 28px; }
 .mz-select--compact .mz-select__toggle { width: 24px; }
 .mz-select__pop { z-index: 60; overflow-y: auto; overscroll-behavior: contain; background: var(--paper); border: 1px solid var(--edge); box-shadow: var(--shadow-nav); }
-.mz-select__pop[hidden] { display: none; }
 .mz-select__list, .mz-select__list ul { list-style: none; margin: 0; padding: 0; }
 .mz-select__group { display: block; padding: var(--space-2) var(--space-4) var(--space-1); font-size: 13px; font-weight: 500; color: var(--muted); background: var(--ground); border-block-end: 1px solid var(--rule); }
 .mz-select__option { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); min-height: 44px; border-block-end: 1px solid var(--rule); cursor: pointer; }
