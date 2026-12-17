@@ -210,6 +210,12 @@
     "security_definer": true
   },
   {
+    "name": "department_upsert",
+    "args": "p_company_id uuid, p_department jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "employee_component_set",
     "args": "p_company_id uuid, p_employee_id uuid, p_component jsonb",
     "returns": "jsonb",
@@ -248,6 +254,12 @@
   {
     "name": "fiscal_year_close",
     "args": "p_company_id uuid, p_year_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "hr_settings_set",
+    "args": "p_company_id uuid, p_settings jsonb",
     "returns": "jsonb",
     "security_definer": true
   },
@@ -338,6 +350,12 @@
   {
     "name": "journal_save_draft",
     "args": "p_company_id uuid, p_entry jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "leave_type_upsert",
+    "args": "p_company_id uuid, p_leave_type jsonb",
     "returns": "jsonb",
     "security_definer": true
   },

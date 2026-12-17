@@ -4955,6 +4955,10 @@ attendance_import: {
 "customer_upsert":
 { Args: { "p_company_id": string,"p_customer": Json }; Returns: Json
                            },
+department_upsert: {
+        Args: { p_company_id: string; p_department: Json }
+        Returns: Json
+      },
 employee_component_set: {
         Args: { p_company_id: string; p_component: Json; p_employee_id: string }
         Returns: Json
@@ -4976,6 +4980,10 @@ employee_component_set: {
 "fiscal_year_close":
 { Args: { "p_company_id": string,"p_year_id": string }; Returns: Json
                            },
+hr_settings_set: {
+        Args: { p_company_id: string; p_settings: Json }
+        Returns: Json
+      },
 "import_customers_apply":
 { Args: { "p_company_id": string,"p_rows": Json }; Returns: Json
                            },
@@ -5021,6 +5029,10 @@ import_employees_apply: {
 "journal_save_draft":
 { Args: { "p_company_id": string,"p_entry": Json }; Returns: Json
                            },
+leave_type_upsert: {
+        Args: { p_company_id: string; p_leave_type: Json }
+        Returns: Json
+      },
 "member_accept_invite":
 { Args: { "p_token": string }; Returns: Json
                            },
