@@ -747,6 +747,14 @@ begin
   e := tests.ppay_err(r, 'acc_u', jsonb_build_object('supplier_id', s, 'cash_account_id', r ->> 'box', 'amount', 100000,
          'allocations', jsonb_build_array(jsonb_build_object('document_type', 'purchase_invoice', 'document_id', i ->> 'id', 'amount', 100000))));
   return next ok(e ->> 'code' = 'INSUFFICIENT_PERMISSION' and e::text !~ '"open"', '... before any exceeds_open {open} is judged');
+  -- final fix wave 2: no box (missing, then garbled) and a supplier_credit line: still the cost refusal, never exceeds_open {open}
+  e := tests.ppay_err(r, 'acc_u', jsonb_build_object('supplier_id', s, 'amount', 100000,
+         'allocations', jsonb_build_array(jsonb_build_object('document_type', 'supplier_credit', 'document_id', gen_random_uuid(), 'amount', 100000))));
+  return next is((e ->> 'code') || ':' || (e -> 'detail' ->> 'permission'), 'INSUFFICIENT_PERMISSION:inventory.cost.view',
+                 'without a box the payment is refused for cost view too');
+  e := tests.ppay_err(r, 'acc_u', jsonb_build_object('supplier_id', s, 'cash_account_id', 'not-a-uuid', 'amount', 100000,
+         'allocations', jsonb_build_array(jsonb_build_object('document_type', 'supplier_credit', 'document_id', gen_random_uuid(), 'amount', 100000))));
+  return next ok(e ->> 'code' = 'INSUFFICIENT_PERMISSION' and e::text !~ '"open"', '... and with a garbled box, before any exceeds_open {open}');
   perform tests.as_user(tests.tr_k(r, 'acc_u'));
   e := tests.inv_err(format($q$select public.supplier_payment_post(%L, %L::jsonb)$q$, c, pl));
   return next is((e ->> 'code') || ':' || (e -> 'detail' ->> 'permission'), 'INSUFFICIENT_PERMISSION:inventory.cost.view',

@@ -6,10 +6,9 @@ Nothing here is run by CI. Every check is read-only; the apply itself is the sta
 
 | batch | files | production before | production after |
 |---|---|---|---|
-| 4 | `20270120000001` … `20270120000014` (14 files, 300 parts at the default limit) | `20270113000023` | `20270120000014` |
+| 4 | `20270120000001` … `20270120000014` (14 files, 301 parts at the default limit) | `20270113000024` | `20270120000014` |
 
-The files, in the order they are applied. Parts and `enc_md5` come from `stage-migrations.py` at commit `a7c99c9` (final fix wave: files 04, 06
-and 13 changed there; the migrations are unchanged after it); **re-run it at the commit you apply and compare** (§2). A file whose `enc_md5` differs from this table was changed
+The files, in the order they are applied. Parts and `enc_md5` come from `stage-migrations.py` with `--prev 20270113000024` (production's head: pos_categories applied 2026-12-17) at the final fix wave 2 commit (file 06 changed last there; the migrations are unchanged after it); **re-run it at the commit you apply and compare** (§2). A file whose `enc_md5` differs from this table was changed
 after the runbook was written: stop and ask.
 
 | # | file | parts | enc_md5 | what it does |
@@ -19,7 +18,7 @@ after the runbook was written: stop and ask.
 | 03 | `20270120000003_pur_orders.sql` | 14 | `edd6484ea2a1474175ecd59c0755e51d` | purchase orders, shortages to PO, share type `purchase_order` |
 | 04 | `20270120000004_pur_invoices.sql` | 39 | `8a7b930930d1cc3b130c719b8a9cb6bd` | purchase invoices with landed costs, idempotent post, safe cancel; permission `purchases.rate.override` |
 | 05 | `20270120000005_pur_returns.sql` | 13 | `9502fdcc732dbfbe76f581909d6ce9bd` | purchase returns and supplier credit notes |
-| 06 | `20270120000006_pur_payments_reports.sql` | 35 | `f885336ac7b307b7f28cc2d65dfe2d51` | supplier payments, AP aging, purchases summary, dashboard; `vouchers.discount_amount` (**scans `vouchers` under lock**) |
+| 06 | `20270120000006_pur_payments_reports.sql` | 36 | `469f0f7c6ff7d538b18c5b0281d16ba8` | supplier payments, AP aging, purchases summary, dashboard; `vouchers.discount_amount` (**scans `vouchers` under lock**) |
 | 07 | `20270120000007_hr_core.sql` | 52 | `d09aa6bd1b2095bfbbb6605132d4e122` | HR core: 11 tables, attendance, leave, advances, employee import; backfills `hr_settings` and leave types per company |
 | 08 | `20270120000008_hr_payroll.sql` | 39 | `9930a12c3cdbb33ac2ae21e22ea2ca28` | payroll runs, lines, adjustments, payments; `advance_cancel` |
 | 09 | `20270120000009_hr_reports_payslip.sql` | 11 | `8cffecff42045ddd5c6a851c008b4519` | HR reports, payslip share type `payslip` |
@@ -53,8 +52,8 @@ Stop on any answer that differs from the one written after `--`.
 
 ```sql
 -- P1 ledger: production is at the batch-3 head and nothing is newer
-select max(version) from supabase_migrations.schema_migrations;                                   -- = '20270113000023'
-select version from supabase_migrations.schema_migrations where version > '20270113000023';      -- 0 rows
+select max(version) from supabase_migrations.schema_migrations;                                   -- = '20270113000024'
+select version from supabase_migrations.schema_migrations where version > '20270113000024';      -- 0 rows
 
 -- P2 no name collisions: tables, columns, bucket, indexes the batch creates
 select n.nspname, c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -190,10 +189,10 @@ Same transport as `docs/ops/apply-t004-migrations.md` §2 (staging schema `mizan
 2. Generate the parts on a machine with the repo, at the commit being applied, from a scratch directory that holds **only the 14 files**:
    ```
    mkdir -p /tmp/t005mig && cp supabase/migrations/2027012000000*.sql supabase/migrations/2027012000001[0-4]*.sql /tmp/t005mig/
-   python3 scripts/ops/stage-migrations.py --glob '/tmp/t005mig/*.sql' --prev 20270113000023 --out /tmp/stage-t005
+   python3 scripts/ops/stage-migrations.py --glob '/tmp/t005mig/*.sql' --prev 20270113000024 --out /tmp/stage-t005
    python3 scripts/ops/stage-migrations.py --self-check
    ```
-   Expect 14 lines and `total parts 300`; each `enc_md5` equal to the table above.
+   Expect 14 lines and `total parts 301`; each `enc_md5` equal to the table above.
 3. Insert every part (`insert.<version>.<NNN>.sql`); compare the returned md5 and length with `manifest.json` `part_md5` / `part_len`; insert a
    differing part again. Never leave the raw migration text next to the insert files for a copying agent (the incident lesson): give it the
    insert files only, and use a capable model.
@@ -206,7 +205,7 @@ Same transport as `docs/ops/apply-t004-migrations.md` §2 (staging schema `mizan
 
 ```sql
 -- A1 ledger
-select version from supabase_migrations.schema_migrations where version > '20270113000023' order by 1;   -- 14 rows, 000001..000014
+select version from supabase_migrations.schema_migrations where version > '20270113000024' order by 1;   -- 14 rows, 000001..000014
 
 -- A2 the new tables exist with RLS forced (no new row in the P7 list)
 select relname from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and not (relrowsecurity and relforcerowsecurity);  -- = P7

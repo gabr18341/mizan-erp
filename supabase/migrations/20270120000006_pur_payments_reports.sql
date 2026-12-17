@@ -42,8 +42,9 @@
 --     returns, refunds paid) less those allocations are applied OLDEST FIRST (due nulls last, date, id); what is left is the supplier's
 --     'advance'. sum(owed) - advance = the supplier's ledger balance (credit - debit). Due: invoice_date + terms; an opening line's own due date,
 --     else its date + terms (q1); null terms = an invoice due on its date, a credit line never overdue.
---  C. supplier_payment_post(p_company_id, p_payment) - purchases.payment.post AND inventory.cost.view (at the box's branch; a replay: at the
---     stored payment's branch; final fix wave A1, q8: its allocations and refusals name purchase invoices and their amounts). A T002 'payment' voucher with party supplier
+--  C. supplier_payment_post(p_company_id, p_payment) - purchases.payment.post AND inventory.cost.view (company-level before anything else,
+--     final fix wave 2; then at the box's branch, a replay: at the stored payment's branch; final fix wave A1, q8: its allocations and
+--     refusals name purchase invoices and their amounts). A T002 'payment' voucher with party supplier
 --     (number PAY-<branch>-<n>, source 'voucher') created and posted in one call by private.voucher_post_core, as customer_receipt_post does:
 --     the journal, the allocations (private.allocate_settlement), the exchange difference and the cancel (voucher_cancel releases the
 --     allocations) are the voucher's. Payload {request_id (required), supplier_id, cash_account_id, amount, currency?, payment_date?, reference?,
@@ -1231,6 +1232,9 @@ declare
   v_res jsonb;
 begin
   perform private.authorize(p_company_id, 'purchases.payment.post');
+  -- final fix wave 2: cost view first, company-level, so no payload (a missing or garbled box included) reaches the allocation refusals
+  -- that name purchase documents and their open amounts; the box's / stored payment's branch is judged again below (A1)
+  perform private.authorize(p_company_id, 'inventory.cost.view');
   if p_payment is null or jsonb_typeof(p_payment) <> 'object' then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'payment', 'code', 'invalid')))::text;
