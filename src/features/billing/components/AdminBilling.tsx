@@ -18,6 +18,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Heading, Text } from "@/components/ui/text";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { isoToDisplay } from "@/lib/date/dates";
+import { parseAmountInput } from "@/lib/money/parse";
 import {
   approveSubscriptionRequestAction, rejectSubscriptionRequestAction, setPlatformSettingsAction, upsertPaymentMethodAction, upsertPlanAction,
 } from "../actions";
@@ -28,7 +29,10 @@ import { ReceiptImageLink } from "./ReceiptImageLink";
 const money = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const day = (iso: string | null) => (iso ? isoToDisplay(iso.slice(0, 10)) : "—");
 const TONE = { pending: "draft", approved: "posted", rejected: "cancelled" } as const;
-const numOrNull = (v: FormDataEntryValue | null) => (v === null || String(v).trim() === "" ? null : Number(v));
+// final fix wave B3: typed figures (Arabic-Indic digits, thousands separators) through the shared parser; what it refuses is NaN, which the
+// action's schema answers as that field's error
+const numOf = (v: FormDataEntryValue | null) => { const p = parseAmountInput(String(v ?? "")); return p === null ? Number.NaN : Number(p); };
+const numOrNull = (v: FormDataEntryValue | null) => (v === null || String(v).trim() === "" ? null : numOf(v));
 const textOrNull = (v: FormDataEntryValue | null) => (v === null || String(v).trim() === "" ? null : String(v).trim());
 
 /** The requests queue (owner decision 5): pending first; approve activates the period and issues the receipt, reject asks for a reason. */
@@ -175,10 +179,10 @@ export function AdminPlans({ plans }: { plans: AdminPlan[] }) {
     setSaved(false);
     const res = await save.submit({
       code: String(fd.get("code") ?? ""), name: String(fd.get("name") ?? ""), nameEn: textOrNull(fd.get("nameEn")),
-      maxBranches: Number(fd.get("maxBranches")), maxUsers: numOrNull(fd.get("maxUsers")), maxTerminals: numOrNull(fd.get("maxTerminals")),
-      priceMonthly: Number(fd.get("priceMonthly")), priceYearly: numOrNull(fd.get("priceYearly")),
+      maxBranches: numOf(fd.get("maxBranches")), maxUsers: numOrNull(fd.get("maxUsers")), maxTerminals: numOrNull(fd.get("maxTerminals")),
+      priceMonthly: numOf(fd.get("priceMonthly")), priceYearly: numOrNull(fd.get("priceYearly")),
       extraBranchMonthly: numOrNull(fd.get("extraBranchMonthly")), extraUserMonthly: numOrNull(fd.get("extraUserMonthly")),
-      currency: fd.get("currency") === "SDG" ? "SDG" : "USD", isActive: fd.get("isActive") === "on", sort: Number(fd.get("sort") ?? 0),
+      currency: fd.get("currency") === "SDG" ? "SDG" : "USD", isActive: fd.get("isActive") === "on", sort: numOrNull(fd.get("sort")) ?? 0,
     });
     if (res?.ok) { setSaved(true); setEditing(null); router.refresh(); }
   }
@@ -205,21 +209,21 @@ export function AdminPlans({ plans }: { plans: AdminPlan[] }) {
             <Field label={t("planName")} name="name" defaultValue={p?.name ?? ""} required maxLength={120} error={save.fields.name} />
             <Field label={t("planNameEn")} name="nameEn" defaultValue={p?.nameEn ?? ""} maxLength={120} dir="ltr" />
             <Row>
-              <Field label={t("maxBranches")} name="maxBranches" type="number" min={1} defaultValue={p?.maxBranches ?? 1} required dir="ltr" error={save.fields.maxBranches} />
-              <Field label={t("maxUsers")} name="maxUsers" type="number" min={1} defaultValue={p?.maxUsers ?? ""} dir="ltr" error={save.fields.maxUsers} />
-              <Field label={t("maxTerminals")} name="maxTerminals" type="number" min={1} defaultValue={p?.maxTerminals ?? ""} dir="ltr" error={save.fields.maxTerminals} />
+              <Field label={t("maxBranches")} name="maxBranches" inputMode="numeric" defaultValue={p?.maxBranches ?? 1} required dir="ltr" error={save.fields.maxBranches} />
+              <Field label={t("maxUsers")} name="maxUsers" inputMode="numeric" defaultValue={p?.maxUsers ?? ""} dir="ltr" error={save.fields.maxUsers} />
+              <Field label={t("maxTerminals")} name="maxTerminals" inputMode="numeric" defaultValue={p?.maxTerminals ?? ""} dir="ltr" error={save.fields.maxTerminals} />
             </Row>
             <Row>
-              <Field label={t("priceMonthly")} name="priceMonthly" type="number" step="0.01" min={0} defaultValue={p?.priceMonthly ?? 0} required dir="ltr" error={save.fields.priceMonthly} />
-              <Field label={t("priceYearly")} name="priceYearly" type="number" step="0.01" min={0} defaultValue={p?.priceYearly ?? ""} dir="ltr" error={save.fields.priceYearly} />
+              <Field label={t("priceMonthly")} name="priceMonthly" inputMode="decimal" defaultValue={p?.priceMonthly ?? 0} required dir="ltr" error={save.fields.priceMonthly} />
+              <Field label={t("priceYearly")} name="priceYearly" inputMode="decimal" defaultValue={p?.priceYearly ?? ""} dir="ltr" error={save.fields.priceYearly} />
               <Field label={t("currency")} as="select" name="currency" defaultValue={p?.currency ?? "USD"}>
                 <option value="USD">USD</option><option value="SDG">SDG</option>
               </Field>
             </Row>
             <Row>
-              <Field label={t("extraBranchMonthly")} name="extraBranchMonthly" type="number" step="0.01" min={0} defaultValue={p?.extraBranchMonthly ?? ""} dir="ltr" error={save.fields.extraBranchMonthly} />
-              <Field label={t("extraUserMonthly")} name="extraUserMonthly" type="number" step="0.01" min={0} defaultValue={p?.extraUserMonthly ?? ""} dir="ltr" error={save.fields.extraUserMonthly} />
-              <Field label={t("sort")} name="sort" type="number" min={0} defaultValue={p?.sort ?? 0} dir="ltr" />
+              <Field label={t("extraBranchMonthly")} name="extraBranchMonthly" inputMode="decimal" defaultValue={p?.extraBranchMonthly ?? ""} dir="ltr" error={save.fields.extraBranchMonthly} />
+              <Field label={t("extraUserMonthly")} name="extraUserMonthly" inputMode="decimal" defaultValue={p?.extraUserMonthly ?? ""} dir="ltr" error={save.fields.extraUserMonthly} />
+              <Field label={t("sort")} name="sort" inputMode="numeric" defaultValue={p?.sort ?? 0} dir="ltr" />
             </Row>
             <Checkbox label={t("isActive")} name="isActive" defaultChecked={p?.isActive ?? true} />
             <Row>
@@ -250,7 +254,7 @@ export function AdminMethods({ methods }: { methods: AdminMethod[] }) {
       nameAr: String(fd.get("nameAr") ?? ""), nameEn: textOrNull(fd.get("nameEn")), bankName: textOrNull(fd.get("bankName")),
       accountHolder: textOrNull(fd.get("accountHolder")), accountNumber: textOrNull(fd.get("accountNumber")),
       instructionsAr: textOrNull(fd.get("instructionsAr")), instructionsEn: textOrNull(fd.get("instructionsEn")),
-      isActive: fd.get("isActive") === "on", sort: Number(fd.get("sort") ?? 0),
+      isActive: fd.get("isActive") === "on", sort: numOrNull(fd.get("sort")) ?? 0,
     });
     if (res?.ok) { setSaved(true); setEditing(null); router.refresh(); }
   }
@@ -278,7 +282,7 @@ export function AdminMethods({ methods }: { methods: AdminMethod[] }) {
             <Field label={t("accountNumber")} name="accountNumber" defaultValue={m?.accountNumber ?? ""} maxLength={60} dir="ltr" error={save.fields.accountNumber} />
             <Field label={t("instructionsAr")} as="textarea" name="instructionsAr" defaultValue={m?.instructionsAr ?? ""} maxLength={1000} />
             <Field label={t("instructionsEn")} as="textarea" name="instructionsEn" defaultValue={m?.instructionsEn ?? ""} maxLength={1000} dir="ltr" />
-            <Field label={t("sort")} name="sort" type="number" min={0} defaultValue={m?.sort ?? 0} dir="ltr" />
+            <Field label={t("sort")} name="sort" inputMode="numeric" defaultValue={m?.sort ?? 0} dir="ltr" />
             <Checkbox label={t("isActive")} name="isActive" defaultChecked={m?.isActive ?? true} />
             <Row><Button variant="primary" type="submit" pending={save.pending}>{t("save")}</Button></Row>
           </Form>

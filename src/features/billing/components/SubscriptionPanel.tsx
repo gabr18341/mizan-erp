@@ -22,6 +22,7 @@ import { Heading, Text } from "@/components/ui/text";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { isoToDisplay } from "@/lib/date/dates";
+import { parseAmountInput } from "@/lib/money/parse";
 import { whatsappLink } from "@/lib/whatsapp";
 import { submitSubscriptionRequestAction, uploadSubscriptionReceiptAction } from "../actions";
 import { addOnsOffered, priceOf } from "../price-model";
@@ -91,6 +92,11 @@ export function SubscriptionPanel({ companyId, data, today }: { companyId: strin
     }
   }
 
+  // final fix wave B3: the amount and the counts are typed text read by the shared parser (Arabic-Indic digits, separators); a figure it
+  // refuses is NaN, which the action's schema answers as that field's error
+  const amountOf = (raw: string) => { const p = parseAmountInput(raw); return p === null ? Number.NaN : Number(p); };
+  const countOf = (raw: string, max: number) => { const n = Math.trunc(amountOf(raw)); return Number.isFinite(n) ? Math.max(0, Math.min(max, n)) : 0; };
+
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!plan || !price || !quote) return;
@@ -101,7 +107,7 @@ export function SubscriptionPanel({ companyId, data, today }: { companyId: strin
       const fd = new FormData(e.currentTarget);
       payment = {
         paymentMethodId: String(fd.get("paymentMethodId") ?? ""), transactionNo: String(fd.get("transactionNo") ?? ""),
-        transferDate: String(fd.get("transferDate") ?? ""), amount: Number(fd.get("amount")), receiptPath: upload.path,
+        transferDate: String(fd.get("transferDate") ?? ""), amount: amountOf(String(fd.get("amount") ?? "")), receiptPath: upload.path,
       };
     }
     const res = await form.submit({ ...base, ...payment });
@@ -173,14 +179,14 @@ export function SubscriptionPanel({ companyId, data, today }: { companyId: strin
               disabled={isChange} options={[{ value: "month", label: t("month") }, { value: "year", label: t("year") }]} />
             {isChange && current ? <Text variant="meta">{t("calc.changeNote", { end: day(current.periodEnd), period: t(current.period) })}</Text> : null}
             <Row>
-              <Field label={t("extraBranches")} name="extraBranches" type="number" min={0} max={100} dir="ltr" inputMode="numeric"
+              <Field label={t("extraBranches")} name="extraBranches" dir="ltr" inputMode="numeric"
                 value={offered.branches ? extraBranches : 0} disabled={!offered.branches} error={form.fields.extraBranches}
                 hint={offered.branches && plan ? t("extraHint", { price: `${money(plan.extraBranchMonthly ?? 0)} ${plan.currency}` }) : t("notOffered")}
-                onChange={(e) => setExtraBranches(Math.max(0, Math.min(100, Math.trunc(Number(e.target.value) || 0))))} />
-              <Field label={t("extraUsers")} name="extraUsers" type="number" min={0} max={500} dir="ltr" inputMode="numeric"
+                onChange={(e) => setExtraBranches(countOf(e.target.value, 100))} />
+              <Field label={t("extraUsers")} name="extraUsers" dir="ltr" inputMode="numeric"
                 value={offered.users ? extraUsers : 0} disabled={!offered.users} error={form.fields.extraUsers}
                 hint={offered.users && plan ? t("extraHint", { price: `${money(plan.extraUserMonthly ?? 0)} ${plan.currency}` }) : t("notOffered")}
-                onChange={(e) => setExtraUsers(Math.max(0, Math.min(500, Math.trunc(Number(e.target.value) || 0))))} />
+                onChange={(e) => setExtraUsers(countOf(e.target.value, 500))} />
             </Row>
             {plan && price && quote ? (
               <Stack aria-live="polite">
@@ -218,7 +224,7 @@ export function SubscriptionPanel({ companyId, data, today }: { companyId: strin
             </Field>
             <Field label={t("transactionNo")} name="transactionNo" required maxLength={100} dir="ltr" hint={t("transactionHint")} error={form.fields.transactionNo} />
             <Field label={t("transferDate")} name="transferDate" type="date" required defaultValue={today} max={today} dir="ltr" error={form.fields.transferDate} />
-            <Field label={t("amount")} name="amount" type="number" step="0.01" min={0.01} required dir="ltr" inputMode="decimal"
+            <Field label={t("amount")} name="amount" required dir="ltr" inputMode="decimal"
               value={amount ?? (quote ? quote.amountDue.toFixed(2) : "")} onChange={(e) => setAmount(e.target.value)} error={form.fields.amount} />
             <FileInput messages={ui.file} label={t("receipt")} buttonLabel={t("receiptButton")} loadingHint={t("receiptLoading")} accept={RECEIPT_TYPES.join(",")}
               statusTestId="receipt-status" disabled={upload.state === "uploading"} onFile={(f) => void onFile(f)}
