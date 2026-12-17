@@ -25,6 +25,10 @@ No key or secret is written in this repository: only the names of the settings a
 - The till's sync calls (`/api/pos/*`) and Server Actions are never redirected by the gate, so a queued sale uploads as before.
 - If the session expires and the member must sign in again, that sign-in (online) asks for the code once; then the till works as before.
 
+**Who is a platform admin in production** (owner decision, 2026-12-17): `the platform admin mailbox`, the one row of `public.platform_admins`
+(the same address is the value of `MIZAN_ADMIN_EMAILS`, docs/ops/subscriptions.md). `the production test account` is a production test
+merchant account and must **not** be a platform admin. The row is changed by the controller in production, never by code or seed data.
+
 **Production setting (owner, before deploying this task)**
 
 1. Supabase dashboard → the production project → Authentication → **Multi-Factor** (Sign In / Providers → Multi-Factor
@@ -102,7 +106,7 @@ To turn it off, reverse the order: disable in Supabase first, then remove the va
 
 1. Supabase → Authentication → Multi-Factor → Authenticator app (TOTP) **enabled**.
 2. Apply migration `20270120000013_platform_admin_mfa.sql` with the other T005 files, the staged way (`docs/ops/apply-t004-migrations.md` §2, one file per run with matching `enc_md5`), then merge and deploy. Applied before step 1, it only closes `/admin` until step 1 is done (members are not affected).
-3. Each platform admin opens `/admin` and sets up the authenticator app.
+3. The platform admin (`the platform admin mailbox`) opens `/admin` and sets up the authenticator app.
 4. Turnstile, when wanted: Cloudflare widget → Vercel `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (Production) → redeploy → Supabase CAPTCHA
    with the secret → test.
 5. CSP enforcement: later, by the rule of section 2.
