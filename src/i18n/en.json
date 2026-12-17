@@ -5208,7 +5208,8 @@
       "dueApproved": "Due at approval",
       "dueMovedHint": "Changed since sending: the days left or the credit changed",
       "dueMoved": "The amount due changed from {submitted} to {due} {currency} since sending.",
-      "noTransfer": "No transfer — nothing due"
+      "noTransfer": "No transfer — nothing due",
+      "staleNow": "The company's period changed since sending — approval will be refused; reject and ask for a new request"
     },
     "noPlanEnded": "No plan — the trial has ended",
     "calc": {
@@ -5228,7 +5229,7 @@
       "amountDue": "Amount due",
       "nothingDue": "Nothing is due on this request, so no transfer and no receipt. Send it for approval; any credit it creates is deducted automatically from your next invoice (no cash refund).",
       "problem": {
-        "renewal_queued": "A next paid period is already approved. Changing the plan is possible after your current period ends on {end}; you can renew with the same terms now.",
+        "renewal_queued": "A next paid period is already approved. Changing the plan is possible once it starts on {date}; you can renew with the same terms now.",
         "currency_mismatch": "This plan's currency differs from your current subscription, so the difference cannot be computed. Choose a plan in your subscription's currency or wait for the period to end.",
         "change_basis": "A change inside the period uses your current period basis."
       }
@@ -5242,7 +5243,8 @@
         "applied": "Used on a request"
       },
       "adminTitle": "Company credits",
-      "none": "No credits."
+      "none": "No credits.",
+      "truncated": "Only the first {count} balances are shown."
     }
   },
   "purchases": {

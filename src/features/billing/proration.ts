@@ -62,6 +62,12 @@ export function periodDays(current: Pick<CurrentPeriod, "periodStart" | "periodE
   return { days, remaining };
 }
 
+/**
+ * (fix round 1, I1) When a later period is already paid (renewal_queued), the server's `current` IS that queued period (the latest
+ * approved request): a change becomes possible when it STARTS, i.e. once it is the only period running. Its end is a period too far.
+ */
+export const changeOpensOn = (current: Pick<CurrentPeriod, "periodStart">): string => current.periodStart;
+
 /** Same plan and add-ons as the current period: a renewal (the period, month or year, may differ). */
 export const sameTerms = (c: CurrentPeriod, t: Pick<Terms, "planCode" | "extraBranches" | "extraUsers">) =>
   c.planCode === t.planCode && c.extraBranches === t.extraBranches && c.extraUsers === t.extraUsers;

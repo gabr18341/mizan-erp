@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { periodDays, prorateCents, quoteFromJson, quoteOf } from "../proration";
+import { changeOpensOn, periodDays, prorateCents, quoteFromJson, quoteOf } from "../proration";
 import type { CurrentPeriod, Terms } from "../proration";
 import table from "./proration-table.json";
 
@@ -93,5 +93,21 @@ describe("quoteFromJson", () => {
       gross_due: 2.5, credit_balance: 0, credit_used: 0, credit_earned: 0, amount_due: 2.5 })).toMatchObject({ mode: "change", amountDue: 2.5, remainingDays: 15 });
     expect(quoteFromJson({})).toBeNull();
     expect(quoteFromJson(null)).toBeNull();
+  });
+});
+
+describe("fix round 1", () => {
+  it("I1: with a renewal queued, a change opens when the queued period STARTS (current = the queued period), not at its end", () => {
+    const queued = period({}, -20, 50);   // the next period: starts in 20 days, ends in 50
+    expect(quoteOf({ current: queued, queued: true, terms: terms({ extraBranches: 1, periodPrice: 17 }), creditBalance: 0, now: NOW }).problem).toBe("renewal_queued");
+    expect(changeOpensOn(queued)).toBe(queued.periodStart);
+    expect(changeOpensOn(queued)).not.toBe(queued.periodEnd);
+  });
+  it("m4: a year across 29 February counts 366 days (same as pgTAP sub_21)", () => {
+    const p = { periodStart: "2028-01-15T00:00:00Z", periodEnd: "2029-01-15T00:00:00Z" };
+    expect(periodDays(p, Date.parse("2028-03-01T00:00:00Z"))).toEqual({ days: 366, remaining: 320 });
+    const q = quoteOf({ current: { ...period({ period: "year", periodPrice: 100 }, 0, 0), ...p }, queued: false,
+      terms: terms({ period: "year", extraBranches: 1, periodPrice: 160 }), creditBalance: 0, now: Date.parse("2028-03-01T00:00:00Z") });
+    expect([q.currentValue, q.newValue, q.difference]).toEqual([87.43, 139.89, 52.46]);
   });
 });

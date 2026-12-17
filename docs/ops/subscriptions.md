@@ -67,6 +67,9 @@ across currencies.
   month paid during the trial, has R = D).
 - value of the remainder = round(current frozen period price × R / D, 2); new value = round(new period price × R / D, 2) with the price list
   of the day the request is sent (frozen on it); difference = new − current. Each value is rounded half-up to the cent on its own.
+  Consequence (fix round 1, m1): the difference can be ONE cent away from rounding (new price − current price) × R / D directly. Example:
+  0.01 → 0.02 over 1 of 2 days gives 0.01 − 0.01 = 0.00 here, while (0.01 × 1/2) = 0.005 would round to 0.01. It is never more than one
+  cent, it is the same in SQL and TS, and an upgrade followed by its undo on the same day nets exactly 0 (pgTAP sub_20).
 - upgrade: due = difference. downgrade: due 0 and the company earns a credit of −difference (no cash refund). renew: due = the full price.
 - credit used = least(the company's credit in the plan currency, due); amount due = due − credit used; any leftover credit stays.
 - Nothing due (a downgrade, or the credit covers everything): the owner sends the request WITHOUT a transfer or receipt image.
@@ -92,7 +95,11 @@ negative. The owner sees his balance and movements on «الاشتراك»; /adm
 used and earned.
 
 **Manual «فعّل الاشتراك».** It does not touch the credit: the company KEEPS it and the next approved request uses it. The confirmation says so
-when the company has a credit.
+whenever the company has a credit, even when nothing else would be lost (fix round 1, m6).
+
+**/admin.** A pending request whose approval would now be refused (`status/stale`: the period ended or changed, a renewal got queued, or a
+request sent with nothing to pay now has something due) is flagged on its card; reject it so the owner sends a new one. «أرصدة الشركات»
+lists 200 company balances at most and says so when the list is cut.
 
 ## 7. Still open
 

@@ -135,6 +135,7 @@ export const billingRepo = {
       whatsappNumber: sn(((d.settings ?? {}) as O).whatsapp_number),
       pendingCount: n(d.pending_count),
       credits: arr(d.credits).map(toCompanyCredit),
+      creditsTruncated: d.credits_truncated === true,
     });
   },
 
@@ -149,7 +150,7 @@ export const billingRepo = {
       items: arr(d.items).map((r): AdminRequest => ({
         ...toRequest(r), planName: s(r.plan_name), planPrice: n(r.plan_price), extraBranchPrice: n(r.extra_branch_price),
         extraUserPrice: n(r.extra_user_price), maxBranches: n(r.max_branches), maxUsers: nn(r.max_users), receiptPath: sn(r.receipt_path),
-        adminNote: sn(r.admin_note), baseNumber: sn(r.base_number), quoteNow: quoteFromJson(r.quote_now), creditBalance: n(r.credit_balance), companyId: s(r.company_id), companyName: s(r.company_name), companyStatus: s(r.company_status),
+        adminNote: sn(r.admin_note), baseNumber: sn(r.base_number), quoteNow: quoteFromJson(r.quote_now), staleNow: r.stale_now === true, creditBalance: n(r.credit_balance), companyId: s(r.company_id), companyName: s(r.company_name), companyStatus: s(r.company_status),
         referenceCode: s(r.reference_code),
       })),
     });

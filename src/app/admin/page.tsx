@@ -42,7 +42,7 @@ async function Admin() {
         <AdminCompanies companies={res.data} plans={plans} credits={billing.ok ? billing.data.credits : []} />
         {billing.ok ? (
           <>
-            <AdminCredits credits={billing.data.credits} />
+            <AdminCredits credits={billing.data.credits} truncated={billing.data.creditsTruncated} />
             <AdminPlans plans={billing.data.plans} />
             <AdminMethods methods={billing.data.methods} />
             <AdminPlatformSettings whatsappNumber={billing.data.whatsappNumber} />

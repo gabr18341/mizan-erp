@@ -35,7 +35,7 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
   const [open, setOpen] = useState<{ id: string; kind: Kind } | null>(null);
   const [done, setDone] = useState(false);
   // fix round 1 (I1): a manual activation that would drop paid add-ons or paid days waits for this blocking confirmation
-  const [confirm, setConfirm] = useState<{ input: { companyId: string; planCode: string; months: number; paymentNote?: string }; loss: ActivationLoss } | null>(null);
+  const [confirm, setConfirm] = useState<{ input: { companyId: string; planCode: string; months: number; paymentNote?: string }; loss: ActivationLoss | null } | null>(null);
   const active = open?.kind === "activate" ? activate : open?.kind === "extend" ? extend : suspend;
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -49,7 +49,9 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
       const co = companies.find((x) => x.id === open.id);
       const plan = plans.find((p) => p.code === String(data.get("planCode")));
       const loss = co && plan ? activationLoss(co, plan) : null;
-      if (loss) {
+      // fix round 1 (m6): a company holding a credit is told it is kept, even when nothing else would be lost
+      const hasCredit = credits.some((x) => x.companyId === open.id && x.balance > 0);
+      if (loss || hasCredit) {
         setConfirm({ input: { companyId: open.id, planCode: String(data.get("planCode")), months, paymentNote }, loss });
         return;
       }
@@ -118,19 +120,19 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
       </Card>
 
       {confirm ? (
-        <ConfirmDialog open title={t("activate")} tone="danger" pending={activate.pending}
-          confirmLabel={t("activateAnyway")} cancelLabel={c("cancel")} onClose={() => setConfirm(null)}
+        <ConfirmDialog open title={t("activate")} tone={confirm.loss ? "danger" : "default"} pending={activate.pending}
+          confirmLabel={confirm.loss ? t("activateAnyway") : t("activate")} cancelLabel={c("cancel")} onClose={() => setConfirm(null)}
           notices={activate.error ? <Banner tone="error">{activate.error}</Banner> : null}
           onConfirm={async () => {
             const res = await activate.submit(confirm.input);
             if (res?.ok) { setConfirm(null); setDone(true); setOpen(null); router.refresh(); }
           }}>
-          <p className="mz-body">{t("activateLoss", {
+          {confirm.loss ? <p className="mz-body">{t("activateLoss", {
             branches: confirm.loss.branches,
             users: confirm.loss.users === "unlimited" ? t("unlimitedUsers") : confirm.loss.users,
             terminals: confirm.loss.terminals === "unlimited" ? t("unlimitedUsers") : confirm.loss.terminals,
             days: confirm.loss.daysLeft,
-          })}</p>
+          })}</p> : null}
           {credits.filter((x) => x.companyId === confirm.input.companyId && x.balance > 0).map((x) => (
             <p key={x.currency} className="mz-body" data-testid="activate-credit-kept">{t("activateCreditKept", { amount: x.balance.toFixed(2), currency: x.currency })}</p>
           ))}

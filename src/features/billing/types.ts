@@ -83,7 +83,7 @@ export type CompanyCredit = {
 
 export type AdminPlan = PlanPrice & { isActive: boolean; sort: number };
 export type AdminMethod = PaymentMethod & { isActive: boolean; sort: number };
-export type AdminBilling = { plans: AdminPlan[]; methods: AdminMethod[]; whatsappNumber: string | null; pendingCount: number; credits: CompanyCredit[] };
+export type AdminBilling = { plans: AdminPlan[]; methods: AdminMethod[]; whatsappNumber: string | null; pendingCount: number; credits: CompanyCredit[]; creditsTruncated: boolean };
 
 export type AdminRequest = RequestRow & {
   planName: string;
@@ -97,6 +97,8 @@ export type AdminRequest = RequestRow & {
   baseNumber: string | null;
   /** pending only: what approving now would compute (days moved, the credit now) */
   quoteNow: Quote | null;
+  /** fix round 1 (m3): approving now would be refused status/stale (the company's period changed since sending) */
+  staleNow: boolean;
   creditBalance: number;
   companyId: string;
   companyName: string;

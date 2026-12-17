@@ -26,7 +26,7 @@ import { whatsappLink } from "@/lib/whatsapp";
 import { submitSubscriptionRequestAction, uploadSubscriptionReceiptAction } from "../actions";
 import { addOnsOffered, priceOf } from "../price-model";
 import type { Period } from "../price-model";
-import { quoteOf } from "../proration";
+import { changeOpensOn, quoteOf } from "../proration";
 import type { Quote } from "../proration";
 import { QuoteFacts } from "./QuoteFacts";
 import { RECEIPT_TYPES, receiptProblem } from "../receipt-file";
@@ -190,7 +190,7 @@ export function SubscriptionPanel({ companyId, data, today }: { companyId: strin
                   { label: t("calc.periodPrice"), value: <Amount value={money(price.total)} currency={plan.currency} /> },
                 ]} />
                 <QuoteFacts quote={quote} currency={plan.currency} />
-                {quote.problem ? <Alert tone="warning">{t(`calc.problem.${quote.problem}`, { end: day(current?.periodEnd ?? null) })}</Alert> : null}
+                {quote.problem ? <Alert tone="warning"><span data-testid="quote-problem">{t(`calc.problem.${quote.problem}`, { date: day(current ? changeOpensOn(current) : null) })}</span></Alert> : null}
                 <Text variant="meta">{t("granted", { branches: price.maxBranches, users: price.maxUsers ?? 0, unlimited: price.maxUsers === null ? "yes" : "no" })}</Text>
               </Stack>
             ) : null}

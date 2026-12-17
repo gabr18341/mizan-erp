@@ -689,7 +689,9 @@ begin
                    where z.company_id = m.company_id and z.currency = m.currency order by z.created_at desc limit 10) y) as movements
           from public.company_credit_movements m join public.companies c on c.id = m.company_id
          group by m.company_id, c.name, m.currency
-         order by c.name, m.company_id, m.currency limit 200) x), '[]'::jsonb));
+         order by c.name, m.company_id, m.currency limit 200) x), '[]'::jsonb),
+    -- (fix round 1, m7) more than 200 company/currency balances: the list above is cut
+    'credits_truncated', (select count(*) > 200 from (select 1 from public.company_credit_movements m group by m.company_id, m.currency) g));
 end $$;
 
 -- ================================================================ admin_subscription_requests
@@ -739,14 +741,20 @@ begin
              'MZ-' || upper(left(replace(c.id::text, '-', ''), 8)) as reference_code,
              -- 10c: the mode, the submit quote, the approval quote, what approving NOW would compute, the company's credit, the base
              r.mode, r.period_price, r.quote, r.approved_quote, b.number as base_number,
-             case when r.status = 'pending' then private.subscription_quote(r.company_id, r.plan_code, r.extra_branches, r.extra_users,
-                                                   r.period, r.currency, r.period_price, now()) end as quote_now,
+             qn.q as quote_now,
+             -- (fix round 1, m3) the approve RPC's status/stale rule, evaluated now: approving would be refused
+             (qn.q is not null and (qn.q ->> 'mode' <> r.mode
+               or (r.mode = 'change' and ((qn.q -> 'current' ->> 'request_id')::uuid is distinct from r.base_request_id
+                                          or (qn.q ->> 'queued')::boolean))
+               or (r.amount_paid = 0 and (qn.q ->> 'amount_due')::numeric > 0))) as stale_now,
              coalesce((select sum(m.amount) from public.company_credit_movements m
                         where m.company_id = r.company_id and m.currency = r.currency), 0) as credit_balance
         from public.subscription_requests r
         join public.companies c on c.id = r.company_id
         join public.plans p on p.code = r.plan_code
         left join public.subscription_requests b on b.id = r.base_request_id
+        left join lateral (select private.subscription_quote(r.company_id, r.plan_code, r.extra_branches, r.extra_users, r.period, r.currency,
+                                                             r.period_price, now()) as q where r.status = 'pending') qn on true
        where (v_status is null or r.status = v_status) and (v_id is null or r.id = v_id)
        order by (r.status <> 'pending'), case when r.status = 'pending' then r.created_at end asc, r.created_at desc, r.id
        limit v_limit offset v_offset) x), '[]'::jsonb));
@@ -821,9 +829,11 @@ begin
   -- find its base as the current paid period with nothing queued after it; a renew must still be a renew.
   v_q := private.subscription_quote(v_company, v_r.plan_code, v_r.extra_branches, v_r.extra_users, v_r.period, v_r.currency,
                                     v_r.period_price, now());
+  -- (fix round 1, m2) a request sent with nothing to pay (no transfer) cannot be approved if something is due now
   if v_q ->> 'mode' <> v_r.mode
      or (v_r.mode = 'change' and ((v_q -> 'current' ->> 'request_id')::uuid is distinct from v_r.base_request_id
-                                  or (v_q ->> 'queued')::boolean)) then
+                                  or (v_q ->> 'queued')::boolean))
+     or (v_r.amount_paid = 0 and (v_q ->> 'amount_due')::numeric > 0) then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'status', 'code', 'stale')))::text;
   end if;

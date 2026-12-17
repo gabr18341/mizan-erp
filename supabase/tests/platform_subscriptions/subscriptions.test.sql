@@ -645,6 +645,7 @@ begin
                  'a platform admin sees the balance per company');
   return next is((select x -> 'movements' -> 0 ->> 'reason' from jsonb_array_elements(o -> 'credits') x where x ->> 'company_id' = ca::text), 'downgrade',
                  '... and its movements');
+  return next is(o ->> 'credits_truncated', 'false', 'the list is whole (fix round 1, m7: flagged when cut at 200)');
   return next is(tests.sub_err((a ->> 'owner')::uuid, 'select public.admin_billing_overview()') ->> 'code', 'INSUFFICIENT_PERMISSION',
                  'the owner cannot read the platform credit list');
   return next ok(not has_function_privilege('authenticated', 'private.subscription_quote(uuid, text, int, int, text, text, numeric, timestamptz)', 'execute'),
@@ -704,4 +705,72 @@ begin
   a := tests.sub_approve(w, (r ->> 'id')::uuid);
   return next is((a ->> 'mode') || '|' || (a ->> 'credit_used')::numeric || '|' || (a ->> 'amount_due')::numeric || '|' || (a ->> 'credit_balance')::numeric,
                  'renew|2.50|9.50|0.00', 'the renewal: 12 - 2.50 = 9.50, balance 0');
+end $$;
+
+-- ================================================================== Task 10c fix round 1 (m2, m3, m4)
+-- ------------------------------------------------------------------ sub_20 below_usage in renew mode; same-day up then down nets 0
+create or replace function tests.test_sub_20_renew_below_usage_and_round_trip()
+returns setof text language plpgsql as $$
+declare w jsonb := tests.sub_world('20'); c uuid := (w ->> 'company')::uuid; o uuid := (w ->> 'owner')::uuid; e jsonb; r jsonb; a jsonb;
+begin
+  -- on trial (renew mode, payment keys sent): 2 active branches > dukkan's 1 => only below_usage, no not_needed
+  insert into public.branches (company_id, code, name_ar) values (c, 'B2', 'فرع 2');
+  e := tests.sub_err(o, format('select public.subscription_request_submit(%L, %L)', c, tests.sub_payload(w)));
+  return next is(tests.sub_errs(e), 'extra_branches/below_usage', 'renew with the transfer details: below_usage alone');
+  update public.branches set is_active = false where company_id = c and code = 'B2';
+  -- same day: + 1 branch (pays 3.33), then back (earns 11.33 - 8.00 = 3.33): nets 0
+  w := tests.sub_world('20b'); c := (w ->> 'company')::uuid;
+  perform tests.sub_paid(w, '{}', 10, 20);
+  r := tests.sub_submit(w, tests.sub_payload(w, '{"extra_branches": 1, "amount": 3.33}'));
+  a := tests.sub_approve(w, (r ->> 'id')::uuid);
+  r := tests.sub_submit(w, tests.sub_nopay(tests.sub_payload(w)));
+  a := tests.sub_approve(w, (r ->> 'id')::uuid);
+  return next is((a ->> 'credit_earned')::numeric || '|' || (a ->> 'credit_balance')::numeric, '3.33|3.33',
+                 'an upgrade and its undo on the same day: the 3.33 paid comes back as 3.33 of credit');
+end $$;
+
+-- ------------------------------------------------------------------ sub_21 a year across 29 February, from real dates; a suspended company
+create or replace function tests.test_sub_21_leap_year_and_suspended()
+returns setof text language plpgsql as $$
+declare w jsonb := tests.sub_world('21'); c uuid := (w ->> 'company')::uuid; b uuid; q jsonb; r jsonb; a jsonb;
+begin
+  b := tests.sub_paid(w, '{"period": "year"}', 10, 355);                                  -- dukkan year 100
+  update public.subscription_requests set period_start = '2028-01-15 00:00+00', period_end = '2029-01-15 00:00+00' where id = b;
+  update public.companies set subscription_ends_at = '2029-01-15 00:00+00' where id = c;
+  q := private.subscription_quote(c, 'dukkan', 1, 0, 'year', 'USD', 160, '2028-03-01 00:00+00');
+  return next is((q ->> 'period_days') || '|' || (q ->> 'remaining_days') || '|' || (q ->> 'current_value')::numeric || '|' || (q ->> 'new_value')::numeric
+                 || '|' || (q ->> 'difference')::numeric, '366|320|87.43|139.89|52.46',
+                 '2028-01-15 .. 2029-01-15 has 366 days (29 Feb); on 1 March 320 are left: 87.43 -> 139.89');
+  -- a suspended company with a paid period: the change is accepted, its limits apply, it stays suspended
+  w := tests.sub_world('21b'); c := (w ->> 'company')::uuid;
+  perform tests.sub_paid(w, '{}', 10, 20);
+  update public.companies set status = 'suspended' where id = c;
+  r := tests.sub_submit(w, tests.sub_payload(w, '{"extra_branches": 1, "amount": 3.33}'));
+  return next is(r ->> 'mode', 'change', 'a suspended company: still a change inside its paid period');
+  a := tests.sub_approve(w, (r ->> 'id')::uuid);
+  return next is((select status || '|' || max_branches from public.companies where id = c), 'suspended|2', 'the limits apply, the company stays suspended');
+end $$;
+
+-- ------------------------------------------------------------------ sub_22 (m2, m3) sent with nothing to pay, something due now: stale
+create or replace function tests.test_sub_22_free_request_now_due()
+returns setof text language plpgsql as $$
+declare w jsonb := tests.sub_world('22'); c uuid := (w ->> 'company')::uuid; b uuid; r jsonb; e jsonb; q jsonb;
+begin
+  b := tests.sub_paid(w, '{}', 10, 20);
+  insert into public.company_credit_movements (company_id, request_id, currency, amount, reason) values (c, b, 'USD', 20, 'downgrade');
+  r := tests.sub_submit(w, tests.sub_nopay(tests.sub_payload(w)));                          -- renewal 12, all from the credit
+  return next is((r ->> 'amount_due')::numeric, 0.00, 'a renewal covered by the credit: nothing to pay');
+  perform tests.set_claims((w ->> 'admin')::uuid);
+  q := public.admin_subscription_requests(jsonb_build_object('request_id', r ->> 'id'));
+  return next is(q -> 'items' -> 0 ->> 'stale_now', 'false', 'the queue: approvable');
+  perform tests.as_postgres();
+  -- the frozen price is raised behind its back (30 > 20 of credit): something would be due with no transfer
+  update public.subscription_requests set period_price = 30 where id = (r ->> 'id')::uuid;
+  perform tests.set_claims((w ->> 'admin')::uuid);
+  q := public.admin_subscription_requests(jsonb_build_object('request_id', r ->> 'id'));
+  return next is(q -> 'items' -> 0 ->> 'stale_now', 'true', 'the queue flags it: approving would be refused');
+  perform tests.as_postgres();
+  e := tests.sub_err((w ->> 'admin')::uuid, format('select public.admin_subscription_request_approve(%L, null)', r ->> 'id'));
+  return next is(tests.sub_errs(e), 'status/stale', 'no transfer but 10 due now: status/stale');
+  return next is((select count(*)::int from public.company_credit_movements where request_id = (r ->> 'id')::uuid), 0, '... no credit spent');
 end $$;

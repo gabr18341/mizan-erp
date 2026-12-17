@@ -114,7 +114,8 @@
 #  30. (T005 Task 10b, fix round 1 m10) subscription requests from two sessions: (a) two submits of one company at once (different request
 #      ids): the company row queues them, one request is pending, the other DUPLICATE pending_exists; (b) two approves of one request at once:
 #      one approval, one subscription_events row, one receipt number; the other VALIDATION_FAILED status/not_pending; (c) (T005 Task 10c)
-#      two approves of one renewal that uses a company credit: one applied movement, the balance 0 (never below); no deadlock.
+#      two approves of one renewal that uses a company credit: one applied movement, the balance 0 (never below); (d) (10c fix round 1)
+#      an approve spending a credit vs the owner's next submit: the submit waits and prices with the balance after it; no deadlock.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -2387,5 +2388,22 @@ sub_two "$SA" "public.admin_subscription_request_approve('$SR3', null)" "public.
 [ $r2 -ne 0 ] && grep -q "not_pending" "$T/s2.err" || fail "30c: the second approve is refused not_pending (exit $r2): $(cat "$T"/s2.err)"
 [ "$("${P[@]}" -c "select count(*) from public.company_credit_movements where request_id = '$SR3'")" = "1" ] || fail "30c: one applied movement"
 [ "$("${P[@]}" -c "select sum(amount)::numeric(20,2) from public.company_credit_movements where company_id = '$SC'")" = "0.00" ] || fail "30c: the credit is spent once (balance 0)"
+# 30d. (Task 10c fix round 1, m5) an approve that spends a credit while the owner submits the next request: the submit waits for the
+# company row and prices with the balance AFTER the approval (credit used 0), one pending request, no deadlock
+"${P[@]}" -c "insert into public.company_credit_movements (company_id, request_id, currency, amount, reason) values ('$SC', '$SR3', 'USD', 5, 'downgrade')" >/dev/null || fail "30d fixture"
+"${P[@]}" -c "insert into storage.objects (bucket_id, name) values ('subscription-receipts', '$SC/r4.jpg'), ('subscription-receipts', '$SC/r5.jpg')" >/dev/null || fail "30d fixture"
+SR4=$("${P[@]}" -c "begin; $(claims "$SO") select (public.subscription_request_submit('$SC', $(sub_payload 4) || '{\"amount\": 7}'::jsonb)) ->> 'id'; commit;" | grep -E '^[0-9a-f-]{36}$')
+[ -n "$SR4" ] || fail "30d: the renewal is submitted"
+rm -f "$T"/s*.err "$T"/s*.out
+"${P[@]}" -c "begin; $(claims "$SA") select (public.admin_subscription_request_approve('$SR4', null))::text; select pg_sleep(1); commit;" >"$T/s1.out" 2>"$T/s1.err" & p1=$!
+sleep 0.3
+"${P[@]}" -c "begin; $(claims "$SO") select (public.subscription_request_submit('$SC', $(sub_payload 5)))::text; commit;" >"$T/s2.out" 2>"$T/s2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+! grep -qi deadlock "$T"/s*.err || fail "30d: deadlock: $(cat "$T"/s*.err)"
+[ $r1 -eq 0 ] || fail "30d: the approve commits: $(cat "$T"/s1.err)"
+[ $r2 -eq 0 ] || fail "30d: the submit commits after the approve: $(cat "$T"/s2.err)"
+[ "$("${P[@]}" -c "select (quote ->> 'credit_used')::numeric(20,2) from public.subscription_requests where company_id = '$SC' and status = 'pending'")" = "0.00" ] || fail "30d: the submit saw the credit already spent"
+[ "$("${P[@]}" -c "select count(*) from public.subscription_requests where company_id = '$SC' and status = 'pending'")" = "1" ] || fail "30d: one pending request"
+[ "$("${P[@]}" -c "select sum(amount)::numeric(20,2) from public.company_credit_movements where company_id = '$SC'")" = "0.00" ] || fail "30d: balance 0"
 "${P[@]}" -c "drop table public.zz_sub" >/dev/null
-echo "ok - 30: subscription requests from two sessions: two submits of one company (one pending, the other DUPLICATE pending_exists), two approves of one request (one approval, one event, one receipt number, the other not_pending), two approves of a renewal using a credit (spent once, balance 0); no deadlock"
+echo "ok - 30: subscription requests from two sessions: two submits of one company (one pending, the other DUPLICATE pending_exists), two approves of one request (one approval, one event, one receipt number, the other not_pending), two approves of a renewal using a credit (spent once, balance 0), an approve spending a credit vs the next submit (the submit prices after it); no deadlock"
