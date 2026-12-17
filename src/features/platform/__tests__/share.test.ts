@@ -29,4 +29,34 @@ describe("platformRepo.publicDocumentView", () => {
     expect(await platformRepo.publicDocumentView("secret-token")).toMatchObject({ ok: false, code: "RATE_LIMITED" });
     expect(JSON.stringify(log.mock.calls)).not.toContain("secret-token");
   });
+
+  // supabase-js turns a fetch that threw into { message: "<name>: <message>", details: "...Caused by: <cause>...<stack>", code: "" } with
+  // status 0. Production logged only { code: '', status: 0 }, which cannot say why; the name, message and cause are logged now, never
+  // the stack and never the token.
+  it("logs an unknown failure with its name, message and cause next to code and status, without the token or a stack", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    anon.rpc.mockResolvedValue({ data: null, status: 0, error: {
+      code: "", hint: "", message: "TypeError: fetch failed for secret-token",
+      details: "TypeError: fetch failed\n\nCaused by: Error: connect ECONNREFUSED 10.0.0.1:443 (ECONNREFUSED)\n    at TCPConnectWrap.afterConnect (node:net:1555:16)",
+    } });
+    expect(await platformRepo.publicDocumentView("secret-token")).toMatchObject({ ok: false, code: "UNKNOWN" });
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log.mock.calls[0]).toEqual(["rpc failed", {
+      code: "", status: 0, message: "TypeError: fetch failed for [token]", cause: "Error: connect ECONNREFUSED 10.0.0.1:443 (ECONNREFUSED)",
+    }]);
+    expect(JSON.stringify(log.mock.calls)).not.toContain("secret-token");
+    expect(JSON.stringify(log.mock.calls)).not.toContain("afterConnect");
+  });
+
+  it("logs no cause when supabase-js gives none (a stack only, or a PostgREST error)", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    anon.rpc.mockResolvedValue({ data: null, status: 0, error: { code: "", hint: "", message: "AbortError: This operation was aborted", details: "AbortError: This operation was aborted\n    at x (y.js:1:1)" } });
+    await platformRepo.publicDocumentView("tok");
+    anon.rpc.mockResolvedValue({ data: null, status: 404, error: { code: "PGRST202", hint: null, message: "Could not find the function", details: null } });
+    await platformRepo.publicDocumentView("tok");
+    expect(log.mock.calls).toEqual([
+      ["rpc failed", { code: "", status: 0, message: "AbortError: This operation was aborted" }],
+      ["rpc failed", { code: "PGRST202", status: 404, message: "Could not find the function" }],
+    ]);
+  });
 });
