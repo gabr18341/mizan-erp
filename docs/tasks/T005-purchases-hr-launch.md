@@ -142,6 +142,8 @@ e2e/purchases.spec.ts, e2e/hr.spec.ts
 
 ### Task 8: تجهيز الإنتاج (كل خطوة بموافقة المالك)
 
+> **حلّ محلّه (T005 Task 14):** `docs/ops/production-deploy.md` (قائمة الإصدار) و`docs/ops/apply-t005-migrations.md` (التطبيق المرحلي، لا `supabase db push`) و`docs/ops/rollback.md` و`docs/ops/backup-restore.md`. المتابعات المؤجّلة في `docs/tasks/T005-followups.md`.
+
 **Files:** `docs/runbooks/production-deploy.md`، `docs/runbooks/rollback.md`، `vercel.ts`
 
 **Interfaces:**

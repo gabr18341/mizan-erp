@@ -10,6 +10,9 @@ No key or secret is written in this repository: only the names of the settings a
 - Platform admins (rows of `public.platform_admins`): every `admin_*` RPC and `private.is_platform_admin()` (the receipt images)
   refuse a session without the second step (`aal` claim not `aal2`) with `MFA_REQUIRED` (migration `20270120000013_platform_admin_mfa.sql`).
   `/admin` then sends the admin to `/two-step`: the setup (QR code and key) when he has no authenticator, else the code.
+- Sign-in landing (T005 Task 14, owner 2026-12-17): a platform admin who signs in without an explicit destination lands on `/admin`
+  (through `/two-step` first), not on a company; `/admin` lists his own companies as links. The app learns it from the caller's own
+  answer to `admin_subscription_requests` (`src/lib/actions/landing.ts`); nothing about any other account is asked.
 - Company members: optional. «التحقق بخطوتين» in the side menu (every member, the cashier too) opens
   `/<company>/settings/two-step`: turn on (setup), turn off (a current code first), status. Once on, every sign-in asks for the code
   before any page (`src/proxy.ts`).
