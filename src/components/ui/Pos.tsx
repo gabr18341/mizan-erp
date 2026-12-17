@@ -3,13 +3,19 @@ import type { ReactNode } from "react";
 // The point-of-sale screen's frame (T004 Task 8, PRD 04 §5.2): a full-height work area for a till, on top of the design tokens.
 // Server-safe; the screen itself is a client component in features/pos.
 
-/** The till: a status bar on top, the cart (main) and the totals and actions (side). Stacks on a phone. */
-export function PosShell({ bar, main, side, label }: { bar: ReactNode; main: ReactNode; side: ReactNode; label: string }) {
+/**
+ * The till: a status bar on top, the products (main, at the start) and the cart with its totals and actions (side, at the end), like a
+ * shop's counter. Stacks on a phone, where `bottom` (PosMobileBar) stays at the foot of the screen. `sideId` lets that bar jump to the cart.
+ */
+export function PosShell({ bar, main, side, label, bottom, sideId, sideLabel }: {
+  bar: ReactNode; main: ReactNode; side: ReactNode; label: string; bottom?: ReactNode; sideId?: string; sideLabel?: string;
+}) {
   return (
-    <div className="mz-pos" aria-label={label}>
+    <div className={`mz-pos${bottom ? " mz-pos--mbar" : ""}`} aria-label={label}>
       {bar}
       <main className="mz-pos__main">{main}</main>
-      <aside className="mz-pos__side">{side}</aside>
+      <aside className="mz-pos__side" id={sideId} aria-label={sideLabel} tabIndex={sideId ? -1 : undefined}>{side}</aside>
+      {bottom}
     </div>
   );
 }
@@ -42,18 +48,6 @@ export function TotalDisplay({ label, value, sub, testId }: { label: string; val
       <output className="mz-pos__total-value" data-testid={testId} dir="ltr">{value}</output>
       {sub ? <span className="mz-pos__total-sub">{sub}</span> : null}
     </div>
-  );
-}
-
-/** Quick buttons for the items sold most (bread, vegetables): a grid of large targets. */
-export function QuickGrid({ label, items }: { label: string; items: { id: string; label: string; onPick: () => void }[] }) {
-  if (items.length === 0) return null;
-  return (
-    <nav className="mz-pos__quick" aria-label={label}>
-      {items.map((i) => (
-        <button key={i.id} type="button" className="mz-pos__quick-btn" onClick={i.onPick}>{i.label}</button>
-      ))}
-    </nav>
   );
 }
 

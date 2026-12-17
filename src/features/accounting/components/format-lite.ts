@@ -22,3 +22,8 @@ export function fmtDate(v: string): string {
   const [y, m, d] = v.slice(0, 10).split("-");
   return `${d}/${m}/${y}`;
 }
+
+/** Today in the company time zone (Africa/Khartoum), YYYY-MM-DD. String-only (no decimal.js), so client screens can use it freely. */
+export function today(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Khartoum" }).format(new Date());
+}

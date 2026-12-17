@@ -3,7 +3,6 @@ import {
   DEFINITE_REFUSALS,
   OPENING_BATCH_SIZE,
   applyOpeningBalances,
-  checkOpeningImport,
   findPreviousIncomplete,
   incompletePreviousOf,
   undoNotice,
@@ -22,8 +21,8 @@ import {
   settleStop,
   stopAfterFailure,
   stopCause,
-  validateOpeningPlan,
 } from "../components/opening-import";
+import { checkOpeningImport, validateOpeningPlan } from "../components/opening-check";
 import type { BatchCall, BatchPayload, BatchResult } from "../components/opening-import";
 
 type R = { accountCode: string; debit?: string };

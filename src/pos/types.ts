@@ -17,6 +17,8 @@ export type ServerItem = {
   code: string;
   name_ar: string;
   name_en: string | null;
+  /** the item's category (pos_items_json sends it; optional for fixtures and an older payload): the till's category chips */
+  category_id?: string | null;
   kind: "stock" | "service";
   base_unit_id: string;
   price_currency: "SDG" | "USD";
@@ -56,6 +58,9 @@ export type ServerUser = {
   permissions: ServerPermission[];
 };
 
+/** An active item category of the company (pos_common_json `categories`, migration 20270113000024): the till's filter chips. */
+export type ServerCategory = { id: string; name_ar: string; name_en: string | null; parent_id: string | null };
+
 /** An account a drawer movement may book against (bootstrap / delta `cash_counters`). */
 export type CashCounter = { account_id: string; kind: "expense" | "cash" | "bank"; code: string; name_ar: string; name_en: string | null };
 
@@ -77,6 +82,8 @@ export type PosCommon = {
   users: ServerUser[];
   cash_counters?: CashCounter[];
   quick_buttons: { id: string; item_id: string; item_unit_id: string | null; position: number; label: string | null }[];
+  /** absent from an older server: the till then shows no category chips (only «all» and «favourites») */
+  categories?: ServerCategory[];
   open_shift: { id: string; opened_at: string; opening_cash: number | string; cashier_member_id: string } | null;
   server_time: string;
 };

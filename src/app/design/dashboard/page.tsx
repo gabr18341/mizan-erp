@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
+import { shellLogos } from "@/components/ShellLogos";
 import { DesignGate } from "@/components/DesignGate";
 import { DashboardEmpty } from "@/features/platform/components/DashboardEmpty";
 import type { ShellData } from "@/types/platform";
@@ -22,7 +23,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     ? { ...sampleShell, can: Object.fromEntries(Object.keys(sampleShell.can).map((k) => [k, false])) as ShellData["can"], permissionsUnavailable: true }
     : sampleShell;
   return (
-    <AppShell data={shell}>
+    <AppShell logos={shellLogos} data={shell}>
       <DashboardEmpty companyName={shell.company.name} />
     </AppShell>
   );

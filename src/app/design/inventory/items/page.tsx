@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
+import { shellLogos } from "@/components/ShellLogos";
 import { DesignGate } from "@/components/DesignGate";
 import { Eyebrow } from "@/components/ui/Eyebrow";
 import { getTranslations } from "next-intl/server";
@@ -36,7 +37,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const shell = cashier ? { ...sampleShell, role: "cashier", can: { ...sampleShell.can, itemsManage: false, pricesManage: false, costView: false, accounts: false, journal: false, periods: false, accountingSettings: false, opening: false, vouchers: false, expense: false, rates: false, reports: false, settings: false, members: false, terminals: false } } : sampleShell;
   const costT = cashier ? null : await getTranslations("inventoryCost");
   return (
-    <AppShell data={shell} rate={sampleRate}>
+    <AppShell logos={shellLogos} data={shell} rate={sampleRate}>
       <div className="mz-stack mz-stack--lg">
         <Heading />
         <ItemsList

@@ -24,9 +24,6 @@ import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { Warning } from "@/lib/actions/result";
 import { applyOpeningAction, validateOpeningAction } from "../../actions";
 import { DocWarnings, isConflict, useDocErrors, valuesOf } from "./doc-client";
-import { checkImportFile } from "../import-file";
-import { readImportFile } from "../import-parser";
-import { OPENING_HEADERS, buildOpeningTemplateCsv, openingTableToRows } from "./opening-import";
 import { OPENING_COST_DECIMALS, OPENING_QTY_DECIMALS, OPENING_ROWS_CAP, openingClientErrors, openingRowsPayload } from "./stock-model";
 import type { OpeningDraft } from "./stock-model";
 import { fmtIsoDate, fmtNum, unbroken } from "./stock-format";
@@ -156,16 +153,22 @@ export function OpeningEntry({ companyId, warehouseCodes, cost, preview }: {
 
   async function readFile(file: File) {
     setFileProblems([]); setCheck(null); setError(null);
-    const bad = checkImportFile(file);
+    let m: typeof import("./opening-file");
+    try {
+      m = await import("./opening-file");   // the reader is loaded now, not with the page (bundle budget)
+    } catch {
+      setFileProblems([t("file.read_failed")]);
+      return;
+    }
+    const bad = m.checkImportFile(file);
     if (bad) { setFileProblems([bad.code === "too_large" ? t("file.too_large", { max: bad.max }) : t(`file.${bad.code}`)]); return; }
     setFileName(file.name);
     setReading(true);
     try {
-      const table = await readImportFile(file);
-      const parsed = openingTableToRows(table);
+      const parsed = await m.readOpeningFile(file);
       if (parsed.problems.length) {
         setFileProblems(parsed.problems.map((p) => p.code === "too_many_rows" ? t("file.too_many_rows", { max: p.max })
-          : p.code === "empty_file" ? t("file.empty_file") : t(`file.${p.code}`, { column: p.code === "unknown_column" ? p.column : OPENING_HEADERS[p.column][locale === "en" ? 1 : 0] })));
+          : p.code === "empty_file" ? t("file.empty_file") : t(`file.${p.code}`, { column: p.code === "unknown_column" ? p.column : m.openingHeader(p.column, locale) })));
         return;
       }
       setFromFile({ name: file.name, lines: parsed.lines });
@@ -177,7 +180,8 @@ export function OpeningEntry({ companyId, warehouseCodes, cost, preview }: {
     }
   }
 
-  function downloadTemplate() {
+  async function downloadTemplate() {
+    const { buildOpeningTemplateCsv } = await import("./opening-file");
     const blob = new Blob([buildOpeningTemplateCsv(locale === "en" ? "en" : "ar")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -202,7 +206,7 @@ export function OpeningEntry({ companyId, warehouseCodes, cost, preview }: {
           <Heading>{t("fromFile")}</Heading>
           <Text variant="meta">{t("fileHint")}</Text>
           <Row>
-            <Button onClick={downloadTemplate}>{t("template")}</Button>
+            <Button onClick={() => void downloadTemplate()}>{t("template")}</Button>
           </Row>
           <FileInput messages={ui.file} label={t("fileLabel")} buttonLabel={t("chooseFile")} statusText={reading ? t("reading") : fileName ?? t("noFile")} loadingHint={t("fileLoading")}
             accept=".csv,.xlsx" disabled={reading || pending} onFile={(f) => void readFile(f)} />

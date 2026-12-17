@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
+import { shellLogos } from "@/components/ShellLogos";
 import { DesignGate } from "@/components/DesignGate";
 import { sampleRate } from "../accounting-sample";
 import { sampleShell } from "../sample";
@@ -10,7 +11,7 @@ export default function ComponentsPreview() {
   return (
     <Suspense fallback={null}>
       <DesignGate>
-        <AppShell data={sampleShell} rate={sampleRate}>
+        <AppShell logos={shellLogos} data={sampleShell} rate={sampleRate}>
           <Gallery />
         </AppShell>
       </DesignGate>

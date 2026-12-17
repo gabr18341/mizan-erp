@@ -1,6 +1,7 @@
 import { useTranslations } from "next-intl";
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
+import { shellLogos } from "@/components/ShellLogos";
 import { DesignGate } from "@/components/DesignGate";
 import { Eyebrow } from "@/components/ui/Eyebrow";
 import { ReportFilters } from "@/features/accounting/components/ReportFilters";
@@ -29,7 +30,7 @@ export function ReportPreview({ kind, data, filters, wholeCompany }: {
   return (
     <Suspense fallback={null}>
       <DesignGate>
-        <AppShell data={{ ...sampleShell, role: "accountant" }} rate={sampleRate}>
+        <AppShell logos={shellLogos} data={{ ...sampleShell, role: "accountant" }} rate={sampleRate}>
           <div className="mz-stack mz-stack--lg">
             <Heading kind={kind} />
             <ReportFilters key={(filters.branchIds ?? []).join(",")} kind={kind} companyId={c} filters={filters} branches={sampleShell.branches} accounts={sampleAccounts}

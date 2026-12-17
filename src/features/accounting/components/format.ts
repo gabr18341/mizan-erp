@@ -10,9 +10,5 @@ export function fmt(v: string | number | null | undefined, audience: Audience = 
   return formatMoney(s, currency, { audience }).split(" ")[0];
 }
 
-/** Today in the company time zone (Africa/Khartoum), YYYY-MM-DD. */
-export function today(): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Khartoum" }).format(new Date());
-}
 
-export { fmtDate, fmtDateTime, fmtRate } from "./format-lite";
+export { fmtDate, fmtDateTime, fmtRate, today } from "./format-lite";

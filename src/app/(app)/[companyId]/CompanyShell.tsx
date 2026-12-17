@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/AppShell";
+import { shellLogos } from "@/components/ShellLogos";
 import { NoPermission } from "@/components/NoPermission";
 import { accountingService } from "@/features/accounting/service";
 import { getShell } from "./shell-data";
@@ -25,7 +26,7 @@ export async function CompanyShell({
     );
   }
   return (
-    <AppShell data={data} rate={rate}>
+    <AppShell logos={shellLogos} data={data} rate={rate}>
       {children}
     </AppShell>
   );

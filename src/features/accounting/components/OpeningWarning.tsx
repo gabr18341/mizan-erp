@@ -41,3 +41,9 @@ export function ReportWarnings({ companyId, warnings, only }: {
 export function OpeningWarning({ companyId, warnings }: { companyId: string; warnings: W[] | undefined }) {
   return <ReportWarnings companyId={companyId} warnings={warnings} only={["OPENING_NOT_ZERO"]} />;
 }
+
+/** «افحص» passed: the difference that goes to 3214, as money (opening balances screen; loaded with this module after the check). */
+export function OpeningChecked({ difference }: { difference: string }) {
+  const t = useTranslations("accounting.opening");
+  return <Banner tone="info">{t("valid", { difference: `SDG ${fmt(difference)}` })}</Banner>;
+}

@@ -6,6 +6,8 @@ type Props = {
   /** Accessible name, normally t("brand.name"). */
   label: string;
   className?: string;
+  /** Where the app shell shows it: the phone bar ("top", mz-logo--top) or the side menu ("side", mz-logo--side). */
+  place?: "top" | "side";
 };
 
 /**
@@ -14,7 +16,7 @@ type Props = {
  * (not fill attributes, where var() is not defined by the SVG spec), so a dark surface only overrides the variables.
  * variant="full" (with the Latin line) is for large sizes only: under ~150px high that line is unreadable.
  */
-export function BrandLogo({ variant = "mark", label, className }: Props) {
+export function BrandLogo({ variant = "mark", label, className, place }: Props) {
   const full = variant === "full";
   return (
     <svg
@@ -22,7 +24,7 @@ export function BrandLogo({ variant = "mark", label, className }: Props) {
       role="img"
       aria-label={label}
       focusable="false"
-      className={["mz-logo", full ? "mz-logo--full" : "mz-logo--mark", className].filter(Boolean).join(" ")}
+      className={["mz-logo", full ? "mz-logo--full" : "mz-logo--mark", place ? `mz-logo--${place}` : undefined, className].filter(Boolean).join(" ")}
     >
       <path style={{ fill: "var(--logo-ink, var(--nile))" }} fillRule="evenodd" d={LOGO_INK} />
       <path style={{ fill: "var(--logo-gold, var(--gold))" }} fillRule="evenodd" d={LOGO_GOLD} />

@@ -30,7 +30,9 @@ test.beforeAll(async () => {
   skipReason = dbSkipReason(await probeSupabase());
 });
 
-type World = { companyId: string; terminalId: string; owner: SupabaseClient; barcode: string; itemName: string; ownerEmail: string };
+type World = { companyId: string; terminalId: string; owner: SupabaseClient; barcode: string; itemName: string; ownerEmail: string;
+  /** an item with NO barcode, sold at 2,500 (review I3: the card is the only way to sell it) */
+  loose: { code: string; name: string } };
 
 const must = <T,>(r: { data: T; error: { message: string } | null }, what: string): T => {
   if (r.error) throw new Error(`${what}: ${r.error.message}`);
@@ -44,7 +46,10 @@ async function signIn(email: string) {
   return db;
 }
 
-/** An owner with a company, an item sold at 5,000 with a barcode and 100 in stock, an approved terminal, and the owner's POS PIN. */
+/**
+ * An owner with a company, an item sold at 5,000 with a barcode and 100 in stock, an item with no barcode sold at 2,500 with 50 in stock,
+ * an approved terminal, and the owner's POS PIN.
+ */
 async function world(page: Page): Promise<World> {
   const email = testEmail("pos-owner");
   await page.goto("/signup");
@@ -72,10 +77,19 @@ async function world(page: Page): Promise<World> {
     units: [{ unit_id: unit.id, factor: 1, barcodes: [barcode] }],
     prices: [{ price_list_id: list.id, unit_id: unit.id, price: 5000 }],
   } }), "item_upsert");
-  must(await owner.rpc("opening_stock_apply", { p_company_id: companyId, p_rows: [{ warehouse_code: wh.code, item_code: code, unit: "حبة", qty: "100", unit_cost: "7350.25" }] }), "opening");
+  const loose = { code: `BRD${stamp().slice(-6)}`, name: "خبز بلدي طازج" };
+  must(await owner.rpc("item_upsert", { p_company_id: companyId, p_item: {
+    code: loose.code, name_ar: loose.name, kind: "stock", base_unit_id: unit.id, price_currency: "SDG", track_batches: false, is_weighed: false,
+    units: [{ unit_id: unit.id, factor: 1, barcodes: [] }],
+    prices: [{ price_list_id: list.id, unit_id: unit.id, price: 2500 }],
+  } }), "item_upsert (no barcode)");
+  must(await owner.rpc("opening_stock_apply", { p_company_id: companyId, p_rows: [
+    { warehouse_code: wh.code, item_code: code, unit: "حبة", qty: "100", unit_cost: "7350.25" },
+    { warehouse_code: wh.code, item_code: loose.code, unit: "حبة", qty: "50", unit_cost: "1200" },
+  ] }), "opening");
   const reg = must(await owner.rpc("terminal_register", { p_company_id: companyId, p_branch_id: wh.branch_id, p_name: "الكاشير 1", p_fingerprint: `fp-${stamp()}` }), "terminal_register") as { id: string };
   must(await owner.rpc("terminal_approve", { p_company_id: companyId, p_terminal_id: reg.id }), "terminal_approve");
-  return { companyId, terminalId: reg.id, owner, barcode, itemName, ownerEmail: email };
+  return { companyId, terminalId: reg.id, owner, barcode, itemName, ownerEmail: email, loose };
 }
 
 /** The owner invites a cashier of the main branch; the cashier signs up in a context of its own and sets their POS PIN in their settings. */
@@ -228,6 +242,41 @@ test.describe("point of sale", () => {
     // no cost reached the cashier's device, on screen or in any response
     expect(await c.page.locator("body").innerText()).not.toMatch(COST_ON_SCREEN);
     expect(await responses()).not.toMatch(COST_DATA);
+  });
+
+  test("review I3: an item with no barcode is tapped on its card, its quantity typed, sold offline; the posted line is that item", async ({ page, browser }) => {
+    test.setTimeout(240_000);
+    const w = await world(page);
+    const c = await cashier(page, browser, w);
+    await startSelling(c.page, w);
+    await expect(c.page.getByText("متصل", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await c.context.setOffline(true);
+    // the card is the only way to sell it: no barcode to scan
+    await c.page.getByRole("group", { name: "الأصناف", exact: true }).getByRole("button", { name: new RegExp(w.loose.name) }).first().click();
+    const qty = c.page.getByLabel(`كمية ${w.loose.name}`, { exact: true });
+    await expect(qty).toHaveValue("1");
+    await qty.fill("3");
+    await qty.press("Enter");
+    await expect(c.page.getByTestId("pos-total")).toContainText("7,500.00");
+    await c.page.keyboard.press("F12");
+    await c.page.getByLabel("المبلغ المستلم").fill("7500");
+    await c.page.getByRole("button", { name: "أكمل البيع" }).click();
+    await expect(c.page.getByRole("dialog")).toHaveCount(0);
+    await expect(c.page.getByText("تم البيع")).toBeVisible();
+    // back online: the sale is uploaded and posted with the tapped item, the typed quantity and the list price
+    await c.context.setOffline(false);
+    await expect(c.page.getByText("متصل", { exact: true })).toBeVisible({ timeout: 90_000 });
+    const item = must(await w.owner.from("items").select("id").eq("company_id", w.companyId).eq("code", w.loose.code).single(), "item") as { id: string };
+    const invoices = must(await w.owner.from("sales_invoices").select("id,status").eq("company_id", w.companyId).eq("terminal_id", w.terminalId), "invoices") as { id: string; status: string }[];
+    expect(invoices).toHaveLength(1);
+    expect(invoices[0].status).toBe("posted");
+    const lines = must(await w.owner.from("sales_invoice_lines").select("item_id,qty,unit_price,list_price").eq("invoice_id", invoices[0].id), "lines") as
+      { item_id: string; qty: number | string; unit_price: number | string; list_price: number | string | null }[];
+    expect(lines.map((l) => ({ item: l.item_id, qty: Number(l.qty), price: Number(l.unit_price), list: Number(l.list_price) })))
+      .toEqual([{ item: item.id, qty: 3, price: 2500, list: 2500 }]);
+    const issues = must(await w.owner.from("sync_issues").select("id").eq("company_id", w.companyId), "issues") as unknown[];
+    expect(issues).toHaveLength(0);
+    await c.context.close();
   });
 
   test("O41: hand over = close the shift, upload, sign out; offline it waits (nav N4b)", async ({ page, browser }) => {

@@ -1,6 +1,7 @@
 import { useTranslations } from "next-intl";
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
+import { shellLogos } from "@/components/ShellLogos";
 import { DesignGate } from "@/components/DesignGate";
 import { Eyebrow } from "@/components/ui/Eyebrow";
 import { MembersManager } from "@/features/platform/components/MembersManager";
@@ -20,7 +21,7 @@ export default function MembersPreview() {
   return (
     <Suspense fallback={null}>
       <DesignGate>
-        <AppShell data={sampleShell}>
+        <AppShell logos={shellLogos} data={sampleShell}>
           <div className="mz-stack mz-stack--lg">
             <Heading />
             <MembersManager

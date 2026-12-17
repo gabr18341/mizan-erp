@@ -22,7 +22,6 @@ import { Icon } from "./ui/Icon";
 import { PageTrail } from "./ui/PageTrail";
 import { SideMenu } from "./ui/SideMenu";
 import { TimedBanner } from "./ui/TimedBanner";
-import { BrandLogo } from "@/components/brand/BrandLogo";
 import { searchWithBranch, shellBranch } from "@/lib/branch/current-branch";
 import { navAreas } from "@/lib/nav/sections";
 
@@ -35,9 +34,12 @@ import { navAreas } from "@/lib/nav/sections";
 export function AppShell({
   data,
   rate = null,
+  logos,
   children,
 }: {
   data: ShellData;
+  /** The logo of the phone bar and of the side menu, rendered on the server (shellLogos): its SVG stays out of the page's JavaScript. */
+  logos: { top: ReactNode; side: ReactNode };
   /** Latest USD rate (null: none entered yet). */
   rate?: RateInfo | null;
   children: ReactNode;
@@ -134,7 +136,7 @@ export function AppShell({
             <Icon name="menu" />
           </button>
           <Link href={`/${company.id}`} className="mz-brand-link">
-            <BrandLogo label={t("brand.name")} className="mz-logo--top" />
+            {logos.top}
           </Link>
           <span className="mz-mobilebar__spacer" />
           {/* a glance at today's rate; it is changed from the menu */}
@@ -148,7 +150,7 @@ export function AppShell({
         <aside id={menuId} className="mz-sidebar" aria-label={t("shell.menu")}>
           <div className="mz-sidebar__head">
             <Link href={`/${company.id}`} className="mz-sidebar__brand" onClick={closeMenu}>
-              <BrandLogo label={t("brand.name")} className="mz-logo--side" />
+              {logos.side}
               <span className="mz-sidebar__tagline">{t("brand.tagline")}</span>
             </Link>
             <button ref={closeButton} type="button" className="mz-sidebar__close" aria-label={t("shell.closeMenu")} onClick={closeMenu}>

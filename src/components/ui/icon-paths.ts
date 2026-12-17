@@ -58,4 +58,10 @@ export const ICON_PATHS = {
   eyeOff: "M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2",
   scale: "M12 4v15M8 19h8M4 8h16M4 8l-2.5 6h5zM20 8l-2.5 6h5zM12 2.5v.01",
   shield: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z",
+  // the till (feat/pos-manual-entry): the quantity stepper, the undo after a removal, the favourites chip, the cart
+  minus: "M5 12h14",
+  // undo: the arrow turns back toward the start (left in English); flip it in RTL
+  undo: "M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11",
+  star: "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z",
+  cart: "M3 4h2.5l2.2 10.5h10.6L20.5 7H6.4M9.5 20.5a1.25 1.25 0 1 0 0-2.5 1.25 1.25 0 0 0 0 2.5zM17 20.5a1.25 1.25 0 1 0 0-2.5 1.25 1.25 0 0 0 0 2.5z",
 } as const;

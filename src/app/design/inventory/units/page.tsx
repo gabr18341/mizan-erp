@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
+import { shellLogos } from "@/components/ShellLogos";
 import { DesignGate } from "@/components/DesignGate";
 import { Eyebrow } from "@/components/ui/Eyebrow";
 import { getTranslations } from "next-intl/server";
@@ -23,7 +24,7 @@ export default function UnitsPreview() {
   return (
     <Suspense fallback={null}>
       <DesignGate>
-        <AppShell data={sampleShell} rate={sampleRate}>
+        <AppShell logos={shellLogos} data={sampleShell} rate={sampleRate}>
           <div className="mz-stack mz-stack--lg">
             <Heading />
             <UnitsManager companyId={sampleShell.company.id} units={sampleUnits} canManage preview={{}} />

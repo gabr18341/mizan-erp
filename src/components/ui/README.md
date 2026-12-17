@@ -164,7 +164,10 @@ Plural and count sentences: ICU `plural` in the i18n messages (Arabic has zero/o
 - `ConnectionBar { tone: "online"|"offline"|"syncing"|"problem", title, children, action? }` the always-visible connection line
   («متصل» / «بدون اتصال — N فاتورة في الانتظار»), a polite live region.
 - `TotalDisplay { label, value, sub?, testId? }` the amount due, large and tabular (an `<output>`).
-- `QuickGrid { label, items: { id, label, onPick }[] }` large buttons for the items sold most; renders nothing when empty.
+- `PosShell` also takes `bottom` (the phone bar), `sideId` and `sideLabel` (the cart's landmark).
+- `PosCatalog.tsx`: `PosTools` (sticky search + chips), `PosChips` (toggle chips), `PosProductGrid` (memoised product cards, roving tabindex,
+  arrow keys aware of RTL, `handle.focusFirst()`).
+- `PosCart.tsx`: `PosCartHead`, `PosCartLines` (stepper, typed price, delete), `PosUndo` (timed, pauses on hover/focus), `PosMobileBar`.
 - `PosPanel` a block of the side panel. Styles: `.mz-pos*` at the end of `src/styles/app.css`.
 - `TextInput` (and `Field`) now pass `ref` to the input (the scan box keeps the focus through it). Default behaviour unchanged.
 

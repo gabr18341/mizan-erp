@@ -160,3 +160,29 @@ describe("round 1 m6/m8: the issues a delta brings", () => {
     expect(await db.outbox.get(ids[1])).toMatchObject({ status: "discarded" });
   });
 });
+
+describe("review M1: the till reads the items again only when they changed", () => {
+  it("a bootstrap stamps the items; a delta without items keeps the stamp; one with items, or a deleted item, changes it", async () => {
+    const { getMeta, ITEMS_AT } = await import("../local-repository");
+    const db = await freshDb();
+    const first = await getMeta<string>(db, ITEMS_AT);
+    expect(first).toBeTruthy();
+    await saveDelta(db, delta());
+    expect(await getMeta<string>(db, ITEMS_AT)).toBe(first);
+    await saveDelta(db, delta({ items: [{ ...ITEMS.a, name_ar: "اسم جديد" }] }));
+    const second = await getMeta<string>(db, ITEMS_AT);
+    expect(second).not.toBe(first);
+    await saveDelta(db, delta({ deleted_items: [ITEMS.b.id] }));
+    expect(await getMeta<string>(db, ITEMS_AT)).not.toBe(second);
+  });
+
+  it("pricingKey changes with what prices a card (the rate, the customer's list), not with an unrelated delta", async () => {
+    const db = await freshDb();
+    const pos = createPosClient({ db, cashierMemberId: IDS.cashier, now: NOW });
+    const k0 = await pos.pricingKey();
+    await saveDelta(db, delta());
+    expect(await pos.pricingKey()).toBe(k0);
+    await db.rates.put({ currency: "USD", rate: "3000", effective_at: "2026-12-06T09:20:00Z" });
+    expect(await pos.pricingKey()).not.toBe(k0);
+  });
+});

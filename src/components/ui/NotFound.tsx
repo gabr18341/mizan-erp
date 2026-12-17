@@ -10,8 +10,10 @@ export type NotFoundMessages = { eyebrow: string; title: string; body: string; p
  * whole viewport. `logo`: shown above the code (the brand mark) when the screen stands alone. Texts: i18n `ui.notFound`.
  */
 export function NotFound({ messages, logo, inset }: { messages: NotFoundMessages; logo?: ReactNode; inset?: boolean }) {
+  // inside the company shell the page already sits in AppShell's <main id="main">: a second <main> would be invalid, so a div
+  const Root = inset ? "div" : "main";
   return (
-    <main className={inset ? "mz-notfound mz-notfound--inset" : "mz-notfound"}>
+    <Root className={inset ? "mz-notfound mz-notfound--inset" : "mz-notfound"}>
       <section className="mz-notfound__card" aria-labelledby="mz-notfound-title">
         {logo ? <div className="mz-notfound__logo">{logo}</div> : null}
         <p className="mz-notfound__code" aria-hidden="true">404</p>
@@ -20,6 +22,6 @@ export function NotFound({ messages, logo, inset }: { messages: NotFoundMessages
         <p className="mz-notfound__body">{messages.body}</p>
         <NotFoundActions pathLabel={messages.pathLabel} home={messages.home} back={messages.back} />
       </section>
-    </main>
+    </Root>
   );
 }

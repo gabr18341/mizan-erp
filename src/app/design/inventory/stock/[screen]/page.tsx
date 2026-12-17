@@ -3,10 +3,12 @@ import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
+import { shellLogos } from "@/components/ShellLogos";
 import { DesignGate } from "@/components/DesignGate";
 import { CountDocView, CountListView, CountNewView } from "@/features/inventory/components/stock/views-counts";
 import { toEditorLines } from "@/features/inventory/components/stock/views-common";
-import { OpeningDocView, OpeningListView, OpeningRestrictedView } from "@/features/inventory/components/stock/views-opening";
+import { OpeningListView, OpeningRestrictedView } from "@/features/inventory/components/stock/views-opening";
+import { OpeningDocView } from "@/features/inventory/components/stock/views-opening-doc";
 import { TransferListView } from "@/features/inventory/components/stock/views-transfers";
 import { TransferNewView } from "@/features/inventory/components/stock/views-transfer-new";
 import { TransferDocView } from "@/features/inventory/components/stock/views-transfer-doc";
@@ -133,7 +135,7 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
   const render = SCREENS[screen];
   if (!render) notFound();
   return (
-    <AppShell data={shell} rate={sampleRate}>
+    <AppShell logos={shellLogos} data={shell} rate={sampleRate}>
       {await render()}
       {sp.refresh === "1" ? <PreviewRefresh /> : null}
     </AppShell>
