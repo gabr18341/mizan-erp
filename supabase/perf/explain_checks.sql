@@ -1,0 +1,123 @@
+-- T005 Task 13: the measured paths on the year of data of supabase/perf/seed_large.sql. Read by scripts/perf-check.ts (LOCAL databases only).
+-- One check = a header line, then ONE statement (to the next header or the end of the file):
+--   -- @check <name> | as=<perf.k user: owner, mgr, cs, hr, acc, ext> | budget_ms=<n> | kind=<report | payroll | list | write>
+-- Each check runs in its own transaction that is ROLLED BACK (the write checks change nothing), as role `authenticated` with the claims of the
+-- user (sub, role; no aal claim = a password-only session), exactly what PostgREST does for an RPC or a table read. perf-check.ts fails on:
+--   * a Seq Scan on journal_lines, stock_moves, sales_invoices, purchase_invoices or audit.log in ANY plan the check runs (the top statement,
+--     and every statement inside the functions it calls: auto_explain with log_nested_statements). The plan pass runs with
+--     enable_seqscan = off, so what is left is a statement NO index can serve (the fixture is one company: for a whole-year report the
+--     planner rightly reads a table whole, which a plain EXPLAIN cannot tell from a missing index; see scripts/perf-check.ts);
+--   * a check above its budget (median of 3 timed runs after one warm-up): a report 3 s, a payroll run 5 s (the brief); the lists and writes
+--     take the report's 3 s (the brief names no other bound).
+-- The fixture's ids come from perf.k (company, users, and what the seed picked at its end: the MAIN SDG box and its account, the credit
+-- customer, the SDG supplier and the item with the most documents), so a check measures only its own statement;
+-- the year is (current_date - 364 .. current_date), the seed's window.
+
+-- ============================================================== accounting
+-- @check report_trial_balance | as=owner | budget_ms=3000 | kind=report
+select public.report_trial_balance(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date));
+
+-- @check report_income_statement | as=owner | budget_ms=3000 | kind=report
+select public.report_income_statement(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date));
+
+-- @check report_balance_sheet | as=owner | budget_ms=3000 | kind=report
+select public.report_balance_sheet(perf.k('company'), jsonb_build_object('as_of', current_date));
+
+-- @check report_general_ledger_box_owner | as=owner | budget_ms=3000 | kind=report
+select public.report_general_ledger(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date,
+  'account_id', perf.k('box_account')));
+
+-- @check report_general_ledger_box_mgr_hidden | as=mgr | budget_ms=3000 | kind=report
+select public.report_general_ledger(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date,
+  'account_id', perf.k('box_account')));
+
+-- @check report_general_ledger_box_cost_restricted | as=ext | budget_ms=3000 | kind=report
+select public.report_general_ledger(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date, 'account_id', perf.k('box_account')));
+
+-- @check report_cash_movement | as=owner | budget_ms=3000 | kind=report
+select public.report_cash_movement(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date));
+
+-- @check journal_entries_list | as=acc | budget_ms=3000 | kind=list
+select id, number, entry_date, status, source_type, description from public.journal_entries
+ where company_id = perf.k('company') order by entry_date desc, created_at desc limit 100;
+
+-- @check vouchers_list_mgr_hidden | as=mgr | budget_ms=3000 | kind=list
+select id, number, type, voucher_date, status, amount from public.vouchers
+ where company_id = perf.k('company') and status <> 'draft' order by voucher_date desc, created_at desc limit 100;
+
+-- @check vouchers_list_acc | as=acc | budget_ms=3000 | kind=list
+select id, number, type, voucher_date, status, amount from public.vouchers
+ where company_id = perf.k('company') and status <> 'draft' order by voucher_date desc, created_at desc limit 100;
+
+-- @check audit_log_list | as=owner | budget_ms=3000 | kind=list
+select public.audit_log_list(perf.k('company'), '{}');
+
+-- ============================================================== stock
+-- @check report_stock_balances | as=owner | budget_ms=3000 | kind=report
+select public.report_stock_balances(perf.k('company'), '{}');
+
+-- @check report_stock_valuation | as=owner | budget_ms=3000 | kind=report
+select public.report_stock_valuation(perf.k('company'), '{}');
+
+-- @check report_item_card | as=owner | budget_ms=3000 | kind=report
+select public.report_item_card(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date,
+  'item_id', perf.k('busy_item')));
+
+-- @check report_low_stock | as=owner | budget_ms=3000 | kind=report
+select public.report_low_stock(perf.k('company'), '{}');
+
+-- @check report_slow_moving | as=owner | budget_ms=3000 | kind=report
+select public.report_slow_moving(perf.k('company'), '{}');
+
+-- ============================================================== sales
+-- @check sales_invoices_list | as=owner | budget_ms=3000 | kind=list
+select id, number, status, customer_id, invoice_date, total, balance_due from public.sales_invoices
+ where company_id = perf.k('company') and status <> 'draft' order by posted_at desc nulls last limit 100;
+
+-- @check report_sales_summary | as=owner | budget_ms=3000 | kind=report
+select public.report_sales_summary(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date));
+
+-- @check report_item_profitability | as=owner | budget_ms=3000 | kind=report
+select public.report_item_profitability(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date));
+
+-- @check report_ar_aging | as=owner | budget_ms=3000 | kind=report
+select public.report_ar_aging(perf.k('company'), '{}');
+
+-- @check customer_statement | as=owner | budget_ms=3000 | kind=report
+select public.customer_statement(perf.k('company'),
+  perf.k('busy_customer'), current_date - 364, current_date);
+
+-- @check customer_receipt_auto_allocation | as=owner | budget_ms=3000 | kind=write
+select public.customer_receipt_post(perf.k('company'), jsonb_build_object('request_id', gen_random_uuid(), 'currency', 'SDG', 'amount', 50000,
+  'cash_account_id', perf.k('box'),
+  'customer_id', perf.k('busy_customer')));
+
+-- @check report_owner_dashboard | as=owner | budget_ms=3000 | kind=report
+select public.report_owner_dashboard(perf.k('company'), '{}');
+
+-- ============================================================== purchases
+-- @check purchase_invoices_list | as=owner | budget_ms=3000 | kind=list
+select id, number, status, supplier_id, invoice_date, total, balance_due from public.purchase_invoices
+ where company_id = perf.k('company') and status <> 'draft' order by created_at desc limit 100;
+
+-- @check report_ap_aging | as=owner | budget_ms=3000 | kind=report
+select public.report_ap_aging(perf.k('company'), '{}');
+
+-- @check report_purchases_summary | as=owner | budget_ms=3000 | kind=report
+select public.report_purchases_summary(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date));
+
+-- @check supplier_statement | as=owner | budget_ms=3000 | kind=report
+select public.supplier_statement(perf.k('company'),
+  perf.k('busy_supplier'), current_date - 364, current_date);
+
+-- @check supplier_payment_auto_allocation | as=owner | budget_ms=3000 | kind=write
+select public.supplier_payment_post(perf.k('company'), jsonb_build_object('request_id', gen_random_uuid(), 'currency', 'SDG', 'amount', 2000000,
+  'cash_account_id', perf.k('box'),
+  'supplier_id', perf.k('busy_supplier')));
+
+-- ============================================================== payroll
+-- @check payroll_run_create_50 | as=hr | budget_ms=5000 | kind=payroll
+select public.payroll_run_create(perf.k('company'), date_trunc('month', current_date)::date, null);
+
+-- @check report_payroll_summary | as=owner | budget_ms=3000 | kind=report
+select public.report_payroll_summary(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date));
