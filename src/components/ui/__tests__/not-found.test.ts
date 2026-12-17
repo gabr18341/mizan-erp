@@ -18,3 +18,11 @@ describe("NotFound landmark (review B1)", () => {
     expect(out).toMatch(/^<div class="mz-notfound mz-notfound--inset"/);
   });
 });
+
+describe("BrandLogo place (the app shell's logos, now drawn on the server: review C1)", () => {
+  it("place top / side give the same classes AppShell gave before", async () => {
+    const { BrandLogo } = await import("../../brand/BrandLogo");
+    expect(html(createElement(BrandLogo, { label: "ميزان", place: "top" }))).toContain('class="mz-logo mz-logo--mark mz-logo--top"');
+    expect(html(createElement(BrandLogo, { label: "ميزان", place: "side" }))).toContain('class="mz-logo mz-logo--mark mz-logo--side"');
+  });
+});

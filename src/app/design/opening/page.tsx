@@ -1,6 +1,7 @@
 import { useTranslations } from "next-intl";
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
+import { shellLogos } from "@/components/ShellLogos";
 import { DesignGate } from "@/components/DesignGate";
 import { Eyebrow } from "@/components/ui/Eyebrow";
 import { OpeningBalances } from "@/features/accounting/components/OpeningBalances";
@@ -57,7 +58,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const sp = await searchParams;
   const state = STATES[String(sp.state ?? "progress")] ?? STATES.progress;
   return (
-    <AppShell data={sampleShell} rate={sampleRate}>
+    <AppShell logos={shellLogos} data={sampleShell} rate={sampleRate}>
       <div className="mz-stack mz-stack--lg">
         <Heading />
         <OpeningBalances key={String(sp.state)} companyId={sampleShell.company.id} isOwner={!state.member} hasOpening

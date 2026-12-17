@@ -16,13 +16,12 @@ import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import { applyOpeningAction, openingStateAction, undoOpeningAction, validateOpeningAction } from "../actions";
 import { keyOfSent, sentKeys } from "./line-index";
 import { parseOpeningText } from "./opening-text";
-import { fmt, today } from "./format";
-import { OpeningWarning } from "./OpeningWarning";
+import dynamic from "next/dynamic";
+import { today } from "./format-lite";
 import {
   OPENING_BATCH_SIZE,
   OPENING_MAX_BATCHES,
   applyOpeningBalances,
-  checkOpeningImport,
   incompletePreviousOf,
   findPreviousIncomplete,
   undoAnnouncement,
@@ -36,6 +35,11 @@ import {
   stopCause,
 } from "./opening-import";
 import type { BatchCall, BatchResult, OpeningPlan, OpeningWarningData, PreviousIncomplete, RowError, UndoOutcome, UndoTarget } from "./opening-import";
+
+// Shown only after «افحص» or «طبّق»: loaded then, with the money formatting (decimal.js) they need, so neither is in the page's
+// first load (review C1, bundle budget). The «افحص» step itself (opening-check.ts) is imported when the button is pressed.
+const OpeningChecked = dynamic(() => import("./OpeningWarning").then((m) => m.OpeningChecked));
+const OpeningWarning = dynamic(() => import("./OpeningWarning").then((m) => m.OpeningWarning));
 
 type Row = { key: number; accountCode: string; branch: string; debit: string; credit: string };
 type SentRow = { accountCode: string; branch?: string; debit: string; credit: string };
@@ -153,6 +157,7 @@ export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [
     if (planOpeningImport(sent, { batchSize: batchSize ?? OPENING_BATCH_SIZE }).batchCount > OPENING_MAX_BATCHES) { setTooMany(true); return; }
     setPhase({ kind: "checking" });
     // a saved import the server no longer accepts is forgotten and BLOCKS this check (never silently re-planned)
+    const { checkOpeningImport } = await import("./opening-check");
     const { plan: p, outcome: out, resumed: saved, blocked } = await checkOpeningImport(companyId, sent, batchSize ?? OPENING_BATCH_SIZE, validateBatch);
     if (blocked) {
       setPlan(null);
@@ -297,9 +302,7 @@ export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [
       ) : null}
       {phase.kind === "done" ? <OpeningWarning companyId={companyId} warnings={phase.warnings as never} /> : null}
       {alreadyApplied ? <Banner tone="warn">{t("alreadyApplied")}</Banner> : null}
-      {phase.kind === "checked" ? (
-        <Banner tone="info">{t("valid", { difference: `SDG ${fmt(phase.difference)}` })}</Banner>
-      ) : null}
+      {phase.kind === "checked" ? <OpeningChecked difference={phase.difference} /> : null}
       {phase.kind === "checked" ? <OpeningWarning companyId={companyId} warnings={phase.warnings as never} /> : null}
       {phase.kind === "checking" ? <Banner tone="info">{t("checking")}</Banner> : null}
       {phase.kind === "applying" ? (

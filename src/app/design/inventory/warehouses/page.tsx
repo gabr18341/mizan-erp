@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
+import { shellLogos } from "@/components/ShellLogos";
 import { DesignGate } from "@/components/DesignGate";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
@@ -45,7 +46,7 @@ async function Body({ searchParams }: { searchParams: Promise<Sp> }) {
       : error === "docs" ? fail("IN_USE", { field: "is_active", reason: "open_documents", documents: ["TRF-MAIN-0007", "ADJ-MAIN-0012"] }) : undefined,
   };
   return (
-    <AppShell data={shell} rate={sampleRate}>
+    <AppShell logos={shellLogos} data={shell} rate={sampleRate}>
       <Stack gap="lg">
         <PageHeader eyebrow={t("eyebrow")} title={t("title")} intro={t("intro")} />
         <WarehousesManager companyId={shell.company.id} branches={shell.branches} warehouses={warehouses} canManage={shell.can.settings}

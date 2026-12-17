@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
+import { shellLogos } from "@/components/ShellLogos";
 import { DesignGate } from "@/components/DesignGate";
 import { ReportLoadingView, ReportScreenView } from "@/features/inventory/components/reports/views-reports";
 import type { ReportRead } from "@/features/inventory/components/reports/views-reports";
@@ -27,7 +28,7 @@ async function Body({ params, searchParams }: { params: Promise<{ report: string
   const { shell, ctx } = previewCtx(sp, path);
   const def = REPORT_DEFS[report];
   const state = typeof sp.state === "string" ? sp.state : undefined;
-  if (state === "loading") return <AppShell data={shell} rate={sampleRate}><ReportLoadingView /></AppShell>;
+  if (state === "loading") return <AppShell logos={shellLogos} data={shell} rate={sampleRate}><ReportLoadingView /></AppShell>;
   const { query, errors: formErrors, raw } = queryFromSearch(report, sp);
   const warehouses = sp.as === "store" ? storeWarehouses : sampleWarehouses;
   // as the page: a choice outside the offered lists is refused before anything is read (I2)
@@ -46,7 +47,7 @@ async function Body({ params, searchParams }: { params: Promise<{ report: string
       })();
   const next = read?.status === "ok" && "next" in read.view && read.view.truncated && read.view.next ? read.view.next : null;
   return (
-    <AppShell data={shell} rate={sampleRate}>
+    <AppShell logos={shellLogos} data={shell} rate={sampleRate}>
       <ReportScreenView kind={report} ctx={ctx} query={query} errors={errors} raw={raw} read={read}
         warehouses={warehouses} categories={sampleCategories}
         nextHref={next ? `${path}?${searchOf(sp, { after: encodeAfter(next) })}` : null}

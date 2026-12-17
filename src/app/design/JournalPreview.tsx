@@ -1,6 +1,7 @@
 import { useTranslations } from "next-intl";
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
+import { shellLogos } from "@/components/ShellLogos";
 import { DesignGate } from "@/components/DesignGate";
 import { Eyebrow } from "@/components/ui/Eyebrow";
 import { JournalEditor } from "@/features/accounting/components/JournalEditor";
@@ -22,7 +23,7 @@ export function JournalPreview({ entry }: { entry: JournalDetail }) {
   return (
     <Suspense fallback={null}>
       <DesignGate>
-        <AppShell data={{ ...sampleShell, role: "accountant" }} rate={sampleRate}>
+        <AppShell logos={shellLogos} data={{ ...sampleShell, role: "accountant" }} rate={sampleRate}>
           <div className="mz-stack mz-stack--lg">
             <Heading />
             <JournalEditor companyId={sampleShell.company.id} accounts={sampleAccounts} branches={sampleShell.branches} rate={sampleRate} initial={entry} />

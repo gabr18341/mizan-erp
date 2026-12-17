@@ -1,6 +1,7 @@
 import { useTranslations } from "next-intl";
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
+import { shellLogos } from "@/components/ShellLogos";
 import { DesignGate } from "@/components/DesignGate";
 import { Eyebrow } from "@/components/ui/Eyebrow";
 import { PeriodsManager } from "@/features/accounting/components/PeriodsManager";
@@ -22,7 +23,7 @@ export default function PeriodsPreview() {
   return (
     <Suspense fallback={null}>
       <DesignGate>
-        <AppShell data={sampleShell} rate={sampleRate}>
+        <AppShell logos={shellLogos} data={sampleShell} rate={sampleRate}>
           <div className="mz-stack mz-stack--lg">
             <Heading />
             <PeriodsManager companyId={sampleShell.company.id} years={sampleYears} canClose isOwner />

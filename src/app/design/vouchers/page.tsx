@@ -1,6 +1,7 @@
 import { useTranslations } from "next-intl";
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
+import { shellLogos } from "@/components/ShellLogos";
 import { DesignGate } from "@/components/DesignGate";
 import { Eyebrow } from "@/components/ui/Eyebrow";
 import { VouchersManager } from "@/features/accounting/components/VouchersManager";
@@ -31,7 +32,7 @@ export default function VouchersPreview({ searchParams }: PageProps<"/design/vou
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   return (
-    <AppShell data={{ ...sampleShell, role: "accountant" }} rate={sampleRate}>
+    <AppShell logos={shellLogos} data={{ ...sampleShell, role: "accountant" }} rate={sampleRate}>
       <div className="mz-stack mz-stack--lg">
         <Heading />
         <VouchersManager companyId={sampleShell.company.id} vouchers={sampleVouchers} boxes={sampleCashAccounts}
