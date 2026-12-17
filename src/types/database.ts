@@ -4953,10 +4953,16 @@ pay_component_upsert: {
         Args: { p_company_id: string; p_request_id: string; p_return: Json }
         Returns: Json
       }
+"report_advances":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
 "report_ap_aging":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_ar_aging":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
+"report_attendance":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_balance_sheet":
@@ -4992,6 +4998,9 @@ pay_component_upsert: {
 "report_item_profitability":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
+"report_leave_balances":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
 "report_low_stock":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
@@ -4999,6 +5008,9 @@ pay_component_upsert: {
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_owner_dashboard":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
+"report_payroll_summary":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_purchases_summary":

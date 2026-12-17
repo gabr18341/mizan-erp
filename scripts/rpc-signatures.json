@@ -570,6 +570,12 @@
     "security_definer": true
   },
   {
+    "name": "report_advances",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "report_ap_aging",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
@@ -577,6 +583,12 @@
   },
   {
     "name": "report_ar_aging",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_attendance",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
     "security_definer": true
@@ -648,6 +660,12 @@
     "security_definer": true
   },
   {
+    "name": "report_leave_balances",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "report_low_stock",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
@@ -661,6 +679,12 @@
   },
   {
     "name": "report_owner_dashboard",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_payroll_summary",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
     "security_definer": true
