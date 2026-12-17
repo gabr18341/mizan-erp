@@ -1401,7 +1401,8 @@
     "activateLoss": "Paid add-ons will be dropped ({branches, plural, =0 {no extra branches} one {one branch} other {# branches}}, users: {users}, POS terminals: {terminals}) and the period starts today{days, plural, =0 {} one {, losing one paid day} other {, losing # paid days}}. To renew what the company paid for, approve its request in «Subscription requests».",
     "unlimitedUsers": "unlimited",
     "activateUseQueue": "Go to subscription requests",
-    "activateCreditKept": "The company's credit ({amount} {currency}) is kept and deducted from its next request."
+    "activateCreditKept": "The company's credit ({amount} {currency}) is kept and deducted from its next request.",
+    "myCompanies": "Your company system"
   },
   "design": {
     "title": "Design system",

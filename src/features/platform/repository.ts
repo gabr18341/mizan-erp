@@ -85,6 +85,14 @@ export const platformRepo = {
     });
   },
 
+  /**
+   * T005 Task 14: is the CALLER a platform admin? Asks admin_subscription_requests for one row: the RPC answers about auth.uid() only
+   * (INSUFFICIENT_PERMISSION for anyone else, MFA_REQUIRED for an admin below aal2, rows at aal2). No argument names another user, so it
+   * cannot tell anything about anyone but the caller. Only the outcome is used (src/lib/actions/landing.ts).
+   */
+  platformAdminProbe: () =>
+    call((db) => db.rpc("admin_subscription_requests", { p_filters: { limit: 1 } })),
+
   onboardingCreateCompany: (payload: Json) =>
     call((db) => db.rpc("onboarding_create_company", { p_payload: payload })),
 

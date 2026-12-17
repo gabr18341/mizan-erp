@@ -13,6 +13,7 @@ function fakeRepo() {
     memberSuspend: vi.fn(async () => fail("INSUFFICIENT_PERMISSION")),
     branchUpsert: vi.fn(async () => ok({ id: B })),
     memberUpdate: vi.fn(async () => ok({ id: B })),
+    platformAdminProbe: vi.fn(async () => fail("INSUFFICIENT_PERMISSION")),
   } as unknown as PlatformRepo & Record<string, ReturnType<typeof vi.fn>>;
 }
 
@@ -28,6 +29,21 @@ describe("platformService", () => {
     expect(await svc.homePath()).toBe("/onboarding");
     myCompanies.mockResolvedValue([{ id: C, name: "Acme", status: "trial" }, { id: B, name: "Other", status: "trial" }]);
     expect(await svc.homePath()).toBe(`/${C}`);
+  });
+
+  it("homePath (T005 Task 14): a platform admin lands on /admin, through /two-step when his session has the password alone", async () => {
+    const currentUserId = vi.fn<() => Promise<string | null>>(async () => null);
+    const myCompanies = vi.fn<PlatformRepo["myCompanies"]>(async () => [{ id: C, name: "Acme", status: "trial" }]);
+    const platformAdminProbe = vi.fn<PlatformRepo["platformAdminProbe"]>(async () => fail("INSUFFICIENT_PERMISSION"));
+    const svc = makePlatformService({ ...fakeRepo(), currentUserId, myCompanies, platformAdminProbe } as unknown as PlatformRepo);
+    expect(await svc.homePath()).toBe("/login");
+    expect(platformAdminProbe).not.toHaveBeenCalled(); // signed out: nothing is asked
+    currentUserId.mockResolvedValue(B);
+    expect(await svc.homePath()).toBe(`/${C}`); // a member: unchanged
+    platformAdminProbe.mockResolvedValue(fail("MFA_REQUIRED"));
+    expect(await svc.homePath()).toBe("/two-step?next=%2Fadmin");
+    platformAdminProbe.mockResolvedValue(ok(null));
+    expect(await svc.homePath()).toBe("/admin");
   });
 
   it("createCompany maps form fields to the RPC payload", async () => {

@@ -125,8 +125,45 @@ test.describe("two-step verification (database)", () => {
     await off.getByRole("button", { name: "أوقف التحقق بخطوتين" }).click();
     await expect(again.getByTestId("two-step-status")).toHaveText("غير مفعّل", { timeout: 20_000 });
 
-    // and the next sign-in goes straight in
+    // and the next sign-in goes straight in, to the dashboard as before (T005 Task 14: a member's landing is unchanged)
     const third = await signIn(browser, email);
     await expect(third).not.toHaveURL(/\/login|\/two-step/, { timeout: 20_000 });
+    await expect(third).toHaveURL(new RegExp(`${home}$`), { timeout: 20_000 });
+  });
+
+  // T005 Task 14 (owner 2026-12-17): a platform admin who signs in with no `next` lands on the platform panel, not on the merchant
+  // system, even when he is also a member of a company; the company stays one tap away from /admin.
+  test("a platform admin signs in and lands on /admin (through the two-step), with a link to his company", async ({ browser }) => {
+    test.setTimeout(180_000);
+    const email = testEmail("admin-landing");
+    const page = await signUp(browser, email);
+    await page.getByLabel("اسم الشركة").fill("شركة مدير المنصة");
+    await page.getByLabel("اسم الفرع").fill("الفرع الرئيسي");
+    await page.getByRole("button", { name: "التالي" }).click();
+    await page.getByRole("button", { name: "أنشئ الشركة" }).click();
+    await expect(page).toHaveURL(/\/[0-9a-f-]{36}$/, { timeout: 20_000 });
+    const home = new URL(page.url()).pathname;
+    await sql("insert into public.platform_admins (user_id) select id from auth.users where email = $1", [email]);
+
+    // first sign-in, no authenticator yet: straight to the setup for /admin, never the dashboard
+    const first = await signIn(browser, email);
+    await expect(first).toHaveURL(/\/two-step\?next=%2Fadmin$/, { timeout: 20_000 });
+    const secret = await enrollOnPage(first);
+    await expect(first).toHaveURL(/\/admin$/, { timeout: 20_000 });
+    await expect(first.getByRole("heading", { name: "الشركات والاشتراكات" })).toBeVisible();
+    // the merchant system: a visible link, not a typed address
+    await first.getByRole("navigation", { name: "نظام شركتك" }).getByRole("link", { name: "شركة مدير المنصة" }).click();
+    await expect(first).toHaveURL(new RegExp(`${home}$`), { timeout: 20_000 });
+
+    // next sign-in: the code, then /admin
+    const again = await signIn(browser, email);
+    await expect(again).toHaveURL(/\/two-step/, { timeout: 20_000 });
+    await challengeOnPage(again, secret);
+    await expect(again).toHaveURL(/\/admin$/, { timeout: 20_000 });
+
+    // an explicit destination still wins
+    const explicit = await signIn(browser, email, home);
+    await challengeOnPage(explicit, secret);
+    await expect(explicit).toHaveURL(new RegExp(`${home}$`), { timeout: 20_000 });
   });
 });

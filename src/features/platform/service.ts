@@ -4,6 +4,7 @@ import type { OtpType } from "@/lib/actions/auth-confirm";
 import type { ActionResult } from "@/lib/actions/result";
 import type { AdminMemberMatch, ShellData, TerminalRow } from "@/types/platform";
 import { ok } from "@/lib/actions/result";
+import { adminProbe, landingPath } from "@/lib/actions/landing";
 import { renewalBanner, subscriptionState } from "@/features/billing/price-model";
 import { platformRepo } from "./repository";
 import type { PlatformRepo } from "./repository";
@@ -52,11 +53,14 @@ export function makePlatformService(repo: PlatformRepo) {
 
     // Reads for Server Components (TRD 08 section 1). Plain pass-through: the database decides what is visible.
     myCompanies: () => repo.myCompanies(),
-    /** Where "/" leads: signed out -> /login, no company yet -> /onboarding, otherwise the first company. */
+    /**
+     * Where "/" leads: signed out -> /login; a platform admin -> /admin (through /two-step below aal2; T005 Task 14, owner 2026-12-17);
+     * otherwise no company yet -> /onboarding, else the first company. Both reads run together, so a member waits no longer.
+     */
     homePath: async (): Promise<string> => {
       if (!(await repo.currentUserId())) return "/login";
-      const [first] = await repo.myCompanies();
-      return first ? `/${first.id}` : "/onboarding";
+      const [probe, companies] = await Promise.all([repo.platformAdminProbe(), repo.myCompanies()]);
+      return landingPath({ admin: adminProbe(probe), firstCompanyId: companies[0]?.id ?? null });
     },
     shellData: async (companyId: string): Promise<ShellData | null> => {
       const data = await repo.shellData(companyId);

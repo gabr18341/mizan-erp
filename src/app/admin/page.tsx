@@ -1,4 +1,5 @@
 import { getTranslations } from "next-intl/server";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { AuthFrame } from "@/components/AuthFrame";
@@ -33,8 +34,9 @@ async function Admin() {
       </AuthFrame>
     );
   }
-  const [t, plans, billing, requests] = await Promise.all([
+  const [t, plans, billing, requests, mine] = await Promise.all([
     getTranslations("admin"), platformService.listPlans(), billingService.adminOverview(), billingService.adminRequests({ limit: 50 }),
+    platformService.myCompanies(),
   ]);
   return (
     <main className="mz-main" style={{ marginInline: "auto" }}>
@@ -43,6 +45,17 @@ async function Admin() {
           <Eyebrow>{t("eyebrow")}</Eyebrow>
           <h1 className="mz-h-page">{t("title")}</h1>
         </div>
+        {/* T005 Task 14: "/" lands a platform admin here; the companies he is a member of (RLS: his own only) stay one tap away */}
+        {mine.length > 0 ? (
+          <nav aria-label={t("myCompanies")} className="mz-row">
+            <span className="mz-meta">{t("myCompanies")}</span>
+            {mine.map((c) => (
+              <Link key={c.id} className="mz-link mz-link--tap" href={`/${c.id}`}>
+                {c.name}
+              </Link>
+            ))}
+          </nav>
+        ) : null}
         {requests.ok ? <AdminRequests items={requests.data.items} pendingCount={requests.data.pendingCount} /> : null}
         <AdminCompanies companies={res.data} plans={plans} credits={billing.ok ? billing.data.credits : []} />
         {billing.ok ? (
