@@ -8,13 +8,16 @@ const text = fs.readFileSync(file, "utf8");
 const wf = parse(text) as {
   permissions: Record<string, string>;
   concurrency: { group: string; "cancel-in-progress": boolean };
-  jobs: Record<string, { name: string; steps: { uses?: string; run?: string; env?: Record<string, string> }[] }>;
+  jobs: Record<string, {
+    name: string; needs?: string | string[]; if?: string; strategy?: { "fail-fast"?: boolean; matrix?: { shard?: number[] } };
+    steps: { uses?: string; run?: string; env?: Record<string, string> }[];
+  }>;
 };
 
 describe(".github/workflows/ci.yml", () => {
-  it("has exactly the jobs of TRD 06 §4 / brief Task 12, plus the marketing site and the T002 upgrade check", () => {
+  it("has exactly the jobs of TRD 06 §4 / brief Task 12, plus the marketing site and the T002 upgrade check (and, T005 13b, the path filter, the e2e shards and the summary)", () => {
     expect(Object.keys(wf.jobs).sort()).toEqual(
-      ["bundle-size", "db", "db-upgrade", "e2e", "landing", "lint-typecheck", "rpc-signatures", "types-drift", "unit"],
+      ["bundle-size", "changes", "ci-ok", "db", "db-upgrade", "e2e", "e2e-shard", "landing", "lint-typecheck", "rpc-signatures", "types-drift", "unit"],
     );
     for (const [id, job] of Object.entries(wf.jobs)) expect(job.name).toBe(id);
   });
@@ -64,7 +67,7 @@ describe(".github/workflows/ci.yml", () => {
   });
 
   it("e2e job feeds the app only the URL and publishable key and requires Supabase", () => {
-    const e2e = wf.jobs.e2e.steps;
+    const e2e = wf.jobs["e2e-shard"].steps;
     const status = e2e.find((s) => s.run?.includes("supabase status"))?.run ?? "";
     expect(status).toMatch(/NEXT_PUBLIC_SUPABASE_URL/);
     expect(status).toMatch(/NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY/);
@@ -73,7 +76,7 @@ describe(".github/workflows/ci.yml", () => {
   });
 
   it("e2e failures describe themselves: the github + json reporters on CI, and a failure step that names every failed test", () => {
-    const steps = wf.jobs.e2e.steps as { name?: string; if?: string; run?: string }[];
+    const steps = wf.jobs["e2e-shard"].steps as { name?: string; if?: string; run?: string }[];
     const play = steps.findIndex((s) => s.run === "pnpm e2e");
     const annotate = steps.findIndex((s) => s.name === "Annotate failed tests");
     expect(annotate).toBeGreaterThan(play);
@@ -102,5 +105,48 @@ describe(".github/workflows/ci.yml", () => {
   it("bundle-size job enforces the 200 KB merchant budget", () => {
     const runs = wf.jobs["bundle-size"].steps.map((s) => s.run ?? "").join("\n");
     expect(runs).toMatch(/check-bundle-size\.mjs --budget-kb 200/);
+  });
+
+  // T005 Task 13b part D: path filters, e2e shards, one summary check
+  describe("speed without weakening a guard", () => {
+    const GROUP: Record<string, string> = {
+      "lint-typecheck": "app", unit: "app", "e2e-shard": "app", "bundle-size": "app",
+      db: "db", "db-upgrade": "db", "types-drift": "db", "rpc-signatures": "db", landing: "landing",
+    };
+
+    it("every filtered job needs `changes` and runs unless its group is exactly 'false' (a failed filter runs everything)", () => {
+      for (const [job, group] of Object.entries(GROUP)) {
+        expect(wf.jobs[job].needs, job).toBe("changes");
+        expect(wf.jobs[job].if, job).toBe(`\${{ !cancelled() && needs.changes.outputs.${group} != 'false' }}`);
+      }
+      const filter = wf.jobs.changes.steps.find((s) => s.run?.includes("changes.mjs"));
+      expect(filter?.env?.EVENT).toBe("${{ github.event_name }}");
+    });
+
+    it("e2e runs in 4 shards that do not cancel each other, and `e2e` (the required name) passes only if they all passed or were filtered out", () => {
+      expect(wf.jobs["e2e-shard"].strategy?.matrix?.shard).toEqual([1, 2, 3, 4]);
+      expect(wf.jobs["e2e-shard"].strategy?.["fail-fast"]).toBe(false);
+      expect(wf.jobs["e2e-shard"].steps.find((s) => s.run === "pnpm e2e")?.env?.E2E_SHARD).toBe("${{ matrix.shard }}/4");
+      expect(wf.jobs.e2e.needs).toEqual(["changes", "e2e-shard"]);
+      const run = wf.jobs.e2e.steps.map((s) => s.run ?? "").join("\n");
+      expect(run).toMatch(/\[ "\$SHARDS" != "success" \].*exit 1/);
+      expect(run).toMatch(/\[ "\$APP" = "false" \] && \[ "\$SHARDS" = "skipped" \]/);
+      const config = fs.readFileSync(path.join(__dirname, "..", "..", "playwright.config.ts"), "utf8");
+      expect(config).toMatch(/process\.env\.E2E_SHARD/);
+    });
+
+    it("ci-ok needs every other job and fails on any failure or cancellation", () => {
+      const others = Object.keys(wf.jobs).filter((j) => j !== "ci-ok").sort();
+      expect([...(wf.jobs["ci-ok"].needs as string[])].sort()).toEqual(others);
+      expect(wf.jobs["ci-ok"].if).toBe("${{ !cancelled() }}");
+      const run = wf.jobs["ci-ok"].steps.map((s) => s.run ?? "").join("\n");
+      expect(run).toMatch(/"failure" or \.value\.result == "cancelled"/);
+    });
+
+    it("the Supabase start retry script is kept wherever a stack starts", () => {
+      for (const job of ["db", "db-upgrade", "types-drift", "rpc-signatures", "e2e-shard"]) {
+        expect(wf.jobs[job].steps.some((s) => s.run?.includes("scripts/ci/supabase-start.sh")), job).toBe(true);
+      }
+    });
   });
 });

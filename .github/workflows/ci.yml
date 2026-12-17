@@ -1,6 +1,13 @@
 # CI for Mizan ERP (TRD 06 §4). No secrets are used or needed: every job runs against code in this repo and,
 # where a database is needed, against a throwaway local Supabase stack started inside the job.
 # Actions are pinned to full commit SHAs (the comment names the release).
+#
+# Speed (T005 Task 13b part D, owner-approved): a `changes` job reads the files of a pull request (scripts/ci/changes.mjs) and each job
+# runs only when its group changed: docs-only -> nothing heavy; marketing/** -> landing; supabase/**, scripts/**, src/types/database.ts
+# and the dependencies -> the database jobs; everything else -> the app jobs. A push to main, a workflow change or any doubt runs
+# everything, and every job tests `!= 'false'`, so a failed `changes` job runs everything too (fail open). A job skipped by the filter
+# reports "skipped", which branch protection counts as passed; `ci-ok` is the one summary check (fails if any job failed or was cancelled).
+# e2e runs in 4 shards (`e2e-shard`); `e2e` is their summary under the old required name.
 name: CI
 
 on:
@@ -21,8 +28,30 @@ env:
   SUPABASE_CLI_VERSION: 3.4.0
 
 jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      app: ${{ steps.filter.outputs.app }}
+      db: ${{ steps.filter.outputs.db }}
+      landing: ${{ steps.filter.outputs.landing }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: filter
+        name: Which job groups this change needs
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/ci/changes.mjs
+
   lint-typecheck:
     name: lint-typecheck
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.app != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -39,6 +68,8 @@ jobs:
 
   unit:
     name: unit
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.app != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -53,6 +84,8 @@ jobs:
 
   db:
     name: db
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.db != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -92,6 +125,8 @@ jobs:
   # that nothing changed.
   db-upgrade:
     name: db-upgrade
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.db != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -200,6 +235,8 @@ jobs:
 
   types-drift:
     name: types-drift
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.db != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -244,6 +281,8 @@ jobs:
 
   rpc-signatures:
     name: rpc-signatures
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.db != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -297,10 +336,16 @@ jobs:
             exit 1
           fi
 
-  e2e:
-    name: e2e
+  e2e-shard:
+    name: e2e-shard
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.app != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (pnpm 10 from package.json "packageManager")
@@ -313,6 +358,14 @@ jobs:
         with:
           version: ${{ env.SUPABASE_CLI_VERSION }}
       - run: bash scripts/ci/supabase-start.sh
+      # Next's build cache (each shard builds the app: playwright.config.ts webServer). Chrome is preinstalled (channel "chrome"), so
+      # there is no Playwright browser download to cache; the pnpm store is cached by setup-node.
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: .next/cache
+          key: next-e2e-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('src/**', 'next.config.ts', 'tsconfig.json') }}
+          restore-keys: |
+            next-e2e-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
       - name: Point the app at the local stack (URL and publishable key only)
         run: |
           status="$(supabase status -o json)"
@@ -336,6 +389,7 @@ jobs:
           E2E_REQUIRE_SUPABASE: "1"
           # Local stack mail catcher (Mailpit): enables the real confirm / recovery email specs (e2e/mailbox.spec.ts).
           E2E_MAILBOX_URL: http://127.0.0.1:54324
+          E2E_SHARD: ${{ matrix.shard }}/4
         run: pnpm e2e
       - name: Print failure page snapshots
         # Artifacts are not always downloadable; the page snapshot in the log is enough to diagnose most failures.
@@ -352,13 +406,32 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-traces
+          name: playwright-traces-${{ matrix.shard }}
           path: test-results/
           if-no-files-found: ignore
           retention-days: 7
 
+  # The required check keeps its name: green when every shard passed, or when the path filter skipped them (no app change).
+  e2e:
+    name: e2e
+    needs: [changes, e2e-shard]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every e2e shard passed (or the app did not change)
+        env:
+          APP: ${{ needs.changes.outputs.app }}
+          SHARDS: ${{ needs.e2e-shard.result }}
+        run: |
+          echo "app changed: ${APP:-unknown}; shards: $SHARDS"
+          if [ "$APP" = "false" ] && [ "$SHARDS" = "skipped" ]; then echo "no app change: e2e not needed"; exit 0; fi
+          if [ "$SHARDS" != "success" ]; then echo "::error::e2e shards: $SHARDS"; exit 1; fi
+
   bundle-size:
     name: bundle-size
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.app != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -369,6 +442,12 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: .next/cache
+          key: next-bundle-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('src/**', 'next.config.ts', 'tsconfig.json') }}
+          restore-keys: |
+            next-bundle-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
       - name: Build
         env:
           # Placeholders: the build only inlines them; sizes do not depend on their values.
@@ -382,6 +461,8 @@ jobs:
   # The marketing site (marketing/landing) is its own Next.js project with its own npm lockfile.
   landing:
     name: landing
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.landing != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -398,3 +479,19 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build
+
+  # One summary check for branch protection: fails when any job failed or was cancelled; jobs skipped by the path filter pass.
+  ci-ok:
+    name: ci-ok
+    needs: [changes, lint-typecheck, unit, db, db-upgrade, types-drift, rpc-signatures, e2e-shard, e2e, bundle-size, landing]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: No job failed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          bad="$(echo "$RESULTS" | jq -r '[to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | .key] | join(", ")')"
+          if [ -n "$bad" ]; then echo "::error::failed or cancelled: $bad"; exit 1; fi
