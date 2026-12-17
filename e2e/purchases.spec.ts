@@ -82,7 +82,9 @@ async function postedInvoice(w: World, supplierId: string, lines: Record<string,
 /** The side menu's area, then a card of its hub (no typed address: the owner's navigation rule). */
 async function openSection(page: Page, card: string) {
   await page.getByRole("navigation").getByRole("link", { name: "المشتريات", exact: true }).filter({ visible: true }).first().click();
-  await page.getByRole("link", { name: card }).filter({ visible: true }).first().click();
+  // the hub's own cards (not the side menu's sublink, which a closing menu can still show for a moment)
+  await expect(page.getByRole("heading", { name: "المشتريات", level: 1 })).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("main").getByRole("navigation", { name: "المشتريات" }).getByRole("link", { name: card }).first().click();
 }
 
 async function chooseSupplier(page: Page, name: string) {
@@ -307,7 +309,8 @@ test.describe("purchases", () => {
     await expect(page.getByTestId(`poline-${short.code}`)).toContainText("18"); // min x 2 - balance = 20 - 2
     const [popup] = await Promise.all([context.waitForEvent("page"), page.getByRole("button", { name: "أرسل للمورد على واتساب" }).click()]);
     await expect.poll(() => popup.url(), { timeout: 20_000 }).toMatch(/(?:wa\.me\/|api\.whatsapp\.com\/send\/?\?phone=)249912000111\b/); // wa.me answers with a redirect to api.whatsapp.com (CI is online)
-    const shareUrl = decodeURIComponent(popup.url()).match(/https?:\/\/[^\s]+\/share\/[A-Za-z0-9_-]+/)?.[0];
+    // the message is the `text` parameter (wa.me's redirect re-encodes its spaces as "+": searchParams reads both forms)
+    const shareUrl = (new URL(popup.url()).searchParams.get("text") ?? "").match(/https?:\/\/\S+\/share\/[A-Za-z0-9_-]+/)?.[0];
     expect(shareUrl).toBeTruthy();
     await popup.close();
     await expect(page.getByText("أُرسل").first()).toBeVisible({ timeout: 20_000 });

@@ -97,7 +97,9 @@ test.describe("purchases on a phone", () => {
     await page.goto(`/${w.companyId}`);
     await page.getByRole("button", { name: /القائمة/ }).first().click().catch(() => undefined);
     await page.getByRole("link", { name: "المشتريات", exact: true }).filter({ visible: true }).first().click();
-    await page.getByRole("link", { name: "الموردون" }).filter({ visible: true }).first().click();
+    // the hub's card, once the hub is shown (the closing drawer may still show its «الموردون» sublink for a moment)
+    await expect(page.getByRole("heading", { name: "المشتريات", level: 1 })).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("main").getByRole("navigation", { name: "المشتريات" }).getByRole("link", { name: "الموردون" }).first().click();
     await page.getByRole("link", { name: "مطاحن سيقا" }).click();
     await page.getByRole("link", { name: "كشف الحساب" }).click();
     await expect(page.getByTestId("statement-closing")).toContainText("360,000");

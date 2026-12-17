@@ -97,7 +97,8 @@ test.describe("subscriptions (database)", () => {
     const banner = owner.getByTestId("renewal-banner");
     await expect(banner).toContainText("تنتهي التجربة المجانية");
     await owner.getByTestId("renewal-link").click();
-    await expect(owner).toHaveURL(new RegExp(`/${companyId}/settings/subscription$`));
+    // with the way back to the dashboard (the navigation rule's ?return=, AppShell since T005 Task 10b)
+    await expect(owner).toHaveURL(new RegExp(`/${companyId}/settings/subscription\\?return=%2F${companyId}$`));
     await expect(owner.getByTestId("subscription-state")).toHaveText("تجربة مجانية");
     await expect(owner.getByTestId("subscription-reference")).toHaveText(/^MZ-[0-9A-F]{8}$/);
 
