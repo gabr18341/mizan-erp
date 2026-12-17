@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "node scripts/build-sw.mjs --clean && next build && node scripts/build-sw.mjs",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit && tsc --noEmit -p tsconfig.sw.json",
@@ -13,7 +13,8 @@
     "e2e": "playwright test",
     "gen:types": "supabase gen types typescript --local --schema public > src/types/database.ts.tmp && mv src/types/database.ts.tmp src/types/database.ts",
     "check:rpc-signatures": "tsx scripts/check-rpc-signatures.ts",
-    "check:bundle-size": "node scripts/check-bundle-size.mjs"
+    "check:bundle-size": "node scripts/check-bundle-size.mjs",
+    "check:sw": "node scripts/build-sw.mjs --check"
   },
   "dependencies": {
     "@serwist/turbopack": "9.6.0",
@@ -55,6 +56,7 @@
   },
   "packageManager": "pnpm@10.28.0",
   "//": {
+    "build": "The POS service worker is built AFTER next build into public/serwist/sw.js (scripts/build-sw.mjs; it needs .next/static for the precache manifest) and the build fails if it is incomplete or if an app route serves /serwist/*. See docs/ops/service-worker.md.",
     "test:db": "Builds one pgTAP bundle per test directory in supabase/.test-build/bundle-<group>.sql (the whole suite is over the 1.9 MB bundle limit); run each on the dev Supabase project, inside a transaction that rolls back.",
     "gen:types": "Needs a running local stack (supabase start && supabase db reset). CI types-drift regenerates with the same command and compares; the CLI generator is the single source of src/types/database.ts."
   }
