@@ -1,3 +1,5 @@
+import type { Subscription } from "@/features/billing/price-model";
+
 // View models returned by platformService reads and consumed by pages and components.
 export type CompanyStatus = "trial" | "active" | "past_due" | "read_only" | "suspended";
 export type MemberStatus = "invited" | "active" | "suspended";
@@ -83,7 +85,9 @@ export type ShellData = {
   /** Whole days left of the trial (negative once ended); null when the company is not on trial. */
   trialDaysLeft: number | null;
   userId: string;
-  company: CompanySummary & { trialEndsAt: string };
+  company: CompanySummary & { trialEndsAt: string; subscriptionEndsAt?: string | null };
+  /** T005 Task 10b: where the subscription stands (trial / active / grace / read_only / suspended) for the renewal banner; UX only. */
+  subscription?: Subscription;
   companies: CompanySummary[];
   role: string;
   allBranches: boolean;

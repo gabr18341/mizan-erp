@@ -352,7 +352,7 @@ export const platformRepo = {
     if (!userId) return null;
     const db = await createServerClient();
     const [company, member, companies, branches] = await Promise.all([
-      db.from("companies").select("id,name,status,trial_ends_at").eq("id", companyId).maybeSingle(),
+      db.from("companies").select("id,name,status,trial_ends_at,subscription_ends_at").eq("id", companyId).maybeSingle(),
       db.from("company_members").select("role,all_branches").eq("company_id", companyId)
         .eq("user_id", userId).eq("status", "active").maybeSingle(),
       platformRepo.myCompanies(),
@@ -377,6 +377,7 @@ export const platformRepo = {
         name: company.data.name,
         status: company.data.status as CompanyStatus,
         trialEndsAt: company.data.trial_ends_at,
+        subscriptionEndsAt: company.data.subscription_ends_at,
       },
       companies,
       role: member.data.role,

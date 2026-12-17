@@ -25,6 +25,7 @@ import { TimedBanner } from "./ui/TimedBanner";
 import { BrandLogo } from "@/components/brand/BrandLogo";
 import { searchWithBranch, shellBranch } from "@/lib/branch/current-branch";
 import { navAreas } from "@/lib/nav/sections";
+import { renewalBanner } from "@/features/billing/price-model";
 
 /**
  * The side menu holds everything about where you are: the logo, the company and branch, today's dollar rate, the areas
@@ -112,7 +113,10 @@ export function AppShell({
   // Only modules that exist and are enabled appear (D5); the hub pages read the same list.
   const areas = navAreas(data).map((a) => ({ ...a, label: t(a.label), sections: a.sections.map((s) => ({ ...s, label: t(s.label) })) }));
 
-  const banner = bannerFor(company.status, data.trialDaysLeft);
+  // T005 Task 10b (owner decision 4): within 7 days of the end, in the grace and when read-only, a banner with the way to «الاشتراك»
+  // (the owner) or «ask the owner» (everyone else); otherwise the earlier status banners (the trial's dismissible reminder)
+  const renewal = data.subscription ? renewalBanner(data.subscription) : null;
+  const banner = renewal ? null : bannerFor(company.status, data.trialDaysLeft);
   const rateValue = rate ? fmtRate(rate.rate) : null;
 
   return (
@@ -219,6 +223,13 @@ export function AppShell({
             <PageTrail areas={navAreas(data)} branchId={scope.current} />
             {logout.isError || (logout.data && !logout.data.ok) ? <Banner tone="error">{t("shell.logoutFailed")}</Banner> : null}
             {/* the trial's days are a reminder: it closes itself; a status that blocks work (ended, suspended…) stays */}
+            {renewal && data.subscription ? (
+              <Banner tone={renewal.tone} action={data.can.settings
+                ? <Link className="mz-btn" href={`/${company.id}/settings/subscription`} data-testid="renewal-link">{t("billing.banner.action")}</Link>
+                : <span className="mz-meta">{t("billing.banner.askOwner")}</span>}>
+                <span data-testid="renewal-banner">{t(`billing.banner.${renewal.key}`, { days: Math.max(0, data.subscription.daysLeft) })}</span>
+              </Banner>
+            ) : null}
             {banner?.key === "banner.trial" ? (
               <TimedBanner tone="info" dismissKey={`trial:${company.id}:${data.trialDaysLeft}`} closeLabel={t("common.dismiss")}>
                 {t(banner.key, { days: Math.max(0, data.trialDaysLeft ?? 0) })}

@@ -1,0 +1,217 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
+import type { FormEvent } from "react";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
+import { Amount } from "@/components/ui/Amount";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { FactGrid } from "@/components/ui/FactGrid";
+import { Field } from "@/components/ui/Field";
+import { DataTable } from "@/components/ui/DataTable";
+import type { Column } from "@/components/ui/DataTable";
+import { FileInput } from "@/components/ui/FileInput";
+import { Form } from "@/components/ui/Form";
+import { RadioGroup } from "@/components/ui/inputs";
+import { Row, Stack } from "@/components/ui/layout";
+import { Link } from "@/components/ui/Link";
+import { StatusBadge } from "@/components/ui/StatusBadge";
+import { Heading, Text } from "@/components/ui/text";
+import { useActionForm } from "@/lib/hooks/useActionForm";
+import { isoToDisplay } from "@/lib/date/dates";
+import { whatsappLink } from "@/lib/whatsapp";
+import { submitSubscriptionRequestAction, uploadSubscriptionReceiptAction } from "../actions";
+import { addOnsOffered, priceOf } from "../price-model";
+import type { Period } from "../price-model";
+import { RECEIPT_TYPES, receiptProblem } from "../receipt-file";
+import type { RequestRow, SubscriptionOverview } from "../types";
+
+const money = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const day = (iso: string | null) => (iso ? isoToDisplay(iso.slice(0, 10)) : "—");
+const TONE = { pending: "draft", approved: "posted", rejected: "cancelled" } as const;
+
+type Upload = { state: "none" } | { state: "uploading" } | { state: "ready"; path: string } | { state: "error"; message: string };
+
+/**
+ * «الاشتراك» (owner decision 3): where the company stands, the price of a plan with its add-ons, how to pay and the transfer's details. One
+ * request at a time: while one is pending the form is replaced by its state and the WhatsApp button. The server recomputes and freezes
+ * the price; this page only shows it.
+ */
+export function SubscriptionPanel({ companyId, data, today }: { companyId: string; data: SubscriptionOverview; today: string }) {
+  const t = useTranslations("billing");
+  const router = useRouter();
+  const { company, usage, plans, methods } = data;
+  const pending = data.requests.find((r) => r.status === "pending") ?? null;
+  const [planCode, setPlanCode] = useState(company.planCode && plans.some((p) => p.code === company.planCode) ? company.planCode : plans[0]?.code ?? "");
+  const [period, setPeriod] = useState<Period>("month");
+  const [extraBranches, setExtraBranches] = useState(company.extraBranches);
+  const [extraUsers, setExtraUsers] = useState(company.extraUsers);
+  const [amount, setAmount] = useState<string | null>(null);
+  const [upload, setUpload] = useState<Upload>({ state: "none" });
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const [sent, setSent] = useState<{ number: string } | null>(null);
+  const form = useActionForm(submitSubscriptionRequestAction);
+
+  const plan = plans.find((p) => p.code === planCode) ?? null;
+  const offered = plan ? addOnsOffered(plan) : { branches: false, users: false };
+  const price = useMemo(() => (plan ? priceOf(plan, period, extraBranches, extraUsers) : null), [plan, period, extraBranches, extraUsers]);
+  const limit = (n: number | null) => (n === null ? t("unlimited") : String(n));
+
+  async function onFile(file: File) {
+    const why = receiptProblem(file);
+    if (why) return setUpload({ state: "error", message: t(why === "type" ? "receiptType" : "receiptSize") });
+    setUpload({ state: "uploading" });
+    const fd = new FormData();
+    fd.set("companyId", companyId);
+    fd.set("file", file);
+    try {
+      const res = await uploadSubscriptionReceiptAction(fd);
+      setUpload(res.ok ? { state: "ready", path: res.data.path } : { state: "error", message: t("receiptFailed") });
+    } catch {
+      setUpload({ state: "error", message: t("receiptFailed") });
+    }
+  }
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!plan || !price) return;
+    if (upload.state !== "ready") return setUpload({ state: "error", message: t("receiptRequired") });
+    const fd = new FormData(e.currentTarget);
+    const res = await form.submit({
+      companyId, requestId, planCode: plan.code, period,
+      extraBranches: offered.branches ? extraBranches : 0, extraUsers: offered.users ? extraUsers : 0,
+      paymentMethodId: String(fd.get("paymentMethodId") ?? ""), transactionNo: String(fd.get("transactionNo") ?? ""),
+      transferDate: String(fd.get("transferDate") ?? ""), amount: Number(fd.get("amount")), receiptPath: upload.path,
+    });
+    if (res?.ok) {
+      setSent({ number: String((res.data as { number?: string } | null)?.number ?? "") });
+      setRequestId(crypto.randomUUID());
+      router.refresh();
+    }
+  }
+
+  const waFor = (r: Pick<RequestRow, "number" | "transactionNo">) =>
+    whatsappLink(data.whatsappNumber, t("whatsappText", { number: r.number, company: company.name, reference: company.referenceCode, tx: r.transactionNo }));
+  const shown = pending ?? null;
+
+  const planLabel = (code: string) => plans.find((p) => p.code === code)?.name ?? code;
+  const columns: Column<RequestRow>[] = [
+    { key: "number", header: t("columns.number"), kind: "name", cell: (r) => <bdi dir="ltr">{r.number}</bdi> },
+    { key: "date", header: t("columns.date"), kind: "num", cell: (r) => day(r.createdAt) },
+    { key: "plan", header: t("columns.plan"), cell: (r) => `${planLabel(r.planCode)} · ${t(r.period)}` },
+    { key: "amount", header: t("columns.amount"), kind: "num", cell: (r) => <Amount value={money(r.amountPaid)} currency={r.currency} /> },
+    { key: "status", header: t("columns.status"), cell: (r) => <StatusBadge tone={TONE[r.status]}>{t(`status.${r.status}`)}</StatusBadge> },
+    { key: "details", header: t("columns.details"), cell: (r) => (
+      r.status === "rejected" && r.rejectReason ? <Text as="span">{t("rejectedBecause", { reason: r.rejectReason })}</Text>
+        : r.status === "approved" ? <Button href={`/${companyId}/settings/subscription/receipt/${r.id}`} icon="receipt">{t("receiptLink")}</Button>
+        : null) },
+  ];
+
+  return (
+    <Stack gap="lg">
+      <Card>
+        <Stack>
+          <Heading>{t("current")}</Heading>
+          <FactGrid columns={4} items={[
+            { label: t("plan"), value: company.planCode ? planLabel(company.planCode) : t("noPlan") },
+            { label: t("state"), value: <span data-testid="subscription-state">{t(`states.${company.state}`)}</span>, tone: company.state === "active" || company.state === "trial" ? "good" : "warn" },
+            { label: t("endsAt"), value: day(company.endsAt) },
+            { label: t("writeUntil"), value: day(company.writeUntil) },
+          ]} />
+          <Text>{t("usageBranches", { used: usage.branches, max: limit(company.maxBranches) })} · {t("usageUsers", { used: usage.users, max: limit(company.maxUsers) })}</Text>
+        </Stack>
+      </Card>
+
+      {sent ? <Alert tone="success">{t("sent", { number: sent.number })}</Alert> : null}
+
+      {shown ? (
+        <Card>
+          <Stack>
+            <Alert tone="info"><span data-testid="pending-request">{t("pending", { number: shown.number })}</span></Alert>
+            {waFor(shown) ? <Link href={waFor(shown)!} newTab tap>{t("whatsapp")}</Link> : null}
+          </Stack>
+        </Card>
+      ) : (
+        <Card>
+          <Form onSubmit={(e) => void onSubmit(e)}>
+            <Heading>{t("renew")}</Heading>
+            <RadioGroup legend={t("choosePlan")} name="plan" value={planCode} onChange={setPlanCode}
+              options={plans.map((p) => ({ value: p.code, label: p.name }))} />
+            {plan ? (
+              <Text variant="meta">
+                {t("planLimits", { branches: plan.maxBranches, users: limit(plan.maxUsers) })} · {t("planPrice", {
+                  price: `${money(plan.priceMonthly)} ${plan.currency}`, yearly: `${money(plan.priceYearly ?? plan.priceMonthly * 12)} ${plan.currency}` })}
+              </Text>
+            ) : null}
+            <RadioGroup legend={t("period")} name="period" value={period} onChange={(v) => setPeriod(v === "year" ? "year" : "month")}
+              options={[{ value: "month", label: t("month") }, { value: "year", label: t("year") }]} />
+            <Row>
+              <Field label={t("extraBranches")} name="extraBranches" type="number" min={0} max={100} dir="ltr" inputMode="numeric"
+                value={offered.branches ? extraBranches : 0} disabled={!offered.branches} error={form.fields.extraBranches}
+                hint={offered.branches && plan ? t("extraHint", { price: `${money(plan.extraBranchMonthly ?? 0)} ${plan.currency}` }) : t("notOffered")}
+                onChange={(e) => setExtraBranches(Math.max(0, Math.min(100, Math.trunc(Number(e.target.value) || 0))))} />
+              <Field label={t("extraUsers")} name="extraUsers" type="number" min={0} max={500} dir="ltr" inputMode="numeric"
+                value={offered.users ? extraUsers : 0} disabled={!offered.users} error={form.fields.extraUsers}
+                hint={offered.users && plan ? t("extraHint", { price: `${money(plan.extraUserMonthly ?? 0)} ${plan.currency}` }) : t("notOffered")}
+                onChange={(e) => setExtraUsers(Math.max(0, Math.min(500, Math.trunc(Number(e.target.value) || 0))))} />
+            </Row>
+            {plan && price ? (
+              <Stack aria-live="polite">
+                <FactGrid columns={3} items={[
+                  { label: t("base"), value: <Amount value={money(price.base)} currency={plan.currency} /> },
+                  { label: t("addOns"), value: <Amount value={money(price.addOns)} currency={plan.currency} /> },
+                  { label: t("total"), value: <span data-testid="subscription-total"><Amount value={money(price.total)} currency={plan.currency} large /></span> },
+                ]} />
+                <Text variant="meta">{t("granted", { branches: price.maxBranches, users: limit(price.maxUsers) })}</Text>
+              </Stack>
+            ) : null}
+
+            <Heading>{t("howToPay")}</Heading>
+            {methods.length === 0 ? <Alert tone="warning">{t("noMethods")}</Alert> : methods.map((m) => (
+              <Card key={m.id} tone="ice">
+                <Stack>
+                  <FactGrid columns={3} items={[
+                    { label: t("bank"), value: m.bankName ?? m.nameAr },
+                    { label: t("holder"), value: m.accountHolder ?? "—" },
+                    { label: t("account"), value: <bdi dir="ltr">{m.accountNumber ?? "—"}</bdi> },
+                  ]} />
+                  {m.instructionsAr ? <Text>{m.instructionsAr}</Text> : null}
+                </Stack>
+              </Card>
+            ))}
+            <Alert tone="info">{t("reference")}: <strong><bdi dir="ltr" data-testid="subscription-reference">{company.referenceCode}</bdi></strong></Alert>
+
+            <Heading>{t("payForm")}</Heading>
+            <ErrorAlert error={form.error} refusal={form.refusal} />
+            <Field label={t("method")} as="select" name="paymentMethodId" required error={form.fields.paymentMethodId}>
+              {methods.map((m) => <option key={m.id} value={m.id}>{m.nameAr}</option>)}
+            </Field>
+            <Field label={t("transactionNo")} name="transactionNo" required maxLength={100} dir="ltr" hint={t("transactionHint")} error={form.fields.transactionNo} />
+            <Field label={t("transferDate")} name="transferDate" type="date" required defaultValue={today} max={today} dir="ltr" error={form.fields.transferDate} />
+            <Field label={t("amount")} name="amount" type="number" step="0.01" min={0.01} required dir="ltr" inputMode="decimal"
+              value={amount ?? (price ? price.total.toFixed(2) : "")} onChange={(e) => setAmount(e.target.value)} error={form.fields.amount} />
+            <FileInput label={t("receipt")} buttonLabel={t("receiptButton")} loadingHint={t("receiptLoading")} accept={RECEIPT_TYPES.join(",")}
+              statusTestId="receipt-status" disabled={upload.state === "uploading"} onFile={(f) => void onFile(f)}
+              statusText={upload.state === "ready" ? t("receiptReady") : upload.state === "uploading" ? t("receiptUploading") : upload.state === "error" ? upload.message : t("receiptNone")} />
+            {form.fields.receiptPath ? <Alert tone="error">{form.fields.receiptPath}</Alert> : null}
+            <Row>
+              <Button variant="primary" type="submit" pending={form.pending} pendingLabel={t("submitting")}
+                disabled={!plan || methods.length === 0 || upload.state === "uploading"}>{t("submit")}</Button>
+            </Row>
+          </Form>
+        </Card>
+      )}
+
+      <Card>
+        <Stack>
+          <Heading>{t("history")}</Heading>
+          {data.requests.length === 0 ? <Text>{t("noHistory")}</Text> : (
+            <DataTable label={t("history")} columns={columns} rows={data.requests} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `request-${r.number}` })} />
+          )}
+        </Stack>
+      </Card>
+    </Stack>
+  );
+}

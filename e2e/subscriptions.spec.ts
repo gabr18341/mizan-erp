@@ -1,0 +1,128 @@
+import { createClient } from "@supabase/supabase-js";
+import { expect, test } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
+import { Client } from "pg";
+import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
+
+// T005 Task 10b: subscriptions and payment requests, the user's whole chain (common.md «سلسلة المستخدم»). The owner sees the renewal banner
+// on the dashboard, follows it to «الاشتراك», sends a request with the transfer receipt image; a platform admin approves it in /admin; the
+// owner's banner is gone and the request is approved with its receipt. CI only (local Supabase stack, E2E_REQUIRE_SUPABASE=1): the
+// platform admin row and the "trial ends in 3 days" date are set with the stack's postgres URL (LOCAL_DB_URL, a CI fixture only: the
+// app never uses it). NOT run locally by the implementer.
+const PASSWORD = "E2e-pass-" + Date.now();
+const stamp = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
+const E2E_EMAIL = process.env.E2E_EMAIL ?? "e2e@mizan.test";
+const testEmail = (tag: string) => {
+  const [local, domain] = E2E_EMAIL.split("@");
+  return `${local}+e2e-${tag}${stamp()}@${domain}`;
+};
+// a 1x1 PNG: the transfer receipt
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+
+let skipReason: string | null = "BLOCKER: Supabase was not probed";
+test.beforeAll(async () => {
+  skipReason = dbSkipReason(await probeSupabase());
+  if (!skipReason && !process.env.LOCAL_DB_URL) skipReason = "LOCAL_DB_URL is not set (the platform admin fixture needs the local stack)";
+});
+
+async function sql<T = unknown>(text: string, values: unknown[] = []): Promise<T[]> {
+  const db = new Client({ connectionString: process.env.LOCAL_DB_URL });
+  await db.connect();
+  try {
+    return (await db.query(text, values)).rows as T[];
+  } finally {
+    await db.end();
+  }
+}
+
+async function signUp(browser: Browser, email: string): Promise<Page> {
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  await page.goto("/signup");
+  await page.getByLabel("البريد الإلكتروني").fill(email);
+  await page.getByLabel("كلمة المرور").fill(PASSWORD);
+  await page.getByRole("button", { name: "أنشئ الحساب" }).click();
+  await page.waitForURL("**/onboarding", { timeout: 20_000 });
+  return page;
+}
+
+test.describe("subscriptions (database)", () => {
+  test.beforeEach(() => test.skip(skipReason !== null, skipReason ?? ""));
+
+  test("owner sends a request with the receipt image, the platform approves it, the renewal banner disappears", async ({ browser }) => {
+    test.setTimeout(180_000);
+    // ------------------------------------------------------------ the platform admin, its prices and its Bankak account
+    const adminEmail = testEmail("sub-admin");
+    const admin = await signUp(browser, adminEmail);
+    await sql("insert into public.platform_admins (user_id) select id from auth.users where email = $1", [adminEmail]);
+    const adminDb = createClient(SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "", { auth: { persistSession: false } });
+    const signed = await adminDb.auth.signInWithPassword({ email: adminEmail, password: PASSWORD });
+    if (signed.error) throw new Error(`admin sign-in: ${signed.error.message}`);
+    // through /admin's own screen: the plan's add-on price and the payment method (account numbers are typed by the owner, never seeded)
+    await admin.goto("/admin");
+    await admin.getByRole("button", { name: "طريقة دفع جديدة" }).click();
+    await admin.getByLabel("الاسم", { exact: true }).fill("بنكك");
+    await admin.getByLabel("البنك").fill("بنك الخرطوم");
+    await admin.getByLabel("اسم صاحب الحساب").fill("ميزان");
+    await admin.getByLabel("رقم الحساب").fill("1234567");
+    await admin.getByRole("button", { name: "احفظ" }).first().click();
+    await expect(admin.getByText("1234567")).toBeVisible({ timeout: 20_000 });
+    const plan = await adminDb.rpc("admin_plan_upsert", { p_plan: { code: "dukkan", price_monthly: 12, extra_branch_monthly: 5 } });
+    expect(plan.error).toBeNull();
+
+    // ------------------------------------------------------------ the owner: a company whose trial ends in 3 days
+    const owner = await signUp(browser, testEmail("sub-owner"));
+    await owner.getByLabel("اسم الشركة").fill("بقالة الاشتراك");
+    await owner.getByLabel("اسم الفرع").fill("الفرع الرئيسي");
+    await owner.getByRole("button", { name: "التالي" }).click();
+    await owner.getByRole("button", { name: "أنشئ الشركة" }).click();
+    await expect(owner).toHaveURL(/\/[0-9a-f-]{36}$/, { timeout: 20_000 });
+    const companyId = owner.url().split("/").pop()!;
+    await sql("update public.companies set trial_ends_at = now() + interval '3 days' where id = $1", [companyId]);
+    await owner.reload();
+
+    // from the dashboard: the renewal banner leads to «الاشتراك»
+    const banner = owner.getByTestId("renewal-banner");
+    await expect(banner).toContainText("تنتهي التجربة المجانية");
+    await owner.getByTestId("renewal-link").click();
+    await expect(owner).toHaveURL(new RegExp(`/${companyId}/settings/subscription$`));
+    await expect(owner.getByTestId("subscription-state")).toHaveText("تجربة مجانية");
+    await expect(owner.getByTestId("subscription-reference")).toHaveText(/^MZ-[0-9A-F]{8}$/);
+
+    await owner.getByRole("radio", { name: "دكان" }).check();
+    await owner.getByRole("radio", { name: "شهر" }).check();
+    await owner.getByLabel("فروع إضافية").fill("1");
+    await expect(owner.getByTestId("subscription-total")).toContainText("17.00");
+    await expect(owner.getByText("1234567")).toBeVisible();
+    await owner.getByLabel("رقم العملية").fill("TX-E2E-1");
+    await owner.getByLabel("صورة إشعار التحويل").setInputFiles({ name: "receipt.png", mimeType: "image/png", buffer: PNG });
+    await expect(owner.getByTestId("receipt-status")).toHaveText("رُفعت الصورة", { timeout: 20_000 });
+    await owner.getByRole("button", { name: "أرسل طلب الاشتراك" }).click();
+    await expect(owner.getByTestId("pending-request")).toContainText("قيد المراجعة", { timeout: 20_000 });
+    await expect(owner.getByRole("link", { name: "أبلغ ميزان عبر واتساب" })).toHaveAttribute("href", /^https:\/\/wa\.me\//);
+    const number = (await sql<{ number: string }>("select number from public.subscription_requests where company_id = $1", [companyId]))[0].number;
+
+    // ------------------------------------------------------------ the platform approves it in /admin
+    await admin.goto("/admin");
+    await expect(admin.getByTestId("pending-count")).toBeVisible();
+    const card = admin.getByTestId(`request-${number}`);
+    await expect(card).toContainText("TX-E2E-1");
+    await expect(card.getByRole("button", { name: "افتح الصورة" })).toBeVisible();
+    await card.getByRole("button", { name: "اعتمد وفعّل" }).first().click();
+    await card.getByRole("button", { name: "اعتمد وفعّل" }).last().click();
+    await expect(admin.getByText(`اعتُمد الطلب ${number}`)).toBeVisible({ timeout: 20_000 });
+
+    // ------------------------------------------------------------ the owner: active, no banner, the receipt
+    await owner.goto(`/${companyId}`);
+    await expect(owner.getByTestId("renewal-banner")).toHaveCount(0);
+    await owner.goto(`/${companyId}/settings/subscription`);
+    await expect(owner.getByTestId("subscription-state")).toHaveText("نشط");
+    const row = owner.getByTestId(`request-${number}`);
+    await expect(row).toContainText("مقبول");
+    await row.getByRole("link", { name: "إيصال الاشتراك" }).click();
+    await expect(owner.getByTestId("receipt-number")).toHaveText(/^SUBR-\d{6}$/);
+    await expect(owner.getByText("TX-E2E-1")).toBeVisible();
+    // the new limit (1 + 1 branch) is on the company
+    expect((await sql<{ max_branches: number }>("select max_branches from public.companies where id = $1", [companyId]))[0].max_branches).toBe(2);
+  });
+});

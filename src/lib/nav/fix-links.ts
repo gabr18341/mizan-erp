@@ -48,6 +48,8 @@ export const FIXES = {
   customers: { to: "sales/customers", can: "customersView" },
   // a refund voucher or an entry that a posted receipt settles is not cancelled/reversed until the receipt is (final review S2)
   receipts: { to: "sales/receipts", can: "receiptPost" },
+  // a plan limit or a read-only company: the owner's «الاشتراك» page (T005 Task 10b); everyone else is told to ask the owner
+  subscription: { to: "settings/subscription", can: "settings" },
 } satisfies Record<string, Fix>;
 
 export type FixId = keyof typeof FIXES;
@@ -100,6 +102,10 @@ export const BY_FIELD: Record<string, FixId> = {
   "price_retail/no_price_list": "priceLists",
   "price_wholesale/no_price_list": "priceLists",
   "currency/usd_required_for_opening_balance": "cash",
+  // the paid limits (branch_upsert, member_invite, terminal_approve): add branches / users or upgrade from «الاشتراك» (T005 Task 10b)
+  "max_branches/limit": "subscription",
+  "max_users/limit": "subscription",
+  "max_terminals/limit": "subscription",
 };
 
 /** error code → its fix. */
@@ -107,6 +113,8 @@ export const BY_CODE: Record<string, FixId> = {
   PERIOD_CLOSED: "reopen", INSUFFICIENT_STOCK: "stockIn", TERMINAL_NOT_ACTIVE: "terminals",
   // «اطلب من المالك»: the owner's roles page, or that the owner decides (tier 3)
   INSUFFICIENT_PERMISSION: "roles",
+  // the write window ended: renew from «الاشتراك» (T005 Task 10b)
+  SUBSCRIPTION_READ_ONLY: "subscription",
 };
 
 /** The fix of one field error {field, code}, or undefined. */

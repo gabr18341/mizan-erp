@@ -126,6 +126,8 @@ export function settingsSections(companyId: string, c: ShellPermissions): NavSec
     ...s("branches", "store", c.settings),
     // WhatsApp texts, scale labels, the receipt (nav round N4 item 5): changed by the owner (company_update_settings)
     ...s("company", "building", c.settings),
+    // the plan, its limits and renewal by bank transfer (T005 Task 10b): the owner (settings.manage; subscription_overview authorizes it)
+    ...s("subscription", "receipt", c.settings),
     ...s("members", "users", c.members),
     ...s("terminals", "terminal", c.terminals),
     // every POS member's OWN offline POS PIN (never set on the shared till: fix wave 3 round 1, I-3)
