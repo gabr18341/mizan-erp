@@ -64,7 +64,11 @@ export function useTurnstile() {
   };
 }
 
-export function TurnstileWidget({ captcha }: { captcha: ReturnType<typeof useTurnstile> }) {
+/**
+ * `action`: which form the token is for (login, signup, forgot, resend): shown per form in Cloudflare's analytics (T005 Task 13b).
+ * The script loads only here, when this form is on screen with a site key set: no other page and no build without the key pays for it.
+ */
+export function TurnstileWidget({ captcha, action }: { captcha: ReturnType<typeof useTurnstile>; action: "login" | "signup" | "forgot" | "resend" }) {
   const locale = useLocale();
   const t = useTranslations("auth");
   const host = useRef<HTMLDivElement>(null);
@@ -79,6 +83,7 @@ export function TurnstileWidget({ captcha }: { captcha: ReturnType<typeof useTur
         if (cancelled || !host.current || !window.turnstile) return;
         widgetId = window.turnstile.render(host.current, {
           sitekey: SITE_KEY,
+          action,
           language: locale === "ar" ? "ar" : "en",
           theme: "auto",
           callback: (tok: string) => setToken(tok),
@@ -93,7 +98,7 @@ export function TurnstileWidget({ captcha }: { captcha: ReturnType<typeof useTur
       cancelled = true;
       if (widgetId && window.turnstile) window.turnstile.remove(widgetId);
     };
-  }, [locale, round, setToken, setFailed]);
+  }, [locale, round, setToken, setFailed, action]);
 
   if (!SITE_KEY) return null;
   return (

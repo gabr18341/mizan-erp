@@ -84,6 +84,8 @@ After pasting, send yourself a sign-up from an invitation link and check the ren
 
 ## CAPTCHA (Cloudflare Turnstile)
 
+The canonical owner steps and their order are in [security.md](security.md) §3 (T005 Task 13b); the summary below agrees with it.
+
 Optional by environment; Supabase and the app must be switched on **together**:
 
 1. Cloudflare dashboard > Turnstile: add a widget for `<domain>` (and the preview domain if wanted). Note the site key and the secret key.

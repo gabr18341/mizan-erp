@@ -43,7 +43,7 @@ export function ForgotPasswordForm() {
       <p className="mz-body">{t("intro")}</p>
       {error ? <Banner tone="error">{error}</Banner> : null}
       <Field label={f("email")} name="email" type="email" autoComplete="email" dir="ltr" required error={form.fields.email} />
-      <TurnstileWidget captcha={captcha} />
+      <TurnstileWidget captcha={captcha} action="forgot" />
       <Button variant="primary" type="submit" block disabled={form.pending || captcha.blocked}>
         {t("submit")}
       </Button>

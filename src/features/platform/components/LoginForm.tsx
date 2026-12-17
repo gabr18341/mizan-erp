@@ -89,7 +89,7 @@ export function LoginForm({ next }: { next: string }) {
           {t("forgot")}
         </Link>
       </p>
-      <TurnstileWidget captcha={captcha} />
+      <TurnstileWidget captcha={captcha} action="login" />
       <Button variant="primary" type="submit" block pending={form.pending || done} pendingLabel={t("submitting")} disabled={captcha.blocked}>
         {t("submit")}
       </Button>
