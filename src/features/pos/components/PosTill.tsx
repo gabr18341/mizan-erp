@@ -13,7 +13,7 @@ import { Row, Stack } from "@/components/ui/layout";
 import { DescriptionList, List, ListItem } from "@/components/ui/List";
 import { Dialog } from "@/components/ui/Dialog";
 import { ConnectionBar, KeyHint, LastSaleDisplay, PosNoticeButton, PosNotices, PosOutLink, PosPanel, PosSellArea, PosShell, PosStatusLine, TotalDisplay } from "@/components/ui/Pos";
-import { PosCartHead, PosCartLines, PosMobileBar, PosUndo } from "@/components/ui/PosCart";
+import { PosCartFoot, PosCartHead, PosCartLines, PosMobileBar, PosPayBar, PosUndo } from "@/components/ui/PosCart";
 import type { PosLineView, Via } from "@/components/ui/PosCart";
 import type { PosGridHandle } from "@/components/ui/PosCatalog";
 import { Heading, Text } from "@/components/ui/text";
@@ -844,33 +844,6 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
         <PosUndo key={undo.removed.line.id} text={t("cart.removed", { name: undo.name })} actionLabel={t("cart.undo")} onAction={() => void restore()}
           focus={undo.focus} ms={UNDO_MS} onExpire={() => setUndo(null)} onFocusGone={() => focusScan()} />
       ) : null}
-      {sold ? (
-        // H3: the sale just made, until the next item: the change to give back is the large figure
-        <LastSaleDisplay testId="pos-last-sale"
-          label={Number(sold.invoice.change_due) > 0 ? t("lastSale.change") : t("lastSale.done")}
-          figure={Number(sold.invoice.change_due) > 0 ? `${money(sold.invoice.change_due)} ${t("currency")}` : null}
-          number={t("lastSale.number", { number: sold.invoice.number })}
-          actions={<>
-            <Button icon="print" onClick={() => void printInvoice(sold.invoice)}>{t("lastSale.reprint")}</Button>
-            <PosOutLink href={whatsappHref(sold.phone, shareText)} icon="message" testId="pos-whatsapp">{t("lastSale.whatsapp")}</PosOutLink>
-          </>} />
-      ) : (
-        <TotalDisplay label={t("total")} value={totals ? money(totals.total) : "0.00"} testId="pos-total"
-          sub={customer ? t("customerIs", { name: customer.name }) : t("cashCustomer")}
-          note={priceMissing ? t("cart.priceMissing") : null} />
-      )}
-      {breakdown.length > 0 && !sold ? <DescriptionList items={breakdown} /> : null}
-      {cartReview ? <Text variant="meta">{cartReview}</Text> : null}
-      <PosPanel>
-        <Button variant="primary" block disabled={lines.length === 0 || !shift || stopped} onClick={() => void openPay()} aria-keyshortcuts="F12">
-          {t("actions.pay")}<KeyHint k="F12" />
-        </Button>
-        <Row>
-          <Button disabled={lines.length === 0} onClick={() => void openDiscount(null)} aria-keyshortcuts="F4">{t("actions.discount")}<KeyHint k="F4" /></Button>
-          <Button disabled={!shift} onClick={() => setOpen("customer")} aria-keyshortcuts="F2">{t("actions.customer")}<KeyHint k="F2" /></Button>
-          <Button disabled={lines.length === 0} onClick={() => void hold()} aria-keyshortcuts="F8">{t("actions.hold")}<KeyHint k="F8" /></Button>
-        </Row>
-      </PosPanel>
       {heldRows.length > 0 ? (
         <PosPanel>
           <Heading id="pos-held">{t("heldCarts")}</Heading>
@@ -896,6 +869,37 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
         ) : null}
         <Text variant="meta">{t("drawerCloseHint")}</Text>
       </PosPanel>
+      {/* pos-compact-cart: the amount due, the actions and «الدفع» last, pinned to the pane's foot from a tablet up; the rest scrolls */}
+      <PosCartFoot>
+        {sold ? (
+          // H3: the sale just made, until the next item: the change to give back is the large figure
+          <LastSaleDisplay testId="pos-last-sale"
+            label={Number(sold.invoice.change_due) > 0 ? t("lastSale.change") : t("lastSale.done")}
+            figure={Number(sold.invoice.change_due) > 0 ? `${money(sold.invoice.change_due)} ${t("currency")}` : null}
+            number={t("lastSale.number", { number: sold.invoice.number })}
+            actions={<>
+              <Button icon="print" onClick={() => void printInvoice(sold.invoice)}>{t("lastSale.reprint")}</Button>
+              <PosOutLink href={whatsappHref(sold.phone, shareText)} icon="message" testId="pos-whatsapp">{t("lastSale.whatsapp")}</PosOutLink>
+            </>} />
+        ) : null}
+        {breakdown.length > 0 && !sold ? <DescriptionList items={breakdown} /> : null}
+        {cartReview ? <Text variant="meta">{cartReview}</Text> : null}
+        <Row>
+          <Button disabled={lines.length === 0} onClick={() => void openDiscount(null)} aria-keyshortcuts="F4">{t("actions.discount")}<KeyHint k="F4" /></Button>
+          <Button disabled={!shift} onClick={() => setOpen("customer")} aria-keyshortcuts="F2">{t("actions.customer")}<KeyHint k="F2" /></Button>
+          <Button disabled={lines.length === 0} onClick={() => void hold()} aria-keyshortcuts="F8">{t("actions.hold")}<KeyHint k="F8" /></Button>
+        </Row>
+        <PosPayBar>
+          <Button variant="primary" disabled={lines.length === 0 || !shift || stopped} onClick={() => void openPay()} aria-keyshortcuts="F12">
+            {t("actions.pay")}<KeyHint k="F12" />
+          </Button>
+          {sold ? null : (
+            <TotalDisplay label={t("total")} value={totals ? money(totals.total) : "0.00"} testId="pos-total"
+              sub={customer ? t("customerIs", { name: customer.name }) : t("cashCustomer")}
+              note={priceMissing ? t("cart.priceMissing") : null} />
+          )}
+        </PosPayBar>
+      </PosCartFoot>
     </>
   );
 
