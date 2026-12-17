@@ -41,6 +41,12 @@
 --     index: the same condition in the other join order; the every-account branch (trial balance and statements, which refuse a
 --     restricted caller before asking) is the earlier body unchanged. A cost-restricted reader's box ledger: 2,367 -> 1,005 ms
 --     (EXPLAIN ANALYZE: four probes of ~650 ms -> ~200 ms).
+--  H. (fix round 1) private.report_ledger keeps CUSTOM plans: `set plan_cache_mode = force_custom_plan` on the function (an attribute; the
+--     body, signature and grants are those of D). PL/pgSQL caches its RETURN QUERY and, after five calls in one session (a pooled
+--     PostgREST connection serves many), switches to a GENERIC plan built without the parameter values; for this query (branches,
+--     dates, accounts, types and the with-open / ex-close switches all as parameters) that plan sorted every line of the company: the
+--     balance sheet took 2,727-2,788 ms (budget 3 s) after a trial balance and an income statement in the same session, and 542-581 ms
+--     with custom plans; the income statement 1,586 -> 687-792 ms. Planning the one statement per call costs about a millisecond.
 -- Redefined (same signatures, volatility, security definer, search_path and grants; the one change marked "T13: CHANGED (perf)"):
 --   private.report_scope_restricted(uuid, uuid[], date, date, uuid[], text[], boolean)        latest earlier body: 20261218000005_acc_cost_confidentiality.sql
 --   private.report_ledger(uuid, uuid[], date, date, boolean, uuid[], text[], boolean, boolean)  latest earlier body: 20261218000005_acc_cost_confidentiality.sql
@@ -141,6 +147,9 @@ begin
                                            and e.source_type = 'year_close'))
    group by l.account_id, 2;
 end $$;
+
+-- H: custom plans for the ledger query (create or replace above set the function's options to its own SET clause)
+alter function private.report_ledger(uuid, uuid[], date, date, boolean, uuid[], text[], boolean, boolean) set plan_cache_mode = force_custom_plan;
 
 -- ================================================================ public.report_interbranch (D; latest earlier body: 20261218000005_acc_cost_confidentiality.sql)
 create or replace function public.report_interbranch(p_company_id uuid, p_filters jsonb default '{}'::jsonb)

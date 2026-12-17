@@ -9,6 +9,8 @@
 --   pf_04 the sale moves of a set of invoices (report_item_profitability, report_owner_dashboard) come from the source index alone
 --   pf_05 the cost-confidentiality probe of report_general_ledger / private.report_ledger / report_interbranch reads the journal lines of
 --         the caller's company only (it read every company's lines whole in a hashed subplan); a restricted member's ledger is unchanged
+--   pf_07 (fix round 1) private.report_ledger plans each call with its values (plan_cache_mode = force_custom_plan), and a sixth call in a
+--         session (past PL/pgSQL's switch to a generic plan) returns what the first did
 --   pf_06 TRD 07 §2.2 and §3.2 cover the T005 tables: RLS enabled and forced, a company_id-led index, every foreign key indexed
 -- Helpers: tests.create_company_fixture / give_chart (_helpers.sql), tests.cc_* (accounting/cost_confidentiality.test.sql).
 
@@ -144,4 +146,22 @@ begin
                                          and (string_to_array(i.indkey::text, ' ')::int2[])[1:cardinality(con.conkey)] = con.conkey)),
                    null, t || ': every foreign key has an index led by its columns (invariant 03)');
   end loop;
+end $$;
+
+-- ------------------------------------------------------------------ 07 the ledger keeps custom plans
+create or replace function tests.test_pf_07_report_ledger_custom_plans()
+returns setof text language plpgsql as $$
+declare f jsonb := tests.cc_new(); c uuid := (f ->> 'c')::uuid; v_first numeric; v numeric;
+begin
+  return next ok((select 'plan_cache_mode=force_custom_plan' = any (p.proconfig) and 'search_path=""' = any (p.proconfig)
+                    from pg_proc p where p.oid = 'private.report_ledger(uuid,uuid[],date,date,boolean,uuid[],text[],boolean,boolean)'::regprocedure),
+    'private.report_ledger: plan_cache_mode = force_custom_plan, search_path kept');
+  perform tests.set_claims(tests.cc_u(f, 'owner'));
+  for i in 1 .. 7 loop
+    select sum(x.mov_dr) into v from private.report_ledger(c, array[(f ->> 'b')::uuid], tests.cc_year('jan1'), tests.cc_year('dec31'), false,
+                                                             array[(f ->> 'cash')::uuid], null, false, false) x;
+    v_first := coalesce(v_first, v);
+  end loop;
+  perform tests.as_postgres();
+  return next is(v, v_first, 'the seventh call in the session returns what the first did');
 end $$;
