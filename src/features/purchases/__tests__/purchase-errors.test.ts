@@ -31,3 +31,21 @@ describe("purchaseErrorsOf", () => {
     expect(recordFix({ ok: false, code: "INSUFFICIENT_BATCH_QTY", detail: { item_id: "i1" } }, {})).toEqual({ id: "item", recordId: "i1" });
   });
 });
+
+// final fix wave: the purchase price's sentences live under `price`, never under a cost field name, because the "purchases" namespace is
+// in every page's client payload (src/components/IntlProviders.tsx) and e2e/vouchers-db.spec.ts refuses cost field names in a storekeeper's page.
+describe("purchase price sentences (no cost field name in the client messages)", () => {
+  it("unit_cost errors read the `price` sentences", () => {
+    const r = purchaseErrorsOf(tp, te, vf([{ line: 1, field: "unit_cost", code: "required" }, { line: 2, field: "unit_cost", code: "invalid" }]));
+    expect(r.lines[1]).toBe(ar.purchases.errors.price.required);
+    expect(r.lines[2]).toBe(ar.purchases.errors.price.invalid);
+  });
+  it("the client-shipped messages carry no cost field name (the e2e COST_LEAK words)", async () => {
+    const en = (await import("@/i18n/en.json")).default as Record<string, unknown>;
+    const leak = /cost_amount|avg_cost|last_cost|stock_value|cost_base|unit_cost|avgCost|lastCost|unitCost|تكلفة الوحدة|متوسط التكلفة/;
+    for (const all of [ar as Record<string, unknown>, en]) {
+      const client = Object.fromEntries(Object.entries(all).filter(([k]) => k !== "inventoryCost" && k !== "inventoryReports"));
+      expect(JSON.stringify(client)).not.toMatch(leak);
+    }
+  });
+});

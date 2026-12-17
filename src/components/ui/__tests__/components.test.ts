@@ -264,3 +264,11 @@ describe("existing components keep their markup", () => {
     expect(html(x)).toBe('<div class="mz-banner mz-banner--error" role="alert"><span>x</span></div>');
   });
 });
+
+describe("Button as a link (final fix wave)", () => {
+  it("keeps its data-testid (e2e/hr.spec.ts clicks «employee-add», a link-button)", () => {
+    const out = html(createElement(Button, { href: "/c1/hr/employees/new", "data-testid": "employee-add", children: "أضف موظفاً" } as Parameters<typeof Button>[0]));
+    expect(out).toContain('data-testid="employee-add"');
+    expect(out).toContain('href="/c1/hr/employees/new"');
+  });
+});

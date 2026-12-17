@@ -6043,7 +6043,7 @@
       "discount": {
         "invalid": "The discount is a percent from 0 to below 100."
       },
-      "unit_cost": {
+      "price": {
         "required": "Write the purchase price.",
         "invalid": "Not a valid purchase price."
       },

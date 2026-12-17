@@ -16,7 +16,8 @@ const VARIANT: Record<Variant, string> = {
 
 /** `icon`: a line icon before the label (decorative: the label names the action). */
 type Common = { variant?: Variant; block?: boolean; icon?: IconName; children: ReactNode };
-type AsLink = Common & { href: string };
+/** `data-testid` reaches the link too (final fix wave: the link branch dropped it, so e2e/hr.spec.ts never found «employee-add»). */
+type AsLink = Common & { href: string; "data-testid"?: string };
 type AsButton = Common & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & {
   href?: undefined;
   /** Request in flight: the button is disabled (no double submit), marked busy, shows a spinner and `pendingLabel` when given. */
@@ -34,7 +35,7 @@ export function Button(props: AsLink | AsButton) {
   const iconOf = (name: IconName | undefined) => (name ? <Icon name={name} size="sm" /> : null);
   if (props.href !== undefined) {
     return (
-      <Link href={props.href} className={cls(props.variant, props.block)}>
+      <Link href={props.href} className={cls(props.variant, props.block)} data-testid={props["data-testid"]}>
         <LinkPending idle={iconOf(props.icon)} />
         {props.children}
       </Link>

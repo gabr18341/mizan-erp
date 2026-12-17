@@ -96,8 +96,8 @@ test.describe("purchases on a phone", () => {
     // from the dashboard to the supplier's statement (the owner's navigation rule)
     await page.goto(`/${w.companyId}`);
     await page.getByRole("button", { name: /القائمة/ }).first().click().catch(() => undefined);
-    await page.getByRole("link", { name: "المشتريات", exact: true }).first().click();
-    await page.getByRole("link", { name: "الموردون" }).first().click();
+    await page.getByRole("link", { name: "المشتريات", exact: true }).filter({ visible: true }).first().click();
+    await page.getByRole("link", { name: "الموردون" }).filter({ visible: true }).first().click();
     await page.getByRole("link", { name: "مطاحن سيقا" }).click();
     await page.getByRole("link", { name: "كشف الحساب" }).click();
     await expect(page.getByTestId("statement-closing")).toContainText("360,000");

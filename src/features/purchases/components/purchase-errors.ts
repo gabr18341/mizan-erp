@@ -84,7 +84,10 @@ export function purchaseErrorsOf(tp: ErrorsTranslator, te: ErrorsTranslator, res
   for (const e of errors) {
     // a sentence of the purchases namespace (`purchases.errors.<field>.<code>`) wins; else the shared field sentence
     const values = purchaseValues(e, opts.currency);
-    const text = tp.has(`${e.field}.${e.code}`) ? tp(`${e.field}.${e.code}`, values) : fieldMessage(te, e.field, e.code, values);
+    // the field unit_cost reads its sentence under `price` (final fix wave): a cost field name in every page's client messages tripped the
+    // cost-leak guard of e2e/vouchers-db.spec.ts, the same mapping voucher-model.ts uses for stock vouchers (unit_cost -> cost)
+    const key = `${e.field === "unit_cost" ? "price" : e.field}.${e.code}`;
+    const text = tp.has(key) ? tp(key, values) : fieldMessage(te, e.field, e.code, values);
     if (e.field === "payments" && typeof e.line === "number") add(out.payments, e.line, text);
     else if (typeof e.line === "number") add(out.lines, e.line, text);
     else if (opts.shown?.includes(e.field)) add(out.fields, e.field, text);

@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
+import { pickOption, selectField } from "./search-select";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 
 // HR (T005 Task 12) against a real database (CI: local stack, E2E_REQUIRE_SUPABASE=1; elsewhere it names why it skips). The user's chain
@@ -81,8 +82,8 @@ async function openMenu(page: Page) {
 /** The side menu's HR area, then a card of its hub. */
 async function openHr(page: Page, card: string) {
   await openMenu(page);
-  await page.getByRole("navigation").getByRole("link", { name: "الموارد البشرية", exact: true }).first().click();
-  await page.getByRole("link", { name: card }).first().click();
+  await page.getByRole("navigation").getByRole("link", { name: "الموارد البشرية", exact: true }).filter({ visible: true }).first().click();
+  await page.getByRole("link", { name: card }).filter({ visible: true }).first().click();
 }
 
 async function choose(page: Page, label: string, option: RegExp) {
@@ -143,7 +144,7 @@ test.describe("HR", () => {
 
     // 3. he has no «الرواتب» in the menu, and the address typed by hand says who can (carry 3)
     await openMenu(m);
-    await m.getByRole("navigation").getByRole("link", { name: "الموارد البشرية", exact: true }).first().click();
+    await m.getByRole("navigation").getByRole("link", { name: "الموارد البشرية", exact: true }).filter({ visible: true }).first().click();
     await expect(m.getByRole("link", { name: "الرواتب" })).toHaveCount(0);
     await expect(m.getByRole("link", { name: "الموظفون" })).toHaveCount(0);
     await m.goto(`/${w.companyId}/hr/payroll`);
@@ -164,7 +165,7 @@ test.describe("HR", () => {
 
     // 5. the month's run: create, a bonus with its reason, approve, pay everyone
     await openHr(page, "الرواتب");
-    await page.getByLabel("الشهر").selectOption(w.month);
+    await page.getByLabel("الشهر", { exact: true }).selectOption(w.month);
     await page.getByTestId("run-create").click();
     await expect(page.getByRole("table", { name: "سطور المسير" })).toBeVisible({ timeout: 20_000 });
     const line = page.getByRole("row").filter({ hasText: "أحمد الطيب" });
@@ -227,8 +228,9 @@ test.describe("HR", () => {
 
     // H20: the company has an employee; «أجور العمال» (5214) says to use the payroll
     must(await w.owner.rpc("employee_upsert", { p_company_id: w.companyId, p_employee: { full_name: "عامل", branch_id: w.branchId, hired_on: "2025-01-01" } }), "employee");
-    await page.getByRole("link", { name: "دفعت مصروف" }).first().click();
-    await page.getByLabel("نوع المصروف").selectOption({ label: "أجور العمال" });
+    await page.getByRole("link", { name: "دفعت مصروف" }).filter({ visible: true }).first().click();
+    // the expense type is the searchable combobox (as in accounting.spec.ts), not a <select>
+    await pickOption(selectField(page, "نوع المصروف"), "أجور العمال");
     await expect(page.getByTestId("expense-payroll-hint")).toContainText("لا تُسجّل الراتب مرتين");
     await expect(page.getByRole("link", { name: "افتح الرواتب" })).toBeVisible();
   });
@@ -250,7 +252,7 @@ test.describe("HR", () => {
     await expect(page.getByRole("row").filter({ hasText: "الجديد" })).toBeVisible({ timeout: 20_000 });
     // the same month again: the existing run is offered
     await openHr(page, "الرواتب");
-    await page.getByLabel("الشهر").selectOption(w.month);
+    await page.getByLabel("الشهر", { exact: true }).selectOption(w.month);
     await page.getByTestId("run-create").click();
     await expect(page.getByTestId("hr-error")).toContainText("يوجد مسير لهذا الشهر");
     await page.getByRole("link", { name: "افتح المسير الموجود" }).click();

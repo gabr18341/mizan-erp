@@ -81,8 +81,8 @@ async function postedInvoice(w: World, supplierId: string, lines: Record<string,
 
 /** The side menu's area, then a card of its hub (no typed address: the owner's navigation rule). */
 async function openSection(page: Page, card: string) {
-  await page.getByRole("navigation").getByRole("link", { name: "المشتريات", exact: true }).first().click();
-  await page.getByRole("link", { name: card }).first().click();
+  await page.getByRole("navigation").getByRole("link", { name: "المشتريات", exact: true }).filter({ visible: true }).first().click();
+  await page.getByRole("link", { name: card }).filter({ visible: true }).first().click();
 }
 
 async function chooseSupplier(page: Page, name: string) {
@@ -137,6 +137,8 @@ test.describe("purchases", () => {
     await dialog.getByLabel("الهاتف").fill("0912345678");
     await dialog.getByRole("button", { name: "أضف واختره" }).click();
     await expect(dialog).toHaveCount(0);
+    // «أضف واختره»: the new supplier is the purchase's supplier (final fix wave: said here, not only by a disabled «سجّل الشراء» later)
+    await expect(page.getByRole("combobox", { name: "المورد" })).toHaveValue("مورد النيل", { timeout: 20_000 });
     await addItem(page, w.item.code, w.item.name, "10", "3000");
     await page.getByRole("radio", { name: "آجل (على حساب المورد)" }).check();
     await expect(page.getByTestId("purchase-total")).toContainText("30,000");
@@ -213,7 +215,7 @@ test.describe("purchases", () => {
 
     await page.goto(`/${w.companyId}`);
     await openSection(page, "فواتير المشتريات");
-    await page.getByRole("link", { name: /^PUR-/ }).first().click();
+    await page.getByRole("link", { name: /^PUR-/ }).filter({ visible: true }).first().click();
     await expect(page).toHaveURL(new RegExp(`/purchases/invoices/${invoiceId}$`));
     await page.getByRole("link", { name: "أرجع بضاعة" }).click();
     await page.getByLabel(`كمية ${tracked.name} المرتجعة`).fill("10");
@@ -222,10 +224,10 @@ test.describe("purchases", () => {
     await expect(confirm).toContainText("لا يمكن التراجع عنه");
     await confirm.getByRole("button", { name: "نعم، سجّل" }).click();
     const error = page.getByTestId("purchase-error");
-    await expect(error).toContainText("بيع جزء منها", { timeout: 20_000 });
-    await expect(error).toContainText("6");
-    // the fix: the item's page (its batches and stock), and back
-    await expect(page.getByRole("link", { name: "افتح بيانات الصنف" })).toBeVisible();
+    // the whole sentence with both figures (final fix wave: "6" alone also matched other numbers on the page)
+    await expect(error).toHaveText(`تشغيلة ${tracked.name} فيها 6 فقط، والمطلوب إرجاعه 10: بيع جزء منها.`, { timeout: 20_000 });
+    // the fix: the item's card (its batches and stock), and back (the FixLink label is «افتح بطاقة الصنف», fixLinks.item.label)
+    await expect(page.getByRole("link", { name: "افتح بطاقة الصنف" })).toBeVisible();
     // what is left (6) can go back
     await page.getByLabel(`كمية ${tracked.name} المرتجعة`).fill("6");
     await page.getByRole("button", { name: "سجّل المرتجع" }).click();
@@ -276,12 +278,12 @@ test.describe("purchases", () => {
     must(await w.owner.rpc("role_override_set", { p_company_id: w.companyId, p_role: "branch_manager", p_permission: "inventory.cost.view", p_granted: false }), "override");
     const mgr = await memberOf(page, browser, w.companyId, "branch_manager");
     await expect(mgr.getByRole("link", { name: "اشتريت بضاعة" })).toHaveCount(0);
-    await mgr.getByRole("navigation").getByRole("link", { name: "المشتريات", exact: true }).first().click();
+    await mgr.getByRole("navigation").getByRole("link", { name: "المشتريات", exact: true }).filter({ visible: true }).first().click();
     await expect(mgr.getByRole("note", { name: "أرقام المشتريات محجوبة عنك" })).toContainText("إذن رؤية التكلفة");
     await expect(mgr.getByText("4,321")).toHaveCount(0);
     await expect(mgr.getByRole("link", { name: "فواتير المشتريات" })).toHaveCount(0);
     // the suppliers stay (no cost there): his card shows no balance and no opening
-    await mgr.getByRole("link", { name: "الموردون" }).first().click();
+    await mgr.getByRole("link", { name: "الموردون" }).filter({ visible: true }).first().click();
     await expect(mgr.getByRole("link", { name: "مورد سري" })).toBeVisible();
     await expect(mgr.getByRole("columnheader", { name: "علينا له" })).toHaveCount(0);
   });
@@ -301,10 +303,10 @@ test.describe("purchases", () => {
     await page.getByRole("link", { name: "حوّل النقص إلى أوامر شراء" }).click();
     await page.getByRole("button", { name: "أنشئ الأوامر" }).click();
     await expect(page.getByTestId("shortage-orders")).toBeVisible({ timeout: 20_000 });
-    await page.getByRole("link", { name: /^PO-/ }).first().click();
+    await page.getByRole("link", { name: /^PO-/ }).filter({ visible: true }).first().click();
     await expect(page.getByTestId(`poline-${short.code}`)).toContainText("18"); // min x 2 - balance = 20 - 2
     const [popup] = await Promise.all([context.waitForEvent("page"), page.getByRole("button", { name: "أرسل للمورد على واتساب" }).click()]);
-    await expect.poll(() => popup.url(), { timeout: 20_000 }).toMatch(/wa\.me\/249912000111/);
+    await expect.poll(() => popup.url(), { timeout: 20_000 }).toMatch(/(?:wa\.me\/|api\.whatsapp\.com\/send\/?\?phone=)249912000111\b/); // wa.me answers with a redirect to api.whatsapp.com (CI is online)
     const shareUrl = decodeURIComponent(popup.url()).match(/https?:\/\/[^\s]+\/share\/[A-Za-z0-9_-]+/)?.[0];
     expect(shareUrl).toBeTruthy();
     await popup.close();
@@ -318,8 +320,8 @@ test.describe("purchases", () => {
 
   test("the customers import: a file with a balance and a stopped branch is checked row by row, then applied once (carry 2)", async ({ page }) => {
     const w = await world(page);
-    await page.getByRole("navigation").getByRole("link", { name: "المبيعات", exact: true }).first().click();
-    await page.getByRole("link", { name: "العملاء" }).first().click();
+    await page.getByRole("navigation").getByRole("link", { name: "المبيعات", exact: true }).filter({ visible: true }).first().click();
+    await page.getByRole("link", { name: "العملاء", exact: true }).filter({ visible: true }).first().click();
     await page.getByRole("link", { name: "استورد من ملف" }).click();
     const csv = "الاسم,الهاتف,الرصيد الافتتاحي\r\nأحمد علي,0911111111,5000\r\nأحمد علي,0911111111,\r\n";
     await page.getByLabel("الملف").setInputFiles({ name: "customers.csv", mimeType: "text/csv", buffer: Buffer.from(csv, "utf8") });
