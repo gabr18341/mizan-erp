@@ -52,6 +52,11 @@ export const FIXES = {
   subscription: { to: "settings/subscription", can: "settings" },
   // a plan whose seats are fewer than the members and open invites: suspend a member first (T005 Task 10b fix round 1, I2)
   members: { to: "settings/members", can: "members" },
+  // T005 Task 11: a stopped supplier on an order or an invoice (activate him on his page and come back); the suppliers list (add one)
+  supplier: { to: "purchases/suppliers/{id}", can: "suppliersManage" },
+  suppliers: { to: "purchases/suppliers", can: "suppliersManage" },
+  // a goods return the credit notes already brought to zero (total/not_positive): what is left is written off, not returned (carry 5)
+  writeOffs: { to: "inventory/write-offs/new", can: "stockTransfer", back: false },
 } satisfies Record<string, Fix>;
 
 export type FixId = keyof typeof FIXES;
@@ -111,6 +116,9 @@ export const BY_FIELD: Record<string, FixId> = {
   // a request (or its approval) whose limits are under what the company uses: stop a branch or a member first (fix round 1, I2)
   "extra_branches/below_usage": "branches",
   "extra_users/below_usage": "members",
+  // T005 Task 11: a stopped supplier on a purchase order or invoice (the screen gives his id); no «خصم مكتسب» account 4214 (carry 6)
+  "supplier_id/inactive": "supplier",
+  "discount_earned/account_missing": "accounts",
 };
 
 /** error code → its fix. */

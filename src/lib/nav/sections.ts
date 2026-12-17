@@ -7,7 +7,7 @@ import type { ShellData, ShellPermissions } from "@/types/platform";
  * Labels are full message keys (the hub pages and the menu translate them the same way); `desc` is the hub card's line.
  */
 export type NavSection = { key: string; href: string; icon: IconName; label: string; desc: string; /** false: on the hub only, not in the side menu (it lives in another area of the menu) */ menu?: false };
-export type NavArea = { id: "home" | "expense" | "pos" | "sales" | "inventory" | "accounting" | "settings" | "posPin" | "approvalPin"; href: string; icon: IconName; label: string; sections: NavSection[] };
+export type NavArea = { id: "home" | "expense" | "pos" | "sales" | "purchases" | "inventory" | "accounting" | "settings" | "posPin" | "approvalPin"; href: string; icon: IconName; label: string; sections: NavSection[] };
 
 type StockArea = "transfers" | "writeOffs" | "counts" | "vouchers" | "opening";
 
@@ -74,6 +74,33 @@ export function salesSections(companyId: string, c: ShellPermissions): NavSectio
     // the POS shifts and their Z / X reports (nav N4b, item 8): pos_shifts is read with pos.use or pos.sync.resolve; in the menu for the
     // supervisors and for sellers who also post or read reports (a cashier's shell stays the till alone; the till links the page itself)
     ...s("posShifts", "pos-shifts", "clock", !!c.posSyncResolve || (!!c.posUse && (c.salesPost || c.reports))),
+  ];
+}
+
+/** Any purchases right (the suppliers list reads with one of them: suppliers_select, 20270120000002 A). */
+export function hasPurchases(c: ShellPermissions): boolean {
+  return !!(c.suppliersManage || c.purchaseInvoice || c.purchaseOrder || c.purchasePayment || c.purchaseReturn);
+}
+
+/**
+ * The purchases area (T005 Task 11). Every purchase document is cost (owner q8): its sections need inventory.cost.view too; a member
+ * with a purchases right but no cost view keeps the suppliers (no cost there) and the hub says who can do the rest.
+ */
+export function purchasesSections(companyId: string, c: ShellPermissions): NavSection[] {
+  const base = `/${companyId}/purchases`;
+  const s = (key: string, href: string, icon: IconName, allowed: boolean): NavSection[] =>
+    allowed ? [{ key, href: `${base}/${href}`, icon, label: `purchases.hub.${key}`, desc: `purchases.hub.${key}Desc` }] : [];
+  const cost = c.costView;
+  return [
+    // «اشتريت بضاعة»: the merchant's quick purchase saves AND posts (purchase_invoice_post)
+    ...s("quickBuy", "new", "cart", cost && !!c.purchaseInvoice),
+    ...s("invoices", "invoices", "receipt", cost && !!(c.purchaseInvoice || c.purchaseOrder)),
+    ...s("orders", "orders", "clipboard", cost && !!(c.purchaseOrder || c.purchaseInvoice)),
+    ...s("returns", "returns", "swap", cost && !!(c.purchaseReturn || c.purchaseInvoice || c.purchaseOrder)),
+    ...s("payables", "payables", "wallet", cost && !!(c.purchasePayment || c.suppliersManage)),
+    ...s("payments", "payments", "cash", cost && !!c.purchasePayment),
+    ...s("suppliers", "suppliers", "users", hasPurchases(c)),
+    ...s("reports", "reports", "chart", cost && hasPurchases(c)),
   ];
 }
 
@@ -166,6 +193,10 @@ export function navAreas(shell: Pick<ShellData, "company" | "can">): NavArea[] {
   // the area exists when it has a section to show; the Sales hub page uses the same rule (E5-M3)
   if (salesSections(id, c).length > 0) {
     areas.push({ id: "sales", href: `/${id}/sales`, icon: "receipt", label: "nav.sales", sections: salesSections(id, c) });
+  }
+  // Purchases (T005 Task 11): who buys, pays suppliers or keeps their accounts
+  if (purchasesSections(id, c).length > 0) {
+    areas.push({ id: "purchases", href: `/${id}/purchases`, icon: "cart", label: "nav.purchases", sections: purchasesSections(id, c) });
   }
   if (c.inventory) areas.push({ id: "inventory", href: `/${id}/inventory`, icon: "box", label: "nav.inventory", sections: inventorySections(id, c) });
   if (c.accounts || c.journal || c.reports || c.vouchers || c.periods) {

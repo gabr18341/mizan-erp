@@ -422,6 +422,12 @@ export const platformRepo = {
         customersView: has.has("sales.customers.view"),
         customersManage: has.has("sales.customers.manage"),
         salesCancel: has.has("sales.invoice.cancel"),
+        suppliersManage: has.has("purchases.suppliers.manage"),
+        purchaseInvoice: has.has("purchases.invoice.post"),
+        purchaseOrder: has.has("purchases.order.create"),
+        purchasePayment: has.has("purchases.payment.post"),
+        purchaseReturn: has.has("purchases.return.post"),
+        purchaseRate: has.has("purchases.rate.override"),
       },
       ...(perms.error ? { permissionsUnavailable: true as const } : {}),
     };

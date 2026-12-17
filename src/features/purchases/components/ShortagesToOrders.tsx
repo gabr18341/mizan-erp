@@ -1,0 +1,83 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
+import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { FixLink } from "@/components/ui/FixLink";
+import { Select } from "@/components/ui/inputs";
+import { Actions, Row, Stack } from "@/components/ui/layout";
+import { Link } from "@/components/ui/Link";
+import { Heading, Text } from "@/components/ui/text";
+import type { ItemRef, ShortageResult } from "@/types/purchases";
+import type { WarehouseRef } from "@/types/sales";
+import { itemFlagsAction, ordersFromShortagesAction } from "../actions";
+import { purchaseErrorsOf } from "./purchase-errors";
+
+/**
+ * «حوّل النقص إلى أوامر» (PRD 05 §3, P26): for one warehouse, every item below its minimum goes on a draft order to its last supplier, one
+ * order per supplier (purchase_order_from_shortages). What is not ordered is said by name: items with no earlier supplier (order them by
+ * hand) and items already on an open order (a second press orders nothing twice, carry 3).
+ */
+export function ShortagesToOrders({ companyId, warehouses, initialWarehouse }: { companyId: string; warehouses: WarehouseRef[]; initialWarehouse?: string }) {
+  const t = useTranslations("purchases.shortages");
+  const tp = useTranslations("purchases.errors");
+  const te = useTranslations("errors");
+  const router = useRouter();
+  const busy = useRef(false);
+  const [warehouseId, setWarehouseId] = useState(warehouses.some((w) => w.id === initialWarehouse) ? initialWarehouse! : warehouses[0]?.id ?? "");
+  const [pending, setPending] = useState(false);
+  const [result, setResult] = useState<(ShortageResult & { names: Map<string, ItemRef> }) | null>(null);
+  const [error, setError] = useState<{ text: string; refusal: Parameters<typeof FixLink>[0]["refusal"] } | null>(null);
+
+  async function run() {
+    if (busy.current || !warehouseId) return;
+    busy.current = true;
+    setPending(true);
+    setError(null);
+    setResult(null);
+    const res = await ordersFromShortagesAction({ companyId, warehouseId }).catch(() => undefined);
+    if (res?.ok) {
+      const r = res.data as unknown as ShortageResult;
+      const ids = [...r.unassigned, ...r.on_order];
+      const names = ids.length ? await itemFlagsAction({ companyId, itemIds: ids.slice(0, 200) }).catch(() => null) : null;
+      setResult({ ...r, names: new Map((names?.ok ? names.data : []).map((i) => [i.id, i])) });
+      router.refresh();
+    } else setError(res ? { text: purchaseErrorsOf(tp, te, res, {}).form ?? te("UNKNOWN"), refusal: res } : { text: te("network"), refusal: null });
+    busy.current = false;
+    setPending(false);
+  }
+  const name = (id: string) => result?.names.get(id)?.name ?? "";
+
+  return (
+    <Card>
+      <Stack>
+        <Heading>{t("title")}</Heading>
+        <Text variant="meta">{t("intro")}</Text>
+        <Row>
+          <Select label={t("warehouse")} value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} options={warehouses.map((w) => ({ value: w.id, label: w.name }))} />
+        </Row>
+        <Actions><Button variant="primary" icon="clipboard" pending={pending} pendingLabel={t("working")} disabled={!warehouseId} onClick={() => void run()}>{t("run")}</Button></Actions>
+        {error ? <Alert tone="error" action={<FixLink refusal={error.refusal} />}>{error.text}</Alert> : null}
+        {result ? (
+          <Stack>
+            {result.orders.length > 0 ? (
+              <Alert tone="success">
+                <span data-testid="shortage-orders">{t("made", { count: result.orders.length })}</span>{" "}
+                {result.orders.map((o) => <Link key={o.id} href={`/${companyId}/purchases/orders/${o.id}`}><bdi dir="ltr">{o.number}</bdi></Link>)}
+              </Alert>
+            ) : <Alert tone="info">{t("none")}</Alert>}
+            {result.unassigned.length > 0 ? (
+              <Alert tone="warning" action={<Button variant="ghost" href={`/${companyId}/purchases/orders/new`}>{t("orderByHand")}</Button>}>
+                {t("unassigned", { count: result.unassigned.length, items: result.unassigned.map(name).filter(Boolean).join("، ") })}
+              </Alert>
+            ) : null}
+            {result.on_order.length > 0 ? <Alert tone="info">{t("onOrder", { count: result.on_order.length, items: result.on_order.map(name).filter(Boolean).join("، ") })}</Alert> : null}
+          </Stack>
+        ) : null}
+      </Stack>
+    </Card>
+  );
+}

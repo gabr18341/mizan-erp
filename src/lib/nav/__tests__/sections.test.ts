@@ -215,3 +215,21 @@ describe("the audit log (nav N4b item 10)", () => {
     expect(settings({ posUse: true })).toBeUndefined();
   });
 });
+
+describe("the purchases area (T005 Task 11)", () => {
+  it("is offered to a member with a purchases right, its documents only with the cost view (q8)", () => {
+    const owner = navAreas(shell({ costView: true, purchaseInvoice: true, purchaseOrder: true, purchasePayment: true, purchaseReturn: true, suppliersManage: true }));
+    expect(owner.map((a) => a.id)).toContain("purchases");
+    expect(owner.find((a) => a.id === "purchases")!.sections.map((s) => s.key)).toEqual(["quickBuy", "invoices", "orders", "returns", "payables", "payments", "suppliers", "reports"]);
+    // a branch manager whose cost view was withdrawn keeps the suppliers only (no cost there); the hub says who can do the rest
+    const noCost = navAreas(shell({ purchaseInvoice: true, purchaseOrder: true, suppliersManage: true }));
+    expect(noCost.find((a) => a.id === "purchases")!.sections.map((s) => s.key)).toEqual(["suppliers"]);
+    // a cashier has no purchases area
+    expect(navAreas(shell({ posUse: true })).map((a) => a.id)).not.toContain("purchases");
+  });
+  it("sits between sales and inventory and marks «اشتريت بضاعة» on its page", () => {
+    const areas = navAreas(shell({ salesCreate: true, salesPost: true, inventory: true, costView: true, purchaseInvoice: true }));
+    expect(areas.map((a) => a.id)).toEqual(["home", "sales", "purchases", "inventory"]);
+    expect(activeNav(areas, "/c/purchases/new")).toEqual({ area: "purchases", section: "quickBuy" });
+  });
+});

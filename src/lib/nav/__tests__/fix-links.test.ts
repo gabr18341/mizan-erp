@@ -52,6 +52,8 @@ const LIST_C: [row: string, field: string | null, code: string, fix: FixId][] = 
   ["T005 10b the company is read-only", null, "SUBSCRIPTION_READ_ONLY", "subscription"],
   ["T005 10b fix 1 more active branches than the request grants", "extra_branches", "below_usage", "branches"],
   ["T005 10b fix 1 more seats than the request grants", "extra_users", "below_usage", "members"],
+  ["T005 11 a stopped supplier on a purchase order or invoice", "supplier_id", "inactive", "supplier"],
+  ["T005 11 no earned-discount account (4214) for a supplier payment", "discount_earned", "account_missing", "accounts"],
 ];
 
 describe("the server refusals of list C map to the page that fixes them", () => {
@@ -157,6 +159,7 @@ describe("the link: the page under the company, with the way back", () => {
     mappings: ["accounting/mappings/page.tsx"], branches: ["settings/branches/page.tsx"], customers: ["sales/customers/page.tsx"],
     customer: ["sales/customers/[id]/page.tsx"], item: ["inventory/items/[id]/page.tsx"],
     subscription: ["settings/subscription/page.tsx"], members: ["settings/members/page.tsx"],
+    supplier: ["purchases/suppliers/[id]/page.tsx"], suppliers: ["purchases/suppliers/page.tsx"],
   };
   for (const id of Object.keys(FIXES) as FixId[]) {
     const f = FIXES[id] as { to: string | null; back?: false };

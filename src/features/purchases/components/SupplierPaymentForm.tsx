@@ -1,0 +1,221 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
+import type { FormEvent } from "react";
+import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { DataTable } from "@/components/ui/DataTable";
+import { FileInput } from "@/components/ui/FileInput";
+import { FixLink } from "@/components/ui/FixLink";
+import { Form } from "@/components/ui/Form";
+import { CellCheckbox, CellInput, RadioGroup, Select, TextInput } from "@/components/ui/inputs";
+import { Actions, Stack } from "@/components/ui/layout";
+import { LeaveGuard } from "@/components/ui/LeaveGuard";
+import { SearchSelect } from "@/components/ui/SearchSelect";
+import { Heading, Text } from "@/components/ui/text";
+import { uploadPaymentAttachmentAction } from "@/features/sales/actions";
+import { ATTACHMENT_TYPES, attachmentProblem } from "@/features/sales/attachment";
+import { isStaleActionError } from "@/lib/actions/stale-action";
+import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
+import type { Currency } from "@/types/purchases";
+import type { CashBoxRef } from "@/types/sales";
+import { postSupplierPaymentAction, supplierDebtsAction } from "../actions";
+import { apItemCap, apItemKey, autoAllocations, centsText, checkPlan, oldestFirst } from "../purchase-model";
+import type { Allocation, ApItem } from "../purchase-model";
+import { NO_PURCHASE_ERRORS, purchaseErrorsOf } from "./purchase-errors";
+import type { PurchaseErrors } from "./purchase-errors";
+import { day, money } from "./format";
+
+type Mode = "auto" | "pick" | "account";
+type Upload = { state: "none" } | { state: "uploading" } | { state: "ready"; path: string; name: string } | { state: "error"; message: string };
+
+/**
+ * «سدّد المورد» (PRD 05 §5, T005 Task 6 C/D). The supplier's open debts (invoices and opening balances: report_ar_aging's mirror) are
+ * listed with their due date; the payment goes to the oldest first (the server's plan), or to the debts ticked (each amount editable), or
+ * on account (an advance). An earned discount is allocated with the money and must be covered by the named debts (exceeds_allocated):
+ * with a discount the plan is always sent by name, so a discount on an opening balance names the opening (carry 6). The Bankak receipt
+ * image is attached. A USD supplier paid from a pound box settles his USD invoices in full only (the server's rule; the screen says so).
+ */
+export function SupplierPaymentForm({ companyId, suppliers, boxes, initialSupplier, initialItems, back }: {
+  companyId: string; suppliers: { id: string; label: string; currency: Currency }[]; boxes: CashBoxRef[]; initialSupplier?: string;
+  initialItems?: ApItem[] | null; back?: string | null;
+}) {
+  const t = useTranslations("purchases.pay");
+  const tp = useTranslations("purchases.errors");
+  const te = useTranslations("errors");
+  const ui = useUiMessages();
+  const router = useRouter();
+  const ids = useRequestId();
+  const busy = useRef(false);
+  const first = suppliers.some((s) => s.id === initialSupplier) ? initialSupplier! : suppliers[0]?.id ?? "";
+  const [supplierId, setSupplierId] = useState(first);
+  const cur = suppliers.find((s) => s.id === supplierId)?.currency ?? "SDG";
+  const usable = boxes.filter((b) => b.currency === cur || b.currency === "SDG");
+  const [boxId, setBoxId] = useState(usable.find((b) => b.currency === cur)?.id ?? usable[0]?.id ?? "");
+  const box = usable.find((b) => b.id === boxId) ?? null;
+  const invoicesOnly = cur === "USD" && box?.currency === "SDG";
+  const [items, setItems] = useState<{ supplier: string; list: ApItem[] | null | "loading" }>({ supplier: first, list: initialItems === undefined ? null : initialItems });
+  const [mode, setMode] = useState<Mode>("auto");
+  const [amount, setAmount] = useState("");
+  const [discount, setDiscount] = useState("");
+  const [reference, setReference] = useState("");
+  const [picked, setPicked] = useState<{ key: string; amount: string }[]>([]);
+  const [upload, setUpload] = useState<Upload>({ state: "none" });
+  const [errors, setErrors] = useState<PurchaseErrors>(NO_PURCHASE_ERRORS);
+  const [expected, setExpected] = useState<string | null>(null);
+  const [done, setDone] = useState<{ id: string; number: string } | null>(null);
+  const [pending, setPending] = useState(false);
+
+  const debts = items.supplier === supplierId && Array.isArray(items.list) ? oldestFirst(items.list) : [];
+  const picking = mode === "pick" && !invoicesOnly;
+  const plan = checkPlan(debts, picking ? picked : [], amount, discount);
+  const withDiscount = !invoicesOnly && discount.trim() !== "" && Number(discount) > 0;
+
+  async function load(id: string) {
+    const res = await supplierDebtsAction({ companyId, supplierId: id }).catch(() => null);
+    setItems((x) => (x.supplier === id ? { supplier: id, list: res?.ok ? res.data.items : null } : x));
+  }
+  function edited() { setErrors(NO_PURCHASE_ERRORS); setExpected(null); }
+  function chooseSupplier(id: string) {
+    edited();
+    setPicked([]);
+    setSupplierId(id);
+    setItems({ supplier: id, list: "loading" });
+    void load(id);
+    const c = suppliers.find((s) => s.id === id)?.currency ?? "SDG";
+    const next = boxes.filter((b) => b.currency === c || b.currency === "SDG");
+    if (!next.some((b) => b.id === boxId)) setBoxId(next.find((b) => b.currency === c)?.id ?? next[0]?.id ?? "");
+  }
+  async function attach(file: File) {
+    const problem = attachmentProblem(file);
+    if (problem) return setUpload({ state: "error", message: problem === "size" ? t("imageTooBig") : t("imageType") });
+    setUpload({ state: "uploading" });
+    const fd = new FormData();
+    fd.set("companyId", companyId);
+    fd.set("file", file);
+    const res = await uploadPaymentAttachmentAction(fd).catch(() => null);
+    setUpload(res?.ok ? { state: "ready", path: res.data.path, name: file.name } : { state: "error", message: t("imageFailed") });
+  }
+
+  /** absent = the server's oldest-first plan; [] = on account; else named. A discount always names its debts (carry 6). */
+  function allocations(): Allocation[] | undefined | "bad" {
+    if (invoicesOnly) return undefined;
+    if (mode === "account") return withDiscount ? "bad" : [];
+    if (picking) {
+      const byKey = new Map(debts.map((d) => [apItemKey(d), d]));
+      return picked.map((p) => {
+        const d = byKey.get(p.key)!;
+        return { documentType: d.kind === "invoice" ? "purchase_invoice" : "supplier_credit", documentId: (d.kind === "invoice" ? d.invoice_id : d.credit_id) ?? "", amount: p.amount.trim() };
+      });
+    }
+    if (withDiscount) return autoAllocations(debts, amount, discount)?.allocations ?? "bad";
+    return undefined;
+  }
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (busy.current) return;
+    edited();
+    if (!(Number(amount) > 0)) return setErrors({ ...NO_PURCHASE_ERRORS, fields: { amount: t("amountRequired") } });
+    if (picking && (picked.length === 0 || Object.keys(plan.problems).length > 0 || plan.rest === null)) return setErrors({ ...NO_PURCHASE_ERRORS, form: t("fixSplit") });
+    if (withDiscount && (picking ? plan.discountUncovered : false)) return setErrors({ ...NO_PURCHASE_ERRORS, form: t("discountUncovered") });
+    const allocs = allocations();
+    if (allocs === "bad") return setErrors({ ...NO_PURCHASE_ERRORS, form: t("discountOnAccount") });
+    if (upload.state === "uploading") return;
+    const body = {
+      supplierId, cashAccountId: boxId, amount: amount.trim(), ...(reference.trim() ? { reference: reference.trim() } : {}),
+      ...(withDiscount ? { discountEarned: discount.trim() } : {}), ...(upload.state === "ready" ? { attachmentPath: upload.path } : {}),
+      ...(allocs !== undefined ? { allocations: allocs } : {}),
+    };
+    busy.current = true;
+    setPending(true);
+    let stale = false;
+    const res = await postSupplierPaymentAction({ companyId, ...body, requestId: ids.forAttempt(JSON.stringify(body)) }).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
+    busy.current = false;
+    setPending(false);
+    if (res?.ok) {
+      ids.reset();
+      const d = res.data as { id?: string; number?: string } | null;
+      setDone({ id: String(d?.id ?? ""), number: String(d?.number ?? "") });
+      setAmount(""); setDiscount(""); setReference(""); setPicked([]); setUpload({ state: "none" });
+      void load(supplierId);
+      router.refresh();
+      return;
+    }
+    if (isRequestConflict(res)) ids.reset();
+    const exp = (res?.ok === false ? ((res.detail as { errors?: { field?: string; code?: string; expected?: unknown }[] } | undefined)?.errors ?? []) : [])
+      .find((x) => x.field === "amount" && x.code === "not_fully_allocated");
+    setExpected(exp && (typeof exp.expected === "number" || typeof exp.expected === "string") ? String(exp.expected) : null);
+    setErrors(res ? purchaseErrorsOf(tp, te, res, { currency: box?.currency ?? cur, shown: ["amount", "cash_account_id", "supplier_id", "discount_earned"] })
+      : { ...NO_PURCHASE_ERRORS, form: te(stale ? "staleVersion" : "network") });
+  }
+
+  if (suppliers.length === 0) return <Alert tone="info" action={<FixLink fix={{ id: "suppliers" }} />}>{t("noSuppliers")}</Alert>;
+  const debtName = (d: ApItem) => (d.kind === "invoice" ? t("debt.invoice", { number: d.number ?? "—", ref: d.supplier_invoice_no ?? "" }) : d.reference ? t("debt.openingRef", { reference: d.reference }) : t("debt.opening"));
+
+  return (
+    <Card>
+      <Form onSubmit={submit}>
+        <LeaveGuard when={(amount.trim() !== "" || picked.length > 0) && !pending} messages={ui.leave} />
+        {done ? (
+          <Alert tone="success" action={<>
+            {done.id ? <Button variant="ghost" href={`/${companyId}/purchases/payments/${done.id}`}>{t("open")}</Button> : null}
+            {back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : null}
+          </>}><span data-testid="payment-done">{t("done", { number: done.number })}</span></Alert>
+        ) : null}
+        {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}><span data-testid="purchase-error">{errors.form}</span></Alert> : null}
+        <SearchSelect label={t("supplier")} options={suppliers.map((s) => ({ value: s.id, label: s.label }))} messages={ui.select} value={supplierId}
+          onChange={chooseSupplier} error={errors.fields.supplier_id} />
+        <Select label={t("box")} value={boxId} onChange={(e) => { edited(); setBoxId(e.target.value); }} error={errors.fields.cash_account_id}
+          options={usable.map((b) => ({ value: b.id, label: `${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}` }))} />
+        {usable.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "cash" }} />}>{t("noBox")}</Alert> : null}
+        <TextInput label={t("amount", { currency: box?.currency ?? cur })} inputMode="decimal" dir="ltr" autoComplete="off" value={amount}
+          onChange={(e) => { edited(); setAmount(e.target.value); }} error={errors.fields.amount} />
+        {expected ? <Button type="button" onClick={() => { setAmount(expected); edited(); }}>{t("useExpected", { amount: expected })}</Button> : null}
+        {invoicesOnly ? <Alert tone="info">{t("invoicesOnly")}</Alert> : (
+          <>
+            <TextInput label={t("discount", { currency: cur })} hint={t("discountHint")} inputMode="decimal" dir="ltr" autoComplete="off" value={discount}
+              onChange={(e) => { edited(); setDiscount(e.target.value); }} error={errors.fields.discount_earned} />
+            <RadioGroup legend={t("modeLabel")} name="pay-mode" value={mode} onChange={(v) => { edited(); setMode(v as Mode); }}
+              options={[{ value: "auto", label: t("modeAuto") }, { value: "pick", label: t("modePick") }, { value: "account", label: t("modeAccount") }]} />
+          </>
+        )}
+        <Stack>
+          <Heading>{t("debts")}</Heading>
+          {items.list === "loading" ? <Text variant="meta">{t("loading")}</Text>
+            : items.list === null ? <Text variant="meta">{t("unknown")}</Text>
+            : debts.length === 0 ? <Text variant="meta">{t("none")}</Text> : (
+              <DataTable label={t("debts")} rows={debts} rowKey={apItemKey} editable={picking} gridFrom="md" rowAttrs={(d) => ({ "data-testid": `debt-${d.number ?? d.credit_id}` })}
+                rowError={(d) => (picking ? (plan.problems[apItemKey(d)] === "exceeds" ? t("exceeds", { open: money(centsText(apItemCap(d)), d.currency) }) : plan.problems[apItemKey(d)] ? t("invalid") : undefined) : undefined)}
+                errorSummary={ui.tableErrors} columns={[
+                  { key: "pick", header: t("pick"), kind: "actions", hidden: !picking, cell: (d) => <CellCheckbox label={t("pickDebt", { debt: debtName(d) })}
+                    checked={picked.some((p) => p.key === apItemKey(d))} onChange={(on) => { edited(); setPicked((ps) => (on ? [...ps, { key: apItemKey(d), amount: centsText(apItemCap(d)) }] : ps.filter((p) => p.key !== apItemKey(d)))); }} /> },
+                  { key: "debt", header: t("debtColumn"), kind: "name", cell: (d) => debtName(d) },
+                  { key: "date", header: t("date"), cell: (d) => <bdi dir="ltr">{day(d.doc_date)}</bdi> },
+                  { key: "due", header: t("due"), cell: (d) => (d.due_date ? <bdi dir="ltr">{day(d.due_date)}</bdi> : t("noDue")) },
+                  { key: "owed", header: t("owed"), kind: "num", cell: (d) => <bdi dir="ltr">{money(String(d.owed), d.currency)}</bdi> },
+                  { key: "amount", header: t("payColumn"), kind: "num", size: "m", hidden: !picking, cell: (d) => {
+                    const p = picked.find((x) => x.key === apItemKey(d));
+                    return p ? <CellInput label={t("payDebt", { debt: debtName(d) })} value={p.amount} onChange={(e) => { edited(); setPicked((ps) => ps.map((x) => (x.key === p.key ? { ...x, amount: e.target.value } : x))); }} /> : "";
+                  } },
+                ]} />
+            )}
+          {picking ? <Text testId="pay-reconcile">{plan.rest === null ? t("overAssigned", { assigned: money(plan.assigned, cur) }) : t("reconcile", { assigned: money(plan.assigned, cur), rest: money(plan.rest, cur) })}</Text> : null}
+          {mode === "account" && !invoicesOnly ? <Text variant="meta">{t("advanceNote")}</Text> : null}
+          {mode === "auto" && !invoicesOnly ? <Text variant="meta">{t("autoNote")}</Text> : null}
+        </Stack>
+        <TextInput label={t("reference")} dir="ltr" autoComplete="off" maxLength={120} value={reference} onChange={(e) => setReference(e.target.value)} hint={t("referenceHint")} />
+        <FileInput messages={ui.file} label={t("image")} buttonLabel={t("imageButton")} accept={ATTACHMENT_TYPES.join(",")} loadingHint={t("imageLoading")} acceptHint={t("imageHint")}
+          statusTestId="payment-image" disabled={upload.state === "uploading"} onFile={(f) => void attach(f)}
+          statusText={upload.state === "ready" ? t("imageReady", { name: upload.name }) : upload.state === "uploading" ? t("imageUploading") : upload.state === "error" ? upload.message : ""} />
+        <Actions>
+          <Button variant="primary" type="submit" block pending={pending} pendingLabel={t("posting")} disabled={!supplierId || !boxId || upload.state === "uploading"}>{t("submit")}</Button>
+        </Actions>
+      </Form>
+    </Card>
+  );
+}

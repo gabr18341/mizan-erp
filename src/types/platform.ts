@@ -167,6 +167,16 @@ export type ShellPermissions = {
   customersManage?: boolean;
   /** sales.invoice.cancel: cancels an invoice, and the draft a refused sale left */
   salesCancel: boolean;
+  /**
+   * T005 Task 11 purchases: purchases.suppliers.manage, purchases.invoice.post, purchases.order.create, purchases.payment.post,
+   * purchases.return.post, purchases.rate.override. Every purchase figure is cost (owner q8): the screens also need costView.
+   */
+  suppliersManage?: boolean;
+  purchaseInvoice?: boolean;
+  purchaseOrder?: boolean;
+  purchasePayment?: boolean;
+  purchaseReturn?: boolean;
+  purchaseRate?: boolean;
 };
 
 /** One POS quick button of a branch (pos_quick_buttons; nav round N4 item 6), with what the editor shows of its item. */

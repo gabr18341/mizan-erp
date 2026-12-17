@@ -4,6 +4,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
 import { KpiCard, KpiGrid } from "@/components/ui/KpiCard";
+import { Link } from "@/components/ui/Link";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { EmptyState } from "@/components/ui/states";
 import { Actions, Stack } from "@/components/ui/layout";
@@ -16,12 +17,16 @@ import { day, money } from "./format";
  * the month's profit, cash, payables and expiry, quick actions, alerts, sales by branch and the latest operations. A block the RPC left
  * out (the member may not read it) is not shown at all.
  */
-export async function OwnerDashboard({ companyId, companyName, data, can }: {
+export async function OwnerDashboard({ companyId, companyName, data, can, purchases }: {
   companyId: string; companyName: string; data: Data | null;
+  /** T005 Task 11 (carry 7): a member who buys but does not sell gets no `recent` from the RPC; his latest purchase invoices instead */
+  purchases?: { id: string; number: string | null; supplierName: string; total: number; currency: "SDG" | "USD" }[];
   /** the quick actions this member can use (a «new sale» for a member who cannot post leads to «no permission», review m-7) */
   can?: { sell: boolean; collect: boolean; posReview?: boolean; /** nav round N2: the same flags as the side menu */ expense?: boolean; inventory?: boolean; pos?: boolean;
     /** round 1, minor 6: the KPI cards link only where the member may open the page (sales reports; inventory reports) */
-    salesReports?: boolean };
+    salesReports?: boolean;
+    /** T005 Task 11: «اشتريت بضاعة» (purchases.invoice.post with the cost view) and «علينا للموردين» (the payables page) */
+    buy?: boolean; payables?: boolean };
 }) {
   const t = await getTranslations("dashboard");
   const base = `/${companyId}`;
@@ -73,6 +78,7 @@ export async function OwnerDashboard({ companyId, companyName, data, can }: {
         <Heading>{t("quickTitle")}</Heading>
         <Actions>
           {can?.sell ?? true ? <Button variant="primary" icon="plus" href={`${base}/sales/new`}>{t("quickSale")}</Button> : null}
+          {can?.buy ? <Button icon="cart" href={`${base}/purchases/new`}>{t("quickBuy")}</Button> : null}
           {can?.collect ?? true ? <Button icon="cash" href={`${base}/sales/collect`}>{t("quickCollect")}</Button> : null}
           {/* the way into the till of this device (nav round N2) */}
           {can?.pos ? <Button icon="terminal" href={`${base}/pos`}>{t("quickPos")}</Button> : null}
@@ -88,7 +94,13 @@ export async function OwnerDashboard({ companyId, companyName, data, can }: {
             hint={data.profit_month ? t("profitDetail", { revenue: money(data.profit_month.revenue), expense: money(data.profit_month.expense) }) : undefined} />
         ) : null}
         {data.cash_balances !== undefined ? <KpiCard label={t("cash")} value={money(data.cash_balances.total)} icon="cash" testId="kpi-cash" /> : null}
-        {data.payables !== undefined ? <KpiCard label={t("payables")} value={money(data.payables)} icon="bank" testId="kpi-payables" /> : null}
+        {data.payables !== undefined ? <KpiCard label={t("payables")} value={money(data.payables)} icon="bank" testId="kpi-payables" href={can?.payables ? `${base}/purchases/payables` : undefined} /> : null}
+        {/* T005 Task 6 F / Task 11: what is due to suppliers within 7 days (overdue included), per currency, with the way to pay */}
+        {(data.payables_due_7d ?? []).map((p) => (
+          <KpiCard key={p.currency} label={t("payablesDue", { currency: p.currency })} value={money(p.amount, p.currency)} icon="clock" testId={`kpi-payables-due-${p.currency}`}
+            href={can?.payables ? `${base}/purchases/payables` : undefined} tone={p.overdue > 0 ? "warn" : undefined}
+            hint={t("payablesDueHint", { count: p.suppliers, overdue: money(p.overdue, p.currency) })} />
+        ))}
         <KpiCard label={t("expiring")} value={String(data.expiring_count)} icon="clock" href={can?.inventory ?? true ? `${base}/inventory/reports/expiry` : undefined}
           tone={data.expiring_count > 0 ? "warn" : undefined} hint={t("expiringHint", { count: data.expiring_count })} />
       </KpiGrid>
@@ -101,6 +113,19 @@ export async function OwnerDashboard({ companyId, companyName, data, can }: {
             { key: "today", header: t("today"), kind: "num", cell: (b) => <bdi dir="ltr">{money(b.today)}</bdi> },
             { key: "month", header: t("month"), kind: "num", cell: (b) => <bdi dir="ltr">{money(b.month)}</bdi> },
           ]} />
+        </Stack>
+      ) : null}
+
+      {data.recent === undefined && purchases ? (
+        <Stack>
+          <Heading>{t("recentPurchases")}</Heading>
+          {purchases.length === 0 ? <EmptyState>{t("recentEmpty")}</EmptyState> : (
+            <DataTable label={t("recentPurchases")} rows={purchases} rowKey={(r) => r.id} columns={[
+              { key: "number", header: t("recentNumber"), kind: "name", cell: (r) => <Link href={`${base}/purchases/invoices/${r.id}`}><bdi dir="ltr">{r.number ?? ""}</bdi></Link> },
+              { key: "party", header: t("recentParty"), cell: (r) => <bdi>{r.supplierName}</bdi> },
+              { key: "amount", header: t("recentAmount"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.total, r.currency)}</bdi> },
+            ]} />
+          )}
         </Stack>
       ) : null}
 

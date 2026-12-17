@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { OwnerDashboard } from "@/features/sales/components/OwnerDashboard";
 import { salesService } from "@/features/sales/service";
+import { purchasesService } from "@/features/purchases/service";
 import { currentBranchId } from "@/lib/branch/current-branch";
 import { getShell } from "./shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
@@ -19,9 +20,16 @@ async function Dashboard({ params, searchParams }: { params: Promise<{ companyId
   if (!data) return null; // the layout already shows the no-permission page
   // report_owner_dashboard decides what this member may see (a block he may not read is absent); the shell's branch narrows it (R42)
   const branch = currentBranchId(sp, data.branches);
-  const dash = await salesService.dashboard(companyId, branch ? [branch] : undefined);
-  return <OwnerDashboard companyId={companyId} companyName={data.company.name} data={dash}
+  const c = data.can;
+  // a member who reads purchase invoices but sells nothing: the RPC's `recent` is a sales block, so his latest purchases are read here (carry 7)
+  const readsPurchases = c.costView && (!!c.purchaseInvoice || !!c.purchaseOrder);
+  const [dash, purchases] = await Promise.all([
+    salesService.dashboard(companyId, branch ? [branch] : undefined),
+    readsPurchases && !(c.salesCreate || c.salesPost) ? purchasesService.invoices(companyId, { status: "posted", limit: 10 }) : Promise.resolve(undefined),
+  ]);
+  return <OwnerDashboard companyId={companyId} companyName={data.company.name} data={dash} purchases={purchases}
     can={{ sell: data.can.salesCreate && data.can.salesPost, collect: data.can.receiptPost, posReview: !!data.can.posSyncResolve,
       expense: data.can.expense, inventory: data.can.inventory, pos: !!data.can.posUse,
-      salesReports: data.can.salesPost || data.can.reports }} />;
+      salesReports: data.can.salesPost || data.can.reports,
+      buy: c.costView && !!c.purchaseInvoice, payables: c.costView && !!(c.purchasePayment || c.suppliersManage) }} />;
 }

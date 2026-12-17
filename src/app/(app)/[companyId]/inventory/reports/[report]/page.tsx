@@ -4,6 +4,8 @@ import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
+import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
 import { ReportLoadingView, ReportScreenView } from "@/features/inventory/components/reports/views-reports";
 import type { ReportRead } from "@/features/inventory/components/reports/views-reports";
 import { inventoryService, reportService, stockService } from "@/features/inventory/service";
@@ -38,8 +40,15 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   const res = bad ? null : await reportService.read(report, companyId, query, { branchId: ctx.branchId, costView: ctx.costView });
   const read: ReportRead | null = !res ? null : res.status === "error" ? { status: "error", message: errorMessage(te, res.result) ?? te("UNKNOWN") } : res;
   const next = res?.status === "ok" && "next" in res.view && res.view.truncated && res.view.next ? res.view.next : null;
+  // T005 Task 11 (P26): the items below their minimum become draft purchase orders, one per last supplier (the orders page does it)
+  const toOrders = report === "low-stock" && shell.can.costView && !!shell.can.purchaseOrder ? await getTranslations("purchases.shortages") : null;
   return (
     <WithReturn companyId={companyId} sp={sp}>
+    {toOrders ? (
+      <Alert tone="info" action={<Button icon="clipboard" href={`/${companyId}/purchases/orders${typeof sp.warehouse === "string" ? `?shortages=${encodeURIComponent(sp.warehouse)}` : ""}`}>{toOrders("toOrders")}</Button>}>
+        {toOrders("fromReport")}
+      </Alert>
+    ) : null}
     <ReportScreenView kind={report} ctx={ctx} query={query} errors={errors} raw={raw} read={read} warehouses={warehouses ?? []} categories={categories ?? []}
       nextHref={next ? `${path}?${searchOf(sp, { after: encodeAfter(next) })}` : null}
       firstHref={sp.after ? (searchOf(sp, {}, ["after"]) ? `${path}?${searchOf(sp, {}, ["after"])}` : path) : null}
