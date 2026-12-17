@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const ssr = vi.hoisted(() => ({ rotate: false, claims: null as unknown }));
+const ssr = vi.hoisted(() => ({ rotate: false, claims: null as unknown, nextLevel: "aal1" as string | null, aalCalls: 0 }));
 const NO_CACHE = {
   "Cache-Control": "private, no-cache, no-store, must-revalidate, max-age=0",
   Expires: "0",
@@ -20,17 +20,26 @@ vi.mock("@supabase/ssr", () => ({
         }
         return { data: ssr.claims, error: null };
       },
+      // T005 Task 13b: the account's factors, read from the session cookie
+      mfa: {
+        getAuthenticatorAssuranceLevel: async () => {
+          ssr.aalCalls += 1;
+          return { data: { currentLevel: "aal1", nextLevel: ssr.nextLevel, currentAuthenticationMethods: [] }, error: null };
+        },
+      },
     },
   }),
 }));
 
 import { proxy } from "../proxy";
 
-const req = (path: string) => new NextRequest(`http://localhost${path}`);
+const req = (path: string, method = "GET") => new NextRequest(`http://localhost${path}`, { method });
 
 beforeEach(() => {
   ssr.rotate = false;
   ssr.claims = null;
+  ssr.nextLevel = "aal1";
+  ssr.aalCalls = 0;
 });
 
 describe("proxy", () => {
@@ -90,5 +99,38 @@ describe("proxy", () => {
   it("sends the bare root to /login without a next param", async () => {
     const loc = new URL((await proxy(req("/"))).headers.get("location")!);
     expect(loc.search).toBe("");
+  });
+
+  // T005 Task 13b: two-step verification
+  describe("the two-step gate", () => {
+    it("an aal1 session of an account with a verified authenticator goes to /two-step, keeping the page asked for", async () => {
+      ssr.claims = { claims: { sub: "u", aal: "aal1" } };
+      ssr.nextLevel = "aal2";
+      const loc = new URL((await proxy(req("/co/sales/new?x=1"))).headers.get("location")!);
+      expect(loc.pathname).toBe("/two-step");
+      expect(loc.searchParams.get("next")).toBe("/co/sales/new?x=1");
+    });
+
+    it("carries rotated cookies onto that redirect", async () => {
+      ssr.rotate = true;
+      ssr.claims = { claims: { sub: "u", aal: "aal1" } };
+      ssr.nextLevel = "aal2";
+      const res = await proxy(req("/co"));
+      expect(res.status).toBe(307);
+      expect(res.cookies.get("sb-token")?.value).toBe("rotated");
+    });
+
+    it("lets through aal2, an account without an authenticator, /two-step itself, /api, a Server Action POST and the public pages", async () => {
+      ssr.claims = { claims: { sub: "u", aal: "aal2" } };
+      expect((await proxy(req("/co"))).headers.get("x-middleware-next")).toBe("1");
+      expect(ssr.aalCalls).toBe(0); // aal2: the cookie is not even read
+      ssr.claims = { claims: { sub: "u", aal: "aal1" } };
+      ssr.nextLevel = "aal1";
+      expect((await proxy(req("/co"))).headers.get("x-middleware-next")).toBe("1");
+      ssr.nextLevel = "aal2";
+      for (const [path, method] of [["/two-step?next=%2Fco", "GET"], ["/api/pos/delta", "GET"], ["/co/sales/new", "POST"], ["/login", "GET"]]) {
+        expect((await proxy(req(path, method))).headers.get("x-middleware-next"), `${method} ${path}`).toBe("1");
+      }
+    });
   });
 });

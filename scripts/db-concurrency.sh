@@ -2345,7 +2345,8 @@ begin
   perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o, 'role', 'authenticated')::text, true);
   r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'conc sub', 'branch_name', 'main'));
   v_c := (r ->> 'company_id')::uuid;
-  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_a, 'role', 'authenticated')::text, true);
+  -- T005 Task 13b: a platform admin acts from a two-step session (aal2)
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_a, 'role', 'authenticated', 'aal', 'aal2')::text, true);
   v_m := public.admin_payment_method_upsert('{"name_ar": "بنكك"}');
   insert into storage.objects (bucket_id, name) values ('subscription-receipts', v_c || '/r1.jpg'), ('subscription-receipts', v_c || '/r2.jpg');
   drop table if exists public.zz_sub;
@@ -2354,7 +2355,8 @@ begin
 end $$;
 SQL
 read -r SC SO SA SM < <("${P[@]}" -F ' ' -c "select company, owner, admin, method from public.zz_sub")
-claims() { echo "select set_config('request.jwt.claims', '{\"sub\":\"$1\",\"role\":\"authenticated\"}', true);"; }
+# aal2 (T005 Task 13b): the platform admin's approvals need the second step; the owner's submits do not read the claim
+claims() { echo "select set_config('request.jwt.claims', '{\"sub\":\"$1\",\"role\":\"authenticated\",\"aal\":\"aal2\"}', true);"; }
 sub_payload() { echo "jsonb_build_object('request_id', gen_random_uuid(), 'plan_code', 'dukkan', 'period', 'month', 'payment_method_id', '$SM', 'transaction_no', 'TX$1', 'transfer_date', to_char(current_date, 'YYYY-MM-DD'), 'amount', 12, 'receipt_path', '$SC/r$1.jpg')"; }
 sub_two() { # expr1 (holds its transaction 1 s after the call), expr2 (0.3 s later); claims of $1 for both
   rm -f "$T"/s*.err "$T"/s*.out
