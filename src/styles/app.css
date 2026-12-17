@@ -621,7 +621,7 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 /* a shortcut key beside a button's label: only where there is a keyboard */
 .mz-pos-key { margin-inline-start: var(--space-2); padding: 0 var(--space-1); border: 1px solid currentColor; font-family: var(--font-mono);
   font-size: 11px; line-height: 1.5; opacity: 0.7; }
-@media (pointer: coarse) { .mz-pos-key { display: none; } }
+@media (pointer: coarse), (max-width: 767px) { .mz-pos-key { display: none; } }
 /* the status line under the scan field; a refusal stands out with the fix it names */
 .mz-pos-status--warn:not(:empty) { padding-inline-start: var(--space-3); border-inline-start: 4px solid var(--danger); color: var(--danger); font-weight: 600; }
 /* everything that sells, switched off together when selling stopped */
@@ -646,6 +646,7 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-pos-preview { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); min-height: 56px;
   padding-block: var(--space-3) 0; border-block-start: 1px solid var(--rule); }
 .mz-pos-preview:empty { min-height: 0; padding: 0; border: 0; }
+.mz-pos-preview--due .mz-pos-preview__label:only-child { color: var(--danger); }
 .mz-pos-preview__label { font-weight: 600; color: var(--graphite); }
 .mz-pos-preview__value { font-family: var(--font-display); font-size: 1.75rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--nile); }
 .mz-pos-preview--due .mz-pos-preview__value { color: var(--danger); }

@@ -3214,7 +3214,6 @@
     "cashCustomer": "Cash customer",
     "customerIs": "Customer: {name}",
     "heldCarts": "Held invoices",
-    "resume": "Bring back the invoice of {time}",
     "drawer": "Drawer",
     "cancel": "Cancel",
     "conn": {
@@ -3241,9 +3240,6 @@
       "discount": "Discount on the invoice",
       "customer": "Customer",
       "hold": "Hold",
-      "cash": "Cash in or out",
-      "close": "Close the shift",
-      "reprint": "Print the last receipt again",
       "cashIn": "Cash in",
       "cashOut": "Cash out",
       "lineDiscount": "Discount on “{name}”"
@@ -3262,9 +3258,6 @@
       "bank": "Bankak",
       "bankRef": "Bankak transaction number",
       "usd": "Dollars in cash (USD)",
-      "usdHint": "The change is in SDG at today's rate.",
-      "credit": "The rest on the customer's account",
-      "changePreview": "Give back: {change}",
       "titlePlain": "Payment",
       "methods": "Payment method",
       "method": {
@@ -3279,14 +3272,11 @@
       "change": "Give back",
       "owed": "Still owed",
       "restCash": "The rest in cash",
-      "creditAmount": "On the account"
+      "creditAmount": "On the account",
+      "overNonCash": "More than the total is paid, and change comes out of cash only: lower the Bankak or dollar amount, or type the cash received."
     },
     "discount": {
-      "title": "Discount",
       "submit": "Apply the discount",
-      "target": "On",
-      "invoice": "The whole invoice",
-      "line": "The line: {name}",
       "pct": "Discount %",
       "titleInvoice": "Discount on the whole invoice",
       "titleLine": "Discount on “{name}”",
@@ -3318,21 +3308,10 @@
       "rowNoLimit": "{name} — balance {balance}, no limit"
     },
     "cash": {
-      "title": "Cash in or out of the drawer",
-      "submit": "Save",
-      "kind": "Type",
-      "out": "Out",
-      "in": "In",
       "amount": "Amount",
       "reason": "Reason",
       "counter": "Counter account",
-      "counterPick": "Choose an account",
       "counterNone": "No accounts are allowed for drawer movements on this device. The accountant or the owner sets them in the chart of accounts (expense and cash box accounts); then refresh the data.",
-      "kinds": {
-        "expense": "Expense",
-        "cash": "Cash box",
-        "bank": "Bank"
-      },
       "refresh": "Refresh the data",
       "titleIn": "Cash into the drawer",
       "titleOut": "Cash out of the drawer",

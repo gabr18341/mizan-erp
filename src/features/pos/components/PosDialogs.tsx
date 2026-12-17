@@ -238,6 +238,8 @@ function PayPreview({ preview }: { preview: ReturnType<typeof previewPayment> })
   else if (!preview.ok && Number(preview.owed) > 0) { label = t("pay.owed"); value = money(preview.owed); due = true; }
   else if (preview.ok && preview.autoCash) { label = t("pay.restCash"); value = money(preview.autoCash); }
   else if (preview.ok && preview.credit) { label = t("pay.creditAmount"); value = money(preview.credit); }
+  // covered, but not as the sale takes it: change only comes out of cash (not Bankak, not a sale partly on credit)
+  else if (!preview.ok && preview.code === "PAYMENT_SUM") { label = t("pay.overNonCash"); due = true; }
   return <PosPayFigure label={label} value={value ? `${value} ${t("currency")}` : null} due={due} testId="pos-pay-preview" />;
 }
 

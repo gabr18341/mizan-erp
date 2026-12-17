@@ -78,9 +78,10 @@ export function LastSaleDisplay({ label, figure, number, actions, testId }: {
 }
 
 /** A link styled as a secondary button that opens in a new tab (an address outside the till: WhatsApp). */
-export function PosOutLink({ href, icon, children, testId }: { href: string; icon?: IconName; children: ReactNode; testId?: string }) {
+export function PosOutLink({ href, icon, children, testId, ghost }: { href: string; icon?: IconName; children: ReactNode; testId?: string;
+  /** a quiet link (the status bar), not a button's outline */ ghost?: boolean }) {
   return (
-    <NextLink className="mz-btn" href={href} target="_blank" rel="noopener noreferrer" data-testid={testId}>
+    <NextLink className={ghost ? "mz-btn mz-btn--ghost" : "mz-btn"} href={href} target="_blank" rel="noopener noreferrer" data-testid={testId}>
       {icon ? <Icon name={icon} size="sm" /> : null}
       {children}
     </NextLink>
@@ -113,16 +114,15 @@ export function PosChoices({ label, options, onChoose }: {
   );
 }
 
-/** The pay dialog's live figure (H4): what the cashier acts on, read politely as it changes. due = still owed (the danger colour). */
+/**
+ * The pay dialog's live figure (H4): what the cashier acts on, read politely as it changes. due = still owed or not settled (the danger
+ * colour); a label with no value = a sentence (what to change).
+ */
 export function PosPayFigure({ label, value, due, testId }: { label: string | null; value: string | null; due?: boolean; testId?: string }) {
   return (
     <div className={`mz-pos-preview${due ? " mz-pos-preview--due" : ""}`} role="status" aria-live="polite" data-testid={testId}>
-      {label && value ? (
-        <>
-          <span className="mz-pos-preview__label">{label}</span>
-          <span className="mz-pos-preview__value" dir="ltr">{value}</span>
-        </>
-      ) : null}
+      {label ? <span className="mz-pos-preview__label">{label}</span> : null}
+      {label && value ? <span className="mz-pos-preview__value" dir="ltr">{value}</span> : null}
     </div>
   );
 }

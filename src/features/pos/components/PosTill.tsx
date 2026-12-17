@@ -603,7 +603,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
         {notices.length > 0 ? (
           <PosNoticeButton><Button variant="ghost" icon="alert" onClick={() => setOpen("notices")}>{t("notices.button", { count: notices.length })}</Button></PosNoticeButton>
         ) : null}
-        {dashboardHref ? <PosOutLink href={dashboardHref} icon="home" testId="pos-dashboard">{t("dashboard.link")}</PosOutLink> : null}
+        {dashboardHref ? <PosOutLink href={dashboardHref} icon="home" testId="pos-dashboard" ghost>{t("dashboard.link")}</PosOutLink> : null}
         <Button variant="ghost" onClick={() => setOpen("handover")}>{t("handOver.action")}</Button>
       </>}>
       {connText}
