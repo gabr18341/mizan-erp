@@ -22,11 +22,13 @@ export const submitRequestSchema = z.object({
   period: z.enum(["month", "year"]),
   extraBranches: z.number().int().min(0).max(100),
   extraUsers: z.number().int().min(0).max(500),
-  paymentMethodId: z.uuid(),
-  transactionNo: text(100),
-  transferDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  amount: z.number().positive().lt(1_000_000_000_000),
-  receiptPath: z.string().max(500).refine(isReceiptPath, { message: "invalid" }),
+  // T005 Task 10c: no transfer when nothing is due (a downgrade, or the credit covers it): the payment keys are left out together;
+  // the RPC decides what is due and refuses missing ones (required) or extra ones (not_needed)
+  paymentMethodId: z.uuid().optional(),
+  transactionNo: text(100).optional(),
+  transferDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  amount: z.number().positive().lt(1_000_000_000_000).optional(),
+  receiptPath: z.string().max(500).refine(isReceiptPath, { message: "invalid" }).optional(),
 });
 export type SubmitRequestInput = z.infer<typeof submitRequestSchema>;
 

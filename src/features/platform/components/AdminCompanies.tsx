@@ -20,7 +20,11 @@ type Kind = "activate" | "extend" | "suspend" | "pins";
 const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "—");
 
 /** Platform team only. The RPCs check platform_admins; this page shows what they return and nothing financial. */
-export function AdminCompanies({ companies, plans }: { companies: AdminCompanyRow[]; plans: PlanRow[] }) {
+export function AdminCompanies({ companies, plans, credits = [] }: {
+  companies: AdminCompanyRow[]; plans: PlanRow[];
+  /** T005 Task 10c: the company credits (admin_billing_overview); a manual activation keeps them, the confirmation says so */
+  credits?: { companyId: string; currency: string; balance: number }[];
+}) {
   const t = useTranslations("admin");
   const st = useTranslations("status.company");
   const c = useTranslations("common");
@@ -127,6 +131,9 @@ export function AdminCompanies({ companies, plans }: { companies: AdminCompanyRo
             terminals: confirm.loss.terminals === "unlimited" ? t("unlimitedUsers") : confirm.loss.terminals,
             days: confirm.loss.daysLeft,
           })}</p>
+          {credits.filter((x) => x.companyId === confirm.input.companyId && x.balance > 0).map((x) => (
+            <p key={x.currency} className="mz-body" data-testid="activate-credit-kept">{t("activateCreditKept", { amount: x.balance.toFixed(2), currency: x.currency })}</p>
+          ))}
           <p className="mz-body"><a className="mz-link" href="#requests">{t("activateUseQueue")}</a></p>
         </ConfirmDialog>
       ) : null}

@@ -13,10 +13,15 @@ export type RequestEmailInput = {
   total: number;
   amountPaid: number;
   currency: string;
-  methodName: string;
-  transactionNo: string;
-  transferDate: string;
+  /** null when nothing is due (no transfer; T005 Task 10c) */
+  methodName: string | null;
+  transactionNo: string | null;
+  transferDate: string | null;
   adminUrl: string;
+  /** T005 Task 10c: renewal or change inside the paid period, and the credit used / earned of the submit quote */
+  mode?: "renew" | "change";
+  creditUsed?: number;
+  creditEarned?: number;
 };
 
 /** The app's production host (docs/ops/auth-email.md: Site URL https://app.mizan-erp-sd.com). */
@@ -57,11 +62,16 @@ export function buildRequestEmail(i: RequestEmailInput): { subject: string; text
     ["المدة", i.period === "year" ? "سنة" : "شهر"],
     ["فروع إضافية", String(i.extraBranches)],
     ["مستخدمون إضافيون", String(i.extraUsers)],
-    ["المبلغ المحسوب", money(i.total, i.currency)],
-    ["المبلغ المحوّل" + owner, money(i.amountPaid, i.currency)],
-    ["طريقة الدفع", i.methodName],
-    ["رقم العملية" + owner, i.transactionNo],
-    ["تاريخ التحويل" + owner, i.transferDate],
+    ["نوع الطلب", i.mode === "change" ? "تغيير داخل الفترة المدفوعة (بالتناسب)" : "فترة جديدة"],
+    ["المبلغ المستحق", money(i.total, i.currency)],
+    ...(i.creditUsed ? [["رصيد مستخدم", money(i.creditUsed, i.currency)] as [string, string]] : []),
+    ...(i.creditEarned ? [["رصيد يُضاف للشركة", money(i.creditEarned, i.currency)] as [string, string]] : []),
+    ...(i.methodName === null ? [["التحويل", "لا تحويل — لا مبلغ مستحق"] as [string, string]] : [
+      ["المبلغ المحوّل" + owner, money(i.amountPaid, i.currency)],
+      ["طريقة الدفع", i.methodName],
+      ["رقم العملية" + owner, i.transactionNo ?? "—"],
+      ["تاريخ التحويل" + owner, i.transferDate ?? "—"],
+    ] as [string, string][]),
   ];
   const subject = `طلب اشتراك ${i.number} — ${i.companyName}`;
   const text = [`طلب اشتراك جديد في ميزان ينتظر المراجعة. ما كتبه المالك لا يُعتمد قبل التحقق من التحويل.`, "", ...rows.map(([k, v]) => `${k}: ${v}`), "", `راجعه واعتمده: ${i.adminUrl}`].join("\n");

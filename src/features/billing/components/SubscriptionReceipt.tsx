@@ -18,6 +18,7 @@ const day = (iso: string | null) => (iso ? isoToDisplay(iso.slice(0, 10)) : "—
  */
 export async function SubscriptionReceipt({ request, companyName, planName, back }: { request: RequestRow; companyName: string; planName: string; back: string }) {
   const t = await getTranslations("billing");
+  const q = request.approvedQuote ?? request.quote;
   return (
     <Stack gap="lg">
       <PageHeader title={t("doc.title")} actions={<Row noPrint><PrintButton label={t("doc.print")} /><Button href={back}>{t("doc.back")}</Button></Row>} />
@@ -28,11 +29,25 @@ export async function SubscriptionReceipt({ request, companyName, planName, back
           { label: t("doc.company"), value: companyName },
           { label: t("doc.request"), value: <bdi dir="ltr">{request.number}</bdi> },
           { label: t("doc.plan"), value: `${planName} · ${t(request.period)}` },
-          { label: t("doc.period"), value: `${t("doc.from")} ${day(request.periodStart)} ${t("doc.to")} ${day(request.periodEnd)}` },
+          { label: t("doc.mode"), value: request.mode === "change" ? t("calc.changeShort") : t("calc.renew") },
+          // T005 Task 10c: a change applies from its approval day to the unchanged end of the paid period
+          { label: t("doc.period"), value: request.mode === "change"
+            ? t("doc.effective", { from: day(request.decidedAt), to: day(request.periodEnd) })
+            : `${t("doc.from")} ${day(request.periodStart)} ${t("doc.to")} ${day(request.periodEnd)}` },
           { label: t("doc.addOns"), value: t("doc.addOnsText", { branches: request.extraBranches, users: request.extraUsers }) },
+          ...(q ? [
+            { label: t("calc.periodPrice"), value: <Amount value={money(q.periodPrice)} currency={request.currency} /> },
+            ...(q.mode === "change" ? [
+              { label: t("calc.remaining"), value: t("calc.days", { remaining: q.remainingDays ?? 0, days: q.periodDays ?? 0 }) },
+              { label: t("calc.difference"), value: <Amount value={money(q.difference ?? 0)} currency={request.currency} /> },
+            ] : []),
+            { label: t("doc.creditUsed"), value: <span data-testid="receipt-credit-used"><Amount value={money(q.creditUsed)} currency={request.currency} /></span> },
+            ...(q.creditEarned > 0 ? [{ label: t("doc.creditEarned"), value: <span data-testid="receipt-credit-earned"><Amount value={money(q.creditEarned)} currency={request.currency} /></span> }] : []),
+            { label: t("doc.amountDue"), value: <Amount value={money(q.amountDue)} currency={request.currency} /> },
+          ] : []),
           { label: t("doc.amount"), value: <Amount value={money(request.amountPaid)} currency={request.currency} large /> },
-          { label: t("doc.method"), value: request.methodName },
-          { label: t("doc.transactionNo"), value: <bdi dir="ltr">{request.transactionNo}</bdi> },
+          { label: t("doc.method"), value: request.methodName ?? t("doc.noTransfer") },
+          { label: t("doc.transactionNo"), value: <bdi dir="ltr">{request.transactionNo ?? "—"}</bdi> },
         ]} />
       </Card>
     </Stack>

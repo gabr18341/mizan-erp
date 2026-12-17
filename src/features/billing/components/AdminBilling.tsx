@@ -21,7 +21,8 @@ import { isoToDisplay } from "@/lib/date/dates";
 import {
   approveSubscriptionRequestAction, rejectSubscriptionRequestAction, setPlatformSettingsAction, upsertPaymentMethodAction, upsertPlanAction,
 } from "../actions";
-import type { AdminMethod, AdminPlan, AdminRequest } from "../types";
+import type { AdminMethod, AdminPlan, AdminRequest, CompanyCredit } from "../types";
+import { QuoteFacts } from "./QuoteFacts";
 import { ReceiptImageLink } from "./ReceiptImageLink";
 
 const money = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -46,7 +47,13 @@ export function AdminRequests({ items, pendingCount }: { items: AdminRequest[]; 
     setDone(null);
     if (open?.kind === "approve") {
       const res = await approve.submit({ requestId: r.id, note: textOrNull(fd.get("note")) });
-      if (res?.ok) setDone(t("admin.approved", { number: r.number, receipt: String((res.data as { receipt_number?: string }).receipt_number ?? "") }));
+      if (res?.ok) {
+        const d = res.data as { receipt_number?: string; amount_due?: number; submitted_due?: number };
+        // T005 Task 10c: the approval recomputes; say so when the due moved since the owner sent it
+        const moved = d.amount_due !== undefined && d.submitted_due !== undefined && Number(d.amount_due) !== Number(d.submitted_due);
+        setDone(t("admin.approved", { number: r.number, receipt: String(d.receipt_number ?? "") })
+          + (moved ? ` ${t("admin.dueMoved", { submitted: money(Number(d.submitted_due)), due: money(Number(d.amount_due)), currency: r.currency })}` : ""));
+      }
       if (!res?.ok) return;
     } else {
       const res = await reject.submit({ requestId: r.id, reason: String(fd.get("reason") ?? "") });
@@ -64,7 +71,11 @@ export function AdminRequests({ items, pendingCount }: { items: AdminRequest[]; 
         {pendingCount > 0 ? <StatusBadge tone="draft"><span data-testid="pending-count">{t("admin.pendingBadge", { count: pendingCount })}</span></StatusBadge> : null}
       </Row>
       {done ? <Alert tone="success">{done}</Alert> : null}
-      {items.length === 0 ? <Text>{t("admin.noRequests")}</Text> : items.map((r) => (
+      {items.length === 0 ? <Text>{t("admin.noRequests")}</Text> : items.map((r) => {
+        // T005 Task 10c: the calculation the admin acts on - the approved one, or what approving now gives, else the submitted one
+        const shownQuote = r.approvedQuote ?? r.quoteNow ?? r.quote;
+        const due = (r.approvedQuote ?? r.quoteNow)?.amountDue ?? null;
+        return (
         <Card key={r.id} data-testid={`request-${r.number}`}>
           <Stack>
             <Row>
@@ -75,17 +86,22 @@ export function AdminRequests({ items, pendingCount }: { items: AdminRequest[]; 
             <FactGrid columns={4} items={[
               { label: t("plan"), value: `${r.planName} · ${t(r.period)}` },
               { label: t("addOns"), value: t("doc.addOnsText", { branches: r.extraBranches, users: r.extraUsers }) },
+              { label: t("calc.mode"), value: r.mode === "change" ? t("calc.changeOf", { base: r.baseNumber ?? "—" }) : t("calc.renew") },
               { label: t("admin.computed"), value: <Amount value={money(r.total)} currency={r.currency} /> },
-              { label: t("admin.paid"), value: <Amount value={money(r.amountPaid)} currency={r.currency} />, tone: r.amountPaid < r.total ? "warn" : undefined,
-                hint: r.amountPaid < r.total ? t("admin.mismatch") : undefined },
-              { label: t("method"), value: r.methodName },
-              { label: t("transactionNo"), value: <bdi dir="ltr">{r.transactionNo}</bdi> },
+              ...(due !== null && due !== r.total ? [{ label: r.status === "approved" ? t("admin.dueApproved") : t("admin.dueNow"),
+                value: <span data-testid="due-now"><Amount value={money(due)} currency={r.currency} /></span>, tone: "warn" as const, hint: t("admin.dueMovedHint") }] : []),
+              { label: t("admin.paid"), value: <Amount value={money(r.amountPaid)} currency={r.currency} />, tone: r.amountPaid < (due ?? r.total) ? "warn" : undefined,
+                hint: r.amountPaid < (due ?? r.total) ? t("admin.mismatch") : undefined },
+              { label: t("credit.balance"), value: <Amount value={money(r.creditBalance)} currency={r.currency} /> },
+              { label: t("method"), value: r.methodName ?? t("admin.noTransfer") },
+              { label: t("transactionNo"), value: <bdi dir="ltr">{r.transactionNo ?? "—"}</bdi> },
               { label: t("transferDate"), value: day(r.transferDate) },
               { label: t("columns.date"), value: day(r.createdAt) },
             ]} />
+            {shownQuote ? <QuoteFacts quote={shownQuote} currency={r.currency} /> : null}
             {r.rejectReason ? <Text>{t("rejectedBecause", { reason: r.rejectReason })}</Text> : null}
             <Row>
-              <ReceiptImageLink path={r.receiptPath} />
+              {r.receiptPath ? <ReceiptImageLink path={r.receiptPath} /> : null}
               {r.status === "pending" ? (
                 <>
                   <Button variant="primary" onClick={() => setOpen({ id: r.id, kind: "approve" })}>{t("admin.approve")}</Button>
@@ -112,7 +128,30 @@ export function AdminRequests({ items, pendingCount }: { items: AdminRequest[]; 
             ) : null}
           </Stack>
         </Card>
-      ))}
+        );
+      })}
+    </Stack>
+  );
+}
+
+/**
+ * T005 Task 10c: the company credits (decision L): the balance per company and currency with its last movements. A credit is earned by an
+ * approved downgrade and used by the next approved request; the manual activate/extend above leaves it untouched.
+ */
+export function AdminCredits({ credits }: { credits: CompanyCredit[] }) {
+  const t = useTranslations("billing");
+  return (
+    <Stack aria-labelledby="credits-title">
+      <Heading id="credits-title">{t("credit.adminTitle")}</Heading>
+      {credits.length === 0 ? <Text>{t("credit.none")}</Text> : (
+        <DataTable label={t("credit.adminTitle")} rows={credits} rowKey={(x) => `${x.companyId}:${x.currency}`} columns={[
+          { key: "company", header: t("doc.company"), kind: "name", cell: (x) => x.companyName },
+          { key: "balance", header: t("credit.balance"), kind: "num", cell: (x) => <Amount value={money(x.balance)} currency={x.currency} /> },
+          { key: "moves", header: t("credit.title"), cell: (x) => x.movements.map((m) => (
+            <div key={`${m.requestNumber}:${m.reason}`}>{day(m.createdAt)} · <bdi dir="ltr">{m.requestNumber}</bdi> · {t(`credit.reasons.${m.reason}`)} · {money(m.amount)}</div>
+          )) },
+        ]} />
+      )}
     </Stack>
   );
 }

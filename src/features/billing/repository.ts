@@ -7,7 +7,11 @@ import type { ActionResult } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
 import type { PlanPrice, Period, SubState } from "./price-model";
 import { RECEIPT_BUCKET, receiptExtension } from "./receipt-file";
-import type { AdminBilling, AdminMethod, AdminPlan, AdminRequest, PaymentMethod, RequestRow, RequestStatus, SubscriptionOverview } from "./types";
+import { quoteFromJson } from "./proration";
+import type { CurrentPeriod } from "./proration";
+import type {
+  AdminBilling, AdminMethod, AdminPlan, AdminRequest, CompanyCredit, CreditMovement, PaymentMethod, RequestRow, RequestStatus, SubscriptionOverview,
+} from "./types";
 
 type Db = SupabaseClient<Database>;
 type Rpc = { data: Json | null; error: PostgrestError | null; status?: number };
@@ -43,9 +47,26 @@ const toMethod = (m: O): PaymentMethod => ({
 export const toRequest = (r: O): RequestRow => ({
   id: s(r.id), number: s(r.number), status: s(r.status) as RequestStatus, planCode: s(r.plan_code), period: s(r.period) as Period,
   extraBranches: n(r.extra_branches), extraUsers: n(r.extra_users), currency: s(r.currency), total: n(r.total), amountPaid: n(r.amount_paid),
-  methodName: s(r.payment_method_name), transactionNo: s(r.transaction_no), transferDate: s(r.transfer_date), rejectReason: sn(r.reject_reason),
+  methodName: sn(r.payment_method_name), transactionNo: sn(r.transaction_no), transferDate: sn(r.transfer_date), rejectReason: sn(r.reject_reason),
   receiptNumber: sn(r.receipt_number), periodStart: sn(r.period_start), periodEnd: sn(r.period_end), createdAt: s(r.created_at),
-  decidedAt: sn(r.decided_at),
+  decidedAt: sn(r.decided_at), mode: r.mode === "change" ? "change" : "renew", periodPrice: n(r.period_price ?? r.total),
+  quote: quoteFromJson(r.quote), approvedQuote: quoteFromJson(r.approved_quote),
+});
+const toCurrent = (c: unknown): CurrentPeriod | null => {
+  if (!c || typeof c !== "object") return null;
+  const o = c as O;
+  return {
+    requestId: s(o.request_id), number: s(o.number), planCode: s(o.plan_code), period: s(o.period) as Period, extraBranches: n(o.extra_branches),
+    extraUsers: n(o.extra_users), periodPrice: n(o.period_price), currency: s(o.currency), periodStart: s(o.period_start), periodEnd: s(o.period_end),
+  };
+};
+const reasonOf = (v: unknown) => (v === "applied" ? "applied" : "downgrade") as "applied" | "downgrade";
+const toMovement = (m: O): CreditMovement => ({
+  id: s(m.id), amount: n(m.amount), currency: s(m.currency), reason: reasonOf(m.reason), createdAt: s(m.created_at), requestNumber: s(m.request_number),
+});
+const toCompanyCredit = (x: O): CompanyCredit => ({
+  companyId: s(x.company_id), companyName: s(x.company_name), currency: s(x.currency), balance: n(x.balance),
+  movements: arr(x.movements).map((m) => ({ amount: n(m.amount), reason: reasonOf(m.reason), createdAt: s(m.created_at), requestNumber: s(m.request_number) })),
 });
 
 export const billingRepo = {
@@ -66,6 +87,13 @@ export const billingRepo = {
       methods: arr(d.methods).map(toMethod),
       whatsappNumber: sn(d.whatsapp_number),
       requests: arr(d.requests).map(toRequest),
+      current: toCurrent(d.current),
+      currentQueued: d.current_queued === true,
+      now: s(d.now),
+      credit: {
+        balances: arr(((d.credit ?? {}) as O).balances).map((b) => ({ currency: s(b.currency), balance: n(b.balance) })),
+        movements: arr(((d.credit ?? {}) as O).movements).map(toMovement),
+      },
     });
   },
 
@@ -106,6 +134,7 @@ export const billingRepo = {
       methods: arr(d.methods).map((m): AdminMethod => ({ ...toMethod(m), isActive: m.is_active === true, sort: n(m.sort) })),
       whatsappNumber: sn(((d.settings ?? {}) as O).whatsapp_number),
       pendingCount: n(d.pending_count),
+      credits: arr(d.credits).map(toCompanyCredit),
     });
   },
 
@@ -119,8 +148,8 @@ export const billingRepo = {
       pendingCount: n(d.pending_count),
       items: arr(d.items).map((r): AdminRequest => ({
         ...toRequest(r), planName: s(r.plan_name), planPrice: n(r.plan_price), extraBranchPrice: n(r.extra_branch_price),
-        extraUserPrice: n(r.extra_user_price), maxBranches: n(r.max_branches), maxUsers: nn(r.max_users), receiptPath: s(r.receipt_path),
-        adminNote: sn(r.admin_note), companyId: s(r.company_id), companyName: s(r.company_name), companyStatus: s(r.company_status),
+        extraUserPrice: n(r.extra_user_price), maxBranches: n(r.max_branches), maxUsers: nn(r.max_users), receiptPath: sn(r.receipt_path),
+        adminNote: sn(r.admin_note), baseNumber: sn(r.base_number), quoteNow: quoteFromJson(r.quote_now), creditBalance: n(r.credit_balance), companyId: s(r.company_id), companyName: s(r.company_name), companyStatus: s(r.company_status),
         referenceCode: s(r.reference_code),
       })),
     });

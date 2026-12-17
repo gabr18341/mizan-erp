@@ -8,7 +8,8 @@ import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 // on the dashboard, follows it to «الاشتراك», sends a request with the transfer receipt image; a platform admin approves it in /admin; the
 // owner's banner is gone and the request is approved with its receipt. CI only (local Supabase stack, E2E_REQUIRE_SUPABASE=1): the
 // platform admin row and the "trial ends in 3 days" date are set with the stack's postgres URL (LOCAL_DB_URL, a CI fixture only: the
-// app never uses it). NOT run locally by the implementer. Fix round 1: the receipt is also printed from an emulated phone.
+// app never uses it). NOT run locally by the implementer. Fix round 1: the receipt is also printed from an emulated phone. Task 10c: a
+// downgrade inside the paid period becomes a company credit (nothing to pay), the next renewal uses it and the receipt shows it.
 const PASSWORD = "E2e-pass-" + Date.now();
 const stamp = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 const E2E_EMAIL = process.env.E2E_EMAIL ?? "e2e@mizan.test";
@@ -143,5 +144,48 @@ test.describe("subscriptions (database)", () => {
 
     // the new limit (1 + 1 branch) is on the company
     expect((await sql<{ max_branches: number }>("select max_branches from public.companies where id = $1", [companyId]))[0].max_branches).toBe(2);
+
+    // ------------------------------------------------------------ T005 Task 10c: a downgrade inside the paid period becomes a credit
+    // The paid month starts at the trial end (3 days away), so its whole value converts (R = D): 17 - 12 = 5.00 of credit, nothing to pay.
+    await owner.goto(`/${companyId}/settings/subscription`);
+    await owner.getByLabel("فروع إضافية").fill("0");
+    await expect(owner.getByText("قيمة المتبقي من اشتراكك الحالي")).toBeVisible();
+    await expect(owner.getByTestId("credit-earned")).toContainText("5.00");
+    await expect(owner.getByTestId("subscription-total")).toContainText("0.00");
+    await expect(owner.getByTestId("nothing-due")).toBeVisible();
+    await expect(owner.getByLabel("رقم العملية")).toHaveCount(0);
+    await owner.getByRole("button", { name: "أرسل طلب الاشتراك" }).click();
+    await expect(owner.getByTestId("pending-request")).toContainText("قيد المراجعة", { timeout: 20_000 });
+    const down = (await sql<{ number: string }>("select number from public.subscription_requests where company_id = $1 and status = 'pending'", [companyId]))[0].number;
+    await admin.goto("/admin");
+    const downCard = admin.getByTestId(`request-${down}`);
+    await expect(downCard).toContainText("لا تحويل");
+    await downCard.getByRole("button", { name: "اعتمد وفعّل" }).first().click();
+    await downCard.getByRole("button", { name: "اعتمد وفعّل" }).last().click();
+    await expect(admin.getByText(`اعتُمد الطلب ${down}`)).toBeVisible({ timeout: 20_000 });
+    await expect(admin.getByRole("heading", { name: "أرصدة الشركات" })).toBeVisible();
+
+    // the lower limit applies now; the credit is on the page and pays part of the renewal: 12 - 5 = 7.00
+    expect((await sql<{ max_branches: number }>("select max_branches from public.companies where id = $1", [companyId]))[0].max_branches).toBe(1);
+    await owner.goto(`/${companyId}/settings/subscription`);
+    await expect(owner.getByTestId("credit-balance")).toContainText("5.00");
+    await expect(owner.getByTestId("subscription-total")).toContainText("7.00");
+    await owner.getByLabel("رقم العملية").fill("TX-E2E-2");
+    await owner.getByLabel("صورة إشعار التحويل").setInputFiles({ name: "receipt.png", mimeType: "image/png", buffer: PNG });
+    await expect(owner.getByTestId("receipt-status")).toHaveText("رُفعت الصورة", { timeout: 20_000 });
+    await owner.getByRole("button", { name: "أرسل طلب الاشتراك" }).click();
+    await expect(owner.getByTestId("pending-request")).toContainText("قيد المراجعة", { timeout: 20_000 });
+    const renew = (await sql<{ number: string }>("select number from public.subscription_requests where company_id = $1 and status = 'pending'", [companyId]))[0].number;
+    await admin.goto("/admin");
+    const renewCard = admin.getByTestId(`request-${renew}`);
+    await renewCard.getByRole("button", { name: "اعتمد وفعّل" }).first().click();
+    await renewCard.getByRole("button", { name: "اعتمد وفعّل" }).last().click();
+    await expect(admin.getByText(`اعتُمد الطلب ${renew}`)).toBeVisible({ timeout: 20_000 });
+    // the receipt shows the credit used
+    await owner.goto(`/${companyId}/settings/subscription`);
+    await owner.getByTestId(`request-${renew}`).getByRole("link", { name: "إيصال الاشتراك" }).click();
+    await expect(owner.getByTestId("receipt-credit-used")).toContainText("5.00");
+    expect((await sql<{ balance: string }>("select coalesce(sum(amount), 0)::numeric(20,2)::text as balance from public.company_credit_movements where company_id = $1",
+      [companyId]))[0].balance).toBe("0.00");
   });
 });

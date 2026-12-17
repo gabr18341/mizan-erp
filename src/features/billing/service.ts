@@ -24,8 +24,12 @@ export function makeBillingService(repo: BillingRepo, send: typeof sendRequestEm
     submit: (i: SubmitRequestInput): Res =>
       repo.submit(i.companyId, {
         request_id: i.requestId, plan_code: i.planCode, period: i.period, extra_branches: i.extraBranches, extra_users: i.extraUsers,
-        payment_method_id: i.paymentMethodId, transaction_no: i.transactionNo, transfer_date: i.transferDate, amount: i.amount,
-        receipt_path: i.receiptPath,
+        // T005 Task 10c: only the payment keys given (none when nothing is due)
+        ...(i.paymentMethodId !== undefined ? { payment_method_id: i.paymentMethodId } : {}),
+        ...(i.transactionNo !== undefined ? { transaction_no: i.transactionNo } : {}),
+        ...(i.transferDate !== undefined ? { transfer_date: i.transferDate } : {}),
+        ...(i.amount !== undefined ? { amount: i.amount } : {}),
+        ...(i.receiptPath !== undefined ? { receipt_path: i.receiptPath } : {}),
       }),
 
     /**
@@ -44,7 +48,7 @@ export function makeBillingService(repo: BillingRepo, send: typeof sendRequestEm
           requestId: r.id, number: r.number, companyName: o.data.company.name, referenceCode: o.data.company.referenceCode,
           planName: plan?.name ?? r.planCode, period: r.period, extraBranches: r.extraBranches, extraUsers: r.extraUsers, total: r.total,
           amountPaid: r.amountPaid, currency: r.currency, methodName: r.methodName, transactionNo: r.transactionNo, transferDate: r.transferDate,
-          adminUrl: adminRequestsUrl(origin),
+          adminUrl: adminRequestsUrl(origin), mode: r.mode, creditUsed: r.quote?.creditUsed ?? 0, creditEarned: r.quote?.creditEarned ?? 0,
         });
       } catch {
         console.error("subscription email failed", { reason: "unexpected" });

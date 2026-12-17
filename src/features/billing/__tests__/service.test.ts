@@ -14,7 +14,11 @@ const overview: SubscriptionOverview = {
   whatsappNumber: null,
   requests: [{ id: "r1", number: "SR-000007", status: "pending", planCode: "dukkan", period: "month", extraBranches: 1, extraUsers: 0, currency: "USD",
     total: 17, amountPaid: 17, methodName: "بنكك", transactionNo: "TX-9", transferDate: "2027-01-19", rejectReason: null, receiptNumber: null,
-    periodStart: null, periodEnd: null, createdAt: "", decidedAt: null }],
+    periodStart: null, periodEnd: null, createdAt: "", decidedAt: null, mode: "renew", periodPrice: 17, quote: null, approvedQuote: null }],
+  current: null,
+  currentQueued: false,
+  now: "2027-01-19T09:00:00Z",
+  credit: { balances: [], movements: [] },
 };
 
 function make(repo: Partial<BillingRepo>) {
@@ -53,5 +57,11 @@ describe("submit payload", () => {
       transactionNo: "TX", transferDate: "2027-01-19", amount: 184, receiptPath: "c1/x.jpg" });
     expect(submit).toHaveBeenCalledWith("c1", { request_id: "q1", plan_code: "dukkan", period: "year", extra_branches: 1, extra_users: 2,
       payment_method_id: "m1", transaction_no: "TX", transfer_date: "2027-01-19", amount: 184, receipt_path: "c1/x.jpg" });
+  });
+  it("nothing due (T005 Task 10c): no payment key is sent", async () => {
+    const submit = vi.fn().mockResolvedValue(ok(null));
+    const { svc } = make({ submit });
+    await svc.submit({ companyId: "c1", requestId: "q1", planCode: "dukkan", period: "month", extraBranches: 0, extraUsers: 0 });
+    expect(submit).toHaveBeenCalledWith("c1", { request_id: "q1", plan_code: "dukkan", period: "month", extra_branches: 0, extra_users: 0 });
   });
 });

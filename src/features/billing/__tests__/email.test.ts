@@ -32,6 +32,13 @@ describe("buildRequestEmail (owner decision 6b: the request details and a link t
       expect(mail.text).toContain(s);
     }
   });
+  it("a change with nothing to pay (T005 Task 10c): no transfer rows, the credit earned is named", () => {
+    const m = buildRequestEmail({ ...input, total: 0, amountPaid: 0, methodName: null, transactionNo: null, transferDate: null, mode: "change", creditEarned: 3.5 });
+    expect(m.text).toContain("لا تحويل");
+    expect(m.text).toContain("3.50 USD");
+    expect(m.text).toContain("تغيير داخل الفترة");
+    expect(m.text).not.toContain("رقم العملية");
+  });
   it("escapes the company's own text in the HTML (no markup injection)", () => {
     expect(mail.html).toContain("بقالة &lt;الأمل&gt; &amp; أولاده");
     expect(mail.html).not.toContain("<الأمل>");

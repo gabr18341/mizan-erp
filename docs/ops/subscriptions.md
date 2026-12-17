@@ -28,8 +28,9 @@ lists the names only.
 ## 3. Daily work
 
 - A new request shows on `/admin` (pending first, with the pending count) and arrives by e-mail with a link to `/admin#requests`.
-- Check the transfer (transaction number, amount, receipt image «افتح الصورة»), then «اعتمد وفعّل» (activates or extends the period from the
-  current end, or from now when expired, sets the plan and add-on limits, issues receipt SUBR-nnnnnn) or «ارفض» with a reason the owner sees.
+- Check the transfer (transaction number, amount, receipt image «افتح الصورة»), then «اعتمد وفعّل» (a renew activates or extends the period
+  from the current end, or from now when expired; a change keeps the end; both set the plan and add-on limits and issue receipt SUBR-nnnnnn;
+  see §6 for the amounts) or «ارفض» with a reason the owner sees. A request with nothing due has no transfer to check.
 - Every request, approval, rejection and price / method / settings change is in the audit log (`audit.log`).
 
 ## 4. Storage
@@ -46,11 +47,55 @@ Renew a paying company by approving its request; use «مدّد» (extend: keeps
 goodwill extension.
 Follow-up (not done, owner to decide): redefine `admin_subscription_activate` to keep the add-ons and extend from the current end.
 
-## 6. Pending owner decisions
+## 6. Proration and the company credit (T005 Task 10c, owner decision 2026-12-17, option 2)
 
-- **Proration (m5)**: there is none today. A request for another plan or more add-ons takes effect at approval: the new limits apply at
-  once, and the paid period starts at the CURRENT end (the remaining days of the old plan are not credited or charged). Decide whether an
-  upgrade mid-period should be prorated.
+**Model.** Every request is one of two kinds, decided by the server when it is sent and checked again when it is approved:
+
+| Kind | When | Price | Period | Limits |
+| --- | --- | --- | --- | --- |
+| **renew** (فترة جديدة) | first purchase, trial, expired / read-only, or the SAME plan and add-ons as the current paid period (month or year may change) | the full period price | starts at greatest(now, current end) | at approval |
+| **change** (تغيير داخل الفترة) | the company has a current paid period and asks for another plan or other add-ons | the prorated difference (upgrade) or a credit (downgrade) | the end does NOT move; the basis (month or year) is the current one | at approval |
+
+"Change and renew" is two requests: first the change, then a renewal. The current paid period is the latest approved request while the
+company is active (or suspended) and its end and plan are still that request's (a manual «فعّل» / «مدّد» replaces them, after which the
+next request is a renew). A change is refused while a later period is already paid (an early renewal approved: «renewal_queued») and
+across currencies.
+
+**Formula** (`private.subscription_quote` in SQL, `src/features/billing/proration.ts` in TS, tested on the same table):
+
+- D = the whole days of the current period; R = the days left counting today, at most D (a period that has not started yet, for example a
+  month paid during the trial, has R = D).
+- value of the remainder = round(current frozen period price × R / D, 2); new value = round(new period price × R / D, 2) with the price list
+  of the day the request is sent (frozen on it); difference = new − current. Each value is rounded half-up to the cent on its own.
+- upgrade: due = difference. downgrade: due 0 and the company earns a credit of −difference (no cash refund). renew: due = the full price.
+- credit used = least(the company's credit in the plan currency, due); amount due = due − credit used; any leftover credit stays.
+- Nothing due (a downgrade, or the credit covers everything): the owner sends the request WITHOUT a transfer or receipt image.
+
+**Worked example** (a 30-day month of «دكان» at 12, a branch add-on at 5):
+
+| Step | R / D | Current value | New value | Difference | Credit used | Amount due | Credit earned | Balance after |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Day 11: add a branch (17 / month) | 20 / 30 | 8.00 | 11.33 | +3.33 | 0 | **3.33** | 0 | 0 |
+| Day 16: back to no add-on (12) | 15 / 30 | 8.50 | 6.00 | −2.50 | 0 | **0** | 2.50 | 2.50 |
+| Renewal of the next month (12) | — | — | — | — | 2.50 | **9.50** | 0 | 0 |
+
+**Approval recomputes.** The admin's queue shows the amount due when it was sent, what approving NOW would give (the days left keep
+moving, the credit may have changed), the amount the owner says he paid and the company's credit. Approval uses the recomputed figures; the
+request keeps both quotes (`quote`, `approved_quote`), and `subscription_events` records the amount paid as `amount` and the recomputed due
+and credit in `payment_note`. An overpayment is NOT turned into credit (the amount paid is typed by the owner and unchecked); if the owner
+paid more than the recomputed due, settle it outside the app or reject and ask for a new request. A change whose period ended, was replaced
+by a manual activation or got a renewal queued is refused at approval (`status/stale`): reject it, the owner sends a new one.
+
+**Credit ledger.** `public.company_credit_movements` (company, request, currency, amount ±, reason `downgrade` | `applied`, who, when).
+Only the approval writes it, under the company row lock, at most one movement per reason per request; the balance is the sum and never
+negative. The owner sees his balance and movements on «الاشتراك»; /admin shows «أرصدة الشركات» per company. The receipt shows the credit
+used and earned.
+
+**Manual «فعّل الاشتراك».** It does not touch the credit: the company KEEPS it and the next approved request uses it. The confirmation says so
+when the company has a credit.
+
+## 7. Still open
+
 - **Terminals on a downgrade (m4, deferred)**: a request that lowers `max_terminals` below the active terminals is not refused; the
   existing terminals keep working and no new one is approved until the count is under the limit.
 - **Suspended companies**: the banner says «الشركة موقوفة — تواصل مع ميزان» with no pay link; approving a request of a suspended company

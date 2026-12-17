@@ -123,7 +123,8 @@
       "fraction_not_allowed": "This unit does not take fractions — enter a whole number",
       "fraction_base_qty": "{qty} {unit} = {base_qty} {base_unit}: the base unit «{base_unit}» does not take fractions — enter a quantity that is a whole number of «{base_unit}»",
       "not_offered": "Not available on this plan",
-      "too_long": "The text is too long — shorten it"
+      "too_long": "The text is too long — shorten it",
+      "not_needed": "Nothing is due on this request, so no transfer — remove the transfer details"
     },
     "limit": {
       "max_branches": "You have reached the branch limit of your plan — deactivate a branch or add branches from «Subscription»",
@@ -190,7 +191,8 @@
       },
       "period": {
         "year_closed": "This period's fiscal year is closed for good, so the period cannot reopen",
-        "open": "Close every period of the year first, then close the year"
+        "open": "Close every period of the year first, then close the year",
+        "change_basis": "A change inside the paid period uses your current basis (monthly or yearly) — renew with the other period after the change is approved"
       },
       "chart": {
         "no_free_code": "No free code in this group — open a new group next to it",
@@ -272,13 +274,18 @@
         "required": "The branch's default warehouse for sales cannot be un-ticked here — make another warehouse of the branch the default and the default moves to it"
       },
       "status": {
-        "not_pending": "This request was already decided — refresh the page"
+        "not_pending": "This request was already decided — refresh the page",
+        "stale": "The company's period changed since sending (ended, renewed or activated manually) — reject the request so the owner sends a new one"
       },
       "extra_branches": {
         "below_usage": "You have more active branches than this plan allows — stop a branch or add branches"
       },
       "extra_users": {
         "below_usage": "Your members and open invites exceed this plan — suspend a member or add users"
+      },
+      "plan_code": {
+        "renewal_queued": "A next paid period is already approved — change the plan after it starts, or renew now with the same terms",
+        "currency_mismatch": "This plan's currency differs from your current subscription — choose a plan in your subscription's currency or wait for the period to end"
       }
     },
     "duplicate": {
@@ -1387,7 +1394,8 @@
     "activateAnyway": "Activate anyway",
     "activateLoss": "Paid add-ons will be dropped ({branches, plural, =0 {no extra branches} one {one branch} other {# branches}}, users: {users}, POS terminals: {terminals}) and the period starts today{days, plural, =0 {} one {, losing one paid day} other {, losing # paid days}}. To renew what the company paid for, approve its request in «Subscription requests».",
     "unlimitedUsers": "unlimited",
-    "activateUseQueue": "Go to subscription requests"
+    "activateUseQueue": "Go to subscription requests",
+    "activateCreditKept": "The company's credit ({amount} {currency}) is kept and deducted from its next request."
   },
   "design": {
     "title": "Design system",
@@ -5076,7 +5084,13 @@
       "print": "Print receipt",
       "back": "Back to subscription",
       "notFound": "There is no receipt for this request.",
-      "addOnsText": "{branches, plural, =0 {no extra branches} one {# extra branch} other {# extra branches}} · {users, plural, =0 {no extra users} one {# extra user} other {# extra users}}"
+      "addOnsText": "{branches, plural, =0 {no extra branches} one {# extra branch} other {# extra branches}} · {users, plural, =0 {no extra users} one {# extra user} other {# extra users}}",
+      "mode": "Request type",
+      "effective": "Applies from {from} to {to}",
+      "amountDue": "Amount due",
+      "creditUsed": "Credit used",
+      "creditEarned": "Credit added to the company",
+      "noTransfer": "No transfer"
     },
     "banner": {
       "trialEnding": "Your free trial ends {days, plural, =0 {today} one {in one day} other {in # days}} — subscribe to keep working",
@@ -5131,9 +5145,47 @@
       "instructionsEn": "Payment instructions (English)",
       "settings": "Platform settings",
       "whatsappNumber": "Platform WhatsApp number (the owner reaches it after sending a request)",
-      "inactive": "Stopped"
+      "inactive": "Stopped",
+      "dueNow": "Due if approved now",
+      "dueApproved": "Due at approval",
+      "dueMovedHint": "Changed since sending: the days left or the credit changed",
+      "dueMoved": "The amount due changed from {submitted} to {due} {currency} since sending.",
+      "noTransfer": "No transfer — nothing due"
     },
-    "noPlanEnded": "No plan — the trial has ended"
+    "noPlanEnded": "No plan — the trial has ended",
+    "calc": {
+      "changeShort": "change",
+      "changeNote": "A change of plan or add-ons inside your paid period applies from the day it is approved until {end}, on your current basis ({period}). To renew with the new terms, send a renewal after the change is approved.",
+      "periodPrice": "Full period price",
+      "mode": "Request type",
+      "renew": "A new period at the full price",
+      "changeOf": "Change inside the paid period ({base})",
+      "remaining": "Days left",
+      "days": "{remaining} of {days} days",
+      "currentValue": "Value left of your current subscription",
+      "newValue": "Value left at the new terms",
+      "difference": "Difference",
+      "creditUsed": "Credit used",
+      "creditEarned": "Credit added to your company",
+      "amountDue": "Amount due",
+      "nothingDue": "Nothing is due on this request, so no transfer and no receipt. Send it for approval; any credit it creates is deducted automatically from your next invoice (no cash refund).",
+      "problem": {
+        "renewal_queued": "A next paid period is already approved. Changing the plan is possible after your current period ends on {end}; you can renew with the same terms now.",
+        "currency_mismatch": "This plan's currency differs from your current subscription, so the difference cannot be computed. Choose a plan in your subscription's currency or wait for the period to end.",
+        "change_basis": "A change inside the period uses your current period basis."
+      }
+    },
+    "credit": {
+      "balance": "Company credit",
+      "title": "Credit movements",
+      "reason": "Reason",
+      "reasons": {
+        "downgrade": "Plan downgrade",
+        "applied": "Used on a request"
+      },
+      "adminTitle": "Company credits",
+      "none": "No credits."
+    }
   },
   "purchases": {
     "title": "Purchases",

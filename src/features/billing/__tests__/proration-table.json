@@ -1,0 +1,12 @@
+[
+  { "cur": 12.00, "new": 17.00, "days": 30, "remaining": 20, "curValue": 8.00, "newValue": 11.33, "diff": 3.33 },
+  { "cur": 19.00, "new": 12.00, "days": 30, "remaining": 15, "curValue": 9.50, "newValue": 6.00, "diff": -3.50 },
+  { "cur": 220.00, "new": 100.00, "days": 365, "remaining": 265, "curValue": 159.73, "newValue": 72.60, "diff": -87.13 },
+  { "cur": 0.01, "new": 0.03, "days": 2, "remaining": 1, "curValue": 0.01, "newValue": 0.02, "diff": 0.01 },
+  { "cur": 10.00, "new": 20.00, "days": 31, "remaining": 31, "curValue": 10.00, "newValue": 20.00, "diff": 10.00 },
+  { "cur": 29.00, "new": 59.00, "days": 31, "remaining": 1, "curValue": 0.94, "newValue": 1.90, "diff": 0.96 },
+  { "cur": 1.05, "new": 0.15, "days": 28, "remaining": 14, "curValue": 0.53, "newValue": 0.08, "diff": -0.45 },
+  { "cur": 100.00, "new": 100.01, "days": 366, "remaining": 183, "curValue": 50.00, "newValue": 50.01, "diff": 0.01 },
+  { "cur": 590.00, "new": 290.00, "days": 365, "remaining": 1, "curValue": 1.62, "newValue": 0.79, "diff": -0.83 },
+  { "cur": 17.00, "new": 12.00, "days": 31, "remaining": 30, "curValue": 16.45, "newValue": 11.61, "diff": -4.84 }
+]

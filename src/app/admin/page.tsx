@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { AuthFrame } from "@/components/AuthFrame";
 import { NoPermission } from "@/components/NoPermission";
 import { Eyebrow } from "@/components/ui/Eyebrow";
-import { AdminMethods, AdminPlans, AdminPlatformSettings, AdminRequests } from "@/features/billing/components/AdminBilling";
+import { AdminCredits, AdminMethods, AdminPlans, AdminPlatformSettings, AdminRequests } from "@/features/billing/components/AdminBilling";
 import { billingService } from "@/features/billing/service";
 import { AdminCompanies } from "@/features/platform/components/AdminCompanies";
 import { platformService } from "@/features/platform/service";
@@ -18,7 +18,7 @@ export default function AdminPage() {
 
 // The RPC answers INSUFFICIENT_PERMISSION unless the caller is in platform_admins; nothing else is read first.
 // T005 Task 10b: the subscription requests queue (pending first, with the in-app pending count), plans and prices, payment methods and
-// the platform WhatsApp number, above the companies list.
+// the platform WhatsApp number, above the companies list. T005 Task 10c: the company credits.
 async function Admin() {
   const res = await platformService.adminCompanies();
   if (!res.ok) {
@@ -39,9 +39,10 @@ async function Admin() {
           <h1 className="mz-h-page">{t("title")}</h1>
         </div>
         {requests.ok ? <AdminRequests items={requests.data.items} pendingCount={requests.data.pendingCount} /> : null}
-        <AdminCompanies companies={res.data} plans={plans} />
+        <AdminCompanies companies={res.data} plans={plans} credits={billing.ok ? billing.data.credits : []} />
         {billing.ok ? (
           <>
+            <AdminCredits credits={billing.data.credits} />
             <AdminPlans plans={billing.data.plans} />
             <AdminMethods methods={billing.data.methods} />
             <AdminPlatformSettings whatsappNumber={billing.data.whatsappNumber} />
