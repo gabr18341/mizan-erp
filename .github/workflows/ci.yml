@@ -358,14 +358,15 @@ jobs:
         with:
           version: ${{ env.SUPABASE_CLI_VERSION }}
       - run: bash scripts/ci/supabase-start.sh
-      # Next's build cache (each shard builds the app: playwright.config.ts webServer). Chrome is preinstalled (channel "chrome"), so
-      # there is no Playwright browser download to cache; the pnpm store is cached by setup-node.
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      # Next's build cache (each shard builds the app: playwright.config.ts webServer), RESTORED only: the four shards never save, so they
+      # do not race to write an entry per commit; bundle-size saves the one entry per OS and lockfile (fix round 1). Chrome is
+      # preinstalled (channel "chrome"), so there is no Playwright browser download to cache; the pnpm store is cached by setup-node.
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: .next/cache
-          key: next-e2e-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('src/**', 'next.config.ts', 'tsconfig.json') }}
+          key: next-cache-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: |
-            next-e2e-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            next-cache-${{ runner.os }}-
       - name: Point the app at the local stack (URL and publishable key only)
         run: |
           status="$(supabase status -o json)"
@@ -415,7 +416,8 @@ jobs:
   e2e:
     name: e2e
     needs: [changes, e2e-shard]
-    if: ${{ !cancelled() }}
+    # always(): a cancelled run must not leave this required check "skipped" (GitHub counts that as passed); it fails instead
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -425,6 +427,8 @@ jobs:
           SHARDS: ${{ needs.e2e-shard.result }}
         run: |
           echo "app changed: ${APP:-unknown}; shards: $SHARDS"
+          # failure or cancelled: red; skipped only when the filter said "no app change"; anything else but success: red
+          if [ "$SHARDS" = "failure" ] || [ "$SHARDS" = "cancelled" ]; then echo "::error::e2e shards: $SHARDS"; exit 1; fi
           if [ "$APP" = "false" ] && [ "$SHARDS" = "skipped" ]; then echo "no app change: e2e not needed"; exit 0; fi
           if [ "$SHARDS" != "success" ]; then echo "::error::e2e shards: $SHARDS"; exit 1; fi
 
@@ -442,18 +446,26 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      # the one job that saves Next's build cache: one entry per OS and lockfile (not per commit); the e2e shards only restore it
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        id: next-cache
         with:
           path: .next/cache
-          key: next-bundle-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('src/**', 'next.config.ts', 'tsconfig.json') }}
+          key: next-cache-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: |
-            next-bundle-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            next-cache-${{ runner.os }}-
       - name: Build
         env:
           # Placeholders: the build only inlines them; sizes do not depend on their values.
           NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-placeholder-publishable-key
         run: pnpm build
+      - name: Save Next's build cache (only when this lockfile has no entry yet)
+        if: steps.next-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: .next/cache
+          key: next-cache-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       # Merchant pages = the (app) route group, /[companyId]/**. Budget: 200 KB gzipped first-load JS.
       - name: Merchant pages under 200 KB gzipped JS
         run: node scripts/check-bundle-size.mjs --budget-kb 200
@@ -484,7 +496,8 @@ jobs:
   ci-ok:
     name: ci-ok
     needs: [changes, lint-typecheck, unit, db, db-upgrade, types-drift, rpc-signatures, e2e-shard, e2e, bundle-size, landing]
-    if: ${{ !cancelled() }}
+    # always(): runs on a cancelled run too and fails there, so the required check is never "skipped" (= passed) by a cancellation
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

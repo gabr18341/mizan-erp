@@ -31,7 +31,8 @@ describe(".github/workflows/ci.yml", () => {
   it("pins every action to a full commit SHA", () => {
     const uses = Object.values(wf.jobs).flatMap((j) => j.steps.map((s) => s.uses).filter((u): u is string => !!u));
     expect(uses.length).toBeGreaterThan(10);
-    for (const u of uses) expect(u).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
+    // owner/repo[/sub-action]@<40-hex commit>: actions/cache/restore and /save are sub-actions of the same pinned commit (fix round 1)
+    for (const u of uses) expect(u).toMatch(/^[\w.-]+\/[\w.-]+(\/[\w.-]+)?@[0-9a-f]{40}$/);
   });
 
   it("uses no secrets, no production values and no service role key", () => {
@@ -128,8 +129,11 @@ describe(".github/workflows/ci.yml", () => {
       expect(wf.jobs["e2e-shard"].strategy?.["fail-fast"]).toBe(false);
       expect(wf.jobs["e2e-shard"].steps.find((s) => s.run === "pnpm e2e")?.env?.E2E_SHARD).toBe("${{ matrix.shard }}/4");
       expect(wf.jobs.e2e.needs).toEqual(["changes", "e2e-shard"]);
+      // fix round 1: always(), so a cancelled run fails the required check instead of skipping it (skipped = passed for GitHub)
+      expect(wf.jobs.e2e.if).toBe("${{ always() }}");
       const run = wf.jobs.e2e.steps.map((s) => s.run ?? "").join("\n");
       expect(run).toMatch(/\[ "\$SHARDS" != "success" \].*exit 1/);
+      expect(run).toMatch(/\[ "\$SHARDS" = "failure" \] \|\| \[ "\$SHARDS" = "cancelled" \].*exit 1/);
       expect(run).toMatch(/\[ "\$APP" = "false" \] && \[ "\$SHARDS" = "skipped" \]/);
       const config = fs.readFileSync(path.join(__dirname, "..", "..", "playwright.config.ts"), "utf8");
       expect(config).toMatch(/process\.env\.E2E_SHARD/);
@@ -138,9 +142,20 @@ describe(".github/workflows/ci.yml", () => {
     it("ci-ok needs every other job and fails on any failure or cancellation", () => {
       const others = Object.keys(wf.jobs).filter((j) => j !== "ci-ok").sort();
       expect([...(wf.jobs["ci-ok"].needs as string[])].sort()).toEqual(others);
-      expect(wf.jobs["ci-ok"].if).toBe("${{ !cancelled() }}");
+      expect(wf.jobs["ci-ok"].if).toBe("${{ always() }}");
       const run = wf.jobs["ci-ok"].steps.map((s) => s.run ?? "").join("\n");
       expect(run).toMatch(/"failure" or \.value\.result == "cancelled"/);
+    });
+
+    it("Next's build cache: the shards only restore it; bundle-size alone saves, one key per OS and lockfile (no per-commit entries)", () => {
+      const steps = (job: string) => wf.jobs[job].steps as { uses?: string; with?: { key?: string } }[];
+      const KEY = "next-cache-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}";
+      for (const job of Object.keys(wf.jobs)) {
+        const saves = steps(job).filter((s) => /^actions\/cache(\/save)?@/.test(s.uses ?? ""));
+        expect(saves.length, job).toBe(job === "bundle-size" ? 1 : 0);
+      }
+      expect(steps("e2e-shard").find((s) => s.uses?.startsWith("actions/cache/restore@"))?.with?.key).toBe(KEY);
+      expect(steps("bundle-size").find((s) => s.uses?.startsWith("actions/cache/save@"))?.with?.key).toBe(KEY);
     });
 
     it("the Supabase start retry script is kept wherever a stack starts", () => {
