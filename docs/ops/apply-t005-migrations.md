@@ -8,8 +8,8 @@ Nothing here is run by CI. Every check is read-only; the apply itself is the sta
 |---|---|---|---|
 | 4 | `20270120000001` … `20270120000014` (14 files, 300 parts at the default limit) | `20270113000023` | `20270120000014` |
 
-The files, in the order they are applied. Parts and `enc_md5` come from `stage-migrations.py` at commit `6984c55` (the migrations are
-unchanged after it); **re-run it at the commit you apply and compare** (§2). A file whose `enc_md5` differs from this table was changed
+The files, in the order they are applied. Parts and `enc_md5` come from `stage-migrations.py` at commit `a7c99c9` (final fix wave: files 04, 06
+and 13 changed there; the migrations are unchanged after it); **re-run it at the commit you apply and compare** (§2). A file whose `enc_md5` differs from this table was changed
 after the runbook was written: stop and ask.
 
 | # | file | parts | enc_md5 | what it does |
@@ -17,16 +17,16 @@ after the runbook was written: stop and ask.
 | 01 | `20270120000001_platform_launch_gaps.sql` | 12 | `77bb03483a0a5f50e6acc2b9dbb41513` | platform gaps: `pos_sync` drains sales made before read-only; `admin_member_clear_pins`, `admin_member_find`; customer import |
 | 02 | `20270120000002_pur_suppliers.sql` | 27 | `6c2626508b8e15bc15c96b3d1109e3a8` | **guard: aborts on orphan supplier/employee parties**; suppliers, supplier openings, supplier import, party existence checks |
 | 03 | `20270120000003_pur_orders.sql` | 14 | `edd6484ea2a1474175ecd59c0755e51d` | purchase orders, shortages to PO, share type `purchase_order` |
-| 04 | `20270120000004_pur_invoices.sql` | 39 | `d509e67c52760273f3104aaacc68ece2` | purchase invoices with landed costs, idempotent post, safe cancel; permission `purchases.rate.override` |
+| 04 | `20270120000004_pur_invoices.sql` | 39 | `8a7b930930d1cc3b130c719b8a9cb6bd` | purchase invoices with landed costs, idempotent post, safe cancel; permission `purchases.rate.override` |
 | 05 | `20270120000005_pur_returns.sql` | 13 | `9502fdcc732dbfbe76f581909d6ce9bd` | purchase returns and supplier credit notes |
-| 06 | `20270120000006_pur_payments_reports.sql` | 35 | `20e9e3b1e9aa232f0195c9099314cdbc` | supplier payments, AP aging, purchases summary, dashboard; `vouchers.discount_amount` (**scans `vouchers` under lock**) |
+| 06 | `20270120000006_pur_payments_reports.sql` | 35 | `f885336ac7b307b7f28cc2d65dfe2d51` | supplier payments, AP aging, purchases summary, dashboard; `vouchers.discount_amount` (**scans `vouchers` under lock**) |
 | 07 | `20270120000007_hr_core.sql` | 52 | `d09aa6bd1b2095bfbbb6605132d4e122` | HR core: 11 tables, attendance, leave, advances, employee import; backfills `hr_settings` and leave types per company |
 | 08 | `20270120000008_hr_payroll.sql` | 39 | `9930a12c3cdbb33ac2ae21e22ea2ca28` | payroll runs, lines, adjustments, payments; `advance_cancel` |
 | 09 | `20270120000009_hr_reports_payslip.sql` | 11 | `8cffecff42045ddd5c6a851c008b4519` | HR reports, payslip share type `payslip` |
 | 10 | `20270120000010_hr_cash_privacy.sql` | 15 | `5dbc0c7ba2ebcf941d82bae35b9b95ca` | payroll and advance vouchers hidden from members without payroll rights |
 | 11 | `20270120000011_platform_subscriptions.sql` | 18 | `f16632db6e141a18b06dc7e67d84e91d` | subscriptions: requests, credits, payment methods, platform settings, bucket `subscription-receipts` |
 | 12 | `20270120000012_hr_settings_admin.sql` | 8 | `77ebc202e8f544408ebc6492718a22ae` | HR settings setters |
-| 13 | `20270120000013_platform_admin_mfa.sql` | 11 | `05f3bed6abc91801a4920a6919ec0071` | **two-step required for platform admins** (`/admin` closed until the new app is deployed) |
+| 13 | `20270120000013_platform_admin_mfa.sql` | 11 | `45f3cd7b8685b33768c89136229e695e` | **two-step required for platform admins** (`/admin` closed until the new app is deployed) |
 | 14 | `20270120000014_perf_t005_indexes.sql` | 6 | `eee9eefa7297f643f14df8250b2dd33d` | performance indexes (**`create index` on `stock_moves` and `sales_invoices`**); report functions |
 
 The batch adds **55 public RPCs** (`scripts/rpc-signatures.json`: 129 → 184; listed in `docs/trd/03-rpc-catalog.md` §3.1, §8, §9), 30 tables
@@ -36,9 +36,10 @@ The batch adds **55 public RPCs** (`scripts/rpc-signatures.json`: 129 → 184; l
 
 1. CI fully green on the final commit (db, db-upgrade, types-drift, e2e, bundle-size). Dispatch the **perf** workflow by hand on that
    commit (`.github/workflows/perf.yml`; it is not part of CI's required checks) and keep its summary.
-2. Supabase → Authentication → Multi-Factor → **Authenticator app (TOTP) enabled** (`docs/ops/security.md` §4 step 1). Before the apply.
+2. (TOTP is NOT turned on before the apply: it is enabled immediately before the merge and deploy, step 4; `docs/ops/security.md` §1.)
 3. Apply the files **in order, one execution per file** (§2), with §1 before and §3 after.
-4. Merge and deploy **right after** the last file. Between file 13 and the deploy `/admin` is closed for everyone (the RPCs answer
+4. Supabase → Authentication → Multi-Factor → **Authenticator app (TOTP) enabled**, then at once merge and deploy **right after** the last
+   file; the platform admin enrolls immediately after the deploy (`docs/ops/security.md` §1, `production-deploy.md` D0, E1–E2). Between file 13 and the deploy `/admin` is closed for everyone (the RPCs answer
    `MFA_REQUIRED`, the old app has no `/two-step`); members are not affected. Between files 3/9 and the deploy the old app does not offer
    the new share types; nothing breaks.
 5. Supabase advisors (security and performance) on production after the apply (controller), and the smoke test of `production-deploy.md`.

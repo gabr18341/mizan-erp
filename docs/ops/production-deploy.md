@@ -22,8 +22,7 @@ Tick each line in the release log with the time and who did it.
 
 From `docs/ops/security.md` §4 and `docs/ops/subscriptions.md` §1:
 
-1. [ ] Supabase → Authentication → Multi-Factor → **Authenticator app (TOTP) enabled** (security §4 step 1). Without it no admin can
-       set up two-step and `/admin` stays closed after the deploy.
+1. [ ] (TOTP is NOT turned on here: it is step D0, immediately before the merge; `docs/ops/security.md` §1.)
 2. [ ] Vercel → Production environment variables (subscriptions §1): `RESEND_API_KEY` (sending only, Sensitive), `MIZAN_ADMIN_EMAILS`
        (the platform admin mailbox; never the test merchant), `MIZAN_MAIL_FROM` (verified domain). Values are kept outside this repository.
 3. [ ] Vercel → Production: `MIZAN_DESIGN_PREVIEW` is **not set** (the app refuses `/design` on production anyway and logs a warning).
@@ -38,19 +37,22 @@ From `docs/ops/security.md` §4 and `docs/ops/subscriptions.md` §1:
 
 ## D. Merge and deploy
 
+0. [ ] **Immediately before step 1** (not hours earlier): Supabase → Authentication → Multi-Factor → **Authenticator app (TOTP)
+       enabled** (`docs/ops/security.md` §1). Without it no admin can set up two-step and `/admin` stays closed after the deploy.
 1. [ ] Merge the PR into `main` (only on green CI and after the last file is applied). The merge deploys production on Vercel.
        Keep the window between file 13 and this deploy short: `/admin` is closed in between.
 2. [ ] The deployment is Ready; the previous one is noted for an instant rollback (`docs/ops/rollback.md` §1).
 
 ## E. First sign-ins right after the deploy
 
-1. [ ] **The platform admin enrolls two-step at once.** The platform admin mailbox account signs in: since this release a platform admin
-       lands on `/admin` (owner request 2026-12-17), and without an authenticator he is taken straight to the setup («التحقق بخطوتين
-       إلزامي قبل فتح لوحة الإدارة»): scan, type a code, `/admin` opens. Do it **immediately after the deploy, before anything else**:
-       until it is done, whoever holds that password could set up his own authenticator first (trust on first use,
-       `docs/ops/security.md` §1). If the `platform_admins` row does not exist yet, follow the safer order there (enroll first, then the
-       controller adds the row).
-2. [ ] Supabase → Authentication → Users → that user → MFA factors: exactly one **verified** TOTP factor.
+1. [ ] **The platform admin enrolls two-step at once.** The platform admin mailbox account (its `platform_admins` row already exists in
+       production) signs in: since this release a platform admin lands on `/admin` (owner request 2026-12-17), and without an
+       authenticator he is taken straight to the setup («التحقق بخطوتين إلزامي قبل فتح لوحة الإدارة»): scan, type a code, `/admin` opens.
+       Do it **immediately after the deploy, before anything else** (`docs/ops/security.md` §1). Residual risk: for the minutes between
+       D0 and this step someone holding that account's password could enroll first; the password is known only to the owner.
+2. [ ] Supabase → Authentication → Users → that user → MFA factors: exactly one **verified** TOTP factor (anything else: the recovery
+       steps of security §1, then step 1 again). An admin added **later** follows the stricter order of security §1: enroll first, then
+       the controller adds the row.
 3. [ ] In `/admin` (subscriptions §2): add the Bankak payment method, set plan prices and add-on prices, set the platform WhatsApp number.
 4. [ ] Optional, when wanted: Turnstile in the order of `docs/ops/security.md` §3 (site key → redeploy → secret in Supabase → test).
        CSP enforcement stays report-only until its criterion (security §2) is met.
@@ -69,7 +71,9 @@ From `docs/ops/security.md` §4 and `docs/ops/subscriptions.md` §1:
 
 ## G. After
 
-1. [ ] Watch Vercel Runtime Logs and Supabase logs for one hour (error lines carry a digest and the company id only).
+1. [ ] Watch Vercel Runtime Logs and Supabase logs for one hour (error lines carry a digest and the company id only). Expected and
+       harmless: one `INSUFFICIENT_PERMISSION` from `admin_subscription_requests` in the Postgres / PostgREST logs per merchant visit to
+       `/` (the platform-admin landing probe, security §1).
 2. [ ] Vercel Firewall rules of TRD 07 §1.6 in place (per-IP limits on `/login`, `/signup`, `/share/*`, `/api/*`, Server Actions).
 3. [ ] GitHub protection of `main` per `docs/ops/github-protection.md`, if not done yet.
 4. [ ] Before the first paying customer: Supabase **Pro**, PITR on (`docs/ops/backup-restore.md` §3), and the Auth rate limits reviewed

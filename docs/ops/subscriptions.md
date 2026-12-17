@@ -24,8 +24,9 @@ lists the names only.
 ## 2. After the migration is applied (in /admin, signed in as a platform admin)
 
 The production platform admin is the platform admin mailbox account (one row in `public.platform_admins`, set by the controller in production, never by
-code or seed data). Since T005 Task 13b it needs two-step verification, set up **before** the row is added (trust-on-first-use;
-docs/ops/security.md §1).
+code or seed data). Since T005 Task 13b it needs two-step verification. Its row already exists in production, so the order is the one of
+docs/ops/security.md §1 (trust-on-first-use): TOTP enabled immediately before the deploy, the admin enrolls immediately after it, the owner
+confirms exactly one verified factor; only then the steps below. An admin added later enrolls first, then gets the row.
 
 1. **Payment methods** («طرق الدفع»): add Bankak (bank, account holder, account number, instructions). Account numbers are typed here only,
    never in code, migrations or seeds. A method can be stopped later; stopped methods are no longer offered.

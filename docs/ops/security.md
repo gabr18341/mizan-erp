@@ -33,25 +33,38 @@ owner keeps outside this public repository), the one row of `public.platform_adm
 `MIZAN_ADMIN_EMAILS` (docs/ops/subscriptions.md). The production test account (a merchant used for testing) must **not** be a platform
 admin. The row is changed by the controller in production, never by code or seed data. No address is written here: the repository is public.
 
-**First enrollment is trust-on-first-use: enroll BEFORE the account becomes an admin.** Whoever completes the setup first owns the second
-step. If the `platform_admins` row exists before the admin has an authenticator, anyone holding the password at that moment can set up
-their own authenticator at `/admin`. Safe order:
+**First enrollment is trust-on-first-use.** Whoever completes the setup first owns the second step: while an admin account has no
+authenticator and TOTP is enabled, anyone holding its password can set up their own. So the order depends on whether the
+`platform_admins` row already exists.
 
-1. With the new app deployed and TOTP on (below), the admin mailbox account signs in as an ordinary user and opens `/two-step` (or
-   «التحقق بخطوتين» in a company's menu, if it is a member) → set up the authenticator app → type a code.
-2. The owner checks in the Supabase dashboard (Authentication → Users → that user → MFA factors) that one **verified** TOTP factor exists.
-3. Only then the controller adds (or keeps) the `platform_admins` row for that account.
+*This release (production today: the platform admin mailbox's row ALREADY exists).* One order, the same in `docs/ops/production-deploy.md`
+(steps D0 and E1–E2) and `docs/ops/subscriptions.md` §2:
 
-**Production setting (owner, before deploying this task)**
+1. **Immediately before the deploy** (the merge in production-deploy D1, not hours earlier), the owner enables TOTP:
+   Supabase dashboard → the production project → Authentication → **Multi-Factor** (Sign In / Providers → Multi-Factor Authentication):
+   **Authenticator app (TOTP)**: enabled (enroll and verify). Leave Phone and WebAuthn off.
+2. Deploy.
+3. **Immediately after the deploy, before anything else**, the admin mailbox account signs in: a platform admin lands on `/admin`, which
+   sends him to the setup («التحقق بخطوتين إلزامي قبل فتح لوحة الإدارة») → scan the QR code (or type the key) → type a code → `/admin`
+   opens.
+4. The owner checks in the Supabase dashboard (Authentication → Users → that user → MFA factors) that **exactly one verified** TOTP factor
+   exists. Anything else (none, two, one he did not make): the recovery steps below (remove the factors, end every session, change the
+   password), then step 3 again.
 
-1. Supabase dashboard → the production project → Authentication → **Multi-Factor** (Sign In / Providers → Multi-Factor
-   Authentication): **Authenticator app (TOTP)**: enabled (enroll and verify). Leave Phone and WebAuthn off.
-2. Deploy. Then the admin account sets up its authenticator before it becomes an admin (the safe order above); from then on every
-   sign-in asks for the code, and `/admin` opens only after it.
+Residual risk: for the few minutes between step 1 and step 3 someone holding the admin account's password could enroll first, and that
+password is known only to the owner.
 
-Do step 1 **before** the deploy: with TOTP off, `/two-step` cannot set up an authenticator and every admin page stays closed
-(the page says «التحقق بخطوتين غير مفعّل في الخادم»). Members are not affected either way (it is optional for them).
-The local/CI stack has the same setting in `supabase/config.toml` (`[auth.mfa.totp] enroll_enabled = true, verify_enabled = true`).
+*Any admin added LATER (a new row): the stricter order, enroll first, then the row.* The account signs in as an ordinary user and opens
+`/two-step` (or «التحقق بخطوتين» in a company's menu, if it is a member) → sets up the authenticator → types a code; the owner checks the one
+verified factor (step 4 above); only then the controller adds the `platform_admins` row.
+
+With TOTP off, `/two-step` cannot set up an authenticator and every admin page stays closed (the page says «التحقق بخطوتين غير مفعّل في
+الخادم»). Members are not affected either way (it is optional for them). The local/CI stack has the same setting in `supabase/config.toml`
+(`[auth.mfa.totp] enroll_enabled = true, verify_enabled = true`).
+
+**Expected in the logs** (T005 Task 14): every visit of a signed-in merchant to `/` asks `admin_subscription_requests` whether the caller
+is a platform admin (the landing probe); for a merchant it answers `INSUFFICIENT_PERMISSION`, so one such error per visit to `/` in the
+Postgres / PostgREST logs is expected and harmless.
 
 **A platform admin (or a member) lost the phone: recovery by the owner**
 
@@ -124,13 +137,13 @@ To turn it off, reverse the order: disable in Supabase first, then remove the va
 
 ## 4. Summary: the owner's production steps, in order
 
-1. Supabase → Authentication → Multi-Factor → Authenticator app (TOTP) **enabled**.
-2. Apply migration `20270120000013_platform_admin_mfa.sql` with the other T005 files, the staged way (`docs/ops/apply-t004-migrations.md`
-   §2, one file per run with matching `enc_md5`), then merge and deploy. **Between the migration and the deploy, `/admin` is closed for
-   everyone:** the RPCs answer MFA_REQUIRED and the old app has no `/two-step` page, so it shows «no permission». Keep that window short.
-   Members are not affected.
-3. The platform admin mailbox account sets up its authenticator **before** its `platform_admins` row is added (§1, trust-on-first-use),
-   then opens `/admin`.
-4. Turnstile, when wanted: Cloudflare widget → Vercel `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (Production) → redeploy → Supabase CAPTCHA
+1. Apply migration `20270120000013_platform_admin_mfa.sql` with the other T005 files, the staged way (`docs/ops/apply-t004-migrations.md`
+   §2, one file per run with matching `enc_md5`). **From this file until the deploy, `/admin` is closed for everyone:** the RPCs answer
+   MFA_REQUIRED and the old app has no `/two-step` page, so it shows «no permission». Keep that window short. Members are not affected.
+2. Supabase → Authentication → Multi-Factor → Authenticator app (TOTP) **enabled**, immediately before the merge and deploy (§1).
+3. Merge and deploy.
+4. Immediately after the deploy, before anything else: the platform admin mailbox account signs in and sets up its authenticator; the owner
+   confirms exactly one verified factor on that account (§1). An admin added later: enroll first, then the row (§1).
+5. Turnstile, when wanted: Cloudflare widget → Vercel `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (Production) → redeploy → Supabase CAPTCHA
    with the secret → test.
-5. CSP enforcement: later, by the rule of section 2.
+6. CSP enforcement: later, by the rule of section 2.
