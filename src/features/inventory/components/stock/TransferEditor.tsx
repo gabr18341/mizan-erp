@@ -13,7 +13,8 @@ import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Form } from "@/components/ui/Form";
-import { Checkbox, Select, Textarea } from "@/components/ui/inputs";
+import { Checkbox, Textarea } from "@/components/ui/inputs";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Columns, Row, StickyBar, Stack } from "@/components/ui/layout";
 import { Heading, Text } from "@/components/ui/text";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
@@ -131,14 +132,12 @@ export function TransferEditor({ companyId, today, warehouses, destinations, fra
       <Card>
         <Stack>
           <Columns>
-            <Select label={tc("fromWarehouse")} value={v.sourceWarehouseId} disabled={!canSave || busy} error={errors.fields.source_warehouse_id}
-              onChange={(e) => setV((cur) => ({ ...cur, sourceWarehouseId: e.target.value, destWarehouseId: cur.destWarehouseId === e.target.value ? "" : cur.destWarehouseId }))}
+            <SearchSelect label={tc("fromWarehouse")} messages={ui.select} value={v.sourceWarehouseId} disabled={!canSave || busy} error={errors.fields.source_warehouse_id}
+              onChange={(id) => setV((cur) => ({ ...cur, sourceWarehouseId: id, destWarehouseId: cur.destWarehouseId === id ? "" : cur.destWarehouseId }))}
               options={warehouses.map(whOption)} />
-            <Select label={tc("toWarehouse")} value={v.destWarehouseId} disabled={!canSave || busy} error={errors.fields.dest_warehouse_id}
-              onChange={(e) => setV((cur) => ({ ...cur, destWarehouseId: e.target.value }))}>
-              <option value="">—</option>
-              {destinations.filter((w) => w.id !== v.sourceWarehouseId).map((w) => { const o = whOption(w); return <option key={o.value} value={o.value}>{o.label}</option>; })}
-            </Select>
+            <SearchSelect label={tc("toWarehouse")} messages={ui.select} value={v.destWarehouseId} disabled={!canSave || busy} error={errors.fields.dest_warehouse_id}
+              onChange={(id) => setV((cur) => ({ ...cur, destWarehouseId: id }))} placeholder="—"
+              options={destinations.filter((w) => w.id !== v.sourceWarehouseId).map(whOption)} />
           </Columns>
           {sameBranch ? (
             <Stack>

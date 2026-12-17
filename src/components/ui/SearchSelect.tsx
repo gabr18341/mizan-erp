@@ -20,6 +20,8 @@ export type SelectMessages = {
   clear: string;
 };
 
+export type SearchSelectProps = Props;
+
 type Props = {
   label: string;
   options: readonly SelectOption[];

@@ -10,12 +10,15 @@ import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Field } from "@/components/ui/Field";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { parseAmountInput, roundMoney } from "@/lib/money";
 import type { AccountRow, JournalDetail, RateInfo } from "@/types/accounting";
 import type { BranchRow } from "@/types/platform";
 import { postJournalAction, saveJournalAction } from "../actions";
+import { accountOptions } from "./account-options";
 import { isRequestConflict, journalSignature, useRequestId } from "./request-id";
 import { fmt, today } from "./format";
 import { errorsByKey, sentKeys } from "./line-index";
@@ -45,6 +48,8 @@ export function JournalEditor({
   initial?: JournalDetail | null;
 }) {
   const t = useTranslations("accounting.journals");
+  const types = useTranslations("accounting.type");
+  const ui = useUiMessages();
   const locale = useLocale();
   const router = useRouter();
   const ids = useId();
@@ -57,6 +62,11 @@ export function JournalEditor({
     [accounts],
   );
   const byId = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
+  // grouped by type; control accounts are listed but cannot be chosen (the server refuses them on a manual line)
+  const accountChoices = useMemo(
+    () => accountOptions(postable, { locale, typeName: (k) => types(k), disableControl: true, controlTag: t("controlTag"), showCurrency: true }),
+    [postable, locale, types, t],
+  );
 
   const [draftId, setDraftId] = useState<string | undefined>(initial?.id);
   // T002D: one key per content for a NEW entry's save, kept across retries (a lost answer must not save it twice)
@@ -163,7 +173,6 @@ export function JournalEditor({
     byKey[`${key}.${field}`] ?? (field === "amount" ? byKey[`${key}.debit`] ?? byKey[`${key}.credit`] : undefined);
 
   const branchName = (b: Branch) => (locale === "en" && b.nameEn ? b.nameEn : b.nameAr);
-  const accName = (a: AccountRow) => `${a.code} — ${locale === "en" && a.nameEn ? a.nameEn : a.nameAr}`;
   const diffText = fmt(totals.difference.abs().toFixed(2));
 
   return (
@@ -174,12 +183,8 @@ export function JournalEditor({
         <div className="mz-filters">
           <Field label={t("date")} type="date" value={entryDate} onChange={(e) => setEntryDate(e.target.value)} required
             dir="ltr" disabled={readOnly} error={fields.entryDate} />
-          <Field as="select" label={t("branch")} value={branchId} onChange={(e) => setBranchId(e.target.value)} required
-            disabled={readOnly} error={fields.branchId}>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>{branchName(b)}</option>
-            ))}
-          </Field>
+          <SearchSelect label={t("branch")} messages={ui.select} value={branchId} onChange={setBranchId} required
+            disabled={readOnly} error={fields.branchId} options={branches.map((b) => ({ value: b.id, label: branchName(b) }))} />
           <Field label={t("description")} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500}
             disabled={readOnly} error={fields.description} />
         </div>
@@ -191,17 +196,10 @@ export function JournalEditor({
             const n = i + 1;
             return (
               <div key={l.key} className="mz-line" data-testid={`journal-line-${n}`}>
-                <LineField id={`${ids}-a${l.key}`} label={`${t("account")} — ${t("line", { n })}`} first={i === 0} short={t("account")}
-                  error={lineError(l.key, "accountId")}>
-                  <select id={`${ids}-a${l.key}`} aria-label={`${t("account")} — ${t("line", { n })}`} className="mz-field__input" value={l.accountId} disabled={readOnly}
-                    onChange={(e) => update(l.key, { accountId: e.target.value })} aria-invalid={lineError(l.key, "accountId") ? true : undefined}>
-                    <option value="">{t("accountChoose")}</option>
-                    {postable.map((a) => (
-                      <option key={a.id} value={a.id} disabled={a.isControl}>
-                        {accName(a)}{a.currency === "USD" ? " (USD)" : ""}{a.isControl ? ` — ${t("controlTag")}` : ""}
-                      </option>
-                    ))}
-                  </select>
+                <LineField short={t("account")} first={i === 0}>
+                  <SearchSelect label={`${t("account")} — ${t("line", { n })}`} labelHidden messages={ui.select} placeholder={t("accountChoose")}
+                    value={l.accountId} onChange={(v) => update(l.key, { accountId: v })} options={accountChoices} disabled={readOnly}
+                    error={lineError(l.key, "accountId")} />
                 </LineField>
                 <LineField id={`${ids}-d${l.key}`} label={`${t("debit")} — ${t("line", { n })}`} first={i === 0} short={t("debit")}
                   error={lineError(l.key, "debit") ?? lineError(l.key, "amount")}>
@@ -279,13 +277,13 @@ export function JournalEditor({
  * control itself carries the full name («الحساب — السطر 2») in aria-label.
  */
 function LineField({ id, short, first, error, children }: {
-  id: string; label?: string; short: string; first: boolean; error?: string; children: ReactNode;
+  /** The control's id. Left out for a control that labels itself (SearchSelect): the column name is then only shown, not linked. */
+  id?: string; label?: string; short: string; first: boolean; error?: string; children: ReactNode;
 }) {
+  const cls = `mz-field__label mz-line__label${first ? " is-first" : ""}`;
   return (
     <div className={`mz-field${error ? " mz-field--error" : ""}`}>
-      <label htmlFor={id} className={`mz-field__label mz-line__label${first ? " is-first" : ""}`}>
-        {short}
-      </label>
+      {id ? <label htmlFor={id} className={cls}>{short}</label> : <span className={cls} aria-hidden="true">{short}</span>}
       {children}
       {error ? <span className="mz-field__hint" role="alert">{error}</span> : null}
     </div>

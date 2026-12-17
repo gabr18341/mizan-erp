@@ -20,11 +20,13 @@ import { DescriptionList } from "@/components/ui/List";
 import { Pagination } from "@/components/ui/Pagination";
 import { PrintAction } from "@/components/ui/PrintAction";
 import { Restricted } from "@/components/ui/Restricted";
+import { SearchSelectField } from "@/components/ui/SearchSelectField";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { EmptyState, LoadingState } from "@/components/ui/states";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
 import { fmtRate } from "@/features/accounting/components/format-lite";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
+import { categoryOptions } from "@/lib/inventory/category-tree";
 import { REPORT_DEFS, WRITE_OFF_REASONS, reportsFor } from "@/lib/inventory/reports";
 import type { InventoryReport, ReportQuery, ReportView } from "@/lib/inventory/reports";
 import type { CategoryRow } from "@/types/inventory";
@@ -165,18 +167,20 @@ function Filters({ keepReturn, kind, ctx, query, errors, raw, warehouses, catego
             <CodeInput label={t("filters.item")} name="item" defaultValue={query.itemCode ?? ""} maxLength={60} required={REPORT_DEFS[kind].itemRequired} />
           ) : null}
           {f.includes("warehouse") ? (
-            <Select label={t("filters.warehouse")} name="warehouse" defaultValue={badWh ?? query.warehouseId ?? ""} error={err("warehouse")}>
-              <option value="">{t("filters.warehouseAll")}</option>
-              {scoped.map((w) => <option key={w.id} value={w.id}>{whLabel(w)}</option>)}
-              {badWh !== undefined && !scoped.some((w) => w.id === badWh) ? <option value={badWh}>{(() => { const w = warehouses.find((x) => x.id === badWh); return w ? nameOf(w, ctx.locale) : badWh; })()}</option> : null}
-            </Select>
+            <SearchSelectField label={t("filters.warehouse")} name="warehouse" defaultValue={badWh ?? query.warehouseId ?? ""} error={err("warehouse")}
+              placeholder={t("filters.warehouseAll")} clearable
+              options={[
+                ...scoped.map((w) => ({ value: w.id, label: whLabel(w) })),
+                ...(badWh !== undefined && !scoped.some((w) => w.id === badWh) ? [{ value: badWh, label: (() => { const w = warehouses.find((x) => x.id === badWh); return w ? nameOf(w, ctx.locale) : badWh; })() }] : []),
+              ]} />
           ) : null}
           {f.includes("category") ? (
-            <Select label={t("filters.category")} name="category" defaultValue={badCat ?? query.categoryId ?? ""} error={err("category")}>
-              <option value="">{t("filters.categoryAll")}</option>
-              {categories.map((c) => <option key={c.id} value={c.id}>{nameOf(c, ctx.locale)}</option>)}
-              {badCat !== undefined && !categories.some((c) => c.id === badCat) ? <option value={badCat}>{badCat}</option> : null}
-            </Select>
+            <SearchSelectField label={t("filters.category")} name="category" defaultValue={badCat ?? query.categoryId ?? ""} error={err("category")}
+              placeholder={t("filters.categoryAll")} clearable
+              options={[
+                ...categoryOptions(categories, ctx.locale),
+                ...(badCat !== undefined && !categories.some((c) => c.id === badCat) ? [{ value: badCat, label: badCat }] : []),
+              ]} />
           ) : null}
           {f.includes("from") ? <DateFilter label={t("filters.from")} name="from" defaultValue={query.from ?? ""} defaultText={raw.from} error={err("from")} /> : null}
           {f.includes("to") ? <DateFilter label={t("filters.to")} name="to" defaultValue={query.to ?? ""} defaultText={raw.to} error={err("to")} /> : null}

@@ -11,12 +11,14 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Form } from "@/components/ui/Form";
 import { ItemPicker } from "@/components/ui/ItemPicker";
-import { RadioGroup, Select, Textarea } from "@/components/ui/inputs";
+import { RadioGroup, Textarea } from "@/components/ui/inputs";
 import { Chip, List } from "@/components/ui/List";
 import { Row, Stack } from "@/components/ui/layout";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Text } from "@/components/ui/text";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
+import { categoryOptions } from "@/lib/inventory/category-tree";
 import type { CategoryRow } from "@/types/inventory";
 import type { WarehouseOption } from "@/types/stock";
 import { startCountAction } from "../../actions";
@@ -75,16 +77,14 @@ export function CountStart({ companyId, warehouses, branchNames, categories, def
   return (
     <Card>
       <Form onSubmit={submit}>
-        <Select label={tc("warehouse")} value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} error={errors.fields.warehouse_id}
+        <SearchSelect label={tc("warehouse")} messages={ui.select} value={warehouseId} onChange={setWarehouseId} error={errors.fields.warehouse_id}
           options={warehouses.map((w) => ({ value: w.id, label: `${nameOf(w, locale)} — ${branchNames[w.branchId] ?? ""}` }))} />
         <RadioGroup legend={t("scope.label")} name="count-scope" value={scope} onChange={(v) => setScope(v as Scope)}
           options={[{ value: "all", label: t("scope.all") }, { value: "category", label: t("scope.category") }, { value: "items", label: t("scope.items") }]}
           errors={[scopeError]} />
         {scope === "category" ? (
-          <Select label={t("category")} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-            <option value="">{t("chooseCategory")}</option>
-            {categories.filter((c) => c.isActive).map((c) => <option key={c.id} value={c.id}>{nameOf(c, locale)}</option>)}
-          </Select>
+          <SearchSelect label={t("category")} messages={ui.select} value={categoryId} onChange={setCategoryId} placeholder={t("chooseCategory")} required
+            options={categoryOptions(categories.filter((c) => c.isActive), locale)} />
         ) : null}
         {scope === "items" ? (
           <Stack>

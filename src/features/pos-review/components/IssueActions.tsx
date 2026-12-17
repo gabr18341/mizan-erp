@@ -12,6 +12,7 @@ import { ItemPicker } from "@/components/ui/ItemPicker";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { Link } from "@/components/ui/Link";
 import { Select, TextInput } from "@/components/ui/inputs";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Actions, Panel, Row, Stack } from "@/components/ui/layout";
 import { Tag } from "@/components/ui/Tag";
 import { Heading, Text } from "@/components/ui/text";
@@ -226,7 +227,7 @@ export function IssueActions(props: {
                             <Row>
                               <Select label={t("act.unit")} value={l.itemUnitId} onChange={(e) => setLine(i, { itemUnitId: e.target.value })} options={unitOptions} disabled={pending} />
                               {showBatch ? (
-                                <Select label={t("act.batch")} value={l.batchId ?? ""} onChange={(e) => setLine(i, { batchId: e.target.value || null })}
+                                <SearchSelect label={t("act.batch")} messages={ui.select} value={l.batchId ?? ""} onChange={(v) => setLine(i, { batchId: v || null })}
                                   options={batchOptions(i)} disabled={pending || b?.state === "loading"} />
                               ) : null}
                             </Row>
@@ -242,7 +243,7 @@ export function IssueActions(props: {
                   );
                 })}
                 <Row>
-                  <Select label={t("act.customer")} value={customerId} onChange={(e) => { setCustomerId(e.target.value); setError(null); }} options={customerOptions} disabled={pending} />
+                  <SearchSelect label={t("act.customer")} messages={ui.select} value={customerId} onChange={(v) => { setCustomerId(v); setError(null); }} options={customerOptions} disabled={pending} />
                   <TextInput label={t("act.number")} value={number} dir="ltr" autoComplete="off" onChange={(e) => { setNumber(e.target.value); setError(null); }} disabled={pending} />
                 </Row>
               </Stack>

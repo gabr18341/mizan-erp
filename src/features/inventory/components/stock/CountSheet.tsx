@@ -12,7 +12,8 @@ import { DataTable } from "@/components/ui/DataTable";
 import { ConfirmDialog } from "@/components/ui/dialogs";
 import { ItemPicker } from "@/components/ui/ItemPicker";
 import { QuantityInput } from "@/components/ui/QuantityInput";
-import { Select, TextInput } from "@/components/ui/inputs";
+import { TextInput } from "@/components/ui/inputs";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Row, Stack, StickyBar } from "@/components/ui/layout";
 import { Heading, Text } from "@/components/ui/text";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
@@ -224,10 +225,9 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
                     const choices = (l as SheetLine & { batches?: BatchOption[] }).batches;
                     if (choices && l.key.endsWith(":?")) {
                       return (
-                        <Select labelHidden label={`${tc("batch")} — ${l.item}`} value="" onChange={(e) => { const v = e.target.value; setExtra((cur) => cur.map((x) => x.key === l.key ? { ...x, key: countKey(x.itemId, v), batchId: v, batch: choices.find((b) => b.id === v)?.batchNo ?? null } : x)); }}>
-                          <option value="">{tc("chooseBatch")}</option>
-                          {choices.map((b) => <option key={b.id} value={b.id}>{b.batchNo}{b.expiryDate ? ` · ${tc("batchExpiry", { date: fmtIsoDate(b.expiryDate) })}` : ""}</option>)}
-                        </Select>
+                        <SearchSelect labelHidden label={`${tc("batch")} — ${l.item}`} messages={ui.select} value="" placeholder={tc("chooseBatch")}
+                          onChange={(v) => setExtra((cur) => cur.map((x) => x.key === l.key ? { ...x, key: countKey(x.itemId, v), batchId: v, batch: choices.find((b) => b.id === v)?.batchNo ?? null } : x))}
+                          options={choices.map((b) => ({ value: b.id, label: `${b.batchNo}${b.expiryDate ? ` · ${tc("batchExpiry", { date: fmtIsoDate(b.expiryDate) })}` : ""}` }))} />
                       );
                     }
                     return l.batch ?? "—";

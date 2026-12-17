@@ -13,7 +13,8 @@ import { FileInput } from "@/components/ui/FileInput";
 import { DateInput } from "@/components/ui/DateInput";
 import { ConfirmDialog } from "@/components/ui/dialogs";
 import { quantityMessage, QuantityInput } from "@/components/ui/QuantityInput";
-import { CodeInput, Select, TextInput } from "@/components/ui/inputs";
+import { CodeInput, TextInput } from "@/components/ui/inputs";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Link } from "@/components/ui/Link";
 import { Row, Stack, StickyBar } from "@/components/ui/layout";
 import { Heading, SrOnly, Text } from "@/components/ui/text";
@@ -226,8 +227,8 @@ export function OpeningEntry({ companyId, warehouseCodes, cost, preview }: {
               { key: "n", header: t("line"), kind: "name", mobileOnly: true, cell: (_r, i) => t("rowN", { n: i + 1 }) },
               {
                 key: "wh", header: t("warehouseCode"), size: "m", cell: (r, i) => (
-                  <Select labelHidden label={`${t("warehouseCode")} — ${t("rowN", { n: i + 1 })}`} value={r.warehouseCode} onChange={(e) => set(r.key, { warehouseCode: e.target.value })}
-                    options={warehouseCodes.map((w) => ({ value: w.code, label: w.code }))} />
+                  <SearchSelect labelHidden label={`${t("warehouseCode")} — ${t("rowN", { n: i + 1 })}`} messages={ui.select} value={r.warehouseCode} onChange={(v) => set(r.key, { warehouseCode: v })}
+                    options={warehouseCodes.map((w) => ({ value: w.code, label: w.code, keywords: w.label }))} />
                 ),
               },
               { key: "item", header: t("itemCode"), size: "s", cell: (r, i) => <CodeInput labelHidden label={`${t("itemCode")} — ${t("rowN", { n: i + 1 })}`} value={r.itemCode} onChange={(e) => set(r.key, { itemCode: e.target.value })} /> },

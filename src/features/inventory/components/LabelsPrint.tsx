@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
 import { CellInput, NumberInput, Select, TextInput } from "@/components/ui/inputs";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { FilterBar, PrintPreview, Row, Stack } from "@/components/ui/layout";
 import { List, ListItem } from "@/components/ui/List";
 import { SrOnly, Text } from "@/components/ui/text";
@@ -235,10 +236,10 @@ export function LabelsPrint({ companyId, priceLists, branches, defaultBranchId, 
           {dense.length > 0 ? <Alert tone="warning">{t("tooDense", { items: dense.map((e) => e.name).join("، ") })}</Alert> : null}
           {missing > 0 ? <Alert tone="warning">{t("repriceMissing", { count: missing })}</Alert> : null}
           <FilterBar>
-            <Select label={t("priceList")} value={listId} onChange={(e) => reprice({ listId: e.target.value, branchId })} disabled={busy}
+            <SearchSelect label={t("priceList")} messages={ui.select} value={listId} onChange={(v) => reprice({ listId: v, branchId })} disabled={busy}
               options={lists.map((l) => ({ value: l.id, label: nameOf(l, locale) }))} />
             {branchList.length > 1 ? (
-              <Select label={t("branch")} value={branchId} onChange={(e) => reprice({ listId, branchId: e.target.value })} disabled={busy}
+              <SearchSelect label={t("branch")} messages={ui.select} value={branchId} onChange={(v) => reprice({ listId, branchId: v })} disabled={busy}
                 options={branchList.map((b) => ({ value: b.id, label: nameOf(b, locale) }))} />
             ) : null}
             <Select label={t("layout")} value={layoutId} onChange={(e) => setLayoutId(e.target.value)}

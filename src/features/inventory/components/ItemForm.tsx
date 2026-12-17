@@ -11,9 +11,11 @@ import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Field } from "@/components/ui/Field";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { carryReturn } from "@/lib/nav/carry-return";
 import { useActionForm } from "@/lib/hooks/useActionForm";
-import { flattenTree } from "@/lib/inventory/category-tree";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
+import { categoryOptions } from "@/lib/inventory/category-tree";
 import type { CategoryRow, CostLabels, Currency, ItemDetail, PriceListRow, TaxOption, UnitRow } from "@/types/inventory";
 import { generateBarcodeAction, saveItemAction, setBranchPriceAction } from "../actions";
 import { fmtNum, nameOf } from "./format";
@@ -53,6 +55,7 @@ export function ItemForm({
   const c = useTranslations("common");
   const te = useTranslations("errors");
   const locale = useLocale();
+  const ui = useUiMessages();
   const router = useRouter();
   const form = useActionForm(saveItemAction);
   const gen = useActionForm(generateBarcodeAction);
@@ -140,7 +143,7 @@ export function ItemForm({
   const badCells = priceErrorKeys(f, form.fields);
 
   const currencyChanged = editing && !!detail?.prices.length && f.priceCurrency !== original?.priceCurrency;
-  const catOptions = flattenTree(categories.filter((x) => x.isActive || x.id === f.categoryId));
+  const catOptions = categoryOptions(categories.filter((x) => x.isActive || x.id === f.categoryId), locale);
   const scaleHint = f.isWeighed ? t("scaleHint") : undefined;
   const sdgFor = (listId: string, unitId: string) => {
     const itemUnitId = detail?.units.find((u) => u.unitId === unitId)?.itemUnitId;
@@ -163,10 +166,8 @@ export function ItemForm({
               <Field label={t("code")} value={f.code} onChange={(e) => set("code", e.target.value)} dir="ltr" required error={err("code")} maxLength={60} />
               <Field label={t("nameAr")} value={f.nameAr} onChange={(e) => set("nameAr", e.target.value)} required error={err("nameAr")} maxLength={200} />
               <Field label={t("nameEn")} value={f.nameEn} onChange={(e) => set("nameEn", e.target.value)} dir="ltr" error={err("nameEn")} maxLength={200} />
-              <Field as="select" label={t("category")} value={f.categoryId} onChange={(e) => set("categoryId", e.target.value)} error={err("categoryId")}>
-                <option value="">{t("noCategory")}</option>
-                {catOptions.map(({ cat, depth }) => <option key={cat.id} value={cat.id}>{`${"— ".repeat(depth)}${nameOf(cat, locale)}`}</option>)}
-              </Field>
+              <SearchSelect label={t("category")} messages={ui.select} value={f.categoryId} onChange={(v) => set("categoryId", v)} error={err("categoryId")}
+                placeholder={t("noCategory")} clearable options={catOptions} disabled={!canManage} />
               <Field as="select" label={t("tax")} value={f.taxId} onChange={(e) => set("taxId", e.target.value)} error={err("taxId")}>
                 <option value="">{t("noTax")}</option>
                 {taxes.filter((x) => x.isActive || x.id === f.taxId).map((x) => <option key={x.id} value={x.id}>{`${x.nameAr} (${fmtNum(x.rate)}%)`}</option>)}
@@ -406,6 +407,7 @@ function BranchPrices({ companyId, detail, priceLists, branches, unitLabel }: {
 }) {
   const t = useTranslations("inventory.item");
   const locale = useLocale();
+  const ui = useUiMessages();
   const router = useRouter();
   const form = useActionForm(setBranchPriceAction);
   const [branchId, setBranchId] = useState(branches[0]?.id ?? "");
@@ -445,12 +447,10 @@ function BranchPrices({ companyId, detail, priceLists, branches, unitLabel }: {
           </ul>
         ) : <p className="mz-meta">{t("noBranchPrices")}</p>}
         <div className="mz-filters">
-          <Field as="select" label={t("branch")} value={branchId} onChange={(e) => setBranchId(e.target.value)} error={form.fields.branchId}>
-            {branches.map((b) => <option key={b.id} value={b.id}>{nameOf(b, locale)}</option>)}
-          </Field>
-          <Field as="select" label={t("priceList")} value={listId} onChange={(e) => setListId(e.target.value)} error={form.fields.priceListId}>
-            {priceLists.map((l) => <option key={l.id} value={l.id}>{nameOf(l, locale)}</option>)}
-          </Field>
+          <SearchSelect label={t("branch")} messages={ui.select} value={branchId} onChange={setBranchId} error={form.fields.branchId}
+            options={branches.map((b) => ({ value: b.id, label: nameOf(b, locale) }))} />
+          <SearchSelect label={t("priceList")} messages={ui.select} value={listId} onChange={setListId} error={form.fields.priceListId}
+            options={priceLists.map((l) => ({ value: l.id, label: nameOf(l, locale) }))} />
           <Field as="select" label={t("unit")} value={itemUnitId} onChange={(e) => setItemUnitId(e.target.value)} error={form.fields.itemUnitId}>
             {detail.units.map((u) => <option key={u.itemUnitId} value={u.itemUnitId}>{unitLabel(u.unitId)}</option>)}
           </Field>

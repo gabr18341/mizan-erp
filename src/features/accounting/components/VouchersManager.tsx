@@ -11,10 +11,13 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { AccountRow, CashAccountRow, VoucherRow, VoucherType } from "@/types/accounting";
 import { cancelVoucherAction, postVoucherAction } from "../actions";
+import { accountOptions } from "./account-options";
 import { attemptSignature, isRequestConflict, useRequestId } from "./request-id";
 import { fmt, fmtDate, today } from "./format";
 
@@ -118,6 +121,8 @@ function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: 
 }) {
   const t = useTranslations("accounting.vouchers");
   const c = useTranslations("common");
+  const types = useTranslations("accounting.type");
+  const ui = useUiMessages();
   const locale = useLocale();
   const router = useRouter();
   const form = useActionForm(postVoucherAction);
@@ -180,25 +185,16 @@ function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: 
           </div>
         </fieldset>
         <div className="mz-grid-2">
-          <Field as="select" label={type === "transfer" ? t("fromBox") : t("box")} value={boxId} onChange={(e) => setBoxId(e.target.value)}
-            required error={form.fields.cashAccountId}>
-            {active.map((b) => (
-              <option key={b.id} value={b.id}>{b.name}{b.currency !== "SDG" ? ` (${b.currency})` : ""}</option>
-            ))}
-          </Field>
+          <SearchSelect label={type === "transfer" ? t("fromBox") : t("box")} messages={ui.select} value={boxId} onChange={setBoxId}
+            required error={form.fields.cashAccountId}
+            options={active.map((b) => ({ value: b.id, label: `${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}` }))} />
           {type === "transfer" ? (
-            <Field as="select" label={t("toBox")} name="to" required error={form.fields.toCashAccountId}>
-              {destinations.map((b) => (
-                <option key={b.id} value={b.id}>{b.name}</option>
-              ))}
-            </Field>
+            // a new «from» box changes the destinations: start again from the first, as the plain select did
+            <SearchSelect key={boxId} label={t("toBox")} name="to" required messages={ui.select} error={form.fields.toCashAccountId}
+              defaultValue={destinations[0]?.id} options={destinations.map((b) => ({ value: b.id, label: b.name }))} />
           ) : (
-            <Field as="select" label={t("counter")} name="counter" required hint={t("counterHint")} error={form.fields.counterAccountId}>
-              <option value="">{t("counterChoose")}</option>
-              {counters.map((x) => (
-                <option key={x.id} value={x.id}>{x.code} — {locale === "en" && x.nameEn ? x.nameEn : x.nameAr}</option>
-              ))}
-            </Field>
+            <SearchSelect label={t("counter")} name="counter" required hint={t("counterHint")} error={form.fields.counterAccountId}
+              messages={ui.select} placeholder={t("counterChoose")} options={accountOptions(counters, { locale, typeName: (k) => types(k) })} />
           )}
           <Field label={`${t("amount")}${box ? ` (${box.currency})` : ""}`} name="amount" inputMode="decimal" dir="ltr" autoComplete="off"
             required error={form.fields.amount} />

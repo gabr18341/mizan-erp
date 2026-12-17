@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Form } from "@/components/ui/Form";
 import { Select, Textarea } from "@/components/ui/inputs";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Columns, Row, StickyBar, Stack } from "@/components/ui/layout";
 import { Heading } from "@/components/ui/text";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
@@ -119,7 +120,7 @@ export function WriteOffEditor({ companyId, today, warehouses, fractions, branch
       <Card>
         <Stack>
           <Columns>
-            <Select label={tc("warehouse")} value={v.warehouseId} disabled={!canSave || busy} error={errors.fields.warehouse_id} onChange={(e) => setV((cur) => ({ ...cur, warehouseId: e.target.value }))}
+            <SearchSelect label={tc("warehouse")} messages={ui.select} value={v.warehouseId} disabled={!canSave || busy} error={errors.fields.warehouse_id} onChange={(id) => setV((cur) => ({ ...cur, warehouseId: id }))}
               options={warehouses.map((w) => ({ value: w.id, label: `${nameOf(w, locale)} — ${branchNames[w.branchId] ?? ""}` }))} />
             <Select label={t("reason")} value={v.reason} disabled={!canSave || busy} error={errors.fields.reason} onChange={(e) => setV((cur) => ({ ...cur, reason: e.target.value as AdjustmentReason }))}
               options={ADJUSTMENT_REASONS.map((r) => ({ value: r, label: t(`reasons.${r}`) }))} />

@@ -11,12 +11,14 @@ import { DataTable } from "@/components/ui/DataTable";
 import { FormDialog } from "@/components/ui/dialogs";
 import { Tag } from "@/components/ui/Tag";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { Checkbox, CodeInput, Select, TextInput } from "@/components/ui/inputs";
+import { Checkbox, CodeInput, TextInput } from "@/components/ui/inputs";
 import { Stack } from "@/components/ui/layout";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { EmptyState, LiveStatus } from "@/components/ui/states";
 import { Heading, SrOnly, Text } from "@/components/ui/text";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { NO_REFUSAL, rowRefusalReducer } from "@/lib/hooks/row-refusal";
 import type { ActionResult } from "@/lib/actions/result";
 import type { BranchRow, WarehouseRow } from "@/types/platform";
@@ -142,6 +144,7 @@ function WarehouseDialog({ companyId, editing, branches, branchName, onClose, on
   companyId: string; editing: Editing | null; branches: BranchRef[]; branchName: (b: Pick<BranchRef, "nameAr" | "nameEn">) => string;
   onClose: () => void; onSaved: () => void; preview?: WarehousesPreview;
 }) {
+  const ui = useUiMessages();
   const t = useTranslations("inventory.warehouses");
   const e = useTranslations("errors");
   const c = useTranslations("common");
@@ -190,10 +193,8 @@ function WarehouseDialog({ companyId, editing, branches, branchName, onClose, on
       {row ? (
         <Text variant="meta">{t("branchFixed", { branch: branchName(branches.find((b) => b.id === row.branchId) ?? { nameAr: "—", nameEn: null }) })}</Text>
       ) : (
-        <Select label={t("branch")} value={branchId} onChange={(ev) => setBranchId(ev.target.value)} error={fields.branchId} required>
-          <option value="" disabled>{t("chooseBranch")}</option>
-          {branches.map((b) => <option key={b.id} value={b.id}>{branchName(b)}</option>)}
-        </Select>
+        <SearchSelect label={t("branch")} messages={ui.select} value={branchId} onChange={setBranchId} error={fields.branchId} required
+          placeholder={t("chooseBranch")} options={branches.map((b) => ({ value: b.id, label: branchName(b) }))} />
       )}
       <CodeInput label={t("code")} hint={t("codeHint")} value={code} onChange={(ev) => setCode(ev.target.value)} maxLength={20} required error={fields.code} />
       <TextInput label={t("nameAr")} value={nameAr} onChange={(ev) => setNameAr(ev.target.value)} maxLength={120} required error={fields.nameAr} />

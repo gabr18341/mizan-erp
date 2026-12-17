@@ -10,9 +10,11 @@ import { Card } from "@/components/ui/Card";
 import { Form } from "@/components/ui/Form";
 import { Checkbox, Fieldset, Select, TextInput, Textarea } from "@/components/ui/inputs";
 import { Actions, Row, Stack } from "@/components/ui/layout";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Heading, Text } from "@/components/ui/text";
 import type { ActionResult } from "@/lib/actions/result";
 import { isStaleActionError } from "@/lib/actions/stale-action";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { Currency, CustomerDetail } from "@/types/sales";
 import { deactivateCustomerAction, saveCustomerAction } from "../actions";
 import { checkCustomerPhone, customerChanges, parseCreditLimit, parseTermsDays } from "../customer-model";
@@ -53,6 +55,7 @@ export function CustomerForm({ companyId, customer, priceLists, branches, canMan
   const tc = useTranslations("sales.customers.errors");
   const te = useTranslations("errors");
   const c = useTranslations("common");
+  const ui = useUiMessages();
   const router = useRouter();
   const before = customer ? valuesOf(customer) : null;
   const isCash = !!customer?.isCash;
@@ -197,7 +200,7 @@ export function CustomerForm({ companyId, customer, priceLists, branches, canMan
               <TextInput label={t("terms")} value={terms} onChange={(e) => setTerms(e.target.value)} inputMode="numeric" dir="ltr" autoComplete="off"
                 disabled={scopeLocked} hint={t("termsHint")} error={errors.fields.paymentTermsDays} />
             </Row>
-            <Select label={t("priceList")} value={priceList} onChange={(e) => setPriceList(e.target.value)} disabled={scopeLocked} error={errors.fields.priceListId}
+            <SearchSelect label={t("priceList")} messages={ui.select} value={priceList} onChange={setPriceList} disabled={scopeLocked} error={errors.fields.priceListId}
               options={[{ value: "", label: t("priceListDefault") },
                 ...priceLists.filter((l) => l.isActive || l.id === priceList).map((l) => ({ value: l.id, label: l.name }))]} />
           </Fieldset>

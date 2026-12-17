@@ -11,10 +11,13 @@ import { Card } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
 import { Icon } from "@/components/ui/Icon";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { AccountRow } from "@/types/accounting";
 import { createAccountAction, deactivateAccountAction, renameAccountAction } from "../actions";
+import { accountOptions } from "./account-options";
 import { codeFitsParent, suggestCode } from "./chart-codes";
 
 const nameOf = (a: AccountRow, locale: string) => (locale === "en" && a.nameEn ? a.nameEn : a.nameAr);
@@ -174,6 +177,8 @@ function AddAccountDialog({
   const t = useTranslations("accounting.accounts");
   const a = useTranslations("accounting");
   const c = useTranslations("common");
+  const types = useTranslations("accounting.type");
+  const ui = useUiMessages();
   const locale = useLocale();
   const router = useRouter();
   const form = useActionForm(createAccountAction);
@@ -247,14 +252,8 @@ function AddAccountDialog({
           </div>
           <span className="mz-field__hint">{isGroup ? t("kindGroupHint") : t("kindLeafHint")}</span>
         </fieldset>
-        <Field as="select" label={t("parent")} value={parentId} required onChange={(e) => chooseParent(e.target.value)} error={form.fields.parentId}>
-          <option value="">{t("parentChoose")}</option>
-          {groups.map((g) => (
-            <option key={g.id} value={g.id}>
-              {g.code} — {nameOf(g, locale)}
-            </option>
-          ))}
-        </Field>
+        <SearchSelect label={t("parent")} messages={ui.select} value={parentId} required onChange={chooseParent} error={form.fields.parentId}
+          placeholder={t("parentChoose")} options={accountOptions(groups, { locale, typeName: (k) => types(k) })} />
         {full && parent ? (
           <Banner tone="warn">
             {grand ? t("full", { parent: parent.code, grand: `${grand.code} ${nameOf(grand, locale)}` }) : t("fullRoot", { parent: parent.code })}
