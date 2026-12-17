@@ -30,10 +30,13 @@ import { confirmPurchaseAction, itemFlagsAction, orderLinesAction, savePurchaseD
 import { allocateByValue, centsText, fractionToPercent, lineAmounts, percentToFraction, sumLines, toBase } from "../purchase-model";
 import { NO_PURCHASE_ERRORS, purchaseErrorsOf, purchaseWarning, recordFix } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
-import { PriceSuggestions } from "./PriceSuggestions";
-import { SupplierQuickAdd } from "./SupplierQuickAdd";
+import { lazyRetry } from "@/components/ui/lazy-retry";
 import { useItemSearch } from "./use-item-search";
 import { money } from "./format";
+
+// fetched when first needed (the 200 KB budget of this route): the price suggestions after a post, the supplier dialog when opened
+const PriceSuggestions = lazyRetry(() => import("./PriceSuggestions").then((m) => m.PriceSuggestions));
+const SupplierQuickAdd = lazyRetry(() => import("./SupplierQuickAdd").then((m) => m.SupplierQuickAdd));
 
 type Unit = { unitId: string; name: string; factor: string };
 type Line = {
@@ -427,7 +430,7 @@ export function PurchaseInvoiceForm({ companyId, mode, suppliers: initialSupplie
         {back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : null}
       </Actions>
 
-      {can.manageSuppliers ? (
+      {can.manageSuppliers && quickAdd ? (
         <SupplierQuickAdd companyId={companyId} open={quickAdd} onClose={() => setQuickAdd(false)}
           onAdded={(s) => { setSuppliers((xs) => [...xs, s]); setSupplierId(s.id); setQuickAdd(false); }} />
       ) : null}

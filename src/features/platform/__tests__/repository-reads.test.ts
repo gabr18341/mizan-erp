@@ -81,6 +81,8 @@ describe("platformRepo.shellData", () => {
       inventory: true, itemsManage: false, pricesManage: false, costView: false, // the cashier (pos.use) may open the catalog, without cost
       stockTransfer: false, stockCount: false, stockCountPost: false, stockAdjust: false, stockOpening: false, stockVoucher: false, stockVoucherPost: false,
       salesCreate: false, salesPost: false, receiptPost: false, returnPost: false, customersView: false, customersManage: false, salesCancel: false,
+      // T005 Task 11: a cashier holds no purchases right
+      suppliersManage: false, purchaseInvoice: false, purchaseOrder: false, purchasePayment: false, purchaseReturn: false, purchaseRate: false,
     });
     expect(cashier?.branches).toEqual([{ id: "b1", code: "MAIN", nameAr: "الرئيسي", nameEn: null, isActive: true }]);
     expect(cashier?.allBranches).toBe(false);
@@ -91,6 +93,14 @@ describe("platformRepo.shellData", () => {
       customersManage: true, customersView: false,
       settings: true, members: true, terminals: true, expense: true, rates: true, reports: true, journal: false,
       inventory: false, itemsManage: false, pricesManage: false, costView: false,
+    });
+  });
+
+  it("derives the purchases hints from the purchases permissions (T005 Task 11)", async () => {
+    seed({ company_members: ok([{ role: "branch_manager", all_branches: false }]) });
+    perms("purchases.invoice.post", "purchases.order.create", "purchases.return.post", "purchases.suppliers.manage");
+    expect((await platformRepo.shellData(C))?.can).toMatchObject({
+      purchaseInvoice: true, purchaseOrder: true, purchaseReturn: true, suppliersManage: true, purchasePayment: false, purchaseRate: false, costView: false,
     });
   });
 

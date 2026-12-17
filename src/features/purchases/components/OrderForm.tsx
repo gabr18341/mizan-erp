@@ -26,8 +26,10 @@ import type { WarehouseRef } from "@/types/sales";
 import { saveOrderAction } from "../actions";
 import { NO_PURCHASE_ERRORS, purchaseErrorsOf, recordFix } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
-import { SupplierQuickAdd } from "./SupplierQuickAdd";
+import { lazyRetry } from "@/components/ui/lazy-retry";
 import { useItemSearch } from "./use-item-search";
+
+const SupplierQuickAdd = lazyRetry(() => import("./SupplierQuickAdd").then((m) => m.SupplierQuickAdd));
 
 type Line = { key: string; itemId: string; itemCode: string; itemName: string; units: { unitId: string; name: string }[]; unitId: string; qty: string; unitCost: string };
 let seq = 0;
@@ -148,7 +150,7 @@ export function OrderForm({ companyId, suppliers: initialSuppliers, warehouses, 
         <Button type="button" pending={pending === "draft"} disabled={pending !== null} onClick={() => void save("draft")}>{t("saveDraft")}</Button>
         {back ? <Button variant="ghost" href={back}>{ti("returnBack")}</Button> : null}
       </Actions>
-      {canManageSuppliers ? (
+      {canManageSuppliers && quickAdd ? (
         <SupplierQuickAdd companyId={companyId} open={quickAdd} onClose={() => setQuickAdd(false)}
           onAdded={(s) => { setSuppliers((xs) => [...xs, s]); setSupplierId(s.id); setQuickAdd(false); }} />
       ) : null}
