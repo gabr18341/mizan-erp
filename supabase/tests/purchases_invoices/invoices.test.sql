@@ -402,6 +402,9 @@ begin
                  'received on -5: 5 left at 100 (value 500)');
   return next is((select tests.pin_entry(c, 'stock_cost_diff', m.id) from public.stock_moves m where m.source_id = (o ->> 'id')::uuid),
                  '5111:500.00:0.00,1141:0.00:500.00', 'the cost of covering the deficit: Dr 5111 500 / Cr inventory 500 (owner 2 Dec)');
+  return next is((select e.description from public.journal_entries e join public.stock_moves m on m.id = e.source_id
+                   where e.source_type = 'stock_cost_diff' and m.source_id = (o ->> 'id')::uuid),
+                 'فرق تكلفة استلام بعد رصيد سالب', '... a receipt on a negative balance keeps its memo (final fix wave A2)');
   return next is(tests.stk_key_balance(c, 'cogs') - v_cog0, 500::numeric, 'cogs grows by 500');
   return next is((select k.covered_qty from public.stock_move_costs k join public.stock_moves m on m.id = k.move_id where m.source_id = (o ->> 'id')::uuid), 5::numeric,
                  'the move records the 5 units that covered the deficit');

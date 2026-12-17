@@ -13,6 +13,8 @@
 --           (fix round 1 m2) the SUM of a receipt's return lines is bounded by the supplier's debit balance; (m3) a customer receipt
 --           naming a sales invoice still posts, naming a purchase invoice is party_mismatch
 --   spay_10 (fix round 1 m1) the generic voucher path naming a purchase document needs purchases.payment.post and inventory.cost.view
+--   spay_11 (final fix wave A1) supplier_payment_post and its replay need inventory.cost.view; a purchases.payment.post holder without it
+--           reads no allocation to a purchase invoice (voucher_allocations_select)
 --   spay_09 carry 4: the opening undo is refused only when the opening itself was touched (a payment allocated to an invoice no longer blocks it)
 --   apag_01 the aging per supplier = his statement = his ledger; sum per currency = 2111 per currency; buckets by days past due
 --   apag_02 totals_only = the full totals for a branch-scoped member; rights
@@ -721,4 +723,42 @@ begin
   perform public.voucher_post(c, d);
   return next is(tests.ppay_owed(c, s, (i ->> 'id')::uuid), 900.00, 'with the rights the owner''s draft posts');
   return query select * from tests.ppay_ties(c, 'spay_10: ');
+end $$;
+
+-- ------------------------------------------------------------------ spay_11 (final fix wave A1) supplier_payment_post and cost.view
+create or replace function tests.test_spay_11_payment_needs_cost_view()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.ppay_new('spay11@x.test'); c uuid := tests.tr_k(r, 'company'); s uuid := tests.ppay_sup(r, 'مورد التكلفة');
+  i jsonb; e jsonb; p1 jsonb; pl jsonb; q uuid := gen_random_uuid(); n int;
+begin
+  i := tests.ppay_inv(r, s, 10, 100);
+  pl := jsonb_build_object('request_id', q, 'supplier_id', s, 'cash_account_id', r ->> 'box', 'amount', 300,
+          'allocations', jsonb_build_array(jsonb_build_object('document_type', 'purchase_invoice', 'document_id', i ->> 'id', 'amount', 300)));
+  p1 := tests.ppay_pay(r, 'acc_u', pl);
+  return next is(p1 -> 'allocations' -> 0 ->> 'document_id', i ->> 'id', 'with inventory.cost.view the accountant pays the invoice');
+  -- the accountant keeps purchases.payment.post but loses inventory.cost.view and every other right that reads vouchers
+  perform tests.as_postgres();
+  insert into public.company_role_overrides (company_id, role_code, permission, granted)
+  select c, 'accountant', p, false from unnest(array['inventory.cost.view', 'cash.vouchers.post', 'cash.expense.post', 'reports.profit.view']) p;
+  e := tests.ppay_err(r, 'acc_u', jsonb_build_object('supplier_id', s, 'cash_account_id', r ->> 'box', 'amount', 100));
+  return next is((e ->> 'code') || ':' || (e -> 'detail' ->> 'permission'), 'INSUFFICIENT_PERMISSION:inventory.cost.view',
+                 'without inventory.cost.view a supplier payment is refused (its plan names purchase invoices and their amounts)');
+  e := tests.ppay_err(r, 'acc_u', jsonb_build_object('supplier_id', s, 'cash_account_id', r ->> 'box', 'amount', 100000,
+         'allocations', jsonb_build_array(jsonb_build_object('document_type', 'purchase_invoice', 'document_id', i ->> 'id', 'amount', 100000))));
+  return next ok(e ->> 'code' = 'INSUFFICIENT_PERMISSION' and e::text !~ '"open"', '... before any exceeds_open {open} is judged');
+  perform tests.as_user(tests.tr_k(r, 'acc_u'));
+  e := tests.inv_err(format($q$select public.supplier_payment_post(%L, %L::jsonb)$q$, c, pl));
+  return next is((e ->> 'code') || ':' || (e -> 'detail' ->> 'permission'), 'INSUFFICIENT_PERMISSION:inventory.cost.view',
+                 'his own earlier request replayed is refused too (the stored result lists the invoices)');
+  perform tests.as_user(tests.tr_k(r, 'acc_u'));
+  select count(*) into n from public.voucher_allocations a where a.company_id = c and a.voucher_id = (p1 ->> 'id')::uuid;
+  return next is(n, 0, 'voucher_allocations_select: purchases.payment.post without inventory.cost.view reads no allocation to a purchase invoice');
+  perform tests.as_postgres();
+  delete from public.company_role_overrides where company_id = c and role_code = 'accountant' and permission = 'inventory.cost.view';
+  perform tests.as_user(tests.tr_k(r, 'acc_u'));
+  select count(*) into n from public.voucher_allocations a where a.company_id = c and a.voucher_id = (p1 ->> 'id')::uuid;
+  return next is(n, 1, '... and with inventory.cost.view back he reads it (through purchases.payment.post alone)');
+  return next is(tests.ppay_pay(r, 'acc_u', pl) ->> 'replayed', 'true', '... and his request replays');
+  return query select * from tests.ppay_ties(c, 'spay_11: ');
 end $$;

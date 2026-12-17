@@ -81,6 +81,9 @@ begin
                  (-2000::numeric, -500::numeric, (select e.id from public.journal_entries e join public.stock_moves m on m.id = e.source_id
                                                    where e.source_type = 'stock_cost_diff' and m.source_id = (o ->> 'id')::uuid and m.move_type = 'purchase_return')),
                  '... posted by the engine and recorded on the move''s cost row (amount -2,000 = the receipt, cost_diff_amount, journal_entry_id)');
+  return next is((select e.description from public.journal_entries e join public.stock_moves m on m.id = e.source_id
+                   where e.source_type = 'stock_cost_diff' and m.source_id = (o ->> 'id')::uuid and m.move_type = 'purchase_return'),
+                 'فرق تكلفة إلغاء فاتورة شراء: قيمة المخزون أقل من تكلفة الاستلام', '... its memo names the cancel, not a receipt (final fix wave A2)');
   -- a settled invoice
   o := tests.pin_posted(r, tests.pin_pl(r, 's1', jsonb_build_array(tests.pin_l(ci, 1, 10))));
   perform tests.as_user(tests.tr_k(r, 'user'));

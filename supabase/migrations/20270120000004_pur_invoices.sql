@@ -1601,7 +1601,8 @@ grant execute on function public.purchase_invoice_cancel(uuid, uuid, text) to au
 -- the last units would leave value behind), the stock gives up exactly what it holds and the engine posts and records the shortfall as its cost
 -- difference (fix round 1); otherwise the exact issue's rules are unchanged (value >= 0, quantity >= 0, zero quantity = zero value). The average
 -- of a purchase_return is recomputed from the remaining value and quantity (an opening_reversal
--- still restores the average of before its receipt). Every other path is unchanged.
+-- still restores the average of before its receipt). The cost-difference entry of that purchase_return says so in its memo (final fix wave
+-- A2; a receipt on a negative balance keeps its memo). Every other path is unchanged.
 create or replace function private.apply_stock_move(
   p_company uuid, p_branch uuid, p_warehouse uuid, p_item uuid, p_batch uuid, p_base_qty numeric,
   p_unit_cost_base numeric, p_move_type text, p_source_type text, p_source_id uuid, p_source_line_id uuid, p_at timestamptz,
@@ -2017,7 +2018,9 @@ begin
   -- ---------------------------------------------------------------- balancing cost-difference entry (receipt after a negative balance)
   if v_diff <> 0 then
     v_entry := private.post_journal(p_company, p_branch, v_date, 'stock_cost_diff', v_move,
-      'فرق تكلفة استلام بعد رصيد سالب',
+      -- final fix wave A2: the memo names what happened; the exact purchase_return (the cancel of a purchase invoice, T5-4) has its own
+      case when p_move_type = 'purchase_return' then 'فرق تكلفة إلغاء فاتورة شراء: قيمة المخزون أقل من تكلفة الاستلام'
+           else 'فرق تكلفة استلام بعد رصيد سالب' end,
       case when v_diff < 0
            then jsonb_build_array(jsonb_build_object('account_key', 'cogs', 'debit', - v_diff),
                                   jsonb_build_object('account_key', 'inventory', 'credit', - v_diff))

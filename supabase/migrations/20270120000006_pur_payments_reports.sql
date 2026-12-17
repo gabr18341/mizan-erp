@@ -14,7 +14,8 @@
 --   private.voucher_post_core(uuid, uuid, timestamptz, timestamptz) latest earlier body: 20270112000004_sales_receipts.sql (C)
 --   public.voucher_save_draft(uuid, jsonb)                          latest earlier body: 20270120000002_pur_suppliers.sql (A, J)
 --   public.voucher_post(uuid, uuid)                                 latest earlier body: 20270112000004_sales_receipts.sql (J)
---   public.purchase_invoice_cancel(uuid, uuid, text)                latest earlier body: 20270120000004_pur_invoices.sql (K)
+--   public.purchase_invoice_cancel(uuid, uuid, text)                latest earlier body: 20270120000004_pur_invoices.sql (K; final fix wave A4:
+--                                                                   the purchase_returns check is a static query)
 --   private.voucher_named_debit_guard()                             latest earlier body: 20270113000014_sales_receipt_named_debits.sql (B)
 --   private.journal_named_debit_guard()                             latest earlier body: 20270113000014_sales_receipt_named_debits.sql (B)
 --   public.supplier_opening_undo(uuid, uuid, text)                  latest earlier body: 20270120000002_pur_suppliers.sql (H)
@@ -41,7 +42,8 @@
 --     returns, refunds paid) less those allocations are applied OLDEST FIRST (due nulls last, date, id); what is left is the supplier's
 --     'advance'. sum(owed) - advance = the supplier's ledger balance (credit - debit). Due: invoice_date + terms; an opening line's own due date,
 --     else its date + terms (q1); null terms = an invoice due on its date, a credit line never overdue.
---  C. supplier_payment_post(p_company_id, p_payment) - purchases.payment.post (at the box's branch). A T002 'payment' voucher with party supplier
+--  C. supplier_payment_post(p_company_id, p_payment) - purchases.payment.post AND inventory.cost.view (at the box's branch; a replay: at the
+--     stored payment's branch; final fix wave A1, q8: its allocations and refusals name purchase invoices and their amounts). A T002 'payment' voucher with party supplier
 --     (number PAY-<branch>-<n>, source 'voucher') created and posted in one call by private.voucher_post_core, as customer_receipt_post does:
 --     the journal, the allocations (private.allocate_settlement), the exchange difference and the cancel (voucher_cancel releases the
 --     allocations) are the voucher's. Payload {request_id (required), supplier_id, cash_account_id, amount, currency?, payment_date?, reference?,
@@ -1248,6 +1250,8 @@ begin
   select * into v_prev from public.vouchers v where v.company_id = p_company_id and v.client_request_id = v_req;
   if found then
     perform private.authorize(p_company_id, 'purchases.payment.post', v_prev.branch_id);
+    -- final fix wave A1: the stored result names purchase invoices and their amounts (q8: cost), as the voucher path requires
+    perform private.authorize(p_company_id, 'inventory.cost.view', v_prev.branch_id);
     if v_prev.created_by is distinct from v_uid then
       raise exception using errcode = 'P0001', message = 'DUPLICATE', detail = jsonb_build_object('field', 'request_id')::text;
     end if;
@@ -1272,6 +1276,9 @@ begin
         v_box_id := null;
       else
         perform private.authorize(p_company_id, 'purchases.payment.post', v_box.branch_id);
+        -- final fix wave A1: open purchase invoices (numbers, amounts, exceeds_open {open}) are cost (q8); the generic voucher path
+        -- (voucher_save_draft / voucher_post) already requires inventory.cost.view at the box's branch
+        perform private.authorize(p_company_id, 'inventory.cost.view', v_box.branch_id);
         if not v_box.is_active then
           v_errors := v_errors || jsonb_build_object('field', 'cash_account_id', 'code', 'inactive');
         end if;
@@ -1721,13 +1728,11 @@ begin
                       join public.purchase_order_lines ol on ol.company_id = l.company_id and ol.id = l.order_line_id
                      where l.company_id = p_company_id and l.invoice_id = v_doc.id)
      order by o.id for update;
-    -- 1. returns (T005 Task 5 adds the table; until then there is none)
-    if to_regclass('public.purchase_returns') is not null then
-      execute 'select exists (select 1 from public.purchase_returns x where x.company_id = $1 and x.original_invoice_id = $2)'
-        into v_ret using p_company_id, v_doc.id;
-      if v_ret then
-        raise exception using errcode = 'P0001', message = 'IN_USE', detail = jsonb_build_object('reason', 'has_returns')::text;
-      end if;
+    -- 1. returns. final fix wave A4: a static query (purchase_returns exists since 20270120000005; the to_regclass + execute of 000004
+    -- was for the time before it)
+    select exists (select 1 from public.purchase_returns x where x.company_id = p_company_id and x.original_invoice_id = v_doc.id) into v_ret;
+    if v_ret then
+      raise exception using errcode = 'P0001', message = 'IN_USE', detail = jsonb_build_object('reason', 'has_returns')::text;
     end if;
     -- 2. settlements (a posted voucher allocated to it)
     if exists (select 1 from public.voucher_allocations va join public.vouchers v on v.company_id = va.company_id and v.id = va.voucher_id
@@ -2269,7 +2274,8 @@ grant execute on function public.report_owner_dashboard(uuid, jsonb) to authenti
 -- ================================================================ who reads a supplier payment and its receipt image (I)
 -- vouchers_select / voucher_allocations_select (latest earlier bodies: 20261215000005, final review I1): a member holding
 -- purchases.payment.post also reads the supplier PAYMENTS of his branches (and their allocations), so the payment screen and the receipt image
--- (payment_attachments_select reads vouchers under the caller's RLS, 20270113000019) work for him. CHANGED: the marked T5-6 alternative.
+-- (payment_attachments_select reads vouchers under the caller's RLS, 20270113000019) work for him. CHANGED: the marked T5-6 alternative;
+-- its allocations to purchase invoices and supplier credits also need inventory.cost.view (final fix wave A1, q8).
 drop policy if exists vouchers_select on public.vouchers;
 create policy vouchers_select on public.vouchers
   for select to authenticated using (
@@ -2288,6 +2294,7 @@ create policy voucher_allocations_select on public.voucher_allocations
      or (select private.has_permission(company_id, 'cash.expense.post'))
      or (select private.has_permission(company_id, 'reports.profit.view'))
      or ((select private.has_permission(company_id, 'purchases.payment.post'))                                                       -- T5-6
+         and (select private.has_permission(company_id, 'inventory.cost.view'))                       -- final fix wave A1 (q8: cost)
          and document_type in ('purchase_invoice', 'supplier_credit')))
     and (select private.can_access_branch(company_id, branch_id)));
 

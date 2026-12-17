@@ -13,6 +13,10 @@
 --  D. Company members: two-step is OPTIONAL and is not enforced by the database in this task (the app gate in src/proxy.ts sends an aal1
 --     session of a member with a verified factor to the challenge). Enforcing it in private.authorize / RLS is a follow-up (report).
 --  E. Recovery of an admin who lost the device: manual, by the owner in the Supabase dashboard (docs/ops/security.md). No backdoor here.
+--  F. (final fix wave A3) admin_subscription_activate, admin_subscription_extend and admin_subscription_request_approve lock the company FOR NO
+--     KEY UPDATE (as admin_subscription_request_submit and _reject already do; they change no key column): a plain FOR UPDATE conflicts with
+--     the KEY SHARE lock every sales / POS insert takes on companies through its foreign key and made them wait for the admin. The one marked
+--     line (`-- final fix wave A3: CHANGED (lock)`) is the only other difference from the latest earlier body in these three.
 -- Redefined (latest earlier body in each section header): admin_billing_overview, admin_company_list, admin_company_suspend,
 --   admin_member_clear_pins, admin_member_find, admin_payment_method_upsert, admin_plan_upsert, admin_platform_settings_set,
 --   admin_subscription_activate, admin_subscription_extend, admin_subscription_request_approve, admin_subscription_request_reject,
@@ -614,7 +618,7 @@ begin
       detail = jsonb_build_object('field', 'plan_code')::text;
   end if;
 
-  perform 1 from public.companies c where c.id = p_company_id for update;
+  perform 1 from public.companies c where c.id = p_company_id for no key update;   -- final fix wave A3: CHANGED (lock) FOR NO KEY UPDATE, so sales/POS inserts (FK KEY SHARE) do not wait
   if not found then
     raise exception using errcode = 'P0001', message = 'NOT_FOUND',
       detail = jsonb_build_object('field', 'company_id')::text;
@@ -672,7 +676,7 @@ begin
       detail = jsonb_build_object('errors', v_errors)::text;
   end if;
 
-  select c.* into v_c from public.companies c where c.id = p_company_id for update;
+  select c.* into v_c from public.companies c where c.id = p_company_id for no key update;   -- final fix wave A3: CHANGED (lock) FOR NO KEY UPDATE, so sales/POS inserts (FK KEY SHARE) do not wait
   if not found then
     raise exception using errcode = 'P0001', message = 'NOT_FOUND',
       detail = jsonb_build_object('field', 'company_id')::text;
@@ -741,7 +745,7 @@ begin
   if v_company is null then
     raise exception using errcode = 'P0001', message = 'NOT_FOUND', detail = jsonb_build_object('field', 'request_id')::text;
   end if;
-  select c.* into v_c from public.companies c where c.id = v_company for update;
+  select c.* into v_c from public.companies c where c.id = v_company for no key update;   -- final fix wave A3: CHANGED (lock) FOR NO KEY UPDATE, so sales/POS inserts (FK KEY SHARE) do not wait
   select r.* into v_r from public.subscription_requests r where r.id = p_request_id for update;
   if v_r.status <> 'pending' then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
