@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ShellPermissions } from "@/types/platform";
-import { activeNav, canApproveAnything, canOpenSettingsHub, inventorySections, navAreas, navTrail, posEntry, settingsSections } from "../sections";
+import { activeNav, canApproveAnything, canOpenSettingsHub, hrSections, inventorySections, navAreas, navTrail, posEntry, settingsSections } from "../sections";
 
 const shell = (on: Partial<ShellPermissions>) => ({ company: { id: "c" } as never, can: new Proxy(on, { get: (o, k) => (o as Record<string, boolean>)[k as string] ?? false }) as ShellPermissions });
 const can = (on: Partial<ShellPermissions>) => shell(on).can;
@@ -231,5 +231,23 @@ describe("the purchases area (T005 Task 11)", () => {
     const areas = navAreas(shell({ salesCreate: true, salesPost: true, inventory: true, costView: true, purchaseInvoice: true }));
     expect(areas.map((a) => a.id)).toEqual(["home", "sales", "purchases", "inventory"]);
     expect(activeNav(areas, "/c/purchases/new")).toEqual({ area: "purchases", section: "quickBuy" });
+  });
+});
+
+describe("the HR area (T005 Task 12, carry 3)", () => {
+  it("gives the branch manager «حضور اليوم» alone: no employees list, no «الرواتب»", () => {
+    const keys = hrSections("c", can({ hrAttendance: true })).map((s) => s.key);
+    expect(keys).toEqual(["attendance"]);
+    const area = navAreas(shell({ hrAttendance: true })).find((a) => a.id === "hr");
+    expect(area?.sections.map((s) => s.key)).toEqual(["attendance"]);
+  });
+  it("offers payroll to hr.payroll.view only, the settings to hr.employees.manage", () => {
+    expect(hrSections("c", can({ hrView: true, hrEmployees: true, hrAttendance: true, hrAdvances: true, hrPayrollView: true })).map((s) => s.key))
+      .toEqual(["attendance", "employees", "advances", "payroll", "reports", "settings"]);
+    expect(hrSections("c", can({ hrPayrollView: true, hrPayrollPost: true })).map((s) => s.key)).toEqual(["advances", "payroll", "reports"]);
+    expect(hrSections("c", can({ hrView: true })).map((s) => s.key)).not.toContain("payroll");
+  });
+  it("has no HR area without an HR right", () => {
+    expect(navAreas(shell({ salesCreate: true, salesPost: true })).some((a) => a.id === "hr")).toBe(false);
   });
 });

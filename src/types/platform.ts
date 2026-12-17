@@ -177,6 +177,17 @@ export type ShellPermissions = {
   purchasePayment?: boolean;
   purchaseReturn?: boolean;
   purchaseRate?: boolean;
+  /**
+   * T005 Task 12 HR: hr.view, hr.employees.manage, hr.attendance.manage, hr.advances.manage, hr.payroll.view, hr.payroll.prepare,
+   * hr.payroll.post. Pay is read with hrPayrollView only (q9): the branch manager (attendance alone) sees «حضور اليوم» only.
+   */
+  hrView?: boolean;
+  hrEmployees?: boolean;
+  hrAttendance?: boolean;
+  hrAdvances?: boolean;
+  hrPayrollView?: boolean;
+  hrPayrollPrepare?: boolean;
+  hrPayrollPost?: boolean;
 };
 
 /** One POS quick button of a branch (pos_quick_buttons; nav round N4 item 6), with what the editor shows of its item. */

@@ -54,6 +54,9 @@ const LIST_C: [row: string, field: string | null, code: string, fix: FixId][] = 
   ["T005 10b fix 1 more seats than the request grants", "extra_users", "below_usage", "members"],
   ["T005 11 a stopped supplier on a purchase order or invoice", "supplier_id", "inactive", "supplier"],
   ["T005 11 no earned-discount account (4214) for a supplier payment", "discount_earned", "account_missing", "accounts"],
+  ["T005 12 a stopped leave type on attendance", "leave_type_id", "inactive", "hrSettings"],
+  ["T005 12 a day of a month an approved payroll holds", "day", "payroll_approved", "payroll"],
+  ["T005 12 an advance from a dollar box", "cash_account_id", "currency_mismatch", "cash"],
 ];
 
 describe("the server refusals of list C map to the page that fixes them", () => {
@@ -170,6 +173,7 @@ describe("the link: the page under the company, with the way back", () => {
     customer: ["sales/customers/[id]/page.tsx"], item: ["inventory/items/[id]/page.tsx"],
     subscription: ["settings/subscription/page.tsx"], members: ["settings/members/page.tsx"],
     supplier: ["purchases/suppliers/[id]/page.tsx"], suppliers: ["purchases/suppliers/page.tsx"],
+    employee: ["hr/employees/[id]/page.tsx"], hrSettings: ["hr/settings/page.tsx"],
   };
   for (const id of Object.keys(FIXES) as FixId[]) {
     const f = FIXES[id] as { to: string | null; back?: false };

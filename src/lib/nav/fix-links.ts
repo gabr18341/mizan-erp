@@ -58,6 +58,11 @@ export const FIXES = {
   // a goods return the credit notes already brought to zero (total/not_positive): what is left is written off, not returned (carry 5)
   // the write-offs list, opened by whoever prepares (inventory.transfer) or approves (inventory.adjust) one (M-7)
   writeOffs: { to: "inventory/write-offs", can: ["stockTransfer", "stockAdjust"], any: true, back: false },
+  // T005 Task 12: an employee's page (his phone for the payslip, his end of service), the HR settings (a stopped leave type), the payroll
+  // runs (a day of an approved month is corrected by a correction run)
+  employee: { to: "hr/employees/{id}", can: "hrEmployees" },
+  hrSettings: { to: "hr/settings", can: "hrEmployees" },
+  payroll: { to: "hr/payroll", can: "hrPayrollView", back: false },
 } satisfies Record<string, Fix>;
 
 export type FixId = keyof typeof FIXES;
@@ -121,6 +126,10 @@ export const BY_FIELD: Record<string, FixId> = {
   // T005 Task 11: a stopped supplier on a purchase order or invoice (the screen gives his id); no «خصم مكتسب» account 4214 (carry 6)
   "supplier_id/inactive": "supplier",
   "discount_earned/account_missing": "accounts",
+  // T005 Task 12: attendance_record's row refusals (20270120000007 F, 20270120000008 J); an advance or a pay from a box of another currency
+  "leave_type_id/inactive": "hrSettings",
+  "day/payroll_approved": "payroll",
+  "cash_account_id/currency_mismatch": "cash",
 };
 
 /** error code → its fix. */

@@ -7,7 +7,7 @@ import type { ShellData, ShellPermissions } from "@/types/platform";
  * Labels are full message keys (the hub pages and the menu translate them the same way); `desc` is the hub card's line.
  */
 export type NavSection = { key: string; href: string; icon: IconName; label: string; desc: string; /** false: on the hub only, not in the side menu (it lives in another area of the menu) */ menu?: false };
-export type NavArea = { id: "home" | "expense" | "pos" | "sales" | "purchases" | "inventory" | "accounting" | "settings" | "posPin" | "approvalPin"; href: string; icon: IconName; label: string; sections: NavSection[] };
+export type NavArea = { id: "home" | "expense" | "pos" | "sales" | "purchases" | "hr" | "inventory" | "accounting" | "settings" | "posPin" | "approvalPin"; href: string; icon: IconName; label: string; sections: NavSection[] };
 
 type StockArea = "transfers" | "writeOffs" | "counts" | "vouchers" | "opening";
 
@@ -101,6 +101,24 @@ export function purchasesSections(companyId: string, c: ShellPermissions): NavSe
     ...s("payments", "payments", "cash", cost && !!c.purchasePayment),
     ...s("suppliers", "suppliers", "users", hasPurchases(c)),
     ...s("reports", "reports", "chart", cost && hasPurchases(c)),
+  ];
+}
+
+/**
+ * The HR area (T005 Task 12). The branch manager (hr.attendance.manage alone) gets «حضور اليوم» only (carry 3): no employees list, no
+ * «الرواتب». Pay is hr.payroll.view's (q9); advances follow report_advances (20270120000009 F).
+ */
+export function hrSections(companyId: string, c: ShellPermissions): NavSection[] {
+  const s = (key: string, href: string, icon: IconName, allowed: boolean): NavSection[] =>
+    allowed ? [{ key, href: `/${companyId}/hr/${href}`, icon, label: `hr.hub.${key}`, desc: `hr.hub.${key}Desc` }] : [];
+  const reads = !!(c.hrView || c.hrEmployees);
+  return [
+    ...s("attendance", "attendance", "clock", !!c.hrAttendance),
+    ...s("employees", "employees", "users", reads),
+    ...s("advances", "advances", "wallet", !!(c.hrView || c.hrAdvances || c.hrPayrollView)),
+    ...s("payroll", "payroll", "cash", !!c.hrPayrollView),
+    ...s("reports", "reports", "chart", reads || !!c.hrPayrollView),
+    ...s("settings", "settings", "settings", !!c.hrEmployees),
   ];
 }
 
@@ -198,6 +216,8 @@ export function navAreas(shell: Pick<ShellData, "company" | "can">): NavArea[] {
   if (purchasesSections(id, c).length > 0) {
     areas.push({ id: "purchases", href: `/${id}/purchases`, icon: "cart", label: "nav.purchases", sections: purchasesSections(id, c) });
   }
+  // HR (T005 Task 12): attendance, employees, advances, payroll
+  if (hrSections(id, c).length > 0) areas.push({ id: "hr", href: `/${id}/hr`, icon: "user", label: "nav.hr", sections: hrSections(id, c) });
   if (c.inventory) areas.push({ id: "inventory", href: `/${id}/inventory`, icon: "box", label: "nav.inventory", sections: inventorySections(id, c) });
   if (c.accounts || c.journal || c.reports || c.vouchers || c.periods) {
     areas.push({ id: "accounting", href: `/${id}/accounting`, icon: "ledger", label: "nav.accounting", sections: accountingSections(id, c) });

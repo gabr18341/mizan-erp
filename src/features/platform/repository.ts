@@ -428,6 +428,13 @@ export const platformRepo = {
         purchasePayment: has.has("purchases.payment.post"),
         purchaseReturn: has.has("purchases.return.post"),
         purchaseRate: has.has("purchases.rate.override"),
+        hrView: has.has("hr.view"),
+        hrEmployees: has.has("hr.employees.manage"),
+        hrAttendance: has.has("hr.attendance.manage"),
+        hrAdvances: has.has("hr.advances.manage"),
+        hrPayrollView: has.has("hr.payroll.view"),
+        hrPayrollPrepare: has.has("hr.payroll.prepare"),
+        hrPayrollPost: has.has("hr.payroll.post"),
       },
       ...(perms.error ? { permissionsUnavailable: true as const } : {}),
     };
