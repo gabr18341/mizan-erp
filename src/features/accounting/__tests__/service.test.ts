@@ -175,6 +175,17 @@ describe("report export", () => {
     expect(toCsv(["x"], [["=SUM(A1)"]])).toContain("'=SUM(A1)");
   });
 
+  it("exports the aggregated payroll / advances line of the general ledger without a number (T005 8b)", async () => {
+    const { reportTable } = await import("../service");
+    const table = reportTable("general-ledger", {
+      rows: [{ entry_id: null, number: null, entry_date: "2026-12-17", line_no: 1, description: "رواتب وسلف", memo: null, debit: 20000, credit: 520000,
+               balance: -500000, aggregated: true }],
+    }, "ar");
+    expect(table.rows[0][0]).toBe("2026-12-17");
+    expect(table.rows[0][1]).toBe("");
+    expect(table.rows[0][2]).toBe("رواتب وسلف");
+  });
+
   it("uses the English name in English", async () => {
     const { reportTable } = await import("../service");
     expect(reportTable("fx", { rows: [{ code: "4211", name_ar: "أرباح", name_en: "Gains", debit: 0, credit: 10, amount: 10 }] }, "en").rows[0][1]).toBe("Gains");

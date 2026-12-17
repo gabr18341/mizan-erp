@@ -1736,6 +1736,7 @@
       "empty": "لا حركات في هذه الفترة",
       "chooseAccount": "اختر حساباً لعرض دفتر الأستاذ",
       "nextPage": "الصفحة التالية",
+      "payrollAggregated": "رواتب وسلف",
       "columns": {
         "code": "الكود",
         "account": "الحساب",

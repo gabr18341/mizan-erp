@@ -340,7 +340,7 @@ export function reportTable(kind: ReportKind, data: unknown, locale: string): Re
     case "general-ledger":
       return {
         columns: ["date", "number", "description", "debit", "credit", "balance"],
-        rows: rows.map((r) => [String(r.entry_date), String(r.number), String(r.memo ?? r.description ?? ""), num(r.debit), num(r.credit), num(r.balance)]),
+        rows: rows.map((r) => [String(r.entry_date), String(r.number ?? ""), String(r.memo ?? r.description ?? ""), num(r.debit), num(r.credit), num(r.balance)]),
       };
     case "cash-movement":
       return {

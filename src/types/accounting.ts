@@ -192,8 +192,10 @@ export type LedgerReport = {
   opening_balance: number;
   closing_balance: number;
   rows: {
-    entry_id: string;
-    number: string;
+    /** null on an aggregated line (T005 8b: the payroll / advance vouchers a caller may not read, one line per day, account and branch). */
+    entry_id: string | null;
+    /** null on an aggregated line (it names no document). */
+    number: string | null;
     entry_date: string;
     line_no: number;
     account_code: string;
@@ -208,6 +210,8 @@ export type LedgerReport = {
     balance: number;
     /** The other branch of an inter-branch (1155) line; null on every other account. */
     counterparty_branch_id?: string | null;
+    /** True on the aggregated line «رواتب وسلف» (amount only, no entry, number, memo or party). */
+    aggregated?: boolean;
   }[];
   next: { entry_date: string; number: string; line_no: number } | null;
   totals: { opening: number; debit: number; credit: number; closing: number };

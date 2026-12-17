@@ -252,10 +252,10 @@ function Ledger({ data, nextHref, branches }: { data: LedgerReport; nextHref: st
                 <Num v={data.opening_balance} />
               </tr>
               {data.rows.map((r) => (
-                <tr key={`${r.entry_id}-${r.line_no}`}>
+                <tr key={`${r.entry_id ?? `agg-${r.entry_date}`}-${r.line_no}`} data-aggregated={r.aggregated ? "true" : undefined}>
                   <td><bdi dir="ltr">{fmtDate(r.entry_date)}</bdi></td>
-                  <td><span className="mz-code">{r.number}</span></td>
-                  <td>{r.memo ?? r.description ?? ""}</td>
+                  <td><span className="mz-code">{r.number ?? ""}</span></td>
+                  <td>{r.aggregated ? t("payrollAggregated") : r.memo ?? r.description ?? ""}</td>
                   {cp ? <td data-testid="ledger-counterparty">{branchName(r.counterparty_branch_id)}</td> : null}
                   {usd ? <td className="mz-num"><Amount value={fmt(n(r.amount_currency), "accountant", "USD")} currency="USD" /></td> : null}
                   <Num v={r.debit || ""} />

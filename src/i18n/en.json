@@ -1736,6 +1736,7 @@
       "empty": "No movements in this period",
       "chooseAccount": "Choose an account to see its ledger",
       "nextPage": "Next page",
+      "payrollAggregated": "Payroll and advances",
       "columns": {
         "code": "Code",
         "account": "Account",
