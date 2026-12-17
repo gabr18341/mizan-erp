@@ -7,7 +7,9 @@ const NO_CACHE = {
   Expires: "0",
   Pragma: "no-cache",
 };
-vi.mock("@supabase/ssr", () => ({
+// the real cookie helpers (combineChunks, stringFromBase64URL: the two-step gate reads the session cookie); only the client is mocked
+vi.mock("@supabase/ssr", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@supabase/ssr")>()),
   createServerClient: (
     _url: string,
     _key: string,
@@ -24,9 +26,16 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
+import { createChunks, stringToBase64URL } from "@supabase/ssr";
 import { proxy } from "../proxy";
 
-const req = (path: string) => new NextRequest(`http://localhost${path}`);
+process.env.NEXT_PUBLIC_SUPABASE_URL = "https://abc.supabase.co";
+/** The session cookie @supabase/ssr writes (sb-<project>-auth-token, base64url JSON), with or without a verified authenticator. */
+const sessionCookie = (verified: boolean) =>
+  `sb-abc-auth-token=base64-${stringToBase64URL(JSON.stringify({ access_token: "a", refresh_token: "r", expires_at: 9e9,
+    user: { id: "u", factors: verified ? [{ id: "f", factor_type: "totp", status: "verified" }] : [] } }))}`;
+const req = (path: string, method = "GET", cookie?: string) =>
+  new NextRequest(`http://localhost${path}`, { method, headers: cookie ? { cookie } : {} });
 
 beforeEach(() => {
   ssr.rotate = false;
@@ -90,5 +99,59 @@ describe("proxy", () => {
   it("sends the bare root to /login without a next param", async () => {
     const loc = new URL((await proxy(req("/"))).headers.get("location")!);
     expect(loc.search).toBe("");
+  });
+
+  // T005 Task 13b: two-step verification
+  describe("the two-step gate", () => {
+    it("an aal1 session of an account with a verified authenticator goes to /two-step, keeping the page asked for", async () => {
+      ssr.claims = { claims: { sub: "u", aal: "aal1" } };
+      const loc = new URL((await proxy(req("/co/sales/new?x=1", "GET", sessionCookie(true)))).headers.get("location")!);
+      expect(loc.pathname).toBe("/two-step");
+      expect(loc.searchParams.get("next")).toBe("/co/sales/new?x=1");
+    });
+
+    it("carries rotated cookies onto that redirect", async () => {
+      ssr.rotate = true;
+      ssr.claims = { claims: { sub: "u", aal: "aal1" } };
+      const res = await proxy(req("/co", "GET", sessionCookie(true)));
+      expect(res.status).toBe(307);
+      expect(res.cookies.get("sb-token")?.value).toBe("rotated");
+    });
+
+    it("lets through aal2, an account without an authenticator, /two-step itself, /api, a Server Action POST and the public pages", async () => {
+      ssr.claims = { claims: { sub: "u", aal: "aal2" } };
+      expect((await proxy(req("/co", "GET", sessionCookie(true)))).headers.get("x-middleware-next")).toBe("1");
+      ssr.claims = { claims: { sub: "u", aal: "aal1" } };
+      expect((await proxy(req("/co", "GET", sessionCookie(false)))).headers.get("x-middleware-next")).toBe("1");
+      expect((await proxy(req("/co", "GET"))).headers.get("x-middleware-next")).toBe("1");
+      for (const [path, method] of [["/two-step?next=%2Fco", "GET"], ["/api/pos/delta", "GET"], ["/co/sales/new", "POST"], ["/login", "GET"]]) {
+        expect((await proxy(req(path, method, sessionCookie(true)))).headers.get("x-middleware-next"), `${method} ${path}`).toBe("1");
+      }
+    });
+
+    it("reads the session cookie as @supabase/ssr writes it: split over chunks, or plain JSON; anything unreadable means no redirect", async () => {
+      ssr.claims = { claims: { sub: "u", aal: "aal1" } };
+      const json = (factors: { status: string }[]) =>
+        JSON.stringify({ access_token: "a".repeat(8000), refresh_token: "r", expires_at: 9e9, user: { id: "u", factors } });
+      const chunks = createChunks("sb-abc-auth-token", `base64-${stringToBase64URL(json([{ status: "verified" }]))}`);
+      expect(chunks.length).toBeGreaterThan(1);
+      const cookie = chunks.map((c) => `${c.name}=${c.value}`).join("; ");
+      expect((await proxy(req("/co", "GET", cookie))).status).toBe(307);
+      expect((await proxy(req("/co", "GET", `sb-abc-auth-token=${encodeURIComponent(json([{ status: "verified" }]))}`))).status).toBe(307);
+      // an unverified factor, another project's cookie, garbage: through
+      for (const c of [`sb-abc-auth-token=base64-${stringToBase64URL(json([{ status: "unverified" }]))}`,
+        `sb-other-auth-token=base64-${stringToBase64URL(json([{ status: "verified" }]))}`, "sb-abc-auth-token=base64-%%%"]) {
+        expect((await proxy(req("/co", "GET", c))).headers.get("x-middleware-next"), c.slice(0, 30)).toBe("1");
+      }
+    });
+
+    it("reads the factors without getSession's user, so no 'could be insecure' warning is logged (fix round 1)", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      ssr.claims = { claims: { sub: "u", aal: "aal1" } };
+      await proxy(req("/co", "GET", sessionCookie(true)));
+      await proxy(req("/co", "GET", sessionCookie(false)));
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
   });
 });

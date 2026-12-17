@@ -51,6 +51,17 @@ export type TerminalRow = {
 /** maxTerminals / maxUsers: null = unlimited. */
 export type PlanRow = { code: string; name: string; maxBranches: number; maxTerminals: number | null; maxUsers: number | null };
 
+/** admin_member_find (fix round 1, I4): a member as support sees it to reset their PINs; nothing financial */
+export type AdminMemberMatch = {
+  member_id: string;
+  role: string;
+  status: string;
+  full_name: string | null;
+  email: string | null;
+  has_pin: boolean;
+  has_pos_pin: boolean;
+};
+
 export type AdminCompanyRow = {
   id: string;
   name: string;
@@ -72,7 +83,12 @@ export type ShellData = {
   /** Whole days left of the trial (negative once ended); null when the company is not on trial. */
   trialDaysLeft: number | null;
   userId: string;
-  company: CompanySummary & { trialEndsAt: string };
+  company: CompanySummary & { trialEndsAt: string; subscriptionEndsAt?: string | null };
+  /**
+   * T005 Task 10b: the renewal banner, decided on the server (src/features/billing/price-model renewalBanner, so the shell ships no billing
+   * code): within 7 days of the end, in the grace, read-only or suspended; null otherwise. `days` = days left (to the end, or of the grace).
+   */
+  renewal?: { key: "trialEnding" | "ending" | "grace" | "readOnly" | "suspended"; tone: "warn" | "error"; days: number } | null;
   companies: CompanySummary[];
   role: string;
   allBranches: boolean;
@@ -151,6 +167,27 @@ export type ShellPermissions = {
   customersManage?: boolean;
   /** sales.invoice.cancel: cancels an invoice, and the draft a refused sale left */
   salesCancel: boolean;
+  /**
+   * T005 Task 11 purchases: purchases.suppliers.manage, purchases.invoice.post, purchases.order.create, purchases.payment.post,
+   * purchases.return.post, purchases.rate.override. Every purchase figure is cost (owner q8): the screens also need costView.
+   */
+  suppliersManage?: boolean;
+  purchaseInvoice?: boolean;
+  purchaseOrder?: boolean;
+  purchasePayment?: boolean;
+  purchaseReturn?: boolean;
+  purchaseRate?: boolean;
+  /**
+   * T005 Task 12 HR: hr.view, hr.employees.manage, hr.attendance.manage, hr.advances.manage, hr.payroll.view, hr.payroll.prepare,
+   * hr.payroll.post. Pay is read with hrPayrollView only (q9): the branch manager (attendance alone) sees «حضور اليوم» only.
+   */
+  hrView?: boolean;
+  hrEmployees?: boolean;
+  hrAttendance?: boolean;
+  hrAdvances?: boolean;
+  hrPayrollView?: boolean;
+  hrPayrollPrepare?: boolean;
+  hrPayrollPost?: boolean;
 };
 
 /** One POS quick button of a branch (pos_quick_buttons; nav round N4 item 6), with what the editor shows of its item. */

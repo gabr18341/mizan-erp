@@ -53,7 +53,8 @@ const plexMono = localFont({
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("meta");
-  return { title: t("title"), description: t("description") };
+  // The app is private: no indexing. The landing page (separate project) is the public face.
+  return { title: t("title"), description: t("description"), robots: { index: false, follow: false } };
 }
 
 const fontVars = [alexandriaLatin, alexandriaArabic, plexLatin, plexArabic, plexMono]

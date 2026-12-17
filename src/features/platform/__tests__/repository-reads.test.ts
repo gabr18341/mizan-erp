@@ -81,6 +81,10 @@ describe("platformRepo.shellData", () => {
       inventory: true, itemsManage: false, pricesManage: false, costView: false, // the cashier (pos.use) may open the catalog, without cost
       stockTransfer: false, stockCount: false, stockCountPost: false, stockAdjust: false, stockOpening: false, stockVoucher: false, stockVoucherPost: false,
       salesCreate: false, salesPost: false, receiptPost: false, returnPost: false, customersView: false, customersManage: false, salesCancel: false,
+      // T005 Task 11: a cashier holds no purchases right
+      suppliersManage: false, purchaseInvoice: false, purchaseOrder: false, purchasePayment: false, purchaseReturn: false, purchaseRate: false,
+      // T005 Task 12: nor any HR right
+      hrView: false, hrEmployees: false, hrAttendance: false, hrAdvances: false, hrPayrollView: false, hrPayrollPrepare: false, hrPayrollPost: false,
     });
     expect(cashier?.branches).toEqual([{ id: "b1", code: "MAIN", nameAr: "الرئيسي", nameEn: null, isActive: true }]);
     expect(cashier?.allBranches).toBe(false);
@@ -92,6 +96,18 @@ describe("platformRepo.shellData", () => {
       settings: true, members: true, terminals: true, expense: true, rates: true, reports: true, journal: false,
       inventory: false, itemsManage: false, pricesManage: false, costView: false,
     });
+  });
+
+  it("derives the purchases hints from the purchases permissions (T005 Task 11)", async () => {
+    seed({ company_members: ok([{ role: "branch_manager", all_branches: false }]) });
+    perms("purchases.invoice.post", "purchases.order.create", "purchases.return.post", "purchases.suppliers.manage");
+    expect((await platformRepo.shellData(C))?.can).toMatchObject({
+      purchaseInvoice: true, purchaseOrder: true, purchaseReturn: true, suppliersManage: true, purchasePayment: false, purchaseRate: false, costView: false,
+    });
+    // T005 Task 12: the branch manager records attendance and reads no pay (carry 3)
+    seed({ company_members: ok([{ role: "branch_manager", all_branches: false }]) });
+    perms("hr.attendance.manage");
+    expect((await platformRepo.shellData(C))?.can).toMatchObject({ hrAttendance: true, hrView: false, hrEmployees: false, hrPayrollView: false, hrAdvances: false });
   });
 
   it("derives the POS review hints: pos.sync.resolve opens the board, the approval rights close its reviews (fix wave 6)", async () => {

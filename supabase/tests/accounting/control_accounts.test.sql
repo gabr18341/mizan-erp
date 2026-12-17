@@ -120,7 +120,7 @@ create or replace function tests.test_ctl_04_engine_and_vouchers()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.vc_new('ctl4@x.test'); v_c uuid := (r ->> 'company')::uuid; v_box uuid := (r ->> 'box')::uuid;
-  v_cust uuid := gen_random_uuid(); v_id uuid; v_d uuid; v_code text; v_e uuid;
+  v_cust uuid := tests.party(v_c, 'customer'); v_id uuid; v_d uuid; v_code text; v_e uuid;   -- T005-3: a real customer
 begin
   -- a receipt from a customer posts to ar
   v_id := tests.vc_post(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_box, 'party_type', 'customer', 'party_id', v_cust, 'amount', 100));
@@ -130,7 +130,7 @@ begin
   -- the engine posts to the control accounts for other source types
   v_e := tests.jv_post(v_c, jsonb_build_array(
            tests.jv_line(tests.acc_id(v_c, 'inventory'), 'debit', 50), tests.jv_line(tests.acc_id(v_c, 'ap'), 'credit', 50,
-             jsonb_build_object('party_type', 'supplier', 'party_id', gen_random_uuid()))), null, 'purchase');
+             jsonb_build_object('party_type', 'supplier', 'party_id', tests.party(v_c, 'supplier')))), null, 'purchase');
   return next ok(v_e is not null, 'private.post_journal posts to inventory / ap for a document');
   -- the counter-account rule
   foreach v_code in array array['1141', '1131', '2111'] loop
@@ -155,7 +155,7 @@ declare
   v_rows jsonb; v_before text; v_res jsonb; v_import uuid := gen_random_uuid();
 begin
   v_rows := jsonb_build_array(tests.ob_row('1111', 'debit', 1000), tests.ob_row('1141', 'debit', 100),
-                              tests.ob_row('1131', 'debit', 200, '{"party_type":"customer","party_id":"00000000-0000-0000-0000-0000000000c1"}'),
+                              tests.ob_row('1131', 'debit', 200, jsonb_build_object('party_type', 'customer', 'party_id', tests.party(v_c, 'customer'))),   -- T005-3: a real customer
                               tests.ob_row('2111', 'credit', 300), tests.ob_row('3111', 'credit', 1000),
                               jsonb_build_object('account_id', tests.ca_code(v_c, '1141'), 'debit', 1));
   v_before := tests.ob_counts(v_c);
@@ -370,7 +370,7 @@ create or replace function tests.test_ctl_09_mapping_follows_role()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.vc_new('ctl9@x.test'); v_c uuid := (r ->> 'company')::uuid; v_b uuid := (r ->> 'branch')::uuid; v_box uuid := (r ->> 'box')::uuid;
-  v_k text; v_code text; v_par text; v_typ text; v_old uuid; v_new uuid; v_cust uuid := gen_random_uuid(); v_id uuid;
+  v_k text; v_code text; v_par text; v_typ text; v_old uuid; v_new uuid; v_cust uuid := tests.party(v_c, 'customer'); v_id uuid;
   v_h uuid; v_dr uuid; v_b2 uuid; v_n bigint; v_w jsonb; v_wc uuid; v_1133 uuid;
 begin
   -- ar / ap / inventory: a plain leaf without history is mapped AND flagged; the previous account stays flagged
@@ -402,7 +402,7 @@ begin
   -- a voucher with a party posts to the remapped ar account
   v_id := tests.vc_post(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_box, 'party_type', 'customer', 'party_id', v_cust, 'amount', 100));
   return next is(tests.vc_lines(v_id), '1111:D:100 1139:C:100', 'a customer receipt posts to the new ar account');
-  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'payment', 'cash_account_id', v_box, 'party_type', 'supplier', 'party_id', gen_random_uuid(), 'amount', 10));
+  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'payment', 'cash_account_id', v_box, 'party_type', 'supplier', 'party_id', tests.party(v_c, 'supplier'), 'amount', 10));
   return next is(tests.vc_lines(v_id), '2113:D:10 1111:C:10', 'a supplier payment posts to the new ap account');
 
   -- a target with history is refused: a posted line, a DRAFT line, a cash box

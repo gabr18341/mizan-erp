@@ -18,6 +18,12 @@
     "security_definer": true
   },
   {
+    "name": "admin_billing_overview",
+    "args": "",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "admin_company_list",
     "args": "p_filters jsonb",
     "returns": "jsonb",
@@ -26,6 +32,36 @@
   {
     "name": "admin_company_suspend",
     "args": "p_company_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "admin_member_clear_pins",
+    "args": "p_company_id uuid, p_member_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "admin_member_find",
+    "args": "p_company_id uuid, p_query text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "admin_payment_method_upsert",
+    "args": "p_method jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "admin_plan_upsert",
+    "args": "p_plan jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "admin_platform_settings_set",
+    "args": "p_settings jsonb",
     "returns": "jsonb",
     "security_definer": true
   },
@@ -42,6 +78,42 @@
     "security_definer": true
   },
   {
+    "name": "admin_subscription_request_approve",
+    "args": "p_request_id uuid, p_note text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "admin_subscription_request_reject",
+    "args": "p_request_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "admin_subscription_requests",
+    "args": "p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "advance_cancel",
+    "args": "p_company_id uuid, p_advance_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "advance_create",
+    "args": "p_company_id uuid, p_advance jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "advance_installment_postpone",
+    "args": "p_company_id uuid, p_installment_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "approval_request",
     "args": "p_company_id uuid, p_approver_member_id uuid, p_pin text, p_permission text",
     "returns": "jsonb",
@@ -50,6 +122,18 @@
   {
     "name": "approval_request_v2",
     "args": "p_company_id uuid, p_approver_member_id uuid, p_pin text, p_permission text, p_context jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "attendance_import",
+    "args": "p_company_id uuid, p_rows jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "attendance_record",
+    "args": "p_company_id uuid, p_rows jsonb",
     "returns": "jsonb",
     "security_definer": true
   },
@@ -126,6 +210,30 @@
     "security_definer": true
   },
   {
+    "name": "department_upsert",
+    "args": "p_company_id uuid, p_department jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "employee_component_set",
+    "args": "p_company_id uuid, p_employee_id uuid, p_component jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "employee_salary_set",
+    "args": "p_company_id uuid, p_employee_id uuid, p_salary jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "employee_upsert",
+    "args": "p_company_id uuid, p_employee jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "exchange_rate_set",
     "args": "p_company_id uuid, p_currency text, p_rate numeric",
     "returns": "jsonb",
@@ -150,6 +258,36 @@
     "security_definer": true
   },
   {
+    "name": "hr_settings_set",
+    "args": "p_company_id uuid, p_settings jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "import_customers_apply",
+    "args": "p_company_id uuid, p_rows jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "import_customers_validate",
+    "args": "p_company_id uuid, p_rows jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "import_employees_apply",
+    "args": "p_company_id uuid, p_rows jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "import_employees_validate",
+    "args": "p_company_id uuid, p_rows jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "import_items_apply",
     "args": "p_company_id uuid, p_rows jsonb",
     "returns": "jsonb",
@@ -157,6 +295,18 @@
   },
   {
     "name": "import_items_validate",
+    "args": "p_company_id uuid, p_rows jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "import_suppliers_apply",
+    "args": "p_company_id uuid, p_rows jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "import_suppliers_validate",
     "args": "p_company_id uuid, p_rows jsonb",
     "returns": "jsonb",
     "security_definer": true
@@ -200,6 +350,12 @@
   {
     "name": "journal_save_draft",
     "args": "p_company_id uuid, p_entry jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "leave_type_upsert",
+    "args": "p_company_id uuid, p_leave_type jsonb",
     "returns": "jsonb",
     "security_definer": true
   },
@@ -330,6 +486,54 @@
     "security_definer": true
   },
   {
+    "name": "pay_component_upsert",
+    "args": "p_company_id uuid, p_component jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "payroll_line_adjust",
+    "args": "p_company_id uuid, p_line_id uuid, p_adjustment jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "payroll_run_approve",
+    "args": "p_company_id uuid, p_run_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "payroll_run_cancel",
+    "args": "p_company_id uuid, p_run_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "payroll_run_correct",
+    "args": "p_company_id uuid, p_run_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "payroll_run_create",
+    "args": "p_company_id uuid, p_month date, p_branch_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "payroll_run_pay",
+    "args": "p_company_id uuid, p_run_id uuid, p_cash_account_id uuid, p_employee_ids uuid[]",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "payroll_run_recalculate",
+    "args": "p_company_id uuid, p_run_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "pos_bootstrap",
     "args": "p_company_id uuid, p_terminal_id uuid",
     "returns": "jsonb",
@@ -384,7 +588,67 @@
     "security_definer": true
   },
   {
+    "name": "purchase_invoice_cancel",
+    "args": "p_company_id uuid, p_invoice_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "purchase_invoice_post",
+    "args": "p_company_id uuid, p_invoice_id uuid, p_request_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "purchase_invoice_save_draft",
+    "args": "p_company_id uuid, p_invoice jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "purchase_order_close",
+    "args": "p_company_id uuid, p_order_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "purchase_order_from_shortages",
+    "args": "p_company_id uuid, p_warehouse_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "purchase_order_save",
+    "args": "p_company_id uuid, p_order jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "purchase_return_post",
+    "args": "p_company_id uuid, p_return jsonb, p_request_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_advances",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_ap_aging",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "report_ar_aging",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_attendance",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
     "security_definer": true
@@ -456,6 +720,12 @@
     "security_definer": true
   },
   {
+    "name": "report_leave_balances",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "report_low_stock",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
@@ -469,6 +739,18 @@
   },
   {
     "name": "report_owner_dashboard",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_payroll_summary",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_purchases_summary",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
     "security_definer": true
@@ -704,6 +986,54 @@
   {
     "name": "stock_voucher_save_draft",
     "args": "p_company_id uuid, p_voucher jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "subscription_overview",
+    "args": "p_company_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "subscription_request_submit",
+    "args": "p_company_id uuid, p_payload jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "supplier_deactivate",
+    "args": "p_company_id uuid, p_supplier_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "supplier_opening_set",
+    "args": "p_company_id uuid, p_opening jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "supplier_opening_undo",
+    "args": "p_company_id uuid, p_opening_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "supplier_payment_post",
+    "args": "p_company_id uuid, p_payment jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "supplier_statement",
+    "args": "p_company_id uuid, p_supplier_id uuid, p_from date, p_to date",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "supplier_upsert",
+    "args": "p_company_id uuid, p_supplier jsonb",
     "returns": "jsonb",
     "security_definer": true
   },

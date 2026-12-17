@@ -13,6 +13,7 @@ function fakeRepo() {
     memberSuspend: vi.fn(async () => fail("INSUFFICIENT_PERMISSION")),
     branchUpsert: vi.fn(async () => ok({ id: B })),
     memberUpdate: vi.fn(async () => ok({ id: B })),
+    platformAdminProbe: vi.fn(async () => fail("INSUFFICIENT_PERMISSION")),
   } as unknown as PlatformRepo & Record<string, ReturnType<typeof vi.fn>>;
 }
 
@@ -28,6 +29,21 @@ describe("platformService", () => {
     expect(await svc.homePath()).toBe("/onboarding");
     myCompanies.mockResolvedValue([{ id: C, name: "Acme", status: "trial" }, { id: B, name: "Other", status: "trial" }]);
     expect(await svc.homePath()).toBe(`/${C}`);
+  });
+
+  it("homePath (T005 Task 14): a platform admin lands on /admin, through /two-step when his session has the password alone", async () => {
+    const currentUserId = vi.fn<() => Promise<string | null>>(async () => null);
+    const myCompanies = vi.fn<PlatformRepo["myCompanies"]>(async () => [{ id: C, name: "Acme", status: "trial" }]);
+    const platformAdminProbe = vi.fn<PlatformRepo["platformAdminProbe"]>(async () => fail("INSUFFICIENT_PERMISSION"));
+    const svc = makePlatformService({ ...fakeRepo(), currentUserId, myCompanies, platformAdminProbe } as unknown as PlatformRepo);
+    expect(await svc.homePath()).toBe("/login");
+    expect(platformAdminProbe).not.toHaveBeenCalled(); // signed out: nothing is asked
+    currentUserId.mockResolvedValue(B);
+    expect(await svc.homePath()).toBe(`/${C}`); // a member: unchanged
+    platformAdminProbe.mockResolvedValue(fail("MFA_REQUIRED"));
+    expect(await svc.homePath()).toBe("/two-step?next=%2Fadmin");
+    platformAdminProbe.mockResolvedValue(ok(null));
+    expect(await svc.homePath()).toBe("/admin");
   });
 
   it("createCompany maps form fields to the RPC payload", async () => {
@@ -85,6 +101,23 @@ describe("platformService", () => {
         vi.useRealTimers();
       }
     };
+
+    it("T005 10b: the renewal banner is decided here (7 days before the end, the grace, read-only), none earlier", async () => {
+      const renewal = async (status: string, ends: string, now: string) => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date(now));
+        try {
+          const repo = { shellData: vi.fn(async () => shell(status, ends)) } as unknown as PlatformRepo;
+          return (await makePlatformService(repo).shellData(C))?.renewal;
+        } finally {
+          vi.useRealTimers();
+        }
+      };
+      expect(await renewal("trial", "2026-12-20T00:00:00Z", "2026-12-09T00:00:00Z")).toBeNull();
+      expect(await renewal("trial", "2026-12-12T00:00:00Z", "2026-12-09T00:00:00Z")).toEqual({ key: "trialEnding", tone: "warn", days: 3 });
+      expect(await renewal("trial", "2026-12-08T00:00:00Z", "2026-12-09T00:00:00Z")).toEqual({ key: "grace", tone: "warn", days: 2 });
+      expect(await renewal("trial", "2026-12-01T00:00:00Z", "2026-12-09T00:00:00Z")).toEqual({ key: "readOnly", tone: "error", days: 0 });
+    });
 
     it("rounds partial days up and reaches 0 at the end", async () => {
       expect(await run("trial", "2026-12-10T00:00:00Z", "2026-12-09T12:00:00Z")).toBe(1);

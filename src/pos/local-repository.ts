@@ -271,7 +271,10 @@ export async function pendingOutbox(db: PosDb, limit: number): Promise<OutboxRow
  * same clock as a customer's snapshot (E3-I5).
  */
 export async function applySyncResults(db: PosDb, matched: { row: { key: string }; result: SyncResult }[], serverTime: string): Promise<void> {
-  await db.transaction("rw", db.outbox, async () => {
+  await db.transaction("rw", db.outbox, db.meta, async () => {
+    // fix round 1 (I2): the latest server time the device has heard (the till refuses to sell with a clock earlier than it)
+    const last = await getMeta<string>(db, "lastServerAt");
+    if (serverTime && !Number.isNaN(Date.parse(serverTime)) && (!last || Date.parse(serverTime) > Date.parse(last))) await setMeta(db, "lastServerAt", serverTime);
     for (const { row, result: r } of matched) {
       const cur = await db.outbox.get(row.key);
       if (!cur || cur.status === "synced") continue;
@@ -297,6 +300,16 @@ export async function applySyncResults(db: PosDb, matched: { row: { key: string 
 export async function heldBehind(db: PosDb): Promise<OutboxRow | null> {
   const rows = await db.outbox.where("status").equals("rejected").filter((r) => r.kind === "shift" || r.kind === "shift_close").toArray();
   return rows.sort((a, b) => a.seq - b.seq)[0] ?? null;
+}
+
+/**
+ * fix round 1 (I1): a till of the first T005 build marked a held document (SUBSCRIPTION_READ_ONLY, never an issue) rejected and stopped
+ * sending it. Those rows go back to pending, in their place, so they upload after a renewal; a rejection with an issue is left as it is.
+ */
+export async function releaseHeldRejects(db: PosDb): Promise<number> {
+  return db.outbox
+    .filter((r) => r.status === "rejected" && r.lastError === "SUBSCRIPTION_READ_ONLY" && !r.issueId)
+    .modify({ status: "pending", lastError: undefined });
 }
 
 export async function purgeSynced(db: PosDb, nowMs: number, keepDays = 30): Promise<number> {
@@ -507,7 +520,8 @@ export async function adoptServerShift(db: PosDb, open: PosCommon["open_shift"])
 }
 
 // ---------------------------------------------------------------- a blocked device (TRD 04 §7, E3-I10)
-export type Blocked = { code: string; at: string };
+/** partial (T005 task 2): SUBSCRIPTION_READ_ONLY for some documents only - the earlier ones were uploaded, the later ones wait in the queue */
+export type Blocked = { code: string; at: string; partial?: boolean };
 
 export const getBlocked = (db: PosDb) => getMeta<Blocked | null>(db, "blocked").then((b) => b ?? null);
 
@@ -516,9 +530,9 @@ export const getBlocked = (db: PosDb) => getMeta<Blocked | null>(db, "blocked").
  * The queue is kept (it uploads after the next successful contact). With wipe, the members (their PIN hashes) and the customers
  * (balances, phones) are removed from the device at once; a later successful bootstrap brings them back.
  */
-export async function setBlocked(db: PosDb, code: string, nowIso: string, wipe: boolean): Promise<void> {
+export async function setBlocked(db: PosDb, code: string, nowIso: string, wipe: boolean, partial = false): Promise<void> {
   await db.transaction("rw", [db.meta, db.users, db.customers], async () => {
-    await setMeta(db, "blocked", { code, at: nowIso });
+    await setMeta(db, "blocked", partial ? { code, at: nowIso, partial } : { code, at: nowIso });
     if (wipe) {
       await db.users.clear();
       await db.customers.clear();

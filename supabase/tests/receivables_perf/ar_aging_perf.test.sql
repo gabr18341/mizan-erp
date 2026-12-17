@@ -46,17 +46,19 @@ begin
   v_ar := private.mapped_account(c, v_br[1], 'ar');
   v_sales := private.mapped_account(c, v_br[1], 'sales');
 
-  -- ONE statement: every id is generated up front and carried (no join back by number), so the seeding's plan does not depend on the statistics
-  with cs as (
+  -- T005 Task 3: the customers are written FIRST, in their own statements (a temp table carries their generated ids): the journal_lines trigger
+  -- checks that a line's party exists, and the sub-statements of one WITH do not see each other's rows. The rest stays ONE statement: every id
+  -- is generated up front and carried (no join back by number), so the seeding's plan does not depend on the statistics.
+  drop table if exists pg_temp.agp_cs;
+  create temp table agp_cs as
     select gen_random_uuid() as cid, i, 'P' || lpad(i::text, 5, '0') as code,
            case when p_mix and i % 7 = 3 then 'USD' else 'SDG' end as cur, (p_mix and i % 11 = 5) as cronly, not (p_mix and i % 13 = 4) as allb
-      from generate_series(p_from, p_to) i),
-  ins_c as (
-    insert into public.customers (id, company_id, code, name, currency, payment_terms_days, all_branches)
-    select cs.cid, c, cs.code, 'عميل أداء ' || cs.i, cs.cur, 30, cs.allb from cs),
-  ins_cb as (
-    insert into public.customer_branches (company_id, customer_id, branch_id)
-    select c, cs.cid, v_br[n] from cs where not cs.allb),
+      from generate_series(p_from, p_to) i;
+  insert into public.customers (id, company_id, code, name, currency, payment_terms_days, all_branches)
+  select cs.cid, c, cs.code, 'عميل أداء ' || cs.i, cs.cur, 30, cs.allb from pg_temp.agp_cs cs;
+  insert into public.customer_branches (company_id, customer_id, branch_id)
+  select c, cs.cid, v_br[n] from pg_temp.agp_cs cs where not cs.allb;
+  with cs as (select * from pg_temp.agp_cs),
   -- 4 entries a customer
   es as (
     select gen_random_uuid() as eid, cs.*, k, v_br[1 + (cs.i + k) % n] as br, t - 10 - 40 * k as d

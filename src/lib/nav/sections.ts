@@ -7,7 +7,7 @@ import type { ShellData, ShellPermissions } from "@/types/platform";
  * Labels are full message keys (the hub pages and the menu translate them the same way); `desc` is the hub card's line.
  */
 export type NavSection = { key: string; href: string; icon: IconName; label: string; desc: string; /** false: on the hub only, not in the side menu (it lives in another area of the menu) */ menu?: false };
-export type NavArea = { id: "home" | "expense" | "pos" | "sales" | "inventory" | "accounting" | "settings" | "posPin" | "approvalPin"; href: string; icon: IconName; label: string; sections: NavSection[] };
+export type NavArea = { id: "home" | "expense" | "pos" | "sales" | "purchases" | "hr" | "inventory" | "accounting" | "settings" | "posPin" | "approvalPin"; href: string; icon: IconName; label: string; sections: NavSection[] };
 
 type StockArea = "transfers" | "writeOffs" | "counts" | "vouchers" | "opening";
 
@@ -77,6 +77,51 @@ export function salesSections(companyId: string, c: ShellPermissions): NavSectio
   ];
 }
 
+/** Any purchases right (the suppliers list reads with one of them: suppliers_select, 20270120000002 A). */
+export function hasPurchases(c: ShellPermissions): boolean {
+  return !!(c.suppliersManage || c.purchaseInvoice || c.purchaseOrder || c.purchasePayment || c.purchaseReturn);
+}
+
+/**
+ * The purchases area (T005 Task 11). Every purchase document is cost (owner q8): its sections need inventory.cost.view too; a member
+ * with a purchases right but no cost view keeps the suppliers (no cost there) and the hub says who can do the rest.
+ */
+export function purchasesSections(companyId: string, c: ShellPermissions): NavSection[] {
+  const base = `/${companyId}/purchases`;
+  const s = (key: string, href: string, icon: IconName, allowed: boolean): NavSection[] =>
+    allowed ? [{ key, href: `${base}/${href}`, icon, label: `purchases.hub.${key}`, desc: `purchases.hub.${key}Desc` }] : [];
+  const cost = c.costView;
+  return [
+    // «اشتريت بضاعة»: the merchant's quick purchase saves AND posts (purchase_invoice_post)
+    ...s("quickBuy", "new", "cart", cost && !!c.purchaseInvoice),
+    ...s("invoices", "invoices", "receipt", cost && !!(c.purchaseInvoice || c.purchaseOrder)),
+    ...s("orders", "orders", "clipboard", cost && !!(c.purchaseOrder || c.purchaseInvoice)),
+    ...s("returns", "returns", "swap", cost && !!(c.purchaseReturn || c.purchaseInvoice || c.purchaseOrder)),
+    ...s("payables", "payables", "wallet", cost && !!(c.purchasePayment || c.suppliersManage)),
+    ...s("payments", "payments", "cash", cost && !!c.purchasePayment),
+    ...s("suppliers", "suppliers", "users", hasPurchases(c)),
+    ...s("reports", "reports", "chart", cost && hasPurchases(c)),
+  ];
+}
+
+/**
+ * The HR area (T005 Task 12). The branch manager (hr.attendance.manage alone) gets «حضور اليوم» only (carry 3): no employees list, no
+ * «الرواتب». Pay is hr.payroll.view's (q9); advances follow report_advances (20270120000009 F).
+ */
+export function hrSections(companyId: string, c: ShellPermissions): NavSection[] {
+  const s = (key: string, href: string, icon: IconName, allowed: boolean): NavSection[] =>
+    allowed ? [{ key, href: `/${companyId}/hr/${href}`, icon, label: `hr.hub.${key}`, desc: `hr.hub.${key}Desc` }] : [];
+  const reads = !!(c.hrView || c.hrEmployees);
+  return [
+    ...s("attendance", "attendance", "clock", !!c.hrAttendance),
+    ...s("employees", "employees", "users", reads),
+    ...s("advances", "advances", "wallet", !!(c.hrView || c.hrAdvances || c.hrPayrollView)),
+    ...s("payroll", "payroll", "cash", !!c.hrPayrollView),
+    ...s("reports", "reports", "chart", reads || !!c.hrPayrollView),
+    ...s("settings", "settings", "settings", !!c.hrEmployees),
+  ];
+}
+
 export function inventorySections(companyId: string, c: ShellPermissions): NavSection[] {
   const s = (key: string, href: string, icon: IconName, extra: Partial<NavSection> = {}): NavSection =>
     ({ key, href: href.startsWith("/") ? href : `/${companyId}/inventory/${href}`, icon, label: `inventory.sections.${key}`, desc: `inventory.sections.${key}Desc`, ...extra });
@@ -126,12 +171,16 @@ export function settingsSections(companyId: string, c: ShellPermissions): NavSec
     ...s("branches", "store", c.settings),
     // WhatsApp texts, scale labels, the receipt (nav round N4 item 5): changed by the owner (company_update_settings)
     ...s("company", "building", c.settings),
+    // the plan, its limits and renewal by bank transfer (T005 Task 10b): the owner (settings.manage; subscription_overview authorizes it)
+    ...s("subscription", "receipt", c.settings),
     ...s("members", "users", c.members),
     ...s("terminals", "terminal", c.terminals),
     // every POS member's OWN offline POS PIN (never set on the shared till: fix wave 3 round 1, I-3)
     ...s("posPin", "lock", !!c.posUse, { href: `/${companyId}/settings/pos-pin` }),
     // every approver's OWN approval PIN (nav round N2): the secret of the back-office approval dialogs, apart from the POS PIN
     ...s("approvalPin", "shield", canApproveAnything(c), { href: `/${companyId}/settings/approval-pin` }),
+    // every member's OWN two-step verification (T005 Task 13b): a card of the hub for who opens it; the side menu's foot links it for every member, the cashier too (AppShell)
+    ...s("twoStep", "shield", canOpenSettingsHub(c), { href: `/${companyId}/settings/two-step`, menu: false }),
     // T003 9c: permissions per role, negative stock; read by inventory members, changed by the owner
     ...s("inventory", "box", c.settings),
     // the audit log (nav N4b item 10): audit_log_list, audit.view (owner, accountant, external accountant by default)
@@ -165,6 +214,12 @@ export function navAreas(shell: Pick<ShellData, "company" | "can">): NavArea[] {
   if (salesSections(id, c).length > 0) {
     areas.push({ id: "sales", href: `/${id}/sales`, icon: "receipt", label: "nav.sales", sections: salesSections(id, c) });
   }
+  // Purchases (T005 Task 11): who buys, pays suppliers or keeps their accounts
+  if (purchasesSections(id, c).length > 0) {
+    areas.push({ id: "purchases", href: `/${id}/purchases`, icon: "cart", label: "nav.purchases", sections: purchasesSections(id, c) });
+  }
+  // HR (T005 Task 12): attendance, employees, advances, payroll
+  if (hrSections(id, c).length > 0) areas.push({ id: "hr", href: `/${id}/hr`, icon: "user", label: "nav.hr", sections: hrSections(id, c) });
   if (c.inventory) areas.push({ id: "inventory", href: `/${id}/inventory`, icon: "box", label: "nav.inventory", sections: inventorySections(id, c) });
   if (c.accounts || c.journal || c.reports || c.vouchers || c.periods) {
     areas.push({ id: "accounting", href: `/${id}/accounting`, icon: "ledger", label: "nav.accounting", sections: accountingSections(id, c) });

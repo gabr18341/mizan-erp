@@ -4,7 +4,7 @@ import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { Button } from "@/components/ui/Button";
-import { Stack } from "@/components/ui/layout";
+import { Actions, Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { CustomersList } from "@/features/sales/components/CustomersList";
 import type { CustomerFilters } from "@/features/sales/components/CustomersList";
@@ -45,7 +45,13 @@ async function Customers({ params, searchParams }: { params: Promise<{ companyId
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={ts("eyebrow")} title={t("title")} intro={t("intro")}
-        actions={canManage ? <Button variant="primary" icon="plus" href={`/${companyId}/sales/customers/new`}>{t("add")}</Button> : undefined} />
+        actions={canManage ? (
+          <Actions>
+            <Button variant="primary" icon="plus" href={`/${companyId}/sales/customers/new`}>{t("add")}</Button>
+            {/* the customers import (T005 Task 11, carry 2) */}
+            <Button icon="upload" href={`/${companyId}/sales/customers/import`}>{t("import")}</Button>
+          </Actions>
+        ) : undefined} />
       {/* opened from «شاشة العملاء» to enter an opening balance (review N3 I-3): the way back, kept by the filters and the rows */}
       <ReturnBanner companyId={companyId} searchParams={sp} />
       <CustomersList companyId={companyId} back={back} rows={list.rows} more={list.more} filters={filters} balances={balances} canManage={canManage}

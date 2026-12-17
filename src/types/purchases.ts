@@ -1,0 +1,98 @@
+// The purchase screens' reads (T005 Task 11). Amounts are numeric columns read as JSON numbers: formatted through their string form.
+// Every figure here is cost (owner decision q8): RLS and the RPCs return nothing of it to a member without inventory.cost.view.
+import type { Currency } from "./sales";
+
+export type { Currency };
+
+export type SupplierRow = {
+  id: string; code: string; name: string; phone: string | null; address: string | null; currency: Currency;
+  paymentTermsDays: number | null; notes: string | null; isActive: boolean;
+};
+
+export type SupplierOpening = {
+  id: string; status: "posted" | "undone"; entryDate: string; currency: Currency; amount: number; branchId: string;
+  lines: { lineNo: number; amount: number; dueDate: string | null; reference: string | null }[];
+};
+
+/** supplier_statement (20270120000002 D). The balance is what we owe: credit - debit. */
+export type SupplierStatement = {
+  supplier: { id: string; code: string; name: string; currency: Currency };
+  from: string | null; to: string | null; currency: Currency; opening_balance: number;
+  rows: { entry_id: string; number: string | null; entry_date: string; line_no: number; source_type: string; description: string | null; memo: string | null; debit: number; credit: number; balance: number }[];
+  totals: { debit: number; credit: number }; closing_balance: number; truncated: boolean; branch_scoped: boolean;
+};
+
+export type RefName = { id: string; code: string; name: string };
+export type ItemRef = { id: string; code: string; name: string; trackBatches: boolean };
+export type UnitRef = { id: string; name: string };
+
+export type OrderStatus = "draft" | "sent" | "partly_received" | "received" | "closed" | "cancelled";
+export type OrderRow = {
+  id: string; number: string; status: OrderStatus; source: "manual" | "shortages"; supplierId: string; supplierName: string; orderDate: string;
+  expectedDate: string | null; currency: Currency; warehouseId: string; branchId: string;
+};
+export type OrderLine = {
+  id: string; lineNo: number; itemId: string; itemCode: string; itemName: string; unitId: string; unitName: string; qty: number; factor: number;
+  unitCost: number | null; receivedQty: number; note: string | null; trackBatches: boolean;
+};
+export type OrderDetail = OrderRow & { notes: string | null; closeReason: string | null; supplierPhone: string | null; supplierActive: boolean; warehouseName: string; warehouseActive: boolean; lines: OrderLine[] };
+
+export type InvoiceStatus = "draft" | "posted" | "cancelled";
+export type PurchaseInvoiceRow = {
+  id: string; number: string | null; status: InvoiceStatus; supplierId: string; supplierName: string; supplierInvoiceNo: string | null;
+  invoiceDate: string | null; currency: Currency; total: number; balanceDue: number; createdAt: string;
+};
+export type PurchaseInvoiceLine = {
+  id: string; lineNo: number; itemId: string; itemCode: string; itemName: string; unitId: string; unitName: string; qty: number; factor: number; baseQty: number;
+  unitCost: number; discount: number; taxId: string | null; gross: number; discountAmount: number; net: number; taxAmount: number; lineTotal: number;
+  batchNo: string | null; expiryDate: string | null; batchId: string | null; orderLineId: string | null; unitCostBase: number | null; allocatedExtra: number | null; note: string | null; trackBatches: boolean;
+};
+export type ExtraCost = { lineNo: number; description: string | null; amount: number; paidBy: "cash" | "supplier"; cashAccountId: string | null; accountId: string };
+export type InvoicePayment = { lineNo: number; method: string; cashAccountId: string | null; currency: Currency; amount: number; reference: string | null };
+export type PurchaseInvoiceDetail = PurchaseInvoiceRow & {
+  branchId: string; warehouseId: string; warehouseName: string; orderId: string | null; orderNumber: string | null; exchangeRate: number | null; notes: string | null;
+  subtotal: number; discountTotal: number; taxTotal: number; extraCostsTotal: number; paidAmount: number; totalBase: number | null;
+  cancelReason: string | null; createdBy: string | null; supplierActive: boolean;
+  lines: PurchaseInvoiceLine[]; extraCosts: ExtraCost[]; payments: InvoicePayment[];
+  /** the draft's payments (saved with the draft, written as rows at post) */
+  draftPayments: { method: "cash" | "bank"; amount: number; cash_account_id?: string; reference?: string }[];
+  /** what the purchase returns and credit notes of it took, per original line (base quantity) */
+  returnedBase: Record<string, number>;
+};
+
+export type PriceSuggestion = { item_id: string; unit_id: string; old_cost: number; new_cost: number; current_price: number | null; price_currency: Currency; margin_pct: number | null };
+
+export type ReturnRow = {
+  id: string; number: string; kind: "goods" | "price_credit"; supplierId: string; supplierName: string; originalInvoiceId: string | null;
+  originalNumber: string | null; returnDate: string; currency: Currency; total: number;
+};
+export type ReturnLine = { lineNo: number; itemName: string; unitName: string; qty: number; unitCost: number; taxAmount: number; lineTotal: number; batchNo: string | null };
+export type ReturnDetail = ReturnRow & { supplierRef: string | null; notes: string | null; warehouseName: string | null; taxTotal: number; inventoryAmount: number; cogsAmount: number; lines: ReturnLine[] };
+
+export type SupplierPaymentRow = {
+  id: string; number: string | null; status: string; supplierId: string; supplierName: string; date: string; currency: Currency; amount: number;
+  discount: number; reference: string | null; hasAttachment: boolean;
+};
+export type SupplierPaymentDetail = SupplierPaymentRow & {
+  boxName: string; notes: string | null; exchangeRate: number | null;
+  allocations: { documentType: string; documentId: string; number: string | null; amount: number }[];
+};
+
+/** report_ap_aging (20270120000006 E). */
+export type ApAgingRow = {
+  supplier_id: string; code: string; name: string; currency: Currency; balance: number; not_due: number; d0_30: number; d31_60: number; d61_90: number;
+  d90_plus: number; overdue: number; due_7d: number; advance: number;
+  items?: import("@/features/purchases/purchase-model").ApItem[];
+};
+export type ApAging = { rows: ApAgingRow[]; totals?: { currency: Currency; balance: number; overdue: number; due_7d: number; suppliers?: number }[]; truncated?: boolean };
+
+export type PurchasesSummaryGroup = "supplier" | "item" | "day";
+export type PurchasesSummary = {
+  from: string; to: string; group_by: PurchasesSummaryGroup;
+  rows: { key: string; label: string; code?: string | null; qty?: number; invoices: number; purchases: number; returns: number; net: number }[];
+  totals: { invoices: number; purchases: number; returns: number; net: number };
+  truncated?: boolean;
+};
+
+/** One row of the shortages (report_low_stock) the «حوّل النقص إلى أمر» screen shows. */
+export type ShortageResult = { orders: { id: string; number: string; supplier_id: string; lines: number }[]; unassigned: string[]; on_order: string[] };

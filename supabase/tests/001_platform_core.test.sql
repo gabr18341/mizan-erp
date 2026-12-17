@@ -60,12 +60,12 @@ begin
       'inventory.voucher.post', 'members.manage',
       'pos.price.override', 'pos.sync.resolve', 'pos.use',
       'purchases.invoice.post', 'purchases.order.create', 'purchases.payment.post',
-      'purchases.return.post', 'purchases.suppliers.manage', 'rates.manage',
+      'purchases.rate.override', 'purchases.return.post', 'purchases.suppliers.manage', 'rates.manage',
       'reports.profit.view', 'sales.credit.override', 'sales.customers.manage',
       'sales.customers.view', 'sales.discount.approve', 'sales.invoice.cancel',
       'sales.invoice.create', 'sales.invoice.post', 'sales.receipt.post',
       'sales.return.approve', 'sales.return.post', 'settings.manage', 'terminals.manage']::text[],
-    'exact permission catalogue (48 keys)');
+    'exact permission catalogue (49 keys)');
   return next is(
     (select string_agg(role_code, ',' order by role_code collate "C") from public.role_permissions
       where permission = 'accounting.settings.manage'),

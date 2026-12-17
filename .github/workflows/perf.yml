@@ -1,0 +1,49 @@
+# T005 Task 13: the performance gate on a year of data. MANUAL ONLY (workflow_dispatch; controller ruling, owner cost rules): it seeds one
+# large company (supabase/perf/seed_large.sql: 100,000 sales invoices, 5,201 purchase invoices, ~1,000,000 stock moves) and a small second
+# one into a throwaway local Supabase stack, then scripts/perf-check.ts times the paths of supabase/perf/explain_checks.sql and fails on a
+# report over 3 s, a payroll run over 5 s, a big table read whole (plans with enable_seqscan off, nested statements included) or a read
+# of rows that are not the caller company's. It is not part of CI's required checks and never runs on push or pull_request: the
+# per-PR guard is pgTAP perf_t005 in the `db` job. Run it by hand before a production apply of migrations that touch indexes or report
+# functions (docs/tasks/T005-purchases-hr-launch.md, launch checklist). No secrets: perf-check LOADs auto_explain, so it connects as the
+# stack's local superuser supabase_admin with the well-known local password (like LOCAL_DB_URL in ci.yml).
+name: perf
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Local Supabase stack defaults (public, well-known values of `supabase start`; not secrets).
+  LOCAL_DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+  SUPABASE_CLI_VERSION: 3.4.0
+
+jobs:
+  perf:
+    name: perf
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (pnpm 10 from package.json "packageManager")
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+      - run: bash scripts/ci/supabase-start.sh
+      - run: supabase db reset
+      - name: Seed a year of data (one large company and a small second one)
+        run: psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -f supabase/perf/seed_large.sql
+      - name: Plans and times
+        env:
+          PERF_DB_URL: postgresql://supabase_admin:postgres@127.0.0.1:54322/postgres
+        run: pnpm tsx scripts/perf-check.ts --json "$RUNNER_TEMP/perf.json"

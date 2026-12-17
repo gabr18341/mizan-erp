@@ -1,0 +1,80 @@
+import { getTranslations } from "next-intl/server";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { z } from "zod";
+import { RouteSkeleton } from "@/components/Loaders";
+import { Alert } from "@/components/ui/Alert";
+import { DataTable } from "@/components/ui/DataTable";
+import { FactGrid } from "@/components/ui/FactGrid";
+import { NoPrint, Stack } from "@/components/ui/layout";
+import { PrintAction } from "@/components/ui/PrintAction";
+import { PageHeader, Text } from "@/components/ui/text";
+import { RangeFilter } from "@/features/sales/components/RangeFilter";
+import { StatementShare } from "@/features/purchases/components/StatementShare";
+import { purchaseMessage } from "@/features/purchases/components/purchase-errors";
+import { day, money } from "@/features/purchases/components/format";
+import { purchasesService } from "@/features/purchases/service";
+import { withReturn } from "@/lib/nav/return-path";
+import { purchaseShell } from "../../../purchases-ctx";
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const pick = (v: string | string[] | undefined) => (typeof v === "string" && DAY.test(v) ? v : null);
+
+export default function StatementPage({ params, searchParams }: PageProps<"/[companyId]/purchases/suppliers/[id]/statement">) {
+  return (
+    <Suspense fallback={<RouteSkeleton variant="report" />}>
+      <Statement params={params} searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+/**
+ * «كشف حساب المورد» (supplier_statement, 20270120000002 D): what we owe him, movement by movement, in his currency; printable on A4 and a
+ * phone, and sent on WhatsApp as a text (never a public link).
+ */
+async function Statement({ params, searchParams }: { params: Promise<{ companyId: string; id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [{ companyId, id }, sp] = await Promise.all([params, searchParams]);
+  const { shell, refusal } = await purchaseShell(companyId, () => true);
+  if (refusal || !shell) return refusal;
+  if (!z.uuid().safeParse(id).success) notFound();
+  const [from, to] = [pick(sp.from), pick(sp.to)];
+  const [t, tp, te, supplier, res] = await Promise.all([getTranslations("purchases.statement"), getTranslations("purchases.errors"), getTranslations("errors"),
+    purchasesService.supplier(companyId, id), purchasesService.statement(companyId, id, from, to)]);
+  if (!supplier) notFound();
+  const here = withReturn(`/${companyId}/purchases/suppliers/${id}/statement`, null, { ...(from ? { from } : {}), ...(to ? { to } : {}) });
+  const phoneHref = shell.can.suppliersManage ? withReturn(`/${companyId}/purchases/suppliers/${id}`, here, { focus: "phone" }) : null;
+  if (!res.ok) return <Alert tone="error">{purchaseMessage(tp, te, res)}</Alert>;
+  const st = res.data;
+  const cur = st.currency;
+  const what = (r: { description: string | null; source_type: string }) => r.description ?? (t.has(`source.${r.source_type}`) ? t(`source.${r.source_type}`) : t("source.other"));
+  const last = st.rows.slice(-5).map((r) => t("smsLine", { date: day(r.entry_date), what: what(r), balance: money(r.balance, cur) }));
+  return (
+    <Stack gap="lg">
+      <PageHeader title={t("title", { name: supplier.name })} intro={st.from && st.to ? t("range", { from: day(st.from), to: day(st.to) }) : undefined}
+        actions={<NoPrint><PrintAction label={t("print")} pageCss="size: A4 portrait; margin: 12mm;" /></NoPrint>} />
+      <NoPrint>
+        <RangeFilter action={`/${companyId}/purchases/suppliers/${id}/statement`} from={from ?? ""} to={to ?? ""} keep={{}} labels={{ from: t("from"), to: t("to"), apply: t("apply") }} />
+      </NoPrint>
+      <NoPrint>
+        <StatementShare phone={supplier.phone} title={t("smsTitle", { name: supplier.name })} lines={last} phoneHref={phoneHref}
+          balance={t("smsBalance", { amount: money(st.closing_balance, cur), date: day(st.to ?? "") })} />
+      </NoPrint>
+      {st.branch_scoped ? <Alert tone="info">{t("branchScoped")}</Alert> : null}
+      <FactGrid columns={3} items={[
+        { label: t("opening"), icon: "layers", value: <bdi dir="ltr">{money(st.opening_balance, cur)}</bdi> },
+        { label: t("movements"), icon: "swap", value: <bdi dir="ltr">{`${money(st.totals.credit, cur)} / ${money(st.totals.debit, cur)}`}</bdi>, hint: t("movementsHint") },
+        { label: t("closing"), icon: "wallet", value: <bdi dir="ltr" data-testid="statement-closing">{money(st.closing_balance, cur)}</bdi>, tone: st.closing_balance > 0 ? "warn" : "good" },
+      ]} />
+      {st.rows.length === 0 ? <Text>{t("empty")}</Text> : (
+        <DataTable label={t("rows")} rows={st.rows} rowKey={(r) => `${r.entry_id}:${r.line_no}`} columns={[
+          { key: "date", header: t("date"), cell: (r) => <bdi dir="ltr">{day(r.entry_date)}</bdi> },
+          { key: "what", header: t("what"), kind: "name", cell: (r) => <>{what(r)}{r.number ? <> · <bdi dir="ltr">{r.number}</bdi></> : null}</> },
+          { key: "credit", header: t("credit"), kind: "num", cell: (r) => (r.credit ? <bdi dir="ltr">{money(r.credit, cur)}</bdi> : "") },
+          { key: "debit", header: t("debit"), kind: "num", cell: (r) => (r.debit ? <bdi dir="ltr">{money(r.debit, cur)}</bdi> : "") },
+          { key: "balance", header: t("balance"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.balance, cur)}</bdi> },
+        ]} />
+      )}
+      {st.truncated ? <Alert tone="info">{t("truncated")}</Alert> : null}
+    </Stack>
+  );
+}

@@ -28,6 +28,7 @@
 | `DUPLICATE` | قيمة فريدة مكررة (`detail.field`) |
 | `IN_USE` | لا يمكن الحذف/الإيقاف لوجود حركات |
 | `RATE_LIMITED` | تجاوز حد الطلبات؛ HTTP 429 (`detail.retry_after` بالثواني) — TRD 07 §1 |
+| `MFA_REQUIRED` | مسؤول منصة بجلسة بلا الخطوة الثانية (`aal` ليس `aal2`)؛ لا يُقال إلا لمسؤول (بعد فحص `platform_admins`)؛ التطبيق يوجّهه إلى `/two-step` (T005 Task 13b، migration 20270120000013) |
 
 التحذيرات غير المانعة تُعاد في `warnings: [{code, detail}]` (مثل `NEGATIVE_STOCK`, `RATE_STALE`, `EXPIRED_BATCH`).
 
@@ -64,7 +65,29 @@
 | `audit_log_list(p_filters)` | `audit.view` | |
 | `share_link_create(p_company_id uuid, p_doc_type text, p_doc_id uuid) returns text` / `share_link_revoke(p_company_id uuid, p_doc_type text, p_doc_id uuid) returns jsonb` | إذن قراءة المستند | انظر «الروابط العامة» في §6 |
 | `public_document_view(p_token text) returns jsonb` | **anon** فقط | المستند المرتبط بالرمز فقط؛ لا يقبل `company_id`؛ 120 عرضاً في الدقيقة لكل رمز |
-| `admin_company_list`, `admin_subscription_activate`, `admin_subscription_extend`, `admin_company_suspend` | `platform_admins` | بيانات الاشتراك فقط |
+| `admin_company_list`, `admin_subscription_activate`, `admin_subscription_extend`, `admin_company_suspend` | `platform_admins` + جلسة `aal2` منذ `20270120000013` (وإلا `MFA_REQUIRED`) | بيانات الاشتراك فقط |
+
+### 3.1 إضافات T005: المنصة والاشتراكات واستيراد العملاء
+
+> **مولَّد (T005 Task 14):** الصفوف من `scripts/rpc-signatures.json` (الفرق عن `454fc6f`، أي 55 دالة جديدة: 129 ← 184)، والـmigration هي أول ملف ينشئ الدالة، و«آخر جسم» أحدث ملف يعيد تعريفها. عمود `authorize` = الأذونات الممرّرة إلى `private.authorize(p_company_id, …)` في آخر جسم، و«أذونات أخرى» = ما يذكره الجسم غير ذلك (بوابة إضافية أو إظهار مفاتيح مثل التكلفة والرواتب). القاعدة الدقيقة (و/أو، والفرع) في رأس الـmigration؛ لا يُكتب هذا الجدول باليد.
+
+| الدالة (التوقيع من اللقطة) | الـmigration | `authorize` | أذونات أخرى يذكرها الجسم |
+|---|---|---|---|
+| `admin_billing_overview()` | `20270120000011` (آخر جسم: `20270120000013`) | `platform_admins` + جلسة `aal2` (وإلا `MFA_REQUIRED`) | — |
+| `admin_member_clear_pins(p_company_id uuid, p_member_id uuid, p_reason text)` | `20270120000001` (آخر جسم: `20270120000013`) | `platform_admins` + جلسة `aal2` (وإلا `MFA_REQUIRED`) | — |
+| `admin_member_find(p_company_id uuid, p_query text)` | `20270120000001` (آخر جسم: `20270120000013`) | `platform_admins` + جلسة `aal2` (وإلا `MFA_REQUIRED`) | — |
+| `admin_payment_method_upsert(p_method jsonb)` | `20270120000011` (آخر جسم: `20270120000013`) | `platform_admins` + جلسة `aal2` (وإلا `MFA_REQUIRED`) | — |
+| `admin_plan_upsert(p_plan jsonb)` | `20270120000011` (آخر جسم: `20270120000013`) | `platform_admins` + جلسة `aal2` (وإلا `MFA_REQUIRED`) | — |
+| `admin_platform_settings_set(p_settings jsonb)` | `20270120000011` (آخر جسم: `20270120000013`) | `platform_admins` + جلسة `aal2` (وإلا `MFA_REQUIRED`) | — |
+| `admin_subscription_request_approve(p_request_id uuid, p_note text)` | `20270120000011` (آخر جسم: `20270120000013`) | `platform_admins` + جلسة `aal2` (وإلا `MFA_REQUIRED`) | — |
+| `admin_subscription_request_reject(p_request_id uuid, p_reason text)` | `20270120000011` (آخر جسم: `20270120000013`) | `platform_admins` + جلسة `aal2` (وإلا `MFA_REQUIRED`) | — |
+| `admin_subscription_requests(p_filters jsonb)` | `20270120000011` (آخر جسم: `20270120000013`) | `platform_admins` + جلسة `aal2` (وإلا `MFA_REQUIRED`) | — |
+| `import_customers_apply(p_company_id uuid, p_rows jsonb)` | `20270120000001` | `accounting.opening`, `sales.customers.manage` | — |
+| `import_customers_validate(p_company_id uuid, p_rows jsonb)` | `20270120000001` | `accounting.opening`, `sales.customers.manage` | — |
+| `subscription_overview(p_company_id uuid)` | `20270120000011` | `settings.manage` | — |
+| `subscription_request_submit(p_company_id uuid, p_payload jsonb)` | `20270120000011` | `settings.manage` | — |
+
+بوابة المسؤول بالترتيب: `NOT_AUTHENTICATED` ثم `INSUFFICIENT_PERMISSION` (ليس في `platform_admins`) ثم `MFA_REQUIRED` (مسؤول بلا الخطوة الثانية). فالجواب عن المستدعي وحده؛ والتطبيق يقرأ هذا الجواب من `admin_subscription_requests({limit:1})` ليوجّه مسؤول المنصة بعد الدخول إلى `/admin` (T005 Task 14، `src/lib/actions/landing.ts`).
 
 ## 4. الحسابات
 
@@ -392,29 +415,63 @@
 
 ## 8. المشتريات
 
-| الدالة | الإذن |
-|---|---|
-| `supplier_upsert` | `purchases.suppliers.manage` |
-| `purchase_order_save`, `purchase_order_from_shortages(p_warehouse_id)` | `purchases.order.create` |
-| `purchase_invoice_save_draft`, `purchase_invoice_post`, `purchase_invoice_cancel` | `purchases.invoice.post` |
-| `purchase_return_post` | `purchases.return.post` |
-| `supplier_payment_post` | `purchases.payment.post` |
+> **مولَّد (T005 Task 14):** الصفوف من `scripts/rpc-signatures.json` (الفرق عن `454fc6f`، أي 55 دالة جديدة: 129 ← 184)، والـmigration هي أول ملف ينشئ الدالة، و«آخر جسم» أحدث ملف يعيد تعريفها. عمود `authorize` = الأذونات الممرّرة إلى `private.authorize(p_company_id, …)` في آخر جسم، و«أذونات أخرى» = ما يذكره الجسم غير ذلك (بوابة إضافية أو إظهار مفاتيح مثل التكلفة والرواتب). القاعدة الدقيقة (و/أو، والفرع) في رأس الـmigration؛ لا يُكتب هذا الجدول باليد.
+
+| الدالة (التوقيع من اللقطة) | الـmigration | `authorize` | أذونات أخرى يذكرها الجسم |
+|---|---|---|---|
+| `import_suppliers_apply(p_company_id uuid, p_rows jsonb)` | `20270120000002` | `accounting.opening`, `purchases.suppliers.manage` | — |
+| `import_suppliers_validate(p_company_id uuid, p_rows jsonb)` | `20270120000002` | `accounting.opening`, `purchases.suppliers.manage` | — |
+| `purchase_invoice_cancel(p_company_id uuid, p_invoice_id uuid, p_reason text)` | `20270120000004` (آخر جسم: `20270120000006`) | `inventory.cost.view` | `purchases.invoice.post`, `purchases.order.create`, `purchases.payment.post`, `purchases.suppliers.manage`, `reports.profit.view` |
+| `purchase_invoice_post(p_company_id uuid, p_invoice_id uuid, p_request_id uuid)` | `20270120000004` | `inventory.cost.view`, `purchases.invoice.post`, `purchases.rate.override` | `purchases.order.create` |
+| `purchase_invoice_save_draft(p_company_id uuid, p_invoice jsonb)` | `20270120000004` | `inventory.cost.view`, `purchases.invoice.post`, `purchases.rate.override` | `purchases.order.create` |
+| `purchase_order_close(p_company_id uuid, p_order_id uuid, p_reason text)` | `20270120000003` | `inventory.cost.view`, `purchases.order.create` | — |
+| `purchase_order_from_shortages(p_company_id uuid, p_warehouse_id uuid)` | `20270120000003` (آخر جسم: `20270120000004`) | `inventory.cost.view`, `purchases.order.create` | — |
+| `purchase_order_save(p_company_id uuid, p_order jsonb)` | `20270120000003` | `inventory.cost.view`, `purchases.order.create` | — |
+| `purchase_return_post(p_company_id uuid, p_return jsonb, p_request_id uuid)` | `20270120000005` | `inventory.cost.view`, `purchases.return.post` | — |
+| `report_ap_aging(p_company_id uuid, p_filters jsonb)` | `20270120000006` | `inventory.cost.view` | `purchases.payment.post`, `purchases.suppliers.manage`, `reports.profit.view`, `sales.invoice.create`, `sales.invoice.post` |
+| `report_purchases_summary(p_company_id uuid, p_filters jsonb)` | `20270120000006` | `inventory.cost.view` | `purchases.invoice.post`, `purchases.order.create`, `purchases.payment.post`, `purchases.suppliers.manage`, `reports.profit.view`, `sales.customers.view`, `sales.invoice.create`, `sales.invoice.post` |
+| `supplier_deactivate(p_company_id uuid, p_supplier_id uuid)` | `20270120000002` | `purchases.suppliers.manage` | — |
+| `supplier_opening_set(p_company_id uuid, p_opening jsonb)` | `20270120000002` | `accounting.opening` | — |
+| `supplier_opening_undo(p_company_id uuid, p_opening_id uuid, p_reason text)` | `20270120000002` (آخر جسم: `20270120000006`) | `accounting.opening` | — |
+| `supplier_payment_post(p_company_id uuid, p_payment jsonb)` | `20270120000006` | `accounting.opening`, `purchases.payment.post` | — |
+| `supplier_statement(p_company_id uuid, p_supplier_id uuid, p_from date, p_to date)` | `20270120000002` | `inventory.cost.view` | `purchases.invoice.post`, `purchases.order.create`, `purchases.payment.post`, `purchases.return.post`, `purchases.suppliers.manage` |
+| `supplier_upsert(p_company_id uuid, p_supplier jsonb)` | `20270120000002` | `purchases.suppliers.manage` | — |
 
 ## 9. الموارد البشرية
 
-| الدالة | الإذن |
-|---|---|
-| `employee_upsert`, `employee_salary_set`, `employee_component_set` | `hr.employees.manage` |
-| `attendance_record(p_rows)`, `attendance_import(p_rows)` | `hr.attendance.manage` |
-| `advance_create`, `advance_installment_postpone` | `hr.advances.manage` |
-| `payroll_run_create(p_month, p_branch_id)` — يحسب السطور | `hr.payroll.prepare` |
-| `payroll_line_adjust` | `hr.payroll.prepare` |
-| `payroll_run_approve` — قيد الاستحقاق | `hr.payroll.post` |
-| `payroll_run_pay(p_cash_account_id, p_employee_ids)` | `hr.payroll.post` |
+> **مولَّد (T005 Task 14):** الصفوف من `scripts/rpc-signatures.json` (الفرق عن `454fc6f`، أي 55 دالة جديدة: 129 ← 184)، والـmigration هي أول ملف ينشئ الدالة، و«آخر جسم» أحدث ملف يعيد تعريفها. عمود `authorize` = الأذونات الممرّرة إلى `private.authorize(p_company_id, …)` في آخر جسم، و«أذونات أخرى» = ما يذكره الجسم غير ذلك (بوابة إضافية أو إظهار مفاتيح مثل التكلفة والرواتب). القاعدة الدقيقة (و/أو، والفرع) في رأس الـmigration؛ لا يُكتب هذا الجدول باليد.
+
+| الدالة (التوقيع من اللقطة) | الـmigration | `authorize` | أذونات أخرى يذكرها الجسم |
+|---|---|---|---|
+| `advance_cancel(p_company_id uuid, p_advance_id uuid, p_reason text)` | `20270120000008` | `hr.advances.manage` | — |
+| `advance_create(p_company_id uuid, p_advance jsonb)` | `20270120000007` | `hr.advances.manage` | — |
+| `advance_installment_postpone(p_company_id uuid, p_installment_id uuid, p_reason text)` | `20270120000007` | `hr.advances.manage` | — |
+| `attendance_import(p_company_id uuid, p_rows jsonb)` | `20270120000007` | `hr.attendance.manage` | — |
+| `attendance_record(p_company_id uuid, p_rows jsonb)` | `20270120000007` (آخر جسم: `20270120000008`) | `hr.attendance.manage` | — |
+| `department_upsert(p_company_id uuid, p_department jsonb)` | `20270120000012` | `hr.employees.manage` | — |
+| `employee_component_set(p_company_id uuid, p_employee_id uuid, p_component jsonb)` | `20270120000007` | `hr.employees.manage`, `hr.payroll.view` | — |
+| `employee_salary_set(p_company_id uuid, p_employee_id uuid, p_salary jsonb)` | `20270120000007` | `hr.employees.manage`, `hr.payroll.view` | — |
+| `employee_upsert(p_company_id uuid, p_employee jsonb)` | `20270120000007` | `hr.employees.manage` | — |
+| `hr_settings_set(p_company_id uuid, p_settings jsonb)` | `20270120000012` | `hr.employees.manage`, `hr.payroll.view` | — |
+| `import_employees_apply(p_company_id uuid, p_rows jsonb)` | `20270120000007` | `hr.employees.manage`, `hr.payroll.view` | — |
+| `import_employees_validate(p_company_id uuid, p_rows jsonb)` | `20270120000007` | `hr.employees.manage`, `hr.payroll.view` | — |
+| `leave_type_upsert(p_company_id uuid, p_leave_type jsonb)` | `20270120000012` | `hr.employees.manage`, `hr.payroll.view` | — |
+| `pay_component_upsert(p_company_id uuid, p_component jsonb)` | `20270120000007` | `hr.employees.manage` | — |
+| `payroll_line_adjust(p_company_id uuid, p_line_id uuid, p_adjustment jsonb)` | `20270120000008` | `hr.payroll.prepare`, `hr.payroll.view` | — |
+| `payroll_run_approve(p_company_id uuid, p_run_id uuid)` | `20270120000008` | `hr.payroll.post`, `hr.payroll.view` | — |
+| `payroll_run_cancel(p_company_id uuid, p_run_id uuid, p_reason text)` | `20270120000008` | `hr.payroll.prepare`, `hr.payroll.view` | — |
+| `payroll_run_correct(p_company_id uuid, p_run_id uuid, p_reason text)` | `20270120000008` | `hr.payroll.prepare`, `hr.payroll.view` | — |
+| `payroll_run_create(p_company_id uuid, p_month date, p_branch_id uuid)` | `20270120000008` | `hr.payroll.prepare`, `hr.payroll.view` | — |
+| `payroll_run_pay(p_company_id uuid, p_run_id uuid, p_cash_account_id uuid, p_employee_ids uuid[])` | `20270120000008` | `hr.payroll.post`, `hr.payroll.view` | — |
+| `payroll_run_recalculate(p_company_id uuid, p_run_id uuid)` | `20270120000008` | `hr.payroll.prepare`, `hr.payroll.view` | — |
+| `report_advances(p_company_id uuid, p_filters jsonb)` | `20270120000009` | — | `hr.advances.manage`, `hr.attendance.manage`, `hr.payroll.post`, `hr.payroll.prepare`, `hr.payroll.view`, `hr.view` |
+| `report_attendance(p_company_id uuid, p_filters jsonb)` | `20270120000009` | — | `hr.attendance.manage`, `hr.view` |
+| `report_leave_balances(p_company_id uuid, p_filters jsonb)` | `20270120000009` | — | `hr.attendance.manage`, `hr.view` |
+| `report_payroll_summary(p_company_id uuid, p_filters jsonb)` | `20270120000009` | `hr.payroll.view` | `hr.advances.manage`, `hr.attendance.manage`, `hr.payroll.post`, `hr.payroll.prepare`, `hr.view` |
 
 ## 10. التقارير (قراءة فقط، `p_write = false`)
 
-`report_owner_dashboard`, `report_sales_summary`, `report_item_profitability`, `report_shift_z`, `report_ar_aging`, `report_ap_aging`, `report_stock_balances`, `report_stock_valuation`, `report_item_card`, `report_low_stock`, `report_expiry`, `report_negative_stock`, `report_goods_in_transit`, `report_slow_moving`, `report_count_differences`, `report_write_offs`, `report_trial_balance`, `report_income_statement`, `report_balance_sheet`, `report_general_ledger`, `report_cash_movement`, `report_tax`, `report_fx_differences`, `report_interbranch`, `report_payroll_summary`.
+`report_owner_dashboard`, `report_sales_summary`, `report_item_profitability`, `report_shift_z`, `report_ar_aging`, `report_ap_aging`, `report_stock_balances`, `report_stock_valuation`, `report_item_card`, `report_low_stock`, `report_expiry`, `report_negative_stock`, `report_goods_in_transit`, `report_slow_moving`, `report_count_differences`, `report_write_offs`, `report_trial_balance`, `report_income_statement`, `report_balance_sheet`, `report_general_ledger`, `report_cash_movement`, `report_tax`, `report_fx_differences`, `report_interbranch`, `report_payroll_summary`, `report_purchases_summary`, `report_advances`, `report_attendance`, `report_leave_balances` (الأربعة الأخيرة وAP في §8 و§9).
 
 - كل دالة تقرير تقبل `p_filters jsonb` (الفترة، الفروع، …) وتُرشّح الفروع بتقاطع المطلوب مع نطاق المستخدم.
 - التقارير المالية/التكلفة تتحقق من `reports.profit.view` أو `inventory.cost.view`.

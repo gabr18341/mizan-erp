@@ -1,0 +1,60 @@
+import { getTranslations } from "next-intl/server";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { z } from "zod";
+import { RouteSkeleton } from "@/components/Loaders";
+import { DataTable } from "@/components/ui/DataTable";
+import { FactGrid } from "@/components/ui/FactGrid";
+import { Link } from "@/components/ui/Link";
+import { NoPrint, Stack } from "@/components/ui/layout";
+import { PrintAction } from "@/components/ui/PrintAction";
+import { StatusBadge } from "@/components/ui/StatusBadge";
+import { Heading, PageHeader, Text } from "@/components/ui/text";
+import { PaymentImageLink } from "@/features/purchases/components/PaymentImageLink";
+import { day, money } from "@/features/purchases/components/format";
+import { purchasesService } from "@/features/purchases/service";
+import { purchaseShell } from "../../purchases-ctx";
+
+export default function PaymentPage({ params }: PageProps<"/[companyId]/purchases/payments/[id]">) {
+  return (
+    <Suspense fallback={<RouteSkeleton variant="detail" />}>
+      <Payment params={params} />
+    </Suspense>
+  );
+}
+
+/** One supplier payment: amount, earned discount, the box, the receipt image and what it settled. */
+async function Payment({ params }: { params: Promise<{ companyId: string; id: string }> }) {
+  const { companyId, id } = await params;
+  const { shell, refusal } = await purchaseShell(companyId, (c) => !!c.purchasePayment);
+  if (refusal || !shell) return refusal;
+  if (!z.uuid().safeParse(id).success) notFound();
+  const [t, ts, p] = await Promise.all([getTranslations("purchases.payments"), getTranslations("purchases.status"), purchasesService.payment(companyId, id)]);
+  if (!p) notFound();
+  return (
+    <Stack gap="lg">
+      <PageHeader title={t("titleOf", { number: p.number ?? "" })}
+        actions={<><StatusBadge tone={p.status === "posted" ? "posted" : "cancelled"}>{ts(p.status)}</StatusBadge><NoPrint><PrintAction label={t("print")} pageCss="size: A4 portrait; margin: 14mm;" /></NoPrint></>} />
+      <FactGrid columns={3} items={[
+        { label: t("supplier"), icon: "user", value: <Link href={`/${companyId}/purchases/suppliers/${p.supplierId}`}><bdi>{p.supplierName}</bdi></Link> },
+        { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(p.date)}</bdi> },
+        { label: t("box"), icon: "bank", value: <bdi>{p.boxName}</bdi> },
+        { label: t("amount"), icon: "cash", value: <bdi dir="ltr" data-testid="payment-amount">{money(p.amount, p.currency)}</bdi> },
+        ...(p.discount ? [{ label: t("discount"), icon: "percent" as const, value: <bdi dir="ltr">{money(p.discount, p.currency)}</bdi> }] : []),
+        ...(p.reference ? [{ label: t("reference"), icon: "info" as const, value: <bdi dir="ltr">{p.reference}</bdi> }] : []),
+      ]} />
+      {p.hasAttachment ? <NoPrint><PaymentImageLink companyId={companyId} voucherId={p.id} /></NoPrint> : null}
+      <Stack>
+        <Heading>{t("settled")}</Heading>
+        {p.allocations.length === 0 ? <Text>{t("onAccount")}</Text> : (
+          <DataTable label={t("settled")} rows={p.allocations} rowKey={(a) => `${a.documentType}:${a.documentId}`} columns={[
+            { key: "doc", header: t("document"), kind: "name", cell: (a) => (a.documentType === "purchase_invoice"
+              ? <Link href={`/${companyId}/purchases/invoices/${a.documentId}`}><bdi dir="ltr">{a.number ?? ""}</bdi></Link> : t("opening")) },
+            { key: "amount", header: t("amount"), kind: "num", cell: (a) => <bdi dir="ltr">{money(a.amount, p.currency)}</bdi> },
+          ]} />
+        )}
+      </Stack>
+      {p.notes ? <Text variant="meta">{p.notes}</Text> : null}
+    </Stack>
+  );
+}

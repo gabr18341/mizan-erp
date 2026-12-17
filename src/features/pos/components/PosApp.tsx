@@ -191,7 +191,7 @@ export function PosApp({ terminalId }: { terminalId: string }) {
 
   return (
     <SerwistProvider swUrl="/serwist/sw.js" options={{ scope: "/pos/" }} reloadOnOnline={false} cacheOnNavigation={false}>
-      {status?.blocked ? <BlockedBanner code={status.blocked} companyId={companyId} /> : null}
+      {status?.blocked ? <BlockedBanner code={status.blocked} partial={!!status.readOnlyPartial} companyId={companyId} /> : null}
       {/* the device was another terminal before (review N3 m-7): what that terminal left behind */}
       {status?.switched && (status.switched.heldCleared > 0 || status.switched.shiftOpen) ? (
         <Banner tone="info">
@@ -204,9 +204,13 @@ export function PosApp({ terminalId }: { terminalId: string }) {
   );
 }
 
-/** Why selling stopped (the server's answer), and that nothing sold is lost. */
-function BlockedBanner({ code, companyId }: { code: string; companyId: string | null }) {
+/**
+ * Why selling stopped (the server's answer), and that nothing sold is lost. partial (T005 task 2): the subscription ended, the sales made
+ * before it were uploaded and the later ones wait on the device: no new sale, the owner renews.
+ */
+function BlockedBanner({ code, partial, companyId }: { code: string; partial: boolean; companyId: string | null }) {
   const t = useTranslations("pos");
+  if (code === "SUBSCRIPTION_READ_ONLY" && partial) return <Banner tone="error">{t("blocked.readOnlyPartial")}</Banner>;
   const why = t.has(`openErrors.${code}`) ? t(`openErrors.${code}`) : t("openErrors.other");
   const action = code === "NOT_AUTHENTICATED"
     ? <Link href={`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`}>{t("signInAgain")}</Link>

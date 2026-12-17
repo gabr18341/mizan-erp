@@ -110,7 +110,8 @@ end $$;
 
 -- 8: functions in private/audit are not executable by anon/authenticated (TRD 01 §2).
 -- Exemptions: private.check_request (Task 6 grants it deliberately) and, for authenticated only,
--- the RLS helpers the policies call (Task 4; T003 Task CC adds entry_cost_restricted (journal policies) and opening_cost_restricted (opening_import_batches policy)).
+-- the RLS helpers the policies call (Task 4; T003 Task CC adds entry_cost_restricted (journal policies) and opening_cost_restricted (opening_import_batches policy);
+-- T005 Task 8b adds hr_cash_hidden_ids (vouchers and journal policies); T005 Task 10b adds is_platform_admin (subscription-receipts storage policy)).
 -- anon must have no execute on anything.
 create or replace function tests.test_invariants_08_private_no_execute()
 returns setof text language plpgsql as $$
@@ -124,7 +125,8 @@ begin
         and (has_function_privilege('anon', p.oid, 'execute')
              or (has_function_privilege('authenticated', p.oid, 'execute')
                  and not (n.nspname = 'private'
-                          and p.proname in ('is_member', 'can_access_branch', 'has_permission', 'entry_cost_restricted', 'opening_cost_restricted'))))),
+                          and p.proname in ('is_member', 'can_access_branch', 'has_permission', 'entry_cost_restricted', 'opening_cost_restricted',
+                                         'hr_cash_hidden_ids', 'is_platform_admin'))))),
     '', 'private/audit functions are not executable by anon/authenticated');
   -- the RLS helpers must stay executable by authenticated (a blanket revoke would break every policy)
   return next is(
@@ -133,8 +135,8 @@ begin
       where n.nspname = 'private' and p.proname <> 'check_request'
         and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
         and has_function_privilege('authenticated', p.oid, 'execute')),
-    'can_access_branch,entry_cost_restricted,has_permission,is_member,opening_cost_restricted',
-    'authenticated can execute exactly the five RLS helpers in private');
+    'can_access_branch,entry_cost_restricted,has_permission,hr_cash_hidden_ids,is_member,is_platform_admin,opening_cost_restricted',
+    'authenticated can execute exactly the seven RLS helpers in private');
 end $$;
 
 -- 9: every policy on a public table is select-only and to authenticated
@@ -239,9 +241,16 @@ declare
     'stock_transfers', 'stock_transfer_lines', 'stock_transfer_line_costs', 'stock_counts', 'stock_count_lines', 'stock_count_record_requests', 'stock_count_open_items', 'stock_adjustments', 'stock_adjustment_lines', 'stock_adjustment_line_costs', 'stock_voucher_reasons', 'stock_vouchers', 'stock_voucher_lines', 'stock_voucher_line_costs', 'item_categories', 'units', 'price_lists', 'items', 'item_units', 'item_barcodes', 'item_prices', 'branch_item_prices',
     'batches', 'item_costs', 'item_warehouse_settings', 'stock_balances', 'stock_moves', 'stock_move_costs', 'stock_openings', 'import_jobs',
     'customers', 'customer_branches', 'customer_openings', 'customer_opening_lines',
+    'suppliers', 'supplier_openings', 'supplier_opening_lines', 'purchase_orders', 'purchase_order_lines',
+    'purchase_invoices', 'purchase_invoice_lines', 'purchase_invoice_extra_costs',
+    'purchase_returns', 'purchase_return_lines',
     'sales_quotes', 'sales_quote_lines', 'sales_invoices', 'sales_invoice_lines', 'sales_invoice_line_batches', 'document_payments',
     'sales_returns', 'sales_return_lines',
-    'pos_shifts', 'pos_cash_movements', 'pos_shift_refund_claims', 'pos_quick_buttons', 'sync_batches', 'sync_issues'];
+    'pos_shifts', 'pos_cash_movements', 'pos_shift_refund_claims', 'pos_quick_buttons', 'sync_batches', 'sync_issues',
+    'departments', 'employees', 'employee_salary', 'pay_components', 'employee_components', 'hr_settings',
+    'leave_types', 'leave_balances', 'attendance_days', 'employee_advances', 'advance_installments',
+    'payroll_runs', 'payroll_lines', 'payroll_adjustments', 'payroll_payments', 'payroll_payment_lines',
+    'subscription_requests', 'company_credit_movements'];
   v_privs text[] := array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'];
 begin
   if current_setting('server_version_num')::int >= 170000 then

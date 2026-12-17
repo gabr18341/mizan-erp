@@ -151,6 +151,14 @@ export type AdminExtendInput = z.infer<typeof adminExtendSchema>;
 export const adminSuspendSchema = z.object({ companyId: z.uuid(), reason: text(500) });
 export type AdminSuspendInput = z.infer<typeof adminSuspendSchema>;
 
+/** T005 task 2: support clears a member's approval and POS PINs (the sole owner who forgot them); the reason is kept in the company's audit log. */
+export const adminClearPinsSchema = z.object({ companyId: z.uuid(), memberId: z.uuid(), reason: text(400) });
+export type AdminClearPinsInput = z.infer<typeof adminClearPinsSchema>;
+
+/** fix round 1 (I4): support finds the member by ONE exact e-mail or phone (the RPC refuses a partial query). */
+export const adminFindMemberSchema = z.object({ companyId: z.uuid(), query: text(254) });
+export type AdminFindMemberInput = z.infer<typeof adminFindMemberSchema>;
+
 export const revokeTerminalSchema = approveTerminalSchema;
 export type RevokeTerminalInput = ApproveTerminalInput;
 

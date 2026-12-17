@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ShellPermissions } from "@/types/platform";
-import { activeNav, canApproveAnything, canOpenSettingsHub, inventorySections, navAreas, navTrail, posEntry, settingsSections } from "../sections";
+import { activeNav, canApproveAnything, canOpenSettingsHub, hrSections, inventorySections, navAreas, navTrail, posEntry, settingsSections } from "../sections";
 
 const shell = (on: Partial<ShellPermissions>) => ({ company: { id: "c" } as never, can: new Proxy(on, { get: (o, k) => (o as Record<string, boolean>)[k as string] ?? false }) as ShellPermissions });
 const can = (on: Partial<ShellPermissions>) => shell(on).can;
@@ -213,5 +213,41 @@ describe("the audit log (nav N4b item 10)", () => {
     expect(settings({ settings: true, auditView: true })?.sections.map((s) => s.key)).toContain("audit");
     expect(settings({ settings: true })?.sections.map((s) => s.key)).not.toContain("audit");
     expect(settings({ posUse: true })).toBeUndefined();
+  });
+});
+
+describe("the purchases area (T005 Task 11)", () => {
+  it("is offered to a member with a purchases right, its documents only with the cost view (q8)", () => {
+    const owner = navAreas(shell({ costView: true, purchaseInvoice: true, purchaseOrder: true, purchasePayment: true, purchaseReturn: true, suppliersManage: true }));
+    expect(owner.map((a) => a.id)).toContain("purchases");
+    expect(owner.find((a) => a.id === "purchases")!.sections.map((s) => s.key)).toEqual(["quickBuy", "invoices", "orders", "returns", "payables", "payments", "suppliers", "reports"]);
+    // a branch manager whose cost view was withdrawn keeps the suppliers only (no cost there); the hub says who can do the rest
+    const noCost = navAreas(shell({ purchaseInvoice: true, purchaseOrder: true, suppliersManage: true }));
+    expect(noCost.find((a) => a.id === "purchases")!.sections.map((s) => s.key)).toEqual(["suppliers"]);
+    // a cashier has no purchases area
+    expect(navAreas(shell({ posUse: true })).map((a) => a.id)).not.toContain("purchases");
+  });
+  it("sits between sales and inventory and marks «اشتريت بضاعة» on its page", () => {
+    const areas = navAreas(shell({ salesCreate: true, salesPost: true, inventory: true, costView: true, purchaseInvoice: true }));
+    expect(areas.map((a) => a.id)).toEqual(["home", "sales", "purchases", "inventory"]);
+    expect(activeNav(areas, "/c/purchases/new")).toEqual({ area: "purchases", section: "quickBuy" });
+  });
+});
+
+describe("the HR area (T005 Task 12, carry 3)", () => {
+  it("gives the branch manager «حضور اليوم» alone: no employees list, no «الرواتب»", () => {
+    const keys = hrSections("c", can({ hrAttendance: true })).map((s) => s.key);
+    expect(keys).toEqual(["attendance"]);
+    const area = navAreas(shell({ hrAttendance: true })).find((a) => a.id === "hr");
+    expect(area?.sections.map((s) => s.key)).toEqual(["attendance"]);
+  });
+  it("offers payroll to hr.payroll.view only, the settings to hr.employees.manage", () => {
+    expect(hrSections("c", can({ hrView: true, hrEmployees: true, hrAttendance: true, hrAdvances: true, hrPayrollView: true })).map((s) => s.key))
+      .toEqual(["attendance", "employees", "advances", "payroll", "reports", "settings"]);
+    expect(hrSections("c", can({ hrPayrollView: true, hrPayrollPost: true })).map((s) => s.key)).toEqual(["advances", "payroll", "reports"]);
+    expect(hrSections("c", can({ hrView: true })).map((s) => s.key)).not.toContain("payroll");
+  });
+  it("has no HR area without an HR right", () => {
+    expect(navAreas(shell({ salesCreate: true, salesPost: true })).some((a) => a.id === "hr")).toBe(false);
   });
 });

@@ -1,0 +1,103 @@
+import "server-only";
+import type { Json } from "@/types/database";
+import type { ReportResult } from "@/types/hr";
+import { hrRepo } from "./repository";
+import type { AdvanceInput, EmployeeInput } from "./schemas";
+
+const compact = (o: Record<string, Json | undefined>): Record<string, Json> =>
+  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Record<string, Json>;
+
+/** The p_employee of employee_upsert (20270120000007 B): only the keys the input carries (absent = unchanged, null = cleared). */
+export function employeePayload(i: Omit<EmployeeInput, "companyId">): Json {
+  return compact({
+    id: i.id, code: i.code, full_name: i.fullName, phone: i.phone, branch_id: i.branchId, department_id: i.departmentName ? undefined : i.departmentId,
+    department_name: i.departmentName, job_title: i.jobTitle, member_id: i.memberId, pay_method: i.payMethod, bank_account_display: i.bankAccount,
+    hired_on: i.hiredOn, ended_on: i.endedOn, notes: i.notes,
+  });
+}
+
+/** The p_advance of advance_create (20270120000007 H). start_month 'YYYY-MM' as the RPC reads it. */
+export function advancePayload(i: Omit<AdvanceInput, "companyId">): Json {
+  return compact({
+    request_id: i.requestId, employee_id: i.employeeId, amount: Number(i.amount), installments: i.installmentAmount ? undefined : i.installments,
+    installment_amount: i.installmentAmount ? Number(i.installmentAmount) : undefined, start_month: i.startMonth, cash_account_id: i.cashAccountId,
+    notes: i.notes || undefined,
+  });
+}
+
+/** A device file's row for attendance_import: numbers as JSON numbers when they are numbers (the server refuses anything else by row). */
+export function attendanceImportRow(r: Record<string, string>): Json {
+  const out: Record<string, Json> = {};
+  for (const [k, v] of Object.entries(r)) {
+    if ((k === "late_minutes" || k === "overtime_hours") && /^\d+(\.\d+)?$/.test(v)) out[k] = Number(v);
+    else out[k] = v;
+  }
+  return out;
+}
+
+const repo = hrRepo;
+export const hrService = {
+  currentUserId: repo.currentUserId,
+  employees: repo.employees,
+  employee: repo.employee,
+  departments: repo.departments,
+  leaveTypes: repo.leaveTypes,
+  settings: repo.settings,
+  payComponents: repo.payComponents,
+  salaries: repo.salaries,
+  employeeComponents: repo.employeeComponents,
+  attendanceDay: repo.attendanceDay,
+  advance: repo.advance,
+  runs: repo.runs,
+  run: repo.run,
+  hasPayroll: repo.hasPayroll,
+  companyZone: repo.companyZone,
+
+  saveEmployee: (companyId: string, i: Omit<EmployeeInput, "companyId">) => repo.employeeUpsert(companyId, employeePayload(i)),
+  setSalary: (companyId: string, employeeId: string, i: { effectiveFrom: string; basic: string; currency: "SDG" | "USD" }) =>
+    repo.salarySet(companyId, employeeId, { effective_from: i.effectiveFrom, basic: Number(i.basic), currency: i.currency }),
+  setComponent: (companyId: string, employeeId: string, i: { componentId: string; rate?: string; effectiveFrom: string; effectiveTo?: string }) =>
+    repo.componentSet(companyId, employeeId, compact({ component_id: i.componentId, rate: i.rate === undefined ? undefined : Number(i.rate), effective_from: i.effectiveFrom, effective_to: i.effectiveTo })),
+  savePayComponent: (companyId: string, i: { id: string; rate?: string; isActive?: boolean }) =>
+    repo.payComponentUpsert(companyId, compact({ id: i.id, rate: i.rate === undefined ? undefined : Number(i.rate), is_active: i.isActive })),
+  importValidate: (companyId: string, rows: Record<string, string>[]) => repo.importValidate(companyId, rows),
+  importApply: (companyId: string, rows: Record<string, string>[], requestId: string, fileName?: string) =>
+    repo.importApply(companyId, compact({ rows, request_id: requestId, file_name: fileName })),
+
+  recordAttendance: (companyId: string, rows: Json) => repo.attendanceRecord(companyId, rows),
+  importAttendance: (companyId: string, rows: Record<string, string>[], fileName?: string) =>
+    repo.attendanceImport(companyId, compact({ rows: rows.map(attendanceImportRow), file_name: fileName })),
+
+  createAdvance: (companyId: string, i: Omit<AdvanceInput, "companyId">) => repo.advanceCreate(companyId, advancePayload(i)),
+  postpone: repo.installmentPostpone,
+  /** «ألغِ السلفة»: an advance paid from a box is cancelled by its voucher (voucher_cancel); a converted one by advance_cancel (Task 8 Q). */
+  cancelAdvance: (companyId: string, advanceId: string, voucherId: string | null, reason: string) =>
+    voucherId ? repo.voucherCancel(companyId, voucherId, reason) : repo.advanceCancel(companyId, advanceId, reason),
+
+  createRun: (companyId: string, month: string, branchId: string | null) => repo.runCreate(companyId, `${month}-01`, branchId),
+  recalculate: repo.runRecalculate,
+  adjustLine: (companyId: string, lineId: string, i: { id?: string; remove?: boolean; kind?: string; amount?: string; reason?: string }) =>
+    repo.lineAdjust(companyId, lineId, compact({ id: i.id, remove: i.remove, kind: i.kind, amount: i.amount === undefined ? undefined : Number(i.amount), reason: i.reason })),
+  approve: repo.runApprove,
+  pay: repo.runPay,
+  cancelRun: repo.runCancel,
+  correctRun: repo.runCorrect,
+  payslipToken: repo.payslipToken,
+
+  /** A report's result, or null when the member may not read it (INSUFFICIENT_PERMISSION) or it failed; `code` says which. */
+  async report(companyId: string, name: "payroll_summary" | "advances" | "attendance" | "leave_balances", filters: Record<string, Json | undefined>):
+    Promise<{ data: ReportResult | null; code: string | null }> {
+    const res = await repo.report(companyId, name, compact(filters));
+    return res.ok ? { data: res.data as unknown as ReportResult, code: null } : { data: null, code: res.code };
+  },
+
+  setSettings: (companyId: string, i: { absenceDivisor?: number; overtimeRate?: string; graceMinutes?: number; unit?: "minute" | "hour" }) =>
+    repo.settingsSet(companyId, compact({
+      absence_divisor: i.absenceDivisor, overtime_rate: i.overtimeRate === undefined ? undefined : Number(i.overtimeRate),
+      late_rule: i.graceMinutes === undefined && i.unit === undefined ? undefined : compact({ grace_minutes: i.graceMinutes, unit: i.unit }),
+    })),
+  saveLeaveType: (companyId: string, i: { id?: string; nameAr?: string; paid?: boolean; annualDays?: number | null; isActive?: boolean }) =>
+    repo.leaveTypeUpsert(companyId, compact({ id: i.id, name_ar: i.nameAr, paid: i.paid, annual_days: i.annualDays, is_active: i.isActive })),
+  saveDepartment: (companyId: string, i: { id?: string; nameAr?: string; isActive?: boolean }) =>
+    repo.departmentUpsert(companyId, compact({ id: i.id, name_ar: i.nameAr, is_active: i.isActive })),
+};

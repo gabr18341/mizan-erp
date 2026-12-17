@@ -121,12 +121,15 @@
       "not_reversible": "This document cannot be undone",
       "period_closed": "This date's period is closed",
       "fraction_not_allowed": "This unit does not take fractions — enter a whole number",
-      "fraction_base_qty": "{qty} {unit} = {base_qty} {base_unit}: the base unit «{base_unit}» does not take fractions — enter a quantity that is a whole number of «{base_unit}»"
+      "fraction_base_qty": "{qty} {unit} = {base_qty} {base_unit}: the base unit «{base_unit}» does not take fractions — enter a quantity that is a whole number of «{base_unit}»",
+      "not_offered": "Not available on this plan",
+      "too_long": "The text is too long — shorten it",
+      "not_needed": "Nothing is due on this request, so no transfer — remove the transfer details"
     },
     "limit": {
-      "max_branches": "You have reached the branch limit of your plan — deactivate a branch or contact Mizan to upgrade",
-      "max_users": "You have reached the user limit of your plan — suspend a member or contact Mizan to upgrade",
-      "max_terminals": "You have reached the POS terminal limit of your plan — revoke a device or contact Mizan to upgrade"
+      "max_branches": "You have reached the branch limit of your plan — deactivate a branch or add branches from «Subscription»",
+      "max_users": "You have reached the user limit of your plan — suspend a member or add users from «Subscription»",
+      "max_terminals": "You have reached the POS terminal limit of your plan — revoke a device or upgrade from «Subscription»"
     },
     "inUse": {
       "customer_debit": {
@@ -188,7 +191,8 @@
       },
       "period": {
         "year_closed": "This period's fiscal year is closed for good, so the period cannot reopen",
-        "open": "Close every period of the year first, then close the year"
+        "open": "Close every period of the year first, then close the year",
+        "change_basis": "A change inside the paid period uses your current basis (monthly or yearly) — renew with the other period after the change is approved"
       },
       "chart": {
         "no_free_code": "No free code in this group — open a new group next to it",
@@ -268,13 +272,28 @@
       "is_default_sales": {
         "inactive": "The default sales warehouse cannot be stopped — make another warehouse in the branch the default first, then stop this one",
         "required": "The branch's default warehouse for sales cannot be un-ticked here — make another warehouse of the branch the default and the default moves to it"
+      },
+      "status": {
+        "not_pending": "This request was already decided — refresh the page",
+        "stale": "The company's period changed since sending (ended, renewed or activated manually) — reject the request so the owner sends a new one"
+      },
+      "extra_branches": {
+        "below_usage": "You have more active branches than this plan allows — stop a branch or add branches"
+      },
+      "extra_users": {
+        "below_usage": "Your members and open invites exceed this plan — suspend a member or add users"
+      },
+      "plan_code": {
+        "renewal_queued": "A next paid period is already approved — change the plan after it starts, or renew now with the same terms",
+        "currency_mismatch": "This plan's currency differs from your current subscription — choose a plan in your subscription's currency or wait for the period to end"
       }
     },
     "duplicate": {
       "code": "The code is used by another item — choose a different one",
       "scale_code": "The scale code is used by another item — choose a different one",
       "barcode": "The barcode {barcode} is used by another item or unit — choose a different one",
-      "name_ar": "That name already exists — choose a different one"
+      "name_ar": "That name already exists — choose a different one",
+      "status": "You already have a request under review: {number}"
     },
     "fieldAt": {
       "units": {
@@ -416,6 +435,15 @@
       },
       "item_id": {
         "duplicate": "This item and unit appear twice."
+      },
+      "party_type": {
+        "not_allowed": "Only someone with the payroll or advances permission (HR or the owner) writes an employee voucher: ask them"
+      },
+      "extra_branches": {
+        "below_usage": "You have more active branches than this plan allows — stop a branch or add branches"
+      },
+      "extra_users": {
+        "below_usage": "Your members and open invites exceed this plan — suspend a member or add users"
       }
     },
     "voucher": {
@@ -514,7 +542,8 @@
     "periodClosedOn": "The accounting period of {date} is closed — change the date to an open period, or the owner reopens the period",
     "periodClosedDate": "The accounting period of {date} is closed — the owner reopens it",
     "dateClock": "Today's date is before the document's date — check the clock or time zone, then try again",
-    "staleVersion": "The app was updated after you opened this page — reload the page, then try again."
+    "staleVersion": "The app was updated after you opened this page — reload the page, then try again.",
+    "MFA_REQUIRED": "This needs two-step verification — complete the second step, then try again"
   },
   "fields": {
     "email": "Email",
@@ -674,7 +703,9 @@
     "expense": "I paid an expense",
     "inventory": "Inventory",
     "sales": "Sales",
-    "pos": "Point of sale"
+    "pos": "Point of sale",
+    "purchases": "Purchases",
+    "hr": "HR"
   },
   "banner": {
     "trial": "Free trial — {days, plural, =0 {ends today} one {ends in # day} other {ends in # days}}",
@@ -714,7 +745,8 @@
     "kind": {
       "sales_invoice": "Sales invoice",
       "sales_return": "Sales return",
-      "receipt": "Customer payment"
+      "receipt": "Customer payment",
+      "purchase_invoice": "Purchase invoice"
     },
     "quickTitle": "Quick actions",
     "quickSale": "New invoice",
@@ -734,7 +766,11 @@
     "recentParty": "Party",
     "recentAmount": "Amount",
     "openPosReview": "Open the POS review",
-    "quickPos": "Point of sale"
+    "quickPos": "Point of sale",
+    "quickBuy": "I bought goods",
+    "payablesDue": "Owed to suppliers within 7 days ({currency})",
+    "payablesDueHint": "{count, plural, =0 {no suppliers} one {# supplier} other {# suppliers}} · overdue {overdue}",
+    "recentPurchases": "Latest purchases"
   },
   "noPermission": {
     "title": "No permission",
@@ -1317,6 +1353,14 @@
         "import_jobs": "Imports"
       },
       "someMember": "A member"
+    },
+    "subscriptionDesc": "Your plan, its limits and renewal",
+    "subscription": {
+      "title": "Subscription"
+    },
+    "twoStepDesc": "A code from an app on your phone, with your password, at sign-in",
+    "twoStep": {
+      "title": "Two-step verification"
     }
   },
   "admin": {
@@ -1341,7 +1385,24 @@
     "reason": "Reason for suspension",
     "apply": "Apply",
     "done": "Done",
-    "noPlan": "—"
+    "noPlan": "—",
+    "pins": "Clear a member's PINs",
+    "pinsReason": "Reason (kept in the company's audit log)",
+    "memberQuery": "E-mail or phone number",
+    "memberQueryHint": "The full e-mail or the full phone the member registered, once the requester's identity is checked. Every search is kept in the company's audit log.",
+    "find": "Find",
+    "noMatch": "No member of this company has that e-mail or phone.",
+    "pickMember": "Choose the member",
+    "pinState": "Approval PIN: {pin} · POS PIN: {pos}",
+    "pinSet": "set",
+    "pinNone": "none",
+    "clear": "Clear the PINs",
+    "activateAnyway": "Activate anyway",
+    "activateLoss": "Paid add-ons will be dropped ({branches, plural, =0 {no extra branches} one {one branch} other {# branches}}, users: {users}, POS terminals: {terminals}) and the period starts today{days, plural, =0 {} one {, losing one paid day} other {, losing # paid days}}. To renew what the company paid for, approve its request in «Subscription requests».",
+    "unlimitedUsers": "unlimited",
+    "activateUseQueue": "Go to subscription requests",
+    "activateCreditKept": "The company's credit ({amount} {currency}) is kept and deducted from its next request.",
+    "myCompanies": "Your company system"
   },
   "design": {
     "title": "Design system",
@@ -1412,7 +1473,9 @@
       "USD": "USD"
     },
     "requestConflict": "This expense may have been recorded by your previous attempt — check «Latest activity» before recording it again",
-    "periodClosed": "This month is closed in the books, so no expense can be recorded now — the owner reopens it"
+    "periodClosed": "This month is closed in the books, so no expense can be recorded now — the owner reopens it",
+    "payrollHint": "For registered employees use the payroll run — do not record a salary twice.",
+    "payrollLink": "Open payroll"
   },
   "accounting": {
     "eyebrow": "Accounting",
@@ -1725,6 +1788,7 @@
       "empty": "No movements in this period",
       "chooseAccount": "Choose an account to see its ledger",
       "nextPage": "Next page",
+      "payrollAggregated": "Payroll and advances",
       "columns": {
         "code": "Code",
         "account": "Account",
@@ -3107,7 +3171,8 @@
       "sales_invoice": "Sales invoice",
       "sales_return": "Sales return",
       "customer_receipt": "Receipt",
-      "sales_quote": "Quote"
+      "sales_quote": "Quote",
+      "purchase_order": "Purchase order"
     },
     "cancelled": "Cancelled",
     "cancelledNotice": "This document was cancelled after it was issued and is no longer valid.",
@@ -3161,7 +3226,58 @@
     "onAccountLeft": "Left on the customer's account (in their favour)",
     "validUntil": "Valid until",
     "expired": "Expired",
-    "expiredNotice": "This quote has run out, so prices may have changed — ask the shop for a new one."
+    "expiredNotice": "This quote has run out, so prices may have changed — ask the shop for a new one.",
+    "supplier": "Supplier",
+    "expectedDate": "Expected delivery",
+    "orderStatus": {
+      "closed": "Closed",
+      "cancelled": "Cancelled"
+    },
+    "orderStoppedNotice": "This order is no longer wanted in full: do not send what was not received.",
+    "orderPriceNote": "Prices go on your invoice; this order names the items and quantities only.",
+    "payslip": {
+      "title": "Payslip",
+      "print": "Print",
+      "correction": "A correction slip for {month}: it carries the differences only.",
+      "employee": "Employee",
+      "code": "Code",
+      "number": "Run",
+      "daysServed": "Days worked",
+      "absentDays": "Days absent",
+      "lateMinutes": "Minutes late",
+      "overtimeHours": "Overtime hours",
+      "usdSalary": "Salary in dollars",
+      "linesLabel": "Pay details",
+      "item": "Item",
+      "amount": "Amount",
+      "net": "Net",
+      "row": {
+        "basic": "Basic salary",
+        "absence": "Absence",
+        "late": "Lateness",
+        "overtime": "Overtime",
+        "allowances": "Allowances",
+        "deductions": "Deductions",
+        "adjustments": "Adjustments",
+        "advances": "Advance installment"
+      },
+      "componentsLabel": "Allowances and deductions",
+      "kind": "Kind",
+      "lineKind": {
+        "allowance": "Allowance",
+        "deduction": "Deduction"
+      },
+      "adjKind": {
+        "bonus": "Bonus",
+        "penalty": "Penalty",
+        "end_of_service": "End of service",
+        "other": "Adjustment"
+      },
+      "paid": "Paid",
+      "owed": "Still owed to you",
+      "privacy": "This payslip is for you alone: do not share it.",
+      "issuedBy": "Issued by Mizan"
+    }
   },
   "pos": {
     "title": "Point of sale",
@@ -3362,6 +3478,7 @@
     "errors": {
       "EMPTY_CART": "The invoice is empty.",
       "SUBSCRIPTION_ENDED": "The subscription ended, so new invoices are stopped.",
+      "CLOCK_BEHIND": "The device clock is behind the last time it heard from the server, so selling stopped. Set the date and time in the device settings.",
       "PAYMENT_SUM": "The payment does not match the amount due, or the change is more than the cash received.",
       "PAYMENT_INVALID": "The payment method is not valid.",
       "RATE_MISSING": "No dollar rate is saved on this device.",
@@ -3402,6 +3519,7 @@
     "blocked": {
       "title": "Selling has stopped on this device",
       "kept": "The sales saved on this device are kept and upload once this is solved.",
+      "readOnlyPartial": "The subscription has ended — earlier sales were uploaded; no new sales. Contact the owner",
       "whoBy": {
         "NOT_A_MEMBER": "The company owner lifts it: they add your account in Settings → Members.",
         "INSUFFICIENT_PERMISSION": "The company owner lifts it: they give your role the point-of-sale right in Settings → Members.",
@@ -3862,7 +3980,8 @@
         "stale": "A newer version of the app is out. Reload the page, then try again.",
         "failed": "Could not cancel the link. Try again."
       },
-      "quoteText": "Hello {customer_name}, quote {number} for {total}. Details: {link}"
+      "quoteText": "Hello {customer_name}, quote {number} for {total}. Details: {link}",
+      "purchaseOrderText": "Hello {customer_name}, purchase order {number}. Details: {link}"
     },
     "return": {
       "title": "Return from invoice {number}",
@@ -4540,7 +4659,8 @@
           "notFound": "We could not find this balance — refresh the page."
         },
         "returnBack": "Go back to where you were"
-      }
+      },
+      "import": "Import from a file"
     },
     "returns": {
       "title": "Returns",
@@ -4945,6 +5065,1747 @@
     "item": {
       "label": "Open the item card",
       "who": "Members who manage items (the owner by default) reactivate them."
+    },
+    "subscription": {
+      "label": "Open subscription",
+      "who": "The company owner renews the subscription and upgrades the plan from «Subscription»."
+    },
+    "members": {
+      "label": "Users",
+      "who": "The owner, or whoever manages users, suspends members and manages invites."
+    },
+    "supplier": {
+      "label": "Open the supplier's card",
+      "who": "Suppliers are changed and reactivated by members who manage suppliers (the owner, the accountant or a branch manager)."
+    },
+    "suppliers": {
+      "label": "Add a supplier",
+      "who": "Suppliers are added by members who manage suppliers (the owner, the accountant or a branch manager)."
+    },
+    "writeOffs": {
+      "label": "Record a write-off",
+      "who": "Write-offs are recorded by the storekeeper, a branch manager or the owner."
+    },
+    "employee": {
+      "label": "Open the employee's card",
+      "who": "Employee details are changed by the owner or the HR officer."
+    },
+    "hrSettings": {
+      "label": "HR settings",
+      "who": "Leave types and settings are changed by the owner or the HR officer."
+    },
+    "payroll": {
+      "label": "Open payroll",
+      "who": "An approved run is corrected by whoever has the payroll rights (the owner or the HR officer)."
+    },
+    "twoStep": {
+      "label": "Open two-step verification"
     }
+  },
+  "billing": {
+    "title": "Subscription",
+    "intro": "Your plan and its limits, and renewal by bank transfer followed by uploading the receipt for review.",
+    "current": "Your current subscription",
+    "plan": "Plan",
+    "noPlan": "Trial",
+    "state": "Status",
+    "endsAt": "Ends on",
+    "writeUntil": "You can add and edit until",
+    "usage": "Usage",
+    "usageBranches": "Branches: {used} of {max}",
+    "usageUsers": "Users: {used} of {max}",
+    "unlimited": "unlimited",
+    "states": {
+      "trial": "Free trial",
+      "active": "Active",
+      "grace": "Renewal grace",
+      "read_only": "Read-only",
+      "suspended": "Suspended"
+    },
+    "renew": "Renew or change plan",
+    "choosePlan": "Choose a plan",
+    "planLimits": "{branches, plural, one {# branch} other {# branches}} · {unlimited, select, yes {unlimited users} other {{users, plural, one {# user} other {# users}}}}",
+    "planPrice": "{price} monthly · {yearly} yearly",
+    "period": "Period",
+    "month": "Month",
+    "year": "Year",
+    "extraBranches": "Extra branches",
+    "extraUsers": "Extra users",
+    "extraHint": "{price} per unit per month",
+    "notOffered": "Not available on this plan",
+    "summary": "Price",
+    "base": "Plan price",
+    "addOns": "Add-ons",
+    "total": "Total",
+    "granted": "After activation: {branches, plural, one {# branch} other {# branches}} and {unlimited, select, yes {unlimited users} other {{users, plural, one {# user} other {# users}}}}",
+    "howToPay": "How to pay",
+    "noMethods": "No payment method is active right now — contact Mizan.",
+    "bank": "Bank",
+    "holder": "Account name",
+    "account": "Account number",
+    "reference": "Write this code in the transfer note",
+    "payForm": "After the transfer: send the transaction details",
+    "method": "Payment method",
+    "transactionNo": "Transaction number",
+    "transactionHint": "As shown on the Bankak notice",
+    "transferDate": "Transfer date",
+    "amount": "Amount transferred",
+    "receipt": "Transfer receipt image",
+    "receiptButton": "Choose image",
+    "receiptNone": "No image uploaded yet",
+    "receiptUploading": "Uploading the image…",
+    "receiptReady": "Image uploaded",
+    "receiptType": "The image must be JPG, PNG, WebP or PDF",
+    "receiptSize": "The image is larger than 4 MB",
+    "receiptFailed": "The image could not be uploaded — try again",
+    "receiptRequired": "Upload the transfer receipt image first",
+    "receiptLoading": "Wait until the page has loaded",
+    "submit": "Send subscription request",
+    "submitting": "Sending…",
+    "sent": "Your request {number} was sent — your subscription is activated once the transfer is checked.",
+    "pending": "Your request {number} is under review. You can follow it here.",
+    "whatsapp": "Tell Mizan on WhatsApp",
+    "whatsappText": "Hello, I sent subscription request {number} for {company} (code {reference}). Transaction number {tx}.",
+    "history": "Your requests",
+    "noHistory": "No requests yet",
+    "columns": {
+      "number": "Number",
+      "date": "Date",
+      "plan": "Plan",
+      "amount": "Amount",
+      "status": "Status",
+      "details": "Details"
+    },
+    "status": {
+      "pending": "Under review",
+      "approved": "Approved",
+      "rejected": "Rejected"
+    },
+    "rejectedBecause": "Reason: {reason} — correct it and send a new request.",
+    "receiptLink": "Subscription receipt",
+    "doc": {
+      "title": "Subscription receipt",
+      "number": "Receipt number",
+      "request": "Request number",
+      "company": "Company",
+      "plan": "Plan",
+      "period": "Period",
+      "from": "From",
+      "to": "To",
+      "addOns": "Add-ons",
+      "amount": "Amount paid",
+      "method": "Payment method",
+      "transactionNo": "Transaction number",
+      "issued": "Issued on",
+      "print": "Print receipt",
+      "back": "Back to subscription",
+      "notFound": "There is no receipt for this request.",
+      "addOnsText": "{branches, plural, =0 {no extra branches} one {# extra branch} other {# extra branches}} · {users, plural, =0 {no extra users} one {# extra user} other {# extra users}}",
+      "mode": "Request type",
+      "effective": "Applies from {from} to {to}",
+      "amountDue": "Amount due",
+      "creditUsed": "Credit used",
+      "creditEarned": "Credit added to the company",
+      "noTransfer": "No transfer"
+    },
+    "banner": {
+      "trialEnding": "Your free trial ends {days, plural, =0 {today} one {in one day} other {in # days}} — subscribe to keep working",
+      "ending": "Your subscription ends {days, plural, =0 {today} one {in one day} other {in # days}} — renew now",
+      "grace": "Your subscription has ended — {days, plural, =0 {today is the last day} one {one day left} other {# days left}} before the company becomes read-only",
+      "readOnly": "The company is read-only — renew the subscription to create documents",
+      "suspended": "The company is suspended — contact Mizan",
+      "action": "Subscription",
+      "askOwner": "Ask the company owner to renew the subscription"
+    },
+    "admin": {
+      "requests": "Subscription requests",
+      "pendingBadge": "{count} awaiting review",
+      "noRequests": "No requests",
+      "reference": "Code",
+      "computed": "Computed",
+      "paid": "Paid",
+      "approve": "Approve and activate",
+      "reject": "Reject",
+      "note": "Note (optional)",
+      "reason": "Reason (shown to the owner)",
+      "approved": "Request {number} approved — receipt {receipt}",
+      "rejected": "Request rejected",
+      "mismatch": "The amount paid differs from the computed price",
+      "openReceipt": "Subscription receipt",
+      "plans": "Plans and prices",
+      "planCode": "Plan code",
+      "planName": "Name",
+      "planNameEn": "English name",
+      "maxBranches": "Included branches",
+      "maxUsers": "Included users (empty = unlimited)",
+      "maxTerminals": "POS terminals (empty = unlimited)",
+      "priceMonthly": "Monthly price",
+      "priceYearly": "Yearly price (empty = 12 months)",
+      "extraBranchMonthly": "Extra branch per month (empty = not offered)",
+      "extraUserMonthly": "Extra user per month (empty = not offered)",
+      "currency": "Currency",
+      "sort": "Order",
+      "isActive": "Active",
+      "newPlan": "New plan",
+      "save": "Save",
+      "saved": "Saved",
+      "edit": "Edit",
+      "methods": "Payment methods",
+      "newMethod": "New payment method",
+      "methodNameAr": "Name",
+      "methodNameEn": "English name",
+      "bankName": "Bank",
+      "accountHolder": "Account holder",
+      "accountNumber": "Account number",
+      "instructionsAr": "Payment instructions (Arabic)",
+      "instructionsEn": "Payment instructions (English)",
+      "settings": "Platform settings",
+      "whatsappNumber": "Platform WhatsApp number (the owner reaches it after sending a request)",
+      "inactive": "Stopped",
+      "dueNow": "Due if approved now",
+      "dueApproved": "Due at approval",
+      "dueMovedHint": "Changed since sending: the days left or the credit changed",
+      "dueMoved": "The amount due changed from {submitted} to {due} {currency} since sending.",
+      "noTransfer": "No transfer — nothing due",
+      "staleNow": "The company's period changed since sending — approval will be refused; reject and ask for a new request"
+    },
+    "noPlanEnded": "No plan — the trial has ended",
+    "calc": {
+      "changeShort": "change",
+      "changeNote": "A change of plan or add-ons inside your paid period applies from the day it is approved until {end}, on your current basis ({period}). To renew with the new terms, send a renewal after the change is approved.",
+      "periodPrice": "Full period price",
+      "mode": "Request type",
+      "renew": "A new period at the full price",
+      "changeOf": "Change inside the paid period ({base})",
+      "remaining": "Days left",
+      "days": "{remaining} of {days} days",
+      "currentValue": "Value left of your current subscription",
+      "newValue": "Value left at the new terms",
+      "difference": "Difference",
+      "creditUsed": "Credit used",
+      "creditEarned": "Credit added to your company",
+      "amountDue": "Amount due",
+      "nothingDue": "Nothing is due on this request, so no transfer and no receipt. Send it for approval; any credit it creates is deducted automatically from your next invoice (no cash refund).",
+      "problem": {
+        "renewal_queued": "A next paid period is already approved. Changing the plan is possible once it starts on {date}; you can renew with the same terms now.",
+        "currency_mismatch": "This plan's currency differs from your current subscription, so the difference cannot be computed. Choose a plan in your subscription's currency or wait for the period to end.",
+        "change_basis": "A change inside the period uses your current period basis."
+      }
+    },
+    "credit": {
+      "balance": "Company credit",
+      "title": "Credit movements",
+      "reason": "Reason",
+      "reasons": {
+        "downgrade": "Plan downgrade",
+        "applied": "Used on a request"
+      },
+      "adminTitle": "Company credits",
+      "none": "No credits.",
+      "truncated": "Only the first {count} balances are shown."
+    }
+  },
+  "purchases": {
+    "title": "Purchases",
+    "eyebrow": "Purchases",
+    "intro": "What you buy from suppliers, what you pay them and what you owe them.",
+    "costWhoTitle": "Purchase figures are hidden from you",
+    "costWho": "Every purchase figure is cost, seen only by members allowed to see cost. The owner or the accountant records and reads purchases, or anyone the owner grants that permission in the role settings.",
+    "hub": {
+      "quickBuy": "I bought goods",
+      "quickBuyDesc": "Record a purchase: supplier, items, price, and paid or on credit.",
+      "invoices": "Purchase invoices",
+      "invoicesDesc": "Full supplier invoices: discount, tax, extra costs and batches.",
+      "orders": "Purchase orders",
+      "ordersDesc": "Order from a supplier on WhatsApp, and turn shortages into orders.",
+      "returns": "Returns and credit notes",
+      "returnsDesc": "Send goods back to a supplier, or record a discount he gave you.",
+      "payables": "Owed to suppliers",
+      "payablesDesc": "Whom we owe, how much and when it is due — with a pay button.",
+      "payments": "Supplier payments",
+      "paymentsDesc": "Pay a supplier against his oldest invoices, with the receipt image.",
+      "suppliers": "Suppliers",
+      "suppliersDesc": "Whom you buy from: phone, currency, payment terms and opening balance.",
+      "reports": "Purchase reports",
+      "reportsDesc": "Purchases by supplier, item and day, and supplier aging."
+    },
+    "status": {
+      "draft": "Draft",
+      "posted": "Posted",
+      "cancelled": "Cancelled",
+      "sent": "Sent",
+      "partly_received": "Partly received",
+      "received": "Received",
+      "closed": "Closed"
+    },
+    "suppliers": {
+      "title": "Suppliers",
+      "intro": "Search by name, code or phone. Press a supplier's name to open his card.",
+      "eyebrow": "Supplier",
+      "add": "Add a supplier",
+      "import": "Import from a file",
+      "search": "Search",
+      "status": "Status",
+      "statusActive": "Active",
+      "statusInactive": "Stopped",
+      "statusAll": "All",
+      "apply": "Show",
+      "name": "Name",
+      "code": "Code",
+      "phone": "Phone",
+      "address": "Address",
+      "currency": "Currency",
+      "terms": "Payment terms (days)",
+      "notes": "Notes",
+      "balance": "We owe",
+      "state": "Status",
+      "active": "Active",
+      "inactive": "Stopped",
+      "days": "{count, plural, =0 {on receipt} one {# day} other {# days}}",
+      "empty": "No suppliers yet.",
+      "emptySearch": "No supplier matches the search.",
+      "whoCanAdd": "Suppliers are added by members who manage suppliers (the owner, the accountant or a branch manager).",
+      "none": "There is no supplier yet, and you cannot add one.",
+      "codeHint": "Leave it empty for an automatic code (S00001…).",
+      "phoneHint": "A Sudanese number or one with its country code; used to send orders on WhatsApp.",
+      "currencySDG": "Sudanese pound",
+      "currencyUSD": "US dollar",
+      "currencyHint": "The currency of his invoices and account. It cannot change after the first invoice.",
+      "currencyFixed": "The currency is fixed once his account has entries.",
+      "termsHint": "How many days after an invoice it is due. Empty = due on its date.",
+      "field": {
+        "name": "Write the supplier's name.",
+        "code": "The code has no spaces.",
+        "phone": "The phone number is not valid.",
+        "terms": "Whole days from 0 to 3650."
+      },
+      "save": "Save the supplier",
+      "saving": "Saving…",
+      "saved": "The supplier was saved.",
+      "savedReturning": "The supplier was saved, taking you back…",
+      "returnBack": "Back to where you were",
+      "readOnly": "You can read this card only; members who manage suppliers change it.",
+      "inactiveBanner": "This supplier is stopped: no new orders or invoices for him; paying him and returning goods to him still work.",
+      "stop": "Stop the supplier",
+      "stopTitle": "Stop the supplier",
+      "stopWarning": "You cannot record a new order or invoice for him until he is reactivated.",
+      "stopDetail": "His balance stays; you can still pay him and return goods to him.",
+      "stopConfirm": "Yes, stop him",
+      "stopped": "The supplier was stopped.",
+      "reactivate": "Reactivate the supplier",
+      "reactivated": "The supplier was reactivated.",
+      "reactivatedReturning": "The supplier was reactivated, taking you back…",
+      "statement": "Statement",
+      "pay": "Pay the supplier",
+      "newOrder": "New purchase order",
+      "quickBuy": "I bought goods from him",
+      "newTitle": "New supplier",
+      "newIntro": "A name is enough to start; add the phone to send him purchase orders on WhatsApp.",
+      "quickTitle": "New supplier",
+      "quickIntro": "Name, phone and currency are enough to buy now; the rest goes on his card later.",
+      "quickSave": "Add and choose him"
+    },
+    "opening": {
+      "title": "Opening balance",
+      "intro": "What you owed this supplier before Mizan, in his currency ({currency}): one line per old invoice, or one amount.",
+      "amount": "Amount ({currency})",
+      "due": "Due date",
+      "dueTerms": "After his terms",
+      "reference": "Reference (old invoice number)",
+      "branch": "Branch of the balance",
+      "addLine": "Add a line",
+      "save": "Record the opening balance",
+      "noLines": "Write at least one amount.",
+      "dueHint": "A line without a due date is due after the supplier's payment terms from the opening date.",
+      "posted": "An opening balance of {amount} was recorded on {date}.",
+      "who": "Opening balances are recorded by members allowed to (the owner or the accountant).",
+      "inactive": "The supplier is stopped: reactivate him first to record his opening balance.",
+      "undo": "Undo the opening balance",
+      "undoTitle": "Undo the opening balance",
+      "undoWarning": "Its entry is reversed today, and the reversal cannot be undone.",
+      "undoDetail": "Refused when anything was paid against it or a return was set off against it. You can then enter it again.",
+      "undoReason": "Reason"
+    },
+    "invoice": {
+      "eyebrow": "Purchase invoice",
+      "title": "Purchase invoice {number}",
+      "draftTitle": "Purchase invoice draft",
+      "newTitle": "New purchase invoice",
+      "newIntro": "Write it as the supplier issued it: his invoice number and date, discount, tax, batches, and transport and clearance costs.",
+      "quickTitle": "I bought goods",
+      "quickIntro": "Choose the supplier, scan or search the items, write quantity and price, then: paid or on credit?",
+      "supplier": "Supplier",
+      "supplierPick": "Choose the supplier",
+      "warehouse": "Receiving warehouse",
+      "noWarehouse": "There is no active warehouse to receive the goods in.",
+      "supplierStopped": "This supplier is stopped: reactivate him on his card to record an invoice for him.",
+      "supplierInvoiceNo": "Supplier's invoice number",
+      "supplierInvoiceNoHint": "As printed on his invoice; it stops the same invoice being recorded twice.",
+      "invoiceDate": "Invoice date",
+      "invoiceDateHint": "Empty = today. An earlier date is recorded at that date's exchange rate.",
+      "rate": "Dollar rate for this invoice",
+      "rateHint": "Empty = the rate of the invoice date (today {rate}). Write another rate only if it differs.",
+      "rateNone": "No dollar rate is recorded: enter it first.",
+      "rateWho": "The invoice uses the rate of its date; only the owner or the accountant changes it.",
+      "rateMissing": "There is no dollar rate to convert the invoice to pounds.",
+      "rateUsed": "Exchange rate",
+      "order": "Purchase order",
+      "noOrder": "No purchase order",
+      "fromOrder": "Receiving purchase order {number}: what is left of it is filled in.",
+      "orderLoadFailed": "The purchase order could not be opened — try again.",
+      "items": "Items",
+      "itemSearch": "Search an item or scan a barcode",
+      "itemSearchHint": "Name, code or barcode; Enter adds the item at once.",
+      "searching": "Searching…",
+      "noMatch": "No matching item.",
+      "notFound": "No item with the code “{code}”.",
+      "lookupFailed": "Search failed — check the connection.",
+      "noLinesYet": "No items yet.",
+      "item": "Item",
+      "unit": "Unit",
+      "qty": "Quantity",
+      "price": "Purchase price ({currency})",
+      "discount": "Discount %",
+      "tax": "Tax",
+      "noTax": "No tax",
+      "inclusive": "included",
+      "batch": "Batch and expiry",
+      "lineTotal": "Total",
+      "remove": "Remove",
+      "qtyOf": "Quantity of {item}",
+      "priceOf": "Purchase price of {item}",
+      "discountOf": "Discount of {item} in percent",
+      "taxOf": "Tax of {item}",
+      "batchOf": "Batch number of {item}",
+      "expiryOf": "Expiry date of {item}",
+      "batchLine": "Batch {batch} · expires {expiry}",
+      "discountNote": "The discount is a percent of the line (5 = five percent), and lowers the cost of the goods.",
+      "extras": "Transport and clearance costs",
+      "extrasIntro": "Always in pounds. Shared over the items by their value, so they enter their cost.",
+      "extraDescription": "Description",
+      "extraAmount": "Amount (SDG)",
+      "extraPaidBy": "Paid by",
+      "extraCash": "We paid it from a box",
+      "extraSupplier": "Added to the supplier",
+      "box": "Cash box or bank",
+      "defaultBox": "The branch's cash box",
+      "addExtra": "Add a cost",
+      "removeExtra": "Remove cost {n}",
+      "shareOf": "{item}: {amount} of the costs",
+      "extrasTotal": "Costs shared over the items: {amount}",
+      "payment": "Payment",
+      "payLegend": "Did you pay the supplier?",
+      "payPaid": "Paid it all",
+      "payCredit": "On credit (supplier's account)",
+      "payPart": "Paid part",
+      "payAmount": "Paid ({currency})",
+      "reference": "Transaction number",
+      "creditNote": "Credit note",
+      "noBox": "There is no cash box or bank in {currency} at this branch.",
+      "subtotal": "Subtotal",
+      "discountTotal": "Discount",
+      "taxTotal": "Tax",
+      "total": "Total",
+      "inPounds": "In pounds: {amount} (at {rate})",
+      "notes": "Notes",
+      "field": {
+        "supplier": "Choose the supplier.",
+        "noLines": "Add at least one item.",
+        "qty": "Write a quantity above zero.",
+        "cost": "Write the purchase price.",
+        "discount": "The discount is a percent from 0 to below 100, at most four decimals.",
+        "batch": "Write the batch number and expiry date.",
+        "payAmount": "Write the amount paid.",
+        "rate": "The exchange rate is not a valid number.",
+        "extraAmount": "An extra cost amount is not a valid number."
+      },
+      "post": "Post the invoice",
+      "postQuick": "Record the purchase",
+      "posting": "Recording…",
+      "saveDraft": "Save as draft",
+      "returnBack": "Back to where you were",
+      "posted": "Purchase invoice {number} was recorded and the goods are in stock.",
+      "postedAgain": "Invoice {number} was already recorded — nothing was recorded twice.",
+      "openInvoice": "Open the invoice",
+      "another": "Record another purchase",
+      "anotherFull": "Another invoice",
+      "toPayables": "Owed to suppliers",
+      "draftSaved": "The draft was saved. Complete and post it when ready.",
+      "editDraft": "Continue the draft",
+      "owed": "Left for the supplier",
+      "landed": "Cost in stock (per base unit)",
+      "cancelledNotice": "This invoice was cancelled: {reason}",
+      "returnGoods": "Return goods",
+      "pay": "Pay the supplier",
+      "cancel": "Cancel the invoice",
+      "cancelDraft": "Cancel the draft",
+      "cancelTitle": "Cancel the purchase invoice",
+      "cancelDraftTitle": "Cancel the draft",
+      "cancelWarning": "Its goods leave stock and its entry is reversed; this cannot be undone.",
+      "cancelDetail": "Refused when some of its goods were sold, it was paid, or goods were returned from it.",
+      "cancelDraftDetail": "The draft is cancelled and nothing is recorded.",
+      "cancelReason": "Reason",
+      "cancelConfirm": "Yes, cancel",
+      "checkList": "The invoice may be recorded: check the purchase invoices before pressing again.",
+      "openList": "Open the purchase invoices"
+    },
+    "invoices": {
+      "title": "Purchase invoices",
+      "intro": "Every supplier invoice: its status and what is left to pay on it.",
+      "new": "New invoice",
+      "posted": "Posted",
+      "drafts": "Drafts",
+      "empty": "No purchase invoices yet.",
+      "noDrafts": "No drafts.",
+      "number": "Number",
+      "date": "Date",
+      "supplier": "Supplier",
+      "supplierNo": "Supplier's number",
+      "total": "Total",
+      "status": "Status",
+      "draft": "Draft"
+    },
+    "prices": {
+      "title": "Sale prices after this purchase",
+      "intro": "The cost of these items changed. Check the sale price and your margin, and change it here if you want.",
+      "item": "Item",
+      "before": "Cost before",
+      "now": "Cost now",
+      "price": "Sale price",
+      "margin": "Margin",
+      "noPrice": "No price",
+      "newPrice": "New price",
+      "newPriceOf": "New sale price of {item} ({currency})",
+      "save": "Save the price",
+      "saved": "The price was saved.",
+      "invalid": "Write a valid price.",
+      "open": "Open the item",
+      "editWho": "Prices are changed here by members who manage items and prices; open the item to change its price.",
+      "inPounds": "About {amount} at today's rate",
+      "inCurrency": "In the item's currency ({currency})",
+      "noRate": "There is no dollar rate today to show it in pounds."
+    },
+    "orders": {
+      "title": "Purchase orders",
+      "intro": "Ask a supplier for what you are short of, and send it to him on WhatsApp.",
+      "eyebrow": "Purchase order",
+      "new": "New order",
+      "open": "Open",
+      "all": "All",
+      "empty": "No purchase orders.",
+      "number": "Number",
+      "date": "Date",
+      "supplier": "Supplier",
+      "expected": "Expected delivery",
+      "source": "Source",
+      "status": "Status",
+      "sourceKind": {
+        "manual": "By hand",
+        "shortages": "From shortages"
+      },
+      "titleOf": "Purchase order {number}",
+      "newTitle": "New purchase order",
+      "editTitle": "Change purchase order {number}",
+      "newIntro": "Items, quantities, and when you expect delivery. The price is optional: the supplier sets it on his invoice.",
+      "warehouse": "Receiving warehouse",
+      "notes": "Note to the supplier",
+      "notesHint": "Shown to the supplier on the order page sent to him.",
+      "items": "Items",
+      "item": "Item",
+      "qty": "Quantity",
+      "received": "Received",
+      "expectedPrice": "Expected price",
+      "expectedPriceOf": "Expected price of {item}",
+      "priceNote": "The expected price is for you alone: the supplier does not see it.",
+      "saveSent": "Save, ready to send",
+      "saveDraft": "Save as draft",
+      "saved": "The purchase order was saved.",
+      "supplierStopped": "The supplier is stopped: reactivate him to go on with the order.",
+      "warehouseStopped": "The receiving warehouse is stopped: reactivate it or change the order's warehouse.",
+      "closedBecause": "The order was closed: {reason}",
+      "receive": "Record the supplier's invoice",
+      "edit": "Change the order",
+      "print": "Print",
+      "send": "Send to the supplier on WhatsApp",
+      "supplierPage": "Supplier's page to print",
+      "shareNote": "The supplier sees the items, quantities and the note only, no prices.",
+      "shareText": "Hello {supplier_name}, purchase order {number}. Details: {link}",
+      "shareFailed": "The link could not be prepared now — try again shortly.",
+      "openWhatsapp": "The browser blocked a new window — press here to open WhatsApp",
+      "noPhone": "This supplier has no phone number.",
+      "badPhone": "The supplier's phone number does not work for WhatsApp.",
+      "addPhone": "Add the phone",
+      "phoneWho": "Members who manage suppliers add it.",
+      "close": "Close the order",
+      "closeTitle": "Close the purchase order",
+      "closeWarning": "What was not received is no longer expected.",
+      "closeDetail": "The link sent to the supplier keeps working and shows the order is closed.",
+      "closeReason": "Reason",
+      "cancelDraft": "Cancel the draft",
+      "cancelDraftTitle": "Cancel the order draft",
+      "cancelDraftDetail": "The draft is cancelled; the supplier sees so if its link was sent.",
+      "markSentFailed": "The order went on WhatsApp, but it could not be marked «sent» — reload the page and check its status."
+    },
+    "shortages": {
+      "title": "Turn shortages into orders",
+      "intro": "Every item below its minimum in the warehouse goes to the last supplier you bought it from, one draft order per supplier.",
+      "warehouse": "Warehouse",
+      "run": "Make the orders",
+      "working": "Working…",
+      "made": "{count, plural, one {# order was made:} other {# orders were made:}}",
+      "none": "No short item needs a new order.",
+      "unassigned": "{count, plural, one {# item has} other {# items have}} no earlier supplier ({items}): order them by hand.",
+      "onOrder": "{count, plural, one {# item is} other {# items are}} already on an open order ({items}): not ordered twice.",
+      "orderByHand": "Order by hand",
+      "toOrders": "Turn shortages into purchase orders",
+      "fromReport": "These items are below their minimum. You can order them from their suppliers with ready orders."
+    },
+    "returns": {
+      "title": "Returns and credit notes",
+      "intro": "Goods you sent back to a supplier, or a price discount he gave you without goods. A goods return starts from its invoice's page.",
+      "eyebrow": "Purchase return",
+      "newCredit": "Credit note from a supplier",
+      "empty": "No returns yet.",
+      "number": "Number",
+      "date": "Date",
+      "kind": "Kind",
+      "kindName": {
+        "goods": "Goods return",
+        "price_credit": "Credit note"
+      },
+      "supplier": "Supplier",
+      "invoice": "Invoice",
+      "total": "Total",
+      "titleOf": "{kind} {number}",
+      "newTitleOf": "Return on invoice {number}",
+      "newCreditTitle": "Credit note from a supplier",
+      "newIntro": "A return or a credit note cannot be undone once recorded.",
+      "notPosted": "The invoice is not posted: nothing can be returned on it.",
+      "kindLegend": "What are you recording?",
+      "withoutInvoice": "A credit note on the supplier's account, without an invoice.",
+      "goodsIntro": "The goods leave stock at the invoice's price and batch, and what you owe the supplier goes down.",
+      "creditIntro": "A price discount without goods: what you owe the supplier goes down and the goods' cost is lowered.",
+      "branch": "Branch",
+      "supplierRef": "Supplier's note number",
+      "supplierRefHint": "As on the supplier's document, if any.",
+      "lines": "Items",
+      "item": "Item",
+      "received": "Received",
+      "returnable": "Returnable",
+      "price": "Price",
+      "qty": "Quantity returned",
+      "qtyOf": "Quantity of {item} returned",
+      "nothingLeft": "All returned",
+      "batch": "Batch {batch}",
+      "amount": "Amount ({currency})",
+      "tax": "Tax",
+      "noTax": "No tax",
+      "inclusive": "included",
+      "notes": "Notes",
+      "postGoods": "Record the return",
+      "postCredit": "Record the credit note",
+      "pickSome": "Write a quantity for at least one item.",
+      "overReturnable": "More than can be returned.",
+      "amountRequired": "Write the amount.",
+      "supplierRequired": "Choose the supplier.",
+      "confirmGoodsTitle": "Record the goods return",
+      "confirmCreditTitle": "Record the credit note",
+      "noUndo": "It cannot be undone once recorded.",
+      "confirmGoods": "{count, plural, one {# item leaves} other {# items leave}} stock and the supplier's account is reduced.",
+      "confirmCredit": "{amount} is taken off the supplier's account.",
+      "confirm": "Yes, record it",
+      "saved": "{number} was recorded.",
+      "posted": "Recorded",
+      "print": "Print",
+      "warehouse": "Warehouse",
+      "lineAmount": "Value",
+      "nettedNote": "Some lines are worth less than quantity × price: an earlier credit note on the same invoice was set off against them.",
+      "creditOnly": "A note for an amount, without items.",
+      "batchRequired": "Choose the batch.",
+      "goodsNoInvoice": "Goods return without an invoice",
+      "goodsWithoutInvoice": "Goods whose invoice you do not know: the supplier, the warehouse, and the items at the price the supplier credits.",
+      "goodsFreeIntro": "The goods leave the chosen warehouse and what you owe the supplier goes down at the price you write. A batch item leaves the batch you choose.",
+      "warehouseClears": "Changing the warehouse clears the items added.",
+      "creditPrice": "Credit price ({currency})",
+      "creditPriceOf": "Credit price of {item}",
+      "taxOf": "Tax of {item}",
+      "batchColumn": "Batch",
+      "batchOf": "Batch of {item}",
+      "batchOption": "{batch} ({qty} in stock)",
+      "noBatches": "This item has no batch in stock in the warehouse.",
+      "newGoods": "Goods return without an invoice",
+      "newGoodsTitle": "Goods return without an invoice"
+    },
+    "pay": {
+      "title": "Pay a supplier",
+      "intro": "The amount goes to the oldest debt first, or to the debts you choose, or stays as an advance on his account.",
+      "supplier": "Supplier",
+      "owedLabel": "{name} — we owe {amount}",
+      "box": "From cash box or bank",
+      "noBox": "There is no box in the supplier's currency or in pounds.",
+      "amount": "Amount ({currency})",
+      "amountRequired": "Write the amount.",
+      "useExpected": "Use {amount}",
+      "invoicesOnly": "A dollar supplier paid from a pound box: only his dollar invoices are paid, in full, at today's rate.",
+      "discount": "Earned discount ({currency})",
+      "discountHint": "What the supplier gave up at payment. It comes off his debt with the amount.",
+      "modeLabel": "What does it pay?",
+      "modeAuto": "The oldest first",
+      "modePick": "I choose the debts",
+      "modeAccount": "An advance on his account",
+      "debts": "The supplier's open debts",
+      "loading": "Reading the debts…",
+      "unknown": "The debts could not be read.",
+      "none": "This supplier has no open debt.",
+      "debt": {
+        "invoice": "Invoice {number} {ref}",
+        "opening": "Opening balance",
+        "openingRef": "Opening balance ({reference})"
+      },
+      "debtColumn": "Debt",
+      "date": "Date",
+      "due": "Due",
+      "noDue": "—",
+      "owed": "Left",
+      "pick": "Choose",
+      "pickDebt": "Choose {debt}",
+      "payColumn": "Paid on it",
+      "payDebt": "Paid on {debt}",
+      "exceeds": "More than is left ({open}).",
+      "invalid": "Not a valid amount.",
+      "reconcile": "{assigned} assigned; {rest} stays as an advance on his account.",
+      "overAssigned": "{assigned} assigned, more than the amount and the discount.",
+      "advanceNote": "The amount is recorded as an advance on the supplier's account, set off against his next invoices.",
+      "autoNote": "Spread over the invoices and balances due first.",
+      "fixSplit": "Correct the amounts of the chosen debts first.",
+      "discountUncovered": "The discount must be assigned to the chosen debts.",
+      "discountOnAccount": "No discount on an advance: choose the debts the discount is for.",
+      "reference": "Transaction or receipt number",
+      "referenceHint": "The Bankak or transfer number.",
+      "image": "Receipt image (Bankak)",
+      "imageButton": "Choose the image",
+      "imageLoading": "Getting ready…",
+      "imageHint": "An image or a PDF, 4 MB at most.",
+      "imageReady": "Attached: {name}",
+      "imageUploading": "Uploading the image…",
+      "imageFailed": "The image could not be uploaded — try again.",
+      "imageTooBig": "The file is larger than 4 MB.",
+      "imageType": "Choose an image or a PDF.",
+      "submit": "Pay",
+      "posting": "Recording…",
+      "done": "Payment {number} was recorded.",
+      "open": "Open the payment",
+      "returnBack": "Back to where you were",
+      "noSuppliers": "No suppliers yet.",
+      "agingUnknown": "The suppliers' balances could not be read; the list shows no amounts.",
+      "discountInvalid": "The earned discount is not a valid number.",
+      "discountNotHere": "No earned discount when a dollar supplier is paid from a pound box: remove it or choose a dollar box."
+    },
+    "payments": {
+      "title": "Supplier payments",
+      "intro": "Every payment to a supplier: its amount, discount and what it settled.",
+      "new": "Pay a supplier",
+      "empty": "No payments yet.",
+      "number": "Number",
+      "date": "Date",
+      "supplier": "Supplier",
+      "amount": "Amount",
+      "discount": "Earned discount",
+      "status": "Status",
+      "titleOf": "Supplier payment {number}",
+      "print": "Print",
+      "box": "From",
+      "reference": "Transaction number",
+      "openImage": "Open the receipt image",
+      "imageFailed": "The image could not be opened.",
+      "settled": "What it settled",
+      "onAccount": "An advance on the supplier's account.",
+      "document": "Document",
+      "opening": "Opening balance"
+    },
+    "payables": {
+      "title": "Owed to suppliers",
+      "intro": "Whom we owe, how much, and what is due within a week. Each supplier in his currency.",
+      "empty": "We owe the suppliers nothing now.",
+      "supplier": "Supplier",
+      "balance": "We owe",
+      "due7": "Due within 7 days",
+      "overdue": "Overdue",
+      "advance": "Advanced to him",
+      "pay": "Pay",
+      "payOf": "Pay {name}",
+      "totalOf": "We owe in {currency}",
+      "dueHint": "Due within 7 days: {due} · overdue: {overdue}",
+      "failed": "The suppliers' balances could not be read now.",
+      "truncated": "The list is long: its first part is shown."
+    },
+    "statement": {
+      "title": "Statement of {name}",
+      "range": "From {from} to {to}",
+      "from": "From",
+      "to": "To",
+      "apply": "Show",
+      "print": "Print",
+      "send": "Send the statement on WhatsApp",
+      "noPhone": "This supplier has no phone number.",
+      "badPhone": "The supplier's phone number does not work for WhatsApp.",
+      "addPhone": "Add the phone",
+      "phoneWho": "Members who manage suppliers add it.",
+      "branchScoped": "Only what concerns your branches is shown.",
+      "opening": "Balance at start",
+      "movements": "Invoices / payments",
+      "movementsHint": "Added to his account / paid or returned",
+      "closing": "We owe him now",
+      "rows": "Movements",
+      "date": "Date",
+      "what": "Description",
+      "credit": "To him",
+      "debit": "Paid / returned",
+      "balance": "Balance",
+      "empty": "No movement in this period.",
+      "truncated": "The statement is long: the first 2000 movements are shown.",
+      "smsTitle": "Statement of {name}",
+      "smsLine": "{date}: {what} — balance {balance}",
+      "smsBalance": "Balance due to you as of {date}: {amount}",
+      "source": {
+        "purchase_invoice": "Purchase invoice",
+        "supplier_opening": "Opening balance",
+        "voucher": "Payment",
+        "purchase_return": "Return or credit note",
+        "reversal": "Cancellation",
+        "other": "Movement"
+      }
+    },
+    "reports": {
+      "title": "Purchase reports",
+      "intro": "In pounds, returns netted. Supplier aging in each supplier's currency.",
+      "groupLabel": "Show by",
+      "group": {
+        "day": "Day",
+        "supplier": "Supplier",
+        "item": "Item",
+        "aging": "Supplier aging"
+      },
+      "col": {
+        "name": "Supplier",
+        "currency": "Currency",
+        "balance": "We owe",
+        "not_due": "Not due",
+        "d0_30": "Up to 30 days late",
+        "d31_60": "31–60 days",
+        "d61_90": "61–90 days",
+        "d90_plus": "Over 90 days",
+        "qty": "Quantity",
+        "invoices": "Invoices",
+        "purchases": "Purchases",
+        "returns": "Returns",
+        "net": "Net"
+      },
+      "total": "Total",
+      "from": "From",
+      "to": "To",
+      "apply": "Show",
+      "print": "Print",
+      "csv": "Export CSV",
+      "empty": "Nothing in this period.",
+      "failed": "The report could not be shown now.",
+      "agingWho": "Supplier aging is read by members who pay or manage suppliers.",
+      "fileAging": "supplier-aging",
+      "fileSummary": "purchases"
+    },
+    "import": {
+      "title": {
+        "suppliers": "Import suppliers",
+        "customers": "Import customers"
+      },
+      "intro": {
+        "suppliers": "An Excel or CSV file with at least a name column; up to {max} rows, of which at most {openings} with an opening balance.",
+        "customers": "An Excel or CSV file with at least a name column; up to {max} rows, of which at most {openings} with an opening balance."
+      },
+      "template": "Download the template",
+      "file": "File",
+      "choose": "Choose the file",
+      "fileHint": "Excel (xlsx) or CSV.",
+      "loading": "Getting ready…",
+      "checking": "Checking the file…",
+      "fileName": {
+        "suppliers": "suppliers-template",
+        "customers": "customers-template"
+      },
+      "problem": {
+        "empty": "The file is empty.",
+        "missing": "The “{column}” column is missing.",
+        "unknown": "The “{column}” column is unknown and will be ignored.",
+        "duplicate": "The “{column}” column appears twice.",
+        "tooMany": "The file has more than {max} rows.",
+        "tooLarge": "The file is larger than {max} MB.",
+        "wrongType": "Choose an Excel (xlsx) or CSV file."
+      },
+      "unreadable": "The file could not be read.",
+      "tooManyOpenings": "More than {max} rows with an opening balance: split the file.",
+      "openingWho": "The file has opening balances, which only members allowed to record opening balances (the owner or the accountant) may import. Remove the balance column or ask them to import it.",
+      "clean": "The file is clean: {rows, plural, one {# row} other {# rows}}, {openings, plural, =0 {no opening balances} one {# with an opening balance} other {# with an opening balance}}.",
+      "hasErrors": "{count, plural, one {# row has an error} other {# rows have errors}} — correct them in the file and choose it again.",
+      "truncated": "Only the first 500 problems are shown.",
+      "rows": "Rows",
+      "line": "Line",
+      "status": "Status",
+      "ok": "Clean",
+      "apply": {
+        "suppliers": "Import the suppliers",
+        "customers": "Import the customers"
+      },
+      "cancel": "Cancel",
+      "applyBlocked": "Nothing is imported until the whole file is clean.",
+      "done": {
+        "suppliers": "{count, plural, one {# supplier} other {# suppliers}} and {openings, plural, =0 {no opening balances} one {# opening balance} other {# opening balances}} were imported.",
+        "customers": "{count, plural, one {# customer} other {# customers}} and {openings, plural, =0 {no opening balances} one {# opening balance} other {# opening balances}} were imported."
+      },
+      "toList": {
+        "suppliers": "To the suppliers",
+        "customers": "To the customers"
+      },
+      "another": "Another file",
+      "code": {
+        "required": "Required.",
+        "invalid": "Not a valid value.",
+        "duplicate_row": "Twice in the file (same name and phone).",
+        "duplicate": "Already exists with the same name and phone.",
+        "not_found": "Not found.",
+        "inactive": "Stopped.",
+        "out_of_scope": "A branch you do not cover.",
+        "branch_required": "Write the branch of the balance.",
+        "credit_not_supported": "A negative balance (an advance) is not imported yet.",
+        "no_exchange_rate": "There is no dollar rate to record the balance.",
+        "unknown": "Unknown column.",
+        "too_long": "Longer than allowed."
+      },
+      "applyRows": "Rows were refused at import and nothing was imported: correct them in the file and choose it again."
+    },
+    "errors": {
+      "DRAFT_NOT_OWN": "This draft belongs to another member: he completes it, or a member who records purchase invoices at its branch.",
+      "code": {
+        "postedByOther": "This invoice ({number}) was already recorded.",
+        "postedChanged": "The draft changed before it was recorded ({number}) — check it.",
+        "draftCancelled": "This draft was cancelled.",
+        "notDraft": "The document is no longer a draft: open it again.",
+        "stock": "{item} has {available} in the warehouse; {requested} was asked for.",
+        "batchQty": "The batch of {item} holds only {available}, and {requested} is to be returned: part of it was sold.",
+        "batchRequired": "{item} keeps batches: write its batch number and expiry date.",
+        "costView": "This document is cost, read or recorded only by members allowed to see cost — ask the owner.",
+        "permission": {
+          "purchases_invoice_post": "Purchase invoices are recorded by the owner, the accountant or a branch manager.",
+          "purchases_order_create": "Purchase orders are made by the owner, the accountant or a branch manager.",
+          "purchases_payment_post": "Suppliers are paid by the owner or the accountant.",
+          "purchases_return_post": "Returns are recorded by the owner, the accountant or a branch manager.",
+          "purchases_suppliers_manage": "Suppliers are managed by the owner, the accountant or a branch manager.",
+          "purchases_rate_override": "Only the owner or the accountant changes the exchange rate."
+        },
+        "duplicateRequest": "Another member recorded this same request — reload the page.",
+        "periodClosed": "The accounting period of this date is closed: change the date, or ask the owner to reopen it."
+      },
+      "inUse": {
+        "has_returns": "This invoice has returns: it cannot be cancelled.",
+        "has_settlements": "This invoice was paid in full or in part: cancel the payment first.",
+        "consumed": "Part of this invoice's goods were sold ({item}): it cannot be cancelled. Record a return for what is left.",
+        "has_entries": "The currency of a supplier with entries cannot change."
+      },
+      "warning": {
+        "ORDER_QTY_EXCEEDED": "More was received than the purchase order asked for (line {line}: ordered {ordered}).",
+        "NEGATIVE_STOCK": "An item's balance went below zero in the warehouse.",
+        "other": "The document was recorded with a note — check it."
+      },
+      "supplier_id": {
+        "required": "Choose the supplier.",
+        "inactive": "The supplier is stopped: reactivate him on his card.",
+        "not_found": "The supplier does not exist.",
+        "mismatch": "Not the invoice's supplier.",
+        "already_opened": "This supplier already has an opening balance."
+      },
+      "warehouse_id": {
+        "inactive": "The warehouse is stopped.",
+        "not_found": "The warehouse does not exist.",
+        "transit": "Goods are not received in a transit warehouse.",
+        "branch_mismatch": "The warehouse is of another branch.",
+        "required": "Choose the warehouse."
+      },
+      "invoice_date": {
+        "future": "The invoice date is in the future."
+      },
+      "exchange_rate": {
+        "missing": "There is no dollar rate for this date: enter the rate.",
+        "invalid": "Not a valid exchange rate.",
+        "not_allowed": "An exchange rate only for a dollar invoice."
+      },
+      "supplier_invoice_no": {
+        "duplicate": "The supplier's invoice number is already recorded on invoice {number}."
+      },
+      "discount": {
+        "invalid": "The discount is a percent from 0 to below 100."
+      },
+      "price": {
+        "required": "Write the purchase price.",
+        "invalid": "Not a valid purchase price."
+      },
+      "qty": {
+        "exceeds_invoiced": "More than can be returned ({returnable}).",
+        "fraction_not_allowed": "This unit takes no fractions.",
+        "invalid": "Not a valid quantity."
+      },
+      "expiry_date": {
+        "batch_expiry_mismatch": "The same batch is recorded with another expiry date ({existing}).",
+        "required": "Write the expiry date."
+      },
+      "batch_no": {
+        "not_tracked": "This item keeps no batches: remove the batch number.",
+        "required": "Write the batch number."
+      },
+      "batch_id": {
+        "not_original": "Not the batch the invoice received."
+      },
+      "order_line_id": {
+        "supplier_mismatch": "The line is from another supplier's order.",
+        "item_mismatch": "The line is for another item of the order.",
+        "order_closed": "The purchase order is closed.",
+        "not_found": "The order line does not exist.",
+        "order_mismatch": "The line is from another order."
+      },
+      "payments": {
+        "exceeds_total": "The amount paid is above the invoice total."
+      },
+      "expected_date": {
+        "before_order_date": "The expected delivery is before the order date."
+      },
+      "reason": {
+        "required": "Write the reason.",
+        "too_long": "The reason is longer than 400 characters."
+      },
+      "amount": {
+        "credit_not_supported": "A negative balance (an advance paid to a supplier before Mizan) is not recorded yet.",
+        "not_fully_allocated": "From a pound box, dollar invoices are paid in full: the amount needed is {expected}.",
+        "invalid": "Not a valid amount.",
+        "required": "Write the amount."
+      },
+      "total": {
+        "not_positive": "Nothing is owed back by the supplier: earlier credit notes took this goods' whole value. If you still hold them, write them off.",
+        "exceeds_invoice": "More than is left of the invoice ({max})."
+      },
+      "return_date": {
+        "future": "The date is in the future.",
+        "before_invoice": "Before the invoice date ({invoice_date})."
+      },
+      "invoice_id": {
+        "not_posted": "The invoice is not posted."
+      },
+      "original_line_id": {
+        "duplicate": "The line appears twice."
+      },
+      "allocations": {
+        "wrong_direction": "This document is not paid with a supplier payment (a return is refunded with a receipt).",
+        "exceeds_open": "More than is left on this debt ({open}).",
+        "before_credit": "The payment is before the balance's date ({credit_date}).",
+        "before_invoice": "The payment is before the invoice date ({invoice_date}).",
+        "exceeds_amount": "Assigned more than the amount.",
+        "currency_mismatch": "This box's currency cannot pay this debt.",
+        "unknown_document_type": "A document that is not paid here.",
+        "duplicate": "The debt appears twice.",
+        "invalid": "Not a valid assignment."
+      },
+      "discount_earned": {
+        "exceeds_allocated": "The discount must be covered by what is assigned to the debts ({allocated} assigned).",
+        "account_missing": "There is no active “earned discount” account (4214): add it in the chart of accounts."
+      },
+      "cash_account_id": {
+        "currency_mismatch": "The box is neither in the supplier's currency nor in pounds.",
+        "inactive": "The box is stopped.",
+        "not_found": "The box does not exist."
+      },
+      "currency": {
+        "usd_required_for_opening_balance": "A dollar opening balance is paid from a dollar box."
+      },
+      "payment_date": {
+        "future": "The date is in the future."
+      },
+      "lines": {
+        "needs_lines": "Send the items with this change."
+      },
+      "name": {
+        "duplicate": "A supplier with the same name and phone exists."
+      }
+    }
+  },
+  "hr": {
+    "eyebrow": "HR",
+    "title": "HR",
+    "intro": "Employees, attendance, advances and payroll in one place.",
+    "hub": {
+      "attendance": "Today's attendance",
+      "attendanceDesc": "Everyone is present unless you say otherwise: one tap for an absence or a leave.",
+      "employees": "Employees",
+      "employeesDesc": "Employee details, branches and departments; import from a file.",
+      "advances": "Advances",
+      "advancesDesc": "Pay an advance, its installment schedule, postpone an installment.",
+      "payroll": "Payroll",
+      "payrollDesc": "The month's run: review, approve, pay, payslips on WhatsApp.",
+      "reports": "HR reports",
+      "reportsDesc": "Payroll summary, advances, attendance and leave balances.",
+      "settings": "HR settings",
+      "settingsDesc": "Absence divisor, overtime, lateness, leave types and departments."
+    },
+    "who": {
+      "payrollTitle": "Payroll is not among your rights",
+      "payroll": "Pay is read and prepared by whoever may view payroll (the owner, the HR officer or the accountant). Ask them if you need something.",
+      "employeesTitle": "The employee list is not among your rights",
+      "employees": "Employees are managed by the owner or the HR officer. You can record attendance from «Today's attendance» if you have that right.",
+      "advancesTitle": "Advances are not among your rights",
+      "advances": "Advances are paid and followed by the owner or the HR officer.",
+      "attendanceTitle": "Recording attendance is not among your rights",
+      "attendance": "Attendance is recorded by the branch manager, the HR officer or the owner.",
+      "settingsTitle": "The settings are not among your rights",
+      "settings": "HR settings are changed by the owner or the HR officer.",
+      "reportsTitle": "The reports are not among your rights",
+      "reports": "HR reports are read by the owner or the HR officer; the payroll report by whoever may view payroll."
+    },
+    "employees": {
+      "title": "Employees",
+      "intro": "Search by name, code or phone. The salary is on the employee's card, for payroll viewers only.",
+      "add": "Add an employee",
+      "import": "Import from a file",
+      "search": "Search",
+      "status": "Status",
+      "statusActive": "Working",
+      "statusEnded": "Service ended",
+      "statusAll": "All",
+      "apply": "Show",
+      "empty": "No employees yet. Add the first one or import a file.",
+      "noMatch": "No employee matches the search.",
+      "name": "Name",
+      "code": "Code",
+      "branch": "Branch",
+      "department": "Department",
+      "job": "Job",
+      "phone": "Phone",
+      "hiredOn": "Hired on",
+      "state": "Status",
+      "active": "Working",
+      "ended": "Service ended",
+      "allBranches": "All branches",
+      "allDepartments": "All departments"
+    },
+    "employee": {
+      "newTitle": "New employee",
+      "newIntro": "Set the salary on the card after saving.",
+      "saved": "Employee saved.",
+      "name": "Full name",
+      "nameRequired": "Enter the employee's name.",
+      "phone": "Phone number",
+      "phoneHint": "The payslip is sent to it on WhatsApp.",
+      "branch": "Branch",
+      "department": "Department",
+      "noDepartment": "No department",
+      "newDepartment": "New department…",
+      "departmentName": "New department name",
+      "deptRequired": "Enter the department name.",
+      "job": "Job",
+      "member": "Mizan user",
+      "memberHint": "If the employee uses Mizan (a cashier, say), link their account.",
+      "noMember": "Not linked to a user",
+      "payMethod": "How the salary is paid",
+      "payCash": "Cash",
+      "payBank": "Bank transfer",
+      "bankAccount": "Bank account number",
+      "bankHint": "For display only; nothing is sent to the bank.",
+      "hiredOn": "Hired on",
+      "notes": "Notes",
+      "save": "Save the employee",
+      "saving": "Saving…",
+      "end": "End service",
+      "endTitle": "End the employee's service",
+      "endDetail": "Their record and past runs stay. The last run counts up to the last working day, and the advance installments left fall due in it.",
+      "endedOn": "Last working day",
+      "endedNotice": "This employee's service ended on {date}.",
+      "reactivate": "Bring back to work",
+      "readOnly": "You can view this employee only. The owner or the HR officer changes the details.",
+      "giveAdvance": "Pay an advance",
+      "lost": "The answer did not arrive and the employee may have been saved. Check the list before trying again."
+    },
+    "pay": {
+      "title": "Salary and components",
+      "current": "Basic salary {amount} since {date}.",
+      "noSalary": "No salary is set for this employee yet: the run will show zero.",
+      "history": "Salary history",
+      "from": "Effective from",
+      "fromHint": "An approved run does not change: new runs and draft recalculations use it.",
+      "basic": "Basic salary",
+      "components": "Pay components",
+      "noComponents": "No components: the basic salary only.",
+      "component": "Component",
+      "kind": "Kind",
+      "rate": "Value",
+      "defaultRate": "The component's value ({rate})",
+      "change": "Change the salary",
+      "set": "Set the salary",
+      "addComponent": "Add a component",
+      "salaryTitle": "Basic salary",
+      "componentTitle": "A component for the employee",
+      "currency": "Currency",
+      "sdg": "Sudanese pound",
+      "usd": "US dollar",
+      "usdNote": "Paid in pounds at the rate of the run's approval day.",
+      "basicInvalid": "Enter the salary as a number (up to 2 decimals).",
+      "ratePercent": "Percent of the basic (%)",
+      "rateAmount": "Monthly amount",
+      "rateHint": "Leave empty to use the component's value ({rate}).",
+      "rateInvalid": "Enter the value as a number.",
+      "kindName": {
+        "allowance": "Allowance",
+        "deduction": "Deduction",
+        "employer_contribution": "Employer contribution"
+      }
+    },
+    "attendance": {
+      "title": "Today's attendance",
+      "intro": "Everyone is present unless you say otherwise. Tap the exception once, then save.",
+      "day": "Day",
+      "import": "Import the fingerprint file",
+      "defaultToday": "Everyone is present today unless you say otherwise.",
+      "defaultDay": "Everyone is present on this day unless set otherwise.",
+      "absent": "Absent",
+      "leave": "Leave",
+      "late": "Late",
+      "overtime": "Overtime",
+      "leaveType": "Leave type",
+      "lateMinutes": "Minutes late",
+      "overtimeHours": "Overtime hours",
+      "listLabel": "The branch's employees",
+      "noEmployees": "No working employees in this branch on this day.",
+      "noLeaveTypes": "No active leave type: the HR officer adds them in the settings.",
+      "allPresent": "Everyone present",
+      "exceptions": "{count, plural, =0 {Everyone present} one {# exception} other {# exceptions}}",
+      "save": "Save attendance",
+      "saving": "Saving…",
+      "saved": "{count, plural, =0 {No change} one {# change saved.} other {# changes saved.}}",
+      "fixRows": "Complete the marked rows, then save.",
+      "lostAnswer": "The answer did not arrive. Press «Save attendance» again: sending it twice changes nothing.",
+      "problem": {
+        "late_minutes": "Enter the minutes late as a whole number.",
+        "overtime_hours": "Enter the hours as a number from 0 to 24.",
+        "leave_type_id": "Pick the leave type."
+      },
+      "report": "Attendance report"
+    },
+    "import": {
+      "title": {
+        "employees": "Import employees",
+        "attendance": "Import an attendance file"
+      },
+      "intro": {
+        "employees": "An Excel or CSV file with at least the name and the hire date, up to {max} rows. A salary column needs the payroll right.",
+        "attendance": "A fingerprint device file or a sheet with the employee code, the day and the status, up to {max} rows. The whole file is applied, or none of it."
+      },
+      "fileName": {
+        "employees": "employees-template",
+        "attendance": "attendance-template"
+      },
+      "apply": {
+        "employees": "Add the employees",
+        "attendance": "Record the attendance"
+      },
+      "done": {
+        "employees": "{count, plural, =0 {No employee added} one {# employee added} other {# employees added}}; {salaries, plural, =0 {no salary set} one {# salary set} other {# salaries set}}.",
+        "attendance": "Attendance recorded: {created, plural, =0 {nothing new} one {# new day} other {# new days}}, {updated, plural, =0 {nothing changed} one {# day changed} other {# days changed}}, {cleared, plural, =0 {nothing back to «present»} one {# day back to «present»} other {# days back to «present»}}."
+      },
+      "toList": {
+        "employees": "To the employee list",
+        "attendance": "To today's attendance"
+      },
+      "template": "Download the template",
+      "file": "File",
+      "choose": "Choose the file",
+      "fileHint": "Excel (xlsx) or CSV",
+      "loading": "Reading the file…",
+      "checking": "Checking the rows…",
+      "problem": {
+        "empty": "The file is empty.",
+        "missing": "The column «{column}» is missing.",
+        "unknown": "Unknown column «{column}» will be ignored.",
+        "duplicate": "The column «{column}» is repeated.",
+        "tooMany": "The file has more than {max} rows: split it.",
+        "tooLarge": "The file is larger than {max}.",
+        "wrongType": "Choose an xlsx or csv file."
+      },
+      "unreadable": "The file could not be read. Save it again from Excel and retry.",
+      "clean": "{count, plural, =0 {No rows} one {# row ready.} other {# rows ready.}}",
+      "hasErrors": "{count, plural, =0 {No errors} one {# row has an error: fix the file and upload it again.} other {# rows have errors: fix the file and upload it again.}}",
+      "truncated": "Only the first 500 problems are shown.",
+      "rows": "File rows",
+      "line": "Line",
+      "state": "Result",
+      "ok": "OK",
+      "cancel": "Start over",
+      "another": "Import another file",
+      "atomic": "If one row is refused, nothing of the file is recorded."
+    },
+    "advances": {
+      "title": "Advances",
+      "intro": "What each employee was paid, what was deducted and what is left.",
+      "new": "Pay an advance",
+      "statusLabel": "Advance status",
+      "status": {
+        "active": "Open",
+        "settled": "Settled",
+        "cancelled": "Cancelled"
+      },
+      "empty": "No advances here.",
+      "failed": "The advances could not be loaded. Refresh the page.",
+      "number": "Number",
+      "employee": "Employee",
+      "date": "Date",
+      "source": "Source",
+      "fromCorrection": "Overpayment in correction {run}",
+      "amount": "Amount",
+      "deducted": "Deducted",
+      "remaining": "Left",
+      "next": "Next installment",
+      "state": "Status"
+    },
+    "advance": {
+      "title": "Pay an advance",
+      "intro": "Paid from a pound box and deducted from the salary in installments.",
+      "eyebrow": "Advance",
+      "employee": "Employee",
+      "pickEmployee": "Pick the employee",
+      "employeeRequired": "Pick the employee.",
+      "amount": "Amount (SDG)",
+      "how": "How is it repaid?",
+      "byCount": "Number of installments",
+      "byAmount": "Installment amount",
+      "installments": "Number of installments",
+      "installmentsHint": "From 1 to 60.",
+      "installmentAmount": "Installment amount",
+      "startMonth": "Deductions start in",
+      "box": "From box",
+      "boxHint": "Pound boxes only: salaries are paid in pounds.",
+      "noBox": "No pound box yet.",
+      "notes": "Note",
+      "schedule": "Installment schedule",
+      "scheduleHint": "Enter the amount and how it is repaid to see the schedule.",
+      "seq": "Installment",
+      "month": "Month",
+      "installment": "Amount",
+      "submit": "Pay the advance",
+      "paying": "Paying…",
+      "lost": "The answer did not arrive. Press «Pay the advance» again: it will not be paid twice.",
+      "invalid": {
+        "amount": "Enter an amount above zero.",
+        "installments": "Enter 1 to 60 installments.",
+        "installment_amount": "The installment is too small: more than 60 installments.",
+        "start_month": "Pick the start month."
+      },
+      "done": "Advance {number} paid.",
+      "date": "Date",
+      "source": "Source",
+      "sourceVoucher": "Paid from the box by a payment voucher",
+      "sourceCorrection": "An overpayment turned into an advance by a payroll correction",
+      "advStatus": {
+        "active": "Open",
+        "settled": "Settled",
+        "cancelled": "Cancelled"
+      },
+      "instStatus": {
+        "scheduled": "Scheduled",
+        "deducted": "Deducted",
+        "postponed": "Postponed"
+      },
+      "state": "Status",
+      "reason": "Reason",
+      "actions": "Action",
+      "postpone": "Postpone the installment",
+      "postponeTitle": "Postpone an installment",
+      "postponeDetail": "An installment of the same amount is added after the last one.",
+      "cancel": "Cancel the advance",
+      "cancelTitle": "Cancel the advance",
+      "cancelDetailVoucher": "The payment voucher is cancelled and its entry reversed; the money is back in the box. Not possible once an installment was deducted by a run.",
+      "cancelDetailConverted": "The conversion entry is reversed and the difference is owed on the payroll account again, to settle by hand. Not possible once an installment was deducted.",
+      "cancelWho": "Advances are cancelled by the owner or the HR officer.",
+      "cancelWhoVoucher": "The advance's voucher is cancelled by whoever manages cash vouchers (the owner or the accountant)."
+    },
+    "payroll": {
+      "title": "Payroll",
+      "eyebrow": "Payroll run",
+      "intro": "Create the month's run, review and adjust it with a reason, then approve and pay.",
+      "month": "Month",
+      "branch": "Branch",
+      "allBranches": "All branches",
+      "create": "Create the run",
+      "creating": "Creating…",
+      "openExisting": "Open the existing run",
+      "empty": "No runs yet.",
+      "number": "Number",
+      "kind": "Kind",
+      "state": "Status",
+      "corrects": "Corrects run",
+      "reason": "Reason",
+      "cancelReason": "Cancel reason",
+      "kindName": {
+        "regular": "Monthly run",
+        "correction": "Correction"
+      },
+      "status": {
+        "draft": "Draft",
+        "approved": "Approved",
+        "paid": "Paid",
+        "cancelled": "Cancelled"
+      }
+    },
+    "run": {
+      "lines": "Run lines",
+      "employee": "Employee",
+      "branch": "Branch",
+      "days": "Days worked",
+      "basic": "Basic",
+      "plus": "Overtime and allowances",
+      "minus": "Absence, lateness, deductions",
+      "adjustments": "Adjustments",
+      "advances": "Advance installments",
+      "net": "Net",
+      "paidCol": "Paid",
+      "actions": "Action",
+      "total": "Total",
+      "recalc": "Recalculate",
+      "approve": "Approve the run",
+      "pay": "Pay salaries",
+      "correct": "Correct the run",
+      "cancel": "Cancel the run",
+      "adjust": "Adjust",
+      "openCorrection": "Open correction {number}",
+      "approveWho": "Runs are approved by whoever may post payroll (the owner or the accountant).",
+      "recalculated": "Recalculated with the current attendance, advances and settings.",
+      "dropped": "Recalculated; the adjustments of employees who left the run were removed.",
+      "approved": "The run is approved and posted.",
+      "approvedWithAdvances": "{count, plural, =0 {Correction approved.} one {Correction approved; # overpayment became an advance.} other {Correction approved; # overpayments became advances.}}",
+      "toAdvances": "Open the advances",
+      "cancelled": "The run is cancelled.",
+      "changed": "The month changed after the draft was prepared: {added, plural, =0 {nobody joined} one {# employee joined} other {# employees joined}}, {removed, plural, =0 {nobody left} one {# employee left} other {# employees left}}, {dropped, plural, =0 {no adjustment would drop} one {# adjustment would drop} other {# adjustments would drop}}. Recalculate, review, then approve.",
+      "negative": "A negative net cannot be approved: {names}. Lower the deduction or postpone the advance installment, then recalculate.",
+      "paid": "{amount} paid by voucher {number}.",
+      "paidNetted": "{amount} paid in cash by voucher {number}; {offset} netted against negative corrections.",
+      "paidNoCash": "{count, plural, =0 {Nothing to pay.} one {# employee settled by negative corrections, no cash paid.} other {# employees settled by negative corrections, no cash paid.}}",
+      "correctionNotice": "This is a correction: each line holds the difference only (positive or negative). The original run does not change.",
+      "rateDraft": "Estimated dollar rate today {rate}; fixed at the approval day's rate.",
+      "rateApproved": "Dollar rate on the approval day {rate}.",
+      "adjustTitle": "Adjust {name}'s pay",
+      "existing": "Current adjustments",
+      "remove": "Remove",
+      "addAdjustment": "Add the adjustment",
+      "kindLabel": "Adjustment kind",
+      "kind": {
+        "bonus": "Bonus",
+        "penalty": "Penalty",
+        "end_of_service": "End of service",
+        "other": "Other"
+      },
+      "amount": "Amount",
+      "deltaAmount": "Difference (positive or negative)",
+      "deltaHint": "Enter -5000 to recover an overpayment.",
+      "reason": "Reason",
+      "amountPositive": "Enter an amount above zero.",
+      "amountSigned": "Enter a non-zero difference.",
+      "reasonRequired": "Enter the reason for the adjustment.",
+      "payTitle": "Pay salaries",
+      "box": "From box",
+      "noBox": "No pound box yet.",
+      "payWho": "Who?",
+      "payAll": "{count, plural, =0 {Nobody} one {The employee owed} other {Everyone owed (#)}}",
+      "payPick": "Employees I pick",
+      "pickSomeone": "Pick at least one employee.",
+      "payConfirm": "Pay {amount}",
+      "payNote": "An employee's approved negative corrections are netted from the pay, so the cash may be less than the net.",
+      "approveTitle": "Approve the run",
+      "approveDetail": "It is recalculated at the moment of approval (attendance, advances, dollar rate), posted, and changed afterwards only by a correction.",
+      "cancelTitle": "Cancel the draft",
+      "cancelDetail": "The draft is cancelled; nothing is posted. You can create a new run for the month.",
+      "correctTitle": "Correct an approved run",
+      "correctDetail": "A correction run of the same month opens; add the differences only, then approve it.",
+      "recalcWho": "Recalculating is done by whoever prepares the run (the HR officer or the owner).",
+      "payLost": "The answer did not arrive and the pay may have gone through. Refresh the page and check what was paid before trying again.",
+      "draftNote": "The amounts are computed at approval — changing the settings or attendance after the review changes them.",
+      "noSalary": "{count, plural, =0 {} one {# employee has no salary and shows zero in the run. Set it on the card, then recalculate.} other {# employees have no salary and show zero in the run. Set it on their cards, then recalculate.}}"
+    },
+    "payslip": {
+      "send": "Send the payslip",
+      "print": "Print",
+      "addPhone": "Add the phone",
+      "failed": "The payslip link could not be prepared. Try again.",
+      "badPhone": "The phone number is not valid for WhatsApp.",
+      "open": "Open WhatsApp",
+      "message": "Hello {name}, your payslip for {month} is here: {link} (the link works for 7 days)"
+    },
+    "reports": {
+      "title": "HR reports",
+      "intro": "Pick the report and the period. Export and print from the top.",
+      "print": "Print",
+      "tabsLabel": "Report",
+      "groupLabel": "Group by",
+      "from": "From",
+      "to": "To",
+      "apply": "Show",
+      "empty": "No data in this period.",
+      "failed": "The report could not be loaded.",
+      "who": "This report is not among your rights.",
+      "truncated": "Only part of the rows is shown; narrow the period.",
+      "total": "Total",
+      "tab": {
+        "payroll": "Payroll summary",
+        "advances": "Advances",
+        "attendance": "Attendance",
+        "leave": "Leave balances"
+      },
+      "file": {
+        "payroll": "payroll-summary",
+        "advances": "advances",
+        "attendance": "attendance",
+        "leave": "leave-balances"
+      },
+      "group": {
+        "branch": "Branch",
+        "month": "Month",
+        "employee": "Employee"
+      },
+      "advStatus": {
+        "active": "Open",
+        "settled": "Settled",
+        "cancelled": "Cancelled"
+      },
+      "col": {
+        "branch": "Branch",
+        "month": "Month",
+        "employee": "Employee",
+        "employees": "Employees",
+        "basic": "Basic",
+        "absence": "Absence",
+        "late": "Lateness",
+        "overtime": "Overtime",
+        "allowances": "Allowances",
+        "deductions": "Deductions",
+        "adjustments": "Adjustments",
+        "advances": "Advances",
+        "net": "Net",
+        "paid": "Paid",
+        "outstanding": "Left",
+        "employer_contributions": "Employer contribution",
+        "number": "Number",
+        "date": "Date",
+        "status": "Status",
+        "amount": "Amount",
+        "deducted": "Deducted",
+        "remaining": "Left",
+        "days": "Days worked",
+        "present_days": "Present",
+        "absent_days": "Absent",
+        "leave_days": "Leave",
+        "late_days": "Days late",
+        "late_minutes": "Minutes late",
+        "overtime_hours": "Overtime hours",
+        "type": "Leave type",
+        "entitled": "Entitled",
+        "used": "Used",
+        "available": "Available"
+      }
+    },
+    "settings": {
+      "title": "HR settings",
+      "intro": "The values the payroll computes with, the leave types and the departments.",
+      "appliesTo": "Changes apply to new runs and to recalculating drafts. An approved run does not change.",
+      "values": "Calculation values",
+      "divisor": "Absence divisor (days in a month)",
+      "divisorHint": "A day's pay = salary ÷ this number. Default 30.",
+      "overtime": "Overtime factor",
+      "overtimeHint": "An overtime hour = hourly pay × this factor. Default 1.5.",
+      "grace": "Grace minutes for lateness",
+      "graceHint": "Nothing is deducted below them in a day.",
+      "unit": "Lateness is counted by",
+      "unitMinute": "The minute",
+      "unitHour": "The hour (any part counts as a whole hour)",
+      "save": "Save the values",
+      "saved": "Values saved.",
+      "payWho": "These values change pay: whoever also views payroll changes them (the owner or the HR officer).",
+      "invalid": {
+        "divisor": "Enter a number from 1 to 31.",
+        "overtime": "Enter a number from 0 to 10.",
+        "grace": "Enter minutes from 0 to 240.",
+        "name": "Enter the name.",
+        "days": "Enter 0 to 366 days, or leave it empty.",
+        "rate": "Enter the value as a number (a percent up to 100)."
+      },
+      "leaveTypes": "Leave types",
+      "name": "Name",
+      "annualDays": "Days a year",
+      "noBalance": "No balance",
+      "paid": "Paid?",
+      "paidYes": "Paid",
+      "paidNo": "Unpaid",
+      "state": "Status",
+      "active": "Active",
+      "stopped": "Stopped",
+      "actions": "Action",
+      "addLeave": "Add a leave type",
+      "leaveTitle": "Leave type",
+      "annualDaysHint": "This year's balances follow it. Empty = no balance kept.",
+      "paidLabel": "Paid leave",
+      "paidWho": "Whether it is paid changes pay: whoever views payroll changes it.",
+      "activeLabel": "Active",
+      "departments": "Departments",
+      "noDepartments": "No departments yet.",
+      "addDepartment": "Add a department",
+      "deptTitle": "Department",
+      "components": "Pay components",
+      "componentsNote": "The template values are zero until the legal accountant reviews them.",
+      "kind": "Kind",
+      "rate": "Value",
+      "componentTitle": "Component value",
+      "ratePercent": "Percent of the basic (%)",
+      "rateAmount": "Monthly amount",
+      "kindName": {
+        "allowance": "Allowance",
+        "deduction": "Deduction",
+        "employer_contribution": "Employer contribution"
+      }
+    },
+    "errors": {
+      "permission": {
+        "hr_view": "Reading HR is not among your rights.",
+        "hr_employees_manage": "Managing employees is not among your rights: the owner or the HR officer does it.",
+        "hr_attendance_manage": "Recording attendance is not among your rights: the branch manager or the HR officer records it.",
+        "hr_advances_manage": "Advances are not among your rights: the owner or the HR officer pays them.",
+        "hr_payroll_view": "This needs the payroll-view right (the owner, the HR officer or the accountant).",
+        "hr_payroll_prepare": "Preparing the run is not among your rights: the HR officer or the owner prepares it.",
+        "hr_payroll_post": "Approving and paying salaries is not among your rights: the owner or the accountant does it."
+      },
+      "inUse": {
+        "has_deductions": "An installment of this advance was deducted by a run, so it cannot be cancelled. Correct the run with an adjustment, or postpone the installments left."
+      },
+      "duplicateRequest": "Another user sent the same request. Refresh the page.",
+      "duplicateRun": "A run of this month already covers the same employees.",
+      "duplicate": {
+        "member_id": "This user is linked to another employee.",
+        "code": "The code is used by another employee.",
+        "name_ar": "One with this name exists.",
+        "employee_id": "The employee is repeated."
+      },
+      "notDraft": "The run is no longer a draft: refresh the page.",
+      "branchScope": "This employee is in a branch outside your rights.",
+      "rowsRefused": "{count, plural, =0 {No refused rows} one {# row refused: see the reason on its line.} other {# rows refused: see the reason on each line.}}",
+      "day": {
+        "payroll_approved": "This month's run is approved: correct it with a correction run, not by changing attendance.",
+        "future": "An absence or lateness cannot be recorded for a day still to come.",
+        "before_hire": "The day is before the employee's hire date.",
+        "after_end": "The day is after the employee's service ended.",
+        "duplicate_row": "The employee and day are repeated in the file.",
+        "invalid": "Write the day as 2026-12-31."
+      },
+      "leave": {
+        "insufficient_balance": "Not enough leave balance (available {available})."
+      },
+      "leave_type_id": {
+        "inactive": "The leave type is stopped: activate it in the settings or pick another.",
+        "not_found": "The leave type was not found.",
+        "required": "Pick the leave type."
+      },
+      "leave_type_code": {
+        "not_found": "Leave type «{value}» was not found."
+      },
+      "employee_code": {
+        "not_found": "No employee with code «{value}»."
+      },
+      "employee_id": {
+        "not_found": "The employee was not found.",
+        "ended": "The employee's service ended.",
+        "already_paid": "This employee was paid already."
+      },
+      "status": {
+        "invalid": "Status: absent, leave or present."
+      },
+      "late_minutes": {
+        "invalid": "Minutes late: a number from 0 to 1440."
+      },
+      "overtime_hours": {
+        "invalid": "Overtime hours: a number from 0 to 24."
+      },
+      "rows": {
+        "too_many_rows": "The file has more than {max} rows: split it."
+      },
+      "net": {
+        "negative": "A negative net cannot be approved."
+      },
+      "run_id": {
+        "not_approved": "The run is not approved yet.",
+        "not_regular": "A correction applies to a monthly run, not to a correction.",
+        "changed": "The month changed after the draft: recalculate."
+      },
+      "cash_account_id": {
+        "currency_mismatch": "Pick a pound box.",
+        "inactive": "The box is stopped."
+      },
+      "installment_amount": {
+        "too_small": "The installment is too small: more than 60 installments."
+      },
+      "installment_id": {
+        "not_scheduled": "This installment was deducted or postponed already.",
+        "not_active": "The advance is no longer open."
+      },
+      "advance_id": {
+        "has_voucher": "This advance was paid by a voucher: cancel the voucher."
+      },
+      "annual_days": {
+        "below_used": "An employee used {used, plural, =0 {0 days} one {# day} other {# days}} this year: the balance cannot be lower."
+      },
+      "effective_from": {
+        "before_hire": "The date is before the hire date.",
+        "after_end": "The date is after the service ended.",
+        "not_latest": "A later start exists for this component."
+      },
+      "hired_on": {
+        "required": "Enter the hire date.",
+        "invalid": "Write the date as 2026-12-31 or 31/12/2026."
+      },
+      "full_name": {
+        "required": "Enter the name.",
+        "duplicate": "An employee with the same name and phone exists.",
+        "duplicate_row": "The name and phone are repeated in the file."
+      },
+      "basic_salary": {
+        "not_allowed": "A salary column needs the payroll-view right."
+      }
+    }
+  },
+  "twoStep": {
+    "title": "Two-step verification",
+    "challengeLead": "Open the authenticator app on your phone and type the six-digit code.",
+    "enrollLead": "Link an authenticator app to your account (Google Authenticator, Microsoft Authenticator or another). After that, every sign-in asks for a code from the app with your password.",
+    "adminRequired": "Your account is on the Mizan platform team: two-step verification is required before the admin page opens.",
+    "start": "Start setup",
+    "starting": "Preparing the code…",
+    "scan": "Scan this square code with the authenticator app.",
+    "secretLabel": "Or type this key into the app by hand",
+    "qrAlt": "QR code to link the authenticator app to your Mizan account",
+    "code": "Six-digit code",
+    "verify": "Verify",
+    "verifying": "Verifying…",
+    "codeInvalid": "The code is wrong or has expired — type the code the app shows now",
+    "serverDisabled": "Two-step verification is not switched on on the server yet — tell the Mizan team",
+    "signOut": "Sign out",
+    "lostDevice": "Lost the phone or deleted the app? This step cannot be skipped here: contact the Mizan team, who will reset it after checking who you are.",
+    "statusLabel": "Status",
+    "on": "On",
+    "off": "Off",
+    "enable": "Turn on two-step verification",
+    "disable": "Turn off two-step verification",
+    "disableLead": "To turn it off, type a current code from the app.",
+    "enabled": "Two-step verification is on. Every sign-in will ask for the code.",
+    "disabled": "Two-step verification is off.",
+    "cancel": "Cancel",
+    "tillNote": "Point of sale: the code is asked only at an online sign-in. A registered device keeps selling offline and opens with the POS PIN as before.",
+    "loadFailed": "Could not read the verification status — check the connection and refresh the page"
   }
 }

@@ -7,15 +7,21 @@ vi.mock("next/navigation", () => ({ redirect: next.redirect }));
 const repo = vi.hoisted(() => ({
   currentUserId: vi.fn<() => Promise<string | null>>(),
   myCompanies: vi.fn<() => Promise<{ id: string; name: string; status: string }[]>>(),
+  // T005 Task 14: not a platform admin (the RPC's answer to anyone else)
+  platformAdminProbe: vi.fn(async () => ({ ok: false as const, code: "INSUFFICIENT_PERMISSION" as const })),
   onboardingCreateCompany: vi.fn(),
   memberSetPin: vi.fn(),
   memberClearPosPin: vi.fn(),
   terminalApprove: vi.fn(),
   adminSubscriptionExtend: vi.fn(),
+  adminMemberClearPins: vi.fn(),
+  adminMemberFind: vi.fn(),
 }));
 vi.mock("../repository", () => ({ platformRepo: repo }));
 
 import {
+  adminClearPinsAction,
+  adminFindMemberAction,
   adminExtendAction,
   approveTerminalAction,
   clearPosPinAction,
@@ -93,6 +99,28 @@ describe("platform actions", () => {
     repo.adminSubscriptionExtend.mockResolvedValue({ ok: true, data: {}, warnings: [] });
     await adminExtendAction({ companyId: ID, months: 3, paymentNote: "cash" });
     expect(repo.adminSubscriptionExtend).toHaveBeenCalledWith(ID, 3, "cash");
+  });
+
+  it("the support PIN reset (T005 task 2) needs a member id and a reason of at most 400 characters, and passes them through", async () => {
+    repo.currentUserId.mockResolvedValue("user-1");
+    expect(await adminClearPinsAction({ companyId: ID, memberId: "x", reason: "نسي" })).toMatchObject({ ok: false, code: "VALIDATION_FAILED" });
+    expect(await adminClearPinsAction({ companyId: ID, memberId: ID, reason: "x".repeat(401) })).toMatchObject({ ok: false, code: "VALIDATION_FAILED" });
+    expect(repo.adminMemberClearPins).not.toHaveBeenCalled();
+    repo.adminMemberClearPins.mockResolvedValue({ ok: true, data: { ok: true }, warnings: [] });
+    await adminClearPinsAction({ companyId: ID, memberId: ID, reason: "المالك نسي رموزه" });
+    expect(repo.adminMemberClearPins).toHaveBeenCalledWith(ID, ID, "المالك نسي رموزه");
+  });
+
+  it("fix round 1 (I4): the member lookup needs a query, passes it through and answers the matches (an empty list when none)", async () => {
+    repo.currentUserId.mockResolvedValue("user-1");
+    expect(await adminFindMemberAction({ companyId: ID, query: "  " })).toMatchObject({ ok: false, code: "VALIDATION_FAILED" });
+    expect(repo.adminMemberFind).not.toHaveBeenCalled();
+    const m = { member_id: ID, role: "owner", status: "active", full_name: "أحمد", email: "a@x.sd", has_pin: true, has_pos_pin: false };
+    repo.adminMemberFind.mockResolvedValue({ ok: true, data: { members: [m] }, warnings: [] });
+    expect(await adminFindMemberAction({ companyId: ID, query: " a@x.sd " })).toEqual({ ok: true, data: [m], warnings: [] });
+    expect(repo.adminMemberFind).toHaveBeenCalledWith(ID, "a@x.sd");
+    repo.adminMemberFind.mockResolvedValue({ ok: false, code: "INSUFFICIENT_PERMISSION" });
+    expect(await adminFindMemberAction({ companyId: ID, query: "a@x.sd" })).toEqual({ ok: false, code: "INSUFFICIENT_PERMISSION" });
   });
 
   // Not via "/": its prerendered shell is empty, so the "password changed" message would be swapped for a blank page

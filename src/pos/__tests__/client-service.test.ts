@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it, vi } from "vitest";
 import { createPosClient, fractionError, PosError } from "../client-service";
-import { getMeta, pendingOutbox, setBlocked } from "../local-repository";
+import { getMeta, pendingOutbox, setBlocked, setMeta } from "../local-repository";
 import type { PosDb } from "../local-repository";
 import type { PosBootstrap, PosInvoice } from "../types";
 import { bootstrap, freshDb, IDS, ITEMS } from "./fixtures";
@@ -319,6 +319,24 @@ describe("posClient.checkout", () => {
     await pos.addByBarcode(barcode(ITEMS.a));
     await expect(pos.checkout(CASH("5000"))).rejects.toBeInstanceOf(PosError);
     await expect(pos.checkout(CASH("5000"))).rejects.toMatchObject({ code: "SUBSCRIPTION_ENDED" });
+  });
+
+  it("fix round 1 (I2): a device clock set back behind the last server time it heard stops selling (CLOCK_BEHIND), within 30 minutes it sells", async () => {
+    const { db, pos } = await client();
+    await pos.addByBarcode(barcode(ITEMS.a));
+    // the last upload answer came at 09:29 (server clock): the device says 09:00, 29 minutes behind: tolerated
+    await setMeta(db, "lastServerAt", "2026-12-06T09:29:00Z");
+    await expect(pos.checkout(CASH("5000"))).resolves.toBeTruthy();
+    // a later answer at 09:31: the device clock is 31 minutes behind it: refused, nothing queued
+    await setMeta(db, "lastServerAt", "2026-12-06T09:31:00Z");
+    const before = (await invoicesOf(db)).length;
+    await pos.addByBarcode(barcode(ITEMS.a));
+    await expect(pos.checkout(CASH("5000"))).rejects.toMatchObject({ code: "CLOCK_BEHIND" });
+    expect((await invoicesOf(db)).length).toBe(before);
+    // the bootstrap / delta time counts too (it lags the server clock by one minute): a delta of three days ahead stops selling
+    await setMeta(db, "lastServerAt", "2026-12-06T08:00:00Z");
+    await setMeta(db, "lastDeltaAt", "2026-12-09T09:00:00Z");
+    await expect(pos.checkout(CASH("5000"))).rejects.toMatchObject({ code: "CLOCK_BEHIND" });
   });
 
   it("E3-I10: a blocked device sells nothing and opens no shift", async () => {

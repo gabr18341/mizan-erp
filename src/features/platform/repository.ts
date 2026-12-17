@@ -61,6 +61,14 @@ export const platformRepo = {
     return error || !data?.claims.sub ? null : data.claims.sub;
   },
 
+  /** The session's assurance level from the server-validated claims (T005 Task 13b): aal2 after the second step, null when signed out. */
+  async sessionLevel(): Promise<"aal1" | "aal2" | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.auth.getClaims();
+    if (error || !data?.claims.sub) return null;
+    return data.claims.aal === "aal2" ? "aal2" : "aal1";
+  },
+
   /**
    * True only for a fresh session made by verifying a recovery link: the otp/recovery `amr` (server-validated getClaims)
    * plus the `mz_recovery` cookie value (passed by the page) bound to this session's `session_id`. See auth-recovery.ts.
@@ -76,6 +84,14 @@ export const platformRepo = {
       nowSeconds: Math.floor(Date.now() / 1000),
     });
   },
+
+  /**
+   * T005 Task 14: is the CALLER a platform admin? Asks admin_subscription_requests for one row: the RPC answers about auth.uid() only
+   * (INSUFFICIENT_PERMISSION for anyone else, MFA_REQUIRED for an admin below aal2, rows at aal2). No argument names another user, so it
+   * cannot tell anything about anyone but the caller. Only the outcome is used (src/lib/actions/landing.ts).
+   */
+  platformAdminProbe: () =>
+    call((db) => db.rpc("admin_subscription_requests", { p_filters: { limit: 1 } })),
 
   onboardingCreateCompany: (payload: Json) =>
     call((db) => db.rpc("onboarding_create_company", { p_payload: payload })),
@@ -266,6 +282,16 @@ export const platformRepo = {
       db.rpc("admin_company_suspend", { p_company_id: companyId, p_reason: reason }),
     ),
 
+  /** Platform admins only (fix round 1, I4): one exact e-mail or phone -> the matching members of the company; an audited read. */
+  adminMemberFind: (companyId: string, query: string) =>
+    call((db) => db.rpc("admin_member_find", { p_company_id: companyId, p_query: query })),
+
+  /** Platform admins only (T005 task 2): clears a member's approval PIN and POS PIN; audited as support_pin_clear with the reason. */
+  adminMemberClearPins: (companyId: string, memberId: string, reason: string) =>
+    call((db) =>
+      db.rpc("admin_member_clear_pins", { p_company_id: companyId, p_member_id: memberId, p_reason: reason }),
+    ),
+
   approvalRequest: (
     companyId: string,
     approverMemberId: string,
@@ -342,7 +368,7 @@ export const platformRepo = {
     if (!userId) return null;
     const db = await createServerClient();
     const [company, member, companies, branches] = await Promise.all([
-      db.from("companies").select("id,name,status,trial_ends_at").eq("id", companyId).maybeSingle(),
+      db.from("companies").select("id,name,status,trial_ends_at,subscription_ends_at").eq("id", companyId).maybeSingle(),
       db.from("company_members").select("role,all_branches").eq("company_id", companyId)
         .eq("user_id", userId).eq("status", "active").maybeSingle(),
       platformRepo.myCompanies(),
@@ -367,6 +393,7 @@ export const platformRepo = {
         name: company.data.name,
         status: company.data.status as CompanyStatus,
         trialEndsAt: company.data.trial_ends_at,
+        subscriptionEndsAt: company.data.subscription_ends_at,
       },
       companies,
       role: member.data.role,
@@ -411,6 +438,19 @@ export const platformRepo = {
         customersView: has.has("sales.customers.view"),
         customersManage: has.has("sales.customers.manage"),
         salesCancel: has.has("sales.invoice.cancel"),
+        suppliersManage: has.has("purchases.suppliers.manage"),
+        purchaseInvoice: has.has("purchases.invoice.post"),
+        purchaseOrder: has.has("purchases.order.create"),
+        purchasePayment: has.has("purchases.payment.post"),
+        purchaseReturn: has.has("purchases.return.post"),
+        purchaseRate: has.has("purchases.rate.override"),
+        hrView: has.has("hr.view"),
+        hrEmployees: has.has("hr.employees.manage"),
+        hrAttendance: has.has("hr.attendance.manage"),
+        hrAdvances: has.has("hr.advances.manage"),
+        hrPayrollView: has.has("hr.payroll.view"),
+        hrPayrollPrepare: has.has("hr.payroll.prepare"),
+        hrPayrollPost: has.has("hr.payroll.post"),
       },
       ...(perms.error ? { permissionsUnavailable: true as const } : {}),
     };

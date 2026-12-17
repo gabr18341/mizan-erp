@@ -22,6 +22,8 @@
 - الإطلاق: لا `supabase db push` ولا نشر Vercel ولا تغيير إعدادات Auth/Firewall في الإنتاج إلا بموافقة المالك على كل خطوة.
 - **ثابت الكسور (R54، من T003):** فاتورة الشراء/الاستلام ومرتجع الشراء يستدعيان `private.qty_fraction_check(company, item, unit, qty, factor)` لكل سطر (الكمية المُدخلة وكميتها بالوحدة الأساسية)، فلا يصير رصيد صنف كسرياً في وحدة أساسية لا تقبل الكسور؛ وفاتورة الشراء المسودة مستند مفتوح يمنع تغيير الوحدة الأساسية أو `track_batches` أو `is_weighed` في `item_upsert` (أضفها إلى `open_documents`). قيود تكلفة الاستلام على حسابات حساسة للتكلفة (`inventory`، `goods_in_transit`).
 - قائمة الإطلاق (T003 Task 8 m-13): حجم `audit.log` (صف تدقيق لكل صف كتالوج مكتوب، ≈ 24 ألفاً لاستيراد بالحدّين الأقصيين) وسياسة الاحتفاظ والأرشفة.
+- قائمة الإطلاق (T005 Task 13، حكم المراقب): **قبل** تطبيق أي migration على الإنتاج تمسّ الفهارس أو دوال التقارير (منها `20270120000014_perf_t005_indexes`): شغّل سير العمل `perf` يدوياً (GitHub Actions ← `perf` ← Run workflow، على الفرع المراد دمجه؛ لا يعمل تلقائياً على أي push أو PR) واقرأ نتيجته: كل الفحوص `ok`، ولا `FAIL` بزمن أو بقراءة جدول كبير كاملاً أو بقراءة صفوف شركة أخرى. الإخفاق يوقف التطبيق.
+- قائمة الإطلاق (T005 Task 13، حكم المراقب): مستشارا Supabase (الأمان والأداء) **لم يُشغَّلا محلياً** (رفض نظام الصلاحيات تنزيل SQL الفحص من طرف ثالث). يشغّلهما المراقب على الإنتاج **مباشرة بعد** تطبيق الإصدار كفحص لاحق؛ أي خطأ (ERROR) يُعالج قبل الدمج.
 
 ## Review Focus
 
@@ -139,6 +141,8 @@ e2e/purchases.spec.ts, e2e/hr.spec.ts
 - [ ] **Step 4:** Commit `perf: large dataset checks and indexes`.
 
 ### Task 8: تجهيز الإنتاج (كل خطوة بموافقة المالك)
+
+> **حلّ محلّه (T005 Task 14):** `docs/ops/production-deploy.md` (قائمة الإصدار) و`docs/ops/apply-t005-migrations.md` (التطبيق المرحلي، لا `supabase db push`) و`docs/ops/rollback.md` و`docs/ops/backup-restore.md`. المتابعات المؤجّلة في `docs/tasks/T005-followups.md`.
 
 **Files:** `docs/runbooks/production-deploy.md`، `docs/runbooks/rollback.md`، `vercel.ts`
 

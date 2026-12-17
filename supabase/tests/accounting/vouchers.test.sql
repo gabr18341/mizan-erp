@@ -755,7 +755,7 @@ create or replace function tests.test_vouchers_12_fx_settlement_customer()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.vc_new('vc12@x.test', 2700); v_c uuid := (r ->> 'company')::uuid; v_main uuid := (r ->> 'branch')::uuid; v_sdg uuid := (r ->> 'box')::uuid;
-  v_usd jsonb; v_cust uuid := gen_random_uuid(); v_doc uuid; v_id uuid; v_doc2 uuid; v_doc3 uuid; al public.voucher_allocations;
+  v_usd jsonb; v_cust uuid := tests.party(v_c, 'customer', null, 'USD'); v_doc uuid; v_id uuid; v_doc2 uuid; v_doc3 uuid; al public.voucher_allocations;
 begin
   perform tests.vc_fake_docs();
   v_usd := public.cash_account_upsert(v_c, jsonb_build_object('kind', 'cash', 'branch_id', v_main, 'currency', 'USD', 'name', 'دولار'));
@@ -841,7 +841,7 @@ create or replace function tests.test_vouchers_13_fx_settlement_supplier()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.vc_new('vc13@x.test', 2700); v_c uuid := (r ->> 'company')::uuid; v_main uuid := (r ->> 'branch')::uuid; v_sdg uuid := (r ->> 'box')::uuid;
-  v_usd jsonb; v_sup uuid := gen_random_uuid(); v_doc uuid; v_id uuid;
+  v_usd jsonb; v_sup uuid := tests.party(v_c, 'supplier', null, 'USD'); v_doc uuid; v_id uuid;   -- T005-3: a real supplier
 begin
   perform tests.vc_fake_docs();
   v_usd := public.cash_account_upsert(v_c, jsonb_build_object('kind', 'cash', 'branch_id', v_main, 'currency', 'USD', 'name', 'دولار'));
@@ -895,8 +895,8 @@ begin
             'amount', 5000, 'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_purchase_doc', 'document_id', v_doc, 'amount', 5000))));
   return next is(tests.vc_lines(v_id), '2111:D:5000 1111:C:5000', 'SDG settlement: no difference');
   return next is((select fx_diff_base from public.voucher_allocations where voucher_id = v_id), 0::numeric, 'fx_diff_base 0');
-  -- employee party goes to the advances account
-  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'payment', 'cash_account_id', v_sdg, 'party_type', 'employee', 'party_id', gen_random_uuid(), 'amount', 300));
+  -- employee party goes to the advances account (T005 Task 7: the employee must exist)
+  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'payment', 'cash_account_id', v_sdg, 'party_type', 'employee', 'party_id', tests.party(v_c, 'employee'), 'amount', 300));
   return next is(tests.vc_lines(v_id), '1151:D:300 1111:C:300', 'a payment to an employee debits employee_advances');
 end $$;
 
@@ -906,7 +906,7 @@ returns setof text language plpgsql as $$
 declare
   r jsonb := tests.vc_new('vc14@x.test', 2700); v_c uuid := (r ->> 'company')::uuid; v_main uuid := (r ->> 'branch')::uuid; v_sdg uuid := (r ->> 'box')::uuid;
   v_o jsonb := tests.vc_new('vc14o@x.test', 2700);
-  v_usd jsonb; v_cust uuid := gen_random_uuid(); v_doc uuid; v_id uuid; v_id2 uuid; v_sum numeric; v_alloc jsonb; v_err jsonb;
+  v_usd jsonb; v_cust uuid := tests.party(v_c, 'customer', null, 'USD'); v_doc uuid; v_id uuid; v_id2 uuid; v_sum numeric; v_alloc jsonb; v_err jsonb;
 begin
   perform tests.set_claims((r ->> 'user')::uuid);
   perform tests.vc_fake_docs();
@@ -935,7 +935,7 @@ begin
       'P0001', 'VALIDATION_FAILED', 'save_draft refuses allocations ' || left(v_alloc::text, 60));
   end loop;
   -- refused at posting
-  v_id := tests.vc_save(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_sdg, 'party_type', 'customer', 'party_id', gen_random_uuid(), 'amount', 270000,
+  v_id := tests.vc_save(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_sdg, 'party_type', 'customer', 'party_id', tests.party(v_c, 'customer', null, 'USD'), 'amount', 270000,
             'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc, 'amount', 10))));
   return next ok(tests.acc_err(format($q$select public.voucher_post(%L, %L)$q$, v_c, v_id)) @> '[{"field":"allocations","code":"party_mismatch","line":1}]',
     'a document of another customer => party_mismatch');
@@ -1170,7 +1170,7 @@ declare
 begin
   perform tests.vc_fake_docs();
   foreach v_t in array array['payment', 'receipt'] loop
-    v_party := gen_random_uuid();
+    v_party := tests.party(v_c, case when v_t = 'payment' then 'supplier' else 'customer' end, null, 'USD');   -- T005-3: a real party
     v_pk := case when v_t = 'payment' then 'ap' else 'ar' end;
     v_fx := case when v_t = 'payment' then 'fx_loss' else 'fx_gain' end;
     v_doc := tests.vc_inv(v_c, v_party, case when v_t = 'payment' then 'purchase' else 'sales' end, 'USD', 2500, 100);

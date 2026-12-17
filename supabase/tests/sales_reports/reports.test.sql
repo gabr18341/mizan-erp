@@ -231,14 +231,14 @@ begin
   -- a plain AP entry in branch B (no cost-sensitive line, not restricted): Dr sales / Cr ap 1,000
   perform private.post_journal(c, tests.tr_k(r, 'b'), tests.srep_today(c), 'test_sales', gen_random_uuid(), 'ap plain',
     jsonb_build_array(jsonb_build_object('account_key', 'sales', 'debit', 1000),
-                      jsonb_build_object('account_key', 'ap', 'credit', 1000, 'party_type', 'supplier', 'party_id', gen_random_uuid())));
+                      jsonb_build_object('account_key', 'ap', 'credit', 1000, 'party_type', 'supplier', 'party_id', tests.party(c, 'supplier'))));
   o := tests.srep_call(r, 'bm_u', 'report_owner_dashboard');
   return next is((o ->> 'payables')::numeric, 1000::numeric, 'a profit viewer without cost.view sees payables while no AP line carries cost');
   -- an opening-style stock purchase in B: Dr inventory / Cr ap 5,000 (a RESTRICTED entry: it carries stock cost)
   perform tests.as_postgres();
   perform private.post_journal(c, tests.tr_k(r, 'b'), tests.srep_today(c), 'test_sales', gen_random_uuid(), 'stock on credit',
     jsonb_build_array(jsonb_build_object('account_key', 'inventory', 'debit', 5000),
-                      jsonb_build_object('account_key', 'ap', 'credit', 5000, 'party_type', 'supplier', 'party_id', gen_random_uuid())));
+                      jsonb_build_object('account_key', 'ap', 'credit', 5000, 'party_type', 'supplier', 'party_id', tests.party(c, 'supplier'))));
   o := tests.srep_call(r, 'bm_u', 'report_owner_dashboard');
   return next ok(not (o ? 'payables'), 'with a restricted AP line in his branches the payables block is ABSENT (it would show the stock value)');
   return next ok(o ? 'net_profit_month', '... the rest of his profit blocks stay');

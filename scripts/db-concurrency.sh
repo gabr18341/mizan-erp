@@ -78,6 +78,44 @@
 #      second session gets a raw unique violation turned into a false 'rejected' issue); (c) the same with an invoice; (b) two terminals uploading
 #      [P1, P2] and [P2, P1] with every invoice insert paused by a fixture trigger (a real interleaving that deadlocks without the batch's up-front item lock):
 #      both batches post, nothing deadlocks.
+#  25. (T005 Task 4) purchase invoices: (a) two posts of one draft with two request ids: one posts, the other DOCUMENT_NOT_DRAFT; (b) one request id
+#      from two sessions of the same user: one posts, the other waits on the request id and replays it (replayed:true); (c) two drafts of one supplier
+#      with the same supplier invoice number posted at once: the supplier row lock serializes them, one posts, the other supplier_invoice_no/duplicate.
+#      Every case: one entry per posted invoice, the stock received once, balance = sum(moves), the gap stock value - ledger(inventory) unchanged.
+#  26. (T005 Task 5) purchase returns: (a) two returns of 3 of the same 5-unit invoice line at once, two request ids: the invoice row lock
+#      serializes them, one posts, the other qty/exceeds_invoiced; (b) one request id from two sessions of the same user: one posts, the other waits
+#      on the request id and replays it (replayed:true); (c) (review) a supplier credit note (price_credit) on an invoice and a sale of the same
+#      item at once, both orders: the item lock queues them, both commit, and the second sees the first (a sale after the credit costs the
+#      credited average; a credit after the sale holds the part of the smaller quantity). Every case: one entry per return, the stock left
+#      once, balance = sum(moves), the gap stock value - ledger(inventory) unchanged.
+#  27. (T005 Task 6, fix round 1 I1) supplier payments: (a) two automatic payments of one supplier at once: the supplier row lock queues them,
+#      the invoice is allocated exactly once and the second payment goes on account (never over-allocated); (b) a payment naming an invoice vs
+#      the cancel of that invoice, both orders: the payment first makes the cancel IN_USE has_settlements, the cancel first makes the payment
+#      not_open; (c) the interleaving that deadlocked before the fix: a session holds the supplier row (as a payment does before allocating)
+#      while the cancel arrives; the cancel now waits on the supplier BEFORE locking the invoice, so the payment allocates and the cancel is
+#      refused has_settlements (with the old invoice -> supplier order: 40P01). Every case: one entry per posted voucher, the supplier's ledger =
+#      posted invoices - posted payments, balance = sum(moves), the ledger gap unchanged.
+#  28. (T005 Task 7) HR: (a) the last day of a 1-day leave balance recorded from two sessions on two days: the balance row lock serialises
+#      them, one is recorded and the other refused leave/insufficient_balance (used exactly once); (b) one advance request id from two sessions:
+#      one advance and one voucher, the second session replays; (c) two advances of one employee at once: both paid (the employee row queues
+#      them); (d) (fix round 1, m1) two component sets of one employee at once: the later start wins, the earlier is refused not_latest.
+#      Every case: one entry per posted voucher, the employee's 1151 balance = his active advances, every 1151 line names an employee.
+#  29. (T005 Task 8) payroll runs from two sessions (lock order: employees -> run -> advances -> installments): (a) an approve holding the
+#      employees while attendance for that month arrives: the attendance waits, then is refused day/payroll_approved; (b) attendance and a
+#      postponement holding the employee while the approve arrives: the approve waits, then computes the absence and deducts nothing of the
+#      postponed installment; (c) two pays of one run at once: one voucher, the other already_paid; (d) two approves of one draft at once: one
+#      entry, the other DOCUMENT_NOT_DRAFT; (fix round 1, I1) a fixture trigger pauses a session right after its journal entry is inserted
+#      (it holds the branch's journal sequence row): (e) an approve vs the cancel of an advance voucher, (f) a pay vs the cancel of an earlier
+#      pay voucher of the same run, each in both orders - both commit (on 7614e90 the cancel-first order deadlocked: the cancel took the
+#      sequence row before the advance / run that its trigger locks); (g) (fix round 2, N1) the approve of a correction vs a pay of the
+#      corrected run (an overpayment of the employee being paid), both orders - both commit (on fd8f45b the approve-first order
+#      deadlocked); the pay absorbs an approved delta, a delta left after the full pay becomes an advance. Every case: one entry per approved run, 2121 = approved net - paid,
+#      1151 per employee = the scheduled installments of his active advances, no deadlock.
+#  30. (T005 Task 10b, fix round 1 m10) subscription requests from two sessions: (a) two submits of one company at once (different request
+#      ids): the company row queues them, one request is pending, the other DUPLICATE pending_exists; (b) two approves of one request at once:
+#      one approval, one subscription_events row, one receipt number; the other VALIDATION_FAILED status/not_pending; (c) (T005 Task 10c)
+#      two approves of one renewal that uses a company credit: one applied movement, the balance 0 (never below); (d) (10c fix round 1)
+#      an approve spending a credit vs the owner's next submit: the submit waits and prices with the balance after it; no deadlock.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -1933,3 +1971,441 @@ bad=$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id
 [ "$bad" = "0" ] || fail "24b: balance != sum(moves)"
 "${P[@]}" -c "drop trigger if exists zz_pause_si on public.sales_invoices; drop trigger if exists zz_pause_mv on public.pos_cash_movements" >/dev/null
 echo "ok - 24b: two terminals upload [P1, P2] and [P2, P1] with every invoice paused: the batch's up-front ascending item lock queues them, both post, no deadlock"
+
+# ---------------------------------------------------------------- 25. (T005 Task 4) purchase invoices from two sessions
+"${P[@]}" <<'SQL' || fail "25 fixture"
+do $$
+declare v_c uuid; v_u uuid; v_o uuid; v_i uuid;
+begin
+  select company, u, owner into v_c, v_u, v_o from public.zz_tr;
+  v_i := gen_random_uuid();
+  insert into public.items (id, company_id, code, name_ar, base_unit_id) values (v_i, v_c, 'PI1', 'PI1', v_u);
+  insert into public.item_units (company_id, item_id, unit_id, factor) values (v_c, v_i, v_u, 1);
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o::text, 'role', 'authenticated')::text, true);
+  perform public.supplier_upsert(v_c, '{"code":"ZPS1","name":"مورد التزامن","currency":"SDG"}'::jsonb);
+  perform set_config('request.jwt.claims', '', true);
+end $$;
+SQL
+PI_ITEM=$("${P[@]}" -c "select id from public.items where company_id = '$TC' and code = 'PI1'")
+PI_SUP=$("${P[@]}" -c "select id from public.suppliers where company_id = '$TC' and code = 'ZPS1'")
+pi_draft() { # qty [supplier invoice no] -> a draft saved by the owner
+  "${P[@]}" -c "begin; $TCLAIMS select (public.purchase_invoice_save_draft('$TC', jsonb_build_object('warehouse_id','$TW','supplier_id','$PI_SUP'${2:+,'supplier_invoice_no','$2'},'lines',jsonb_build_array(jsonb_build_object('item_id','$PI_ITEM','qty',$1,'unit_cost',7.25)))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$'
+}
+pi_post_e() { echo "public.purchase_invoice_post('$TC', '$1', '$2')"; }   # invoice request
+pi_entries() { "${P[@]}" -c "select count(*) from public.journal_entries where company_id = '$TC' and source_type = 'purchase_invoice' and source_id = '$1'"; }
+pi_status() { "${P[@]}" -c "select status from public.purchase_invoices where company_id = '$TC' and id = '$1'"; }
+pi_bal() { "${P[@]}" -c "select coalesce(sum(qty), 0) from public.stock_balances where company_id = '$TC' and item_id = '$PI_ITEM'"; }
+TGAP5=$(tr_gap)
+pi_ties() {
+  [ "$(tr_gap)" = "$TGAP5" ] || fail "$1: the gap between stock value and ledger(inventory) moved: $TGAP5 -> $(tr_gap)"
+  bad=$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id, sum(qty) from public.stock_moves where company_id = '$TC' group by 1, 2, 3
+                       except select item_id, warehouse_id, batch_id, qty from public.stock_balances where company_id = '$TC') x")
+  [ "$bad" = "0" ] || fail "$1: balance != sum(moves)"
+  bad=$("${P[@]}" -c "select count(*) from public.purchase_invoices i where i.company_id = '$TC' and i.status = 'posted'
+                       and (select count(*) from public.journal_entries e where e.company_id = i.company_id and e.source_type = 'purchase_invoice' and e.source_id = i.id) <> 1")
+  [ "$bad" = "0" ] || fail "$1: a posted purchase invoice without exactly one entry"
+}
+uuid() { cat /proc/sys/kernel/random/uuid; }
+# 25a. two posts of one draft, two request ids: one DOCUMENT_NOT_DRAFT
+V=$(pi_draft 4) || fail "25a draft"
+aj_two "$TO" "$(pi_post_e $V $(uuid))" "$TO" "$(pi_post_e $V $(uuid))"
+tr_one_wins DOCUMENT_NOT_DRAFT "25a"
+[ "$(pi_status $V)" = "posted" ] && [ "$(pi_entries $V)" = "1" ] && [ "$(pi_bal)" = "4.000000" ] \
+  || fail "25a: posted once, one entry, 4 received (status $(pi_status $V), entries $(pi_entries $V), balance $(pi_bal))"
+pi_ties "25a"
+# 25b. one request id from two sessions (a retry after a lost answer): the second waits for the request id, then replays
+V=$(pi_draft 3) || fail "25b draft"; RQ=$(uuid)
+aj_two "$TO" "$(pi_post_e $V $RQ)" "$TO" "$(pi_post_e $V $RQ)"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "25b: both sessions must succeed: $(cat "$T"/t*.err)"
+grep -q '"replayed": true' "$T/t2.out" && ! grep -q '"replayed"' "$T/t1.out" || fail "25b: the second session replays: $(cat "$T"/t*.out)"
+[ "$(pi_entries $V)" = "1" ] && [ "$(pi_bal)" = "7.000000" ] || fail "25b: one entry, received once (entries $(pi_entries $V), balance $(pi_bal))"
+pi_ties "25b"
+# 25c. two drafts with the same supplier invoice number posted at once: the supplier row lock serializes the check
+V1=$(pi_draft 1 ZP-9) || fail "25c draft 1"; V2=$(pi_draft 2 zp-9) || fail "25c draft 2"
+aj_two "$TO" "$(pi_post_e $V1 $(uuid))" "$TO" "$(pi_post_e $V2 $(uuid))"
+tr_one_wins duplicate "25c"
+[ "$(( $(pi_status $V1 | grep -c '^posted$') + $(pi_status $V2 | grep -c '^posted$') ))" = "1" ] && [ "$(pi_bal)" = "8.000000" ] \
+  || fail "25c: one of the two posted (balance $(pi_bal))"
+pi_ties "25c"
+echo "ok - 25: purchase invoices from two sessions: two posts of one draft (one DOCUMENT_NOT_DRAFT), one request id twice (one post, one replay), one supplier invoice number on two drafts at once (one supplier_invoice_no/duplicate); one entry per posted invoice, stock received once, the ledger gap unchanged"
+
+# ---------------------------------------------------------------- 26. (T005 Task 5) purchase returns from two sessions
+pr_post_e() { echo "public.purchase_return_post('$TC', jsonb_build_object('invoice_id','$1','lines',jsonb_build_array(jsonb_build_object('original_line_id','$2','qty',$3))), '$4')"; }
+pr_count() { "${P[@]}" -c "select count(*) from public.purchase_returns where company_id = '$TC' and original_invoice_id = '$1'"; }
+pr_ties() {
+  pi_ties "$1"
+  bad=$("${P[@]}" -c "select count(*) from public.purchase_returns x where x.company_id = '$TC'
+                       and (select count(*) from public.journal_entries e where e.company_id = x.company_id and e.source_type = 'purchase_return' and e.source_id = x.id) <> 1")
+  [ "$bad" = "0" ] || fail "$1: a purchase return without exactly one entry"
+}
+V=$(pi_draft 5) || fail "26 draft"
+"${P[@]}" -c "begin; $TCLAIMS select public.purchase_invoice_post('$TC', '$V', '$(uuid)'); commit;" >/dev/null || fail "26 post"
+VL=$("${P[@]}" -c "select id from public.purchase_invoice_lines where company_id = '$TC' and invoice_id = '$V'")
+B26=$(pi_bal)
+# 26a. two returns of 3 of the same 5 at once: one exceeds_invoiced
+aj_two "$TO" "$(pr_post_e $V $VL 3 $(uuid))" "$TO" "$(pr_post_e $V $VL 3 $(uuid))"
+tr_one_wins exceeds_invoiced "26a"
+[ "$(pr_count $V)" = "1" ] && [ "$(pi_bal)" = "$(echo "$B26" | awk '{printf "%.6f", $1 - 3}')" ] \
+  || fail "26a: one return of 3 (returns $(pr_count $V), balance $(pi_bal) from $B26)"
+pr_ties "26a"
+# 26b. one request id from two sessions: the second waits for the request id, then replays
+RQ=$(uuid)
+aj_two "$TO" "$(pr_post_e $V $VL 1 $RQ)" "$TO" "$(pr_post_e $V $VL 1 $RQ)"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "26b: both sessions must succeed: $(cat "$T"/t*.err)"
+grep -q '"replayed": true' "$T/t2.out" && ! grep -q '"replayed"' "$T/t1.out" || fail "26b: the second session replays: $(cat "$T"/t*.out)"
+[ "$(pr_count $V)" = "2" ] && [ "$(pi_bal)" = "$(echo "$B26" | awk '{printf "%.6f", $1 - 4}')" ] \
+  || fail "26b: one more return of 1 (returns $(pr_count $V), balance $(pi_bal))"
+pr_ties "26b"
+# 26c. (review) a credit note and a sale of the same item at once, both orders: they queue on the item, both commit, invariants hold
+pr_credit_e() { echo "public.purchase_return_post('$TC', jsonb_build_object('kind','price_credit','invoice_id','$1','amount',$2), '$(uuid)')"; }
+ps_draft() { # a one-unit cash sale of the purchase item, saved by the owner
+  "${P[@]}" -c "begin; $TCLAIMS select (public.sales_invoice_save_draft('$TC', jsonb_build_object('warehouse_id','$TW','lines',jsonb_build_array(jsonb_build_object('item_id','$PI_ITEM','qty',1,'unit_price',10)),'payments',jsonb_build_array(jsonb_build_object('method','cash','amount',10,'currency','SDG')))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$'
+}
+ps_cost() { "${P[@]}" -c "select -k.cost_amount from public.stock_moves m join public.stock_move_costs k on k.move_id = m.id where m.company_id = '$TC' and m.source_id = '$1'"; }
+pi_state() { "${P[@]}" -F ' ' -c "select ic.stock_value_base, (select sum(qty) from public.stock_balances sb join public.warehouses w on w.id = sb.warehouse_id where sb.company_id = '$TC' and sb.item_id = '$PI_ITEM' and w.kind <> 'transit') from public.item_costs ic where ic.company_id = '$TC' and ic.item_id = '$PI_ITEM'"; }
+pc_credits() { "${P[@]}" -c "select count(*) from public.purchase_returns where company_id = '$TC' and original_invoice_id = '$1' and kind = 'price_credit'"; }
+for ORDER in credit_first sale_first; do
+  V=$(pi_draft 4) || fail "26c draft ($ORDER)"
+  "${P[@]}" -c "begin; $TCLAIMS select public.purchase_invoice_post('$TC', '$V', '$(uuid)'); commit;" >/dev/null || fail "26c post ($ORDER)"
+  S=$(ps_draft) || fail "26c sale draft ($ORDER)"
+  read -r SV0 SQ0 < <(pi_state)
+  if [ "$ORDER" = credit_first ]; then
+    aj_two "$TO" "$(pr_credit_e $V 4)" "$TO" "$(si_post_e $S)"
+    WANT=$(awk -v v="$SV0" -v q="$SQ0" 'BEGIN { printf "%.2f", (v - 4) / q }')   # the sale waited: the credited average
+  else
+    aj_two "$TO" "$(si_post_e $S)" "$TO" "$(pr_credit_e $V 4)"
+    WANT=$(awk -v v="$SV0" -v q="$SQ0" 'BEGIN { printf "%.2f", v / q }')         # the sale went first: the average before the credit
+  fi
+  [ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "26c ($ORDER): both sessions must succeed: $(cat "$T"/t*.err)"
+  [ "$(pc_credits $V)" = "1" ] && [ "$(si_status $S)" = "posted" ] || fail "26c ($ORDER): one credit note, the sale posted"
+  GOT=$(ps_cost $S)
+  [ "$(awk -v a="$GOT" -v b="$WANT" 'BEGIN { print (a + 0 == b + 0) ? "y" : "n" }')" = "y" ] \
+    || fail "26c ($ORDER): the sale cost $GOT, expected $WANT (state before: value $SV0, qty $SQ0): they did not queue on the item"
+  pr_ties "26c $ORDER"
+done
+echo "ok - 26: purchase returns from two sessions: two returns of the same invoice line at once (one qty/exceeds_invoiced), one request id twice (one post, one replay), a credit note and a sale of the same item at once in both orders (queued, both commit, the second sees the first); one entry per return, the stock left once, the ledger gap unchanged"
+
+# ---------------------------------------------------------------- 27. (T005 Task 6) supplier payments from two sessions
+SP_SUP=$("${P[@]}" -c "begin; $TCLAIMS select (public.supplier_upsert('$TC', '{\"code\":\"ZPS2\",\"name\":\"مورد السداد\",\"currency\":\"SDG\"}'::jsonb) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "27 supplier"
+sp_inv() { # -> a posted purchase invoice of 100 (10 x 10) of SP_SUP
+  local v; v=$("${P[@]}" -c "begin; $TCLAIMS select (public.purchase_invoice_save_draft('$TC', jsonb_build_object('warehouse_id','$TW','supplier_id','$SP_SUP','lines',jsonb_build_array(jsonb_build_object('item_id','$PI_ITEM','qty',10,'unit_cost',10)))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || return 1
+  "${P[@]}" -c "begin; $TCLAIMS select public.purchase_invoice_post('$TC', '$v', '$(uuid)'); commit;" >/dev/null || return 1
+  echo "$v"
+}
+sp_e() { # request_id amount [invoice]  (with an invoice: explicit allocation of the whole amount)
+  echo "public.supplier_payment_post('$TC', jsonb_build_object('request_id','$1','supplier_id','$SP_SUP','cash_account_id','$RC_BOX','amount',$2${3:+,'allocations',jsonb_build_array(jsonb_build_object('document_type','purchase_invoice','document_id','$3','amount',$2))}))"
+}
+sp_cancel_e() { echo "public.purchase_invoice_cancel('$TC', '$1', 'إلغاء متزامن')"; }
+sp_alloc() { "${P[@]}" -c "select coalesce(sum(a.amount), 0) from public.voucher_allocations a join public.vouchers v on v.id = a.voucher_id where a.company_id = '$TC' and a.document_id = '$1' and v.status = 'posted'"; }
+sp_ties() {
+  pi_ties "$1"
+  bad=$("${P[@]}" -c "select count(*) from public.vouchers v where v.company_id = '$TC' and v.status = 'posted'
+                       and (select count(*) from public.journal_entries e where e.company_id = v.company_id and e.source_type = 'voucher' and e.source_id = v.id) <> 1")
+  [ "$bad" = "0" ] || fail "$1: a posted voucher without exactly one entry"
+  [ "$("${P[@]}" -c "select coalesce(sum(credit - debit), 0) from public.journal_lines l join public.journal_entries e on e.id = l.entry_id where l.company_id = '$TC' and l.party_type = 'supplier' and l.party_id = '$SP_SUP' and e.status = 'posted' and e.source_type <> 'reversal'")" \
+    = "$("${P[@]}" -c "select (select coalesce(sum(balance_due), 0) from public.purchase_invoices where company_id = '$TC' and supplier_id = '$SP_SUP' and status = 'posted') - (select coalesce(sum(amount), 0) from public.vouchers where company_id = '$TC' and party_id = '$SP_SUP' and status = 'posted' and type = 'payment')")" ] \
+    || fail "$1: the supplier's ledger = posted invoices - posted payments"
+  [ "$("${P[@]}" -c "select count(*) from public.purchase_invoices i where i.company_id = '$TC' and i.supplier_id = '$SP_SUP' and (select coalesce(sum(a.amount), 0) from public.voucher_allocations a join public.vouchers v on v.id = a.voucher_id where a.document_id = i.id and v.status = 'posted') > i.balance_due")" = "0" ] \
+    || fail "$1: an invoice is over-allocated"
+}
+# 27a. two automatic payments of 100 at once, one invoice of 100: both succeed, the invoice allocated exactly 100, the second on account
+V=$(sp_inv) || fail "27a invoice"
+aj_two "$TO" "$(sp_e $(uuid) 100)" "$TO" "$(sp_e $(uuid) 100)"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "27a: both payments succeed: $(cat "$T"/t*.err)"
+[ "$(sp_alloc $V)" = "100.0000" ] || fail "27a: the invoice is allocated exactly 100 (allocated $(sp_alloc $V))"
+grep -q '"unallocated": 100' "$T/t2.out" || fail "27a: the second payment found nothing open and went on account: $(cat "$T/t2.out")"
+sp_ties "27a"
+# 27b. a payment naming an invoice vs its cancel, both orders
+V=$(sp_inv) || fail "27b invoice"
+aj_two "$TO" "$(sp_e $(uuid) 100 $V)" "$TO" "$(sp_cancel_e $V)"
+tr_one_wins has_settlements "27b payment first"
+[ "$(pi_status $V)" = "posted" ] && [ "$(sp_alloc $V)" = "100.0000" ] || fail "27b: the payment won, the invoice stays posted"
+V=$(sp_inv) || fail "27b invoice 2"
+aj_two "$TO" "$(sp_cancel_e $V)" "$TO" "$(sp_e $(uuid) 100 $V)"
+tr_one_wins not_open "27b cancel first"
+[ "$(pi_status $V)" = "cancelled" ] && [ "$(sp_alloc $V)" = "0" ] || fail "27b: the cancel won, nothing allocated (status $(pi_status $V))"
+sp_ties "27b"
+# 27c. the interleaving of I1: session 1 holds the supplier row (as supplier_payment_post does before allocate_settlement locks the invoice),
+# the cancel arrives 0.4 s later; then session 1 allocates to the invoice. Fixed order: the cancel waits on the supplier holding nothing, the
+# payment commits, the cancel is refused has_settlements. Old order (invoice -> supplier): the cancel holds the invoice and the payment deadlocks.
+V=$(sp_inv) || fail "27c invoice"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "begin; $TCLAIMS select 1 from public.suppliers where company_id = '$TC' and id = '$SP_SUP' for no key update; select pg_sleep(1.5); select $(sp_e $(uuid) 100 $V)::text; commit;" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $TCLAIMS select $(sp_cancel_e $V)::text; commit;" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+cat "$T"/t*.err | grep -qi "deadlock\|40P01" && fail "27c: a deadlock: $(cat "$T"/t*.err)"
+[ $r1 -eq 0 ] && [ $r2 -ne 0 ] || fail "27c: the payment commits and the cancel is refused (exit $r1/$r2): $(cat "$T"/t*.err)"
+grep -q has_settlements "$T/t2.err" || fail "27c: the cancel says has_settlements: $(cat "$T/t2.err")"
+[ "$(pi_status $V)" = "posted" ] && [ "$(sp_alloc $V)" = "100.0000" ] || fail "27c: the invoice stays posted and allocated 100"
+sp_ties "27c"
+echo "ok - 27: supplier payments from two sessions: two automatic payments of one supplier (queued; the invoice allocated once, the second on account), a payment vs the cancel of its invoice in both orders (has_settlements / not_open), the payment-holds-the-supplier interleaving (no deadlock: the cancel locks the supplier before the invoice); one entry per voucher, the supplier's ledger ties, never over-allocated"
+
+# ---------------------------------------------------------------- 28. (T005 Task 7) attendance leave balances and employee advances from two sessions
+HR_EMP=$("${P[@]}" -c "begin; $TCLAIMS select (public.employee_upsert('$TC', jsonb_build_object('full_name','موظف التزامن','branch_id','$TB','hired_on','2020-01-01')) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "28 employee"
+HR_LT=$("${P[@]}" -c "insert into public.leave_types (company_id, code, name_ar, annual_days) values ('$TC', 'ONEDAY', 'يوم واحد', 1) returning id" | grep -E '^[0-9a-f-]{36}$') || fail "28 leave type"
+hr_leave_e() { echo "public.attendance_record('$TC', jsonb_build_array(jsonb_build_object('employee_id','$HR_EMP','day','$1','status','leave','leave_type_id','$HR_LT')))"; }
+hr_adv_e() { echo "public.advance_create('$TC', jsonb_build_object('request_id','$1','employee_id','$HR_EMP','amount',$2,'installments',2,'start_month',to_char(now() + interval '1 month','YYYY-MM'),'cash_account_id','$RC_BOX'))"; }
+hr_ties() {
+  bad=$("${P[@]}" -c "select count(*) from public.vouchers v where v.company_id = '$TC' and v.status = 'posted'
+                       and (select count(*) from public.journal_entries e where e.company_id = v.company_id and e.source_type = 'voucher' and e.source_id = v.id) <> 1")
+  [ "$bad" = "0" ] || fail "$1: a posted voucher without exactly one entry"
+  [ "$("${P[@]}" -c "select round(coalesce(sum(l.debit - l.credit), 0), 2) from public.journal_lines l join public.accounts a on a.id = l.account_id where l.company_id = '$TC' and a.system_key = 'employee_advances' and l.party_type = 'employee' and l.party_id = '$HR_EMP'")" \
+    = "$("${P[@]}" -c "select round(coalesce(sum(amount), 0), 2) from public.employee_advances where company_id = '$TC' and employee_id = '$HR_EMP' and status = 'active'")" ] \
+    || fail "$1: the employee's 1151 balance = his active advances"
+  [ "$("${P[@]}" -c "select count(*) from public.journal_lines l join public.accounts a on a.id = l.account_id where l.company_id = '$TC' and a.system_key = 'employee_advances' and l.party_type is distinct from 'employee'")" = "0" ] \
+    || fail "$1: a 1151 line without an employee party"
+}
+# 28a. the last day of a 1-day leave balance from two sessions (two different days): exactly one is recorded, the other insufficient_balance
+aj_two "$TO" "$(hr_leave_e 2025-02-03)" "$TO" "$(hr_leave_e 2025-02-04)"
+tr_one_wins insufficient_balance "28a"
+[ "$("${P[@]}" -c "select used from public.leave_balances where company_id = '$TC' and employee_id = '$HR_EMP' and leave_type_id = '$HR_LT' and year = 2025")" = "1.0" ] \
+  || fail "28a: the balance is used exactly once"
+[ "$("${P[@]}" -c "select count(*) from public.attendance_days where company_id = '$TC' and employee_id = '$HR_EMP' and leave_type_id = '$HR_LT'")" = "1" ] \
+  || fail "28a: exactly one leave day recorded"
+# 28b. one advance request from two sessions (a lost reply and a second tap): one advance, one voucher, the second session replays
+REQ=$(uuid)
+aj_two "$TO" "$(hr_adv_e $REQ 1000)" "$TO" "$(hr_adv_e $REQ 1000)"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "28b: both sessions answer: $(cat "$T"/t*.err)"
+grep -q '"replayed": true' "$T/t2.out" || fail "28b: the second session replays: $(cat "$T/t2.out")"
+[ "$("${P[@]}" -c "select count(*) from public.employee_advances where company_id = '$TC' and request_id = '$REQ'")" = "1" ] || fail "28b: one advance"
+[ "$("${P[@]}" -c "select count(*) from public.vouchers where company_id = '$TC' and client_request_id = '$REQ'")" = "1" ] || fail "28b: one voucher"
+hr_ties "28b"
+# 28c. two different advances of one employee at once: both paid (the employee row queues them), each with its own voucher and schedule
+aj_two "$TO" "$(hr_adv_e $(uuid) 400)" "$TO" "$(hr_adv_e $(uuid) 600)"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "28c: both advances are paid: $(cat "$T"/t*.err)"
+[ "$("${P[@]}" -c "select count(*) from public.employee_advances where company_id = '$TC' and employee_id = '$HR_EMP'")" = "3" ] || fail "28c: three advances in all"
+[ "$("${P[@]}" -c "select count(*) from public.employee_advances a where a.company_id = '$TC' and a.amount <> (select sum(i.amount) from public.advance_installments i where i.advance_id = a.id and i.status <> 'postponed')")" = "0" ] \
+  || fail "28c: every schedule sums to its advance"
+hr_ties "28c"
+# 28d. (fix round 1, m1) two component sets of one employee at once, the later start first: the employee row (FOR NO KEY UPDATE) queues the
+# second, which then sees the later row and is refused not_latest (with FOR SHARE both passed the check and the rows overlapped)
+HR_PC=$("${P[@]}" -c "select id from public.pay_components where company_id = '$TC' and code = 'HOUSING'")
+hr_comp_e() { echo "public.employee_component_set('$TC', '$HR_EMP', jsonb_build_object('component_id','$HR_PC','rate',$2,'effective_from','$1'))"; }
+aj_two "$TO" "$(hr_comp_e 2025-06-01 10)" "$TO" "$(hr_comp_e 2025-03-01 5)"
+[ $r1 -eq 0 ] && [ $r2 -ne 0 ] || fail "28d: the later start commits, the earlier one is refused (exit $r1/$r2): $(cat "$T"/t*.err)"
+grep -q not_latest "$T/t2.err" || fail "28d: the second set says not_latest: $(cat "$T/t2.err")"
+[ "$("${P[@]}" -c "select count(*) from public.employee_components where company_id = '$TC' and employee_id = '$HR_EMP'")" = "1" ] || fail "28d: one component row"
+echo "ok - 28: HR from two sessions: the last day of a leave balance (one recorded, the other insufficient_balance, used once), one advance request twice (one advance and voucher, the second session replays), two advances of one employee at once (both paid, queued on the employee), two component sets at once (not_latest); one entry per voucher, 1151 per employee = his active advances"
+# ---------------------------------------------------------------- 29. (T005 Task 8) payroll runs from two sessions
+PR_CM=$("${P[@]}" -c "select date_trunc('month', now() at time zone 'Africa/Khartoum')::date")
+PR_PM=$("${P[@]}" -c "select (date_trunc('month', now() at time zone 'Africa/Khartoum') - interval '1 month')::date")
+# the fiscal year of the last month (a run in January reaches into the year before; the fixture company has the current year only)
+"${P[@]}" <<SQL >/dev/null || fail "29 fiscal year"
+do \$\$
+declare v_y int := extract(year from '$PR_PM'::date)::int; v_fy uuid;
+begin
+  if not exists (select 1 from public.fiscal_years where company_id = '$TC' and start_date <= '$PR_PM'::date and end_date >= '$PR_PM'::date) then
+    insert into public.fiscal_years (company_id, start_date, end_date) values ('$TC', make_date(v_y, 1, 1), make_date(v_y, 12, 31)) returning id into v_fy;
+    insert into public.fiscal_periods (company_id, fiscal_year_id, start_date, end_date)
+    select '$TC', v_fy, (make_date(v_y, 1, 1) + make_interval(months => g.n))::date, ((make_date(v_y, 1, 1) + make_interval(months => g.n + 1))::date - 1)
+      from generate_series(0, 11) as g(n);
+  end if;
+end \$\$;
+SQL
+"${P[@]}" -c "begin; $TCLAIMS select public.employee_salary_set('$TC', '$HR_EMP', jsonb_build_object('effective_from','2020-01-01','basic',300000)); commit;" >/dev/null || fail "29 salary"
+HR_EMP2=$("${P[@]}" -c "begin; $TCLAIMS select (public.employee_upsert('$TC', jsonb_build_object('full_name','موظف التزامن 2','branch_id','$TB','hired_on','2020-01-01')) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "29 employee 2"
+"${P[@]}" -c "begin; $TCLAIMS select public.employee_salary_set('$TC', '$HR_EMP2', jsonb_build_object('effective_from','2020-01-01','basic',200000)); commit;" >/dev/null || fail "29 salary 2"
+PR_ADV=$("${P[@]}" -c "begin; $TCLAIMS select (public.advance_create('$TC', jsonb_build_object('request_id',gen_random_uuid(),'employee_id','$HR_EMP','amount',1000,'installments',1,'start_month',to_char('$PR_CM'::date,'YYYY-MM'),'cash_account_id','$RC_BOX')) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "29 advance"
+PR_INST=$("${P[@]}" -c "select id from public.advance_installments where advance_id = '$PR_ADV'")
+pr_run() { "${P[@]}" -c "begin; $TCLAIMS select (public.payroll_run_create('$TC', '$1'::date, null) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$'; }
+pr_ties() {
+  [ "$("${P[@]}" -c "select count(*) from public.payroll_runs r where r.company_id = '$TC' and r.status in ('approved','paid')
+                       and (select count(*) from public.journal_entries e where e.company_id = r.company_id and e.source_type = 'payroll_run' and e.source_id = r.id) <> 1")" = "0" ] \
+    || fail "$1: one entry per approved run"
+  [ "$("${P[@]}" -c "select round(coalesce(sum(l.credit - l.debit), 0), 2) from public.journal_lines l join public.accounts a on a.id = l.account_id where l.company_id = '$TC' and a.system_key = 'salaries_payable'")" \
+    = "$("${P[@]}" -c "select round(coalesce(sum(pl.net - pl.paid_amount), 0), 2) from public.payroll_lines pl join public.payroll_runs r on r.id = pl.run_id where pl.company_id = '$TC' and r.status in ('approved','paid')")" ] \
+    || fail "$1: 2121 = approved net - paid"
+  [ "$("${P[@]}" -c "select round(coalesce(sum(l.debit - l.credit), 0), 2) from public.journal_lines l join public.accounts a on a.id = l.account_id where l.company_id = '$TC' and a.system_key = 'employee_advances' and l.party_id = '$HR_EMP'")" \
+    = "$("${P[@]}" -c "select round(coalesce(sum(i.amount), 0), 2) from public.advance_installments i join public.employee_advances a on a.id = i.advance_id where a.company_id = '$TC' and a.employee_id = '$HR_EMP' and a.status = 'active' and i.status = 'scheduled'")" ] \
+    || fail "$1: 1151 = the scheduled installments of the active advances"
+  hr_ties "$1"
+}
+# 29a. the approve holds the employees; attendance for that month waits, then is refused (the run is approved when it reads)
+PR_R1=$(pr_run "$PR_PM") || fail "29a run"
+aj_two "$TO" "public.payroll_run_approve('$TC', '$PR_R1')" "$TO" "public.attendance_record('$TC', jsonb_build_array(jsonb_build_object('employee_id','$HR_EMP','day',('$PR_PM'::date + 2)::text,'status','absent')))"
+[ $r1 -eq 0 ] && [ $r2 -ne 0 ] || fail "29a: the approve commits, the attendance is refused (exit $r1/$r2): $(cat "$T"/t*.err)"
+grep -q payroll_approved "$T/t2.err" || fail "29a: the attendance says payroll_approved: $(cat "$T/t2.err")"
+[ "$("${P[@]}" -c "select count(*) from public.attendance_days where company_id = '$TC' and employee_id = '$HR_EMP' and day = '$PR_PM'::date + 2")" = "0" ] || fail "29a: no attendance row"
+pr_ties "29a"
+# 29b. attendance and a postponement hold the employee; the approve waits, then computes the absence and deducts nothing postponed
+PR_R2=$(pr_run "$PR_CM") || fail "29b run"
+aj_two "$TO" "(public.attendance_record('$TC', jsonb_build_array(jsonb_build_object('employee_id','$HR_EMP','day','$PR_CM','status','absent')))::text || public.advance_installment_postpone('$TC', '$PR_INST', 'ظرف')::text)" \
+       "$TO" "public.payroll_run_approve('$TC', '$PR_R2')"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "29b: both commit (exit $r1/$r2): $(cat "$T"/t*.err)"
+[ "$("${P[@]}" -c "select absence || ':' || advances from public.payroll_lines where run_id = '$PR_R2' and employee_id = '$HR_EMP'")" = "10000.00:0.00" ] \
+  || fail "29b: the approve saw the absence and the postponement: $("${P[@]}" -c "select absence || ':' || advances from public.payroll_lines where run_id = '$PR_R2'")"
+[ "$("${P[@]}" -c "select status from public.advance_installments where id = '$PR_INST'")" = "postponed" ] || fail "29b: the installment is postponed, not deducted"
+pr_ties "29b"
+# 29c. two pays of one employee of a run at once: one voucher, the other already_paid
+aj_two "$TO" "public.payroll_run_pay('$TC', '$PR_R1', '$RC_BOX', array['$HR_EMP']::uuid[])" "$TO" "public.payroll_run_pay('$TC', '$PR_R1', '$RC_BOX', array['$HR_EMP']::uuid[])"
+tr_one_wins already_paid "29c"
+[ "$("${P[@]}" -c "select count(*) from public.payroll_payments where run_id = '$PR_R1'")" = "1" ] || fail "29c: one payment"
+[ "$("${P[@]}" -c "select paid_amount = net from public.payroll_lines where run_id = '$PR_R1' and employee_id = '$HR_EMP'")" = "t" ] || fail "29c: the employee is paid"
+pr_ties "29c"
+# 29d. two approves of one draft (a correction) at once: one entry, the other DOCUMENT_NOT_DRAFT
+PR_R3=$("${P[@]}" -c "begin; $TCLAIMS select (public.payroll_run_correct('$TC', '$PR_R2', 'تصحيح') ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "29d correction"
+"${P[@]}" -c "begin; $TCLAIMS select public.payroll_line_adjust('$TC', (select id from public.payroll_lines where run_id = '$PR_R3' and employee_id = '$HR_EMP'), jsonb_build_object('kind','bonus','amount',500,'reason','حافز')); commit;" >/dev/null || fail "29d adjust"
+aj_two "$TO" "public.payroll_run_approve('$TC', '$PR_R3')" "$TO" "public.payroll_run_approve('$TC', '$PR_R3')"
+tr_one_wins DOCUMENT_NOT_DRAFT "29d"
+[ "$("${P[@]}" -c "select count(*) from public.journal_entries where company_id = '$TC' and source_type = 'payroll_run' and source_id = '$PR_R3'")" = "1" ] || fail "29d: one entry"
+pr_ties "29d"
+# 29e / 29f (fix round 1, I1): a session paused right after it inserted a journal entry of the source type named by conc.pause (it holds the
+# branch's journal sequence row from private.next_number until it commits)
+"${P[@]}" <<'SQL' >/dev/null || fail "29 pause fixture"
+create or replace function public.zz_conc_pause() returns trigger language plpgsql as $f$
+begin
+  if new.source_type = current_setting('conc.pause', true) then
+    perform pg_sleep(1.5);
+  end if;
+  return null;
+end $f$;
+create trigger zz_conc_pause after insert on public.journal_entries for each row execute function public.zz_conc_pause();
+SQL
+pr_two() { # pause source_type, expr1 (paused session), expr2 (0.4 s later); both as the owner
+  rm -f "$T"/t*.err "$T"/t*.out
+  "${P[@]}" -c "begin; $TCLAIMS select set_config('conc.pause', '$1', true); select ($2)::text; commit;" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+  sleep 0.4
+  "${P[@]}" -c "begin; $TCLAIMS select ($3)::text; commit;" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+  wait $p1; r1=$?; wait $p2; r2=$?
+}
+pr_adv() { "${P[@]}" -c "begin; $TCLAIMS select (public.advance_create('$TC', jsonb_build_object('request_id',gen_random_uuid(),'employee_id','$HR_EMP','amount',300,'installments',1,'start_month',to_char(now() + interval '1 month','YYYY-MM'),'cash_account_id','$RC_BOX')) ->> 'voucher_id'); commit;" | grep -E '^[0-9a-f-]{36}$'; }
+pr_cor() { # a correction of the last month's run with a bonus: a draft whose approve posts an entry
+  local c; c=$("${P[@]}" -c "begin; $TCLAIMS select (public.payroll_run_correct('$TC', '$PR_R1', 'تصحيح') ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || return 1
+  "${P[@]}" -c "begin; $TCLAIMS select public.payroll_line_adjust('$TC', (select id from public.payroll_lines where run_id = '$c' and employee_id = '$HR_EMP'), jsonb_build_object('kind','bonus','amount',100,'reason','حافز')); commit;" >/dev/null || return 1
+  echo "$c"
+}
+pr_both() { # label: both sessions commit, nothing deadlocked
+  [ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "$1: both sessions commit (exit $r1/$r2): $(cat "$T"/t*.err)"
+  ! grep -qi deadlock "$T"/t*.err || fail "$1: deadlock: $(cat "$T"/t*.err)"
+}
+# 29e-1. the cancel of an advance voucher first (paused holding the sequence row), then an approve that locks the same advance
+PR_V=$(pr_adv) || fail "29e-1 advance"; PR_C=$(pr_cor) || fail "29e-1 correction"
+pr_two reversal "public.voucher_cancel('$TC', '$PR_V', 'خطأ')" "public.payroll_run_approve('$TC', '$PR_C')"
+pr_both "29e-1"
+[ "$("${P[@]}" -c "select status from public.employee_advances where voucher_id = '$PR_V'")" = "cancelled" ] || fail "29e-1: the advance is cancelled"
+[ "$("${P[@]}" -c "select status from public.payroll_runs where id = '$PR_C'")" = "approved" ] || fail "29e-1: the correction is approved"
+pr_ties "29e-1"
+# 29e-2. the approve first (paused holding the sequence row), then the cancel of an advance voucher it locked
+PR_V=$(pr_adv) || fail "29e-2 advance"; PR_C=$(pr_cor) || fail "29e-2 correction"
+pr_two payroll_run "public.payroll_run_approve('$TC', '$PR_C')" "public.voucher_cancel('$TC', '$PR_V', 'خطأ')"
+pr_both "29e-2"
+[ "$("${P[@]}" -c "select status from public.employee_advances where voucher_id = '$PR_V'")" = "cancelled" ] || fail "29e-2: the advance is cancelled"
+pr_ties "29e-2"
+# 29f-1. the cancel of a pay voucher first (paused holding the sequence row), then a pay of another employee of the same run
+PR_V=$("${P[@]}" -c "select voucher_id from public.payroll_payments where run_id = '$PR_R1' and status = 'posted'")
+pr_two reversal "public.voucher_cancel('$TC', '$PR_V', 'خطأ')" "public.payroll_run_pay('$TC', '$PR_R1', '$RC_BOX', array['$HR_EMP2']::uuid[])"
+pr_both "29f-1"
+[ "$("${P[@]}" -c "select string_agg((paid_amount = case when employee_id = '$HR_EMP' then 0 else net end)::text, ',') from public.payroll_lines where run_id = '$PR_R1'")" = "true,true" ] \
+  || fail "29f-1: the second employee paid, the first unpaid again: $("${P[@]}" -c "select string_agg(net || '/' || paid_amount, ',') from public.payroll_lines where run_id = '$PR_R1'")"
+pr_ties "29f-1"
+# 29f-2. a pay first (paused holding the run and the sequence row), then the cancel of the run's other pay voucher
+PR_V=$("${P[@]}" -c "select voucher_id from public.payroll_payments where run_id = '$PR_R1' and status = 'posted'")
+pr_two voucher "public.payroll_run_pay('$TC', '$PR_R1', '$RC_BOX', array['$HR_EMP']::uuid[])" "public.voucher_cancel('$TC', '$PR_V', 'خطأ')"
+pr_both "29f-2"
+[ "$("${P[@]}" -c "select string_agg((paid_amount = case when employee_id = '$HR_EMP' then net else 0 end)::text, ',') from public.payroll_lines where run_id = '$PR_R1'")" = "true,true" ] \
+  || fail "29f-2: the first employee paid, the second unpaid again: $("${P[@]}" -c "select string_agg(net || '/' || paid_amount, ',') from public.payroll_lines where run_id = '$PR_R1'")"
+pr_ties "29f-2"
+pr_corneg() { # employee: a correction of the last month's run with an overpayment of 100 on that employee (a negative delta)
+  local c; c=$("${P[@]}" -c "begin; $TCLAIMS select (public.payroll_run_correct('$TC', '$PR_R1', 'تصحيح') ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || return 1
+  "${P[@]}" -c "begin; $TCLAIMS select public.payroll_line_adjust('$TC', (select id from public.payroll_lines where run_id = '$c' and employee_id = '$1'), jsonb_build_object('kind','other','amount',-100,'reason','زيادة في الصرف')); commit;" >/dev/null || return 1
+  echo "$c"
+}
+# 29g (fix round 2, N1). the approve of a correction first (paused holding the sequence row), then a pay of the corrected run: on fd8f45b the
+# approve locked the corrected run's regular lines only after post_journal while the pay held them and waited for the sequence row (40P01)
+PR_C=$(pr_corneg "$HR_EMP2") || fail "29g-1 correction"
+pr_two payroll_run "public.payroll_run_approve('$TC', '$PR_C')" "public.payroll_run_pay('$TC', '$PR_R1', '$RC_BOX', array['$HR_EMP2']::uuid[])"
+pr_both "29g-1"
+[ "$("${P[@]}" -c "select status from public.payroll_runs where id = '$PR_C'")" = "approved" ] || fail "29g-1: the correction is approved"
+[ "$("${P[@]}" -c "select paid_amount = net from public.payroll_lines where run_id = '$PR_R1' and employee_id = '$HR_EMP2'")" = "t" ] || fail "29g-1: the pay went through"
+[ "$("${P[@]}" -c "select paid_amount = net from public.payroll_lines where run_id = '$PR_C' and employee_id = '$HR_EMP2'")" = "t" ] || fail "29g-1: the pay absorbed the approved delta"
+pr_ties "29g-1"
+# 29g-2. a pay of the corrected run first (paused holding its lines and the sequence row), then the approve of a correction of that run
+PR_V=$("${P[@]}" -c "select p.voucher_id from public.payroll_payments p join public.payroll_payment_lines x on x.payment_id = p.id join public.payroll_lines l on l.id = x.line_id where p.run_id = '$PR_R1' and p.status = 'posted' and l.employee_id = '$HR_EMP' limit 1")
+"${P[@]}" -c "begin; $TCLAIMS select public.voucher_cancel('$TC', '$PR_V', 'إعادة'); commit;" >/dev/null || fail "29g-2 unpay"
+PR_C=$(pr_corneg "$HR_EMP") || fail "29g-2 correction"
+pr_two voucher "public.payroll_run_pay('$TC', '$PR_R1', '$RC_BOX', array['$HR_EMP']::uuid[])" "public.payroll_run_approve('$TC', '$PR_C')"
+pr_both "29g-2"
+[ "$("${P[@]}" -c "select status from public.payroll_runs where id = '$PR_C'")" = "approved" ] || fail "29g-2: the correction is approved"
+[ "$("${P[@]}" -c "select paid_amount = net from public.payroll_lines where run_id = '$PR_R1' and employee_id = '$HR_EMP'")" = "t" ] || fail "29g-2: the pay went through"
+[ "$("${P[@]}" -c "select count(*) from public.employee_advances where payroll_line_id = (select id from public.payroll_lines where run_id = '$PR_C' and employee_id = '$HR_EMP')")" = "1" ] || fail "29g-2: the delta left after the full pay became an advance"
+pr_ties "29g-2"
+"${P[@]}" -c "drop trigger zz_conc_pause on public.journal_entries; drop function public.zz_conc_pause();" >/dev/null || fail "29 pause fixture drop"
+echo "ok - 29: payroll from two sessions: approve vs attendance (the attendance waits, then payroll_approved), attendance + postpone vs approve (the approve waits and sees both), two pays (one voucher, already_paid), two approves (one entry, DOCUMENT_NOT_DRAFT), approve / pay vs an advance / pay voucher cancel and a correction approve vs a pay of its run, in both orders (both commit, no deadlock); 2121 = net - paid, 1151 = scheduled installments, no deadlock"
+
+# ---------------------------------------------------------------- 30. (T005 Task 10b) subscription requests from two sessions
+"${P[@]}" <<'SQL' >/dev/null || fail "30 fixture"
+do $$
+declare v_o uuid := gen_random_uuid(); v_a uuid := gen_random_uuid(); r jsonb; v_c uuid; v_m jsonb;
+begin
+  insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+  values (v_o, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'conc-sub-owner@x.test', now(), now()),
+         (v_a, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'conc-sub-admin@x.test', now(), now());
+  insert into public.platform_admins (user_id) values (v_a);
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o, 'role', 'authenticated')::text, true);
+  r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'conc sub', 'branch_name', 'main'));
+  v_c := (r ->> 'company_id')::uuid;
+  -- T005 Task 13b: a platform admin acts from a two-step session (aal2)
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_a, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  v_m := public.admin_payment_method_upsert('{"name_ar": "بنكك"}');
+  insert into storage.objects (bucket_id, name) values ('subscription-receipts', v_c || '/r1.jpg'), ('subscription-receipts', v_c || '/r2.jpg');
+  drop table if exists public.zz_sub;
+  create table public.zz_sub (company uuid, owner uuid, admin uuid, method uuid);
+  insert into public.zz_sub values (v_c, v_o, v_a, (v_m ->> 'id')::uuid);
+end $$;
+SQL
+read -r SC SO SA SM < <("${P[@]}" -F ' ' -c "select company, owner, admin, method from public.zz_sub")
+# aal2 (T005 Task 13b): the platform admin's approvals need the second step; the owner's submits do not read the claim
+claims() { echo "select set_config('request.jwt.claims', '{\"sub\":\"$1\",\"role\":\"authenticated\",\"aal\":\"aal2\"}', true);"; }
+sub_payload() { echo "jsonb_build_object('request_id', gen_random_uuid(), 'plan_code', 'dukkan', 'period', 'month', 'payment_method_id', '$SM', 'transaction_no', 'TX$1', 'transfer_date', to_char(current_date, 'YYYY-MM-DD'), 'amount', 12, 'receipt_path', '$SC/r$1.jpg')"; }
+sub_two() { # expr1 (holds its transaction 1 s after the call), expr2 (0.3 s later); claims of $1 for both
+  rm -f "$T"/s*.err "$T"/s*.out
+  "${P[@]}" -c "begin; $(claims "$1") select ($2)::text; select pg_sleep(1); commit;" >"$T/s1.out" 2>"$T/s1.err" & p1=$!
+  sleep 0.3
+  "${P[@]}" -c "begin; $(claims "$1") select ($3)::text; commit;" >"$T/s2.out" 2>"$T/s2.err" & p2=$!
+  wait $p1; r1=$?; wait $p2; r2=$?
+  ! grep -qi deadlock "$T"/s*.err || fail "30: deadlock: $(cat "$T"/s*.err)"
+}
+# 30a. two submits at once: one pending, the other DUPLICATE pending_exists
+sub_two "$SO" "public.subscription_request_submit('$SC', $(sub_payload 1))" "public.subscription_request_submit('$SC', $(sub_payload 2))"
+[ $r1 -eq 0 ] || fail "30a: the first submit commits: $(cat "$T"/s1.err)"
+[ $r2 -ne 0 ] && grep -q "DUPLICATE" "$T/s2.err" && grep -q "pending_exists" "$T/s2.err" || fail "30a: the second submit is DUPLICATE pending_exists (exit $r2): $(cat "$T"/s2.err)"
+[ "$("${P[@]}" -c "select count(*) from public.subscription_requests where company_id = '$SC'")" = "1" ] || fail "30a: one request"
+SR=$("${P[@]}" -c "select id from public.subscription_requests where company_id = '$SC'")
+# 30b. two approves at once: one approval, one event, one receipt number; the other not_pending
+RS0=$("${P[@]}" -c "select receipt_seq from private.platform_settings")
+sub_two "$SA" "public.admin_subscription_request_approve('$SR', null)" "public.admin_subscription_request_approve('$SR', null)"
+[ $r1 -eq 0 ] || fail "30b: the first approve commits: $(cat "$T"/s1.err)"
+[ $r2 -ne 0 ] && grep -q "not_pending" "$T/s2.err" || fail "30b: the second approve is refused not_pending (exit $r2): $(cat "$T"/s2.err)"
+[ "$("${P[@]}" -c "select count(*) from public.subscription_events where request_id = '$SR'")" = "1" ] || fail "30b: one subscription event"
+[ "$("${P[@]}" -c "select receipt_seq - $RS0 from private.platform_settings")" = "1" ] || fail "30b: one receipt number issued"
+[ "$("${P[@]}" -c "select status from public.companies where id = '$SC'")" = "active" ] || fail "30b: the company is active"
+# 30c. (T005 Task 10c) two approves of one renewal that uses a credit: the credit is spent once, the balance never goes below zero
+"${P[@]}" -c "insert into public.company_credit_movements (company_id, request_id, currency, amount, reason) values ('$SC', '$SR', 'USD', 5, 'downgrade')" >/dev/null || fail "30c fixture"
+"${P[@]}" -c "insert into storage.objects (bucket_id, name) values ('subscription-receipts', '$SC/r3.jpg')" >/dev/null || fail "30c fixture"
+SR3=$("${P[@]}" -c "begin; $(claims "$SO") select (public.subscription_request_submit('$SC', $(sub_payload 3) || '{\"amount\": 7}'::jsonb)) ->> 'id'; commit;" | grep -E '^[0-9a-f-]{36}$')
+[ -n "$SR3" ] || fail "30c: the renewal is submitted"
+sub_two "$SA" "public.admin_subscription_request_approve('$SR3', null)" "public.admin_subscription_request_approve('$SR3', null)"
+[ $r1 -eq 0 ] || fail "30c: the first approve commits: $(cat "$T"/s1.err)"
+[ $r2 -ne 0 ] && grep -q "not_pending" "$T/s2.err" || fail "30c: the second approve is refused not_pending (exit $r2): $(cat "$T"/s2.err)"
+[ "$("${P[@]}" -c "select count(*) from public.company_credit_movements where request_id = '$SR3'")" = "1" ] || fail "30c: one applied movement"
+[ "$("${P[@]}" -c "select sum(amount)::numeric(20,2) from public.company_credit_movements where company_id = '$SC'")" = "0.00" ] || fail "30c: the credit is spent once (balance 0)"
+# 30d. (Task 10c fix round 1, m5) an approve that spends a credit while the owner submits the next request: the submit waits for the
+# company row and prices with the balance AFTER the approval (credit used 0), one pending request, no deadlock
+"${P[@]}" -c "insert into public.company_credit_movements (company_id, request_id, currency, amount, reason) values ('$SC', '$SR3', 'USD', 5, 'downgrade')" >/dev/null || fail "30d fixture"
+"${P[@]}" -c "insert into storage.objects (bucket_id, name) values ('subscription-receipts', '$SC/r4.jpg'), ('subscription-receipts', '$SC/r5.jpg')" >/dev/null || fail "30d fixture"
+SR4=$("${P[@]}" -c "begin; $(claims "$SO") select (public.subscription_request_submit('$SC', $(sub_payload 4) || '{\"amount\": 7}'::jsonb)) ->> 'id'; commit;" | grep -E '^[0-9a-f-]{36}$')
+[ -n "$SR4" ] || fail "30d: the renewal is submitted"
+rm -f "$T"/s*.err "$T"/s*.out
+"${P[@]}" -c "begin; $(claims "$SA") select (public.admin_subscription_request_approve('$SR4', null))::text; select pg_sleep(1); commit;" >"$T/s1.out" 2>"$T/s1.err" & p1=$!
+sleep 0.3
+"${P[@]}" -c "begin; $(claims "$SO") select (public.subscription_request_submit('$SC', $(sub_payload 5)))::text; commit;" >"$T/s2.out" 2>"$T/s2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+! grep -qi deadlock "$T"/s*.err || fail "30d: deadlock: $(cat "$T"/s*.err)"
+[ $r1 -eq 0 ] || fail "30d: the approve commits: $(cat "$T"/s1.err)"
+[ $r2 -eq 0 ] || fail "30d: the submit commits after the approve: $(cat "$T"/s2.err)"
+[ "$("${P[@]}" -c "select (quote ->> 'credit_used')::numeric(20,2) from public.subscription_requests where company_id = '$SC' and status = 'pending'")" = "0.00" ] || fail "30d: the submit saw the credit already spent"
+[ "$("${P[@]}" -c "select count(*) from public.subscription_requests where company_id = '$SC' and status = 'pending'")" = "1" ] || fail "30d: one pending request"
+[ "$("${P[@]}" -c "select sum(amount)::numeric(20,2) from public.company_credit_movements where company_id = '$SC'")" = "0.00" ] || fail "30d: balance 0"
+"${P[@]}" -c "drop table public.zz_sub" >/dev/null
+echo "ok - 30: subscription requests from two sessions: two submits of one company (one pending, the other DUPLICATE pending_exists), two approves of one request (one approval, one event, one receipt number, the other not_pending), two approves of a renewal using a credit (spent once, balance 0), an approve spending a credit vs the next submit (the submit prices after it); no deadlock"

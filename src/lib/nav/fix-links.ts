@@ -10,7 +10,7 @@ type Flag = keyof ShellPermissions;
  * `can`: the shell flag(s) the member needs there (all of them), "owner" for what only the owner does, null for everyone's own.
  * `back: false`: the target does not offer the way back, so no `?return=` is added (a return makes no sense there).
  */
-export type Fix = { to: string | null; can: Flag | readonly Flag[] | "owner" | null; back?: false };
+export type Fix = { to: string | null; can: Flag | readonly Flag[] | "owner" | null; back?: false; /** true: any one of the flags is enough (else all of them) */ any?: true };
 
 export const FIXES = {
   rate: { to: "", can: "rates" },
@@ -48,6 +48,21 @@ export const FIXES = {
   customers: { to: "sales/customers", can: "customersView" },
   // a refund voucher or an entry that a posted receipt settles is not cancelled/reversed until the receipt is (final review S2)
   receipts: { to: "sales/receipts", can: "receiptPost" },
+  // a plan limit or a read-only company: the owner's «الاشتراك» page (T005 Task 10b); everyone else is told to ask the owner
+  subscription: { to: "settings/subscription", can: "settings" },
+  // a plan whose seats are fewer than the members and open invites: suspend a member first (T005 Task 10b fix round 1, I2)
+  members: { to: "settings/members", can: "members" },
+  // T005 Task 11: a stopped supplier on an order or an invoice (activate him on his page and come back); the suppliers list (add one)
+  supplier: { to: "purchases/suppliers/{id}", can: "suppliersManage" },
+  suppliers: { to: "purchases/suppliers", can: "suppliersManage" },
+  // a goods return the credit notes already brought to zero (total/not_positive): what is left is written off, not returned (carry 5)
+  // the write-offs list, opened by whoever prepares (inventory.transfer) or approves (inventory.adjust) one (M-7)
+  writeOffs: { to: "inventory/write-offs", can: ["stockTransfer", "stockAdjust"], any: true, back: false },
+  // T005 Task 12: an employee's page (his phone for the payslip, his end of service), the HR settings (a stopped leave type), the payroll
+  // runs (a day of an approved month is corrected by a correction run)
+  employee: { to: "hr/employees/{id}", can: "hrEmployees" },
+  hrSettings: { to: "hr/settings", can: "hrEmployees" },
+  payroll: { to: "hr/payroll", can: "hrPayrollView", back: false },
 } satisfies Record<string, Fix>;
 
 export type FixId = keyof typeof FIXES;
@@ -68,7 +83,8 @@ export function canFix(scope: { can: Partial<ShellPermissions>; owner?: boolean 
   const need = (FIXES[id] as Fix).can;
   if (need === null) return true;
   if (need === "owner") return !!scope.owner;
-  return (typeof need === "string" ? [need] : need).every((f) => !!scope.can[f]);
+  const flags = typeof need === "string" ? [need] : need;
+  return (FIXES[id] as Fix).any ? flags.some((f) => !!scope.can[f]) : flags.every((f) => !!scope.can[f]);
 }
 
 /**
@@ -100,6 +116,20 @@ export const BY_FIELD: Record<string, FixId> = {
   "price_retail/no_price_list": "priceLists",
   "price_wholesale/no_price_list": "priceLists",
   "currency/usd_required_for_opening_balance": "cash",
+  // the paid limits (branch_upsert, member_invite, terminal_approve): add branches / users or upgrade from «الاشتراك» (T005 Task 10b)
+  "max_branches/limit": "subscription",
+  "max_users/limit": "subscription",
+  "max_terminals/limit": "subscription",
+  // a request (or its approval) whose limits are under what the company uses: stop a branch or a member first (fix round 1, I2)
+  "extra_branches/below_usage": "branches",
+  "extra_users/below_usage": "members",
+  // T005 Task 11: a stopped supplier on a purchase order or invoice (the screen gives his id); no «خصم مكتسب» account 4214 (carry 6)
+  "supplier_id/inactive": "supplier",
+  "discount_earned/account_missing": "accounts",
+  // T005 Task 12: attendance_record's row refusals (20270120000007 F, 20270120000008 J); an advance or a pay from a box of another currency
+  "leave_type_id/inactive": "hrSettings",
+  "day/payroll_approved": "payroll",
+  "cash_account_id/currency_mismatch": "cash",
 };
 
 /** error code → its fix. */
@@ -107,6 +137,8 @@ export const BY_CODE: Record<string, FixId> = {
   PERIOD_CLOSED: "reopen", INSUFFICIENT_STOCK: "stockIn", TERMINAL_NOT_ACTIVE: "terminals",
   // «اطلب من المالك»: the owner's roles page, or that the owner decides (tier 3)
   INSUFFICIENT_PERMISSION: "roles",
+  // the write window ended: renew from «الاشتراك» (T005 Task 10b)
+  SUBSCRIPTION_READ_ONLY: "subscription",
 };
 
 /** The fix of one field error {field, code}, or undefined. */

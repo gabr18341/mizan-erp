@@ -2,7 +2,7 @@
 // Amounts are JSON numbers from numeric columns (2 decimals; qty up to 6, unit_price 4); format them through their string form.
 
 export type Currency = "SDG" | "USD";
-export type SharedDocType = "sales_invoice" | "sales_return" | "customer_receipt" | "sales_quote";
+export type SharedDocType = "sales_invoice" | "sales_return" | "customer_receipt" | "sales_quote" | "purchase_order";
 export type SharedStatus = "posted" | "cancelled";
 
 export type SharedLine = {
@@ -72,4 +72,36 @@ export type SharedQuote = Common & {
   lines: SharedLine[];
 };
 
-export type SharedDocument = SharedInvoice | SharedReturn | SharedReceipt | SharedQuote;
+/**
+ * A purchase order sent to the supplier (migration 20270120000003 decision G): no cost of any kind (the supplier sets the price), no
+ * received quantity; the supplier instead of a customer. Any status is shared (a closed or cancelled order says so).
+ */
+export type SharedPurchaseOrder = {
+  type: "purchase_order";
+  company: { name: string };
+  branch: { name_ar: string; name_en: string | null; address: string | null; phone: string | null } | null;
+  supplier: { name: string } | null;
+  document: { number: string; date: string; expected_date: string | null; status: "draft" | "sent" | "partly_received" | "received" | "closed" | "cancelled"; notes: string | null };
+  lines: { line_no: number; item_name_ar: string; item_name_en: string | null; unit_name_ar: string; unit_name_en: string | null; qty: number }[];
+};
+
+/**
+ * A payslip (migration 20270120000009 D): one employee's line of an approved or paid run. No bank account, no id, no account, no other
+ * employee, no employer contribution, no adjustment reason. A correction run's slip holds its deltas only; the corrected run's number is
+ * not returned (carry 5: the page says it is a correction of the month).
+ */
+export type SharedPayslip = {
+  type: "payslip";
+  company: { name: string };
+  branch: { name_ar: string; name_en: string | null; address: string | null; phone: string | null } | null;
+  employee: { name: string; code: string };
+  document: {
+    number: string; month: string; kind: "regular" | "correction"; status: "approved" | "paid"; currency: "SDG"; salary_currency: "SDG" | "USD"; salary_basic: number;
+    days_served: number; absent_days: number; late_minutes: number; overtime_hours: number; basic: number; absence: number; late: number; overtime: number;
+    allowances: number; deductions: number; adjustments: number; advances: number; net: number; paid_amount: number;
+  };
+  lines: { kind: "allowance" | "deduction"; code: string; name_ar: string; amount: number }[];
+  adjustments: { kind: "bonus" | "penalty" | "end_of_service" | "other"; amount: number }[];
+};
+
+export type SharedDocument = SharedInvoice | SharedReturn | SharedReceipt | SharedQuote | SharedPurchaseOrder | SharedPayslip;

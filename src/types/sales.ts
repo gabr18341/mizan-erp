@@ -2,7 +2,7 @@
 export type Currency = "SDG" | "USD";
 export type PaymentMethod = "cash" | "bank" | "credit" | "cash_usd";
 /** The documents a share link (share_link_create / share_link_revoke) may name; quotes since migration 20270113000021. */
-export type ShareDocType = "sales_invoice" | "sales_return" | "customer_receipt" | "sales_quote";
+export type ShareDocType = "sales_invoice" | "sales_return" | "customer_receipt" | "sales_quote" | "purchase_order";
 
 /** report_owner_dashboard (migration 20270112000007): a block the caller may not read is absent. */
 export type OwnerDashboard = {
@@ -11,12 +11,15 @@ export type OwnerDashboard = {
   sales_today?: number;
   invoices_today?: number;
   branch_sales?: { branch_id: string; name: string; today: number; month: number }[];
-  recent?: { kind: "sales_invoice" | "sales_return" | "receipt"; id: string; number: string; at: string; party: string; amount: number; currency: Currency }[];
+  /** kind purchase_invoice since migration 20270120000006 (only for a caller who reads purchase invoices: inventory.cost.view + a purchases right). */
+  recent?: { kind: "sales_invoice" | "sales_return" | "receipt" | "purchase_invoice"; id: string; number: string; at: string; party: string; amount: number; currency: Currency }[];
   receivables?: { currency: Currency; balance: number; not_due: number; overdue: number; customers: number }[];
   net_profit_month?: number;
   profit_month?: { revenue: number; expense: number; net_income: number };
   cash_balances?: { total: number; boxes: { cash_account_id: string; name: string; kind: "cash" | "bank"; currency: Currency; branch_name: string; balance: number; currency_balance?: number }[] };
   payables?: number;
+  /** migration 20270120000006: per currency, owed to suppliers and due within 7 days (overdue included); for a caller who reads the AP aging. */
+  payables_due_7d?: { currency: Currency; amount: number; overdue: number; balance: number; suppliers: number }[];
   low_stock_count: number;
   expiring_count: number;
   alerts: { code: "fx_stale" | "sync_issues" | "negative_stock" | "subscription_ending"; count?: number; ends_at?: string; age_minutes?: number | null }[];

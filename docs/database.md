@@ -952,6 +952,18 @@ erDiagram
 
 ---
 
+### 5.1 ما بنته T005 فعلاً (تحديث T005 Task 14)
+
+الجداول كما أنشأتها الـmigrations (المرجع هو الملف، لا المخطط أعلاه). كلها `company_id` مع RLS مفروض، بلا سياسة كتابة ولا سياسة `anon`، والكتابة عبر RPC فقط (TRD 03 §8):
+
+| الـmigration | الجداول | ملاحظات |
+|---|---|---|
+| `20270120000002` | `suppliers`, `supplier_openings`, `supplier_opening_lines` | الرصيد الافتتاحي مستند مستقل له سطور (مستحق في تاريخه + مدة السداد)، لا عمود على المورد |
+| `20270120000003` | `purchase_orders`, `purchase_order_lines` | نوع مشاركة جديد `purchase_order` في `private.share_links` |
+| `20270120000004` | `purchase_invoices`, `purchase_invoice_lines`, `purchase_invoice_extra_costs` | السداد في `document_payments` القائم (`document_type = 'purchase_invoice'`) |
+| `20270120000005` | `purchase_returns`, `purchase_return_lines` | الرصيد الدائن في `document_payments` (`purchase_return`) |
+| `20270120000006` | — | أعمدة: `vouchers.discount_amount` (خصم مكتسب، سند صرف لمورد فقط)، `private.settlement_sources.voucher_type`؛ علاقات التسوية `private.settlement_purchase_invoices` و`settlement_purchase_returns` |
+
 ## 6. الموارد البشرية والرواتب
 
 ```mermaid
@@ -1097,6 +1109,16 @@ erDiagram
 `hr_settings` (سطر واحد لكل شركة: `absence_divisor`, `late_rule`, `overtime_rate`) غير مرسوم.
 
 ---
+
+### 6.1 ما بنته T005 فعلاً (تحديث T005 Task 14)
+
+| الـmigration | الجداول | ملاحظات |
+|---|---|---|
+| `20270120000007` | `departments`, `employees`, `employee_salary`, `pay_components`, `employee_components`, `hr_settings`, `leave_types`, `leave_balances`, `attendance_days`, `employee_advances`, `advance_installments` | `hr_settings` صف لكل شركة (الإجازة السنوية، معدل الإضافي، قاعدة التأخير، مقسوم الغياب)؛ الحضور بالاستثناءات فقط (لا صف = حاضر) |
+| `20270120000008` | `payroll_runs`, `payroll_lines`, `payroll_adjustments`, `payroll_payments`, `payroll_payment_lines` | المسير من نوعين (`regular` و`correction`)؛ الصرف دفعات مستقلة لها سندات؛ السلفة الناتجة عن زيادة صرف بلا سند (`payroll_line_id`, `entry_id`) |
+| `20270120000009`, `000010` | — | نوع مشاركة `payslip`؛ حجب سندات الرواتب والسلف في الصندوق عمّن لا يملك صلاحيتها |
+
+المنصة (§1) في T005: `public.subscription_requests`, `public.company_credit_movements`, `private.payment_methods`, `private.platform_settings`، وأعمدة أسعار جديدة في `plans` و`subscription_events.request_id` (`20270120000011`)؛ حاوية `subscription-receipts`.
 
 ## 7. الصورة الكاملة: كيف تترابط الوحدات
 

@@ -71,7 +71,7 @@ export function CheckEmailPanel() {
           error={form.fields.email}
         />
       )}
-      <TurnstileWidget captcha={captcha} />
+      <TurnstileWidget captcha={captcha} action="resend" />
       <Button variant="primary" type="submit" block disabled={form.pending || waiting || address === "" || captcha.blocked}>
         {waiting ? t("resendIn", { seconds: cooldown.remaining }) : t("resend")}
       </Button>

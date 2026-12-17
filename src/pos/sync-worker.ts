@@ -16,7 +16,7 @@ import type { ActionResult } from "@/lib/actions/result";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { applySyncResults, docOwner, heldBehind, ownPrefix, pendingOutbox } from "./local-repository";
 import type { OutboxRow, PosDb } from "./local-repository";
-import { buildSyncBatch, docBytes, isSynced, isUploaderChanged, matchResults, reviewCodesOf, STOP_CODES, SYNC_MAX_BYTES, SYNC_MAX_DOCS, takeBatch } from "./protocol";
+import { buildSyncBatch, docBytes, isHeld, isSynced, isUploaderChanged, matchResults, reviewCodesOf, STOP_CODES, SYNC_MAX_BYTES, SYNC_MAX_DOCS, takeBatch } from "./protocol";
 import type { StuckCode, SyncBatch, SyncResponse } from "./protocol";
 import type { SyncLock } from "./sync-lock";
 
@@ -56,6 +56,16 @@ export type SyncSummary = {
   foreign?: boolean;
   /** O41: the session of this browser is not the account the device knows (UPLOADER_CHANGED): learn who is signed in, then try again */
   identityChanged?: boolean;
+  /**
+   * T005 task 2: the company's write window has ended and the server held this many documents of the last request (dated after it): they
+   * stay pending in the queue, the run stops with stopped = SUBSCRIPTION_READ_ONLY, and what the server took is applied (partial).
+   */
+  readOnlyHeld?: number;
+  /**
+   * fix round 1 (m1): the server said the company is read-only (pos_sync after the write window) even if it took every document of the
+   * run: the till stays in the partial block (no new sale) instead of being unblocked by the accepted upload
+   */
+  readOnly?: boolean;
   /** a supervisor's upload of other members' documents (run({ allowForeign })): how many the server answered (refused: on the board) */
   foreignSent?: number;
   /**
@@ -95,6 +105,15 @@ type Sent =
 const isTimeout = (r: { code: string; detail?: unknown }) =>
   r.code === "UNKNOWN" && (r.detail as { reason?: unknown } | undefined)?.reason === TIMEOUT_DETAIL.reason;
 
+
+/**
+ * The rows the server answered (results) and the rows it HELD (fix round 1, I1: the top-level `held` list; a held answer inside results is
+ * read the same way, for safety). A held row is never applied: it stays pending in its place.
+ */
+function split<T extends Parameters<typeof matchResults>[0][number]>(rows: T[], res: SyncResponse) {
+  const all = matchResults(rows, { ...res, results: [...(res.results ?? []), ...(res.held ?? [])] });
+  return { matched: all.filter((m) => !isHeld(m.result)), held: all.filter((m) => isHeld(m.result)) };
+}
 
 export function createSyncWorker({
   db, send, uploader, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), random = Math.random, now = () => new Date(), lock,
@@ -205,13 +224,15 @@ export function createSyncWorker({
           return stuck(sent.code, rows[0], sent.attempts);
         }
         out.contacted = true;
-        const matched = matchResults(rows, sent.res);
+        const { matched, held } = split(rows, sent.res);
+        if (sent.res.read_only) out.readOnly = true;
         await applySyncResults(db, matched, sent.res.server_time || now().toISOString());
         out.foreignSent = (out.foreignSent ?? 0) + matched.length;
         for (const { result } of matched) {
           if (isSynced(result.status)) out.posted += 1;
           else out.rejected += 1;
         }
+        if (held.length > 0) return { ...out, stopped: "SUBSCRIPTION_READ_ONLY", readOnlyHeld: held.length };
         const answered = new Set(matched.map((m) => m.row.key));
         const missing = rows.find((r) => !answered.has(r.key));
         if (missing) return stuck("NO_RESULT", missing, 1);
@@ -255,7 +276,9 @@ export function createSyncWorker({
       }
 
       out.contacted = true;
-      const matched = matchResults(rows, sent.res);
+      // T005 task 2: a document the server held (dated after the write window) is not applied: it stays pending, and the run stops here
+      const { matched, held: heldDocs } = split(rows, sent.res);
+      if (sent.res.read_only) out.readOnly = true;
       await applySyncResults(db, matched, sent.res.server_time || now().toISOString());
       for (const { result } of matched) {
         if (isSynced(result.status)) {
@@ -263,6 +286,7 @@ export function createSyncWorker({
           if (reviewCodesOf(result).length > 0) out.review += 1;
         } else out.rejected += 1;
       }
+      if (heldDocs.length > 0) return { ...out, stopped: "SUBSCRIPTION_READ_ONLY", readOnlyHeld: heldDocs.length };
       limit = Math.min(ceiling, limit * 2);
       // a document the server did not answer for stays in its place: count it and stop this run (E3-M15: it is reported, not skipped)
       const answered = new Set(matched.map((m) => m.row.key));

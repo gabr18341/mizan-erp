@@ -46,7 +46,7 @@ declare
 begin
   insert into public.platform_admins (user_id) values (v_adm);
   v_c := tests.create_company_fixture(v_o);
-  perform tests.set_claims(v_adm);
+  perform tests.set_admin_claims(v_adm);
 
   r := public.admin_subscription_activate(v_c, 'dukkan', 1, 'n');
   return next is((select plan_code || '|' || max_branches || '|' || max_terminals || '|' || max_users from public.companies where id = v_c),
@@ -229,7 +229,7 @@ begin
   v_b1 := tests.branch_id(v_c, 'B1');
 
   -- dukkan: 1 terminal, 3 users enforced end to end through the activated limits
-  perform tests.set_claims(v_adm);
+  perform tests.set_admin_claims(v_adm);
   perform public.admin_subscription_activate(v_c, 'dukkan', 1, 'n');
   perform tests.set_claims(v_o);
   v_t := (public.terminal_register(v_c, v_b1, 'pl7-a', 'A') ->> 'id')::uuid;
@@ -256,7 +256,7 @@ begin
   return next is(v_state, 'VALIDATION_FAILED|{"errors": [{"code": "limit", "field": "max_users"}]}', 'dukkan allows 3 users');
 
   -- upgrade to muassasa lifts both limits
-  perform tests.set_claims(v_adm);
+  perform tests.set_admin_claims(v_adm);
   perform public.admin_subscription_activate(v_c, 'muassasa', 12, 'n');
   perform tests.set_claims(v_o);
   return next is(public.terminal_approve(v_c, v_t) ->> 'status', 'active', 'muassasa: second terminal approved after the upgrade');

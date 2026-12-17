@@ -1,0 +1,96 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
+import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
+import { Text } from "@/components/ui/text";
+import { ConfirmDialog } from "@/components/ui/dialogs";
+import { FixLink } from "@/components/ui/FixLink";
+import { Actions, Stack } from "@/components/ui/layout";
+import { isStaleActionError } from "@/lib/actions/stale-action";
+import { useRequestId } from "@/lib/hooks/useRequestId";
+import type { ActionResult } from "@/lib/actions/result";
+import type { PriceSuggestion } from "@/types/purchases";
+import { cancelPurchaseAction, postPurchaseAction } from "../actions";
+import { purchaseErrorsOf, purchaseWarning, recordFix } from "./purchase-errors";
+import { PriceSuggestions } from "./PriceSuggestions";
+
+/**
+ * A purchase invoice's buttons: a draft is posted (one request id per press: two presses, one post) or cancelled; a posted invoice is
+ * cancelled with a reason (refused when its goods were sold, it was paid or returned: the message says which and where). The price
+ * suggestions of a post made here are shown under it.
+ */
+export function InvoiceDocActions({ companyId, invoiceId, status, supplierId, canPost, canCancel, canPrices, canItems, names, usdRate }: {
+  companyId: string; invoiceId: string; status: "draft" | "posted" | "cancelled"; supplierId: string; canPost: boolean; canCancel: boolean;
+  canPrices: boolean; canItems: boolean; names: [string, string][]; usdRate: string | null;
+}) {
+  const t = useTranslations("purchases.invoice");
+  const tp = useTranslations("purchases.errors");
+  const te = useTranslations("errors");
+  const c = useTranslations("common");
+  const router = useRouter();
+  const ids = useRequestId();
+  const busy = useRef(false);
+  const [pending, setPending] = useState<"post" | "cancel" | null>(null);
+  const [error, setError] = useState<{ text: string; refusal: ActionResult<unknown> | null } | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const [reason, setReason] = useState("");
+  const [suggestions, setSuggestions] = useState<PriceSuggestion[]>([]);
+  const [warnings, setWarnings] = useState<string[]>([]);
+
+  function failed(res: ActionResult<unknown> | undefined, stale: boolean) {
+    setError(res ? { text: purchaseErrorsOf(tp, te, res).form ?? te("UNKNOWN"), refusal: res } : { text: te(stale ? "staleVersion" : "network"), refusal: null });
+  }
+  async function post() {
+    if (busy.current) return;
+    busy.current = true;
+    setPending("post");
+    setError(null);
+    let stale = false;
+    const res = await postPurchaseAction({ companyId, invoiceId, requestId: ids.forAttempt(invoiceId) }).catch((e: unknown) => { stale = isStaleActionError(e); return undefined; });
+    busy.current = false;
+    setPending(null);
+    if (res?.ok) {
+      ids.reset();
+      const d = res.data as { price_suggestions?: PriceSuggestion[] } | null;
+      setSuggestions(Array.isArray(d?.price_suggestions) ? d.price_suggestions : []);
+      setWarnings(res.warnings.map((w) => purchaseWarning(tp, w)));
+      router.refresh();
+      return;
+    }
+    failed(res, stale);
+  }
+  async function cancel() {
+    if (busy.current) return;
+    busy.current = true;
+    setPending("cancel");
+    setError(null);
+    let stale = false;
+    const res = await cancelPurchaseAction({ companyId, invoiceId, reason: reason.trim() }).catch((e: unknown) => { stale = isStaleActionError(e); return undefined; });
+    busy.current = false;
+    setPending(null);
+    setConfirm(false);
+    if (res?.ok) { router.refresh(); return; }
+    failed(res, stale);
+  }
+
+  const fix = recordFix(error?.refusal, { supplierId });
+  return (
+    <Stack>
+      {error ? <Alert tone="error" action={<FixLink fix={fix} refusal={fix ? null : error.refusal} />}><span data-testid="purchase-error">{error.text}</span></Alert> : null}
+      {warnings.map((w, i) => <Alert key={i} tone="warning">{w}</Alert>)}
+      {canPrices && suggestions.length > 0 ? <PriceSuggestions companyId={companyId} suggestions={suggestions} canEdit={canItems} names={new Map(names)} usdRate={usdRate} /> : null}
+      <Actions>
+        {status === "draft" && canPost ? <Button variant="primary" pending={pending === "post"} pendingLabel={t("posting")} onClick={() => void post()}>{t("post")}</Button> : null}
+        {status !== "cancelled" && canCancel ? <Button variant="danger" disabled={pending !== null} onClick={() => setConfirm(true)}>{status === "draft" ? t("cancelDraft") : t("cancel")}</Button> : null}
+      </Actions>
+      <ConfirmDialog open={confirm} tone="danger" title={status === "draft" ? t("cancelDraftTitle") : t("cancelTitle")} description={status === "draft" ? undefined : t("cancelWarning")}
+        onClose={() => setConfirm(false)} onConfirm={() => void cancel()} confirmLabel={t("cancelConfirm")} cancelLabel={c("cancel")} pending={pending === "cancel"}
+        reason={status === "posted" ? { label: t("cancelReason"), value: reason, onChange: setReason, required: true } : undefined}>
+        <Text>{status === "draft" ? t("cancelDraftDetail") : t("cancelDetail")}</Text>
+      </ConfirmDialog>
+    </Stack>
+  );
+}

@@ -46,6 +46,17 @@ const LIST_C: [row: string, field: string | null, code: string, fix: FixId][] = 
   ["E1 stock short", null, "INSUFFICIENT_STOCK", "stockIn"],
   ["tier 3 a USD customer's opening collected in SDG", "currency", "usd_required_for_opening_balance", "cash"],
   ["tier 3 «ask the owner»", null, "INSUFFICIENT_PERMISSION", "roles"],
+  ["T005 10b a branch beyond the paid limit", "max_branches", "limit", "subscription"],
+  ["T005 10b a member beyond the paid limit", "max_users", "limit", "subscription"],
+  ["T005 10b a terminal beyond the paid limit", "max_terminals", "limit", "subscription"],
+  ["T005 10b the company is read-only", null, "SUBSCRIPTION_READ_ONLY", "subscription"],
+  ["T005 10b fix 1 more active branches than the request grants", "extra_branches", "below_usage", "branches"],
+  ["T005 10b fix 1 more seats than the request grants", "extra_users", "below_usage", "members"],
+  ["T005 11 a stopped supplier on a purchase order or invoice", "supplier_id", "inactive", "supplier"],
+  ["T005 11 no earned-discount account (4214) for a supplier payment", "discount_earned", "account_missing", "accounts"],
+  ["T005 12 a stopped leave type on attendance", "leave_type_id", "inactive", "hrSettings"],
+  ["T005 12 a day of a month an approved payroll holds", "day", "payroll_approved", "payroll"],
+  ["T005 12 an advance from a dollar box", "cash_account_id", "currency_mismatch", "cash"],
 ];
 
 describe("the server refusals of list C map to the page that fixes them", () => {
@@ -90,6 +101,16 @@ describe("every fix has its words in both languages", () => {
   }
   it("the way back has its words", () => {
     for (const cat of [ar, en]) expect(has(cat, "fix.returnHint") && has(cat, "fix.returnBack")).toBe(true);
+  });
+});
+
+describe("a fix any one of whose flags is enough (T005 Task 11 fix round 1, M-7)", () => {
+  it("the write-offs list: whoever prepares or approves a write-off; nobody else", () => {
+    expect(canFix({ can: { stockTransfer: true } }, "writeOffs")).toBe(true);
+    expect(canFix({ can: { stockAdjust: true } }, "writeOffs")).toBe(true);
+    expect(canFix({ can: { inventory: true } }, "writeOffs")).toBe(false);
+    // the rule of all flags stays for the others
+    expect(canFix({ can: { stockOpening: true } }, "stockOpening")).toBe(false);
   });
 });
 
@@ -150,6 +171,9 @@ describe("the link: the page under the company, with the way back", () => {
     items: ["inventory/items/new/page.tsx"], receipts: ["sales/receipts/page.tsx"],
     mappings: ["accounting/mappings/page.tsx"], branches: ["settings/branches/page.tsx"], customers: ["sales/customers/page.tsx"],
     customer: ["sales/customers/[id]/page.tsx"], item: ["inventory/items/[id]/page.tsx"],
+    subscription: ["settings/subscription/page.tsx"], members: ["settings/members/page.tsx"],
+    supplier: ["purchases/suppliers/[id]/page.tsx"], suppliers: ["purchases/suppliers/page.tsx"],
+    employee: ["hr/employees/[id]/page.tsx"], hrSettings: ["hr/settings/page.tsx"],
   };
   for (const id of Object.keys(FIXES) as FixId[]) {
     const f = FIXES[id] as { to: string | null; back?: false };

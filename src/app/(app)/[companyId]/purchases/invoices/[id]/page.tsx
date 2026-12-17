@@ -1,0 +1,29 @@
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { z } from "zod";
+import { RouteSkeleton } from "@/components/Loaders";
+import { PurchaseInvoiceView } from "@/features/purchases/components/PurchaseInvoiceView";
+import { purchasesService } from "@/features/purchases/service";
+import { salesService } from "@/features/sales/service";
+import { purchaseShell } from "../../purchases-ctx";
+
+export default function InvoicePage({ params, searchParams }: PageProps<"/[companyId]/purchases/invoices/[id]">) {
+  return (
+    <Suspense fallback={<RouteSkeleton variant="detail" />}>
+      <Invoice params={params} searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function Invoice({ params, searchParams }: { params: Promise<{ companyId: string; id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [{ companyId, id }, sp] = await Promise.all([params, searchParams]);
+  const { shell, refusal } = await purchaseShell(companyId, (c) => !!(c.purchaseInvoice || c.purchaseOrder));
+  if (refusal || !shell) return refusal;
+  if (!z.uuid().safeParse(id).success) notFound();
+  const [inv, boxes, usdRate] = await Promise.all([purchasesService.invoice(companyId, id), salesService.cashBoxes(companyId), salesService.usdRate(companyId)]);
+  if (!inv) notFound();
+  const c = shell.can;
+  return <PurchaseInvoiceView companyId={companyId} inv={inv} boxes={boxes} saved={sp.saved === "1"} usdRate={usdRate}
+    can={{ post: !!c.purchaseInvoice, cancel: !!c.purchaseInvoice || (inv.status === "draft" && !!c.purchaseOrder), prices: c.pricesManage, items: c.itemsManage,
+      returns: !!c.purchaseReturn, pay: !!c.purchasePayment }} />;
+}

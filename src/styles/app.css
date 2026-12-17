@@ -212,7 +212,7 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-label__row { display: flex; justify-content: space-between; align-items: baseline; gap: 2mm; font-size: 9pt; }
 .mz-label__price { font-weight: 700; font-size: 11pt; }
 .mz-label__bars { width: 100%; height: 38%; min-height: 8mm; }
-.mz-label__code { font-size: 8pt; text-align: center; font-family: var(--font-mono, monospace); letter-spacing: .05em; }
+.mz-label__code { font-size: 8pt; text-align: center; font-family: var(--font-mono); letter-spacing: .05em; }
 .mz-label--small .mz-label__name { font-size: 8pt; }
 .mz-label--small .mz-label__price { font-size: 9pt; }
 .mz-label--small .mz-label__row { font-size: 7pt; }
@@ -1168,6 +1168,36 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
   .mz-notfound__actions .mz-btn { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .mz-notfound__card { animation: none; } }
+
+/* ---------- Roll call («حضور اليوم», T005 Task 12): a phone list where the exceptions carry a gold edge ---------- */
+.mz-roll { list-style: none; margin: 0; padding: 0; border-block-start: 1px solid var(--rule); }
+.mz-roll__row {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2);
+  padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--rule);
+  border-inline-start: 4px solid transparent; background: var(--paper);
+}
+.mz-roll__row--marked { border-inline-start-color: var(--gold); background: var(--ground); }
+.mz-roll__row--error { border-inline-start-color: var(--danger); }
+.mz-roll__who { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+.mz-roll__name { font-family: var(--font-display); font-weight: 500; font-size: 17px; line-height: 1.4; color: var(--ink); }
+.mz-roll__choices { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--edge); }
+.mz-roll__choice {
+  font-family: var(--font-sans); font-size: 14px; font-weight: 600; min-height: 44px; padding: 0 var(--space-2);
+  background: var(--paper); color: var(--graphite); border: 0; border-inline-start: 1px solid var(--rule); border-radius: var(--radius-none);
+  cursor: pointer;
+}
+.mz-roll__choice:first-child { border-inline-start: 0; }
+.mz-roll__choice:focus-visible { outline: none; box-shadow: var(--shadow-focus); position: relative; }
+.mz-roll__choice--danger { background: var(--danger-tint); color: var(--danger); }
+.mz-roll__choice--sand { background: var(--sand); color: var(--gold-ink); }
+.mz-roll__choice--tint { background: var(--tint); color: var(--nile); }
+.mz-roll__detail { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-end; }
+.mz-roll__detail > .mz-field { flex: 1 1 140px; }
+.mz-roll__error { margin: 0; color: var(--danger); }
+@media (min-width: 768px) {
+  .mz-roll__row { grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); align-items: center; }
+  .mz-roll__detail, .mz-roll__error { grid-column: 1 / -1; }
+}
 /* SearchSelect: the list's code could not be fetched (message + retry under the field) */
 .mz-select__failed { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--danger); }
 .mz-select__retry { min-height: 44px; padding-inline: var(--space-2); }
@@ -1217,3 +1247,7 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
   .mz-pos__side > .mz-pos-foot { position: sticky; inset-block-end: 0; z-index: 2; margin-block-start: auto; padding-block: var(--space-3);
     background: var(--paper); border-block-start: 1px solid var(--rule); }
 }
+
+/* two-step verification (T005 Task 13b): the QR of a new authenticator on white, its key breakable on a phone */
+.mz-auth-totp__qr { background: var(--paper); padding: var(--space-2); width: 200px; height: 200px; }
+.mz-auth-totp__secret { word-break: break-all; font-family: var(--font-mono); }

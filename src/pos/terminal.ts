@@ -17,6 +17,7 @@ import {
   openPosDb,
   purgeSynced,
   reconcileOpenShift,
+  releaseHeldRejects,
   saveBootstrap,
   saveDelta,
   setBlocked,
@@ -52,6 +53,11 @@ export type TerminalStatus = {
   stopped?: string;
   /** selling stopped: the server said the terminal, the member, the session or the subscription is no longer valid */
   blocked?: string;
+  /**
+   * T005 task 2: blocked = SUBSCRIPTION_READ_ONLY for SOME documents only: the sales made inside the write window were uploaded, the later
+   * ones wait in the queue (they upload after a renewal). Absent = the full block (the whole request was refused).
+   */
+  readOnlyPartial?: boolean;
   /** the upload queue stands still behind its head document (protocol STUCK_CODES); number = an invoice's number */
   stuck?: { code: StuckCode; number?: string };
   /**
@@ -240,9 +246,9 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
   }
 
   /** a server answer that stops selling (BLOCK_CODES); the revoked terminal / removed member also forgets members and customers */
-  async function block(code: string) {
-    await setBlocked(db, code, now().toISOString(), WIPE_CODES.has(code));
-    set({ blocked: code });
+  async function block(code: string, partial = false) {
+    await setBlocked(db, code, now().toISOString(), WIPE_CODES.has(code), partial);
+    set({ blocked: code, readOnlyPartial: partial || undefined });
     changed();
   }
 
@@ -269,7 +275,7 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
       return;
     }
     await clearBlocked(db);
-    set({ blocked: undefined });
+    set({ blocked: undefined, readOnlyPartial: undefined });
     changed();
   }
 
@@ -385,17 +391,21 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
       } else if (out.stale) {
         set({ updateReady: true });
       }
-      if (out.stopped && BLOCK_CODES.has(out.stopped)) await block(out.stopped);
+      // T005 task 2: SUBSCRIPTION_READ_ONLY answered per document (the earlier sales went up, the later ones are held) is a partial block;
+      // so is an upload the server took whole while saying read_only (fix round 1, m1): it never lifts the block
+      if (out.stopped && BLOCK_CODES.has(out.stopped)) await block(out.stopped, out.stopped === "SUBSCRIPTION_READ_ONLY" && !!out.readOnly);
       else if (raised) {
         // nothing lifts it in this run
-      } else if (out.contacted) await unblock("write");
+      } else if (out.readOnly) await block("SUBSCRIPTION_READ_ONLY", true);
+      else if (out.contacted) await unblock("write");
       else if (status.blocked && !out.busy && !out.offline && !out.stale && !out.stuck && !out.stopped) {
         // blocked with nothing to upload: an empty request asks the server whether the condition is gone (a positive answer only)
         try {
           const who = await uploader();
           const r = await (who ? send({ docs: [] }, who.userId) : send({ docs: [] }));
           if (r.ok) await unblock("write");
-          else if (BLOCK_CODES.has(r.code)) await block(r.code);
+          // the empty probe is refused whole after the window: a partial block stays partial (the earlier sales did go up)
+          else if (BLOCK_CODES.has(r.code)) await block(r.code, r.code === "SUBSCRIPTION_READ_ONLY" && !!status.readOnlyPartial);
         } catch {
           // offline or the server is away: stay blocked
         }
@@ -462,6 +472,8 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
       const claim = await claimTerminal(db, terminalId);
       if (!claim.ok) return set({ phase: "failed", error: "TERMINAL_SWITCH_PENDING", switchRefused: { terminal: claim.owner, unsent: claim.unsent } });
       owned = true;
+      // fix round 1 (I1): documents a first-T005 till marked rejected for SUBSCRIPTION_READ_ONLY (held, never an issue) go back in the queue
+      await releaseHeldRejects(db);
       if (claim.reset) {
         ownerChannel?.postMessage({ terminalId });
         set({ switched: { from: claim.from, heldCleared: claim.heldCleared, shiftOpen: claim.shiftOpen } });
@@ -478,7 +490,8 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
       const last = await getMeta<string>(db, "lastBootstrapAt");
       const cached = !!term && term.id === terminalId;
       const stale = !cached || !last || now().getTime() - new Date(last).getTime() > REBOOTSTRAP_MS;
-      set({ blocked: (await getBlocked(db))?.code });
+      const b = await getBlocked(db);
+      set({ blocked: b?.code, readOnlyPartial: b?.partial || undefined });
       if (stale) {
         if (!win.navigator.onLine) {
           set({ phase: cached ? "ready" : "needs_online" });

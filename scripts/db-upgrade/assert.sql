@@ -531,6 +531,26 @@ begin
     raise exception 'upgrade: a posted stock document has no document date';
   end if;
 
+  -- T005 Task 7 (BACKFILL T005-7): the branch manager records attendance; the company got hr_settings (divisor 30, present by default), the three
+  -- leave types and the five pay components of the template on its own chart (rate 0)
+  if not exists (select 1 from public.role_permissions where role_code = 'branch_manager' and permission = 'hr.attendance.manage') then
+    raise exception 'upgrade: the branch manager should hold hr.attendance.manage';
+  end if;
+  if (select count(*) from public.hr_settings s where s.company_id = v_c and s.absence_divisor = 30 and s.default_present) <> 1 then
+    raise exception 'upgrade: expected one hr_settings row (divisor 30, present by default) after the T005-7 backfill';
+  end if;
+  if (select string_agg(code, ',' order by code collate "C") from public.leave_types where company_id = v_c) is distinct from 'ANNUAL,SICK,UNPAID' then
+    raise exception 'upgrade: expected the three leave types after the T005-7 backfill';
+  end if;
+  if (select string_agg(p.code || ':' || coalesce(x.code, '-') || '/' || coalesce(y.code, '-') || ':' || p.rate::numeric(5,1), ',' order by p.code collate "C")
+        from public.pay_components p
+        left join public.accounts x on x.id = p.expense_account_id
+        left join public.accounts y on y.id = p.liability_account_id
+       where p.company_id = v_c)
+     is distinct from 'HOUSING:5212/-:0.0,INCOME_TAX:-/2133:0.0,SI_EMPLOYEE:-/2125:0.0,SI_EMPLOYER:5213/2125:0.0,TRANSPORT:5212/-:0.0' then
+    raise exception 'upgrade: the pay component template is not mapped as expected after the T005-7 backfill';
+  end if;
+
   raise notice 'upgrade checks passed for company %', v_c;
 end $$;
 
@@ -551,4 +571,11 @@ select md5(coalesce((select string_agg(id::text || code || coalesce(parent_id::t
            || coalesce((select string_agg(id::text || direction || name_ar || coalesce(account_id::text, '') || is_active::text, ',' order by id)
                           from public.stock_voucher_reasons), '')
            || coalesce((select string_agg(id::text || settings::text, ',' order by id) from public.companies), '')
+           || coalesce((select string_agg(company_id::text || absence_divisor || late_rule::text || overtime_rate || default_present, ',' order by company_id)
+                          from public.hr_settings), '')
+           || coalesce((select string_agg(id::text || code || coalesce(annual_days::text, '') || paid::text || is_active::text, ',' order by id)
+                          from public.leave_types), '')
+           || coalesce((select string_agg(id::text || code || kind || calc || rate::text || coalesce(expense_account_id::text, '')
+                                          || coalesce(liability_account_id::text, ''), ',' order by id) from public.pay_components), '')
+           || coalesce((select string_agg(role_code || permission, ',' order by role_code, permission) from public.role_permissions), '')
            || (select count(*)::text from audit.log)) as fingerprint;

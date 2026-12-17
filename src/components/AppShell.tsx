@@ -1,5 +1,6 @@
 "use client";
 
+import { leaveByDocument } from "@/lib/actions/two-step";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -114,7 +115,10 @@ export function AppShell({
   // Only modules that exist and are enabled appear (D5); the hub pages read the same list.
   const areas = navAreas(data).map((a) => ({ ...a, label: t(a.label), sections: a.sections.map((s) => ({ ...s, label: t(s.label) })) }));
 
-  const banner = bannerFor(company.status, data.trialDaysLeft);
+  // T005 Task 10b (owner decision 4): within 7 days of the end, in the grace and when read-only, a banner with the way to «الاشتراك»
+  // (the owner) or «ask the owner» (everyone else); otherwise the earlier status banners (the trial's dismissible reminder)
+  const renewal = data.renewal ?? null;
+  const banner = renewal ? null : bannerFor(company.status, data.trialDaysLeft);
   const rateValue = rate ? fmtRate(rate.rate) : null;
 
   return (
@@ -194,6 +198,11 @@ export function AppShell({
             onNavigate={closeMenu}
           />
           <div className="mz-sidebar__foot">
+            {/* the member's own two-step verification (T005 Task 13b), reachable by every member, the cashier too */}
+            <Link className="mz-btn" href={`/${company.id}/settings/two-step`} onClick={closeMenu} data-testid="two-step-link">
+              <Icon name="shield" />
+              {t("settings.twoStep.title")}
+            </Link>
             <LocaleToggle />
             <button
               type="button"
@@ -205,8 +214,8 @@ export function AppShell({
                   // a sale kept for the round trip belongs to this member (review N3 I-1): the next one on this tab never sees it
                   dropSales(window.sessionStorage);
                   forgetTillSession(window.localStorage);
-                  router.replace("/login");
-                  router.refresh();
+                  // a document load, not the router: its cache may hold this session's redirects for the next account (final fix wave 2)
+                  leaveByDocument("/login", window.location);
                 }
               }}
             >
@@ -221,6 +230,14 @@ export function AppShell({
             <PageTrail areas={navAreas(data)} branchId={scope.current} />
             {logout.isError || (logout.data && !logout.data.ok) ? <Banner tone="error">{t("shell.logoutFailed")}</Banner> : null}
             {/* the trial's days are a reminder: it closes itself; a status that blocks work (ended, suspended…) stays */}
+            {renewal ? (
+              // fix round 1: a suspended company is told to contact Mizan, with no pay link (m5); the link carries the way back (m11)
+              <Banner tone={renewal.tone} action={renewal.key === "suspended" ? null : data.can.settings
+                ? <Link className="mz-btn" href={`/${company.id}/settings/subscription${pathname.endsWith("/settings/subscription") ? "" : `?return=${encodeURIComponent(pathname)}`}`} data-testid="renewal-link">{t("billing.banner.action")}</Link>
+                : <span className="mz-meta">{t("billing.banner.askOwner")}</span>}>
+                <span data-testid="renewal-banner">{t(`billing.banner.${renewal.key}`, { days: renewal.days })}</span>
+              </Banner>
+            ) : null}
             {banner?.key === "banner.trial" ? (
               <TimedBanner tone="info" dismissKey={`trial:${company.id}:${data.trialDaysLeft}`} closeLabel={t("common.dismiss")}>
                 {t(banner.key, { days: Math.max(0, data.trialDaysLeft ?? 0) })}

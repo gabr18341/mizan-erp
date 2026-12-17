@@ -2,8 +2,10 @@ import "server-only";
 import type { Json } from "@/types/database";
 import type { OtpType } from "@/lib/actions/auth-confirm";
 import type { ActionResult } from "@/lib/actions/result";
-import type { ShellData, TerminalRow } from "@/types/platform";
+import type { AdminMemberMatch, ShellData, TerminalRow } from "@/types/platform";
 import { ok } from "@/lib/actions/result";
+import { adminProbe, landingPath } from "@/lib/actions/landing";
+import { renewalBanner, subscriptionState } from "@/features/billing/price-model";
 import { platformRepo } from "./repository";
 import type { PlatformRepo } from "./repository";
 import type {
@@ -11,6 +13,8 @@ import type {
   AdminActivateInput,
   AdminExtendInput,
   AdminSuspendInput,
+  AdminClearPinsInput,
+  AdminFindMemberInput,
   ApproveTerminalInput,
   CreateCompanyInput,
   InviteMemberInput,
@@ -40,6 +44,7 @@ type Res = Promise<ActionResult<Json>>;
 export function makePlatformService(repo: PlatformRepo) {
   return {
     currentUserId: () => repo.currentUserId(),
+    sessionLevel: () => repo.sessionLevel(),
     hasRecoverySession: (cookie: string | undefined) => repo.hasRecoverySession(cookie),
 
     // Sign-in, sign-up, resend and recovery are browser calls (src/lib/auth/browser-auth.ts); the server verifies links.
@@ -48,11 +53,14 @@ export function makePlatformService(repo: PlatformRepo) {
 
     // Reads for Server Components (TRD 08 section 1). Plain pass-through: the database decides what is visible.
     myCompanies: () => repo.myCompanies(),
-    /** Where "/" leads: signed out -> /login, no company yet -> /onboarding, otherwise the first company. */
+    /**
+     * Where "/" leads: signed out -> /login; a platform admin -> /admin (through /two-step below aal2; T005 Task 14, owner 2026-12-17);
+     * otherwise no company yet -> /onboarding, else the first company. Both reads run together, so a member waits no longer.
+     */
     homePath: async (): Promise<string> => {
       if (!(await repo.currentUserId())) return "/login";
-      const [first] = await repo.myCompanies();
-      return first ? `/${first.id}` : "/onboarding";
+      const [probe, companies] = await Promise.all([repo.platformAdminProbe(), repo.myCompanies()]);
+      return landingPath({ admin: adminProbe(probe), firstCompanyId: companies[0]?.id ?? null });
     },
     shellData: async (companyId: string): Promise<ShellData | null> => {
       const data = await repo.shellData(companyId);
@@ -61,7 +69,11 @@ export function makePlatformService(repo: PlatformRepo) {
         data.company.status === "trial"
           ? Math.ceil((Date.parse(data.company.trialEndsAt) - Date.now()) / 86_400_000)
           : null;
-      return { ...data, trialDaysLeft };
+      const subscription = subscriptionState({
+        status: data.company.status, trialEndsAt: data.company.trialEndsAt, subscriptionEndsAt: data.company.subscriptionEndsAt ?? null,
+      });
+      const banner = renewalBanner(subscription);
+      return { ...data, trialDaysLeft, renewal: banner ? { ...banner, days: Math.max(0, subscription.daysLeft) } : null };
     },
     /** The document behind a public share link (TRD 08 §4): pass-through, the token alone decides (no session is used). */
     publicDocument: (token: string) => repo.publicDocumentView(token),
@@ -101,6 +113,11 @@ export function makePlatformService(repo: PlatformRepo) {
     adminExtend: (i: AdminExtendInput): Res =>
       repo.adminSubscriptionExtend(i.companyId, i.months, i.paymentNote ?? ""),
     adminSuspend: (i: AdminSuspendInput): Res => repo.adminCompanySuspend(i.companyId, i.reason),
+    adminClearPins: (i: AdminClearPinsInput): Res => repo.adminMemberClearPins(i.companyId, i.memberId, i.reason),
+    adminFindMember: async (i: AdminFindMemberInput): Promise<ActionResult<AdminMemberMatch[]>> => {
+      const r = await repo.adminMemberFind(i.companyId, i.query);
+      return r.ok ? ok(((r.data as { members?: AdminMemberMatch[] } | null)?.members) ?? []) : r;
+    },
 
     createCompany: (i: CreateCompanyInput): Res =>
       repo.onboardingCreateCompany({

@@ -1,8 +1,10 @@
-import { createServerClient } from "@supabase/ssr";
+import { combineChunks, createServerClient, stringFromBase64URL } from "@supabase/ssr";
 import type { CookieOptions } from "@supabase/ssr";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { safeNext } from "@/lib/actions/safe-next";
+import { designPreviewBlocked } from "@/lib/design-preview";
+import { needsChallenge, twoStepHref } from "@/lib/actions/two-step";
 import type { Database } from "@/types/database";
 
 // Next 16 "proxy" (formerly middleware): refreshes the Supabase session cookies and redirects
@@ -28,6 +30,10 @@ const PUBLIC = [
 ];
 
 export async function proxy(request: NextRequest) {
+  // Launch guard: /design previews hold fabricated data; MIZAN_DESIGN_PREVIEW on a production deployment must not expose them.
+  if (/^\/design(\/|$)/.test(request.nextUrl.pathname) && designPreviewBlocked(process.env)) {
+    return new NextResponse(null, { status: 404 });
+  }
   let response = NextResponse.next({ request });
   // Cookies and no-cache headers @supabase/ssr hands to setAll when it rotates the session.
   let rotated: { name: string; value: string; options?: CookieOptions }[] = [];
@@ -75,9 +81,59 @@ export async function proxy(request: NextRequest) {
     url.search = next && next !== "/" ? `?next=${encodeURIComponent(next)}` : "";
     return applySession(NextResponse.redirect(url));
   }
+  // T005 Task 13b: a password-only session (aal1) of an account with a verified authenticator answers the code before any page. The
+  // cheap test first (claims only); the account's factors then come from the session cookie (no network round trip, and not through
+  // getSession's user, which logs an "insecure" warning on the server: cookieSessionHasVerifiedFactor below). It only decides this redirect.
+  if (data?.claims) {
+    const base = { method: request.method, pathname, aal: data.claims.aal, isPublic: PUBLIC.some((re) => re.test(pathname)) };
+    if (needsChallenge({ ...base, nextLevel: "aal2" })) {
+      const hasFactor = await cookieSessionHasVerifiedFactor(request.cookies.getAll(), process.env.NEXT_PUBLIC_SUPABASE_URL);
+      if (needsChallenge({ ...base, nextLevel: hasFactor ? "aal2" : "aal1" })) {
+        const url = request.nextUrl.clone();
+        const target = new URL(twoStepHref(safeNext(pathname + request.nextUrl.search, "/")), url);
+        url.pathname = target.pathname;
+        url.search = target.search;
+        return applySession(NextResponse.redirect(url));
+      }
+    }
+  }
   return response;
 }
 
+/**
+ * Does the session cookie say this account has a verified authenticator? (T005 Task 13b, fix round 1, item 5.)
+ *
+ * Why not `auth.mfa.getAuthenticatorAssuranceLevel()` in the proxy: on the server it reads `session.user.factors` from getSession(),
+ * and auth-js wraps that user in a proxy that console.warns «Using the user object as returned from supabase.auth.getSession() … could
+ * be insecure» unless getUser() ran first. getClaims() does not lift it (it verifies the JWT locally with an asymmetric key, or calls
+ * getUser(jwt), which returns before setting the flag), so every aal1 page request logged it. Calling getUser() instead costs a round
+ * trip to Supabase Auth on every page request of every member without two-step.
+ *
+ * So the session cookie written by @supabase/ssr is read directly (its own chunk and base64url helpers, the storage key supabase-js
+ * derives: `sb-<first label of the project host>-auth-token`). The value is NOT trusted for any authorization: it only decides whether
+ * the proxy sends an aal1 page request to /two-step. A tampered cookie can at most skip that redirect, which the user could also skip by
+ * calling the API directly; platform admins are refused below aal2 by the database (migration 20270120000013).
+ */
+async function cookieSessionHasVerifiedFactor(cookies: { name: string; value: string }[], supabaseUrl: string | undefined): Promise<boolean> {
+  let key: string;
+  try {
+    key = `sb-${new URL(supabaseUrl ?? "").hostname.split(".")[0]}-auth-token`;
+  } catch {
+    return false;
+  }
+  const byName = new Map(cookies.map((c) => [c.name, c.value]));
+  try {
+    const raw = await combineChunks(key, (name) => byName.get(name));
+    if (!raw) return false;
+    const json = raw.startsWith("base64-") ? stringFromBase64URL(raw.slice("base64-".length)) : raw;
+    const factors = (JSON.parse(json) as { user?: { factors?: { status?: string }[] } })?.user?.factors;
+    return Array.isArray(factors) && factors.some((f) => f?.status === "verified");
+  } catch {
+    return false;
+  }
+}
+
+// robots.txt is excluded so crawlers read the Disallow without a session round trip or a /login redirect.
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|robots\\.txt$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
 };
