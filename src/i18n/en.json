@@ -416,6 +416,9 @@
       },
       "item_id": {
         "duplicate": "This item and unit appear twice."
+      },
+      "party_type": {
+        "not_allowed": "Only someone with the payroll or advances permission (HR or the owner) writes an employee voucher: ask them"
       }
     },
     "voucher": {

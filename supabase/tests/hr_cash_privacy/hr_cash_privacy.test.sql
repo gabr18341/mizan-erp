@@ -6,9 +6,12 @@
 --          advance included), report_general_ledger on the box (one aggregated «رواتب وسلف» line per box per day, no party, no number),
 --          report_cash_movement, the dashboard, audit_log_list, share_link_create, voucher_post / voucher_cancel (NOT_FOUND); the box balances
 --          are the owner's for every role; an ordinary voucher is unchanged
---   hcp_07 the general ledger paged one row at a time through the aggregated line: the rows add up to the totals, nothing twice
+--   hcp_07 the general ledger paged one row at a time through the aggregated line and ACROSS its cursor (fix round 1, I1: an ordinary
+--          voucher on the next day comes after it): the pages are the full ledger; the page after the aggregated cursor opens at the owner's
+--          balance and runs as the owner's
 --   hcp_08 voucher_save_draft: an employee party needs hr.payroll.view or hr.advances.manage (party/not_allowed); a hidden draft = NOT_FOUND
 --   hcp_09 hr.advances.manage without hr.payroll.view sees the advance vouchers, not the payroll pay voucher
+--   hcp_10 (fix round 1, m3) a USD box: the aggregated line carries the NET USD amount; the USD balances are the owner's
 -- Uses the hr_payroll helpers (tests.pay_new, pay_emp, pay_adv, pay_as, pay_ase, pay_err, pay_k); local helpers are not test_-prefixed.
 
 -- a company (tests.pay_new) with: e1 (MAIN, 300,000) with an advance of 30,000 deducted by the run, e2 (MAIN, 200,000) with an advance of
@@ -38,6 +41,7 @@ begin
   perform tests.pay_as(r, 'user', format('public.voucher_post(%L, %L)', c, ov));
   return r || jsonb_build_object('e1', e1, 'e2', e2, 'av', av, 'av2', av2, 'pv', pv, 'ov', ov,
     'box_acc', (select account_id from public.cash_accounts where id = (r ->> 'box')::uuid),
+    'run_entry', (select entry_id from public.payroll_runs where id = v_run),
     'hid', (select jsonb_agg(x) from public.vouchers v cross join lateral unnest(array[v.id, v.journal_entry_id, v.reversal_entry_id]) x
              where v.id in (av, av2, pv) and x is not null),
     'ord', (select jsonb_build_array(v.id, v.journal_entry_id) from public.vouchers v where v.id = ov));
@@ -89,6 +93,11 @@ begin
                  l || 'journal_lines of the hidden vouchers');
   return next is((select count(*)::int from public.journal_entries where id = v_ord[2]), case when p_reader then 1 else 0 end,
                  l || 'journal_entries: the ordinary voucher''s entry is unchanged');
+  -- fix round 1 (m5, brief item 3): the payroll approve entry (aggregated since Task 8) stays visible as is
+  return next is((select count(*)::int from public.journal_entries where id = (r ->> 'run_entry')::uuid), case when p_reader then 1 else 0 end,
+                 l || 'journal_entries: the payroll approve entry stays visible');
+  return next is((select count(*)::int from public.journal_lines where entry_id = (r ->> 'run_entry')::uuid) > 0, p_reader,
+                 l || 'journal_lines: the payroll approve entry''s lines stay visible');
   -- 3. the general ledger of the box
   v_err := tests.pay_err(format('select public.report_general_ledger(%L, %L)', c, tests.hcp_gl_args(r)));
   if v_err is null then
@@ -199,31 +208,59 @@ returns setof text language plpgsql as $$ begin return query select * from tests
 create or replace function tests.test_hcp_06_accountant_withdrawn()
 returns setof text language plpgsql as $$ begin return query select * from tests.hcp_matrix('06', 'acc', true, false, true); end $$;
 
--- ------------------------------------------------------------------ hcp_07 paging through the aggregated line
+-- ------------------------------------------------------------------ hcp_07 paging through and across the aggregated line
 create or replace function tests.test_hcp_07_ledger_paging()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.hcp_new('hcp07@x.test');
   c uuid := tests.pay_k(r, 'company');
-  v_all jsonb; v jsonb; v_rows jsonb := '[]'::jsonb; v_after jsonb := null; v_pages int := 0; v_first jsonb; v_last jsonb;
+  v_d date := (r ->> 'today')::date + 1;   -- the next day: after every hidden line (all dated today)
+  v_y int; v_fy uuid; v_ov2 uuid; v_args jsonb; v_own jsonb; v_all jsonb; v jsonb; v_rows jsonb := '[]'::jsonb; v_after jsonb := null;
+  v_pages int := 0; v_prev jsonb := null; v_cross jsonb := null; v_own_before numeric; v_own_row numeric;
 begin
+  -- the fiscal year of the next day (31 December: the next year)
+  if not exists (select 1 from public.fiscal_periods where company_id = c and v_d between start_date and end_date) then
+    v_y := extract(year from v_d)::int;
+    insert into public.fiscal_years (company_id, start_date, end_date) values (c, make_date(v_y, 1, 1), make_date(v_y, 12, 31)) returning id into v_fy;
+    insert into public.fiscal_periods (company_id, fiscal_year_id, start_date, end_date)
+    select c, v_fy, (make_date(v_y, 1, 1) + make_interval(months => g.n))::date, ((make_date(v_y, 1, 1) + make_interval(months => g.n + 1))::date - 1)
+      from generate_series(0, 11) as g(n);
+  end if;
+  v_ov2 := (tests.pay_as(r, 'user', format('public.voucher_save_draft(%L, %L)', c, jsonb_build_object('type', 'expense', 'cash_account_id', r ->> 'box',
+              'category_account_id', (select id from public.accounts where company_id = c and code = '5222'), 'amount', 700, 'voucher_date', v_d))) ->> 'id')::uuid;
+  perform tests.pay_as(r, 'user', format('public.voucher_post(%L, %L)', c, v_ov2));
+  v_args := tests.hcp_gl_args(r) || jsonb_build_object('to', greatest(v_d, ((r ->> 'cm')::date + interval '1 month' - interval '1 day')::date));
+  v_own := tests.pay_as(r, 'user', format('public.report_general_ledger(%L, %L)', c, v_args));
+  -- the owner's balance before the next day's line, and on it
+  select (x ->> 'balance')::numeric into v_own_before from jsonb_array_elements(v_own -> 'rows') with ordinality t(x, i)
+   where (x ->> 'entry_date')::date < v_d order by i desc limit 1;
+  select (x ->> 'balance')::numeric into v_own_row from jsonb_array_elements(v_own -> 'rows') x
+   where (x ->> 'entry_id')::uuid = (select journal_entry_id from public.vouchers where id = v_ov2);
+
   perform tests.as_user(tests.pay_k(r, 'mgr'));
-  v_all := public.report_general_ledger(c, tests.hcp_gl_args(r));
+  v_all := public.report_general_ledger(c, v_args);
   loop
-    v := public.report_general_ledger(c, tests.hcp_gl_args(r) || jsonb_build_object('limit', 1)
+    v := public.report_general_ledger(c, v_args || jsonb_build_object('limit', 1)
                                         || case when v_after is null then '{}'::jsonb else jsonb_build_object('after', v_after) end);
     v_pages := v_pages + 1;
-    v_first := coalesce(v_first, v);
-    v_last := v;
+    if v_prev is not null and (v_prev -> 'rows' -> 0) ? 'aggregated' then
+      v_cross := v;   -- the page that starts after the aggregated cursor
+    end if;
+    v_prev := v;
     v_rows := v_rows || (v -> 'rows');
     v_after := v -> 'next';
-    exit when v_after is null or jsonb_typeof(v_after) = 'null' or v_pages > 20;
+    exit when v_after is null or jsonb_typeof(v_after) = 'null' or v_pages > 30;
   end loop;
   perform tests.as_postgres();
   return next is(jsonb_array_length(v_rows), jsonb_array_length(v_all -> 'rows'), 'hcp_07: one row per page, every row once');
   return next is(v_rows, v_all -> 'rows', 'hcp_07: the pages are the whole ledger, in order, with the same running balances');
-  return next is((v_last ->> 'closing_balance')::numeric, (v_all ->> 'closing_balance')::numeric, 'hcp_07: the last page closes where the ledger does');
   return next is((select count(*)::int from jsonb_array_elements(v_rows) x where x ? 'aggregated'), 1, 'hcp_07: the aggregated line is paged once');
+  return next ok(v_cross is not null, 'hcp_07: a page starts after the aggregated cursor (a visible line follows it)');
+  return next is((v_cross ->> 'opening_balance')::numeric, v_own_before, 'hcp_07: that page opens at the owner''s balance before the next day');
+  return next is((v_cross -> 'rows' -> 0 ->> 'entry_id')::uuid, (select journal_entry_id from public.vouchers where id = v_ov2),
+                 'hcp_07: that page''s line is the next day''s ordinary voucher');
+  return next is((v_cross -> 'rows' -> 0 ->> 'balance')::numeric, v_own_row, 'hcp_07: and its running balance is the owner''s');
+  return next is((v_prev ->> 'closing_balance')::numeric, (v_own ->> 'closing_balance')::numeric, 'hcp_07: the last page closes where the owner''s ledger does');
 end $$;
 
 -- ------------------------------------------------------------------ hcp_08 an employee party on a manual voucher
@@ -242,8 +279,9 @@ begin
   return next is(v ->> 'status', 'draft', 'hcp_08: the accountant (hr.payroll.view) saves an employee-party draft');
   insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'accountant', 'hr.payroll.view', false);
   v := tests.pay_ase(r, 'acc', format('public.voucher_save_draft(%L, %L)', c, p));
-  return next is(v -> 'detail' -> 'errors', jsonb_build_array(jsonb_build_object('field', 'party', 'code', 'not_allowed')),
-                 'hcp_08: without hr.payroll.view / hr.advances.manage an employee party = party/not_allowed');
+  return next is(v -> 'detail' -> 'errors', jsonb_build_array(jsonb_build_object('field', 'party_type', 'code', 'not_allowed',
+                                                                                'needs', jsonb_build_array('hr.payroll.view', 'hr.advances.manage'))),
+                 'hcp_08: without hr.payroll.view / hr.advances.manage an employee party = party_type/not_allowed, naming the rights that may act');
   return next is(tests.pay_ase(r, 'acc', format('public.voucher_save_draft(%L, %L)', c, p || jsonb_build_object('id', v_id))) ->> 'code', 'NOT_FOUND',
                  'hcp_08: his earlier employee-party draft is hidden now = NOT_FOUND');
   return next is(tests.pay_ase(r, 'acc', format('public.voucher_post(%L, %L)', c, v_id)) ->> 'code', 'NOT_FOUND', 'hcp_08: and voucher_post = NOT_FOUND');
@@ -274,4 +312,41 @@ begin
                  'adv,adv', 'hcp_09: hr.advances.manage sees the two advance vouchers, not the pay voucher');
   return next is((select count(*)::int from public.journal_entries where id = any (v_hid)), 3, 'hcp_09: their entries and the reversal, not the pay entry');
   perform tests.as_postgres();
+end $$;
+
+-- ------------------------------------------------------------------ hcp_10 a USD box: the aggregated line's USD amount is the net
+create or replace function tests.test_hcp_10_usd_box()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.hcp_new('hcp10@x.test');
+  c uuid := tests.pay_k(r, 'company');
+  v_box uuid; v_acc uuid; v_in uuid; v_out uuid; v_args jsonb; v_own jsonb; v jsonb; v_agg jsonb;
+begin
+  perform tests.as_user(tests.pay_k(r, 'user'));
+  perform public.exchange_rate_set(c, 'USD', 2600);
+  v_box := (public.cash_account_upsert(c, jsonb_build_object('kind', 'cash', 'branch_id', r ->> 'main', 'currency', 'USD', 'name', 'خزينة الدولار')) ->> 'id')::uuid;
+  -- an employee pays 30 USD back, then is paid 100 USD (both employee vouchers: hidden from the branch manager)
+  v_in := (public.voucher_save_draft(c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_box, 'party_type', 'employee', 'party_id', r ->> 'e1',
+             'amount', 30)) ->> 'id')::uuid;
+  perform public.voucher_post(c, v_in);
+  v_out := (public.voucher_save_draft(c, jsonb_build_object('type', 'payment', 'cash_account_id', v_box, 'party_type', 'employee', 'party_id', r ->> 'e1',
+              'amount', 100)) ->> 'id')::uuid;
+  perform public.voucher_post(c, v_out);
+  perform tests.as_postgres();
+  select account_id into v_acc from public.cash_accounts where id = v_box;
+  v_args := jsonb_build_object('account_id', v_acc, 'branch_ids', jsonb_build_array(r ->> 'main'),
+                               'from', r ->> 'cm', 'to', ((r ->> 'cm')::date + interval '1 month' - interval '1 day')::date);
+  v_own := tests.pay_as(r, 'user', format('public.report_general_ledger(%L, %L)', c, v_args));
+  v := tests.pay_as(r, 'mgr', format('public.report_general_ledger(%L, %L)', c, v_args));
+  select x into v_agg from jsonb_array_elements(v -> 'rows') x where x ? 'aggregated';
+  return next is(jsonb_array_length(v -> 'rows'), 1, 'hcp_10: the branch manager sees one aggregated line on the USD box');
+  return next is((v_agg ->> 'amount_currency')::numeric || ':' || (v_agg ->> 'currency'), '-70.0000:USD',
+                 'hcp_10: its USD amount is the net (+30 in, -100 out = -70), not the sum of both directions');
+  return next is(array[(v_agg ->> 'debit')::numeric, (v_agg ->> 'credit')::numeric], array[30 * 2600, 100 * 2600]::numeric[],
+                 'hcp_10: its SDG debit and credit are the gross sides');
+  return next is((v_agg ->> 'balance_currency')::numeric, (v_own -> 'rows' -> 1 ->> 'balance_currency')::numeric,
+                 'hcp_10: its USD running balance is the owner''s after both lines');
+  return next is((v ->> 'closing_balance_currency')::numeric || ':' || (v ->> 'closing_balance')::numeric,
+                 (v_own ->> 'closing_balance_currency')::numeric || ':' || (v_own ->> 'closing_balance')::numeric,
+                 'hcp_10: the USD and SDG closing balances are the owner''s');
 end $$;

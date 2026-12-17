@@ -19,7 +19,8 @@
 --     voucher_allocations is unchanged: a payroll / advance voucher has no allocations (they settle customer / supplier documents only).
 --  D. Reports. report_general_ledger (any account, so the box, 2121, 1151 and 1155 alike): the hidden lines stay in every sum (opening,
 --     totals, closing, running balance) and are listed as ONE line per (day, account, branch, currency): entry_id null, number null,
---     description «رواتب وسلف», source_type 'payroll_cash', no memo, no party, gross debit and credit, "aggregated": true. Its paging key is
+--     description «رواتب وسلف», source_type 'payroll_cash', no memo, no party, gross debit and credit, amount_currency = the NET in the
+--     line currency (signed: + in, - out; fix round 1, m3), "aggregated": true. Its paging key is
 --     (date, «رواتب وسلف», rank in the day) - query 1 counts it up to the cursor by that key. The other box readers need no change and are
 --     proved unchanged per role: report_cash_movement (sums per box), report_owner_dashboard (its cash balances are report_cash_movement's;
 --     its recent list is customer receipts and purchase invoices), report_shift_z / pos_shift_close (POS shift data, never vouchers: the Z
@@ -27,7 +28,9 @@
 --  E. RPCs: voucher_cancel, voucher_post and voucher_save_draft (an existing draft) answer NOT_FOUND for a hidden voucher; cancel and post
 --     test it before the permission (no oracle), save_draft after its upfront type permission (unchanged). Who may cancel / post is unchanged.
 --     voucher_save_draft refuses an employee party to a caller without hr.payroll.view / hr.advances.manage (VALIDATION_FAILED
---     {field:'party', code:'not_allowed'}, the code the field already has): he could not read the voucher back (ruling).
+--     {field:'party_type', code:'not_allowed', needs:['hr.payroll.view','hr.advances.manage']}; fix round 1, m4: its own field, since
+--     party/not_allowed already means "no party on this type", and the rights that may act; the screen names them,
+--     errors.fieldAt.party_type.not_allowed): he could not read the voucher back (ruling).
 --  F. Share links: the only voucher document type is 'customer_receipt' (a receipt from a customer), never a payroll / advance voucher:
 --     share_link_create / public_document_view need no change (proved NOT_FOUND).
 -- New: private.hr_cash_hidden_ids(uuid). No new RPC (rpc-signatures.json unchanged), no new table, no new error code, no backfill.
@@ -37,6 +40,9 @@
 --   public.voucher_post(uuid, uuid)             latest earlier body: 20270120000006_pur_payments_reports.sql
 --   public.voucher_save_draft(uuid, jsonb)      latest earlier body: 20270120000007_hr_core.sql
 --   public.report_general_ledger(uuid, jsonb)   latest earlier body: 20261218000005_acc_cost_confidentiality.sql
+-- Fix round 1 (review of a75a348..cfebd00; edited in place - not on production): m3 the aggregated GL line's amount_currency is the net,
+--   m4 the employee-party refusal is party_type/not_allowed with the rights that may act; tests: paging across the aggregated cursor, a USD
+--   box, the payroll approve entry visible to the branch manager.
 set local lock_timeout = '5s';
 
 -- ================================================================ private.hr_cash_hidden_ids (B)
@@ -596,7 +602,9 @@ begin
       -- not read it back)
       if v_ptype = 'employee' and not (private.has_permission(p_company_id, 'hr.payroll.view')
                                        or private.has_permission(p_company_id, 'hr.advances.manage')) then
-        v_errors := v_errors || jsonb_build_object('field', 'party', 'code', 'not_allowed');
+        -- fix round 1 (m4): its own field (party/not_allowed already means "no party on this type") and who may act
+        v_errors := v_errors || jsonb_build_object('field', 'party_type', 'code', 'not_allowed',
+                                                   'needs', jsonb_build_array('hr.payroll.view', 'hr.advances.manage'));
       end if;
     end if;
   end if;
@@ -852,12 +860,12 @@ begin
   v_hid := private.hr_cash_hidden_ids(p_company_id);
   if cardinality(v_hid) > 0 then
     select coalesce(jsonb_agg(jsonb_build_object('entry_date', g.entry_date, 'rn', g.rn, 'account_id', g.account_id, 'code', g.code,
-                                                 'branch_id', g.branch_id, 'currency', g.currency, 'amount_currency', g.amount_currency,
+                                                 'branch_id', g.branch_id, 'currency', g.currency,
                                                  'debit', g.debit, 'credit', g.credit, 'cs', g.cs)
                               order by g.entry_date, g.rn), '[]'::jsonb)
       into v_agg
       from (select l.entry_date, l.account_id, a.code, l.branch_id, l.currency,
-                   sum(l.amount_currency) as amount_currency, sum(l.debit) as debit, sum(l.credit) as credit,
+                   sum(l.debit) as debit, sum(l.credit) as credit,
                    sum(case when l.debit > 0 then l.amount_currency else - l.amount_currency end) as cs,
                    row_number() over (partition by l.entry_date order by a.code collate "C", l.branch_id, l.currency) as rn
               from public.journal_lines l
@@ -926,10 +934,10 @@ begin
      limit v_a.o_limit + 1)
    union all   -- T5-8b: the aggregated lines «رواتب وسلف» (no entry, number, memo or party)
    (select null::uuid, v_lbl, g.entry_date, g.rn, g.account_id, g.code, g.branch_id, 'payroll_cash'::text,
-           v_lbl, null::text, null::text, null::uuid, g.currency, g.amount_currency, g.debit, g.credit,
+           v_lbl, null::text, null::text, null::uuid, g.currency, g.cs, g.debit, g.credit,   -- fix round 1 (m3): the NET in the currency
            null::uuid, g.cs, true
       from jsonb_to_recordset(v_agg) as g(entry_date date, rn int, account_id uuid, code text, branch_id uuid, currency text,
-                                          amount_currency numeric, debit numeric, credit numeric, cs numeric)
+                                          debit numeric, credit numeric, cs numeric)
      where v_a.o_after_date is null or (g.entry_date, v_lbl, g.rn) > (v_a.o_after_date, v_a.o_after_no, v_a.o_after_line)
      order by g.entry_date, g.rn
      limit v_a.o_limit + 1)) u

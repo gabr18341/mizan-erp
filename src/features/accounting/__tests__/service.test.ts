@@ -184,6 +184,11 @@ describe("report export", () => {
     expect(table.rows[0][0]).toBe("2026-12-17");
     expect(table.rows[0][1]).toBe("");
     expect(table.rows[0][2]).toBe("رواتب وسلف");
+    // in English the route passes the translated label (accounting.reports.payrollAggregated)
+    const en = reportTable("general-ledger", { rows: [{ entry_id: null, number: null, entry_date: "2026-12-17", line_no: 1, description: "رواتب وسلف",
+      memo: null, debit: 0, credit: 5, balance: -5, aggregated: true }] }, "en", { payrollAggregated: "Payroll and advances" });
+    expect(en.rows[0][2]).toBe("Payroll and advances");
+    expect(en.rows[0][1]).toBe("");
   });
 
   it("uses the English name in English", async () => {

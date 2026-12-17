@@ -35,7 +35,7 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/accounti
   if (!csv) return Response.json(res, { headers: PRIVATE });
 
   const [locale, t] = await Promise.all([getLocale(), getTranslations("accounting.reports")]);
-  const table = reportTable(report, res.data, locale);
+  const table = reportTable(report, res.data, locale, { payrollAggregated: t("payrollAggregated") });
   if (ledger?.ok && ledger.data.truncated) table.rows.push([t("truncated", { count: LEDGER_EXPORT_CAP.toLocaleString("en-US") })]);
   if ((res.data as { restricted_lines_omitted?: boolean } | null)?.restricted_lines_omitted === true) table.rows.push([t("restrictedOmitted")]);
   const body = toCsv(table.columns.map((c) => t(`columns.${c}`)), table.rows);

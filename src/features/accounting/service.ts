@@ -324,7 +324,8 @@ const name = (r: { name_ar: string; name_en?: string | null }, locale: string) =
   locale === "en" && r.name_en ? r.name_en : r.name_ar;
 
 /** Shapes a report payload (Task 7 result shapes) into rows for CSV export. Figures are passed through unchanged. */
-export function reportTable(kind: ReportKind, data: unknown, locale: string): ReportTable {
+/** labels.payrollAggregated: the translated label of the ledger's aggregated payroll / advances line (T005 8b; default: the server's description). */
+export function reportTable(kind: ReportKind, data: unknown, locale: string, labels: { payrollAggregated?: string } = {}): ReportTable {
   const d = data as Record<string, unknown> & { rows?: Record<string, unknown>[] };
   const rows = d?.rows ?? [];
   const nm = (r: Record<string, unknown>) => name(r as { name_ar: string; name_en?: string | null }, locale);
@@ -340,7 +341,8 @@ export function reportTable(kind: ReportKind, data: unknown, locale: string): Re
     case "general-ledger":
       return {
         columns: ["date", "number", "description", "debit", "credit", "balance"],
-        rows: rows.map((r) => [String(r.entry_date), String(r.number ?? ""), String(r.memo ?? r.description ?? ""), num(r.debit), num(r.credit), num(r.balance)]),
+        rows: rows.map((r) => [String(r.entry_date), String(r.number ?? ""),
+          String(r.aggregated ? labels.payrollAggregated ?? r.description ?? "" : r.memo ?? r.description ?? ""), num(r.debit), num(r.credit), num(r.balance)]),
       };
     case "cash-movement":
       return {
