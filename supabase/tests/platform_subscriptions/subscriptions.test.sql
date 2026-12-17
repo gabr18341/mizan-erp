@@ -116,8 +116,8 @@ begin
   return next is(e -> 'detail' ->> 'number', r ->> 'number', '... naming the pending request');
   return next is((select count(*)::int from audit.log where company_id = c and action = 'subscription_request_submit'), 1, 'the submit is audited once');
   return next throws_ok(format($q$insert into public.subscription_requests (company_id, number, request_id, plan_code, period, currency, plan_price,
-      total, max_branches, payment_method_id, payment_method_name, transaction_no, transfer_date, amount_paid, receipt_path)
-      values (%L, 'SR-X', gen_random_uuid(), 'dukkan', 'month', 'USD', 1, 1, 1, %L, 'b', 't', current_date, 1, 'p')$q$, c, w ->> 'method'),
+      period_price, total, max_branches, payment_method_id, payment_method_name, transaction_no, transfer_date, amount_paid, receipt_path)
+      values (%L, 'SR-X', gen_random_uuid(), 'dukkan', 'month', 'USD', 1, 1, 1, 1, %L, 'b', 't', current_date, 1, 'p')$q$, c, w ->> 'method'),
     '23505', null, 'the database itself refuses a second pending row');
 end $$;
 
@@ -275,8 +275,10 @@ begin
   return next is(e -> 'detail' -> 'errors' -> 0 ->> 'field' || '/' || (e -> 'detail' -> 'errors' -> 0 ->> 'code'), 'max_users/limit',
                  'the fifth seat (3 + 1 paid) is refused: max_users/limit');
   perform tests.as_postgres();
-  -- a request whose limits are below what the company uses is refused (2 branches, 4 seats used now)
-  e := tests.sub_err(o, format('select public.subscription_request_submit(%L, %L)', c, tests.sub_payload(w)));
+  -- a request whose limits are below what the company uses is refused (2 branches, 4 seats used now). 10c: inside the paid period this is
+  -- a downgrade (a credit, nothing to pay), so it is sent without the payment keys
+  e := tests.sub_err(o, format('select public.subscription_request_submit(%L, %L)', c,
+         tests.sub_payload(w) - 'amount' - 'payment_method_id' - 'receipt_path' - 'transaction_no' - 'transfer_date'));
   return next is((select string_agg((x ->> 'field') || '/' || (x ->> 'code'), ',' order by x ->> 'field') from jsonb_array_elements(e -> 'detail' -> 'errors') x),
                  'extra_branches/below_usage,extra_users/below_usage', 'a downgrade below the usage is refused');
 end $$;
@@ -399,4 +401,307 @@ begin
   e := tests.sub_err((w ->> 'admin')::uuid, format('select public.admin_subscription_request_approve(%L, null)', r ->> 'id'));
   return next is((e -> 'detail' -> 'errors' -> 0 ->> 'field') || '/' || (e -> 'detail' -> 'errors' -> 0 ->> 'code'), 'extra_users/below_usage',
                  'seats above the granted users: extra_users/below_usage');
+end $$;
+
+-- ================================================================== T005 Task 10c: plan change with proration and a company credit
+-- An approved request whose paid period is rewritten to [now - p_before days, now + p_after days] (D = p_before + p_after, R = p_after):
+-- the current paid period of decision I, with exact whole days.
+create or replace function tests.sub_paid(w jsonb, p_extra jsonb, p_before int, p_after int)
+returns uuid language plpgsql as $$
+declare c uuid := (w ->> 'company')::uuid; r jsonb;
+begin
+  r := tests.sub_submit(w, tests.sub_payload(w, p_extra));
+  perform tests.set_claims((w ->> 'admin')::uuid);
+  perform public.admin_subscription_request_approve((r ->> 'id')::uuid, null);
+  perform tests.as_postgres();
+  update public.subscription_requests set period_start = now() - make_interval(days => p_before), period_end = now() + make_interval(days => p_after)
+   where id = (r ->> 'id')::uuid;
+  update public.companies set status = 'active', subscription_ends_at = now() + make_interval(days => p_after) where id = c;
+  return (r ->> 'id')::uuid;
+end $$;
+
+-- the payload without the payment keys (nothing to pay)
+create or replace function tests.sub_nopay(p jsonb)
+returns jsonb language sql as $$ select p - 'amount' - 'payment_method_id' - 'receipt_path' - 'transaction_no' - 'transfer_date' $$;
+
+create or replace function tests.sub_approve(w jsonb, p_id uuid)
+returns jsonb language plpgsql as $$
+declare a jsonb;
+begin
+  perform tests.set_claims((w ->> 'admin')::uuid);
+  a := public.admin_subscription_request_approve(p_id, null);
+  perform tests.as_postgres();
+  return a;
+end $$;
+
+create or replace function tests.sub_errs(e jsonb)
+returns text language sql as $$
+  select string_agg((x ->> 'field') || '/' || (x ->> 'code'), ',' order by x ->> 'field', x ->> 'code') from jsonb_array_elements(e -> 'detail' -> 'errors') x
+$$;
+
+-- ------------------------------------------------------------------ sub_12 upgrade mid-period: pays the difference, end unchanged, limits now
+create or replace function tests.test_sub_12_upgrade_mid_period()
+returns setof text language plpgsql as $$
+declare w jsonb := tests.sub_world('12'); c uuid := (w ->> 'company')::uuid; o uuid := (w ->> 'owner')::uuid;
+  b uuid; r jsonb; a jsonb; v_end timestamptz; e jsonb;
+begin
+  b := tests.sub_paid(w, '{}', 10, 20);                       -- dukkan month 12, D = 30, R = 20
+  v_end := (select subscription_ends_at from public.companies where id = c);
+  perform tests.set_claims(o);
+  return next is(public.subscription_overview(c) -> 'current' ->> 'request_id', b::text, 'the page knows the current paid period (its basis)');
+  perform tests.as_postgres();
+  -- the basis is the current period: a yearly change is refused
+  e := tests.sub_err(o, format('select public.subscription_request_submit(%L, %L)', c, tests.sub_payload(w, '{"extra_branches": 1, "period": "year"}')));
+  return next is(tests.sub_errs(e), 'period/change_basis', 'a change keeps the current period basis (month): period/change_basis');
+  -- + 1 branch: 17 / month. current 12 x 20/30 = 8.00, new 17 x 20/30 = 11.33, due 3.33
+  r := tests.sub_submit(w, tests.sub_payload(w, '{"extra_branches": 1, "amount": 3.33}'));
+  return next is(r ->> 'mode', 'change', 'different terms inside a paid period: mode change');
+  return next is((r -> 'quote' ->> 'remaining_days')::int || '/' || (r -> 'quote' ->> 'period_days')::int, '20/30', 'remaining 20 of 30 days');
+  return next is((r -> 'quote' ->> 'current_value')::numeric || '|' || (r -> 'quote' ->> 'new_value')::numeric || '|' || (r -> 'quote' ->> 'difference')::numeric,
+                 '8.00|11.33|3.33', 'value of the remainder 8.00, new value 11.33, difference 3.33');
+  return next is((r ->> 'amount_due')::numeric, 3.33, 'the customer pays only the difference');
+  return next is((select total || '|' || period_price || '|' || base_request_id::text from public.subscription_requests where id = (r ->> 'id')::uuid),
+                 '3.3300|17.0000|' || b, 'frozen: total = the amount due, period_price = the new full month, the base request');
+  a := tests.sub_approve(w, (r ->> 'id')::uuid);
+  return next is((select subscription_ends_at from public.companies where id = c), v_end, 'the period end does not change');
+  return next is((select max_branches || '|' || max_terminals from public.companies where id = c), '2|2', 'the new limits apply at approval');
+  return next is((a ->> 'amount_due')::numeric || '|' || (a ->> 'credit_used')::numeric || '|' || (a ->> 'credit_earned')::numeric, '3.33|0.00|0.00',
+                 'approved: 3.33 due, no credit used or earned');
+  return next is((select period_end from public.subscription_requests where id = (r ->> 'id')::uuid), v_end, 'the change request covers the same period');
+  return next is((select count(*)::int from public.company_credit_movements where company_id = c), 0, 'an upgrade writes no credit');
+  return next is((select event || '|' || amount::numeric(20,2) from public.subscription_events where request_id = (r ->> 'id')::uuid), 'activated|3.33',
+                 'the event: activated, the amount paid');
+  perform tests.set_claims(o);
+  return next lives_ok(format($q$select public.branch_upsert(%L, '{"code": "B2", "name_ar": "فرع 2"}')$q$, c), 'the extra branch can be used at once');
+  perform tests.as_postgres();
+end $$;
+
+-- ------------------------------------------------------------------ sub_13 downgrade mid-period: a credit, limits now, below_usage refused
+create or replace function tests.test_sub_13_downgrade_credit()
+returns setof text language plpgsql as $$
+declare w jsonb := tests.sub_world('13'); c uuid := (w ->> 'company')::uuid; o uuid := (w ->> 'owner')::uuid;
+  b uuid; r jsonb; a jsonb; v_end timestamptz; e jsonb;
+begin
+  b := tests.sub_paid(w, '{"extra_branches": 1, "extra_users": 1}', 15, 15);   -- 19 / month, D = 30, R = 15
+  v_end := (select subscription_ends_at from public.companies where id = c);
+  insert into public.branches (company_id, code, name_ar) values (c, 'B2', 'فرع 2');
+  e := tests.sub_err(o, format('select public.subscription_request_submit(%L, %L)', c, tests.sub_nopay(tests.sub_payload(w))));
+  return next is(tests.sub_errs(e), 'extra_branches/below_usage', 'a downgrade under the branches in use is refused at submit');
+  update public.branches set is_active = false where company_id = c and code = 'B2';
+  -- back to plain dukkan: current 19 x 15/30 = 9.50, new 12 x 15/30 = 6.00 => credit 3.50, nothing to pay
+  e := tests.sub_err(o, format('select public.subscription_request_submit(%L, %L)', c, tests.sub_payload(w)));
+  return next is(tests.sub_errs(e), 'amount/not_needed,payment_method_id/not_needed,receipt_path/not_needed,transaction_no/not_needed,transfer_date/not_needed',
+                 'nothing is due: the payment keys are not needed');
+  r := tests.sub_submit(w, tests.sub_nopay(tests.sub_payload(w)));
+  return next is((r ->> 'mode') || '|' || (r ->> 'amount_due')::numeric || '|' || (r -> 'quote' ->> 'credit_earned')::numeric, 'change|0.00|3.50',
+                 'downgrade: due 0, credit earned 3.50 (shown before sending)');
+  return next is((select amount_paid || '|' || coalesce(transaction_no, 'none') from public.subscription_requests where id = (r ->> 'id')::uuid),
+                 '0.0000|none', 'no transfer is recorded');
+  -- a branch comes back before the approval: refused at approve too
+  update public.branches set is_active = true where company_id = c and code = 'B2';
+  e := tests.sub_err((w ->> 'admin')::uuid, format('select public.admin_subscription_request_approve(%L, null)', r ->> 'id'));
+  return next is(tests.sub_errs(e), 'extra_branches/below_usage', '... and at approval');
+  update public.branches set is_active = false where company_id = c and code = 'B2';
+  a := tests.sub_approve(w, (r ->> 'id')::uuid);
+  return next is((select max_branches || '|' || max_users || '|' || plan_code from public.companies where id = c), '1|3|dukkan', 'the lower limits apply at approval');
+  return next is((select subscription_ends_at from public.companies where id = c), v_end, 'the end does not move');
+  return next is((select amount || '|' || reason || '|' || currency from public.company_credit_movements where request_id = (r ->> 'id')::uuid),
+                 '3.5000|downgrade|USD', 'a company credit of 3.50 is written');
+  return next is((a ->> 'credit_balance')::numeric, 3.50, 'the balance is 3.50');
+  perform tests.set_claims(o);
+  return next is(public.subscription_overview(c) -> 'credit' -> 'balances' -> 0 ->> 'balance', '3.5000', 'the owner sees his credit');
+  perform tests.as_postgres();
+  return next is((select count(*)::int from audit.log where table_name = 'company_credit_movements' and record_id =
+                    (select id from public.company_credit_movements where request_id = (r ->> 'id')::uuid)), 1, 'the credit row is audited');
+end $$;
+
+-- ------------------------------------------------------------------ sub_14 a renewal consumes the credit (partial and full; leftover stays)
+create or replace function tests.test_sub_14_renewal_uses_credit()
+returns setof text language plpgsql as $$
+declare w jsonb := tests.sub_world('14'); c uuid := (w ->> 'company')::uuid; b uuid; r jsonb; a jsonb; v_end timestamptz;
+begin
+  b := tests.sub_paid(w, '{"extra_branches": 1, "extra_users": 1}', 15, 15);
+  r := tests.sub_submit(w, tests.sub_nopay(tests.sub_payload(w)));             -- credit 3.50 (sub_13)
+  perform tests.sub_approve(w, (r ->> 'id')::uuid);
+  v_end := (select subscription_ends_at from public.companies where id = c);
+  -- same terms (dukkan, no add-ons): a renewal; 12 - 3.50 = 8.50
+  r := tests.sub_submit(w, tests.sub_payload(w, '{"amount": 8.5}'));
+  return next is((r ->> 'mode') || '|' || (r -> 'quote' ->> 'credit_used')::numeric || '|' || (r ->> 'amount_due')::numeric, 'renew|3.50|8.50',
+                 'a renewal: full price 12, credit used 3.50, due 8.50');
+  a := tests.sub_approve(w, (r ->> 'id')::uuid);
+  return next ok((select subscription_ends_at from public.companies where id = c) between v_end + interval '1 month' - interval '1 minute'
+                   and v_end + interval '1 month' + interval '1 minute', 'the renewal starts at the current end');
+  return next is((a ->> 'credit_balance')::numeric, 0.00, 'the whole credit is used (partial cover)');
+  return next is((select amount || '|' || reason from public.company_credit_movements where request_id = (r ->> 'id')::uuid), '-3.5000|applied',
+                 'an applied movement of -3.50');
+
+  -- full cover: a year with 2 extra branches (220) is cut to a plain year (100) after 100 of 365 days: credit 159.73 - 72.60 = 87.13
+  w := tests.sub_world('14b'); c := (w ->> 'company')::uuid;
+  b := tests.sub_paid(w, '{"period": "year", "extra_branches": 2}', 100, 265);
+  r := tests.sub_submit(w, tests.sub_nopay(tests.sub_payload(w, '{"period": "year"}')));
+  return next is((r -> 'quote' ->> 'credit_earned')::numeric, 87.13, 'yearly downgrade: credit 87.13');
+  perform tests.sub_approve(w, (r ->> 'id')::uuid);
+  -- a monthly renewal of the same terms (12) is fully covered: nothing to pay, 75.13 left
+  r := tests.sub_submit(w, tests.sub_nopay(tests.sub_payload(w)));
+  return next is((r ->> 'mode') || '|' || (r ->> 'amount_due')::numeric || '|' || (r -> 'quote' ->> 'credit_used')::numeric, 'renew|0.00|12.00',
+                 'the credit covers the whole renewal: due 0');
+  a := tests.sub_approve(w, (r ->> 'id')::uuid);
+  return next is((a ->> 'credit_balance')::numeric, 75.13, 'the leftover credit stays (75.13)');
+  return next is((select amount from public.subscription_events where request_id = (r ->> 'id')::uuid), 0.0000, 'the event records 0 paid');
+end $$;
+
+-- ------------------------------------------------------------------ sub_15 trial: full price; a change before the paid period starts (R = D)
+create or replace function tests.test_sub_15_change_trial()
+returns setof text language plpgsql as $$
+declare w jsonb := tests.sub_world('15'); c uuid := (w ->> 'company')::uuid; r jsonb; a jsonb; v_trial timestamptz; v_end timestamptz;
+begin
+  v_trial := (select trial_ends_at from public.companies where id = c);
+  r := tests.sub_submit(w, tests.sub_payload(w));
+  return next is((r ->> 'mode') || '|' || (r ->> 'amount_due')::numeric, 'renew|12.00', 'on trial: a first purchase at the full price');
+  a := tests.sub_approve(w, (r ->> 'id')::uuid);
+  return next is((a ->> 'period_start')::timestamptz, v_trial, 'the paid period starts at the trial end');
+  return next is((select max_branches from public.companies where id = c), 1, 'the plan limits apply at approval');
+  v_end := (select subscription_ends_at from public.companies where id = c);
+  -- still in the trial: the paid month has not started, so its whole value is converted
+  r := tests.sub_submit(w, tests.sub_payload(w, '{"extra_branches": 1, "amount": 5}'));
+  return next is((r ->> 'mode') || '|' || (r -> 'quote' ->> 'remaining_days') || '=' || (r -> 'quote' ->> 'period_days'),
+                 'change|' || (r -> 'quote' ->> 'period_days') || '=' || (r -> 'quote' ->> 'period_days'), 'a change before the period starts: R = D');
+  return next is((r ->> 'amount_due')::numeric, 5.00, 'due = 17 - 12 = 5.00');
+  perform tests.sub_approve(w, (r ->> 'id')::uuid);
+  return next is((select subscription_ends_at || '|' || max_branches from public.companies where id = c), v_end || '|2', 'end unchanged, 2 branches now');
+end $$;
+
+-- ------------------------------------------------------------------ sub_16 approval on a later day recomputes; stale and queued changes
+create or replace function tests.test_sub_16_approve_recomputes()
+returns setof text language plpgsql as $$
+declare w jsonb := tests.sub_world('16'); c uuid := (w ->> 'company')::uuid; o uuid := (w ->> 'owner')::uuid;
+  b uuid; r jsonb; a jsonb; q jsonb; e jsonb;
+begin
+  b := tests.sub_paid(w, '{}', 10, 20);
+  r := tests.sub_submit(w, tests.sub_payload(w, '{"extra_branches": 1, "amount": 3.33}'));   -- due 3.33 today
+  -- five days pass before the admin looks: R = 15, current 6.00, new 8.50, due 2.50
+  update public.subscription_requests set period_start = period_start - interval '5 days', period_end = period_end - interval '5 days' where id = b;
+  update public.companies set subscription_ends_at = subscription_ends_at - interval '5 days' where id = c;
+  perform tests.set_claims((w ->> 'admin')::uuid);
+  q := public.admin_subscription_requests(jsonb_build_object('request_id', r ->> 'id'));
+  perform tests.as_postgres();
+  return next is((q -> 'items' -> 0 -> 'quote' ->> 'amount_due')::numeric || '|' || (q -> 'items' -> 0 -> 'quote_now' ->> 'amount_due')::numeric,
+                 '3.33|2.50', 'the admin sees the submitted due (3.33) and what approving now computes (2.50)');
+  a := tests.sub_approve(w, (r ->> 'id')::uuid);
+  return next is((a ->> 'submitted_due')::numeric || '|' || (a ->> 'amount_due')::numeric || '|' || (a -> 'quote' ->> 'remaining_days'), '3.33|2.50|15',
+                 'approval recomputes with the days left now');
+  return next is((select (quote ->> 'amount_due')::numeric || '|' || (approved_quote ->> 'amount_due')::numeric from public.subscription_requests
+                   where id = (r ->> 'id')::uuid), '3.33|2.50', 'both quotes stay on the request');
+  return next ok((select payment_note like '%change due 2.50%' and amount = 3.33 from public.subscription_events where request_id = (r ->> 'id')::uuid),
+                 'the event records the amount paid (3.33) and the actual due (2.50)');
+
+  -- stale: a change whose base period ended before the approval
+  r := tests.sub_submit(w, tests.sub_nopay(tests.sub_payload(w)));                           -- back to 0 extras: a credit
+  update public.subscription_requests set period_end = now() - interval '1 hour'
+   where company_id = c and status = 'approved' and period_end = (select subscription_ends_at from public.companies where id = c);
+  update public.companies set subscription_ends_at = now() - interval '1 hour' where id = c;
+  e := tests.sub_err((w ->> 'admin')::uuid, format('select public.admin_subscription_request_approve(%L, null)', r ->> 'id'));
+  return next is(tests.sub_errs(e), 'status/stale', 'the base period ended: status/stale');
+  return next is((select status from public.subscription_requests where id = (r ->> 'id')::uuid), 'pending', '... nothing changed');
+  return next is((select count(*)::int from public.company_credit_movements where company_id = c), 0, '... and no credit written');
+  perform tests.set_claims((w ->> 'admin')::uuid);
+  perform public.admin_subscription_request_reject((r ->> 'id')::uuid, 'انتهت الفترة');
+  perform tests.as_postgres();
+
+  -- queued: an early renewal approved, then a change is refused (it would cover only part of the paid time)
+  w := tests.sub_world('16b'); c := (w ->> 'company')::uuid; o := (w ->> 'owner')::uuid;
+  b := tests.sub_paid(w, '{}', 10, 20);
+  r := tests.sub_submit(w, tests.sub_payload(w));
+  perform tests.sub_approve(w, (r ->> 'id')::uuid);                                           -- next month paid
+  e := tests.sub_err(o, format('select public.subscription_request_submit(%L, %L)', c, tests.sub_payload(w, '{"extra_branches": 1}')));
+  return next is(tests.sub_errs(e), 'plan_code/renewal_queued', 'a change while a renewal is queued: plan_code/renewal_queued');
+end $$;
+
+-- ------------------------------------------------------------------ sub_17 the credit ledger: isolation, no direct writes, admin view
+create or replace function tests.test_sub_17_credit_isolation()
+returns setof text language plpgsql as $$
+declare a jsonb := tests.sub_world('17a'); b jsonb := tests.sub_world('17b'); ca uuid := (a ->> 'company')::uuid; r jsonb; o jsonb;
+begin
+  perform tests.sub_paid(a, '{"extra_branches": 1}', 15, 15);
+  r := tests.sub_submit(a, tests.sub_nopay(tests.sub_payload(a)));
+  perform tests.sub_approve(a, (r ->> 'id')::uuid);                                           -- credit 8.50 - 6.00 = 2.50
+  perform tests.as_user((a ->> 'owner')::uuid);
+  return next is((select count(*)::int from public.company_credit_movements), 1, 'owner A reads his credit movement');
+  perform tests.as_user((b ->> 'owner')::uuid);
+  return next is((select count(*)::int from public.company_credit_movements where company_id = ca), 0, 'owner B reads none of A''s');
+  perform tests.as_user((a ->> 'acc')::uuid);
+  return next is((select count(*)::int from public.company_credit_movements), 0, 'a member without settings.manage reads none');
+  perform tests.as_user((a ->> 'owner')::uuid);
+  return next throws_ok(format($q$insert into public.company_credit_movements (company_id, request_id, currency, amount, reason)
+                                 values (%L, %L, 'USD', 100, 'downgrade')$q$, ca, r ->> 'id'), '42501', null, 'no one writes the ledger directly');
+  return next throws_ok(format($q$update public.company_credit_movements set amount = 999 where company_id = %L$q$, ca), '42501', null, '... nor edits it');
+  perform tests.as_postgres();
+  return next is(tests.sub_err((b ->> 'owner')::uuid, format('select public.subscription_overview(%L)', ca)) ->> 'code', 'NOT_A_MEMBER',
+                 'owner B cannot read A''s balance through the page');
+  perform tests.set_claims((b ->> 'admin')::uuid);
+  o := public.admin_billing_overview();
+  perform tests.as_postgres();
+  return next is((select (x ->> 'balance')::numeric from jsonb_array_elements(o -> 'credits') x where x ->> 'company_id' = ca::text), 2.50,
+                 'a platform admin sees the balance per company');
+  return next is((select x -> 'movements' -> 0 ->> 'reason' from jsonb_array_elements(o -> 'credits') x where x ->> 'company_id' = ca::text), 'downgrade',
+                 '... and its movements');
+  return next is(tests.sub_err((a ->> 'owner')::uuid, 'select public.admin_billing_overview()') ->> 'code', 'INSUFFICIENT_PERMISSION',
+                 'the owner cannot read the platform credit list');
+  return next ok(not has_function_privilege('authenticated', 'private.subscription_quote(uuid, text, int, int, text, text, numeric, timestamptz)', 'execute'),
+                 'the quote helper is not callable by API roles');
+end $$;
+
+-- ------------------------------------------------------------------ sub_18 the rounding table (identical in src/features/billing/__tests__/proration.test.ts)
+-- cur_price, new_price, D, R => current value, new value, difference; each value half-up to the cent on its own.
+create or replace function tests.test_sub_18_rounding_table()
+returns setof text language plpgsql as $$
+declare w jsonb := tests.sub_world('18'); c uuid := (w ->> 'company')::uuid; b uuid; t record; q jsonb;
+begin
+  b := tests.sub_paid(w, '{}', 10, 20);
+  for t in select * from (values
+    -- proration-table:begin
+    (12.00, 17.00, 30, 20, 8.00, 11.33, 3.33),
+    (19.00, 12.00, 30, 15, 9.50, 6.00, -3.50),
+    (220.00, 100.00, 365, 265, 159.73, 72.60, -87.13),
+    (0.01, 0.03, 2, 1, 0.01, 0.02, 0.01),
+    (10.00, 20.00, 31, 31, 10.00, 20.00, 10.00),
+    (29.00, 59.00, 31, 1, 0.94, 1.90, 0.96),
+    (1.05, 0.15, 28, 14, 0.53, 0.08, -0.45),
+    (100.00, 100.01, 366, 183, 50.00, 50.01, 0.01),
+    (590.00, 290.00, 365, 1, 1.62, 0.79, -0.83),
+    (17.00, 12.00, 31, 30, 16.45, 11.61, -4.84)
+    -- proration-table:end
+  ) v(cur, new, d, rem, cur_value, new_value, diff) loop
+    update public.subscription_requests set period_price = t.cur, period_start = now() - make_interval(days => t.d - t.rem),
+           period_end = now() + make_interval(days => t.rem) where id = b;
+    update public.companies set subscription_ends_at = now() + make_interval(days => t.rem) where id = c;
+    q := private.subscription_quote(c, 'dukkan', 1, 0, 'month', 'USD', t.new, now());
+    return next is((q ->> 'current_value')::numeric || '|' || (q ->> 'new_value')::numeric || '|' || (q ->> 'difference')::numeric,
+                   t.cur_value || '|' || t.new_value || '|' || t.diff,
+                   format('%s -> %s, %s of %s days', t.cur, t.new, t.rem, t.d));
+  end loop;
+end $$;
+
+-- ------------------------------------------------------------------ sub_19 the worked example of docs/ops/subscriptions.md §6 (a chain)
+create or replace function tests.test_sub_19_worked_example()
+returns setof text language plpgsql as $$
+declare w jsonb := tests.sub_world('19'); c uuid := (w ->> 'company')::uuid; r jsonb; a jsonb;
+begin
+  perform tests.sub_paid(w, '{}', 10, 20);                                                    -- day 11 of a 30-day month at 12
+  r := tests.sub_submit(w, tests.sub_payload(w, '{"extra_branches": 1, "amount": 3.33}'));
+  a := tests.sub_approve(w, (r ->> 'id')::uuid);
+  return next is((a ->> 'amount_due')::numeric, 3.33, 'day 11, add a branch: 11.33 - 8.00 = 3.33');
+  -- five days later (day 16): both requests of the period move back together
+  update public.subscription_requests set period_start = period_start - interval '5 days', period_end = period_end - interval '5 days'
+   where company_id = c and status = 'approved';
+  update public.companies set subscription_ends_at = subscription_ends_at - interval '5 days' where id = c;
+  r := tests.sub_submit(w, tests.sub_nopay(tests.sub_payload(w)));
+  return next is((r -> 'quote' ->> 'current_value')::numeric || '|' || (r -> 'quote' ->> 'new_value')::numeric, '8.50|6.00',
+                 'day 16, back to no add-on: the current value uses the CHANGE''s frozen price (17), 8.50 vs 6.00');
+  a := tests.sub_approve(w, (r ->> 'id')::uuid);
+  return next is((a ->> 'credit_earned')::numeric || '|' || (a ->> 'credit_balance')::numeric, '2.50|2.50', 'credit 2.50');
+  r := tests.sub_submit(w, tests.sub_payload(w, '{"amount": 9.5}'));
+  a := tests.sub_approve(w, (r ->> 'id')::uuid);
+  return next is((a ->> 'mode') || '|' || (a ->> 'credit_used')::numeric || '|' || (a ->> 'amount_due')::numeric || '|' || (a ->> 'credit_balance')::numeric,
+                 'renew|2.50|9.50|0.00', 'the renewal: 12 - 2.50 = 9.50, balance 0');
 end $$;

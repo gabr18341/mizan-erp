@@ -65,6 +65,43 @@ set local lock_timeout = '5s';
 --     backfills touch only NULL / 0 values, and the settings row is inserted on conflict do nothing.
 -- Rulings: R1 private.is_platform_admin (above). R2 approve does not redefine admin_subscription_activate: it writes the same company columns
 --   plus the add-on limits and links the event to the request. R3 extra branch also adds a terminal (B).
+--
+-- T005 Task 10c (owner decision 2026-12-17, option 2): PLAN CHANGE WITH PRORATION AND A COMPANY CREDIT. Amends this file in place
+-- (unreleased). Changes are marked "10c" in the bodies. Still no existing function redefined.
+--  I. MODEL: a request has a MODE, decided by the server at submit and re-checked at approval:
+--     renew  - every full-period purchase: first purchase, trial, expired, read-only, or the SAME terms (plan + extra branches + extra users)
+--              as the current paid period (a plain renewal; the period, month or year, is free). As before: full period price, the period
+--              starts at greatest(now, current end), the limits apply at approval.
+--     change - the company HAS a current paid period and asks for DIFFERENT terms. The new limits (and plan) apply at approval, the period
+--              end does NOT move, the period basis (month|year) is the current one (period/change_basis otherwise), and only the prorated
+--              difference is due (upgrade) or credited (downgrade). Change + renew is NOT one request: the owner sends the change, then a
+--              renewal (the simplest correct model: each request is either "a new period" or "new terms inside this period").
+--     CURRENT PAID PERIOD = the company's latest approved request L (decided_at desc) when the company is active or suspended, L.period_end
+--     > now, and the company's subscription_ends_at and plan_code are still L's (a manual activate/extend in /admin replaces them, after
+--     which the next request is a renew). A change is refused while a later period is already paid (plan_code/renewal_queued: an approved
+--     request ending at another date is still running), and across currencies (plan_code/currency_mismatch).
+--  J. FORMULA (private.subscription_quote, the one SQL copy; src/features/billing/proration.ts is the TS copy in cents, both tested
+--     against the same table): D = round((L.period_end - L.period_start) / 1 day), R = least(D, ceil((L.period_end - greatest(now,
+--     L.period_start)) / 1 day)) - today counts as a remaining day, a period not started yet has R = D. current value = round(L.period_price
+--     x R / D, 2) with L's FROZEN period price; new value = round(new period price x R / D, 2) with today's list (frozen on the request at
+--     submit); difference = new - current. Each value is rounded half-up to the cent on its own, so the difference is exact in cents.
+--     Upgrade: due = difference. Downgrade: due 0, credit earned = -difference. Renew: due = the full period price.
+--     Credit used = least(credit balance of the company in the plan's currency, due); amount due = due - credit used (never below 0; any
+--     leftover credit stays). Nothing is paid when the amount due is 0: the payment keys must then be absent (<key>/not_needed).
+--  K. APPROVAL RECOMPUTES the quote at approval time (the days moved since submit, the balance now); the submit quote stays on the request
+--     (quote, total = amount due at submit) next to the approved one (approved_quote): the admin sees both, the event records the actual
+--     (amount = the amount paid as typed, payment_note = the recomputed due and the credit used / earned). A change whose base period is no
+--     longer the current one (expired, replaced by a manual activation, a renewal queued) is refused status/stale. An overpayment is NOT
+--     credited (the amount paid is typed by the owner and unchecked until the transfer is verified).
+--  L. CREDIT LEDGER public.company_credit_movements (company, request, currency, amount +/-, reason downgrade|applied, created_by, at):
+--     RLS forced, select for settings.manage of the company, no write policy; only admin_subscription_request_approve writes, under the
+--     company row lock (company -> request -> settings, the approve order), at most one movement per reason per request; balance = sum,
+--     checked never negative after the writes. A manual activate/extend in /admin leaves the credit untouched (it stays for the next request).
+--  New private helper (10c ruling R11): private.subscription_quote, invoker, no grant to API roles - the formula exists once in SQL for
+--     submit, approve, the page's current period and the /admin queue.
+--  Changed (10b functions only, unreleased): subscription_request_submit (payment keys optional when nothing is due; returns mode, quote,
+--     amount_due), admin_subscription_request_approve (change mode, credit, returns the recomputed quote), subscription_overview (current,
+--     credit), admin_subscription_requests (mode, quotes, credit balance, quote_now), admin_billing_overview (credits). No signature changed.
 
 -- ================================================================ plans: prices editable from /admin
 alter table public.plans
@@ -137,16 +174,24 @@ create table if not exists public.subscription_requests (
   plan_price          numeric(20,4) not null check (plan_price >= 0),
   extra_branch_price  numeric(20,4) not null default 0 check (extra_branch_price >= 0),
   extra_user_price    numeric(20,4) not null default 0 check (extra_user_price >= 0),
+  -- 10c: mode (decision I), the full price of the terms for one period (the proration basis of a later change), the submit and approval
+  -- quotes (decision K); total = the amount DUE at submit (after proration and credit)
+  mode                text not null default 'renew' check (mode in ('renew', 'change')),
+  base_request_id     uuid references public.subscription_requests (id) on delete restrict,
+  period_price        numeric(20,4) not null check (period_price >= 0),
+  quote               jsonb not null default '{}'::jsonb,
+  approved_quote      jsonb,
   total               numeric(20,4) not null check (total >= 0),
   max_branches        int not null check (max_branches > 0),
   max_users           int check (max_users is null or max_users > 0),
   max_terminals       int check (max_terminals is null or max_terminals > 0),
-  payment_method_id   uuid not null references private.payment_methods (id) on delete restrict,
-  payment_method_name text not null,
-  transaction_no      text not null check (char_length(transaction_no) between 1 and 100),
-  transfer_date       date not null,
-  amount_paid         numeric(20,4) not null check (amount_paid > 0),
-  receipt_path        text not null check (char_length(receipt_path) <= 500),
+  -- 10c: no payment when nothing is due (amount_paid 0 and every payment column null)
+  payment_method_id   uuid references private.payment_methods (id) on delete restrict,
+  payment_method_name text,
+  transaction_no      text check (transaction_no is null or char_length(transaction_no) between 1 and 100),
+  transfer_date       date,
+  amount_paid         numeric(20,4) not null default 0 check (amount_paid >= 0),
+  receipt_path        text check (receipt_path is null or char_length(receipt_path) <= 500),
   reject_reason       text check (reject_reason is null or char_length(reject_reason) <= 500),
   admin_note          text check (admin_note is null or char_length(admin_note) <= 500),
   receipt_number      text unique,
@@ -159,8 +204,16 @@ create table if not exists public.subscription_requests (
   updated_at          timestamptz not null default now(),
   updated_by          uuid,
   check ((status = 'rejected') = (reject_reason is not null)),
-  check ((status = 'approved') = (receipt_number is not null))
+  check ((status = 'approved') = (receipt_number is not null)),
+  check ((mode = 'change') = (base_request_id is not null)),
+  check ((amount_paid = 0 and payment_method_id is null and payment_method_name is null and transaction_no is null and transfer_date is null
+          and receipt_path is null)
+      or (amount_paid > 0 and payment_method_id is not null and payment_method_name is not null and transaction_no is not null
+          and transfer_date is not null and receipt_path is not null)),
+  check (amount_paid > 0 or total = 0),
+  check ((status = 'approved') = (approved_quote is not null))
 );
+create index if not exists subscription_requests_base_idx on public.subscription_requests (base_request_id);
 create index if not exists subscription_requests_company_idx on public.subscription_requests (company_id, created_at desc);
 create unique index if not exists subscription_requests_request_uq on public.subscription_requests (company_id, request_id);
 create unique index if not exists subscription_requests_one_pending on public.subscription_requests (company_id) where status = 'pending';
@@ -184,6 +237,99 @@ create trigger audit_subscription_requests after insert or update or delete on p
 alter table public.subscription_events
   add column if not exists request_id uuid references public.subscription_requests (id) on delete restrict;
 create index if not exists subscription_events_request_idx on public.subscription_events (request_id);
+
+-- ================================================================ 10c: public.company_credit_movements (decision L)
+create table if not exists public.company_credit_movements (
+  id          uuid primary key default gen_random_uuid(),
+  company_id  uuid not null references public.companies (id) on delete restrict,
+  request_id  uuid not null references public.subscription_requests (id) on delete restrict,
+  currency    text not null,
+  amount      numeric(20,4) not null check (amount <> 0),
+  reason      text not null check (reason in ('downgrade', 'applied')),
+  created_at  timestamptz not null default now(),
+  created_by  uuid,
+  check ((reason = 'downgrade') = (amount > 0))
+);
+create index if not exists company_credit_movements_company_idx on public.company_credit_movements (company_id, currency, created_at desc);
+create unique index if not exists company_credit_movements_request_uq on public.company_credit_movements (request_id, reason);
+
+alter table public.company_credit_movements enable row level security;
+alter table public.company_credit_movements force row level security;
+revoke all on public.company_credit_movements from public, anon, authenticated;
+grant select on public.company_credit_movements to authenticated;
+drop policy if exists company_credit_movements_select on public.company_credit_movements;
+create policy company_credit_movements_select on public.company_credit_movements
+  for select to authenticated using ((select private.has_permission(company_id, 'settings.manage')));
+drop trigger if exists audit_company_credit_movements on public.company_credit_movements;
+create trigger audit_company_credit_movements after insert or update or delete on public.company_credit_movements
+  for each row execute function private.audit_trigger();
+
+-- ================================================================ 10c: private.subscription_quote (decisions I, J; ruling R11)
+-- The price of a request for p_company_id at p_at: its mode, the current paid period, the proration and the credit. p_period_price is the
+-- full price of the requested terms for one period (frozen on the request). Read-only; the callers hold the company row lock when it
+-- matters (submit, approve). Errors (queued, currency, basis) are the callers' to raise.
+create or replace function private.subscription_quote(p_company_id uuid, p_plan_code text, p_extra_branches int, p_extra_users int,
+  p_period text, p_currency text, p_period_price numeric, p_at timestamptz)
+returns jsonb
+language plpgsql stable set search_path = ''
+as $$
+declare
+  v_c public.companies%rowtype;
+  v_b public.subscription_requests%rowtype;
+  v_paid boolean;
+  v_queued boolean := false;
+  v_mode text := 'renew';
+  v_days int;
+  v_rem int;
+  v_cur numeric;
+  v_new numeric;
+  v_diff numeric;
+  v_gross numeric;
+  v_earned numeric := 0;
+  v_bal numeric;
+  v_used numeric;
+begin
+  select c.* into v_c from public.companies c where c.id = p_company_id;
+  select r.* into v_b from public.subscription_requests r
+   where r.company_id = p_company_id and r.status = 'approved'
+   order by r.decided_at desc, r.receipt_number desc limit 1;   -- the gapless receipt number breaks a tie of one transaction
+  v_paid := v_b.id is not null and v_c.status in ('active', 'suspended') and v_b.period_end > p_at
+            and v_c.subscription_ends_at is not distinct from v_b.period_end and v_c.plan_code is not distinct from v_b.plan_code;
+  if v_paid then
+    -- another approved period still running or queued (an early renewal): a change would cover only part of the paid time
+    v_queued := exists (select 1 from public.subscription_requests x
+                         where x.company_id = p_company_id and x.status = 'approved' and x.period_end > p_at and x.period_end <> v_b.period_end);
+    if (v_b.plan_code, v_b.extra_branches, v_b.extra_users) is distinct from (p_plan_code, p_extra_branches, p_extra_users) then
+      v_mode := 'change';
+    end if;
+  end if;
+
+  if v_mode = 'change' then
+    v_days := greatest(1, round(extract(epoch from (v_b.period_end - v_b.period_start)) / 86400)::int);
+    v_rem := least(v_days, greatest(0, ceil(extract(epoch from (v_b.period_end - greatest(p_at, v_b.period_start))) / 86400)::int));
+    v_cur := round(v_b.period_price * v_rem / v_days, 2);      -- half-up to the cent (values are >= 0)
+    v_new := round(p_period_price * v_rem / v_days, 2);
+    v_diff := v_new - v_cur;
+    v_gross := greatest(v_diff, 0);
+    v_earned := greatest(-v_diff, 0);
+  else
+    v_gross := round(coalesce(p_period_price, 0), 2);
+  end if;
+  v_bal := coalesce((select sum(m.amount) from public.company_credit_movements m
+                      where m.company_id = p_company_id and m.currency = p_currency), 0);
+  v_used := greatest(0, least(v_bal, v_gross));
+
+  return jsonb_build_object(
+    'mode', v_mode, 'queued', v_queued, 'at', p_at,
+    'current', case when v_paid then jsonb_build_object(
+        'request_id', v_b.id, 'number', v_b.number, 'plan_code', v_b.plan_code, 'period', v_b.period, 'extra_branches', v_b.extra_branches,
+        'extra_users', v_b.extra_users, 'period_price', v_b.period_price, 'currency', v_b.currency, 'period_start', v_b.period_start,
+        'period_end', v_b.period_end) end,
+    'period_days', v_days, 'remaining_days', v_rem, 'current_value', v_cur, 'new_value', v_new, 'difference', v_diff,
+    'period_price', round(coalesce(p_period_price, 0), 2), 'gross_due', round(v_gross, 2), 'credit_balance', round(v_bal, 2),
+    'credit_used', round(v_used, 2), 'credit_earned', round(v_earned, 2), 'amount_due', round(v_gross - v_used, 2));
+end $$;
+revoke execute on function private.subscription_quote(uuid, text, int, int, text, text, numeric, timestamptz) from public, anon, authenticated;
 
 -- ================================================================ private.is_platform_admin (ruling R1)
 create or replace function private.is_platform_admin()
@@ -225,6 +371,7 @@ declare
   v_end timestamptz;
   v_state text;
   v_last public.subscription_requests%rowtype;
+  v_q jsonb;
 begin
   perform private.authorize(p_company_id, 'settings.manage', null, false);
   select c.* into v_c from public.companies c where c.id = p_company_id;
@@ -237,9 +384,23 @@ begin
                   else 'read_only' end;
 
   select r.* into v_last from public.subscription_requests r
-   where r.company_id = p_company_id and r.status = 'approved' order by r.decided_at desc limit 1;
+   where r.company_id = p_company_id and r.status = 'approved' order by r.decided_at desc, r.receipt_number desc limit 1;
+  -- 10c: the current paid period (the basis of a change, decision I) from the one SQL copy of the rule
+  v_q := private.subscription_quote(p_company_id, null, 0, 0, 'month', null, 0, now());
 
   return jsonb_build_object(
+    -- 10c: the page computes the quote before sending (src/features/billing/proration.ts) from these
+    'current', v_q -> 'current',
+    'current_queued', v_q -> 'queued',
+    'now', now(),   -- the clock of the page's quote (the days left are counted as the server counts them)
+    'credit', jsonb_build_object(
+      'balances', coalesce((select jsonb_agg(jsonb_build_object('currency', x.currency, 'balance', x.balance) order by x.currency)
+                              from (select m.currency, sum(m.amount) as balance from public.company_credit_movements m
+                                     where m.company_id = p_company_id group by m.currency) x), '[]'::jsonb),
+      'movements', coalesce((select jsonb_agg(to_jsonb(x) order by x.created_at desc) from (
+                      select m.id, m.amount, m.currency, m.reason, m.created_at, r.number as request_number
+                        from public.company_credit_movements m join public.subscription_requests r on r.id = m.request_id
+                       where m.company_id = p_company_id order by m.created_at desc limit 20) x), '[]'::jsonb)),
     'company', jsonb_build_object(
       'id', v_c.id, 'name', v_c.name, 'status', v_c.status, 'state', v_state, 'plan_code', v_c.plan_code,
       'trial_ends_at', v_c.trial_ends_at, 'subscription_ends_at', v_c.subscription_ends_at, 'ends_at', v_end,
@@ -268,7 +429,8 @@ begin
     'requests', coalesce((select jsonb_agg(to_jsonb(x) order by x.created_at desc) from (
                 select r.id, r.number, r.status, r.plan_code, r.period, r.extra_branches, r.extra_users, r.currency, r.total,
                        r.amount_paid, r.payment_method_name, r.transaction_no, r.transfer_date, r.reject_reason, r.receipt_number,
-                       r.period_start, r.period_end, r.created_at, r.decided_at
+                       r.period_start, r.period_end, r.created_at, r.decided_at,
+                       r.mode, r.period_price, r.quote, r.approved_quote   -- 10c
                   from public.subscription_requests r where r.company_id = p_company_id
                  order by r.created_at desc limit 20) x), '[]'::jsonb));
 end $$;
@@ -299,6 +461,9 @@ declare
   v_seq bigint;
   v_id uuid := gen_random_uuid();
   v_number text;
+  v_price numeric;      -- 10c: the full price of the terms for one period
+  v_q jsonb;            -- 10c: the quote (decision J)
+  v_due numeric;        -- 10c: null while the plan or period is invalid
 begin
   perform private.authorize(p_company_id, 'settings.manage', null, false);   -- a read-only company can still pay
   perform private.hit('c:' || p_company_id::text || ':subreq', 10, 3600);
@@ -330,7 +495,8 @@ begin
   if found then
     return jsonb_build_object('id', v_prev.id, 'number', v_prev.number, 'status', v_prev.status, 'total', v_prev.total,
                               'currency', v_prev.currency, 'amount_paid', v_prev.amount_paid, 'plan_code', v_prev.plan_code,
-                              'period', v_prev.period, 'replayed', true);
+                              'period', v_prev.period, 'replayed', true, 'mode', v_prev.mode, 'amount_due', v_prev.total,
+                              'quote', v_prev.quote);
   end if;
 
   -- ---------------------------------------------------------------- validation
@@ -371,45 +537,72 @@ begin
     end if;
   end if;
 
-  begin
-    if jsonb_typeof(v_p -> 'payment_method_id') is distinct from 'string' then raise exception 'x'; end if;
-    select m.* into v_method from private.payment_methods m where m.id = (v_p ->> 'payment_method_id')::uuid and m.is_active;
-    if v_method.id is null then raise exception 'x'; end if;
-  exception when others then
-    v_errors := v_errors || jsonb_build_object('field', 'payment_method_id', 'code', 'invalid');
-  end;
-
-  v_tx := case when jsonb_typeof(v_p -> 'transaction_no') = 'string' then private.trim_ws(v_p ->> 'transaction_no') end;
-  if v_tx is null or v_tx = '' then
-    v_errors := v_errors || jsonb_build_object('field', 'transaction_no', 'code', 'required');
-  elsif char_length(v_tx) > 100 then
-    v_errors := v_errors || jsonb_build_object('field', 'transaction_no', 'code', 'too_long');
-  end if;
-
-  begin
-    if jsonb_typeof(v_p -> 'transfer_date') is distinct from 'string' or (v_p ->> 'transfer_date') !~ '^\d{4}-\d{2}-\d{2}$' then
-      raise exception 'x';
+  -- 10c: the price and the quote (decisions I, J), before the payment keys: nothing is paid when the amount due is 0
+  if v_plan.code is not null and v_period in ('month', 'year') then
+    v_months := case when v_period = 'year' then 12 else 1 end;
+    v_price := round(case when v_period = 'year' then coalesce(v_plan.price_yearly, v_plan.price_monthly * 12) else v_plan.price_monthly end
+                     + (v_eb * coalesce(v_plan.extra_branch_monthly, 0) + v_eu * coalesce(v_plan.extra_user_monthly, 0)) * v_months, 2);
+    v_q := private.subscription_quote(p_company_id, v_plan.code, v_eb, v_eu, v_period, v_plan.currency, v_price, now());
+    if v_q ->> 'mode' = 'change' then
+      if (v_q ->> 'queued')::boolean then
+        v_errors := v_errors || jsonb_build_object('field', 'plan_code', 'code', 'renewal_queued');
+      elsif v_q -> 'current' ->> 'currency' <> v_plan.currency then
+        v_errors := v_errors || jsonb_build_object('field', 'plan_code', 'code', 'currency_mismatch');
+      elsif v_q -> 'current' ->> 'period' <> v_period then
+        v_errors := v_errors || jsonb_build_object('field', 'period', 'code', 'change_basis');
+      end if;
     end if;
-    v_date := (v_p ->> 'transfer_date')::date;
-    if v_date < current_date - 366 or v_date > current_date + 1 then raise exception 'x'; end if;
-  exception when others then
-    v_errors := v_errors || jsonb_build_object('field', 'transfer_date', 'code', 'invalid');
-  end;
-
-  if jsonb_typeof(v_p -> 'amount') = 'number' and (v_p ->> 'amount')::numeric > 0 and (v_p ->> 'amount')::numeric < 1000000000000
-     and (v_p ->> 'amount')::numeric = round((v_p ->> 'amount')::numeric, 2) then
-    v_amount := (v_p ->> 'amount')::numeric;
-  else
-    v_errors := v_errors || jsonb_build_object('field', 'amount', 'code', 'invalid');
+    v_due := (v_q ->> 'amount_due')::numeric;
   end if;
 
-  v_path := case when jsonb_typeof(v_p -> 'receipt_path') = 'string' then v_p ->> 'receipt_path' end;
-  if v_path is null or v_path = '' then
-    v_errors := v_errors || jsonb_build_object('field', 'receipt_path', 'code', 'required');
-  elsif char_length(v_path) > 500 or v_path not like p_company_id::text || '/%' or position('..' in v_path) > 0 then
-    v_errors := v_errors || jsonb_build_object('field', 'receipt_path', 'code', 'invalid');
-  elsif not exists (select 1 from storage.objects o where o.bucket_id = 'subscription-receipts' and o.name = v_path) then
-    v_errors := v_errors || jsonb_build_object('field', 'receipt_path', 'code', 'not_found');
+  if v_due = 0 then
+    -- 10c: nothing to pay (a downgrade, or the credit covers it): no transfer, so the payment keys must be absent or null
+    foreach v_key in array array['amount', 'payment_method_id', 'receipt_path', 'transaction_no', 'transfer_date'] loop
+      if coalesce(jsonb_typeof(v_p -> v_key), 'null') <> 'null' then
+        v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'not_needed');
+      end if;
+    end loop;
+  else
+    begin
+      if jsonb_typeof(v_p -> 'payment_method_id') is distinct from 'string' then raise exception 'x'; end if;
+      select m.* into v_method from private.payment_methods m where m.id = (v_p ->> 'payment_method_id')::uuid and m.is_active;
+      if v_method.id is null then raise exception 'x'; end if;
+    exception when others then
+      v_errors := v_errors || jsonb_build_object('field', 'payment_method_id', 'code', 'invalid');
+    end;
+
+    v_tx := case when jsonb_typeof(v_p -> 'transaction_no') = 'string' then private.trim_ws(v_p ->> 'transaction_no') end;
+    if v_tx is null or v_tx = '' then
+      v_errors := v_errors || jsonb_build_object('field', 'transaction_no', 'code', 'required');
+    elsif char_length(v_tx) > 100 then
+      v_errors := v_errors || jsonb_build_object('field', 'transaction_no', 'code', 'too_long');
+    end if;
+
+    begin
+      if jsonb_typeof(v_p -> 'transfer_date') is distinct from 'string' or (v_p ->> 'transfer_date') !~ '^\d{4}-\d{2}-\d{2}$' then
+        raise exception 'x';
+      end if;
+      v_date := (v_p ->> 'transfer_date')::date;
+      if v_date < current_date - 366 or v_date > current_date + 1 then raise exception 'x'; end if;
+    exception when others then
+      v_errors := v_errors || jsonb_build_object('field', 'transfer_date', 'code', 'invalid');
+    end;
+
+    if jsonb_typeof(v_p -> 'amount') = 'number' and (v_p ->> 'amount')::numeric > 0 and (v_p ->> 'amount')::numeric < 1000000000000
+       and (v_p ->> 'amount')::numeric = round((v_p ->> 'amount')::numeric, 2) then
+      v_amount := (v_p ->> 'amount')::numeric;
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'amount', 'code', 'invalid');
+    end if;
+
+    v_path := case when jsonb_typeof(v_p -> 'receipt_path') = 'string' then v_p ->> 'receipt_path' end;
+    if v_path is null or v_path = '' then
+      v_errors := v_errors || jsonb_build_object('field', 'receipt_path', 'code', 'required');
+    elsif char_length(v_path) > 500 or v_path not like p_company_id::text || '/%' or position('..' in v_path) > 0 then
+      v_errors := v_errors || jsonb_build_object('field', 'receipt_path', 'code', 'invalid');
+    elsif not exists (select 1 from storage.objects o where o.bucket_id = 'subscription-receipts' and o.name = v_path) then
+      v_errors := v_errors || jsonb_build_object('field', 'receipt_path', 'code', 'not_found');
+    end if;
   end if;
 
   -- the limits this request grants must cover what the company already uses (a downgrade first stops branches / members)
@@ -439,27 +632,30 @@ begin
   end if;
 
   -- ---------------------------------------------------------------- price (decision B), frozen on the row
-  v_months := case when v_period = 'year' then 12 else 1 end;
-  v_total := round(case when v_period = 'year' then coalesce(v_plan.price_yearly, v_plan.price_monthly * 12) else v_plan.price_monthly end
-                   + (v_eb * coalesce(v_plan.extra_branch_monthly, 0) + v_eu * coalesce(v_plan.extra_user_monthly, 0)) * v_months, 2);
+  -- 10c: total = the amount DUE now (decision J); the full period price is period_price
+  v_total := v_due;
 
   update private.platform_settings s set request_seq = s.request_seq + 1 where s.id returning s.request_seq into v_seq;
   v_number := 'SR-' || lpad(v_seq::text, 6, '0');
 
   insert into public.subscription_requests (id, company_id, number, request_id, status, plan_code, period, extra_branches, extra_users,
-    currency, plan_price, extra_branch_price, extra_user_price, total, max_branches, max_users, max_terminals, payment_method_id,
-    payment_method_name, transaction_no, transfer_date, amount_paid, receipt_path, created_by)
+    currency, plan_price, extra_branch_price, extra_user_price, mode, base_request_id, period_price, quote, total, max_branches, max_users,
+    max_terminals, payment_method_id, payment_method_name, transaction_no, transfer_date, amount_paid, receipt_path, created_by)
   values (v_id, p_company_id, v_number, v_request, 'pending', v_plan.code, v_period, v_eb, v_eu, v_plan.currency,
     case when v_period = 'year' then coalesce(v_plan.price_yearly, v_plan.price_monthly * 12) else v_plan.price_monthly end,
-    coalesce(v_plan.extra_branch_monthly, 0), coalesce(v_plan.extra_user_monthly, 0), v_total, v_max_b, v_max_u, v_max_t,
-    v_method.id, v_method.name_ar, v_tx, v_date, v_amount, v_path, auth.uid());
+    coalesce(v_plan.extra_branch_monthly, 0), coalesce(v_plan.extra_user_monthly, 0),
+    v_q ->> 'mode', case when v_q ->> 'mode' = 'change' then (v_q -> 'current' ->> 'request_id')::uuid end, v_price, v_q,   -- 10c
+    v_total, v_max_b, v_max_u, v_max_t,
+    v_method.id, v_method.name_ar, v_tx, v_date, coalesce(v_amount, 0), v_path, auth.uid());
 
   perform private.audit_event(p_company_id, 'subscription_request_submit', 'subscription_requests', v_id, v_number,
     jsonb_build_object('plan_code', v_plan.code, 'period', v_period, 'extra_branches', v_eb, 'extra_users', v_eu, 'total', v_total,
-                       'amount_paid', v_amount, 'transaction_no', v_tx));
+                       'amount_paid', coalesce(v_amount, 0), 'transaction_no', v_tx, 'mode', v_q ->> 'mode', 'period_price', v_price,
+                       'quote', v_q));
 
   return jsonb_build_object('id', v_id, 'number', v_number, 'status', 'pending', 'total', v_total, 'currency', v_plan.currency,
-                            'amount_paid', v_amount, 'plan_code', v_plan.code, 'period', v_period, 'replayed', false);
+                            'amount_paid', coalesce(v_amount, 0), 'plan_code', v_plan.code, 'period', v_period, 'replayed', false,
+                            'mode', v_q ->> 'mode', 'amount_due', v_total, 'quote', v_q);   -- 10c
 end $$;
 
 -- ================================================================ admin_billing_overview
@@ -483,7 +679,17 @@ begin
     'methods', coalesce((select jsonb_agg(to_jsonb(m) - 'created_by' - 'updated_by' order by m.sort, m.name_ar)
                 from private.payment_methods m), '[]'::jsonb),
     'settings', (select jsonb_build_object('whatsapp_number', s.whatsapp_number) from private.platform_settings s where s.id),
-    'pending_count', (select count(*) from public.subscription_requests r where r.status = 'pending'));
+    'pending_count', (select count(*) from public.subscription_requests r where r.status = 'pending'),
+    -- 10c (decision L): every company holding (or having held) a credit: the balance per currency and its last 10 movements
+    'credits', coalesce((select jsonb_agg(to_jsonb(x) order by x.company_name, x.company_id, x.currency) from (
+        select m.company_id, c.name as company_name, m.currency, sum(m.amount) as balance,
+               (select jsonb_agg(to_jsonb(y) order by y.created_at desc) from (
+                  select z.amount, z.reason, z.created_at, q.number as request_number
+                    from public.company_credit_movements z join public.subscription_requests q on q.id = z.request_id
+                   where z.company_id = m.company_id and z.currency = m.currency order by z.created_at desc limit 10) y) as movements
+          from public.company_credit_movements m join public.companies c on c.id = m.company_id
+         group by m.company_id, c.name, m.currency
+         order by c.name, m.company_id, m.currency limit 200) x), '[]'::jsonb));
 end $$;
 
 -- ================================================================ admin_subscription_requests
@@ -530,10 +736,17 @@ begin
              r.payment_method_name, r.transaction_no, r.transfer_date, r.amount_paid, r.receipt_path, r.reject_reason, r.admin_note,
              r.receipt_number, r.period_start, r.period_end, r.created_at, r.decided_at,
              r.company_id, c.name as company_name, c.status as company_status,
-             'MZ-' || upper(left(replace(c.id::text, '-', ''), 8)) as reference_code
+             'MZ-' || upper(left(replace(c.id::text, '-', ''), 8)) as reference_code,
+             -- 10c: the mode, the submit quote, the approval quote, what approving NOW would compute, the company's credit, the base
+             r.mode, r.period_price, r.quote, r.approved_quote, b.number as base_number,
+             case when r.status = 'pending' then private.subscription_quote(r.company_id, r.plan_code, r.extra_branches, r.extra_users,
+                                                   r.period, r.currency, r.period_price, now()) end as quote_now,
+             coalesce((select sum(m.amount) from public.company_credit_movements m
+                        where m.company_id = r.company_id and m.currency = r.currency), 0) as credit_balance
         from public.subscription_requests r
         join public.companies c on c.id = r.company_id
         join public.plans p on p.code = r.plan_code
+        left join public.subscription_requests b on b.id = r.base_request_id
        where (v_status is null or r.status = v_status) and (v_id is null or r.id = v_id)
        order by (r.status <> 'pending'), case when r.status = 'pending' then r.created_at end asc, r.created_at desc, r.id
        limit v_limit offset v_offset) x), '[]'::jsonb));
@@ -555,6 +768,11 @@ declare
   v_event text;
   v_seq bigint;
   v_receipt text;
+  v_q jsonb;              -- 10c: the quote recomputed now (decision K)
+  v_base public.subscription_requests%rowtype;
+  v_used numeric;
+  v_earned numeric;
+  v_balance numeric;
 begin
   if auth.uid() is null then
     raise exception using errcode = 'P0001', message = 'NOT_AUTHENTICATED';
@@ -599,6 +817,26 @@ begin
   v_event := case when v_c.plan_code is null or v_c.status in ('trial', 'read_only') or v_cur <= now() or v_c.plan_code <> v_r.plan_code
                   then 'activated' else 'extended' end;
 
+  -- 10c (decision K): recompute the quote now, under the company lock (the credit balance cannot move under us). A change must still
+  -- find its base as the current paid period with nothing queued after it; a renew must still be a renew.
+  v_q := private.subscription_quote(v_company, v_r.plan_code, v_r.extra_branches, v_r.extra_users, v_r.period, v_r.currency,
+                                    v_r.period_price, now());
+  if v_q ->> 'mode' <> v_r.mode
+     or (v_r.mode = 'change' and ((v_q -> 'current' ->> 'request_id')::uuid is distinct from v_r.base_request_id
+                                  or (v_q ->> 'queued')::boolean)) then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'status', 'code', 'stale')))::text;
+  end if;
+  if v_r.mode = 'change' then
+    -- new terms inside the current period: the end does not move, the limits apply now
+    select b.* into v_base from public.subscription_requests b where b.id = v_r.base_request_id;
+    v_start := v_base.period_start;
+    v_end := v_base.period_end;
+    v_event := 'activated';
+  end if;
+  v_used := (v_q ->> 'credit_used')::numeric;
+  v_earned := (v_q ->> 'credit_earned')::numeric;
+
   update public.companies c
      set status = case when c.status = 'suspended' then 'suspended' else 'active' end,
          plan_code = v_r.plan_code, subscription_ends_at = v_end,
@@ -611,22 +849,45 @@ begin
 
   update public.subscription_requests r
      set status = 'approved', receipt_number = v_receipt, period_start = v_start, period_end = v_end, admin_note = v_note,
+         approved_quote = v_q,   -- 10c
          decided_at = now(), decided_by = auth.uid(), updated_at = now(), updated_by = auth.uid()
    where r.id = p_request_id;
 
+  -- 10c (decision L): the credit movements of this approval; the company row is locked, so the balance read above is the balance now
+  if v_used > 0 then
+    insert into public.company_credit_movements (company_id, request_id, currency, amount, reason, created_by)
+    values (v_company, p_request_id, v_r.currency, -v_used, 'applied', auth.uid());
+  end if;
+  if v_earned > 0 then
+    insert into public.company_credit_movements (company_id, request_id, currency, amount, reason, created_by)
+    values (v_company, p_request_id, v_r.currency, v_earned, 'downgrade', auth.uid());
+  end if;
+  v_balance := coalesce((select sum(m.amount) from public.company_credit_movements m
+                          where m.company_id = v_company and m.currency = v_r.currency), 0);
+  if v_balance < 0 then
+    raise exception 'company credit below zero for %', v_company;   -- unreachable under the company lock; never silently negative
+  end if;
+
   insert into public.subscription_events (company_id, event, plan_code, period_start, period_end, amount, payment_note, request_id, created_by)
   values (v_company, v_event, v_r.plan_code, v_start::date, v_end::date, v_r.amount_paid,
-          left(v_r.number || ' · ' || v_r.payment_method_name || ' · ' || v_r.transaction_no || coalesce(' · ' || v_note, ''), 500),
+          left(concat_ws(' · ', v_r.number, v_r.payment_method_name, v_r.transaction_no,
+                         v_r.mode || ' due ' || ((v_q ->> 'amount_due')::numeric(20,2))::text,
+                         case when v_used > 0 then 'credit -' || v_used::numeric(20,2)::text end,
+                         case when v_earned > 0 then 'credit +' || v_earned::numeric(20,2)::text end, v_note), 500),
           p_request_id, auth.uid());
 
   perform private.audit_event(v_company, 'subscription_request_approve', 'subscription_requests', p_request_id, v_r.number,
     jsonb_build_object('event', v_event, 'receipt_number', v_receipt, 'plan_code', v_r.plan_code, 'period_start', v_start,
-                       'period_end', v_end, 'amount_paid', v_r.amount_paid, 'max_branches', v_r.max_branches, 'max_users', v_r.max_users));
+                       'period_end', v_end, 'amount_paid', v_r.amount_paid, 'max_branches', v_r.max_branches, 'max_users', v_r.max_users,
+                       'mode', v_r.mode, 'submitted_due', v_r.total, 'quote', v_q, 'credit_balance', v_balance));
 
   return jsonb_build_object('id', p_request_id, 'number', v_r.number, 'status', 'approved', 'receipt_number', v_receipt,
     'event', v_event, 'company_id', v_company, 'company_name', v_c.name, 'plan_code', v_r.plan_code, 'period', v_r.period,
     'period_start', v_start, 'period_end', v_end, 'amount_paid', v_r.amount_paid, 'currency', v_r.currency,
-    'payment_method_name', v_r.payment_method_name, 'transaction_no', v_r.transaction_no);
+    'payment_method_name', v_r.payment_method_name, 'transaction_no', v_r.transaction_no,
+    -- 10c
+    'mode', v_r.mode, 'submitted_due', round(v_r.total, 2), 'amount_due', (v_q ->> 'amount_due')::numeric, 'credit_used', v_used,
+    'credit_earned', v_earned, 'credit_balance', round(v_balance, 2), 'quote', v_q);
 end $$;
 
 -- ================================================================ admin_subscription_request_reject
