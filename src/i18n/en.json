@@ -2867,6 +2867,28 @@
     "lazy": {
       "failed": "This part could not be loaded. Check the connection. What you typed is kept.",
       "retry": "Try again"
+    },
+    "file": {
+      "drop": "Drag the file and drop it here",
+      "or": "or",
+      "release": "Release to attach the file",
+      "wrongType": "This type of file is not accepted here. Choose one of the listed types.",
+      "oneFile": "Drop one file only."
+    },
+    "select": {
+      "empty": "No matching option",
+      "more": "{count, plural, one {# more match} other {# more matches}} — type to narrow",
+      "clear": "Clear choice",
+      "count": "{count, plural, =0 {No options} one {# option} other {# options}}"
+    },
+    "notFound": {
+      "metaTitle": "Page not found",
+      "eyebrow": "Error 404",
+      "title": "We couldn’t find this page",
+      "body": "The link may have changed, what it pointed to may have been removed, or the address was mistyped. Go back, or head to home and carry on from there.",
+      "pathLabel": "Requested address",
+      "home": "Go to home",
+      "back": "Go back"
     }
   },
   "inventoryReports": {

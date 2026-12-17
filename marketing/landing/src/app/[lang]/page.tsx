@@ -12,6 +12,7 @@ import { Rate } from "@/components/rate";
 import { WhatsApp } from "@/components/whatsapp";
 import { People } from "@/components/people";
 import { Pricing } from "@/components/pricing";
+import { Survey } from "@/components/survey";
 import { Faq } from "@/components/faq";
 import { StructuredData } from "@/components/structured-data";
 import { Final } from "@/components/final";
@@ -50,6 +51,7 @@ export default async function Page({ params }: PageProps<"/[lang]">) {
         <WhatsApp {...props} />
         <People {...props} />
         <Pricing {...props} />
+        <Survey {...props} />
         <Faq {...props} />
         <Final {...props} />
       </main>

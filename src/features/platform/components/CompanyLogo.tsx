@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -31,6 +32,7 @@ function fileProblem(res: ActionResult<unknown> | undefined): "size" | "type" | 
  */
 export function CompanyLogo({ companyId, stored }: { companyId: string; stored: { path: string; url: string | null } | null }) {
   const t = useTranslations("settings.company.logo");
+  const ui = useUiMessages();
   const router = useRouter();
   const upload = useActionForm((form: FormData) => uploadCompanyLogoAction(companyId, form));
   const remove = useActionForm((id: string) => removeCompanyLogoAction(id));
@@ -77,7 +79,7 @@ export function CompanyLogo({ companyId, stored }: { companyId: string; stored: 
             <img src={stored.url} alt={t("alt")} width={160} data-testid="company-logo-preview" />
           ) : <Text variant="meta">{t("noPreview")}</Text>
         ) : <Text variant="meta" testId="company-logo-none">{t("none")}</Text>}
-        <FileInput label={stored ? t("replace") : t("upload")} buttonLabel={t("choose")} accept={LOGO_TYPES.join(",")} loadingHint={t("loading")}
+        <FileInput messages={ui.file} label={stored ? t("replace") : t("upload")} buttonLabel={t("choose")} accept={LOGO_TYPES.join(",")} loadingHint={t("loading")}
           disabled={busy} statusText={upload.pending ? t("uploading") : ""} statusTestId="company-logo-status" onFile={(f) => void onFile(f)} />
         <Text variant="meta">{t("hint")}</Text>
         {stored ? (

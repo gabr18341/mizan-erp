@@ -11,6 +11,8 @@ import { PrintAction } from "@/components/ui/PrintAction";
 import { Form } from "@/components/ui/Form";
 import { DownloadLink } from "@/components/ui/DownloadLink";
 import { ItemPicker } from "@/components/ui/ItemPicker";
+import { SearchSelect } from "@/components/ui/SearchSelect";
+import type { SelectOption } from "@/components/ui/SearchSelect";
 import { LineItemsGrid } from "@/components/ui/LineItemsGrid";
 import { QuantityInput } from "@/components/ui/QuantityInput";
 import { Restricted, Warnings } from "@/components/ui/Restricted";
@@ -52,14 +54,26 @@ const PICKER_ITEMS = [
 ];
 
 /** Every shared component with sample data (design preview only). */
+const SELECT_ACCOUNTS: SelectOption[] = [
+  ["1101", "الصندوق الرئيسي", "الأصول"], ["1102", "صندوق الفرع — بحري", "الأصول"], ["1103", "بنك الخرطوم", "الأصول"], ["1104", "بنك فيصل الإسلامي", "الأصول"],
+  ["1200", "الذمم المدينة", "الأصول"], ["1300", "المخزون", "الأصول"], ["2100", "الموردون", "الخصوم"], ["2200", "ضريبة القيمة المضافة المستحقة", "الخصوم"],
+  ["4100", "المبيعات", "الإيرادات"], ["4200", "مردودات المبيعات", "الإيرادات"], ["5101", "مصروف الإيجار", "المصروفات"], ["5102", "مصروف الكهرباء والمياه", "المصروفات"],
+  ["5103", "مصروف الرواتب", "المصروفات"], ["5104", "مصروف النقل والترحيل", "المصروفات"], ["5105", "مصروف الصيانة", "المصروفات"], ["5106", "مصروفات بنكية", "المصروفات"],
+].map(([code, label, group]) => ({ value: code!, label: label!, hint: code, group, disabled: code === "1200" || code === "2100" }));
+const SELECT_CUSTOMERS: SelectOption[] = Array.from({ length: 240 }, (_, i) => ({
+  value: `c${i}`, label: `${["محمد", "أحمد", "فاطمة", "عثمان", "إيمان", "الطيب", "هالة", "مصطفى"][i % 8]} ${["عبدالله", "الأمين", "حسن", "إبراهيم", "يوسف", "النور"][i % 6]} — ${["سوق أم درمان", "بحري", "الخرطوم ٢", "كوستي", "مدني"][i % 5]}`,
+  hint: `C-${String(i + 1).padStart(4, "0")}`,
+}));
+
 export function Gallery() {
   const [cost, setCost] = useState(true);
   const [kind, setKind] = useState("stock");
-  const [dialog, setDialog] = useState<"form" | "confirm" | "danger" | "approve" | "approver" | "pending" | null>(null);
+  const [dialog, setDialog] = useState<"form" | "confirm" | "danger" | "warning" | "success" | "info" | "approve" | "approver" | "pending" | null>(null);
   const [approverId, setApproverId] = useState("m2");
   const [file, setFile] = useState("لم يُختر ملف");
   const [lines, setLines] = useState<Line[]>([{ id: "a", item: "سكر الأمل 1 كيلو", qty: "12", unit: "كرتونة" }, { id: "b", item: "أرز بسمتي 5 كيلو", qty: "", unit: "حبة" }]);
   const [query, setQuery] = useState("سك");
+  const [account, setAccount] = useState("");
   const [picked, setPicked] = useState("");
   const [liveMessage, setLiveMessage] = useState<string | null>(null);
   const [qty, setQty] = useState("2");
@@ -154,7 +168,7 @@ export function Gallery() {
           </Columns>
           <RadioGroup legend="النوع" name="kind" value={kind} onChange={setKind} options={[{ value: "stock", label: "مخزني" }, { value: "service", label: "خدمة" }]} />
           <Checkbox label="الصنف نشط" defaultChecked />
-          <FileInput label="الملف" buttonLabel="اختر ملفاً" statusText={file} loadingHint="جارٍ التجهيز…" accept=".xlsx,.csv" onFile={(f) => setFile(f.name)} />
+          <FileInput messages={ui.file} label="الملف" buttonLabel="اختر ملفاً" statusText={file} loadingHint="جارٍ التجهيز…" accept=".xlsx,.csv" acceptHint="ملف Excel (xlsx) أو CSV" onFile={(f) => setFile(f.name)} />
           <Row>
             <Button variant="primary" pending pendingLabel="جارٍ الحفظ…">احفظ</Button>
             <Button>ثانوي</Button>
@@ -226,6 +240,18 @@ export function Gallery() {
             <Button variant="ghost" onClick={() => setLiveMessage(null)}>أفرغ السطر</Button>
           </Row>
           <LiveStatus focusable>{liveMessage}</LiveStatus>
+        </Stack>
+      </Card>
+
+      <Card>
+        <Stack>
+          <Heading>قائمة قابلة للبحث (SearchSelect)</Heading>
+          <Columns>
+            <SearchSelect label="الحساب" options={SELECT_ACCOUNTS} messages={ui.select} value={account} onChange={setAccount} placeholder="اختر الحساب" required
+              hint="اكتب جزءاً من الاسم أو الرقم: «ايجار» أو «٥١٠١». الحسابات الرئيسية لا تُختار." />
+            <SearchSelect label="العميل" options={SELECT_CUSTOMERS} messages={ui.select} defaultValue="" name="customer" placeholder="كل العملاء" clearable />
+          </Columns>
+          <Text variant="meta" testId="select-value">الحساب المختار: {account || "—"}</Text>
         </Stack>
       </Card>
 
@@ -315,6 +341,9 @@ export function Gallery() {
           <Button onClick={() => setDialog("form")}>نافذة نموذج</Button>
           <Button onClick={() => setDialog("pending")}>نافذة قيد الحفظ</Button>
           <Button onClick={() => setDialog("confirm")}>نافذة تأكيد</Button>
+          <Button onClick={() => setDialog("warning")}>نافذة تحذير</Button>
+          <Button onClick={() => setDialog("success")}>نافذة نجاح</Button>
+          <Button onClick={() => setDialog("info")}>نافذة معلومة</Button>
           <Button onClick={() => setDialog("approve")}>موافقة المدير</Button>
         </Row>
       </Card>
@@ -324,10 +353,19 @@ export function Gallery() {
       <FormDialog open={dialog === "pending"} title="حفظ قيد التنفيذ" pending stall={{ message: ui.stalled }} onClose={close} onSubmit={(e) => e.preventDefault()} submitLabel="احفظ" cancelLabel="إلغاء">
         <Text>الطلب قيد التنفيذ: لا تُغلق النافذة حتى ينتهي.</Text>
       </FormDialog>
-      <ConfirmDialog open={dialog === "confirm"} title="تحديث جماعي" onClose={close} onConfirm={close} confirmLabel="طبّق التحديث" cancelLabel="إلغاء">
+      <ConfirmDialog open={dialog === "warning"} title="إغلاق الفترة المحاسبية" tone="warning" description="لن تُقبل قيود جديدة بتاريخ نوفمبر بعد الإغلاق." onClose={close} onConfirm={close} confirmLabel="أغلق الفترة" cancelLabel="إلغاء">
+        <Text>يمكن للمالك إعادة فتح الفترة لاحقاً من الإعدادات.</Text>
+      </ConfirmDialog>
+      <ConfirmDialog open={dialog === "success"} title="اكتمل الجرد" tone="success" description="طُبّقت فروقات 12 صنفاً على المخزن الرئيسي." onClose={close} onConfirm={close} confirmLabel="اعرض التقرير" cancelLabel="إغلاق">
+        <Text>يمكنك طباعة تقرير الفروقات الآن أو لاحقاً من صفحة الجرد.</Text>
+      </ConfirmDialog>
+      <ConfirmDialog open={dialog === "info"} title="سعر الدولار" tone="info" description="آخر تحديث للسعر كان قبل 3 أيام." onClose={close} onConfirm={close} confirmLabel="حدّث السعر" cancelLabel="لاحقاً">
+        <Text>الفواتير بالدولار تُحسب بآخر سعر محفوظ.</Text>
+      </ConfirmDialog>
+      <ConfirmDialog open={dialog === "confirm"} title="تحديث جماعي" description="سيتغير 38 سعراً بنسبة 10%." onClose={close} onConfirm={close} confirmLabel="طبّق التحديث" cancelLabel="إلغاء">
         <Text>سيتغير 38 سعراً بنسبة 10%.</Text>
       </ConfirmDialog>
-      <ConfirmDialog open={dialog === "danger"} title="عكس القيد" onClose={() => { setReason(""); close(); }} onConfirm={close} confirmLabel="اعكس القيد" cancelLabel="إلغاء" tone="danger"
+      <ConfirmDialog open={dialog === "danger"} title="عكس القيد" onClose={() => { setReason(""); close(); }} onConfirm={close} confirmLabel="اعكس القيد" cancelLabel="إلغاء" tone="danger" description="لا يمكن التراجع عن هذه الخطوة."
         reason={{ label: "سبب العكس", value: reason, onChange: setReason, required: true, hint: "يُحفظ في سجل التدقيق" }}>
         <Text>سيُنشأ قيد عكسي ولا يمكن حذفه.</Text>
       </ConfirmDialog>
