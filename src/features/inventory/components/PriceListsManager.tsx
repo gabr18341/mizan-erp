@@ -10,13 +10,14 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import type { ActionResult } from "@/lib/actions/result";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { usePendingStall } from "@/components/ui/use-pending-stall";
-import { flattenTree } from "@/lib/inventory/category-tree";
+import { categoryOptions } from "@/lib/inventory/category-tree";
 import type { CategoryRow, PriceListRow } from "@/types/inventory";
 import { bulkPriceAction, savePriceListAction } from "../actions";
 import { emptyGuard, guardOnClose, guardStorageKey, isLocked, lock, mergeGuards, parseGuard, release, storeGuard } from "./bulk-guard";
@@ -248,13 +249,10 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, guard, o
       ) : (
         <form onSubmit={review} className="mz-stack" noValidate>
           {countError ? <Banner tone="error">{countError}</Banner> : null}
-          <Field as="select" label={t("bulkList")} value={listId} onChange={(e) => setListId(e.target.value)} error={form.fields.priceListId}>
-            {lists.map((l) => <option key={l.id} value={l.id}>{nameOf(l, locale)}</option>)}
-          </Field>
-          <Field as="select" label={t("bulkCategory")} value={categoryId} onChange={(e) => setCategoryId(e.target.value)} error={form.fields.categoryId}>
-            <option value="">{t("bulkScopeAll")}</option>
-            {flattenTree(categories.filter((x) => x.isActive)).map(({ cat, depth }) => <option key={cat.id} value={cat.id}>{`${"— ".repeat(depth)}${nameOf(cat, locale)}`}</option>)}
-          </Field>
+          <SearchSelect label={t("bulkList")} messages={ui.select} value={listId} onChange={setListId} error={form.fields.priceListId}
+            options={lists.map((l) => ({ value: l.id, label: nameOf(l, locale) }))} />
+          <SearchSelect label={t("bulkCategory")} messages={ui.select} value={categoryId} onChange={setCategoryId} error={form.fields.categoryId}
+            placeholder={t("bulkScopeAll")} clearable options={categoryOptions(categories.filter((x) => x.isActive), locale)} />
           <Field label={t("bulkPercent")} value={percent} onChange={(e) => setPercent(e.target.value)} inputMode="decimal" dir="ltr" required
             hint={t("bulkPercentHint")} error={form.fields.percent} />
           <div className="mz-row">

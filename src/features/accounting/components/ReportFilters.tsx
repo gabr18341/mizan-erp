@@ -1,7 +1,9 @@
 import { useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
+import { SearchSelectField } from "@/components/ui/SearchSelectField";
 import type { AccountRow, ReportFilters as Filters, ReportKind } from "@/types/accounting";
 import type { BranchRow } from "@/types/platform";
+import { accountOptions } from "./account-options";
 import { PrintButton } from "./PrintButton";
 
 type Branch = Pick<BranchRow, "id" | "nameAr" | "nameEn">;
@@ -14,9 +16,11 @@ export function ReportFilters({ kind, companyId, filters, branches, accounts, ex
   kind: ReportKind; companyId: string; filters: Filters; branches: Branch[]; accounts: AccountRow[]; exportHref: string;
 }) {
   const t = useTranslations("accounting.reports");
+  const types = useTranslations("accounting.type");
   const locale = useLocale();
   const statement = kind === "trial-balance" || kind === "income-statement" || kind === "balance-sheet";
   const ledgerAccounts = accounts.filter((a) => !a.isGroup);
+  const branchParam = filters.branchIds?.[0] ?? "";
   const id = (k: string) => `rf-${k}`;
   return (
     <form method="get" className="mz-card mz-no-print" action={`/${companyId}/accounting/reports/${kind}`}>
@@ -35,14 +39,12 @@ export function ReportFilters({ kind, companyId, filters, branches, accounts, ex
             </Field>
           </>
         )}
-        <Field id={id("branch")} label={t("branch")}>
-          <select id={id("branch")} name="branch" className="mz-field__input" defaultValue={filters.branchIds?.[0] ?? ""}>
-            <option value="">{t("allBranches")}</option>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>{locale === "en" && b.nameEn ? b.nameEn : b.nameAr}</option>
-            ))}
-          </select>
-        </Field>
+        <SearchSelectField label={t("branch")} name="branch" defaultValue={branchParam} placeholder={t("allBranches")} clearable
+          options={[
+            ...branches.map((b) => ({ value: b.id, label: locale === "en" && b.nameEn ? b.nameEn : b.nameAr })),
+            // a branch in the URL that is not in the list (another company's, a stale link) is shown as itself, not as «all branches»
+            ...(branchParam && !branches.some((b) => b.id === branchParam) ? [{ value: branchParam, label: branchParam }] : []),
+          ]} />
         {statement ? (
           <Field id={id("level")} label={t("level")}>
             <select id={id("level")} name="level" className="mz-field__input" defaultValue={filters.level ? String(filters.level) : ""}>
@@ -52,14 +54,8 @@ export function ReportFilters({ kind, companyId, filters, branches, accounts, ex
           </Field>
         ) : null}
         {kind === "general-ledger" ? (
-          <Field id={id("account")} label={t("account")}>
-            <select id={id("account")} name="account" className="mz-field__input" defaultValue={filters.accountId ?? ""} required>
-              <option value="">{t("chooseAccount")}</option>
-              {ledgerAccounts.map((a) => (
-                <option key={a.id} value={a.id}>{a.code} — {locale === "en" && a.nameEn ? a.nameEn : a.nameAr}</option>
-              ))}
-            </select>
-          </Field>
+          <SearchSelectField label={t("account")} name="account" defaultValue={filters.accountId ?? ""} placeholder={t("chooseAccount")} required limit={400}
+            options={accountOptions(ledgerAccounts, { locale, typeName: (k) => types(k) })} />
         ) : null}
         {statement ? (
           <label className="mz-check">

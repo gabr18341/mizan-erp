@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { pickOption, selectField } from "./search-select";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 
 // Sales against a real database (CI: local stack, E2E_REQUIRE_SUPABASE=1; elsewhere it names why it skips), T004 Task 9:
@@ -63,7 +64,7 @@ async function world(page: Page): Promise<World> {
 /** Fills a sale of 2 of the item to the customer, all on credit, up to (not including) «اعتمد البيع». */
 async function fillCreditSale(page: Page, w: World) {
   await page.goto(`/${w.companyId}/sales/new`);
-  await page.getByRole("combobox", { name: "العميل" }).selectOption(w.customer.id);
+  await pickOption(selectField(page, "العميل"), w.customer.code, w.customer.name);
   const picker = page.getByRole("combobox", { name: "أضف صنفاً (الاسم أو الكود أو الباركود)" });
   await expect(picker).toBeEnabled();
   await picker.fill(w.itemCode);
@@ -118,7 +119,7 @@ test.describe("sales", () => {
     // the cash customer: the default list (5,000) + 15% = 5,750
     await expect(page.getByTestId("sale-total")).toContainText("5,750");
     // the customer's own list is read again when he is chosen: 4,000 + 600 tax = 4,600, and the form says the price changed
-    await page.getByRole("combobox", { name: "العميل" }).selectOption(w.customer.id);
+    await pickOption(selectField(page, "العميل"), w.customer.code, w.customer.name);
     await expect(page.getByTestId("sale-total")).toContainText("4,600");
     await expect(page.getByText(/حسب قائمة أسعار هذا العميل/)).toBeVisible();
     await page.getByRole("button", { name: "اعتمد البيع" }).click();
@@ -177,7 +178,7 @@ test.describe("sales", () => {
     const branch = must(await w.owner.from("branches").select("id").eq("company_id", w.companyId).limit(1).single(), "branch") as { id: string };
     must(await w.owner.rpc("cash_account_upsert", { p_company_id: w.companyId, p_cash_account: { kind: "bank", branch_id: branch.id, name: "بنك الخرطوم" } }), "bank account");
     await page.goto(`/${w.companyId}/sales/new`);
-    await page.getByRole("combobox", { name: "العميل" }).selectOption(w.customer.id);
+    await pickOption(selectField(page, "العميل"), w.customer.code, w.customer.name);
     const picker = page.getByRole("combobox", { name: "أضف صنفاً (الاسم أو الكود أو الباركود)" });
     await expect(picker).toBeEnabled();
     await picker.fill(w.itemCode);

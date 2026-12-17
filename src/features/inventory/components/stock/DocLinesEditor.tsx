@@ -8,6 +8,7 @@ import { ItemPicker } from "@/components/ui/ItemPicker";
 import { DateInput } from "@/components/ui/DateInput";
 import { QuantityInput } from "@/components/ui/QuantityInput";
 import { CodeInput, Select, TextInput } from "@/components/ui/inputs";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Stack } from "@/components/ui/layout";
 import { SrOnly, Text } from "@/components/ui/text";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
@@ -162,14 +163,13 @@ export function DocLinesEditor({ companyId, branchId, warehouseId, fractions, li
                   <DateInput labelHidden label={`${tv("expiry")} — ${l.itemLabel}`} value={l.expiryDate ?? ""} onChange={(v) => update(l.key, { expiryDate: v })} messages={ui.date} disabled={disabled} />
                 </Stack>
               ) : <Text variant="meta" as="span">—</Text>) : l.trackBatches ? (
-                <Select labelHidden label={`${tc("batch")} — ${l.itemLabel}`} value={l.batchId} onChange={(e) => update(l.key, { batchId: e.target.value })} disabled={disabled}>
-                  <option value="">{voucher ? tv("autoBatch") : tc("chooseBatch")}</option>
-                  {l.batches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.qty === null ? b.batchNo : tc("batchQty", { batch: b.batchNo, qty: fmtNum(b.qty) })}{b.expiryDate ? ` · ${tc("batchExpiry", { date: fmtIsoDate(b.expiryDate) })}` : ""}
-                    </option>
-                  ))}
-                </Select>
+                // a voucher may leave the batch to the server: «تلقائي» stays its first choice, as in the plain select
+                <SearchSelect compact labelHidden label={`${tc("batch")} — ${l.itemLabel}`} messages={ui.select} value={l.batchId} onChange={(v) => update(l.key, { batchId: v })}
+                  disabled={disabled} placeholder={voucher ? tv("autoBatch") : tc("chooseBatch")}
+                  options={[...(voucher ? [{ value: "", label: tv("autoBatch") }] : []), ...l.batches.map((b) => ({
+                    value: b.id,
+                    label: `${b.qty === null ? b.batchNo : tc("batchQty", { batch: b.batchNo, qty: fmtNum(b.qty) })}${b.expiryDate ? ` · ${tc("batchExpiry", { date: fmtIsoDate(b.expiryDate) })}` : ""}`,
+                  }))]} />
               ) : <Text variant="meta" as="span">—</Text>,
             },
             // a write-off line stacks its reason over its note in one column, so the batch keeps room at 1280 (I-8)

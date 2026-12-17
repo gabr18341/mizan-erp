@@ -10,9 +10,11 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
-import { flattenTree, subtreeIds } from "@/lib/inventory/category-tree";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
+import { categoryOptions, flattenTree, subtreeIds } from "@/lib/inventory/category-tree";
 import type { CategoryRow } from "@/types/inventory";
 import { saveCategoryAction } from "../actions";
 import { nameOf } from "./format";
@@ -79,6 +81,7 @@ function CategoryDialog({ companyId, categories, editing, onClose, onSaved }: {
 }) {
   const t = useTranslations("inventory.categories");
   const c = useTranslations("common");
+  const ui = useUiMessages();
   const locale = useLocale();
   const form = useActionForm(saveCategoryAction);
   const cat = editing?.mode === "edit" ? editing.cat : null;
@@ -102,12 +105,10 @@ function CategoryDialog({ companyId, categories, editing, onClose, onSaved }: {
         {form.error ? <Banner tone="error">{form.error}</Banner> : null}
         <Field label={t("nameAr")} value={nameAr} onChange={(e) => setNameAr(e.target.value)} required error={form.fields.nameAr} maxLength={120} />
         <Field label={t("nameEn")} value={nameEn} onChange={(e) => setNameEn(e.target.value)} dir="ltr" error={form.fields.nameEn} maxLength={120} />
-        <Field as="select" label={t("parent")} value={parentId} onChange={(e) => setParentId(e.target.value)} error={form.fields.parentId}>
-          <option value="">{t("noParent")}</option>
-          {flattenTree(categories.filter((x) => x.isActive || x.id === parentId)).filter(({ cat: x }) => !blocked.has(x.id)).map(({ cat: x, depth }) => (
-            <option key={x.id} value={x.id}>{`${"— ".repeat(depth)}${nameOf(x, locale)}`}</option>
-          ))}
-        </Field>
+        {/* a category cannot move under itself or one of its own sub-categories: those are left out */}
+        <SearchSelect label={t("parent")} messages={ui.select} value={parentId} onChange={setParentId} error={form.fields.parentId}
+          placeholder={t("noParent")} clearable
+          options={categoryOptions(categories.filter((x) => x.isActive || x.id === parentId), locale).filter((o) => !blocked.has(o.value))} />
         <div className="mz-row">
           <Button variant="primary" type="submit" disabled={form.pending}>{c("save")}</Button>
           <Button onClick={onClose}>{c("cancel")}</Button>

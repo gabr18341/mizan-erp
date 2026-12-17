@@ -59,10 +59,19 @@ export function HandOverDialog({ online, shiftOpen, unsent, syncing, reviewHref,
       <Stack>
         <Text>{t("handOver.intro")}</Text>
         {step === "offline" ? <Alert tone="warning">{t("handOver.offline")}</Alert> : null}
+        {/* M5: the shift is closed from here (the drawer panel no longer has it); a close needs no connection, so offline too */}
+        {step === "offline" && shiftOpen ? (
+          <>
+            <Text>{t("handOver.closeOffline")}</Text>
+            <Row><Button onClick={onCloseShift}>{t("handOver.closeShift")}</Button></Row>
+          </>
+        ) : null}
         {step === "held" ? (
           <>
             <Alert tone="error">{t("handOver.held")}</Alert>
             <Text>{t("handOver.heldWho")}</Text>
+            {/* review M-d: the shift can still be closed here (a cashier's own close replaces a refused one: N6 rule F); the queue stays held */}
+            {shiftOpen ? <Row><Button onClick={onCloseShift}>{t("handOver.closeShift")}</Button></Row> : null}
             <Row>
               <Button variant="primary" pending={busy} onClick={() => void act(async () => { await onRecheck(); await onUpload(); })}>{t("handOver.recheck")}</Button>
               {reviewHref ? <Link href={reviewHref} newTab>{t("openReview")}</Link> : null}

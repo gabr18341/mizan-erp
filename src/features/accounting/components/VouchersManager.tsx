@@ -11,10 +11,13 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { AccountRow, CashAccountRow, VoucherRow, VoucherType } from "@/types/accounting";
 import { cancelVoucherAction, postVoucherAction } from "../actions";
+import { accountOptions } from "./account-options";
 import { attemptSignature, isRequestConflict, useRequestId } from "./request-id";
 import { fmt, fmtDate, today } from "./format";
 
@@ -118,6 +121,8 @@ function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: 
 }) {
   const t = useTranslations("accounting.vouchers");
   const c = useTranslations("common");
+  const types = useTranslations("accounting.type");
+  const ui = useUiMessages();
   const locale = useLocale();
   const router = useRouter();
   const form = useActionForm(postVoucherAction);
@@ -130,12 +135,14 @@ function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: 
   // Counter accounts: posting accounts that are neither system accounts nor linked to a box (voucher_save_draft rule).
   const counters = accounts.filter((x) => !x.isGroup && x.isActive && x.systemKey === null && !x.isControl && !x.isCashBox);
   const destinations = active.filter((b) => b.id !== boxId && b.currency === box?.currency);
+  const [toId, setToId] = useState("");
+  const toBox = destinations.some((b) => b.id === toId) ? toId : "";
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const d = new FormData(e.currentTarget);
     const voucherDate = String(d.get("date") ?? "") || undefined;
-    const toCashAccountId = type === "transfer" ? String(d.get("to") ?? "") || undefined : undefined;
+    const toCashAccountId = type === "transfer" ? toBox || undefined : undefined;
     const counterAccountId = type !== "transfer" ? String(d.get("counter") ?? "") || undefined : undefined;
     const amount = String(d.get("amount") ?? "");
     const res = await form.submit({
@@ -180,25 +187,16 @@ function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: 
           </div>
         </fieldset>
         <div className="mz-grid-2">
-          <Field as="select" label={type === "transfer" ? t("fromBox") : t("box")} value={boxId} onChange={(e) => setBoxId(e.target.value)}
-            required error={form.fields.cashAccountId}>
-            {active.map((b) => (
-              <option key={b.id} value={b.id}>{b.name}{b.currency !== "SDG" ? ` (${b.currency})` : ""}</option>
-            ))}
-          </Field>
+          <SearchSelect label={type === "transfer" ? t("fromBox") : t("box")} messages={ui.select} value={boxId} onChange={setBoxId}
+            required error={form.fields.cashAccountId}
+            options={active.map((b) => ({ value: b.id, label: `${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}` }))} />
           {type === "transfer" ? (
-            <Field as="select" label={t("toBox")} name="to" required error={form.fields.toCashAccountId}>
-              {destinations.map((b) => (
-                <option key={b.id} value={b.id}>{b.name}</option>
-              ))}
-            </Field>
+            // the destination stays when the new «from» box still allows it; otherwise it is emptied and must be chosen again
+            <SearchSelect label={t("toBox")} name="to" required messages={ui.select} error={form.fields.toCashAccountId}
+              value={toBox} onChange={setToId} placeholder={t("toBoxChoose")} options={destinations.map((b) => ({ value: b.id, label: b.name }))} />
           ) : (
-            <Field as="select" label={t("counter")} name="counter" required hint={t("counterHint")} error={form.fields.counterAccountId}>
-              <option value="">{t("counterChoose")}</option>
-              {counters.map((x) => (
-                <option key={x.id} value={x.id}>{x.code} — {locale === "en" && x.nameEn ? x.nameEn : x.nameAr}</option>
-              ))}
-            </Field>
+            <SearchSelect label={t("counter")} name="counter" required hint={t("counterHint")} error={form.fields.counterAccountId}
+              messages={ui.select} placeholder={t("counterChoose")} limit={400} options={accountOptions(counters, { locale, typeName: (k) => types(k) })} />
           )}
           <Field label={`${t("amount")}${box ? ` (${box.currency})` : ""}`} name="amount" inputMode="decimal" dir="ltr" autoComplete="off"
             required error={form.fields.amount} />

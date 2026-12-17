@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ItemPicker } from "@/components/ui/ItemPicker";
 import { Select, TextInput } from "@/components/ui/inputs";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Actions, Panel, Row, Stack } from "@/components/ui/layout";
 import { Heading, Text } from "@/components/ui/text";
 import { useActionForm } from "@/lib/hooks/useActionForm";
@@ -73,7 +74,7 @@ export function QuickButtonsEditor({ companyId, branches, buttons, canRead }: {
       <Stack>
         <Heading>{t("title")}</Heading>
         <Text>{t("intro")}</Text>
-        {branches.length > 1 ? <Select label={t("branch")} value={branchId} onChange={(e) => chooseBranch(e.target.value)} options={branches.map((b) => ({ value: b.id, label: b.name }))} /> : null}
+        {branches.length > 1 ? <SearchSelect label={t("branch")} messages={ui.select} value={branchId} onChange={chooseBranch} options={branches.map((b) => ({ value: b.id, label: b.name }))} /> : null}
         {done ? <Alert tone="success">{t("saved")}</Alert> : null}
         {errors.form || (form.requestFailed && form.error) ? <Alert tone="error">{errors.form ?? form.error}</Alert> : null}
         {list.length === 0 ? <Text variant="meta">{t("empty")}</Text> : list.map((b, i) => (

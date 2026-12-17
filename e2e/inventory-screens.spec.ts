@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { clickHydrated } from "./hydration";
+import { pickOption, selectField } from "./search-select";
 
 // T003 Task 9a screenshots for review: the catalog screens from their /design previews (real components, fabricated data).
 // Written to INVENTORY_SHOTS_DIR when set (the review folder), else to Playwright's output dir; never committed.
@@ -68,7 +69,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
     await page.setViewportSize(viewport);
     await page.route("**/api/inventory/lookup**", (route) => route.fulfill({ status: 500, contentType: "text/html", body: "Internal Server Error" }));
     await page.goto("/design/inventory/labels?layout=a4-3x8&live=1");
-    await page.getByRole("main").getByLabel("الفرع").selectOption({ label: "فرع الخرطوم" });
+    await pickOption(selectField(page.getByRole("main"), "الفرع"), "فرع الخرطوم");
     await expect(page.getByText("تعذّر تحديث الأسعار")).toBeVisible();
     await expect(page.getByTestId("label-priced-from")).toContainText("الفرع الرئيسي");
     await page.evaluate(() => document.fonts.ready);

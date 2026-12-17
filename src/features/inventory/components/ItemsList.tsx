@@ -10,9 +10,11 @@ import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Field } from "@/components/ui/Field";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
-import { flattenTree } from "@/lib/inventory/category-tree";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
+import { categoryOptions } from "@/lib/inventory/category-tree";
 import type { ActionResult } from "@/lib/actions/result";
 import type { CategoryRow, CostLabels, ItemListRow, LookupResult, UnitRow } from "@/types/inventory";
 import { enterTarget } from "./enter-target";
@@ -50,6 +52,7 @@ export function ItemsList({
   const t = useTranslations("inventory.items");
   const l = useTranslations("inventory.lookup");
   const locale = useLocale();
+  const ui = useUiMessages();
   const router = useRouter();
   const showCost = costVisible && costLabels !== undefined;
   const [query, setQuery] = useState(preview?.query ?? "");
@@ -126,12 +129,8 @@ export function ItemsList({
       ) : (
         <>
           <div className="mz-filters">
-            <Field as="select" label={t("filters.category")} value={filters.category} onChange={(e) => go({ category: e.target.value })}>
-              <option value="">{t("filters.allCategories")}</option>
-              {flattenTree(categories).map(({ cat, depth }) => (
-                <option key={cat.id} value={cat.id}>{`${"— ".repeat(depth)}${nameOf(cat, locale)}`}</option>
-              ))}
-            </Field>
+            <SearchSelect label={t("filters.category")} messages={ui.select} value={filters.category} onChange={(v) => go({ category: v })}
+              placeholder={t("filters.allCategories")} clearable options={categoryOptions(categories, locale)} />
             <Field as="select" label={t("filters.kind")} value={filters.kind} onChange={(e) => go({ kind: e.target.value })}>
               <option value="">{t("filters.allKinds")}</option>
               <option value="stock">{t("kind.stock")}</option>

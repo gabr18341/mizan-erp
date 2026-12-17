@@ -11,8 +11,9 @@ import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { Form } from "@/components/ui/Form";
-import { CellCheckbox, CellInput, RadioGroup, Select, TextInput } from "@/components/ui/inputs";
+import { CellCheckbox, CellInput, RadioGroup, TextInput } from "@/components/ui/inputs";
 import { Actions, Stack } from "@/components/ui/layout";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Heading, Text } from "@/components/ui/text";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { useActionForm } from "@/lib/hooks/useActionForm";
@@ -38,7 +39,7 @@ type Mode = "invoices" | "pick" | "account";
  * pound box pays his invoices only (S29): the form says so, offers neither choice, and after a refusal offers the exact amount the server named.
  */
 export function CollectForm({ companyId, debtors, boxes, initialCustomer, initialItems, back, canOpenReceipt = true }: {
-  companyId: string; debtors: { id: string; label: string; currency: "SDG" | "USD" }[]; boxes: CashBoxRef[]; initialCustomer?: string;
+  companyId: string; debtors: { id: string; label: string; currency: "SDG" | "USD"; code?: string }[]; boxes: CashBoxRef[]; initialCustomer?: string;
   /** the open debts of the customer chosen first (null = not readable); others are read when chosen */
   initialItems?: ArAgingItem[] | null;
   /** where the user came from to collect (a refused credit sale, the debts list): offered after the payment is recorded (nav round N1) */
@@ -163,9 +164,9 @@ export function CollectForm({ companyId, debtors, boxes, initialCustomer, initia
         ) : null}
         {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
         {errors.form && errors.form !== te("VALIDATION_FAILED") ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
-        <Select label={t("customer")} value={customerId} onChange={(e) => chooseCustomer(e.target.value)} error={errors.fields.customer_id}
-          options={debtors.map((d) => ({ value: d.id, label: d.label }))} />
-        <Select label={t("box")} value={box} onChange={(e) => { edited(); setBox(e.target.value); }} error={errors.fields.cash_account_id}
+        <SearchSelect label={t("customer")} messages={ui.select} value={customerId} onChange={chooseCustomer} error={errors.fields.customer_id}
+          options={debtors.map((d) => ({ value: d.id, label: d.label, hint: d.code }))} />
+        <SearchSelect label={t("box")} messages={ui.select} value={box} onChange={(v) => { edited(); setBox(v); }} error={errors.fields.cash_account_id}
           options={usable.map((b) => ({ value: b.id, label: `${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}` }))} />
         {/* D7 (nav N3): no box in the customer's currency: the boxes page, back here after */}
         {usable.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "cash" }} />}>{t("noBox", { currency: cur })}</Alert> : null}

@@ -9,14 +9,17 @@ import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Field } from "@/components/ui/Field";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { useActionForm } from "@/lib/hooks/useActionForm";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { AccountRow, CashAccountRow } from "@/types/accounting";
 import { postExpenseAction } from "../actions";
 import { expenseLabel } from "./expense-kinds";
 import { attemptSignature, isRequestConflict, useRequestId } from "./request-id";
 
 /**
- * «دفعت مصروف» for the merchant: amount, type and cash box. No accounting words; the expense voucher and its entry are
+ * «دفعت مصروف» for the merchant: amount, type and cash box (both searchable; the account number and name find a type but are
+ * not shown). No accounting words; the expense voucher and its entry are
  * created behind the scenes (voucher_save_draft + voucher_post).
  */
 export function ExpenseForm({
@@ -35,6 +38,7 @@ export function ExpenseForm({
   payrollHint?: { href: string | null } | null;
 }) {
   const t = useTranslations("expense");
+  const ui = useUiMessages();
   const locale = useLocale();
   const router = useRouter();
   const form = useActionForm(postExpenseAction);
@@ -103,27 +107,15 @@ export function ExpenseForm({
           required
           error={form.fields.amount}
         />
-        <Field as="select" label={t("kind")} name="kind" required value={kindId} onChange={(e) => setKindId(e.target.value)} error={form.fields.categoryAccountId}>
-          {kinds.map((k) => (
-            <option key={k.id} value={k.id}>
-              {expenseLabel(k, t, locale)}
-            </option>
-          ))}
-        </Field>
+        <SearchSelect label={t("kind")} name="kind" required value={kindId} onChange={setKindId} messages={ui.select} error={form.fields.categoryAccountId}
+          options={kinds.map((k) => ({ value: k.id, label: expenseLabel(k, t, locale), keywords: `${k.code} ${k.nameAr} ${k.nameEn ?? ""}` }))} />
         {wages ? (
           <Banner tone="info" action={payrollHint?.href ? <Button variant="ghost" href={payrollHint.href}>{t("payrollLink")}</Button> : undefined}>
             <span data-testid="expense-payroll-hint">{t("payrollHint")}</span>
           </Banner>
         ) : null}
-        <Field as="select" label={t("box")} name="box" required value={boxId} onChange={(e) => setBoxId(e.target.value)}
-          error={form.fields.cashAccountId}>
-          {boxes.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-              {b.currency !== "SDG" ? ` (${b.currency})` : ""}
-            </option>
-          ))}
-        </Field>
+        <SearchSelect label={t("box")} name="box" required value={boxId} onChange={setBoxId} messages={ui.select} error={form.fields.cashAccountId}
+          options={boxes.map((b) => ({ value: b.id, label: `${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}` }))} />
         <Field label={t("notes")} name="notes" maxLength={500} error={form.fields.notes} />
         <Button variant="primary" type="submit" block disabled={form.pending}>
           {t("submit")}

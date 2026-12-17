@@ -179,9 +179,9 @@ async function sellOne(page: Page, w: World) {
   await page.keyboard.press("F12");
   await page.getByLabel("المبلغ المستلم").fill("5000");
   await page.getByRole("button", { name: "أكمل البيع" }).click();
-  // the payment dialog closes once the sale is saved (and printed)
+  // the payment dialog closes once the sale is saved (and printed); the last sale takes the total's place (pos-cashier-ux H3)
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByText("تم البيع")).toBeVisible();
+  await expect(page.getByTestId("pos-last-sale")).toContainText("تم البيع");
 }
 
 test.describe("point of sale", () => {
@@ -216,6 +216,9 @@ test.describe("point of sale", () => {
     await c.page.getByLabel("المبلغ المستلم").fill("10000");
     await c.page.getByRole("button", { name: "أكمل البيع" }).click();
     await expect(c.page.getByText("الباقي: 5,000.00")).toBeVisible();
+    // pos-cashier-ux H3: the change to give back is the large figure until the next item
+    await expect(c.page.getByTestId("pos-last-sale")).toContainText("رجّع للزبون");
+    await expect(c.page.getByTestId("pos-last-sale")).toContainText("5,000.00");
 
     // the receipt went to the print dialog, 80 mm, with its number and QR code
     await expect.poll(() => c.page.evaluate(() => (window as Window & { __printed?: string[] }).__printed?.length ?? 0)).toBe(1);
@@ -262,7 +265,7 @@ test.describe("point of sale", () => {
     await c.page.getByLabel("المبلغ المستلم").fill("7500");
     await c.page.getByRole("button", { name: "أكمل البيع" }).click();
     await expect(c.page.getByRole("dialog")).toHaveCount(0);
-    await expect(c.page.getByText("تم البيع")).toBeVisible();
+    await expect(c.page.getByTestId("pos-last-sale")).toContainText("تم البيع");
     // back online: the sale is uploaded and posted with the tapped item, the typed quantity and the list price
     await c.context.setOffline(false);
     await expect(c.page.getByText("متصل", { exact: true })).toBeVisible({ timeout: 90_000 });
@@ -366,16 +369,22 @@ test.describe("point of sale", () => {
     // has an open shift (pos_shift_apply: terminal_id/shift_open): offline, the cashier closes the shift and opens the next one on the device;
     // meanwhile the owner (a supervisor) closes the first shift online and opens one of his own on this terminal
     await c.context.setOffline(true);
-    await c.page.getByRole("button", { name: "إقفال الوردية" }).click();
+    // pos-cashier-ux M5: the shift is closed from the hand-over (offline too: a close needs no connection)
+    await c.page.getByRole("button", { name: "سلّم الوردية / خروج" }).click();
+    const handOver = c.page.getByRole("dialog", { name: "تسليم الوردية والخروج" });
+    await handOver.getByRole("button", { name: "أقفل الوردية" }).click();
     const close = c.page.getByRole("dialog", { name: "إقفال الوردية" });
     await close.getByLabel("النقدية المعدودة في الدرج").fill("10000");
     await close.getByRole("button", { name: "أقفل الوردية" }).click();
     await c.page.getByRole("dialog", { name: "تقرير إقفال الوردية (Z)" }).getByRole("button", { name: "تم" }).last().click();
-    // the Z report, then the open-shift dialog (the shift is closed); its second button is the hand-over (round 2)
+    // the Z report, then back to the hand-over, then «ارجع إلى البيع»: the open-shift dialog (the shift is closed); its second button is
+    // the hand-over (round 2), the only one with that name now (pos-cashier-ux H1: no header close in the till's forms)
+    await handOver.getByRole("button", { name: "ارجع إلى البيع" }).first().click();
     const reopen = c.page.getByRole("dialog", { name: "فتح وردية" });
     await expect(reopen).toBeVisible();
-    // the form's second button (FormDialog's header close carries the same label, as every FormDialog's does): the original test's .last()
-    await expect(reopen.getByRole("button", { name: "سلّم الوردية / خروج" }).last()).toBeVisible();
+    await expect(reopen.getByRole("button", { name: "سلّم الوردية / خروج" })).toBeVisible();
+    // M6: the opening cash starts from the count just made
+    await expect(reopen.getByLabel("النقدية الافتتاحية في الدرج")).toHaveValue("10000.00");
     await reopen.getByLabel("النقدية الافتتاحية في الدرج").fill("0");
     await reopen.getByRole("button", { name: "افتح الوردية" }).click();
     await expect(c.page.getByLabel(SCAN)).toBeFocused();
@@ -432,19 +441,104 @@ test.describe("point of sale", () => {
     const w = await world(page);
     const c = await cashier(page, browser, w);
     await startSelling(c.page, w);
-    await c.page.getByRole("button", { name: "إيداع أو سحب" }).click();
-    const dlg = c.page.getByRole("dialog", { name: "إيداع أو سحب من الدرج" });
+    // pos-cashier-ux M4: «سحب» opens the dialog in its mode; the counter accounts are buttons by name, the only one chosen at once
+    await c.page.getByRole("button", { name: "سحب", exact: true }).click();
+    const dlg = c.page.getByRole("dialog", { name: "سحب من الدرج" });
+    const accounts = dlg.getByRole("group", { name: "الحساب المقابل" }).getByRole("button");
+    const count = await accounts.count();
+    expect(count).toBeGreaterThan(0);
     await dlg.getByLabel("المبلغ", { exact: true }).fill("500");
-    await dlg.getByRole("button", { name: "سجّل" }).click();
-    await expect(dlg.getByText("اختر الحساب المقابل لحركة الدرج.")).toBeVisible(); // no movement without a counter account
-    await dlg.getByLabel("الحساب المقابل", { exact: true }).selectOption({ index: 1 });
-    await dlg.getByRole("button", { name: "سجّل" }).click();
+    if (count > 1) {
+      await dlg.getByRole("button", { name: "سجّل السحب" }).click();
+      await expect(dlg.getByText("اختر الحساب المقابل لحركة الدرج.")).toBeVisible(); // no movement without a counter account
+      await accounts.first().click();
+    } else {
+      await expect(accounts.first()).toHaveAttribute("aria-pressed", "true");
+    }
+    await expect(dlg.getByText(/^\d{4} /)).toHaveCount(0); // names only, no account codes on the till
+    await dlg.getByRole("button", { name: "سجّل السحب" }).click();
     await expect(c.page.getByText("سُجّلت حركة الدرج.")).toBeVisible();
     await expect.poll(async () => {
       const r = must(await w.owner.from("pos_cash_movements").select("counter_account_id,journal_entry_id").eq("company_id", w.companyId), "movements") as { counter_account_id: string | null }[];
       return r.length === 1 && !!r[0].counter_account_id;
     }, { timeout: 60_000 }).toBe(true);
   });
+  // feat/pos-cashier-ux (owner-approved 2026-12-17), against the real server: F12 then Enter, Bankak with its operation number (required),
+  // dollars with the change before the sale, the last sale with reprint and WhatsApp, the posted payments, and the dashboard link.
+  test("pos-cashier-ux: F12→Enter exact cash, Bankak with its number, dollars with the change preview, the last sale and WhatsApp", async ({ page, browser }) => {
+    test.setTimeout(240_000);
+    const w = await world(page);
+    must(await w.owner.rpc("exchange_rate_set", { p_company_id: w.companyId, p_currency: "USD", p_rate: 2500 }), "exchange_rate_set");
+    // a new company has only the main branch's SDG cash box: a Bankak sale posts to an SDG bank box and a dollar sale to a USD cash box
+    // of the branch (else the server refuses with cash_account_required); both before the till bootstraps
+    const branch = must(await w.owner.from("branches").select("id").eq("company_id", w.companyId).limit(1).single(), "branch") as { id: string };
+    must(await w.owner.rpc("cash_account_upsert", { p_company_id: w.companyId, p_cash_account: { kind: "bank", currency: "SDG", branch_id: branch.id, name: "بنكك" } }), "bank box");
+    must(await w.owner.rpc("cash_account_upsert", { p_company_id: w.companyId, p_cash_account: { kind: "cash", currency: "USD", branch_id: branch.id, name: "خزينة الدولار" } }), "USD box");
+    const c = await cashier(page, browser, w);
+    await startSelling(c.page, w);
+    const p = c.page;
+    // the company dashboard, for the member signed in, in a new tab (the till keeps its sale)
+    await expect(p.getByTestId("pos-dashboard")).toHaveAttribute("href", `/${w.companyId}`);
+    const sold = p.getByTestId("pos-last-sale");
+    const scan = async () => { await p.getByLabel(SCAN).fill(w.barcode); await p.getByLabel(SCAN).press("Enter"); };
+
+    // F12, then Enter: the received amount has the focus; nothing typed = the exact total in cash
+    await scan();
+    await p.keyboard.press("F12");
+    const pay = p.getByRole("dialog", { name: /^الدفع — 5,000\.00 ج\.س$/ });
+    await expect(pay.getByLabel("المبلغ المستلم")).toBeFocused();
+    await expect(pay.getByRole("button", { name: "إلغاء" })).toHaveCount(1);
+    await p.keyboard.press("Enter");
+    await expect(pay).toHaveCount(0);
+    await expect(sold).toContainText("تم البيع");
+    await expect(sold).toContainText(/-000001/);
+    await expect(sold.getByRole("button", { name: "أعد الطباعة" })).toBeVisible();
+    await expect(sold.getByRole("link", { name: "واتساب" })).toHaveAttribute("href", /^https:\/\/wa\.me\/\?text=.*%2Fshare%2F/);
+
+    // Bankak: the button fills what is owed and asks for its operation number, which is required
+    await scan();
+    await expect(sold).toHaveCount(0);
+    await p.keyboard.press("F12");
+    await pay.getByRole("button", { name: "بنكك" }).click();
+    await expect(pay.getByLabel("بنكك", { exact: true })).toHaveValue("5000.00");
+    await expect(pay.getByLabel("رقم عملية بنكك")).toBeFocused();
+    await pay.getByRole("button", { name: "أكمل البيع" }).click();
+    await expect(pay.getByText("اكتب رقم عملية بنكك.")).toBeVisible();
+    await pay.getByLabel("رقم عملية بنكك").fill("TX778899");
+    await pay.getByRole("button", { name: "أكمل البيع" }).click();
+    await expect(pay).toHaveCount(0);
+    await expect(sold).toContainText(/-000002/);
+
+    // dollars: the rate and what is due in dollars, then the change before the sale ($3 at 2,500 against 5,000: 2,500 back)
+    await scan();
+    await p.keyboard.press("F12");
+    await pay.getByRole("button", { name: "دولار" }).click();
+    await expect(pay.getByText(/1 \$ = 2,500\.00 ج\.س · المطلوب بالدولار 2\.00 \$/)).toBeVisible();
+    await pay.getByLabel("دولار نقداً (USD)").fill("3");
+    await expect(pay.getByTestId("pos-pay-preview")).toContainText("رجّع للزبون");
+    await expect(pay.getByTestId("pos-pay-preview")).toContainText("2,500.00");
+    await pay.getByRole("button", { name: "أكمل البيع" }).click();
+    await expect(sold).toContainText("رجّع للزبون");
+    await expect(sold).toContainText("2,500.00");
+
+    // posted as shown: three invoices, the Bankak one with its reference, the dollar one with 2,500 change
+    await expect(p.getByText("متصل", { exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect.poll(async () => {
+      const r = must(await w.owner.from("sales_invoices").select("id").eq("company_id", w.companyId).eq("terminal_id", w.terminalId), "invoices") as unknown[];
+      return r.length;
+    }, { timeout: 60_000 }).toBe(3);
+    const issues = must(await w.owner.from("sync_issues").select("id").eq("company_id", w.companyId), "issues") as unknown[];
+    expect(issues).toHaveLength(0);
+    const pays = must(await w.owner.from("document_payments").select("method,reference,change_amount,currency,amount")
+      .eq("company_id", w.companyId).eq("document_type", "sales_invoice"), "payments") as
+      { method: string; reference: string | null; change_amount: number | string; currency: string; amount: number | string }[];
+    expect(pays.filter((x) => x.method === "bank").map((x) => x.reference)).toEqual(["TX778899"]);
+    const usd = pays.filter((x) => x.method === "cash_usd");
+    expect(usd).toHaveLength(1);
+    expect({ currency: usd[0].currency, amount: Number(usd[0].amount), change: Number(usd[0].change_amount) }).toEqual({ currency: "USD", amount: 3, change: 2500 });
+    await c.context.close();
+  });
+
   // Fix 2026-12-11: on a phone «طباعة» printed the till screen (phones print the top page, not the receipt's frame). On a phone-sized,
   // touch, mobile-UA till the receipt is printed in the page itself: in print media only the receipt shows, the till is hidden, and on
   // screen nothing changes (the scan field keeps the focus). Chromium's emulation: real phone browsers are not run here.
@@ -465,7 +559,7 @@ test.describe("point of sale", () => {
       innerWidth, scrollWidth: document.documentElement.scrollWidth, scale: visualViewport?.scale ?? null, offsetLeft: visualViewport?.offsetLeft ?? null }))) });
     await c.page.getByLabel("المبلغ المستلم").press("Enter");
     await expect(c.page.getByRole("dialog")).toHaveCount(0);
-    await expect(c.page.getByText("تم البيع")).toBeVisible();
+    await expect(c.page.getByTestId("pos-last-sale")).toContainText("تم البيع");
     await expect.poll(() => c.page.evaluate(() => (window as Window & { __printed?: string[] }).__printed?.length ?? 0)).toBe(1);
     const receipt = await c.page.evaluate(() => (window as Window & { __printed?: string[] }).__printed![0]);
     expect(receipt).toContain("size: 80mm");

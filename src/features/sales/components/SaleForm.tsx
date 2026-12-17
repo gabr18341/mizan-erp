@@ -16,6 +16,7 @@ import { DataTable } from "@/components/ui/DataTable";
 import { KpiCard } from "@/components/ui/KpiCard";
 import { Select, TextInput } from "@/components/ui/inputs";
 import { Row, Stack } from "@/components/ui/layout";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Heading, Text } from "@/components/ui/text";
 import { fetchLookup } from "@/features/inventory/components/lookup-client";
 import type { ActionResult } from "@/lib/actions/result";
@@ -28,6 +29,7 @@ import type { CashBoxRef, CustomerRow, PaymentMethod, SaleDraft, SalePriceList, 
 import { cancelSaleDraftAction, confirmSaleAction, postSaleDraftAction, saleRefsAction, uploadPaymentAttachmentAction } from "../actions";
 import { ATTACHMENT_TYPES, attachmentProblem } from "../attachment";
 import { money } from "./format";
+import { customerOptions } from "./customer-options";
 import { parseUnits } from "@/lib/money/decimal-text";
 import type { SaleApprovalNeed } from "./SaleApproval";
 import {
@@ -112,7 +114,11 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   const [locked, setLocked] = useState(false);
   // every active customer the member sees, dollar customers too: their invoice is in dollars (A11, nav round N1); plus the ones added here
   const [added, setAdded] = useState<CustomerRow[]>([]);
-  const allCustomers = [...customers, ...added.filter((a) => !customers.some((c) => c.id === a.id))];
+  const allCustomers = useMemo(() => [...customers, ...added.filter((a) => !customers.some((c) => c.id === a.id))], [customers, added]);
+  // memoized: the pickers keep the same options while the sale's lines change (their folded search text stays cached)
+  const cashLabel = t("cashCustomer");
+  const customerChoices = useMemo(() => customerOptions(allCustomers, { cashLabel }), [allCustomers, cashLabel]);
+  const warehouseChoices = useMemo(() => warehouses.map((w) => ({ value: w.id, label: w.name, hint: w.code })), [warehouses]);
   const [quickAdd, setQuickAdd] = useState(false);
   /**
    * a credit refusal: what the banner offers (nav round N1, review I1): «حصّل من العميل» only when he owes or is overdue (creditRefusal),
@@ -617,10 +623,10 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
       <Card>
         <Stack>
           <Row>
-            <Select label={t("warehouse")} value={warehouseId} onChange={(e) => chooseWarehouse(e.target.value)} error={errors.fields.warehouse_id}
-              options={warehouses.map((w) => ({ value: w.id, label: `${w.name} (${w.code})` }))} />
-            <Select label={t("customer")} value={customerId} onChange={(e) => { setAddedNotice(null); void chooseCustomer(e.target.value); }} error={errors.fields.customer_id} disabled={repricing}
-              options={allCustomers.map((c) => ({ value: c.id, label: c.isCash ? t("cashCustomer") : `${c.name} (${c.code})${c.currency === "USD" ? " · USD" : ""}` }))} />
+            <SearchSelect label={t("warehouse")} messages={ui.select} value={warehouseId} onChange={chooseWarehouse} error={errors.fields.warehouse_id}
+              options={warehouseChoices} />
+            <SearchSelect label={t("customer")} messages={ui.select} value={customerId} onChange={(v) => { setAddedNotice(null); void chooseCustomer(v); }}
+              error={errors.fields.customer_id} disabled={repricing} options={customerChoices} />
           </Row>
           {canManageCustomers ? (
             <Row><Button type="button" variant="ghost" icon="plus" disabled={repricing || pending} onClick={() => setQuickAdd(true)}>{t("addCustomer")}</Button></Row>
@@ -683,7 +689,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
                     value={amounts[i]} onChange={(e) => setPayment(p.key, { amount: e.target.value, auto: false })} error={paymentError(p.key)}
                     hint={p.method === "cash_usd" && usd && plan.usdValue ? t("usdValue", { value: money(plan.usdValue), rate: usd.rate.replace(/\.?0+$/, "") }) : undefined} />
                   {p.method !== "credit" ? (
-                    <Select label={t("box")} value={p.cashAccountId} onChange={(e) => setPayment(p.key, { cashAccountId: e.target.value })}
+                    <SearchSelect label={t("box")} messages={ui.select} value={p.cashAccountId} onChange={(v) => setPayment(p.key, { cashAccountId: v })}
                       options={options.map((b) => ({ value: b.id, label: b.name }))} hint={options.length === 0 ? t("noBoxForMethod") : undefined} />
                   ) : null}
                 </Row>

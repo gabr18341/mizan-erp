@@ -15,8 +15,9 @@ import { KpiCard } from "@/components/ui/KpiCard";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { hasEdits } from "@/components/ui/leave-guard-model";
 import { lazyRetry } from "@/components/ui/lazy-retry";
-import { Select, TextInput, Textarea } from "@/components/ui/inputs";
+import { TextInput, Textarea } from "@/components/ui/inputs";
 import { Row, Stack } from "@/components/ui/layout";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Text } from "@/components/ui/text";
 import { fetchLookup } from "@/features/inventory/components/lookup-client";
 import { isStaleActionError } from "@/lib/actions/stale-action";
@@ -26,6 +27,7 @@ import type { LookupItem } from "@/types/inventory";
 import type { CustomerRow, QuoteDetail, SaleTax } from "@/types/sales";
 import { saveQuoteAction } from "../quote-actions";
 import { money } from "./format";
+import { customerOptions } from "./customer-options";
 import { formCustomers, quoteErrorsOf } from "./quote-model";
 import type { QuoteErrors } from "./quote-model";
 import { applyListPrices, customerListId, saleFigures } from "./sale-model";
@@ -78,8 +80,15 @@ export function QuoteForm({ companyId, branches, initialBranchId, customers, tax
   const [pending, setPending] = useState(false);
   const [added, setAdded] = useState<CustomerRow[]>([]);
   // the quote's customer stays on the form even when stopped since (Task 9 fix round 1): the form says so and saves for no one silently
-  const offered = formCustomers(customers, ownCustomer);
-  const allCustomers = [...offered.list, ...added.filter((a) => !offered.list.some((c) => c.id === a.id))];
+  const offered = useMemo(() => formCustomers(customers, ownCustomer), [customers, ownCustomer]);
+  const allCustomers = useMemo(() => [...offered.list, ...added.filter((a) => !offered.list.some((c) => c.id === a.id))], [offered.list, added]);
+  // memoized: the picker keeps the same options while the quote's lines change (their folded search text stays cached)
+  const cashLabel = tsale("cashCustomer");
+  const stoppedTag = t("stopped");
+  const customerChoices = useMemo(
+    () => customerOptions(allCustomers, { cashLabel, stopped: { id: offered.inactiveId, tag: stoppedTag } }),
+    [allCustomers, cashLabel, offered.inactiveId, stoppedTag],
+  );
   const [quickAdd, setQuickAdd] = useState(false);
   const [branchId, setBranchId] = useState(quote?.branchId ?? (branches.some((b) => b.id === initialBranchId) ? initialBranchId as string : branches[0]?.id ?? ""));
   const [customerId, setCustomerId] = useState(quote && allCustomers.some((c) => c.id === quote.customerId) ? quote.customerId
@@ -252,12 +261,11 @@ export function QuoteForm({ companyId, branches, initialBranchId, customers, tax
       <Card>
         <Stack>
           <Row>
-            <Select label={t("branch")} value={branchId} onChange={(e) => chooseBranch(e.target.value)} error={errors.fields.branch_id} disabled={repricing}
+            <SearchSelect label={t("branch")} messages={ui.select} value={branchId} onChange={chooseBranch} error={errors.fields.branch_id} disabled={repricing}
               options={branches.map((b) => ({ value: b.id, label: b.name }))} />
-            <Select label={t("customer")} value={customerId} onChange={(e) => { setAddedNotice(null); chooseCustomer(e.target.value); }} error={errors.fields.customer_id}
-              disabled={repricing}
-              options={allCustomers.map((c) => ({ value: c.id, label: c.isCash ? tsale("cashCustomer")
-                : `${c.name} (${c.code})${c.currency === "USD" ? " · USD" : ""}${c.id === offered.inactiveId ? ` — ${t("stopped")}` : ""}` }))} />
+            <SearchSelect label={t("customer")} messages={ui.select} value={customerId} onChange={(v) => { setAddedNotice(null); chooseCustomer(v); }}
+              error={errors.fields.customer_id} disabled={repricing}
+              options={customerChoices} />
           </Row>
           {canManageCustomers ? (
             <Row><Button type="button" variant="ghost" icon="plus" disabled={repricing || pending} onClick={() => setQuickAdd(true)}>{tsale("addCustomer")}</Button></Row>
@@ -272,7 +280,7 @@ export function QuoteForm({ companyId, branches, initialBranchId, customers, tax
               min={quoteDate || undefined} error={errors.fields.valid_until} />
           </Row>
           {canOverridePrice ? (
-            <Select label={t("priceList")} hint={t("priceListHint")} value={listOverride} onChange={(e) => chooseList(e.target.value)} error={errors.fields.price_list_id}
+            <SearchSelect label={t("priceList")} messages={ui.select} hint={t("priceListHint")} value={listOverride} onChange={chooseList} error={errors.fields.price_list_id}
               disabled={repricing}
               options={[{ value: "", label: t("customerList") }, ...priceLists.filter((l) => l.isActive).map((l) => ({ value: l.id, label: l.name }))]} />
           ) : null}

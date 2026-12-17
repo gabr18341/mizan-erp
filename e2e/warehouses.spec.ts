@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { clickHydrated } from "./hydration";
+import { selectField } from "./search-select";
 
 // The warehouses screen (inventory section) from its /design preview: real components, fabricated data, no database.
 // Screenshots go to WAREHOUSES_SHOTS_DIR when set (never committed), else to Playwright's output dir.
@@ -49,7 +50,8 @@ test.describe("warehouses: list", () => {
     await expect(page.getByTestId("warehouse-MAIN")).toHaveCount(0);
     await expect(page.getByText("تعرض الصفحة الفرع الحالي فقط")).toBeVisible();
     await clickHydrated(page.getByRole("button", { name: "إضافة مخزن" }).first());
-    await expect(page.getByRole("dialog").getByLabel("الفرع", { exact: true })).toHaveValue(KH);
+    // the searchable branch field shows the name of KH (فرع الخرطوم)
+    await expect(selectField(page.getByRole("dialog"), "الفرع")).toHaveValue("فرع الخرطوم");
   });
 
   test("no warehouses: the page invites adding one", async ({ page }) => {
@@ -64,7 +66,9 @@ test.describe("warehouses: add and edit", () => {
     await page.goto(P);
     await clickHydrated(page.getByRole("button", { name: "إضافة مخزن" }).first());
     const dialog = page.getByRole("dialog", { name: "مخزن جديد" });
-    for (const label of ["الفرع", "الرمز", "الاسم بالعربية", "الاسم بالإنجليزية (اختياري)", "المخزن الافتراضي للبيع في هذا الفرع", "المخزن نشط"]) {
+    // the branch is a searchable select: its list carries the same name, so it is reached by its role
+    await expect(selectField(dialog, "الفرع")).toBeVisible();
+    for (const label of ["الرمز", "الاسم بالعربية", "الاسم بالإنجليزية (اختياري)", "المخزن الافتراضي للبيع في هذا الفرع", "المخزن نشط"]) {
       await expect(dialog.getByLabel(label, { exact: true })).toBeVisible();
     }
     await expect(dialog.getByLabel("المخزن نشط")).toBeChecked();
@@ -92,7 +96,7 @@ test.describe("warehouses: add and edit", () => {
     await page.goto(`${P}?editing=BACK`);
     const dialog = page.getByRole("dialog", { name: "تعديل المخزن" });
     await expect(dialog.getByText("لا يتغيّر فرع المخزن بعد إنشائه")).toBeVisible();
-    await expect(dialog.getByLabel("الفرع", { exact: true })).toHaveCount(0);
+    await expect(selectField(dialog, "الفرع")).toHaveCount(0);
     await expect(dialog.getByLabel("الرمز")).toHaveValue("BACK");
     await expect(dialog.getByLabel("الاسم بالعربية")).toHaveValue("مخزن الخلف");
   });

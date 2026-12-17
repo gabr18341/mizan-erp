@@ -1,5 +1,4 @@
 import type { NextConfig } from "next";
-import { withSerwist } from "@serwist/turbopack";
 import createNextIntlPlugin from "next-intl/plugin";
 import { ATTACHMENT_BODY_LIMIT_BYTES } from "./src/features/sales/attachment";
 import { designPreviewBuildWarning } from "./src/lib/design-preview";
@@ -26,4 +25,5 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default withSerwist(withNextIntl(nextConfig));
+// The POS service worker is not a route: scripts/build-sw.mjs writes public/serwist/sw.js after `next build`.
+export default withNextIntl(nextConfig);

@@ -30,7 +30,7 @@ async function Collect({ params, searchParams }: { params: Promise<{ companyId: 
   const rows = aging?.rows ?? [];
   const extra = wanted && aging?.truncated && !rows.some((r) => r.customer_id === wanted) ? (await salesService.customerAging(companyId, wanted))?.row ?? null : null;
   const debtors = [...rows, ...(extra ? [extra] : [])].filter((r) => r.balance > 0).map((r) => ({
-    id: r.customer_id, currency: r.currency, label: `${r.name} — ${t("owes", { amount: money(String(r.balance), r.currency) })}`,
+    id: r.customer_id, currency: r.currency, code: r.code, label: `${r.name} — ${t("owes", { amount: money(String(r.balance), r.currency) })}`,
   }));
   // the first customer's open debts (N6 contract: report_ar_aging {customer_id} items); another one is read when chosen
   const first = debtors.find((d) => d.id === wanted)?.id ?? debtors[0]?.id;

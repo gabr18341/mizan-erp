@@ -12,7 +12,8 @@ import { FixLink } from "@/components/ui/FixLink";
 import { Form } from "@/components/ui/Form";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { ConfirmDialog } from "@/components/ui/dialogs";
-import { Select, TextInput } from "@/components/ui/inputs";
+import { TextInput } from "@/components/ui/inputs";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Actions, Row, Stack } from "@/components/ui/layout";
 import { Heading, SrOnly, Text } from "@/components/ui/text";
 import { useActionForm } from "@/lib/hooks/useActionForm";
@@ -152,7 +153,7 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
               {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
               {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
               {branches.length > 1 ? (
-                <Select label={t("branch")} value={branchId} onChange={(e) => { setErrors(NONE); setBranchId(e.target.value); }}
+                <SearchSelect label={t("branch")} messages={ui.select} value={branchId} onChange={(v) => { setErrors(NONE); setBranchId(v); }}
                   options={branches.map((b) => ({ value: b.id, label: b.name }))} />
               ) : null}
               {lines.map((l, i) => (

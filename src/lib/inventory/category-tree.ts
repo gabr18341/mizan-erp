@@ -40,3 +40,27 @@ export function flattenTree(cats: CategoryRow[]): { cat: CategoryRow; depth: num
   walk(null, 0);
   return out;
 }
+
+/** An option of a searchable category picker (the shape of SearchSelect's SelectOption). */
+export type CategoryOption = { value: string; label: string; group?: string; keywords?: string };
+
+/**
+ * The tree as SearchSelect options, in flattenTree's order: a top category has no heading; a sub-category is listed under its parents'
+ * path («مشروبات › غازية») instead of the dashes a plain select needs. The path and the other language's name are keywords, so typing a
+ * parent's name finds its sub-categories too.
+ */
+export function categoryOptions(cats: CategoryRow[], locale: string): CategoryOption[] {
+  const name = (c: CategoryRow) => (locale === "en" && c.nameEn ? c.nameEn : c.nameAr);
+  const path: string[] = [];
+  return flattenTree(cats).map(({ cat, depth }) => {
+    path.length = depth;
+    const parents = path.slice(0, depth);
+    path.push(name(cat));
+    const other = locale === "en" ? cat.nameAr : cat.nameEn;
+    const option: CategoryOption = { value: cat.id, label: name(cat) };
+    if (parents.length > 0) option.group = parents.join(" › ");
+    const keywords = [...parents, other && other !== option.label ? other : ""].filter(Boolean).join(" ");
+    if (keywords) option.keywords = keywords;
+    return option;
+  });
+}

@@ -10,8 +10,10 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { CashAccountRow } from "@/types/accounting";
 import type { BranchRow } from "@/types/platform";
 import { upsertCashAccountAction } from "../actions";
@@ -26,6 +28,7 @@ export function CashAccountsManager({ companyId, boxes, branches, canManage }: {
   const a = useTranslations("accounting");
   const c = useTranslations("common");
   const locale = useLocale();
+  const ui = useUiMessages();
   const router = useRouter();
   const form = useActionForm(upsertCashAccountAction);
   const toggle = useActionForm(upsertCashAccountAction);
@@ -139,11 +142,9 @@ export function CashAccountsManager({ companyId, boxes, branches, canManage }: {
                   <option value="SDG">SDG</option>
                   <option value="USD">USD</option>
                 </Field>
-                <Field as="select" label={t("branch")} name="branch" required error={form.fields.branchId}>
-                  {branches.filter((b) => b.isActive).map((b) => (
-                    <option key={b.id} value={b.id}>{locale === "en" && b.nameEn ? b.nameEn : b.nameAr}</option>
-                  ))}
-                </Field>
+                <SearchSelect label={t("branch")} name="branch" required error={form.fields.branchId} messages={ui.select}
+                  defaultValue={branches.find((b) => b.isActive)?.id}
+                  options={branches.filter((b) => b.isActive).map((b) => ({ value: b.id, label: locale === "en" && b.nameEn ? b.nameEn : b.nameAr }))} />
               </div>
             ) : null}
             <Field label={t("name")} name="name" required maxLength={120} defaultValue={current?.name} error={form.fields.name} />

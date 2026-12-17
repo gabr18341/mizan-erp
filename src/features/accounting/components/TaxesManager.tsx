@@ -10,10 +10,13 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { AccountRow, TaxRow } from "@/types/accounting";
 import { upsertTaxAction } from "../actions";
+import { accountOptions } from "./account-options";
 import { TAX_ACCOUNT_KEY } from "./system-keys";
 
 /** Taxes (tax_upsert): name, rate 0..100, inclusive flag and optional accounts (allowed ones only; null = mapping). */
@@ -23,6 +26,7 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
   const t = useTranslations("accounting.taxes");
   const a = useTranslations("accounting");
   const c = useTranslations("common");
+  const ui = useUiMessages();
   const locale = useLocale();
   const router = useRouter();
   const form = useActionForm(upsertTaxAction);
@@ -114,14 +118,11 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
               <input type="checkbox" name="inclusive" defaultChecked={current?.isInclusive ?? false} />
               <span>{t("inclusive")}</span>
             </label>
-            <Field as="select" label={t("accountOut")} name="accountOut" defaultValue={current?.accountOut ?? ""} error={form.fields.accountOut}>
-              <option value="">{t("defaultAccount")}</option>
-              {allowed("liability").map((x) => <option key={x.id} value={x.id}>{label(x)}</option>)}
-            </Field>
-            <Field as="select" label={t("accountIn")} name="accountIn" defaultValue={current?.accountIn ?? ""} error={form.fields.accountIn}>
-              <option value="">{t("defaultAccount")}</option>
-              {allowed("asset").map((x) => <option key={x.id} value={x.id}>{label(x)}</option>)}
-            </Field>
+            {/* empty = the default tax account: the placeholder says so, and the clear button goes back to it */}
+            <SearchSelect label={t("accountOut")} name="accountOut" defaultValue={current?.accountOut ?? ""} error={form.fields.accountOut}
+              messages={ui.select} placeholder={t("defaultAccount")} clearable options={accountOptions(allowed("liability"), { locale })} />
+            <SearchSelect label={t("accountIn")} name="accountIn" defaultValue={current?.accountIn ?? ""} error={form.fields.accountIn}
+              messages={ui.select} placeholder={t("defaultAccount")} clearable options={accountOptions(allowed("asset"), { locale })} />
             {current ? (
               <label className="mz-check">
                 <input type="checkbox" name="active" defaultChecked={current.isActive} />

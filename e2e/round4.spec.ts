@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { clickHydrated } from "./hydration";
+import { pickOption, selectField } from "./search-select";
 
 // T003 9a fix round 4: a request that never answers (m3-5, m3-6) and the labels re-pricing failure on the real path (m3-8).
 
@@ -60,10 +61,10 @@ test.describe("labels: re-pricing through the real request path (m3-8)", () => {
       let calls = 0;
       await page.route("**/api/inventory/lookup**", (route) => { calls++; return route.fulfill(answer); });
       await page.goto("/design/inventory/labels?layout=a4-3x8&live=1");
-      const branch = page.getByRole("main").getByLabel("الفرع");
+      const branch = selectField(page.getByRole("main"), "الفرع");
       await expect(branch).toHaveValue(/.+/);
       const before = await branch.inputValue();
-      await branch.selectOption({ label: "فرع الخرطوم" });
+      await pickOption(branch, "فرع الخرطوم");
       await expect(page.getByRole("alert").filter({ hasText: "تعذّر تحديث الأسعار" })).toContainText("بقيت الأسعار من قائمة «قطاعي» لفرع «الفرع الرئيسي»");
       expect(calls).toBeGreaterThan(0);
       await expect(branch).toHaveValue(before);
@@ -87,7 +88,7 @@ test.describe("labels: re-pricing through the real request path (m3-8)", () => {
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, data: { items, warnings: [] }, warnings: [] }) });
     });
     await page.goto("/design/inventory/labels?layout=a4-3x8&live=1");
-    await page.getByRole("main").getByLabel("الفرع").selectOption({ label: "فرع الخرطوم" });
+    await pickOption(selectField(page.getByRole("main"), "الفرع"), "فرع الخرطوم");
     await expect(page.getByTestId("label-priced-from")).toContainText("فرع الخرطوم");
     await expect(page.getByText("1,750").first()).toBeVisible();
     await expect(page.getByRole("button", { name: "اطبع الملصقات" })).toBeEnabled();

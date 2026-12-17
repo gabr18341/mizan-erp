@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { clickHydrated } from "./hydration";
+import { openOptions, pickOption, selectField } from "./search-select";
 
 // T003 9c — previews (no database): O21 destinations for a branch-limited member, O22 per-unit decimals and the unit form switch.
 const PICKER = "أضف صنفاً بالاسم أو الرمز أو الباركود";
@@ -11,11 +12,13 @@ const item = (id: string, code: string, name: string, unitId: string, unitName: 
 test.describe("O21: a branch-limited member chooses a destination in another branch", () => {
   test("the new transfer of the Khartoum storekeeper lists the main branch's warehouses with their branch, and no 'needs both branches' notice", async ({ page }) => {
     await page.goto("/design/inventory/stock/transfer-new?as=store");
-    const to = page.getByRole("combobox", { name: "إلى مخزن" });
+    const to = selectField(page, "إلى مخزن");
     await expect(to).toBeEnabled();
-    await expect(to.getByRole("option", { name: "المخزن الرئيسي — الفرع الرئيسي", exact: true })).toHaveCount(1);
-    await expect(to.getByRole("option", { name: "مخزن الخلف — الفرع الرئيسي", exact: true })).toHaveCount(1);
-    await to.selectOption({ label: "المخزن الرئيسي — الفرع الرئيسي" });
+    const list = await openOptions(to);
+    await expect(list.getByRole("option", { name: "المخزن الرئيسي — الفرع الرئيسي", exact: true })).toHaveCount(1);
+    await expect(list.getByRole("option", { name: "مخزن الخلف — الفرع الرئيسي", exact: true })).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await pickOption(to, "المخزن الرئيسي", "المخزن الرئيسي — الفرع الرئيسي");
     await expect(page.getByText("التحويل إلى فرع آخر يحتاج من يعمل على الفرعين")).toHaveCount(0);
   });
 });
@@ -241,16 +244,19 @@ test.describe("refused filter values (I2)", () => {
   const B2 = "22222222-2222-4222-8222-222222222222";
   test("a warehouse of another branch: the field keeps it, says it is not in this branch, and nothing is read", async ({ page }) => {
     await page.goto(`/design/inventory/reports/balances?branch=${B2}&warehouse=${MAIN_WH}`);
-    const field = page.getByLabel("المخزن", { exact: true });
-    await expect(field).toHaveValue(MAIN_WH);
+    // the searchable field shows the refused warehouse by name; its hidden input still sends the id
+    const field = selectField(page, "المخزن");
+    await expect(field).toHaveValue("المخزن الرئيسي");
+    await expect(page.locator('input[type="hidden"][name="warehouse"]')).toHaveValue(MAIN_WH);
     await expect(field).toHaveAccessibleDescription(/ليس من مخازن الفرع الحالي/);
     await expect(page.getByRole("table")).toHaveCount(0);
   });
   test("an unknown category id is kept in its field with the error", async ({ page }) => {
     const bogus = "99999999-9999-4999-8999-999999999999";
     await page.goto(`/design/inventory/reports/balances?category=${bogus}`);
-    await expect(page.getByLabel("التصنيف", { exact: true })).toHaveValue(bogus);
-    await expect(page.getByLabel("التصنيف", { exact: true })).toHaveAccessibleDescription(/ليس في القائمة/);
+    await expect(selectField(page, "التصنيف")).toHaveValue(bogus);
+    await expect(page.locator('input[type="hidden"][name="category"]')).toHaveValue(bogus);
+    await expect(selectField(page, "التصنيف")).toHaveAccessibleDescription(/ليس في القائمة/);
     await expect(page.getByRole("table")).toHaveCount(0);
   });
   test("a malformed days and date come back as typed, each with its error", async ({ page }) => {

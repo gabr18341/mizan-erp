@@ -32,12 +32,16 @@ export type PosLineView = {
   needsWeight?: { hint: string } | null;
   /** a refused quantity or price, shown under the line */
   error?: string | null;
+  /** the line's own discount (M2): shown on the selected line only; label = the button's accessible name */
+  discountAction?: { label: string } | null;
 };
 
 /** The cart's heading row: its title, the counts and an action (empty the cart). */
 export function PosCartHead({ title, count, action }: { title: string; count?: string; action?: ReactNode }) {
+  // its height keeps a scrolled-to line out from under it while it stays at the top of the cart pane (the pane's scroll padding)
+  const ref = useHeightVar<HTMLDivElement>("--mz-pos-head-h");
   return (
-    <div className="mz-pos-cart__head">
+    <div ref={ref} className="mz-pos-cart__head">
       <h2 className="mz-pos-cart__title"><Icon name="cart" />{title}</h2>
       {count ? <span className="mz-pos-cart__count">{count}</span> : null}
       {action ? <span className="mz-pos-cart__action">{action}</span> : null}
@@ -45,7 +49,7 @@ export function PosCartHead({ title, count, action }: { title: string; count?: s
   );
 }
 
-export function PosCartLines({ label, lines, selectedId, flashId, empty, onSelect, onStep, onQty, onPrice, onRemove }: {
+export function PosCartLines({ label, lines, selectedId, flashId, empty, onSelect, onStep, onQty, onPrice, onRemove, onDiscount }: {
   label: string;
   lines: PosLineView[];
   selectedId: string | null;
@@ -59,21 +63,27 @@ export function PosCartLines({ label, lines, selectedId, flashId, empty, onSelec
   onQty: (id: string, raw: string, viaEnter: boolean) => void;
   onPrice: (id: string, raw: string) => void;
   onRemove: (id: string, via: Via) => void;
+  /** the selected line's «خصم» (its discountAction) */
+  onDiscount?: (id: string) => void;
 }) {
   const items = useRef(new Map<string, HTMLLIElement>());
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
     if (!flashId) return;
     const el = items.current.get(flashId);
-    const box = list.current;
+    // the cart pane scrolls (a tablet and up), the lines with it between its pinned head and foot (pos-compact-cart)
+    const box = list.current?.closest<HTMLElement>(".mz-pos__side") ?? list.current;
     if (!el || !box) return;
-    // only inside the list when the list scrolls itself (a tablet and up): never the page (on a phone the cart is below the products,
-    // and scrolling there on every tap would take the cashier away from the cards)
+    // only inside the pane when the pane scrolls itself: never the page (on a phone the cart is below the products, and scrolling there
+    // on every tap would take the cashier away from the cards)
     const style = getComputedStyle(box);
     if (!/(auto|scroll)/.test(style.overflowY) || box.scrollHeight <= box.clientHeight) return;
     const r = el.getBoundingClientRect();
     const c = box.getBoundingClientRect();
-    const by = r.top < c.top ? r.top - c.top : r.bottom > c.bottom ? r.bottom - c.bottom : 0;
+    // the part of the pane the sticky head and foot leave open (its scroll padding is their heights)
+    const top = c.top + (parseFloat(style.scrollPaddingTop) || 0);
+    const bottom = c.bottom - (parseFloat(style.scrollPaddingBottom) || 0);
+    const by = r.top < top ? r.top - top : r.bottom > bottom ? r.bottom - bottom : 0;
     if (by === 0) return;
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     box.scrollBy({ top: by, behavior: reduce ? "auto" : "smooth" });
@@ -128,6 +138,7 @@ export function PosCartLines({ label, lines, selectedId, flashId, empty, onSelec
               </div>
               {l.needsPrice ? (
                 <input
+                  id={`pos-price-${l.id}`}
                   className="mz-pos-line__price"
                   aria-label={l.needsPrice.label}
                   placeholder={l.needsPrice.label}
@@ -139,6 +150,12 @@ export function PosCartLines({ label, lines, selectedId, flashId, empty, onSelec
                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onPrice(l.id, e.currentTarget.value); } }}
                 />
               ) : null}
+              {selected && l.discountAction && onDiscount ? (
+                <button type="button" className="mz-pos-line__tool" aria-label={l.discountAction.label} title={l.discountAction.label}
+                  onClick={() => onDiscount(l.id)}>
+                  <Icon name="percent" />
+                </button>
+              ) : null}
               <button type="button" className="mz-pos-line__remove" aria-label={l.labels.remove} title={l.labels.remove} onClick={(e) => onRemove(l.id, viaOf(e))}>
                 <Icon name="trash" />
               </button>
@@ -149,6 +166,20 @@ export function PosCartLines({ label, lines, selectedId, flashId, empty, onSelec
       })}
     </ul>
   );
+}
+
+/**
+ * The cart's foot (pos-compact-cart): the amount due, the actions and «الدفع», pinned to the bottom of the cart pane from a tablet up while
+ * the lines, the held invoices and the drawer scroll above it. Its height is measured: the pane's bottom scroll padding.
+ */
+export function PosCartFoot({ children }: { children: ReactNode }) {
+  const ref = useHeightVar<HTMLDivElement>("--mz-pos-foot-h");
+  return <div ref={ref} className="mz-pos-foot">{children}</div>;
+}
+
+/** «الدفع» and the amount due side by side as one block: the total keeps its own output (not inside the button's name). */
+export function PosPayBar({ children }: { children: ReactNode }) {
+  return <div className="mz-pos-paybar">{children}</div>;
 }
 
 /**
@@ -214,11 +245,13 @@ export function PosUndo({ text, actionLabel, onAction, focus, ms, onExpire, onFo
  * The phone's bottom bar: the amount due, the counts, a jump to the cart and the pay button. Hidden from a tablet up. Its height is
  * measured (safe-area padding included) and kept as the page's bottom padding, so the last controls of the cart never hide behind it.
  */
-export function PosMobileBar({ totalLabel, total, count, cartLabel, onCart, payLabel, onPay, payDisabled }: {
+export function PosMobileBar({ totalLabel, total, count, cartLabel, onCart, payLabel, onPay, payDisabled, held }: {
   totalLabel: string; total: string;
   /** the cart's counts; none when the cart is empty */
   count?: string;
   cartLabel: string; onCart: () => void; payLabel: string; onPay: () => void; payDisabled: boolean;
+  /** the held invoices on the device (M3): a badge that jumps to their list; none when there are none */
+  held?: { label: string; onClick: () => void } | null;
 }) {
   const ref = useHeightVar<HTMLDivElement>("--mz-pos-mbar-h");
   return (
@@ -229,6 +262,7 @@ export function PosMobileBar({ totalLabel, total, count, cartLabel, onCart, payL
         <span className="mz-pos-mbar__total" dir="ltr">{total}</span>
         {count ? <span className="mz-pos-mbar__count">{count}</span> : null}
       </span>
+      {held ? <button type="button" className="mz-pos-mbar__held" onClick={held.onClick}><Icon name="clock" size="sm" />{held.label}</button> : null}
       <button type="button" className="mz-pos-mbar__cart" onClick={onCart}><Icon name="cart" size="sm" />{cartLabel}</button>
       <button type="button" className="mz-pos-mbar__pay" onClick={onPay} disabled={payDisabled}>{payLabel}</button>
     </div>

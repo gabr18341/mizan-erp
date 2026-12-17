@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { pickOption, selectField } from "./search-select";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 
 // Nav round N4a: the screens built from the N5 / N6 contracts, against a real database (CI: local stack). NOT RUN in the implementer's
@@ -103,7 +104,7 @@ test.describe("nav round N4a screens", () => {
     await expect(page.getByTestId("mapping-interbranch")).toContainText("حساب ثابت يستعمله النظام");
     await page.getByTestId("mapping-rounding").getByRole("button", { name: /غيّر الحساب/ }).click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog.getByLabel("الحساب")).toBeVisible();
+    await expect(selectField(dialog, "الحساب")).toBeVisible();
     await dialog.getByRole("button", { name: "احفظ" }).click();
     await expect(page.getByText(/رُبط حساب «فروق التقريب»/)).toBeVisible({ timeout: 20_000 });
   });
@@ -169,9 +170,9 @@ test.describe("nav round N4a screens", () => {
   test("a return opens its own document, which prints and is listed under «المرتجعات»", async ({ page }) => {
     const w = await world(page);
     const itemCode = await withItem(w);
-    const c = must(await w.owner.rpc("customer_upsert", { p_company_id: w.companyId, p_customer: { name: "منى عثمان", currency: "SDG", phone: "0912345678" } }), "customer") as { id: string };
+    must(await w.owner.rpc("customer_upsert", { p_company_id: w.companyId, p_customer: { name: "منى عثمان", currency: "SDG", phone: "0912345678" } }), "customer");
     await page.goto(`/${w.companyId}/sales/new`);
-    await page.getByRole("combobox", { name: "العميل" }).selectOption(c.id);
+    await pickOption(selectField(page, "العميل"), "منى عثمان");
     const picker = page.getByRole("combobox", { name: "أضف صنفاً (الاسم أو الكود أو الباركود)" });
     await expect(picker).toBeEnabled();
     await picker.fill(itemCode);
@@ -206,9 +207,9 @@ test.describe("nav round N4a screens", () => {
     await page.getByRole("button", { name: "احفظ الرسائل" }).click();
     await expect(page.getByText("حُفظ.")).toBeVisible({ timeout: 20_000 });
 
-    const c = must(await w.owner.rpc("customer_upsert", { p_company_id: w.companyId, p_customer: { name: "ليلى آدم", currency: "SDG", phone: "0912345678" } }), "customer") as { id: string };
+    must(await w.owner.rpc("customer_upsert", { p_company_id: w.companyId, p_customer: { name: "ليلى آدم", currency: "SDG", phone: "0912345678" } }), "customer");
     await page.goto(`/${w.companyId}/sales/new`);
-    await page.getByRole("combobox", { name: "العميل" }).selectOption(c.id);
+    await pickOption(selectField(page, "العميل"), "ليلى آدم");
     const picker = page.getByRole("combobox", { name: "أضف صنفاً (الاسم أو الكود أو الباركود)" });
     await picker.fill(itemCode);
     await picker.press("Enter");

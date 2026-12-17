@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { cutBoxes } from "./box-checks";
 import { pdfStats } from "./pdf-stats";
+import { pickOption, selectField } from "./search-select";
 
 // T003 Task 9c screenshots for review: the reports, the inventory settings, the unit form's switch and a limited member's new transfer,
 // from their /design previews (real components, fabricated data). Written to SHOTS_9C_DIR when set (the review folder), else to
@@ -34,7 +35,7 @@ const SHOTS: Shot[] = [
   ["48-unit-form-fractions", "/design/inventory/units", (p) => p.getByRole("switch", { name: "تقبل الكسور" }),
     async (p) => { await p.getByRole("button", { name: "عدّل كيلو", exact: true }).click(); }],
   ["49-limited-member-new-transfer-destinations", "/design/inventory/stock/transfer-new?as=store", (p) => p.getByRole("combobox", { name: "إلى مخزن" }),
-    async (p) => { await p.getByRole("combobox", { name: "إلى مخزن" }).selectOption({ label: "المخزن الرئيسي — الفرع الرئيسي" }); }],
+    async (p) => { await pickOption(selectField(p, "إلى مخزن"), "المخزن الرئيسي", "المخزن الرئيسي — الفرع الرئيسي"); }],
 ];
 
 for (const [size, viewport] of Object.entries(SIZES)) {
