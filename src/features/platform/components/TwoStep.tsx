@@ -12,8 +12,8 @@ import { Stack } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
 import { TotpKey } from "@/components/ui/TotpKey";
 import type { ActionResult } from "@/lib/actions/result";
-import { browserAuth } from "@/lib/auth/browser-auth";
-import type { TwoStepEnrollment, TwoStepStatus } from "@/lib/auth/browser-auth";
+import { twoStepAuth } from "@/lib/auth/two-step-auth";
+import type { TwoStepEnrollment, TwoStepStatus } from "@/lib/auth/two-step-auth";
 import { useActionMutation } from "@/lib/hooks/useActionMutation";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import { forgetTillSession } from "@/lib/pos/till-session";
@@ -70,13 +70,13 @@ function Enroll({ onDone }: { onDone: () => void }) {
 
   async function start() {
     setState({ pending: true });
-    const res = await browserAuth.twoStepEnroll().catch(() => undefined);
+    const res = await twoStepAuth.twoStepEnroll().catch(() => undefined);
     if (res?.ok) { setEnrollment(res.data); setState({ pending: false }); } else setState({ pending: false, ...fail(res) });
   }
   async function verify(code: string) {
     if (!enrollment) return;
     setState({ pending: true });
-    const res = await browserAuth.twoStepVerify(enrollment.factorId, code).catch(() => undefined);
+    const res = await twoStepAuth.twoStepVerify(enrollment.factorId, code).catch(() => undefined);
     if (res?.ok) onDone(); else setState({ pending: false, ...fail(res) });
   }
 
@@ -103,7 +103,7 @@ function Challenge({ factorId, onDone }: { factorId: string; onDone: () => void 
   const [state, setState] = useState<{ pending: boolean; field?: string; banner?: string }>({ pending: false });
   async function verify(code: string) {
     setState({ pending: true });
-    const res = await browserAuth.twoStepVerify(factorId, code).catch(() => undefined);
+    const res = await twoStepAuth.twoStepVerify(factorId, code).catch(() => undefined);
     if (res?.ok) onDone(); else setState({ pending: false, ...fail(res) });
   }
   return (
@@ -118,7 +118,7 @@ function useStatus() {
   const [status, setStatus] = useState<TwoStepStatus | "failed" | null>(null);
   useEffect(() => {
     let live = true;
-    browserAuth.twoStepStatus().then((r) => { if (live) setStatus(r.ok ? r.data : "failed"); }, () => { if (live) setStatus("failed"); });
+    twoStepAuth.twoStepStatus().then((r) => { if (live) setStatus(r.ok ? r.data : "failed"); }, () => { if (live) setStatus("failed"); });
     return () => { live = false; };
   }, []);
   return status;
@@ -175,12 +175,12 @@ export function TwoStepSettings() {
   async function disable(code: string) {
     if (!current) return;
     setState({ pending: true });
-    const res = await browserAuth.twoStepDisable(current, code).catch(() => undefined);
+    const res = await twoStepAuth.twoStepDisable(current, code).catch(() => undefined);
     if (res?.ok) { setFactorId(null); setMode("idle"); setNotice(t("disabled")); setState({ pending: false }); router.refresh(); }
     else setState({ pending: false, ...fail(res) });
   }
   async function enrolled() {
-    const r = await browserAuth.twoStepStatus().catch(() => undefined);
+    const r = await twoStepAuth.twoStepStatus().catch(() => undefined);
     setFactorId(r?.ok ? r.data.factorId : null);
     setMode("idle");
     setNotice(t("enabled"));
