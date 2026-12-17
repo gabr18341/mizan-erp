@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { leaveTwoStep, needsChallenge, normalizeCode, staleFactors, twoStepHref, twoStepMode } from "../two-step";
+import { leaveByDocument, leaveTwoStep, needsChallenge, normalizeCode, staleFactors, twoStepHref, twoStepMode } from "../two-step";
 
 // T005 Task 13b: the proxy's gate and the /two-step page's choice (pure).
 const page = { method: "GET", pathname: "/c1/sales/new", isPublic: false };
@@ -73,5 +73,15 @@ describe("leaveTwoStep (after the code)", () => {
     leaveTwoStep("//evil.example", { replace: (u) => calls.push(u) });
     leaveTwoStep("https://evil.example/", { replace: (u) => calls.push(u) });
     expect(calls).toEqual(["/", "/"]);
+  });
+});
+
+describe("leaveByDocument (sign-out, after the code)", () => {
+  it("replaces the page with the path by a document load; anything but a same-origin path goes to /", () => {
+    const calls: string[] = [];
+    const loc = { replace: (u: string) => { calls.push(u); } };
+    leaveByDocument("/login", loc);
+    leaveByDocument("//evil.example/login", loc);
+    expect(calls).toEqual(["/login", "/"]);
   });
 });

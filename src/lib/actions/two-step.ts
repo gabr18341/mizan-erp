@@ -32,7 +32,16 @@ export function twoStepHref(next: string): string {
  * /two-step», so router.replace(next) would come straight back (final fix wave; e2e/two-step.spec.ts).
  */
 export function leaveTwoStep(next: string, location: { replace(url: string): void }): void {
-  location.replace(next.startsWith("/") && !next.startsWith("//") ? next : "/");
+  leaveByDocument(next, location);
+}
+
+/**
+ * A full document load to a same-origin path (anything else: "/"), replacing the current entry. Used where the session changes under
+ * the page (after the code, after sign-out; final fix wave 2): the client router's cache may still hold a redirect of the old session
+ * («/ → /two-step»), which a new document never carries.
+ */
+export function leaveByDocument(path: string, location: { replace(url: string): void }): void {
+  location.replace(path.startsWith("/") && !path.startsWith("//") ? path : "/");
 }
 
 export type Factor = { id: string; factor_type: string; status: string };

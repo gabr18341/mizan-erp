@@ -1,5 +1,6 @@
 "use client";
 
+import { leaveByDocument } from "@/lib/actions/two-step";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -213,8 +214,8 @@ export function AppShell({
                   // a sale kept for the round trip belongs to this member (review N3 I-1): the next one on this tab never sees it
                   dropSales(window.sessionStorage);
                   forgetTillSession(window.localStorage);
-                  router.replace("/login");
-                  router.refresh();
+                  // a document load, not the router: its cache may hold this session's redirects for the next account (final fix wave 2)
+                  leaveByDocument("/login", window.location);
                 }
               }}
             >

@@ -12,7 +12,7 @@ import { Stack } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
 import { TotpKey } from "@/components/ui/TotpKey";
 import type { ActionResult } from "@/lib/actions/result";
-import { leaveTwoStep } from "@/lib/actions/two-step";
+import { leaveByDocument, leaveTwoStep } from "@/lib/actions/two-step";
 import { twoStepAuth } from "@/lib/auth/two-step-auth";
 import type { TwoStepEnrollment, TwoStepStatus } from "@/lib/auth/two-step-auth";
 import { useActionMutation } from "@/lib/hooks/useActionMutation";
@@ -131,7 +131,6 @@ function useStatus() {
  */
 export function TwoStepGate({ next, admin }: { next: string; admin: boolean }) {
   const t = useTranslations("twoStep");
-  const router = useRouter();
   const status = useStatus();
   const logout = useActionMutation(logoutAction);
   // A full document load, not router.replace (final fix wave, CI on f8be6e9): when the proxy sent this aal1 session here from a client
@@ -159,7 +158,8 @@ export function TwoStepGate({ next, admin }: { next: string; admin: boolean }) {
       <Text variant="meta">{t("lostDevice")}</Text>
       <Button type="button" block pending={logout.isPending} onClick={async () => {
         const res = await logout.mutateAsync(undefined).catch(() => null);
-        if (res?.ok) { forgetTillSession(window.localStorage); router.replace("/login"); router.refresh(); }
+        // a document load, not the router: its cache may hold this session's «/ → /two-step» for the next account (final fix wave 2)
+        if (res?.ok) { forgetTillSession(window.localStorage); leaveByDocument("/login", window.location); }
       }}>{t("signOut")}</Button>
     </Stack>
   );
