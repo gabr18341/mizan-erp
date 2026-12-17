@@ -175,3 +175,13 @@ export function selectKey(key: string, alt: boolean, s: SelectKeyState): { actio
       return { action: { type: "none" }, prevent: false };
   }
 }
+
+/**
+ * What the typed text chooses when the field is left (Tab or a click elsewhere) before the list could answer: the option Enter or Tab
+ * would take, the first one that can be chosen among the matches or the only one left, or null (no match: the old choice stays).
+ */
+export function typedChoice(options: readonly SelectOption[], query: string, limit: number): SelectOption | null {
+  const { shown } = visibleOptions(options, query, limit);
+  const { action } = selectKey("Tab", false, { open: true, active: typedActive(shown, query), options: shown });
+  return action.type === "pick" ? shown[action.index] ?? null : null;
+}

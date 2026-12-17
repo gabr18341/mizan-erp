@@ -4,7 +4,7 @@ import { renderToStaticMarkup as html } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { SearchSelect } from "../SearchSelect";
 import { SearchSelectList } from "../search-select-engine";
-import { filterOptions, foldSearch, groupOptions, nextEnabled, selectKey, typedActive, visibleOptions } from "../search-select-model";
+import { filterOptions, foldSearch, groupOptions, nextEnabled, selectKey, typedActive, typedChoice, visibleOptions } from "../search-select-model";
 import type { SelectOption } from "../search-select-model";
 
 const h = createElement as unknown as (type: unknown, props?: unknown, ...children: unknown[]) => ReactElement;
@@ -16,7 +16,7 @@ const accounts: SelectOption[] = [
   { value: "4", label: "مصروف الإيجار", hint: "5101", group: "المصروفات" },
   { value: "5", label: "مصروف الكهرباء والمياه", hint: "5102", group: "المصروفات" },
 ];
-const messages = { empty: "لا يوجد خيار مطابق", clear: "مسح الاختيار", count: (n: number) => `${n} خيارات`, more: (n: number) => `${n} أخرى` };
+const messages = { empty: "لا يوجد خيار مطابق", clear: "مسح الاختيار", loadFailed: "تعذّر تحميل القائمة", retry: "أعد المحاولة", count: (n: number) => `${n} خيارات`, more: (n: number) => `${n} أخرى` };
 
 describe("foldSearch", () => {
   it("folds the spellings people type", () => {
@@ -142,6 +142,28 @@ describe("typing: the first match is highlighted, so Enter or Tab takes it (C1)"
   });
 });
 
+describe("typedChoice: text left in the field before the list's code arrived (pending pick)", () => {
+  it("chooses what Tab would have: the first match that can be chosen", () => {
+    expect(typedChoice(accounts, "5101", 80)?.value).toBe("4");
+    expect(typedChoice(accounts, "ايجار", 80)?.value).toBe("4");
+    expect(typedChoice(accounts, "مصروف", 80)?.value).toBe("4"); // several: the first
+    expect(typedChoice(accounts, "khartoum", 80)?.value).toBe("2"); // a hidden keyword
+  });
+  it("skips a disabled match; only disabled ones, no match or an empty text choose nothing (the old choice stays)", () => {
+    expect(typedChoice(accounts, "1200", 80)).toBeNull();
+    expect(typedChoice(accounts, "zzz", 80)).toBeNull();
+    expect(typedChoice(accounts, "", 80)).toBeNull();
+    expect(typedChoice(accounts, "  ", 80)).toBeNull();
+  });
+  it("agrees with typing then Tab once the list is there", () => {
+    for (const q of ["5101", "مصروف", "بنك", "zzz", "1200"]) {
+      const { shown } = visibleOptions(accounts, q, 80);
+      const { action } = selectKey("Tab", false, { open: true, active: typedActive(shown, q), options: shown });
+      expect(typedChoice(accounts, q, 80)?.value ?? null).toBe(action.type === "pick" ? shown[action.index]!.value : null);
+    }
+  });
+});
+
 describe("SearchSelect markup", () => {
   const base = { label: "الحساب", options: accounts, messages };
   const list = (options: SelectOption[], limit = 80) => {
@@ -184,6 +206,9 @@ describe("SearchSelect markup", () => {
     // the code is read with the field
     const code = out.match(/id="([^"]+-code)"/)?.[1];
     expect(out).toMatch(new RegExp(`aria-describedby="${code}"`));
+  });
+  it("no failure message before anything failed (the message and its retry come from `messages`)", () => {
+    expect(html(h(SearchSelect, base))).not.toContain("mz-select__failed");
   });
   it("compact (a table cell) marks the field for the narrower arrow; a plain field does not", () => {
     expect(html(h(SearchSelect, { ...base, compact: true }))).toContain("mz-select--compact");

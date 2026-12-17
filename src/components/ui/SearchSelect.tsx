@@ -17,6 +17,10 @@ export type SelectMessages = {
   more: (hidden: number) => string;
   /** Name of the button that empties an optional field. */
   clear: string;
+  /** Under the field when the list's code could not be fetched (the choice did not change). */
+  loadFailed: string;
+  /** The button beside loadFailed that fetches it again. */
+  retry: string;
 };
 
 export type SearchSelectProps = Props;
@@ -64,6 +68,19 @@ function loadEngine(): Promise<Engine> {
   }));
 }
 
+// Fetched once per page while the browser is idle after the first field appears, so it is there before the first focus.
+let prefetch: Promise<Engine> | null = null;
+function prefetchEngine(): Promise<Engine> {
+  return (prefetch ??= new Promise<void>((done) => {
+    const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number };
+    if (w.requestIdleCallback) w.requestIdleCallback(() => done(), { timeout: 2000 });
+    else setTimeout(done, 200);
+  }).then(loadEngine).catch((e: unknown) => {
+    prefetch = null; // a failed fetch is tried again by the next field or the next focus
+    throw e;
+  }));
+}
+
 /** At most this many options on a touch screen: the list opens without the phone's keyboard covering it (a short list needs no typing). */
 const TAP_ONLY = 7;
 
@@ -89,10 +106,20 @@ export const SearchSelect = memo(function SearchSelect({
   const chosen = options.find((o) => o.value === selected);
 
   const [engine, setEngine] = useState<Engine | null>(engineLoaded);
+  // the code could not be fetched after the person used the field: a message and a retry, never a dead field
+  const [loadFailed, setLoadFailed] = useState(false);
   const want = useCallback(() => {
-    if (!engine) loadEngine().then(setEngine, () => {});
+    if (engine) return;
+    loadEngine().then((m) => { setLoadFailed(false); setEngine(m); }, () => setLoadFailed(true));
   }, [engine]);
   useEffect(() => { if (forcedOpen) want(); }, [forcedOpen, want]);
+  // prefetched in idle time; a failure here is silent (the person has not touched the field yet)
+  useEffect(() => {
+    if (engine) return;
+    let live = true;
+    prefetchEngine().then((m) => { if (live) setEngine(m); }, () => {});
+    return () => { live = false; };
+  }, [engine]);
 
   const [openState, setOpen] = useState(false);
   const open = (forcedOpen ?? openState) && engine !== null;
@@ -100,6 +127,8 @@ export const SearchSelect = memo(function SearchSelect({
   const view = useMemo(() => (open && engine ? engine.visibleOptions(options, query ?? "", limit) : null), [open, engine, options, query, limit]);
   const shown = view?.shown ?? [];
   const [active, setActive] = useState(-1);
+  // text typed and left (Tab, a click elsewhere) before the code arrived: it is kept and chosen from once the code is here
+  const [pending, setPending] = useState(false);
 
   // a short list on a touch screen opens without the keyboard (inputMode none); typing is still possible on a hardware keyboard
   const [coarse, setCoarse] = useState(false);
@@ -159,6 +188,41 @@ export const SearchSelect = memo(function SearchSelect({
     listRef.current?.querySelector<HTMLElement>(`#${CSS.escape(`${id}-o${active}`)}`)?.scrollIntoView({ block: "nearest" });
   }, [open, active, id]);
 
+  useEffect(() => {
+    if (!engine || query === null) return;
+    if (pending) {
+      const o = engine.typedChoice(options, query, limit);
+      setPending(false);
+      if (o) choose(o);
+      else close();
+    } else if (document.activeElement === boxRef.current) {
+      // the code arrived while the person types: the first match is highlighted, as it would have been
+      setActive(engine.typedActive(engine.visibleOptions(options, query, limit).shown, query));
+    }
+    // only the engine's arrival (or a pending text) runs this: a keystroke sets `active` itself
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [engine, pending]);
+  // the code failed while text was pending: the old choice stays, and the message says so
+  useEffect(() => {
+    if (loadFailed && pending) { setPending(false); close(); }
+  }, [loadFailed, pending]);
+
+  function onBlur() {
+    if (!engine && query !== null) {
+      // keep the typed text until the code can say what it chooses
+      setOpen(false);
+      setPending(true);
+      want();
+      return;
+    }
+    close();
+  }
+  function retry() {
+    setLoadFailed(false);
+    want();
+    boxRef.current?.focus();
+  }
+
   function openList(at?: number) {
     want();
     setOpen(true);
@@ -185,6 +249,7 @@ export const SearchSelect = memo(function SearchSelect({
   }
   function type(text: string) {
     want();
+    setPending(false);
     setQuery(text);
     setOpen(true);
     // the first match is highlighted as you type, so Enter or Tab takes it
@@ -229,7 +294,7 @@ export const SearchSelect = memo(function SearchSelect({
           onFocus={(e) => { want(); e.currentTarget.select(); }}
           onPointerDown={want}
           onClick={() => { if (!open) openList(); }}
-          onBlur={close}
+          onBlur={onBlur}
           onKeyDown={onKeyDown}
         />
         {showCode ? <span id={codeId} className="mz-select__code"><span className="mz-code" dir="ltr">{chosen?.hint}</span></span> : null}
@@ -252,6 +317,12 @@ export const SearchSelect = memo(function SearchSelect({
         </div>
       ) : null}
       {note ? <span id={noteId} className="mz-field__hint" role={error ? "alert" : undefined}>{note}</span> : null}
+      {loadFailed ? (
+        <span className="mz-field__hint mz-select__failed" role="alert">
+          {messages.loadFailed}{" "}
+          <button type="button" className="mz-btn mz-btn--ghost mz-select__retry" onClick={retry}>{messages.retry}</button>
+        </span>
+      ) : null}
     </div>
   );
 });

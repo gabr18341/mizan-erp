@@ -6,7 +6,7 @@ import { Icon } from "./Icon";
 import type { SelectOption } from "./search-select-model";
 import type { SelectMessages } from "./SearchSelect";
 
-export { selectKey, typedActive, visibleOptions } from "./search-select-model";
+export { selectKey, typedActive, typedChoice, visibleOptions } from "./search-select-model";
 
 type Group = { group: string | undefined; items: SelectOption[] };
 

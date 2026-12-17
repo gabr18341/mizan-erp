@@ -4,7 +4,7 @@ import { renderToStaticMarkup as html } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/hooks/useUiMessages", () => ({
-  useUiMessages: () => ({ select: { empty: "لا نتائج", clear: "امسح", count: (n: number) => `${n}`, more: (n: number) => `${n}+` } }),
+  useUiMessages: () => ({ select: { empty: "لا نتائج", clear: "امسح", loadFailed: "تعذّر", retry: "أعد", count: (n: number) => `${n}`, more: (n: number) => `${n}+` } }),
 }));
 import { SearchSelectField } from "../SearchSelectField";
 

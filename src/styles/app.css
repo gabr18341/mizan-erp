@@ -1171,3 +1171,6 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
   .mz-notfound__actions .mz-btn { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .mz-notfound__card { animation: none; } }
+/* SearchSelect: the list's code could not be fetched (message + retry under the field) */
+.mz-select__failed { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--danger); }
+.mz-select__retry { min-height: 44px; padding-inline: var(--space-2); }
