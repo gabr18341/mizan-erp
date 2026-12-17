@@ -15,9 +15,9 @@ const wf = parse(text) as {
 };
 
 describe(".github/workflows/ci.yml", () => {
-  it("has exactly the jobs of TRD 06 §4 / brief Task 12, plus the marketing site and the T002 upgrade check (and, T005 13b, the path filter, the e2e shards and the summary; T005 13, the perf gate)", () => {
+  it("has exactly the jobs of TRD 06 §4 / brief Task 12, plus the marketing site and the T002 upgrade check (and, T005 13b, the path filter, the e2e shards and the summary)", () => {
     expect(Object.keys(wf.jobs).sort()).toEqual(
-      ["bundle-size", "changes", "ci-ok", "db", "db-upgrade", "e2e", "e2e-shard", "landing", "lint-typecheck", "perf", "rpc-signatures", "types-drift", "unit"],
+      ["bundle-size", "changes", "ci-ok", "db", "db-upgrade", "e2e", "e2e-shard", "landing", "lint-typecheck", "rpc-signatures", "types-drift", "unit"],
     );
     for (const [id, job] of Object.entries(wf.jobs)) expect(job.name).toBe(id);
   });
@@ -96,13 +96,28 @@ describe(".github/workflows/ci.yml", () => {
     expect(base).not.toMatch(/\|\| true/);
   });
 
-  it("perf job seeds the year of data after the reset, then runs perf-check against the local stack only", () => {
-    const runs = wf.jobs.perf.steps.map((s) => s.run ?? "").join("\n");
+  it("perf (T005 13, controller ruling) is a manual workflow of its own: never on push or pull_request, not needed by ci-ok", () => {
+    const pf = parse(fs.readFileSync(path.join(__dirname, "..", "..", ".github", "workflows", "perf.yml"), "utf8")) as {
+      on: Record<string, unknown>; permissions: Record<string, string>;
+      jobs: Record<string, { steps: { uses?: string; run?: string; env?: Record<string, string> }[] }>;
+    };
+    expect(Object.keys(pf.on)).toEqual(["workflow_dispatch"]);
+    expect(pf.permissions).toEqual({ contents: "read" });
+    expect(Object.keys(wf.jobs)).not.toContain("perf");
+    expect(wf.jobs["ci-ok"].needs as string[]).not.toContain("perf");
+    const steps = pf.jobs.perf.steps;
+    for (const u of steps.map((s) => s.uses).filter((u): u is string => !!u)) expect(u).toMatch(/^[\w.-]+\/[\w.-]+(\/[\w.-]+)?@[0-9a-f]{40}$/);
+    const runs = steps.map((s) => s.run ?? "").join("\n");
     expect(runs.search(/supabase db reset/)).toBeGreaterThan(runs.search(START));
     expect(runs.search(/supabase\/perf\/seed_large\.sql/)).toBeGreaterThan(runs.search(/supabase db reset/));
     expect(runs).toMatch(/ON_ERROR_STOP=1/);
-    const check = wf.jobs.perf.steps.find((s) => s.run?.includes("scripts/perf-check.ts"));
+    const check = steps.find((s) => s.run?.includes("scripts/perf-check.ts"));
     expect(check?.env?.PERF_DB_URL).toMatch(/^postgresql:\/\/[a-z_]+:postgres@127\.0\.0\.1:54322\/postgres$/);
+  });
+
+  it("the per-PR performance guard is pgTAP perf_t005, run by the db job with every other test directory", () => {
+    expect(fs.existsSync(path.join(__dirname, "..", "..", "supabase", "tests", "perf_t005", "perf_t005.test.sql"))).toBe(true);
+    expect(wf.jobs.db.steps.map((s) => s.run ?? "").join("\n")).toMatch(/db-test-bundle\.mjs --assume-applied --split-dir/);
   });
 
   it("landing job installs from its own lockfile, lints, typechecks and builds marketing/landing", () => {
@@ -121,7 +136,7 @@ describe(".github/workflows/ci.yml", () => {
   describe("speed without weakening a guard", () => {
     const GROUP: Record<string, string> = {
       "lint-typecheck": "app", unit: "app", "e2e-shard": "app", "bundle-size": "app",
-      db: "db", "db-upgrade": "db", "types-drift": "db", "rpc-signatures": "db", perf: "db", landing: "landing",
+      db: "db", "db-upgrade": "db", "types-drift": "db", "rpc-signatures": "db", landing: "landing",
     };
 
     it("every filtered job needs `changes` and runs unless its group is exactly 'false' (a failed filter runs everything)", () => {

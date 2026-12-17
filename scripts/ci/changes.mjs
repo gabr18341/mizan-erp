@@ -7,7 +7,7 @@
 //                                                 (docs/accounting/chart-of-accounts.csv) is read by a drift guard of the unit job, so it
 //                                                 counts as app + db (fix round 1)
 //   marketing/**                                  -> landing
-//   supabase/**, scripts/**, src/types/database.ts, package.json, pnpm-lock.yaml -> db (db, db-upgrade, rpc-signatures, types-drift, perf) and app
+//   supabase/**, scripts/**, src/types/database.ts, package.json, pnpm-lock.yaml -> db (db, db-upgrade, rpc-signatures, types-drift) and app
 //   anything else                                 -> app (lint-typecheck, unit, e2e, bundle-size)
 //   .github/**, scripts/ci/**                     -> everything
 import { execFileSync } from "node:child_process";
