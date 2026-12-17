@@ -4,7 +4,7 @@ import { NoPermission } from "@/components/NoPermission";
 import { RouteSkeleton } from "@/components/Loaders";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
-import { TwoStepSettings } from "@/features/platform/components/TwoStep";
+import { TwoStepSettingsLazy } from "@/features/platform/components/TwoStepSettingsLazy";
 import { canOpenSettingsHub } from "@/lib/nav/sections";
 import { getShell } from "../../shell-data";
 
@@ -26,7 +26,7 @@ async function TwoStepSettingsBody({ params }: { params: Promise<{ companyId: st
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={canOpenSettingsHub(shell.can) ? t("eyebrow") : undefined} title={t("twoStep.title")} />
-      <TwoStepSettings />
+      <TwoStepSettingsLazy fallback={<RouteSkeleton variant="list" />} />
     </Stack>
   );
 }
