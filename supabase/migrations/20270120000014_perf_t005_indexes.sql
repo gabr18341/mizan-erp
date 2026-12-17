@@ -13,8 +13,13 @@
 --     report_owner_dashboard join a year's invoices to their sale moves by source (901,100 moves), and the plain index visited the heap
 --     for every move (1,331 ms of the profitability's 4,002 ms, over the 3 s budget). Covering, the join is an index-only scan (147 ms):
 --     profitability 4,002 -> 2,030 ms, dashboard 1,628 -> 1,568 ms. The index is REPLACED (same name, same keys), not added: every
---     lookup by source keeps it, and stock_moves keeps one index on these keys. On production the table is small at launch; the rebuild
---     takes the table's lock for its duration (lock_timeout 5 s).
+--     lookup by source keeps it, and stock_moves keeps one index on these keys. Locks (fix round 1, I1): the apply runs the file in one
+--     transaction, so `create index concurrently` is impossible. The covering index is therefore BUILT FIRST under a new name
+--     (stock_moves_source_cov_idx): `create index` takes a SHARE lock, so reads of stock_moves go on during the build and writes (a
+--     sale, a receipt, a POS sync) wait for it; then the old index is dropped and the new one renamed to stock_moves_source_idx, which
+--     takes ACCESS EXCLUSIVE from the drop until the commit (moments, no rebuild under it). Expect the build to take about as long as
+--     the table's size needs (1,031,100 moves built in ~1 s locally) and run the apply in a quiet hour; lock_timeout 5 s makes the apply
+--     fail fast, not queue behind a long transaction, if the lock cannot be had.
 --  D. The cost-confidentiality probe (20261218000005, O5): "lines of an entry that touches a cost-sensitive account are left out for a
 --     caller without inventory.cost.view" was written `not exists (... where c.company_id = l.company_id and c.entry_id = l.entry_id ...)`.
 --     In the planner's own plans on a year of data (income statement, balance sheet, cash movement, dashboard, general ledger) it is a
@@ -47,8 +52,10 @@ set local lock_timeout = '5s';
 -- ================================================================ indexes (A, B, C)
 create index sales_invoices_posted_idx on public.sales_invoices (company_id, posted_at desc nulls last);
 create index purchase_invoices_created_idx on public.purchase_invoices (company_id, created_at desc);
+-- C: build the covering index beside the old one (SHARE lock: reads go on), then swap the names (ACCESS EXCLUSIVE only from here to commit)
+create index stock_moves_source_cov_idx on public.stock_moves (company_id, source_type, source_id) include (move_type, item_id, id);
 drop index public.stock_moves_source_idx;
-create index stock_moves_source_idx on public.stock_moves (company_id, source_type, source_id) include (move_type, item_id, id);
+alter index public.stock_moves_source_cov_idx rename to stock_moves_source_idx;
 
 -- ================================================================ private.report_scope_restricted (G; latest earlier body: 20261218000005_acc_cost_confidentiality.sql)
 create or replace function private.report_scope_restricted(

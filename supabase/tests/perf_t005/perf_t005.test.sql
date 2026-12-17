@@ -94,11 +94,14 @@ create or replace function tests.test_pf_05_cc_probe_company_scoped()
 returns setof text language plpgsql as $$
 declare f jsonb := tests.cc_new(); c uuid := (f ->> 'c')::uuid; r jsonb; v_flt text; fn text;
 begin
+  -- the rows are the same either way (the assertions below), so the only regression guard for the company-bound form is the text:
+  -- every probe of restricted entries in these bodies names the company parameter, none the outer line's company (fix round 1, m8:
+  -- a pattern over the probe, not one exact string)
   foreach fn in array array['public.report_general_ledger(uuid,jsonb)', 'private.report_ledger(uuid,uuid[],date,date,boolean,uuid[],text[],boolean,boolean)',
                             'public.report_interbranch(uuid,jsonb)'] loop
-    return next ok(position('c.company_id = l.company_id and c.entry_id = l.entry_id' in pg_get_functiondef(fn::regprocedure)) = 0
-                   and position('c.entry_id = l.entry_id and ca.is_cost_sensitive' in pg_get_functiondef(fn::regprocedure)) > 0,
-      fn || ': the probe of restricted entries is bound to the company parameter, not to the outer line');
+    return next ok(pg_get_functiondef(fn::regprocedure) ~ 'c\.company_id = p_company(_id)?\M[^;]*c\.entry_id = l\.entry_id'
+                   and pg_get_functiondef(fn::regprocedure) !~ 'c\.company_id = l\.company_id\s+and\s+c\.entry_id = l\.entry_id',
+      fn || ': the probe of restricted entries is bound to the company parameter');
   end loop;
   -- the ledger a restricted member reads is the one test_cc_07 proves (plain 200 and 5119 -31 visible; the mixed entry omitted)
   v_flt := format($q$jsonb_build_object('account_id', %L, 'from', %L, 'to', %L)$q$, f ->> 'cash', tests.cc_year('jan1'), tests.cc_year('dec31'));
