@@ -107,7 +107,9 @@
 #      entry, the other DOCUMENT_NOT_DRAFT; (fix round 1, I1) a fixture trigger pauses a session right after its journal entry is inserted
 #      (it holds the branch's journal sequence row): (e) an approve vs the cancel of an advance voucher, (f) a pay vs the cancel of an earlier
 #      pay voucher of the same run, each in both orders - both commit (on 7614e90 the cancel-first order deadlocked: the cancel took the
-#      sequence row before the advance / run that its trigger locks). Every case: one entry per approved run, 2121 = approved net - paid,
+#      sequence row before the advance / run that its trigger locks); (g) (fix round 2, N1) the approve of a correction vs a pay of the
+#      corrected run (an overpayment of the employee being paid), both orders - both commit (on fd8f45b the approve-first order
+#      deadlocked); the pay absorbs an approved delta, a delta left after the full pay becomes an advance. Every case: one entry per approved run, 2121 = approved net - paid,
 #      1151 per employee = the scheduled installments of his active advances, no deadlock.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
@@ -2299,5 +2301,29 @@ pr_both "29f-2"
 [ "$("${P[@]}" -c "select string_agg((paid_amount = case when employee_id = '$HR_EMP' then net else 0 end)::text, ',') from public.payroll_lines where run_id = '$PR_R1'")" = "true,true" ] \
   || fail "29f-2: the first employee paid, the second unpaid again: $("${P[@]}" -c "select string_agg(net || '/' || paid_amount, ',') from public.payroll_lines where run_id = '$PR_R1'")"
 pr_ties "29f-2"
+pr_corneg() { # employee: a correction of the last month's run with an overpayment of 100 on that employee (a negative delta)
+  local c; c=$("${P[@]}" -c "begin; $TCLAIMS select (public.payroll_run_correct('$TC', '$PR_R1', 'تصحيح') ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || return 1
+  "${P[@]}" -c "begin; $TCLAIMS select public.payroll_line_adjust('$TC', (select id from public.payroll_lines where run_id = '$c' and employee_id = '$1'), jsonb_build_object('kind','other','amount',-100,'reason','زيادة في الصرف')); commit;" >/dev/null || return 1
+  echo "$c"
+}
+# 29g (fix round 2, N1). the approve of a correction first (paused holding the sequence row), then a pay of the corrected run: on fd8f45b the
+# approve locked the corrected run's regular lines only after post_journal while the pay held them and waited for the sequence row (40P01)
+PR_C=$(pr_corneg "$HR_EMP2") || fail "29g-1 correction"
+pr_two payroll_run "public.payroll_run_approve('$TC', '$PR_C')" "public.payroll_run_pay('$TC', '$PR_R1', '$RC_BOX', array['$HR_EMP2']::uuid[])"
+pr_both "29g-1"
+[ "$("${P[@]}" -c "select status from public.payroll_runs where id = '$PR_C'")" = "approved" ] || fail "29g-1: the correction is approved"
+[ "$("${P[@]}" -c "select paid_amount = net from public.payroll_lines where run_id = '$PR_R1' and employee_id = '$HR_EMP2'")" = "t" ] || fail "29g-1: the pay went through"
+[ "$("${P[@]}" -c "select paid_amount = net from public.payroll_lines where run_id = '$PR_C' and employee_id = '$HR_EMP2'")" = "t" ] || fail "29g-1: the pay absorbed the approved delta"
+pr_ties "29g-1"
+# 29g-2. a pay of the corrected run first (paused holding its lines and the sequence row), then the approve of a correction of that run
+PR_V=$("${P[@]}" -c "select p.voucher_id from public.payroll_payments p join public.payroll_payment_lines x on x.payment_id = p.id join public.payroll_lines l on l.id = x.line_id where p.run_id = '$PR_R1' and p.status = 'posted' and l.employee_id = '$HR_EMP' limit 1")
+"${P[@]}" -c "begin; $TCLAIMS select public.voucher_cancel('$TC', '$PR_V', 'إعادة'); commit;" >/dev/null || fail "29g-2 unpay"
+PR_C=$(pr_corneg "$HR_EMP") || fail "29g-2 correction"
+pr_two voucher "public.payroll_run_pay('$TC', '$PR_R1', '$RC_BOX', array['$HR_EMP']::uuid[])" "public.payroll_run_approve('$TC', '$PR_C')"
+pr_both "29g-2"
+[ "$("${P[@]}" -c "select status from public.payroll_runs where id = '$PR_C'")" = "approved" ] || fail "29g-2: the correction is approved"
+[ "$("${P[@]}" -c "select paid_amount = net from public.payroll_lines where run_id = '$PR_R1' and employee_id = '$HR_EMP'")" = "t" ] || fail "29g-2: the pay went through"
+[ "$("${P[@]}" -c "select count(*) from public.employee_advances where payroll_line_id = (select id from public.payroll_lines where run_id = '$PR_C' and employee_id = '$HR_EMP')")" = "1" ] || fail "29g-2: the delta left after the full pay became an advance"
+pr_ties "29g-2"
 "${P[@]}" -c "drop trigger zz_conc_pause on public.journal_entries; drop function public.zz_conc_pause();" >/dev/null || fail "29 pause fixture drop"
-echo "ok - 29: payroll from two sessions: approve vs attendance (the attendance waits, then payroll_approved), attendance + postpone vs approve (the approve waits and sees both), two pays (one voucher, already_paid), two approves (one entry, DOCUMENT_NOT_DRAFT), approve / pay vs an advance / pay voucher cancel in both orders (both commit, no deadlock); 2121 = net - paid, 1151 = scheduled installments, no deadlock"
+echo "ok - 29: payroll from two sessions: approve vs attendance (the attendance waits, then payroll_approved), attendance + postpone vs approve (the approve waits and sees both), two pays (one voucher, already_paid), two approves (one entry, DOCUMENT_NOT_DRAFT), approve / pay vs an advance / pay voucher cancel and a correction approve vs a pay of its run, in both orders (both commit, no deadlock); 2121 = net - paid, 1151 = scheduled installments, no deadlock"

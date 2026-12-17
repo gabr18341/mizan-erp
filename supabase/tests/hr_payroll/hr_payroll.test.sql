@@ -20,7 +20,8 @@
 --          between companies and branches (payroll_payments / payroll_payment_lines by branch)
 --   pay_15 (fix round 1) late_rule unit 'hour': whole started hours beyond the grace
 --   pay_17 (fix round 1, I3b) a negative correction approved after the full pay becomes an advance (Dr 1151 / Cr 2121, no box); the next
---          run deducts it; advance_cancel reverses its 1151 balance (the delta is open on 2121 again)
+--          run deducts it; advance_cancel reverses its 1151 balance (the delta is open on 2121 again); (fix round 2, N3) advance_cancel is
+--          refused IN_USE has_deductions on a partly deducted converted advance and BRANCH_OUT_OF_SCOPE for hr of another branch
 --   pay_16 (fix round 1, I2) an approve whose recomputation would add or remove an employee or drop an adjustment = run_id/changed
 --   pay_privacy_01..06 (Review Focus 4) the roles branch_manager, cashier, storekeeper, hr, accountant, external_accountant without
 --          hr.payroll.view x the paths: payroll_lines, employee_salary, entry lines with an employee party, report_general_ledger 5211,
@@ -855,10 +856,11 @@ declare
   r jsonb := tests.pay_new('pay17@x.test');
   c uuid := tests.pay_k(r, 'company');
   m0 date := ((r ->> 'pm')::date - interval '1 month')::date;
-  e1 uuid; e2 uuid; v jsonb; v_run uuid; v_cor uuid; v_next uuid; a1 uuid; a2 uuid;
+  e1 uuid; e2 uuid; e3 uuid; v jsonb; v_run uuid; v_cor uuid; v_next uuid; a1 uuid; a2 uuid; a3 uuid;
 begin
   e1 := tests.pay_emp(r, 'أ', 'main', 100000);
   e2 := tests.pay_emp(r, 'ب', 'b', 200000);
+  e3 := tests.pay_emp(r, 'ج', 'main', 3000);   -- fix round 2 (N3): his next net (3,000) covers only part of his 5,000 advance
   v_run := (tests.pay_as(r, 'hr', format('public.payroll_run_create(%L, %L, null)', c, m0)) ->> 'id')::uuid;
   perform tests.pay_as(r, 'acc', format('public.payroll_run_approve(%L, %L)', c, v_run));
   perform tests.pay_as(r, 'acc', format('public.payroll_run_pay(%L, %L, %L, null)', c, v_run, r ->> 'box'));
@@ -868,8 +870,11 @@ begin
                                        jsonb_build_object('kind', 'other', 'amount', -5000, 'reason', 'زيادة في الصرف')));
   perform tests.pay_as(r, 'hr', format('public.payroll_line_adjust(%L, %L, %L)', c, (tests.pay_line(v_cor, e2) ->> 'id')::uuid,
                                        jsonb_build_object('kind', 'other', 'amount', -5000, 'reason', 'زيادة في الصرف')));
+  perform tests.pay_as(r, 'hr', format('public.payroll_line_adjust(%L, %L, %L)', c, (tests.pay_line(v_cor, e3) ->> 'id')::uuid,
+                                       jsonb_build_object('kind', 'other', 'amount', -5000, 'reason', 'زيادة في الصرف')));
   v := tests.pay_as(r, 'acc', format('public.payroll_run_approve(%L, %L)', c, v_cor));
-  return next is(jsonb_array_length(v -> 'advances'), 2, 'pay_17: the approve of the correction converts both deltas into advances');
+  return next is(jsonb_array_length(v -> 'advances'), 3, 'pay_17: the approve of the correction converts the three deltas into advances');
+  select id into a3 from public.employee_advances where company_id = c and employee_id = e3;
   select id into a1 from public.employee_advances where company_id = c and employee_id = e1;
   select id into a2 from public.employee_advances where company_id = c and employee_id = e2;
   return next is((select amount || ':' || coalesce(voucher_id::text, '-') || ':' || status || ':' || to_char(start_month, 'YYYY-MM')
@@ -889,6 +894,14 @@ begin
                  'pay_17: the next run deducts the 5,000');
   return next is((select status from public.employee_advances where id = a1) || ':' || tests.pay_1151(c, e1), 'settled:0.0000',
                  'pay_17: the advance is settled, 1151 back to 0');
+  -- fix round 2 (N3): e3's advance is partly deducted (3,000 of 5,000): advance_cancel is refused; hr of another branch is refused first
+  return next is((tests.pay_line(v_next, e3) ->> 'advances') || ':' || (select status from public.employee_advances where id = a3) || ':' || tests.pay_1151(c, e3),
+                 '3000.00:active:2000.0000', 'pay_17: e3''s advance partly deducted (3,000), 2,000 still owed');
+  return next is(tests.pay_ase(r, 'hrb', format('public.advance_cancel(%L, %L, %L)', c, a3, 'x')) ->> 'code', 'BRANCH_OUT_OF_SCOPE',
+                 'pay_17: hr of another branch cannot cancel an advance of MAIN');
+  v := tests.pay_ase(r, 'hr', format('public.advance_cancel(%L, %L, %L)', c, a3, 'تسوية يدوية'));
+  return next is((v ->> 'code') || ':' || (v -> 'detail' ->> 'reason'), 'IN_USE:has_deductions',
+                 'pay_17: a partly deducted converted advance cannot be cancelled (IN_USE has_deductions)');
   return next is(tests.pay_ase(r, 'hr', format('public.advance_cancel(%L, %L, %L)', c, a1, 'x')) -> 'detail' -> 'errors' -> 0 ->> 'code',
                  'not_active', 'pay_17: a settled advance is not cancelled');
   -- e2's advance is cancelled: its 1151 balance is reversed and the delta is open on 2121 again

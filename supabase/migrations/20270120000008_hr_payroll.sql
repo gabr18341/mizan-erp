@@ -20,6 +20,8 @@
 --   remove an employee or drop an adjustment; I3 pay nets the approved negative correction deltas (G); minors: K no longer redefines
 --   advance_installment_postpone (the installment's own status decides), the duplicated revoke / grant pairs are gone; I3b (owner decision)
 --   a negative correction delta the regular pay can no longer absorb becomes an employee advance at the correction's approve (Q).
+-- Fix round 2 (re-review of fd8f45b; edited in place): N1 a correction's approve locks the corrected run's regular lines before the
+--   recomputation and post_journal (concurrency 29g); N2 voucher_cancel also pre-locks a pay voucher's payroll lines.
 -- No new top-level error code: VALIDATION_FAILED details {field, code}, DUPLICATE {field, run_id}, DOCUMENT_NOT_DRAFT {status}, NOT_FOUND,
 --   BRANCH_OUT_OF_SCOPE, INSUFFICIENT_PERMISSION.
 -- No backfill: the tables start empty; hr_settings, the pay components and the account mappings 2121 / 5211 exist since T005-7 / T002.
@@ -99,9 +101,11 @@
 --     payroll_payment_lines and pay_components (their rates) only to a caller holding hr.payroll.view.
 --  M. Lock order (carry 7; fix round 1 I1): ONE global order: employees (FOR NO KEY UPDATE, by id) -> the run / the advances -> installments
 --     -> the branch's journal sequence row (private.next_number, held to commit). approve: employees -> run -> advances -> installments ->
---     sequence; attendance_record takes the employees FOR SHARE first and advance_installment_postpone the employee FOR NO KEY UPDATE first,
+--     sequence (a correction run also locks the corrected run's regular lines of its employees before the recomputation and the sequence -
+--     fix round 2, N1); attendance_record takes the employees FOR SHARE first and advance_installment_postpone the employee FOR NO KEY UPDATE first,
 --     so they queue behind an approve and then see its result. pay: the run -> its lines -> (the new voucher) -> sequence. voucher_cancel: the
---     voucher -> (an advance voucher: its employee -> its advance; a pay voucher: its pay record -> its run) -> sequence (reverse_journal);
+--     voucher -> (an advance voucher: its employee -> its advance; a pay voucher: its pay record -> its run -> its payroll lines (fix round 2,
+--     N2)) -> sequence (reverse_journal); advance_cancel: employee -> advance -> its correction line -> sequence;
 --     before fix round 1 the cancel took the sequence row before its triggers locked the advance / the run and deadlocked (29e, 29f).
 --     Nothing locks an existing voucher after one of these rows. scripts/db-concurrency.sh section 29.
 --  N. private.payroll_run_compute (ruling, not named by the brief): create, recalculate, adjust and approve compute the same lines (approve
@@ -798,6 +802,16 @@ begin
    where i.company_id = p_company_id and a.status = 'active' and i.status = 'scheduled'
      and x.hired_on <= v_me and (x.ended_on is null or x.ended_on >= v_ms)
    order by i.id for update of i;
+  -- fix round 2 (N1): a correction also locks the corrected run's regular lines of its employees NOW (Q reads their unpaid rest), before
+  -- the recomputation writes the correction lines and before post_journal takes the journal sequence row: payroll_run_pay locks the same
+  -- regular lines, then the correction lines, then the sequence row (the same relative order; locking them after post_journal deadlocked
+  -- against a pay of the corrected run, concurrency 29g)
+  if v_run.kind = 'correction' then
+    perform 1 from public.payroll_lines rl
+     where rl.company_id = p_company_id and rl.run_id = v_run.corrects_run_id
+       and rl.employee_id in (select cl.employee_id from public.payroll_lines cl where cl.company_id = p_company_id and cl.run_id = p_run_id)
+     order by rl.id for update of rl;
+  end if;
 
   -- fix round 1 (I2): the line set and the adjustments the preparer saw, before the recomputation
   select coalesce(array_agg(pl.employee_id order by pl.employee_id), '{}'),
@@ -905,12 +919,8 @@ begin
   -- Q (fix round 1, I3b, owner decision): on a correction, the part of each negative delta that the pay of the employee's regular line can no
   -- longer absorb (its unpaid rest is smaller) becomes an employee advance at once: Dr 1151 (the employee) / Cr 2121 on the line's branch
   -- (no box), one installment the month after the run's month; the correction line counts it as absorbed (paid_amount towards its net).
-  -- The regular lines are locked after the run (pay locks them before the correction lines: the same relative order).
+  -- The corrected run's regular lines were locked above, before any journal sequence row (fix round 2, N1).
   if v_run.kind = 'correction' then
-    perform 1 from public.payroll_lines rl
-     where rl.company_id = p_company_id and rl.run_id = v_run.corrects_run_id
-       and rl.employee_id in (select cl.employee_id from public.payroll_lines cl where cl.company_id = p_company_id and cl.run_id = p_run_id and cl.net < 0)
-     order by rl.id for update of rl;
     for r_l in select cl.id, cl.employee_id, cl.branch_id, cl.paid_amount - cl.net as open, x.code, x.full_name,
                       coalesce((select greatest(rl.net - rl.paid_amount, 0) from public.payroll_lines rl
                                  where rl.company_id = cl.company_id and rl.run_id = v_run.corrects_run_id and rl.employee_id = cl.employee_id), 0) as due
@@ -1897,6 +1907,13 @@ begin
        where r.company_id = p_company_id
          and r.id = (select p.run_id from public.payroll_payments p where p.company_id = p_company_id and p.voucher_id = v.id)
        for update of r;
+      -- fix round 2 (N2): and the payroll lines the trigger will give the amounts back to (an absorbed correction line too: advance_cancel
+      -- locks it before the sequence row as well)
+      perform 1 from public.payroll_lines l
+       where l.company_id = p_company_id
+         and l.id in (select x.line_id from public.payroll_payment_lines x join public.payroll_payments p on p.company_id = x.company_id and p.id = x.payment_id
+                       where p.company_id = p_company_id and p.voucher_id = v.id)
+       order by l.id for update of l;
     end if;
     select (now() at time zone c.timezone)::date into v_today from public.companies c where c.id = p_company_id;
     v_rev := private.reverse_journal(p_company_id, v.journal_entry_id, v_today, v_reason);
