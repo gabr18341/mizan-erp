@@ -1,5 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["dub1"],
-  "ignoreCommand": "bash scripts/vercel-ignore-build.sh"
+  "ignoreCommand": "T=\"$(git rev-parse --show-toplevel 2>/dev/null)\"; if [ -n \"$T\" ] && [ -f \"$T/scripts/vercel-ignore-build.sh\" ]; then bash \"$T/scripts/vercel-ignore-build.sh\" && exit 0; exit 1; fi; echo \"ignore script not found: build\"; exit 1"
 }
