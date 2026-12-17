@@ -492,10 +492,41 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
 
+  # T005 Task 13: a year of data for one large company (supabase/perf/seed_large.sql) and the measured paths (supabase/perf/explain_checks.sql):
+  # scripts/perf-check.ts fails on a Seq Scan on journal_lines / stock_moves / sales_invoices / purchase_invoices / audit.log in any plan
+  # (auto_explain, nested statements included) and on a report over 3 s or a payroll run over 5 s. This is where the times are proved on the
+  # PG17 of the Supabase stack (the local harness is PG16). perf-check LOADs auto_explain, so it connects as the stack's local superuser
+  # supabase_admin (the well-known local password, like LOCAL_DB_URL; not a secret). Database group of the path filter.
+  perf:
+    name: perf
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.db != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (pnpm 10 from package.json "packageManager")
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+      - run: bash scripts/ci/supabase-start.sh
+      - run: supabase db reset
+      - name: Seed a year of data (100,000 sales invoices, 5,000 purchase invoices, ~1,000,000 stock moves)
+        run: psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -f supabase/perf/seed_large.sql
+      - name: Plans and times
+        env:
+          PERF_DB_URL: postgresql://supabase_admin:postgres@127.0.0.1:54322/postgres
+        run: pnpm tsx scripts/perf-check.ts --json "$RUNNER_TEMP/perf.json"
+
   # One summary check for branch protection: fails when any job failed or was cancelled; jobs skipped by the path filter pass.
   ci-ok:
     name: ci-ok
-    needs: [changes, lint-typecheck, unit, db, db-upgrade, types-drift, rpc-signatures, e2e-shard, e2e, bundle-size, landing]
+    needs: [changes, lint-typecheck, unit, db, db-upgrade, types-drift, rpc-signatures, perf, e2e-shard, e2e, bundle-size, landing]
     # always(): runs on a cancelled run too and fails there, so the required check is never "skipped" (= passed) by a cancellation
     if: ${{ always() }}
     runs-on: ubuntu-latest
