@@ -212,9 +212,11 @@ function BlockedBanner({ code, companyId }: { code: string; companyId: string | 
     ? <Link href={`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`}>{t("signInAgain")}</Link>
     // the device is no longer approved: its page in the app says who approves it (round 1, minor 8)
     : code === "TERMINAL_NOT_ACTIVE" && companyId ? <Link href={`/${companyId}/pos`}>{t("openDevicePage")}</Link> : undefined;
+  // M7: who lifts it, where the reason alone does not say
+  const who = t.has(`blocked.whoBy.${code}`) ? ` ${t(`blocked.whoBy.${code}`)}` : "";
   return (
     <Banner tone="error" action={action}>
-      {`${t("blocked.title")}: ${why} ${t("blocked.kept")}`}
+      {`${t("blocked.title")}: ${why}${who} ${t("blocked.kept")}`}
     </Banner>
   );
 }
@@ -289,6 +291,9 @@ function CashierLock({ terminal, status, companyId, me, version, onUnlock, onSig
       )}
       <Text variant="meta">{t("lock.whereToSet")}</Text>
       <Link href={`/${companyId}/settings/pos-pin`}>{t("lock.openSettings")}</Link>
+      {/* owner request: back to the company's dashboard, for the member signed in on the device (every member may open it; the page checks
+          again with the browser's session). It needs the server: offline it says so instead */}
+      {user ? (status.online ? <Link tap href={`/${companyId}`}>{t("dashboard.link")}</Link> : <Text variant="meta">{t("dashboard.offline")}</Text>) : null}
       <Button variant="ghost" onClick={() => void terminal.refresh()}>{t("lock.refresh")}</Button>
       <Text variant="meta">{t("lock.otherAccount")}</Text>
       {canUnlock ? (

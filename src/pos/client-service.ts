@@ -13,6 +13,8 @@ import { parseScaleBarcode, scaleConfigFromSettings } from "@/lib/pos/scale-barc
 import { ArithmeticError, computeInvoice, computeTax } from "./arithmetic";
 import type { ArithResult } from "./arithmetic";
 import { invoiceNumber, shareToken, uuidv7 } from "./ids";
+import { settlePayments, previewPayment } from "./payment";
+import type { PayContext, PayForm, PaymentPreview } from "./payment";
 import { addOutbox, commitNumbered, foreignQueue, getBlocked, getMeta, signedInMember, unreflectedCredit } from "./local-repository";
 import type { PosDb } from "./local-repository";
 import type {
@@ -54,6 +56,15 @@ export type PosErrorCode =
   | "QTY_TOO_LARGE"
   /** a weighed line added from a card or a quick button whose weight was not typed yet (review M2; the till's own check, no server code) */
   | "WEIGHT_REQUIRED"
+  /** a line the device has no price for, still waiting for its typed price (H2; the till's own check, no server code) */
+  | "PRICE_REQUIRED"
+  /**
+   * an item the device has no price for, added by a cashier who may not type a price (pos.price.override): refused, never put in the cart
+   * (owner decision 2026-12-17; the till's own check). `detail` = the item's Arabic name.
+   */
+  | "NO_PRICE"
+  /** a Bankak payment without its operation number (owner decision 2026-12-17; the till's own check) */
+  | "BANK_REF_REQUIRED"
   | "NOT_FOUND"
   /** the till's cashier is not the account signed in on the device (O41) */
   | "NOT_SIGNED_IN"
@@ -63,7 +74,8 @@ export type PosErrorCode =
   | "SHIFT_FOREIGN";
 
 export class PosError extends Error {
-  constructor(readonly code: PosErrorCode) {
+  /** detail: what the refusal is about, for the message (NO_PRICE: the item's Arabic name); itemId: the item (its name in the screen's language) */
+  constructor(readonly code: PosErrorCode, readonly detail?: string, readonly itemId?: string) {
     super(code);
     this.name = "PosError";
   }
@@ -162,6 +174,39 @@ export function fractionError(rule: FractionRule, qty: Dec): "fraction_not_allow
 
 const emptyCart = (): Cart => ({ lines: [], customerId: null, headerPct: null, rate: null, approvals: {} });
 const fix2 = (d: Decimal) => d.toFixed(2);
+
+/** a line's discount amount from its percentage (recomputed whenever the quantity changes) */
+function lineDiscountOf(l: CartLine): Dec {
+  if (!l.discount_pct) return "0.00";
+  const gross = roundMoney(new Decimal(l.qty).times(l.unit_price));
+  return fix2(roundMoney(gross.times(l.discount_pct).div(100)));
+}
+
+/** the invoice discount amount from its percentage, on the lines after their own discounts */
+function headerAmountOf(lines: CartLine[], headerPct: Dec | null): Dec {
+  if (!headerPct) return "0";
+  const base = lines.reduce((a, l) => a.plus(roundMoney(new Decimal(l.qty).times(l.unit_price))).minus(l.discount), new Decimal(0));
+  return fix2(roundMoney(base.times(headerPct).div(100)));
+}
+
+/**
+ * What a held cart's row says (M3): how many lines, its total as the till would charge it now (null = it cannot be totalled) and its
+ * customer. Reads the stored cart only.
+ */
+export function heldSummary(raw: unknown): { lines: number; total: Dec | null; customerId: string | null; unpriced: number } {
+  const c = (raw ?? {}) as Partial<Cart>;
+  const lines = (c.lines ?? []).map((l) => ({ ...l, discount: lineDiscountOf(l) }));
+  let total: Dec | null = null;
+  try {
+    total = computeInvoice(
+      lines.map((l) => ({ qty: l.qty, unitPrice: l.unit_price, discount: l.discount, taxRate: l.tax_rate, taxInclusive: l.tax_inclusive })),
+      headerAmountOf(lines, c.headerPct ?? null),
+    ).total;
+  } catch {
+    total = null;
+  }
+  return { lines: lines.length, total, customerId: c.customerId ?? null, unpriced: lines.filter((l) => l.needs_price).length };
+}
 
 export type PosClientDeps = {
   db: PosDb;
@@ -287,6 +332,9 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
   async function newLine(item: LocalItem, itemUnitId: string, qty: Dec, fromScale: boolean): Promise<CartLine> {
     const tax = item.tax_id ? await db.taxes.get(item.tax_id) : undefined;
     const price = await unitPrice(item, itemUnitId);
+    // no price on the device: only a cashier who may type one gets the line (it asks for the price); anyone else is refused before the
+    // line exists, with where the price is set (owner decision 2026-12-17)
+    if (price === null && !(await rights("pos.price.override")).cashier) throw new PosError("NO_PRICE", item.name_ar, item.id);
     return {
       id: uuidv7(now().getTime()), item_id: item.id, item_unit_id: itemUnitId, name_ar: item.name_ar, qty,
       unit_price: price ?? "0.00", list_price: price, discount: "0.00", discount_pct: null, tax_id: item.tax_id,
@@ -309,6 +357,9 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
 
   async function addUnit(item: LocalItem, itemUnitId: string): Promise<CartLine> {
     const same = mergeTarget(itemUnitId, item.is_weighed);
+    // a line still waiting for its price (a cart held by a member who may type one): one more of it is refused too, for a cashier who may
+    // not type the price (owner decision 1, review M-e)
+    if (same?.needs_price && !(await rights("pos.price.override")).cashier) throw new PosError("NO_PRICE", item.name_ar, item.id);
     if (same) {
       same.qty = new Decimal(same.qty).plus(1).toString();
       return { ...same };
@@ -406,17 +457,8 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     return { ok: true, line: { ...line }, merged: false };
   }
 
-  function lineDiscount(l: CartLine): Dec {
-    if (!l.discount_pct) return "0.00";
-    const gross = roundMoney(new Decimal(l.qty).times(l.unit_price));
-    return fix2(roundMoney(gross.times(l.discount_pct).div(100)));
-  }
-
-  function headerAmount(): Dec {
-    if (!cart.headerPct) return "0";
-    const base = cart.lines.reduce((a, l) => a.plus(roundMoney(new Decimal(l.qty).times(l.unit_price))).minus(l.discount), new Decimal(0));
-    return fix2(roundMoney(base.times(cart.headerPct).div(100)));
-  }
+  const lineDiscount = lineDiscountOf;
+  const headerAmount = (): Dec => headerAmountOf(cart.lines, cart.headerPct);
 
   function refresh() {
     cart.lines = cart.lines.map((l) => ({ ...l, discount: lineDiscount(l) }));
@@ -698,6 +740,51 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     canSellOnCredit,
 
     /**
+     * What the pay dialog settles against, exactly as checkout will: the cart's total, the dollar rate checkout would use (the cart's,
+     * else the cached one) and the rounding step. null = the cart cannot be totalled (a discount above its amount).
+     */
+    async paymentContext(): Promise<PayContext | null> {
+      let t: ArithResult;
+      try {
+        t = compute();
+      } catch (e) {
+        if (e instanceof ArithmeticError) return null;
+        throw e;
+      }
+      const rate = cart.rate ? new Decimal(cart.rate) : await usdRate();
+      return { total: t.total, rate: rate ? rate.toString() : null, step: await roundingStep() };
+    },
+
+    /** The pay dialog's live preview of these fields (payment.ts previewPayment over paymentContext): what checkout will settle. */
+    async previewPayment(form: PayForm): Promise<PaymentPreview | null> {
+      const ctx = await this.paymentContext();
+      return ctx ? previewPayment(form, ctx) : null;
+    },
+
+    /**
+     * The discount the cashier gives alone (M2): the branch limit, and whether they may go above it themselves (sales.discount.approve).
+     */
+    async discountLimit(): Promise<{ pct: Dec; free: boolean }> {
+      return { pct: (await maxDiscountPct()).toString(), free: (await rights("sales.discount.approve")).cashier };
+    },
+
+    /**
+     * The cash counted at this terminal's last shift close on this device (M6, owner decision 6): the newest close in the outbox (the
+     * device's database belongs to one terminal; synced rows are kept 30 days). null = none on this device (a new device, a cleared
+     * storage, or a close older than that).
+     */
+    async lastCloseCount(): Promise<Dec | null> {
+      const rows = await db.outbox.filter((r) => r.kind === "shift_close" && r.status !== "discarded").toArray();
+      const last = rows.map((r) => r.doc as PosShiftCloseDoc).sort((a, b) => b.closed_at.localeCompare(a.closed_at))[0];
+      return last ? last.counted_cash : null;
+    },
+
+    /** The cashier may type the price of a line the device has none for (pos.price.override). */
+    async mayTypePrice(): Promise<boolean> {
+      return (await rights("pos.price.override")).cashier;
+    },
+
+    /**
      * Saves the sale: the invoice and the next number in one transaction, then prints. payments: what the customer handed
      * over (SDG cash may exceed the total: the change is change_due; dollars cash: the change in SDG is
      * round_to_step(USD x rate - the rest), as the server computes it at the rate sent as rate_used).
@@ -789,7 +876,8 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     const at = now();
     await assertCanSell(at);
     await assertSeller();
-    if (cart.lines.some((l) => l.needs_price)) throw new PosError("INVALID_AMOUNT");
+    const unpriced = cart.lines.find((l) => l.needs_price);
+    if (unpriced) throw new PosError("PRICE_REQUIRED", unpriced.name_ar);
     if (cart.lines.some((l) => l.needs_weight)) throw new PosError("WEIGHT_REQUIRED");
     let t: ArithResult;
     try {
@@ -800,35 +888,16 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     }
     const total = new Decimal(t.total);
 
-    // the payments
-    if (payments.length === 0 || payments.length > 10) throw new PosError("PAYMENT_INVALID");
-    for (const p of payments) {
-      if (!AMOUNT.test(p.amount) || new Decimal(p.amount).lte(0)) throw new PosError("INVALID_AMOUNT");
-      if ((p.method === "cash_usd") !== (p.currency === "USD")) throw new PosError("PAYMENT_INVALID");
-    }
+    // the payments: the rules the pay dialog previews (payment.ts settlePayments), at the rate the cashier was shown: the one the cart's
+    // USD prices were converted at, else the cached one (owner decision: sent as rate_used; the server posts at it and reviews a rate
+    // older than 48 hours)
     const usd = payments.filter((p) => p.method === "cash_usd");
-    if (usd.length > 1) throw new PosError("PAYMENT_INVALID");
-    const credit = payments.filter((p) => p.method === "credit").reduce((a, p) => a.plus(p.amount), new Decimal(0));
-    const others = payments.filter((p) => p.method !== "cash_usd").reduce((a, p) => a.plus(p.amount), new Decimal(0));
-    // the rate the cashier was shown: the one the cart's USD prices were converted at, else the cached one (owner decision: sent as
-    // rate_used; the server posts at it and reviews a rate older than 48 hours)
-    const needsRate = usd.length === 1 || cart.lines.some((l) => l.usd_priced);
+    const needsRate = usd.length > 0 || cart.lines.some((l) => l.usd_priced);
     const rate = needsRate ? (cart.rate ? new Decimal(cart.rate) : await usdRate()) : null;
-    if (needsRate && !rate) throw new PosError("RATE_MISSING");
-    let change = new Decimal(0);
-    if (usd.length === 1 && rate) {
-      const rest = total.minus(others);
-      const value = roundMoney(new Decimal(usd[0].amount).times(rate));
-      if (others.gt(total) || rest.lte(0) || value.lt(rest)) throw new PosError("PAYMENT_SUM");
-      change = roundToStep(value.minus(rest), await roundingStep());
-      if (change.gte(value) || (change.gt(0) && credit.gt(0))) throw new PosError("PAYMENT_SUM");
-    } else {
-      if (others.lt(total)) throw new PosError("PAYMENT_SUM");
-      change = others.minus(total);
-      if (change.gt(0) && (credit.gt(0) || !payments.some((p) => p.method === "cash" && new Decimal(p.amount).gt(change)))) {
-        throw new PosError("PAYMENT_SUM");
-      }
-    }
+    if (!rate && cart.lines.some((l) => l.usd_priced)) throw new PosError("RATE_MISSING");
+    const settled = settlePayments(total, payments, rate, await roundingStep());
+    if (!settled.ok) throw new PosError(settled.code);
+    const { change, credit } = settled;
 
     // the approvals, judged on the final cart (an approval of a discount since removed is not sent: E3-M16)
     let approver: string | null = null;

@@ -23,7 +23,7 @@ export type DialogStall = { message: string; onStalled?: () => void; afterMs?: n
  * cannot be dismissed (header button, Cancel and Escape are off), so nobody walks away from a save in flight. With `stall`, a request
  * that has not answered after a minute is reported and the dialog can be closed (the submit stays busy).
  */
-export function FormDialog({ open, title, onClose, onSubmit, pending, error, refusal, submitLabel, cancelLabel, wide, stall, submitDisabled, tone, description, children }: {
+export function FormDialog({ open, title, onClose, onSubmit, pending, error, refusal, submitLabel, cancelLabel, wide, stall, submitDisabled, tone, description, headerClose = true, escapeCloses = true, children }: {
   open: boolean; title: string; onClose: () => void; onSubmit: (e: FormEvent<HTMLFormElement>) => void; pending?: boolean; error?: string | null;
   /** the server's refusal the error says: its fix action (nav N3) */
   refusal?: ActionResult<unknown> | null;
@@ -31,12 +31,18 @@ export function FormDialog({ open, title, onClose, onSubmit, pending, error, ref
   /** The form cannot be sent yet (nobody can approve): the submit button is off. */
   submitDisabled?: boolean;
   /** Optional colour and icon (Dialog `tone`); a plain form needs none. */
-  tone?: DialogTone; description?: string; children: ReactNode;
+  tone?: DialogTone; description?: string;
+  /** false: the footer's cancel is the only one (no second «إلغاء» in the header; the first field takes the focus) */
+  headerClose?: boolean;
+  /** false: Escape does not close it (a cancel with a consequence, as the till's open-shift form whose cancel is the hand-over) */
+  escapeCloses?: boolean;
+  children: ReactNode;
 }) {
   const stalled = usePendingStall(!!pending && !!stall, stall?.onStalled, stall?.afterMs);
   const locked = dialogLocked(!!pending, stalled);
   return (
-    <Dialog open={open} onClose={onClose} title={title} closeLabel={cancelLabel} wide={wide} dismissible={!locked} tone={tone} description={description}>
+    <Dialog open={open} onClose={onClose} title={title} closeLabel={cancelLabel} wide={wide} dismissible={!locked && escapeCloses} tone={tone}
+      description={description} closeButton={headerClose}>
       <Form onSubmit={onSubmit}>
         {stalled && stall ? <Alert tone="warning">{stall.message}</Alert> : null}
         <ErrorAlert error={error} refusal={refusal} />
