@@ -3,6 +3,7 @@ import { devices, expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
 import { Client } from "pg";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
+import { enrollOnPage, verifyClient } from "./two-step";
 
 // T005 Task 10b: subscriptions and payment requests, the user's whole chain (common.md «سلسلة المستخدم»). The owner sees the renewal banner
 // on the dashboard, follows it to «الاشتراك», sends a request with the transfer receipt image; a platform admin approves it in /admin; the
@@ -51,7 +52,7 @@ test.describe("subscriptions (database)", () => {
   test.beforeEach(() => test.skip(skipReason !== null, skipReason ?? ""));
 
   test("owner sends a request with the receipt image, the platform approves it, the renewal banner disappears", async ({ browser }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(240_000);
     // ------------------------------------------------------------ the platform admin, its prices and its Bankak account
     const adminEmail = testEmail("sub-admin");
     const admin = await signUp(browser, adminEmail);
@@ -59,6 +60,13 @@ test.describe("subscriptions (database)", () => {
     const adminDb = createClient(SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "", { auth: { persistSession: false } });
     const signed = await adminDb.auth.signInWithPassword({ email: adminEmail, password: PASSWORD });
     if (signed.error) throw new Error(`admin sign-in: ${signed.error.message}`);
+    // T005 Task 13b: a platform admin works only after the second step: /admin sends him to the setup of an authenticator first;
+    // the API client then answers a code of the same authenticator (aal2) before it may call admin_plan_upsert
+    await admin.goto("/admin");
+    await expect(admin).toHaveURL(/\/two-step\?next=%2Fadmin$/, { timeout: 20_000 });
+    const totpSecret = await enrollOnPage(admin);
+    await expect(admin).toHaveURL(/\/admin$/, { timeout: 20_000 });
+    await verifyClient(adminDb, totpSecret);
     // through /admin's own screen: the plan's add-on price and the payment method (account numbers are typed by the owner, never seeded)
     await admin.goto("/admin");
     await admin.getByRole("button", { name: "طريقة دفع جديدة" }).click();

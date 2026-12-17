@@ -6,6 +6,7 @@ import { useContext } from "react";
 import type { ActionResult } from "@/lib/actions/result";
 import { openRateDialog } from "@/lib/nav/rate-dialog";
 import { canFix, fixHref, fixOf } from "@/lib/nav/fix-links";
+import { twoStepHref } from "@/lib/actions/two-step";
 import type { FixRef } from "@/lib/nav/fix-links";
 import { FixBack, FixScope } from "@/lib/nav/fix-scope";
 import { Button } from "./Button";
@@ -24,6 +25,10 @@ export function FixAction({ fix, refusal }: { fix?: FixRef | null; refusal?: Act
   const path = usePathname();
   const query = useSearchParams().toString();
   const back = useContext(FixBack);
+  // T005 Task 13b: no second step in this session (the platform admin pages, outside the app shell): the code page, and back here
+  if (!fix && refusal && !refusal.ok && refusal.code === "MFA_REQUIRED") {
+    return <Button variant="ghost" href={twoStepHref(query ? `${path}?${query}` : path)}>{t("twoStep.label")}</Button>;
+  }
   const ref = fix ?? fixOf(refusal);
   if (!scope || !ref) return null;
   if (!canFix(scope, ref.id)) return t.has(`${ref.id}.who`) ? <Text variant="meta">{t(`${ref.id}.who`)}</Text> : null;

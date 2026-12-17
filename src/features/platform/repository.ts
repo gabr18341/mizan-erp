@@ -61,6 +61,14 @@ export const platformRepo = {
     return error || !data?.claims.sub ? null : data.claims.sub;
   },
 
+  /** The session's assurance level from the server-validated claims (T005 Task 13b): aal2 after the second step, null when signed out. */
+  async sessionLevel(): Promise<"aal1" | "aal2" | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.auth.getClaims();
+    if (error || !data?.claims.sub) return null;
+    return data.claims.aal === "aal2" ? "aal2" : "aal1";
+  },
+
   /**
    * True only for a fresh session made by verifying a recovery link: the otp/recovery `amr` (server-validated getClaims)
    * plus the `mz_recovery` cookie value (passed by the page) bound to this session's `session_id`. See auth-recovery.ts.

@@ -159,7 +159,7 @@ begin
   return next ok((select pin_hash is not null from public.company_members where id = m), '... and the PIN is untouched');
   a := tests.create_user('admin.plg05@x.test');
   insert into public.platform_admins (user_id) values (a);
-  perform tests.as_user(a);
+  perform tests.as_admin(a);
   e := tests.inv_err(format($q$select public.admin_member_clear_pins(%L, %L, '   ')$q$, c, m));
   return next is(e -> 'detail' -> 'errors' -> 0 ->> 'code', 'required', 'a platform admin must give a reason');
   e := tests.inv_err(format($q$select public.admin_member_clear_pins(%L, %L, %L)$q$, c, m, repeat('x', 401)));
@@ -182,7 +182,7 @@ begin
   update public.companies set status = 'read_only', subscription_ends_at = now() - interval '40 days' where id = c;
   a := tests.create_user('admin.plg06@x.test');
   insert into public.platform_admins (user_id) values (a);
-  perform tests.as_user(a);
+  perform tests.as_admin(a);
   o := public.admin_member_clear_pins(c, m, '  المالك الوحيد نسي رموزه  ');
   return next is(o, jsonb_build_object('ok', true, 'member_id', m, 'had_pin', true, 'had_pos_pin', true),
                  'the result names the member and what was cleared, nothing financial (and a read-only company is served)');
@@ -210,7 +210,7 @@ begin
   perform tests.as_postgres();
   a := tests.create_user('admin.plg07@x.test');
   insert into public.platform_admins (user_id) values (a);
-  perform tests.as_user(a);
+  perform tests.as_admin(a);
   o := public.admin_member_find(c, '  PLG07@X.TEST ');
   return next is(o, jsonb_build_object('members', jsonb_build_array(jsonb_build_object('member_id', m, 'role', 'owner', 'status', 'active',
                    'full_name', 'plg07', 'email', 'plg07@x.test', 'has_pin', true, 'has_pos_pin', false))),

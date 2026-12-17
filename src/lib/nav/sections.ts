@@ -179,6 +179,8 @@ export function settingsSections(companyId: string, c: ShellPermissions): NavSec
     ...s("posPin", "lock", !!c.posUse, { href: `/${companyId}/settings/pos-pin` }),
     // every approver's OWN approval PIN (nav round N2): the secret of the back-office approval dialogs, apart from the POS PIN
     ...s("approvalPin", "shield", canApproveAnything(c), { href: `/${companyId}/settings/approval-pin` }),
+    // every member's OWN two-step verification (T005 Task 13b): a card of the hub for who opens it; the side menu's foot links it for every member, the cashier too (AppShell)
+    ...s("twoStep", "shield", canOpenSettingsHub(c), { href: `/${companyId}/settings/two-step`, menu: false }),
     // T003 9c: permissions per role, negative stock; read by inventory members, changed by the owner
     ...s("inventory", "box", c.settings),
     // the audit log (nav N4b item 10): audit_log_list, audit.view (owner, accountant, external accountant by default)

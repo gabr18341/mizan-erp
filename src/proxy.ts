@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { safeNext } from "@/lib/actions/safe-next";
 import { designPreviewBlocked } from "@/lib/design-preview";
+import { needsChallenge, twoStepHref } from "@/lib/actions/two-step";
 import type { Database } from "@/types/database";
 
 // Next 16 "proxy" (formerly middleware): refreshes the Supabase session cookies and redirects
@@ -79,6 +80,21 @@ export async function proxy(request: NextRequest) {
     const next = safeNext(pathname + request.nextUrl.search, "");
     url.search = next && next !== "/" ? `?next=${encodeURIComponent(next)}` : "";
     return applySession(NextResponse.redirect(url));
+  }
+  // T005 Task 13b: a password-only session (aal1) of an account with a verified authenticator answers the code before any page. The
+  // cheap test first (claims only); the account's factors then come from the session cookie, without a network round trip.
+  if (data?.claims) {
+    const base = { method: request.method, pathname, aal: data.claims.aal, isPublic: PUBLIC.some((re) => re.test(pathname)) };
+    if (needsChallenge({ ...base, nextLevel: "aal2" })) {
+      const { data: level } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (needsChallenge({ ...base, nextLevel: level?.nextLevel })) {
+        const url = request.nextUrl.clone();
+        const target = new URL(twoStepHref(safeNext(pathname + request.nextUrl.search, "/")), url);
+        url.pathname = target.pathname;
+        url.search = target.search;
+        return applySession(NextResponse.redirect(url));
+      }
+    }
   }
   return response;
 }

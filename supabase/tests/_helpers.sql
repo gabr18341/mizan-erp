@@ -94,6 +94,28 @@ begin
          else jsonb_build_object('sub', p_user::text, 'role', 'authenticated')::text end, true);
 end $$;
 
+-- T005 Task 13b (two-step verification): a platform admin's RPCs need an aal2 session. These two put the claim `aal: aal2` next to
+-- sub and role (as_user / set_claims carry no aal claim: a password-only session). Use them for every platform-admin call.
+create or replace function tests.as_admin(p_user uuid)
+returns void
+language plpgsql
+as $$
+begin
+  perform set_config('request.jwt.claims',
+    jsonb_build_object('sub', p_user::text, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  perform set_config('role', 'authenticated', true);
+end $$;
+
+create or replace function tests.set_admin_claims(p_user uuid)
+returns void
+language plpgsql
+as $$
+begin
+  reset role;
+  perform set_config('request.jwt.claims',
+    jsonb_build_object('sub', p_user::text, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+end $$;
+
 -- Adds an active member (as postgres). p_branch_codes: null = all branches, else the listed codes.
 create or replace function tests.add_member(p_company uuid, p_user uuid, p_role text,
                                             p_branch_codes text[] default null,

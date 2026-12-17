@@ -24,6 +24,8 @@ export const ERROR_CODES = [
   "DUPLICATE",
   "IN_USE",
   "RATE_LIMITED",
+  // T005 Task 13b: a platform admin whose session has no second step (aal2); the app sends him to /two-step
+  "MFA_REQUIRED",
   "UNKNOWN",
 ] as const;
 

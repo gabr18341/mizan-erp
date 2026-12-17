@@ -18,7 +18,7 @@ begin
   v_c := (r ->> 'company_id')::uuid;
   perform tests.as_postgres();
   perform tests.add_member(v_c, v_acc, 'accountant');
-  perform tests.set_claims(v_a);
+  perform tests.set_admin_claims(v_a);
   perform public.admin_plan_upsert(jsonb_build_object('code', 'dukkan', 'price_monthly', 12, 'price_yearly', 100,
                                                       'extra_branch_monthly', 5, 'extra_user_monthly', 2));
   v_m := public.admin_payment_method_upsert(jsonb_build_object('name_ar', 'بنكك', 'bank_name', 'بنك الخرطوم',
@@ -70,6 +70,21 @@ exception when others then
   return jsonb_build_object('code', v_msg, 'detail', coalesce(nullif(v_detail, '')::jsonb, 'null'::jsonb));
 end $$;
 
+-- the same as the platform admin in a two-step session (aal2, T005 Task 13b: every admin_* RPC needs it)
+create or replace function tests.sub_err_admin(p_user uuid, p_sql text)
+returns jsonb language plpgsql as $$
+declare v_detail text; v_msg text;
+begin
+  perform tests.set_admin_claims(p_user);
+  execute p_sql;
+  perform tests.as_postgres();
+  return null;
+exception when others then
+  get stacked diagnostics v_detail = pg_exception_detail, v_msg = message_text;
+  perform tests.as_postgres();
+  return jsonb_build_object('code', v_msg, 'detail', coalesce(nullif(v_detail, '')::jsonb, 'null'::jsonb));
+end $$;
+
 -- ------------------------------------------------------------------ sub_01 price: plan + add-ons, month and year, frozen on the row
 create or replace function tests.test_sub_01_price_month_year()
 returns setof text language plpgsql as $$
@@ -84,13 +99,13 @@ begin
                     from public.subscription_requests where id = (r ->> 'id')::uuid),
                  '12.0000|5.0000|2.0000|3|6|3', 'prices and the limits granted (1+2 branches, 3+3 users, 1+2 terminals) are frozen on the request');
   -- reject it so a second (yearly) one may be submitted
-  perform tests.set_claims((w ->> 'admin')::uuid);
+  perform tests.set_admin_claims((w ->> 'admin')::uuid);
   perform public.admin_subscription_request_reject((r ->> 'id')::uuid, 'test');
   r := tests.sub_submit(w, tests.sub_payload(w, '{"period": "year", "extra_branches": 1, "extra_users": 1}'));
   -- year: 100 + (5 + 2) x 12 = 184
   return next is((r ->> 'total')::numeric, 184.00, 'year: yearly price 100 + (1 x 5 + 1 x 2) x 12 = 184');
   -- a plan with no yearly price: 12 x monthly
-  perform tests.set_claims((w ->> 'admin')::uuid);
+  perform tests.set_admin_claims((w ->> 'admin')::uuid);
   perform public.admin_subscription_request_reject((r ->> 'id')::uuid, 'test');
   perform public.admin_plan_upsert('{"code": "dukkan", "price_yearly": null}');
   r := tests.sub_submit(w, tests.sub_payload(w, '{"period": "year"}'));
@@ -129,7 +144,7 @@ begin
   -- an active company whose subscription ends in 10 days
   update public.companies set status = 'active', plan_code = 'dukkan', subscription_ends_at = now() + interval '10 days' where id = c;
   r := tests.sub_submit(w, tests.sub_payload(w, '{"extra_branches": 1, "amount": 17}'));
-  perform tests.set_claims((w ->> 'admin')::uuid);
+  perform tests.set_admin_claims((w ->> 'admin')::uuid);
   a := public.admin_subscription_request_approve((r ->> 'id')::uuid, 'ok');
   perform tests.as_postgres();
   v_end := (select subscription_ends_at from public.companies where id = c);
@@ -146,7 +161,7 @@ begin
   return next is((select status || '|' || receipt_number from public.subscription_requests where id = (r ->> 'id')::uuid),
                  'approved|' || (a ->> 'receipt_number'), 'the request is approved with its receipt number');
   return next is((select count(*)::int from audit.log where company_id = c and action = 'subscription_request_approve'), 1, 'the approval is audited');
-  return next is(tests.sub_err((w ->> 'admin')::uuid, format('select public.admin_subscription_request_approve(%L, null)', r ->> 'id')) -> 'detail' -> 'errors' -> 0 ->> 'code',
+  return next is(tests.sub_err_admin((w ->> 'admin')::uuid, format('select public.admin_subscription_request_approve(%L, null)', r ->> 'id')) -> 'detail' -> 'errors' -> 0 ->> 'code',
                  'not_pending', 'approving twice: status/not_pending');
 
   -- an expired company (read-only for days): from now
@@ -154,7 +169,7 @@ begin
   return next ok(not private.company_write_allowed(c), 'the expired company cannot write');
   r := tests.sub_submit(w, tests.sub_payload(w));   -- a read-only company can still submit
   return next is(r ->> 'status', 'pending', 'a read-only company can submit a request');
-  perform tests.set_claims((w ->> 'admin')::uuid);
+  perform tests.set_admin_claims((w ->> 'admin')::uuid);
   a := public.admin_subscription_request_approve((r ->> 'id')::uuid, null);
   perform tests.as_postgres();
   return next ok((select subscription_ends_at from public.companies where id = c)
@@ -170,9 +185,9 @@ returns setof text language plpgsql as $$
 declare w jsonb := tests.sub_world('04'); c uuid := (w ->> 'company')::uuid; r jsonb; o jsonb;
 begin
   r := tests.sub_submit(w, tests.sub_payload(w));
-  return next is(tests.sub_err((w ->> 'admin')::uuid, format('select public.admin_subscription_request_reject(%L, %L)', r ->> 'id', ' ')) -> 'detail' -> 'errors' -> 0 ->> 'code',
+  return next is(tests.sub_err_admin((w ->> 'admin')::uuid, format('select public.admin_subscription_request_reject(%L, %L)', r ->> 'id', ' ')) -> 'detail' -> 'errors' -> 0 ->> 'code',
                  'required', 'a rejection needs a reason');
-  perform tests.set_claims((w ->> 'admin')::uuid);
+  perform tests.set_admin_claims((w ->> 'admin')::uuid);
   perform public.admin_subscription_request_reject((r ->> 'id')::uuid, 'رقم العملية غير صحيح');
   perform tests.set_claims((w ->> 'owner')::uuid);
   o := public.subscription_overview(c);
@@ -231,7 +246,7 @@ begin
   perform tests.as_user((a ->> 'acc')::uuid);
   return next is((select count(*)::int from storage.objects where bucket_id = 'subscription-receipts' and name = v_path), 0,
                  'a member without settings.manage cannot read it');
-  perform tests.as_user((b ->> 'admin')::uuid);
+  perform tests.as_admin((b ->> 'admin')::uuid);
   return next is((select count(*)::int from storage.objects where bucket_id = 'subscription-receipts' and name = v_path), 1,
                  'a platform admin reads it (to check the transfer)');
   perform tests.as_postgres();
@@ -261,7 +276,7 @@ declare w jsonb := tests.sub_world('07'); c uuid := (w ->> 'company')::uuid; o u
 begin
   -- dukkan: 1 branch, 3 users; +1 branch, +1 user => 2 branches, 4 users. Seats used: owner + accountant = 2
   r := tests.sub_submit(w, tests.sub_payload(w, '{"extra_branches": 1, "extra_users": 1, "amount": 19}'));
-  perform tests.set_claims((w ->> 'admin')::uuid);
+  perform tests.set_admin_claims((w ->> 'admin')::uuid);
   perform public.admin_subscription_request_approve((r ->> 'id')::uuid, null);
   perform tests.set_claims(o);
   return next lives_ok(format($q$select public.branch_upsert(%L, '{"code": "B2", "name_ar": "فرع 2"}')$q$, c), 'the paid extra branch can be created');
@@ -290,7 +305,7 @@ declare w jsonb := tests.sub_world('08'); c uuid := (w ->> 'company')::uuid; r j
 begin
   r := tests.sub_submit(w, tests.sub_payload(w, '{"extra_branches": 1}'));
   return next is((r ->> 'total')::numeric, 17.00, 'priced with the admin prices (12 + 5)');
-  perform tests.set_claims((w ->> 'admin')::uuid);
+  perform tests.set_admin_claims((w ->> 'admin')::uuid);
   perform public.admin_plan_upsert('{"code": "dukkan", "price_monthly": 20, "extra_branch_monthly": 9}');
   return next is((select total from public.subscription_requests where id = (r ->> 'id')::uuid), 17.0000, 'a later price edit leaves the request unchanged');
   perform public.admin_subscription_request_approve((r ->> 'id')::uuid, null);
@@ -329,7 +344,7 @@ begin
   errs := (select string_agg((x ->> 'field') || '/' || (x ->> 'code'), ',' order by x ->> 'field') from jsonb_array_elements(e -> 'detail' -> 'errors') x);
   return next is(errs, 'extra_branches/not_offered,extra_users/not_offered', 'an add-on the plan does not price is not offered');
   -- an inactive method is refused
-  perform tests.set_claims((w ->> 'admin')::uuid);
+  perform tests.set_admin_claims((w ->> 'admin')::uuid);
   perform public.admin_payment_method_upsert(jsonb_build_object('id', w ->> 'method', 'is_active', false));
   e := tests.sub_err(o, format('select public.subscription_request_submit(%L, %L)', c, tests.sub_payload(w)));
   return next is(e -> 'detail' -> 'errors' -> 0 ->> 'field' || '/' || (e -> 'detail' -> 'errors' -> 0 ->> 'code'), 'payment_method_id/invalid',
@@ -361,14 +376,14 @@ begin
   return next is(public.subscription_overview(c) -> 'company' ->> 'state', 'read_only', 'ended 4 days ago: read_only');
 
   r := tests.sub_submit(w, tests.sub_payload(w));
-  perform tests.set_claims((w ->> 'admin')::uuid);
+  perform tests.set_admin_claims((w ->> 'admin')::uuid);
   q := public.admin_subscription_requests(jsonb_build_object('request_id', r ->> 'id'));
   return next ok((q ->> 'pending_count')::int >= 1, 'the queue counts pending requests (the /admin badge)');
   return next is(q -> 'items' -> 0 ->> 'company_name', 'شركة 10', 'the queue item names the company');
   return next is(q -> 'items' -> 0 ->> 'transaction_no', 'TX-1', '... and the transaction number');
-  return next is(tests.sub_err((w ->> 'admin')::uuid, 'select public.admin_subscription_requests(''{"limit": 0}'')') ->> 'code', 'VALIDATION_FAILED',
+  return next is(tests.sub_err_admin((w ->> 'admin')::uuid, 'select public.admin_subscription_requests(''{"limit": 0}'')') ->> 'code', 'VALIDATION_FAILED',
                  'bad filters are refused');
-  perform tests.set_claims((w ->> 'admin')::uuid);
+  perform tests.set_admin_claims((w ->> 'admin')::uuid);
   perform public.admin_platform_settings_set('{"whatsapp_number": "+249 912-345-678"}');
   perform tests.set_claims((w ->> 'owner')::uuid);
   return next is(public.subscription_overview(c) ->> 'whatsapp_number', '+249912345678', 'the platform WhatsApp number reaches the page');
@@ -388,7 +403,7 @@ begin
   r := tests.sub_submit(w, tests.sub_payload(w));
   -- a branch is added afterwards (the trial allows 3)
   insert into public.branches (company_id, code, name_ar) values (c, 'B2', 'فرع 2');
-  e := tests.sub_err((w ->> 'admin')::uuid, format('select public.admin_subscription_request_approve(%L, null)', r ->> 'id'));
+  e := tests.sub_err_admin((w ->> 'admin')::uuid, format('select public.admin_subscription_request_approve(%L, null)', r ->> 'id'));
   return next is(e ->> 'code' || ' ' || (e -> 'detail' -> 'errors' -> 0 ->> 'field') || '/' || (e -> 'detail' -> 'errors' -> 0 ->> 'code'),
                  'VALIDATION_FAILED extra_branches/below_usage', 'the approval refuses limits under the usage now (2 branches > 1)');
   return next is((select status from public.subscription_requests where id = (r ->> 'id')::uuid), 'pending', '... the request stays pending');
@@ -398,7 +413,7 @@ begin
   insert into public.company_members (company_id, invited_email, role, all_branches, status, invite_expires_at)
   values (c, 's11a@x.test', 'accountant', true, 'invited', now() + interval '7 days'),
          (c, 's11b@x.test', 'accountant', true, 'invited', now() + interval '7 days');
-  e := tests.sub_err((w ->> 'admin')::uuid, format('select public.admin_subscription_request_approve(%L, null)', r ->> 'id'));
+  e := tests.sub_err_admin((w ->> 'admin')::uuid, format('select public.admin_subscription_request_approve(%L, null)', r ->> 'id'));
   return next is((e -> 'detail' -> 'errors' -> 0 ->> 'field') || '/' || (e -> 'detail' -> 'errors' -> 0 ->> 'code'), 'extra_users/below_usage',
                  'seats above the granted users: extra_users/below_usage');
 end $$;
@@ -411,7 +426,7 @@ returns uuid language plpgsql as $$
 declare c uuid := (w ->> 'company')::uuid; r jsonb;
 begin
   r := tests.sub_submit(w, tests.sub_payload(w, p_extra));
-  perform tests.set_claims((w ->> 'admin')::uuid);
+  perform tests.set_admin_claims((w ->> 'admin')::uuid);
   perform public.admin_subscription_request_approve((r ->> 'id')::uuid, null);
   perform tests.as_postgres();
   update public.subscription_requests set period_start = now() - make_interval(days => p_before), period_end = now() + make_interval(days => p_after)
@@ -428,7 +443,7 @@ create or replace function tests.sub_approve(w jsonb, p_id uuid)
 returns jsonb language plpgsql as $$
 declare a jsonb;
 begin
-  perform tests.set_claims((w ->> 'admin')::uuid);
+  perform tests.set_admin_claims((w ->> 'admin')::uuid);
   a := public.admin_subscription_request_approve(p_id, null);
   perform tests.as_postgres();
   return a;
@@ -499,7 +514,7 @@ begin
                  '0.0000|none', 'no transfer is recorded');
   -- a branch comes back before the approval: refused at approve too
   update public.branches set is_active = true where company_id = c and code = 'B2';
-  e := tests.sub_err((w ->> 'admin')::uuid, format('select public.admin_subscription_request_approve(%L, null)', r ->> 'id'));
+  e := tests.sub_err_admin((w ->> 'admin')::uuid, format('select public.admin_subscription_request_approve(%L, null)', r ->> 'id'));
   return next is(tests.sub_errs(e), 'extra_branches/below_usage', '... and at approval');
   update public.branches set is_active = false where company_id = c and code = 'B2';
   a := tests.sub_approve(w, (r ->> 'id')::uuid);
@@ -582,7 +597,7 @@ begin
   -- five days pass before the admin looks: R = 15, current 6.00, new 8.50, due 2.50
   update public.subscription_requests set period_start = period_start - interval '5 days', period_end = period_end - interval '5 days' where id = b;
   update public.companies set subscription_ends_at = subscription_ends_at - interval '5 days' where id = c;
-  perform tests.set_claims((w ->> 'admin')::uuid);
+  perform tests.set_admin_claims((w ->> 'admin')::uuid);
   q := public.admin_subscription_requests(jsonb_build_object('request_id', r ->> 'id'));
   perform tests.as_postgres();
   return next is((q -> 'items' -> 0 -> 'quote' ->> 'amount_due')::numeric || '|' || (q -> 'items' -> 0 -> 'quote_now' ->> 'amount_due')::numeric,
@@ -600,11 +615,11 @@ begin
   update public.subscription_requests set period_end = now() - interval '1 hour'
    where company_id = c and status = 'approved' and period_end = (select subscription_ends_at from public.companies where id = c);
   update public.companies set subscription_ends_at = now() - interval '1 hour' where id = c;
-  e := tests.sub_err((w ->> 'admin')::uuid, format('select public.admin_subscription_request_approve(%L, null)', r ->> 'id'));
+  e := tests.sub_err_admin((w ->> 'admin')::uuid, format('select public.admin_subscription_request_approve(%L, null)', r ->> 'id'));
   return next is(tests.sub_errs(e), 'status/stale', 'the base period ended: status/stale');
   return next is((select status from public.subscription_requests where id = (r ->> 'id')::uuid), 'pending', '... nothing changed');
   return next is((select count(*)::int from public.company_credit_movements where company_id = c), 0, '... and no credit written');
-  perform tests.set_claims((w ->> 'admin')::uuid);
+  perform tests.set_admin_claims((w ->> 'admin')::uuid);
   perform public.admin_subscription_request_reject((r ->> 'id')::uuid, 'انتهت الفترة');
   perform tests.as_postgres();
 
@@ -638,7 +653,7 @@ begin
   perform tests.as_postgres();
   return next is(tests.sub_err((b ->> 'owner')::uuid, format('select public.subscription_overview(%L)', ca)) ->> 'code', 'NOT_A_MEMBER',
                  'owner B cannot read A''s balance through the page');
-  perform tests.set_claims((b ->> 'admin')::uuid);
+  perform tests.set_admin_claims((b ->> 'admin')::uuid);
   o := public.admin_billing_overview();
   perform tests.as_postgres();
   return next is((select (x ->> 'balance')::numeric from jsonb_array_elements(o -> 'credits') x where x ->> 'company_id' = ca::text), 2.50,
@@ -760,17 +775,17 @@ begin
   insert into public.company_credit_movements (company_id, request_id, currency, amount, reason) values (c, b, 'USD', 20, 'downgrade');
   r := tests.sub_submit(w, tests.sub_nopay(tests.sub_payload(w)));                          -- renewal 12, all from the credit
   return next is((r ->> 'amount_due')::numeric, 0.00, 'a renewal covered by the credit: nothing to pay');
-  perform tests.set_claims((w ->> 'admin')::uuid);
+  perform tests.set_admin_claims((w ->> 'admin')::uuid);
   q := public.admin_subscription_requests(jsonb_build_object('request_id', r ->> 'id'));
   return next is(q -> 'items' -> 0 ->> 'stale_now', 'false', 'the queue: approvable');
   perform tests.as_postgres();
   -- the frozen price is raised behind its back (30 > 20 of credit): something would be due with no transfer
   update public.subscription_requests set period_price = 30 where id = (r ->> 'id')::uuid;
-  perform tests.set_claims((w ->> 'admin')::uuid);
+  perform tests.set_admin_claims((w ->> 'admin')::uuid);
   q := public.admin_subscription_requests(jsonb_build_object('request_id', r ->> 'id'));
   return next is(q -> 'items' -> 0 ->> 'stale_now', 'true', 'the queue flags it: approving would be refused');
   perform tests.as_postgres();
-  e := tests.sub_err((w ->> 'admin')::uuid, format('select public.admin_subscription_request_approve(%L, null)', r ->> 'id'));
+  e := tests.sub_err_admin((w ->> 'admin')::uuid, format('select public.admin_subscription_request_approve(%L, null)', r ->> 'id'));
   return next is(tests.sub_errs(e), 'status/stale', 'no transfer but 10 due now: status/stale');
   return next is((select count(*)::int from public.company_credit_movements where request_id = (r ->> 'id')::uuid), 0, '... no credit spent');
 end $$;

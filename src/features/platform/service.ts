@@ -43,6 +43,7 @@ type Res = Promise<ActionResult<Json>>;
 export function makePlatformService(repo: PlatformRepo) {
   return {
     currentUserId: () => repo.currentUserId(),
+    sessionLevel: () => repo.sessionLevel(),
     hasRecoverySession: (cookie: string | undefined) => repo.hasRecoverySession(cookie),
 
     // Sign-in, sign-up, resend and recovery are browser calls (src/lib/auth/browser-auth.ts); the server verifies links.

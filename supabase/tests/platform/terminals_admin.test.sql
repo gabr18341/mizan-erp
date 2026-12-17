@@ -219,7 +219,7 @@ begin
   return next throws_ok(format($q$select public.admin_company_suspend(%L, 'r')$q$, v_c),
     'P0001', 'INSUFFICIENT_PERMISSION', 'suspend: ordinary user');
   return next is((select status from public.companies where id = v_c), 'trial', 'company untouched');
-  perform tests.set_claims(v_adm);
+  perform tests.set_admin_claims(v_adm);
   return next lives_ok($q$select public.admin_company_list('{}'::jsonb)$q$, 'platform admin may list');
 end $$;
 
@@ -234,7 +234,7 @@ begin
   update public.companies set name = 'Zq-Alpha_1' where id = v_c1;
   update public.companies set name = 'Zq-Beta%2', status = 'suspended' where id = v_c2;
   update public.companies set name = 'Zq-Gamma3' where id = v_c3;
-  perform tests.set_claims(v_adm);
+  perform tests.set_admin_claims(v_adm);
 
   r := public.admin_company_list('{"q":"zq-"}'::jsonb);
   return next is(jsonb_array_length(r -> 'items'), 3, 'name search is case-insensitive');
@@ -273,7 +273,7 @@ begin
   insert into public.plans (code, name, max_branches) values ('t9-pro', 'Pro', 7), ('t9-off', 'Off', 3);
   update public.plans set is_active = false where code = 't9-off';
   v_c := tests.create_company_fixture(v_o);
-  perform tests.set_claims(v_adm);
+  perform tests.set_admin_claims(v_adm);
 
   return next throws_ok(format($q$select public.admin_subscription_activate(%L, 'nope', 3, 'n')$q$, v_c),
     'P0001', 'NOT_FOUND', 'unknown plan => NOT_FOUND');
@@ -316,7 +316,7 @@ begin
 
   perform tests.as_postgres();
   update public.companies set status = 'read_only', subscription_ends_at = now() - interval '10 days' where id = v_c;
-  perform tests.set_claims(v_adm);
+  perform tests.set_admin_claims(v_adm);
   perform public.admin_subscription_extend(v_c, 1, null);
   select subscription_ends_at into v_end2 from public.companies where id = v_c;
   return next ok(v_end2 between now() + interval '1 month' - interval '1 minute' and now() + interval '1 month' + interval '1 minute',
@@ -336,7 +336,7 @@ begin
   insert into public.platform_admins (user_id) values (v_adm);
   insert into public.plans (code, name, max_branches) values ('t9-s', 'S', 2);
   v_c := tests.create_company_fixture(v_o); v_c2 := tests.create_company_fixture(v_o);
-  perform tests.set_claims(v_adm);
+  perform tests.set_admin_claims(v_adm);
 
   return next throws_ok(format($q$select public.admin_subscription_extend(%L, 1, null)$q$, v_c),
     'P0001', 'VALIDATION_FAILED', 'extend needs a plan (trial company never activated)');

@@ -542,7 +542,8 @@
     "periodClosedOn": "The accounting period of {date} is closed — change the date to an open period, or the owner reopens the period",
     "periodClosedDate": "The accounting period of {date} is closed — the owner reopens it",
     "dateClock": "Today's date is before the document's date — check the clock or time zone, then try again",
-    "staleVersion": "The app was updated after you opened this page — reload the page, then try again."
+    "staleVersion": "The app was updated after you opened this page — reload the page, then try again.",
+    "MFA_REQUIRED": "This needs two-step verification — complete the second step, then try again"
   },
   "fields": {
     "email": "Email",
@@ -1356,6 +1357,10 @@
     "subscriptionDesc": "Your plan, its limits and renewal",
     "subscription": {
       "title": "Subscription"
+    },
+    "twoStepDesc": "A code from an app on your phone, with your password, at sign-in",
+    "twoStep": {
+      "title": "Two-step verification"
     }
   },
   "admin": {
@@ -5091,6 +5096,9 @@
     "payroll": {
       "label": "Open payroll",
       "who": "An approved run is corrected by whoever has the payroll rights (the owner or the HR officer)."
+    },
+    "twoStep": {
+      "label": "Open two-step verification"
     }
   },
   "billing": {
@@ -6769,5 +6777,34 @@
         "not_allowed": "A salary column needs the payroll-view right."
       }
     }
+  },
+  "twoStep": {
+    "title": "Two-step verification",
+    "challengeLead": "Open the authenticator app on your phone and type the six-digit code.",
+    "enrollLead": "Link an authenticator app to your account (Google Authenticator, Microsoft Authenticator or another). After that, every sign-in asks for a code from the app with your password.",
+    "adminRequired": "Your account is on the Mizan platform team: two-step verification is required before the admin page opens.",
+    "start": "Start setup",
+    "starting": "Preparing the code…",
+    "scan": "Scan this square code with the authenticator app.",
+    "secretLabel": "Or type this key into the app by hand",
+    "qrAlt": "QR code to link the authenticator app to your Mizan account",
+    "code": "Six-digit code",
+    "verify": "Verify",
+    "verifying": "Verifying…",
+    "codeInvalid": "The code is wrong or has expired — type the code the app shows now",
+    "serverDisabled": "Two-step verification is not switched on on the server yet — tell the Mizan team",
+    "signOut": "Sign out",
+    "lostDevice": "Lost the phone or deleted the app? This step cannot be skipped here: contact the Mizan team, who will reset it after checking who you are.",
+    "statusLabel": "Status",
+    "on": "On",
+    "off": "Off",
+    "enable": "Turn on two-step verification",
+    "disable": "Turn off two-step verification",
+    "disableLead": "To turn it off, type a current code from the app.",
+    "enabled": "Two-step verification is on. Every sign-in will ask for the code.",
+    "disabled": "Two-step verification is off.",
+    "cancel": "Cancel",
+    "tillNote": "Point of sale: the code is asked only at an online sign-in. A registered device keeps selling offline and opens with the POS PIN as before.",
+    "loadFailed": "Could not read the verification status — check the connection and refresh the page"
   }
 }

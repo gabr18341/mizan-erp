@@ -36,6 +36,16 @@ email_sent = 30
 # is 30 per 5 minutes (Supabase CLI config reference, [auth.rate_limit] sign_in_sign_ups). Hosted projects keep their own setting.
 sign_in_sign_ups = 300
 
+# T005 Task 13b: two-step verification with an authenticator app (TOTP): mandatory for platform admins (the admin_* RPCs need aal2),
+# optional for members. Production: Supabase dashboard > Authentication > Multi-Factor > "Authenticator app (TOTP)" enabled
+# (docs/ops/security.md). Phone and WebAuthn factors stay off (not offered by the app).
+[auth.mfa]
+max_enrolled_factors = 10
+
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
 [auth.email]
 enable_signup = true
 # The e2e specs sign up through the UI and expect to land on /onboarding without opening a confirmation link.

@@ -93,7 +93,7 @@ begin
     ['admin_subscription_extend', format($q$select public.admin_subscription_extend(%L, 2, 'wc ext')$q$, v_c)],
     ['admin_company_suspend', format($q$select public.admin_company_suspend(%L, 'wc reason')$q$, v_c)]
   ];
-  perform tests.set_claims(v_adm);
+  perform tests.set_admin_claims(v_adm);
   foreach v_case slice 1 in array v_cases loop
     select coalesce(max(id), 0) into v_before from audit.log;
     execute v_case[2];
@@ -168,12 +168,12 @@ begin
   return next lives_ok(format($q$select public.member_accept_invite(%L)$q$, v_tok),
     'EXEMPT member_accept_invite: the caller is not yet a member, it does not call authorize and ignores company status');
 
-  perform tests.set_claims(v_adm);
+  perform tests.set_admin_claims(v_adm);
   return next lives_ok(format($q$select public.admin_company_suspend(%L, 'wc')$q$, v_c),
     'EXEMPT admin_company_suspend: platform-admin write, not a company-member write');
   perform tests.as_postgres();
   insert into public.plans (code, name, max_branches) values ('wc5-pro', 'Pro', 3);
-  perform tests.set_claims(v_adm);
+  perform tests.set_admin_claims(v_adm);
   return next lives_ok(format($q$select public.admin_subscription_activate(%L, 'wc5-pro', 1, null)$q$, v_c),
     'EXEMPT admin_subscription_activate: platform-admin write, works on a non-active company');
   -- extend needs a plan on the company, so it runs after activate

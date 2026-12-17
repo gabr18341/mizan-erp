@@ -212,7 +212,7 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-label__row { display: flex; justify-content: space-between; align-items: baseline; gap: 2mm; font-size: 9pt; }
 .mz-label__price { font-weight: 700; font-size: 11pt; }
 .mz-label__bars { width: 100%; height: 38%; min-height: 8mm; }
-.mz-label__code { font-size: 8pt; text-align: center; font-family: var(--font-mono, monospace); letter-spacing: .05em; }
+.mz-label__code { font-size: 8pt; text-align: center; font-family: var(--font-mono); letter-spacing: .05em; }
 .mz-label--small .mz-label__name { font-size: 8pt; }
 .mz-label--small .mz-label__price { font-size: 9pt; }
 .mz-label--small .mz-label__row { font-size: 7pt; }
@@ -1247,3 +1247,7 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
   .mz-pos__side > .mz-pos-foot { position: sticky; inset-block-end: 0; z-index: 2; margin-block-start: auto; padding-block: var(--space-3);
     background: var(--paper); border-block-start: 1px solid var(--rule); }
 }
+
+/* two-step verification (T005 Task 13b): the QR of a new authenticator on white, its key breakable on a phone */
+.mz-auth-totp__qr { background: var(--paper); padding: var(--space-2); width: 200px; height: 200px; }
+.mz-auth-totp__secret { word-break: break-all; font-family: var(--font-mono); }

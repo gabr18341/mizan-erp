@@ -19,6 +19,10 @@ describe("toActionError", () => {
     });
   });
 
+  it("keeps MFA_REQUIRED (an admin_* RPC without a two-step session, T005 Task 13b), not UNKNOWN", () => {
+    expect(toActionError({ code: "P0001", message: "MFA_REQUIRED" })).toEqual({ code: "MFA_REQUIRED" });
+  });
+
   it("reads message as the error code", () => {
     expect(toActionError({ message: "NOT_A_MEMBER" })).toEqual({ code: "NOT_A_MEMBER" });
   });

@@ -197,6 +197,11 @@ export function AppShell({
             onNavigate={closeMenu}
           />
           <div className="mz-sidebar__foot">
+            {/* the member's own two-step verification (T005 Task 13b), reachable by every member, the cashier too */}
+            <Link className="mz-btn" href={`/${company.id}/settings/two-step`} onClick={closeMenu} data-testid="two-step-link">
+              <Icon name="shield" />
+              {t("settings.twoStep.title")}
+            </Link>
             <LocaleToggle />
             <button
               type="button"
