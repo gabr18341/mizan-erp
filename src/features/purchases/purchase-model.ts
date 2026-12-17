@@ -1,0 +1,227 @@
+// The purchase screens' arithmetic (T005 Task 11), pure and browser-safe: BigInt units, no decimal.js, no float. The server computes and
+// stores every figure; these functions only PREVIEW what it will compute (the same rounding: half-up, ties away from zero), turn the
+// percent a person types into the fraction the RPC stores, and plan a supplier payment the way the RPC would.
+import { parseUnits, roundDiv, unitsToFixed } from "@/lib/money/decimal-text";
+
+const ZERO = BigInt(0);
+const ONE = BigInt(1);
+const TEN = BigInt(10);
+const HUNDRED = BigInt(100);
+const pow10 = (n: number) => TEN ** BigInt(n);
+
+/** Text of a non-negative decimal with at most `scale` decimals (Arabic digits are normalized by the caller); null otherwise. */
+function strictUnits(text: string, scale: number): bigint | null {
+  const t = text.trim();
+  if (!new RegExp(`^\\d+(\\.\\d{1,${scale}})?$`).test(t)) return null;
+  return parseUnits(t, scale);
+}
+
+/** A fixed text without trailing zeros ("12.500000" -> "12.5", "3.000" -> "3"). */
+export function trimZeros(fixed: string): string {
+  return fixed.includes(".") ? fixed.replace(/0+$/, "").replace(/\.$/, "") : fixed;
+}
+
+// ------------------------------------------------------------------ the line discount: percent on screen, fraction in the database
+
+/**
+ * The percent a person types ("12.5") as the fraction purchase_invoice_save_draft takes ("0.125"): 0 <= percent < 100, at most 4 decimals
+ * (the column is numeric(9, 6): a fraction with 6 decimals). "" = no discount ("0"). null = not a valid percent.
+ */
+export function percentToFraction(text: string): string | null {
+  const t = text.trim();
+  if (t === "") return "0";
+  const p = strictUnits(t, 4); // units of 10^-4 percent = units of 10^-6 fraction
+  if (p === null || p >= HUNDRED * pow10(4)) return null;
+  return trimZeros(unitsToFixed(p, 6));
+}
+
+/** The stored fraction ("0.125000") as the percent shown ("12.5"); "" for none. Exact: a 6-decimal fraction is a 4-decimal percent. */
+export function fractionToPercent(fraction: string | number | null | undefined): string {
+  if (fraction === null || fraction === undefined) return "";
+  const f = parseUnits(String(fraction), 6);
+  if (f === null || f === ZERO) return "";
+  return trimZeros(unitsToFixed(f, 4));
+}
+
+// ------------------------------------------------------------------ line amounts (the server's formula, decision D of 20270120000004)
+
+export type LineTax = { rate: string; inclusive: boolean } | null;
+export type LineAmounts = { gross: bigint; discount: bigint; net: bigint; tax: bigint; total: bigint };
+
+/**
+ * One purchase line in cents of the document currency: gross = round(qty x unit_cost, 2), discount = round(gross x fraction, 2),
+ * then the tax of private.compute_tax on gross - discount (an inclusive tax is taken out of it). null when a figure is not a number.
+ */
+export function lineAmounts(qty: string, unitCost: string, fraction: string, tax: LineTax): LineAmounts | null {
+  const q = parseUnits(qty, 6);
+  const c = parseUnits(unitCost, 4);
+  const f = parseUnits(fraction || "0", 6);
+  if (q === null || c === null || f === null || q < ZERO || c < ZERO) return null;
+  const gross = roundDiv(q * c, pow10(8));
+  const discount = roundDiv(gross * f, pow10(6));
+  const after = gross - discount;
+  if (!tax) return { gross, discount, net: after, tax: ZERO, total: after };
+  const rate = parseUnits(tax.rate, 4);
+  if (rate === null) return null;
+  if (tax.inclusive) {
+    const net = roundDiv(after * HUNDRED * pow10(4), HUNDRED * pow10(4) + rate);
+    return { gross, discount, net, tax: after - net, total: after };
+  }
+  const t = roundDiv(after * rate, HUNDRED * pow10(4));
+  return { gross, discount, net: after, tax: t, total: after + t };
+}
+
+/** The sum of lines' amounts (lines that are not numbers yet count as nothing). */
+export function sumLines(lines: (LineAmounts | null)[]): LineAmounts {
+  const out = { gross: ZERO, discount: ZERO, net: ZERO, tax: ZERO, total: ZERO };
+  for (const l of lines) {
+    if (!l) continue;
+    out.gross += l.gross; out.discount += l.discount; out.net += l.net; out.tax += l.tax; out.total += l.total;
+  }
+  return out;
+}
+
+export const centsText = (u: bigint) => unitsToFixed(u, 2);
+
+// ------------------------------------------------------------------ conversion to pounds
+
+/** round(amount x rate, 2): a document amount in its currency at a rate (the server's round_money). null when either is not a number. */
+export function toBase(amountCents: bigint, rate: string): bigint | null {
+  const r = parseUnits(rate, 6);
+  if (r === null) return null;
+  return roundDiv(amountCents * r, pow10(6));
+}
+
+// ------------------------------------------------------------------ the extra costs (q2): allocated by line value, largest remainder
+
+/**
+ * The extra costs `total` (cents, SDG) shared over the lines by their value in SDG (cents), the server's rule (decision F, fix round 1):
+ * each share E x value / sum rounded DOWN to the cent, then the cents left one each to the largest fractional parts (ties: the earlier
+ * line). The shares add up to `total` exactly and none is negative. With no value at all nothing is allocated (all zeros).
+ */
+export function allocateByValue(values: bigint[], total: bigint): bigint[] {
+  const sum = values.reduce((a, v) => a + (v > ZERO ? v : ZERO), ZERO);
+  if (sum === ZERO || total <= ZERO) return values.map(() => ZERO);
+  const parts = values.map((v, i) => {
+    const num = total * (v > ZERO ? v : ZERO);
+    return { i, floor: num / sum, rem: num % sum };
+  });
+  let left = total - parts.reduce((a, p) => a + p.floor, ZERO);
+  const order = [...parts].sort((a, b) => (a.rem === b.rem ? a.i - b.i : a.rem > b.rem ? -1 : 1));
+  const out = parts.map((p) => p.floor);
+  for (const p of order) {
+    if (left <= ZERO) break;
+    out[p.i] += ONE;
+    left -= ONE;
+  }
+  return out;
+}
+
+/**
+ * The cost per base unit the invoice will post a line at (decision F), as a preview: net in the line's currency x rate (SDG), plus its
+ * share of the extra costs, over the base quantity; 6 decimals (the engine's unit cost). null without a positive base quantity.
+ */
+export function unitCostBase(netCents: bigint, rate: string, extraCents: bigint, baseQty: string): string | null {
+  const base = parseUnits(baseQty, 6);
+  const sdg = toBase(netCents, rate);
+  if (base === null || base <= ZERO || sdg === null) return null;
+  // (cents x 10^4) / (base x 10^-6) = units of 10^-6 per base unit
+  return unitsToFixed(roundDiv((sdg + extraCents) * pow10(10), base), 6);
+}
+
+// ------------------------------------------------------------------ a purchase return line: the netted amount (decision D2 of 20270120000005)
+
+/**
+ * What a return line is worth. A line taken after a price credit note keeps the ORIGINAL unit cost while its gross is netted, so
+ * qty x unit_cost overstates it: the screen shows the line's stored line_total. `netted` says the two differ (the note explains why).
+ */
+export function returnLineShown(l: { qty: number | string; unit_cost: number | string; line_total: number | string; tax_amount?: number | string }): { amount: string; netted: boolean } {
+  const amount = parseUnits(String(l.line_total), 2) ?? ZERO;
+  const tax = parseUnits(String(l.tax_amount ?? 0), 2) ?? ZERO;
+  const naive = roundDiv((parseUnits(String(l.qty), 6) ?? ZERO) * (parseUnits(String(l.unit_cost), 4) ?? ZERO), pow10(8));
+  // an exclusive tax is on top of the gross; an inclusive one is inside it: either way gross <= naive when nothing was netted
+  const netted = amount - tax < naive && amount < naive;
+  return { amount: centsText(amount), netted };
+}
+
+// ------------------------------------------------------------------ a supplier payment's plan (decision D of 20270120000006)
+
+/** One debt of report_ap_aging {supplier_id} items: an invoice or a credit line (an opening balance). */
+export type ApItem = {
+  kind: "invoice" | "credit"; invoice_id: string | null; credit_id: string | null; number: string | null; supplier_invoice_no?: string | null;
+  source_type?: string | null; reference?: string | null; currency: "SDG" | "USD"; doc_date: string; due_date: string | null; owed: number | string; open: number | string;
+};
+export type Allocation = { documentType: "purchase_invoice" | "supplier_credit"; documentId: string; amount: string };
+
+export const apItemKey = (d: ApItem) => (d.kind === "invoice" ? `i:${d.invoice_id}` : `c:${d.credit_id}`);
+
+/** What a payment may still allocate to a debt: what it still owes now (`owed`, after debits on account), never above its `open`. */
+export function apItemCap(d: ApItem): bigint {
+  const owed = parseUnits(String(d.owed), 2) ?? ZERO;
+  const open = parseUnits(String(d.open), 2) ?? ZERO;
+  return owed < open ? owed : open;
+}
+
+/** The oldest debt first: due date (none last), then date, then the key (the server's order). */
+export function oldestFirst(items: ApItem[]): ApItem[] {
+  return [...items].sort((a, b) => (a.due_date ?? "\uffff").localeCompare(b.due_date ?? "\uffff") || a.doc_date.localeCompare(b.doc_date) || apItemKey(a).localeCompare(apItemKey(b)));
+}
+
+/**
+ * The payment spread over the debts, oldest first, up to each one's cap: amount + discount (a discount is allocated with the money,
+ * decision C). Used when a discount is given (the automatic plan of the server leaves a credit line on account, so a discount against an
+ * opening balance would be refused discount_earned/exceeds_allocated: the plan names it explicitly, carry 6) and as the starting point
+ * of a hand-made split. null when the amount or the discount is not an amount to the cent.
+ */
+export function autoAllocations(items: ApItem[], amount: string, discount = ""): { allocations: Allocation[]; rest: string } | null {
+  const a = amount.trim() === "" ? ZERO : strictUnits(amount, 2);
+  const d = discount.trim() === "" ? ZERO : strictUnits(discount, 2);
+  if (a === null || d === null) return null;
+  let left = a + d;
+  const out: Allocation[] = [];
+  for (const it of oldestFirst(items)) {
+    if (left <= ZERO) break;
+    const cap = apItemCap(it);
+    if (cap <= ZERO) continue;
+    const take = cap < left ? cap : left;
+    out.push({ documentType: it.kind === "invoice" ? "purchase_invoice" : "supplier_credit", documentId: (it.kind === "invoice" ? it.invoice_id : it.credit_id) ?? "", amount: centsText(take) });
+    left -= take;
+  }
+  return { allocations: out, rest: centsText(left) };
+}
+
+export type PlanCheck = {
+  /** the sum of the named amounts */
+  assigned: string;
+  /** what goes on the supplier's account (amount + discount - assigned); null when that is negative (more named than paid) */
+  rest: string | null;
+  /** per debt key: the amount is not an amount, or above what it may take */
+  problems: Record<string, "invalid" | "exceeds">;
+  /** the discount is not covered by the named amounts (exceeds_allocated) */
+  discountUncovered: boolean;
+};
+
+/** The person's own split checked as the server will: each amount to the cent and within the debt's cap; the discount fully allocated. */
+export function checkPlan(items: ApItem[], picked: { key: string; amount: string }[], amount: string, discount = ""): PlanCheck {
+  const byKey = new Map(items.map((i) => [apItemKey(i), i]));
+  const problems: PlanCheck["problems"] = {};
+  let assigned = ZERO;
+  for (const p of picked) {
+    const it = byKey.get(p.key);
+    const v = strictUnits(p.amount, 2);
+    if (!it || v === null || v <= ZERO) { problems[p.key] = "invalid"; continue; }
+    if (v > apItemCap(it)) problems[p.key] = "exceeds";
+    assigned += v;
+  }
+  const a = strictUnits(amount, 2) ?? ZERO;
+  const d = discount.trim() === "" ? ZERO : strictUnits(discount, 2) ?? ZERO;
+  const rest = a + d - assigned;
+  return { assigned: centsText(assigned), rest: rest < ZERO ? null : centsText(rest), problems, discountUncovered: d > ZERO && assigned < d };
+}
+
+// ------------------------------------------------------------------ the supplier's balance as text for WhatsApp (no public link)
+
+/** The plain message of a supplier statement (owner rule: the statement goes as text, never as a public link). */
+export function statementText(t: { title: string; balance: string; lines: string[] }): string {
+  return [t.title, ...t.lines, t.balance].filter((s) => s.trim() !== "").join("\n");
+}

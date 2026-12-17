@@ -1,0 +1,147 @@
+import { z } from "zod";
+import { parseAmountInput } from "@/lib/money";
+
+// Light UX-level validation of the purchase forms (T005 Task 11); the RPCs are the authority (TRD 08 §2). Amounts and quantities are typed
+// text (Arabic digits and separators accepted) and travel as ASCII decimal strings; the service turns them into JSON numbers.
+
+/** A decimal typed by a person, > 0 (or >= 0), at most `scale` decimals. */
+function decimalText(scale: number, allowZero = false) {
+  return z.string().trim().min(1).transform((s, ctx) => {
+    const v = parseAmountInput(s);
+    const decimals = v?.split(".")[1]?.length ?? 0;
+    const n = v === null ? NaN : Number(v);
+    if (v === null || v.startsWith("-") || decimals > scale || !(allowZero ? n >= 0 : n > 0) || n >= 1_000_000_000_000) {
+      ctx.addIssue({ code: "custom", message: "invalid" });
+      return z.NEVER;
+    }
+    return v;
+  });
+}
+/** A signed amount (an opening line may be negative: the server says credit_not_supported). */
+const signedText = z.string().trim().min(1).transform((s, ctx) => {
+  const v = parseAmountInput(s);
+  if (v === null || (v.split(".")[1]?.length ?? 0) > 2) {
+    ctx.addIssue({ code: "custom", message: "invalid" });
+    return z.NEVER;
+  }
+  return v;
+});
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const text = (max: number) => z.string().trim().max(max).optional().transform((s) => (s ? s : undefined));
+const nullableText = (max: number) => z.string().trim().max(max).nullable().optional().transform((s) => (s === undefined ? undefined : s ? s : null));
+
+export const supplierSchema = z.object({
+  companyId: z.uuid(),
+  id: z.uuid().optional(),
+  name: z.string().trim().min(1).max(200).optional(),
+  code: z.string().trim().max(30).regex(/^\S*$/).transform((s) => (s === "" ? null : s)).nullable().optional(),
+  phone: z.string().trim().max(30).nullable().optional().transform((s) => (s === undefined ? undefined : s ? s : null)),
+  address: nullableText(500),
+  notes: nullableText(1000),
+  currency: z.enum(["SDG", "USD"]).optional(),
+  paymentTermsDays: z.number().int().min(0).max(3650).nullable().optional(),
+  isActive: z.boolean().optional(),
+});
+export type SupplierInput = z.infer<typeof supplierSchema>;
+
+export const supplierIdSchema = z.object({ companyId: z.uuid(), supplierId: z.uuid() });
+
+export const supplierOpeningSchema = z.object({
+  companyId: z.uuid(),
+  requestId: z.uuid(),
+  supplierId: z.uuid(),
+  branchId: z.uuid().optional(),
+  lines: z.array(z.object({ amount: signedText, dueDate: date.optional(), reference: z.string().trim().min(1).max(60).optional() })).min(1).max(200),
+});
+export const supplierOpeningUndoSchema = z.object({ companyId: z.uuid(), openingId: z.uuid(), reason: z.string().trim().min(1).max(400) });
+
+/** A file's rows as import_*_validate takes them: text values only (a spreadsheet cell). */
+const importRows = z.array(z.record(z.string(), z.string())).min(1).max(1000);
+export const partyImportValidateSchema = z.object({ companyId: z.uuid(), kind: z.enum(["suppliers", "customers"]), rows: importRows });
+export const partyImportApplySchema = partyImportValidateSchema.extend({ requestId: z.uuid(), fileName: z.string().trim().max(200).optional() });
+
+// ---------------------------------------------------------------- purchase orders
+export const orderSchema = z.object({
+  companyId: z.uuid(),
+  id: z.uuid().optional(),
+  requestId: z.uuid(),
+  warehouseId: z.uuid().optional(),
+  supplierId: z.uuid().optional(),
+  orderDate: date.optional(),
+  expectedDate: date.nullable().optional(),
+  notes: z.string().trim().max(1000).nullable().optional(),
+  status: z.enum(["draft", "sent"]).optional(),
+  lines: z.array(z.object({ itemId: z.uuid(), unitId: z.uuid(), qty: decimalText(6), unitCost: decimalText(4, true).optional(), note: text(400) })).min(1).max(200).optional(),
+});
+export type OrderInput = z.infer<typeof orderSchema>;
+export const orderCloseSchema = z.object({ companyId: z.uuid(), orderId: z.uuid(), reason: z.string().trim().max(400) });
+export const shortagesSchema = z.object({ companyId: z.uuid(), warehouseId: z.uuid() });
+
+// ---------------------------------------------------------------- purchase invoices
+export const invoiceSchema = z.object({
+  id: z.uuid().optional(),
+  requestId: z.uuid(),
+  warehouseId: z.uuid(),
+  supplierId: z.uuid(),
+  supplierInvoiceNo: text(60),
+  invoiceDate: date.optional(),
+  /** an override of the rate of the invoice date (purchases.rate.override); absent = the rate of the date */
+  exchangeRate: z.string().regex(/^\d{1,12}(\.\d{1,6})?$/).optional(),
+  orderId: z.uuid().optional(),
+  notes: text(1000),
+  lines: z.array(z.object({
+    itemId: z.uuid(), unitId: z.uuid(), qty: decimalText(6), unitCost: decimalText(4, true),
+    /** the discount as the person typed it: a PERCENT (0 <= p < 100); the service sends the fraction (carry 4) */
+    discountPercent: z.string().trim().max(10).optional(),
+    taxId: z.uuid().optional(), batchNo: text(60), expiryDate: date.optional(), orderLineId: z.uuid().optional(), note: text(400),
+  })).min(1).max(200),
+  extraCosts: z.array(z.object({ description: text(200), amount: decimalText(2), paidBy: z.enum(["cash", "supplier"]), cashAccountId: z.uuid().optional() })).max(20).default([]),
+  payments: z.array(z.object({ method: z.enum(["cash", "bank"]), amount: decimalText(2), cashAccountId: z.uuid().optional(), reference: text(120) })).max(5).default([]),
+});
+export type PurchaseInvoiceInput = z.infer<typeof invoiceSchema>;
+export const invoiceSaveSchema = z.object({ companyId: z.uuid(), invoice: invoiceSchema });
+/** «احفظ ورحّل»: the draft saved and posted in one step; `postRequestId` is the post's own idempotency key (one per attempt). */
+export const invoiceConfirmSchema = invoiceSaveSchema.extend({ postRequestId: z.uuid() });
+export const invoicePostSchema = z.object({ companyId: z.uuid(), invoiceId: z.uuid(), requestId: z.uuid() });
+export const invoiceCancelSchema = z.object({ companyId: z.uuid(), invoiceId: z.uuid(), reason: z.string().trim().max(400) });
+export const priceSetSchema = z.object({ companyId: z.uuid(), itemId: z.uuid(), unitId: z.uuid(), price: decimalText(4, true) });
+
+// ---------------------------------------------------------------- returns and credit notes
+export const returnSchema = z.object({
+  companyId: z.uuid(),
+  requestId: z.uuid(),
+  kind: z.enum(["goods", "price_credit"]),
+  invoiceId: z.uuid().optional(),
+  supplierId: z.uuid().optional(),
+  warehouseId: z.uuid().optional(),
+  branchId: z.uuid().optional(),
+  returnDate: date.optional(),
+  supplierRef: text(60),
+  notes: text(1000),
+  lines: z.array(z.object({ originalLineId: z.uuid(), qty: decimalText(6) })).max(200).optional(),
+  amount: decimalText(2).optional(),
+  taxId: z.uuid().optional(),
+});
+export type ReturnInput = z.infer<typeof returnSchema>;
+
+// ---------------------------------------------------------------- supplier payments
+export const paymentSchema = z.object({
+  companyId: z.uuid(),
+  requestId: z.uuid(),
+  supplierId: z.uuid(),
+  cashAccountId: z.uuid(),
+  amount: decimalText(2),
+  paymentDate: date.optional(),
+  reference: text(120),
+  notes: text(400),
+  attachmentPath: z.string().max(300).optional(),
+  discountEarned: decimalText(2).optional(),
+  /** absent = the server's automatic plan; [] = all on account (an advance); else the named debts */
+  allocations: z.array(z.object({ documentType: z.enum(["purchase_invoice", "supplier_credit"]), documentId: z.uuid(), amount: decimalText(2) })).max(200).optional(),
+});
+export type PaymentInput = z.infer<typeof paymentSchema>;
+export const supplierDebtsSchema = z.object({ companyId: z.uuid(), supplierId: z.uuid() });
+export const paymentAttachmentSchema = z.object({ companyId: z.uuid(), voucherId: z.uuid() });
+
+export const itemFlagsSchema = z.object({ companyId: z.uuid(), itemIds: z.array(z.uuid()).min(1).max(200) });
+export const orderReadSchema = z.object({ companyId: z.uuid(), orderId: z.uuid() });

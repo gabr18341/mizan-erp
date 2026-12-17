@@ -1,0 +1,397 @@
+import "server-only";
+import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
+import { createServerClient } from "@/lib/supabase/server";
+import { fail, ok, toActionError } from "@/lib/actions/result";
+import type { ActionResult, Warning } from "@/lib/actions/result";
+import type { Database, Json } from "@/types/database";
+import type {
+  Currency, ExtraCost, InvoicePayment, ItemRef, OrderDetail, OrderLine, OrderRow, OrderStatus, PurchaseInvoiceDetail, PurchaseInvoiceRow, ReturnDetail,
+  ReturnRow, SupplierOpening, SupplierPaymentDetail, SupplierPaymentRow, SupplierRow, UnitRef,
+} from "@/types/purchases";
+
+type Db = SupabaseClient<Database>;
+type Rpc = { data: Json | null; error: PostgrestError | null; status?: number };
+
+/** One purchases RPC with the user's session client (RLS and the RPC's own authorization apply). Payload warnings become ActionResult warnings. */
+async function call(run: (db: Db) => PromiseLike<Rpc>): Promise<ActionResult<Json>> {
+  const db = await createServerClient();
+  const { data, error, status } = await run(db);
+  if (error) {
+    const mapped = toActionError({ ...error, status });
+    // never log arguments or details: they hold costs, suppliers and phone numbers
+    if (mapped.code === "UNKNOWN") console.error("rpc failed", { code: error.code, status });
+    return fail(mapped.code, mapped.detail);
+  }
+  const raw = (data as { warnings?: unknown } | null)?.warnings;
+  const warnings: Warning[] = Array.isArray(raw)
+    ? raw.filter((w): w is { code: string } => !!w && typeof (w as { code?: unknown }).code === "string").map((w) => ({ code: w.code, detail: w }))
+    : [];
+  return ok(data ?? null, warnings);
+}
+
+function readFailed(what: string, error: { code?: string }): never {
+  console.error("read failed", { what, code: error.code });
+  throw new Error(`read failed: ${what}`);
+}
+
+const uniq = <T,>(xs: (T | null | undefined)[]) => [...new Set(xs.filter((x): x is T => x !== null && x !== undefined))];
+const n = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
+
+/** Names of the items, units, suppliers, warehouses and boxes a list names (one read per kind, no embedding: several FKs reach items). */
+async function itemsOf(db: Db, companyId: string, ids: string[]): Promise<Map<string, ItemRef>> {
+  if (ids.length === 0) return new Map();
+  const { data, error } = await db.from("items").select("id,code,name_ar,track_batches").eq("company_id", companyId).in("id", ids);
+  if (error) readFailed("items", error);
+  return new Map((data ?? []).map((i) => [i.id, { id: i.id, code: i.code, name: i.name_ar, trackBatches: i.track_batches }]));
+}
+async function unitsOf(db: Db, companyId: string, ids: string[]): Promise<Map<string, UnitRef>> {
+  if (ids.length === 0) return new Map();
+  const { data, error } = await db.from("units").select("id,name_ar").eq("company_id", companyId).in("id", ids);
+  if (error) readFailed("units", error);
+  return new Map((data ?? []).map((u) => [u.id, { id: u.id, name: u.name_ar }]));
+}
+async function suppliersOf(db: Db, companyId: string, ids: string[]): Promise<Map<string, { name: string; phone: string | null; isActive: boolean }>> {
+  if (ids.length === 0) return new Map();
+  const { data, error } = await db.from("suppliers").select("id,name,phone,is_active").eq("company_id", companyId).in("id", ids);
+  if (error) readFailed("suppliers", error);
+  return new Map((data ?? []).map((s) => [s.id, { name: s.name, phone: s.phone, isActive: s.is_active }]));
+}
+async function warehousesOf(db: Db, companyId: string, ids: string[]): Promise<Map<string, { name: string; isActive: boolean }>> {
+  if (ids.length === 0) return new Map();
+  const { data, error } = await db.from("warehouses").select("id,name_ar,is_active").eq("company_id", companyId).in("id", ids);
+  if (error) readFailed("warehouses", error);
+  return new Map((data ?? []).map((w) => [w.id, { name: w.name_ar, isActive: w.is_active }]));
+}
+
+const supplierRow = (s: Database["public"]["Tables"]["suppliers"]["Row"]): SupplierRow => ({
+  id: s.id, code: s.code, name: s.name, phone: s.phone, address: s.address, currency: s.currency as Currency,
+  paymentTermsDays: s.payment_terms_days, notes: s.notes, isActive: s.is_active,
+});
+
+export const purchasesRepo = {
+  async currentUserId(): Promise<string | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.auth.getClaims();
+    return error || !data?.claims.sub ? null : data.claims.sub;
+  },
+
+  // ------------------------------------------------------------ suppliers (20270120000002)
+  upsertSupplier: (companyId: string, payload: Json) => call((db) => db.rpc("supplier_upsert", { p_company_id: companyId, p_supplier: payload })),
+  deactivateSupplier: (companyId: string, supplierId: string) => call((db) => db.rpc("supplier_deactivate", { p_company_id: companyId, p_supplier_id: supplierId })),
+  statement: (companyId: string, supplierId: string, from: string | null, to: string | null) =>
+    call((db) => db.rpc("supplier_statement", { p_company_id: companyId, p_supplier_id: supplierId, p_from: from ?? undefined, p_to: to ?? undefined })),
+  openingSet: (companyId: string, payload: Json) => call((db) => db.rpc("supplier_opening_set", { p_company_id: companyId, p_opening: payload })),
+  openingUndo: (companyId: string, openingId: string, reason: string) =>
+    call((db) => db.rpc("supplier_opening_undo", { p_company_id: companyId, p_opening_id: openingId, p_reason: reason })),
+  importSuppliersValidate: (companyId: string, rows: Json) => call((db) => db.rpc("import_suppliers_validate", { p_company_id: companyId, p_rows: rows })),
+  importSuppliersApply: (companyId: string, rows: Json) => call((db) => db.rpc("import_suppliers_apply", { p_company_id: companyId, p_rows: rows })),
+  importCustomersValidate: (companyId: string, rows: Json) => call((db) => db.rpc("import_customers_validate", { p_company_id: companyId, p_rows: rows })),
+  importCustomersApply: (companyId: string, rows: Json) => call((db) => db.rpc("import_customers_apply", { p_company_id: companyId, p_rows: rows })),
+
+  async suppliers(companyId: string, opts: { status?: "active" | "inactive" | "all"; q?: string; limit?: number } = {}): Promise<SupplierRow[]> {
+    const db = await createServerClient();
+    let q = db.from("suppliers").select("*").eq("company_id", companyId);
+    if (opts.status === "active" || opts.status === undefined) q = q.eq("is_active", true);
+    else if (opts.status === "inactive") q = q.eq("is_active", false);
+    const term = opts.q?.trim().replace(/[%_,()]/g, " ").trim();
+    if (term) q = q.or(`name.ilike.%${term}%,code.ilike.%${term}%,phone.ilike.%${term}%`);
+    const { data, error } = await q.order("code").limit(opts.limit ?? 500);
+    if (error) readFailed("suppliers", error);
+    return (data ?? []).map(supplierRow);
+  },
+
+  async supplier(companyId: string, id: string): Promise<SupplierRow | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("suppliers").select("*").eq("company_id", companyId).eq("id", id).maybeSingle();
+    if (error) readFailed("supplier", error);
+    return data ? supplierRow(data) : null;
+  },
+
+  /** The supplier's opening (the last one entered; an undone one stays readable so it can be entered again). null = none or not readable. */
+  async supplierOpening(companyId: string, supplierId: string): Promise<SupplierOpening | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("supplier_openings").select("id,status,entry_date,currency,amount,branch_id")
+      .eq("company_id", companyId).eq("supplier_id", supplierId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (error) return null; // RLS: a member who may not read openings sees the form only
+    if (!data) return null;
+    const lines = await db.from("supplier_opening_lines").select("line_no,amount,due_date,reference").eq("company_id", companyId).eq("opening_id", data.id).order("line_no");
+    return {
+      id: data.id, status: data.status as SupplierOpening["status"], entryDate: data.entry_date, currency: data.currency as Currency, amount: n(data.amount), branchId: data.branch_id,
+      lines: (lines.data ?? []).map((l) => ({ lineNo: l.line_no, amount: n(l.amount), dueDate: l.due_date, reference: l.reference })),
+    };
+  },
+
+  // ------------------------------------------------------------ purchase orders (20270120000003)
+  saveOrder: (companyId: string, payload: Json) => call((db) => db.rpc("purchase_order_save", { p_company_id: companyId, p_order: payload })),
+  closeOrder: (companyId: string, orderId: string, reason: string) => call((db) => db.rpc("purchase_order_close", { p_company_id: companyId, p_order_id: orderId, p_reason: reason })),
+  ordersFromShortages: (companyId: string, warehouseId: string) =>
+    call((db) => db.rpc("purchase_order_from_shortages", { p_company_id: companyId, p_warehouse_id: warehouseId })),
+
+  async orders(companyId: string, opts: { open?: boolean; supplierId?: string; limit?: number } = {}): Promise<OrderRow[]> {
+    const db = await createServerClient();
+    let q = db.from("purchase_orders").select("id,number,status,source,supplier_id,order_date,expected_date,currency,warehouse_id,branch_id").eq("company_id", companyId);
+    if (opts.open) q = q.in("status", ["draft", "sent", "partly_received"]);
+    if (opts.supplierId) q = q.eq("supplier_id", opts.supplierId);
+    const { data, error } = await q.order("order_date", { ascending: false }).order("number", { ascending: false }).limit(opts.limit ?? 100);
+    if (error) readFailed("purchase orders", error);
+    const sup = await suppliersOf(db, companyId, uniq((data ?? []).map((o) => o.supplier_id)));
+    return (data ?? []).map((o) => ({
+      id: o.id, number: o.number, status: o.status as OrderStatus, source: o.source as OrderRow["source"], supplierId: o.supplier_id, supplierName: sup.get(o.supplier_id)?.name ?? "",
+      orderDate: o.order_date, expectedDate: o.expected_date, currency: o.currency as Currency, warehouseId: o.warehouse_id, branchId: o.branch_id,
+    }));
+  },
+
+  async order(companyId: string, id: string): Promise<OrderDetail | null> {
+    const db = await createServerClient();
+    const [o, lines] = await Promise.all([
+      db.from("purchase_orders").select("*").eq("company_id", companyId).eq("id", id).maybeSingle(),
+      db.from("purchase_order_lines").select("*").eq("company_id", companyId).eq("order_id", id).order("line_no"),
+    ]);
+    if (o.error) readFailed("purchase order", o.error);
+    if (lines.error) readFailed("purchase order lines", lines.error);
+    if (!o.data) return null;
+    const ls = lines.data ?? [];
+    const [items, units, sup, wh] = await Promise.all([
+      itemsOf(db, companyId, uniq(ls.map((l) => l.item_id))), unitsOf(db, companyId, uniq(ls.map((l) => l.unit_id))),
+      suppliersOf(db, companyId, [o.data.supplier_id]), warehousesOf(db, companyId, [o.data.warehouse_id]),
+    ]);
+    const s = sup.get(o.data.supplier_id);
+    return {
+      id: o.data.id, number: o.data.number, status: o.data.status as OrderStatus, source: o.data.source as OrderRow["source"], supplierId: o.data.supplier_id,
+      supplierName: s?.name ?? "", supplierPhone: s?.phone ?? null, supplierActive: s?.isActive ?? true, orderDate: o.data.order_date, expectedDate: o.data.expected_date,
+      currency: o.data.currency as Currency, warehouseId: o.data.warehouse_id, branchId: o.data.branch_id, warehouseName: wh.get(o.data.warehouse_id)?.name ?? "",
+      warehouseActive: wh.get(o.data.warehouse_id)?.isActive ?? true, notes: o.data.notes, closeReason: o.data.close_reason,
+      lines: ls.map((l): OrderLine => ({
+        id: l.id, lineNo: l.line_no, itemId: l.item_id, itemCode: items.get(l.item_id)?.code ?? "", itemName: items.get(l.item_id)?.name ?? "", unitId: l.unit_id,
+        unitName: units.get(l.unit_id)?.name ?? "", qty: n(l.qty), factor: n(l.factor), unitCost: l.unit_cost === null ? null : n(l.unit_cost), receivedQty: n(l.received_qty),
+        note: l.note, trackBatches: items.get(l.item_id)?.trackBatches ?? false,
+      })),
+    };
+  },
+
+  // ------------------------------------------------------------ purchase invoices (20270120000004)
+  saveInvoiceDraft: (companyId: string, payload: Json) => call((db) => db.rpc("purchase_invoice_save_draft", { p_company_id: companyId, p_invoice: payload })),
+  postInvoice: (companyId: string, invoiceId: string, requestId: string) =>
+    call((db) => db.rpc("purchase_invoice_post", { p_company_id: companyId, p_invoice_id: invoiceId, p_request_id: requestId })),
+  cancelInvoice: (companyId: string, invoiceId: string, reason: string) =>
+    call((db) => db.rpc("purchase_invoice_cancel", { p_company_id: companyId, p_invoice_id: invoiceId, p_reason: reason })),
+
+  async invoices(companyId: string, opts: { status?: "draft" | "posted" | "cancelled"; supplierId?: string; limit?: number } = {}): Promise<PurchaseInvoiceRow[]> {
+    const db = await createServerClient();
+    let q = db.from("purchase_invoices").select("id,number,status,supplier_id,supplier_invoice_no,invoice_date,currency,total,balance_due,created_at").eq("company_id", companyId);
+    q = opts.status ? q.eq("status", opts.status) : q.neq("status", "draft");
+    if (opts.supplierId) q = q.eq("supplier_id", opts.supplierId);
+    const { data, error } = await q.order("created_at", { ascending: false }).limit(opts.limit ?? 100);
+    if (error) readFailed("purchase invoices", error);
+    const sup = await suppliersOf(db, companyId, uniq((data ?? []).map((i) => i.supplier_id)));
+    return (data ?? []).map((i) => ({
+      id: i.id, number: i.number, status: i.status as PurchaseInvoiceRow["status"], supplierId: i.supplier_id, supplierName: sup.get(i.supplier_id)?.name ?? "",
+      supplierInvoiceNo: i.supplier_invoice_no, invoiceDate: i.invoice_date, currency: i.currency as Currency, total: n(i.total), balanceDue: n(i.balance_due), createdAt: i.created_at,
+    }));
+  },
+
+  async invoice(companyId: string, id: string): Promise<PurchaseInvoiceDetail | null> {
+    const db = await createServerClient();
+    const [inv, lines, extras, pays] = await Promise.all([
+      db.from("purchase_invoices").select("*").eq("company_id", companyId).eq("id", id).maybeSingle(),
+      db.from("purchase_invoice_lines").select("*").eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
+      db.from("purchase_invoice_extra_costs").select("*").eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
+      db.from("document_payments").select("line_no,method,cash_account_id,currency,amount,reference").eq("company_id", companyId)
+        .eq("document_type", "purchase_invoice").eq("document_id", id).neq("method", "credit").order("line_no"),
+    ]);
+    if (inv.error) readFailed("purchase invoice", inv.error);
+    if (!inv.data) return null;
+    if (lines.error) readFailed("purchase invoice lines", lines.error);
+    const i = inv.data;
+    const ls = lines.data ?? [];
+    const [items, units, sup, wh, order, returned] = await Promise.all([
+      itemsOf(db, companyId, uniq(ls.map((l) => l.item_id))), unitsOf(db, companyId, uniq(ls.map((l) => l.unit_id))),
+      suppliersOf(db, companyId, [i.supplier_id]), warehousesOf(db, companyId, [i.warehouse_id]),
+      i.order_id ? db.from("purchase_orders").select("number").eq("company_id", companyId).eq("id", i.order_id).maybeSingle() : Promise.resolve({ data: null }),
+      i.status === "posted" ? db.from("purchase_return_lines").select("original_line_id,base_qty").eq("company_id", companyId).in("original_line_id", ls.map((l) => l.id))
+        : Promise.resolve({ data: [] as { original_line_id: string | null; base_qty: number }[] }),
+    ]);
+    const returnedBase: Record<string, number> = {};
+    for (const r of (returned.data ?? []) as { original_line_id: string | null; base_qty: number }[]) {
+      if (r.original_line_id) returnedBase[r.original_line_id] = (returnedBase[r.original_line_id] ?? 0) + n(r.base_qty);
+    }
+    const draftPays = Array.isArray(i.draft_payments) ? (i.draft_payments as PurchaseInvoiceDetail["draftPayments"]) : [];
+    return {
+      id: i.id, number: i.number, status: i.status as PurchaseInvoiceDetail["status"], supplierId: i.supplier_id, supplierName: sup.get(i.supplier_id)?.name ?? "",
+      supplierActive: sup.get(i.supplier_id)?.isActive ?? true, supplierInvoiceNo: i.supplier_invoice_no, invoiceDate: i.invoice_date, currency: i.currency as Currency,
+      total: n(i.total), balanceDue: n(i.balance_due), createdAt: i.created_at, branchId: i.branch_id, warehouseId: i.warehouse_id,
+      warehouseName: wh.get(i.warehouse_id)?.name ?? "", orderId: i.order_id, orderNumber: (order.data as { number: string } | null)?.number ?? null,
+      exchangeRate: i.exchange_rate === null ? null : n(i.exchange_rate), notes: i.notes, subtotal: n(i.subtotal), discountTotal: n(i.discount_total), taxTotal: n(i.tax_total),
+      extraCostsTotal: n(i.extra_costs_total), paidAmount: n(i.paid_amount), totalBase: i.total_base === null ? null : n(i.total_base), cancelReason: i.cancel_reason,
+      createdBy: i.created_by, draftPayments: draftPays, returnedBase,
+      lines: ls.map((l) => ({
+        id: l.id, lineNo: l.line_no, itemId: l.item_id, itemCode: items.get(l.item_id)?.code ?? "", itemName: items.get(l.item_id)?.name ?? "", unitId: l.unit_id,
+        unitName: units.get(l.unit_id)?.name ?? "", qty: n(l.qty), factor: n(l.factor), baseQty: n(l.base_qty), unitCost: n(l.unit_cost), discount: n(l.discount),
+        taxId: l.tax_id, gross: n(l.gross), discountAmount: n(l.discount_amount), net: n(l.net), taxAmount: n(l.tax_amount), lineTotal: n(l.line_total),
+        batchNo: l.batch_no, expiryDate: l.expiry_date, batchId: l.batch_id, orderLineId: l.order_line_id, unitCostBase: l.unit_cost_base === null ? null : n(l.unit_cost_base),
+        allocatedExtra: l.allocated_extra_cost_base === null ? null : n(l.allocated_extra_cost_base), note: l.note,
+        trackBatches: items.get(l.item_id)?.trackBatches ?? false,
+      })),
+      extraCosts: (extras.data ?? []).map((x): ExtraCost => ({ lineNo: x.line_no, description: x.description, amount: n(x.amount), paidBy: x.paid_by as ExtraCost["paidBy"], cashAccountId: x.cash_account_id, accountId: x.account_id })),
+      payments: (pays.data ?? []).map((p): InvoicePayment => ({ lineNo: p.line_no, method: p.method, cashAccountId: p.cash_account_id, currency: p.currency as Currency, amount: n(p.amount), reference: p.reference })),
+    };
+  },
+
+  // ------------------------------------------------------------ returns and credit notes (20270120000005)
+  postReturn: (companyId: string, payload: Json, requestId: string) =>
+    call((db) => db.rpc("purchase_return_post", { p_company_id: companyId, p_return: payload, p_request_id: requestId })),
+
+  async returns(companyId: string, opts: { supplierId?: string; limit?: number } = {}): Promise<ReturnRow[]> {
+    const db = await createServerClient();
+    let q = db.from("purchase_returns").select("id,number,kind,supplier_id,original_invoice_id,return_date,currency,total").eq("company_id", companyId);
+    if (opts.supplierId) q = q.eq("supplier_id", opts.supplierId);
+    const { data, error } = await q.order("created_at", { ascending: false }).limit(opts.limit ?? 100);
+    if (error) readFailed("purchase returns", error);
+    const rows = data ?? [];
+    const [sup, invs] = await Promise.all([
+      suppliersOf(db, companyId, uniq(rows.map((r) => r.supplier_id))),
+      (async () => {
+        const ids = uniq(rows.map((r) => r.original_invoice_id));
+        if (ids.length === 0) return new Map<string, string | null>();
+        const { data: d } = await db.from("purchase_invoices").select("id,number").eq("company_id", companyId).in("id", ids);
+        return new Map((d ?? []).map((x) => [x.id, x.number]));
+      })(),
+    ]);
+    return rows.map((r) => ({
+      id: r.id, number: r.number, kind: r.kind as ReturnRow["kind"], supplierId: r.supplier_id, supplierName: sup.get(r.supplier_id)?.name ?? "",
+      originalInvoiceId: r.original_invoice_id, originalNumber: r.original_invoice_id ? invs.get(r.original_invoice_id) ?? null : null,
+      returnDate: r.return_date, currency: r.currency as Currency, total: n(r.total),
+    }));
+  },
+
+  async returnDoc(companyId: string, id: string): Promise<ReturnDetail | null> {
+    const db = await createServerClient();
+    const [r, lines] = await Promise.all([
+      db.from("purchase_returns").select("*").eq("company_id", companyId).eq("id", id).maybeSingle(),
+      db.from("purchase_return_lines").select("*").eq("company_id", companyId).eq("return_id", id).order("line_no"),
+    ]);
+    if (r.error) readFailed("purchase return", r.error);
+    if (!r.data) return null;
+    const ls = lines.data ?? [];
+    const [items, units, sup, wh, inv, batches] = await Promise.all([
+      itemsOf(db, companyId, uniq(ls.map((l) => l.item_id))), unitsOf(db, companyId, uniq(ls.map((l) => l.unit_id))),
+      suppliersOf(db, companyId, [r.data.supplier_id]), warehousesOf(db, companyId, uniq([r.data.warehouse_id])),
+      r.data.original_invoice_id ? db.from("purchase_invoices").select("number").eq("company_id", companyId).eq("id", r.data.original_invoice_id).maybeSingle() : Promise.resolve({ data: null }),
+      (async () => {
+        const ids = uniq(ls.map((l) => l.batch_id));
+        if (ids.length === 0) return new Map<string, string>();
+        const { data: d } = await db.from("batches").select("id,batch_no").eq("company_id", companyId).in("id", ids);
+        return new Map((d ?? []).map((b) => [b.id, b.batch_no]));
+      })(),
+    ]);
+    const d = r.data;
+    return {
+      id: d.id, number: d.number, kind: d.kind as ReturnRow["kind"], supplierId: d.supplier_id, supplierName: sup.get(d.supplier_id)?.name ?? "",
+      originalInvoiceId: d.original_invoice_id, originalNumber: (inv.data as { number: string | null } | null)?.number ?? null, returnDate: d.return_date,
+      currency: d.currency as Currency, total: n(d.total), supplierRef: d.supplier_ref, notes: d.notes, warehouseName: d.warehouse_id ? wh.get(d.warehouse_id)?.name ?? null : null,
+      taxTotal: n(d.tax_total), inventoryAmount: n(d.inventory_amount), cogsAmount: n(d.cogs_amount),
+      lines: ls.map((l) => ({ lineNo: l.line_no, itemName: items.get(l.item_id)?.name ?? "", unitName: units.get(l.unit_id)?.name ?? "", qty: n(l.qty), unitCost: n(l.unit_cost),
+        taxAmount: n(l.tax_amount), lineTotal: n(l.line_total), batchNo: l.batch_id ? batches.get(l.batch_id) ?? null : null })),
+    };
+  },
+
+  // ------------------------------------------------------------ supplier payments, aging, summary (20270120000006)
+  postPayment: (companyId: string, payload: Json) => call((db) => db.rpc("supplier_payment_post", { p_company_id: companyId, p_payment: payload })),
+  apAging: (companyId: string, filters: Json = {}) => call((db) => db.rpc("report_ap_aging", { p_company_id: companyId, p_filters: filters })),
+  summary: (companyId: string, filters: Json = {}) => call((db) => db.rpc("report_purchases_summary", { p_company_id: companyId, p_filters: filters })),
+
+  async payments(companyId: string, opts: { supplierId?: string; limit?: number } = {}): Promise<SupplierPaymentRow[]> {
+    const db = await createServerClient();
+    let q = db.from("vouchers").select("id,number,status,party_id,voucher_date,currency,amount,discount_amount,reference,attachment_path")
+      .eq("company_id", companyId).eq("type", "payment").eq("party_type", "supplier").neq("status", "draft");
+    if (opts.supplierId) q = q.eq("party_id", opts.supplierId);
+    const { data, error } = await q.order("voucher_date", { ascending: false }).order("created_at", { ascending: false }).limit(opts.limit ?? 100);
+    if (error) readFailed("supplier payments", error);
+    const sup = await suppliersOf(db, companyId, uniq((data ?? []).map((v) => v.party_id)));
+    return (data ?? []).map((v) => ({
+      id: v.id, number: v.number, status: v.status, supplierId: v.party_id ?? "", supplierName: v.party_id ? sup.get(v.party_id)?.name ?? "" : "", date: v.voucher_date,
+      currency: v.currency as Currency, amount: n(v.amount), discount: n(v.discount_amount), reference: v.reference, hasAttachment: !!v.attachment_path,
+    }));
+  },
+
+  async payment(companyId: string, id: string): Promise<SupplierPaymentDetail | null> {
+    const db = await createServerClient();
+    const { data: v, error } = await db.from("vouchers").select("*").eq("company_id", companyId).eq("id", id).eq("type", "payment").eq("party_type", "supplier").maybeSingle();
+    if (error) readFailed("supplier payment", error);
+    if (!v) return null;
+    const [sup, box, allocs] = await Promise.all([
+      suppliersOf(db, companyId, uniq([v.party_id])),
+      db.from("cash_accounts").select("name").eq("company_id", companyId).eq("id", v.cash_account_id).maybeSingle(),
+      db.from("voucher_allocations").select("document_type,document_id,amount").eq("company_id", companyId).eq("voucher_id", id),
+    ]);
+    const rows = (allocs.data ?? []) as { document_type: string; document_id: string; amount: number }[];
+    const invIds = rows.filter((a) => a.document_type === "purchase_invoice").map((a) => a.document_id);
+    const nums = invIds.length ? (await db.from("purchase_invoices").select("id,number").eq("company_id", companyId).in("id", invIds)).data ?? [] : [];
+    const numOf = new Map(nums.map((x) => [x.id, x.number]));
+    return {
+      id: v.id, number: v.number, status: v.status, supplierId: v.party_id ?? "", supplierName: v.party_id ? sup.get(v.party_id)?.name ?? "" : "", date: v.voucher_date,
+      currency: v.currency as Currency, amount: n(v.amount), discount: n(v.discount_amount), reference: v.reference, hasAttachment: !!v.attachment_path,
+      boxName: box.data?.name ?? "", notes: v.notes, exchangeRate: v.exchange_rate === null ? null : n(v.exchange_rate),
+      allocations: rows.map((a) => ({ documentType: a.document_type, documentId: a.document_id, number: numOf.get(a.document_id) ?? null, amount: n(a.amount) })),
+    };
+  },
+
+  /** The stored path of a supplier payment's receipt image (RLS: vouchers_select decides). */
+  async paymentAttachmentPath(companyId: string, voucherId: string): Promise<string | null> {
+    const db = await createServerClient();
+    const { data } = await db.from("vouchers").select("attachment_path").eq("company_id", companyId).eq("id", voucherId).eq("type", "payment").maybeSingle();
+    return data?.attachment_path ?? null;
+  },
+
+  /** A 60-second link to a receipt image, signed with the user's session (the bucket's select policy applies). */
+  async signAttachment(path: string): Promise<ActionResult<{ url: string }>> {
+    const db = await createServerClient();
+    const { data, error } = await db.storage.from("payment-attachments").createSignedUrl(path, 60);
+    return error || !data?.signedUrl ? fail("NOT_FOUND") : ok({ url: data.signedUrl });
+  },
+
+  // ------------------------------------------------------------ the price after a purchase (PRD 05 §4)
+  /**
+   * The default list's price of one unit of an item changed to `price`, every other list price kept: item_upsert takes `prices` as the
+   * item's COMPLETE set (20261218000001 A), so the set is read and sent back with this one value replaced. inventory.items.manage and
+   * inventory.prices.manage are the RPC's.
+   */
+  async setDefaultPrice(companyId: string, itemId: string, unitId: string, price: number): Promise<ActionResult<Json>> {
+    const db = await createServerClient();
+    const [lists, prices, ius] = await Promise.all([
+      db.from("price_lists").select("id,is_default").eq("company_id", companyId),
+      db.from("item_prices").select("price_list_id,item_unit_id,price").eq("company_id", companyId).eq("item_id", itemId),
+      db.from("item_units").select("id,unit_id").eq("company_id", companyId).eq("item_id", itemId),
+    ]);
+    if (lists.error || prices.error || ius.error) return fail("UNKNOWN");
+    const def = (lists.data ?? []).find((l) => l.is_default);
+    if (!def) return fail("VALIDATION_FAILED", { errors: [{ field: "price_list_id", code: "not_found" }] });
+    const unitOf = new Map((ius.data ?? []).map((u) => [u.id, u.unit_id]));
+    const set = (prices.data ?? []).map((p) => ({ price_list_id: p.price_list_id, unit_id: unitOf.get(p.item_unit_id) ?? "", price: Number(p.price) }))
+      .filter((p) => p.unit_id && !(p.price_list_id === def.id && p.unit_id === unitId));
+    set.push({ price_list_id: def.id, unit_id: unitId, price });
+    return call((d) => d.rpc("item_upsert", { p_company_id: companyId, p_item: { id: itemId, prices: set } }));
+  },
+
+  /** The default list's current price per (item, unit) the suggestions name (the post result says it too; read again after an edit). */
+  async defaultListId(companyId: string): Promise<string | null> {
+    const db = await createServerClient();
+    const { data } = await db.from("price_lists").select("id").eq("company_id", companyId).eq("is_default", true).maybeSingle();
+    return data?.id ?? null;
+  },
+
+  /** Which items keep batches (a tracked item needs its batch number and expiry on a purchase line: BATCH_REQUIRED). */
+  async itemFlags(companyId: string, ids: string[]): Promise<ItemRef[]> {
+    const db = await createServerClient();
+    return [...(await itemsOf(db, companyId, ids)).values()];
+  },
+
+  /** Today in the company's zone (the server's date of a document without one). */
+  async companyZone(companyId: string): Promise<string> {
+    const db = await createServerClient();
+    const { data } = await db.from("companies").select("timezone").eq("id", companyId).maybeSingle();
+    return data?.timezone ?? "Africa/Khartoum";
+  },
+};
+
+export type PurchasesRepo = typeof purchasesRepo;
