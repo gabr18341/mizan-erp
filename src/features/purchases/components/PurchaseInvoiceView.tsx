@@ -32,6 +32,9 @@ export async function PurchaseInvoiceView({ companyId, inv, boxes, saved, can, u
       <FactGrid columns={3} items={[
         { label: t("supplier"), icon: "user", value: <Link href={`/${companyId}/purchases/suppliers/${inv.supplierId}`}><bdi>{inv.supplierName}</bdi></Link> },
         { label: t("invoiceDate"), icon: "calendar", value: <bdi dir="ltr">{day(inv.invoiceDate ?? inv.createdAt)}</bdi> },
+        // M2: the stored due date; a draft without one is automatic (its date + the supplier's terms, set at post)
+        { label: t("dueDate"), icon: "calendar", value: inv.dueDate ? <bdi dir="ltr" data-testid="pinv-due">{day(inv.dueDate)}</bdi>
+          : inv.supplierTermsDays ? t("dueDateAuto", { days: inv.supplierTermsDays }) : t("dueDateAutoNoTerms") },
         { label: t("supplierInvoiceNo"), icon: "receipt", value: inv.supplierInvoiceNo ? <bdi dir="ltr">{inv.supplierInvoiceNo}</bdi> : "—" },
         { label: t("warehouse"), icon: "warehouse", value: <bdi>{inv.warehouseName}</bdi> },
         { label: t("total"), icon: "wallet", value: <bdi dir="ltr" data-testid="pinv-total">{money(inv.total, cur)}</bdi> },

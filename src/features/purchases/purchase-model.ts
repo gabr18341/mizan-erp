@@ -261,3 +261,78 @@ export function priceInPounds(price: string, currency: "SDG" | "USD", rate: stri
 export function statementText(t: { title: string; balance: string; lines: string[] }): string {
   return [t.title, ...t.lines, t.balance].filter((s) => s.trim() !== "").join("\n");
 }
+
+// ------------------------------------------------------------------ the due date of a purchase invoice (M2, 20270121000002)
+
+/** The longest due date the server takes: 3,650 days after the invoice date (the longest supplier terms). */
+export const DUE_MAX_DAYS = 3650;
+
+const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** A calendar day 'YYYY-MM-DD' + n days (n may be negative), computed on the calendar (UTC, no clock); null when it is not a real day. */
+export function addDays(day: string, n: number): string | null {
+  const m = DAY.exec(day);
+  if (!m) return null;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  if (d.getUTCFullYear() !== Number(m[1]) || d.getUTCMonth() !== Number(m[2]) - 1 || d.getUTCDate() !== Number(m[3])) return null;
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * The automatic due date, the server's rule (decision A): the invoice date (today when the draft has none: it is posted that day) + the
+ * supplier's payment terms; no terms = due on the date. null when the date is not a day.
+ */
+export function autoDueDate(invoiceDate: string, today: string, termsDays: number | null): string | null {
+  return addDays(invoiceDate || today, termsDays ?? 0);
+}
+
+/** The due date on the form: a day the person chose (`touched`), else automatic, following the invoice date and the supplier. */
+export type DueDateState = { dueDate: string; touched: boolean };
+
+/** What the form shows: the chosen day, else the automatic one. */
+export function shownDueDate(s: DueDateState, invoiceDate: string, today: string, termsDays: number | null): string {
+  return s.touched ? s.dueDate : autoDueDate(invoiceDate, today, termsDays) ?? "";
+}
+
+/**
+ * An edit of the field is the person's own: a day is the chosen date; an empty value (an emptied field, or a day still being typed: the date
+ * field reports "" until it is one) stays theirs, shown empty and sent as automatic (null). Only «تلقائي» (AUTO_DUE) gives the filled
+ * automatic date back: an empty edit must not, or the field would refill under the person's fingers.
+ */
+export function editDueDate(value: string): DueDateState {
+  return { dueDate: value.trim(), touched: true };
+}
+
+/** Automatic again: the field shows the date + the supplier's terms and follows them. */
+export const AUTO_DUE: DueDateState = { dueDate: "", touched: false };
+
+/** What the field is: automatic (filled from the date and terms), a chosen day, or emptied by the person (automatic when sent). */
+export function dueDateMode(s: DueDateState): "auto" | "chosen" | "empty" {
+  return !s.touched ? "auto" : s.dueDate ? "chosen" : "empty";
+}
+
+/** A saved draft's state: a stored date is one the person chose; null (automatic) follows the date and the supplier. */
+export function dueDateFromDraft(stored: string | null | undefined): DueDateState {
+  return stored ? { dueDate: stored, touched: true } : AUTO_DUE;
+}
+
+/** The due_date the form sends: the chosen day, else null (automatic: the post resolves it from the date and the supplier's terms). */
+export function dueDatePayload(s: DueDateState): string | null {
+  return s.touched && s.dueDate ? s.dueDate : null;
+}
+
+/**
+ * The server's checks of a chosen due date (purchase_invoice_save_draft, M2 B), before anything is sent: not a day = "invalid"; before the
+ * invoice date (today without one) = "before"; more than 3,650 days after it = "tooFar". An automatic date, or an invoice date that is not a
+ * day (it gets its own error), is not judged here.
+ */
+export function dueDateProblem(s: DueDateState, invoiceDate: string, today: string): "invalid" | "before" | "tooFar" | null {
+  if (!s.touched || !s.dueDate) return null;
+  if (addDays(s.dueDate, 0) === null) return "invalid";
+  const from = invoiceDate || today;
+  const max = addDays(from, DUE_MAX_DAYS);
+  if (max === null) return null;
+  if (s.dueDate < from) return "before";
+  return s.dueDate > max ? "tooFar" : null;
+}

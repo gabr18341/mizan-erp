@@ -50,11 +50,11 @@ async function unitsOf(db: Db, companyId: string, ids: string[]): Promise<Map<st
   if (error) readFailed("units", error);
   return new Map((data ?? []).map((u) => [u.id, { id: u.id, name: u.name_ar }]));
 }
-async function suppliersOf(db: Db, companyId: string, ids: string[]): Promise<Map<string, { name: string; phone: string | null; isActive: boolean }>> {
+async function suppliersOf(db: Db, companyId: string, ids: string[]): Promise<Map<string, { name: string; phone: string | null; isActive: boolean; termsDays: number | null }>> {
   if (ids.length === 0) return new Map();
-  const { data, error } = await db.from("suppliers").select("id,name,phone,is_active").eq("company_id", companyId).in("id", ids);
+  const { data, error } = await db.from("suppliers").select("id,name,phone,is_active,payment_terms_days").eq("company_id", companyId).in("id", ids);
   if (error) readFailed("suppliers", error);
-  return new Map((data ?? []).map((s) => [s.id, { name: s.name, phone: s.phone, isActive: s.is_active }]));
+  return new Map((data ?? []).map((s) => [s.id, { name: s.name, phone: s.phone, isActive: s.is_active, termsDays: s.payment_terms_days }]));
 }
 async function warehousesOf(db: Db, companyId: string, ids: string[]): Promise<Map<string, { name: string; isActive: boolean }>> {
   if (ids.length === 0) return new Map();
@@ -178,7 +178,7 @@ export const purchasesRepo = {
 
   async invoices(companyId: string, opts: { status?: "draft" | "posted" | "cancelled"; supplierId?: string; limit?: number } = {}): Promise<PurchaseInvoiceRow[]> {
     const db = await createServerClient();
-    let q = db.from("purchase_invoices").select("id,number,status,supplier_id,supplier_invoice_no,invoice_date,currency,total,balance_due,created_at").eq("company_id", companyId);
+    let q = db.from("purchase_invoices").select("id,number,status,supplier_id,supplier_invoice_no,invoice_date,due_date,currency,total,balance_due,created_at").eq("company_id", companyId);
     q = opts.status ? q.eq("status", opts.status) : q.neq("status", "draft");
     if (opts.supplierId) q = q.eq("supplier_id", opts.supplierId);
     const { data, error } = await q.order("created_at", { ascending: false }).limit(opts.limit ?? 100);
@@ -186,7 +186,8 @@ export const purchasesRepo = {
     const sup = await suppliersOf(db, companyId, uniq((data ?? []).map((i) => i.supplier_id)));
     return (data ?? []).map((i) => ({
       id: i.id, number: i.number, status: i.status as PurchaseInvoiceRow["status"], supplierId: i.supplier_id, supplierName: sup.get(i.supplier_id)?.name ?? "",
-      supplierInvoiceNo: i.supplier_invoice_no, invoiceDate: i.invoice_date, currency: i.currency as Currency, total: n(i.total), balanceDue: n(i.balance_due), createdAt: i.created_at,
+      supplierInvoiceNo: i.supplier_invoice_no, invoiceDate: i.invoice_date, dueDate: i.due_date, currency: i.currency as Currency, total: n(i.total), balanceDue: n(i.balance_due),
+      createdAt: i.created_at,
     }));
   },
 
@@ -218,7 +219,8 @@ export const purchasesRepo = {
     const draftPays = Array.isArray(i.draft_payments) ? (i.draft_payments as PurchaseInvoiceDetail["draftPayments"]) : [];
     return {
       id: i.id, number: i.number, status: i.status as PurchaseInvoiceDetail["status"], supplierId: i.supplier_id, supplierName: sup.get(i.supplier_id)?.name ?? "",
-      supplierActive: sup.get(i.supplier_id)?.isActive ?? true, supplierInvoiceNo: i.supplier_invoice_no, invoiceDate: i.invoice_date, currency: i.currency as Currency,
+      supplierActive: sup.get(i.supplier_id)?.isActive ?? true, supplierTermsDays: sup.get(i.supplier_id)?.termsDays ?? null, supplierInvoiceNo: i.supplier_invoice_no,
+      invoiceDate: i.invoice_date, dueDate: i.due_date, currency: i.currency as Currency,
       total: n(i.total), balanceDue: n(i.balance_due), createdAt: i.created_at, branchId: i.branch_id, warehouseId: i.warehouse_id,
       warehouseName: wh.get(i.warehouse_id)?.name ?? "", orderId: i.order_id, orderNumber: (order.data as { number: string } | null)?.number ?? null,
       exchangeRate: i.exchange_rate === null ? null : n(i.exchange_rate), notes: i.notes, subtotal: n(i.subtotal), discountTotal: n(i.discount_total), taxTotal: n(i.tax_total),

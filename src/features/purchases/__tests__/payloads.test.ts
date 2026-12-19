@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/supabase/server", () => ({ createServerClient: vi.fn() }));
 const svc = await import("../service");
+const { invoiceSchema } = await import("../schemas");
 // the inputs as the schemas produce them (absent optional keys); the builders only read what is there
 const invoicePayload = (x: object) => svc.invoicePayload(x as Parameters<typeof svc.invoicePayload>[0]);
 const orderPayload = (x: object) => svc.orderPayload(x as Parameters<typeof svc.orderPayload>[0]);
@@ -32,6 +33,20 @@ describe("the purchase invoice payload (20270120000004 D)", () => {
     expect(pl.extra_costs).toEqual([{ amount: 26000, paid_by: "cash", cash_account_id: "66666666-6666-4666-8666-666666666666" }, { amount: 500, paid_by: "supplier" }]);
     expect(pl.payments).toEqual([{ method: "bank", amount: 50, cash_account_id: "77777777-7777-4777-8777-777777777777", reference: "BK1" }]);
     expect(pl.request_id).toBe(base.requestId);
+  });
+  it("the due date (M2): a day is sent as it is, null = automatic again, absent = the draft keeps its own (not sent stays)", () => {
+    const due = (x: object) => { const p = invoicePayload({ ...base, lines: [line], ...x }); return p.ok ? (p.payload as Record<string, unknown>) : null; };
+    expect(due({ dueDate: "2027-01-05" })?.due_date).toBe("2027-01-05");
+    expect(due({ dueDate: null })).toHaveProperty("due_date", null);
+    expect(due({})).not.toHaveProperty("due_date");
+  });
+  it("the schema takes a day or null for the due date, nothing else", () => {
+    const parse = (dueDate: unknown) => invoiceSchema.safeParse({ ...base, lines: [line], dueDate }).success;
+    expect(parse("2027-01-05")).toBe(true);
+    expect(parse(null)).toBe(true);
+    expect(parse(undefined)).toBe(true);
+    expect(parse("05/01/2027")).toBe(false);
+    expect(parse(5)).toBe(false);
   });
 });
 

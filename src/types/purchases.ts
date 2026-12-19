@@ -41,6 +41,8 @@ export type InvoiceStatus = "draft" | "posted" | "cancelled";
 export type PurchaseInvoiceRow = {
   id: string; number: string | null; status: InvoiceStatus; supplierId: string; supplierName: string; supplierInvoiceNo: string | null;
   invoiceDate: string | null; currency: Currency; total: number; balanceDue: number; createdAt: string;
+  /** M2: posted: the date it is due; draft: null = automatic (the date + the supplier's terms, resolved at post) */
+  dueDate: string | null;
 };
 export type PurchaseInvoiceLine = {
   id: string; lineNo: number; itemId: string; itemCode: string; itemName: string; unitId: string; unitName: string; qty: number; factor: number; baseQty: number;
@@ -53,6 +55,8 @@ export type PurchaseInvoiceDetail = PurchaseInvoiceRow & {
   branchId: string; warehouseId: string; warehouseName: string; orderId: string | null; orderNumber: string | null; exchangeRate: number | null; notes: string | null;
   subtotal: number; discountTotal: number; taxTotal: number; extraCostsTotal: number; paidAmount: number; totalBase: number | null;
   cancelReason: string | null; createdBy: string | null; supplierActive: boolean;
+  /** M2: the supplier's payment terms now (a draft's automatic due date follows them; a posted invoice keeps its own date) */
+  supplierTermsDays: number | null;
   lines: PurchaseInvoiceLine[]; extraCosts: ExtraCost[]; payments: InvoicePayment[];
   /** the draft's payments (saved with the draft, written as rows at post) */
   draftPayments: { method: "cash" | "bank"; amount: number; cash_account_id?: string; reference?: string }[];

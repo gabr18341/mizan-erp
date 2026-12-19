@@ -85,6 +85,8 @@ export const invoiceSchema = z.object({
   supplierId: z.uuid(),
   supplierInvoiceNo: text(60),
   invoiceDate: date.optional(),
+  /** M2: the due date: a day the person chose; null = automatic (the date + the supplier's terms, resolved at post); absent = unchanged */
+  dueDate: date.nullable().optional(),
   /** an override of the rate of the invoice date (purchases.rate.override); absent = the rate of the date */
   exchangeRate: z.string().regex(/^\d{1,12}(\.\d{1,6})?$/).optional(),
   orderId: z.uuid().optional(),

@@ -20,6 +20,14 @@ describe("purchaseErrorsOf", () => {
     expect(r.fields.supplier_invoice_no).toContain("PUR-MAIN-7");
     expect(r.form).toContain("1,500");
   });
+  it("the due date's refusals (M2) go to the due date field with their own sentences", () => {
+    const r = purchaseErrorsOf(tp, te, vf([{ field: "due_date", code: "before_invoice_date", invoice_date: "2026-12-14" }]), { shown: ["due_date"] });
+    expect(r.fields.due_date).toContain("2026-12-14");
+    expect(r.fields.due_date).toContain("تاريخ الاستحقاق");
+    expect(purchaseErrorsOf(tp, te, vf([{ field: "due_date", code: "too_far", max: 3650 }]), { shown: ["due_date"] }).fields.due_date)
+      .toBe(ar.purchases.errors.due_date.too_far);
+    expect(purchaseErrorsOf(tp, te, vf([{ field: "due_date", code: "invalid" }]), { shown: ["due_date"] }).fields.due_date).toBe(ar.purchases.errors.due_date.invalid);
+  });
   it("the purchase-only codes, and a draft posted or cancelled meanwhile", () => {
     expect(purchaseErrorsOf(tp, te, { ok: false, code: "INSUFFICIENT_PERMISSION", detail: { permission: "inventory.cost.view" } }).form).toBe(ar.purchases.errors.code.costView);
     expect(purchaseErrorsOf(tp, te, { ok: false, code: "DOCUMENT_NOT_DRAFT", detail: { status: "cancelled" } }).form).toBe(ar.purchases.errors.code.draftCancelled);

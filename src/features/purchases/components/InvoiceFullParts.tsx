@@ -16,11 +16,14 @@ import { money } from "./format";
 
 /**
  * The parts of a purchase invoice only the full form shows (fetched with it, never with the merchant's quick form: M-10): the supplier's
- * invoice number and date, and the rate of a USD invoice (changed only with purchases.rate.override).
+ * invoice number and date, the due date (M2: filled from the date + the supplier's terms until the person picks a day; «تلقائي» gives the
+ * automatic date back, an emptied field is sent as automatic), and the rate of a USD invoice (changed only with purchases.rate.override).
  */
-export function InvoiceHeaderFields({ invoiceNo, invoiceDate, rate, currency, today, usdRate, canRate, errors, onChange }: {
+export function InvoiceHeaderFields({ invoiceNo, invoiceDate, dueDate, dueMode, termsDays, onDueAuto, rate, currency, today, usdRate, canRate, errors, onChange }: {
   invoiceNo: string; invoiceDate: string; rate: string; currency: "SDG" | "USD"; today: string; usdRate: string | null; canRate: boolean;
-  errors: Record<string, string>; onChange: (p: { invoiceNo?: string; invoiceDate?: string; rate?: string }) => void;
+  /** the due date shown (the chosen day, else the automatic one) */
+  dueDate: string; dueMode: "auto" | "chosen" | "empty"; termsDays: number | null; onDueAuto: () => void;
+  errors: Record<string, string>; onChange: (p: { invoiceNo?: string; invoiceDate?: string; rate?: string; dueDate?: string }) => void;
 }) {
   const t = useTranslations("purchases.invoice");
   const ui = useUiMessages();
@@ -31,6 +34,12 @@ export function InvoiceHeaderFields({ invoiceNo, invoiceDate, rate, currency, to
           autoComplete="off" hint={t("supplierInvoiceNoHint")} error={errors.supplier_invoice_no} />
         <DateInput label={t("invoiceDate")} value={invoiceDate} onChange={(v) => onChange({ invoiceDate: v })} messages={ui.date} max={today}
           hint={t("invoiceDateHint")} error={errors.invoice_date} />
+      </Row>
+      <Row>
+        {/* no `min`: a day before the invoice date must reach the form (it is refused there, field.dueBefore), not turn into "" = automatic */}
+        <DateInput label={t("dueDate")} value={dueDate} onChange={(v) => onChange({ dueDate: v })} messages={ui.date}
+          hint={dueMode === "chosen" ? t("dueDateChosen") : termsDays ? t("dueDateAuto", { days: termsDays }) : t("dueDateAutoNoTerms")} error={errors.due_date} />
+        {dueMode === "auto" ? null : <Button type="button" variant="ghost" icon="undo" onClick={onDueAuto}>{t("dueDateReset")}</Button>}
       </Row>
       {currency === "USD" ? (
         <TextInput label={t("rate")} value={rate} onChange={(e) => onChange({ rate: e.target.value })} inputMode="decimal" dir="ltr" autoComplete="off"
