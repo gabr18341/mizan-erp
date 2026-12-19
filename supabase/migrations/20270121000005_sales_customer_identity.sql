@@ -8,7 +8,11 @@
 --      commercial_registration (1..60), national_id (1..40), contact_name (1..200), email (at most 254, the M3 shape: one @ with no space
 --      around it and a dot in the domain). The texts follow M3's checks (20270121000003 B): not blank, trimmed (no leading / trailing space or
 --      no-break space), no control character (C0 incl. tab and line break, DEL, C1), no line / paragraph separator and no bidi override or
---      isolate. Numbers are stored as typed (trimmed); only the duplicate check (E) compares them on a key.
+--      isolate. The three numbers (tax_number, commercial_registration, national_id) are stored with their Arabic-Indic and Persian digits as
+--      ASCII (fix round 1, I1: private.customer_number_text, applied by customer_upsert and the import before they check and store, as the
+--      app's form does; a check on each column refuses any other digit, so whatever writes them stores the one form a search or a printer
+--      reads); otherwise as typed (trimmed). The columns are new in this migration: no stored row to convert. Only the duplicate check (E)
+--      compares them on a key.
 --      Backfill (the one change to existing data): every existing customer gets a type - the cash customer 'individual', every other one
 --      'company' (until M5 a customer was entered from the customers screen of a merchant who sells on credit; the owner's rule). The
 --      column is added nullable, the marked block below fills it (the audit trigger off around it, as M2: one row image per customer would
@@ -26,7 +30,8 @@
 --      company's default, private.customer_default_type: 'company' when companies.activity_type = 'wholesale', else 'individual' (the
 --      values are 'supermarket', 'wholesale', 'other'); json null on an update, or anything else = {field:'customer_type', code:'invalid'}.
 --      The five texts as company_profile_update reads its texts (M3 C): json null or a blank text = cleared, a text trimmed and checked
---      ({field, code:'invalid'}), any other json type invalid; reported with the other errors, nothing written. The branch rules are
+--      ({field, code:'invalid'}), any other json type invalid; reported with the other errors, nothing written; the three numbers with their
+--      digits as ASCII first (A). The branch rules are
 --      unchanged: the legal data are edited like the name and phone (a branch-limited manager edits them on every customer he sees; the
 --      credit terms stay as decision C of 20270112000001 says). Result {id, code, created} + customer_type (as stored) + warnings (E).
 --   E. Duplicates are not refused: one company may register two accounts (two branches of one buyer, a person and his shop). When a tax
@@ -39,12 +44,16 @@
 --      one exists. Expression indexes on the key make the probe an index scan.
 --   F. Import (import_customers_validate / _apply, latest earlier bodies 20270120000001; changes marked "M5"): optional columns customer_type
 --      (individual / company, also «فرد» / «شركة»; blank = the company's default), tax_number, commercial_registration, national_id,
---      contact_name, email - same rules, errors {row, field, code:'invalid'} (no value echoed). The preview carries them. validate's
+--      contact_name, email - same rules (the three numbers' digits as ASCII, A), errors {row, field, code:'invalid'} (no value echoed). The
+--      preview carries them. validate's
 --      'warnings' (empty until M5) carries {code:'duplicate_identity', row, field, customer_id, customer_code, customer_name, count} for a
 --      number a visible customer holds, and {code:'duplicate_identity', row, field, other_row} for one an earlier row of the file holds; the
 --      file stays valid. apply passes the values to customer_upsert and returns validate's warnings in its live answer only: the stored job
 --      result (import_jobs, read with sales.customers.manage of any branch) keeps 'warnings' [] as before (as M4), so it names no customer to
 --      a manager of other branches; a replay answers []. A file without the new columns imports exactly as before (the type is the default).
+--      While apply writes its rows it names its job in the transaction-local setting mizan.customer_import_apply (cleared after the rows, the
+--      pattern of mizan.named_debit_voucher), and customer_upsert skips its duplicate probes then (validate has already found them; apply
+--      discards customer_upsert's answer but the id) - fix round 1, m4. The setting only drops warnings, never a check.
 --   G. Offline POS: private.pos_customers_json (latest earlier body 20270112000006) adds customer_type, tax_number and
 --      commercial_registration to each customer (additive; pos_bootstrap and pos_delta are not redefined). Never national_id, email or
 --      contact_name. An older till ignores the keys; a newer till reads an absent key as unknown. Existing customers reach a till's cache at
@@ -61,7 +70,7 @@
 --      20270121000004; marked "M5") still lists the row images of customers to audit.view, without the national_id key unless the caller
 --      holds sales.customers.manage and sees that customer now (the default holders of audit.view - owner, accountant, external
 --      accountant - all hold sales.customers.manage). The import's stored job never carries it (F).
--- New: the six columns and their checks; private.customer_default_type(uuid), private.customer_identity_key(text),
+-- New: the six columns and their checks; private.customer_default_type(uuid), private.customer_number_text(text), private.customer_identity_key(text),
 -- private.customer_visible(uuid, uuid), private.customer_identity_dup(uuid, uuid, uuid, text, text) (executable by nobody but the definer
 -- functions); public.customer_national_id(uuid, uuid). No new permission, no new error code, no new table.
 -- Redefined (same signatures, volatility, security definer, search_path, settings and grants): public.customer_upsert,
@@ -88,15 +97,18 @@ alter table public.customers
   add column tax_number text
     constraint customers_tax_number_check check (tax_number is null or (
       char_length(tax_number) between 1 and 40 and tax_number !~ '^[[:space:]\u00a0]|[[:space:]\u00a0]$'
-      and tax_number !~ '[\u0001-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]')),
+      and tax_number !~ '[\u0001-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]'
+      and tax_number !~ '[\u0660-\u0669\u06f0-\u06f9]')),   -- fix round 1 (I1): ASCII digits only
   add column commercial_registration text
     constraint customers_commercial_registration_check check (commercial_registration is null or (
       char_length(commercial_registration) between 1 and 60 and commercial_registration !~ '^[[:space:]\u00a0]|[[:space:]\u00a0]$'
-      and commercial_registration !~ '[\u0001-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]')),
+      and commercial_registration !~ '[\u0001-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]'
+      and commercial_registration !~ '[\u0660-\u0669\u06f0-\u06f9]')),   -- fix round 1 (I1): ASCII digits only
   add column national_id text
     constraint customers_national_id_check check (national_id is null or (
       char_length(national_id) between 1 and 40 and national_id !~ '^[[:space:]\u00a0]|[[:space:]\u00a0]$'
-      and national_id !~ '[\u0001-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]')),
+      and national_id !~ '[\u0001-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]'
+      and national_id !~ '[\u0660-\u0669\u06f0-\u06f9]')),   -- fix round 1 (I1): ASCII digits only
   add column contact_name text
     constraint customers_contact_name_check check (contact_name is null or (
       char_length(contact_name) between 1 and 200 and contact_name !~ '^[[:space:]\u00a0]|[[:space:]\u00a0]$'
@@ -110,9 +122,9 @@ alter table public.customers
     customer_type = 'individual' and tax_number is null and commercial_registration is null and national_id is null));
 
 comment on column public.customers.customer_type is 'M5: individual | company (the cash customer is always individual).';
-comment on column public.customers.tax_number is 'M5: the buyer''s tax number as typed (duplicates are warned, not refused).';
-comment on column public.customers.commercial_registration is 'M5: the buyer''s commercial registration number as typed.';
-comment on column public.customers.national_id is 'M5: an individual''s national ID. NOT readable through the table (column privileges): customer_national_id.';
+comment on column public.customers.tax_number is 'M5: the buyer''s tax number as typed, its digits ASCII (duplicates are warned, not refused).';
+comment on column public.customers.commercial_registration is 'M5: the buyer''s commercial registration number as typed, its digits ASCII.';
+comment on column public.customers.national_id is 'M5: an individual''s national ID, its digits ASCII. NOT readable through the table (column privileges): customer_national_id.';
 comment on column public.customers.contact_name is 'M5: the person to deal with at a company customer.';
 comment on column public.customers.email is 'M5: the customer''s e-mail.';
 
@@ -134,13 +146,24 @@ as $$
 $$;
 revoke execute on function private.customer_default_type(uuid) from public, anon, authenticated;
 
--- The key two tax numbers / registrations are compared on (E): Arabic-Indic and Persian digits as ASCII, Latin letters upper case, every
--- other character dropped; null when nothing is left. ONE place for customer_upsert, the import and the indexes below.
+-- A customer's number as stored (A; fix round 1, I1): Arabic-Indic and Persian digits as ASCII, every other character kept (one character
+-- for one: the length checks are unchanged). ONE place for customer_upsert, the import and the identity key; the app's form does the same
+-- (src/features/sales/customer-model.ts checkLegalText).
+create or replace function private.customer_number_text(p_text text)
+returns text
+language sql immutable parallel safe set search_path = ''
+as $$
+  select translate(p_text, '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789');
+$$;
+revoke execute on function private.customer_number_text(text) from public, anon, authenticated;   -- definer functions and the indexes
+
+-- The key two tax numbers / registrations are compared on (E): the number's digits as ASCII (customer_number_text), Latin letters upper
+-- case, every other character dropped; null when nothing is left. ONE place for customer_upsert, the import and the indexes below.
 create or replace function private.customer_identity_key(p_text text)
 returns text
 language sql immutable parallel safe set search_path = ''
 as $$
-  select nullif(regexp_replace(upper(translate(p_text, '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789')), '[^0-9A-Z]', '', 'g'), '');
+  select nullif(regexp_replace(upper(private.customer_number_text(p_text)), '[^0-9A-Z]', '', 'g'), '');
 $$;
 revoke execute on function private.customer_identity_key(text) from public, anon, authenticated;   -- definer functions and the indexes
 create index customers_tax_number_key_idx on public.customers (company_id, private.customer_identity_key(tax_number))
@@ -415,12 +438,17 @@ begin
   end if;
   -- M5: the legal data, each text read as company_profile_update reads it (M3 decision C): absent = unchanged; json null or a text blank after
   -- trimming = cleared; else trimmed (spaces and no-break spaces) and checked (the columns' checks: length, no control / separator / bidi
-  -- character; the e-mail's shape); any other json type = invalid. Any type may hold any of them (decision B).
+  -- character; the e-mail's shape); any other json type = invalid. Any type may hold any of them (decision B). Fix round 1 (I1): the three
+  -- numbers with their Arabic-Indic and Persian digits as ASCII first (decision A), as the form sends them.
   foreach v_k in array array['tax_number', 'commercial_registration', 'national_id', 'contact_name', 'email'] loop
     continue when not p_customer ? v_k;
     v_txt := null;
     if jsonb_typeof(p_customer -> v_k) = 'string' then
-      v_txt := nullif(regexp_replace(p_customer ->> v_k, '^[[:space:]\u00a0]+|[[:space:]\u00a0]+$', '', 'g'), '');
+      v_txt := p_customer ->> v_k;
+      if v_k in ('tax_number', 'commercial_registration', 'national_id') then
+        v_txt := private.customer_number_text(v_txt);
+      end if;
+      v_txt := nullif(regexp_replace(v_txt, '^[[:space:]\u00a0]+|[[:space:]\u00a0]+$', '', 'g'), '');
       if v_txt is not null
          and not (v_txt !~ c_ctl
                   and case when v_k = 'email' then char_length(v_txt) <= 254 and v_txt ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'
@@ -588,9 +616,10 @@ begin
   end if;
 
   -- M5 (decision E): a tax number or registration sent here that another customer the caller can see already holds: saved all the same,
-  -- with a warning naming that customer (the first by code) and how many hold it
+  -- with a warning naming that customer (the first by code) and how many hold it. Not while import_customers_apply writes its rows (decision
+  -- F, fix round 1 m4: its validate found them already, and it keeps only the id of this answer).
   foreach v_k in array array['tax_number', 'commercial_registration'] loop
-    continue when not p_customer ? v_k;
+    continue when not p_customer ? v_k or coalesce(current_setting('mizan.customer_import_apply', true), '') <> '';
     v_dup := private.customer_identity_dup(p_company_id, v_member, v_id, v_k, case v_k when 'tax_number' then v_tax else v_cr end);
     if v_dup is not null then
       v_warn := v_warn || v_dup;
@@ -886,10 +915,15 @@ begin
         v_type := v_deftype;
       end if;
     end if;
-    -- M5: the legal data, as customer_upsert checks it (no value is echoed in an error)
+    -- M5: the legal data, as customer_upsert checks it (no value is echoed in an error); fix round 1 (I1): the three numbers with their
+    -- Arabic-Indic and Persian digits as ASCII first (decision A), so the preview and the stored customer hold what the form would store
     foreach v_f in array array['tax_number', 'commercial_registration', 'national_id', 'contact_name', 'email'] loop
       continue when coalesce(jsonb_typeof(v_row -> v_f), 'null') not in ('string', 'number');
-      v_txt := nullif(regexp_replace(v_row ->> v_f, '^[[:space:]\u00a0]+|[[:space:]\u00a0]+$', '', 'g'), '');
+      v_txt := v_row ->> v_f;
+      if v_f in ('tax_number', 'commercial_registration', 'national_id') then
+        v_txt := private.customer_number_text(v_txt);
+      end if;
+      v_txt := nullif(regexp_replace(v_txt, '^[[:space:]\u00a0]+|[[:space:]\u00a0]+$', '', 'g'), '');
       continue when v_txt is null;
       if (v_txt !~ c_ctl
           and case when v_f = 'email' then char_length(v_txt) <= 254 and v_txt ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'
@@ -1030,6 +1064,8 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('customer_code:' || p_company_id::text, 0));
   select coalesce(max(substr(c.code, 2)::bigint), 0) into v_next
     from public.customers c where c.company_id = p_company_id and c.code ~* '^C[0-9]{1,15}$';
+  -- fix round 1 (m4): customer_upsert skips its duplicate probes while this job writes its rows (validate found them; decision F)
+  perform set_config('mizan.customer_import_apply', v_job::text, true);
   for v_p in select e from jsonb_array_elements(v_val -> 'preview') e order by (e ->> 'row')::int loop
     begin
       v_next := v_next + 1;
@@ -1064,6 +1100,7 @@ begin
       raise exception using errcode = 'P0001', message = v_msg, detail = (v_detail || jsonb_build_object('row', (v_p ->> 'row')::int))::text;
     end;
   end loop;
+  perform set_config('mizan.customer_import_apply', '', true);
 
   v_result := jsonb_build_object('id', v_job, 'status', 'applied', 'rows', jsonb_array_length(v_rows), 'customers', v_n, 'openings', v_open,
                                  'warnings', '[]'::jsonb);

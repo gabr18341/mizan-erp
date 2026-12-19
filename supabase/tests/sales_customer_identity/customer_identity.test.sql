@@ -10,6 +10,8 @@
 --   cli_08 the national ID: customer_national_id (manage + visible), the table refuses it, audit_log_list hides it from the others
 --   cli_09 the POS feed: type, tax number and registration; never the national ID, the e-mail or the contact; old payload keys unchanged
 --   cli_10 the import: the new optional columns, the old file, warnings (visible customers only), the stored job keeps no warning
+--   cli_11 fix round 1 (I1): the three numbers are stored with ASCII digits (customer_upsert, the import, the database check), and the
+--          duplicate check still matches the Arabic-Indic / Persian and Latin forms; (m4) apply's setting is cleared after its rows
 -- Helpers: sales/customers.test.sql (tests.sal_new), sales/invoices.test.sql (tests.sinv_new: owner `user`, branches MAIN and B, cashier
 -- `cash_u`, branch manager `bm_u` of B only), pos/sync.test.sql (tests.pos_new: terminal t1 of MAIN), pos/bootstrap_delta.test.sql
 -- (tests.pos_boot, tests.pos_dl), inventory (tests.tr_k, tests.inv_err).
@@ -94,6 +96,13 @@ begin
   return next throws_ok(format($q$update public.customers set contact_name = %L where id = %L$q$, 'a' || chr(10) || 'b', v_id), '23514', null,
     'a contact name with a line break is refused');
   return next throws_ok(format($q$update public.customers set email = 'not-an-email' where id = %L$q$, v_id), '23514', null, 'an e-mail without @ is refused');
+  -- fix round 1 (I1): the three numbers hold ASCII digits only (Arabic-Indic U+0660.., Persian U+06F0..); the contact name keeps its digits
+  return next throws_ok(format($q$update public.customers set tax_number = %L where id = %L$q$, '٣٠٠', v_id), '23514', null,
+    'a tax number with Arabic-Indic digits is refused by the database');
+  return next throws_ok(format($q$update public.customers set commercial_registration = %L where id = %L$q$, 'CR ۱۲', v_id), '23514', null,
+    '... a registration with Persian digits');
+  return next throws_ok(format($q$update public.customers set national_id = %L where id = %L$q$, '١٢٣', v_id), '23514', null, '... a national ID too');
+  return next lives_ok(format($q$update public.customers set contact_name = %L where id = %L$q$, 'مكتب ٣', v_id), '... a contact name keeps them');
   return next lives_ok(format($q$update public.customers set customer_type = 'company', tax_number = '300-123', commercial_registration = 'CR 55',
                                  national_id = '1234567', contact_name = 'أحمد', email = 'a@b.sd' where id = %L$q$, v_id), 'valid values are stored');
   return next throws_ok(format($q$update public.customers set customer_type = 'company' where company_id = %L and is_cash_customer$q$, c), '23514', null,
@@ -272,7 +281,8 @@ begin
   -- the same numbers, written another way (case, dashes, spaces, Arabic-Indic digits): saved, with one warning per field
   v_res := tests.cli_up(r, 'user', '{"name":"الثاني","code":"A2","tax_number":"٣٠٠ ١٢٣","commercial_registration":"cr 9"}');
   v_id := (v_res ->> 'id')::uuid;
-  return next ok(v_id is not null and (tests.cli_row(v_id)).tax_number = '٣٠٠ ١٢٣', 'a tax number another customer has is saved (as typed)');
+  return next ok(v_id is not null and (tests.cli_row(v_id)).tax_number = '300 123',
+                 'a tax number another customer has is saved (as typed, its digits ASCII: fix round 1 I1)');
   return next is(tests.cli_warns(v_res), 'duplicate_identity:tax_number:A1 duplicate_identity:commercial_registration:A1',
                  '... with a warning for each shared number, naming that customer');
   w := v_res -> 'warnings' -> 0;
@@ -444,4 +454,67 @@ begin
   select to_jsonb(j) into v_job from public.import_jobs j where j.id = (v ->> 'id')::uuid;
   return next is(v_job -> 'result' -> 'warnings', '[]'::jsonb, 'the stored job keeps no warning');
   return next ok(v_job::text !~ 'NID-IMP-1', '... and no national ID');
+end $$;
+
+-- ------------------------------------------------------------------ cli_11 fix round 1: ASCII digits (I1); apply's setting (m4)
+create or replace function tests.test_cli_11_ascii_digits()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.sinv_new('cli11@x.test'); c uuid := tests.tr_k(r, 'company'); v_res jsonb; v_id uuid; v_lat uuid; v public.customers%rowtype; x jsonb;
+begin
+  -- customer_upsert: Arabic-Indic and Persian digits stored as ASCII in the three numbers; the rest of the text as typed; the contact as typed
+  v_res := tests.cli_up(r, 'user', jsonb_build_object('name', 'أرقام', 'code', 'D1', 'customer_type', 'company', 'tax_number', ' ٣٠٠١٢٣ ',
+             'commercial_registration', 'س ت ۴۵۶-٧', 'national_id', '١٢٣۴', 'contact_name', 'مكتب ٣'));
+  v_id := (v_res ->> 'id')::uuid;
+  v := tests.cli_row(v_id);
+  return next is(v.tax_number, '300123', 'customer_upsert stores a tax number typed with Arabic-Indic digits as ASCII (trimmed)');
+  return next is(v.commercial_registration, 'س ت 456-7', '... a registration with Persian and Arabic-Indic digits (its letters kept)');
+  return next is(v.national_id, '1234', '... and the national ID');
+  return next is(v.contact_name, 'مكتب ٣', 'the contact name is stored as typed (not a number)');
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  return next is((select count(*)::int from public.customers where company_id = c and tax_number ilike '%300%'), 1,
+                 'the customers list''s search for 300 finds it');
+  -- an update with Arabic digits: ASCII too; the limits count characters (40 Arabic-Indic digits are accepted, 41 are not)
+  perform tests.cli_up(r, 'user', jsonb_build_object('id', v_id, 'tax_number', repeat('٩', 40)));
+  return next is((tests.cli_row(v_id)).tax_number, repeat('9', 40), 'an update with 40 Arabic-Indic digits stores 40 ASCII digits');
+  return next is(tests.cli_verrs(r, 'user', jsonb_build_object('id', v_id, 'tax_number', repeat('٩', 41))), 'tax_number/invalid', '... 41 are refused');
+  perform tests.cli_up(r, 'user', jsonb_build_object('id', v_id, 'tax_number', '٣٠٠١٢٣'));
+  -- the duplicate check: Latin against a stored number sent in Arabic digits, and Arabic against Latin
+  v_res := tests.cli_up(r, 'user', '{"name":"لاتيني","code":"D2","tax_number":"300-123","commercial_registration":"456 7"}');
+  v_lat := (v_res ->> 'id')::uuid;
+  return next is(tests.cli_warns(v_res), 'duplicate_identity:tax_number:D1 duplicate_identity:commercial_registration:D1',
+                 'a Latin number matches the one sent in Arabic-Indic / Persian digits: warned');
+  return next is(tests.cli_warns(tests.cli_up(r, 'user', '{"name":"عربي","code":"D3","tax_number":"۳۰۰ ۱۲۳"}')),
+                 'duplicate_identity:tax_number:D1', 'a Persian-digit number matches the Latin ones: warned (first holder by code)');
+  return next is(tests.cli_up(r, 'user', '{"name":"عربي 2","code":"D4","tax_number":"٣٠٠١٢٣"}') -> 'warnings' -> 0 ->> 'count', '3',
+                 '... and every holder is counted');
+
+  -- the import: validate's preview and the stored customer hold ASCII digits; the duplicate warnings match across the forms
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  x := public.import_customers_validate(c, jsonb_build_array(
+         jsonb_build_object('name', 'مستورد ١', 'tax_number', '٧٧٧-١', 'commercial_registration', '۸۸', 'national_id', ' ٥٥ ', 'contact_name', 'م ١'),
+         jsonb_build_object('name', 'مستورد ٢', 'tax_number', '777 1'),
+         jsonb_build_object('name', 'مستورد ٣', 'commercial_registration', '٤٥٦٧')));
+  return next is(x ->> 'valid', 'true', 'import: a file with Arabic-Indic / Persian digits is valid');
+  return next ok(x -> 'preview' -> 0 ->> 'tax_number' = '777-1' and x -> 'preview' -> 0 ->> 'commercial_registration' = '88'
+                 and x -> 'preview' -> 0 ->> 'national_id' = '55' and x -> 'preview' -> 0 ->> 'contact_name' = 'م ١',
+                 '... the preview carries the three numbers with ASCII digits (the contact as typed)');
+  return next is(tests.cli_warns(x), 'duplicate_identity:tax_number:row1 duplicate_identity:commercial_registration:D1',
+                 '... an Arabic and a Latin form of one number in the file, and one a customer holds: warned');
+  v_res := public.import_customers_apply(c, jsonb_build_object('request_id', gen_random_uuid(), 'rows', jsonb_build_array(
+             jsonb_build_object('name', 'مستورد ١', 'tax_number', '٧٧٧-١', 'national_id', '۹۹'))));
+  return next is(v_res ->> 'customers', '1', 'import apply creates the customer');
+  perform tests.as_postgres();
+  select * into v from public.customers where company_id = c and name = 'مستورد ١';
+  return next ok(v.tax_number = '777-1' and v.national_id = '99', '... with ASCII digits');
+  -- m4: apply's setting is cleared after its rows: a customer_upsert later in the same transaction is warned as before
+  return next is(coalesce(current_setting('mizan.customer_import_apply', true), ''), '', 'apply leaves mizan.customer_import_apply cleared');
+  return next is(tests.cli_up(r, 'user', '{"name":"بعد الاستيراد","code":"D5","tax_number":"7771"}') -> 'warnings' -> 0 ->> 'customer_id',
+                 v.id::text, '... so a later save in the same transaction is still warned (naming the imported customer)');
+  -- m4: apply's own answer and stored rows are unchanged by the skipped probes (validate's warnings, every row written)
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  v_res := public.import_customers_apply(c, jsonb_build_object('request_id', gen_random_uuid(), 'rows', jsonb_build_array(
+             jsonb_build_object('name', 'مكرر', 'tax_number', '٧٧٧١'))));
+  return next ok(v_res ->> 'customers' = '1' and tests.cli_warns(v_res) like 'duplicate_identity:tax_number:%',
+                 'apply still answers validate''s duplicate warnings');
 end $$;
