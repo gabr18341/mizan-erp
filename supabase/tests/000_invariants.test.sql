@@ -250,7 +250,8 @@ declare
     'departments', 'employees', 'employee_salary', 'pay_components', 'employee_components', 'hr_settings',
     'leave_types', 'leave_balances', 'attendance_days', 'employee_advances', 'advance_installments',
     'payroll_runs', 'payroll_lines', 'payroll_adjustments', 'payroll_payments', 'payroll_payment_lines',
-    'subscription_requests', 'company_credit_movements'];
+    'subscription_requests', 'company_credit_movements',
+    'employee_identity'];   -- M4 (20270121000004)
   v_privs text[] := array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'];
 begin
   if current_setting('server_version_num')::int >= 170000 then

@@ -222,6 +222,12 @@
     "security_definer": true
   },
   {
+    "name": "employee_identity_set",
+    "args": "p_company_id uuid, p_identity jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "employee_salary_set",
     "args": "p_company_id uuid, p_employee_id uuid, p_salary jsonb",
     "returns": "jsonb",

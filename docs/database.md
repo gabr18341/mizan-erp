@@ -972,6 +972,7 @@ erDiagram
     departments ||--o{ employees : ""
     company_members |o--o| employees : "الكاشير موظف أيضاً"
     employees ||--o{ employee_salary : "تاريخ الراتب"
+    employees ||--o| employee_identity : "الهوية"
     employees ||--o{ employee_components : "بدلات وخصومات"
     pay_components ||--o{ employee_components : ""
     accounts ||--o{ pay_components : "الحساب المرتبط"
@@ -1006,6 +1007,17 @@ erDiagram
         uuid id PK
         uuid company_id FK
         text name_ar
+    }
+    employee_identity {
+        uuid id PK "محمي: hr.employees.manage وفرع الموظف"
+        uuid employee_id FK "UK"
+        text id_type "national_id / passport / residence"
+        text id_number "UK مع النوع"
+        date id_expiry
+        text nationality
+        date date_of_birth
+        text gender "male / female"
+        text social_insurance_no "UK"
     }
     employee_salary {
         uuid id PK "محمي: hr.payroll.view"
@@ -1117,6 +1129,7 @@ erDiagram
 | `20270120000007` | `departments`, `employees`, `employee_salary`, `pay_components`, `employee_components`, `hr_settings`, `leave_types`, `leave_balances`, `attendance_days`, `employee_advances`, `advance_installments` | `hr_settings` صف لكل شركة (الإجازة السنوية، معدل الإضافي، قاعدة التأخير، مقسوم الغياب)؛ الحضور بالاستثناءات فقط (لا صف = حاضر) |
 | `20270120000008` | `payroll_runs`, `payroll_lines`, `payroll_adjustments`, `payroll_payments`, `payroll_payment_lines` | المسير من نوعين (`regular` و`correction`)؛ الصرف دفعات مستقلة لها سندات؛ السلفة الناتجة عن زيادة صرف بلا سند (`payroll_line_id`, `entry_id`) |
 | `20270120000009`, `000010` | — | نوع مشاركة `payslip`؛ حجب سندات الرواتب والسلف في الصندوق عمّن لا يملك صلاحيتها |
+| `20270121000004` | `employee_identity` | مهمة الحقول الناقصة M4: هوية الموظف في جدول مستقل (لا أعمدة في `employees` التي يقرؤها مدير الفرع)؛ تُقرأ بـ`hr.employees.manage` وفرع الموظف فقط، وتُكتب بـ`employee_identity_set` |
 
 المنصة (§1) في T005: `public.subscription_requests`, `public.company_credit_movements`, `private.payment_methods`, `private.platform_settings`، وأعمدة أسعار جديدة في `plans` و`subscription_events.request_id` (`20270120000011`)؛ حاوية `subscription-receipts`.
 
