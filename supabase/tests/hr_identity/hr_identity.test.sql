@@ -13,7 +13,9 @@
 --          accountant and in the other groupings
 --   hid_07 a passport number is unique per nationality (index, employee_identity_set, the import); a passport without a nationality is
 --          never a duplicate; national_id / residence unchanged (any nationality)
---   hid_08 the import's id_expired warnings (validate and apply, with the row; the document is imported all the same)
+--   hid_08 the import's id_expired warnings (validate and apply, with the row; the document is imported all the same; a replay: none)
+--   hid_09 no identity value is stored outside employee_identity by the import: import_jobs (read with hr.employees.manage of any branch)
+--          and its audit rows (audit_log_list with audit.view) carry no number, expiry, birth date or nationality
 -- Helpers are local (hid_ prefix, not test_).
 
 create or replace function tests.hid_err(p_sql text)
@@ -574,7 +576,9 @@ begin
   return next is((select count(*)::int from public.employee_identity i join public.employees e on e.id = i.employee_id
                    where e.company_id = c and i.id_expiry < (r ->> 'today')::date), 2, 'hid_08: ... and the expired documents are imported');
   v := tests.hid_as(r, 'hr', format('public.import_employees_apply(%L, %L::jsonb)', c, jsonb_build_object('request_id', req, 'rows', rows)));
-  return next is((v ->> 'replayed') || ':' || (v -> 'warnings')::text, 'true:' || expected::text, 'hid_08: a replay returns them too');
+  -- the warnings are not stored (identity data, hid_09): a replay answers the job's result, whose warnings are []
+  return next is((v ->> 'replayed') || ':' || (v -> 'warnings')::text || ':' || (v ->> 'employees'), 'true:[]:4',
+                 'hid_08: a replay answers the stored result: no warning');
   -- a file with an error: no warnings (as no counts and no preview)
   v := tests.hid_as(r, 'hr', format('public.import_employees_validate(%L, %L::jsonb)', c, rows || jsonb_build_array(
          jsonb_build_object('full_name', 'و٥', 'branch', 'MAIN', 'hired_on', 'x'))));
@@ -583,4 +587,62 @@ begin
   v := tests.hid_as(r, 'hr', format('public.import_employees_validate(%L, %L::jsonb)', c,
          jsonb_build_array(jsonb_build_object('full_name', 'و٦', 'branch', 'MAIN', 'hired_on', '2024-01-01'))));
   return next is(v -> 'warnings', '[]'::jsonb, 'hid_08: no identity, no warning');
+end $$;
+
+-- ------------------------------------------------------------------ hid_09 the import stores no identity value outside employee_identity
+create or replace function tests.test_hid_09_import_privacy()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.hid_new('hid09@x.test');
+  c uuid := tests.hid_k(r, 'company');
+  -- distinctive values: none may appear in import_jobs nor in what audit_log_list shows without hr.employees.manage
+  secrets text[] := array['ZQ90817', 'ZQ90818', '2019-07-23', '1988-11-27', 'SIQ5551', 'SIQ5552', 'زامبية', 'ZAMBIAN', 'Zambian',
+                          '23/07/2019', '27/11/1988'];
+  rows jsonb := jsonb_build_array(
+    jsonb_build_object('full_name', 'خ١', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'passport', 'id_number', 'ZQ90817',
+                       'id_expiry', '23/07/2019', 'nationality', 'زامبية', 'date_of_birth', '27/11/1988', 'gender', 'أنثى', 'social_insurance_no', 'SIQ5551'),
+    jsonb_build_object('full_name', 'خ٢', 'branch', 'B', 'hired_on', '2024-01-01', 'id_type', 'residence', 'id_number', 'ZQ90818',
+                       'id_expiry', '2019-07-23', 'nationality', 'Zambian', 'date_of_birth', '1988-11-27', 'social_insurance_no', 'SIQ5552'));
+  req uuid := gen_random_uuid();
+  v jsonb;
+  t text;
+  n int;
+begin
+  -- hr of all branches imports two employees (MAIN and B), both documents expired
+  v := tests.hid_as(r, 'hr', format('public.import_employees_apply(%L, %L::jsonb)', c, jsonb_build_object('request_id', req, 'rows', rows)));
+  return next is((v ->> 'employees') || ':' || (v ->> 'identities') || ':' || (v -> 'warnings')::text,
+                 '2:2:' || jsonb_build_array(jsonb_build_object('code', 'id_expired', 'row', 1, 'id_expiry', '2019-07-23'),
+                                             jsonb_build_object('code', 'id_expired', 'row', 2, 'id_expiry', '2019-07-23'))::text,
+                 'hid_09: the live apply answer carries the id_expired warnings');
+  -- (a) the stored job and every audit row of the import: no identity value
+  select string_agg(j::text, ' ') into t from public.import_jobs j where j.company_id = c and j.kind = 'employees';
+  return next is((select j.result -> 'warnings' from public.import_jobs j where j.company_id = c and j.client_request_id = req), '[]'::jsonb,
+                 'hid_09: the job''s stored result keeps warnings []');
+  return next is((select string_agg(x, ',') from unnest(secrets) x where t ilike '%' || x || '%'), null, 'hid_09: import_jobs holds no identity value');
+  select string_agg(concat_ws(' ', l.old_data::text, l.new_data::text), ' ') into t
+    from audit.log l where l.company_id = c and l.table_name <> 'employee_identity';
+  return next is((select string_agg(x, ',') from unnest(secrets) x where t ilike '%' || x || '%'), null,
+                 'hid_09: no audit row but employee_identity''s holds an identity value');
+  -- (b) the accountant (audit.view, no hr.employees.manage): audit_log_list shows the import's rows, and no identity value anywhere
+  v := tests.hid_as(r, 'acc', format('public.audit_log_list(%L, %L::jsonb)', c, jsonb_build_object('limit', 200)));
+  return next ok((select count(*) from jsonb_array_elements(v -> 'items') x where x ->> 'table_name' = 'import_jobs') >= 1,
+                 'hid_09: the accountant lists the import job''s audit rows');
+  return next is((select string_agg(x, ',') from unnest(secrets) x where v::text ilike '%' || x || '%'), null,
+                 'hid_09: ... and audit_log_list shows the accountant no identity value');
+  v := tests.hid_as(r, 'acc', format('public.audit_log_list(%L, %L::jsonb)', c, jsonb_build_object('table_name', 'import_jobs')));
+  return next is((select string_agg(x, ',') from unnest(secrets) x where v::text ilike '%' || x || '%'), null,
+                 'hid_09: ... nor by the import_jobs table');
+  -- (c) hr of MAIN only (hr.employees.manage, not of B) reads import_jobs: the job, and no identity value (the employee of B's included)
+  perform tests.as_user(tests.hid_k(r, 'hrm'));
+  select count(*)::int, string_agg(j::text, ' ') into n, t from public.import_jobs j where j.company_id = c;
+  perform tests.as_postgres();
+  return next is(n, 1, 'hid_09: hr of MAIN reads the import job');
+  return next is((select string_agg(x, ',') from unnest(secrets) x where t ilike '%' || x || '%'), null,
+                 'hid_09: ... and no identity value in it');
+  -- (d) a replay answers the stored result: no warning
+  v := tests.hid_as(r, 'hr', format('public.import_employees_apply(%L, %L::jsonb)', c, jsonb_build_object('request_id', req, 'rows', rows)));
+  return next is((v ->> 'replayed') || ':' || (v -> 'warnings')::text, 'true:[]', 'hid_09: a replay carries no warning');
+  -- the identities are stored where they belong
+  return next is((select count(*)::int from public.employee_identity i where i.company_id = c and i.id_number in ('ZQ90817', 'ZQ90818')), 2,
+                 'hid_09: the two identities are in employee_identity');
 end $$;

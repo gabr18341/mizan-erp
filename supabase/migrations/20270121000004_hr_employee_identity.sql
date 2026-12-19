@@ -55,7 +55,9 @@
 --     back. validate: the same rules (C) on the row's hire date, plus id_number / social_insurance_no duplicate_row (with the first row) |
 --     duplicate (already held in the company); the preview carries the identity; 'identities' counts the rows with one; 'warnings' (empty
 --     until M4) carries {code:'id_expired', row, id_expiry} for each passing row whose document has expired (imported all the same, as
---     employee_identity_set stores it with its warning); apply returns the same warnings (also kept in the job's result). apply: after
+--     employee_identity_set stores it with its warning); apply returns the same warnings in its live answer only: the job's stored
+--     result (import_jobs, read with hr.employees.manage of any branch, and its audit row, read with audit.view) keeps 'warnings' [] as
+--     before M4, so no identity value is stored outside employee_identity, and a replay answers 'warnings' []. apply: after
 --     employee_upsert (and the salary) a row with an identity calls employee_identity_set (its refusal carries the row; the import rolls
 --     back); the result and the audit event carry 'identities'. A file without the columns imports exactly as before.
 --  G. report_payroll_summary (hr.payroll.view, unchanged): grouped by employee, a row also carries social_insurance_no (null when not
@@ -992,14 +994,17 @@ begin
     end;
   end loop;
 
+  -- M4: the stored result (import_jobs, its audit row) keeps 'warnings' [] as before M4 - an id_expired warning carries a document's
+  -- expiry and its row, identity data that import_jobs' readers (hr.employees.manage of any branch) and audit.view may not see; only the
+  -- live answer carries validate's warnings, and a replay answers [] (the job's result)
   v_result := jsonb_build_object('id', v_job, 'status', 'applied', 'rows', jsonb_array_length(v_rows), 'employees', v_n, 'salaries', v_sal,
                                  'identities', v_idn,   -- M4
-                                 'warnings', coalesce(v_val -> 'warnings', '[]'::jsonb));   -- M4: validate's id_expired {row, id_expiry}
+                                 'warnings', '[]'::jsonb);
   insert into public.import_jobs (id, company_id, kind, file_name, status, row_count, rows_hash, client_request_id, errors, result, created_by)
   values (v_job, p_company_id, 'employees', v_file, 'applied', jsonb_array_length(v_rows), v_md5, v_req, '[]'::jsonb, v_result, auth.uid());
   perform private.audit_event(p_company_id, 'import_employees_apply', 'import_jobs', v_job, null,
     jsonb_build_object('rows', jsonb_array_length(v_rows), 'employees', v_n, 'salaries', v_sal, 'identities', v_idn));   -- M4
-  return v_result;
+  return v_result || jsonb_build_object('warnings', coalesce(v_val -> 'warnings', '[]'::jsonb));   -- M4: validate's id_expired {row, id_expiry}
 end $$;
 revoke execute on function public.import_employees_apply(uuid, jsonb) from public, anon;
 grant execute on function public.import_employees_apply(uuid, jsonb) to authenticated;

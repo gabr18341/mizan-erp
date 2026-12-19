@@ -3,7 +3,7 @@
 import { errorMessage, fieldMessage } from "@/lib/actions/error-message";
 import type { ErrorsTranslator } from "@/lib/actions/error-message";
 import type { ActionResult } from "@/lib/actions/result";
-import { money } from "@/features/sales/components/format";
+import { day, money } from "@/features/sales/components/format";
 
 export type HrErrors = {
   form: string | null; fields: Record<string, string>;
@@ -15,6 +15,8 @@ export const NO_HR_ERRORS: HrErrors = { form: null, fields: {}, rows: {} };
 
 type FieldErr = { field: string; code: string; row?: number } & Record<string, unknown>;
 const MONEY = new Set(["net", "amount", "available", "max_amount"]);
+/** the days the identity rules name (M4: after_hire {hired_on}, before_birth {date_of_birth}), shown as the client's own check shows them */
+const DAYS = new Set(["hired_on", "date_of_birth"]);
 
 function values(e: Record<string, unknown>): Record<string, string | number> {
   const out: Record<string, string | number> = {};
@@ -22,6 +24,7 @@ function values(e: Record<string, unknown>): Record<string, string | number> {
     if (k === "field" || k === "code" || k === "errors") continue;
     // days used are whole days (a numeric(6,1) column): an integer for the ICU plural (fix round 1)
     if (k === "used" && (typeof v === "number" || typeof v === "string")) out[k] = Math.trunc(Number(v));
+    else if (DAYS.has(k) && typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v)) out[k] = day(v);
     else if (typeof v === "number" || typeof v === "string") out[k] = MONEY.has(k) && k !== "available" ? money(v) : v;
     else if (Array.isArray(v)) out[k] = v.length;
   }
