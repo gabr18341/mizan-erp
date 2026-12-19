@@ -1,6 +1,7 @@
 -- T006 M1 (missing fields plan): the KIND of a tax (نوع الضريبة), PRD 02 §7 and PRD 07 §7 «تقرير الضريبة».
 -- A VAT return separates zero-rated supplies from exempt ones; both carry the rate 0, so the rate cannot tell them apart.
--- Adds taxes.kind and the two checks; redefines tax_upsert (the kind key) and report_tax (the supplies split). Nothing else changes:
+-- Adds taxes.kind and the two checks; redefines tax_upsert (the kind key, and the kind of a used tax is locked) and report_tax (the supplies
+-- split). Nothing else changes:
 -- no signature, no permission, no grant, no other function. The offline POS keeps working as before (it computes tax from the rate only and
 -- pos_bootstrap is not changed: a zero-rated or exempt tax has rate 0, which it already handles).
 -- Decisions:
@@ -24,11 +25,26 @@
 --       purchases = posted purchase invoices at their entry, minus each cancelled one at its cancellation entry, minus purchase returns at
 --                   their entry (goods: the lines; a supplier credit note (price_credit): its subtotal under its own tax).
 --     A document's figure per kind is round_money(sum of its lines' net x the document's exchange_rate) (1 for SDG).
---     The kind of a line is the kind of its tax, except that a line whose frozen tax_rate is above 0 is always 'standard' (a tax whose
---     rate was later set to 0 and its kind changed does not move past taxed sales out of the standard figure).
+--     The kind of a line is the kind of its tax (which no longer changes once a document names the tax, decision D), except that a line
+--     whose frozen tax_rate is above 0 is always 'standard' (kept as a second guard: a taxed line is never reported as untaxed).
 --     Lines without a tax are in none of the figures (they are outside the scope of the tax).
 --     purchases is null for a caller without inventory.cost.view: the net of a stock purchase is its cost, and reading purchase documents
 --     already needs that permission (owner decision q8, T005); the UI says why it is empty. Sales figures carry no cost.
+--  D. (fix round 1) The kind of a tax that a document already names never changes, so the report of a past window never moves: report_tax
+--     reads the kind from the tax at report time (lines freeze tax_rate, not the kind; a supplier credit note without tax freezes neither).
+--     tax_upsert refuses a change of kind on such a tax with {field:'kind', code:'in_use'} (VALIDATION_FAILED, with the other field errors;
+--     it replaces the rate/kind agreement errors, which would only repeat it). Sending the kind the tax already has, and every other key,
+--     still passes; a tax no document names changes kind freely.
+--     "Names" = a row of sales_invoice_lines, sales_return_lines, purchase_invoice_lines, purchase_return_lines, or purchase_returns.tax_id
+--     (a supplier credit note) refers to the tax: the five places report_tax reads a kind from. Every status counts, drafts included: a draft
+--     is posted later and is then reported with the tax's kind of that day, so a draft saved as zero-rated must stay zero-rated; a cancelled
+--     document still counts in the window of its posting. The tax's foreign keys (on delete restrict) list two other referrers, which do
+--     NOT count: sales_quote_lines (a quote is never in the report; its conversion writes invoice lines, which then count) and items.tax_id
+--     (a default for new lines, not a document). The check runs after the tax row is locked (for update): a document line being written
+--     at the same time holds a key-share lock on the row through its foreign key, so one of the two waits and the check sees the other.
+--     The RATE of a used tax may still change, as before M1: every line freezes its tax_rate and tax_amount, so the past is unchanged; and the
+--     one fallback to the tax's rate in report_tax (a credit note with tax_total 0) only decides standard against the tax's own kind, which
+--     no longer changes, while a zero-rated or exempt tax keeps the rate 0 (decision A).
 set local lock_timeout = '5s';
 
 -- ================================================================ the column (decision A)
@@ -127,6 +143,15 @@ begin
     else
       v_errors := v_errors || jsonb_build_object('field', 'kind', 'code', 'invalid');
     end if;
+  end if;
+  -- M1 fix round 1 (decision D): the kind of a tax that a document names does not change (the same kind sent again is no change)
+  if v_kind is not null and v_id is not null and v_kind <> v_cur.kind
+     and (exists (select 1 from public.sales_invoice_lines l where l.company_id = p_company_id and l.tax_id = v_id)
+          or exists (select 1 from public.sales_return_lines l where l.company_id = p_company_id and l.tax_id = v_id)
+          or exists (select 1 from public.purchase_invoice_lines l where l.company_id = p_company_id and l.tax_id = v_id)
+          or exists (select 1 from public.purchase_return_lines l where l.company_id = p_company_id and l.tax_id = v_id)
+          or exists (select 1 from public.purchase_returns r where r.company_id = p_company_id and r.tax_id = v_id)) then
+    v_errors := v_errors || jsonb_build_object('field', 'kind', 'code', 'in_use');
   end if;
   -- M1: a zero-rated or exempt tax carries the rate 0, judged on the values the row will hold, once kind and rate are each valid; the
   -- error names the rate when a rate was sent (always on create), else the kind that was changed

@@ -10,9 +10,15 @@
 --   taxk_04 dates: an invoice of last year cancelled this year counts in last year's window and comes off in this year's
 --   taxk_05 cost confidentiality: a caller without inventory.cost.view gets the sales figures and purchases = null; the owner gets both; the
 --           report's permission is unchanged
+--   taxk_06 (fix round 1) the split on the harder documents, exact figures: a USD sales invoice, an invoice-level discount, a tax-inclusive
+--           line, a POS invoice, a sales return without an invoice, documents of branch B (the branch filter, and a member scoped to B)
+--   taxk_07 (fix round 1, decision D) the kind of a used tax is locked: refused when a posted or a draft document of each kind names it
+--           (sales invoice, sales return, purchase invoice, purchase return line, supplier credit note); the same kind, the other keys and
+--           the rate still pass; a tax named only by a quote or an item, or by nothing, changes kind; a past window does not move
 -- Helpers: sales/invoices.test.sql (tests.sinv_*), sales_returns/returns.test.sql (tests.sret_*), purchases_orders/orders.test.sql (tests.po_new),
 -- purchases_returns/returns.test.sql (tests.prt_*), inventory/transfers.test.sql (tests.tr_k), inventory/stock_vouchers_dates.test.sql (tests.dd_*),
--- accounting/accounts.test.sql (tests.acc_new_company), accounting/taxes_opening.test.sql (tests.ob_errs) and accounting/accounts.test.sql (tests.acc_err).
+-- accounting/accounts.test.sql (tests.acc_new_company), accounting/taxes_opening.test.sql (tests.ob_errs) and accounting/accounts.test.sql (tests.acc_err);
+-- taxk_06 and taxk_07: pos/sync.test.sql and pos/server_fixes.test.sql (tests.pos_*), sales_quotes/invoices_quotes.test.sql (tests.sinv_q*).
 
 -- ------------------------------------------------------------------ helpers (not test_-prefixed)
 -- "field:code,..." of the VALIDATION_FAILED errors a statement raises ('' when it succeeds)
@@ -241,10 +247,14 @@ begin
     'the result keeps its keys and gains supplies only');
   v_rows := j -> 'rows'; v_tot := j -> 'totals';
 
-  -- a line taxed above 0 stays standard after its tax becomes exempt (rate 0); the rows do not move
-  perform tests.taxk_tax(r, jsonb_build_object('id', v_std, 'rate', 0, 'kind', 'exempt'));
+  -- fix round 1 (decision D): the documents name the 15%% tax, so tax_upsert no longer lets its kind change (taxk_07 covers the lock); a row
+  -- changed outside the RPC (the table allows rate 0 + exempt) still cannot move a line taxed above 0 out of the standard figure
+  return next is(tests.taxk_errs(format($q$select public.tax_upsert(%L, jsonb_build_object('id', %L, 'rate', 0, 'kind', 'exempt'))$q$, c, v_std)),
+    '-:kind:in_use', 'the kind of the used 15%% tax cannot change through tax_upsert');
+  perform tests.as_postgres();
+  update public.taxes set rate = 0, kind = 'exempt' where id = v_std;
   j := tests.taxk_rep(r, v_y1, v_t);
-  return next is(tests.taxk_sup(j, 'sales', 'standard'), 100::numeric, 'frozen rate 15: S2 stays standard');
+  return next is(tests.taxk_sup(j, 'sales', 'standard'), 100::numeric, 'second guard, frozen rate 15: S2 stays standard');
   return next is(tests.taxk_sup(j, 'sales', 'exempt'), 40::numeric, '... and is not counted as exempt');
   return next is(tests.taxk_sup(j, 'purchases', 'standard'), 80::numeric, 'frozen rate 15: C1 and the taxed credit note stay standard');
   return next is(tests.taxk_sup(j, 'purchases', 'exempt'), 8::numeric, '... and are not counted as exempt');
@@ -319,5 +329,208 @@ begin
   -- the report's own permission is unchanged
   perform tests.as_user(tests.tr_k(r, 'cash_u'));
   return next throws_ok(format($q$select public.report_tax(%L, %L::jsonb)$q$, c, v_flt), 'P0001', 'INSUFFICIENT_PERMISSION', 'a cashier still reads no tax report');
+  perform tests.as_postgres();
+end $$;
+
+-- ------------------------------------------------------------------ taxk_06 (fix round 1) the split on the harder documents, exact figures
+-- MAIN: D1 a USD invoice (A1 2 x 3.5 USD zero-rated, at 2650 => 18,550); D2 an invoice discount of 9 on A1 4 x 25 zero-rated + B1 2 x 40
+-- exempt (shares 5 and 4 => 95 zero-rated, 76 exempt); D3 A1 1 x 115 under an INCLUSIVE 15% tax (net 100, tax 15: standard 100); D5 a POS
+-- invoice of the service SV 1 x 1,000 exempt; D6 a return without an invoice of A1 1 x 25 zero-rated (-25).
+-- BRANCH B: D4 a sales invoice from WB, A1 3 x 20 exempt (60, on credit); D7 a purchase invoice into WB, B1 2 x 5 zero-rated (10).
+create or replace function tests.test_taxk_06_split_edge_cases()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.pos_new('taxk6@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a'); bi uuid := tests.tr_k(r, 'bi');
+  v_t date := tests.dd_today(); v_y1 date := make_date(extract(year from tests.dd_today())::int, 1, 1);
+  v_inc uuid; v_zero uuid; v_ex uuid; v_s1 uuid; v_id uuid; i jsonb; o jsonb; j jsonb;
+begin
+  perform tests.tr_stock(r, 'wb', 'a', 20, 10);
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  v_s1 := (public.supplier_upsert(c, '{"name":"مورد ب","currency":"SDG"}'::jsonb) ->> 'id')::uuid;
+  r := r || jsonb_build_object('s1', v_s1);
+  v_inc := tests.taxk_tax(r, '{"name_ar":"شاملة 15","rate":15,"is_inclusive":true}');
+  v_zero := tests.taxk_tax(r, '{"name_ar":"صفرية","rate":0,"kind":"zero"}');
+  v_ex := tests.taxk_tax(r, '{"name_ar":"معفاة","rate":0,"kind":"exempt"}');
+
+  -- D1: a USD invoice of the dollar customer, on credit (a sales line carries its item's tax: each document sets it first)
+  perform tests.sinv_itax(r, 'a', v_zero);
+  v_id := tests.sinv_draft(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 2, 3.5)),
+            jsonb_build_array(tests.sinv_p('credit', 7, jsonb_build_object('currency', 'USD'))), jsonb_build_object('customer_id', r ->> 'cu')));
+  o := tests.sinv_post(r, 'user', v_id);
+  perform tests.as_postgres();
+  return next is((select currency || ':' || trim_scale(exchange_rate)::text from public.sales_invoices where id = v_id), 'USD:2650', 'D1 is a USD invoice at 2650');
+  -- D2: an invoice discount of 9 over 180
+  perform tests.sinv_itax(r, 'bi', v_ex);
+  v_id := tests.sinv_draft(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 4, 25), tests.sinv_l(bi, 2, 40)),
+            jsonb_build_array(tests.sinv_p('cash', 171)), jsonb_build_object('discount', 9)));
+  perform tests.sinv_post(r, 'user', v_id);
+  perform tests.as_postgres();
+  return next is((select string_agg(trim_scale(header_discount)::text || '/' || trim_scale(net)::text, ' ' order by line_no) from public.sales_invoice_lines where invoice_id = v_id),
+    '5/95 4/76', 'D2 shares the invoice discount 5 and 4: nets 95 and 76');
+  -- D3: a tax-inclusive line
+  perform tests.sinv_itax(r, 'a', v_inc);
+  v_id := tests.sinv_draft(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 1, 115)),
+            jsonb_build_array(tests.sinv_p('cash', 115))));
+  perform tests.sinv_post(r, 'user', v_id);
+  perform tests.as_postgres();
+  return next is((select trim_scale(net)::text || '+' || trim_scale(tax_amount)::text from public.sales_invoice_lines where invoice_id = v_id), '100+15',
+    'D3 inclusive: net 100 and tax 15 inside the 115');
+  -- D4: branch B, on credit
+  perform tests.sinv_itax(r, 'a', v_ex);
+  v_id := tests.sinv_draft(r, 'user', jsonb_build_object('warehouse_id', r ->> 'wb', 'customer_id', r ->> 'cc',
+            'lines', jsonb_build_array(tests.sinv_l(a, 3, 20)), 'payments', jsonb_build_array(tests.sinv_p('credit', 60))));
+  perform tests.sinv_post(r, 'user', v_id);
+  perform tests.as_postgres();
+  return next is((select branch_id from public.sales_invoices where id = v_id), tests.tr_k(r, 'b'), 'D4 belongs to branch B');
+  -- D5: a POS invoice (the device names the exempt tax of the service)
+  perform tests.sinv_itax(r, 'sv', v_ex);
+  i := tests.pos_inv(r, 't1', 1, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000, jsonb_build_object('tax_id', v_ex, 'tax_amount', 0, 'line_total', 1000))), 1000);
+  o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i));
+  return next is(tests.pos_st(o), 'posted', 'D5 the POS invoice is posted');
+  perform tests.as_postgres();
+  return next ok((select terminal_id is not null from public.sales_invoices where id = (i ->> 'client_uuid')::uuid), '... from the terminal');
+  -- D6: a return without an invoice
+  perform tests.sinv_itax(r, 'a', v_zero);
+  o := tests.sret_post(r, 'user', jsonb_build_object('request_id', gen_random_uuid(), 'warehouse_id', r ->> 'w',
+            'lines', jsonb_build_array(tests.sinv_l(a, 1, 25)), 'payments', jsonb_build_array(tests.sinv_p('cash', 25))));
+  return next is(o ->> 'original_invoice_id', null, 'D6 is a return without an invoice');
+  -- D7: a purchase into branch B
+  perform tests.prt_inv(r, 's1', jsonb_build_array(tests.prt_il(bi, 2, 5, jsonb_build_object('tax_id', v_zero))), jsonb_build_object('warehouse_id', r ->> 'wb'));
+
+  j := tests.taxk_rep(r, v_y1, v_t);
+  return next is(j -> 'supplies', '{"sales":{"standard":100,"zero":18620,"exempt":1136},"purchases":{"standard":0,"zero":10,"exempt":0}}'::jsonb,
+    'every branch: sales zero 18,550 + 95 - 25, exempt 76 + 60 + 1,000, standard 100 (the inclusive line net of its tax); purchases zero 10');
+  return next is(tests.rp_t(j, 'output'), 15::numeric, '... the inclusive line''s 15 is the output tax');
+  j := tests.taxk_rep(r, v_y1, v_t, jsonb_build_object('branch_ids', jsonb_build_array(r ->> 'main')));
+  return next is(j -> 'supplies', '{"sales":{"standard":100,"zero":18620,"exempt":1076},"purchases":{"standard":0,"zero":0,"exempt":0}}'::jsonb,
+    'MAIN alone: without D4 and D7');
+  j := tests.taxk_rep(r, v_y1, v_t, jsonb_build_object('branch_ids', jsonb_build_array(r ->> 'b')));
+  return next is(j -> 'supplies', '{"sales":{"standard":0,"zero":0,"exempt":60},"purchases":{"standard":0,"zero":10,"exempt":0}}'::jsonb,
+    'branch B alone: D4 and D7');
+  -- a member scoped to branch B (branch manager: reports.profit.view and inventory.cost.view) sees branch B only, filter or not
+  perform tests.as_user(tests.tr_k(r, 'bm_u'));
+  j := public.report_tax(c, jsonb_build_object('from', v_y1, 'to', v_t));
+  return next is(j -> 'supplies', '{"sales":{"standard":0,"zero":0,"exempt":60},"purchases":{"standard":0,"zero":10,"exempt":0}}'::jsonb,
+    'the manager of branch B: branch B''s figures only');
+  j := public.report_tax(c, jsonb_build_object('from', v_y1, 'to', v_t, 'branch_ids', jsonb_build_array(r ->> 'main')));
+  return next is(j -> 'supplies', '{"sales":{"standard":0,"zero":0,"exempt":0},"purchases":{"standard":0,"zero":0,"exempt":0}}'::jsonb,
+    '... and asking for MAIN gives nothing (the branches asked for are kept inside the member''s scope, as for every report)');
+  perform tests.as_postgres();
+end $$;
+
+-- ------------------------------------------------------------------ taxk_07 (fix round 1, decision D) the kind of a used tax is locked
+create or replace function tests.test_taxk_07_kind_locked_when_used()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.po_new('taxk7@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a'); bi uuid := tests.tr_k(r, 'bi');
+  ci uuid := tests.tr_k(r, 'ci'); v_t date := tests.dd_today(); v_y1 date := make_date(extract(year from tests.dd_today())::int, 1, 1);
+  v_post uuid; v_zpost uuid; v_draft uuid; v_pdraft uuid; v_cn uuid; v_ret uuid; v_pret uuid; v_quote uuid; v_item uuid; v_free uuid;
+  v_id uuid; p1 jsonb; j1 jsonb; j jsonb; v_t2 public.taxes;
+begin
+  v_post := tests.taxk_tax(r, '{"name_ar":"قياسية مرحلة","rate":15}');
+  v_zpost := tests.taxk_tax(r, '{"name_ar":"صفرية مرحلة","rate":0,"kind":"zero"}');
+  v_draft := tests.taxk_tax(r, '{"name_ar":"صفرية في مسودة","rate":0,"kind":"zero"}');
+  v_pdraft := tests.taxk_tax(r, '{"name_ar":"معفاة في مسودة شراء","rate":0,"kind":"exempt"}');
+  v_cn := tests.taxk_tax(r, '{"name_ar":"معفاة في إشعار دائن","rate":0,"kind":"exempt"}');
+  v_ret := tests.taxk_tax(r, '{"name_ar":"صفرية في مرتجع","rate":0,"kind":"zero"}');
+  v_pret := tests.taxk_tax(r, '{"name_ar":"معفاة في مرتجع شراء","rate":0,"kind":"exempt"}');
+  v_quote := tests.taxk_tax(r, '{"name_ar":"صفرية في عرض سعر","rate":0,"kind":"zero"}');
+  v_item := tests.taxk_tax(r, '{"name_ar":"صفرية للصنف","rate":0,"kind":"zero"}');
+  v_free := tests.taxk_tax(r, '{"name_ar":"غير مستخدمة","rate":10}');
+
+  -- posted: a sales invoice (A1 4 x 25 at 15%: standard 100; B1 2 x 40 zero-rated: 80); a sales line carries its item's tax
+  perform tests.sinv_itax(r, 'a', v_post);
+  perform tests.sinv_itax(r, 'bi', v_zpost);
+  perform tests.sinv_post(r, 'user', tests.sinv_draft(r, 'user', tests.sinv_pl(r,
+            jsonb_build_array(tests.sinv_l(a, 4, 25), tests.sinv_l(bi, 2, 40)),
+            jsonb_build_array(tests.sinv_p('cash', 195)))));
+  -- posted: a purchase invoice with no tax, a supplier credit note of 4 under v_cn, a goods return of 1 C1 of an invoice under v_pret
+  p1 := tests.prt_inv(r, 's1', jsonb_build_array(tests.prt_il(ci, 2, 10)));
+  perform tests.prt_post(r, 'user', jsonb_build_object('kind', 'price_credit', 'invoice_id', p1 ->> 'id', 'amount', 4, 'tax_id', v_cn));
+  p1 := tests.prt_inv(r, 's1', jsonb_build_array(tests.prt_il(ci, 3, 10, jsonb_build_object('tax_id', v_pret))));
+  perform tests.prt_post(r, 'user', jsonb_build_object('invoice_id', p1 ->> 'id',
+            'lines', jsonb_build_array(jsonb_build_object('original_line_id', tests.taxk_pline((p1 ->> 'id')::uuid, 1), 'qty', 1))));
+  -- posted: a sales return without an invoice under v_ret (A1 1 x 25: zero-rated -25)
+  perform tests.sinv_itax(r, 'a', v_ret);
+  perform tests.sret_post(r, 'user', jsonb_build_object('request_id', gen_random_uuid(), 'warehouse_id', r ->> 'w',
+            'lines', jsonb_build_array(tests.sinv_l(a, 1, 25)), 'payments', jsonb_build_array(tests.sinv_p('cash', 25))));
+  -- drafts only: a sales invoice under v_draft, a purchase invoice under v_pdraft
+  perform tests.sinv_itax(r, 'a', v_draft);
+  perform tests.sinv_draft(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 1, 25))));
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform public.purchase_invoice_save_draft(c, jsonb_build_object('warehouse_id', r ->> 'w', 'supplier_id', r ->> 's1',
+            'lines', jsonb_build_array(tests.prt_il(bi, 1, 5, jsonb_build_object('tax_id', v_pdraft)))));
+  -- not documents of the report: a quote line under v_quote, the default tax of an item
+  perform tests.sinv_itax(r, 'a', v_quote);
+  perform tests.sinv_qsave(r, 'user', tests.sinv_qp(r, jsonb_build_array(tests.sinv_l(a, 1, 25))));
+  perform tests.sinv_itax(r, 'ci', v_item);
+  perform tests.as_postgres();
+  return next ok(exists (select 1 from public.sales_invoices i join public.sales_invoice_lines l on l.invoice_id = i.id where l.tax_id = v_draft and i.status = 'draft')
+                 and exists (select 1 from public.purchase_invoices i join public.purchase_invoice_lines l on l.invoice_id = i.id where l.tax_id = v_pdraft and i.status = 'draft')
+                 and exists (select 1 from public.sales_quote_lines where tax_id = v_quote)
+                 and exists (select 1 from public.purchase_returns where tax_id = v_cn)
+                 and exists (select 1 from public.purchase_return_lines where tax_id = v_pret)
+                 and exists (select 1 from public.sales_return_lines where tax_id = v_ret),
+    'the fixture: each tax is named where the test says');
+
+  j1 := tests.taxk_rep(r, v_y1, v_t);
+  return next is(j1 -> 'supplies', '{"sales":{"standard":100,"zero":55,"exempt":0},"purchases":{"standard":0,"zero":0,"exempt":16}}'::jsonb,
+    'the window before any change: sales standard 100, zero 80 - 25 (drafts not counted); purchases exempt 30 - 10 returned - 4 credit note');
+
+  -- refused: a change of kind on a tax a document names, posted or draft, of each kind of document
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  return next is(tests.taxk_errs(format($q$select public.tax_upsert(%L, jsonb_build_object('id', %L, 'rate', 0, 'kind', 'exempt'))$q$, c, v_post)),
+    '-:kind:in_use', 'a posted sales invoice line: refused, on the kind (and not on the rate)');
+  return next is(tests.taxk_errs(format($q$select public.tax_upsert(%L, jsonb_build_object('id', %L, 'kind', 'zero'))$q$, c, v_post)),
+    '-:kind:in_use', '... the kind alone: in_use, not rate_not_zero');
+  return next is(tests.taxk_errs(format($q$select public.tax_upsert(%L, jsonb_build_object('id', %L, 'kind', 'standard'))$q$, c, v_zpost)),
+    '-:kind:in_use', 'zero-rated to standard: refused too');
+  return next is(tests.taxk_errs(format($q$select public.tax_upsert(%L, jsonb_build_object('id', %L, 'kind', 'exempt'))$q$, c, v_draft)),
+    '-:kind:in_use', 'a DRAFT sales invoice line: refused');
+  return next is(tests.taxk_errs(format($q$select public.tax_upsert(%L, jsonb_build_object('id', %L, 'kind', 'zero'))$q$, c, v_pdraft)),
+    '-:kind:in_use', 'a DRAFT purchase invoice line: refused');
+  return next is(tests.taxk_errs(format($q$select public.tax_upsert(%L, jsonb_build_object('id', %L, 'kind', 'zero'))$q$, c, v_cn)),
+    '-:kind:in_use', 'a supplier credit note (purchase_returns.tax_id): refused');
+  return next is(tests.taxk_errs(format($q$select public.tax_upsert(%L, jsonb_build_object('id', %L, 'kind', 'zero'))$q$, c, v_pret)),
+    '-:kind:in_use', 'a purchase return line: refused');
+  return next is(tests.taxk_errs(format($q$select public.tax_upsert(%L, jsonb_build_object('id', %L, 'kind', 'exempt'))$q$, c, v_ret)),
+    '-:kind:in_use', 'a sales return line (no invoice): refused');
+  return next is(tests.taxk_errs(format($q$select public.tax_upsert(%L, jsonb_build_object('id', %L, 'kind', 'exempt', 'name_ar', ''))$q$, c, v_draft)),
+    '-:kind:in_use,-:name_ar:invalid', 'reported with the other field errors');
+  perform tests.as_postgres();
+  return next is((select string_agg(t.kind, ',' order by x.n) from unnest(array[v_post, v_zpost, v_draft, v_pdraft, v_cn, v_pret, v_ret]) with ordinality x (id, n)
+                    join public.taxes t on t.id = x.id), 'standard,zero,zero,exempt,exempt,exempt,zero',
+    'every refused tax keeps its kind');
+
+  -- still allowed on a used tax: the same kind, the other keys, and the rate of a standard tax (lines froze theirs)
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  return next lives_ok(format($q$select public.tax_upsert(%L, jsonb_build_object('id', %L, 'kind', 'standard', 'name_ar', 'قياسية 2', 'rate', 10))$q$, c, v_post),
+    'the same kind sent again with a new name and rate: saved');
+  return next lives_ok(format($q$select public.tax_upsert(%L, jsonb_build_object('id', %L, 'kind', 'zero', 'is_active', false))$q$, c, v_draft),
+    'the same kind on a draft''s tax: saved');
+  perform tests.as_postgres();
+  select * into v_t2 from public.taxes where id = v_post;
+  return next is(v_t2.name_ar || ' ' || trim_scale(v_t2.rate)::text || ' ' || v_t2.kind, 'قياسية 2 10 standard', '... the name and rate changed, the kind kept');
+
+  -- allowed: a tax named only by a quote, only by an item, or by nothing
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  return next lives_ok(format($q$select public.tax_upsert(%L, jsonb_build_object('id', %L, 'kind', 'exempt'))$q$, c, v_quote),
+    'a tax only a quote names: the kind changes (a quote is not in the report)');
+  return next lives_ok(format($q$select public.tax_upsert(%L, jsonb_build_object('id', %L, 'kind', 'standard', 'rate', 5))$q$, c, v_item),
+    'a tax only an item names as its default: the kind changes');
+  return next lives_ok(format($q$select public.tax_upsert(%L, jsonb_build_object('id', %L, 'rate', 0, 'kind', 'zero'))$q$, c, v_free),
+    'a tax nothing names: standard to zero-rated');
+  return next lives_ok(format($q$select public.tax_upsert(%L, jsonb_build_object('id', %L, 'kind', 'standard', 'rate', 10))$q$, c, v_free),
+    '... and back');
+  perform tests.as_postgres();
+  return next is((select string_agg(t.kind, ',' order by x.n) from unnest(array[v_quote, v_item, v_free]) with ordinality x (id, n)
+                    join public.taxes t on t.id = x.id), 'exempt,standard,standard',
+    'their kinds changed (quote: exempt, item: standard, unused: standard again)');
+
+  -- the past window does not move: not by the refused changes, nor by the new rate of the used standard tax
+  j := tests.taxk_rep(r, v_y1, v_t);
+  return next is(j -> 'supplies', j1 -> 'supplies', 'the supplies of the window are what they were');
+  return next is(j -> 'rows', j1 -> 'rows', '... the rows too');
+  return next is(j -> 'totals', j1 -> 'totals', '... and the totals');
   perform tests.as_postgres();
 end $$;
