@@ -251,7 +251,8 @@ declare
     'leave_types', 'leave_balances', 'attendance_days', 'employee_advances', 'advance_installments',
     'payroll_runs', 'payroll_lines', 'payroll_adjustments', 'payroll_payments', 'payroll_payment_lines',
     'subscription_requests', 'company_credit_movements',
-    'employee_identity'];   -- M4 (20270121000004)
+    'employee_identity',   -- M4 (20270121000004)
+    'supplier_bank'];      -- M6 (20270121000006)
   v_privs text[] := array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'];
 begin
   if current_setting('server_version_num')::int >= 170000 then

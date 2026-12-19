@@ -421,8 +421,8 @@
 
 | الدالة (التوقيع من اللقطة) | الـmigration | `authorize` | أذونات أخرى يذكرها الجسم |
 |---|---|---|---|
-| `import_suppliers_apply(p_company_id uuid, p_rows jsonb)` | `20270120000002` | `accounting.opening`, `purchases.suppliers.manage` | — |
-| `import_suppliers_validate(p_company_id uuid, p_rows jsonb)` | `20270120000002` | `accounting.opening`, `purchases.suppliers.manage` | — |
+| `import_suppliers_apply(p_company_id uuid, p_rows jsonb)` | `20270120000002` (آخر جسم: `20270121000006`) | `accounting.opening`, `purchases.suppliers.manage` | — |
+| `import_suppliers_validate(p_company_id uuid, p_rows jsonb)` | `20270120000002` (آخر جسم: `20270121000006`) | `accounting.opening`, `purchases.suppliers.manage` | — |
 | `purchase_invoice_cancel(p_company_id uuid, p_invoice_id uuid, p_reason text)` | `20270120000004` (آخر جسم: `20270120000006`) | `inventory.cost.view` | `purchases.invoice.post`, `purchases.order.create`, `purchases.payment.post`, `purchases.suppliers.manage`, `reports.profit.view` |
 | `purchase_invoice_post(p_company_id uuid, p_invoice_id uuid, p_request_id uuid)` | `20270120000004` (آخر جسم: `20270121000002`) | `inventory.cost.view`, `purchases.invoice.post`, `purchases.rate.override` | `purchases.order.create` |
 | `purchase_invoice_save_draft(p_company_id uuid, p_invoice jsonb)` | `20270120000004` (آخر جسم: `20270121000002`) | `inventory.cost.view`, `purchases.invoice.post`, `purchases.rate.override` | `purchases.order.create` |
@@ -437,7 +437,9 @@
 | `supplier_opening_undo(p_company_id uuid, p_opening_id uuid, p_reason text)` | `20270120000002` (آخر جسم: `20270120000006`) | `accounting.opening` | — |
 | `supplier_payment_post(p_company_id uuid, p_payment jsonb)` | `20270120000006` | `accounting.opening`, `purchases.payment.post` | — |
 | `supplier_statement(p_company_id uuid, p_supplier_id uuid, p_from date, p_to date)` | `20270120000002` | `inventory.cost.view` | `purchases.invoice.post`, `purchases.order.create`, `purchases.payment.post`, `purchases.return.post`, `purchases.suppliers.manage` |
-| `supplier_upsert(p_company_id uuid, p_supplier jsonb)` | `20270120000002` | `purchases.suppliers.manage` | — |
+| `supplier_upsert(p_company_id uuid, p_supplier jsonb)` | `20270120000002` (آخر جسم: `20270121000006`) | `purchases.suppliers.manage` | — |
+
+**بيانات المورد القانونية والبنكية (مهمة الحقول الناقصة M6، `20270121000006`):** أعمدة جديدة على `suppliers` (`tax_number`, `commercial_registration`, `contact_name`, `email`) تُقرأ مع المورد كما كان (أي إذن `purchases.*`)، وجدول `supplier_bank` (صف لكل مورد: `bank_name`، `bank_account_no` رقم الحساب المحلي كما يظهر في البنك أو «بنكك»، `iban` رقم آيبان دولي بخانات تحقق ISO 13616، و`bank_changed_at`/`bank_changed_by`) لا يقرؤه عبر RLS إلا `purchases.suppliers.manage` أو `purchases.payment.post`، ولا يكتبه إلا `supplier_upsert` (والاستيراد عبرها). `supplier_upsert` تقبل المفاتيح السبعة الجديدة (غير المرسل يبقى، و`null` أو النص الفارغ يمسح، والخطأ `{field, code: invalid}` و`{field: iban, code: checksum}` لآيبان بخانات تحقق خاطئة)، ونتيجتها تزيد `warnings` و`bank_changed`. الرقم الضريبي أو السجل التجاري المكرر عند مورد آخر للشركة لا يُرفض: تحذير `{code: TAX_NUMBER_IN_USE | COMMERCIAL_REGISTRATION_IN_USE, field, supplier_id, supplier_code, supplier_name}`. ختم تغيير البنك يضعه trigger عند تغيّر قيمة بنكية فعلاً فقط، وكل تغيير في سجل التدقيق بقيمتيه القديمة والجديدة، و`audit_log_list` (آخر جسم: `20270121000006`) لا يُظهر صفوف `supplier_bank` إلا لصاحب أحد الإذنين. استيراد الموردين يقبل الأعمدة السبعة ويُرجع تحذيرات التكرار في `warnings`. `supplier_payment_post` لم تتغير؛ شاشة السداد تنبّه إذا تغيّرت بيانات البنك خلال 30 يوماً. القواعد في رأس الـmigration.
 
 ## 9. الموارد البشرية
 
