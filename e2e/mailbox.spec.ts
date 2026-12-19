@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { dbSkipReason, probeSupabase, SUPABASE_URL } from "./support";
+import { challengeOnPage, freshCode } from "./two-step";
 
 // Real emails, real GoTrue: the local stack (supabase start) captures auth mail in Mailpit (web + API on :54324).
 // Runs only when E2E_MAILBOX_URL points at it (CI sets it); locally it skips with a reason. Nothing here can email a
@@ -124,6 +125,41 @@ test.describe("real mail from the local stack", () => {
     await page.goto(link.href);
     await page.getByRole("button", { name: "تأكيد" }).click();
     await expect(page).toHaveURL(/\/login\?error=link_invalid$/);
+  });
+
+  test("password recovery with two-step on: the reset page asks for the authenticator's code before the new password", async ({ page }) => {
+    test.setTimeout(180_000);
+    const email = `mb-rec-mfa-${stamp()}@mizan.test`;
+    const oldPassword = "Old-pass-" + stamp();
+    const newPassword = "New-pass-" + stamp();
+    // an account with a verified authenticator (enrolled through supabase-js: the setup page has its own spec)
+    const client = createClient(SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false } });
+    expect((await client.auth.signUp({ email, password: oldPassword })).error).toBeNull();
+    const enrolled = await client.auth.mfa.enroll({ factorType: "totp", issuer: "Mizan", friendlyName: `Mizan ${stamp()}` });
+    expect(enrolled.error).toBeNull();
+    const secret = enrolled.data!.totp.secret;
+    expect((await client.auth.mfa.challengeAndVerify({ factorId: enrolled.data!.id, code: await freshCode(secret) })).error).toBeNull();
+
+    await page.goto("/forgot-password");
+    await page.getByLabel("البريد الإلكتروني").fill(email);
+    await page.getByRole("button", { name: "أرسل الرابط" }).click();
+    await expect(page.getByText("إذا كان لهذا البريد حساب")).toBeVisible();
+    await page.goto(linkOf((await waitForMail(email, "استعد كلمة المرور")).html));
+    await page.getByRole("button", { name: "تأكيد" }).click();
+    await expect(page).toHaveURL(/\/reset-password$/);
+
+    // the recovery session is aal1: the code first (GoTrue would refuse the change with insufficient_aal), the password fields after it
+    await expect(page.getByText("حسابك مفعّل عليه التحقق بخطوتين")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByLabel("كلمة المرور الجديدة", { exact: true })).toHaveCount(0);
+    await challengeOnPage(page, secret);
+    await page.getByLabel("كلمة المرور الجديدة", { exact: true }).fill(newPassword);
+    await page.getByLabel("أعد كتابة كلمة المرور الجديدة").fill(newPassword);
+    await page.getByRole("button", { name: "احفظ كلمة المرور" }).click();
+    await page.waitForURL("**/onboarding", { timeout: 20_000 });
+
+    // the new password is the account's password now
+    const fresh = createClient(SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false } });
+    expect((await fresh.auth.signInWithPassword({ email, password: newPassword })).error).toBeNull();
   });
 
   test("templated mail: the email-change link has the documented shape and its confirm button is accepted", async ({ page, baseURL }) => {

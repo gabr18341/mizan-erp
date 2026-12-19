@@ -6781,6 +6781,7 @@
   },
   "twoStep": {
     "title": "Two-step verification",
+    "resetLead": "Your account has two-step verification on: type the six-digit code from your authenticator app, then choose your new password.",
     "challengeLead": "Open the authenticator app on your phone and type the six-digit code.",
     "enrollLead": "Link an authenticator app to your account (Google Authenticator, Microsoft Authenticator or another). After that, every sign-in asks for a code from the app with your password.",
     "adminRequired": "Your account is on the Mizan platform team: two-step verification is required before the admin page opens.",

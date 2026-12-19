@@ -124,6 +124,12 @@ describe("browser auth: resend, recovery, new password", () => {
     expect(await flaky.api.updatePassword("new-password-1")).toMatchObject({ ok: true });
   });
 
+  it("updatePassword without the authenticator's code (insufficient_aal) is MFA_REQUIRED and signs nobody out", async () => {
+    const noAal = setup({ updateUser: vi.fn().mockResolvedValue({ error: { code: "insufficient_aal", message: "x", status: 401 } }) });
+    expect(await noAal.api.updatePassword("new-password-1")).toEqual({ ok: false, code: "MFA_REQUIRED" });
+    expect(noAal.auth.signOut).not.toHaveBeenCalled();
+  });
+
   it("updatePassword maps a reused password", async () => {
     const { api } = setup();
     void api;

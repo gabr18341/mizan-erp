@@ -165,6 +165,30 @@ export function TwoStepGate({ next, admin }: { next: string; admin: boolean }) {
   );
 }
 
+/**
+ * /reset-password: the recovery link signs in at aal1, and GoTrue changes the password of an account with a verified authenticator only at
+ * aal2 (insufficient_aal otherwise). So such an account types its code here first; no authenticator, or already aal2, goes straight on.
+ * A status that cannot be read also goes on: the password form then says MFA_REQUIRED if the code was needed after all.
+ */
+export function ResetTwoStep({ onReady }: { onReady: () => void }) {
+  const t = useTranslations("twoStep");
+  const status = useStatus();
+  // the authenticator whose code is still missing in this session (null: nothing to ask)
+  const factorId = status !== null && status !== "failed" && status.aal !== "aal2" ? status.factorId : null;
+  useEffect(() => {
+    if (status !== null && factorId === null) onReady();
+  }, [status, factorId, onReady]);
+  if (status === null) return <Text variant="meta">{t("starting")}</Text>;
+  if (factorId === null) return null;
+  return (
+    <Stack>
+      <Text>{t("resetLead")}</Text>
+      <Challenge factorId={factorId} onDone={onReady} />
+      <Text variant="meta">{t("lostDevice")}</Text>
+    </Stack>
+  );
+}
+
 /** «التحقق بخطوتين» in the member's own settings: the state, turning it on (setup), turning it off (a fresh code first). */
 export function TwoStepSettings() {
   const t = useTranslations("twoStep");
