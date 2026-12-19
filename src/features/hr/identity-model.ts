@@ -92,3 +92,14 @@ export function identityChanges(stored: IdentityForm, form: IdentityForm): Ident
 
 /** The document has expired (the server stores it with the id_expired warning; the card says so). */
 export const identityExpired = (f: IdentityForm, today: string) => DAY.test(f.idExpiry) && f.idExpiry < today;
+
+/**
+ * The latest date of birth the rules accept: the day before `today` (the company's day; born today or later is `future`), as the date
+ * field's max. undefined = no limit (a day that is not ISO).
+ */
+export function latestBirthDay(today: string): string | undefined {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(today);
+  if (!m) return undefined;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] - 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+}

@@ -19,7 +19,7 @@ import { isStaleActionError } from "@/lib/actions/stale-action";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { EmployeeIdentity, Gender, IdentityType } from "@/types/hr";
 import { saveIdentityAction } from "../actions";
-import { GENDERS, ID_TYPES, identityChanges, identityExpired, identityForm, identityProblems } from "../identity-model";
+import { GENDERS, ID_TYPES, identityChanges, identityExpired, identityForm, identityProblems, latestBirthDay } from "../identity-model";
 import type { IdentityForm } from "../identity-model";
 import { NO_HR_ERRORS, hrErrorsOf } from "./hr-errors";
 import type { HrErrors } from "./hr-errors";
@@ -89,7 +89,7 @@ export function IdentityPanel({ companyId, employeeId, identity, hiredOn, today 
         <DateInput label={t("idExpiry")} value={form.idExpiry} onChange={set("idExpiry")} messages={ui.date} error={errors.fields.id_expiry} />
         <TextInput label={t("nationality")} hint={t("nationalityHint")} autoComplete="off" maxLength={60} value={form.nationality}
           onChange={(e) => set("nationality")(e.target.value)} error={errors.fields.nationality} />
-        <DateInput label={t("dateOfBirth")} value={form.dateOfBirth} onChange={set("dateOfBirth")} messages={ui.date} max={today} error={errors.fields.date_of_birth} />
+        <DateInput label={t("dateOfBirth")} value={form.dateOfBirth} onChange={set("dateOfBirth")} messages={ui.date} max={latestBirthDay(today)} error={errors.fields.date_of_birth} />
         <Select label={t("genderLabel")} value={form.gender} onChange={(e) => set("gender")(e.target.value as Gender | "")} options={genderOptions}
           error={errors.fields.gender} />
         <TextInput label={t("socialInsuranceNo")} hint={t("socialInsuranceHint")} dir="ltr" autoComplete="off" maxLength={60} value={form.socialInsuranceNo}

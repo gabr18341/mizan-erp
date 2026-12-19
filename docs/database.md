@@ -1012,7 +1012,7 @@ erDiagram
         uuid id PK "محمي: hr.employees.manage وفرع الموظف"
         uuid employee_id FK "UK"
         text id_type "national_id / passport / residence"
-        text id_number "UK مع النوع"
+        text id_number "UK مع النوع (والجواز مع الجنسية)"
         date id_expiry
         text nationality
         date date_of_birth

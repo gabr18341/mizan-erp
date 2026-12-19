@@ -14,17 +14,19 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Text } from "@/components/ui/text";
 import { readImportFile } from "@/features/inventory/components/import-parser";
 import { checkImportFile } from "@/features/inventory/components/import-file";
+import { day } from "@/features/sales/components/format";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import type { ActionResult } from "@/lib/actions/result";
 import { useRequestId } from "@/lib/hooks/useRequestId";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { applyEmployeesImportAction, importAttendanceAction, validateEmployeesImportAction } from "../actions";
-import { HR_COLUMNS, HR_MAX_ROWS, hrRows, hrTemplate } from "../hr-import-model";
-import type { HrImportKind, HrProblem, HrRow } from "../hr-import-model";
+import { HR_COLUMNS, HR_MAX_ROWS, expiredIdentities, hrRows, hrTemplate } from "../hr-import-model";
+import type { ExpiredIdentity, HrImportKind, HrProblem, HrRow } from "../hr-import-model";
 import { hrErrorsOf } from "./hr-errors";
 
 type Loaded = { fileName: string; rows: HrRow[]; lines: number[] };
-type Checked = { valid: boolean; rowErrors: Record<number, string>; truncated?: boolean };
+/** expired: the documents of passing rows that have expired (M4: imported all the same, as the employee's card stores them with a warning). */
+type Checked = { valid: boolean; rowErrors: Record<number, string>; truncated?: boolean; expired?: ExpiredIdentity[] };
 
 /**
  * The HR imports (carry 8): employees (import_employees_validate, then apply once for that content: one request id, a second press
@@ -81,9 +83,9 @@ export function HrImport({ companyId, kind, listHref }: { companyId: string; kin
       const res = await validateEmployeesImportAction({ companyId, rows: next.rows }).catch(() => undefined);
       if (!res) setError({ text: te("network") });
       else if (res.ok) {
-        const d = res.data as { valid?: boolean; errors?: { row: number; field: string; code: string }[]; truncated?: boolean };
+        const d = res.data as { valid?: boolean; errors?: { row: number; field: string; code: string }[]; truncated?: boolean; warnings?: unknown };
         const rowErrors = hrErrorsOf(th, te, { ok: false, code: "VALIDATION_FAILED", detail: { errors: d.errors ?? [] } }).rows;
-        setChecked({ valid: !!d.valid, rowErrors, truncated: d.truncated });
+        setChecked({ valid: !!d.valid, rowErrors, truncated: d.truncated, expired: expiredIdentities(d.warnings) });
       } else refused(res);
     } catch {
       setProblems([t("unreadable")]);
@@ -103,7 +105,7 @@ export function HrImport({ companyId, kind, listHref }: { companyId: string; kin
     setBusy(null);
     if (res?.ok) {
       const d = (res.data ?? {}) as Record<string, unknown>;
-      setDone(kind === "employees" ? t("done.employees", { count: Number(d.employees ?? 0), salaries: Number(d.salaries ?? 0) })
+      setDone(kind === "employees" ? t("done.employees", { count: Number(d.employees ?? 0), salaries: Number(d.salaries ?? 0), identities: Number(d.identities ?? 0) })
         : t("done.attendance", { created: Number(d.created ?? 0), updated: Number(d.updated ?? 0), cleared: Number(d.cleared ?? 0) }));
       ids.reset();
       return;
@@ -150,6 +152,12 @@ export function HrImport({ companyId, kind, listHref }: { companyId: string; kin
           <Stack>
             {clean ? <Alert tone="info">{t("clean", { count: loaded.rows.length })}</Alert> : null}
             {checked.truncated ? <Alert tone="info">{t("truncated")}</Alert> : null}
+            {clean && checked.expired?.length ? (
+              <Alert tone="warning">
+                <span data-testid="import-expired">{t("expired", { count: checked.expired.length })}</span>
+                <List>{checked.expired.map((x) => <ListItem key={x.row}>{t("expiredRow", { line: loaded.lines[x.row - 1] ?? x.row, date: day(x.idExpiry) })}</ListItem>)}</List>
+              </Alert>
+            ) : null}
             <DataTable label={t("rows")} rows={loaded.rows.map((r, i) => ({ r, n: i + 1 }))} rowKey={(x) => String(x.n)}
               rowAttrs={(x) => ({ "data-testid": `import-row-${x.n}`, "data-bad": checked.rowErrors[x.n] ? "true" : "false" })}
               rowState={(x) => (checked.rowErrors[x.n] ? "bad" : undefined)} columns={[

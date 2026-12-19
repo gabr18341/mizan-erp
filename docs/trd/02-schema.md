@@ -273,6 +273,7 @@ employees           company_id, branch_id, department_id, code, full_name, phone
 employee_salary     company_id, employee_id, effective_from, basic numeric, currency   -- محمي hr.payroll.view
 employee_identity   company_id, employee_id unique, id_type ('national_id','passport','residence'), id_number,
                     id_expiry, nationality, date_of_birth, gender ('male','female'), social_insurance_no
+                    -- فريد: (الشركة، private.identity_doc_key = النوع والرقم، والجواز مع الجنسية؛ جواز بلا جنسية لا يُقارن)، (الشركة، رقم التأمين)
                     -- محمي hr.employees.manage + فرع الموظف (M4، 20270121000004)
 pay_components      company_id, code, name_ar, kind ('allowance','deduction','employer_contribution'),
                     calc ('fixed','percent_of_basic'), default_value, account_id, liability_account_id

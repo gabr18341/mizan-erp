@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_IDENTITY, identityChanges, identityCode, identityExpired, identityForm, identityProblems, normalised } from "../identity-model";
+import { EMPTY_IDENTITY, identityChanges, identityCode, identityExpired, identityForm, identityProblems, latestBirthDay, normalised } from "../identity-model";
 import type { IdentityForm } from "../identity-model";
 
 const ctx = { today: "2026-12-19", hiredOn: "2020-01-01" };
@@ -69,5 +69,23 @@ describe("the payload of employee_identity_set (a key not sent stays)", () => {
     expect(identityChanges(stored, { ...stored, nationality: "مصري", gender: "", socialInsuranceNo: "" }))
       .toEqual({ nationality: "مصري", gender: null, socialInsuranceNo: null });
     expect(identityChanges(EMPTY_IDENTITY, { ...EMPTY_IDENTITY, idType: "passport", idNumber: "p ٠١٢" })).toEqual({ idType: "passport", idNumber: "P 012" });
+  });
+});
+
+describe("the date-of-birth field's latest day (the rules' 'future': today or later)", () => {
+  it("is the day before the company's day, across months, years and a leap day", () => {
+    expect(latestBirthDay("2026-12-19")).toBe("2026-12-18");
+    expect(latestBirthDay("2026-03-01")).toBe("2026-02-28");
+    expect(latestBirthDay("2024-03-01")).toBe("2024-02-29");
+    expect(latestBirthDay("2027-01-01")).toBe("2026-12-31");
+  });
+  it("is the latest day the rules accept", () => {
+    const last = latestBirthDay(ctx.today) ?? "";
+    expect(identityProblems({ ...EMPTY_IDENTITY, dateOfBirth: last }, { ...ctx, hiredOn: "" })).toEqual([]);
+    expect(identityProblems({ ...EMPTY_IDENTITY, dateOfBirth: ctx.today }, { ...ctx, hiredOn: "" })).toEqual([{ field: "date_of_birth", code: "future" }]);
+  });
+  it("gives no limit for a day it cannot read", () => {
+    expect(latestBirthDay("")).toBeUndefined();
+    expect(latestBirthDay("19/12/2026")).toBeUndefined();
   });
 });

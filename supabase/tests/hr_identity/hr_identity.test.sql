@@ -11,6 +11,9 @@
 --          a file without them unchanged, the rights (hr.employees.manage; a row's branch outside the caller's = nothing written)
 --   hid_06 report_payroll_summary by employee: social_insurance_no for hr.employees.manage of the employee's branch, absent for the
 --          accountant and in the other groupings
+--   hid_07 a passport number is unique per nationality (index, employee_identity_set, the import); a passport without a nationality is
+--          never a duplicate; national_id / residence unchanged (any nationality)
+--   hid_08 the import's id_expired warnings (validate and apply, with the row; the document is imported all the same)
 -- Helpers are local (hid_ prefix, not test_).
 
 create or replace function tests.hid_err(p_sql text)
@@ -374,13 +377,14 @@ declare
   c uuid := tests.hid_k(r, 'company');
   rows jsonb; v jsonb; req uuid := gen_random_uuid();
 begin
-  perform tests.hid_set(r, 'hr', jsonb_build_object('employee_id', r ->> 'e1', 'id_type', 'passport', 'id_number', 'P777', 'social_insurance_no', 'S-1'));
+  perform tests.hid_set(r, 'hr', jsonb_build_object('employee_id', r ->> 'e1', 'id_type', 'passport', 'id_number', 'P777', 'nationality', 'Sudanese',
+                                                   'social_insurance_no', 'S-1'));
   -- validation: the words a sheet uses, digits in any script, the rules on the row's hire date, duplicates
   v := tests.hid_as(r, 'hr', format('public.import_employees_validate(%L, %L::jsonb)', c, jsonb_build_array(
          jsonb_build_object('full_name', 'ص١', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'رخصة', 'id_number', '1', 'gender', 'ولد'),
          jsonb_build_object('full_name', 'ص٢', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'date_of_birth', '31/02/1990', 'id_expiry', 'غداً'),
          jsonb_build_object('full_name', 'ص٣', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'date_of_birth', '2024-06-01', 'id_number', '55555'),
-         jsonb_build_object('full_name', 'ص٤', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'جواز سفر', 'id_number', 'p 777'),
+         jsonb_build_object('full_name', 'ص٤', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'جواز سفر', 'id_number', 'p 777', 'nationality', 'SUDANESE'),
          jsonb_build_object('full_name', 'ص٥', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'إقامة', 'id_number', 'R-1', 'social_insurance_no', 'S1'),
          jsonb_build_object('full_name', 'ص٦', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'اقامة', 'id_number', 'R 1', 'social_insurance_no', 'X9'),
          jsonb_build_object('full_name', 'ص٧', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'social_insurance_no', 'x-9'))));
@@ -426,7 +430,8 @@ begin
                  'hid_05: ... nothing written');
   -- a row the RPC refuses at apply (a document another row of the company took meanwhile) rolls the import back with its row
   v := tests.hid_ase(r, 'hr', format('select public.import_employees_apply(%L, %L::jsonb)', c, jsonb_build_object('request_id', gen_random_uuid(), 'rows',
-         jsonb_build_array(jsonb_build_object('full_name', 'ج', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'passport', 'id_number', 'P777')))));
+         jsonb_build_array(jsonb_build_object('full_name', 'ج', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'passport', 'id_number', 'P777',
+                                              'nationality', 'Sudanese')))));
   return next is(v ->> 'code' || ':' || (v -> 'detail' -> 'errors' -> 0 ->> 'row') || ':' || (v -> 'detail' -> 'errors' -> 0 ->> 'code'),
                  'VALIDATION_FAILED:1:duplicate', 'hid_05: a document already held is refused on its row');
   return next is((select count(*)::int from public.employees where company_id = c and full_name = 'ج'), 0, 'hid_05: ... and the employee is not created');
@@ -469,4 +474,113 @@ begin
   v := tests.hid_as(r, 'hr', format('public.report_payroll_summary(%L, %L::jsonb)', c, (f::jsonb || '{"group_by": "branch"}')::text));
   return next is((select count(*)::int from jsonb_array_elements(v -> 'rows') x where x ? 'social_insurance_no'), 0, 'hid_06: by branch: no number');
   return next ok(jsonb_array_length(v -> 'rows') >= 1, 'hid_06: ... the branch rows are there');
+end $$;
+
+-- ------------------------------------------------------------------ hid_07 a passport per nationality
+create or replace function tests.test_hid_07_passport_country()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.hid_new('hid07@x.test');
+  c uuid := tests.hid_k(r, 'company');
+  e1 text := r ->> 'e1';
+  e2 text := r ->> 'e2';
+  e3 text; e4 text;
+  ins text := 'insert into public.employee_identity (company_id, employee_id, %s) values (%L, %L, %s)';
+  v jsonb;
+begin
+  e3 := tests.hid_as(r, 'hr', format('public.employee_upsert(%L, %L::jsonb)', c,
+          jsonb_build_object('full_name', 'ثالث الهوية', 'branch_id', r ->> 'main', 'hired_on', '2020-01-01'))) ->> 'id';
+  e4 := tests.hid_as(r, 'hr', format('public.employee_upsert(%L, %L::jsonb)', c,
+          jsonb_build_object('full_name', 'رابع الهوية', 'branch_id', r ->> 'main', 'hired_on', '2020-01-01'))) ->> 'id';
+  -- employee_identity_set
+  v := tests.hid_set(r, 'hr', jsonb_build_object('employee_id', e1, 'id_type', 'passport', 'id_number', 'A1234567', 'nationality', 'Egyptian'));
+  return next is(v ->> 'created', 'true', 'hid_07: an Egyptian passport');
+  v := tests.hid_set(r, 'hr', jsonb_build_object('employee_id', e2, 'id_type', 'passport', 'id_number', 'A-123 4567', 'nationality', 'سوداني'));
+  return next is(v ->> 'created', 'true', 'hid_07: the same passport number of another nationality is accepted');
+  v := tests.hid_sete(r, 'hr', jsonb_build_object('employee_id', e2, 'nationality', ' EGYPTIAN '));
+  return next is(v ->> 'code' || ':' || (v -> 'detail' ->> 'field'), 'DUPLICATE:id_number',
+                 'hid_07: the same passport and nationality (case and blanks ignored) = DUPLICATE');
+  return next is(tests.hid_row(e2::uuid), 'passport|A-123 4567|-|سوداني|-|-|-', 'hid_07: ... nothing changed');
+  v := tests.hid_sete(r, 'hr', jsonb_build_object('employee_id', e3, 'id_type', 'passport', 'id_number', 'a1234567', 'nationality', 'egyptian'));
+  return next is(v ->> 'code' || ':' || (v -> 'detail' ->> 'field'), 'DUPLICATE:id_number', 'hid_07: a new identity with that passport = DUPLICATE');
+  v := tests.hid_set(r, 'hr', jsonb_build_object('employee_id', e3, 'id_type', 'passport', 'id_number', 'A1234567'));
+  return next is(v ->> 'created', 'true', 'hid_07: the same passport number without a nationality is not compared');
+  v := tests.hid_set(r, 'hr', jsonb_build_object('employee_id', e2, 'nationality', null));
+  return next is(v ->> 'changed', 'true', 'hid_07: two passports of that number without a nationality are both kept');
+  -- the index itself (as the table's owner, bypassing the RPC's pre-check)
+  return next is(tests.hid_err(format(ins, 'id_type, id_number, nationality', c, e4::uuid, $v$'passport', 'A1234567', 'Egyptian'$v$)) ->> 'code',
+                 'duplicate key value violates unique constraint "employee_identity_id_number_uq"', 'hid_07: the index refuses the same passport and nationality');
+  return next is(tests.hid_err(format(ins, 'id_type, id_number, nationality', c, e4::uuid, $v$'passport', 'A1234567', 'Saudi'$v$)), null,
+                 'hid_07: the index accepts another nationality');
+  delete from public.employee_identity where employee_id = e4::uuid;
+  -- national_id and residence: one person per number, whatever the nationality
+  perform tests.hid_set(r, 'hr', jsonb_build_object('employee_id', e1, 'id_type', 'national_id', 'id_number', 'N-500', 'nationality', 'Egyptian'));
+  v := tests.hid_sete(r, 'hr', jsonb_build_object('employee_id', e4, 'id_type', 'national_id', 'id_number', 'N500', 'nationality', 'سوداني'));
+  return next is(v ->> 'code' || ':' || (v -> 'detail' ->> 'field'), 'DUPLICATE:id_number', 'hid_07: a national number of another nationality = DUPLICATE');
+  v := tests.hid_sete(r, 'hr', jsonb_build_object('employee_id', e4, 'id_type', 'national_id', 'id_number', 'N500'));
+  return next is(v ->> 'code', 'DUPLICATE', 'hid_07: ... and without a nationality');
+  perform tests.hid_set(r, 'hr', jsonb_build_object('employee_id', e3, 'id_type', 'residence', 'id_number', 'R-77', 'nationality', 'Indian'));
+  v := tests.hid_sete(r, 'hr', jsonb_build_object('employee_id', e4, 'id_type', 'residence', 'id_number', 'R77', 'nationality', 'Kenyan'));
+  return next is(v ->> 'code' || ':' || (v -> 'detail' ->> 'field'), 'DUPLICATE:id_number', 'hid_07: a residence permit of another nationality = DUPLICATE');
+  -- the import: held in the company / twice in the file, per nationality; a passport without one never compared
+  perform tests.hid_set(r, 'hr', jsonb_build_object('employee_id', e2, 'id_type', 'passport', 'id_number', 'P900', 'nationality', 'Egyptian'));
+  v := tests.hid_as(r, 'hr', format('public.import_employees_validate(%L, %L::jsonb)', c, jsonb_build_array(
+         jsonb_build_object('full_name', 'س١', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'passport', 'id_number', 'p-900', 'nationality', 'egyptian'),
+         jsonb_build_object('full_name', 'س٢', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'passport', 'id_number', 'P900', 'nationality', 'Saudi'),
+         jsonb_build_object('full_name', 'س٣', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'passport', 'id_number', 'P900'),
+         jsonb_build_object('full_name', 'س٤', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'passport', 'id_number', 'Q100', 'nationality', 'Saudi'),
+         jsonb_build_object('full_name', 'س٥', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'passport', 'id_number', 'Q100', 'nationality', 'SAUDI'),
+         jsonb_build_object('full_name', 'س٦', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'passport', 'id_number', 'Q100', 'nationality', 'Omani'),
+         jsonb_build_object('full_name', 'س٧', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'passport', 'id_number', 'Q100'),
+         jsonb_build_object('full_name', 'س٨', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'passport', 'id_number', 'Q100'),
+         jsonb_build_object('full_name', 'س٩', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'national_id', 'id_number', 'N500', 'nationality', 'Omani'),
+         jsonb_build_object('full_name', 'س١٠', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'residence', 'id_number', 'R 77'))));
+  return next is((select string_agg((x ->> 'row') || ':' || (x ->> 'field') || '/' || (x ->> 'code') || coalesce('=' || (x ->> 'value'), ''), ' ')
+                    from jsonb_array_elements(v -> 'errors') x),
+                 '1:id_number/duplicate 5:id_number/duplicate_row=4 9:id_number/duplicate 10:id_number/duplicate',
+                 'hid_07: import: a passport per nationality; none without one; national / residence numbers whatever the nationality');
+  -- the rows that pass are imported (the same number as held, of another nationality / without one)
+  v := tests.hid_as(r, 'hr', format('public.import_employees_apply(%L, %L::jsonb)', c, jsonb_build_object('request_id', gen_random_uuid(), 'rows', jsonb_build_array(
+         jsonb_build_object('full_name', 'س٢', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'passport', 'id_number', 'P900', 'nationality', 'Saudi'),
+         jsonb_build_object('full_name', 'س٣', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'passport', 'id_number', 'P900')))));
+  return next is((v ->> 'employees') || ':' || (v ->> 'identities'), '2:2', 'hid_07: import: the same passport of another nationality / without one is imported');
+  v := tests.hid_ase(r, 'hr', format('select public.import_employees_apply(%L, %L::jsonb)', c, jsonb_build_object('request_id', gen_random_uuid(), 'rows',
+         jsonb_build_array(jsonb_build_object('full_name', 'س١١', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'passport', 'id_number', 'P 900',
+                                              'nationality', 'saudi')))));
+  return next is(v ->> 'code' || ':' || (v -> 'detail' -> 'errors' -> 0 ->> 'field') || '/' || (v -> 'detail' -> 'errors' -> 0 ->> 'code'),
+                 'VALIDATION_FAILED:id_number/duplicate', 'hid_07: import apply: the same passport and nationality is refused');
+end $$;
+
+-- ------------------------------------------------------------------ hid_08 the import's id_expired warnings
+create or replace function tests.test_hid_08_import_warnings()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.hid_new('hid08@x.test');
+  c uuid := tests.hid_k(r, 'company');
+  rows jsonb := jsonb_build_array(
+    jsonb_build_object('full_name', 'و١', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'passport', 'id_number', 'W101', 'id_expiry', '01/02/2021'),
+    jsonb_build_object('full_name', 'و٢', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'passport', 'id_number', 'W102', 'id_expiry', '2099-01-01'),
+    jsonb_build_object('full_name', 'و٣', 'branch', 'MAIN', 'hired_on', '2024-01-01'),
+    jsonb_build_object('full_name', 'و٤', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'residence', 'id_number', 'W104', 'id_expiry', '2020-12-31'));
+  expected jsonb := jsonb_build_array(jsonb_build_object('code', 'id_expired', 'row', 1, 'id_expiry', '2021-02-01'),
+                                      jsonb_build_object('code', 'id_expired', 'row', 4, 'id_expiry', '2020-12-31'));
+  req uuid := gen_random_uuid();
+  v jsonb;
+begin
+  v := tests.hid_as(r, 'hr', format('public.import_employees_validate(%L, %L::jsonb)', c, rows));
+  return next is((v ->> 'valid') || ':' || (v -> 'warnings')::text, 'true:' || expected::text, 'hid_08: validate warns of each expired document with its row');
+  v := tests.hid_as(r, 'hr', format('public.import_employees_apply(%L, %L::jsonb)', c, jsonb_build_object('request_id', req, 'rows', rows)));
+  return next is(v -> 'warnings', expected, 'hid_08: apply returns the same warnings');
+  return next is((select count(*)::int from public.employee_identity i join public.employees e on e.id = i.employee_id
+                   where e.company_id = c and i.id_expiry < (r ->> 'today')::date), 2, 'hid_08: ... and the expired documents are imported');
+  v := tests.hid_as(r, 'hr', format('public.import_employees_apply(%L, %L::jsonb)', c, jsonb_build_object('request_id', req, 'rows', rows)));
+  return next is((v ->> 'replayed') || ':' || (v -> 'warnings')::text, 'true:' || expected::text, 'hid_08: a replay returns them too');
+  -- a file with an error: no warnings (as no counts and no preview)
+  v := tests.hid_as(r, 'hr', format('public.import_employees_validate(%L, %L::jsonb)', c, rows || jsonb_build_array(
+         jsonb_build_object('full_name', 'و٥', 'branch', 'MAIN', 'hired_on', 'x'))));
+  return next is((v ->> 'valid') || ':' || (v -> 'warnings')::text, 'false:[]', 'hid_08: an invalid file carries no warnings');
+  -- a file without identity: no warnings
+  v := tests.hid_as(r, 'hr', format('public.import_employees_validate(%L, %L::jsonb)', c,
+         jsonb_build_array(jsonb_build_object('full_name', 'و٦', 'branch', 'MAIN', 'hired_on', '2024-01-01'))));
+  return next is(v -> 'warnings', '[]'::jsonb, 'hid_08: no identity, no warning');
 end $$;

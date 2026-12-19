@@ -6331,7 +6331,7 @@
         "attendance": "Import an attendance file"
       },
       "intro": {
-        "employees": "An Excel or CSV file with at least the name and the hire date, up to {max} rows. A salary column needs the payroll right; the identity columns (document type and number, nationality, date of birth, gender, insurance number) are optional.",
+        "employees": "An Excel or CSV file with at least the name and the hire date, up to {max} rows. A salary column needs the payroll right; the identity columns (document type and number, nationality, date of birth, gender, insurance number) are optional. In Excel, format the document number and insurance number columns as Text before typing, so leading zeros are kept.",
         "attendance": "A fingerprint device file or a sheet with the employee code, the day and the status, up to {max} rows. The whole file is applied, or none of it."
       },
       "fileName": {
@@ -6343,7 +6343,7 @@
         "attendance": "Record the attendance"
       },
       "done": {
-        "employees": "{count, plural, =0 {No employee added} one {# employee added} other {# employees added}}; {salaries, plural, =0 {no salary set} one {# salary set} other {# salaries set}}.",
+        "employees": "{count, plural, =0 {No employee added} one {# employee added} other {# employees added}}; {salaries, plural, =0 {no salary set} one {# salary set} other {# salaries set}}; {identities, plural, =0 {no identity recorded} one {# identity recorded} other {# identities recorded}}.",
         "attendance": "Attendance recorded: {created, plural, =0 {nothing new} one {# new day} other {# new days}}, {updated, plural, =0 {nothing changed} one {# day changed} other {# days changed}}, {cleared, plural, =0 {nothing back to «present»} one {# day back to «present»} other {# days back to «present»}}."
       },
       "toList": {
@@ -6375,7 +6375,9 @@
       "ok": "OK",
       "cancel": "Start over",
       "another": "Import another file",
-      "atomic": "If one row is refused, nothing of the file is recorded."
+      "atomic": "If one row is refused, nothing of the file is recorded.",
+      "expired": "{count, plural, one {# expired document} other {# expired documents}} will be imported as they are; renew them later on the employee's card:",
+      "expiredRow": "Line {line}: expired on {date}"
     },
     "advances": {
       "title": "Advances",

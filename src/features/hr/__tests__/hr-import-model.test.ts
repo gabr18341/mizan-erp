@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayText, hrRows, hrTemplate, keyOfHrHeader } from "../hr-import-model";
+import { dayText, expiredIdentities, hrRows, hrTemplate, keyOfHrHeader } from "../hr-import-model";
 
 describe("HR import files (carry 8)", () => {
   it("maps Arabic, English or key headers", () => {
@@ -40,5 +40,19 @@ describe("HR import files (carry 8)", () => {
     const csv = hrTemplate("employees", "ar");
     expect(csv.startsWith("\uFEFFالاسم,")).toBe(true);
     expect(csv.split("\r\n").length).toBe(4);
+  });
+});
+
+describe("the employees import's id_expired warnings (M4)", () => {
+  it("reads each expired document's row and day, in row order", () => {
+    expect(expiredIdentities([
+      { code: "id_expired", row: 4, id_expiry: "2020-12-31" }, { code: "id_expired", row: 1, id_expiry: "2021-02-01" },
+    ])).toEqual([{ row: 1, idExpiry: "2021-02-01" }, { row: 4, idExpiry: "2020-12-31" }]);
+  });
+  it("ignores other warnings and anything malformed", () => {
+    expect(expiredIdentities([{ code: "OTHER", row: 1 }, { code: "id_expired", row: "2", id_expiry: "2021-01-01" }, { code: "id_expired", row: 3, id_expiry: 5 },
+      null, "id_expired", { code: "id_expired", row: 0, id_expiry: "2021-01-01" }])).toEqual([]);
+    expect(expiredIdentities(undefined)).toEqual([]);
+    expect(expiredIdentities({ code: "id_expired" })).toEqual([]);
   });
 });

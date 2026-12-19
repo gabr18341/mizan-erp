@@ -112,3 +112,17 @@ export function hrTemplate(kind: HrImportKind, lang: "ar" | "en"): string {
   };
   return "\uFEFF" + [head, ...sample[kind]].map((r) => r.map(quote).join(",")).join("\r\n") + "\r\n";
 }
+
+/** An expired document the employees import will store all the same (the server's warning {code:'id_expired', row, id_expiry}, M4). */
+export type ExpiredIdentity = { row: number; idExpiry: string };
+/** The id_expired warnings of import_employees_validate / _apply, in row order; anything else is ignored. */
+export function expiredIdentities(warnings: unknown): ExpiredIdentity[] {
+  if (!Array.isArray(warnings)) return [];
+  const out: ExpiredIdentity[] = [];
+  for (const w of warnings as unknown[]) {
+    if (!w || typeof w !== "object") continue;
+    const { code, row, id_expiry } = w as { code?: unknown; row?: unknown; id_expiry?: unknown };
+    if (code === "id_expired" && typeof row === "number" && Number.isInteger(row) && row > 0 && typeof id_expiry === "string") out.push({ row, idExpiry: id_expiry });
+  }
+  return out.sort((a, b) => a.row - b.row);
+}

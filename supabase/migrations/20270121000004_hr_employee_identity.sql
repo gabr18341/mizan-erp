@@ -3,7 +3,7 @@
 -- and any labour-office paper needs them).
 -- New table: employee_identity. New RPC (added to scripts/rpc-signatures.json): employee_identity_set(p_company_id uuid, p_identity jsonb).
 -- New private helpers (pure, executable by nobody but the definer functions): private.identity_code(text), private.identity_import_day(text),
---   private.employee_identity_errors(date, date, text, text, date, text, date, text, text).
+--   private.employee_identity_errors(date, date, text, text, date, text, date, text, text), private.identity_doc_key(text, text, text).
 -- Redefined (same signatures, volatility, security definer, search_path, settings and grants; changes marked "M4" in the bodies):
 --   public.audit_log_list(uuid, jsonb)             latest earlier body: 20270120000010_hr_cash_privacy.sql (E)
 --   public.import_employees_validate(uuid, jsonb)  latest earlier body: 20270120000007_hr_core.sql (F)
@@ -21,9 +21,10 @@
 --     letter or digit); id_expiry and date_of_birth from 1900-01-01 (expiry to 2199-12-31); nationality trimmed, 1..60, no control character
 --     (free text: no country list is kept in Mizan); gender 'male' | 'female'; social_insurance_no 1..30 of the same alphabet; a number has
 --     its type and a type its number; an expiry needs a number; id_expiry > date_of_birth; date_of_birth not after the write's (UTC) day.
---     One person per document: unique (company_id, id_type, the number's letters and digits) and unique (company_id, the insurance number's
---     letters and digits) - a second employee with the same document is DUPLICATE {field: id_number | social_insurance_no} (a returning
---     employee is re-activated: employee_upsert clears ended_on).
+--     One person per document: unique (company_id, private.identity_doc_key = the type and the number's letters and digits; for a passport
+--     also the nationality, lower case, blanks made one - a passport number is unique only per issuing country, and a passport without a
+--     nationality is never compared) and unique (company_id, the insurance number's letters and digits) - a second employee with the same
+--     document is DUPLICATE {field: id_number | social_insurance_no} (a returning employee is re-activated: employee_upsert clears ended_on).
 --  B. Who reads it: hr.employees.manage AND the employee's current branch (private.can_access_branch on employees.branch_id, written in the
 --     policy, not left to the employees policy the sub-select also runs under). Not hr.attendance.manage, not hr.advances.manage, not the
 --     payroll rights. Not hr.view either: by default only the owner and the hr role hold hr.view and both hold hr.employees.manage, so the
@@ -52,7 +53,9 @@
 --     nationality, date_of_birth, gender (also ذكر / أنثى), social_insurance_no. The import already needs hr.employees.manage (validate as a
 --     read, apply as a write) and a row's branch must be one of the caller's, so the identity is applied only by a member who may read it
 --     back. validate: the same rules (C) on the row's hire date, plus id_number / social_insurance_no duplicate_row (with the first row) |
---     duplicate (already held in the company); the preview carries the identity; 'identities' counts the rows with one. apply: after
+--     duplicate (already held in the company); the preview carries the identity; 'identities' counts the rows with one; 'warnings' (empty
+--     until M4) carries {code:'id_expired', row, id_expiry} for each passing row whose document has expired (imported all the same, as
+--     employee_identity_set stores it with its warning); apply returns the same warnings (also kept in the job's result). apply: after
 --     employee_upsert (and the salary) a row with an identity calls employee_identity_set (its refusal carries the row; the import rolls
 --     back); the result and the audit event carry 'identities'. A file without the columns imports exactly as before.
 --  G. report_payroll_summary (hr.payroll.view, unchanged): grouped by employee, a row also carries social_insurance_no (null when not
@@ -90,9 +93,26 @@ create table public.employee_identity (
   check (date_of_birth is null or date_of_birth <= (updated_at at time zone 'UTC')::date),
   foreign key (company_id, employee_id) references public.employees (company_id, id) on delete restrict
 );
+-- The key of "one person per document" (A): the type and the number's letters and digits ("12-345 6" = "123456"); a passport number is
+-- unique only per issuing country, so a passport's key also carries the nationality (lower case, inner blanks made one) and a passport
+-- without a nationality has no key (nothing to compare it with: never refused as a duplicate). Null = no key. ONE place for the rule: the
+-- unique index below, employee_identity_set's and import_employees_validate's pre-checks (DUPLICATE before the index fires) all read it.
+create or replace function private.identity_doc_key(p_type text, p_number text, p_nationality text)
+returns text
+language sql immutable parallel safe set search_path = ''
+as $$
+  select case when p_type is null or p_number is null then null
+              when p_type = 'passport' then
+                case when nullif(btrim(p_nationality), '') is null then null
+                     else 'passport|' || regexp_replace(p_number, '[^0-9A-Z]', '', 'g') || '|'
+                          || lower(regexp_replace(btrim(p_nationality), '[[:space:]]+', ' ', 'g')) end
+              else p_type || '|' || regexp_replace(p_number, '[^0-9A-Z]', '', 'g') end;
+$$;
+revoke execute on function private.identity_doc_key(text, text, text) from public, anon, authenticated;   -- definer functions and the index
 -- the same document (or insurance number) is one person: compared on its letters and digits only ("12-345 6" = "123456")
 create unique index employee_identity_id_number_uq
-  on public.employee_identity (company_id, id_type, regexp_replace(id_number, '[^0-9A-Z]', '', 'g')) where id_number is not null;
+  on public.employee_identity (company_id, private.identity_doc_key(id_type, id_number, nationality))
+  where private.identity_doc_key(id_type, id_number, nationality) is not null;
 create unique index employee_identity_si_uq
   on public.employee_identity (company_id, regexp_replace(social_insurance_no, '[^0-9A-Z]', '', 'g')) where social_insurance_no is not null;
 
@@ -296,11 +316,12 @@ begin
   if jsonb_array_length(v_errors) > 0 then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_errors)::text;
   end if;
-  -- one person per document and per insurance number in the company (letters and digits compared)
-  if v_number is not null and exists (
+  -- one person per document and per insurance number in the company (letters and digits compared; a passport per nationality: the
+  -- index's key, private.identity_doc_key)
+  if private.identity_doc_key(v_type, v_number, v_nat) is not null and exists (
        select 1 from public.employee_identity i
-        where i.company_id = p_company_id and i.employee_id <> v_emp.id and i.id_type = v_type
-          and regexp_replace(i.id_number, '[^0-9A-Z]', '', 'g') = regexp_replace(v_number, '[^0-9A-Z]', '', 'g')) then
+        where i.company_id = p_company_id and i.employee_id <> v_emp.id
+          and private.identity_doc_key(i.id_type, i.id_number, i.nationality) = private.identity_doc_key(v_type, v_number, v_nat)) then
     raise exception using errcode = 'P0001', message = 'DUPLICATE', detail = jsonb_build_object('field', 'id_number')::text;
   end if;
   if v_si is not null and exists (
@@ -518,6 +539,7 @@ declare
   v_seen_id jsonb := '{}'::jsonb;            -- M4
   v_seen_si jsonb := '{}'::jsonb;            -- M4
   v_identities int := 0;                     -- M4
+  v_warn jsonb[] := '{}';                    -- M4: id_expired of the rows that pass
 begin
   v_member := private.authorize(p_company_id, 'hr.employees.manage', null, false);
 
@@ -577,11 +599,13 @@ begin
     from (select distinct lower(private.trim_ws(e.full_name)) || '|' || regexp_replace(coalesce(e.phone, ''), '[^0-9+]', '', 'g') as k
             from public.employees e where e.company_id = p_company_id) x;
   select coalesce(jsonb_object_agg(lower(e.code), true), '{}'::jsonb) into v_codes from public.employees e where e.company_id = p_company_id;
-  -- M4: the company's day, and the documents and insurance numbers already held (letters and digits, the unique indexes' key)
+  -- M4: the company's day, and the documents and insurance numbers already held (the unique indexes' keys: private.identity_doc_key, the
+  -- insurance number's letters and digits)
   select (now() at time zone c.timezone)::date into v_today from public.companies c where c.id = p_company_id;
   select coalesce(jsonb_object_agg(x.k, true), '{}'::jsonb) into v_have_id
-    from (select distinct i.id_type || '|' || regexp_replace(i.id_number, '[^0-9A-Z]', '', 'g') as k
-            from public.employee_identity i where i.company_id = p_company_id and i.id_number is not null) x;
+    from (select distinct private.identity_doc_key(i.id_type, i.id_number, i.nationality) as k
+            from public.employee_identity i where i.company_id = p_company_id
+             and private.identity_doc_key(i.id_type, i.id_number, i.nationality) is not null) x;
   select coalesce(jsonb_object_agg(x.k, true), '{}'::jsonb) into v_have_si
     from (select distinct regexp_replace(i.social_insurance_no, '[^0-9A-Z]', '', 'g') as k
             from public.employee_identity i where i.company_id = p_company_id and i.social_insurance_no is not null) x;
@@ -782,8 +806,8 @@ begin
            with ordinality x(e, n)
      where not (x.e ->> 'field') = any (v_ibad);
     -- one person per document and per insurance number: twice in the file, or already in the company
-    if v_itype is not null and v_inum is not null then
-      v_key := v_itype || '|' || regexp_replace(v_inum, '[^0-9A-Z]', '', 'g');
+    v_key := private.identity_doc_key(v_itype, v_inum, v_inat);   -- null: no number, or a passport without a nationality
+    if v_key is not null then
       if v_seen_id ? v_key then
         v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'id_number', 'code', 'duplicate_row', 'value', (v_seen_id ->> v_key)::int));
       else
@@ -825,6 +849,9 @@ begin
                               'gender', v_igen, 'social_insurance_no', v_isi));
       if v_basic is not null then v_salaries := v_salaries + 1; end if;
       if num_nonnulls(v_itype, v_inum, v_iexp, v_inat, v_idob, v_igen, v_isi) > 0 then v_identities := v_identities + 1; end if;   -- M4
+      if v_iexp is not null and v_iexp < v_today then   -- M4: employee_identity_set's warning, with the row (stored all the same)
+        v_warn := array_append(v_warn, jsonb_build_object('code', 'id_expired', 'row', v_i, 'id_expiry', v_iexp));
+      end if;
     end if;
   end loop;
 
@@ -837,7 +864,8 @@ begin
   return jsonb_build_object('valid', v_valid, 'errors', v_errors, 'truncated', v_trunc, 'rows', jsonb_array_length(v_rows),
     'employees', case when v_valid then cardinality(v_prev) else 0 end, 'salaries', case when v_valid then v_salaries else 0 end,
     'identities', case when v_valid then v_identities else 0 end,   -- M4
-    'preview', case when v_valid then to_jsonb(v_prev) else '[]'::jsonb end, 'warnings', '[]'::jsonb);
+    'preview', case when v_valid then to_jsonb(v_prev) else '[]'::jsonb end,
+    'warnings', case when v_valid then to_jsonb(v_warn) else '[]'::jsonb end);   -- M4: id_expired {row, id_expiry}
 end $$;
 revoke execute on function public.import_employees_validate(uuid, jsonb) from public, anon;
 grant execute on function public.import_employees_validate(uuid, jsonb) to authenticated;
@@ -966,7 +994,7 @@ begin
 
   v_result := jsonb_build_object('id', v_job, 'status', 'applied', 'rows', jsonb_array_length(v_rows), 'employees', v_n, 'salaries', v_sal,
                                  'identities', v_idn,   -- M4
-                                 'warnings', '[]'::jsonb);
+                                 'warnings', coalesce(v_val -> 'warnings', '[]'::jsonb));   -- M4: validate's id_expired {row, id_expiry}
   insert into public.import_jobs (id, company_id, kind, file_name, status, row_count, rows_hash, client_request_id, errors, result, created_by)
   values (v_job, p_company_id, 'employees', v_file, 'applied', jsonb_array_length(v_rows), v_md5, v_req, '[]'::jsonb, v_result, auth.uid());
   perform private.audit_event(p_company_id, 'import_employees_apply', 'import_jobs', v_job, null,
