@@ -653,6 +653,12 @@ erDiagram
         boolean all_branches
         boolean is_cash_customer "عميل نقدي واحد لكل شركة"
         boolean is_active
+        text customer_type "M5: individual / company (النقدي فرد دائماً)"
+        text tax_number "M5: كما كُتب؛ التكرار تنبيه لا رفض"
+        text commercial_registration "M5"
+        text national_id "M5: لا يُقرأ من الجدول (صلاحية أعمدة)؛ customer_national_id"
+        text contact_name "M5"
+        text email "M5"
     }
     customer_openings {
         uuid id PK

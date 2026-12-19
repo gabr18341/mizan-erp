@@ -161,6 +161,10 @@ customers           company_id, code, name, phone, address, price_list_id, curre
                     credit_limit numeric null, payment_terms_days int null,
                     all_branches bool default true, is_cash_customer bool, is_active, notes
                     unique(company_id, lower(code)) · عميل نقدي واحد لكل شركة (`customers_one_cash_uq`) ومفتوح لكل الفروع بالجنيه وبلا حد ائتمان · فهرس GIN pg_trgm على name
+                    -- M5 (20270121000005): customer_type ('individual','company') not null default 'individual', tax_number (≤ 40),
+                    -- commercial_registration (≤ 60), national_id (≤ 40), contact_name (≤ 200), email (≤ 254)، كلها nullable بقيود M3؛ النقدي فرد بلا أرقام
+                    -- (customers_cash_identity_check)؛ فهرسان على (company_id, private.customer_identity_key(...)) لتنبيه التكرار؛
+                    -- authenticated يقرأ الأعمدة كلها ما عدا national_id (صلاحية أعمدة، لا SELECT على الجدول)؛ يُقرأ بـcustomer_national_id
 customer_branches   customer_id, branch_id   -- pk(company_id, customer_id, branch_id)؛ المجموعة الفارغة = كل الفروع
 sales_quotes        company_id, branch_id, number ('QUOTE-<branch>-<000001>' عند الإنشاء), customer_id, quote_date, valid_until null,
                     currency, price_list_id null, price_rate null, status ('draft','sent','accepted','rejected','converted'),

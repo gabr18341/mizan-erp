@@ -186,6 +186,12 @@
     "security_definer": true
   },
   {
+    "name": "customer_national_id",
+    "args": "p_company_id uuid, p_customer_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "customer_opening_set",
     "args": "p_company_id uuid, p_opening jsonb",
     "returns": "jsonb",
