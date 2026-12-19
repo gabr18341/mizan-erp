@@ -6276,7 +6276,7 @@
     },
     "employee": {
       "newTitle": "New employee",
-      "newIntro": "Set the salary on the card after saving.",
+      "newIntro": "Add the identity and the salary on the card after saving.",
       "saved": "Employee saved.",
       "name": "Full name",
       "nameRequired": "Enter the employee's name.",
@@ -6310,6 +6310,37 @@
       "readOnly": "You can view this employee only. The owner or the HR officer changes the details.",
       "giveAdvance": "Pay an advance",
       "lost": "The answer did not arrive and the employee may have been saved. Check the list before trying again."
+    },
+    "identity": {
+      "title": "Identity",
+      "intro": "Only those who manage employees at the employee's branch see this; the branch manager and the accountant do not.",
+      "idType": "Document type",
+      "noType": "No document",
+      "type": {
+        "national_id": "National ID",
+        "passport": "Passport",
+        "residence": "Residence permit"
+      },
+      "idNumber": "Document number",
+      "idNumberHint": "As on the document: Latin letters and digits; / - and spaces are allowed inside.",
+      "idExpiry": "Document expiry",
+      "nationality": "Nationality",
+      "nationalityHint": "For example: Sudanese.",
+      "dateOfBirth": "Date of birth",
+      "genderLabel": "Gender",
+      "noGender": "Not set",
+      "gender": {
+        "male": "Male",
+        "female": "Female"
+      },
+      "socialInsuranceNo": "Social insurance number",
+      "socialInsuranceHint": "Shown in the payroll summary by employee to those who manage employees.",
+      "save": "Save identity",
+      "saving": "Saving…",
+      "saved": "Identity saved.",
+      "unchanged": "Nothing changed to save.",
+      "expired": "The document expired on {date}: renew it and record the new date.",
+      "lost": "No answer reached us, and the identity may have been saved. Refresh the page before trying again."
     },
     "pay": {
       "title": "Salary and components",
@@ -6382,7 +6413,7 @@
         "attendance": "Import an attendance file"
       },
       "intro": {
-        "employees": "An Excel or CSV file with at least the name and the hire date, up to {max} rows. A salary column needs the payroll right.",
+        "employees": "An Excel or CSV file with at least the name and the hire date, up to {max} rows. A salary column needs the payroll right; the identity columns (document type and number, nationality, date of birth, gender, insurance number) are optional. In Excel, format the document number and insurance number columns as Text before typing, so leading zeros are kept.",
         "attendance": "A fingerprint device file or a sheet with the employee code, the day and the status, up to {max} rows. The whole file is applied, or none of it."
       },
       "fileName": {
@@ -6394,7 +6425,7 @@
         "attendance": "Record the attendance"
       },
       "done": {
-        "employees": "{count, plural, =0 {No employee added} one {# employee added} other {# employees added}}; {salaries, plural, =0 {no salary set} one {# salary set} other {# salaries set}}.",
+        "employees": "{count, plural, =0 {No employee added} one {# employee added} other {# employees added}}; {salaries, plural, =0 {no salary set} one {# salary set} other {# salaries set}}; {identities, plural, =0 {no identity recorded} one {# identity recorded} other {# identities recorded}}.",
         "attendance": "Attendance recorded: {created, plural, =0 {nothing new} one {# new day} other {# new days}}, {updated, plural, =0 {nothing changed} one {# day changed} other {# days changed}}, {cleared, plural, =0 {nothing back to «present»} one {# day back to «present»} other {# days back to «present»}}."
       },
       "toList": {
@@ -6426,7 +6457,9 @@
       "ok": "OK",
       "cancel": "Start over",
       "another": "Import another file",
-      "atomic": "If one row is refused, nothing of the file is recorded."
+      "atomic": "If one row is refused, nothing of the file is recorded.",
+      "expired": "{count, plural, one {# expired document} other {# expired documents}} will be imported as they are; renew them later on the employee's card:",
+      "expiredRow": "Line {line}: expired on {date}"
     },
     "advances": {
       "title": "Advances",
@@ -6692,7 +6725,8 @@
         "type": "Leave type",
         "entitled": "Entitled",
         "used": "Used",
-        "available": "Available"
+        "available": "Available",
+        "social_insurance_no": "Insurance no."
       }
     },
     "settings": {
@@ -6773,10 +6807,15 @@
         "member_id": "This user is linked to another employee.",
         "code": "The code is used by another employee.",
         "name_ar": "One with this name exists.",
-        "employee_id": "The employee is repeated."
+        "employee_id": "The employee is repeated.",
+        "id_number": "The same document is recorded for another employee.",
+        "social_insurance_no": "The same insurance number is recorded for another employee."
       },
       "notDraft": "The run is no longer a draft: refresh the page.",
       "branchScope": "This employee is in a branch outside your rights.",
+      "rateLimited": {
+        "identity_duplicates": "You entered numbers already recorded for other employees too many times, so new document or insurance numbers are not accepted from you for {minutes, plural, one {# minute} other {# minutes}}. The rest of the identity still saves as usual."
+      },
       "rowsRefused": "{count, plural, =0 {No refused rows} one {# row refused: see the reason on its line.} other {# rows refused: see the reason on each line.}}",
       "day": {
         "payroll_approved": "This month's run is approved: correct it with a correction run, not by changing attendance.",
@@ -6858,6 +6897,38 @@
       },
       "basic_salary": {
         "not_allowed": "A salary column needs the payroll-view right."
+      },
+      "id_type": {
+        "required": "Choose the document type.",
+        "invalid": "Document type: national ID, passport or residence permit."
+      },
+      "id_number": {
+        "required": "Enter the document number.",
+        "invalid": "The document number has 3 to 40 Latin letters or digits.",
+        "duplicate": "The same document is recorded for another employee.",
+        "duplicate_row": "The document is repeated in the file.",
+        "out_of_scope": "Document numbers are imported only by a member who covers every branch of the company. Enter it on the employee's card, or ask a member who covers all branches to import the file."
+      },
+      "id_expiry": {
+        "invalid": "Write the expiry as 2030-12-31 or 31/12/2030.",
+        "before_birth": "The document expires before the date of birth."
+      },
+      "nationality": {
+        "invalid": "The nationality is text of up to 60 characters."
+      },
+      "date_of_birth": {
+        "invalid": "Write the date of birth as 1990-12-31 or 31/12/1990, after 1900.",
+        "future": "The date of birth must be before today.",
+        "after_hire": "The date of birth is after the hire date ({hired_on})."
+      },
+      "gender": {
+        "invalid": "Gender: male or female."
+      },
+      "social_insurance_no": {
+        "invalid": "The insurance number has up to 30 Latin letters or digits.",
+        "duplicate": "The same insurance number is recorded for another employee.",
+        "duplicate_row": "The insurance number is repeated in the file.",
+        "out_of_scope": "Insurance numbers are imported only by a member who covers every branch of the company. Enter it on the employee's card, or ask a member who covers all branches to import the file."
       }
     }
   },

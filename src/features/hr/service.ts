@@ -2,7 +2,8 @@ import "server-only";
 import type { Json } from "@/types/database";
 import type { ReportResult } from "@/types/hr";
 import { hrRepo } from "./repository";
-import type { AdvanceInput, EmployeeInput } from "./schemas";
+import { identitySetResult } from "./identity-model";
+import type { AdvanceInput, EmployeeInput, IdentityInput } from "./schemas";
 
 const compact = (o: Record<string, Json | undefined>): Record<string, Json> =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Record<string, Json>;
@@ -13,6 +14,14 @@ export function employeePayload(i: Omit<EmployeeInput, "companyId">): Json {
     id: i.id, code: i.code, full_name: i.fullName, phone: i.phone, branch_id: i.branchId, department_id: i.departmentName ? undefined : i.departmentId,
     department_name: i.departmentName, job_title: i.jobTitle, member_id: i.memberId, pay_method: i.payMethod, bank_account_display: i.bankAccount,
     hired_on: i.hiredOn, ended_on: i.endedOn, notes: i.notes,
+  });
+}
+
+/** The p_identity of employee_identity_set (20270121000004 D): only the keys the input carries (absent = unchanged, null = cleared). */
+export function identityPayload(employeeId: string, i: Omit<IdentityInput, "companyId" | "employeeId">): Json {
+  return compact({
+    employee_id: employeeId, id_type: i.idType, id_number: i.idNumber, id_expiry: i.idExpiry, nationality: i.nationality, date_of_birth: i.dateOfBirth,
+    gender: i.gender, social_insurance_no: i.socialInsuranceNo,
   });
 }
 
@@ -45,6 +54,7 @@ export const hrService = {
   settings: repo.settings,
   payComponents: repo.payComponents,
   salaries: repo.salaries,
+  identity: repo.identity,
   employeeComponents: repo.employeeComponents,
   attendanceDay: repo.attendanceDay,
   advance: repo.advance,
@@ -54,6 +64,9 @@ export const hrService = {
   companyZone: repo.companyZone,
 
   saveEmployee: (companyId: string, i: Omit<EmployeeInput, "companyId">) => repo.employeeUpsert(companyId, employeePayload(i)),
+  // the unraised collision answer (20270121000004 H) becomes the DUPLICATE {field} the screen already shows
+  setIdentity: async (companyId: string, employeeId: string, i: Omit<IdentityInput, "companyId" | "employeeId">) =>
+    identitySetResult(await repo.identitySet(companyId, identityPayload(employeeId, i))),
   setSalary: (companyId: string, employeeId: string, i: { effectiveFrom: string; basic: string; currency: "SDG" | "USD" }) =>
     repo.salarySet(companyId, employeeId, { effective_from: i.effectiveFrom, basic: Number(i.basic), currency: i.currency }),
   setComponent: (companyId: string, employeeId: string, i: { componentId: string; rate?: string; effectiveFrom: string; effectiveTo?: string }) =>

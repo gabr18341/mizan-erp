@@ -452,11 +452,12 @@
 | `attendance_record(p_company_id uuid, p_rows jsonb)` | `20270120000007` (آخر جسم: `20270120000008`) | `hr.attendance.manage` | — |
 | `department_upsert(p_company_id uuid, p_department jsonb)` | `20270120000012` | `hr.employees.manage` | — |
 | `employee_component_set(p_company_id uuid, p_employee_id uuid, p_component jsonb)` | `20270120000007` | `hr.employees.manage`, `hr.payroll.view` | — |
+| `employee_identity_set(p_company_id uuid, p_identity jsonb)` | `20270121000004` | `hr.employees.manage` | — |
 | `employee_salary_set(p_company_id uuid, p_employee_id uuid, p_salary jsonb)` | `20270120000007` | `hr.employees.manage`, `hr.payroll.view` | — |
 | `employee_upsert(p_company_id uuid, p_employee jsonb)` | `20270120000007` | `hr.employees.manage` | — |
 | `hr_settings_set(p_company_id uuid, p_settings jsonb)` | `20270120000012` | `hr.employees.manage`, `hr.payroll.view` | — |
-| `import_employees_apply(p_company_id uuid, p_rows jsonb)` | `20270120000007` | `hr.employees.manage`, `hr.payroll.view` | — |
-| `import_employees_validate(p_company_id uuid, p_rows jsonb)` | `20270120000007` | `hr.employees.manage`, `hr.payroll.view` | — |
+| `import_employees_apply(p_company_id uuid, p_rows jsonb)` | `20270120000007` (آخر جسم: `20270121000004`) | `hr.employees.manage`, `hr.payroll.view` | — |
+| `import_employees_validate(p_company_id uuid, p_rows jsonb)` | `20270120000007` (آخر جسم: `20270121000004`) | `hr.employees.manage`, `hr.payroll.view` | — |
 | `leave_type_upsert(p_company_id uuid, p_leave_type jsonb)` | `20270120000012` | `hr.employees.manage`, `hr.payroll.view` | — |
 | `pay_component_upsert(p_company_id uuid, p_component jsonb)` | `20270120000007` | `hr.employees.manage` | — |
 | `payroll_line_adjust(p_company_id uuid, p_line_id uuid, p_adjustment jsonb)` | `20270120000008` | `hr.payroll.prepare`, `hr.payroll.view` | — |
@@ -469,7 +470,9 @@
 | `report_advances(p_company_id uuid, p_filters jsonb)` | `20270120000009` | — | `hr.advances.manage`, `hr.attendance.manage`, `hr.payroll.post`, `hr.payroll.prepare`, `hr.payroll.view`, `hr.view` |
 | `report_attendance(p_company_id uuid, p_filters jsonb)` | `20270120000009` | — | `hr.attendance.manage`, `hr.view` |
 | `report_leave_balances(p_company_id uuid, p_filters jsonb)` | `20270120000009` | — | `hr.attendance.manage`, `hr.view` |
-| `report_payroll_summary(p_company_id uuid, p_filters jsonb)` | `20270120000009` | `hr.payroll.view` | `hr.advances.manage`, `hr.attendance.manage`, `hr.payroll.post`, `hr.payroll.prepare`, `hr.view` |
+| `report_payroll_summary(p_company_id uuid, p_filters jsonb)` | `20270120000009` (آخر جسم: `20270121000004`) | `hr.payroll.view` | `hr.advances.manage`, `hr.attendance.manage`, `hr.employees.manage`, `hr.payroll.post`, `hr.payroll.prepare`, `hr.view` |
+
+**هوية الموظف (مهمة الحقول الناقصة M4، `20270121000004`):** جدول `employee_identity` (صف لكل موظف: نوع الوثيقة ورقمها وانتهاؤها، الجنسية، تاريخ الميلاد، الجنس، رقم التأمين الاجتماعي) يُقرأ عبر RLS بـ`hr.employees.manage` وفرع الموظف الحالي فقط (لا `hr.view` ولا الحضور ولا السلف ولا الرواتب)، ويُكتب بـ`employee_identity_set` وحدها (المفتاح غير المرسل يبقى، و`null` يمسح، و`DUPLICATE {field: id_number | social_insurance_no}` للوثيقة نفسها عند موظف آخر؛ رقم الجواز فريد لكل جنسية فقط، والجواز بلا جنسية لا يُقارن). التفرد على مستوى الشركة والقراءة على مستوى الفرع، فلا يُجاب من لا يغطي كل الفروع بما يكشف أرقام فروع لا يقرؤها (القرار H): يُرفض له عمودا `id_number` و`social_insurance_no` في الاستيراد صفاً صفاً `{row, field, code: out_of_scope}` أياً كانت القيمة (لا يُقارن شيء مما يرسله)، وفي `employee_identity_set` يُجاب التصادم دون رفع `{ok: false, code: DUPLICATE, field, employee_id}` (لا يُكتب شيء، وتُحسب المحاولة فتبقى)، وبعد 10 تصادمات في الساعة يُرفض له كل تغيير لرقم وثيقة أو تأمين بـ`RATE_LIMITED {retry_after, reason: identity_duplicates}` قبل المقارنة؛ ومن يغطي كل الفروع يبقى له `DUPLICATE` و`duplicate` كما كانا. استيراد الموظفين يقبل أعمدة الهوية ويكتبها بالدالة نفسها (ويُرجع في `warnings` تنبيه `{code: id_expired, row, id_expiry}` لكل صف وثيقته منتهية، وتُستورد كما هي؛ التنبيه في ردّ التنفيذ الحي فقط، ولا يُحفظ في نتيجة `import_jobs` ولا في سجل تدقيقها، فالإعادة بالطلب نفسه تُرجع `warnings` فارغة)، و`audit_log_list` لا يُظهر صفوفها إلا لصاحب الإذن في فرع الموظف، و`report_payroll_summary` بتجميع الموظف يضيف `social_insurance_no` لصاحب الإذن نفسه فقط. القواعد في رأس الـmigration.
 
 ## 10. التقارير (قراءة فقط، `p_write = false`)
 

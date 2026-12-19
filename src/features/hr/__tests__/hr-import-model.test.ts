@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayText, hrRows, hrTemplate, keyOfHrHeader } from "../hr-import-model";
+import { dayText, expiredIdentities, hrRows, hrTemplate, keyOfHrHeader } from "../hr-import-model";
 
 describe("HR import files (carry 8)", () => {
   it("maps Arabic, English or key headers", () => {
@@ -23,9 +23,36 @@ describe("HR import files (carry 8)", () => {
     const big = [["employee_code", "day", "status"], ...Array.from({ length: 3001 }, () => ["E1", "2026-12-01", "absent"])];
     expect(hrRows("attendance", big).problems).toEqual([{ code: "too_many_rows", max: 3000 }]);
   });
+  it("maps the identity columns (M4) and keeps their cells as typed (the server reads the words and the dates)", () => {
+    expect(keyOfHrHeader("employees", "رقم الوثيقة")).toBe("id_number");
+    expect(keyOfHrHeader("employees", "Social insurance number")).toBe("social_insurance_no");
+    const r = hrRows("employees", [["الاسم", "تاريخ التعيين", "نوع الوثيقة", "رقم الوثيقة", "تاريخ الميلاد", "الجنس"], ["أحمد", "2024-01-01", "جواز سفر", "p ٠١٢", "١٤/٠٥/١٩٩٠", "ذكر"]]);
+    expect(r.problems).toEqual([]);
+    expect(r.rows).toEqual([{ full_name: "أحمد", hired_on: "2024-01-01", id_type: "جواز سفر", id_number: "p ٠١٢", date_of_birth: "١٤/٠٥/١٩٩٠", gender: "ذكر" }]);
+  });
+  it("writes a template whose sample rows fill every column (identity included)", () => {
+    const lines = hrTemplate("employees", "en").replace("\uFEFF", "").split("\r\n").filter(Boolean);
+    const width = lines[0].split(",").length;
+    expect(width).toBe(18);
+    expect(lines.slice(1).every((l) => l.split(",").length === width)).toBe(true);
+  });
   it("writes a template Excel opens in Arabic (BOM, headers, samples)", () => {
     const csv = hrTemplate("employees", "ar");
     expect(csv.startsWith("\uFEFFالاسم,")).toBe(true);
     expect(csv.split("\r\n").length).toBe(4);
+  });
+});
+
+describe("the employees import's id_expired warnings (M4)", () => {
+  it("reads each expired document's row and day, in row order", () => {
+    expect(expiredIdentities([
+      { code: "id_expired", row: 4, id_expiry: "2020-12-31" }, { code: "id_expired", row: 1, id_expiry: "2021-02-01" },
+    ])).toEqual([{ row: 1, idExpiry: "2021-02-01" }, { row: 4, idExpiry: "2020-12-31" }]);
+  });
+  it("ignores other warnings and anything malformed", () => {
+    expect(expiredIdentities([{ code: "OTHER", row: 1 }, { code: "id_expired", row: "2", id_expiry: "2021-01-01" }, { code: "id_expired", row: 3, id_expiry: 5 },
+      null, "id_expired", { code: "id_expired", row: 0, id_expiry: "2021-01-01" }])).toEqual([]);
+    expect(expiredIdentities(undefined)).toEqual([]);
+    expect(expiredIdentities({ code: "id_expired" })).toEqual([]);
   });
 });
