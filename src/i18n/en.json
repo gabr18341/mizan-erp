@@ -761,6 +761,7 @@
     "quickExpense": "I paid an expense",
     "quickStock": "Inventory",
     "alertsTitle": "Alerts",
+    "profileIncomplete": "Complete your company details: taxes are on and no tax number prints on your invoices.",
     "alert": {
       "fx_stale": "The dollar rate is more than a day old — update it before selling in dollars.",
       "sync_issues": "{count, plural, one {1 POS document waits for a decision} other {# POS documents wait for a decision}}.",
@@ -819,6 +820,34 @@
   "settings": {
     "eyebrow": "Settings",
     "title": "Settings",
+    "companyProfileDesc": "The legal name, tax number, commercial registration and address printed on your invoices",
+    "companyProfile": {
+      "title": "Company details",
+      "intro": "What prints at the top of your invoices, receipts and the share page. An empty field is not printed; with no legal name the company name prints.",
+      "legalName": "Legal name",
+      "legalNameHint": "As in the commercial register, e.g. «Al Amal Trading Co. Ltd». It prints in place of the company name.",
+      "nameEn": "Name in English",
+      "nameEnHint": "Printed under the name on the A4 invoice and on the shared document page.",
+      "taxNumber": "Tax number",
+      "taxNumberHint": "Printed on every invoice as «Tax No.».",
+      "commercialRegistration": "Commercial registration no.",
+      "address": "Address",
+      "city": "City",
+      "country": "Country",
+      "phone": "Company phone",
+      "email": "Email",
+      "branchNote": "Each branch's address and phone still print under the company details; change them in «Branches».",
+      "taxNeeded": "Taxes are on for your company and there is no tax number yet: add it so it prints on your invoices.",
+      "save": "Save company details",
+      "saved": "Company details saved. Every document viewed or printed from now on shows them, earlier ones included, and POS devices take them at their next connection.",
+      "errors": {
+        "tooLong": "The text is too long ({max} characters at most) — shorten it.",
+        "control": "The text has a line break or a hidden control or direction character — remove it (it may come from pasting).",
+        "phone": "Not a valid phone: digits, spaces, +, - and brackets only, 4 to 30.",
+        "email": "Not a valid email, e.g. info@example.com.",
+        "invalid": "Not a valid value — check it."
+      }
+    },
     "branchesDesc": "Your company's branches and their details",
     "membersDesc": "Who works with you and what they can do",
     "terminalsDesc": "Registered POS devices",
@@ -3239,6 +3268,8 @@
     "onAccount": "Earlier balance / on account",
     "print": "Print or save as PDF",
     "issuedBy": "Issued with Mizan — accounting and point of sale",
+    "taxNumber": "Tax No.",
+    "commercialRegistration": "C.R. No.",
     "notFoundTitle": "This link is not valid",
     "notFound": "It may have been revoked or have expired. Ask the shop for a new link.",
     "rateLimited": "This link was opened too many times in a short while — try again in a minute.",
@@ -3501,7 +3532,9 @@
       "tax": "Tax",
       "change": "Change",
       "scan": "Scan to view the invoice",
-      "thanks": "Thank you"
+      "thanks": "Thank you",
+      "taxNumber": "Tax No.",
+      "commercialRegistration": "C.R. No."
     },
     "errors": {
       "EMPTY_CART": "The invoice is empty.",
@@ -5097,6 +5130,10 @@
     "subscription": {
       "label": "Open subscription",
       "who": "The company owner renews the subscription and upgrades the plan from «Subscription»."
+    },
+    "companyProfile": {
+      "label": "Complete company details",
+      "who": "The company owner completes the company details (legal name, tax number) from «Settings → Company details»."
     },
     "members": {
       "label": "Users",

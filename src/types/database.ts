@@ -248,14 +248,14 @@ isOneToOne: false
                   ]
                 },"companies": {
                   Row: {
-                    "activity_type": string,"base_currency": string,"created_at": string,"created_by": string | null,"id": string,"logo_path": string | null,"max_branches": number,"max_terminals": number | null,"max_users": number | null,"name": string,"plan_code": string | null,"settings": NonNullable<Json>,"status": string,"subscription_ends_at": string | null,"timezone": string,"trial_ends_at": string,"updated_at": string,"updated_by": string | null
+                    "activity_type": string,"address": string | null,"base_currency": string,"city": string | null,"commercial_registration": string | null,"country": string | null,"created_at": string,"created_by": string | null,"email": string | null,"id": string,"legal_name": string | null,"logo_path": string | null,"max_branches": number,"max_terminals": number | null,"max_users": number | null,"name": string,"name_en": string | null,"phone": string | null,"plan_code": string | null,"settings": NonNullable<Json>,"status": string,"subscription_ends_at": string | null,"tax_number": string | null,"timezone": string,"trial_ends_at": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "activity_type"?: string,"base_currency"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"logo_path"?: string | null,"max_branches"?: number,"max_terminals"?: number | null,"max_users"?: number | null,"name": string,"plan_code"?: string | null,"settings"?: NonNullable<Json>,"status"?: string,"subscription_ends_at"?: string | null,"timezone"?: string,"trial_ends_at"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "activity_type"?: string,"address"?: string | null,"base_currency"?: string,"city"?: string | null,"commercial_registration"?: string | null,"country"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"id"?: string,"legal_name"?: string | null,"logo_path"?: string | null,"max_branches"?: number,"max_terminals"?: number | null,"max_users"?: number | null,"name": string,"name_en"?: string | null,"phone"?: string | null,"plan_code"?: string | null,"settings"?: NonNullable<Json>,"status"?: string,"subscription_ends_at"?: string | null,"tax_number"?: string | null,"timezone"?: string,"trial_ends_at"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "activity_type"?: string,"base_currency"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"logo_path"?: string | null,"max_branches"?: number,"max_terminals"?: number | null,"max_users"?: number | null,"name"?: string,"plan_code"?: string | null,"settings"?: NonNullable<Json>,"status"?: string,"subscription_ends_at"?: string | null,"timezone"?: string,"trial_ends_at"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "activity_type"?: string,"address"?: string | null,"base_currency"?: string,"city"?: string | null,"commercial_registration"?: string | null,"country"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"id"?: string,"legal_name"?: string | null,"logo_path"?: string | null,"max_branches"?: number,"max_terminals"?: number | null,"max_users"?: number | null,"name"?: string,"name_en"?: string | null,"phone"?: string | null,"plan_code"?: string | null,"settings"?: NonNullable<Json>,"status"?: string,"subscription_ends_at"?: string | null,"tax_number"?: string | null,"timezone"?: string,"trial_ends_at"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -3728,6 +3728,9 @@ isOneToOne: false
                            },
 "cash_account_upsert":
 { Args: { "p_cash_account": Json,"p_company_id": string }; Returns: Json
+                           },
+"company_profile_update":
+{ Args: { "p_company_id": string,"p_profile": Json }; Returns: Json
                            },
 "company_update_settings":
 { Args: { "p_company_id": string,"p_settings": Json }; Returns: Json

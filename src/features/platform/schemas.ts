@@ -181,6 +181,18 @@ export const companySettingsSchema = z.object({
 });
 export type CompanySettingsInput = z.infer<typeof companySettingsSchema>;
 
+// ------------------------------------------------------------------ M3: the company's legal identity (company_profile_update, migration 20270121000003)
+const profileText = (max: number) => z.string().max(max).nullable().optional();
+/** «بيانات الشركة»: the fields that changed (a text, or null to clear); the server checks each against its rule and length. */
+export const companyProfileSchema = z.object({
+  companyId: z.uuid(),
+  profile: z.object({
+    legal_name: profileText(400), name_en: profileText(400), tax_number: profileText(100), commercial_registration: profileText(100),
+    address: profileText(1000), city: profileText(200), country: profileText(200), phone: profileText(60), email: profileText(400),
+  }).strict().refine((v) => Object.keys(v).length >= 1, { message: "invalid" }),
+});
+export type CompanyProfileInput = z.infer<typeof companyProfileSchema>;
+
 // ------------------------------------------------------------------ T004 follow-ups Task 6: the company logo (migration 20270113000020)
 /** «ارفع الشعار»: the file is checked here (type, 200 KB) and again by the bucket; the storage policy checks settings.manage. */
 export const companyLogoUploadSchema = z.object({

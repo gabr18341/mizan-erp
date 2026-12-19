@@ -10,6 +10,8 @@ import { PrintAction } from "@/components/ui/PrintAction";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
 import { formatMoneyText } from "@/lib/money/decimal-text";
 import type { SharedPayslip } from "@/types/share";
+import { SharedCompanyIdentity } from "@/features/sales/components/SharedCompanyIdentity";
+import { sharedCompanyLines } from "@/features/sales/components/shared-company";
 import { slipRows } from "../hr-model";
 
 const DOCUMENT_PAGE_CSS = "size: A4 portrait; margin: 14mm;";
@@ -31,11 +33,14 @@ export async function SharedPayslipView({ doc, both = false }: { doc: SharedPays
   const slip = slipRows(d);
   const branchName = doc.branch ? (en && doc.branch.name_en ? doc.branch.name_en : doc.branch.name_ar) : null;
   const branchLine = [branchName, doc.branch?.address, doc.branch?.phone].filter(Boolean).join(" · ");
+  // M3: the company's legal name (else its name), tax number, commercial registration and contact, when set
+  const seller = sharedCompanyLines(doc.company, { en, both });
   const owed = Number(slip.owed) > 0;
   return (
     <Stack gap="lg">
-      <PageHeader eyebrow={<bdi>{doc.company.name}</bdi>} title={<>{t("title")} <bdi dir="ltr">{d.month}</bdi></>} intro={branchLine ? <bdi>{branchLine}</bdi> : undefined}
+      <PageHeader eyebrow={<bdi>{seller.title}</bdi>} title={<>{t("title")} <bdi dir="ltr">{d.month}</bdi></>} intro={branchLine ? <bdi>{branchLine}</bdi> : undefined}
         actions={<NoPrint><PrintAction label={t("print")} pageCss={DOCUMENT_PAGE_CSS} /></NoPrint>} />
+      <SharedCompanyIdentity lines={seller} both={both} />
       {d.kind === "correction" ? <Alert tone="info">{t("correction", { month: d.month })}</Alert> : null}
       <DescriptionList items={[
         { term: t("employee"), value: <bdi data-testid="slip-employee">{doc.employee.name}</bdi> },

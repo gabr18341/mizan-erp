@@ -17,6 +17,8 @@ import { formatMoney } from "@/lib/money";
 import type { Currency, SharedDocument, SharedLine, SharedPayslip, SharedPurchaseOrder } from "@/types/share";
 import { SharedOrderView } from "@/features/purchases/components/SharedOrderView";
 import { SharedPayslipView } from "@/features/hr/components/SharedPayslipView";
+import { SharedCompanyIdentity } from "./SharedCompanyIdentity";
+import { sharedCompanyLines } from "./shared-company";
 
 /** A4 portrait: an invoice, a return or a receipt is a portrait page (reports print landscape). */
 const DOCUMENT_PAGE_CSS = "size: A4 portrait; margin: 14mm;";
@@ -56,6 +58,8 @@ export async function SharedDocumentView({ doc: shared, both = false }: { doc: S
   const expired = doc.type === "sales_quote" && doc.document.expired;
   const branchName = doc.branch ? (en && doc.branch.name_en ? doc.branch.name_en : doc.branch.name_ar) : null;
   const branchLine = [branchName, doc.branch?.address, doc.branch?.phone].filter(Boolean).join(" · ");
+  // M3: the company's legal name (else its name), tax number, commercial registration and contact, when set
+  const seller = sharedCompanyLines(doc.company, { en, both });
 
   const facts: { term: string; value: ReactNode }[] = [{ term: t("date"), value: <bdi dir="ltr">{date(d.date)}</bdi> }];
   if (doc.customer) facts.push({ term: t("customer"), value: <bdi>{doc.customer.name}</bdi> });
@@ -71,11 +75,12 @@ export async function SharedDocumentView({ doc: shared, both = false }: { doc: S
   return (
     <Stack gap="lg">
       <PageHeader
-        eyebrow={<bdi>{doc.company.name}</bdi>}
+        eyebrow={<bdi>{seller.title}</bdi>}
         title={<>{t(`kind.${doc.type}`)} <bdi dir="ltr">{d.number}</bdi></>}
         intro={branchLine ? <bdi>{branchLine}</bdi> : undefined}
         actions={<NoPrint><PrintAction label={t("print")} pageCss={DOCUMENT_PAGE_CSS} /></NoPrint>}
       />
+      <SharedCompanyIdentity lines={seller} both={both} />
       {cancelled ? (
         <Alert tone="warning">
           <StatusBadge tone="cancelled">{t("cancelled")}</StatusBadge> {t("cancelledNotice")}

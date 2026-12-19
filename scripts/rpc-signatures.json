@@ -168,6 +168,12 @@
     "security_definer": true
   },
   {
+    "name": "company_profile_update",
+    "args": "p_company_id uuid, p_profile jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "company_update_settings",
     "args": "p_company_id uuid, p_settings jsonb",
     "returns": "jsonb",
