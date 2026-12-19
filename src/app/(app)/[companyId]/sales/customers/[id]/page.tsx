@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/ui/text";
 import { CustomerForm } from "@/features/sales/components/CustomerForm";
 import { CustomerOpening } from "@/features/sales/components/CustomerOpening";
 import { collectHref } from "@/features/sales/components/customer-links";
+import { duplicatesFromParam, parseDuplicatesParam } from "@/features/sales/customer-model";
 import { salesService } from "@/features/sales/service";
 import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 import { getShell } from "../../../shell-data";
@@ -28,9 +29,17 @@ async function Customer({ params, searchParams }: { params: Promise<{ companyId:
   const canManage = !!shell?.can.customersManage;
   if (!shell || (!shell.can.customersView && !canManage)) return <NoPermission />;
   if (!z.uuid().safeParse(id).success) notFound();
-  const [customer, priceLists, opening] = await Promise.all([salesService.customerDetail(companyId, id), salesService.priceListOptions(companyId),
-    shell.can.customersView || shell.can.opening ? salesService.customerOpening(companyId, id) : Promise.resolve(null)]);
-  if (!customer) notFound();
+  // M5: the national ID only for a member who manages customers (customer_national_id; the table never gives it); the warnings of the save
+  // that created this customer, read back from the URL: the other customers' names under RLS (one the reader cannot see is left out), and how
+  // many hold the number (the count the server answered, carried in the URL: fix round 1, I2)
+  const dupParam = parseDuplicatesParam(sp.dup);
+  const [found, priceLists, opening, nationalId, dupRefs] = await Promise.all([salesService.customerDetail(companyId, id), salesService.priceListOptions(companyId),
+    shell.can.customersView || shell.can.opening ? salesService.customerOpening(companyId, id) : Promise.resolve(null),
+    canManage ? salesService.customerNationalId(companyId, id) : Promise.resolve(undefined),
+    salesService.customerRefs(companyId, dupParam.map((d) => d.customerId).filter((x) => x !== id))]);
+  if (!found) notFound();
+  const customer = nationalId === undefined ? found : { ...found, nationalId };
+  const duplicates = duplicatesFromParam(dupParam, dupRefs, id);
   // the opening is entered at a branch the member covers and the customer is open to (nav round N4 item 1)
   const openingBranches = shell.branches.filter((b) => b.isActive && (customer.allBranches || customer.branchIds.includes(b.id))).map((b) => ({ id: b.id, name: b.nameAr }));
   // «حصّل من العميل» only for a customer who owes (the collect form lists debtors only); unknown balance = offered, the form decides
@@ -44,7 +53,7 @@ async function Customer({ params, searchParams }: { params: Promise<{ companyId:
       {sp.saved === "1" ? <Alert tone="success">{t("saved")}</Alert> : null}
       <CustomerForm companyId={companyId} customer={customer} priceLists={priceLists} canManage={canManage} memberAllBranches={shell.allBranches}
         branches={shell.branches.filter((b) => b.isActive).map((b) => ({ id: b.id, name: b.nameAr }))}
-        back={safeReturnPath(sp[RETURN_PARAM], companyId)} focus={focus}
+        back={safeReturnPath(sp[RETURN_PARAM], companyId)} focus={focus} duplicates={duplicates}
         links={{
           statement: shell.can.customersView ? `${here}/statement` : undefined,
           collect: shell.can.receiptPost && !customer.isCash && owes ? collectHref(companyId, id, here) : undefined,

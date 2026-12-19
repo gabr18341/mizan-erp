@@ -21,13 +21,13 @@ async function NewCustomer({ params, searchParams }: { params: Promise<{ company
   const [{ companyId }, sp] = await Promise.all([params, searchParams]);
   const [t, ts, shell] = await Promise.all([getTranslations("sales.customers"), getTranslations("sales"), getShell(companyId)]);
   if (!shell?.can.customersManage) return <NoPermission />;
-  const priceLists = await salesService.priceListOptions(companyId);
+  const [priceLists, defaultType] = await Promise.all([salesService.priceListOptions(companyId), salesService.customerTypeDefault(companyId)]);
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={ts("eyebrow")} title={t("newTitle")} />
       <CustomerForm companyId={companyId} customer={null} priceLists={priceLists} canManage memberAllBranches={shell.allBranches}
         branches={shell.branches.filter((b) => b.isActive).map((b) => ({ id: b.id, name: b.nameAr }))}
-        back={safeReturnPath(sp[RETURN_PARAM], companyId)} focus={null} />
+        back={safeReturnPath(sp[RETURN_PARAM], companyId)} focus={null} defaultType={defaultType} />
     </Stack>
   );
 }

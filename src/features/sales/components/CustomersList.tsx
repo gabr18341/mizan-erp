@@ -16,7 +16,7 @@ import { money } from "./format";
 export type CustomerFilters = { q: string; status: "active" | "inactive" | "all" };
 
 /**
- * «العملاء» (nav round N1): search by name, code or phone, active / stopped, and the table (name links to the customer's page). The
+ * «العملاء» (nav round N1): search by name, code or phone (M5: tax number and registration too), active / stopped, and the table (name links to the customer's page). The
  * balance column exists only when the page read the balances (sales.customers.view, report_ar_aging): a reader without it sees no figure.
  * «أضف عميلاً» in the header and in the empty state for a member who may add; the others are told who can.
  */
@@ -63,6 +63,9 @@ export async function CustomersList({ companyId, rows, more, filters, keep, bala
             { key: "name", header: t("name"), kind: "name", cell: (r) => <Link href={withReturn(`${base}/${r.id}`, back)}><bdi>{r.isCash ? `${r.name} · ${t("cash")}` : r.name}</bdi></Link> },
             { key: "code", header: t("code"), cell: (r) => <bdi dir="ltr">{r.code}</bdi> },
             { key: "phone", header: t("phone"), cell: (r) => (r.phone ? <bdi dir="ltr">{r.phone}</bdi> : "—") },
+            // M5: the type and the tax number (the registration is searched, and shown on the customer's page)
+            { key: "type", header: t("typeColumn"), cell: (r) => (r.customerType === "company" ? t("typeCompany") : t("typeIndividual")) },
+            { key: "tax", header: t("taxNumber"), cell: (r) => (r.taxNumber ? <bdi dir="ltr">{r.taxNumber}</bdi> : "—") },
             { key: "currency", header: t("currency"), cell: (r) => <bdi dir="ltr">{r.currency}</bdi> },
             { key: "limit", header: t("creditLimit"), kind: "num", cell: (r) => (r.isCash ? "—" : r.creditLimit === null ? t("noLimit") : <bdi dir="ltr">{money(r.creditLimit, r.currency)}</bdi>) },
             ...(balances ? [{ key: "balance", header: t("balance"), kind: "num" as const, cell: (r: CustomerListRow) => {

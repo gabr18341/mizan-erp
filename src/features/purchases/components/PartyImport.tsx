@@ -19,7 +19,7 @@ import { useRequestId } from "@/lib/hooks/useRequestId";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { ActionResult } from "@/lib/actions/result";
 import { applyPartyImportAction, validatePartyImportAction } from "../actions";
-import { PARTY_COLUMNS, PARTY_MAX_OPENINGS, PARTY_MAX_ROWS, applyRowErrors, partyRows, partyTemplate } from "../party-import-model";
+import { PARTY_COLUMNS, PARTY_MAX_OPENINGS, PARTY_MAX_ROWS, applyRowErrors, partyRows, partyTemplate, partyWarnings } from "../party-import-model";
 import type { PartyKind, PartyProblem, PartyRow } from "../party-import-model";
 
 type RowError = { row: number; field: string; code: string; max?: number };
@@ -134,6 +134,10 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
   const errorsByRow = new Map<number, RowError[]>();
   for (const e of validation?.errors ?? []) errorsByRow.set(e.row, [...(errorsByRow.get(e.row) ?? []), e]);
   const clean = !!validation?.valid && validation.errors.length === 0;
+  // M5: the customers import's duplicate tax numbers / registrations (never a refusal: the file stays valid)
+  const warnings = kind === "customers" ? partyWarnings(validation?.warnings) : [];
+  /** a row of the RPC (1 = the first data row) as the file's line, the number the table shows */
+  const lineOf = (row: number) => loaded?.lines[row - 1] ?? row;
   return (
     <Stack gap="lg">
       <Card>
@@ -153,6 +157,16 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
             {clean ? <Alert tone="info">{t("clean", { rows: validation.rows, openings: validation.openings })}</Alert>
               : <Alert tone="error">{t("hasErrors", { count: errorsByRow.size })}</Alert>}
             {validation.truncated ? <Alert tone="info">{t("truncated")}</Alert> : null}
+            {warnings.length ? (
+              <Alert tone="warning">
+                {t("warnings")}
+                <List>{warnings.map((w, i) => (
+                  <ListItem key={i}>{"otherRow" in w
+                    ? t("warn.duplicateRow", { row: lineOf(w.row), field: header(w.field), other: lineOf(w.otherRow) })
+                    : t("warn.duplicate", { row: lineOf(w.row), field: header(w.field), name: w.name, code: w.code })}</ListItem>
+                ))}</List>
+              </Alert>
+            ) : null}
             <DataTable label={t("rows")} rows={loaded.rows.map((r, i) => ({ r, n: i + 1 }))} rowKey={(x) => String(x.n)}
               rowAttrs={(x) => ({ "data-testid": `import-row-${x.n}`, "data-bad": errorsByRow.has(x.n) ? "true" : "false" })} rowState={(x) => (errorsByRow.has(x.n) ? "bad" : undefined)} columns={[
                 { key: "line", header: t("line"), cell: (x) => loaded.lines[x.n - 1] ?? x.n },

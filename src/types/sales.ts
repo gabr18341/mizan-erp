@@ -96,11 +96,29 @@ export type SaleApprover = { memberId: string; email: string | null; role: strin
 
 export type CustomerRow = { id: string; code: string; name: string; phone: string | null; currency: Currency; isCash: boolean; priceListId: string | null };
 
-/** A row of the customers screen (nav round N1). `branchIds` are the restriction rows the reader can see (RLS); allBranches = open to every branch. */
-export type CustomerListRow = CustomerRow & { isActive: boolean; creditLimit: string | null; allBranches: boolean; branchIds: string[] };
+/** M5 (migration 20270121000005): what a customer is; the cash customer is always an individual. */
+export type CustomerType = "individual" | "company";
 
-/** One customer as the edit form needs it (customers row read under RLS). */
-export type CustomerDetail = CustomerListRow & { address: string | null; paymentTermsDays: number | null; notes: string | null };
+/**
+ * A row of the customers screen (nav round N1). `branchIds` are the restriction rows the reader can see (RLS); allBranches = open to every branch.
+ * M5: the type, tax number and commercial registration (columns every member reads).
+ */
+export type CustomerListRow = CustomerRow & {
+  isActive: boolean; creditLimit: string | null; allBranches: boolean; branchIds: string[];
+  customerType: CustomerType; taxNumber: string | null; commercialRegistration: string | null;
+};
+
+/**
+ * One customer as the edit form needs it (customers row read under RLS). M5: the contact and e-mail; the national ID is NOT a column the
+ * table gives (column privileges): `nationalId` is read through customer_national_id for a member who manages customers, else undefined.
+ */
+export type CustomerDetail = CustomerListRow & {
+  address: string | null; paymentTermsDays: number | null; notes: string | null; contactName: string | null; email: string | null;
+  nationalId?: string | null;
+};
+
+/** M5: a customer_upsert / import warning: another customer the caller can see holds the same tax number or registration. */
+export type DuplicateIdentity = { field: "tax_number" | "commercial_registration"; customerId: string; customerCode: string; customerName: string; count: number };
 export type WarehouseRef = { id: string; code: string; name: string; branchId: string; isDefaultSales?: boolean };
 export type CashBoxRef = { id: string; name: string; kind: "cash" | "bank"; currency: Currency; branchId: string };
 

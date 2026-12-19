@@ -68,6 +68,9 @@ export function quotePayload(i: QuoteInput): Json {
 export type CustomerInput = {
   id?: string; name?: string; code?: string | null; phone?: string | null; address?: string | null; notes?: string | null;
   currency?: "SDG" | "USD"; creditLimit?: string | null; paymentTermsDays?: number | null; priceListId?: string | null; branchIds?: string[]; isActive?: boolean;
+  /** M5 (migration 20270121000005) */
+  customerType?: "individual" | "company"; taxNumber?: string | null; commercialRegistration?: string | null; nationalId?: string | null;
+  contactName?: string | null; email?: string | null;
 };
 
 /** The p_customer of customer_upsert (migration 20270112000001): only the keys the input carries; the limit as a JSON number. */
@@ -86,6 +89,12 @@ export function customerPayload(i: CustomerInput): Json {
   put("price_list_id", i.priceListId);
   put("branch_ids", i.branchIds);
   put("is_active", i.isActive);
+  put("customer_type", i.customerType);
+  put("tax_number", i.taxNumber);
+  put("commercial_registration", i.commercialRegistration);
+  put("national_id", i.nationalId);
+  put("contact_name", i.contactName);
+  put("email", i.email);
   return out;
 }
 
@@ -204,9 +213,18 @@ export function makeSalesService(repo: SalesRepo) {
     customerDetail: repo.customerDetail,
     priceListOptions: repo.priceListOptions,
 
-    /** customer_upsert from the customers screen or the sale form's quick add (nav round N1): {id, code, created}. */
+    /**
+     * customer_upsert from the customers screen or the sale form's quick add (nav round N1): {id, code, created}; M5: + customer_type, and the
+     * duplicate_identity warnings as the result's warnings.
+     */
     saveCustomer: (companyId: string, input: CustomerInput) =>
       repo.upsertCustomer(companyId, customerPayload(input)) as Res<unknown> as Res<{ id: string; code: string; created: boolean }>,
+    /** M5: the national ID of one customer (customer_national_id: sales.customers.manage, the customer visible); null = none or not readable. */
+    customerNationalId: repo.customerNationalId,
+    /** M5: the type a new customer starts with (the company's activity: wholesale = company). */
+    customerTypeDefault: repo.customerTypeDefault,
+    /** M5: the code and name of customers named by a duplicate warning (RLS: only those the reader sees). */
+    customerRefs: repo.customerRefs,
     /** «أوقف العميل» (customer_deactivate); reactivating is saveCustomer {id, isActive: true}. */
     deactivateCustomer: (companyId: string, customerId: string) => repo.deactivateCustomer(companyId, customerId),
     customerOpening: repo.customerOpening,

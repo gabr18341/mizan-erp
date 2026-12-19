@@ -442,14 +442,14 @@ isOneToOne: false
                   ]
                 },"customers": {
                   Row: {
-                    "address": string | null,"all_branches": boolean,"code": string,"company_id": string,"created_at": string,"created_by": string | null,"credit_limit": number | null,"currency": string,"id": string,"is_active": boolean,"is_cash_customer": boolean,"name": string,"notes": string | null,"payment_terms_days": number | null,"phone": string | null,"price_list_id": string | null,"updated_at": string,"updated_by": string | null
+                    "address": string | null,"all_branches": boolean,"code": string,"commercial_registration": string | null,"company_id": string,"contact_name": string | null,"created_at": string,"created_by": string | null,"credit_limit": number | null,"currency": string,"customer_type": string,"email": string | null,"id": string,"is_active": boolean,"is_cash_customer": boolean,"name": string,"national_id": string | null,"notes": string | null,"payment_terms_days": number | null,"phone": string | null,"price_list_id": string | null,"tax_number": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string | null,"all_branches"?: boolean,"code": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"credit_limit"?: number | null,"currency"?: string,"id"?: string,"is_active"?: boolean,"is_cash_customer"?: boolean,"name": string,"notes"?: string | null,"payment_terms_days"?: number | null,"phone"?: string | null,"price_list_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "address"?: string | null,"all_branches"?: boolean,"code": string,"commercial_registration"?: string | null,"company_id": string,"contact_name"?: string | null,"created_at"?: string,"created_by"?: string | null,"credit_limit"?: number | null,"currency"?: string,"customer_type"?: string,"email"?: string | null,"id"?: string,"is_active"?: boolean,"is_cash_customer"?: boolean,"name": string,"national_id"?: string | null,"notes"?: string | null,"payment_terms_days"?: number | null,"phone"?: string | null,"price_list_id"?: string | null,"tax_number"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "address"?: string | null,"all_branches"?: boolean,"code"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"credit_limit"?: number | null,"currency"?: string,"id"?: string,"is_active"?: boolean,"is_cash_customer"?: boolean,"name"?: string,"notes"?: string | null,"payment_terms_days"?: number | null,"phone"?: string | null,"price_list_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "address"?: string | null,"all_branches"?: boolean,"code"?: string,"commercial_registration"?: string | null,"company_id"?: string,"contact_name"?: string | null,"created_at"?: string,"created_by"?: string | null,"credit_limit"?: number | null,"currency"?: string,"customer_type"?: string,"email"?: string | null,"id"?: string,"is_active"?: boolean,"is_cash_customer"?: boolean,"name"?: string,"national_id"?: string | null,"notes"?: string | null,"payment_terms_days"?: number | null,"phone"?: string | null,"price_list_id"?: string | null,"tax_number"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -3762,6 +3762,9 @@ isOneToOne: false
 { Args: { "p_company_id": string,"p_settings": Json }; Returns: Json
                            },
 "customer_deactivate":
+{ Args: { "p_company_id": string,"p_customer_id": string }; Returns: Json
+                           },
+"customer_national_id":
 { Args: { "p_company_id": string,"p_customer_id": string }; Returns: Json
                            },
 "customer_opening_set":

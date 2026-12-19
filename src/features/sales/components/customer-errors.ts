@@ -1,6 +1,7 @@
 // customer_upsert / customer_deactivate refusals as the customers screen says them (nav round N1), pure. Every code the two RPCs raise
 // (migration 20270112000001: VALIDATION_FAILED {errors:[{field, code}]}, DUPLICATE {field:'code'}, NOT_FOUND, BRANCH_OUT_OF_SCOPE,
-// IN_USE {field?, reason:'cash_customer'|'has_entries'}) has a customer sentence; anything else falls back to the shared one.
+// IN_USE {field?, reason:'cash_customer'|'has_entries'}; M5, 20270121000005: the cash customer's type and legal identifiers) has a customer
+// sentence; anything else falls back to the shared one.
 import { errorMessage, fieldMessage } from "@/lib/actions/error-message";
 import type { ErrorsTranslator } from "@/lib/actions/error-message";
 import type { ActionResult } from "@/lib/actions/result";
@@ -20,6 +21,10 @@ export function customerErrorsOf(tc: ErrorsTranslator, te: ErrorsTranslator, res
     case "DUPLICATE":
       return { form: null, fields: { code: tc("duplicateCode") } };
     case "IN_USE":
+      // M5: the cash customer is always an individual without a tax number, registration or national ID
+      if (d.reason === "cash_customer" && ["customer_type", "tax_number", "commercial_registration", "national_id"].includes(d.field ?? "")) {
+        return { form: tc("cashIdentity"), fields: {} };
+      }
       if (d.reason === "cash_customer") return { form: tc("cashCustomer"), fields: {} };
       if (d.reason === "has_entries") return { form: null, fields: { currency: tc("currencyHasEntries") } };
       break;

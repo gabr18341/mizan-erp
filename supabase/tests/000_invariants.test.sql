@@ -227,7 +227,7 @@ end $$;
 
 -- 14: API-role table privileges are exactly what the RLS migration intends, regardless of the
 -- environment's default privileges. authenticated: table-level SELECT on the intended list only
--- (company_members is column-level, platform_admins none); anon: nothing. Checked both through
+-- (company_members and, since M5 (20270121000005), customers are column-level, platform_admins none); anon: nothing. Checked both through
 -- has_table_privilege (includes role membership and PUBLIC) and the direct ACL entries.
 create or replace function tests.test_invariants_14_api_table_privileges()
 returns setof text language plpgsql as $$
@@ -240,7 +240,7 @@ declare
     'cash_accounts', 'vouchers', 'voucher_allocations', 'taxes', 'opening_import_batches',
     'stock_transfers', 'stock_transfer_lines', 'stock_transfer_line_costs', 'stock_counts', 'stock_count_lines', 'stock_count_record_requests', 'stock_count_open_items', 'stock_adjustments', 'stock_adjustment_lines', 'stock_adjustment_line_costs', 'stock_voucher_reasons', 'stock_vouchers', 'stock_voucher_lines', 'stock_voucher_line_costs', 'item_categories', 'units', 'price_lists', 'items', 'item_units', 'item_barcodes', 'item_prices', 'branch_item_prices',
     'batches', 'item_costs', 'item_warehouse_settings', 'stock_balances', 'stock_moves', 'stock_move_costs', 'stock_openings', 'import_jobs',
-    'customers', 'customer_branches', 'customer_openings', 'customer_opening_lines',
+    'customer_branches', 'customer_openings', 'customer_opening_lines',   -- customers: column-level since M5 (20270121000005), below
     'suppliers', 'supplier_openings', 'supplier_opening_lines', 'purchase_orders', 'purchase_order_lines',
     'purchase_invoices', 'purchase_invoice_lines', 'purchase_invoice_extra_costs',
     'purchase_returns', 'purchase_return_lines',
@@ -284,6 +284,11 @@ begin
 
   return next ok(not has_table_privilege('authenticated', 'public.company_members', 'SELECT'),
     'authenticated has no table-level SELECT on company_members');
+  -- M5 (20270121000005, decision H): customers is read column by column, every column but national_id (read through customer_national_id)
+  return next ok(not has_table_privilege('authenticated', 'public.customers', 'SELECT')
+                 and not has_column_privilege('authenticated', 'public.customers', 'national_id', 'SELECT')
+                 and has_column_privilege('authenticated', 'public.customers', 'name', 'SELECT'),
+    'authenticated has column-level SELECT on customers, without national_id');
   return next ok(not has_table_privilege('authenticated', 'public.platform_admins', 'SELECT')
                  and not has_any_column_privilege('authenticated', 'public.platform_admins', 'SELECT'),
     'authenticated has no SELECT (table or column level) on platform_admins');

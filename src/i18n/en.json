@@ -4555,7 +4555,7 @@
       "empty": "No customers yet besides the cash customer. Add one to sell on credit or in dollars and send invoices by WhatsApp.",
       "emptySearch": "No customer matches the search.",
       "whoAdds": "Customers are added by members who manage customers (the owner, the accountant or a branch manager).",
-      "search": "Search by name, code or phone",
+      "search": "Search by name, code, phone or tax number",
       "status": "Status",
       "statusActive": "Active",
       "statusInactive": "Stopped",
@@ -4578,6 +4578,17 @@
       "phoneHint": "A Sudanese number such as 0912345678, or a number outside Sudan with its country code such as +971501234567 — WhatsApp reaches both.",
       "phoneSaved": "It will be saved as {phone}.",
       "address": "Address",
+      "legal": "Type and legal details",
+      "legalHint": "All optional. A company has its tax number, commercial registration and contact person; an individual has a national ID.",
+      "type": "Customer type",
+      "typeIndividual": "Individual",
+      "typeCompany": "Company",
+      "taxNumber": "Tax number",
+      "commercialRegistration": "Commercial registration",
+      "contactName": "Contact person",
+      "nationalId": "National ID",
+      "nationalIdHint": "Only members who manage customers see it; it is never printed or sent to the POS.",
+      "email": "Email",
       "currencySDG": "Sudanese pound (SDG)",
       "currencyUSD": "Dollar (USD) — his invoices and debt are in dollars",
       "currencyFixed": "A customer's currency cannot change once he has entries.",
@@ -4618,13 +4629,22 @@
           "creditLimit": "Write a positive amount with at most 2 decimals (4 for dollars)",
           "paymentTermsDays": "Write a whole number of days from 0 to 3650",
           "priceListId": "The price list was not found — refresh and choose another",
-          "branchIds": "Choose valid branches — refresh the page"
-        }
+          "branchIds": "Choose valid branches — refresh the page",
+          "customerType": "Choose the customer type: individual or company",
+          "taxNumber": "Tax number: up to 40 characters, no special characters",
+          "commercialRegistration": "Commercial registration: up to 60 characters, no special characters",
+          "nationalId": "National ID: up to 40 characters, no special characters",
+          "contactName": "Contact person: up to 200 characters on one line",
+          "email": "Enter a valid email such as name@example.com"
+        },
+        "cashIdentity": "The cash customer is always an individual, without a tax number, registration or national ID"
       },
       "quick": {
         "title": "New customer",
-        "hint": "Name, phone and currency now; credit limit and branches later on the customer's page.",
-        "added": "«{name}» was added and chosen for this invoice."
+        "hint": "Name, phone, currency and type now; credit limit, branches and the other details later on the customer's page.",
+        "added": "«{name}» was added and chosen for this invoice.",
+        "taxHint": "Optional.",
+        "continue": "Continue with this customer"
       },
       "branchesNone": "Choose at least one branch, or keep «All branches»",
       "branchesMine": "All your branches",
@@ -4721,7 +4741,14 @@
         },
         "returnBack": "Go back to where you were"
       },
-      "import": "Import from a file"
+      "import": "Import from a file",
+      "dup": {
+        "intro": "The customer was saved. Check whether it is a customer you already have:",
+        "taxNumber": "The same tax number is recorded for",
+        "commercialRegistration": "The same commercial registration is recorded for",
+        "others": "{count, plural, one {and one other customer} other {and # other customers}}."
+      },
+      "typeColumn": "Type"
     },
     "returns": {
       "title": "Returns",
@@ -6057,7 +6084,12 @@
         "unknown": "Unknown column.",
         "too_long": "Longer than allowed."
       },
-      "applyRows": "Rows were refused at import and nothing was imported: correct them in the file and choose it again."
+      "applyRows": "Rows were refused at import and nothing was imported: correct them in the file and choose it again.",
+      "warnings": "Notes that do not stop the import:",
+      "warn": {
+        "duplicate": "Row {row}: {field} is recorded for «{name}» ({code}).",
+        "duplicateRow": "Row {row}: {field} repeats row {other} of the file."
+      }
     },
     "errors": {
       "DRAFT_NOT_OWN": "This draft belongs to another member: he completes it, or a member who records purchase invoices at its branch.",
