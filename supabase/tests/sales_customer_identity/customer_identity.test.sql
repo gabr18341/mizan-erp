@@ -63,10 +63,10 @@ begin
   return v;
 end $$;
 
--- the warnings of a result as "code:field:customer_code ..."
+-- the warnings of a result as "code:field:party_code ..." (or "code:field:row<first_row>" for an earlier row of the file)
 create or replace function tests.cli_warns(p_res jsonb)
 returns text language sql immutable as $$
-  select coalesce(string_agg((w ->> 'code') || ':' || (w ->> 'field') || ':' || coalesce(w ->> 'customer_code', 'row' || (w ->> 'other_row')), ' ' order by n), '')
+  select coalesce(string_agg((w ->> 'code') || ':' || (w ->> 'field') || ':' || coalesce(w ->> 'party_code', 'row' || (w ->> 'first_row')), ' ' order by n), '')
     from jsonb_array_elements(coalesce(p_res -> 'warnings', '[]'::jsonb)) with ordinality x(w, n) $$;
 
 -- ------------------------------------------------------------------ cli_01 the columns, the checks, the privileges
@@ -283,18 +283,18 @@ begin
   v_id := (v_res ->> 'id')::uuid;
   return next ok(v_id is not null and (tests.cli_row(v_id)).tax_number = '300 123',
                  'a tax number another customer has is saved (as typed, its digits ASCII: fix round 1 I1)');
-  return next is(tests.cli_warns(v_res), 'duplicate_identity:tax_number:A1 duplicate_identity:commercial_registration:A1',
+  return next is(tests.cli_warns(v_res), 'TAX_NUMBER_IN_USE:tax_number:A1 COMMERCIAL_REGISTRATION_IN_USE:commercial_registration:A1',
                  '... with a warning for each shared number, naming that customer');
   w := v_res -> 'warnings' -> 0;
-  return next is(w, jsonb_build_object('code', 'duplicate_identity', 'field', 'tax_number', 'customer_id', v_a, 'customer_code', 'A1',
-                                        'customer_name', 'الأول', 'count', 1), '... {code, field, customer_id, customer_code, customer_name, count}');
+  return next is(w, jsonb_build_object('code', 'TAX_NUMBER_IN_USE', 'field', 'tax_number', 'party_id', v_a, 'party_code', 'A1',
+                                        'party_name', 'الأول', 'count', 1), '... {code, field, party_id, party_code, party_name, count} (the suppliers'' shape)');
   -- an update that does not send the number: no warning; its own number: no warning against itself
   return next is(tests.cli_warns(tests.cli_up(r, 'user', jsonb_build_object('id', v_a, 'name', 'الأول 2'))), '', 'a number not sent is not compared');
   return next is(tests.cli_warns(tests.cli_up(r, 'user', jsonb_build_object('id', v_a, 'tax_number', '300123', 'commercial_registration', null))),
-                 'duplicate_identity:tax_number:A2', 'a customer is not compared with itself; the other holder is named');
+                 'TAX_NUMBER_IN_USE:tax_number:A2', 'a customer is not compared with itself; the other holder is named');
   -- two other holders: the first by code, and the count
   v_res := tests.cli_up(r, 'user', '{"name":"الثالث","code":"A3","tax_number":"300 123"}');
-  return next is(v_res -> 'warnings' -> 0 ->> 'customer_code', 'A1', 'two other holders: the first by code is named');
+  return next is(v_res -> 'warnings' -> 0 ->> 'party_code', 'A1', 'two other holders: the first by code is named');
   return next is(v_res -> 'warnings' -> 0 ->> 'count', '2', '... and both are counted');
   -- a customer the caller cannot see: no warning at all (the branch manager of B and a customer of MAIN only)
   v_hidden := (tests.cli_up(r, 'user', jsonb_build_object('name', 'مخفي', 'code', 'H1', 'tax_number', 'SECRET-1', 'branch_ids', jsonb_build_array(v_main))) ->> 'id')::uuid;
@@ -303,11 +303,11 @@ begin
   return next is(v_res -> 'warnings', '[]'::jsonb, '... and learns nothing of it (no warning)');
   return next ok(v_res::text !~ 'H1' and v_res::text !~ v_hidden::text and v_res::text !~ 'مخفي', '... nothing of that customer is in the answer');
   return next is(tests.cli_warns(tests.cli_up(r, 'user', '{"name":"المالك","code":"O1","tax_number":"SECRET1"}')),
-                 'duplicate_identity:tax_number:B1', 'the owner (every branch) is warned, naming the first holder by code');
+                 'TAX_NUMBER_IN_USE:tax_number:B1', 'the owner (every branch) is warned, naming the first holder by code');
   -- a customer open to every branch is visible to the branch manager: warned
   return next is(tests.cli_warns(tests.cli_up(r, 'bm_u', jsonb_build_object('name', 'من ب 2', 'code', 'B2', 'commercial_registration', 'cr9',
                                                                              'branch_ids', jsonb_build_array(v_b)))),
-                 'duplicate_identity:commercial_registration:A2', 'the branch manager is warned about a customer he can see');
+                 'COMMERCIAL_REGISTRATION_IN_USE:commercial_registration:A2', 'the branch manager is warned about a customer he can see');
 end $$;
 
 -- ------------------------------------------------------------------ cli_08 the national ID: who reads it
@@ -415,8 +415,10 @@ begin
                  and v -> 'preview' -> 0 ->> 'email' = 'a@x.sd', 'the preview carries them (trimmed; «شركة» = company)');
   return next ok(v -> 'preview' -> 1 ->> 'customer_type' = 'individual' and v -> 'preview' -> 1 ->> 'national_id' = '1234567',
                  '«فرد» = individual; a number cell is read as its text');
-  return next is(tests.cli_warns(v), 'duplicate_identity:tax_number:OLD1', 'a tax number an existing customer holds: a warning, the file stays valid');
+  return next is(tests.cli_warns(v), 'TAX_NUMBER_IN_USE:tax_number:OLD1', 'a tax number an existing customer holds: a warning, the file stays valid');
   return next is(v -> 'warnings' -> 0 ->> 'row', '3', '... naming the row');
+  return next is((select string_agg(k, ',' order by k) from jsonb_object_keys(v -> 'warnings' -> 0) k), 'code,count,field,party_code,party_id,party_name,row',
+                 '... {code, row, field, party_id, party_code, party_name, count}: the suppliers'' import shape');
   -- the rules
   v := public.import_customers_validate(c, jsonb_build_array(
          jsonb_build_object('name', 'خطأ', 'customer_type', 'متجر', 'tax_number', repeat('1', 41), 'email', 'x@y', 'national_id', 'a' || chr(8238) || 'b',
@@ -428,8 +430,10 @@ begin
   -- in the file twice: the later row is warned
   v := public.import_customers_validate(c, jsonb_build_array(jsonb_build_object('name', 'س', 'commercial_registration', 'R-1'),
                                                              jsonb_build_object('name', 'ص', 'commercial_registration', 'r1')));
-  return next ok(v ->> 'valid' = 'true' and tests.cli_warns(v) = 'duplicate_identity:commercial_registration:row1' and v -> 'warnings' -> 0 ->> 'row' = '2',
-                 'the same registration twice in the file: a warning on the later row (other_row), still valid');
+  return next ok(v ->> 'valid' = 'true' and tests.cli_warns(v) = 'COMMERCIAL_REGISTRATION_IN_USE:commercial_registration:row1' and v -> 'warnings' -> 0 ->> 'row' = '2',
+                 'the same registration twice in the file: a warning on the later row (first_row), still valid');
+  return next is((select string_agg(k, ',' order by k) from jsonb_object_keys(v -> 'warnings' -> 0) k), 'code,field,first_row,row',
+                 '... {code, row, field, first_row}: the suppliers'' import shape');
   -- an old file: the type is the company's default, nothing else is set
   v := public.import_customers_validate(c, jsonb_build_array(jsonb_build_object('name', 'ملف قديم', 'phone', '0911111111')));
   return next ok(v ->> 'valid' = 'true' and v -> 'preview' -> 0 ->> 'customer_type' = 'individual' and v -> 'preview' -> 0 -> 'tax_number' = 'null'::jsonb,
@@ -444,7 +448,7 @@ begin
          jsonb_build_object('name', 'مستورد', 'customer_type', 'company', 'tax_number', '300-555', 'national_id', 'NID-IMP-1', 'email', 'imp@x.sd'),
          jsonb_build_object('name', 'مستورد قديم'))));
   return next is(v ->> 'customers', '2', 'apply creates the customers');
-  return next is(tests.cli_warns(v), 'duplicate_identity:tax_number:OLD1', '... its answer carries the warnings');
+  return next is(tests.cli_warns(v), 'TAX_NUMBER_IN_USE:tax_number:OLD1', '... its answer carries the warnings');
   perform tests.as_postgres();
   select id into v_id from public.customers where company_id = c and name = 'مستورد';
   return next ok((tests.cli_row(v_id)).customer_type = 'company' and (tests.cli_row(v_id)).tax_number = '300-555'
@@ -482,10 +486,10 @@ begin
   -- the duplicate check: Latin against a stored number sent in Arabic digits, and Arabic against Latin
   v_res := tests.cli_up(r, 'user', '{"name":"لاتيني","code":"D2","tax_number":"300-123","commercial_registration":"456 7"}');
   v_lat := (v_res ->> 'id')::uuid;
-  return next is(tests.cli_warns(v_res), 'duplicate_identity:tax_number:D1 duplicate_identity:commercial_registration:D1',
+  return next is(tests.cli_warns(v_res), 'TAX_NUMBER_IN_USE:tax_number:D1 COMMERCIAL_REGISTRATION_IN_USE:commercial_registration:D1',
                  'a Latin number matches the one sent in Arabic-Indic / Persian digits: warned');
   return next is(tests.cli_warns(tests.cli_up(r, 'user', '{"name":"عربي","code":"D3","tax_number":"۳۰۰ ۱۲۳"}')),
-                 'duplicate_identity:tax_number:D1', 'a Persian-digit number matches the Latin ones: warned (first holder by code)');
+                 'TAX_NUMBER_IN_USE:tax_number:D1', 'a Persian-digit number matches the Latin ones: warned (first holder by code)');
   return next is(tests.cli_up(r, 'user', '{"name":"عربي 2","code":"D4","tax_number":"٣٠٠١٢٣"}') -> 'warnings' -> 0 ->> 'count', '3',
                  '... and every holder is counted');
 
@@ -499,7 +503,7 @@ begin
   return next ok(x -> 'preview' -> 0 ->> 'tax_number' = '777-1' and x -> 'preview' -> 0 ->> 'commercial_registration' = '88'
                  and x -> 'preview' -> 0 ->> 'national_id' = '55' and x -> 'preview' -> 0 ->> 'contact_name' = 'م ١',
                  '... the preview carries the three numbers with ASCII digits (the contact as typed)');
-  return next is(tests.cli_warns(x), 'duplicate_identity:tax_number:row1 duplicate_identity:commercial_registration:D1',
+  return next is(tests.cli_warns(x), 'TAX_NUMBER_IN_USE:tax_number:row1 COMMERCIAL_REGISTRATION_IN_USE:commercial_registration:D1',
                  '... an Arabic and a Latin form of one number in the file, and one a customer holds: warned');
   v_res := public.import_customers_apply(c, jsonb_build_object('request_id', gen_random_uuid(), 'rows', jsonb_build_array(
              jsonb_build_object('name', 'مستورد ١', 'tax_number', '٧٧٧-١', 'national_id', '۹۹'))));
@@ -509,12 +513,12 @@ begin
   return next ok(v.tax_number = '777-1' and v.national_id = '99', '... with ASCII digits');
   -- m4: apply's setting is cleared after its rows: a customer_upsert later in the same transaction is warned as before
   return next is(coalesce(current_setting('mizan.customer_import_apply', true), ''), '', 'apply leaves mizan.customer_import_apply cleared');
-  return next is(tests.cli_up(r, 'user', '{"name":"بعد الاستيراد","code":"D5","tax_number":"7771"}') -> 'warnings' -> 0 ->> 'customer_id',
+  return next is(tests.cli_up(r, 'user', '{"name":"بعد الاستيراد","code":"D5","tax_number":"7771"}') -> 'warnings' -> 0 ->> 'party_id',
                  v.id::text, '... so a later save in the same transaction is still warned (naming the imported customer)');
   -- m4: apply's own answer and stored rows are unchanged by the skipped probes (validate's warnings, every row written)
   perform tests.as_user(tests.tr_k(r, 'user'));
   v_res := public.import_customers_apply(c, jsonb_build_object('request_id', gen_random_uuid(), 'rows', jsonb_build_array(
              jsonb_build_object('name', 'مكرر', 'tax_number', '٧٧٧١'))));
-  return next ok(v_res ->> 'customers' = '1' and tests.cli_warns(v_res) like 'duplicate_identity:tax_number:%',
+  return next ok(v_res ->> 'customers' = '1' and tests.cli_warns(v_res) like 'TAX_NUMBER_IN_USE:tax_number:%',
                  'apply still answers validate''s duplicate warnings');
 end $$;

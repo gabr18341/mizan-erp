@@ -3,7 +3,7 @@ import ar from "@/i18n/ar.json";
 import en from "@/i18n/en.json";
 import type { ErrorsTranslator } from "@/lib/actions/error-message";
 import { fail, ok } from "@/lib/actions/result";
-import { PARTY_COLUMNS, partyRows, partyTemplate, partyWarnings } from "@/features/purchases/party-import-model";
+import { PARTY_COLUMNS, partyImportWarnings, partyRows, partyTemplate } from "@/features/purchases/party-import-model";
 import { customerErrorsOf } from "../components/customer-errors";
 import {
   checkLegalText, customerChanges, defaultCustomerType, DUP_COUNT_MAX, duplicatesFromParam, duplicatesParam, duplicateWarnings, legalFieldsShown,
@@ -145,7 +145,7 @@ describe("the change set and the payload (customer_upsert: a key not sent stays)
     expect(absent.success && ["customerType", "taxNumber", "nationalId", "email"].some((k) => k in absent.data && (absent.data as Record<string, unknown>)[k] !== undefined)).toBe(false);
   });
   it("saveCustomer passes the server's duplicate warnings through", async () => {
-    const warning = { code: "duplicate_identity", detail: { code: "duplicate_identity", field: "tax_number", customer_id: O, customer_code: "C00007", customer_name: "النيل", count: 2 } };
+    const warning = { code: "TAX_NUMBER_IN_USE", detail: { code: "TAX_NUMBER_IN_USE", field: "tax_number", party_id: O, party_code: "C00007", party_name: "النيل", count: 2 } };
     const upsertCustomer = vi.fn().mockResolvedValue(ok({ id: K, code: "C00008", created: true, customer_type: "company" }, [warning]));
     const svc = makeSalesService({ upsertCustomer } as unknown as SalesRepo);
     const res = await svc.saveCustomer(C, { name: "x", taxNumber: "300" });
@@ -155,12 +155,15 @@ describe("the change set and the payload (customer_upsert: a key not sent stays)
 });
 
 describe("duplicate warnings (never a refusal)", () => {
-  it("reads only well-formed duplicate_identity warnings", () => {
+  it("reads only well-formed TAX_NUMBER_IN_USE / COMMERCIAL_REGISTRATION_IN_USE warnings (the suppliers' codes and holder keys)", () => {
     expect(duplicateWarnings([
-      { code: "duplicate_identity", detail: { field: "commercial_registration", customer_id: O, customer_code: "A1", customer_name: "أ" } },
-      { code: "duplicate_identity", detail: { field: "national_id", customer_id: O, customer_code: "A1", customer_name: "أ" } },
+      { code: "COMMERCIAL_REGISTRATION_IN_USE", detail: { field: "commercial_registration", party_id: O, party_code: "A1", party_name: "أ" } },
+      { code: "TAX_NUMBER_IN_USE", detail: { field: "commercial_registration", party_id: O, party_code: "A1", party_name: "أ" } },
       { code: "credit_limit", detail: {} },
-      { code: "duplicate_identity", detail: { field: "tax_number" } },
+      { code: "TAX_NUMBER_IN_USE", detail: { field: "tax_number" } },
+      // the pre-release shape (before the final fix round) is not read
+      { code: "duplicate_identity", detail: { field: "tax_number", customer_id: O, customer_code: "A1", customer_name: "أ" } },
+      { code: "TAX_NUMBER_IN_USE", detail: { field: "tax_number", customer_id: O, customer_code: "A1", customer_name: "أ" } },
     ])).toEqual([{ field: "commercial_registration", customerId: O, customerCode: "A1", customerName: "أ", count: 1 }]);
     expect(duplicateWarnings(undefined)).toEqual([]);
   });
@@ -242,13 +245,14 @@ describe("the customers import file (import_customers_validate F)", () => {
     }
   });
   it("the duplicate warnings of the answer, in row order; anything else ignored", () => {
-    expect(partyWarnings([
-      { code: "duplicate_identity", row: 4, field: "tax_number", other_row: 2 },
-      { code: "duplicate_identity", row: 3, field: "commercial_registration", customer_id: O, customer_code: "A1", customer_name: "أ", count: 1 },
-      { code: "id_expired", row: 1 },
-      { code: "duplicate_identity", row: 5, field: "national_id", other_row: 1 },
-    ])).toEqual([{ row: 3, field: "commercial_registration", code: "A1", name: "أ" }, { row: 4, field: "tax_number", otherRow: 2 }]);
-    expect(partyWarnings(null)).toEqual([]);
+    const m = partyImportWarnings([
+      { code: "TAX_NUMBER_IN_USE", row: 4, field: "tax_number", first_row: 2 },
+      { code: "COMMERCIAL_REGISTRATION_IN_USE", row: 3, field: "commercial_registration", party_id: O, party_code: "A1", party_name: "أ", count: 1 },
+      { code: "ID_EXPIRED", row: 1 },
+      { code: "NATIONAL_ID_IN_USE", row: 5, field: "national_id", first_row: 1 },
+    ]);
+    expect([...m.values()].flat()).toEqual([{ row: 3, field: "commercial_registration", holder: { name: "أ", code: "A1" } }, { row: 4, field: "tax_number", earlierRow: 2 }]);
+    expect(partyImportWarnings(null).size).toBe(0);
   });
 });
 

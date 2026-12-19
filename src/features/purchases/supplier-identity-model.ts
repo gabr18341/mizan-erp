@@ -103,7 +103,10 @@ export function supplierExtraPayload(form: SupplierExtraForm, stored: SupplierEx
   return out;
 }
 
-/** A tax number or commercial registration already held by another supplier (supplier_upsert's warnings: saved all the same). */
+/**
+ * A tax number or commercial registration already held by another supplier (supplier_upsert's warnings: saved all the same; the server's
+ * {code: TAX_NUMBER_IN_USE | COMMERCIAL_REGISTRATION_IN_USE, field, party_id, party_code, party_name, count}).
+ */
 export type SupplierDuplicate = { field: "tax_number" | "commercial_registration"; supplierId: string; supplierCode: string; supplierName: string };
 
 /** The duplicate warnings of a save, in the order the server gave them; other warnings are not ours. */
@@ -111,11 +114,12 @@ export function supplierDuplicates(warnings: readonly Warning[] | undefined): Su
   const out: SupplierDuplicate[] = [];
   for (const w of warnings ?? []) {
     if (w.code !== "TAX_NUMBER_IN_USE" && w.code !== "COMMERCIAL_REGISTRATION_IN_USE") continue;
+    // the customers' shape too (final fix round): the holder is party_id / party_code / party_name (+ count, not shown here)
     const d = (w.detail ?? {}) as Record<string, unknown>;
-    if (typeof d.supplier_id !== "string") continue;
+    if (typeof d.party_id !== "string") continue;
     out.push({
-      field: w.code === "TAX_NUMBER_IN_USE" ? "tax_number" : "commercial_registration", supplierId: d.supplier_id,
-      supplierCode: typeof d.supplier_code === "string" ? d.supplier_code : "", supplierName: typeof d.supplier_name === "string" ? d.supplier_name : "",
+      field: w.code === "TAX_NUMBER_IN_USE" ? "tax_number" : "commercial_registration", supplierId: d.party_id,
+      supplierCode: typeof d.party_code === "string" ? d.party_code : "", supplierName: typeof d.party_name === "string" ? d.party_name : "",
     });
   }
   return out;

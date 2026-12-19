@@ -331,13 +331,14 @@ begin
   return next is((select tax_number from public.suppliers where id = s2), '300 123 456',
                  'sid_05: ... its Arabic-Indic digits stored as ASCII, its separators kept (wave-2 fix: as a customer''s)');
   return next is(b -> 'warnings', jsonb_build_array(
-                   jsonb_build_object('code', 'TAX_NUMBER_IN_USE', 'field', 'tax_number', 'supplier_id', s1, 'supplier_code', 'S00001', 'supplier_name', 'المورد الأول'),
-                   jsonb_build_object('code', 'COMMERCIAL_REGISTRATION_IN_USE', 'field', 'commercial_registration', 'supplier_id', s1,
-                                      'supplier_code', 'S00001', 'supplier_name', 'المورد الأول')),
-                 'sid_05: ... with a warning per number naming the other supplier');
+                   jsonb_build_object('code', 'TAX_NUMBER_IN_USE', 'field', 'tax_number', 'party_id', s1, 'party_code', 'S00001', 'party_name', 'المورد الأول',
+                                      'count', 1),
+                   jsonb_build_object('code', 'COMMERCIAL_REGISTRATION_IN_USE', 'field', 'commercial_registration', 'party_id', s1,
+                                      'party_code', 'S00001', 'party_name', 'المورد الأول', 'count', 1)),
+                 'sid_05: ... with a warning per number naming the other supplier {code, field, party_id, party_code, party_name, count} (the customers'' shape)');
   -- an update sending the number warns too (naming the other one); an update not sending it does not
   a := tests.sup_up(r, 'acc_u', jsonb_build_object('id', s1, 'tax_number', '300-123-456'));
-  return next is(a -> 'warnings' -> 0 ->> 'supplier_id', s2::text, 'sid_05: the first one, saved with its number, is warned of the second');
+  return next is(a -> 'warnings' -> 0 ->> 'party_id', s2::text, 'sid_05: the first one, saved with its number, is warned of the second');
   a := tests.sup_up(r, 'acc_u', jsonb_build_object('id', s1, 'name', 'المورد الأول المعدل'));
   return next is(a -> 'warnings', '[]'::jsonb, 'sid_05: a save that does not send the numbers warns of nothing');
   -- a stopped supplier counts (a duplicate is still worth a look)
@@ -345,8 +346,9 @@ begin
   perform public.supplier_deactivate(c, s1);
   perform public.supplier_deactivate(c, s2);
   b := tests.sup_up(r, 'acc_u', '{"name":"المورد الثالث","tax_number":"300123456"}'::jsonb);
-  return next is((b -> 'warnings' -> 0 ->> 'code') || ':' || (b -> 'warnings' -> 0 ->> 'supplier_code'), 'TAX_NUMBER_IN_USE:S00001',
+  return next is((b -> 'warnings' -> 0 ->> 'code') || ':' || (b -> 'warnings' -> 0 ->> 'party_code'), 'TAX_NUMBER_IN_USE:S00001',
                  'sid_05: stopped suppliers count; the other supplier named is the first by code');
+  return next is(b -> 'warnings' -> 0 ->> 'count', '2', 'sid_05: ... and every holder is counted');
   -- another company's supplier with the same number: no warning (nothing of another company is compared)
   perform tests.as_user((o ->> 'user')::uuid);
   a := public.supplier_upsert((o ->> 'company')::uuid, '{"name":"مورد شركة أخرى","tax_number":"300-123-456"}'::jsonb);
@@ -357,7 +359,7 @@ begin
   return next is(b -> 'warnings', '[]'::jsonb, 'sid_05: a number of separators only is not compared');
   -- the invisible direction marks LRM, RLM and ALM inside a pasted number do not hide it (kept as typed, left out of the key)
   b := tests.sup_up(r, 'acc_u', jsonb_build_object('name', 'مورد بعلامات الاتجاه', 'tax_number', '300' || chr(8206) || '-123' || chr(8207) || '-4' || chr(1564) || '56'));
-  return next is((b -> 'warnings' -> 0 ->> 'code') || ':' || (b -> 'warnings' -> 0 ->> 'supplier_code'), 'TAX_NUMBER_IN_USE:S00001',
+  return next is((b -> 'warnings' -> 0 ->> 'code') || ':' || (b -> 'warnings' -> 0 ->> 'party_code'), 'TAX_NUMBER_IN_USE:S00001',
                  'sid_05: a number with LRM / RLM / ALM inside is the same number (warned)');
   perform tests.as_postgres();
   return next is((select tax_number from public.suppliers where id = (b ->> 'id')::uuid), '300' || chr(8206) || '-123' || chr(8207) || '-4' || chr(1564) || '56',
@@ -366,7 +368,7 @@ begin
   -- JOINER, BOM, the soft hyphen; Persian digits too
   b := tests.sup_up(r, 'acc_u', jsonb_build_object('name', 'مورد بعلامات خفية', 'tax_number',
          '۳' || chr(8203) || '0' || chr(8204) || '0' || chr(8205) || '1' || chr(8288) || '2' || chr(65279) || '3' || chr(173) || '456'));
-  return next is((b -> 'warnings' -> 0 ->> 'code') || ':' || (b -> 'warnings' -> 0 ->> 'supplier_code'), 'TAX_NUMBER_IN_USE:S00001',
+  return next is((b -> 'warnings' -> 0 ->> 'code') || ':' || (b -> 'warnings' -> 0 ->> 'party_code'), 'TAX_NUMBER_IN_USE:S00001',
                  'sid_05: a number with ZWSP / ZWNJ / ZWJ / WORD JOINER / BOM / soft hyphen inside and Persian digits is the same number (warned)');
   perform tests.as_postgres();
   return next is(private.supplier_ident_key('٣٠٠' || chr(8203) || '-a/b_c.' || chr(173) || 'ض'), '300ABC',
@@ -444,7 +446,8 @@ begin
                  '{"name":"مورد أ","tax_number":"tx 1","contact_name":"سامي","email":"a@a.sd","bank_name":"بنك النيل","bank_account_no":"9876","iban":"GB82WEST12345698765432"}'::jsonb,
                  'sid_07: the preview carries the cleaned values of the columns the row has');
   return next is(v -> 'warnings', jsonb_build_array(
-                   jsonb_build_object('code', 'TAX_NUMBER_IN_USE', 'row', 1, 'field', 'tax_number', 'supplier_id', s0, 'supplier_code', 'S00001', 'supplier_name', 'مورد قائم'),
+                   jsonb_build_object('code', 'TAX_NUMBER_IN_USE', 'row', 1, 'field', 'tax_number', 'party_id', s0, 'party_code', 'S00001', 'party_name', 'مورد قائم',
+                                      'count', 1),
                    jsonb_build_object('code', 'COMMERCIAL_REGISTRATION_IN_USE', 'row', 3, 'field', 'commercial_registration', 'first_row', 2)),
                  'sid_07: warnings: a number held by a supplier (named), a number of an earlier row (its row)');
   -- wave-2 fix: the numbers' Arabic-Indic and Persian digits are made ASCII in the preview, as supplier_upsert stores them
@@ -468,9 +471,10 @@ begin
                  '2:TX1:بنك أمدرمان|4440001|SD2129010501234001', 'sid_07: apply writes the legal and bank data');
   return next is((select (bank_changed_at = now())::text || ':' || (bank_changed_by = tests.tr_k(r, 'acc_u'))::text from public.supplier_bank where supplier_id = s),
                  'true:true', 'sid_07: ... the bank stamped by the importer (the same rule)');
-  return next is((select string_agg((w ->> 'row') || '/' || (w ->> 'code') || '/' || (w ->> 'supplier_code'), ' ' order by (w ->> 'row')::int, w ->> 'supplier_code')
+  return next is((select string_agg((w ->> 'row') || '/' || (w ->> 'code') || '/' || (w ->> 'party_code') || '/' || (w ->> 'count'), ' '
+                           order by (w ->> 'row')::int, w ->> 'party_code')
                     from jsonb_array_elements(a -> 'warnings') w),
-                 '1/TAX_NUMBER_IN_USE/S00001 2/TAX_NUMBER_IN_USE/S00001', 'sid_07: apply returns the duplicate warnings with their rows');
+                 '1/TAX_NUMBER_IN_USE/S00001/1 2/TAX_NUMBER_IN_USE/S00001/2', 'sid_07: apply returns the duplicate warnings with their rows');
   return next is((select (result -> 'warnings') = (a -> 'warnings') from public.import_jobs where id = (a ->> 'id')::uuid), true,
                  'sid_07: ... the job keeps them (a replay answers the same)');
   return next ok((select position('4440001' in result::text) = 0 and position('SD2129' in result::text) = 0 from public.import_jobs

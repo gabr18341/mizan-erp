@@ -112,10 +112,12 @@ describe("supplierExtraPayload (only what changed)", () => {
 describe("supplierDuplicates", () => {
   it("reads the server's duplicate warnings and ignores the rest", () => {
     expect(supplierDuplicates([
-      { code: "TAX_NUMBER_IN_USE", detail: { code: "TAX_NUMBER_IN_USE", field: "tax_number", supplier_id: "s1", supplier_code: "S00001", supplier_name: "النيل" } },
+      { code: "TAX_NUMBER_IN_USE", detail: { code: "TAX_NUMBER_IN_USE", field: "tax_number", party_id: "s1", party_code: "S00001", party_name: "النيل", count: 1 } },
       { code: "NEGATIVE_STOCK", detail: {} },
-      { code: "COMMERCIAL_REGISTRATION_IN_USE", detail: { supplier_id: "s2", supplier_code: "S00002", supplier_name: "الخليج" } },
+      { code: "COMMERCIAL_REGISTRATION_IN_USE", detail: { party_id: "s2", party_code: "S00002", party_name: "الخليج" } },
       { code: "TAX_NUMBER_IN_USE", detail: {} },
+      // the pre-release holder keys (before the final fix round: one shape with the customers') are not read
+      { code: "TAX_NUMBER_IN_USE", detail: { supplier_id: "s3", supplier_code: "S00003", supplier_name: "س" } },
     ])).toEqual([
       { field: "tax_number", supplierId: "s1", supplierCode: "S00001", supplierName: "النيل" },
       { field: "commercial_registration", supplierId: "s2", supplierCode: "S00002", supplierName: "الخليج" },

@@ -6169,8 +6169,8 @@
         "ORDER_QTY_EXCEEDED": "استُلم أكثر مما في أمر الشراء (السطر {line}: المطلوب {ordered}).",
         "NEGATIVE_STOCK": "صار رصيد صنف بالسالب في المخزن.",
         "other": "سُجّل المستند مع ملاحظة — راجعه.",
-        "TAX_NUMBER_IN_USE": "الرقم الضريبي نفسه مسجّل للمورد {supplier_name} ({supplier_code}).",
-        "COMMERCIAL_REGISTRATION_IN_USE": "السجل التجاري نفسه مسجّل للمورد {supplier_name} ({supplier_code})."
+        "TAX_NUMBER_IN_USE": "الرقم الضريبي نفسه مسجّل للمورد {party_name} ({party_code}).",
+        "COMMERCIAL_REGISTRATION_IN_USE": "السجل التجاري نفسه مسجّل للمورد {party_name} ({party_code})."
       },
       "supplier_id": {
         "required": "اختر المورد.",

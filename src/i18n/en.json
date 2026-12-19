@@ -6168,8 +6168,8 @@
         "ORDER_QTY_EXCEEDED": "More was received than the purchase order asked for (line {line}: ordered {ordered}).",
         "NEGATIVE_STOCK": "An item's balance went below zero in the warehouse.",
         "other": "The document was recorded with a note — check it.",
-        "TAX_NUMBER_IN_USE": "The same tax number is recorded for supplier {supplier_name} ({supplier_code}).",
-        "COMMERCIAL_REGISTRATION_IN_USE": "The same commercial registration is recorded for supplier {supplier_name} ({supplier_code})."
+        "TAX_NUMBER_IN_USE": "The same tax number is recorded for supplier {party_name} ({party_code}).",
+        "COMMERCIAL_REGISTRATION_IN_USE": "The same commercial registration is recorded for supplier {party_name} ({party_code})."
       },
       "supplier_id": {
         "required": "Choose the supplier.",

@@ -43,16 +43,18 @@ describe("HR import files (carry 8)", () => {
   });
 });
 
-describe("the employees import's id_expired warnings (M4)", () => {
+describe("the employees import's ID_EXPIRED warnings (M4; UPPER_SNAKE like every warning code)", () => {
   it("reads each expired document's row and day, in row order", () => {
     expect(expiredIdentities([
-      { code: "id_expired", row: 4, id_expiry: "2020-12-31" }, { code: "id_expired", row: 1, id_expiry: "2021-02-01" },
+      { code: "ID_EXPIRED", row: 4, id_expiry: "2020-12-31" }, { code: "ID_EXPIRED", row: 1, id_expiry: "2021-02-01" },
     ])).toEqual([{ row: 1, idExpiry: "2021-02-01" }, { row: 4, idExpiry: "2020-12-31" }]);
   });
   it("ignores other warnings and anything malformed", () => {
-    expect(expiredIdentities([{ code: "OTHER", row: 1 }, { code: "id_expired", row: "2", id_expiry: "2021-01-01" }, { code: "id_expired", row: 3, id_expiry: 5 },
-      null, "id_expired", { code: "id_expired", row: 0, id_expiry: "2021-01-01" }])).toEqual([]);
+    expect(expiredIdentities([{ code: "OTHER", row: 1 }, { code: "ID_EXPIRED", row: "2", id_expiry: "2021-01-01" }, { code: "ID_EXPIRED", row: 3, id_expiry: 5 },
+      null, "ID_EXPIRED", { code: "ID_EXPIRED", row: 0, id_expiry: "2021-01-01" }])).toEqual([]);
     expect(expiredIdentities(undefined)).toEqual([]);
-    expect(expiredIdentities({ code: "id_expired" })).toEqual([]);
+    expect(expiredIdentities({ code: "ID_EXPIRED" })).toEqual([]);
+    // the pre-release lowercase code (before the final fix round) is not a code the server answers any more
+    expect(expiredIdentities([{ code: "id_expired", row: 1, id_expiry: "2021-01-01" }])).toEqual([]);
   });
 });

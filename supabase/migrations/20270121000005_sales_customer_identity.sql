@@ -37,17 +37,19 @@
 --   E. Duplicates are not refused: one company may register two accounts (two branches of one buyer, a person and his shop). When a tax
 --      number or registration SENT in the call is held by another customer (compared on private.customer_identity_key: Arabic-Indic and
 --      Persian digits as ASCII, Latin letters upper case, everything but A-Z and 0-9 dropped: '300-123' = '٣٠٠ ١٢٣'), the save goes through
---      and warnings carries {code:'duplicate_identity', field, customer_id, customer_code, customer_name, count} per field: the first holder
---      by code and how many hold it (the shape of employee_identity_set's id_expired warning; the app shows result warnings as
---      ActionResult warnings). Only customers the CALLER can see are compared (customers_select's rule: all branches, or a restriction row
+--      and warnings carries {code:'TAX_NUMBER_IN_USE' | 'COMMERCIAL_REGISTRATION_IN_USE', field, party_id, party_code, party_name, count}
+--      per field: the first holder by code and how many hold it (the app shows result warnings as ActionResult warnings). One convention
+--      for the duplicate-number warnings of customers and suppliers (20270121000006 G, final fix round): the code is UPPER_SNAKE naming the
+--      field, like every warning code of the repo (RATE_STALE, NEGATIVE_STOCK, employee_identity_set's ID_EXPIRED); the holder is
+--      party_id / party_code / party_name / count; in an import, an earlier row of the file that has the number is first_row. Only customers the CALLER can see are compared (customers_select's rule: all branches, or a restriction row
 --      on a branch the member covers), so the answer never says anything about a customer of the caller's other branches - not even that
 --      one exists. Expression indexes on the key make the probe an index scan.
 --   F. Import (import_customers_validate / _apply, latest earlier bodies 20270120000001; changes marked "M5"): optional columns customer_type
 --      (individual / company, also «فرد» / «شركة»; blank = the company's default), tax_number, commercial_registration, national_id,
 --      contact_name, email - same rules (the three numbers' digits as ASCII, A), errors {row, field, code:'invalid'} (no value echoed). The
 --      preview carries them. validate's
---      'warnings' (empty until M5) carries {code:'duplicate_identity', row, field, customer_id, customer_code, customer_name, count} for a
---      number a visible customer holds, and {code:'duplicate_identity', row, field, other_row} for one an earlier row of the file holds; the
+--      'warnings' (empty until M5) carries {code, row, field, party_id, party_code, party_name, count} (code as E) for a number a visible
+--      customer holds, and {code, row, field, first_row} for one an earlier row of the file holds (the first row that has it); the
 --      file stays valid. apply passes the values to customer_upsert and returns validate's warnings in its live answer only: the stored job
 --      result (import_jobs, read with sales.customers.manage of any branch) keeps 'warnings' [] as before (as M4), so it names no customer to
 --      a manager of other branches; a replay answers []. A file without the new columns imports exactly as before (the type is the default).
@@ -188,7 +190,8 @@ revoke execute on function private.customer_visible(uuid, uuid) from public, ano
 
 -- The duplicate warning of one sent value (E): the other customers the member can see (customer_upsert's visibility rule: the member covers
 -- every branch, the customer is open to all, or one of its restriction rows is on a branch of the member) whose key equals the value's.
--- {code:'duplicate_identity', field, customer_id, customer_code, customer_name, count} for the first by code, null when none.
+-- {code:'TAX_NUMBER_IN_USE' | 'COMMERCIAL_REGISTRATION_IN_USE', field, party_id, party_code, party_name, count} for the first by code,
+-- null when none.
 create or replace function private.customer_identity_dup(p_company uuid, p_member uuid, p_self uuid, p_field text, p_value text)
 returns jsonb
 language plpgsql stable security definer set search_path = ''
@@ -228,8 +231,8 @@ begin
     return null;
   end if;
   select * into v_c from public.customers c where c.company_id = p_company and c.id = v_ids[1];
-  return jsonb_build_object('code', 'duplicate_identity', 'field', p_field, 'customer_id', v_c.id, 'customer_code', v_c.code,
-                            'customer_name', v_c.name, 'count', cardinality(v_ids));
+  return jsonb_build_object('code', case p_field when 'tax_number' then 'TAX_NUMBER_IN_USE' else 'COMMERCIAL_REGISTRATION_IN_USE' end,
+                            'field', p_field, 'party_id', v_c.id, 'party_code', v_c.code, 'party_name', v_c.name, 'count', cardinality(v_ids));
 end $$;
 revoke execute on function private.customer_identity_dup(uuid, uuid, uuid, text, text) from public, anon, authenticated;
 
@@ -240,7 +243,7 @@ revoke execute on function private.customer_identity_dup(uuid, uuid, uuid, text,
 --   contact_name?, email?}.
 -- Create: name required; code defaults to the next C00001 of the company. Update (id): only the keys present change, a json null clears a
 -- nullable field; `branch_ids` (when present) is the complete restriction set ([] = all branches). The cash customer's flag cannot be
--- set or cleared here. Returns {id, code, created, customer_type, warnings} (M5: + customer_type, warnings [duplicate_identity]).
+-- set or cleared here. Returns {id, code, created, customer_type, warnings} (M5: + customer_type, warnings [TAX_NUMBER_IN_USE | COMMERCIAL_REGISTRATION_IN_USE]).
 -- Errors: VALIDATION_FAILED {errors:[{field, code}]}, DUPLICATE {field:'code'}, NOT_FOUND, BRANCH_OUT_OF_SCOPE,
 -- IN_USE {field:'currency', reason:'has_entries'} (the currency of a customer with ledger lines is fixed),
 -- IN_USE {field, reason:'cash_customer'} (the cash customer's code / currency / limit / branches / active flag; M5: its type, tax number,
@@ -938,14 +941,15 @@ begin
       v_ikey := private.customer_identity_key(v_legal ->> v_f);
       continue when v_ikey is null;
       if v_iseen ? (v_f || '|' || v_ikey) then
-        v_warns := array_append(v_warns, jsonb_build_object('code', 'duplicate_identity', 'row', v_i, 'field', v_f,
-                                                            'other_row', (v_iseen ->> (v_f || '|' || v_ikey))::int));
+        v_warns := array_append(v_warns, jsonb_build_object('code', case v_f when 'tax_number' then 'TAX_NUMBER_IN_USE' else 'COMMERCIAL_REGISTRATION_IN_USE' end,
+                                                            'row', v_i, 'field', v_f, 'first_row', (v_iseen ->> (v_f || '|' || v_ikey))::int));
       else
         v_iseen := v_iseen || jsonb_build_object(v_f || '|' || v_ikey, v_i);
         if v_idk ? (v_f || '|' || v_ikey) then
-          v_warns := array_append(v_warns, jsonb_build_object('code', 'duplicate_identity', 'row', v_i, 'field', v_f,
-            'customer_id', v_idk -> (v_f || '|' || v_ikey) -> 'id', 'customer_code', v_idk -> (v_f || '|' || v_ikey) -> 'code',
-            'customer_name', v_idk -> (v_f || '|' || v_ikey) -> 'name', 'count', v_idk -> (v_f || '|' || v_ikey) -> 'count'));
+          v_warns := array_append(v_warns, jsonb_build_object('code', case v_f when 'tax_number' then 'TAX_NUMBER_IN_USE' else 'COMMERCIAL_REGISTRATION_IN_USE' end,
+            'row', v_i, 'field', v_f,
+            'party_id', v_idk -> (v_f || '|' || v_ikey) -> 'id', 'party_code', v_idk -> (v_f || '|' || v_ikey) -> 'code',
+            'party_name', v_idk -> (v_f || '|' || v_ikey) -> 'name', 'count', v_idk -> (v_f || '|' || v_ikey) -> 'count'));
         end if;
       end if;
     end loop;

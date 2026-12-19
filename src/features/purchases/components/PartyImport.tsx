@@ -140,7 +140,7 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
   for (const e of validation?.errors ?? []) errorsByRow.set(e.row, [...(errorsByRow.get(e.row) ?? []), e]);
   const clean = !!validation?.valid && validation.errors.length === 0;
   // M5 + M6: duplicate tax numbers / registrations of either kind (never a refusal: the file stays valid), by row
-  const warnings = partyImportWarnings(kind, validation?.warnings);
+  const warnings = partyImportWarnings(validation?.warnings);
   const warnedRows = shownWarningRows(warnings, new Set(errorsByRow.keys()));   // a row with an error shows its errors only
   return (
     <Stack gap="lg">

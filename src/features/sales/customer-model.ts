@@ -141,18 +141,27 @@ export function checkLegalText(field: LegalTextField, text: string | null | unde
   return { ok: true, value: v };
 }
 
-/** The duplicate_identity warnings of a customer_upsert answer (M5 decision E), in the server's order; anything else is ignored. */
+/**
+ * The duplicate-number warnings of a customer_upsert answer (M5 decision E), in the server's order; anything else is ignored. One shape with
+ * the suppliers' (final fix round): {code: TAX_NUMBER_IN_USE | COMMERCIAL_REGISTRATION_IN_USE, field, party_id, party_code, party_name, count}.
+ */
 export function duplicateWarnings(warnings: readonly Warning[] | undefined): DuplicateIdentity[] {
   const out: DuplicateIdentity[] = [];
   for (const w of warnings ?? []) {
+    const field = DUPLICATE_FIELD[w.code];
     const d = (w.detail ?? {}) as Record<string, unknown>;
-    if (w.code !== "duplicate_identity" || (d.field !== "tax_number" && d.field !== "commercial_registration")) continue;
-    if (typeof d.customer_id !== "string" || typeof d.customer_code !== "string" || typeof d.customer_name !== "string") continue;
-    out.push({ field: d.field, customerId: d.customer_id, customerCode: d.customer_code, customerName: d.customer_name,
+    if (!field || (d.field !== undefined && d.field !== field)) continue;
+    if (typeof d.party_id !== "string" || typeof d.party_code !== "string" || typeof d.party_name !== "string") continue;
+    out.push({ field, customerId: d.party_id, customerCode: d.party_code, customerName: d.party_name,
       count: typeof d.count === "number" && d.count > 0 ? d.count : 1 });
   }
   return out;
 }
+
+/** The field each duplicate-number warning code names (the codes customer_upsert and supplier_upsert answer). */
+const DUPLICATE_FIELD: Readonly<Record<string, DuplicateIdentity["field"] | undefined>> = {
+  TAX_NUMBER_IN_USE: "tax_number", COMMERCIAL_REGISTRATION_IN_USE: "commercial_registration",
+};
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

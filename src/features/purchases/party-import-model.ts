@@ -119,64 +119,38 @@ export function applyRowErrors(result: { ok: boolean; code?: string; detail?: un
   return [{ row: d.row, field: first ? String(first.field) : typeof d.field === "string" ? d.field : "name", code: first ? String(first.code) : String(result.code ?? "invalid").toLowerCase() }];
 }
 
-/** M5: a duplicate warning of import_customers_validate / _apply: a number a customer the importer can see holds, or an earlier row holds. */
-export type PartyWarning = { row: number; field: "tax_number" | "commercial_registration" } & ({ code: string; name: string; others?: number } | { otherRow: number });
-
-/** The duplicate_identity warnings of a customers import answer, in row order; anything else is ignored (the file stays valid with them). */
-export function partyWarnings(warnings: unknown): PartyWarning[] {
-  if (!Array.isArray(warnings)) return [];
-  const out: PartyWarning[] = [];
-  for (const w of warnings as Record<string, unknown>[]) {
-    if (w?.code !== "duplicate_identity" || typeof w.row !== "number" || (w.field !== "tax_number" && w.field !== "commercial_registration")) continue;
-    if (typeof w.other_row === "number") out.push({ row: w.row, field: w.field, otherRow: w.other_row });
-    else if (typeof w.customer_code === "string" && typeof w.customer_name === "string") {
-      // count: how many customers the importer can see hold it (the first is named); `others` only when there are more
-      const others = typeof w.count === "number" && Number.isInteger(w.count) && w.count > 1 ? w.count - 1 : 0;
-      out.push({ row: w.row, field: w.field, code: w.customer_code, name: w.customer_name, ...(others > 0 ? { others } : {}) });
-    }
-  }
-  return out.sort((a, b) => a.row - b.row);
-}
-
-/** A duplicate-number warning of the suppliers import (M6): held by an existing supplier (named) or by an earlier row of the file. */
-export type PartyRowWarning = { row: number; field: "tax_number" | "commercial_registration" } & ({ supplierName: string; supplierCode: string } | { firstRow: number });
-
-/** The import's warnings ({code, row, field, supplier_code, supplier_name} | {code, row, field, first_row}), by row; others are ignored. */
-export function partyRowWarnings(warnings: unknown): Map<number, PartyRowWarning[]> {
-  const out = new Map<number, PartyRowWarning[]>();
-  for (const w of Array.isArray(warnings) ? (warnings as Record<string, unknown>[]) : []) {
-    if (!w || (w.code !== "TAX_NUMBER_IN_USE" && w.code !== "COMMERCIAL_REGISTRATION_IN_USE") || typeof w.row !== "number") continue;
-    const field = w.code === "TAX_NUMBER_IN_USE" ? "tax_number" : "commercial_registration";
-    const one: PartyRowWarning | null = typeof w.first_row === "number" ? { row: w.row, field, firstRow: w.first_row }
-      : typeof w.supplier_name === "string" ? { row: w.row, field, supplierName: w.supplier_name, supplierCode: typeof w.supplier_code === "string" ? w.supplier_code : "" }
-      : null;
-    if (one) out.set(w.row, [...(out.get(w.row) ?? []), one]);
-  }
-  return out;
-}
-
 /**
- * Wave-2 merge of M5 and M6: one shape for the screen. The customers RPCs answer `duplicate_identity` (M5, read by partyWarnings) and
- * the suppliers RPCs `TAX_NUMBER_IN_USE` / `COMMERCIAL_REGISTRATION_IN_USE` (M6, read by partyRowWarnings); each kind is read only
- * with its own reader, and both become {row, field} with the holder (a party the importer can see) or the earlier row of the file.
+ * A duplicate-number warning of the customers (M5) or suppliers (M6) import, for the screen: {row, field} with the holder (a party the
+ * importer can see; `others` = how many more hold it) or the earlier row of the file that has the number.
  */
 export type PartyImportWarning = { row: number; field: "tax_number" | "commercial_registration" }
   & ({ holder: { name: string; code: string; others?: number } } | { earlierRow: number });
 
-/** The duplicate-number warnings of an import answer of `kind`, by row (1 = the first data row), in row order; others are ignored. */
-export function partyImportWarnings(kind: PartyKind, warnings: unknown): Map<number, PartyImportWarning[]> {
-  const out = new Map<number, PartyImportWarning[]>();
-  const add = (w: PartyImportWarning) => out.set(w.row, [...(out.get(w.row) ?? []), w]);
-  if (kind === "customers") {
-    for (const w of partyWarnings(warnings)) {
-      add("otherRow" in w ? { row: w.row, field: w.field, earlierRow: w.otherRow }
-        : { row: w.row, field: w.field, holder: { name: w.name, code: w.code, ...(w.others ? { others: w.others } : {}) } });
-    }
-  } else {
-    for (const w of [...partyRowWarnings(warnings).values()].flat().sort((a, b) => a.row - b.row)) {
-      add("firstRow" in w ? { row: w.row, field: w.field, earlierRow: w.firstRow } : { row: w.row, field: w.field, holder: { name: w.supplierName, code: w.supplierCode } });
+/** The field each duplicate-number warning code names. */
+const WARNING_FIELD: Readonly<Record<string, PartyImportWarning["field"] | undefined>> = {
+  TAX_NUMBER_IN_USE: "tax_number", COMMERCIAL_REGISTRATION_IN_USE: "commercial_registration",
+};
+
+/**
+ * The duplicate-number warnings of an import answer (import_customers_* and import_suppliers_* answer one shape since the final fix
+ * round: {code: TAX_NUMBER_IN_USE | COMMERCIAL_REGISTRATION_IN_USE, row, field, party_id, party_code, party_name, count} for a number a
+ * party holds, {code, row, field, first_row} for one an earlier row of the file has), by row (1 = the first data row), in row order;
+ * anything else is ignored (the file stays valid with them).
+ */
+export function partyImportWarnings(warnings: unknown): Map<number, PartyImportWarning[]> {
+  const found: PartyImportWarning[] = [];
+  for (const w of Array.isArray(warnings) ? (warnings as (Record<string, unknown> | null)[]) : []) {
+    const field = w && typeof w.code === "string" ? WARNING_FIELD[w.code] : undefined;
+    if (!w || !field || w.field !== field || typeof w.row !== "number") continue;
+    if (typeof w.first_row === "number") found.push({ row: w.row, field, earlierRow: w.first_row });
+    else if (typeof w.party_code === "string" && typeof w.party_name === "string") {
+      // count: how many parties the importer can see hold it (the first is named); `others` only when there are more
+      const others = typeof w.count === "number" && Number.isInteger(w.count) && w.count > 1 ? w.count - 1 : 0;
+      found.push({ row: w.row, field, holder: { name: w.party_name, code: w.party_code, ...(others > 0 ? { others } : {}) } });
     }
   }
+  const out = new Map<number, PartyImportWarning[]>();
+  for (const w of found.sort((a, b) => a.row - b.row)) out.set(w.row, [...(out.get(w.row) ?? []), w]);
   return out;
 }
 

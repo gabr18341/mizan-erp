@@ -13,7 +13,7 @@
 --          accountant and in the other groupings
 --   hid_07 a passport number is unique per nationality (index, employee_identity_set, the import); a passport without a nationality is
 --          never a duplicate; national_id / residence unchanged (any nationality)
---   hid_08 the import's id_expired warnings (validate and apply, with the row; the document is imported all the same; a replay: none)
+--   hid_08 the import's ID_EXPIRED warnings (validate and apply, with the row; the document is imported all the same; a replay: none)
 --   hid_09 no identity value is stored outside employee_identity by the import: import_jobs (read with hr.employees.manage of any branch)
 --          and its audit rows (audit_log_list with audit.view) carry no number, expiry, birth date or nationality
 --   hid_10 the import and the branches the caller cannot read: a member who does not cover every branch gets id_number /
@@ -263,7 +263,7 @@ begin
   return next is(v ->> 'created', 'true', 'hid_02: another company may hold the same numbers');
   -- an expired document is stored with a warning
   v := tests.hid_set(r, 'hr', jsonb_build_object('employee_id', e2, 'id_expiry', '2021-01-01'));
-  return next is(v -> 'warnings', jsonb_build_array(jsonb_build_object('code', 'id_expired', 'id_expiry', '2021-01-01')), 'hid_02: id_expired warning');
+  return next is(v -> 'warnings', jsonb_build_array(jsonb_build_object('code', 'ID_EXPIRED', 'id_expiry', '2021-01-01')), 'hid_02: ID_EXPIRED warning');
   return next is((select id_expiry::text from public.employee_identity where employee_id = e2::uuid), '2021-01-01', 'hid_02: ... and stored');
   -- an ended employee's identity may be corrected
   perform tests.hid_as(r, 'hr', format('public.employee_upsert(%L, %L::jsonb)', c, jsonb_build_object('id', e2, 'ended_on', '2024-12-31')));
@@ -558,7 +558,7 @@ begin
                  'VALIDATION_FAILED:id_number/duplicate', 'hid_07: import apply: the same passport and nationality is refused');
 end $$;
 
--- ------------------------------------------------------------------ hid_08 the import's id_expired warnings
+-- ------------------------------------------------------------------ hid_08 the import's ID_EXPIRED warnings
 create or replace function tests.test_hid_08_import_warnings()
 returns setof text language plpgsql as $$
 declare
@@ -569,8 +569,8 @@ declare
     jsonb_build_object('full_name', 'و٢', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'passport', 'id_number', 'W102', 'id_expiry', '2099-01-01'),
     jsonb_build_object('full_name', 'و٣', 'branch', 'MAIN', 'hired_on', '2024-01-01'),
     jsonb_build_object('full_name', 'و٤', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'residence', 'id_number', 'W104', 'id_expiry', '2020-12-31'));
-  expected jsonb := jsonb_build_array(jsonb_build_object('code', 'id_expired', 'row', 1, 'id_expiry', '2021-02-01'),
-                                      jsonb_build_object('code', 'id_expired', 'row', 4, 'id_expiry', '2020-12-31'));
+  expected jsonb := jsonb_build_array(jsonb_build_object('code', 'ID_EXPIRED', 'row', 1, 'id_expiry', '2021-02-01'),
+                                      jsonb_build_object('code', 'ID_EXPIRED', 'row', 4, 'id_expiry', '2020-12-31'));
   req uuid := gen_random_uuid();
   v jsonb;
 begin
@@ -616,9 +616,9 @@ begin
   -- hr of all branches imports two employees (MAIN and B), both documents expired
   v := tests.hid_as(r, 'hr', format('public.import_employees_apply(%L, %L::jsonb)', c, jsonb_build_object('request_id', req, 'rows', rows)));
   return next is((v ->> 'employees') || ':' || (v ->> 'identities') || ':' || (v -> 'warnings')::text,
-                 '2:2:' || jsonb_build_array(jsonb_build_object('code', 'id_expired', 'row', 1, 'id_expiry', '2019-07-23'),
-                                             jsonb_build_object('code', 'id_expired', 'row', 2, 'id_expiry', '2019-07-23'))::text,
-                 'hid_09: the live apply answer carries the id_expired warnings');
+                 '2:2:' || jsonb_build_array(jsonb_build_object('code', 'ID_EXPIRED', 'row', 1, 'id_expiry', '2019-07-23'),
+                                             jsonb_build_object('code', 'ID_EXPIRED', 'row', 2, 'id_expiry', '2019-07-23'))::text,
+                 'hid_09: the live apply answer carries the ID_EXPIRED warnings');
   -- (a) the stored job and every audit row of the import: no identity value
   select string_agg(j::text, ' ') into t from public.import_jobs j where j.company_id = c and j.kind = 'employees';
   return next is((select j.result -> 'warnings' from public.import_jobs j where j.company_id = c and j.client_request_id = req), '[]'::jsonb,

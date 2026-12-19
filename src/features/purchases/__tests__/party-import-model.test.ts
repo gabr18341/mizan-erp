@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PARTY_COLUMNS, applyRowErrors, keyOfPartyHeader, partyImportWarnings, partyRowWarnings, partyRows, partyTemplate, shownWarningRows } from "../party-import-model";
+import { PARTY_COLUMNS, applyRowErrors, keyOfPartyHeader, partyImportWarnings, partyRows, partyTemplate, shownWarningRows } from "../party-import-model";
 
 describe("the suppliers / customers import: columns (carry 2)", () => {
   it("reads Arabic, English and key headers, spaces and case ignored", () => {
@@ -73,60 +73,70 @@ describe("the suppliers import's new columns and warnings (M6)", () => {
     expect(r.rows[1].iban).toBe("AE070331234567890123456");
   });
   it("groups the duplicate-number warnings by row and ignores the rest", () => {
-    const m = partyRowWarnings([
-      { code: "TAX_NUMBER_IN_USE", row: 1, field: "tax_number", supplier_id: "s", supplier_code: "S00001", supplier_name: "النيل" },
+    const m = partyImportWarnings([
+      { code: "TAX_NUMBER_IN_USE", row: 1, field: "tax_number", party_id: "s", party_code: "S00001", party_name: "النيل", count: 1 },
       { code: "COMMERCIAL_REGISTRATION_IN_USE", row: 3, field: "commercial_registration", first_row: 2 },
-      { code: "TAX_NUMBER_IN_USE", row: 1, field: "tax_number", first_row: 0, supplier_name: "x" },
-      { code: "id_expired", row: 4 },
+      { code: "TAX_NUMBER_IN_USE", row: 1, field: "tax_number", first_row: 0, party_name: "x" },
+      { code: "ID_EXPIRED", row: 4 },
       null,
     ]);
-    expect(m.get(1)).toEqual([{ row: 1, field: "tax_number", supplierName: "النيل", supplierCode: "S00001" }, { row: 1, field: "tax_number", firstRow: 0 }]);
-    expect(m.get(3)).toEqual([{ row: 3, field: "commercial_registration", firstRow: 2 }]);
+    expect(m.get(1)).toEqual([{ row: 1, field: "tax_number", holder: { name: "النيل", code: "S00001" } }, { row: 1, field: "tax_number", earlierRow: 0 }]);
+    expect(m.get(3)).toEqual([{ row: 3, field: "commercial_registration", earlierRow: 2 }]);
     expect(m.has(4)).toBe(false);
-    expect(partyRowWarnings(undefined).size).toBe(0);
+    expect(partyImportWarnings(undefined).size).toBe(0);
   });
 });
 
-describe("one warning shape for the screen (wave-2 merge of M5 and M6)", () => {
+describe("one warning shape for customers and suppliers (final fix round: the RPCs answer one shape)", () => {
+  // {code: TAX_NUMBER_IN_USE | COMMERCIAL_REGISTRATION_IN_USE, row, field, party_id, party_code, party_name, count} | {code, row, field, first_row}
   const customers = [
-    { code: "duplicate_identity", row: 4, field: "tax_number", other_row: 2 },
-    { code: "duplicate_identity", row: 3, field: "commercial_registration", customer_id: "c", customer_code: "C00001", customer_name: "أ", count: 1 },
-    { code: "duplicate_identity", row: 3, field: "tax_number", customer_id: "c", customer_code: "C00001", customer_name: "أ", count: 1 },
+    { code: "TAX_NUMBER_IN_USE", row: 4, field: "tax_number", first_row: 2 },
+    { code: "COMMERCIAL_REGISTRATION_IN_USE", row: 3, field: "commercial_registration", party_id: "c", party_code: "C00001", party_name: "أ", count: 1 },
+    { code: "TAX_NUMBER_IN_USE", row: 3, field: "tax_number", party_id: "c", party_code: "C00001", party_name: "أ", count: 1 },
   ];
   const suppliers = [
     { code: "COMMERCIAL_REGISTRATION_IN_USE", row: 5, field: "commercial_registration", first_row: 1 },
-    { code: "TAX_NUMBER_IN_USE", row: 2, field: "tax_number", supplier_id: "s", supplier_code: "S00001", supplier_name: "النيل" },
+    { code: "TAX_NUMBER_IN_USE", row: 2, field: "tax_number", party_id: "s", party_code: "S00001", party_name: "النيل", count: 1 },
   ];
-  it("reads the customers' duplicate_identity shape, by row and in row order", () => {
-    const m = partyImportWarnings("customers", customers);
+  it("reads the customers' answer, by row and in row order", () => {
+    const m = partyImportWarnings(customers);
     expect([...m.keys()]).toEqual([3, 4]);
     expect(m.get(3)).toEqual([{ row: 3, field: "commercial_registration", holder: { name: "أ", code: "C00001" } }, { row: 3, field: "tax_number", holder: { name: "أ", code: "C00001" } }]);
     expect(m.get(4)).toEqual([{ row: 4, field: "tax_number", earlierRow: 2 }]);
   });
-  it("reads the suppliers' *_IN_USE shape, by row and in row order", () => {
-    const m = partyImportWarnings("suppliers", suppliers);
+  it("reads the suppliers' answer the same way, by row and in row order", () => {
+    const m = partyImportWarnings(suppliers);
     expect([...m.keys()]).toEqual([2, 5]);
     expect(m.get(2)).toEqual([{ row: 2, field: "tax_number", holder: { name: "النيل", code: "S00001" } }]);
     expect(m.get(5)).toEqual([{ row: 5, field: "commercial_registration", earlierRow: 1 }]);
   });
-  it("a number held by more customers the importer can see keeps how many others (the server's count)", () => {
-    const m = partyImportWarnings("customers", [
-      { code: "duplicate_identity", row: 2, field: "tax_number", customer_id: "c", customer_code: "C00001", customer_name: "أ", count: 3 },
-      { code: "duplicate_identity", row: 3, field: "tax_number", customer_id: "c", customer_code: "C00001", customer_name: "أ", count: "x" },
+  it("a number held by more parties keeps how many others (the server's count), for customers and suppliers alike", () => {
+    const m = partyImportWarnings([
+      { code: "TAX_NUMBER_IN_USE", row: 2, field: "tax_number", party_id: "c", party_code: "C00001", party_name: "أ", count: 3 },
+      { code: "TAX_NUMBER_IN_USE", row: 3, field: "tax_number", party_id: "c", party_code: "C00001", party_name: "أ", count: "x" },
+      { code: "COMMERCIAL_REGISTRATION_IN_USE", row: 4, field: "commercial_registration", party_id: "s", party_code: "S00002", party_name: "ب", count: 2 },
     ]);
     expect(m.get(2)).toEqual([{ row: 2, field: "tax_number", holder: { name: "أ", code: "C00001", others: 2 } }]);
     expect(m.get(3)).toEqual([{ row: 3, field: "tax_number", holder: { name: "أ", code: "C00001" } }]);
+    expect(m.get(4)).toEqual([{ row: 4, field: "commercial_registration", holder: { name: "ب", code: "S00002", others: 1 } }]);
+  });
+  it("the field is the code's; a warning whose field says otherwise is not read", () => {
+    expect(partyImportWarnings([{ code: "TAX_NUMBER_IN_USE", row: 2, field: "commercial_registration", first_row: 1 }]).size).toBe(0);
   });
   it("the rows counted are those whose warnings are shown: a row with an error shows its errors only", () => {
-    const m = partyImportWarnings("customers", customers);
+    const m = partyImportWarnings(customers);
     expect(shownWarningRows(m, new Set<number>())).toBe(2);
     expect(shownWarningRows(m, new Set([3]))).toBe(1);
     expect(shownWarningRows(m, new Set([3, 4, 9]))).toBe(0);
   });
-  it("each kind reads only its own shape; nothing else is a warning", () => {
-    expect(partyImportWarnings("suppliers", customers).size).toBe(0);
-    expect(partyImportWarnings("customers", suppliers).size).toBe(0);
-    expect(partyImportWarnings("customers", null).size).toBe(0);
-    expect(partyImportWarnings("suppliers", { warnings: [] }).size).toBe(0);
+  it("the pre-release shapes (duplicate_identity, customer_* / supplier_*, other_row) and anything else are not warnings", () => {
+    expect(partyImportWarnings([
+      { code: "duplicate_identity", row: 4, field: "tax_number", other_row: 2 },
+      { code: "duplicate_identity", row: 3, field: "tax_number", customer_id: "c", customer_code: "C00001", customer_name: "أ", count: 1 },
+      { code: "TAX_NUMBER_IN_USE", row: 2, field: "tax_number", supplier_id: "s", supplier_code: "S00001", supplier_name: "النيل" },
+      { code: "TAX_NUMBER_IN_USE", row: 6, field: "tax_number", other_row: 1 },
+    ]).size).toBe(0);
+    expect(partyImportWarnings(null).size).toBe(0);
+    expect(partyImportWarnings({ warnings: [] }).size).toBe(0);
   });
 });

@@ -92,7 +92,7 @@ export function identityChanges(stored: IdentityForm, form: IdentityForm): Ident
   return out as IdentityChanges;
 }
 
-/** The document has expired (the server stores it with the id_expired warning; the card says so). */
+/** The document has expired (the server stores it with the ID_EXPIRED warning; the card says so). */
 export const identityExpired = (f: IdentityForm, today: string) => DAY.test(f.idExpiry) && f.idExpiry < today;
 
 /**

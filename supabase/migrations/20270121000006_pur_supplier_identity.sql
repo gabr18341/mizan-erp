@@ -59,16 +59,19 @@
 --      Persian digits made ASCII, Latin letters upper case, every other character dropped (blanks, NBSP, '.', '/', '_', '-', and any
 --      invisible mark pasted from an Arabic text and kept inside the stored number: LRM, RLM, ALM, ZWSP, ZWNJ, ZWJ, WORD JOINER, BOM, the
 --      soft hyphen...; wave-2 fix) ("300-123 456" = "٣٠٠١٢٣٤٥٦"); a number with no letter or digit left has no key and is never compared - the save goes
---      through and `warnings` carries {code:'TAX_NUMBER_IN_USE' | 'COMMERCIAL_REGISTRATION_IN_USE', field, supplier_id, supplier_code,
---      supplier_name} naming the other supplier (the first by code; a stopped one counts). Uppercase codes: the purchases warning shape
---      (ORDER_QTY_EXCEEDED). A save that does not send the number warns of nothing. Suppliers are company-wide (no branch column, and
+--      through and `warnings` carries {code:'TAX_NUMBER_IN_USE' | 'COMMERCIAL_REGISTRATION_IN_USE', field, party_id, party_code,
+--      party_name, count} naming the other supplier (the first by code; a stopped one counts) and how many other suppliers hold it. One
+--      convention for the duplicate-number warnings of customers and suppliers (20270121000005 E, final fix round): the code is UPPER_SNAKE
+--      naming the field, like every warning code of the repo (ORDER_QTY_EXCEEDED, NEGATIVE_STOCK, RATE_STALE, employee_identity_set's
+--      ID_EXPIRED); the holder is party_id / party_code / party_name / count; in an import, an earlier row of the file that has the number
+--      is first_row. A save that does not send the number warns of nothing. Suppliers are company-wide (no branch column, and
 --      suppliers_select is a company-level right), and the writer (purchases.suppliers.manage) reads every supplier with its tax number and
 --      registration, so the warning tells him nothing he cannot read. Indexed: (company_id, key) where the number is not null.
 --   H. The import (import_suppliers_validate / _apply, latest bodies 20270120000002 F): seven new optional columns, the same keys. validate
 --      cleans and checks each with private.supplier_identity_value ({row, field, code}); the preview carries the seven cleaned values;
---      `warnings` (always [] until M6) carries, for each passing row, {code, row, field, supplier_id, supplier_code, supplier_name} when the
+--      `warnings` (always [] until M6) carries, for each passing row, {code, row, field, party_id, party_code, party_name, count} when the
 --      number is held by an existing supplier (the existing keys read ONCE before the rows, as the name|phone keys) and {code, row, field,
---      first_row} when an earlier row of the file has it. apply passes the seven keys to supplier_upsert (so the bank stamp of D applies:
+--      first_row} when an earlier row of the file has it (the first row that has it). apply passes the seven keys to supplier_upsert (so the bank stamp of D applies:
 --      bank_changed_by = the importer) and returns supplier_upsert's warnings with their row; they are stored in the job's result (a replay
 --      answers the same). They name suppliers, never a bank value: no bank value is stored in import_jobs or the import's audit event. A
 --      file without the new columns is validated and applied exactly as before (warnings []).
@@ -492,23 +495,25 @@ begin
     v_bank_changed := true;
   end if;
 
-  -- M6 (G): a number sent in this call and held by another supplier of the company is warned, not refused (the first other one by code)
+  -- M6 (G): a number sent in this call and held by another supplier of the company is warned, not refused (the first other one by code,
+  -- and how many other suppliers hold it)
   foreach v_k in array array['tax_number', 'commercial_registration'] loop
     continue when not (v_id_new ? v_k) or private.supplier_ident_key(v_id_new ->> v_k) is null;
     if v_k = 'tax_number' then
-      select s.id, s.code, s.name into v_other from public.suppliers s
+      select s.id, s.code, s.name, count(*) over () as n into v_other from public.suppliers s
        where s.company_id = p_company_id and s.id <> v_id and s.tax_number is not null
          and private.supplier_ident_key(s.tax_number) = private.supplier_ident_key(v_tax)
        order by lower(s.code), s.id limit 1;
     else
-      select s.id, s.code, s.name into v_other from public.suppliers s
+      select s.id, s.code, s.name, count(*) over () as n into v_other from public.suppliers s
        where s.company_id = p_company_id and s.id <> v_id and s.commercial_registration is not null
          and private.supplier_ident_key(s.commercial_registration) = private.supplier_ident_key(v_cr)
        order by lower(s.code), s.id limit 1;
     end if;
     if found then
       v_warn := v_warn || jsonb_build_object('code', case v_k when 'tax_number' then 'TAX_NUMBER_IN_USE' else 'COMMERCIAL_REGISTRATION_IN_USE' end,
-                                             'field', v_k, 'supplier_id', v_other.id, 'supplier_code', v_other.code, 'supplier_name', v_other.name);
+                                             'field', v_k, 'party_id', v_other.id, 'party_code', v_other.code, 'party_name', v_other.name,
+                                             'count', v_other.n);
     end if;
   end loop;
   return jsonb_build_object('id', v_id, 'code', v_code, 'created', v_new, 'warnings', v_warn, 'bank_changed', v_bank_changed);   -- M6: + warnings, bank_changed
@@ -568,7 +573,7 @@ declare
   v_ival text;
   v_icode text;
   v_ikey text;
-  v_have_id jsonb;                  -- {tax_number: {key: {id, code, name}}, commercial_registration: {...}}, the first holder by code
+  v_have_id jsonb;                  -- {tax_number: {key: {id, code, name, count}}, commercial_registration: {...}}, the first holder by code
   v_seen_id jsonb := '{"tax_number": {}, "commercial_registration": {}}'::jsonb;   -- key -> the first row of the file with it
   v_rwarn jsonb;
   v_warn jsonb[] := '{}';
@@ -639,21 +644,24 @@ begin
   select coalesce(jsonb_object_agg(x.k, true), '{}'::jsonb) into v_have
     from (select distinct lower(private.trim_ws(s.name)) || '|' || regexp_replace(coalesce(s.phone, ''), '[^0-9+]', '', 'g') as k
             from public.suppliers s where s.company_id = p_company_id) x;
-  -- M6 (H): the existing suppliers' tax / registration keys, read ONCE before the rows (the first holder of each key by code)
+  -- M6 (H): the existing suppliers' tax / registration keys, read ONCE before the rows (the first holder of each key by code, and how
+  -- many hold it)
   select jsonb_build_object(
            'tax_number', coalesce((select jsonb_object_agg(y.k, y.o) from (
-              select distinct on (private.supplier_ident_key(s.tax_number)) private.supplier_ident_key(s.tax_number) as k,
-                     jsonb_build_object('id', s.id, 'code', s.code, 'name', s.name) as o
-                from public.suppliers s
-               where s.company_id = p_company_id and s.tax_number is not null and private.supplier_ident_key(s.tax_number) is not null
-               order by private.supplier_ident_key(s.tax_number), lower(s.code), s.id) y), '{}'::jsonb),
+              select distinct on (z.k) z.k, jsonb_build_object('id', z.id, 'code', z.code, 'name', z.name, 'count', z.n) as o
+                from (select private.supplier_ident_key(s.tax_number) as k, s.id, s.code, s.name,
+                             count(*) over (partition by private.supplier_ident_key(s.tax_number)) as n
+                        from public.suppliers s
+                       where s.company_id = p_company_id and s.tax_number is not null and private.supplier_ident_key(s.tax_number) is not null) z
+               order by z.k, lower(z.code), z.id) y), '{}'::jsonb),
            'commercial_registration', coalesce((select jsonb_object_agg(y.k, y.o) from (
-              select distinct on (private.supplier_ident_key(s.commercial_registration)) private.supplier_ident_key(s.commercial_registration) as k,
-                     jsonb_build_object('id', s.id, 'code', s.code, 'name', s.name) as o
-                from public.suppliers s
-               where s.company_id = p_company_id and s.commercial_registration is not null
-                 and private.supplier_ident_key(s.commercial_registration) is not null
-               order by private.supplier_ident_key(s.commercial_registration), lower(s.code), s.id) y), '{}'::jsonb))
+              select distinct on (z.k) z.k, jsonb_build_object('id', z.id, 'code', z.code, 'name', z.name, 'count', z.n) as o
+                from (select private.supplier_ident_key(s.commercial_registration) as k, s.id, s.code, s.name,
+                             count(*) over (partition by private.supplier_ident_key(s.commercial_registration)) as n
+                        from public.suppliers s
+                       where s.company_id = p_company_id and s.commercial_registration is not null
+                         and private.supplier_ident_key(s.commercial_registration) is not null) z
+               order by z.k, lower(z.code), z.id) y), '{}'::jsonb))
     into v_have_id;
 
   for v_row in select e from jsonb_array_elements(v_rows) e loop
@@ -782,8 +790,9 @@ begin
         continue when v_ikey is null;
         if v_have_id -> v_k ? v_ikey then
           v_rwarn := v_rwarn || (jsonb_build_object('code', case v_k when 'tax_number' then 'TAX_NUMBER_IN_USE' else 'COMMERCIAL_REGISTRATION_IN_USE' end,
-                                                    'row', v_i, 'field', v_k, 'supplier_id', v_have_id -> v_k -> v_ikey -> 'id',
-                                                    'supplier_code', v_have_id -> v_k -> v_ikey -> 'code', 'supplier_name', v_have_id -> v_k -> v_ikey -> 'name'));
+                                                    'row', v_i, 'field', v_k, 'party_id', v_have_id -> v_k -> v_ikey -> 'id',
+                                                    'party_code', v_have_id -> v_k -> v_ikey -> 'code', 'party_name', v_have_id -> v_k -> v_ikey -> 'name',
+                                                    'count', v_have_id -> v_k -> v_ikey -> 'count'));
         elsif v_seen_id -> v_k ? v_ikey then
           v_rwarn := v_rwarn || (jsonb_build_object('code', case v_k when 'tax_number' then 'TAX_NUMBER_IN_USE' else 'COMMERCIAL_REGISTRATION_IN_USE' end,
                                                     'row', v_i, 'field', v_k, 'first_row', (v_seen_id -> v_k ->> v_ikey)::int));

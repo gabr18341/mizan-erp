@@ -215,7 +215,7 @@ export function makeSalesService(repo: SalesRepo) {
 
     /**
      * customer_upsert from the customers screen or the sale form's quick add (nav round N1): {id, code, created}; M5: + customer_type, and the
-     * duplicate_identity warnings as the result's warnings.
+     * duplicate-number warnings (TAX_NUMBER_IN_USE / COMMERCIAL_REGISTRATION_IN_USE, the suppliers' shape) as the result's warnings.
      */
     saveCustomer: (companyId: string, input: CustomerInput) =>
       repo.upsertCustomer(companyId, customerPayload(input)) as Res<unknown> as Res<{ id: string; code: string; created: boolean }>,
