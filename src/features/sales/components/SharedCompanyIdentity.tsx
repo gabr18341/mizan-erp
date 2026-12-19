@@ -8,7 +8,7 @@ import { hasIdentityLines } from "./shared-company";
 import type { SharedCompanyLines } from "./shared-company";
 
 /**
- * The seller's identity under the page header of a shared document (Mizan missing fields M3): the English name on a two-language page, the
+ * The seller's identity under the page header of a shared document (Mizan missing fields M3): the English name (any language, as A4), the
  * tax number and the commercial registration (labelled), and the company's address, phone and email. Renders nothing when none is set, so a
  * page of a company without them is exactly as before. Server-rendered, printed with the page.
  */

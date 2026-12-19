@@ -17,18 +17,33 @@ describe("the seller's lines on a shared document", () => {
       expect(sharedCompanyLines(company, { en: true, both: false }).title).toBe("بقالة الأمل");
     }
   });
-  it("an Arabic page: the legal name, the tax number, the commercial registration, and the address, phone and email on one line", () => {
+  it("an Arabic page: the legal name, the English name under it, the tax number, the commercial registration, and the address, phone and email on one line", () => {
     const l = sharedCompanyLines(FULL, { en: false, both: false });
     expect(l).toEqual({
-      title: "شركة الأمل للتجارة", nameEn: null, taxNumber: "300123456700003", commercialRegistration: "CR-998",
+      title: "شركة الأمل للتجارة", nameEn: "Al Amal Trading", taxNumber: "300123456700003", commercialRegistration: "CR-998",
       contact: "شارع المك نمر، الخرطوم، السودان · +249 155 000 111 · info@amal.example",
     });
     expect(hasIdentityLines(l)).toBe(true);
   });
-  it("an English page uses the English name when set; a two-language page keeps the legal name and adds the English one under it", () => {
-    expect(sharedCompanyLines(FULL, { en: true, both: false })).toMatchObject({ title: "Al Amal Trading", nameEn: null, contact: "شارع المك نمر, الخرطوم, السودان · +249 155 000 111 · info@amal.example" });
-    expect(sharedCompanyLines({ ...FULL, name_en: null }, { en: true, both: false }).title).toBe("شركة الأمل للتجارة");
+  it("every language keeps the registered legal name as the title and adds the English name under it when set (as the A4 print)", () => {
+    // an English-only page: the legal name is still the title (a tax invoice names its registered seller); the English name is the extra line
+    expect(sharedCompanyLines(FULL, { en: true, both: false })).toEqual({
+      title: "شركة الأمل للتجارة", nameEn: "Al Amal Trading", taxNumber: "300123456700003", commercialRegistration: "CR-998",
+      contact: "شارع المك نمر, الخرطوم, السودان · +249 155 000 111 · info@amal.example",
+    });
     expect(sharedCompanyLines(FULL, { en: false, both: true })).toMatchObject({ title: "شركة الأمل للتجارة", nameEn: "Al Amal Trading" });
+    expect(sharedCompanyLines(FULL, { en: true, both: true })).toMatchObject({ title: "شركة الأمل للتجارة", nameEn: "Al Amal Trading" });
+    // no legal name: the company name is the title on every language, the English name under it
+    for (const opts of [{ en: false, both: false }, { en: true, both: false }, { en: true, both: true }]) {
+      expect(sharedCompanyLines({ ...FULL, legal_name: null }, opts)).toMatchObject({ title: "بقالة الأمل", nameEn: "Al Amal Trading" });
+    }
+    // no English name: no extra line, on any page
+    expect(sharedCompanyLines({ ...FULL, name_en: null }, { en: true, both: false })).toMatchObject({ title: "شركة الأمل للتجارة", nameEn: null });
+    expect(sharedCompanyLines({ ...FULL, name_en: "  " }, { en: false, both: true }).nameEn).toBeNull();
+    // the English name equal to the title is not printed twice
+    expect(sharedCompanyLines({ name: "Amal", name_en: "Amal" }, { en: true, both: false })).toMatchObject({ title: "Amal", nameEn: null });
+    // an English name alone is enough to show the block
+    expect(hasIdentityLines(sharedCompanyLines({ name: "x", name_en: "Amal" }, { en: false, both: false }))).toBe(true);
   });
   it("a tax number alone is enough to show the block; only what is set is shown", () => {
     const l = sharedCompanyLines({ name: "x", tax_number: "300" }, { en: false, both: false });

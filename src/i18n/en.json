@@ -820,7 +820,7 @@
       "legalName": "Legal name",
       "legalNameHint": "As in the commercial register, e.g. «Al Amal Trading Co. Ltd». It prints in place of the company name.",
       "nameEn": "Name in English",
-      "nameEnHint": "Printed under the name on the A4 invoice.",
+      "nameEnHint": "Printed under the name on the A4 invoice and on the shared document page.",
       "taxNumber": "Tax number",
       "taxNumberHint": "Printed on every invoice as «Tax No.».",
       "commercialRegistration": "Commercial registration no.",
@@ -832,7 +832,7 @@
       "branchNote": "Each branch's address and phone still print under the company details; change them in «Branches».",
       "taxNeeded": "Taxes are on for your company and there is no tax number yet: add it so it prints on your invoices.",
       "save": "Save company details",
-      "saved": "Company details saved. New documents show them, and POS devices take them at their next connection.",
+      "saved": "Company details saved. Every document viewed or printed from now on shows them, earlier ones included, and POS devices take them at their next connection.",
       "errors": {
         "tooLong": "The text is too long ({max} characters at most) — shorten it.",
         "control": "The text has a line break or a hidden control or direction character — remove it (it may come from pasting).",

@@ -5,9 +5,9 @@
 import type { SharedCompany } from "@/types/share";
 
 export type SharedCompanyLines = {
-  /** the name at the top: the legal name when set, else the company name; the English name on an English page when set */
+  /** the name at the top, on every language: the registered legal name when set, else the company name (as the A4 print) */
   title: string;
-  /** the English name under it on a two-language page (?lang=both), when set and different */
+  /** the English name under it, on every language, when set and different from the title (as the A4 print) */
   nameEn: string | null;
   taxNumber: string | null;
   commercialRegistration: string | null;
@@ -18,15 +18,15 @@ export type SharedCompanyLines = {
 const text = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
 
 export function sharedCompanyLines(company: SharedCompany, opts: { en: boolean; both: boolean }): SharedCompanyLines {
-  const legal = text(company.legal_name) ?? company.name;
+  // the legal name is what a tax invoice must name, so it is the title on an English page too; the English name is an extra line under it
+  const title = text(company.legal_name) ?? company.name;
   const nameEn = text(company.name_en);
-  const title = opts.en && !opts.both && nameEn ? nameEn : legal;
   const place = [text(company.address), text(company.city), text(company.country)].filter((x): x is string => x !== null);
   const contact = [place.length > 0 ? place.join(opts.en && !opts.both ? ", " : "، ") : null, text(company.phone), text(company.email)]
     .filter((x): x is string => x !== null);
   return {
     title,
-    nameEn: opts.both && nameEn && nameEn !== title ? nameEn : null,
+    nameEn: nameEn && nameEn !== title ? nameEn : null,
     taxNumber: text(company.tax_number),
     commercialRegistration: text(company.commercial_registration),
     contact: contact.length > 0 ? contact.join(" · ") : null,
