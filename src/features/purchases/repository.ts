@@ -6,7 +6,7 @@ import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
 import type {
   Currency, ExtraCost, InvoicePayment, ItemRef, OrderDetail, OrderLine, OrderRow, OrderStatus, PurchaseInvoiceDetail, PurchaseInvoiceRow, ReturnDetail,
-  ReturnRow, SupplierOpening, SupplierPaymentDetail, SupplierPaymentRow, SupplierRow, UnitRef,
+  ReturnRow, SupplierBank, SupplierOpening, SupplierPaymentDetail, SupplierPaymentRow, SupplierRow, UnitRef,
 } from "@/types/purchases";
 
 type Db = SupabaseClient<Database>;
@@ -66,7 +66,16 @@ async function warehousesOf(db: Db, companyId: string, ids: string[]): Promise<M
 const supplierRow = (s: Database["public"]["Tables"]["suppliers"]["Row"]): SupplierRow => ({
   id: s.id, code: s.code, name: s.name, phone: s.phone, address: s.address, currency: s.currency as Currency,
   paymentTermsDays: s.payment_terms_days, notes: s.notes, isActive: s.is_active,
+  taxNumber: s.tax_number, commercialRegistration: s.commercial_registration, contactName: s.contact_name, email: s.email,
 });
+
+/** Members by user id, named as the app names them (the e-mail they were invited with): who changed a supplier's bank data (M6). */
+async function memberEmails(db: Db, companyId: string, userIds: string[]): Promise<Map<string, string>> {
+  if (userIds.length === 0) return new Map();
+  const { data, error } = await db.from("company_members").select("user_id,invited_email").eq("company_id", companyId).in("user_id", userIds);
+  if (error) readFailed("company_members", error);
+  return new Map((data ?? []).filter((m) => m.user_id && m.invited_email).map((m) => [m.user_id as string, m.invited_email as string]));
+}
 
 export const purchasesRepo = {
   async currentUserId(): Promise<string | null> {
@@ -94,7 +103,7 @@ export const purchasesRepo = {
     if (opts.status === "active" || opts.status === undefined) q = q.eq("is_active", true);
     else if (opts.status === "inactive") q = q.eq("is_active", false);
     const term = opts.q?.trim().replace(/[%_,()]/g, " ").trim();
-    if (term) q = q.or(`name.ilike.%${term}%,code.ilike.%${term}%,phone.ilike.%${term}%`);
+    if (term) q = q.or(`name.ilike.%${term}%,code.ilike.%${term}%,phone.ilike.%${term}%,tax_number.ilike.%${term}%`);
     const { data, error } = await q.order("code").limit(opts.limit ?? 500);
     if (error) readFailed("suppliers", error);
     return (data ?? []).map(supplierRow);
@@ -105,6 +114,24 @@ export const purchasesRepo = {
     const { data, error } = await db.from("suppliers").select("*").eq("company_id", companyId).eq("id", id).maybeSingle();
     if (error) readFailed("supplier", error);
     return data ? supplierRow(data) : null;
+  },
+
+  /**
+   * M6: the bank data of one supplier (`supplierId`: his card), or of every supplier whose bank data changed since `changedSince` (ISO; the
+   * payment screen's warning: one small read, no list of ids in the address), from supplier_bank under RLS (purchases.suppliers.manage or
+   * purchases.payment.post; anyone else reads none: an empty map), with the member who last changed it.
+   */
+  async supplierBanks(companyId: string, opts: { supplierId: string } | { changedSince: string }): Promise<Map<string, SupplierBank>> {
+    const db = await createServerClient();
+    let q = db.from("supplier_bank").select("supplier_id,bank_name,bank_account_no,iban,bank_changed_at,bank_changed_by").eq("company_id", companyId);
+    q = "supplierId" in opts ? q.eq("supplier_id", opts.supplierId) : q.gte("bank_changed_at", opts.changedSince);
+    const { data, error } = await q.order("bank_changed_at", { ascending: false }).limit(1000);
+    if (error) readFailed("supplier bank", error);
+    const people = await memberEmails(db, companyId, uniq((data ?? []).map((b) => b.bank_changed_by)));
+    return new Map((data ?? []).map((b) => [b.supplier_id, {
+      supplierId: b.supplier_id, bankName: b.bank_name, bankAccountNo: b.bank_account_no, iban: b.iban, changedAt: b.bank_changed_at,
+      changedBy: b.bank_changed_by, changedByName: b.bank_changed_by ? people.get(b.bank_changed_by) ?? null : null,
+    }]));
   },
 
   /** The supplier's opening (the last one entered; an undone one stays readable so it can be entered again). null = none or not readable. */

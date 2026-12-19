@@ -11,7 +11,7 @@ import { day, money } from "./format";
 
 const tone = (s: string) => (s === "posted" || s === "received" ? "posted" : s === "cancelled" || s === "closed" ? "cancelled" : s === "draft" ? "draft" : "neutral");
 
-/** The suppliers: name (his card), code, phone, currency, terms, and what we owe him when the page read the aging (cost view). */
+/** The suppliers: name (his card), code, phone, tax number (M6), currency, terms, and what we owe him when the page read the aging (cost view). */
 export async function SuppliersTable({ companyId, rows, balances, back }: { companyId: string; rows: SupplierRow[]; balances?: Map<string, number>; back?: string | null }) {
   const t = await getTranslations("purchases.suppliers");
   const base = `/${companyId}/purchases/suppliers`;
@@ -21,6 +21,7 @@ export async function SuppliersTable({ companyId, rows, balances, back }: { comp
         { key: "name", header: t("name"), kind: "name", cell: (r) => <Link href={withReturn(`${base}/${r.id}`, back)}><bdi>{r.name}</bdi></Link> },
         { key: "code", header: t("code"), cell: (r) => <bdi dir="ltr">{r.code}</bdi> },
         { key: "phone", header: t("phone"), cell: (r) => (r.phone ? <bdi dir="ltr">{r.phone}</bdi> : "—") },
+        { key: "tax", header: t("taxNumber"), cell: (r) => (r.taxNumber ? <bdi dir="ltr">{r.taxNumber}</bdi> : "—") },
         { key: "currency", header: t("currency"), cell: (r) => <bdi dir="ltr">{r.currency}</bdi> },
         { key: "terms", header: t("terms"), kind: "num", cell: (r) => (r.paymentTermsDays === null ? "—" : t("days", { count: r.paymentTermsDays })) },
         ...(balances ? [{ key: "balance", header: t("balance"), kind: "num" as const, cell: (r: SupplierRow) => {

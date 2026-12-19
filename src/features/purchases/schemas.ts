@@ -41,6 +41,14 @@ export const supplierSchema = z.object({
   currency: z.enum(["SDG", "USD"]).optional(),
   paymentTermsDays: z.number().int().min(0).max(3650).nullable().optional(),
   isActive: z.boolean().optional(),
+  // M6 (20270121000006): legal, contact and bank data; absent = unchanged, null = cleared (the server checks shape and check digits)
+  taxNumber: nullableText(40),
+  commercialRegistration: nullableText(60),
+  contactName: nullableText(200),
+  email: nullableText(254),
+  bankName: nullableText(100),
+  bankAccountNo: nullableText(60),
+  iban: nullableText(60),
 });
 export type SupplierInput = z.infer<typeof supplierSchema>;
 

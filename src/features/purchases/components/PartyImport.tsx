@@ -19,11 +19,11 @@ import { useRequestId } from "@/lib/hooks/useRequestId";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { ActionResult } from "@/lib/actions/result";
 import { applyPartyImportAction, validatePartyImportAction } from "../actions";
-import { PARTY_COLUMNS, PARTY_MAX_OPENINGS, PARTY_MAX_ROWS, applyRowErrors, partyRows, partyTemplate } from "../party-import-model";
-import type { PartyKind, PartyProblem, PartyRow } from "../party-import-model";
+import { PARTY_COLUMNS, PARTY_MAX_OPENINGS, PARTY_MAX_ROWS, applyRowErrors, partyRowWarnings, partyRows, partyTemplate } from "../party-import-model";
+import type { PartyKind, PartyProblem, PartyRow, PartyRowWarning } from "../party-import-model";
 
 type RowError = { row: number; field: string; code: string; max?: number };
-type Validation = { valid: boolean; errors: RowError[]; truncated: boolean; rows: number; openings: number } & Record<string, unknown>;
+type Validation = { valid: boolean; errors: RowError[]; truncated: boolean; rows: number; openings: number; warnings?: unknown } & Record<string, unknown>;
 type Loaded = { fileName: string; rows: PartyRow[]; lines: number[] };
 
 /**
@@ -65,6 +65,9 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
     return tp.has(`code.${res.code}`) ? tp(`code.${res.code}`) : te(res.code);
   }
   const rowText = (e: RowError) => `${header(e.field)}: ${t.has(`code.${e.code}`) ? t(`code.${e.code}`, { max: e.max ?? 0 }) : fieldMessage(te, `import.${e.field}`, e.code, { max: e.max ?? 0 })}`;
+  // M6: a tax number or registration held by an existing supplier or an earlier row - imported all the same, said on its row
+  const warnText = (w: PartyRowWarning) => `${header(w.field)}: ${"firstRow" in w ? t("warnEarlier", { line: loaded?.lines[w.firstRow - 1] ?? w.firstRow })
+    : t("warnHeld", { name: w.supplierName, code: w.supplierCode })}`;
 
   async function onFile(file: File) {
     reset();
@@ -134,6 +137,7 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
   const errorsByRow = new Map<number, RowError[]>();
   for (const e of validation?.errors ?? []) errorsByRow.set(e.row, [...(errorsByRow.get(e.row) ?? []), e]);
   const clean = !!validation?.valid && validation.errors.length === 0;
+  const warnings = partyRowWarnings(validation?.warnings);
   return (
     <Stack gap="lg">
       <Card>
@@ -153,6 +157,7 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
             {clean ? <Alert tone="info">{t("clean", { rows: validation.rows, openings: validation.openings })}</Alert>
               : <Alert tone="error">{t("hasErrors", { count: errorsByRow.size })}</Alert>}
             {validation.truncated ? <Alert tone="info">{t("truncated")}</Alert> : null}
+            {warnings.size > 0 ? <Alert tone="warning"><span data-testid="import-warnings">{t("warnings", { count: warnings.size })}</span></Alert> : null}
             <DataTable label={t("rows")} rows={loaded.rows.map((r, i) => ({ r, n: i + 1 }))} rowKey={(x) => String(x.n)}
               rowAttrs={(x) => ({ "data-testid": `import-row-${x.n}`, "data-bad": errorsByRow.has(x.n) ? "true" : "false" })} rowState={(x) => (errorsByRow.has(x.n) ? "bad" : undefined)} columns={[
                 { key: "line", header: t("line"), cell: (x) => loaded.lines[x.n - 1] ?? x.n },
@@ -161,7 +166,12 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
                 { key: "opening", header: header("opening_balance"), kind: "num", cell: (x) => (x.r.opening_balance ? <bdi dir="ltr">{x.r.opening_balance}</bdi> : "—") },
                 { key: "status", header: t("status"), cell: (x) => (errorsByRow.has(x.n)
                   ? <List>{errorsByRow.get(x.n)!.map((e, k) => <ListItem key={k}>{rowText(e)}</ListItem>)}</List>
-                  : <StatusBadge tone="posted">{t("ok")}</StatusBadge>) },
+                  : warnings.has(x.n) ? (
+                    <Stack>
+                      <StatusBadge tone="posted">{t("ok")}</StatusBadge>
+                      <List>{warnings.get(x.n)!.map((w, k) => <ListItem key={k}>{warnText(w)}</ListItem>)}</List>
+                    </Stack>
+                  ) : <StatusBadge tone="posted">{t("ok")}</StatusBadge>) },
               ]} />
             <Actions>
               <Button variant="primary" disabled={!clean || busy !== null} pending={busy === "apply"} onClick={() => void apply()}>{t(`apply.${kind}`)}</Button>

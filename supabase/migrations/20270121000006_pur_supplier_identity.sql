@@ -201,6 +201,8 @@ create table public.supplier_bank (
   unique (company_id, supplier_id),   -- one row per supplier
   foreign key (company_id, supplier_id) references public.suppliers (company_id, id) on delete restrict
 );
+-- the payment screen's warning reads the rows changed in the last 30 days of one company (E)
+create index supplier_bank_changed_idx on public.supplier_bank (company_id, bank_changed_at desc);
 comment on table public.supplier_bank is
   'M6: where a supplier is paid. Read only with purchases.suppliers.manage or purchases.payment.post; written by supplier_upsert; every change audited.';
 comment on column public.supplier_bank.bank_account_no is 'M6: the local account number as the bank or the mobile-banking app (Bankak...) shows it.';

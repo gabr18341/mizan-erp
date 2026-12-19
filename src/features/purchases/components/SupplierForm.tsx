@@ -7,20 +7,32 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
-import { Text } from "@/components/ui/text";
 import { Card } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/dialogs";
 import { FixLink } from "@/components/ui/FixLink";
 import { Form } from "@/components/ui/Form";
 import { Fieldset, Select, Textarea, TextInput } from "@/components/ui/inputs";
 import { Actions, Row, Stack } from "@/components/ui/layout";
+import { Link } from "@/components/ui/Link";
+import { Heading, Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
-import type { SupplierRow } from "@/types/purchases";
+import type { SupplierBank, SupplierRow } from "@/types/purchases";
 import { deactivateSupplierAction, saveSupplierAction } from "../actions";
+import {
+  SUPPLIER_BANK_FIELDS, SUPPLIER_EXTRA_MAX, SUPPLIER_ID_FIELDS, storedSupplierExtra, supplierDuplicates, supplierExtraPayload, supplierExtraProblems, zonedDay,
+} from "../supplier-identity-model";
+import type { SupplierDuplicate, SupplierExtraField, SupplierExtraForm } from "../supplier-identity-model";
+import { day } from "./format";
 import { NO_PURCHASE_ERRORS, purchaseErrorsOf } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
 
-const SHOWN = ["name", "code", "phone", "address", "currency", "payment_terms_days", "notes"] as const;
+const SHOWN = ["name", "code", "phone", "address", "currency", "payment_terms_days", "notes", ...SUPPLIER_ID_FIELDS, ...SUPPLIER_BANK_FIELDS] as const;
+const ALL_EXTRA: readonly SupplierExtraField[] = [...SUPPLIER_ID_FIELDS, ...SUPPLIER_BANK_FIELDS];
+/** The form's keys of supplier_upsert's M6 fields (schemas.ts names) */
+const INPUT_KEY: Record<SupplierExtraField, "taxNumber" | "commercialRegistration" | "contactName" | "email" | "bankName" | "bankAccountNo" | "iban"> = {
+  tax_number: "taxNumber", commercial_registration: "commercialRegistration", contact_name: "contactName", email: "email",
+  bank_name: "bankName", bank_account_no: "bankAccountNo", iban: "iban",
+};
 
 /** Whole days 0..3650 or empty (no terms: an invoice is due on its date). */
 export function parseTerms(text: string): { ok: true; value: number | null } | { ok: false } {
@@ -34,10 +46,15 @@ export function parseTerms(text: string): { ok: true; value: number | null } | {
  * A supplier's card (PRD 05 §2): name, code, phone, address, currency, payment terms, notes; stop and reactivate. A stopped supplier
  * keeps his balance and can still be paid and returned to; new orders and invoices refuse him (20270120000002 C). Writing needs
  * purchases.suppliers.manage: others read the card. `back` (a fix link opened it, e.g. «أضف الهاتف» on an order) is offered after saving.
+ * M6 (20270121000006): the legal data (tax number, commercial registration), the contact (person, e-mail) and the bank data (bank, local
+ * account number or Bankak, IBAN). `bank` undefined = the member may not read the bank data (only purchases.suppliers.manage or
+ * purchases.payment.post): the section is not shown and none of its keys is sent; null = none recorded. Only the fields that changed are
+ * sent. A tax number or registration another supplier holds is saved with a warning naming him (the save is never refused for it).
  */
-function SupplierFormBody({ companyId, supplier, canManage, back, focus, links }: {
+function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, bank, zone = "Africa/Khartoum" }: {
   companyId: string; supplier: SupplierRow | null; canManage: boolean; back?: string | null; focus?: "phone" | null;
   links?: { statement?: string; pay?: string; newOrder?: string; quickBuy?: string };
+  bank?: SupplierBank | null; zone?: string;
 }) {
   const created = useFormCreated();
   const t = useTranslations("purchases.suppliers");
@@ -52,6 +69,13 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links }
   const [currency, setCurrency] = useState<"SDG" | "USD">(supplier?.currency ?? "SDG");
   const [terms, setTerms] = useState(supplier?.paymentTermsDays === null || supplier?.paymentTermsDays === undefined ? "" : String(supplier.paymentTermsDays));
   const [notes, setNotes] = useState(supplier?.notes ?? "");
+  // M6: what the form shows of the new fields, against what is stored (props: a refresh after a save brings the stored values)
+  const showsBank = bank !== undefined;
+  const extraFields = showsBank ? ALL_EXTRA : SUPPLIER_ID_FIELDS;
+  const stored = storedSupplierExtra(supplier, bank ?? null);
+  const [extra, setExtra] = useState<SupplierExtraForm>(stored);
+  const [dups, setDups] = useState<SupplierDuplicate[]>([]);
+  const [made, setMade] = useState<string | null>(null);
   const [errors, setErrors] = useState<PurchaseErrors>(NO_PURCHASE_ERRORS);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -65,27 +89,47 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (pending || !canManage) return;
+    // made (a new supplier saved with a duplicate warning, M6): the form is done; another press would make a second supplier
+    if (pending || !canManage || made) return;
     setNotice(null);
+    setDups([]);
     const fields: Record<string, string> = {};
     const days = parseTerms(terms);
     if (name.trim() === "") fields.name = t("field.name");
     if (/\s/.test(code.trim())) fields.code = t("field.code");
     if (phone.trim() !== "" && !/^[+0-9][0-9 ()+-]{3,29}$/.test(phone.trim())) fields.phone = t("field.phone");
     if (!days.ok) fields.payment_terms_days = t("field.terms");
+    // M6: the server's rules first (private.supplier_identity_value), said on their field
+    for (const [f, p] of Object.entries(supplierExtraProblems(extra, extraFields)) as [SupplierExtraField, string][]) {
+      fields[f] = p === "checksum" ? t("field.ibanChecksum") : f === "email" ? t("field.email") : f === "bank_account_no" ? t("field.bankAccountNo")
+        : f === "iban" ? t("field.iban") : t("field.text", { max: SUPPLIER_EXTRA_MAX[f] });
+    }
     if (Object.keys(fields).length > 0) return setErrors({ ...NO_PURCHASE_ERRORS, fields });
     setErrors(NO_PURCHASE_ERRORS);
     setPending(true);
     let stale = false;
+    const changed = supplierExtraPayload(extra, stored, extraFields);
     const body = {
       companyId, ...(supplier ? { id: supplier.id } : {}), name: name.trim(), code: code.trim() || (supplier ? supplier.code : null),
       phone: phone.trim() || null, address: address.trim() || null, notes: notes.trim() || null, paymentTermsDays: days.ok ? days.value : null,
       // the currency of a supplier with entries is fixed (IN_USE has_entries): sent only when it changes
       ...(!supplier || supplier.currency !== currency ? { currency } : {}),
+      // M6: only the fields that changed (a key not sent stays: another tab's change is kept, an unchanged number is warned of nothing)
+      ...Object.fromEntries(Object.entries(changed).map(([f, v]) => [INPUT_KEY[f as SupplierExtraField], v])),
     };
     const res = await saveSupplierAction(body).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     if (res?.ok) {
+      const found = supplierDuplicates(res.warnings);
       if (!supplier) created();
+      // a duplicate number is said before leaving the page: the person decides whether the two are one supplier
+      if (found.length > 0) {
+        setPending(false);
+        setDups(found);
+        setNotice(t("saved"));
+        if (!supplier) setMade(res.data.id);
+        else router.refresh();
+        return;
+      }
       if (back) { setNotice(t("savedReturning")); router.push(back); return; }
       setPending(false);
       if (!supplier) return router.push(`/${companyId}/purchases/suppliers/${res.data.id}?saved=1`);
@@ -114,16 +158,34 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links }
     } else failed(res as Awaited<ReturnType<typeof saveSupplierAction>> | undefined, stale);
   }
 
+  const extraInput = (f: SupplierExtraField, label: string, opts: { hint?: string; ltr?: boolean; type?: string; inputMode?: "email" | "text" } = {}) => (
+    <TextInput label={label} value={extra[f]} onChange={(e) => { const v = e.target.value; setExtra((x) => ({ ...x, [f]: v })); }}
+      maxLength={SUPPLIER_EXTRA_MAX[f] + 20} dir={opts.ltr ? "ltr" : undefined} type={opts.type} inputMode={opts.inputMode} autoComplete="off" hint={opts.hint}
+      error={errors.fields[f]} data-testid={`supplier-${f}`} />
+  );
+  const changedOn = bank ? zonedDay(bank.changedAt, zone) : "";
+
   return (
     <Form onSubmit={submit} gap="lg">
-      {notice ? <Alert tone="success" action={back && !pending ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : undefined}>{notice}</Alert> : null}
+      {notice ? <Alert tone="success" action={made ? <Button variant="ghost" href={`/${companyId}/purchases/suppliers/${made}?saved=1`}>{t("openNew")}</Button>
+        : back && !pending ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : undefined}>{notice}</Alert> : null}
+      {dups.length > 0 ? (
+        <Alert tone="warning">
+          <span data-testid="supplier-duplicates">{dups.map((d) => (
+            <span key={`${d.field}:${d.supplierId}`}>
+              {t(d.field === "tax_number" ? "dupTax" : "dupCr", { name: d.supplierName, code: d.supplierCode })}{" "}
+              <Link href={`/${companyId}/purchases/suppliers/${d.supplierId}`}>{t("dupOpen")}</Link>{" "}
+            </span>
+          ))}</span>
+        </Alert>
+      ) : null}
       {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
       {supplier && !supplier.isActive ? (
         <Alert tone="warning" action={canManage ? <Button disabled={pending} onClick={() => void setActive(true)}>{t("reactivate")}</Button> : undefined}>{t("inactiveBanner")}</Alert>
       ) : null}
       {!canManage ? <Alert tone="info">{t("readOnly")}</Alert> : null}
       <Card>
-        <Fieldset disabled={!canManage || pending}>
+        <Fieldset disabled={!canManage || pending || !!made}>
           <Row>
             <TextInput label={t("name")} value={name} onChange={(e) => setName(e.target.value)} maxLength={200} required autoComplete="off" error={errors.fields.name} />
             <TextInput label={t("code")} value={code} onChange={(e) => setCode(e.target.value)} maxLength={30} dir="ltr" autoComplete="off"
@@ -143,8 +205,40 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links }
           <Textarea label={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} error={errors.fields.notes} />
         </Fieldset>
       </Card>
+      <Card>
+        <Fieldset disabled={!canManage || pending || !!made}>
+          <Heading>{t("legalTitle")}</Heading>
+          <Row>
+            {extraInput("tax_number", t("taxNumber"), { ltr: true, hint: t("taxNumberHint") })}
+            {extraInput("commercial_registration", t("commercialRegistration"), { ltr: true })}
+          </Row>
+          <Heading>{t("contactTitle")}</Heading>
+          <Row>
+            {extraInput("contact_name", t("contactName"))}
+            {extraInput("email", t("email"), { ltr: true, type: "email", inputMode: "email" })}
+          </Row>
+        </Fieldset>
+      </Card>
+      {showsBank ? (
+        <Card>
+          <Fieldset disabled={!canManage || pending || !!made}>
+            <Heading>{t("bankTitle")}</Heading>
+            <Row>
+              {extraInput("bank_name", t("bankName"), { hint: t("bankNameHint") })}
+              {extraInput("bank_account_no", t("bankAccountNo"), { ltr: true, hint: t("bankAccountNoHint") })}
+            </Row>
+            {extraInput("iban", t("iban"), { ltr: true, hint: t("ibanHint") })}
+            {bank ? (
+              <Text variant="meta" testId="supplier-bank-changed">
+                {bank.changedByName ? t("bankChangedBy", { day: day(changedOn), who: bank.changedByName }) : t("bankChanged", { day: day(changedOn) })}
+              </Text>
+            ) : null}
+            <Text variant="meta">{t("bankPrivate")}</Text>
+          </Fieldset>
+        </Card>
+      ) : null}
       <Stack>
-        {canManage ? <Button variant="primary" type="submit" block pending={pending} pendingLabel={t("saving")}>{t("save")}</Button> : null}
+        {canManage && !made ? <Button variant="primary" type="submit" block pending={pending} pendingLabel={t("saving")}>{t("save")}</Button> : null}
         <Actions>
           {links?.quickBuy ? <Button variant="ghost" icon="cart" href={links.quickBuy}>{t("quickBuy")}</Button> : null}
           {links?.newOrder ? <Button variant="ghost" icon="clipboard" href={links.newOrder}>{t("newOrder")}</Button> : null}
