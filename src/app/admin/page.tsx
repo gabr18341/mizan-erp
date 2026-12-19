@@ -8,6 +8,7 @@ import { Eyebrow } from "@/components/ui/Eyebrow";
 import { AdminCredits, AdminMethods, AdminPlans, AdminPlatformSettings, AdminRequests } from "@/features/billing/components/AdminBilling";
 import { billingService } from "@/features/billing/service";
 import { AdminCompanies } from "@/features/platform/components/AdminCompanies";
+import { AdminSignOut } from "@/features/platform/components/AdminSignOut";
 import { platformService } from "@/features/platform/service";
 import { twoStepHref } from "@/lib/actions/two-step";
 
@@ -41,9 +42,12 @@ async function Admin() {
   return (
     <main className="mz-main" style={{ marginInline: "auto" }}>
       <div className="mz-stack mz-stack--lg">
-        <div>
-          <Eyebrow>{t("eyebrow")}</Eyebrow>
-          <h1 className="mz-h-page">{t("title")}</h1>
+        <div className="mz-row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
+          <div>
+            <Eyebrow>{t("eyebrow")}</Eyebrow>
+            <h1 className="mz-h-page">{t("title")}</h1>
+          </div>
+          <AdminSignOut />
         </div>
         {/* T005 Task 14: "/" lands a platform admin here; the companies he is a member of (RLS: his own only) stay one tap away */}
         {mine.length > 0 ? (
