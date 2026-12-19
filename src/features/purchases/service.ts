@@ -17,6 +17,9 @@ export function supplierPayload(i: Omit<SupplierInput, "companyId">): Json {
   return compact({
     id: i.id, name: i.name, code: i.code, phone: i.phone, address: i.address, notes: i.notes, currency: i.currency,
     payment_terms_days: i.paymentTermsDays, is_active: i.isActive,
+    // M6 (20270121000006)
+    tax_number: i.taxNumber, commercial_registration: i.commercialRegistration, contact_name: i.contactName, email: i.email,
+    bank_name: i.bankName, bank_account_no: i.bankAccountNo, iban: i.iban,
   });
 }
 
@@ -85,6 +88,7 @@ export const purchasesService = {
   suppliers: repo.suppliers,
   supplier: repo.supplier,
   supplierOpening: repo.supplierOpening,
+  supplierBanks: repo.supplierBanks,
   orders: repo.orders,
   order: repo.order,
   invoices: repo.invoices,
@@ -98,7 +102,8 @@ export const purchasesService = {
   itemBatches: repo.itemBatches,
   findSupplier: repo.findSupplier,
 
-  saveSupplier: (companyId: string, i: Omit<SupplierInput, "companyId">) => asRes<{ id: string; code: string; created: boolean }>(repo.upsertSupplier(companyId, supplierPayload(i))),
+  saveSupplier: (companyId: string, i: Omit<SupplierInput, "companyId">) =>
+    asRes<{ id: string; code: string; created: boolean; bank_changed?: boolean }>(repo.upsertSupplier(companyId, supplierPayload(i))),
   deactivateSupplier: repo.deactivateSupplier,
   setOpening: (companyId: string, i: { requestId: string; supplierId: string; branchId?: string; lines: { amount: string; dueDate?: string; reference?: string }[] }) =>
     repo.openingSet(companyId, compact({

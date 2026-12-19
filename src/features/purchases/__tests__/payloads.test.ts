@@ -54,6 +54,12 @@ describe("the other payloads", () => {
   it("a supplier: only the keys given, null clears", () => {
     expect(supplierPayload({ id: "x", phone: null, paymentTermsDays: 30 })).toEqual({ id: "x", phone: null, payment_terms_days: 30 });
   });
+  it("a supplier: the M6 keys under the server's names, only those present (null clears)", () => {
+    expect(supplierPayload({ id: "x", taxNumber: "300", commercialRegistration: null, contactName: "سامي", email: "a@b.sd", bankName: "بنك",
+      bankAccountNo: "123", iban: null })).toEqual({ id: "x", tax_number: "300", commercial_registration: null, contact_name: "سامي", email: "a@b.sd",
+      bank_name: "بنك", bank_account_no: "123", iban: null });
+    expect(supplierPayload({ id: "x", name: "ن" })).toEqual({ id: "x", name: "ن" });
+  });
   it("an order: a status-only change carries no lines", () => {
     expect(orderPayload({ id: "o", requestId: "r", status: "sent" })).toEqual({ id: "o", request_id: "r", status: "sent" });
     expect(orderPayload({ requestId: "r", warehouseId: "w", supplierId: "s", lines: [{ itemId: "i", unitId: "u", qty: "3", unitCost: undefined, note: undefined }] }))

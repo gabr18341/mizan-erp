@@ -19,11 +19,11 @@ import { useRequestId } from "@/lib/hooks/useRequestId";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { ActionResult } from "@/lib/actions/result";
 import { applyPartyImportAction, validatePartyImportAction } from "../actions";
-import { PARTY_COLUMNS, PARTY_MAX_OPENINGS, PARTY_MAX_ROWS, applyRowErrors, partyRows, partyTemplate, partyWarnings } from "../party-import-model";
-import type { PartyKind, PartyProblem, PartyRow } from "../party-import-model";
+import { PARTY_COLUMNS, PARTY_MAX_OPENINGS, PARTY_MAX_ROWS, applyRowErrors, partyImportWarnings, partyRows, partyTemplate } from "../party-import-model";
+import type { PartyImportWarning, PartyKind, PartyProblem, PartyRow } from "../party-import-model";
 
 type RowError = { row: number; field: string; code: string; max?: number };
-type Validation = { valid: boolean; errors: RowError[]; truncated: boolean; rows: number; openings: number } & Record<string, unknown>;
+type Validation = { valid: boolean; errors: RowError[]; truncated: boolean; rows: number; openings: number; warnings?: unknown } & Record<string, unknown>;
 type Loaded = { fileName: string; rows: PartyRow[]; lines: number[] };
 
 /**
@@ -65,6 +65,10 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
     return tp.has(`code.${res.code}`) ? tp(`code.${res.code}`) : te(res.code);
   }
   const rowText = (e: RowError) => `${header(e.field)}: ${t.has(`code.${e.code}`) ? t(`code.${e.code}`, { max: e.max ?? 0 }) : fieldMessage(te, `import.${e.field}`, e.code, { max: e.max ?? 0 })}`;
+  // M5 + M6: a tax number or registration held by a party of this kind the importer can see (named), or by an earlier row - imported
+  // all the same, said on its row (the earlier row as the file's line, the number the table shows)
+  const warnText = (w: PartyImportWarning) => `${header(w.field)}: ${"earlierRow" in w ? t("warnEarlier", { line: loaded?.lines[w.earlierRow - 1] ?? w.earlierRow })
+    : t(`warnHeld.${kind}`, { name: w.holder.name, code: w.holder.code })}`;
 
   async function onFile(file: File) {
     reset();
@@ -134,10 +138,8 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
   const errorsByRow = new Map<number, RowError[]>();
   for (const e of validation?.errors ?? []) errorsByRow.set(e.row, [...(errorsByRow.get(e.row) ?? []), e]);
   const clean = !!validation?.valid && validation.errors.length === 0;
-  // M5: the customers import's duplicate tax numbers / registrations (never a refusal: the file stays valid)
-  const warnings = kind === "customers" ? partyWarnings(validation?.warnings) : [];
-  /** a row of the RPC (1 = the first data row) as the file's line, the number the table shows */
-  const lineOf = (row: number) => loaded?.lines[row - 1] ?? row;
+  // M5 + M6: duplicate tax numbers / registrations of either kind (never a refusal: the file stays valid), by row
+  const warnings = partyImportWarnings(kind, validation?.warnings);
   return (
     <Stack gap="lg">
       <Card>
@@ -157,16 +159,7 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
             {clean ? <Alert tone="info">{t("clean", { rows: validation.rows, openings: validation.openings })}</Alert>
               : <Alert tone="error">{t("hasErrors", { count: errorsByRow.size })}</Alert>}
             {validation.truncated ? <Alert tone="info">{t("truncated")}</Alert> : null}
-            {warnings.length ? (
-              <Alert tone="warning">
-                {t("warnings")}
-                <List>{warnings.map((w, i) => (
-                  <ListItem key={i}>{"otherRow" in w
-                    ? t("warn.duplicateRow", { row: lineOf(w.row), field: header(w.field), other: lineOf(w.otherRow) })
-                    : t("warn.duplicate", { row: lineOf(w.row), field: header(w.field), name: w.name, code: w.code })}</ListItem>
-                ))}</List>
-              </Alert>
-            ) : null}
+            {warnings.size > 0 ? <Alert tone="warning"><span data-testid="import-warnings">{t("warnings", { count: warnings.size })}</span></Alert> : null}
             <DataTable label={t("rows")} rows={loaded.rows.map((r, i) => ({ r, n: i + 1 }))} rowKey={(x) => String(x.n)}
               rowAttrs={(x) => ({ "data-testid": `import-row-${x.n}`, "data-bad": errorsByRow.has(x.n) ? "true" : "false" })} rowState={(x) => (errorsByRow.has(x.n) ? "bad" : undefined)} columns={[
                 { key: "line", header: t("line"), cell: (x) => loaded.lines[x.n - 1] ?? x.n },
@@ -175,7 +168,12 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
                 { key: "opening", header: header("opening_balance"), kind: "num", cell: (x) => (x.r.opening_balance ? <bdi dir="ltr">{x.r.opening_balance}</bdi> : "—") },
                 { key: "status", header: t("status"), cell: (x) => (errorsByRow.has(x.n)
                   ? <List>{errorsByRow.get(x.n)!.map((e, k) => <ListItem key={k}>{rowText(e)}</ListItem>)}</List>
-                  : <StatusBadge tone="posted">{t("ok")}</StatusBadge>) },
+                  : warnings.has(x.n) ? (
+                    <Stack>
+                      <StatusBadge tone="posted">{t("ok")}</StatusBadge>
+                      <List>{warnings.get(x.n)!.map((w, k) => <ListItem key={k}>{warnText(w)}</ListItem>)}</List>
+                    </Stack>
+                  ) : <StatusBadge tone="posted">{t("ok")}</StatusBadge>) },
               ]} />
             <Actions>
               <Button variant="primary" disabled={!clean || busy !== null} pending={busy === "apply"} onClick={() => void apply()}>{t(`apply.${kind}`)}</Button>

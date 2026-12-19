@@ -7,6 +7,19 @@ export type { Currency };
 export type SupplierRow = {
   id: string; code: string; name: string; phone: string | null; address: string | null; currency: Currency;
   paymentTermsDays: number | null; notes: string | null; isActive: boolean;
+  /** M6 (20270121000006): legal and contact data, read with the supplier */
+  taxNumber: string | null; commercialRegistration: string | null; contactName: string | null; email: string | null;
+};
+
+/**
+ * M6: where a supplier is paid (public.supplier_bank: read only with purchases.suppliers.manage or purchases.payment.post). `changedAt` /
+ * `changedBy` = when and by whom the bank data last really changed (the database stamps them); `changedByName` = that member's e-mail (the
+ * one they were invited with; null for the owner's own row, who has none) and `changedByRole` = their role (the screen names a member with
+ * no e-mail by it); both null when the member is not found. `firstEntry` = that stamp is the first entry of the data, not a change of it.
+ */
+export type SupplierBank = {
+  supplierId: string; bankName: string | null; bankAccountNo: string | null; iban: string | null;
+  changedAt: string; changedBy: string | null; changedByName: string | null; changedByRole: string | null; firstEntry: boolean;
 };
 
 export type SupplierOpening = {

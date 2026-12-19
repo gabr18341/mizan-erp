@@ -27,6 +27,7 @@ import type { CashBoxRef } from "@/types/sales";
 import { postSupplierPaymentAction, supplierDebtsAction } from "../actions";
 import { apItemCap, apItemKey, autoAllocations, badNumber, centsText, checkPlan, oldestFirst, typed } from "../purchase-model";
 import type { Allocation, ApItem } from "../purchase-model";
+import type { BankChange } from "../supplier-identity-model";
 import { NO_PURCHASE_ERRORS, purchaseErrorsOf } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
 import { day, money } from "./format";
@@ -40,9 +41,12 @@ type Upload = { state: "none" } | { state: "uploading" } | { state: "ready"; pat
  * on account (an advance). An earned discount is allocated with the money and must be covered by the named debts (exceeds_allocated):
  * with a discount the plan is always sent by name, so a discount on an opening balance names the opening (carry 6). The Bankak receipt
  * image is attached. A USD supplier paid from a pound box settles his USD invoices in full only (the server's rule; the screen says so).
+ * M6: a supplier whose bank data changed in the last 30 days (`bankChange`, from the page) is warned about before paying - the day, the
+ * member who changed it and the data now - so the account is confirmed with the supplier first; bank data entered for the first time in
+ * those days is said calmly (an information line in its own words, no warning). The payment is never refused for either.
  */
 function SupplierPaymentFormBody({ companyId, suppliers, boxes, initialSupplier, initialItems, back }: {
-  companyId: string; suppliers: { id: string; label: string; currency: Currency }[]; boxes: CashBoxRef[]; initialSupplier?: string;
+  companyId: string; suppliers: { id: string; label: string; currency: Currency; bankChange?: BankChange }[]; boxes: CashBoxRef[]; initialSupplier?: string;
   initialItems?: ApItem[] | null; back?: string | null;
 }) {
   const created = useFormCreated();
@@ -56,6 +60,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, initialSupplier,
   const first = suppliers.some((s) => s.id === initialSupplier) ? initialSupplier! : suppliers[0]?.id ?? "";
   const [supplierId, setSupplierId] = useState(first);
   const cur = suppliers.find((s) => s.id === supplierId)?.currency ?? "SDG";
+  const bankChange = suppliers.find((s) => s.id === supplierId)?.bankChange;
   const usable = boxes.filter((b) => b.currency === cur || b.currency === "SDG");
   const [boxId, setBoxId] = useState(usable.find((b) => b.currency === cur)?.id ?? usable[0]?.id ?? "");
   const box = usable.find((b) => b.id === boxId) ?? null;
@@ -177,6 +182,23 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, initialSupplier,
         {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}><span data-testid="purchase-error">{errors.form}</span></Alert> : null}
         <SearchSelect label={t("supplier")} options={suppliers.map((s) => ({ value: s.id, label: s.label }))} messages={ui.select} value={supplierId}
           onChange={chooseSupplier} error={errors.fields.supplier_id} />
+        {bankChange ? (
+          <Alert tone={bankChange.kind === "entered" ? "info" : "warning"}>
+            {bankChange.kind === "entered" ? (
+              <span data-testid="payment-bank-entered">
+                {bankChange.by ? t("bankEntered", { day: day(bankChange.day), who: bankChange.by }) : t("bankEnteredNoName", { day: day(bankChange.day) })}
+              </span>
+            ) : (
+              <span data-testid="payment-bank-changed">
+                {bankChange.by ? t("bankChanged", { day: day(bankChange.day), who: bankChange.by }) : t("bankChangedNoName", { day: day(bankChange.day) })}
+                {" "}{t("bankConfirm")}
+              </span>
+            )}
+            {bankChange.bankName || bankChange.accountNo || bankChange.iban ? (
+              <><br /><bdi>{t("bankNow", { bank: [bankChange.bankName, bankChange.accountNo, bankChange.iban].filter(Boolean).join(" · ") })}</bdi></>
+            ) : <><br />{t("bankNowNone")}</>}
+          </Alert>
+        ) : null}
         <Select label={t("box")} value={boxId} onChange={(e) => { edited(); setBoxId(e.target.value); }} error={errors.fields.cash_account_id}
           options={usable.map((b) => ({ value: b.id, label: `${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}` }))} />
         {usable.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "cash" }} />}>{t("noBox")}</Alert> : null}

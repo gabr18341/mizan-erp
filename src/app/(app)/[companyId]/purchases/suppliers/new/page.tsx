@@ -23,7 +23,7 @@ async function NewSupplier({ params, searchParams }: { params: Promise<{ company
   return (
     <Stack gap="lg">
       <PageHeader title={t("newTitle")} intro={t("newIntro")} />
-      <SupplierForm companyId={companyId} supplier={null} canManage back={safeReturnPath(sp[RETURN_PARAM], companyId)} />
+      <SupplierForm companyId={companyId} supplier={null} canManage bank={null} back={safeReturnPath(sp[RETURN_PARAM], companyId)} />
     </Stack>
   );
 }

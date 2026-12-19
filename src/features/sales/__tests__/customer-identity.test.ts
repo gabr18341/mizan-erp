@@ -214,10 +214,12 @@ describe("the cash customer's refusals and the words in both languages", () => {
       for (const k of ["intro", "taxNumber", "commercialRegistration", "others"]) expect(typeof cu.dup[k]).toBe("string");
       for (const k of ["taxHint", "continue"]) expect(typeof cu.quick[k]).toBe("string");
       expect(typeof (lang.sales.customers.errors as Record<string, unknown>).cashIdentity).toBe("string");
-      const im = lang.purchases.import as Record<string, unknown> & { warn: Record<string, string> };
+      // wave-2 merge with M6: one warning rendering for both kinds (the row's own cell); the customer's texts are warnHeld.customers
+      // and the shared warnEarlier, under the shared count sentence `warnings`
+      const im = lang.purchases.import as Record<string, unknown> & { warnHeld: Record<string, string> };
       expect(typeof im.warnings).toBe("string");
-      expect(typeof im.warn.duplicate).toBe("string");
-      expect(typeof im.warn.duplicateRow).toBe("string");
+      expect(typeof im.warnHeld.customers).toBe("string");
+      expect(typeof im.warnEarlier).toBe("string");
     }
   });
 });

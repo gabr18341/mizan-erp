@@ -3245,6 +3245,32 @@ isOneToOne: false
       referencedColumns: ["code"]
     }
                   ]
+                },"supplier_bank": {
+                  Row: {
+                    "bank_account_no": string | null,"bank_changed_at": string,"bank_changed_by": string | null,"bank_first_entry": boolean,"bank_name": string | null,"company_id": string,"created_at": string,"created_by": string | null,"iban": string | null,"id": string,"supplier_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "bank_account_no"?: string | null,"bank_changed_at"?: string,"bank_changed_by"?: string | null,"bank_first_entry"?: boolean,"bank_name"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"iban"?: string | null,"id"?: string,"supplier_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "bank_account_no"?: string | null,"bank_changed_at"?: string,"bank_changed_by"?: string | null,"bank_first_entry"?: boolean,"bank_name"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"iban"?: string | null,"id"?: string,"supplier_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "supplier_bank_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "supplier_bank_company_id_supplier_id_fkey"
+      columns: ["company_id","supplier_id"]
+isOneToOne: true
+      referencedRelation: "suppliers"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
                 },"supplier_opening_lines": {
                   Row: {
                     "amount": number,"company_id": string,"due_date": string | null,"line_no": number,"opening_id": string,"reference": string | null
@@ -3317,14 +3343,14 @@ isOneToOne: false
                   ]
                 },"suppliers": {
                   Row: {
-                    "address": string | null,"code": string,"company_id": string,"created_at": string,"created_by": string | null,"currency": string,"id": string,"is_active": boolean,"name": string,"notes": string | null,"payment_terms_days": number | null,"phone": string | null,"updated_at": string,"updated_by": string | null
+                    "address": string | null,"code": string,"commercial_registration": string | null,"company_id": string,"contact_name": string | null,"created_at": string,"created_by": string | null,"currency": string,"email": string | null,"id": string,"is_active": boolean,"name": string,"notes": string | null,"payment_terms_days": number | null,"phone": string | null,"tax_number": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string | null,"code": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"id"?: string,"is_active"?: boolean,"name": string,"notes"?: string | null,"payment_terms_days"?: number | null,"phone"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "address"?: string | null,"code": string,"commercial_registration"?: string | null,"company_id": string,"contact_name"?: string | null,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"email"?: string | null,"id"?: string,"is_active"?: boolean,"name": string,"notes"?: string | null,"payment_terms_days"?: number | null,"phone"?: string | null,"tax_number"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "address"?: string | null,"code"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"notes"?: string | null,"payment_terms_days"?: number | null,"phone"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "address"?: string | null,"code"?: string,"commercial_registration"?: string | null,"company_id"?: string,"contact_name"?: string | null,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"email"?: string | null,"id"?: string,"is_active"?: boolean,"name"?: string,"notes"?: string | null,"payment_terms_days"?: number | null,"phone"?: string | null,"tax_number"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {

@@ -5432,7 +5432,7 @@
     },
     "suppliers": {
       "title": "Suppliers",
-      "intro": "Search by name, code or phone. Press a supplier's name to open his card.",
+      "intro": "Search by name, code, phone or tax number. Press a supplier's name to open his card.",
       "eyebrow": "Supplier",
       "add": "Add a supplier",
       "import": "Import from a file",
@@ -5469,7 +5469,12 @@
         "name": "Write the supplier's name.",
         "code": "The code has no spaces.",
         "phone": "The phone number is not valid.",
-        "terms": "Whole days from 0 to 3650."
+        "terms": "Whole days from 0 to 3650.",
+        "email": "The email address is not valid.",
+        "bankAccountNo": "Latin letters, digits, spaces and - / . only, up to 40 characters.",
+        "iban": "Not a valid IBAN: two country letters, two digits, then 11 to 30 characters.",
+        "ibanChecksum": "The check digits don't match: a character of the IBAN is mistyped.",
+        "text": "Up to {max} characters, on one line."
       },
       "save": "Save the supplier",
       "saving": "Saving…",
@@ -5495,7 +5500,30 @@
       "newIntro": "A name is enough to start; add the phone to send him purchase orders on WhatsApp.",
       "quickTitle": "New supplier",
       "quickIntro": "Name, phone and currency are enough to buy now; the rest goes on his card later.",
-      "quickSave": "Add and choose him"
+      "quickSave": "Add and choose him",
+      "legalTitle": "Legal details",
+      "taxNumber": "Tax number",
+      "taxNumberHint": "As on the supplier's tax invoices.",
+      "commercialRegistration": "Commercial registration",
+      "contactTitle": "Contact",
+      "contactName": "Contact person",
+      "email": "Email",
+      "bankTitle": "Bank details",
+      "bankName": "Bank",
+      "bankNameHint": "e.g. Bank of Khartoum (Bankak).",
+      "bankAccountNo": "Account number",
+      "bankAccountNoHint": "As the bank or the Bankak app shows it: Latin letters and digits.",
+      "iban": "IBAN",
+      "ibanHint": "For international transfers; its check digits are verified.",
+      "bankChangedBy": "Bank details last changed on {day} by {who}.",
+      "bankChanged": "Bank details last changed on {day}.",
+      "bankEnteredBy": "Bank details entered on {day} by {who}, not changed since.",
+      "bankEntered": "Bank details entered on {day}, not changed since.",
+      "bankPrivate": "Only members who manage or pay suppliers see the bank details, and every change is kept in the audit log with its old and new values.",
+      "dupTax": "The same tax number is recorded for supplier {name} ({code}).",
+      "dupCr": "The same commercial registration is recorded for supplier {name} ({code}).",
+      "dupOpen": "Open that supplier",
+      "openNew": "Open the supplier's card"
     },
     "opening": {
       "title": "Opening balance",
@@ -5903,7 +5931,14 @@
       "noSuppliers": "No suppliers yet.",
       "agingUnknown": "The suppliers' balances could not be read; the list shows no amounts.",
       "discountInvalid": "The earned discount is not a valid number.",
-      "discountNotHere": "No earned discount when a dollar supplier is paid from a pound box: remove it or choose a dollar box."
+      "discountNotHere": "No earned discount when a dollar supplier is paid from a pound box: remove it or choose a dollar box.",
+      "bankChanged": "This supplier's bank details changed on {day}, by {who}.",
+      "bankChangedNoName": "This supplier's bank details changed on {day}.",
+      "bankEntered": "Bank details for this supplier were entered on {day} by {who}.",
+      "bankEnteredNoName": "Bank details for this supplier were entered on {day}.",
+      "bankConfirm": "Confirm the account with the supplier directly, on a number you know, before you transfer.",
+      "bankNow": "The account now: {bank}",
+      "bankNowNone": "No account is recorded now."
     },
     "payments": {
       "title": "Supplier payments",
@@ -6082,14 +6117,16 @@
         "credit_not_supported": "A negative balance (an advance) is not imported yet.",
         "no_exchange_rate": "There is no dollar rate to record the balance.",
         "unknown": "Unknown column.",
-        "too_long": "Longer than allowed."
+        "too_long": "Longer than allowed.",
+        "checksum": "The IBAN's check digits don't match."
       },
       "applyRows": "Rows were refused at import and nothing was imported: correct them in the file and choose it again.",
-      "warnings": "Notes that do not stop the import:",
-      "warn": {
-        "duplicate": "Row {row}: {field} is recorded for «{name}» ({code}).",
-        "duplicateRow": "Row {row}: {field} repeats row {other} of the file."
-      }
+      "warnings": "{count, plural, one {One row has a number already recorded} other {# rows have a number already recorded}}: imported as it is, check it.",
+      "warnHeld": {
+        "suppliers": "Recorded for supplier {name} ({code}).",
+        "customers": "Recorded for customer {name} ({code})."
+      },
+      "warnEarlier": "Repeated on line {line} of the file."
     },
     "errors": {
       "DRAFT_NOT_OWN": "This draft belongs to another member: he completes it, or a member who records purchase invoices at its branch.",
@@ -6122,7 +6159,9 @@
       "warning": {
         "ORDER_QTY_EXCEEDED": "More was received than the purchase order asked for (line {line}: ordered {ordered}).",
         "NEGATIVE_STOCK": "An item's balance went below zero in the warehouse.",
-        "other": "The document was recorded with a note — check it."
+        "other": "The document was recorded with a note — check it.",
+        "TAX_NUMBER_IN_USE": "The same tax number is recorded for supplier {supplier_name} ({supplier_code}).",
+        "COMMERCIAL_REGISTRATION_IN_USE": "The same commercial registration is recorded for supplier {supplier_name} ({supplier_code})."
       },
       "supplier_id": {
         "required": "Choose the supplier.",
@@ -6245,6 +6284,28 @@
       },
       "name": {
         "duplicate": "A supplier with the same name and phone exists."
+      },
+      "tax_number": {
+        "invalid": "The tax number is not valid (up to 40 characters on one line)."
+      },
+      "commercial_registration": {
+        "invalid": "The commercial registration is not valid (up to 60 characters on one line)."
+      },
+      "contact_name": {
+        "invalid": "The contact person is not valid (up to 200 characters on one line)."
+      },
+      "email": {
+        "invalid": "The email address is not valid."
+      },
+      "bank_name": {
+        "invalid": "The bank name is not valid (up to 100 characters on one line)."
+      },
+      "bank_account_no": {
+        "invalid": "The account number is not valid: Latin letters, digits, spaces and - / . only, up to 40 characters."
+      },
+      "iban": {
+        "invalid": "Not a valid IBAN.",
+        "checksum": "The check digits don't match: a character of the IBAN is mistyped."
       }
     }
   },

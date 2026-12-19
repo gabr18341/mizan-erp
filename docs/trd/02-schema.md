@@ -257,7 +257,10 @@ private.pos_item_touches company_id, item_id, touched_at   -- pk(company_id, ite
 ## 4. المشتريات (PRD 05)
 
 ```text
-suppliers           company_id, code, name, phone, address, currency, payment_terms_days, is_active
+suppliers           company_id, code, name, phone, address, currency, payment_terms_days, is_active,
+                    tax_number, commercial_registration, contact_name, email               -- M6 (20270121000006)
+supplier_bank       company_id, supplier_id unique, bank_name, bank_account_no, iban, bank_changed_at, bank_changed_by, bank_first_entry
+                    -- محمي purchases.suppliers.manage أو purchases.payment.post (M6، 20270121000006)
 purchase_orders     company_id, branch_id, number, supplier_id, order_date, currency, exchange_rate, status, totals
 purchase_order_lines ...
 purchase_invoices   company_id, branch_id, warehouse_id, number, supplier_invoice_no, invoice_date,

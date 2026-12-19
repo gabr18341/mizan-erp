@@ -9,6 +9,10 @@ export const PARTY_COLUMNS: Record<PartyKind, readonly (readonly [key: string, a
     ["name", "الاسم", "Name"], ["phone", "الهاتف", "Phone"], ["address", "العنوان", "Address"], ["currency", "العملة", "Currency"],
     ["payment_terms_days", "مدة السداد بالأيام", "Payment terms (days)"], ["notes", "ملاحظات", "Notes"],
     ["opening_balance", "الرصيد الافتتاحي", "Opening balance"], ["branch", "فرع الرصيد", "Branch of the balance"],
+    // M6 (20270121000006): optional; a file without them imports exactly as before
+    ["tax_number", "الرقم الضريبي", "Tax number"], ["commercial_registration", "السجل التجاري", "Commercial registration"],
+    ["contact_name", "اسم المسؤول", "Contact person"], ["email", "البريد الإلكتروني", "Email"], ["bank_name", "اسم البنك", "Bank"],
+    ["bank_account_no", "رقم الحساب", "Account number"], ["iban", "الآيبان", "IBAN"],
   ],
   customers: [
     ["name", "الاسم", "Name"], ["phone", "الهاتف", "Phone"], ["currency", "العملة", "Currency"], ["credit_limit", "حد الائتمان", "Credit limit"],
@@ -87,7 +91,10 @@ export function partyTemplate(kind: PartyKind, lang: "ar" | "en"): string {
   const cols = PARTY_COLUMNS[kind];
   const head = cols.map(([, ar, en]) => (lang === "ar" ? ar : en));
   const sample: Record<PartyKind, string[][]> = {
-    suppliers: [["شركة النيل للتوريدات", "0912345678", "الخرطوم بحري", "SDG", "30", "", "150000", ""], ["Gulf Trading", "+971501234567", "", "USD", "", "", "", ""]],
+    suppliers: [
+      ["شركة النيل للتوريدات", "0912345678", "الخرطوم بحري", "SDG", "30", "", "150000", "", "300123456", "", "عثمان علي", "", "بنك الخرطوم", "1234567", ""],
+      ["Gulf Trading", "+971501234567", "", "USD", "", "", "", "", "", "", "", "", "", "", "AE070331234567890123456"],
+    ],
     customers: [["محمد أحمد", "0912345678", "SDG", "500000", "30", "", "20000", "فرد", "", "", "", "", ""],
       ["بقالة السلام", "0923456789", "SDG", "", "", "", "", "شركة", "300123456", "12345", "", "عثمان علي", ""]],
   };
@@ -125,4 +132,42 @@ export function partyWarnings(warnings: unknown): PartyWarning[] {
     else if (typeof w.customer_code === "string" && typeof w.customer_name === "string") out.push({ row: w.row, field: w.field, code: w.customer_code, name: w.customer_name });
   }
   return out.sort((a, b) => a.row - b.row);
+}
+
+/** A duplicate-number warning of the suppliers import (M6): held by an existing supplier (named) or by an earlier row of the file. */
+export type PartyRowWarning = { row: number; field: "tax_number" | "commercial_registration" } & ({ supplierName: string; supplierCode: string } | { firstRow: number });
+
+/** The import's warnings ({code, row, field, supplier_code, supplier_name} | {code, row, field, first_row}), by row; others are ignored. */
+export function partyRowWarnings(warnings: unknown): Map<number, PartyRowWarning[]> {
+  const out = new Map<number, PartyRowWarning[]>();
+  for (const w of Array.isArray(warnings) ? (warnings as Record<string, unknown>[]) : []) {
+    if (!w || (w.code !== "TAX_NUMBER_IN_USE" && w.code !== "COMMERCIAL_REGISTRATION_IN_USE") || typeof w.row !== "number") continue;
+    const field = w.code === "TAX_NUMBER_IN_USE" ? "tax_number" : "commercial_registration";
+    const one: PartyRowWarning | null = typeof w.first_row === "number" ? { row: w.row, field, firstRow: w.first_row }
+      : typeof w.supplier_name === "string" ? { row: w.row, field, supplierName: w.supplier_name, supplierCode: typeof w.supplier_code === "string" ? w.supplier_code : "" }
+      : null;
+    if (one) out.set(w.row, [...(out.get(w.row) ?? []), one]);
+  }
+  return out;
+}
+
+/**
+ * Wave-2 merge of M5 and M6: one shape for the screen. The customers RPCs answer `duplicate_identity` (M5, read by partyWarnings) and
+ * the suppliers RPCs `TAX_NUMBER_IN_USE` / `COMMERCIAL_REGISTRATION_IN_USE` (M6, read by partyRowWarnings); each kind is read only
+ * with its own reader, and both become {row, field} with the holder (a party the importer can see) or the earlier row of the file.
+ */
+export type PartyImportWarning = { row: number; field: "tax_number" | "commercial_registration" } & ({ holder: { name: string; code: string } } | { earlierRow: number });
+
+/** The duplicate-number warnings of an import answer of `kind`, by row (1 = the first data row), in row order; others are ignored. */
+export function partyImportWarnings(kind: PartyKind, warnings: unknown): Map<number, PartyImportWarning[]> {
+  const out = new Map<number, PartyImportWarning[]>();
+  const add = (w: PartyImportWarning) => out.set(w.row, [...(out.get(w.row) ?? []), w]);
+  if (kind === "customers") {
+    for (const w of partyWarnings(warnings)) add("otherRow" in w ? { row: w.row, field: w.field, earlierRow: w.otherRow } : { row: w.row, field: w.field, holder: { name: w.name, code: w.code } });
+  } else {
+    for (const w of [...partyRowWarnings(warnings).values()].flat().sort((a, b) => a.row - b.row)) {
+      add("firstRow" in w ? { row: w.row, field: w.field, earlierRow: w.firstRow } : { row: w.row, field: w.field, holder: { name: w.supplierName, code: w.supplierCode } });
+    }
+  }
+  return out;
 }
