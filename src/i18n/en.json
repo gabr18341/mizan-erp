@@ -444,6 +444,12 @@
       },
       "extra_users": {
         "below_usage": "Your members and open invites exceed this plan — suspend a member or add users"
+      },
+      "rate": {
+        "kind_not_zero": "Zero-rated and exempt taxes have a rate of 0 — set the rate to 0 or change the kind to standard"
+      },
+      "kind": {
+        "rate_not_zero": "This tax has a rate above 0 — set the rate to 0 when you change the kind"
       }
     },
     "voucher": {
@@ -1689,7 +1695,14 @@
       "add": "New tax",
       "edit": "Edit tax",
       "name": "Name",
+      "kind": "Tax kind",
+      "kinds": {
+        "standard": "Standard (rated)",
+        "zero": "Zero-rated",
+        "exempt": "Exempt"
+      },
       "rate": "Rate %",
+      "rateLocked": "Zero-rated and exempt taxes have a rate of 0.",
       "inclusive": "Prices include the tax",
       "accountOut": "Sales tax account",
       "accountIn": "Purchase tax account",
@@ -1848,6 +1861,21 @@
       "taxKinds": {
         "output": "Sales",
         "input": "Purchases"
+      },
+      "supplies": {
+        "title": "Sales and purchases by tax kind",
+        "hint": "Document values before tax and after discounts, in SDG, net of returns and cancellations.",
+        "side": "Side",
+        "kind": "Kind",
+        "amount": "Value",
+        "sales": "Sales",
+        "purchases": "Purchases",
+        "purchasesHidden": "Purchase figures need the cost view permission.",
+        "kinds": {
+          "standard": "Standard-rated",
+          "zero": "Zero-rated",
+          "exempt": "Exempt"
+        }
       },
       "computed": "Computed",
       "consolidated": "Consolidated",

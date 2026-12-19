@@ -3411,14 +3411,14 @@ isOneToOne: false
                   ]
                 },"taxes": {
                   Row: {
-                    "account_in": string | null,"account_out": string | null,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"is_inclusive": boolean,"name_ar": string,"rate": number,"updated_at": string,"updated_by": string | null
+                    "account_in": string | null,"account_out": string | null,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"is_inclusive": boolean,"kind": string,"name_ar": string,"rate": number,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "account_in"?: string | null,"account_out"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"is_inclusive"?: boolean,"name_ar": string,"rate": number,"updated_at"?: string,"updated_by"?: string | null
+                    "account_in"?: string | null,"account_out"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"is_inclusive"?: boolean,"kind"?: string,"name_ar": string,"rate": number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "account_in"?: string | null,"account_out"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"is_inclusive"?: boolean,"name_ar"?: string,"rate"?: number,"updated_at"?: string,"updated_by"?: string | null
+                    "account_in"?: string | null,"account_out"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"is_inclusive"?: boolean,"kind"?: string,"name_ar"?: string,"rate"?: number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {

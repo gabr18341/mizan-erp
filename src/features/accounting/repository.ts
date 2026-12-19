@@ -21,6 +21,7 @@ import type {
   VoucherStatus,
   VoucherType,
 } from "@/types/accounting";
+import { toTaxKind } from "@/types/accounting";
 
 type Db = SupabaseClient<Database>;
 type Rpc = { data: Json | null; error: PostgrestError | null; status?: number };
@@ -360,7 +361,7 @@ export const accountingRepo = {
   async listTaxes(companyId: string): Promise<TaxRow[]> {
     const db = await createServerClient();
     const { data, error } = await db.from("taxes")
-      .select("id,name_ar,rate,is_inclusive,account_out,account_in,is_active").eq("company_id", companyId).order("created_at");
+      .select("id,name_ar,rate,is_inclusive,account_out,account_in,is_active,kind").eq("company_id", companyId).order("created_at");
     if (error) readFailed("taxes", error);
     return (data ?? []).map((t) => ({
       id: t.id,
@@ -370,6 +371,7 @@ export const accountingRepo = {
       accountOut: t.account_out,
       accountIn: t.account_in,
       isActive: t.is_active,
+      kind: toTaxKind(t.kind),
     }));
   },
 };

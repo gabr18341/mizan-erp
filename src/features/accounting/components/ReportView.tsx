@@ -6,6 +6,7 @@ import { Amount } from "@/components/ui/Amount";
 import { Banner } from "@/components/ui/Banner";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { Text } from "@/components/ui/text";
 import type {
   BranchBreakdown,
   CashReport,
@@ -15,11 +16,14 @@ import type {
   ReportKind,
   StatementReport,
   StatementRow,
+  TaxKind,
   TaxReport,
 } from "@/types/accounting";
 import { fmt, fmtDate } from "./format";
 import { ReportWarnings } from "./OpeningWarning";
 import { treeRows } from "./statement-tree";
+import { supplyLines, TAX_KINDS } from "./tax-kind-model";
+import type { SupplyLine } from "./tax-kind-model";
 
 const n = (v: unknown) => (v === undefined || v === null ? "0" : String(v));
 /** A ledger figure without the currency code (the report is in SDG, said once in the title row); zero reads "—". */
@@ -396,7 +400,44 @@ function Tax({ data }: { data: TaxReport }) {
         />
       ) : <Card><Empty /></Card>}
       <SimpleTotals items={[[t("totals.output"), data.totals?.output], [t("totals.input"), data.totals?.input], [t("totals.net_payable"), data.totals?.net_payable]]} />
+      <TaxSupplies supplies={data.supplies} />
     </div>
+  );
+}
+
+/**
+ * T006 M1: the taxable value of the window by tax kind (standard / zero-rated / exempt), sales beside purchases. A VAT return reports
+ * zero-rated and exempt supplies apart; both carry no tax, so the account rows above cannot show them. Purchases are null for a member
+ * without the cost view (their net is a cost): the column reads «—» and a line says why.
+ */
+function TaxSupplies({ supplies }: { supplies: TaxReport["supplies"] }) {
+  const t = useTranslations("accounting.reports.supplies");
+  const lines = supplyLines(supplies);
+  if (!lines.length) return null;
+  const amount = (side: SupplyLine["side"], kind: TaxKind) => lines.find((l) => l.side === side && l.kind === kind)?.amount ?? null;
+  const hidden = supplies?.purchases == null;
+  return (
+    <section className="mz-stack" data-testid="tax-supplies">
+      <h2 className="mz-h-feature">{t("title")}</h2>
+      <Text variant="meta">{t("hint")}</Text>
+      <AccountTable
+        head={
+          <tr>
+            <th scope="col" className="mz-col-name">{t("kind")}</th>
+            <th scope="col" className="mz-num">{t("sales")}</th>
+            <th scope="col" className="mz-num">{t("purchases")}</th>
+          </tr>
+        }
+        rows={TAX_KINDS.map((k) => (
+          <tr key={k}>
+            <th scope="row">{t(`kinds.${k}`)}</th>
+            <Num v={amount("sales", k)} />
+            {hidden ? <td className="mz-num"><span className="mz-meta" aria-label={t("purchasesHidden")}>—</span></td> : <Num v={amount("purchases", k)} />}
+          </tr>
+        ))}
+      />
+      {hidden ? <Text variant="meta">{t("purchasesHidden")}</Text> : null}
+    </section>
   );
 }
 

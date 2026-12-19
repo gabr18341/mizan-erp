@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { parseAmountInput } from "@/lib/money";
 import { branchParams } from "@/lib/branch/current-branch";
+import { TAX_KINDS, taxKindRateAgree } from "@/types/accounting";
 
 // Light UX-level validation, shared by forms and Actions. The RPCs remain the authority (TRD 08 §2).
 // Amount and rate fields are typed text: Arabic digits and separators are accepted ("٢٬٦٥٠" -> "2650") and the
@@ -179,7 +180,9 @@ export const taxSchema = z.object({
   accountOut: z.uuid().nullable(),
   accountIn: z.uuid().nullable(),
   isActive: z.boolean().optional(),
-});
+  // T006 M1: absent = unchanged on update, standard on create (the RPC's rule)
+  kind: z.enum(TAX_KINDS).optional(),
+}).refine((v) => !v.kind || taxKindRateAgree(v.kind, v.rate), { path: ["rate"], message: "kind_not_zero" });
 export type TaxInput = z.infer<typeof taxSchema>;
 
 /** account_mapping_set (nav round N4 item 2): a system key, its account, and a branch (null = the company default). */
