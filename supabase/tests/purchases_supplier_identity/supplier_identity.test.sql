@@ -1,7 +1,8 @@
 -- Mizan missing fields M6 (migration 20270121000006): a supplier's legal, contact and bank data.
 --   sid_01 the columns' checks (the last word for any writer) and supplier_bank's checks
 --   sid_02 supplier_upsert: the new keys on create and update, "not sent stays", null / blank clears, validation, an old payload unchanged
---   sid_03 bank_changed_at / bank_changed_by: stamped only when a bank value really changes (and by whom)
+--   sid_03 bank_changed_at / bank_changed_by: stamped only when a bank value really changes (and by whom); bank_first_entry: the first entry
+--          (the row's insert) told from a real change, for good
 --   sid_04 audit: the old and new bank values in audit.log; audit_log_list lists supplier_bank rows only to who may read them
 --   sid_05 duplicate tax number / commercial registration: saved, with a warning naming the other supplier (company-wide)
 --   sid_06 who reads the bank details (supplier_bank RLS) and who writes them
@@ -208,6 +209,61 @@ begin
                  'sid_03: a first IBAN on an existing supplier is stamped');
 end $$;
 
+-- ------------------------------------------------------------------ sid_03b first entry or change (bank_first_entry)
+create or replace function tests.test_sid_03b_first_entry()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.sup_new('sid03b@x.test'); c uuid := tests.tr_k(r, 'company'); a jsonb; s uuid; s2 uuid; s3 uuid;
+  t0 timestamptz := timestamptz '2026-01-02 03:04:05+00';
+begin
+  -- entered with the new supplier: a first entry
+  s := (tests.sup_up(r, 'acc_u', '{"name":"مورد أول إدخال","bank_account_no":"1234567"}'::jsonb) ->> 'id')::uuid;
+  perform tests.as_postgres();
+  return next is((select bank_first_entry from public.supplier_bank where supplier_id = s), true, 'sid_03b: bank data entered on creation is a first entry');
+  -- the same values again (no real change): still the first entry, the stamp kept
+  perform tests.sid_backdate(s, t0);
+  a := tests.sup_up(r, 'user', jsonb_build_object('id', s, 'name', 'مورد أول إدخال ٢', 'bank_account_no', ' 1234567 '));
+  perform tests.as_postgres();
+  return next is((a ->> 'bank_changed') || ':' || (select bank_first_entry::text from public.supplier_bank where supplier_id = s), 'false:true',
+                 'sid_03b: a save with the same bank values keeps the first entry');
+  -- a real change: no longer a first entry
+  a := tests.sup_up(r, 'user', jsonb_build_object('id', s, 'bank_account_no', '7654321'));
+  perform tests.as_postgres();
+  return next is((a ->> 'bank_changed') || ':' || (select bank_first_entry::text from public.supplier_bank where supplier_id = s), 'true:false',
+                 'sid_03b: a real change is a change, not a first entry');
+  -- cleared, then entered again: a change, never a first entry again (the row stays)
+  perform tests.sup_up(r, 'acc_u', jsonb_build_object('id', s, 'bank_account_no', null));
+  perform tests.as_postgres();
+  return next is((select bank_first_entry::text || ':' || tests.sid_bank(s) from public.supplier_bank where supplier_id = s), 'false:-|-|-',
+                 'sid_03b: clearing is a change (the row stays, empty)');
+  a := tests.sup_up(r, 'acc_u', jsonb_build_object('id', s, 'bank_account_no', '9990001'));
+  perform tests.as_postgres();
+  return next is((a ->> 'bank_changed') || ':' || (select bank_first_entry::text from public.supplier_bank where supplier_id = s), 'true:false',
+                 'sid_03b: entered again after clearing: a change, not a first entry');
+  -- an existing supplier given bank data later: a first entry, then a change of it a change
+  s2 := (tests.sup_up(r, 'acc_u', '{"name":"مورد بلا بنك بعد"}'::jsonb) ->> 'id')::uuid;
+  perform tests.sup_up(r, 'acc_u', jsonb_build_object('id', s2, 'iban', 'GB82WEST12345698765432'));
+  perform tests.as_postgres();
+  return next is((select bank_first_entry from public.supplier_bank where supplier_id = s2), true, 'sid_03b: a first IBAN on an existing supplier is a first entry');
+  perform tests.sup_up(r, 'acc_u', jsonb_build_object('id', s2, 'bank_name', 'Barclays'));
+  perform tests.as_postgres();
+  return next is((select bank_first_entry from public.supplier_bank where supplier_id = s2), false, 'sid_03b: ... and adding the bank''s name to it is a change');
+  -- no writer sets the flag: an update that changes no bank value keeps it; an insert is always a first entry
+  update public.supplier_bank set bank_first_entry = true where supplier_id = s2;
+  return next is((select bank_first_entry from public.supplier_bank where supplier_id = s2), false, 'sid_03b: the flag cannot be set back by a write');
+  s3 := (tests.sup_up(r, 'acc_u', '{"name":"مورد إدخال مباشر"}'::jsonb) ->> 'id')::uuid;
+  perform tests.as_postgres();
+  insert into public.supplier_bank (company_id, supplier_id, bank_account_no, bank_first_entry) values (c, s3, '5550001', false);
+  return next is((select bank_first_entry from public.supplier_bank where supplier_id = s3), true, 'sid_03b: an insert is a first entry whatever the writer sends');
+  -- the import enters bank data of a new supplier: a first entry too
+  perform tests.as_user(tests.tr_k(r, 'acc_u'));
+  perform public.import_suppliers_apply(c, jsonb_build_object('request_id', gen_random_uuid(), 'rows', jsonb_build_array(
+            jsonb_build_object('name', 'مورد مستورد ببنك', 'bank_account_no', '4440009'))));
+  perform tests.as_postgres();
+  return next is((select b.bank_first_entry from public.supplier_bank b join public.suppliers x on x.id = b.supplier_id
+                   where x.company_id = c and x.name = 'مورد مستورد ببنك'), true, 'sid_03b: the import''s bank data of a new supplier is a first entry');
+end $$;
+
 -- ------------------------------------------------------------------ sid_04 audit
 create or replace function tests.test_sid_04_audit()
 returns setof text language plpgsql as $$
@@ -288,6 +344,13 @@ begin
   a := tests.sup_up(r, 'acc_u', '{"name":"مورد ٤","tax_number":"--"}'::jsonb);
   b := tests.sup_up(r, 'acc_u', '{"name":"مورد ٥","tax_number":"- -"}'::jsonb);
   return next is(b -> 'warnings', '[]'::jsonb, 'sid_05: a number of separators only is not compared');
+  -- the invisible direction marks LRM, RLM and ALM inside a pasted number do not hide it (kept as typed, left out of the key)
+  b := tests.sup_up(r, 'acc_u', jsonb_build_object('name', 'مورد بعلامات الاتجاه', 'tax_number', '300' || chr(8206) || '-123' || chr(8207) || '-4' || chr(1564) || '56'));
+  return next is((b -> 'warnings' -> 0 ->> 'code') || ':' || (b -> 'warnings' -> 0 ->> 'supplier_code'), 'TAX_NUMBER_IN_USE:S00001',
+                 'sid_05: a number with LRM / RLM / ALM inside is the same number (warned)');
+  perform tests.as_postgres();
+  return next is((select tax_number from public.suppliers where id = (b ->> 'id')::uuid), '300' || chr(8206) || '-123' || chr(8207) || '-4' || chr(1564) || '56',
+                 'sid_05: ... and is stored as typed');
   -- suppliers are company-wide: a branch-limited supplier manager reads every supplier, so a warning tells him nothing new
   perform tests.as_postgres();
   insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'branch_manager', 'purchases.suppliers.manage', true);

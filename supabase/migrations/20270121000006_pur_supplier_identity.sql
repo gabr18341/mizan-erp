@@ -36,13 +36,17 @@
 --      iban really changes (is distinct from), else the stored stamp is kept. supplier_upsert writes the bank row only when a bank key is sent
 --      and a value really changes (the values compared as they would be stored), so a save that sends the same values writes nothing, stamps
 --      nothing and audits nothing; sending only nulls for a supplier without bank data makes no row. Clearing the data is a change.
+--      bank_first_entry (not null, set by the same trigger, never by a writer): true while the stamp is the row's INSERT - the first time
+--      bank data was entered for the supplier (supplier_upsert never inserts a row of nulls, and no one deletes the row) - and false from
+--      the first real change on, for good: clearing the data and entering it again is a change, never a first entry again. The payment
+--      screen says a first entry calmly and warns of a change (E).
 --   E. Fraud protection: every change of the bank data is in the audit log with its old and new values - the audit trigger on supplier_bank
 --      (private.audit_trigger, the row's old and new images, who and when). audit_log_list (latest body 20270121000004) lists the rows of
 --      supplier_bank only to a caller holding purchases.suppliers.manage or purchases.payment.post (the table's own rule, B), as M4 did for
 --      employee_identity: audit.view alone (a company may give it to a role by override) does not read where the money goes. The payment
 --      screen warns when the data changed within the last 30 days, naming the day and the member (read from supplier_bank: the payer holds
---      purchases.payment.post); supplier_payment_post is not changed and never refuses for it (src/features/purchases/purchase-model.ts
---      bankChangeNotice).
+--      purchases.payment.post); a first entry within the 30 days (bank_first_entry, D) is said as information, not as a warning.
+--      supplier_payment_post is not changed and never refuses for it (src/features/purchases/supplier-identity-model.ts bankChangeNotice).
 --   F. supplier_upsert (latest body 20270120000002 B): p_supplier also takes tax_number, commercial_registration, contact_name, email,
 --      bank_name, bank_account_no, iban. Per key: absent = unchanged; json null, or a text blank after trimming = cleared; a text is cleaned
 --      and checked by private.supplier_identity_value (ONE place for the rules, read by the import too); any other json type =
@@ -50,7 +54,8 @@
 --      grows (additive) from {id, code, created} to {id, code, created, warnings, bank_changed}.
 --   G. Duplicates are warned, never refused. When the tax number (or the commercial registration) SENT in the call is held by another
 --      supplier of the company - compared by private.supplier_ident_key: upper case, Arabic digits made ASCII, blanks, NBSP, '.', '/', '_'
---      and '-' removed ("300-123 456" = "٣٠٠١٢٣٤٥٦"); a number with no letter or digit left has no key and is never compared - the save goes
+--      and '-' removed, and the invisible direction marks LRM, RLM and ALM (U+200E, U+200F, U+061C: pasted from an Arabic text, kept
+--      inside the stored number) removed too ("300-123 456" = "٣٠٠١٢٣٤٥٦"); a number with no letter or digit left has no key and is never compared - the save goes
 --      through and `warnings` carries {code:'TAX_NUMBER_IN_USE' | 'COMMERCIAL_REGISTRATION_IN_USE', field, supplier_id, supplier_code,
 --      supplier_name} naming the other supplier (the first by code; a stopped one counts). Uppercase codes: the purchases warning shape
 --      (ORDER_QTY_EXCEEDED). A save that does not send the number warns of nothing. Suppliers are company-wide (no branch column, and
@@ -92,14 +97,14 @@ as $$
 $$;
 revoke execute on function private.iban_valid(text) from public, anon, authenticated;
 
--- The key of "the same number" (G): upper case, Arabic-Indic digits made ASCII, blanks, NBSP, '.', '/', '_' and '-' removed; null when
--- nothing is left. Read by the two indexes, supplier_upsert's warnings and import_suppliers_validate's.
+-- The key of "the same number" (G): upper case, Arabic-Indic digits made ASCII, blanks, NBSP, '.', '/', '_', '-' and the direction marks
+-- LRM, RLM, ALM (U+200E, U+200F, U+061C) removed; null when nothing is left. Read by the two indexes, supplier_upsert's warnings and import_suppliers_validate's.
 create or replace function private.supplier_ident_key(p_value text)
 returns text
 language sql immutable parallel safe set search_path = ''
 as $$
   select nullif(regexp_replace(upper(translate(p_value, '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789')),
-                               '[[:space:]\u00a0./_-]', '', 'g'), '');
+                               '[[:space:]\u00a0\u200e\u200f\u061c./_-]', '', 'g'), '');
 $$;
 revoke execute on function private.supplier_ident_key(text) from public, anon, authenticated;
 
@@ -193,6 +198,7 @@ create table public.supplier_bank (
   iban            text check (iban is null or (iban ~ '^[A-Z]{2}[0-9]{2}[0-9A-Z]{11,30}$' and private.iban_valid(iban))),
   bank_changed_at timestamptz not null default now(),   -- D: set by the stamp trigger only
   bank_changed_by uuid,                                 -- D: the auth user who last changed the bank data
+  bank_first_entry boolean not null default true,       -- D: the stamp is the row's insert (the first entry), not a change; trigger only
   created_at      timestamptz not null default now(),
   created_by      uuid,
   updated_at      timestamptz not null default now(),
@@ -209,6 +215,8 @@ comment on column public.supplier_bank.bank_account_no is 'M6: the local account
 comment on column public.supplier_bank.iban is 'M6: an International Bank Account Number (compact, upper case, ISO 13616 check digits).';
 comment on column public.supplier_bank.bank_changed_at is 'M6: when the bank data last really changed (the stamp trigger; the payment screen warns for 30 days).';
 comment on column public.supplier_bank.bank_changed_by is 'M6: the auth user who last really changed the bank data.';
+comment on column public.supplier_bank.bank_first_entry is
+  'M6: true while the stamp is the first entry of the bank data (the row''s insert); false from the first real change on (the stamp trigger).';
 
 -- D: the stamp - for any writer, and never otherwise
 create or replace function private.supplier_bank_stamp()
@@ -216,13 +224,18 @@ returns trigger
 language plpgsql set search_path = ''
 as $$
 begin
-  if tg_op = 'INSERT'
-     or (new.bank_name, new.bank_account_no, new.iban) is distinct from (old.bank_name, old.bank_account_no, old.iban) then
+  if tg_op = 'INSERT' then
     new.bank_changed_at := now();
     new.bank_changed_by := auth.uid();
+    new.bank_first_entry := true;    -- the first entry of the bank data (supplier_upsert never inserts a row of nulls)
+  elsif (new.bank_name, new.bank_account_no, new.iban) is distinct from (old.bank_name, old.bank_account_no, old.iban) then
+    new.bank_changed_at := now();
+    new.bank_changed_by := auth.uid();
+    new.bank_first_entry := false;   -- a real change, for good (clear and enter again is a change too)
   else
     new.bank_changed_at := old.bank_changed_at;
     new.bank_changed_by := old.bank_changed_by;
+    new.bank_first_entry := old.bank_first_entry;
   end if;
   return new;
 end $$;

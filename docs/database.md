@@ -903,6 +903,7 @@ erDiagram
         text iban "آيبان بخانات تحقق"
         timestamptz bank_changed_at "يضعه trigger عند التغيير فقط"
         uuid bank_changed_by
+        boolean bank_first_entry "أول إدخال لا تغيير (trigger)"
     }
     purchase_orders {
         uuid id PK
@@ -989,7 +990,7 @@ erDiagram
 | `20270120000005` | `purchase_returns`, `purchase_return_lines` | الرصيد الدائن في `document_payments` (`purchase_return`) |
 | `20270120000006` | — | أعمدة: `vouchers.discount_amount` (خصم مكتسب، سند صرف لمورد فقط)، `private.settlement_sources.voucher_type`؛ علاقات التسوية `private.settlement_purchase_invoices` و`settlement_purchase_returns` |
 | `20270121000002` | — | عمود `purchase_invoices.due_date` (M2): يُخزَّن عند الاعتماد (المُختار، وإلا التاريخ + مدة سداد المورد)، ويبقى فارغاً لمورد بلا مدة سداد كما في فواتير المبيعات (تُعدّ مستحقة في تاريخها كما قبل M2)، ومسودة بلا قيمة = تلقائي؛ أعمار الدائنين تقرأ `coalesce(due_date, invoice_date + مدة المورد)` كما في جانب العملاء، فلا يحرّك تغييرُ مدة المورد فاتورةً لها تاريخ مخزَّن |
-| `20270121000006` | `supplier_bank` | مهمة الحقول الناقصة M6: أعمدة `suppliers.tax_number`, `commercial_registration`, `contact_name`, `email` (تُقرأ مع المورد)؛ البيانات البنكية في جدول مستقل (لا أعمدة في `suppliers` التي يقرؤها مدير الفرع) يُقرأ بـ`purchases.suppliers.manage` أو `purchases.payment.post` فقط ويُكتب بـ`supplier_upsert`؛ `bank_changed_at`/`bank_changed_by` يضعهما trigger عند تغيّر قيمة بنكية فعلاً؛ الرقم الضريبي والسجل التجاري المكرران تحذير لا رفض (فهرسان على مفتاح الرقم المطبَّع) |
+| `20270121000006` | `supplier_bank` | مهمة الحقول الناقصة M6: أعمدة `suppliers.tax_number`, `commercial_registration`, `contact_name`, `email` (تُقرأ مع المورد)؛ البيانات البنكية في جدول مستقل (لا أعمدة في `suppliers` التي يقرؤها مدير الفرع) يُقرأ بـ`purchases.suppliers.manage` أو `purchases.payment.post` فقط ويُكتب بـ`supplier_upsert`؛ `bank_changed_at`/`bank_changed_by` يضعهما trigger عند تغيّر قيمة بنكية فعلاً، و`bank_first_entry` يميّز أول إدخال (إدراج الصف) عن التغيير؛ الرقم الضريبي والسجل التجاري المكرران تحذير لا رفض (فهرسان على مفتاح الرقم المطبَّع) |
 
 ## 6. الموارد البشرية والرواتب
 
