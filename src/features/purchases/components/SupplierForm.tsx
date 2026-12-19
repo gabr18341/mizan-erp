@@ -19,7 +19,7 @@ import { isStaleActionError } from "@/lib/actions/stale-action";
 import type { SupplierBank, SupplierRow } from "@/types/purchases";
 import { deactivateSupplierAction, saveSupplierAction } from "../actions";
 import {
-  SUPPLIER_BANK_FIELDS, SUPPLIER_EXTRA_MAX, SUPPLIER_ID_FIELDS, storedSupplierExtra, supplierDuplicates, supplierExtraPayload, supplierExtraProblems, zonedDay,
+  SUPPLIER_BANK_FIELDS, SUPPLIER_EXTRA_MAX, SUPPLIER_ID_FIELDS, memberName, storedSupplierExtra, supplierDuplicates, supplierExtraPayload, supplierExtraProblems, zonedDay,
 } from "../supplier-identity-model";
 import type { SupplierDuplicate, SupplierExtraField, SupplierExtraForm } from "../supplier-identity-model";
 import { day } from "./format";
@@ -61,6 +61,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
   const tp = useTranslations("purchases.errors");
   const te = useTranslations("errors");
   const c = useTranslations("common");
+  const roles = useTranslations("roles");
   const router = useRouter();
   const [name, setName] = useState(supplier?.name ?? "");
   const [code, setCode] = useState(supplier?.code ?? "");
@@ -164,6 +165,8 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
       error={errors.fields[f]} data-testid={`supplier-${f}`} />
   );
   const changedOn = bank ? zonedDay(bank.changedAt, zone) : "";
+  // who last entered or changed the bank data: their e-mail, else their role (the owner has no e-mail), as the approval dialogs name them
+  const changedBy = bank ? memberName(bank.changedByName, bank.changedByRole, (r) => (roles.has(r) ? roles(r) : r)) : null;
 
   return (
     <Form onSubmit={submit} gap="lg">
@@ -229,8 +232,10 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
             </Row>
             {extraInput("iban", t("iban"), { ltr: true, hint: t("ibanHint") })}
             {bank ? (
-              <Text variant="meta" testId="supplier-bank-changed">
-                {bank.changedByName ? t("bankChangedBy", { day: day(changedOn), who: bank.changedByName }) : t("bankChanged", { day: day(changedOn) })}
+              <Text variant="meta" testId={bank.firstEntry ? "supplier-bank-entered" : "supplier-bank-changed"}>
+                {bank.firstEntry
+                  ? (changedBy ? t("bankEnteredBy", { day: day(changedOn), who: changedBy }) : t("bankEntered", { day: day(changedOn) }))
+                  : (changedBy ? t("bankChangedBy", { day: day(changedOn), who: changedBy }) : t("bankChanged", { day: day(changedOn) }))}
               </Text>
             ) : null}
             <Text variant="meta">{t("bankPrivate")}</Text>

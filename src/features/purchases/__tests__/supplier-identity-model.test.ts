@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  BANK_CHANGE_DAYS, EMPTY_SUPPLIER_EXTRA, SUPPLIER_BANK_FIELDS, SUPPLIER_ID_FIELDS, bankChangeNotice, bankChangeRecent, cleanSupplierValue, ibanValid,
+  BANK_CHANGE_DAYS, EMPTY_SUPPLIER_EXTRA, SUPPLIER_BANK_FIELDS, SUPPLIER_ID_FIELDS, bankChangeNotice, bankChangeRecent, cleanSupplierValue, ibanValid, memberName,
   storedSupplierExtra, supplierDuplicates, supplierExtraPayload, supplierExtraProblems, supplierFieldProblem, zonedDay,
 } from "../supplier-identity-model";
 
@@ -127,9 +127,35 @@ describe("bankChangeRecent / bankChangeNotice (the payment screen's warning)", (
     expect(bankChangeRecent("not a date", now)).toBe(false);
   });
   it("the notice names the day and the member, or nothing", () => {
-    expect(bankChangeNotice({ changedAt: "2026-12-10T08:00:00Z", changedByName: "acc@x.sd" }, now)).toEqual({ at: "2026-12-10T08:00:00Z", by: "acc@x.sd" });
+    expect(bankChangeNotice({ changedAt: "2026-12-10T08:00:00Z", changedByName: "acc@x.sd" }, now)).toEqual({ at: "2026-12-10T08:00:00Z", by: "acc@x.sd", kind: "changed" });
     expect(bankChangeNotice({ changedAt: "2026-10-10T08:00:00Z", changedByName: "acc@x.sd" }, now)).toBeNull();
     expect(bankChangeNotice(null, now)).toBeNull();
+  });
+  const roleLabel = (r: string) => ({ owner: "المالك", accountant: "محاسب" })[r] ?? r;
+  it("the owner, who has no e-mail, is named by their role (the house rule: email ?? role label)", () => {
+    const owner = { changedAt: "2026-12-10T08:00:00Z", changedByName: null, changedByRole: "owner", firstEntry: false };
+    expect(bankChangeNotice(owner, now, { roleLabel })).toEqual({ at: "2026-12-10T08:00:00Z", by: "المالك", kind: "changed" });
+    expect(bankChangeNotice({ ...owner, changedByName: "acc@x.sd", changedByRole: "accountant" }, now, { roleLabel })?.by).toBe("acc@x.sd");
+    // a member who is no longer known (no row): not named
+    expect(bankChangeNotice({ ...owner, changedByRole: null }, now, { roleLabel })?.by).toBeNull();
+  });
+  it("a first entry is told from a change; an unknown one is a change (the safer reading)", () => {
+    const at = "2026-12-10T08:00:00Z";
+    expect(bankChangeNotice({ changedAt: at, changedByName: "a@x.sd", firstEntry: true }, now)?.kind).toBe("entered");
+    expect(bankChangeNotice({ changedAt: at, changedByName: "a@x.sd", firstEntry: false }, now)?.kind).toBe("changed");
+    expect(bankChangeNotice({ changedAt: at, changedByName: "a@x.sd" }, now)?.kind).toBe("changed");
+    // an old first entry is no notice at all
+    expect(bankChangeNotice({ changedAt: "2026-10-10T08:00:00Z", changedByName: "a@x.sd", firstEntry: true }, now)).toBeNull();
+  });
+});
+
+describe("memberName", () => {
+  const roleLabel = (r: string) => (r === "owner" ? "Owner" : r);
+  it("the e-mail, else the role's label, else nobody", () => {
+    expect(memberName("acc@x.sd", "accountant", roleLabel)).toBe("acc@x.sd");
+    expect(memberName(null, "owner", roleLabel)).toBe("Owner");
+    expect(memberName("", "owner", roleLabel)).toBe("Owner");
+    expect(memberName(null, null, roleLabel)).toBeNull();
   });
 });
 

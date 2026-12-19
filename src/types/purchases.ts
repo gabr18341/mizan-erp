@@ -13,12 +13,13 @@ export type SupplierRow = {
 
 /**
  * M6: where a supplier is paid (public.supplier_bank: read only with purchases.suppliers.manage or purchases.payment.post). `changedAt` /
- * `changedBy` = when and by whom the bank data last really changed (the database stamps them); `changedByName` = that member as the app
- * names members (the e-mail they were invited with), null when unknown.
+ * `changedBy` = when and by whom the bank data last really changed (the database stamps them); `changedByName` = that member's e-mail (the
+ * one they were invited with; null for the owner's own row, who has none) and `changedByRole` = their role (the screen names a member with
+ * no e-mail by it); both null when the member is not found. `firstEntry` = that stamp is the first entry of the data, not a change of it.
  */
 export type SupplierBank = {
   supplierId: string; bankName: string | null; bankAccountNo: string | null; iban: string | null;
-  changedAt: string; changedBy: string | null; changedByName: string | null;
+  changedAt: string; changedBy: string | null; changedByName: string | null; changedByRole: string | null; firstEntry: boolean;
 };
 
 export type SupplierOpening = {

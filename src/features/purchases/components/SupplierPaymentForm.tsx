@@ -42,7 +42,8 @@ type Upload = { state: "none" } | { state: "uploading" } | { state: "ready"; pat
  * with a discount the plan is always sent by name, so a discount on an opening balance names the opening (carry 6). The Bankak receipt
  * image is attached. A USD supplier paid from a pound box settles his USD invoices in full only (the server's rule; the screen says so).
  * M6: a supplier whose bank data changed in the last 30 days (`bankChange`, from the page) is warned about before paying - the day, the
- * member who changed it and the data now - so the account is confirmed with the supplier first; the payment is never refused for it.
+ * member who changed it and the data now - so the account is confirmed with the supplier first; bank data entered for the first time in
+ * those days is said calmly (an information line in its own words, no warning). The payment is never refused for either.
  */
 function SupplierPaymentFormBody({ companyId, suppliers, boxes, initialSupplier, initialItems, back }: {
   companyId: string; suppliers: { id: string; label: string; currency: Currency; bankChange?: BankChange }[]; boxes: CashBoxRef[]; initialSupplier?: string;
@@ -182,11 +183,17 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, initialSupplier,
         <SearchSelect label={t("supplier")} options={suppliers.map((s) => ({ value: s.id, label: s.label }))} messages={ui.select} value={supplierId}
           onChange={chooseSupplier} error={errors.fields.supplier_id} />
         {bankChange ? (
-          <Alert tone="warning">
-            <span data-testid="payment-bank-changed">
-              {bankChange.by ? t("bankChanged", { day: day(bankChange.day), who: bankChange.by }) : t("bankChangedNoName", { day: day(bankChange.day) })}
-              {" "}{t("bankConfirm")}
-            </span>
+          <Alert tone={bankChange.kind === "entered" ? "info" : "warning"}>
+            {bankChange.kind === "entered" ? (
+              <span data-testid="payment-bank-entered">
+                {bankChange.by ? t("bankEntered", { day: day(bankChange.day), who: bankChange.by }) : t("bankEnteredNoName", { day: day(bankChange.day) })}
+              </span>
+            ) : (
+              <span data-testid="payment-bank-changed">
+                {bankChange.by ? t("bankChanged", { day: day(bankChange.day), who: bankChange.by }) : t("bankChangedNoName", { day: day(bankChange.day) })}
+                {" "}{t("bankConfirm")}
+              </span>
+            )}
             {bankChange.bankName || bankChange.accountNo || bankChange.iban ? (
               <><br /><bdi>{t("bankNow", { bank: [bankChange.bankName, bankChange.accountNo, bankChange.iban].filter(Boolean).join(" · ") })}</bdi></>
             ) : <><br />{t("bankNowNone")}</>}

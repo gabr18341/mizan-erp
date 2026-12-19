@@ -132,12 +132,33 @@ export function bankChangeRecent(changedAt: string | null | undefined, now: Date
   return now.getTime() - at < days * 86_400_000;
 }
 
-/** What the payment screen says of a recent change (the page builds it): the company's day, the member, and the bank data now. */
-export type BankChange = { day: string; by: string | null; bankName: string | null; accountNo: string | null; iban: string | null };
+/**
+ * A member as the screens name one (StockApproval / SaleApproval: `email ?? role label`): the e-mail they were invited with, else their
+ * role's label - the owner's own row has no e-mail and is «المالك» - so a known member is always named; null only when nothing is known.
+ */
+export function memberName(email: string | null | undefined, role: string | null | undefined, roleLabel: (role: string) => string): string | null {
+  if (email) return email;
+  return role ? roleLabel(role) : null;
+}
 
-/** The payment screen's notice: the day and the member, when the change is recent; null otherwise. */
-export function bankChangeNotice(bank: { changedAt: string; changedByName: string | null } | null | undefined, now: Date, days: number = BANK_CHANGE_DAYS): { at: string; by: string | null } | null {
-  return bank && bankChangeRecent(bank.changedAt, now, days) ? { at: bank.changedAt, by: bank.changedByName } : null;
+/**
+ * The payment screen's notice of recent bank data (the page builds it): the company's day, the member, the bank data now, and whether it
+ * was entered for the first time (`entered`: said as information) or changed (`changed`: the warning, confirm the account first).
+ */
+export type BankChange = { kind: "entered" | "changed"; day: string; by: string | null; bankName: string | null; accountNo: string | null; iban: string | null };
+
+/**
+ * The notice when the bank data was entered or changed within the last `days` days; null otherwise. `by` = the member named as
+ * memberName names them (`roleLabel` turns a role code into its label; without it a member with no e-mail is not named). `kind` = entered
+ * only when the stamp is the data's first entry (supplier_bank.bank_first_entry); anything else, an unknown one too, is a change.
+ */
+export function bankChangeNotice(
+  bank: { changedAt: string; changedByName: string | null; changedByRole?: string | null; firstEntry?: boolean } | null | undefined, now: Date,
+  opts: { roleLabel?: (role: string) => string; days?: number } = {},
+): { at: string; by: string | null; kind: BankChange["kind"] } | null {
+  if (!bank || !bankChangeRecent(bank.changedAt, now, opts.days ?? BANK_CHANGE_DAYS)) return null;
+  const by = opts.roleLabel ? memberName(bank.changedByName, bank.changedByRole, opts.roleLabel) : bank.changedByName;
+  return { at: bank.changedAt, by, kind: bank.firstEntry === true ? "entered" : "changed" };
 }
 
 /** The day (YYYY-MM-DD) of an instant in the company's time zone (a change late in the evening in Khartoum is that day, not UTC's). */

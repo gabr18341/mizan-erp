@@ -5490,6 +5490,8 @@
       "ibanHint": "For international transfers; its check digits are verified.",
       "bankChangedBy": "Bank details last changed on {day} by {who}.",
       "bankChanged": "Bank details last changed on {day}.",
+      "bankEnteredBy": "Bank details entered on {day} by {who}, not changed since.",
+      "bankEntered": "Bank details entered on {day}, not changed since.",
       "bankPrivate": "Only members who manage or pay suppliers see the bank details, and every change is kept in the audit log with its old and new values.",
       "dupTax": "The same tax number is recorded for supplier {name} ({code}).",
       "dupCr": "The same commercial registration is recorded for supplier {name} ({code}).",
@@ -5905,6 +5907,8 @@
       "discountNotHere": "No earned discount when a dollar supplier is paid from a pound box: remove it or choose a dollar box.",
       "bankChanged": "This supplier's bank details changed on {day}, by {who}.",
       "bankChangedNoName": "This supplier's bank details changed on {day}.",
+      "bankEntered": "Bank details for this supplier were entered on {day} by {who}.",
+      "bankEnteredNoName": "Bank details for this supplier were entered on {day}.",
       "bankConfirm": "Confirm the account with the supplier directly, on a number you know, before you transfer.",
       "bankNow": "The account now: {bank}",
       "bankNowNone": "No account is recorded for him now."

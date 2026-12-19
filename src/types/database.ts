@@ -3247,14 +3247,14 @@ isOneToOne: false
                   ]
                 },"supplier_bank": {
                   Row: {
-                    "bank_account_no": string | null,"bank_changed_at": string,"bank_changed_by": string | null,"bank_name": string | null,"company_id": string,"created_at": string,"created_by": string | null,"iban": string | null,"id": string,"supplier_id": string,"updated_at": string,"updated_by": string | null
+                    "bank_account_no": string | null,"bank_changed_at": string,"bank_changed_by": string | null,"bank_first_entry": boolean,"bank_name": string | null,"company_id": string,"created_at": string,"created_by": string | null,"iban": string | null,"id": string,"supplier_id": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "bank_account_no"?: string | null,"bank_changed_at"?: string,"bank_changed_by"?: string | null,"bank_name"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"iban"?: string | null,"id"?: string,"supplier_id": string,"updated_at"?: string,"updated_by"?: string | null
+                    "bank_account_no"?: string | null,"bank_changed_at"?: string,"bank_changed_by"?: string | null,"bank_first_entry"?: boolean,"bank_name"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"iban"?: string | null,"id"?: string,"supplier_id": string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "bank_account_no"?: string | null,"bank_changed_at"?: string,"bank_changed_by"?: string | null,"bank_name"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"iban"?: string | null,"id"?: string,"supplier_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "bank_account_no"?: string | null,"bank_changed_at"?: string,"bank_changed_by"?: string | null,"bank_first_entry"?: boolean,"bank_name"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"iban"?: string | null,"id"?: string,"supplier_id"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
