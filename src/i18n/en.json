@@ -4555,7 +4555,7 @@
       "empty": "No customers yet besides the cash customer. Add one to sell on credit or in dollars and send invoices by WhatsApp.",
       "emptySearch": "No customer matches the search.",
       "whoAdds": "Customers are added by members who manage customers (the owner, the accountant or a branch manager).",
-      "search": "Search by name, code, phone or tax number",
+      "search": "Search by name, code, phone, tax number or commercial registration",
       "status": "Status",
       "statusActive": "Active",
       "statusInactive": "Stopped",
@@ -5432,7 +5432,7 @@
     },
     "suppliers": {
       "title": "Suppliers",
-      "intro": "Search by name, code, phone or tax number. Press a supplier's name to open his card.",
+      "intro": "Search by name, code, phone, tax number or commercial registration. Press a supplier's name to open their card.",
       "eyebrow": "Supplier",
       "add": "Add a supplier",
       "import": "Import from a file",
