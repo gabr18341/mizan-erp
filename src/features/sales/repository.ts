@@ -134,15 +134,40 @@ async function debitDetails(db: Db, companyId: string, ids: string[]): Promise<M
   return out;
 }
 
+/** Arabic-Indic and Persian digits as ASCII (the server stores phones, tax numbers and registrations with ASCII digits). */
+const asciiDigits = (s: string) => s.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0));
+
 /**
  * The words of a customers search, safe inside a PostgREST or-filter (no comma, bracket, quote, backslash, wildcard or dot), at most 3.
  * A phone typed as 0912 345 678 or +249912345678 is searched by its last 9 digits, so it finds the stored +249912345678.
  */
 export function searchTerms(q: string): string[] {
-  const latin = q.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660));
+  const latin = asciiDigits(q);
   const digits = latin.replace(/[\s+\-().]/g, "");
   if (/^\d{6,15}$/.test(digits)) return [digits.slice(-9)];
   return latin.split(/\s+/).map((w) => w.replace(/[,()"'\\*%._:]/g, "")).filter((w) => w.length > 0).slice(0, 3).map((w) => w.slice(0, 50));
+}
+
+/**
+ * The whole search as a tax number or commercial registration is stored (wave-2 fix, M5): its digits ASCII, its separators kept ('-', '/'
+ * and the like), safe inside a PostgREST or-filter: a comma, bracket, quote, backslash, wildcard or colon is dropped, and a run of blanks or
+ * dots (unsafe in the filter) becomes '_', the pattern's one character. null when nothing is left.
+ */
+export function identityTerm(q: string): string | null {
+  const v = asciiDigits(q).trim().replace(/[,()"'\\*%:]/g, "").replace(/[\s.]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 50);
+  return v.length > 0 ? v : null;
+}
+
+/**
+ * The or-filters of a customers search, one per word (PostgREST ANDs them: every word must match). A one-term search whose number as
+ * typed differs from its term (the phone shortcut turned «300-777» into «300777», or a dot was dropped) also searches the tax number and
+ * the registration for the number as typed (identityTerm), so a stored «300-777» is found.
+ */
+export function customerSearchFilters(q: string): string[] {
+  const terms = searchTerms(q);
+  const id = terms.length === 1 ? identityTerm(q) : null;
+  return terms.map((t) => `name.ilike.*${t}*,code.ilike.*${t}*,phone.ilike.*${t}*,tax_number.ilike.*${t}*,commercial_registration.ilike.*${t}*`
+    + (id !== null && id !== t ? `,tax_number.ilike.*${id}*,commercial_registration.ilike.*${id}*` : ""));
 }
 
 /** A list keyset "<quote_date>|<number>" as values safe inside a PostgREST or-filter (the number is double-quoted), or null. */
@@ -274,9 +299,8 @@ export const salesRepo = {
       .select("id,code,name,phone,currency,is_cash_customer,price_list_id,is_active,credit_limit,all_branches,customer_type,tax_number,commercial_registration,customer_branches(branch_id)")
       .eq("company_id", companyId);
     if (opts.status !== "all") q = q.eq("is_active", opts.status !== "inactive");
-    const terms = searchTerms(opts.q ?? "");
     // every word must match (one or-filter per word: PostgREST ANDs them); M5: the tax number and the registration are searched too
-    for (const t of terms) q = q.or(`name.ilike.*${t}*,code.ilike.*${t}*,phone.ilike.*${t}*,tax_number.ilike.*${t}*,commercial_registration.ilike.*${t}*`);
+    for (const f of customerSearchFilters(opts.q ?? "")) q = q.or(f);
     const { data, error } = await q.order("is_cash_customer", { ascending: false }).order("name").order("id").limit(opts.branchId ? 2000 : limit + 1);
     if (error) readFailed("customers", error);
     const all = (data ?? []).map((c) => {

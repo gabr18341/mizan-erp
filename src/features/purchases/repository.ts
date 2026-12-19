@@ -4,6 +4,7 @@ import { createServerClient } from "@/lib/supabase/server";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
+import { asciiDigits } from "./supplier-identity-model";
 import type {
   Currency, ExtraCost, InvoicePayment, ItemRef, OrderDetail, OrderLine, OrderRow, OrderStatus, PurchaseInvoiceDetail, PurchaseInvoiceRow, ReturnDetail,
   ReturnRow, SupplierBank, SupplierOpening, SupplierPaymentDetail, SupplierPaymentRow, SupplierRow, UnitRef,
@@ -80,6 +81,18 @@ async function membersOf(db: Db, companyId: string, userIds: string[]): Promise<
   return new Map((data ?? []).filter((m) => m.user_id).map((m) => [m.user_id as string, { email: m.invited_email, role: m.role }]));
 }
 
+/**
+ * The or-filter of a suppliers search (null = nothing typed): the name, code and phone as typed; the tax number and the commercial
+ * registration (wave-2 fix: stored with ASCII digits, as a customer's) with the typed Arabic-Indic and Persian digits made ASCII, the
+ * separators kept. What would break the filter (% _ , and brackets) becomes a blank, as before.
+ */
+export function supplierSearchFilter(q: string | null | undefined): string | null {
+  const term = q?.trim().replace(/[%_,()]/g, " ").trim();
+  if (!term) return null;
+  const id = asciiDigits(term);
+  return `name.ilike.%${term}%,code.ilike.%${term}%,phone.ilike.%${term}%,tax_number.ilike.%${id}%,commercial_registration.ilike.%${id}%`;
+}
+
 export const purchasesRepo = {
   async currentUserId(): Promise<string | null> {
     const db = await createServerClient();
@@ -105,8 +118,8 @@ export const purchasesRepo = {
     let q = db.from("suppliers").select("*").eq("company_id", companyId);
     if (opts.status === "active" || opts.status === undefined) q = q.eq("is_active", true);
     else if (opts.status === "inactive") q = q.eq("is_active", false);
-    const term = opts.q?.trim().replace(/[%_,()]/g, " ").trim();
-    if (term) q = q.or(`name.ilike.%${term}%,code.ilike.%${term}%,phone.ilike.%${term}%,tax_number.ilike.%${term}%`);
+    const filter = supplierSearchFilter(opts.q);
+    if (filter) q = q.or(filter);
     const { data, error } = await q.order("code").limit(opts.limit ?? 500);
     if (error) readFailed("suppliers", error);
     return (data ?? []).map(supplierRow);
