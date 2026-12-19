@@ -9,7 +9,9 @@
 --      Checks (the last word for any writer; supplier_upsert reports the same rules as {field, code} first), the house rule of M3's company
 --      identity: trimmed (private.trim_ws: no blank or invisible mark at either end), not blank, no control character (C0 incl. tab and line
 --      break, DEL, C1), no line / paragraph separator (U+2028, U+2029) and no bidi override or isolate (U+202A-202E, U+2066-2069); e-mail: one
---      @ with no blank around it and a dot in the domain (the member_invite / company e-mail shape).
+--      @ with no blank around it and a dot in the domain (the member_invite / company e-mail shape). The tax number and the registration are
+--      stored with their Arabic-Indic and Persian digits as ASCII (typed on an Arabic keyboard, the same number; one character for one, so
+--      the lengths are unchanged), as M5 stores a customer's (private.customer_number_text): their checks refuse those digits (wave-2 fix).
 --   B. The bank data in a table of its own, public.supplier_bank (one row per supplier, unique (company_id, supplier_id), composite FK to
 --      suppliers on delete restrict), NOT columns of suppliers: suppliers_select lets any purchases.* right read every column, and a branch
 --      manager (purchases.invoice.post, .order.create, .return.post by default) has no business reading where the company's money goes.
@@ -53,9 +55,10 @@
 --      {field, code:'invalid'}. Every error of the call is reported at once and nothing is written. No new field is required. The result
 --      grows (additive) from {id, code, created} to {id, code, created, warnings, bank_changed}.
 --   G. Duplicates are warned, never refused. When the tax number (or the commercial registration) SENT in the call is held by another
---      supplier of the company - compared by private.supplier_ident_key: upper case, Arabic digits made ASCII, blanks, NBSP, '.', '/', '_'
---      and '-' removed, and the invisible direction marks LRM, RLM and ALM (U+200E, U+200F, U+061C: pasted from an Arabic text, kept
---      inside the stored number) removed too ("300-123 456" = "٣٠٠١٢٣٤٥٦"); a number with no letter or digit left has no key and is never compared - the save goes
+--      supplier of the company - compared by private.supplier_ident_key, the rule of M5's private.customer_identity_key: Arabic-Indic and
+--      Persian digits made ASCII, Latin letters upper case, every other character dropped (blanks, NBSP, '.', '/', '_', '-', and any
+--      invisible mark pasted from an Arabic text and kept inside the stored number: LRM, RLM, ALM, ZWSP, ZWNJ, ZWJ, WORD JOINER, BOM, the
+--      soft hyphen...; wave-2 fix) ("300-123 456" = "٣٠٠١٢٣٤٥٦"); a number with no letter or digit left has no key and is never compared - the save goes
 --      through and `warnings` carries {code:'TAX_NUMBER_IN_USE' | 'COMMERCIAL_REGISTRATION_IN_USE', field, supplier_id, supplier_code,
 --      supplier_name} naming the other supplier (the first by code; a stopped one counts). Uppercase codes: the purchases warning shape
 --      (ORDER_QTY_EXCEEDED). A save that does not send the number warns of nothing. Suppliers are company-wide (no branch column, and
@@ -97,14 +100,14 @@ as $$
 $$;
 revoke execute on function private.iban_valid(text) from public, anon, authenticated;
 
--- The key of "the same number" (G): upper case, Arabic-Indic digits made ASCII, blanks, NBSP, '.', '/', '_', '-' and the direction marks
--- LRM, RLM, ALM (U+200E, U+200F, U+061C) removed; null when nothing is left. Read by the two indexes, supplier_upsert's warnings and import_suppliers_validate's.
+-- The key of "the same number" (G), the rule of M5's private.customer_identity_key: Arabic-Indic and Persian digits made ASCII, Latin
+-- letters upper case, every other character dropped (separators, blanks and any invisible mark, a list of marks would always miss one);
+-- null when nothing is left. Read by the two indexes, supplier_upsert's warnings and import_suppliers_validate's.
 create or replace function private.supplier_ident_key(p_value text)
 returns text
 language sql immutable parallel safe set search_path = ''
 as $$
-  select nullif(regexp_replace(upper(translate(p_value, '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789')),
-                               '[[:space:]\u00a0\u200e\u200f\u061c./_-]', '', 'g'), '');
+  select nullif(regexp_replace(upper(translate(p_value, '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789')), '[^0-9A-Z]', '', 'g'), '');
 $$;
 revoke execute on function private.supplier_ident_key(text) from public, anon, authenticated;
 
@@ -121,7 +124,7 @@ begin
   o_value := null;
   o_code := null;
   v := private.trim_ws(p_raw);
-  if p_key in ('bank_account_no', 'iban') then
+  if p_key in ('bank_account_no', 'iban', 'tax_number', 'commercial_registration') then   -- wave-2 fix: the two numbers too (A)
     v := translate(v, '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789');
   end if;
   if v is null or v = '' then
@@ -161,11 +164,13 @@ alter table public.suppliers
   add column tax_number text
     constraint suppliers_tax_number_check check (tax_number is null or (
       char_length(tax_number) between 1 and 40 and tax_number = private.trim_ws(tax_number)
-      and tax_number !~ '[\u0001-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]')),
+      and tax_number !~ '[\u0001-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]'
+      and tax_number !~ '[\u0660-\u0669\u06f0-\u06f9]')),   -- wave-2 fix: ASCII digits only (A)
   add column commercial_registration text
     constraint suppliers_commercial_registration_check check (commercial_registration is null or (
       char_length(commercial_registration) between 1 and 60 and commercial_registration = private.trim_ws(commercial_registration)
-      and commercial_registration !~ '[\u0001-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]')),
+      and commercial_registration !~ '[\u0001-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]'
+      and commercial_registration !~ '[\u0660-\u0669\u06f0-\u06f9]')),   -- wave-2 fix: ASCII digits only (A)
   add column contact_name text
     constraint suppliers_contact_name_check check (contact_name is null or (
       char_length(contact_name) between 1 and 200 and contact_name = private.trim_ws(contact_name)
@@ -175,8 +180,8 @@ alter table public.suppliers
       char_length(email) <= 254 and email ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'
       and email !~ '[\u0001-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]'));
 
-comment on column public.suppliers.tax_number is 'M6: the supplier''s tax number (null = none). A second supplier with the same number is warned, not refused.';
-comment on column public.suppliers.commercial_registration is 'M6: the supplier''s commercial registration number (null = none). Duplicates are warned, not refused.';
+comment on column public.suppliers.tax_number is 'M6: the supplier''s tax number as typed, its digits ASCII (null = none). A second supplier with the same number is warned, not refused.';
+comment on column public.suppliers.commercial_registration is 'M6: the supplier''s commercial registration number as typed, its digits ASCII (null = none). Duplicates are warned, not refused.';
 comment on column public.suppliers.contact_name is 'M6: the person to call at the supplier.';
 comment on column public.suppliers.email is 'M6: the supplier''s e-mail address.';
 

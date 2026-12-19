@@ -74,6 +74,11 @@ begin
                         'sid_01: an e-mail without @ is refused');
   return next throws_ok(format($q$update public.suppliers set contact_name = repeat('م', 201) where id = %L$q$, s), '23514', null,
                         'sid_01: a contact name over 200 characters is refused');
+  -- wave-2 fix: the two numbers are stored with ASCII digits, as a customer's (supplier_upsert and the import convert them first)
+  return next throws_ok(format($q$update public.suppliers set tax_number = '٣٠٠-١٢٣' where id = %L$q$, s), '23514', null,
+                        'sid_01: a tax number with Arabic-Indic digits is refused (stored as ASCII)');
+  return next throws_ok(format($q$update public.suppliers set commercial_registration = 'CR ۷۷' where id = %L$q$, s), '23514', null,
+                        'sid_01: ... a registration with Persian digits too');
   -- supplier_bank
   return next lives_ok(format($q$insert into public.supplier_bank (company_id, supplier_id, bank_name, bank_account_no, iban)
                                  values (%L, %L, 'بنك الخرطوم', '0123456789', 'SD2129010501234001')$q$, c, s),
@@ -315,10 +320,16 @@ begin
   a := tests.sup_up(r, 'acc_u', '{"name":"المورد الأول","tax_number":"300-123-456","commercial_registration":"CR 77"}'::jsonb);
   s1 := (a ->> 'id')::uuid;
   return next is(a -> 'warnings', '[]'::jsonb, 'sid_05: the first holder: no warning');
+  perform tests.as_postgres();
+  return next is((select tax_number || '|' || commercial_registration from public.suppliers where id = s1), '300-123-456|CR 77',
+                 'sid_05: (an ASCII number is stored as typed)');
   -- the same numbers written differently (blanks, dashes, Arabic digits, case) are the same number: saved, with a warning
   b := tests.sup_up(r, 'acc_u', '{"name":"المورد الثاني","tax_number":"٣٠٠ ١٢٣ ٤٥٦","commercial_registration":"cr-77"}'::jsonb);
   s2 := (b ->> 'id')::uuid;
   return next ok(s2 is not null, 'sid_05: a supplier with a tax number already used is saved (not refused)');
+  perform tests.as_postgres();
+  return next is((select tax_number from public.suppliers where id = s2), '300 123 456',
+                 'sid_05: ... its Arabic-Indic digits stored as ASCII, its separators kept (wave-2 fix: as a customer''s)');
   return next is(b -> 'warnings', jsonb_build_array(
                    jsonb_build_object('code', 'TAX_NUMBER_IN_USE', 'field', 'tax_number', 'supplier_id', s1, 'supplier_code', 'S00001', 'supplier_name', 'المورد الأول'),
                    jsonb_build_object('code', 'COMMERCIAL_REGISTRATION_IN_USE', 'field', 'commercial_registration', 'supplier_id', s1,
@@ -351,6 +362,15 @@ begin
   perform tests.as_postgres();
   return next is((select tax_number from public.suppliers where id = (b ->> 'id')::uuid), '300' || chr(8206) || '-123' || chr(8207) || '-4' || chr(1564) || '56',
                  'sid_05: ... and is stored as typed');
+  -- wave-2 fix: ANY invisible mark inside does not hide it either (the key keeps only ASCII letters and digits): ZWSP, ZWNJ, ZWJ, WORD
+  -- JOINER, BOM, the soft hyphen; Persian digits too
+  b := tests.sup_up(r, 'acc_u', jsonb_build_object('name', 'مورد بعلامات خفية', 'tax_number',
+         '۳' || chr(8203) || '0' || chr(8204) || '0' || chr(8205) || '1' || chr(8288) || '2' || chr(65279) || '3' || chr(173) || '456'));
+  return next is((b -> 'warnings' -> 0 ->> 'code') || ':' || (b -> 'warnings' -> 0 ->> 'supplier_code'), 'TAX_NUMBER_IN_USE:S00001',
+                 'sid_05: a number with ZWSP / ZWNJ / ZWJ / WORD JOINER / BOM / soft hyphen inside and Persian digits is the same number (warned)');
+  perform tests.as_postgres();
+  return next is(private.supplier_ident_key('٣٠٠' || chr(8203) || '-a/b_c.' || chr(173) || 'ض'), '300ABC',
+                 'sid_05: the key: ASCII digits, Latin letters upper case, nothing else');
   -- suppliers are company-wide: a branch-limited supplier manager reads every supplier, so a warning tells him nothing new
   perform tests.as_postgres();
   insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'branch_manager', 'purchases.suppliers.manage', true);
@@ -427,6 +447,10 @@ begin
                    jsonb_build_object('code', 'TAX_NUMBER_IN_USE', 'row', 1, 'field', 'tax_number', 'supplier_id', s0, 'supplier_code', 'S00001', 'supplier_name', 'مورد قائم'),
                    jsonb_build_object('code', 'COMMERCIAL_REGISTRATION_IN_USE', 'row', 3, 'field', 'commercial_registration', 'first_row', 2)),
                  'sid_07: warnings: a number held by a supplier (named), a number of an earlier row (its row)');
+  -- wave-2 fix: the numbers' Arabic-Indic and Persian digits are made ASCII in the preview, as supplier_upsert stores them
+  v := public.import_suppliers_validate(c, '[{"name":"مورد أرقام","tax_number":"٧٧٧-١٢","commercial_registration":"CR ۸۸"}]'::jsonb);
+  return next is((v -> 'preview' -> 0 ->> 'tax_number') || '|' || (v -> 'preview' -> 0 ->> 'commercial_registration'), '777-12|CR 88',
+                 'sid_07: the preview carries the numbers with ASCII digits');
   -- the rules: an invalid value is the row's error
   v := public.import_suppliers_validate(c, '[{"name":"مورد خطأ","iban":"SD2129010501234002","email":"x","bank_account_no":"12#3"}]'::jsonb);
   return next is((v ->> 'valid') || ':' || (select string_agg((x ->> 'row') || '/' || (x ->> 'field') || '/' || (x ->> 'code'), ' ' order by x ->> 'field')
@@ -435,8 +459,10 @@ begin
   -- apply: suppliers with their data, the bank stamped by the importer, the warnings returned and stored, no bank value in the job
   a := public.import_suppliers_apply(c, jsonb_build_object('request_id', gen_random_uuid(), 'rows', jsonb_build_array(
          jsonb_build_object('name', 'مورد مستورد', 'tax_number', 'TX1', 'bank_name', 'بنك أمدرمان', 'bank_account_no', '4440001', 'iban', 'SD2129010501234001'),
-         jsonb_build_object('name', 'مورد مستورد ٢', 'tax_number', 'tx-1'))));
+         jsonb_build_object('name', 'مورد مستورد ٢', 'tax_number', 'tx-1', 'commercial_registration', 'CR ٥٥'))));
   perform tests.as_postgres();
+  return next is((select commercial_registration from public.suppliers where company_id = c and name = 'مورد مستورد ٢'), 'CR 55',
+                 'sid_07: apply stores the numbers with ASCII digits');
   s := (select id from public.suppliers where company_id = c and name = 'مورد مستورد');
   return next is((a ->> 'suppliers') || ':' || (select tax_number from public.suppliers where id = s) || ':' || tests.sid_bank(s),
                  '2:TX1:بنك أمدرمان|4440001|SD2129010501234001', 'sid_07: apply writes the legal and bank data');

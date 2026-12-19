@@ -13,8 +13,11 @@ describe("cleanSupplierValue (the stored form)", () => {
     expect(cleanSupplierValue("email", "   ")).toBeNull();
     expect(cleanSupplierValue("bank_name", null)).toBeNull();
   });
-  it("keeps a tax number's digits as typed (the server compares them by key)", () => {
-    expect(cleanSupplierValue("tax_number", "٣٠٠")).toBe("٣٠٠");
+  it("the tax number and the registration: Arabic-Indic and Persian digits as ASCII, everything else as typed (wave-2 fix: as a customer's)", () => {
+    expect(cleanSupplierValue("tax_number", "٣٠٠")).toBe("300");
+    expect(cleanSupplierValue("tax_number", " ۳۰۰-۱۲۳ ")).toBe("300-123");
+    expect(cleanSupplierValue("commercial_registration", "س.ت ٧٧/٢٠٢٤")).toBe("س.ت 77/2024");
+    expect(cleanSupplierValue("contact_name", "علي ٣")).toBe("علي ٣"); // a name keeps its digits
   });
   it("an account number: ASCII digits, single blanks", () => {
     expect(cleanSupplierValue("bank_account_no", " ٠١٢٣   ٤٥٦٧ ")).toBe("0123 4567");
@@ -84,6 +87,15 @@ describe("supplierExtraPayload (only what changed)", () => {
   const all = [...SUPPLIER_ID_FIELDS, ...SUPPLIER_BANK_FIELDS];
   it("nothing changed: nothing sent (a save of the name is warned of no duplicate and re-sends no bank value)", () => {
     expect(supplierExtraPayload({ ...stored, tax_number: " 300 ", bank_account_no: "١٢٣٤٥٦٧" }, stored, all)).toEqual({});
+  });
+  it("an untouched number is never re-sent, whatever digits it is shown or typed with (wave-2 fix: compared normalised)", () => {
+    expect(supplierExtraPayload({ ...stored, tax_number: "٣٠٠" }, stored, all)).toEqual({});
+    expect(supplierExtraPayload({ ...stored, tax_number: "۳۰۰" }, stored, all)).toEqual({});
+    // a stored value with Arabic-Indic digits (the check refuses one now; the comparison does not rely on it) is not re-sent either
+    const old = storedSupplierExtra({ taxNumber: "٣٠٠", commercialRegistration: "CR ٧٧", contactName: null, email: null }, null);
+    expect(supplierExtraPayload(old, old, SUPPLIER_ID_FIELDS)).toEqual({});
+    // a real change is sent with ASCII digits
+    expect(supplierExtraPayload({ ...stored, tax_number: "٣٠١" }, stored, all)).toEqual({ tax_number: "301" });
   });
   it("a changed value is sent cleaned; a blanked one is null", () => {
     expect(supplierExtraPayload({ ...stored, iban: "gb82 west 1234 5698 7654 32", contact_name: "" }, stored, all))

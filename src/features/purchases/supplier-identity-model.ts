@@ -26,16 +26,20 @@ export const SUPPLIER_EXTRA_MAX: Record<SupplierExtraField, number> = {
 const EDGE = /^[\u0001-\u0020\u007f-\u00a0\u00ad\u034f\u061c\u115f\u1160\u1680\u17b4\u17b5\u180b-\u180f\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb]+|[\u0001-\u0020\u007f-\u00a0\u00ad\u034f\u061c\u115f\u1160\u1680\u17b4\u17b5\u180b-\u180f\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb]+$/g;
 const trimWs = (s: string) => s.replace(EDGE, "");
 /** Arabic-Indic and Persian digits to ASCII ones (typed on an Arabic keyboard, the same number). */
-const asciiDigits = (s: string) => s.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0));
+export const asciiDigits = (s: string) => s.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0));
 // control characters (tab and line break too), line / paragraph separators and bidi overrides / isolates: refused by the server
 const FORBIDDEN = /[\u0001-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const ACCOUNT = /^[+]?[0-9A-Za-z]([0-9A-Za-z /.-]*[0-9A-Za-z])?$/;
 const IBAN = /^[A-Z]{2}[0-9]{2}[0-9A-Z]{11,30}$/;
 
-/** A field's value as the server stores it: trimmed; an account number in ASCII digits with single blanks; an IBAN compact, upper case. null = blank (clears it). */
+/**
+ * A field's value as the server stores it: trimmed; the tax number and the registration with ASCII digits (as a customer's, wave-2 fix); an
+ * account number in ASCII digits with single blanks; an IBAN compact, upper case. null = blank (clears it).
+ */
 export function cleanSupplierValue(field: SupplierExtraField, raw: string | null | undefined): string | null {
   let v = trimWs(raw ?? "");
+  if (field === "tax_number" || field === "commercial_registration") v = asciiDigits(v);
   if (field === "bank_account_no") v = asciiDigits(v).replace(/[\s\u00a0]+/g, " ");
   if (field === "iban") v = asciiDigits(v).replace(/[\s\u00a0-]+/g, "").toUpperCase();
   return v === "" ? null : v;
