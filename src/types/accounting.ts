@@ -115,6 +115,27 @@ export type FiscalYearRow = {
   periods: FiscalPeriodRow[];
 };
 
+/** taxes.kind (T006 M1): a zero-rated or exempt tax carries rate 0; a VAT return reports their supplies apart. */
+export const TAX_KINDS = ["standard", "zero", "exempt"] as const;
+export type TaxKind = (typeof TAX_KINDS)[number];
+
+/** The kind of a stored row; anything the client does not know is read as standard (the column's default). */
+export function toTaxKind(value: unknown): TaxKind {
+  return (TAX_KINDS as readonly unknown[]).includes(value) ? (value as TaxKind) : "standard";
+}
+
+/** A zero-rated or exempt tax carries the rate 0 (taxes_kind_rate_check): the form sets it and locks the field. */
+export function taxKindLocksRate(kind: TaxKind): boolean {
+  return kind !== "standard";
+}
+
+/** May this pair be saved? (tax_upsert's rate/kind_not_zero) A rate that is not a number is left to the rate rule. */
+export function taxKindRateAgree(kind: TaxKind, rate: string): boolean {
+  if (!taxKindLocksRate(kind)) return true;
+  const n = Number(rate);
+  return Number.isNaN(n) || n === 0;
+}
+
 export type TaxRow = {
   id: string;
   nameAr: string;
@@ -123,6 +144,7 @@ export type TaxRow = {
   accountOut: string | null;
   accountIn: string | null;
   isActive: boolean;
+  kind: TaxKind;
 };
 
 export const REPORT_KINDS = [
@@ -243,7 +265,14 @@ export type TaxReport = {
   to: string;
   rows: { account_id: string; code: string; name_ar: string; name_en: string | null; kind: "output" | "input"; debit: number; credit: number; net: number }[];
   totals: { output: number; input: number; net_payable: number };
+  /**
+   * T006 M1: the taxable value (SDG, net of discounts and of tax) of the window per tax kind. purchases is null for a caller without
+   * inventory.cost.view. Optional: a result from before the migration has none.
+   */
+  supplies?: { sales: TaxSupplies; purchases: TaxSupplies | null };
 };
+
+export type TaxSupplies = Record<TaxKind, number>;
 
 export type FxReport = {
   from: string;

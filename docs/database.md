@@ -324,6 +324,7 @@ erDiagram
         boolean is_inclusive
         uuid account_out FK
         uuid account_in FK
+        text kind "standard | zero | exempt (T006 M1)"
     }
     opening_import_batches {
         uuid company_id PK

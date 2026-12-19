@@ -54,7 +54,8 @@ vouchers            company_id, branch_id, type ('receipt','payment','transfer',
 voucher_allocations voucher_id, document_type, document_id, amount, amount_base, fx_diff_base
                     -- document_type 'customer_debit' (T004، migration 20270113000014): دين غير فاتورة سمّاه سند القبض؛ document_id = معرّف سطر القيد (journal_lines.id)
                     -- المدين، ويُدار عبر السجل private.settlement_sources والعرض private.settlement_customer_debits (انظر أدناه)
-taxes               company_id, name_ar, rate numeric(7,4), is_inclusive, account_out, account_in, is_active
+taxes               company_id, name_ar, rate numeric(7,4), is_inclusive, account_out, account_in, is_active,
+                    kind ('standard' افتراضي | 'zero' خاضعة بنسبة صفر | 'exempt' معفاة؛ الصفرية والمعفاة نسبتها 0، T006 M1)
 opening_import_batches company_id, fiscal_year_id, import_id, batch_no, batch_count, row_count, rows_md5,
                     entry_id→journal_entries, result jsonb (نتيجة الدفعة تُعاد عند التكرار), created_by, created_at,
                     undone_at null, undone_by null
