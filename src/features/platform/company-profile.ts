@@ -17,8 +17,9 @@ export const PROFILE_MAX: Record<ProfileField, number> = {
   legal_name: 200, name_en: 200, tax_number: 40, commercial_registration: 60, address: 500, city: 100, country: 100, phone: 30, email: 254,
 };
 
-// control characters (tab and line break too: every field is one line on paper) and bidi overrides / isolates: refused by the server
-const FORBIDDEN = /[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/;
+// control characters (tab and line break too: every field is one line on paper), the line and paragraph separators (U+2028, U+2029) and bidi
+// overrides / isolates: refused by the server
+const FORBIDDEN = /[\u0000-\u001F\u007F-\u009F\u2028\u2029\u202A-\u202E\u2066-\u2069]/;
 const PHONE = /^[+0-9][0-9 ()+-]{3,29}$/;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 /** the server's trim: spaces and no-break spaces at both ends */

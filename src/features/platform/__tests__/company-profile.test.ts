@@ -45,6 +45,10 @@ describe("the page's rules (the server's limits, said before saving)", () => {
     expect(profileProblem("legal_name", "a\nb")).toEqual({ code: "control" });
     expect(profileProblem("address", "a\u202Eb")).toEqual({ code: "control" });
     expect(profileProblem("tax_number", "1\u2066")).toEqual({ code: "control" });
+    // the line and paragraph separators (U+2028, U+2029) are line breaks too (the server refuses them)
+    expect(profileProblem("address", "a\u2028b")).toEqual({ code: "control" });
+    expect(profileProblem("legal_name", "a\u2029b")).toEqual({ code: "control" });
+    expect(profileProblem("email", "a\u2028@c.example")).toEqual({ code: "control" });
     // an emoji counts as one character, as the server's char_length
     expect(profileProblem("city", "😀".repeat(100))).toBeNull();
     expect(PROFILE_MAX).toMatchObject({ legal_name: 200, name_en: 200, tax_number: 40, commercial_registration: 60, address: 500, city: 100, country: 100 });

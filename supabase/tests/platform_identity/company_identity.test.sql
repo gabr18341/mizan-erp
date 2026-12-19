@@ -98,6 +98,8 @@ begin
     return next is(tests.cid_try(format(upd, col, 'a' || chr(7) || 'b')), '23514', format('cid_01: a control character in %s is refused', col));
     return next is(tests.cid_try(format(upd, col, 'a' || chr(8238) || 'b')), '23514', format('cid_01: a bidi override (U+202E) in %s is refused', col));
     return next is(tests.cid_try(format(upd, col, 'a' || chr(8294) || 'b')), '23514', format('cid_01: a bidi isolate (U+2066) in %s is refused', col));
+    return next is(tests.cid_try(format(upd, col, 'a' || chr(8232) || 'b')), '23514', format('cid_01: a line separator (U+2028) in %s is refused', col));
+    return next is(tests.cid_try(format(upd, col, 'a' || chr(8233) || 'b')), '23514', format('cid_01: a paragraph separator (U+2029) in %s is refused', col));
   end loop;
   return next is(tests.cid_try(format(upd, 'legal_name', repeat('ش', 200))), null, 'cid_01: a legal name of 200 characters is accepted');
   return next is(tests.cid_try(format(upd, 'legal_name', repeat('ش', 201))), '23514', 'cid_01: ... 201 is refused');
@@ -122,6 +124,7 @@ begin
   return next is(tests.cid_try(format(upd, 'email', 'a b@c.d')), '23514', 'cid_01: an email with a space is refused');
   return next is(tests.cid_try(format(upd, 'email', 'a@b@c.d')), '23514', 'cid_01: an email with two @ is refused');
   return next is(tests.cid_try(format(upd, 'email', 'a' || chr(8238) || '@c.d')), '23514', 'cid_01: an email with a bidi override is refused');
+  return next is(tests.cid_try(format(upd, 'email', 'a' || chr(8232) || '@c.d')), '23514', 'cid_01: an email with a line separator (U+2028) is refused');
   return next is(tests.cid_try(format(upd, 'email', repeat('a', 245) || '@x.example')), '23514', 'cid_01: an email of 255 characters is refused');
 
   -- the new columns are company identity, not settings: the RPC never writes them into companies.settings
@@ -200,6 +203,9 @@ begin
                  'cid_02: a tax number of 41 characters is tax_number/invalid');
   return next is(tests.cid_set(o, c, jsonb_build_object('legal_name', 'a' || chr(8294) || 'b')), tests.cid_vf('[{"field":"legal_name","code":"invalid"}]'),
                  'cid_02: a bidi isolate in the legal name is legal_name/invalid');
+  return next is(tests.cid_set(o, c, jsonb_build_object('address', 'a' || chr(8232) || 'b', 'city', 'a' || chr(8233) || 'b', 'email', 'a' || chr(8233) || '@c.d')),
+                 tests.cid_vf('[{"field":"address","code":"invalid"},{"field":"city","code":"invalid"},{"field":"email","code":"invalid"}]'),
+                 'cid_02: a line separator (U+2028) or a paragraph separator (U+2029) inside a text is {field, invalid}');
   return next is(tests.cid_set(o, c, jsonb_build_object('email', 'a@b')), tests.cid_vf('[{"field":"email","code":"invalid"}]'),
                  'cid_02: an email without a dot in its domain is email/invalid');
   return next is(tests.cid_set(o, c, jsonb_build_object('phone', '12')), tests.cid_vf('[{"field":"phone","code":"invalid"}]'),
@@ -234,13 +240,14 @@ begin
   return next is((select tax_number from public.companies where id = c), null, 'cid_03: ... nothing was written by any of them');
   return next is((select tax_number from public.companies where id = c2), null, 'cid_03: ... nor in the other company');
 
-  -- the authorisation question is settings.manage itself: an override that grants it to the accountant lets him save
+  -- the authorisation question is settings.manage itself: an override that grants it to the accountant lets the accountant save
   insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'accountant', 'settings.manage', true);
   v := tests.cid_set((r ->> 'acc')::uuid, c, '{"tax_number":"7"}'::jsonb);
   return next is(v -> 'profile' ->> 'tax_number', '7', 'cid_03: an accountant granted settings.manage by an override may save');
-  -- a suspended owner is no member any more
+  -- a suspended member (here that accountant, still granted settings.manage) is no member any more
   update public.company_members set status = 'suspended' where company_id = c and user_id = (r ->> 'acc')::uuid;
-  return next is(tests.cid_set((r ->> 'acc')::uuid, c, '{"tax_number":"8"}'::jsonb) ->> 'error', 'NOT_A_MEMBER', 'cid_03: ... until he is suspended');
+  return next is(tests.cid_set((r ->> 'acc')::uuid, c, '{"tax_number":"8"}'::jsonb) ->> 'error', 'NOT_A_MEMBER',
+                 'cid_03: ... until the accountant is suspended (a suspended member is no member)');
 end $$;
 
 -- ------------------------------------------------------------------ 04 a company that may not write

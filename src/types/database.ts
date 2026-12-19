@@ -3731,7 +3731,8 @@ isOneToOne: false
                            },
 "company_profile_update":
 { Args: { "p_company_id": string,"p_profile": Json }; Returns: Json
-                           },"company_update_settings":
+                           },
+"company_update_settings":
 { Args: { "p_company_id": string,"p_settings": Json }; Returns: Json
                            },
 "customer_deactivate":

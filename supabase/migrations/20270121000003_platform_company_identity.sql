@@ -7,11 +7,12 @@
 --      email. Company identity, not settings: columns, never keys of companies.settings (company_update_settings does not know them; its
 --      unknown-key rule refuses them there). No default, no backfill: every existing company keeps null in each, and null = not printed.
 --   B. Checks (the last word for any writer; the RPC reports the same rules as {field, code:'invalid'} first). Every text column: not blank,
---      trimmed (no leading / trailing space or no-break space), no control character (C0 incl. tab and line break, DEL, C1) and no bidi
---      override or isolate (U+202A-202E, U+2066-2069: a document must print what was typed, in the order it was typed), within its length:
+--      trimmed (no leading / trailing space or no-break space), no control character (C0 incl. tab and line break, DEL, C1), no line or
+--      paragraph separator (U+2028, U+2029: every field is one line on paper) and no bidi override or isolate (U+202A-202E, U+2066-2069: a
+--      document must print what was typed, in the order it was typed), within its length:
 --      legal_name 200, name_en 200, tax_number 40, commercial_registration 60, address 500, city 100, country 100. phone: the house phone shape of
 --      customers, suppliers and employees ('^[+0-9][0-9 ()+-]{3,29}$'). email: at most 254, one @ with no space around it and a dot in the
---      domain (the member_invite shape), and no control or bidi character.
+--      domain (the member_invite shape), and no control, separator or bidi character.
 --   C. public.company_profile_update(p_company_id uuid, p_profile jsonb) returns jsonb - NEW, added to scripts/rpc-signatures.json.
 --      Authorized with private.authorize(p_company_id, 'settings.manage') - the permission of company_update_settings (latest body
 --      20270113000020) - which also refuses a company that may not write (SUBSCRIPTION_READ_ONLY: read_only, suspended, a trial or a
@@ -43,37 +44,37 @@ alter table public.companies
   add column legal_name text
     constraint companies_legal_name_check check (legal_name is null or (
       char_length(legal_name) between 1 and 200 and legal_name !~ '^[[:space:]\u00a0]|[[:space:]\u00a0]$'
-      and legal_name !~ '[\u0001-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]')),
+      and legal_name !~ '[\u0001-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]')),
   add column name_en text
     constraint companies_name_en_check check (name_en is null or (
       char_length(name_en) between 1 and 200 and name_en !~ '^[[:space:]\u00a0]|[[:space:]\u00a0]$'
-      and name_en !~ '[\u0001-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]')),
+      and name_en !~ '[\u0001-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]')),
   add column tax_number text
     constraint companies_tax_number_check check (tax_number is null or (
       char_length(tax_number) between 1 and 40 and tax_number !~ '^[[:space:]\u00a0]|[[:space:]\u00a0]$'
-      and tax_number !~ '[\u0001-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]')),
+      and tax_number !~ '[\u0001-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]')),
   add column commercial_registration text
     constraint companies_commercial_registration_check check (commercial_registration is null or (
       char_length(commercial_registration) between 1 and 60 and commercial_registration !~ '^[[:space:]\u00a0]|[[:space:]\u00a0]$'
-      and commercial_registration !~ '[\u0001-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]')),
+      and commercial_registration !~ '[\u0001-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]')),
   add column address text
     constraint companies_address_check check (address is null or (
       char_length(address) between 1 and 500 and address !~ '^[[:space:]\u00a0]|[[:space:]\u00a0]$'
-      and address !~ '[\u0001-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]')),
+      and address !~ '[\u0001-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]')),
   add column city text
     constraint companies_city_check check (city is null or (
       char_length(city) between 1 and 100 and city !~ '^[[:space:]\u00a0]|[[:space:]\u00a0]$'
-      and city !~ '[\u0001-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]')),
+      and city !~ '[\u0001-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]')),
   add column country text
     constraint companies_country_check check (country is null or (
       char_length(country) between 1 and 100 and country !~ '^[[:space:]\u00a0]|[[:space:]\u00a0]$'
-      and country !~ '[\u0001-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]')),
+      and country !~ '[\u0001-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]')),
   add column phone text
     constraint companies_phone_check check (phone is null or phone ~ '^[+0-9][0-9 ()+-]{3,29}$'),
   add column email text
     constraint companies_email_check check (email is null or (
       char_length(email) <= 254 and email ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'
-      and email !~ '[\u0001-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]'));
+      and email !~ '[\u0001-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]'));
 
 comment on column public.companies.legal_name is 'M3: the registered legal name printed on documents (null = the company name is printed).';
 comment on column public.companies.name_en is 'M3: the company name in English, for the English side of documents.';
@@ -99,7 +100,7 @@ declare
   v_max int;
   v_ok boolean;
   v_keys constant text[] := array['legal_name', 'name_en', 'tax_number', 'commercial_registration', 'address', 'city', 'country', 'phone', 'email'];
-  v_ctl constant text := '[\u0001-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]';   -- control characters (tab and line break too), bidi overrides / isolates
+  v_ctl constant text := '[\u0001-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]';   -- control characters (tab and line break too), line / paragraph separators, bidi overrides / isolates
   v_row public.companies%rowtype;
 begin
   perform private.authorize(p_company_id, 'settings.manage');   -- the permission of company_update_settings; refuses a read-only company
