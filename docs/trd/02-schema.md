@@ -270,6 +270,12 @@ purchase_invoice_lines invoice_id, item_id, item_unit_id, qty, unit_cost, discou
                     batch_no, expiry_date, production_date, allocated_extra_cost_base, line_total
 purchase_invoice_extra_costs invoice_id, description, amount, account_id
 purchase_returns / purchase_return_lines   (+ batch_id إلزامي للمتتبعة)
+-- M7 (20270121000007): party_snapshot jsonb null على sales_invoices وsales_returns وsales_quotes وpurchase_invoices وpurchase_returns
+-- وpurchase_orders وvouchers (طرف عميل أو مورد): العميل / المورد كما كان يوم إصدار المستند. يكتبه المشغّل party_snapshot وحده
+-- (private.party_snapshot_stamp) من private.customer_party_snapshot / private.supplier_party_snapshot (الشكل v1: الاسم والرمز والنوع والرقم
+-- الضريبي والسجل التجاري وجهة الاتصال والهاتف والبريد والعنوان؛ أبداً لا الرقم الوطني ولا بيانات البنك: قيد <table>_party_snapshot_check).
+-- يُكتب عند الترحيل (posted_at) وعند إدراج المرتجعات وعند خروج العرض وأمر الشراء من المسودة، ولا يتغيّر بعد الترحيل (DOCUMENT_NOT_DRAFT
+-- {reason:'party_snapshot_immutable'})؛ المسودة null والقراءة تعود إلى بيانات الطرف الحالية.
 ```
 
 ## 5. الموارد البشرية (PRD 06)

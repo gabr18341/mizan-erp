@@ -316,6 +316,7 @@ erDiagram
         text attachment_path
         uuid client_request_id "مفتاح إعادة المحاولة (فريد مع الشركة)"
         text request_hash "md5 للحمولة (سند قبض العميل)"
+        jsonb party_snapshot "M7: الطرف كما كان يوم الإصدار؛ null للمسودة؛ لا يتغيّر بعد الترحيل"
     }
     voucher_allocations {
         uuid id PK
@@ -701,6 +702,7 @@ erDiagram
         uuid price_list_id FK
         numeric price_rate "سعر الدولار الذي حُلّت به أسعار القائمة المحوَّلة عند الحفظ"
         text status
+        jsonb party_snapshot "M7: الطرف كما كان يوم الإصدار؛ null للمسودة؛ لا يتغيّر بعد الترحيل"
     }
     sales_quote_lines {
         uuid id PK
@@ -743,6 +745,7 @@ erDiagram
         uuid cashier_member_id FK
         timestamptz client_created_at
         uuid pos_shift_client_uuid "وردية الجهاز حتى تصل"
+        jsonb party_snapshot "M7: الطرف كما كان يوم الإصدار؛ null للمسودة؛ لا يتغيّر بعد الترحيل"
     }
     sales_invoice_lines {
         uuid id PK
@@ -782,6 +785,7 @@ erDiagram
         text status "posted فقط"
         uuid client_request_id "إلزامي، فريد لكل شركة"
         uuid approved_by FK
+        jsonb party_snapshot "M7: الطرف كما كان يوم الإصدار؛ null للمسودة؛ لا يتغيّر بعد الترحيل"
     }
     sales_return_lines {
         uuid id PK
@@ -919,6 +923,7 @@ erDiagram
         date order_date
         text currency
         text status
+        jsonb party_snapshot "M7: الطرف كما كان يوم الإصدار؛ null للمسودة؛ لا يتغيّر بعد الترحيل"
     }
     purchase_order_lines {
         uuid id PK
@@ -944,6 +949,7 @@ erDiagram
         numeric total_base
         numeric balance_due
         text status
+        jsonb party_snapshot "M7: الطرف كما كان يوم الإصدار؛ null للمسودة؛ لا يتغيّر بعد الترحيل"
     }
     purchase_invoice_lines {
         uuid id PK
@@ -972,6 +978,7 @@ erDiagram
         uuid original_invoice_id FK
         text number
         text status
+        jsonb party_snapshot "M7: الطرف كما كان يوم الإصدار؛ null للمسودة؛ لا يتغيّر بعد الترحيل"
     }
     purchase_return_lines {
         uuid id PK
