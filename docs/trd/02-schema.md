@@ -275,7 +275,8 @@ purchase_returns / purchase_return_lines   (+ batch_id إلزامي للمتتب
 -- (private.party_snapshot_stamp) من private.customer_party_snapshot / private.supplier_party_snapshot (الشكل v1: الاسم والرمز والنوع والرقم
 -- الضريبي والسجل التجاري وجهة الاتصال والهاتف والبريد والعنوان؛ أبداً لا الرقم الوطني ولا بيانات البنك: قيد <table>_party_snapshot_check).
 -- يُكتب عند الترحيل (posted_at) وعند إدراج المرتجعات وعند خروج العرض وأمر الشراء من المسودة، ولا يتغيّر بعد الترحيل (DOCUMENT_NOT_DRAFT
--- {reason:'party_snapshot_immutable'})؛ المسودة null والقراءة تعود إلى بيانات الطرف الحالية.
+-- {reason:'party_snapshot_immutable'})؛ المسودة null والقراءة تعود إلى بيانات الطرف الحالية. أمر الشراء الملغى من المسودة مباشرة
+-- (purchase_order_close: مسودة -> ملغى) لم يُرسَل قط فيبقى null.
 ```
 
 ## 5. الموارد البشرية (PRD 06)

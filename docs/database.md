@@ -702,7 +702,7 @@ erDiagram
         uuid price_list_id FK
         numeric price_rate "سعر الدولار الذي حُلّت به أسعار القائمة المحوَّلة عند الحفظ"
         text status
-        jsonb party_snapshot "M7: الطرف كما كان يوم الإصدار؛ null للمسودة؛ لا يتغيّر بعد الترحيل"
+        jsonb party_snapshot "M7: العميل كما كان حين خرج العرض من المسودة؛ null للمسودة؛ يُعاد كتابته إن تغيّر العميل والعرض صادر قابل للتعديل ويُمسح بعودته إلى المسودة؛ لا يتغيّر بعد التحويل"
     }
     sales_quote_lines {
         uuid id PK
@@ -785,7 +785,7 @@ erDiagram
         text status "posted فقط"
         uuid client_request_id "إلزامي، فريد لكل شركة"
         uuid approved_by FK
-        jsonb party_snapshot "M7: الطرف كما كان يوم الإصدار؛ null للمسودة؛ لا يتغيّر بعد الترحيل"
+        jsonb party_snapshot "M7: العميل كما كان يوم المرتجع (يُكتب عند إدراجه، والمرتجع لا يكون مسودة)؛ لا يتغيّر بعده"
     }
     sales_return_lines {
         uuid id PK
@@ -923,7 +923,7 @@ erDiagram
         date order_date
         text currency
         text status
-        jsonb party_snapshot "M7: الطرف كما كان يوم الإصدار؛ null للمسودة؛ لا يتغيّر بعد الترحيل"
+        jsonb party_snapshot "M7: المورد كما كان حين خرج الأمر من المسودة؛ null للمسودة وللأمر الملغى من المسودة؛ يُعاد كتابته إن تغيّر المورد والأمر مُرسَل قابل للتعديل ويُمسح بعودته إلى المسودة؛ لا يتغيّر منذ أول استلام أو الإقفال أو الإلغاء"
     }
     purchase_order_lines {
         uuid id PK
@@ -978,7 +978,7 @@ erDiagram
         uuid original_invoice_id FK
         text number
         text status
-        jsonb party_snapshot "M7: الطرف كما كان يوم الإصدار؛ null للمسودة؛ لا يتغيّر بعد الترحيل"
+        jsonb party_snapshot "M7: المورد كما كان يوم المرتجع (يُكتب عند إدراجه، والمرتجع لا يكون مسودة)؛ لا يتغيّر بعده"
     }
     purchase_return_lines {
         uuid id PK

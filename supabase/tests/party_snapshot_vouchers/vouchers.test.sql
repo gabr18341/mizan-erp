@@ -1,4 +1,4 @@
--- M7 (migration 20270121000007): the party snapshot, receipt and payment vouchers (psn_09). Helpers: party_snapshot/helpers.test.sql (tests.psn_*).
+-- M7 (migration 20270121000007): the party snapshot, receipt and payment vouchers (psn_09), an employee voucher (psn_13). Helpers: party_snapshot/helpers.test.sql (tests.psn_*).
 
 -- ------------------------------------------------------------------ psn_09 vouchers
 create or replace function tests.test_psn_09_vouchers()
@@ -27,3 +27,20 @@ begin
                  'a voucher with no party holds no snapshot');
 end $$;
 
+
+-- ------------------------------------------------------------------ psn_13 (fix round 1) an employee voucher holds none, posted and cancelled
+create or replace function tests.test_psn_13_employee_voucher()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.sinv_new('psn13@x.test'); c uuid := tests.tr_k(r, 'company'); a jsonb; v_id uuid;
+begin
+  a := tests.psn_advance(r, 1500);
+  v_id := (a ->> 'voucher_id')::uuid;
+  return next is((select party_type || ':' || status from public.vouchers where id = v_id), 'employee:posted', 'an advance posts a payment voucher to the employee');
+  return next is(tests.psn_snap('vouchers', v_id), null, '... which holds no snapshot (the employee is not a customer or supplier)');
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform public.voucher_cancel(c, v_id, 'خطأ');
+  perform tests.as_postgres();
+  return next is((select status from public.vouchers where id = v_id), 'cancelled', 'the voucher is cancelled');
+  return next is(tests.psn_snap('vouchers', v_id), null, '... and still holds none');
+end $$;

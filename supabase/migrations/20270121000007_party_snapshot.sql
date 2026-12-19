@@ -34,7 +34,9 @@
 --          document leaves draft (or is created issued), and written again when an issued, still-editable document is given another party
 --          (a sent quote or order whose content is replaced with another customer / supplier: a new document to a new party). A save that
 --          keeps the party keeps it (the party as he was when the document was first issued to him). Back to draft (the code allows a sent
---          / accepted / rejected quote and a sent order to return): cleared, the draft shows live data again.
+--          / accepted / rejected quote and a sent order to return): cleared, the draft shows live data again. A purchase order cancelled
+--          straight from draft (purchase_order_close: draft -> cancelled, the only way an order becomes 'cancelled'; a sent order is
+--          'closed') was never sent: it holds none (fix round 1).
 --   D. Immutable after posting. Once a document is posted - a sales / purchase invoice or a voucher with posted_at (cancelled ones
 --      included: the cancel keeps it), every sales / purchase return, a quote that is converted, an order that is partly_received,
 --      received, closed or cancelled - any UPDATE that changes party_snapshot is refused: DOCUMENT_NOT_DRAFT {table,
@@ -50,8 +52,9 @@
 --          tax number and registration from its cache at the sale; the server keeps its own snapshot at the upload).
 --      Lists keep the party's live name (a list is for finding the customer's documents, not a printed document).
 --   F. Backfill (the one change to existing data): every issued document without a snapshot gets one from its party's row NOW (nothing
---      older is known): the seven UPDATEs between the markers below, with the tables' triggers off around them (the guards would refuse
---      an UPDATE of a posted document, and one audit image per document would say nothing). Run again, every statement updates no row
+--      older is known; a cancelled purchase order was cancelled straight from draft, C, and keeps none): the seven UPDATEs between the
+--      markers below, with the tables' triggers off around them (the guards would refuse an UPDATE of a posted document, and one audit
+--      image per document would say nothing). Run again, every statement updates no row
 --      (CI job db-upgrade requires seven "UPDATE 0"; the pgTAP test party_snapshot/helpers.test.sql runs a copy, kept identical by
 --      scripts/__tests__/party-snapshot-backfill-drift.test.mjs).
 --   G. Read access is unchanged: the column is read with its document under the document's existing RLS (authenticated holds a
@@ -92,11 +95,11 @@ alter table public.vouchers add column party_snapshot jsonb
     and not party_snapshot ?| array['national_id', 'bank_name', 'bank_account_no', 'iban']));
 
 comment on column public.sales_invoices.party_snapshot is 'M7: the customer as he was at the post (private.customer_party_snapshot); null while draft. Never changes after.';
-comment on column public.sales_returns.party_snapshot is 'M7: the customer as he was at the return (private.customer_party_snapshot). Never changes.';
-comment on column public.sales_quotes.party_snapshot is 'M7: the customer as he was when the quote left draft (private.customer_party_snapshot); null while draft.';
+comment on column public.sales_returns.party_snapshot is 'M7: the customer as he was at the return (private.customer_party_snapshot), written at its insert (a return is never a draft). Never changes.';
+comment on column public.sales_quotes.party_snapshot is 'M7: the customer as he was when the quote left draft (private.customer_party_snapshot); null while draft. Written again when an issued quote that may still be edited is given another customer, cleared when it goes back to draft; never changes once converted.';
 comment on column public.purchase_invoices.party_snapshot is 'M7: the supplier as he was at the post (private.supplier_party_snapshot); null while draft. Never changes after.';
-comment on column public.purchase_returns.party_snapshot is 'M7: the supplier as he was at the return (private.supplier_party_snapshot). Never changes.';
-comment on column public.purchase_orders.party_snapshot is 'M7: the supplier as he was when the order left draft (private.supplier_party_snapshot); null while draft.';
+comment on column public.purchase_returns.party_snapshot is 'M7: the supplier as he was at the return (private.supplier_party_snapshot), written at its insert (a return is never a draft). Never changes.';
+comment on column public.purchase_orders.party_snapshot is 'M7: the supplier as he was when the order left draft (private.supplier_party_snapshot); null while draft and for an order cancelled straight from draft. Written again when a sent order is given another supplier, cleared when it goes back to draft; never changes once partly received, received, closed or cancelled.';
 comment on column public.vouchers.party_snapshot is 'M7: the customer / supplier party as he was at the post; null while draft and for an employee or no party. Never changes after.';
 
 -- ================================================================ the builders (B)
@@ -157,6 +160,15 @@ begin
     v_issued := true;
   else
     v_issued := new.status <> 'draft';
+    -- a purchase order cancelled straight from draft (purchase_order_close: draft -> cancelled, the one way to 'cancelled') was never sent:
+    -- it keeps none (C)
+    if tg_table_name = 'purchase_orders' and new.status = 'cancelled' then
+      if tg_op = 'INSERT' then
+        v_issued := false;
+      elsif old.status = 'draft' then
+        v_issued := false;
+      end if;
+    end if;
   end if;
   if tg_op = 'UPDATE' then
     if tg_table_name in ('sales_invoices', 'sales_returns', 'sales_quotes') then
@@ -253,7 +265,7 @@ update public.purchase_returns d
 update public.purchase_orders d
    set party_snapshot = private.supplier_party_snapshot(p)
   from public.suppliers p
- where p.company_id = d.company_id and p.id = d.supplier_id and d.party_snapshot is null and d.status <> 'draft';
+ where p.company_id = d.company_id and p.id = d.supplier_id and d.party_snapshot is null and d.status not in ('draft', 'cancelled');
 update public.vouchers d
    set party_snapshot = case d.party_type when 'customer' then (select private.customer_party_snapshot(c) from public.customers c
                                                                   where c.company_id = d.company_id and c.id = d.party_id)

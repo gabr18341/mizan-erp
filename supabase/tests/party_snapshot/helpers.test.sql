@@ -11,17 +11,20 @@
 --   psn_05 a POS upload: the server builds it from its own customer row at the upload; a snapshot key in the device payload is never used
 --   psn_06 a purchase invoice: none while draft, the supplier at the post (never a bank key, even with bank data), immutable (also the cancel)
 --   psn_07 a purchase order: none while draft, written when sent, written again when a sent order changes supplier, frozen once received
+--   psn_14 (fix round 1) a purchase order cancelled straight from draft holds none and none may be written; a sent order closed keeps its own
 --   psn_08 a purchase return: written at its post
 --   psn_09 vouchers: a customer receipt and a supplier payment carry their party; a voucher with no party carries none; immutable
+--   psn_13 (fix round 1) an employee voucher (an advance) holds none, posted and after its cancel
 --   psn_10 the backfill block (a copy, kept identical by scripts/__tests__/party-snapshot-backfill-drift.test.mjs): fills every issued document
---          without one from its party, leaves drafts, a second run updates no row
+--          without one from its party in all seven tables (invoices, returns, a quote, an order, a receipt, a payment), leaves drafts, an
+--          employee's voucher and an order cancelled straight from draft, a second run updates no row
 --   psn_11 read access is unchanged (RLS): another company, another branch, a cashier and purchases; no write grant
 --   psn_12 public_document_view: the snapshot first (name, tax number, registration), live data for a document without one, never a national ID
 -- The tests are in party_snapshot/party_snapshot.test.sql (psn_01-04, psn_12), party_snapshot_pos/pos.test.sql (psn_05),
--- party_snapshot_purchases/purchases.test.sql (psn_06-08, psn_10, psn_11) and party_snapshot_vouchers/vouchers.test.sql (psn_09): four
+-- party_snapshot_purchases/purchases.test.sql (psn_06-08, psn_10, psn_11, psn_14) and party_snapshot_vouchers/vouchers.test.sql (psn_09, psn_13): four
 -- bundles, each under the bundle size limit. This file holds the shared helpers only.
 -- Helpers: purchases_orders/orders.test.sql (tests.po_new: sinv_new + suppliers s1, s2; tests.po_new_order, tests.po_save, tests.po_l),
--- sales/invoices.test.sql (tests.sinv_*), sales_returns/returns_exact.test.sql (tests.sret_*), sales_quotes (tests.sinv_qsave, tests.sinv_qp),
+-- sales/invoices.test.sql (tests.sinv_*), sales/receipts.test.sql (tests.srcp_*), sales_returns (tests.sret_*), sales_quotes (tests.sinv_qsave, tests.sinv_qp),
 -- purchases_returns (tests.prt_*), purchases_payments (tests.ppay_*), receivables (tests.rcp_*), pos/sync.test.sql (tests.pos_*),
 -- sales/share_links.test.sql (tests.shr_*), inventory (tests.tr_k, tests.inv_err).
 
@@ -54,7 +57,7 @@ update public.purchase_returns d
 update public.purchase_orders d
    set party_snapshot = private.supplier_party_snapshot(p)
   from public.suppliers p
- where p.company_id = d.company_id and p.id = d.supplier_id and d.party_snapshot is null and d.status <> 'draft';
+ where p.company_id = d.company_id and p.id = d.supplier_id and d.party_snapshot is null and d.status not in ('draft', 'cancelled');
 update public.vouchers d
    set party_snapshot = case d.party_type when 'customer' then (select private.customer_party_snapshot(c) from public.customers c
                                                                   where c.company_id = d.company_id and c.id = d.party_id)
@@ -145,3 +148,19 @@ begin
   return v_id;
 end $$;
 
+
+-- fix round 1: an employee advance (advance_create: a posted payment voucher whose party is the employee), made by the owner `user` for a new
+-- employee of MAIN from the SDG box `box`; its answer {id, voucher_id, ...}
+create or replace function tests.psn_advance(r jsonb, p_amount numeric default 1000)
+returns jsonb language plpgsql as $$
+declare c uuid := tests.tr_k(r, 'company'); v_tz text; e uuid; v jsonb;
+begin
+  perform tests.as_postgres();
+  select timezone into v_tz from public.companies where id = c;
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  e := (public.employee_upsert(c, jsonb_build_object('full_name', 'موظف السلفة', 'branch_id', r ->> 'main', 'hired_on', '2020-01-01')) ->> 'id')::uuid;
+  v := public.advance_create(c, jsonb_build_object('request_id', gen_random_uuid(), 'employee_id', e, 'amount', p_amount, 'installments', 1,
+         'start_month', to_char(date_trunc('month', (now() at time zone v_tz)::date) + interval '1 month', 'YYYY-MM'), 'cash_account_id', r ->> 'box'));
+  perform tests.as_postgres();
+  return v;
+end $$;
