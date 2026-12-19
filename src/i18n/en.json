@@ -3336,7 +3336,11 @@
       "owed": "Still owed to you",
       "privacy": "This payslip is for you alone: do not share it.",
       "issuedBy": "Issued by Mizan"
-    }
+    },
+    "customerTaxNumber": "Customer's tax number",
+    "customerCommercialRegistration": "Customer's commercial registration",
+    "supplierTaxNumber": "Supplier's tax number",
+    "supplierCommercialRegistration": "Supplier's commercial registration"
   },
   "pos": {
     "title": "Point of sale",
@@ -7058,5 +7062,9 @@
     "cancel": "Cancel",
     "tillNote": "Point of sale: the code is asked only at an online sign-in. A registered device keeps selling offline and opens with the POS PIN as before.",
     "loadFailed": "Could not read the verification status — check the connection and refresh the page"
+  },
+  "party": {
+    "taxNumber": "Tax number",
+    "commercialRegistration": "Commercial registration"
   }
 }

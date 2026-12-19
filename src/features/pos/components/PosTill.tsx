@@ -24,11 +24,11 @@ import type { CartLine, RemovedLine, ReviewFlag } from "@/pos/client-service";
 import Decimal from "decimal.js";
 import { catalogIndex, displayName, filterCards, searchCards } from "@/pos/catalog";
 import type { CatalogCard, CatalogFilter, QuickButtonRow } from "@/pos/catalog";
-import { getMeta, ITEMS_AT } from "@/pos/local-repository";
+import { customerLegal, getMeta, ITEMS_AT } from "@/pos/local-repository";
 import { scanMayTakeFocus } from "./scan-focus";
 import { cachedLogo } from "@/pos/logo-cache";
 import { printHtml } from "@/pos/print/print-frame";
-import { companyIdentity, money, qty as fmtQty, receiptFooter } from "@/pos/print/receipt-core";
+import { companyIdentity, money, qty as fmtQty, receiptCustomerIdentity, receiptFooter } from "@/pos/print/receipt-core";
 import type { ReceiptData, ReceiptLabels } from "@/pos/print/receipt-core";
 import { receipt58 } from "@/pos/print/receipt58";
 import { receipt80 } from "@/pos/print/receipt80";
@@ -149,6 +149,8 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
       lang, logo,
       // M3: the legal identity of the cached company (a cache from before M3 has none: the header prints as before)
       identity: companyIdentity(company, lang),
+      // M7: the buyer's tax number and registration from the device's cache at the sale (the server keeps its own snapshot at the upload)
+      customerIdentity: customer && !customer.is_cash_customer ? receiptCustomerIdentity(customerLegal(customer)) : null,
     };
   }, [db, labels, memberLabel]);
 

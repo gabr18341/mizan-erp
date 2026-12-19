@@ -12,6 +12,8 @@ import type { PurchaseInvoiceDetail } from "@/types/purchases";
 import { fractionToPercent, invoiceDueShown } from "../purchase-model";
 import { InvoiceDocActions } from "./InvoiceDocActions";
 import { day, money, qty } from "./format";
+import { PartyIdentityHint } from "@/components/PartyIdentityHint";
+import { hasPartyIdentity } from "@/types/party";
 
 /** One purchase invoice: its figures in its currency (and pounds), the items with their discount as a percent, the extra costs, the payments. */
 export async function PurchaseInvoiceView({ companyId, inv, boxes, saved, can, usdRate, today }: {
@@ -33,7 +35,8 @@ export async function PurchaseInvoiceView({ companyId, inv, boxes, saved, can, u
       {saved ? <Alert tone="success">{t("draftSaved")}</Alert> : null}
       {inv.status === "cancelled" ? <Alert tone="warning">{t("cancelledNotice", { reason: inv.cancelReason ?? "" })}</Alert> : null}
       <FactGrid columns={3} items={[
-        { label: t("supplier"), icon: "user", value: <Link href={`/${companyId}/purchases/suppliers/${inv.supplierId}`}><bdi>{inv.supplierName}</bdi></Link> },
+        { label: t("supplier"), icon: "user", value: <Link href={`/${companyId}/purchases/suppliers/${inv.supplierId}`}><bdi>{inv.supplierName}</bdi></Link>,
+          hint: hasPartyIdentity(inv.partyIdentity) ? <PartyIdentityHint identity={inv.partyIdentity} /> : undefined },
         { label: t("invoiceDate"), icon: "calendar", value: <bdi dir="ltr">{day(inv.invoiceDate ?? inv.createdAt)}</bdi> },
         // M2: the stored due date; an automatic draft: the date its post would set (today + 0 days without a date or terms), marked automatic;
         // posted without one (a supplier without terms at its post): its invoice date + his terms now, as the aging counts it; a cancelled draft: none

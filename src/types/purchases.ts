@@ -1,8 +1,8 @@
 // The purchase screens' reads (T005 Task 11). Amounts are numeric columns read as JSON numbers: formatted through their string form.
 // Every figure here is cost (owner decision q8): RLS and the RPCs return nothing of it to a member without inventory.cost.view.
-import type { Currency } from "./sales";
+import type { Currency, DocPartyIdentity } from "./sales";
 
-export type { Currency };
+export type { Currency, DocPartyIdentity };
 
 export type SupplierRow = {
   id: string; code: string; name: string; phone: string | null; address: string | null; currency: Currency;
@@ -48,7 +48,10 @@ export type OrderLine = {
   id: string; lineNo: number; itemId: string; itemCode: string; itemName: string; unitId: string; unitName: string; qty: number; factor: number;
   unitCost: number | null; receivedQty: number; note: string | null; trackBatches: boolean;
 };
-export type OrderDetail = OrderRow & { notes: string | null; closeReason: string | null; supplierPhone: string | null; supplierActive: boolean; warehouseName: string; warehouseActive: boolean; lines: OrderLine[] };
+export type OrderDetail = OrderRow & {
+  /** M7: the supplier's tax number and registration as the order shows them (snapshot first); supplierName is the snapshot's name too */
+  partyIdentity?: DocPartyIdentity;
+  notes: string | null; closeReason: string | null; supplierPhone: string | null; supplierActive: boolean; warehouseName: string; warehouseActive: boolean; lines: OrderLine[] };
 
 export type InvoiceStatus = "draft" | "posted" | "cancelled";
 export type PurchaseInvoiceRow = {
@@ -67,6 +70,8 @@ export type PurchaseInvoiceLine = {
 export type ExtraCost = { lineNo: number; description: string | null; amount: number; paidBy: "cash" | "supplier"; cashAccountId: string | null; accountId: string };
 export type InvoicePayment = { lineNo: number; method: string; cashAccountId: string | null; currency: Currency; amount: number; reference: string | null };
 export type PurchaseInvoiceDetail = PurchaseInvoiceRow & {
+  /** M7: the supplier's tax number and registration as the document shows them (snapshot first); supplierName is the snapshot's name too */
+  partyIdentity?: DocPartyIdentity;
   branchId: string; warehouseId: string; warehouseName: string; orderId: string | null; orderNumber: string | null; exchangeRate: number | null; notes: string | null;
   subtotal: number; discountTotal: number; taxTotal: number; extraCostsTotal: number; paidAmount: number; totalBase: number | null;
   cancelReason: string | null; createdBy: string | null; supplierActive: boolean;
@@ -84,13 +89,18 @@ export type ReturnRow = {
   originalNumber: string | null; returnDate: string; currency: Currency; total: number;
 };
 export type ReturnLine = { lineNo: number; itemName: string; unitName: string; qty: number; unitCost: number; taxAmount: number; lineTotal: number; batchNo: string | null };
-export type ReturnDetail = ReturnRow & { supplierRef: string | null; notes: string | null; warehouseName: string | null; taxTotal: number; inventoryAmount: number; cogsAmount: number; lines: ReturnLine[] };
+export type ReturnDetail = ReturnRow & {
+  /** M7: the supplier's tax number and registration as the return shows them (snapshot first); supplierName is the snapshot's name too */
+  partyIdentity?: DocPartyIdentity;
+  supplierRef: string | null; notes: string | null; warehouseName: string | null; taxTotal: number; inventoryAmount: number; cogsAmount: number; lines: ReturnLine[] };
 
 export type SupplierPaymentRow = {
   id: string; number: string | null; status: string; supplierId: string; supplierName: string; date: string; currency: Currency; amount: number;
   discount: number; reference: string | null; hasAttachment: boolean;
 };
 export type SupplierPaymentDetail = SupplierPaymentRow & {
+  /** M7: the supplier's tax number and registration as the document shows them (snapshot first); supplierName is the snapshot's name too */
+  partyIdentity?: DocPartyIdentity;
   boxName: string; notes: string | null; exchangeRate: number | null;
   allocations: { documentType: string; documentId: string; number: string | null; amount: number }[];
 };

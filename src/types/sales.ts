@@ -4,6 +4,12 @@ export type PaymentMethod = "cash" | "bank" | "credit" | "cash_usd";
 /** The documents a share link (share_link_create / share_link_revoke) may name; quotes since migration 20270113000021. */
 export type ShareDocType = "sales_invoice" | "sales_return" | "customer_receipt" | "sales_quote" | "purchase_order";
 
+/**
+ * M7 (migration 20270121000007): what a document page shows of its party besides the name - his tax number and commercial registration as
+ * the document was issued (its party_snapshot), else as he is now (src/types/party.ts partyShown). Optional: an older reader leaves it out.
+ */
+export type DocPartyIdentity = { taxNumber: string | null; commercialRegistration: string | null };
+
 /** report_owner_dashboard (migration 20270112000007): a block the caller may not read is absent. */
 export type OwnerDashboard = {
   as_of: string;
@@ -141,6 +147,8 @@ export type InvoiceLineBatch = { batchId: string; baseQty: string; batchNo: stri
 
 /** paidAmount and balanceDue are the FROZEN figures of the sale (paid at the sale / sold on credit); allocated = collected later (null = not readable). */
 export type InvoiceDetail = InvoiceListRow & {
+  /** M7: the customer's tax number and registration as the document shows them (snapshot first); customerName is the snapshot's name too */
+  partyIdentity?: DocPartyIdentity;
   branchId: string; warehouseId: string; customerPhone: string | null; customerIsCash: boolean; paidAmount: string; balanceDue: string; allocated: string | null; dueDate: string | null; notes: string | null;
   lines: { id: string; lineNo: number; itemName: string; qty: string; factor: string; unitPrice: string; lineTotal: string; batches: InvoiceLineBatch[] }[];
   payments: { lineNo: number; method: PaymentMethod; currency: Currency; amount: string; reference: string | null; hasAttachment: boolean }[];
@@ -180,6 +188,8 @@ export type ReturnListRow = {
 };
 /** One sales return's document page: header, lines, refund rows. cashRefund / balanceCredit are the frozen split of its total. */
 export type ReturnDetail = ReturnListRow & {
+  /** M7: the customer's tax number and registration as the document shows them (snapshot first); customerName is the snapshot's name too */
+  partyIdentity?: DocPartyIdentity;
   customerPhone: string | null; customerIsCash: boolean; subtotal: string; discountTotal: string; taxTotal: string; cashRefund: string; balanceCredit: string; notes: string | null;
   lines: { lineNo: number; itemName: string; qty: string; unitPrice: string; lineTotal: string }[];
   refunds: { method: PaymentMethod; currency: Currency; amount: string }[];
@@ -195,6 +205,8 @@ export type ReceiptListRow = {
  * (source, date, entry number) are null where the reader may not read the journal.
  */
 export type ReceiptDetail = ReceiptListRow & {
+  /** M7: the customer's tax number and registration as the document shows them (snapshot first); customerName is the snapshot's name too */
+  partyIdentity?: DocPartyIdentity;
   customerPhone: string | null; reference: string | null; notes: string | null; exchangeRate: string | null; cancelReason: string | null; hasAttachment: boolean;
   invoices: { invoiceId: string; number: string | null; currency: Currency; amount: string; ratePay: string }[];
   debits: { debitId: string; sourceType: string | null; date: string | null; entryNumber: string | null; reference: string | null; currency: Currency; amount: string; ratePay: string }[];
@@ -212,6 +224,8 @@ export type QuoteRow = {
 
 /** One quote as its page and its edit form need it; `invoice` = the invoice it became (null = none, or not readable). */
 export type QuoteDetail = QuoteRow & {
+  /** M7: the customer's tax number and registration as the document shows them (snapshot first); customerName is the snapshot's name too */
+  partyIdentity?: DocPartyIdentity;
   branchId: string; customerPhone: string | null; customerIsCash: boolean;
   /** false = the customer was stopped after the quote was written: it no longer converts (customer_id/inactive) */
   customerActive: boolean; priceListId: string | null; discount: string;

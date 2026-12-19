@@ -16,6 +16,8 @@ import { AttachmentLink } from "./AttachmentLink";
 import { ShareActions } from "./ShareActions";
 import { Link } from "@/components/ui/Link";
 import type { PhoneFix } from "./customer-links";
+import { PartyIdentityHint } from "@/components/PartyIdentityHint";
+import { hasPartyIdentity } from "@/types/party";
 
 /** One sales invoice after «اعتمد البيع»: figures, items, payments, and the WhatsApp / print / return actions. */
 export async function InvoiceView({ companyId, inv, saved, warnings = [], canReturn, reviewHref, phoneFix, customerHref, template }: {
@@ -44,7 +46,8 @@ export async function InvoiceView({ companyId, inv, saved, warnings = [], canRet
       {saved ? [...new Set(warnings.map((w) => salesWarningMessage(terr, w)))].map((text) => <Alert key={text} tone="warning">{text}</Alert>) : null}
       <FactGrid columns={3} items={[
         { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(inv.date)}</bdi> },
-        { label: t("customer"), icon: "user", value: customerHref ? <Link href={customerHref}><bdi>{inv.customerName}</bdi></Link> : <bdi>{inv.customerName}</bdi> },
+        { label: t("customer"), icon: "user", value: customerHref ? <Link href={customerHref}><bdi>{inv.customerName}</bdi></Link> : <bdi>{inv.customerName}</bdi>,
+          hint: hasPartyIdentity(inv.partyIdentity) ? <PartyIdentityHint identity={inv.partyIdentity} /> : undefined },
         { label: t("total"), icon: "receipt", value: <bdi dir="ltr" data-testid="invoice-total">{money(inv.total, cur)}</bdi> },
         { label: t("paid"), icon: "check", value: <bdi dir="ltr">{money(inv.paidAmount, cur)}</bdi>, tone: "good" },
         ...(inv.allocated !== null && Number(inv.allocated) !== 0

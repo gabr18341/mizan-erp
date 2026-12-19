@@ -66,7 +66,16 @@ export type ReceiptData = {
    * exactly as before.
    */
   identity?: CompanyIdentity | null;
+  /**
+   * M7: the buyer's tax number and commercial registration (receiptCustomerIdentity of the cached customer at the sale), printed labelled
+   * under the customer's name when he is printed (not the cash customer). Absent / null / nothing set: the document is exactly as before.
+   * Never a national ID (the server never sends it to a till).
+   */
+  customerIdentity?: CustomerIdentity | null;
 };
+
+/** M7: what a document prints of its customer besides his name. */
+export type CustomerIdentity = { taxNumber: string | null; commercialRegistration: string | null };
 
 /** The only logo the print frame shows: a base64 PNG / JPEG / WebP data URL (no SVG, no remote URL, no attribute break-out). */
 export const LOGO_DATA_URL = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
@@ -143,6 +152,28 @@ export function identityLines(d: Pick<ReceiptData, "identity" | "labels">): stri
     + [id.address, id.phone].filter((x): x is string => x !== null).map((x) => `<p><bdi>${escapeHtml(x)}</bdi></p>`).join("");
 }
 
+/**
+ * M7: the buyer's identity as a receipt prints it, from the cached customer (local-repository customerLegal), each value cleaned as the
+ * company's (a cached value is not trusted) and capped at the server's length (tax number 40, registration 60). null when neither is set,
+ * or for anything that is not such an object (an older cache prints exactly as before). Never throws.
+ */
+export function receiptCustomerIdentity(v: { taxNumber?: unknown; commercialRegistration?: unknown } | null | undefined): CustomerIdentity | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const taxNumber = identityText(v.taxNumber, IDENTITY_MAX.tax_number);
+  const commercialRegistration = identityText(v.commercialRegistration, IDENTITY_MAX.commercial_registration);
+  return taxNumber === null && commercialRegistration === null ? null : { taxNumber, commercialRegistration };
+}
+
+/** M7: the customer's identity values to print, labelled: [] when the customer is not printed or nothing is set. */
+export function customerIdentityRows(d: Pick<ReceiptData, "customer" | "customerIdentity" | "labels">): { label: string; value: string }[] {
+  const id = d.customer ? d.customerIdentity : null;
+  if (!id) return [];
+  return [
+    { label: d.labels.taxNumber ?? "", value: id.taxNumber },
+    { label: d.labels.commercialRegistration ?? "", value: id.commercialRegistration },
+  ].filter((r): r is { label: string; value: string } => typeof r.value === "string" && r.value !== "");
+}
+
 export function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
@@ -203,7 +234,7 @@ tr.grand td { font-size: ${font + 3}px; font-weight: 700; padding-top: 1mm; }
 .logo { display: block; margin: 0 auto 2mm; max-width: ${widthMm === 58 ? 40 : 56}mm; max-height: 20mm; width: auto; height: auto; filter: grayscale(1); }
 </style></head><body>
 ${logoImg(d.logo)}<h1>${e(documentCompanyName(d))}</h1>${identityLines(d)}<p>${e(d.branch.name)}</p>${branch}
-<table class="meta">${row(e(L.invoice), e(inv.number))}${row(e(L.date), e(d.printedAt))}${row(e(L.cashier), e(d.cashier))}${d.customer ? row(e(L.customer), e(d.customer)) : ""}</table>
+<table class="meta">${row(e(L.invoice), e(inv.number))}${row(e(L.date), e(d.printedAt))}${row(e(L.cashier), e(d.cashier))}${d.customer ? row(e(L.customer), e(d.customer)) : ""}${customerIdentityRows(d).map((x) => row(e(x.label), `<bdi>${e(x.value)}</bdi>`)).join("")}</table>
 <div class="sep"></div><table>${lines}</table>
 <div class="sep"></div><table>${totals}</table>
 <div class="sep"></div><table>${pays}</table>

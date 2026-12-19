@@ -5,6 +5,7 @@ import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
 import { identityTerm } from "@/lib/search/identity-term";
+import { partyShown } from "@/types/party";
 import type {
   Currency, ExtraCost, InvoicePayment, ItemRef, OrderDetail, OrderLine, OrderRow, OrderStatus, PurchaseInvoiceDetail, PurchaseInvoiceRow, ReturnDetail,
   ReturnRow, SupplierBank, SupplierOpening, SupplierPaymentDetail, SupplierPaymentRow, SupplierRow, UnitRef,
@@ -51,11 +52,19 @@ async function unitsOf(db: Db, companyId: string, ids: string[]): Promise<Map<st
   if (error) readFailed("units", error);
   return new Map((data ?? []).map((u) => [u.id, { id: u.id, name: u.name_ar }]));
 }
-async function suppliersOf(db: Db, companyId: string, ids: string[]): Promise<Map<string, { name: string; phone: string | null; isActive: boolean; termsDays: number | null }>> {
+async function suppliersOf(db: Db, companyId: string, ids: string[]): Promise<Map<string, { name: string; phone: string | null; isActive: boolean; termsDays: number | null; tax_number: string | null; commercial_registration: string | null }>> {
   if (ids.length === 0) return new Map();
-  const { data, error } = await db.from("suppliers").select("id,name,phone,is_active,payment_terms_days").eq("company_id", companyId).in("id", ids);
+  const { data, error } = await db.from("suppliers").select("id,name,phone,is_active,payment_terms_days,tax_number,commercial_registration").eq("company_id", companyId).in("id", ids);
   if (error) readFailed("suppliers", error);
-  return new Map((data ?? []).map((s) => [s.id, { name: s.name, phone: s.phone, isActive: s.is_active, termsDays: s.payment_terms_days }]));
+  return new Map((data ?? []).map((s) => [s.id, { name: s.name, phone: s.phone, isActive: s.is_active, termsDays: s.payment_terms_days,
+    tax_number: s.tax_number, commercial_registration: s.commercial_registration }]));
+}
+
+/** M7: the supplier a document page shows - its snapshot (as issued) first, else the supplier as he is now. */
+function docSupplier(snapshot: unknown, live: { name: string; tax_number: string | null; commercial_registration: string | null } | null | undefined):
+  { supplierName: string; partyIdentity: { taxNumber: string | null; commercialRegistration: string | null } } {
+  const p = partyShown(snapshot, live);
+  return { supplierName: p.name, partyIdentity: { taxNumber: p.taxNumber, commercialRegistration: p.commercialRegistration } };
 }
 async function warehousesOf(db: Db, companyId: string, ids: string[]): Promise<Map<string, { name: string; isActive: boolean }>> {
   if (ids.length === 0) return new Map();
@@ -208,7 +217,7 @@ export const purchasesRepo = {
     const s = sup.get(o.data.supplier_id);
     return {
       id: o.data.id, number: o.data.number, status: o.data.status as OrderStatus, source: o.data.source as OrderRow["source"], supplierId: o.data.supplier_id,
-      supplierName: s?.name ?? "", supplierPhone: s?.phone ?? null, supplierActive: s?.isActive ?? true, orderDate: o.data.order_date, expectedDate: o.data.expected_date,
+      ...docSupplier(o.data.party_snapshot, s), supplierPhone: s?.phone ?? null, supplierActive: s?.isActive ?? true, orderDate: o.data.order_date, expectedDate: o.data.expected_date,
       currency: o.data.currency as Currency, warehouseId: o.data.warehouse_id, branchId: o.data.branch_id, warehouseName: wh.get(o.data.warehouse_id)?.name ?? "",
       warehouseActive: wh.get(o.data.warehouse_id)?.isActive ?? true, notes: o.data.notes, closeReason: o.data.close_reason,
       lines: ls.map((l): OrderLine => ({
@@ -268,7 +277,7 @@ export const purchasesRepo = {
     }
     const draftPays = Array.isArray(i.draft_payments) ? (i.draft_payments as PurchaseInvoiceDetail["draftPayments"]) : [];
     return {
-      id: i.id, number: i.number, status: i.status as PurchaseInvoiceDetail["status"], supplierId: i.supplier_id, supplierName: sup.get(i.supplier_id)?.name ?? "",
+      id: i.id, number: i.number, status: i.status as PurchaseInvoiceDetail["status"], supplierId: i.supplier_id, ...docSupplier(i.party_snapshot, sup.get(i.supplier_id)),
       supplierActive: sup.get(i.supplier_id)?.isActive ?? true, supplierTermsDays: sup.get(i.supplier_id)?.termsDays ?? null, supplierInvoiceNo: i.supplier_invoice_no,
       invoiceDate: i.invoice_date, dueDate: i.due_date, currency: i.currency as Currency,
       total: n(i.total), balanceDue: n(i.balance_due), createdAt: i.created_at, branchId: i.branch_id, warehouseId: i.warehouse_id,
@@ -338,7 +347,7 @@ export const purchasesRepo = {
     ]);
     const d = r.data;
     return {
-      id: d.id, number: d.number, kind: d.kind as ReturnRow["kind"], supplierId: d.supplier_id, supplierName: sup.get(d.supplier_id)?.name ?? "",
+      id: d.id, number: d.number, kind: d.kind as ReturnRow["kind"], supplierId: d.supplier_id, ...docSupplier(d.party_snapshot, sup.get(d.supplier_id)),
       originalInvoiceId: d.original_invoice_id, originalNumber: (inv.data as { number: string | null } | null)?.number ?? null, returnDate: d.return_date,
       currency: d.currency as Currency, total: n(d.total), supplierRef: d.supplier_ref, notes: d.notes, warehouseName: d.warehouse_id ? wh.get(d.warehouse_id)?.name ?? null : null,
       taxTotal: n(d.tax_total), inventoryAmount: n(d.inventory_amount), cogsAmount: n(d.cogs_amount),
@@ -381,7 +390,7 @@ export const purchasesRepo = {
     const nums = invIds.length ? (await db.from("purchase_invoices").select("id,number").eq("company_id", companyId).in("id", invIds)).data ?? [] : [];
     const numOf = new Map(nums.map((x) => [x.id, x.number]));
     return {
-      id: v.id, number: v.number, status: v.status, supplierId: v.party_id ?? "", supplierName: v.party_id ? sup.get(v.party_id)?.name ?? "" : "", date: v.voucher_date,
+      id: v.id, number: v.number, status: v.status, supplierId: v.party_id ?? "", ...docSupplier(v.party_snapshot, v.party_id ? sup.get(v.party_id) : null), date: v.voucher_date,
       currency: v.currency as Currency, amount: n(v.amount), discount: n(v.discount_amount), reference: v.reference, hasAttachment: !!v.attachment_path,
       boxName: box.data?.name ?? "", notes: v.notes, exchangeRate: v.exchange_rate === null ? null : n(v.exchange_rate),
       allocations: rows.map((a) => ({ documentType: a.document_type, documentId: a.document_id, number: numOf.get(a.document_id) ?? null, amount: n(a.amount) })),

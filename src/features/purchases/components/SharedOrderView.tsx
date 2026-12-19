@@ -13,6 +13,7 @@ import { PageHeader, Text } from "@/components/ui/text";
 import type { SharedPurchaseOrder } from "@/types/share";
 import { SharedCompanyIdentity } from "@/features/sales/components/SharedCompanyIdentity";
 import { sharedCompanyLines } from "@/features/sales/components/shared-company";
+import { partySnapshot } from "@/types/party";
 
 const DOCUMENT_PAGE_CSS = "size: A4 portrait; margin: 14mm;";
 const qty = (v: number) => {
@@ -44,6 +45,10 @@ export async function SharedOrderView({ doc, both = false }: { doc: SharedPurcha
   const seller = sharedCompanyLines(doc.company, { en, both });
   const facts: { term: string; value: ReactNode }[] = [{ term: t("date"), value: <bdi dir="ltr">{date(d.date)}</bdi> }];
   if (doc.supplier) facts.push({ term: t("supplier"), value: <bdi>{doc.supplier.name}</bdi> });
+  // M7: the supplier's tax number and registration as the order was sent to him (the server sends its snapshot first), when set
+  const supplier = partySnapshot(doc.supplier);
+  if (supplier?.taxNumber) facts.push({ term: t("supplierTaxNumber"), value: <bdi dir="ltr">{supplier.taxNumber}</bdi> });
+  if (supplier?.commercialRegistration) facts.push({ term: t("supplierCommercialRegistration"), value: <bdi dir="ltr">{supplier.commercialRegistration}</bdi> });
   if (d.expected_date) facts.push({ term: t("expectedDate"), value: <bdi dir="ltr">{date(d.expected_date)}</bdi> });
   const stopped = d.status === "closed" || d.status === "cancelled";
 

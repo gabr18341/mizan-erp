@@ -19,6 +19,7 @@ import { SharedOrderView } from "@/features/purchases/components/SharedOrderView
 import { SharedPayslipView } from "@/features/hr/components/SharedPayslipView";
 import { SharedCompanyIdentity } from "./SharedCompanyIdentity";
 import { sharedCompanyLines } from "./shared-company";
+import { partySnapshot } from "@/types/party";
 
 /** A4 portrait: an invoice, a return or a receipt is a portrait page (reports print landscape). */
 const DOCUMENT_PAGE_CSS = "size: A4 portrait; margin: 14mm;";
@@ -63,6 +64,10 @@ export async function SharedDocumentView({ doc: shared, both = false }: { doc: S
 
   const facts: { term: string; value: ReactNode }[] = [{ term: t("date"), value: <bdi dir="ltr">{date(d.date)}</bdi> }];
   if (doc.customer) facts.push({ term: t("customer"), value: <bdi>{doc.customer.name}</bdi> });
+  // M7: the buyer's tax number and registration as the document was issued (the server sends its snapshot first), when set
+  const buyer = partySnapshot(doc.customer);
+  if (buyer?.taxNumber) facts.push({ term: t("customerTaxNumber"), value: <bdi dir="ltr">{buyer.taxNumber}</bdi> });
+  if (buyer?.commercialRegistration) facts.push({ term: t("customerCommercialRegistration"), value: <bdi dir="ltr">{buyer.commercialRegistration}</bdi> });
   if (doc.type === "sales_invoice" && doc.document.due_date) facts.push({ term: t("dueDate"), value: <bdi dir="ltr">{date(doc.document.due_date)}</bdi> });
   // a quote: until when its prices hold (the company's calendar, judged on the server: Review Focus 1)
   if (doc.type === "sales_quote" && doc.document.valid_until) facts.push({ term: t("validUntil"), value: <bdi dir="ltr">{date(doc.document.valid_until)}</bdi> });
