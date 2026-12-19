@@ -48,7 +48,7 @@ export function invoicePayload(i: PurchaseInvoiceInput): { ok: true; payload: Js
     ok: true,
     payload: compact({
       id: i.id, request_id: i.requestId, warehouse_id: i.warehouseId, supplier_id: i.supplierId, supplier_invoice_no: i.supplierInvoiceNo,
-      invoice_date: i.invoiceDate, exchange_rate: i.exchangeRate === undefined ? undefined : Number(i.exchangeRate), order_id: i.orderId, notes: i.notes,
+      invoice_date: i.invoiceDate, due_date: i.dueDate, exchange_rate: i.exchangeRate === undefined ? undefined : Number(i.exchangeRate), order_id: i.orderId, notes: i.notes,
       lines,
       extra_costs: i.extraCosts.map((x) => compact({ description: x.description, amount: Number(x.amount), paid_by: x.paidBy, cash_account_id: x.paidBy === "cash" ? x.cashAccountId : undefined })),
       payments: i.payments.map((p) => compact({ method: p.method, amount: Number(p.amount), cash_account_id: p.cashAccountId, reference: p.reference })),

@@ -905,6 +905,7 @@ erDiagram
         text number
         text supplier_invoice_no
         date invoice_date
+        date due_date "الاستحقاق (M2)"
         uuid supplier_id FK
         text currency
         numeric exchange_rate "سعر الصفقة"
@@ -964,6 +965,7 @@ erDiagram
 | `20270120000004` | `purchase_invoices`, `purchase_invoice_lines`, `purchase_invoice_extra_costs` | السداد في `document_payments` القائم (`document_type = 'purchase_invoice'`) |
 | `20270120000005` | `purchase_returns`, `purchase_return_lines` | الرصيد الدائن في `document_payments` (`purchase_return`) |
 | `20270120000006` | — | أعمدة: `vouchers.discount_amount` (خصم مكتسب، سند صرف لمورد فقط)، `private.settlement_sources.voucher_type`؛ علاقات التسوية `private.settlement_purchase_invoices` و`settlement_purchase_returns` |
+| `20270121000002` | — | عمود `purchase_invoices.due_date` (M2): يُخزَّن عند الاعتماد (المُختار، وإلا التاريخ + مدة سداد المورد)، ويبقى فارغاً لمورد بلا مدة سداد كما في فواتير المبيعات (تُعدّ مستحقة في تاريخها كما قبل M2)، ومسودة بلا قيمة = تلقائي؛ أعمار الدائنين تقرأ `coalesce(due_date, invoice_date + مدة المورد)` كما في جانب العملاء، فلا يحرّك تغييرُ مدة المورد فاتورةً لها تاريخ مخزَّن |
 
 ## 6. الموارد البشرية والرواتب
 

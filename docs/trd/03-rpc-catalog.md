@@ -423,8 +423,8 @@
 | `import_suppliers_apply(p_company_id uuid, p_rows jsonb)` | `20270120000002` | `accounting.opening`, `purchases.suppliers.manage` | — |
 | `import_suppliers_validate(p_company_id uuid, p_rows jsonb)` | `20270120000002` | `accounting.opening`, `purchases.suppliers.manage` | — |
 | `purchase_invoice_cancel(p_company_id uuid, p_invoice_id uuid, p_reason text)` | `20270120000004` (آخر جسم: `20270120000006`) | `inventory.cost.view` | `purchases.invoice.post`, `purchases.order.create`, `purchases.payment.post`, `purchases.suppliers.manage`, `reports.profit.view` |
-| `purchase_invoice_post(p_company_id uuid, p_invoice_id uuid, p_request_id uuid)` | `20270120000004` | `inventory.cost.view`, `purchases.invoice.post`, `purchases.rate.override` | `purchases.order.create` |
-| `purchase_invoice_save_draft(p_company_id uuid, p_invoice jsonb)` | `20270120000004` | `inventory.cost.view`, `purchases.invoice.post`, `purchases.rate.override` | `purchases.order.create` |
+| `purchase_invoice_post(p_company_id uuid, p_invoice_id uuid, p_request_id uuid)` | `20270120000004` (آخر جسم: `20270121000002`) | `inventory.cost.view`, `purchases.invoice.post`, `purchases.rate.override` | `purchases.order.create` |
+| `purchase_invoice_save_draft(p_company_id uuid, p_invoice jsonb)` | `20270120000004` (آخر جسم: `20270121000002`) | `inventory.cost.view`, `purchases.invoice.post`, `purchases.rate.override` | `purchases.order.create` |
 | `purchase_order_close(p_company_id uuid, p_order_id uuid, p_reason text)` | `20270120000003` | `inventory.cost.view`, `purchases.order.create` | — |
 | `purchase_order_from_shortages(p_company_id uuid, p_warehouse_id uuid)` | `20270120000003` (آخر جسم: `20270120000004`) | `inventory.cost.view`, `purchases.order.create` | — |
 | `purchase_order_save(p_company_id uuid, p_order jsonb)` | `20270120000003` | `inventory.cost.view`, `purchases.order.create` | — |

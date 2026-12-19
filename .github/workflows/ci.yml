@@ -224,6 +224,11 @@ jobs:
             "$RUNNER_TEMP/later/20270120000007_hr_core.sql" > "$RUNNER_TEMP/guard-t005-7.sql"
           grep -q '^do \$\$$' "$RUNNER_TEMP/guard-t005-7.sql"
           psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/guard-t005-7.sql"
+          # M2: the purchase invoice due-date backfill of 20270121000002 is one UPDATE between its own markers; run again it updates no row
+          sed -n '/^-- ==== BEGIN BACKFILL M2-DUE ====$/,/^-- ==== END BACKFILL M2-DUE ====$/p' \
+            "$RUNNER_TEMP/later/20270121000002_pur_invoice_due_date.sql" > "$RUNNER_TEMP/backfill-m2-due.sql"
+          grep -q '^update public.purchase_invoices i$' "$RUNNER_TEMP/backfill-m2-due.sql"
+          test "$(psql "$LOCAL_DB_URL" -X -A -t -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/backfill-m2-due.sql")" = "UPDATE 0"
           # no -q: the command tag is the proof that the second run updated no row
           test "$(psql "$LOCAL_DB_URL" -X -A -t -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/backfill-t003-ca.sql")" = "UPDATE 0"
           psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1 -f scripts/db-upgrade/assert.sql | tee "$RUNNER_TEMP/fp2.txt"

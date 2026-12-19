@@ -5471,6 +5471,13 @@
       "supplierInvoiceNoHint": "As printed on his invoice; it stops the same invoice being recorded twice.",
       "invoiceDate": "Invoice date",
       "invoiceDateHint": "Empty = today. An earlier date is recorded at that date's exchange rate.",
+      "dueDate": "Due date",
+      "dueDateAuto": "Automatic: the invoice date + {days, plural, one {# day} other {# days}} (the supplier's payment terms). Change it for this invoice alone if you agreed otherwise.",
+      "dueDateAutoNoTerms": "Automatic: the invoice day itself (the supplier has no payment terms). Change it if you agreed on a term.",
+      "dueDateChosen": "A date you chose for this invoice: it does not change with the date, the supplier or the supplier’s terms.",
+      "dueDateReset": "Automatic",
+      "dueDateAutoZero": "Automatic: the invoice day itself (the supplier's payment terms are 0 days). Change it for this invoice alone if you agreed otherwise.",
+      "dueAutoTag": "Automatic",
       "rate": "Dollar rate for this invoice",
       "rateHint": "Empty = the rate of the invoice date (today {rate}). Write another rate only if it differs.",
       "rateNone": "No dollar rate is recorded: enter it first.",
@@ -5545,7 +5552,10 @@
         "batch": "Write the batch number and expiry date.",
         "payAmount": "Write the amount paid.",
         "rate": "The exchange rate is not a valid number.",
-        "extraAmount": "An extra cost amount is not a valid number."
+        "extraAmount": "An extra cost amount is not a valid number.",
+        "dueBefore": "The due date is before the invoice date.",
+        "dueTooFar": "The due date is more than ten years after the invoice date.",
+        "dueInvalid": "The due date is not a real day."
       },
       "post": "Post the invoice",
       "postQuick": "Record the purchase",
@@ -5587,6 +5597,8 @@
       "noDrafts": "No drafts.",
       "number": "Number",
       "date": "Date",
+      "due": "Due",
+      "dueAuto": "Automatic",
       "supplier": "Supplier",
       "supplierNo": "Supplier's number",
       "total": "Total",
@@ -6059,6 +6071,11 @@
       },
       "invoice_date": {
         "future": "The invoice date is in the future."
+      },
+      "due_date": {
+        "invalid": "The due date is not a real day.",
+        "before_invoice_date": "The due date is before the invoice date ({invoice_date}).",
+        "too_far": "The due date is more than ten years after the invoice date."
       },
       "exchange_rate": {
         "missing": "There is no dollar rate for this date: enter the rate.",
