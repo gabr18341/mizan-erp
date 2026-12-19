@@ -41,7 +41,7 @@ export type InvoiceStatus = "draft" | "posted" | "cancelled";
 export type PurchaseInvoiceRow = {
   id: string; number: string | null; status: InvoiceStatus; supplierId: string; supplierName: string; supplierInvoiceNo: string | null;
   invoiceDate: string | null; currency: Currency; total: number; balanceDue: number; createdAt: string;
-  /** M2: posted: the date it is due; draft: null = automatic (the date + the supplier's terms, resolved at post) */
+  /** M2: posted: the date it is due (null: a supplier without terms, due on its invoice date); draft: null = automatic (the date + the supplier's terms, resolved at post) */
   dueDate: string | null;
 };
 export type PurchaseInvoiceLine = {

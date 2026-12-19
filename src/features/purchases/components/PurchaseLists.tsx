@@ -38,8 +38,10 @@ export async function InvoicesTable({ companyId, rows, drafts = false }: { compa
     <DataTable label={drafts ? t("drafts") : t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `pinv-${r.number ?? r.id}` })} columns={[
       { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={`/${companyId}/purchases/invoices/${r.id}`}><bdi dir="ltr">{r.number ?? t("draft")}</bdi></Link> },
       { key: "date", header: t("date"), cell: (r) => <bdi dir="ltr">{day(r.invoiceDate ?? r.createdAt)}</bdi> },
-      // M2: the stored due date; a draft without one is automatic (set at post)
-      { key: "due", header: t("due"), cell: (r) => (r.dueDate ? <bdi dir="ltr">{day(r.dueDate)}</bdi> : r.status === "draft" ? t("dueAuto") : "—") },
+      // M2: the stored due date; a draft without one is automatic (set at post); posted without one (a supplier without terms): due on its
+      // invoice date; a cancelled draft: none
+      { key: "due", header: t("due"), cell: (r) => (r.dueDate ? <bdi dir="ltr">{day(r.dueDate)}</bdi> : r.status === "draft" ? t("dueAuto")
+        : r.number !== null && r.invoiceDate ? <bdi dir="ltr">{day(r.invoiceDate)}</bdi> : "—") },
       { key: "supplier", header: t("supplier"), cell: (r) => <bdi>{r.supplierName}</bdi> },
       { key: "ref", header: t("supplierNo"), cell: (r) => (r.supplierInvoiceNo ? <bdi dir="ltr">{r.supplierInvoiceNo}</bdi> : "—") },
       { key: "total", header: t("total"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.total, r.currency)}</bdi> },

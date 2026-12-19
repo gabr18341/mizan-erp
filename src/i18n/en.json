@@ -5448,6 +5448,8 @@
       "dueDateAutoNoTerms": "Automatic: the invoice day itself (the supplier has no payment terms). Change it if you agreed on a term.",
       "dueDateChosen": "A date you chose for this invoice: it does not change with the date, the supplier or the supplier’s terms.",
       "dueDateReset": "Automatic",
+      "dueDateAutoZero": "Automatic: the invoice day itself (the supplier's payment terms are 0 days). Change it for this invoice alone if you agreed otherwise.",
+      "dueAutoTag": "Automatic",
       "rate": "Dollar rate for this invoice",
       "rateHint": "Empty = the rate of the invoice date (today {rate}). Write another rate only if it differs.",
       "rateNone": "No dollar rate is recorded: enter it first.",

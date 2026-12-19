@@ -11,6 +11,7 @@ import { List, ListItem } from "@/components/ui/List";
 import { Heading, Text } from "@/components/ui/text";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { CashBoxRef } from "@/types/sales";
+import { dueHint } from "../purchase-model";
 import type { Extra } from "./PurchaseInvoiceForm";
 import { money } from "./format";
 
@@ -27,6 +28,8 @@ export function InvoiceHeaderFields({ invoiceNo, invoiceDate, dueDate, dueMode, 
 }) {
   const t = useTranslations("purchases.invoice");
   const ui = useUiMessages();
+  // M2 (review finding 3): only null terms are "no terms"; 0 days are terms of 0 days (due on the invoice date)
+  const hint = dueHint(dueMode, termsDays);
   return (
     <>
       <Row>
@@ -38,7 +41,8 @@ export function InvoiceHeaderFields({ invoiceNo, invoiceDate, dueDate, dueMode, 
       <Row>
         {/* no `min`: a day before the invoice date must reach the form (it is refused there, field.dueBefore), not turn into "" = automatic */}
         <DateInput label={t("dueDate")} value={dueDate} onChange={(v) => onChange({ dueDate: v })} messages={ui.date}
-          hint={dueMode === "chosen" ? t("dueDateChosen") : termsDays ? t("dueDateAuto", { days: termsDays }) : t("dueDateAutoNoTerms")} error={errors.due_date} />
+          hint={hint === "chosen" ? t("dueDateChosen") : hint === "zero" ? t("dueDateAutoZero") : hint === "noTerms" ? t("dueDateAutoNoTerms")
+            : t("dueDateAuto", { days: termsDays ?? 0 })} error={errors.due_date} />
         {dueMode === "auto" ? null : <Button type="button" variant="ghost" icon="undo" onClick={onDueAuto}>{t("dueDateReset")}</Button>}
       </Row>
       {currency === "USD" ? (

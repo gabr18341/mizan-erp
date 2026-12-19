@@ -281,7 +281,8 @@ export function addDays(day: string, n: number): string | null {
 
 /**
  * The automatic due date, the server's rule (decision A): the invoice date (today when the draft has none: it is posted that day) + the
- * supplier's payment terms; no terms = due on the date. null when the date is not a day.
+ * supplier's payment terms. No terms: the invoice date, the day the aging counts such an invoice due (the post stores no due date for it,
+ * as for a sales invoice). null when the date is not a day.
  */
 export function autoDueDate(invoiceDate: string, today: string, termsDays: number | null): string | null {
   return addDays(invoiceDate || today, termsDays ?? 0);
@@ -320,6 +321,38 @@ export function dueDateFromDraft(stored: string | null | undefined): DueDateStat
 /** The due_date the form sends: the chosen day, else null (automatic: the post resolves it from the date and the supplier's terms). */
 export function dueDatePayload(s: DueDateState): string | null {
   return s.touched && s.dueDate ? s.dueDate : null;
+}
+
+/**
+ * Which hint the form's due date shows: the chosen date's, else the automatic one's by the supplier's terms. Only null (or unknown) terms
+ * are "no terms"; 0 days are terms of their own (due on the invoice date), worded as such (review finding 3: `termsDays ? … :` read 0 as none).
+ */
+export function dueHint(mode: "auto" | "chosen" | "empty", termsDays: number | null | undefined): "chosen" | "days" | "zero" | "noTerms" {
+  if (mode === "chosen") return "chosen";
+  if (termsDays === null || termsDays === undefined) return "noTerms";
+  return termsDays === 0 ? "zero" : "days";
+}
+
+/**
+ * The due date a read-only screen shows (the invoice view, the list), and whether it is the automatic one:
+ * - a stored date: that date (a draft's chosen date, a posted invoice's date);
+ * - a DRAFT without one (automatic): the date the post will resolve, the invoice date (today without one) + the supplier's terms now; a
+ *   supplier without terms: the invoice date (as the aging will count it), nothing when the draft has no date yet;
+ * - a POSTED invoice (or one cancelled after its post) without one: an invoice of a supplier without terms, which the post leaves without a
+ *   due date (as sales invoices; 20270121000002 A): it is due on its invoice date;
+ * - a cancelled draft (never posted, no number): none.
+ */
+export function invoiceDueShown(
+  inv: { status: "draft" | "posted" | "cancelled"; number: string | null; dueDate: string | null; invoiceDate: string | null },
+  termsDays: number | null | undefined, today: string,
+): { date: string | null; auto: boolean } {
+  if (inv.dueDate) return { date: inv.dueDate, auto: false };
+  if (inv.status === "draft") {
+    if (termsDays === null || termsDays === undefined) return { date: inv.invoiceDate || null, auto: true };
+    return { date: autoDueDate(inv.invoiceDate ?? "", today, termsDays), auto: true };
+  }
+  if (inv.number === null) return { date: null, auto: false };
+  return { date: inv.invoiceDate, auto: false };
 }
 
 /**
