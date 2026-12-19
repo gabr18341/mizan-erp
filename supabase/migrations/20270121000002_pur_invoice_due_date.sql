@@ -10,54 +10,65 @@
 -- No new RPC, permission, policy, grant or error code; scripts/rpc-signatures.json unchanged. Who reads the column: the invoice's own rule
 -- (purchase_invoices_select: the branch scope AND inventory.cost.view AND a purchases right); nobody writes the table directly.
 -- Decisions:
---  A. The column. On a POSTED invoice it is always set: the date the invoice is due. On a DRAFT, null means "automatic": the invoice date (the day
---     of the post when the draft has none) + the supplier's payment terms, resolved by the post; a value is a date the person chose. This is the
---     sales rule (sales_invoice_save_draft stores only what is sent, sales_invoice_post resolves coalesce(due_date, date + terms)), and it is what
---     keeps an automatic date consistent when the draft's date or supplier changes: nothing is stored that could go stale. Terms null = 0: an
---     invoice of a supplier without terms is due on its date, which is the rule the aging already applied to such an invoice
---     (report_ap_aging: "an invoice without one is due on its date"); stored, the date now says so itself.
+--  A. The column. On a DRAFT, null means "automatic": the invoice date (the day of the post when the draft has none) + the supplier's payment
+--     terms, resolved by the post; a value is a date the person chose. This is the sales rule (sales_invoice_save_draft stores only what is
+--     sent, sales_invoice_post resolves coalesce(due_date, date + terms) and leaves it null when the customer has no terms), and it is what keeps
+--     an automatic date consistent when the draft's date or supplier changes: nothing is stored that could go stale. On a POSTED invoice it is
+--     the date the invoice is due, set by the post, with ONE exception, exactly as on the sales side: an automatic due date of a supplier
+--     WITHOUT payment terms (payment_terms_days null) stays null, since date + null terms is null (a chosen date is always stored). Such an
+--     invoice is what it was before M2: the aging counts it due on its date (report_ap_aging: "an invoice without one is due on its date"),
+--     and the oldest-debt-first order (due nulls last, date, id) keeps it among the supplier's credit lines without a due date, by date, as
+--     today. Storing its date instead (terms null = 0) would put his invoices BEFORE his older credit lines (an opening, a refund received,
+--     a manual entry) and move where a payment on account, an automatic payment and the opening undo apply (review finding 1, pgTAP pdue_09).
 --  B. purchase_invoice_save_draft(p_company_id, p_invoice): p_invoice takes due_date. A 'YYYY-MM-DD' string = an explicit date; null =
 --     automatic again; ABSENT = a new draft is automatic, an existing draft keeps what it stored (the "not sent stays unchanged" rule of the
 --     *_upsert RPCs; the other keys of this RPC keep their whole-document rule). Refusals (VALIDATION_FAILED, field due_date): invalid (not a
 --     date string), before_invoice_date {invoice_date} (before the invoice date, or before today for a draft without a date: it would be posted
 --     today), too_far {max: 3650} (more than 3,650 days after it: the longest supplier terms, suppliers_payment_terms_days_check). A kept date is
 --     judged too (a new invoice date may pass it). An invoice date that is not a date gets only its own error. The request hash covers due_date
---     (the whole payload, as before). Result: + due_date (stored; null = automatic) and effective_due_date (the stored one, else the invoice date
---     or today + the supplier's terms, null = 0). Audit purchase_invoice_save_draft: + due_date.
+--     (the whole payload, as before). Result: + due_date (stored; null = automatic) and effective_due_date (the day it falls due as the aging
+--     will count it: the stored one, else the invoice date or today + the supplier's terms, else - no terms - that date itself: the post stores
+--     none for it (A) and the aging counts such an invoice due on its date). Audit purchase_invoice_save_draft: + due_date.
 --  C. purchase_invoice_post: an explicit due date before the posted date is VALIDATION_FAILED {field:'due_date', code:'before_invoice_date',
 --     invoice_date} with the other refusals (a draft without a date, saved on an earlier day, is posted today); otherwise due_date =
---     coalesce(the draft's, the posted date + the supplier's terms of the day of the post, null = 0). Result (also the replay's): + due_date.
---     Audit purchase_invoice_post: + due_date. After the post it never changes: save_draft refuses a posted or cancelled invoice
---     (DOCUMENT_NOT_DRAFT, as for every other posted field), the cancel leaves it as it is, and no member has a write grant on the table;
---     a change of the supplier's terms no longer touches it (the aging reads the column).
---  D. private.supplier_open_items: an invoice item is due on i.due_date (was invoice_date + the supplier's current terms). Its callers
---     (report_ap_aging and through it report_owner_dashboard's payables_due_7d, supplier_payment_post's oldest-first plan, supplier_opening_undo,
---     the payment screens) read it through the function and are not redefined. A supplier CREDIT line (an opening line, a refund received, a
---     manual entry) is not an invoice and keeps its rule (an opening line's own due date, else its date + the supplier's terms; null terms =
---     never overdue). One visible effect for a supplier WITHOUT terms: his invoices now carry their due date (= their date) instead of none, so
---     the oldest-first order (due nulls last) puts them before his credit lines without a due date; their days past due, buckets and due_7d are
---     unchanged (the aging already counted such an invoice as due on its date). Nothing else reads a purchase invoice's due date: the supplier
---     statement, the purchases summary and the shared documents show none (searched: migrations and src).
+--     coalesce(the draft's, the posted date + the supplier's terms of the day of the post) - null for a supplier without terms (A), as
+--     sales_invoice_post. Result (also the replay's): + due_date. Audit purchase_invoice_post: + due_date. After the post it never changes:
+--     save_draft refuses a posted or cancelled invoice (DOCUMENT_NOT_DRAFT, as for every other posted field), the cancel leaves it as it is, and
+--     no member has a write grant on the table; a change of the supplier's terms no longer moves an invoice that has a stored date.
+--  D. private.supplier_open_items: an invoice item is due on coalesce(i.due_date, i.invoice_date + the supplier's current terms) - the sales
+--     mirror (private.customer_open_items: coalesce(i.due_date, i.invoice_date + c.payment_terms_days)). An invoice with a stored date is due on
+--     it, whatever the supplier's terms become. An invoice without one gets exactly the value it had before M2, so every existing case reads the
+--     same: (1) an invoice of a supplier WITHOUT terms posted with an automatic date (A, C) or before M2 (E) - null, as before: the aging counts
+--     it due on its date, its order among the supplier's items stays (due nulls last, date, id); if that supplier is given terms later, it is
+--     due on its date + those terms, again as before M2 and as on the sales side; (2) none other: every other posted invoice has a date (C, E).
+--     Its callers (report_ap_aging and through it report_owner_dashboard's payables_due_7d and the aging CSV, supplier_payment_post's
+--     oldest-first plan, supplier_opening_undo, the payment screens) read it through the function and are not redefined. A supplier CREDIT line
+--     (an opening line, a refund received, a manual entry) is not an invoice and keeps its rule (an opening line's own due date, else its date +
+--     the supplier's terms; null terms = never overdue). Nothing else reads a purchase invoice's due date: the supplier statement, the purchases
+--     summary and the shared documents show none (searched: migrations and src).
 --  E. The backfill (BACKFILL M2-DUE, one UPDATE between markers; its pgTAP copy is tests.pdue_run_backfill, kept identical by
---     scripts/__tests__/pur-due-date-backfill-drift.test.mjs): every invoice that was POSTED (number set: posted, or cancelled after its post)
---     and has no due date gets invoice_date + the supplier's terms as they are now (null = 0), the only terms the database still knows, which
---     is what the aging showed until today. A draft keeps null (automatic, decision A), a cancelled draft too. Idempotent: run again it updates no
---     row. Like the cost-flag backfill (20261218000005) the audit trigger is off around the one statement: a one-off fill of a new column, not a
---     user's edit (no audit row without a user per invoice); updated_at is left as it was. Production had no purchase invoice when this was written.
+--     scripts/__tests__/pur-due-date-backfill-drift.test.mjs): every invoice that was POSTED (number set: posted, or cancelled after its post),
+--     has no due date and whose supplier HAS payment terms gets invoice_date + those terms as they are now, the only terms the database still
+--     knows, which is what the aging showed until today. A supplier without terms: his invoices keep null, the value they had (A, D). A draft
+--     keeps null (automatic, decision A), a cancelled draft too. Idempotent: run again it updates no row (what it fills is no longer null, what
+--     it leaves has no terms). Like the cost-flag backfill (20261218000005) the audit trigger is off around the one statement: a one-off fill of
+--     a new column, not a user's edit (no audit row without a user per invoice); updated_at is left as it was. Production had no purchase
+--     invoice when this was written.
 set local lock_timeout = '5s';
 
 -- ================================================================ the column, the backfill, the check (A, E)
 alter table public.purchase_invoices add column due_date date;
 comment on column public.purchase_invoices.due_date is
-  'M2: the date the invoice is due. Posted: always set (explicit, else the posted date + the supplier''s terms, null = 0). Draft: null = automatic.';
+  'M2: the date the invoice is due. Draft: null = automatic. Posted: the chosen date, else the posted date + the supplier''s terms; '
+  'null only for a supplier without terms (due on its date, as before M2 and on sales invoices).';
 
 alter table public.purchase_invoices disable trigger audit_purchase_invoices;
 -- ==== BEGIN BACKFILL M2-DUE ====
 update public.purchase_invoices i
-   set due_date = i.invoice_date + coalesce(s.payment_terms_days, 0)
+   set due_date = i.invoice_date + s.payment_terms_days
   from public.suppliers s
  where s.company_id = i.company_id and s.id = i.supplier_id
-   and i.number is not null and i.due_date is null;
+   and i.number is not null and i.due_date is null and s.payment_terms_days is not null;
 -- ==== END BACKFILL M2-DUE ====
 alter table public.purchase_invoices enable trigger audit_purchase_invoices;
 
@@ -719,7 +730,8 @@ begin
       || case when v_id is not null and v_pre.created_by is distinct from v_uid then jsonb_build_object('taken_over_from', v_pre.created_by) else '{}'::jsonb end);
   end if;
 
-  -- M2: the due date it is now (the replay's too): the stored one, else the invoice date (today without one) + the supplier's terms (null = 0)
+  -- M2: the day it falls due as the aging will count it (the replay's too): the stored one, else the invoice date (today without one) + the
+  -- supplier's terms; no terms: that date itself (the post stores none, and the aging counts such an invoice due on its date: decision A)
   select coalesce(v_doc.due_date, coalesce(v_doc.invoice_date, (now() at time zone coalesce(co.timezone, 'Africa/Khartoum'))::date)
                                   + coalesce(s.payment_terms_days, 0))
     into v_eff
@@ -1135,9 +1147,9 @@ begin
       values (p_company_id, v_doc.branch_id, 'purchase_invoice', v_doc.id, v_n, 'credit', null, v_doc.currency, v_ap, v_rate,
               private.round_money(v_ap * v_rate), v_uid);
     end if;
-    -- M2: the explicit due date, else the posted date + the supplier's terms of that day (null terms = 0: due on its date); stored, so a later
-    -- change of the supplier's terms never moves it
-    v_due := coalesce(v_doc.due_date, v_date + coalesce(v_sup.payment_terms_days, 0));
+    -- M2: the explicit due date, else the posted date + the supplier's terms of that day; stored, so a later change of the supplier's terms
+    -- never moves it. A supplier without terms: null, as sales_invoice_post and as before M2 (decision A: due on its date, ordered by date)
+    v_due := coalesce(v_doc.due_date, v_date + v_sup.payment_terms_days);
     update public.purchase_invoices i
        set status = 'posted', number = v_number, invoice_date = v_date, due_date = v_due, exchange_rate = v_rate,
            total_base = private.round_money(i.total * v_rate), supplier_extra_amount = v_sup_extra_cur, balance_due = v_ap, draft_payments = null,
@@ -1233,7 +1245,8 @@ begin
        and i.status = 'posted' and i.balance_due > 0 and ($3 is null or i.branch_id = any ($3)) $q$ || format(v_one, 'i.supplier_id') || $q$
      group by a.document_id),
   inv as (
-    select i.supplier_id as sid, i.id, i.branch_id, i.invoice_date, i.due_date as due,   -- M2: the stored due date (was invoice_date + terms)
+    -- M2: the stored due date, else what it was before M2 (invoice_date + the supplier's terms; null without terms): the sales mirror (D)
+    select i.supplier_id as sid, i.id, i.branch_id, i.invoice_date, coalesce(i.due_date, i.invoice_date + s.payment_terms_days) as due,
            greatest(i.balance_due - coalesce(al.amt, 0), 0) as open_amt, coalesce(al.amt, 0) as alloc
       from public.purchase_invoices i
       join sup s on s.id = i.supplier_id

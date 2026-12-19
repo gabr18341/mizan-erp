@@ -1,13 +1,18 @@
 -- M2 (migration 20270121000002): the due date of a purchase invoice (purchase_invoices.due_date).
 --   pdue_01 the column, its check (due_date >= invoice_date), who reads it (the invoice's own RLS), no write grant
 --   pdue_02 the backfill block of the migration (a copy; scripts/__tests__/pur-due-date-backfill-drift.test.mjs keeps it identical): a posted
---           or cancelled-after-post invoice gets invoice_date + the supplier's terms (null terms = 0); a draft keeps null; a second run changes nothing
---   pdue_03 the default: not sent = automatic (stored null on the draft), resolved at post to the posted date + the supplier's terms (null = 0)
+--           or cancelled-after-post invoice gets invoice_date + the supplier's terms; a supplier without terms keeps null (as before M2); a draft
+--           keeps null; a second run changes nothing
+--   pdue_03 the default: not sent = automatic (stored null on the draft), resolved at post to the posted date + the supplier's terms; a supplier
+--           without terms: null (the sales rule), a date chosen for his invoice is stored
 --   pdue_04 an explicit due date is stored on the draft and kept by the post
 --   pdue_05 validation: invalid | before_invoice_date | too_far at save (against the invoice date, or today when the draft has none); at post
 --   pdue_06 "not sent stays unchanged", null = back to automatic, an automatic date follows a changed date and supplier; the request hash
 --   pdue_07 immutable after posting: save_draft refuses the posted invoice, the replay returns the same date, the cancel keeps it
---   pdue_08 the AP aging reads the stored date: changing the supplier's terms afterwards does NOT move an existing invoice's due date
+--   pdue_08 the AP aging reads the stored date: changing the supplier's terms afterwards does NOT move an existing invoice's due date; an
+--           invoice without one (no terms) is due as before M2 (on its date; on its date + terms the supplier is given later)
+--   pdue_09 review finding 1: a supplier without terms keeps today's oldest-debt-first order (opening, then invoices by date): the open items,
+--           the aging, the opening undo and the automatic payment give exactly the numbers they gave before M2
 -- Helpers: purchases_invoices/invoices.test.sql (tests.pin_*), purchases_payments/payments.test.sql (tests.ppay_new: po_new + s1 with 30 days
 -- terms, today; tests.ppay_sup), inventory/catalog.test.sql (tests.inv_err), inventory/stock_vouchers_dates.test.sql (tests.dd_cover),
 -- accounting/accounts.test.sql (tests.acc_new_company).
@@ -19,10 +24,10 @@ declare v_n int;
 begin
 -- ==== BEGIN BACKFILL M2-DUE ====
 update public.purchase_invoices i
-   set due_date = i.invoice_date + coalesce(s.payment_terms_days, 0)
+   set due_date = i.invoice_date + s.payment_terms_days
   from public.suppliers s
  where s.company_id = i.company_id and s.id = i.supplier_id
-   and i.number is not null and i.due_date is null;
+   and i.number is not null and i.due_date is null and s.payment_terms_days is not null;
 -- ==== END BACKFILL M2-DUE ====
   get diagnostics v_n = row_count;
   return v_n;
@@ -100,9 +105,9 @@ begin
   perform tests.as_postgres();
   update public.purchase_invoices set due_date = null where company_id = c;
   v_n := tests.pdue_run_backfill();
-  return next ok(v_n >= 3, 'the backfill updates the invoices that were posted (' || v_n || ' rows in the whole database)');
+  return next ok(v_n >= 2, 'the backfill updates the invoices that were posted, of suppliers with terms (' || v_n || ' rows in the whole database)');
   return next is(tests.pdue_due(v_p), td + 30, 'a posted invoice: its date + the supplier''s 30 days');
-  return next is(tests.pdue_due(v_0), td, 'a supplier without terms: due on its date (null terms = 0)');
+  return next is(tests.pdue_due(v_0), null::date, 'a supplier without terms: keeps null, the value it had (the aging counts it due on its date)');
   return next is(tests.pdue_due(v_x), td + 30, 'a cancelled invoice that was posted gets it too (never read, kept consistent)');
   return next is(tests.pdue_due(v_d), null::date, 'a draft keeps null: it follows its date and supplier until it is posted');
   return next is(tests.pdue_due(v_cd), null::date, 'a cancelled draft (never posted) keeps null');
@@ -134,9 +139,15 @@ begin
   return next is((o ->> 'invoice_date', o ->> 'due_date'), (v_p::text, (v_p + 30)::text), 'a back-dated invoice is due 30 days after ITS date');
   -- a supplier without terms: due on the invoice date
   s := tests.pin_save(r, 'user', jsonb_build_object('warehouse_id', r ->> 'w', 'supplier_id', s0, 'lines', jsonb_build_array(tests.pin_l(a, 1, 10))));
-  return next is(s ->> 'effective_due_date', td::text, 'no terms: effective_due_date = the date');
+  return next is((s -> 'due_date', s ->> 'effective_due_date'), ('null'::jsonb, td::text), 'no terms: automatic, effective_due_date = the date (as the aging counts it)');
   o := tests.pin_post(r, 'user', (s ->> 'id')::uuid);
-  return next is(o ->> 'due_date', td::text, 'no terms: due on the invoice date (the aging''s rule for an invoice without terms)');
+  return next is((o -> 'due_date', tests.pdue_due((s ->> 'id')::uuid)), ('null'::jsonb, null::date),
+                 'no terms: the post stores no due date (as sales_invoice_post; as before M2 the aging counts it due on its date)');
+  -- a supplier without terms, a date chosen for this invoice: stored and kept
+  s := tests.pin_save(r, 'user', jsonb_build_object('warehouse_id', r ->> 'w', 'supplier_id', s0, 'due_date', (td + 15)::text,
+         'lines', jsonb_build_array(tests.pin_l(a, 1, 10))));
+  o := tests.pin_post(r, 'user', (s ->> 'id')::uuid);
+  return next is((o ->> 'due_date', tests.pdue_due((s ->> 'id')::uuid)), ((td + 15)::text, td + 15), 'no terms, a chosen date: stored by the post');
   -- a fully paid invoice gets a due date too (nothing is owed; the column is still the invoice's term)
   o := tests.pin_posted(r, tests.pin_pl(r, 's1', jsonb_build_array(tests.pin_l(a, 1, 10)),
          jsonb_build_object('payments', jsonb_build_array(jsonb_build_object('method', 'cash', 'amount', 10)))));
@@ -310,10 +321,76 @@ begin
   -- a new invoice takes the terms of its own day
   g := tests.ppay_inv(r, s1, 1, 10);
   return next is(g ->> 'due_date', (td + 120)::text, 'an invoice posted after the change takes the new 120 days');
-  -- a supplier without terms: the invoice is due on its date (as before: days past due = today - its date)
-  perform tests.ppay_inv(r, s0, 1, 70);
+  -- a supplier without terms: no due date stored; the invoice is due on its date (as before: days past due = today - its date)
+  v_x := (tests.ppay_inv(r, s0, 1, 70) ->> 'id')::uuid;
   g := tests.pdue_aging(r, s0);
-  return next is((g -> 'items' -> 0 ->> 'due_date', g -> 'items' -> 0 ->> 'days_past_due', (g ->> 'due_7d')::numeric),
-                 (td::text, '0'::text, 70::numeric), 'no terms: due today, 0 days past due, within the 7 days');
+  return next is((g -> 'items' -> 0 -> 'due_date', g -> 'items' -> 0 ->> 'days_past_due', (g ->> 'due_7d')::numeric),
+                 ('null'::jsonb, '0'::text, 70::numeric), 'no terms: no due date (as before M2), 0 days past due, within the 7 days');
+  -- that supplier is given 30 days terms: the invoice without a stored date is due on its date + 30, exactly as before M2 (the sales mirror)
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform public.supplier_upsert(c, jsonb_build_object('id', s0, 'payment_terms_days', 30));
+  g := tests.pdue_aging(r, s0);
+  return next is((g -> 'items' -> 0 ->> 'due_date', g -> 'items' -> 0 ->> 'days_past_due', (g ->> 'not_due')::numeric, tests.pdue_due(v_x)),
+                 ((td + 30)::text, '-30'::text, 70::numeric, null::date), '... later given 30 days terms: due on its date + 30 as before M2, nothing stored');
   return query select * from tests.ppay_ties(c, 'pdue_08: ');
+end $$;
+-- ------------------------------------------------------------------ pdue_09 a supplier WITHOUT terms: the oldest-debt-first order is today's
+-- (review finding 1: an automatic due date of such an invoice stays null, as before M2 and as on the sales side, so his invoices keep their
+-- place by date among his credit lines without a due date: the on-account window, the automatic plan, the aging and the opening undo do not move)
+create or replace function tests.test_pdue_09_no_terms_order()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.ppay_new('pdue09@x.test'); c uuid := tests.tr_k(r, 'company'); td date := (r ->> 'today')::date;
+  s0 uuid := tests.ppay_sup(r, 'مورد بلا مدة'); op jsonb; v_od date; v_i1 uuid; v_i2 uuid; v_cr uuid; g jsonb; e jsonb;
+begin
+  perform tests.dd_cover(c, td - 70);
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  op := public.supplier_opening_set(c, jsonb_build_object('request_id', gen_random_uuid(), 'supplier_id', s0, 'branch_id', r ->> 'main',
+          'lines', jsonb_build_array(jsonb_build_object('amount', 500))));
+  -- the opening is dated the first day of the current fiscal year; early in a year that is after the invoice of 40 days ago, so it is moved
+  -- back 60 days to keep the scenario the same on every day of the year (its order by date is the point)
+  v_od := least((op ->> 'entry_date')::date, td - 60);
+  perform tests.as_postgres();
+  -- (the entries' balance checks are deferred: run them now so the tables can be altered, then defer them again, their declared mode)
+  set constraints public.journal_entries_balanced, public.journal_lines_balanced immediate;
+  alter table public.journal_entries disable trigger user;
+  alter table public.journal_lines disable trigger user;
+  alter table public.supplier_openings disable trigger user;
+  update public.journal_entries set entry_date = v_od where company_id = c and id = (op ->> 'entry_id')::uuid;
+  update public.journal_lines set entry_date = v_od where company_id = c and entry_id = (op ->> 'entry_id')::uuid;
+  update public.supplier_openings set entry_date = v_od where company_id = c and id = (op ->> 'id')::uuid;
+  alter table public.journal_entries enable trigger user;
+  alter table public.journal_lines enable trigger user;
+  alter table public.supplier_openings enable trigger user;
+  set constraints public.journal_entries_balanced, public.journal_lines_balanced deferred;
+  select l.id into v_cr from public.journal_lines l where l.company_id = c and l.entry_id = (op ->> 'entry_id')::uuid and l.party_id = s0;
+  v_i1 := (tests.ppay_inv(r, s0, 10, 100, jsonb_build_object('invoice_date', td - 40)) ->> 'id')::uuid;
+  v_i2 := (tests.ppay_inv(r, s0, 3, 100) ->> 'id')::uuid;
+  perform tests.ppay_pay(r, 'acc_u', jsonb_build_object('supplier_id', s0, 'cash_account_id', r ->> 'box', 'amount', 400, 'allocations', '[]'::jsonb));
+  -- the open items: the advance on account went to the OLDEST debt by date, the opening (no due date anywhere, as before M2)
+  perform tests.as_postgres();
+  return next is((select string_agg(o.kind || ':' || case o.doc_id when v_cr then 'opening' when v_i1 then 'inv1' when v_i2 then 'inv2' else '?' end
+                                    || ':' || coalesce(o.due_date::text, '-') || ':' || trim_scale(o.owed), ' ' order by o.due_date nulls last, o.doc_date, o.doc_id)
+                    from private.supplier_open_items(c, s0) o),
+                 'credit:opening:-:100 invoice:inv1:-:1000 invoice:inv2:-:300',
+                 'no terms: the invoices have no due date (as before M2); the 400 on account took the opening first: it owes 100, the invoices 1000 and 300');
+  g := tests.pdue_aging(r, s0);
+  return next is(((g ->> 'not_due')::numeric, (g ->> 'd0_30')::numeric, (g ->> 'd31_60')::numeric, (g ->> 'due_7d')::numeric, (g ->> 'overdue')::numeric),
+                 (400::numeric, 0::numeric, 1000::numeric, 1300::numeric, 1000::numeric),
+                 'the aging as before M2: not due 400 (the opening 100 + today''s 300), 31-60 days 1000, due within 7 days 1300, overdue 1000');
+  return next is((select string_agg(coalesce(x ->> 'due_date', '-') || ':' || (x ->> 'days_past_due') || ':' || trim_scale((x ->> 'owed')::numeric), ' ' order by k)
+                    from jsonb_array_elements(g -> 'items') with ordinality as t(x, k)),
+                 '-:0:100 -:40:1000 -:0:300',
+                 '... its items: the opening, then the invoices by date, each due on its own date (days past due 0, 40, 0)');
+  -- the opening was touched by the payment on account: its undo is still refused
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  e := tests.inv_err(format($q$select public.supplier_opening_undo(%L, %L, 'x')$q$, c, op ->> 'id'));
+  return next is(e -> 'detail' -> 'errors', '[{"field":"opening_id","code":"not_reversible","reason":"paid"}]'::jsonb,
+                 'the 400 on account was applied to the opening: its undo is refused (as before M2)');
+  -- an automatic payment of 600: the opening's 100 first, then 500 to the older invoice
+  perform tests.ppay_pay(r, 'acc_u', jsonb_build_object('supplier_id', s0, 'cash_account_id', r ->> 'box', 'amount', 600));
+  perform tests.as_postgres();
+  return next is((tests.ppay_owed(c, s0, v_cr), tests.ppay_owed(c, s0, v_i1), tests.ppay_owed(c, s0, v_i2)), (0::numeric, 500::numeric, 300::numeric),
+                 'an automatic payment of 600: 100 to the opening, 500 to the invoice of 40 days ago, nothing to today''s');
+  return query select * from tests.ppay_ties(c, 'pdue_09: ');
 end $$;
