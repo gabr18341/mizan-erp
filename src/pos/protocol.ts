@@ -182,12 +182,25 @@ export const isUploaderChanged = (r: { ok: boolean; code?: string; detail?: unkn
 // ---------------------------------------------------------------- the builder
 export type OutboxDoc = { key: string; kind: SyncDocKind; seq: number; doc: SyncPayload };
 
+/**
+ * M7 (fix round 1): the keys an outbox document holds for the device alone (the invoice's printedCustomer, its buyer as printed at the sale).
+ * pos_doc_sync refuses an unknown key, so they never go into a request: the payload pos_sync gets is exactly the document without them.
+ */
+const LOCAL_ONLY_KEYS = ["printedCustomer"] as const;
+/** What a request sends of an outbox document: the document without its local-only keys (a copy; the stored document is untouched). */
+export function syncPayloadOf(doc: SyncPayload): SyncPayload {
+  if (!LOCAL_ONLY_KEYS.some((k) => k in doc)) return doc;
+  const out: Record<string, unknown> = { ...doc };
+  for (const k of LOCAL_ONLY_KEYS) delete out[k];
+  return out as SyncPayload;
+}
+
 const utf8 = new TextEncoder();
 /** The size of one document of a request (its JSON {kind, seq, payload}, UTF-8: Arabic names count two bytes a letter). */
 export const syncDocBytes = (d: { kind: string; seq: number; payload: unknown }): number =>
   utf8.encode(JSON.stringify({ kind: d.kind, seq: d.seq, payload: d.payload })).length;
 /** The size of an outbox row as a document of a request. */
-export const docBytes = (r: OutboxDoc): number => syncDocBytes({ kind: r.kind, seq: r.seq, payload: r.doc });
+export const docBytes = (r: OutboxDoc): number => syncDocBytes({ kind: r.kind, seq: r.seq, payload: syncPayloadOf(r.doc) });
 /**
  * The bytes of a request's documents, measured the way the device cuts its requests: every document plus a comma between two. What
  * takeBatch returns is never above SYNC_MAX_BYTES by this measure (one document alone: the worker stops at a larger one), and the
@@ -212,7 +225,7 @@ export function takeBatch<T extends OutboxDoc>(rows: T[], maxDocs = SYNC_MAX_DOC
 
 /** The pos_sync request of outbox rows, in outbox order (the server replays the list as it happened: C1). */
 export function buildSyncBatch(rows: OutboxDoc[]): SyncBatch {
-  const docs = [...rows].sort((a, b) => a.seq - b.seq).map((r) => ({ kind: r.kind, seq: r.seq, payload: r.doc }));
+  const docs = [...rows].sort((a, b) => a.seq - b.seq).map((r) => ({ kind: r.kind, seq: r.seq, payload: syncPayloadOf(r.doc) }));
   for (let i = 1; i < docs.length; i++) {
     if (docs[i].seq <= docs[i - 1].seq) throw new Error("outbox sequence is not strictly increasing");
   }

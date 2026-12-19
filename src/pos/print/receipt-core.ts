@@ -67,7 +67,7 @@ export type ReceiptData = {
    */
   identity?: CompanyIdentity | null;
   /**
-   * M7: the buyer's tax number and commercial registration (receiptCustomerIdentity of the cached customer at the sale), printed labelled
+   * M7: the buyer's tax number and commercial registration (receiptBuyer: kept on the invoice at the sale, else the cached customer), printed labelled
    * under the customer's name when he is printed (not the cash customer). Absent / null / nothing set: the document is exactly as before.
    * Never a national ID (the server never sends it to a till).
    */
@@ -162,6 +162,27 @@ export function receiptCustomerIdentity(v: { taxNumber?: unknown; commercialRegi
   const taxNumber = identityText(v.taxNumber, IDENTITY_MAX.tax_number);
   const commercialRegistration = identityText(v.commercialRegistration, IDENTITY_MAX.commercial_registration);
   return taxNumber === null && commercialRegistration === null ? null : { taxNumber, commercialRegistration };
+}
+
+/**
+ * M7 (fix round 1): the buyer a receipt prints: the one the invoice kept at the sale (printedCustomer: his name, tax number and registration
+ * then; null = the cash customer or none), so a reprint never prints newer data; for an invoice of an older build that has no such key, the
+ * device's cached customer (as before). Every value is cleaned as a cached one (not trusted); a malformed kept buyer prints none. Never throws.
+ */
+export function receiptBuyer(
+  invoice: Pick<PosInvoice, "printedCustomer">,
+  cached: { name: string; is_cash_customer: boolean; tax_number?: unknown; commercial_registration?: unknown } | null | undefined,
+): { customer: string | null; customerIdentity: CustomerIdentity | null } {
+  const none = { customer: null, customerIdentity: null };
+  if (!("printedCustomer" in invoice) || invoice.printedCustomer === undefined) {
+    if (!cached || cached.is_cash_customer) return none;
+    return { customer: cached.name, customerIdentity: receiptCustomerIdentity({ taxNumber: cached.tax_number, commercialRegistration: cached.commercial_registration }) };
+  }
+  const kept: unknown = invoice.printedCustomer;
+  if (!kept || typeof kept !== "object" || Array.isArray(kept)) return none;
+  const k = kept as { name?: unknown; taxNumber?: unknown; commercialRegistration?: unknown };
+  if (typeof k.name !== "string" || k.name.trim() === "") return none;
+  return { customer: k.name, customerIdentity: receiptCustomerIdentity({ taxNumber: k.taxNumber, commercialRegistration: k.commercialRegistration }) };
 }
 
 /** M7: the customer's identity values to print, labelled: [] when the customer is not printed or nothing is set. */

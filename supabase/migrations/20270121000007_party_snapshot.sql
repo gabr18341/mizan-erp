@@ -48,8 +48,9 @@
 --          customer receipt and `supplier` of a purchase order grow from {name} to {name, tax_number, commercial_registration} (additive;
 --          an older page reads `name` only), from the snapshot first. Nothing else of the party reaches the public page: not its phone,
 --          e-mail, contact or address, and never a national ID (not in the snapshot, and the live fallback names the three fields only).
---        * The app's document pages and prints (src/types/party.ts partyShown) and the POS receipt / A4 (the device prints the customer's
---          tax number and registration from its cache at the sale; the server keeps its own snapshot at the upload).
+--        * The app's document pages and prints (src/types/party.ts partyShown) and the POS receipt / A4 (the device keeps the customer's
+--          name, tax number and registration on its local invoice at the sale and prints them, a reprint too; never uploaded: the server
+--          keeps its own snapshot at the upload).
 --      Lists keep the party's live name (a list is for finding the customer's documents, not a printed document).
 --   F. Backfill (the one change to existing data): every issued document without a snapshot gets one from its party's row NOW (nothing
 --      older is known; a cancelled purchase order was cancelled straight from draft, C, and keeps none): the seven UPDATEs between the

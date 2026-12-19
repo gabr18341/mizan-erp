@@ -15,7 +15,7 @@ import type { ArithResult } from "./arithmetic";
 import { invoiceNumber, shareToken, uuidv7 } from "./ids";
 import { settlePayments, previewPayment } from "./payment";
 import type { PayContext, PayForm, PaymentPreview } from "./payment";
-import { addOutbox, commitNumbered, foreignQueue, getBlocked, getMeta, signedInMember, unreflectedCredit } from "./local-repository";
+import { addOutbox, commitNumbered, customerLegal, foreignQueue, getBlocked, getMeta, signedInMember, unreflectedCredit } from "./local-repository";
 import type { PosDb } from "./local-repository";
 import type {
   CashCounter,
@@ -28,6 +28,7 @@ import type {
   PosPayment,
   PosShiftCloseDoc,
   PosShiftDoc,
+  PrintedCustomer,
   ServerPermission,
   ServerUnit,
 } from "./types";
@@ -948,6 +949,11 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     const rateRow = rate ? await db.rates.get("USD") : undefined;
     const key = uuidv7(at.getTime());
     const snapshot = structuredClone(cart);
+    // M7 (fix round 1): the buyer as the receipt prints him, from the cache NOW (a reprint never reads newer data); kept on the device only
+    const buyer = snapshot.customerId ? await db.customers.get(snapshot.customerId) : undefined;
+    const legal = customerLegal(buyer);
+    const printedCustomer: PrintedCustomer | null = buyer && !buyer.is_cash_customer
+      ? { name: buyer.name, taxNumber: legal.taxNumber, commercialRegistration: legal.commercialRegistration } : null;
     const invoice = await commitNumbered<PosInvoice>(db, (counter) => ({
       key,
       doc: {
@@ -970,6 +976,7 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
         change_due: fix2(change),
         type: "invoice",
         share_token: shareToken(),
+        printedCustomer,
       },
       extra: { customerId: snapshot.customerId, ...(credit.gt(0) ? { credit: fix2(credit) } : {}) },
     }));

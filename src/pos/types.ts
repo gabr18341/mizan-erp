@@ -162,7 +162,17 @@ export type PosInvoice = {
   change_due: Dec;
   type: "invoice";
   share_token: string;
+  /**
+   * M7 (fix round 1): the buyer as the receipt prints him, kept on the LOCAL invoice at the sale (the cached customer's name, tax number and
+   * commercial registration then; null = the cash customer or none), so a reprint never prints newer data. Local only: protocol.ts
+   * (syncPayloadOf) leaves it out of the upload, pos_sync's payload is unchanged. Absent on an invoice of an older build (the print falls
+   * back to the cache: receipt-core receiptBuyer). Not indexed (no Dexie version change).
+   */
+  printedCustomer?: PrintedCustomer | null;
 };
+
+/** M7: what a POS invoice keeps of its buyer for its prints (never a national ID: the server never sends it to a till). */
+export type PrintedCustomer = { name: string; taxNumber: string | null; commercialRegistration: string | null };
 
 export type PosShiftDoc = { client_uuid: string; cashier_member_id: string; opened_at: string; opening_cash: Dec };
 export type PosCashMovementDoc = {

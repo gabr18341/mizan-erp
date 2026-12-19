@@ -10,8 +10,9 @@ import { receipt80 } from "../print/receipt80";
 import { freshDb, IDS, ITEMS } from "./fixtures";
 
 // Mizan missing fields M7 (migration 20270121000007): the buyer's tax number and commercial registration on the POS receipt (58 / 80 mm)
-// and the POS A4 invoice. The device prints them from its customer cache at the sale (pos_bootstrap / pos_delta carry them since M5); the
-// server keeps its own snapshot of the customer at the upload. Never a national ID (the server never sends it to a till).
+// and the POS A4 invoice. The device keeps them on its local invoice at the sale, from its customer cache (pos_bootstrap / pos_delta carry
+// them since M5), and prints from it (print-party-at-sale.test.ts); the server keeps its own snapshot of the customer at the upload. Never a
+// national ID (the server never sends it to a till).
 
 const LABELS = {
   invoice: "فاتورة", date: "التاريخ", cashier: "الكاشير", customer: "العميل", qty: "الكمية", price: "السعر", total: "الإجمالي",
