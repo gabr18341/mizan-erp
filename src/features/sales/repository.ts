@@ -8,6 +8,7 @@ import type { Database, Json } from "@/types/database";
 import { signFailure } from "./attachment";
 import { isExpired } from "./quote-rules";
 import { defaultCustomerType } from "./customer-model";
+import { asciiDigits, identityTerm } from "@/lib/search/identity-term";
 import type { AttachmentRef, CashBoxRef, CustomerDetail, CustomerType, CustomerOpening, ReceiptDetail, ReceiptListRow, ReturnDetail, ReturnListRow, CustomerListRow, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, QuoteDetail, QuoteRow, QuoteStatus, SaleApprover, SaleDraft, SalePriceList, SaleTax, ShareDocType, WarehouseRef } from "@/types/sales";
 
 type Db = SupabaseClient<Database>;
@@ -134,9 +135,6 @@ async function debitDetails(db: Db, companyId: string, ids: string[]): Promise<M
   return out;
 }
 
-/** Arabic-Indic and Persian digits as ASCII (the server stores phones, tax numbers and registrations with ASCII digits). */
-const asciiDigits = (s: string) => s.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0));
-
 /**
  * The words of a customers search, safe inside a PostgREST or-filter (no comma, bracket, quote, backslash, wildcard or dot), at most 3.
  * A phone typed as 0912 345 678 or +249912345678 is searched by its last 9 digits, so it finds the stored +249912345678.
@@ -148,15 +146,8 @@ export function searchTerms(q: string): string[] {
   return latin.split(/\s+/).map((w) => w.replace(/[,()"'\\*%._:]/g, "")).filter((w) => w.length > 0).slice(0, 3).map((w) => w.slice(0, 50));
 }
 
-/**
- * The whole search as a tax number or commercial registration is stored (wave-2 fix, M5): its digits ASCII, its separators kept ('-', '/'
- * and the like), safe inside a PostgREST or-filter: a comma, bracket, quote, backslash, wildcard or colon is dropped, and a run of blanks or
- * dots (unsafe in the filter) becomes '_', the pattern's one character. null when nothing is left.
- */
-export function identityTerm(q: string): string | null {
-  const v = asciiDigits(q).trim().replace(/[,()"'\\*%:]/g, "").replace(/[\s.]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 50);
-  return v.length > 0 ? v : null;
-}
+// The number as typed (identityTerm, wave-2 fix M5) is shared with the suppliers search (polish S1): src/lib/search/identity-term.ts.
+export { identityTerm };
 
 /**
  * The or-filters of a customers search, one per word (PostgREST ANDs them: every word must match). A one-term search whose number as

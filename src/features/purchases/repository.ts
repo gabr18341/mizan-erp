@@ -4,7 +4,7 @@ import { createServerClient } from "@/lib/supabase/server";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
-import { asciiDigits } from "./supplier-identity-model";
+import { identityTerm } from "@/lib/search/identity-term";
 import type {
   Currency, ExtraCost, InvoicePayment, ItemRef, OrderDetail, OrderLine, OrderRow, OrderStatus, PurchaseInvoiceDetail, PurchaseInvoiceRow, ReturnDetail,
   ReturnRow, SupplierBank, SupplierOpening, SupplierPaymentDetail, SupplierPaymentRow, SupplierRow, UnitRef,
@@ -83,14 +83,17 @@ async function membersOf(db: Db, companyId: string, userIds: string[]): Promise<
 
 /**
  * The or-filter of a suppliers search (null = nothing typed): the name, code and phone as typed; the tax number and the commercial
- * registration (wave-2 fix: stored with ASCII digits, as a customer's) with the typed Arabic-Indic and Persian digits made ASCII, the
- * separators kept. What would break the filter (% _ , and brackets) becomes a blank, as before.
+ * registration by the customers search's rule (identityTerm: the typed Arabic-Indic and Persian digits made ASCII, the separators kept, a
+ * run of blanks or dots as '_'), so «300 777» and «300.777» find a stored «300-777» (polish S1). What would break the filter (% _ , and
+ * brackets) becomes a blank, as before; a quote, backslash, colon or star is dropped, as the customers search drops it, so none can act as a
+ * LIKE escape (polish N2).
  */
 export function supplierSearchFilter(q: string | null | undefined): string | null {
-  const term = q?.trim().replace(/[%_,()]/g, " ").trim();
+  const term = q?.trim().replace(/[%_,()]/g, " ").replace(/["'\\:*]/g, "").trim();
   if (!term) return null;
-  const id = asciiDigits(term);
-  return `name.ilike.%${term}%,code.ilike.%${term}%,phone.ilike.%${term}%,tax_number.ilike.%${id}%,commercial_registration.ilike.%${id}%`;
+  const id = identityTerm(q ?? "");
+  return `name.ilike.%${term}%,code.ilike.%${term}%,phone.ilike.%${term}%`
+    + (id !== null ? `,tax_number.ilike.%${id}%,commercial_registration.ilike.%${id}%` : "");
 }
 
 export const purchasesRepo = {
