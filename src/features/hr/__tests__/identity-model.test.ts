@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_IDENTITY, identityChanges, identityCode, identityExpired, identityForm, identityProblems, latestBirthDay, normalised } from "../identity-model";
+import { EMPTY_IDENTITY, identityChanges, identityCode, identityExpired, identityForm, identityProblems, identitySetResult, latestBirthDay, normalised } from "../identity-model";
 import type { IdentityForm } from "../identity-model";
 
 const ctx = { today: "2026-12-19", hiredOn: "2020-01-01" };
@@ -87,5 +87,18 @@ describe("the date-of-birth field's latest day (the rules' 'future': today or la
   it("gives no limit for a day it cannot read", () => {
     expect(latestBirthDay("")).toBeUndefined();
     expect(latestBirthDay("19/12/2026")).toBeUndefined();
+  });
+});
+
+describe("identitySetResult (20270121000004 H)", () => {
+  it("turns the unraised collision answer into DUPLICATE {field}", () => {
+    expect(identitySetResult({ ok: true, data: { ok: false, code: "DUPLICATE", field: "id_number", employee_id: "e" }, warnings: [] }))
+      .toEqual({ ok: false, code: "DUPLICATE", detail: { field: "id_number" } });
+  });
+  it("passes a saved identity and a raised error through", () => {
+    const saved = { ok: true as const, data: { employee_id: "e", changed: true }, warnings: [] };
+    expect(identitySetResult(saved)).toBe(saved);
+    const raised = { ok: false as const, code: "DUPLICATE" as const, detail: { field: "social_insurance_no" } };
+    expect(identitySetResult(raised)).toBe(raised);
   });
 });

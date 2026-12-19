@@ -16,6 +16,11 @@
 --   hid_08 the import's id_expired warnings (validate and apply, with the row; the document is imported all the same; a replay: none)
 --   hid_09 no identity value is stored outside employee_identity by the import: import_jobs (read with hr.employees.manage of any branch)
 --          and its audit rows (audit_log_list with audit.view) carry no number, expiry, birth date or nationality
+--   hid_10 the import and the branches the caller cannot read: a member who does not cover every branch gets id_number /
+--          social_insurance_no out_of_scope whatever the value (a number held at B = a fresh one); hr of every branch: duplicate; a
+--          company of one branch unaffected
+--   hid_11 employee_identity_set's collisions for a member who does not cover every branch: unraised {ok:false, DUPLICATE}, counted (the
+--          count survives), RATE_LIMITED after ten for any number change (held or fresh), other changes free; hr of every branch unaffected
 -- Helpers are local (hid_ prefix, not test_).
 
 create or replace function tests.hid_err(p_sql text)
@@ -645,4 +650,159 @@ begin
   -- the identities are stored where they belong
   return next is((select count(*)::int from public.employee_identity i where i.company_id = c and i.id_number in ('ZQ90817', 'ZQ90818')), 2,
                  'hid_09: the two identities are in employee_identity');
+end $$;
+
+-- ------------------------------------------------------------------ hid_10 the import and the branches the caller cannot read (H)
+-- hr of MAIN only (hrm) must not learn from the import whether a number is held at branch B: the id_number and social_insurance_no columns
+-- are refused per row (out_of_scope) whatever the value, so a held number and a fresh one get exactly the same answer; hr of every branch
+-- keeps duplicate; a company of one branch is unaffected (its member covers every branch)
+create or replace function tests.test_hid_10_import_scope()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.hid_new('hid10@x.test');
+  c uuid := tests.hid_k(r, 'company');
+  held jsonb; fresh jsonb; v jsonb; rows jsonb;
+  u uuid; c1 uuid; m1 uuid; hr1 uuid; e1 uuid; e2 uuid;
+begin
+  -- the employee of B holds a national number and an insurance number
+  perform tests.hid_set(r, 'hr', jsonb_build_object('employee_id', r ->> 'e2', 'id_type', 'national_id', 'id_number', 'NB-1000', 'social_insurance_no', 'SB-1000'));
+  -- validate: a number held at B and a fresh one, the same answer (row by row, code by code)
+  held := tests.hid_as(r, 'hrm', format('public.import_employees_validate(%L, %L::jsonb)', c, jsonb_build_array(
+            jsonb_build_object('full_name', 'م١', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'national_id', 'id_number', 'NB1000',
+                               'social_insurance_no', 'sb 1000'))));
+  fresh := tests.hid_as(r, 'hrm', format('public.import_employees_validate(%L, %L::jsonb)', c, jsonb_build_array(
+            jsonb_build_object('full_name', 'م١', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'national_id', 'id_number', 'NF5555',
+                               'social_insurance_no', 'SF 5555'))));
+  return next is(held, fresh, 'hid_10: hr of MAIN: validate answers a number held at B exactly as a fresh one');
+  return next is((select string_agg((x ->> 'row') || ':' || (x ->> 'field') || '/' || (x ->> 'code'), ' ') from jsonb_array_elements(held -> 'errors') x),
+                 '1:id_number/out_of_scope 1:social_insurance_no/out_of_scope', 'hid_10: ... both columns out_of_scope');
+  -- the bulk case of the review: many candidates, one of them held at B: every row the same refusal, no duplicate anywhere
+  select jsonb_agg(jsonb_build_object('full_name', 'ك' || g, 'branch', 'MAIN', 'hired_on', '2024-01-01',
+                                      'social_insurance_no', case when g = 37 then 'SB1000' else 'SC' || g end) order by g)
+    into rows from generate_series(1, 60) g;
+  v := tests.hid_as(r, 'hrm', format('public.import_employees_validate(%L, %L::jsonb)', c, rows));
+  return next is((select count(*)::int from jsonb_array_elements(v -> 'errors') x where x ->> 'code' = 'out_of_scope'
+                    and x ->> 'field' = 'social_insurance_no'), 60, 'hid_10: 60 candidates: 60 out_of_scope');
+  return next is((select count(*)::int from jsonb_array_elements(v -> 'errors') x where x ->> 'code' <> 'out_of_scope'), 0,
+                 'hid_10: ... and no other answer (no duplicate, no duplicate_row)');
+  -- the same number twice in the file: no duplicate_row either (nothing they send is compared)
+  v := tests.hid_as(r, 'hrm', format('public.import_employees_validate(%L, %L::jsonb)', c, jsonb_build_array(
+         jsonb_build_object('full_name', 'د١', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'social_insurance_no', 'SD1'),
+         jsonb_build_object('full_name', 'د٢', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'social_insurance_no', 'SD1'))));
+  return next is((select string_agg((x ->> 'row') || ':' || (x ->> 'code'), ' ') from jsonb_array_elements(v -> 'errors') x),
+                 '1:out_of_scope 2:out_of_scope', 'hid_10: twice in the file: out_of_scope on each row only');
+  -- apply: the same refusal, held or fresh; nothing written
+  held := tests.hid_ase(r, 'hrm', format('select public.import_employees_apply(%L, %L::jsonb)', c, jsonb_build_object('request_id', gen_random_uuid(), 'rows',
+            jsonb_build_array(jsonb_build_object('full_name', 'ن١', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'national_id', 'id_number', 'NB 1000')))));
+  fresh := tests.hid_ase(r, 'hrm', format('select public.import_employees_apply(%L, %L::jsonb)', c, jsonb_build_object('request_id', gen_random_uuid(), 'rows',
+            jsonb_build_array(jsonb_build_object('full_name', 'ن١', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'national_id', 'id_number', 'NF 7777')))));
+  return next is(held, fresh, 'hid_10: hr of MAIN: apply answers a number held at B exactly as a fresh one');
+  return next is(held ->> 'code' || ':' || tests.hid_codes(held), 'VALIDATION_FAILED:id_number/out_of_scope', 'hid_10: ... id_number/out_of_scope');
+  return next is((select count(*)::int from public.employees where company_id = c and full_name = 'ن١'), 0, 'hid_10: ... nothing written');
+  -- the other identity columns still import for hr of MAIN
+  v := tests.hid_as(r, 'hrm', format('public.import_employees_apply(%L, %L::jsonb)', c, jsonb_build_object('request_id', gen_random_uuid(), 'rows',
+         jsonb_build_array(jsonb_build_object('full_name', 'و١', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'nationality', 'سوداني', 'gender', 'ذكر',
+                                              'date_of_birth', '1990-01-01')))));
+  return next is((v ->> 'employees') || ':' || (v ->> 'identities'), '1:1', 'hid_10: hr of MAIN imports the nationality, gender and birth date');
+  return next is((select tests.hid_row(e.id) from public.employees e where e.company_id = c and e.full_name = 'و١'), '-|-|-|سوداني|1990-01-01|male|-',
+                 'hid_10: ... stored');
+  -- hr of every branch: duplicate, as before
+  v := tests.hid_as(r, 'hr', format('public.import_employees_validate(%L, %L::jsonb)', c, jsonb_build_array(
+         jsonb_build_object('full_name', 'م١', 'branch', 'MAIN', 'hired_on', '2024-01-01', 'id_type', 'national_id', 'id_number', 'NB1000',
+                            'social_insurance_no', 'sb 1000'))));
+  return next is((select string_agg((x ->> 'row') || ':' || (x ->> 'field') || '/' || (x ->> 'code'), ' ') from jsonb_array_elements(v -> 'errors') x),
+                 '1:id_number/duplicate 1:social_insurance_no/duplicate', 'hid_10: hr of every branch still gets duplicate');
+  -- a company of one branch: its hr member listed on that branch covers every branch: duplicate, and the numbers import
+  u := tests.create_user('hid10b@x.test');
+  perform tests.set_claims(u);
+  v := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'شركة فرع واحد', 'branch_name', 'الرئيسي'));
+  c1 := (v ->> 'company_id')::uuid; m1 := (v ->> 'branch_id')::uuid;
+  perform tests.as_postgres();
+  hr1 := tests.create_user('hr1.hid10b@x.test');
+  perform tests.add_member(c1, hr1, 'hr', array['MAIN']);
+  perform tests.as_user(hr1);
+  e1 := (public.employee_upsert(c1, jsonb_build_object('full_name', 'واحد', 'branch_id', m1, 'hired_on', '2020-01-01')) ->> 'id')::uuid;
+  e2 := (public.employee_upsert(c1, jsonb_build_object('full_name', 'اثنان', 'branch_id', m1, 'hired_on', '2020-01-01')) ->> 'id')::uuid;
+  perform public.employee_identity_set(c1, jsonb_build_object('employee_id', e1, 'social_insurance_no', 'ONE-1'));
+  v := public.import_employees_validate(c1, jsonb_build_array(
+         jsonb_build_object('full_name', 'ثالث', 'hired_on', '2024-01-01', 'social_insurance_no', 'one 1'),
+         jsonb_build_object('full_name', 'رابع', 'hired_on', '2024-01-01', 'social_insurance_no', 'TWO-2')));
+  perform tests.as_postgres();
+  return next is((select string_agg((x ->> 'row') || ':' || (x ->> 'field') || '/' || (x ->> 'code'), ' ') from jsonb_array_elements(v -> 'errors') x),
+                 '1:social_insurance_no/duplicate', 'hid_10: one branch: its hr member (listed on it) gets duplicate, the fresh number passes');
+  perform tests.as_user(hr1);
+  v := tests.hid_err(format('select public.employee_identity_set(%L, %L::jsonb)', c1, jsonb_build_object('employee_id', e2, 'social_insurance_no', 'ONE1')));
+  perform tests.as_postgres();
+  return next is(v ->> 'code' || ':' || (v -> 'detail' ->> 'field'), 'DUPLICATE:social_insurance_no', 'hid_10: ... and employee_identity_set raises DUPLICATE');
+end $$;
+
+-- ------------------------------------------------------------------ hid_11 employee_identity_set's collisions and the branches the caller cannot read (H)
+create or replace function tests.test_hid_11_set_collisions()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.hid_new('hid11@x.test');
+  c uuid := tests.hid_k(r, 'company');
+  e1 text := r ->> 'e1'; e2 text := r ->> 'e2'; e3 text;
+  k text; kh text;
+  v jsonb; i int;
+begin
+  k := 'm:' || (select m.id from public.company_members m where m.company_id = c and m.user_id = tests.hid_k(r, 'hrm')) || ':employee_identity_dup';
+  kh := 'm:' || (select m.id from public.company_members m where m.company_id = c and m.user_id = tests.hid_k(r, 'hr')) || ':employee_identity_dup';
+  e3 := tests.hid_as(r, 'hr', format('public.employee_upsert(%L, %L::jsonb)', c,
+          jsonb_build_object('full_name', 'ثالث الهوية', 'branch_id', r ->> 'main', 'hired_on', '2020-01-01'))) ->> 'id';
+  -- held at B (e2) and at MAIN (e3)
+  perform tests.hid_set(r, 'hr', jsonb_build_object('employee_id', e2, 'id_type', 'passport', 'id_number', 'PB-1', 'nationality', 'Egyptian',
+                                                   'social_insurance_no', 'SB-1'));
+  perform tests.hid_set(r, 'hr', jsonb_build_object('employee_id', e3, 'id_type', 'national_id', 'id_number', 'NM-1'));
+  perform tests.hid_set(r, 'hr', jsonb_build_object('employee_id', e1, 'id_type', 'passport', 'id_number', 'PB1', 'nationality', 'Sudanese'));
+  -- hr of MAIN: a collision with B is answered without raising, nothing written, and counted (the count survives: nothing raised)
+  v := tests.hid_set(r, 'hrm', jsonb_build_object('employee_id', e1, 'social_insurance_no', 'sb 1'));
+  return next is(v, jsonb_build_object('ok', false, 'code', 'DUPLICATE', 'field', 'social_insurance_no', 'employee_id', e1),
+                 'hid_11: hr of MAIN: an insurance number held at B = {ok:false, DUPLICATE} (not raised)');
+  return next is(tests.hid_row(e1::uuid), 'passport|PB1|-|Sudanese|-|-|-', 'hid_11: ... nothing written');
+  return next is((select count(*)::int from private.rate_hits where key = k), 1, 'hid_11: ... and counted');
+  -- the passport and nationality path: changing the nationality makes the key collide with B's passport
+  v := tests.hid_set(r, 'hrm', jsonb_build_object('employee_id', e1, 'nationality', ' egyptian'));
+  return next is(v ->> 'ok' || ':' || (v ->> 'code') || ':' || (v ->> 'field'), 'false:DUPLICATE:id_number', 'hid_11: a nationality that makes the passport collide: the same answer');
+  -- a collision inside the caller's own branches gets the same unraised answer (it never says where the holder is)
+  v := tests.hid_set(r, 'hrm', jsonb_build_object('employee_id', e1, 'id_type', 'national_id', 'id_number', 'NM1', 'nationality', null));
+  return next is(v ->> 'ok' || ':' || (v ->> 'code') || ':' || (v ->> 'field'), 'false:DUPLICATE:id_number', 'hid_11: a collision at MAIN: the same answer');
+  return next is((select count(*)::int from private.rate_hits where key = k), 3, 'hid_11: three collisions counted');
+  -- a fresh number is written
+  v := tests.hid_set(r, 'hrm', jsonb_build_object('employee_id', e1, 'social_insurance_no', 'SM-9'));
+  return next is((v ->> 'changed') || ':' || (v ? 'ok')::text, 'true:false', 'hid_11: a fresh number is written (the usual result, no ok key)');
+  -- up to ten collisions an hour
+  for i in 1 .. 7 loop
+    perform tests.hid_set(r, 'hrm', jsonb_build_object('employee_id', e1, 'social_insurance_no', 'SB1'));
+  end loop;
+  return next is((select count(*)::int from private.rate_hits where key = k), 10, 'hid_11: ten collisions counted');
+  -- then any change of a number by that member is refused BEFORE it is compared: a held number and a fresh one, the same answer
+  v := tests.hid_sete(r, 'hrm', jsonb_build_object('employee_id', e1, 'social_insurance_no', 'SB1'));
+  return next is(v ->> 'code' || ':' || (v -> 'detail' ->> 'reason'), 'RATE_LIMITED:identity_duplicates', 'hid_11: the 11th: RATE_LIMITED');
+  return next ok((v -> 'detail' ->> 'retry_after')::int between 1 and 3600, 'hid_11: ... with retry_after');
+  return next is((select x ->> 'code' || ':' || (x -> 'detail' ->> 'reason')
+                    from tests.hid_sete(r, 'hrm', jsonb_build_object('employee_id', e1, 'social_insurance_no', 'SZ-12345')) x),
+                 'RATE_LIMITED:identity_duplicates', 'hid_11: ... a fresh number gets the same refusal');
+  return next is(tests.hid_sete(r, 'hrm', jsonb_build_object('employee_id', e1, 'nationality', 'Egyptian', 'id_type', 'passport', 'id_number', 'PB1')) ->> 'code',
+                 'RATE_LIMITED', 'hid_11: ... and so does a passport''s nationality');
+  return next is(tests.hid_row(e1::uuid), 'passport|PB1|-|Sudanese|-|-|SM-9', 'hid_11: ... nothing changed');
+  -- a change that touches no number is not limited
+  v := tests.hid_set(r, 'hrm', jsonb_build_object('employee_id', e1, 'gender', 'male', 'date_of_birth', '1990-01-01', 'id_expiry', '2031-01-01'));
+  return next is(v ->> 'changed', 'true', 'hid_11: a gender, a birth date and an expiry are still saved');
+  v := tests.hid_set(r, 'hrm', jsonb_build_object('employee_id', e1, 'social_insurance_no', null));
+  return next is(v ->> 'changed' || ':' || coalesce(v ->> 'social_insurance_no', 'null'), 'true:null', 'hid_11: ... and a number may be cleared');
+  return next is((select count(*)::int from private.rate_hits where key = k), 10, 'hid_11: the refusals added nothing to the count');
+  -- hr of every branch: DUPLICATE raised, never counted, never limited
+  v := tests.hid_sete(r, 'hr', jsonb_build_object('employee_id', e1, 'social_insurance_no', 'SB1'));
+  return next is(v ->> 'code' || ':' || (v -> 'detail' ->> 'field'), 'DUPLICATE:social_insurance_no', 'hid_11: hr of every branch: DUPLICATE raised');
+  for i in 1 .. 11 loop
+    perform tests.hid_sete(r, 'hr', jsonb_build_object('employee_id', e1, 'social_insurance_no', 'SB1'));
+  end loop;
+  return next is((select count(*)::int from private.rate_hits where key = kh), 0, 'hid_11: ... not counted');
+  v := tests.hid_set(r, 'hr', jsonb_build_object('employee_id', e1, 'social_insurance_no', 'SM-10'));
+  return next is(v ->> 'changed', 'true', 'hid_11: ... and not limited');
+  -- an hour later the member may try again
+  update private.rate_hits set hit_at = hit_at - interval '61 minutes' where key = k;
+  v := tests.hid_set(r, 'hrm', jsonb_build_object('employee_id', e1, 'social_insurance_no', 'SM-11'));
+  return next is(v ->> 'changed', 'true', 'hid_11: after the hour hr of MAIN writes a number again');
 end $$;

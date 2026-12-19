@@ -32,3 +32,23 @@ describe("hrErrorsOf: the identity rules' dates (M4)", () => {
     expect(out.fields.date_of_birth).toBe('date_of_birth.after_hire {"hired_on":"x"}');
   });
 });
+
+describe("hrErrorsOf: identities and the branches the caller cannot read (M4 H)", () => {
+  it("shows the import's out_of_scope numbers on their rows", () => {
+    const th = translator(["id_number.out_of_scope", "social_insurance_no.out_of_scope"]);
+    const out = hrErrorsOf(th, translator([]), {
+      ok: false, code: "VALIDATION_FAILED",
+      detail: { errors: [{ row: 3, field: "id_number", code: "out_of_scope" }, { row: 3, field: "social_insurance_no", code: "out_of_scope" }] },
+    });
+    expect(out.rows[3]).toBe('id_number.out_of_scope {"row":3} · social_insurance_no.out_of_scope {"row":3}');
+  });
+  it("says the identity limit in minutes, rounded up", () => {
+    const th = translator([]);
+    const out = hrErrorsOf(th, translator([]), { ok: false, code: "RATE_LIMITED", detail: { retry_after: 61, reason: "identity_duplicates" } });
+    expect(out.form).toBe('rateLimited.identity_duplicates {"minutes":2}');
+  });
+  it("leaves any other RATE_LIMITED to the shared sentence", () => {
+    const out = hrErrorsOf(translator([]), translator([]), { ok: false, code: "RATE_LIMITED", detail: { retry_after: 30 } });
+    expect(out.form).toBe("RATE_LIMITED");
+  });
+});

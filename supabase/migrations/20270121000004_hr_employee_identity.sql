@@ -3,14 +3,15 @@
 -- and any labour-office paper needs them).
 -- New table: employee_identity. New RPC (added to scripts/rpc-signatures.json): employee_identity_set(p_company_id uuid, p_identity jsonb).
 -- New private helpers (pure, executable by nobody but the definer functions): private.identity_code(text), private.identity_import_day(text),
---   private.employee_identity_errors(date, date, text, text, date, text, date, text, text), private.identity_doc_key(text, text, text).
+--   private.employee_identity_errors(date, date, text, text, date, text, date, text, text), private.identity_doc_key(text, text, text),
+--   private.employee_identity_dup(uuid, uuid, text, text, text, text).
 -- Redefined (same signatures, volatility, security definer, search_path, settings and grants; changes marked "M4" in the bodies):
 --   public.audit_log_list(uuid, jsonb)             latest earlier body: 20270120000010_hr_cash_privacy.sql (E)
 --   public.import_employees_validate(uuid, jsonb)  latest earlier body: 20270120000007_hr_core.sql (F)
 --   public.import_employees_apply(uuid, jsonb)     latest earlier body: 20270120000007_hr_core.sql (F)
 --   public.report_payroll_summary(uuid, jsonb)     latest earlier body: 20270120000009_hr_reports_payslip.sql (G)
 -- No new top-level error code (VALIDATION_FAILED {field, code}, DUPLICATE {field}, NOT_FOUND, BRANCH_OUT_OF_SCOPE, INSUFFICIENT_PERMISSION,
--- SUBSCRIPTION_READ_ONLY), no new permission, no backfill (the table starts empty; nothing existing changes).
+-- SUBSCRIPTION_READ_ONLY, RATE_LIMITED), no new permission, no backfill (the table starts empty; nothing existing changes).
 -- Decisions:
 --  A. A table of its own, NOT columns of public.employees: employees_select lets hr.view, hr.employees.manage, hr.attendance.manage,
 --     hr.advances.manage and the three payroll rights read every column of an employee of their branches (the branch manager reads the
@@ -25,6 +26,8 @@
 --     also the nationality, lower case, blanks made one - a passport number is unique only per issuing country, and a passport without a
 --     nationality is never compared) and unique (company_id, the insurance number's letters and digits) - a second employee with the same
 --     document is DUPLICATE {field: id_number | social_insurance_no} (a returning employee is re-activated: employee_upsert clears ended_on).
+--     The uniqueness is company-wide while the read is per branch (B), so an answer about a collision tells a member something about the
+--     identities of branches they cannot read: (H) says how that answer is limited, and what remains of it (an accepted residual risk).
 --  B. Who reads it: hr.employees.manage AND the employee's current branch (private.can_access_branch on employees.branch_id, written in the
 --     policy, not left to the employees policy the sub-select also runs under). Not hr.attendance.manage, not hr.advances.manage, not the
 --     payroll rights. Not hr.view either: by default only the owner and the hr role hold hr.view and both hold hr.employees.manage, so the
@@ -45,7 +48,9 @@
 --     stored, so clearing the type of a stored number is id_type/required. Dates are YYYY-MM-DD. Nothing changed = nothing written (no audit
 --     row). Result {employee_id, the seven values, created, changed, warnings} - warnings [{code:'id_expired', id_expiry}] when the
 --     document has expired (stored all the same: an expired residence permit is a fact HR has to see). An ended employee's identity may
---     still be corrected (employee_upsert edits an ended employee too).
+--     still be corrected (employee_upsert edits an ended employee too). A collision is answered as (H) says
+--     (raised DUPLICATE {field}, or for a member who does not cover every branch the unraised {ok:false, code:'DUPLICATE', field,
+--     employee_id} - nothing written - and RATE_LIMITED once they have had too many).
 --     The read is the table under RLS (the HR screens read employee_salary the same way): no read RPC.
 --  E. audit_log_list: the rows of employee_identity (their images carry the numbers) only with hr.employees.manage and only for an employee
 --     of the caller's branches - stricter than employee_salary's rows (permission only), as the table's policy is.
@@ -53,7 +58,8 @@
 --     nationality, date_of_birth, gender (also ذكر / أنثى), social_insurance_no. The import already needs hr.employees.manage (validate as a
 --     read, apply as a write) and a row's branch must be one of the caller's, so the identity is applied only by a member who may read it
 --     back. validate: the same rules (C) on the row's hire date, plus id_number / social_insurance_no duplicate_row (with the first row) |
---     duplicate (already held in the company); the preview carries the identity; 'identities' counts the rows with one; 'warnings' (empty
+--     duplicate (already held in the company) - for a caller who covers every branch; for anyone else a row with a value in either column
+--     is refused {row, field, code:'out_of_scope'} whatever the value (H); the preview carries the identity; 'identities' counts the rows with one; 'warnings' (empty
 --     until M4) carries {code:'id_expired', row, id_expiry} for each passing row whose document has expired (imported all the same, as
 --     employee_identity_set stores it with its warning); apply returns the same warnings in its live answer only: the job's stored
 --     result (import_jobs, read with hr.employees.manage of any branch, and its audit row, read with audit.view) keeps 'warnings' [] as
@@ -64,6 +70,27 @@
 --     recorded) when the caller holds hr.employees.manage and covers the employee's current branch - the insurance fund's return is made
 --     from this report; the key is absent for everybody else (the accountant reads the pay, not the identity). The grouping by branch or by
 --     month is unchanged. No other report (no new report).
+--  H. Collisions and the branches the caller cannot read (review 3). "Covers every branch" = private.can_access_branch on every branch of
+--     the company, inactive ones included (all_branches, or every branch listed in member_branches; a company of one branch: everyone).
+--     Such a caller reads every identity, so a collision is no news to them: DUPLICATE (raised) and duplicate / duplicate_row (import), as
+--     before. For anyone else no answer may depend on what other branches hold:
+--     - the import (bulk: 1000 numbers per call): the id_number and social_insurance_no columns are refused per row, {row, field,
+--       code:'out_of_scope'}, whenever the row carries a value in them, held or not; nothing they send is compared (no duplicate, no
+--       duplicate_row); the other identity columns import as before. A rate limit would not do here: apply rolls back its own private.hit
+--       row when it refuses the file. The numbers are entered on the card (below), or imported by a member who covers every branch.
+--     - employee_identity_set (one number per call): a collision (with any other employee, their own branches' included, so the answer
+--       never says where the holder is) is answered without raising, {ok:false, code:'DUPLICATE', field, employee_id}, nothing written, and
+--       counted with private.hit under 'm:<member>:employee_identity_dup' (the count commits because nothing is raised: the pattern of
+--       approval_request and pos_pin_set, 20261126051042's "non-raising designs"); with 10 counted in the last hour, any call of that member
+--       that sets a new document key (type, number, a passport's nationality) or insurance number is refused with RATE_LIMITED {retry_after,
+--       reason:'identity_duplicates'} before anything is compared, colliding or not. A call that sets neither (gender, a date, a passport's
+--       expiry, clearing a number...) can collide with nothing and is never limited. The
+--       raw unique_violation of a concurrent write is answered the same way. Callers who cover every branch are not counted or limited.
+--     Accepted residual risk (company-wide uniqueness, decided in A): a member who does not cover every branch still learns, one number per
+--     call, whether a number is held - at most 10 "held" answers an hour, while a "not held" answer is a real write of that number to an
+--     employee of their own branch (audited in employee_identity's audit rows, which the holders of hr.employees.manage of that branch read)
+--     and is limited only by the request hook's per-user limit. Nothing says which employee or branch holds a number. The alternative
+--     (uniqueness per branch) would let one document be recorded for two people of the company.
 set local lock_timeout = '5s';
 
 -- ================================================================ employee_identity (A)
@@ -215,6 +242,27 @@ begin
 end $$;
 revoke execute on function private.employee_identity_errors(date, date, text, text, date, text, date, text, text) from public, anon, authenticated;
 
+-- The first collision of an identity with another employee's in the company (H): 'id_number' (the document key, private.identity_doc_key),
+-- 'social_insurance_no' (the insurance number's letters and digits), null when none. ONE place for employee_identity_set's comparison.
+create or replace function private.employee_identity_dup(p_company uuid, p_employee uuid, p_type text, p_number text, p_nat text, p_si text)
+returns text
+language sql stable set search_path = ''
+as $$
+  select case
+    when private.identity_doc_key(p_type, p_number, p_nat) is not null and exists (
+           select 1 from public.employee_identity i
+            where i.company_id = p_company and i.employee_id <> p_employee
+              and private.identity_doc_key(i.id_type, i.id_number, i.nationality) = private.identity_doc_key(p_type, p_number, p_nat))
+      then 'id_number'
+    when p_si is not null and exists (
+           select 1 from public.employee_identity i
+            where i.company_id = p_company and i.employee_id <> p_employee and i.social_insurance_no is not null
+              and regexp_replace(i.social_insurance_no, '[^0-9A-Z]', '', 'g') = regexp_replace(p_si, '[^0-9A-Z]', '', 'g'))
+      then 'social_insurance_no'
+  end;
+$$;
+revoke execute on function private.employee_identity_dup(uuid, uuid, text, text, text, text) from public, anon, authenticated;
+
 -- ================================================================ employee_identity_set (D)
 create or replace function public.employee_identity_set(p_company_id uuid, p_identity jsonb)
 returns jsonb
@@ -235,8 +283,17 @@ declare
   v_created boolean := false;
   v_cname text;
   v_warn jsonb := '[]'::jsonb;
+  c_dup_max constant int := 10;      -- (H) the collision answers a member who does not cover every branch gets per hour
+  c_dup_window constant int := 3600;
+  v_member uuid;
+  v_cover boolean;                   -- (H) the caller covers every branch of the company (reads every identity)
+  v_keys_changed boolean;            -- (H) a new document key or insurance number is set (one that may collide)
+  v_rl_key text;
+  v_rl_n int;
+  v_rl_min timestamptz;
+  v_dup text;                        -- the field of the collision (id_number | social_insurance_no), null when none
 begin
-  perform private.authorize(p_company_id, 'hr.employees.manage');
+  v_member := private.authorize(p_company_id, 'hr.employees.manage');
   if p_identity is null or jsonb_typeof(p_identity) <> 'object' then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'identity', 'code', 'invalid')))::text;
@@ -319,18 +376,37 @@ begin
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_errors)::text;
   end if;
   -- one person per document and per insurance number in the company (letters and digits compared; a passport per nationality: the
-  -- index's key, private.identity_doc_key)
-  if private.identity_doc_key(v_type, v_number, v_nat) is not null and exists (
-       select 1 from public.employee_identity i
-        where i.company_id = p_company_id and i.employee_id <> v_emp.id
-          and private.identity_doc_key(i.id_type, i.id_number, i.nationality) = private.identity_doc_key(v_type, v_number, v_nat)) then
-    raise exception using errcode = 'P0001', message = 'DUPLICATE', detail = jsonb_build_object('field', 'id_number')::text;
+  -- index's key, private.identity_doc_key). (H) A caller who covers every branch reads every identity: the collision is raised as
+  -- DUPLICATE. A caller who does not would learn from it a number held at a branch they cannot read, so for them every collision (their
+  -- own branches' included: the answer never says where the holder is) is answered WITHOUT raising, {ok:false, code:'DUPLICATE', field},
+  -- and counted (private.hit, key 'm:<member>:employee_identity_dup'; the count commits because nothing is raised); once the member has
+  -- c_dup_max collisions in the last hour, every new document key or insurance number set by that member is refused with RATE_LIMITED
+  -- {retry_after, reason:'identity_duplicates'} BEFORE the comparison, colliding or not, so the refusal says nothing of what is held.
+  -- Serialized per member (an advisory lock), so the count is exact.
+  v_cover := not exists (select 1 from public.branches b where b.company_id = p_company_id and not private.can_access_branch(p_company_id, b.id));
+  v_keys_changed := (private.identity_doc_key(v_type, v_number, v_nat) is not null
+                     and private.identity_doc_key(v_type, v_number, v_nat)
+                           is distinct from private.identity_doc_key(v_cur.id_type, v_cur.id_number, v_cur.nationality))
+                    or (v_si is not null
+                        and regexp_replace(v_si, '[^0-9A-Z]', '', 'g') is distinct from regexp_replace(v_cur.social_insurance_no, '[^0-9A-Z]', '', 'g'));
+  v_rl_key := 'm:' || v_member::text || ':employee_identity_dup';
+  if not v_cover and v_keys_changed then
+    perform pg_advisory_xact_lock(hashtextextended(v_rl_key, 0));
+    select count(*)::int, min(h.hit_at) into v_rl_n, v_rl_min
+      from private.rate_hits h where h.key = v_rl_key and h.hit_at > now() - c_dup_window * interval '1 second';
+    if v_rl_n >= c_dup_max then
+      raise exception using errcode = 'PT429', message = 'RATE_LIMITED',
+        detail = jsonb_build_object('retry_after', greatest(1, least(c_dup_window, ceil(c_dup_window - extract(epoch from (now() - v_rl_min)))::int)),
+                                    'reason', 'identity_duplicates')::text;
+    end if;
   end if;
-  if v_si is not null and exists (
-       select 1 from public.employee_identity i
-        where i.company_id = p_company_id and i.employee_id <> v_emp.id
-          and regexp_replace(i.social_insurance_no, '[^0-9A-Z]', '', 'g') = regexp_replace(v_si, '[^0-9A-Z]', '', 'g')) then
-    raise exception using errcode = 'P0001', message = 'DUPLICATE', detail = jsonb_build_object('field', 'social_insurance_no')::text;
+  v_dup := private.employee_identity_dup(p_company_id, v_emp.id, v_type, v_number, v_nat, v_si);
+  if v_dup is not null then
+    if v_cover then
+      raise exception using errcode = 'P0001', message = 'DUPLICATE', detail = jsonb_build_object('field', v_dup)::text;
+    end if;
+    perform private.hit(v_rl_key, c_dup_max, c_dup_window);
+    return jsonb_build_object('ok', false, 'code', 'DUPLICATE', 'field', v_dup, 'employee_id', v_emp.id);
   end if;
 
   -- ---------------------------------------------------------------- write (the row trigger audits it); nothing changed = nothing written
@@ -351,13 +427,16 @@ begin
         v_created := true;
       end if;
     exception when unique_violation then
+      -- a concurrent write took the number between the comparison and the write: the same answer as the comparison's (H)
       get stacked diagnostics v_cname = constraint_name;
-      if v_cname = 'employee_identity_id_number_uq' then
-        raise exception using errcode = 'P0001', message = 'DUPLICATE', detail = jsonb_build_object('field', 'id_number')::text;
-      elsif v_cname = 'employee_identity_si_uq' then
-        raise exception using errcode = 'P0001', message = 'DUPLICATE', detail = jsonb_build_object('field', 'social_insurance_no')::text;
+      v_dup := case v_cname when 'employee_identity_id_number_uq' then 'id_number' when 'employee_identity_si_uq' then 'social_insurance_no' end;
+      if v_dup is null then
+        raise;
+      elsif v_cover then
+        raise exception using errcode = 'P0001', message = 'DUPLICATE', detail = jsonb_build_object('field', v_dup)::text;
       end if;
-      raise;
+      perform private.hit(v_rl_key, c_dup_max, c_dup_window);
+      return jsonb_build_object('ok', false, 'code', 'DUPLICATE', 'field', v_dup, 'employee_id', v_emp.id);
     end;
   end if;
   if v_expiry is not null and v_expiry < v_today then
@@ -542,6 +621,7 @@ declare
   v_seen_si jsonb := '{}'::jsonb;            -- M4
   v_identities int := 0;                     -- M4
   v_warn jsonb[] := '{}';                    -- M4: id_expired of the rows that pass
+  v_cover boolean;                           -- M4 (H): the caller covers every branch of the company
 begin
   v_member := private.authorize(p_company_id, 'hr.employees.manage', null, false);
 
@@ -602,15 +682,21 @@ begin
             from public.employees e where e.company_id = p_company_id) x;
   select coalesce(jsonb_object_agg(lower(e.code), true), '{}'::jsonb) into v_codes from public.employees e where e.company_id = p_company_id;
   -- M4: the company's day, and the documents and insurance numbers already held (the unique indexes' keys: private.identity_doc_key, the
-  -- insurance number's letters and digits)
+  -- insurance number's letters and digits). (H) Read only for a caller who covers every branch of the company (who reads every identity):
+  -- for anyone else the id_number and social_insurance_no columns are refused (out_of_scope), so nothing they send is compared.
   select (now() at time zone c.timezone)::date into v_today from public.companies c where c.id = p_company_id;
-  select coalesce(jsonb_object_agg(x.k, true), '{}'::jsonb) into v_have_id
-    from (select distinct private.identity_doc_key(i.id_type, i.id_number, i.nationality) as k
-            from public.employee_identity i where i.company_id = p_company_id
-             and private.identity_doc_key(i.id_type, i.id_number, i.nationality) is not null) x;
-  select coalesce(jsonb_object_agg(x.k, true), '{}'::jsonb) into v_have_si
-    from (select distinct regexp_replace(i.social_insurance_no, '[^0-9A-Z]', '', 'g') as k
-            from public.employee_identity i where i.company_id = p_company_id and i.social_insurance_no is not null) x;
+  v_cover := not exists (select 1 from public.branches b where b.company_id = p_company_id and not private.can_access_branch(p_company_id, b.id));
+  v_have_id := '{}'::jsonb;
+  v_have_si := '{}'::jsonb;
+  if v_cover then
+    select coalesce(jsonb_object_agg(x.k, true), '{}'::jsonb) into v_have_id
+      from (select distinct private.identity_doc_key(i.id_type, i.id_number, i.nationality) as k
+              from public.employee_identity i where i.company_id = p_company_id
+               and private.identity_doc_key(i.id_type, i.id_number, i.nationality) is not null) x;
+    select coalesce(jsonb_object_agg(x.k, true), '{}'::jsonb) into v_have_si
+      from (select distinct regexp_replace(i.social_insurance_no, '[^0-9A-Z]', '', 'g') as k
+              from public.employee_identity i where i.company_id = p_company_id and i.social_insurance_no is not null) x;
+  end if;
 
   for v_row in select e from jsonb_array_elements(v_rows) e loop
     v_i := v_i + 1;
@@ -776,6 +862,16 @@ begin
     if jsonb_typeof(v_row -> 'social_insurance_no') in ('string', 'number') then
       v_isi := private.identity_code(v_row ->> 'social_insurance_no');
     end if;
+    -- (H) a caller who does not cover every branch may not import a document or insurance number: whether it is held elsewhere would be
+    -- the answer (a bulk test of numbers held at branches they cannot read). Refused whatever it is, never compared.
+    if not v_cover and v_inum is not null then
+      v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'id_number', 'code', 'out_of_scope'));
+      v_ibad := v_ibad || 'id_number'::text;
+    end if;
+    if not v_cover and v_isi is not null then
+      v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'social_insurance_no', 'code', 'out_of_scope'));
+      v_ibad := v_ibad || 'social_insurance_no'::text;
+    end if;
     if jsonb_typeof(v_row -> 'nationality') in ('string', 'number') then
       v_inat := nullif(private.trim_ws(v_row ->> 'nationality'), '');
     end if;
@@ -808,7 +904,8 @@ begin
            with ordinality x(e, n)
      where not (x.e ->> 'field') = any (v_ibad);
     -- one person per document and per insurance number: twice in the file, or already in the company
-    v_key := private.identity_doc_key(v_itype, v_inum, v_inat);   -- null: no number, or a passport without a nationality
+    v_key := case when v_cover then private.identity_doc_key(v_itype, v_inum, v_inat) end;   -- null: no number, a passport without a
+                                                                                              -- nationality, or not compared (H)
     if v_key is not null then
       if v_seen_id ? v_key then
         v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'id_number', 'code', 'duplicate_row', 'value', (v_seen_id ->> v_key)::int));
@@ -819,7 +916,7 @@ begin
         end if;
       end if;
     end if;
-    if v_isi is not null then
+    if v_cover and v_isi is not null then   -- (H)
       v_key := regexp_replace(v_isi, '[^0-9A-Z]', '', 'g');
       if v_seen_si ? v_key then
         v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'social_insurance_no', 'code', 'duplicate_row', 'value', (v_seen_si ->> v_key)::int));
@@ -890,6 +987,7 @@ declare
   v_n int := 0;
   v_sal int := 0;
   v_idn int := 0;   -- M4
+  v_ir jsonb;       -- M4 (H): employee_identity_set's answer
   v_next bigint;
   v_state text;
   v_msg text;
@@ -971,10 +1069,15 @@ begin
       -- M4: the row's identity, by employee_identity_set (hr.employees.manage at the employee's branch; its rules again)
       if num_nonnulls(v_p ->> 'id_type', v_p ->> 'id_number', v_p ->> 'id_expiry', v_p ->> 'nationality', v_p ->> 'date_of_birth',
                       v_p ->> 'gender', v_p ->> 'social_insurance_no') > 0 then
-        perform public.employee_identity_set(p_company_id, jsonb_strip_nulls(jsonb_build_object(
+        v_ir := public.employee_identity_set(p_company_id, jsonb_strip_nulls(jsonb_build_object(
           'employee_id', v_e -> 'id', 'id_type', v_p -> 'id_type', 'id_number', v_p -> 'id_number', 'id_expiry', v_p -> 'id_expiry',
           'nationality', v_p -> 'nationality', 'date_of_birth', v_p -> 'date_of_birth', 'gender', v_p -> 'gender',
           'social_insurance_no', v_p -> 'social_insurance_no')));
+        -- (H) the unraised collision answer of a caller who does not cover every branch: never reached from here (validate refuses their
+        -- id_number / social_insurance_no columns, so no row of theirs carries a number), raised all the same if it ever is
+        if (v_ir ->> 'ok') = 'false' then
+          raise exception using errcode = 'P0001', message = 'DUPLICATE', detail = jsonb_build_object('field', v_ir ->> 'field')::text;
+        end if;
         v_idn := v_idn + 1;
       end if;
     exception when others then

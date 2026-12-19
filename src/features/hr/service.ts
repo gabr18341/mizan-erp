@@ -2,6 +2,7 @@ import "server-only";
 import type { Json } from "@/types/database";
 import type { ReportResult } from "@/types/hr";
 import { hrRepo } from "./repository";
+import { identitySetResult } from "./identity-model";
 import type { AdvanceInput, EmployeeInput, IdentityInput } from "./schemas";
 
 const compact = (o: Record<string, Json | undefined>): Record<string, Json> =>
@@ -63,7 +64,9 @@ export const hrService = {
   companyZone: repo.companyZone,
 
   saveEmployee: (companyId: string, i: Omit<EmployeeInput, "companyId">) => repo.employeeUpsert(companyId, employeePayload(i)),
-  setIdentity: (companyId: string, employeeId: string, i: Omit<IdentityInput, "companyId" | "employeeId">) => repo.identitySet(companyId, identityPayload(employeeId, i)),
+  // the unraised collision answer (20270121000004 H) becomes the DUPLICATE {field} the screen already shows
+  setIdentity: async (companyId: string, employeeId: string, i: Omit<IdentityInput, "companyId" | "employeeId">) =>
+    identitySetResult(await repo.identitySet(companyId, identityPayload(employeeId, i))),
   setSalary: (companyId: string, employeeId: string, i: { effectiveFrom: string; basic: string; currency: "SDG" | "USD" }) =>
     repo.salarySet(companyId, employeeId, { effective_from: i.effectiveFrom, basic: Number(i.basic), currency: i.currency }),
   setComponent: (companyId: string, employeeId: string, i: { componentId: string; rate?: string; effectiveFrom: string; effectiveTo?: string }) =>

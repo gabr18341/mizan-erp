@@ -1,6 +1,8 @@
 // An employee's identity form (Mizan missing-fields plan, task M4; migration 20270121000004), pure and browser-safe: the values as the form
 // holds them, the same normal form and rules the server applies (private.identity_code and private.employee_identity_errors), and the
 // payload of employee_identity_set - only what changed (a key not sent stays on the server; null clears it). The server is the authority.
+import { fail } from "@/lib/actions/result";
+import type { ActionResult } from "@/lib/actions/result";
 import type { EmployeeIdentity, Gender, IdentityType } from "@/types/hr";
 
 export const ID_TYPES: readonly IdentityType[] = ["national_id", "passport", "residence"];
@@ -102,4 +104,18 @@ export function latestBirthDay(today: string): string | undefined {
   if (!m) return undefined;
   const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] - 1));
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+}
+
+/**
+ * employee_identity_set's answer as an action result (20270121000004 H): a member who does not cover every branch gets a collision as the
+ * unraised {ok:false, code:'DUPLICATE', field} (so the server's count of such answers is kept), shown exactly as the raised DUPLICATE
+ * {field} of everybody else. Any other answer is passed through.
+ */
+export function identitySetResult<T>(res: ActionResult<T>): ActionResult<T> {
+  if (!res.ok) return res;
+  const d = res.data as { ok?: unknown; code?: unknown; field?: unknown } | null;
+  if (d && typeof d === "object" && d.ok === false) {
+    return fail(d.code === "DUPLICATE" ? "DUPLICATE" : "UNKNOWN", typeof d.field === "string" ? { field: d.field } : undefined);
+  }
+  return res;
 }

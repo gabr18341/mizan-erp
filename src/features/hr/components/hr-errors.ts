@@ -50,6 +50,13 @@ function hrCode(th: ErrorsTranslator, r: Exclude<ActionResult<unknown>, { ok: tr
       return th("notDraft");
     case "BRANCH_OUT_OF_SCOPE":
       return th("branchScope");
+    case "RATE_LIMITED":
+      // M4 (20270121000004 H): too many identity numbers already held, for a member who does not cover every branch; retry_after in seconds
+      if (d.reason === "identity_duplicates") {
+        const s = Number(d.retry_after);
+        return th("rateLimited.identity_duplicates", { minutes: Number.isFinite(s) && s > 0 ? Math.ceil(s / 60) : 60 });
+      }
+      return null;
   }
   return null;
 }

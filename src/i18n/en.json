@@ -6731,6 +6731,9 @@
       },
       "notDraft": "The run is no longer a draft: refresh the page.",
       "branchScope": "This employee is in a branch outside your rights.",
+      "rateLimited": {
+        "identity_duplicates": "You entered numbers already recorded for other employees too many times, so new document or insurance numbers are not accepted from you for {minutes, plural, one {# minute} other {# minutes}}. The rest of the identity still saves as usual."
+      },
       "rowsRefused": "{count, plural, =0 {No refused rows} one {# row refused: see the reason on its line.} other {# rows refused: see the reason on each line.}}",
       "day": {
         "payroll_approved": "This month's run is approved: correct it with a correction run, not by changing attendance.",
@@ -6821,7 +6824,8 @@
         "required": "Enter the document number.",
         "invalid": "The document number has 3 to 40 Latin letters or digits.",
         "duplicate": "The same document is recorded for another employee.",
-        "duplicate_row": "The document is repeated in the file."
+        "duplicate_row": "The document is repeated in the file.",
+        "out_of_scope": "Document numbers are imported only by a member who covers every branch of the company. Enter it on the employee's card, or ask a member who covers all branches to import the file."
       },
       "id_expiry": {
         "invalid": "Write the expiry as 2030-12-31 or 31/12/2030.",
@@ -6841,7 +6845,8 @@
       "social_insurance_no": {
         "invalid": "The insurance number has up to 30 Latin letters or digits.",
         "duplicate": "The same insurance number is recorded for another employee.",
-        "duplicate_row": "The insurance number is repeated in the file."
+        "duplicate_row": "The insurance number is repeated in the file.",
+        "out_of_scope": "Insurance numbers are imported only by a member who covers every branch of the company. Enter it on the employee's card, or ask a member who covers all branches to import the file."
       }
     }
   },
