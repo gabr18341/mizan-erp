@@ -52,6 +52,15 @@ erDiagram
         timestamptz trial_ends_at
         timestamptz subscription_ends_at
         int max_branches
+        text legal_name "M3: هوية الشركة على المستندات (كلها nullable)"
+        text name_en
+        text tax_number
+        text commercial_registration
+        text address
+        text city
+        text country
+        text phone
+        text email
         jsonb settings "الوحدات المخفية، التقريب، الطباعة، allow_negative_stock (O37: الافتراضي غير مسموح؛ الشركة الجديدة تُكتب false)، max_discount_pct في settings الفرع، whatsapp_template وscale_barcode وreceipt"
     }
     branches {
