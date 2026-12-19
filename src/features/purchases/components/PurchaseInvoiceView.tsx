@@ -16,7 +16,7 @@ import { day, money, qty } from "./format";
 /** One purchase invoice: its figures in its currency (and pounds), the items with their discount as a percent, the extra costs, the payments. */
 export async function PurchaseInvoiceView({ companyId, inv, boxes, saved, can, usdRate, today }: {
   companyId: string; inv: PurchaseInvoiceDetail; boxes: CashBoxRef[]; saved: boolean; usdRate: string | null;
-  /** today in the company's zone: an automatic draft without a date is due from the day of its post */
+  /** today in the company's zone: an automatic draft without a date is due from the day of its post (with or without terms) */
   today: string;
   can: { post: boolean; cancel: boolean; prices: boolean; items: boolean; returns: boolean; pay: boolean };
 }) {
@@ -35,8 +35,8 @@ export async function PurchaseInvoiceView({ companyId, inv, boxes, saved, can, u
       <FactGrid columns={3} items={[
         { label: t("supplier"), icon: "user", value: <Link href={`/${companyId}/purchases/suppliers/${inv.supplierId}`}><bdi>{inv.supplierName}</bdi></Link> },
         { label: t("invoiceDate"), icon: "calendar", value: <bdi dir="ltr">{day(inv.invoiceDate ?? inv.createdAt)}</bdi> },
-        // M2: the stored due date; an automatic draft: the date its post would set, marked automatic; posted without one (a supplier without
-        // terms): its invoice date; a cancelled draft: none
+        // M2: the stored due date; an automatic draft: the date its post would set (today + 0 days without a date or terms), marked automatic;
+        // posted without one (a supplier without terms at its post): its invoice date + his terms now, as the aging counts it; a cancelled draft: none
         { label: t("dueDate"), icon: "calendar", value: due.date ? <bdi dir="ltr" data-testid="pinv-due">{day(due.date)}</bdi> : "—",
           hint: due.auto && due.date ? t("dueAutoTag") : undefined },
         { label: t("supplierInvoiceNo"), icon: "receipt", value: inv.supplierInvoiceNo ? <bdi dir="ltr">{inv.supplierInvoiceNo}</bdi> : "—" },

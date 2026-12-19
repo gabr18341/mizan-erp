@@ -187,7 +187,7 @@ export const purchasesRepo = {
     return (data ?? []).map((i) => ({
       id: i.id, number: i.number, status: i.status as PurchaseInvoiceRow["status"], supplierId: i.supplier_id, supplierName: sup.get(i.supplier_id)?.name ?? "",
       supplierInvoiceNo: i.supplier_invoice_no, invoiceDate: i.invoice_date, dueDate: i.due_date, currency: i.currency as Currency, total: n(i.total), balanceDue: n(i.balance_due),
-      createdAt: i.created_at,
+      createdAt: i.created_at, supplierTermsDays: sup.get(i.supplier_id)?.termsDays ?? null,
     }));
   },
 
