@@ -69,8 +69,16 @@ export type ServerTax = { id: string; name_ar: string; rate: number | string; is
 export type PosCommon = {
   /** last_number: the highest invoice number of this terminal the server knows (the device continues after max(local, it)) */
   terminal: { id: string; code: string; name: string; branch_id: string; last_number?: number };
-  /** logo_path (Task 6): the object in company-logos the till keeps for offline printing (logo-cache.ts); null = no logo */
-  company: { id: string; name: string; base_currency: string; timezone: string; logo_path: string | null; settings: Record<string, unknown> };
+  /**
+   * logo_path (Task 6): the object in company-logos the till keeps for offline printing (logo-cache.ts); null = no logo.
+   * M3 (migration 20270121000003): the legal identity the receipt prints (null = not set). Optional: an older server, or a device's cache
+   * written before M3, has none of them (receipt-core.ts companyIdentity reads an absent key as null).
+   */
+  company: {
+    id: string; name: string; base_currency: string; timezone: string; logo_path: string | null; settings: Record<string, unknown>;
+    legal_name?: string | null; name_en?: string | null; tax_number?: string | null; commercial_registration?: string | null;
+    address?: string | null; city?: string | null; country?: string | null; phone?: string | null; email?: string | null;
+  };
   subscription_ends_at: string | null;
   branch: { id: string; code: string; name_ar: string; name_en: string | null; address: string | null; phone: string | null; settings: Record<string, unknown> };
   warehouse: { id: string; code: string; name_ar: string } | null;

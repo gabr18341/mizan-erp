@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { OwnerDashboard } from "@/features/sales/components/OwnerDashboard";
 import { salesService } from "@/features/sales/service";
 import { purchasesService } from "@/features/purchases/service";
+import { platformService } from "@/features/platform/service";
 import { currentBranchId } from "@/lib/branch/current-branch";
 import { getShell } from "./shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
@@ -23,11 +24,13 @@ async function Dashboard({ params, searchParams }: { params: Promise<{ companyId
   const c = data.can;
   // a member who reads purchase invoices but sells nothing: the RPC's `recent` is a sales block, so his latest purchases are read here (carry 7)
   const readsPurchases = c.costView && (!!c.purchaseInvoice || !!c.purchaseOrder);
-  const [dash, purchases] = await Promise.all([
+  const [dash, purchases, profileIncomplete] = await Promise.all([
     salesService.dashboard(companyId, branch ? [branch] : undefined),
     readsPurchases && !(c.salesCreate || c.salesPost) ? purchasesService.invoices(companyId, { status: "posted", limit: 10 }) : Promise.resolve(undefined),
+    // M3 «أكمل بيانات شركتك»: taxes on and no tax number on the invoices (a hint: false when it cannot be read)
+    platformService.companyProfileNotice(companyId),
   ]);
-  return <OwnerDashboard companyId={companyId} companyName={data.company.name} data={dash} purchases={purchases}
+  return <OwnerDashboard companyId={companyId} companyName={data.company.name} data={dash} purchases={purchases} profileIncomplete={profileIncomplete}
     can={{ sell: data.can.salesCreate && data.can.salesPost, collect: data.can.receiptPost, posReview: !!data.can.posSyncResolve,
       expense: data.can.expense, inventory: data.can.inventory, pos: !!data.can.posUse,
       salesReports: data.can.salesPost || data.can.reports,

@@ -168,6 +168,8 @@ export function settingsSections(companyId: string, c: ShellPermissions): NavSec
   const s = (key: string, icon: IconName, allowed: boolean, extra: Partial<NavSection> = {}): NavSection[] =>
     allowed ? [{ key, href: `/${companyId}/settings/${key}`, icon, label: `settings.${key}.title`, desc: `settings.${key}Desc`, ...extra }] : [];
   return [
+    // the legal identity printed on the documents (Mizan missing fields M3): changed by the owner (company_profile_update, settings.manage)
+    ...s("companyProfile", "clipboard", c.settings, { href: `/${companyId}/settings/company-profile` }),
     ...s("branches", "store", c.settings),
     // WhatsApp texts, scale labels, the receipt (nav round N4 item 5): changed by the owner (company_update_settings)
     ...s("company", "building", c.settings),
