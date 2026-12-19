@@ -13,6 +13,10 @@ export const PARTY_COLUMNS: Record<PartyKind, readonly (readonly [key: string, a
   customers: [
     ["name", "الاسم", "Name"], ["phone", "الهاتف", "Phone"], ["currency", "العملة", "Currency"], ["credit_limit", "حد الائتمان", "Credit limit"],
     ["payment_terms_days", "مدة السداد بالأيام", "Payment terms (days)"], ["branches", "الفروع", "Branches"], ["opening_balance", "الرصيد الافتتاحي", "Opening balance"],
+    // M5 (migration 20270121000005 F): optional; a file without them imports as before (the type is then the company's default)
+    ["customer_type", "نوع العميل", "Customer type"], ["tax_number", "الرقم الضريبي", "Tax number"],
+    ["commercial_registration", "السجل التجاري", "Commercial registration"], ["national_id", "الرقم الوطني", "National ID"],
+    ["contact_name", "مسؤول التواصل", "Contact person"], ["email", "البريد الإلكتروني", "Email"],
   ],
 };
 
@@ -84,7 +88,8 @@ export function partyTemplate(kind: PartyKind, lang: "ar" | "en"): string {
   const head = cols.map(([, ar, en]) => (lang === "ar" ? ar : en));
   const sample: Record<PartyKind, string[][]> = {
     suppliers: [["شركة النيل للتوريدات", "0912345678", "الخرطوم بحري", "SDG", "30", "", "150000", ""], ["Gulf Trading", "+971501234567", "", "USD", "", "", "", ""]],
-    customers: [["محمد أحمد", "0912345678", "SDG", "500000", "30", "", "20000"], ["بقالة السلام", "0923456789", "SDG", "", "", "", ""]],
+    customers: [["محمد أحمد", "0912345678", "SDG", "500000", "30", "", "20000", "فرد", "", "", "", "", ""],
+      ["بقالة السلام", "0923456789", "SDG", "", "", "", "", "شركة", "300123456", "12345", "", "عثمان علي", ""]],
   };
   return "\uFEFF" + [head, ...sample[kind]].map((r) => r.map(quote).join(",")).join("\r\n") + "\r\n";
 }
@@ -105,4 +110,19 @@ export function applyRowErrors(result: { ok: boolean; code?: string; detail?: un
   if (typeof d.row !== "number") return [];
   const first = errs.find((e) => typeof e.field === "string" && typeof e.code === "string");
   return [{ row: d.row, field: first ? String(first.field) : typeof d.field === "string" ? d.field : "name", code: first ? String(first.code) : String(result.code ?? "invalid").toLowerCase() }];
+}
+
+/** M5: a duplicate warning of import_customers_validate / _apply: a number a customer the importer can see holds, or an earlier row holds. */
+export type PartyWarning = { row: number; field: "tax_number" | "commercial_registration" } & ({ code: string; name: string } | { otherRow: number });
+
+/** The duplicate_identity warnings of a customers import answer, in row order; anything else is ignored (the file stays valid with them). */
+export function partyWarnings(warnings: unknown): PartyWarning[] {
+  if (!Array.isArray(warnings)) return [];
+  const out: PartyWarning[] = [];
+  for (const w of warnings as Record<string, unknown>[]) {
+    if (w?.code !== "duplicate_identity" || typeof w.row !== "number" || (w.field !== "tax_number" && w.field !== "commercial_registration")) continue;
+    if (typeof w.other_row === "number") out.push({ row: w.row, field: w.field, otherRow: w.other_row });
+    else if (typeof w.customer_code === "string" && typeof w.customer_name === "string") out.push({ row: w.row, field: w.field, code: w.customer_code, name: w.customer_name });
+  }
+  return out.sort((a, b) => a.row - b.row);
 }

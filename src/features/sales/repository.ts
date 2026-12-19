@@ -7,7 +7,8 @@ import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
 import { signFailure } from "./attachment";
 import { isExpired } from "./quote-rules";
-import type { AttachmentRef, CashBoxRef, CustomerDetail, CustomerOpening, ReceiptDetail, ReceiptListRow, ReturnDetail, ReturnListRow, CustomerListRow, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, QuoteDetail, QuoteRow, QuoteStatus, SaleApprover, SaleDraft, SalePriceList, SaleTax, ShareDocType, WarehouseRef } from "@/types/sales";
+import { defaultCustomerType } from "./customer-model";
+import type { AttachmentRef, CashBoxRef, CustomerDetail, CustomerType, CustomerOpening, ReceiptDetail, ReceiptListRow, ReturnDetail, ReturnListRow, CustomerListRow, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, QuoteDetail, QuoteRow, QuoteStatus, SaleApprover, SaleDraft, SalePriceList, SaleTax, ShareDocType, WarehouseRef } from "@/types/sales";
 
 type Db = SupabaseClient<Database>;
 type Rpc = { data: Json | null; error: PostgrestError | null; status?: number };
@@ -28,6 +29,9 @@ async function call(run: (db: Db) => PromiseLike<Rpc>): Promise<ActionResult<Jso
     : [];
   return ok(data ?? null, warnings);
 }
+
+/** M5: the stored type ('individual' | 'company'); anything else (never stored: the column's check) reads as an individual. */
+const customerTypeOf = (v: string): CustomerType => (v === "company" ? "company" : "individual");
 
 function readFailed(what: string, error: { code?: string }): never {
   console.error("read failed", { what, code: error.code });
@@ -267,36 +271,75 @@ export const salesRepo = {
     const db = await createServerClient();
     const limit = opts.limit ?? 300;
     let q = db.from("customers")
-      .select("id,code,name,phone,currency,is_cash_customer,price_list_id,is_active,credit_limit,all_branches,customer_branches(branch_id)")
+      .select("id,code,name,phone,currency,is_cash_customer,price_list_id,is_active,credit_limit,all_branches,customer_type,tax_number,commercial_registration,customer_branches(branch_id)")
       .eq("company_id", companyId);
     if (opts.status !== "all") q = q.eq("is_active", opts.status !== "inactive");
     const terms = searchTerms(opts.q ?? "");
-    // every word must match (one or-filter per word: PostgREST ANDs them)
-    for (const t of terms) q = q.or(`name.ilike.*${t}*,code.ilike.*${t}*,phone.ilike.*${t}*`);
+    // every word must match (one or-filter per word: PostgREST ANDs them); M5: the tax number and the registration are searched too
+    for (const t of terms) q = q.or(`name.ilike.*${t}*,code.ilike.*${t}*,phone.ilike.*${t}*,tax_number.ilike.*${t}*,commercial_registration.ilike.*${t}*`);
     const { data, error } = await q.order("is_cash_customer", { ascending: false }).order("name").order("id").limit(opts.branchId ? 2000 : limit + 1);
     if (error) readFailed("customers", error);
     const all = (data ?? []).map((c) => {
       const branchIds = ((c.customer_branches ?? []) as { branch_id: string }[]).map((b) => b.branch_id);
       return { id: c.id, code: c.code, name: c.name, phone: c.phone, currency: c.currency as CustomerRow["currency"], isCash: c.is_cash_customer,
         priceListId: c.price_list_id, isActive: c.is_active, creditLimit: c.credit_limit === null ? null : String(c.credit_limit),
-        allBranches: c.all_branches, branchIds } satisfies CustomerListRow;
+        allBranches: c.all_branches, branchIds, customerType: customerTypeOf(c.customer_type), taxNumber: c.tax_number,
+        commercialRegistration: c.commercial_registration } satisfies CustomerListRow;
     });
     const rows = opts.branchId ? all.filter((c) => c.allBranches || c.branchIds.includes(opts.branchId as string)) : all;
     return { rows: rows.slice(0, limit), more: rows.length > limit };
   },
 
-  /** One customer for the edit form (RLS: null when the reader may not see it). */
+  /**
+   * One customer for the edit form (RLS: null when the reader may not see it). M5: the type and the legal data the table gives every reader;
+   * NOT national_id (no column privilege: customerNationalId reads it).
+   */
   async customerDetail(companyId: string, id: string): Promise<CustomerDetail | null> {
     const db = await createServerClient();
     const { data: c, error } = await db.from("customers")
-      .select("id,code,name,phone,address,currency,is_cash_customer,price_list_id,is_active,credit_limit,payment_terms_days,all_branches,notes,customer_branches(branch_id)")
+      .select("id,code,name,phone,address,currency,is_cash_customer,price_list_id,is_active,credit_limit,payment_terms_days,all_branches,notes,customer_type,tax_number,commercial_registration,contact_name,email,customer_branches(branch_id)")
       .eq("company_id", companyId).eq("id", id).maybeSingle();
     if (error) readFailed("customer", error);
     if (!c) return null;
     return { id: c.id, code: c.code, name: c.name, phone: c.phone, address: c.address, currency: c.currency as CustomerRow["currency"],
       isCash: c.is_cash_customer, priceListId: c.price_list_id, isActive: c.is_active, creditLimit: c.credit_limit === null ? null : String(c.credit_limit),
       paymentTermsDays: c.payment_terms_days, allBranches: c.all_branches, notes: c.notes,
-      branchIds: ((c.customer_branches ?? []) as { branch_id: string }[]).map((b) => b.branch_id) };
+      branchIds: ((c.customer_branches ?? []) as { branch_id: string }[]).map((b) => b.branch_id),
+      customerType: customerTypeOf(c.customer_type), taxNumber: c.tax_number, commercialRegistration: c.commercial_registration,
+      contactName: c.contact_name, email: c.email };
+  },
+
+  /**
+   * M5: a customer's national ID (customer_national_id: sales.customers.manage and the customer visible to the reader). null = none recorded,
+   * or the reader may not read it (NOT_FOUND / INSUFFICIENT_PERMISSION); any other failure throws like the other reads.
+   */
+  async customerNationalId(companyId: string, id: string): Promise<string | null> {
+    const db = await createServerClient();
+    const { data, error, status } = await db.rpc("customer_national_id", { p_company_id: companyId, p_customer_id: id });
+    if (error) {
+      const code = toActionError({ ...error, status }).code;
+      if (code === "NOT_FOUND" || code === "INSUFFICIENT_PERMISSION") return null;
+      readFailed("customer national id", error);
+    }
+    const v = (data as { national_id?: unknown } | null)?.national_id;
+    return typeof v === "string" ? v : null;
+  },
+
+  /** M5: the type a new customer starts with, from the company's activity (companies is readable by every member). */
+  async customerTypeDefault(companyId: string): Promise<CustomerType> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("companies").select("activity_type").eq("id", companyId).maybeSingle();
+    if (error) readFailed("company activity", error);
+    return defaultCustomerType(data?.activity_type);
+  },
+
+  /** M5: the code and name of the customers a duplicate warning names, read under RLS (a customer the reader cannot see is simply absent). */
+  async customerRefs(companyId: string, ids: string[]): Promise<{ id: string; code: string; name: string }[]> {
+    if (ids.length === 0) return [];
+    const db = await createServerClient();
+    const { data, error } = await db.from("customers").select("id,code,name").eq("company_id", companyId).in("id", ids.slice(0, 10));
+    if (error) readFailed("customer refs", error);
+    return (data ?? []).map((c) => ({ id: c.id, code: c.code, name: c.name }));
   },
 
   // ------------------------------------------------------------ customer opening balance (nav round N4 item 1)

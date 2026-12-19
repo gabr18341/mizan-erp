@@ -45,6 +45,14 @@ export type ServerCustomer = {
   is_cash_customer: boolean;
   is_active: boolean;
   balance: number | string;
+  /**
+   * M5 (migration 20270121000005): what a later receipt may print of its buyer. Optional: an older server, or a device's cache written before
+   * M5, has none of them (customerLegal in local-repository.ts reads an absent key as unknown / null). The server never sends the national ID,
+   * the e-mail or the contact person, and the device never keeps them.
+   */
+  customer_type?: "individual" | "company";
+  tax_number?: string | null;
+  commercial_registration?: string | null;
 };
 
 export type ServerUser = {

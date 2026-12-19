@@ -10,7 +10,9 @@ describe("the suppliers / customers import: columns (carry 2)", () => {
   });
   it("only the keys the RPCs take", () => {
     expect(PARTY_COLUMNS.suppliers.map((c) => c[0])).toEqual(["name", "phone", "address", "currency", "payment_terms_days", "notes", "opening_balance", "branch"]);
-    expect(PARTY_COLUMNS.customers.map((c) => c[0])).toEqual(["name", "phone", "currency", "credit_limit", "payment_terms_days", "branches", "opening_balance"]);
+    // M5 (20270121000005): the customer's type and legal data, optional columns after the earlier ones
+    expect(PARTY_COLUMNS.customers.map((c) => c[0])).toEqual(["name", "phone", "currency", "credit_limit", "payment_terms_days", "branches", "opening_balance",
+      "customer_type", "tax_number", "commercial_registration", "national_id", "contact_name", "email"]);
   });
 });
 

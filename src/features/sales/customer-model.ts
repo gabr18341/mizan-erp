@@ -2,7 +2,8 @@
 // them, and the change set an edit sends (customer_upsert changes only the keys present; a json null clears a field). Client and server.
 import { parseAmountInput } from "@/lib/money/parse";
 import { normalizePhone } from "@/lib/whatsapp";
-import type { Currency } from "@/types/sales";
+import type { Warning } from "@/lib/actions/result";
+import type { Currency, CustomerType, DuplicateIdentity } from "@/types/sales";
 
 /**
  * A phone as typed, checked and put in the one form the app stores, +<country code><number> (E.164), which the WhatsApp link builder
@@ -42,21 +43,28 @@ export function parseTermsDays(text: string): { ok: true; value: number | null }
   return { ok: true, value: Number(t) };
 }
 
-/** What the form edits, as the server last returned it (null = empty). */
+/**
+ * What the form edits, as the server last returned it (null = empty). M5: the type and the legal data are optional here: a form that does not
+ * carry one (undefined on both sides) never sends it.
+ */
 export type CustomerValues = {
   name: string; code: string; phone: string | null; address: string | null; currency: Currency; creditLimit: string | null;
   paymentTermsDays: number | null; priceListId: string | null; branchIds: string[]; notes: string | null;
+  customerType?: CustomerType; taxNumber?: string | null; commercialRegistration?: string | null; nationalId?: string | null;
+  contactName?: string | null; email?: string | null;
 };
 
 /** The change set of an edit: only the keys whose value differs (branches compared as a set). A new customer sends every key that has a value. */
 export function customerChanges(before: CustomerValues | null, after: CustomerValues): Partial<CustomerValues> {
   const out: Partial<CustomerValues> = {};
   const set = <K extends keyof CustomerValues>(k: K) => { out[k] = after[k]; };
-  const keys: (keyof CustomerValues)[] = ["name", "code", "phone", "address", "currency", "creditLimit", "paymentTermsDays", "priceListId", "notes"];
+  const keys: (keyof CustomerValues)[] = ["name", "code", "phone", "address", "currency", "creditLimit", "paymentTermsDays", "priceListId", "notes",
+    "customerType", "taxNumber", "commercialRegistration", "nationalId", "contactName", "email"];
   for (const k of keys) {
+    if (after[k] === undefined) continue; // M5: a key the form does not carry
     if (before === null) {
       if (after[k] !== null && after[k] !== "") set(k);
-    } else if (k === "creditLimit" ? !sameDecimal(before.creditLimit, after.creditLimit) : before[k] !== after[k]) set(k);
+    } else if (k === "creditLimit" ? !sameDecimal(before.creditLimit, after.creditLimit) : (before[k] ?? null) !== after[k]) set(k);
   }
   const sameBranches = before !== null && before.branchIds.length === after.branchIds.length && before.branchIds.every((b) => after.branchIds.includes(b));
   if (before === null ? after.branchIds.length > 0 : !sameBranches) set("branchIds");
@@ -66,4 +74,87 @@ export function customerChanges(before: CustomerValues | null, after: CustomerVa
 function sameDecimal(a: string | null, b: string | null): boolean {
   if (a === null || b === null) return a === b;
   return Number(a) === Number(b);
+}
+
+// ------------------------------------------------------------------ M5: the customer's type and legal data (migration 20270121000005)
+
+/** The type a new customer starts with: a wholesale company sells to companies, any other to individuals (the server's own default). */
+export function defaultCustomerType(activityType: string | null | undefined): CustomerType {
+  return activityType === "wholesale" ? "company" : "individual";
+}
+
+export type LegalField = "taxNumber" | "commercialRegistration" | "contactName" | "nationalId";
+
+/** The fields of each type: a company's tax number, registration and contact person; an individual's national ID. The e-mail is for both. */
+const OWN: Record<CustomerType, readonly LegalField[]> = {
+  company: ["taxNumber", "commercialRegistration", "contactName"],
+  individual: ["nationalId"],
+};
+
+/**
+ * The legal fields the form shows for a type: its own, and any other that already holds a value (nothing stored is hidden, so it can be
+ * read and cleared). The database accepts any field on any type (decision B).
+ */
+export function legalFieldsShown(type: CustomerType, values: Partial<Record<LegalField, string | null | undefined>>): LegalField[] {
+  const all: LegalField[] = ["taxNumber", "commercialRegistration", "contactName", "nationalId"];
+  return all.filter((f) => OWN[type].includes(f) || (values[f] ?? "").trim() !== "");
+}
+
+/** The longest value of each text the server accepts (the columns' checks). */
+export const LEGAL_MAX = { taxNumber: 40, commercialRegistration: 60, nationalId: 40, contactName: 200, email: 254 } as const;
+export type LegalTextField = keyof typeof LEGAL_MAX;
+
+// control characters (tab and line breaks too), line / paragraph separators, bidi overrides and isolates: refused by the server (M3's rule)
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+/** Arabic-Indic and Persian digits to Latin ones (as the company's own tax number, M3: a receipt printer's font may lack them). */
+const latinDigits = (s: string) => s.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0));
+const NUMBER_FIELDS: ReadonlySet<LegalTextField> = new Set(["taxNumber", "commercialRegistration", "nationalId"]);
+
+/**
+ * A legal text as typed: trimmed (spaces and no-break spaces, as the server trims it), Latin digits in the three number fields; "" = none
+ * (null); invalid = the server would refuse it (too long in characters, a control / separator / bidi character, an e-mail's shape).
+ */
+export function checkLegalText(field: LegalTextField, text: string | null | undefined): { ok: true; value: string | null } | { ok: false } {
+  const raw = NUMBER_FIELDS.has(field) ? latinDigits(text ?? "") : (text ?? "");
+  const v = raw.replace(/^[\s\u00a0]+|[\s\u00a0]+$/g, "");
+  if (v === "") return { ok: true, value: null };
+  if ([...v].length > LEGAL_MAX[field] || CONTROL.test(v)) return { ok: false };
+  if (field === "email" && !EMAIL.test(v)) return { ok: false };
+  return { ok: true, value: v };
+}
+
+/** The duplicate_identity warnings of a customer_upsert answer (M5 decision E), in the server's order; anything else is ignored. */
+export function duplicateWarnings(warnings: readonly Warning[] | undefined): DuplicateIdentity[] {
+  const out: DuplicateIdentity[] = [];
+  for (const w of warnings ?? []) {
+    const d = (w.detail ?? {}) as Record<string, unknown>;
+    if (w.code !== "duplicate_identity" || (d.field !== "tax_number" && d.field !== "commercial_registration")) continue;
+    if (typeof d.customer_id !== "string" || typeof d.customer_code !== "string" || typeof d.customer_name !== "string") continue;
+    out.push({ field: d.field, customerId: d.customer_id, customerCode: d.customer_code, customerName: d.customer_name,
+      count: typeof d.count === "number" && d.count > 0 ? d.count : 1 });
+  }
+  return out;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The warnings of a NEW customer carried to his page (the form moves there after the create): "tax_number:<id>,commercial_registration:<id>".
+ * Only the other customer's id travels; the page reads his name under RLS (nothing the reader could not read already).
+ */
+export function duplicatesParam(list: readonly DuplicateIdentity[]): string {
+  return list.map((d) => `${d.field}:${d.customerId}`).join(",");
+}
+
+/** The parameter read back: well-formed pairs only, at most one per field. */
+export function parseDuplicatesParam(value: string | string[] | undefined): { field: DuplicateIdentity["field"]; customerId: string }[] {
+  if (typeof value !== "string") return [];
+  const out: { field: DuplicateIdentity["field"]; customerId: string }[] = [];
+  for (const part of value.split(",").slice(0, 2)) {
+    const [field, id] = part.split(":");
+    if ((field === "tax_number" || field === "commercial_registration") && id && UUID.test(id) && !out.some((o) => o.field === field)) out.push({ field, customerId: id });
+  }
+  return out;
 }

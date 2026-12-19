@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { parseAmountInput } from "@/lib/money";
-import { checkCustomerPhone } from "./customer-model";
+import { checkCustomerPhone, checkLegalText } from "./customer-model";
+import type { LegalTextField } from "./customer-model";
 
 // Light UX-level validation shared by the forms and the Actions; the RPCs are the authority (TRD 08 §2). Amounts are typed text
 // (Arabic digits and separators accepted) and travel as ASCII decimal strings.
@@ -125,6 +126,16 @@ export { ATTACHMENT_MAX_BYTES, ATTACHMENT_TYPES } from "./attachment";
  * (checkCustomerPhone); the limit and terms are typed text.
  */
 const nullableText = (max: number) => z.string().trim().max(max).transform((s) => (s === "" ? null : s)).nullable().optional();
+/** M5: one legal text: absent = unchanged, null or blank = cleared, else checked and cleaned (checkLegalText). */
+const legalText = (field: LegalTextField) => z.string().max(1000).nullable().optional().transform((s, ctx) => {
+  if (s === undefined || s === null) return s;
+  const c = checkLegalText(field, s);
+  if (!c.ok) {
+    ctx.addIssue({ code: "custom", message: "invalid" });
+    return z.NEVER;
+  }
+  return c.value;
+});
 export const customerSchema = z.object({
   companyId: z.uuid(),
   id: z.uuid().optional(),
@@ -148,6 +159,13 @@ export const customerSchema = z.object({
   priceListId: z.uuid().nullable().optional(),
   branchIds: z.array(z.uuid()).max(500).optional(),
   isActive: z.boolean().optional(),
+  // M5 (migration 20270121000005): the type and the legal data, cleaned as the form cleans them (checkLegalText); "" / null clears
+  customerType: z.enum(["individual", "company"]).optional(),
+  taxNumber: legalText("taxNumber"),
+  commercialRegistration: legalText("commercialRegistration"),
+  nationalId: legalText("nationalId"),
+  contactName: legalText("contactName"),
+  email: legalText("email"),
 });
 
 export const customerIdSchema = z.object({ companyId: z.uuid(), customerId: z.uuid() });
