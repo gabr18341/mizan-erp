@@ -3,7 +3,13 @@
 Owner/controller runbook for branch `t006/integration` (the "important missing fields" task: tax kind, purchase due date, company,
 employee, customer and supplier identity, the party as issued on documents). Nothing here is run by CI. Every check is read-only; the
 apply itself is the staging method of `docs/ops/apply-t004-migrations.md` §2 (the CLI's `db push` is not used). The full release order
-(CI, apply, merge, deploy, smoke) is `docs/ops/production-deploy.md`.
+(CI, apply, merge, deploy, smoke) is `docs/ops/production-deploy.md`, which was written for T005. For this batch read it as follows:
+
+- **Applies:** A1; A3–A5 with this runbook's §1 (P1–P9) in place of apply-t005's; C1–C3 with **these 7 files** and this runbook's §2 and
+  §3; D1–D2 (merge only after file 07 is applied); F (add: a customer and a supplier with a tax number and commercial registration, a
+  sale and a purchase invoice for them, the print and the share link show the numbers as issued); G.
+- **Does not apply:** A2 (perf run: optional here, no hot path changed), B (settings already done), D0 and E (TOTP and the first admin
+  sign-in were T005's), and the "file 13" remark in D1.
 
 | batch | files | production before | production after |
 |---|---|---|---|
