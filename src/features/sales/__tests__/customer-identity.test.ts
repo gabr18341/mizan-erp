@@ -7,7 +7,7 @@ import { PARTY_COLUMNS, partyRows, partyTemplate, partyWarnings } from "@/featur
 import { customerErrorsOf } from "../components/customer-errors";
 import {
   checkLegalText, customerChanges, defaultCustomerType, DUP_COUNT_MAX, duplicatesFromParam, duplicatesParam, duplicateWarnings, legalFieldsShown,
-  parseDuplicatesParam,
+  parseDuplicatesParam, withoutDupParam,
 } from "../customer-model";
 import type { CustomerValues } from "../customer-model";
 import { customerSchema } from "../schemas";
@@ -249,5 +249,16 @@ describe("the customers import file (import_customers_validate F)", () => {
       { code: "duplicate_identity", row: 5, field: "national_id", other_row: 1 },
     ])).toEqual([{ row: 3, field: "commercial_registration", code: "A1", name: "أ" }, { row: 4, field: "tax_number", otherRow: 2 }]);
     expect(partyWarnings(null)).toEqual([]);
+  });
+});
+
+describe("withoutDupParam (wave-2 fix: the duplicate notice is said once)", () => {
+  it("drops dup and keeps the other parameters in their order", () => {
+    expect(withoutDupParam("/c/sales/customers/x", "?saved=1&dup=tax_number%3Aa%3A2&return=%2Fc%2Fsales%2Fnew")).toBe("/c/sales/customers/x?saved=1&return=%2Fc%2Fsales%2Fnew");
+    expect(withoutDupParam("/c/sales/customers/x", "dup=tax_number:a:1")).toBe("/c/sales/customers/x");
+  });
+  it("no dup: nothing to replace", () => {
+    expect(withoutDupParam("/c/sales/customers/x", "?saved=1")).toBeNull();
+    expect(withoutDupParam("/c/sales/customers/x", "")).toBeNull();
   });
 });

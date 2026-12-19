@@ -6127,7 +6127,11 @@
         "suppliers": "مسجّل للمورد {name} ({code}).",
         "customers": "مسجّل للعميل {name} ({code})."
       },
-      "warnEarlier": "مكرر في السطر {line} من الملف."
+      "warnHeldOthers": {
+        "suppliers": "مسجّل للمورد {name} ({code}) {count, plural, one {ولمورد آخر} two {ولموردين آخرين} few {ولـ# موردين آخرين} many {ولـ# مورداً آخرين} other {ولـ# مورد آخرين}}.",
+        "customers": "مسجّل للعميل {name} ({code}) {count, plural, one {ولعميل آخر} two {ولعميلين آخرين} few {ولـ# عملاء آخرين} many {ولـ# عميلاً آخرين} other {ولـ# عميل آخرين}}."
+      },
+      "warnEarlier": "ورد من قبل في السطر {line} من الملف."
     },
     "errors": {
       "DRAFT_NOT_OWN": "هذه المسودة لعضو آخر: يكملها هو، أو من يملك صلاحية تسجيل فواتير المشتريات في فرعها.",

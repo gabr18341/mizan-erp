@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PARTY_COLUMNS, applyRowErrors, keyOfPartyHeader, partyImportWarnings, partyRowWarnings, partyRows, partyTemplate } from "../party-import-model";
+import { PARTY_COLUMNS, applyRowErrors, keyOfPartyHeader, partyImportWarnings, partyRowWarnings, partyRows, partyTemplate, shownWarningRows } from "../party-import-model";
 
 describe("the suppliers / customers import: columns (carry 2)", () => {
   it("reads Arabic, English and key headers, spaces and case ignored", () => {
@@ -108,6 +108,20 @@ describe("one warning shape for the screen (wave-2 merge of M5 and M6)", () => {
     expect([...m.keys()]).toEqual([2, 5]);
     expect(m.get(2)).toEqual([{ row: 2, field: "tax_number", holder: { name: "النيل", code: "S00001" } }]);
     expect(m.get(5)).toEqual([{ row: 5, field: "commercial_registration", earlierRow: 1 }]);
+  });
+  it("a number held by more customers the importer can see keeps how many others (the server's count)", () => {
+    const m = partyImportWarnings("customers", [
+      { code: "duplicate_identity", row: 2, field: "tax_number", customer_id: "c", customer_code: "C00001", customer_name: "أ", count: 3 },
+      { code: "duplicate_identity", row: 3, field: "tax_number", customer_id: "c", customer_code: "C00001", customer_name: "أ", count: "x" },
+    ]);
+    expect(m.get(2)).toEqual([{ row: 2, field: "tax_number", holder: { name: "أ", code: "C00001", others: 2 } }]);
+    expect(m.get(3)).toEqual([{ row: 3, field: "tax_number", holder: { name: "أ", code: "C00001" } }]);
+  });
+  it("the rows counted are those whose warnings are shown: a row with an error shows its errors only", () => {
+    const m = partyImportWarnings("customers", customers);
+    expect(shownWarningRows(m, new Set<number>())).toBe(2);
+    expect(shownWarningRows(m, new Set([3]))).toBe(1);
+    expect(shownWarningRows(m, new Set([3, 4, 9]))).toBe(0);
   });
   it("each kind reads only its own shape; nothing else is a warning", () => {
     expect(partyImportWarnings("suppliers", customers).size).toBe(0);

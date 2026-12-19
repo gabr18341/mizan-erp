@@ -186,6 +186,19 @@ export function parseDuplicatesParam(value: string | string[] | undefined): { fi
 }
 
 /**
+ * The address of a customer's page without the one-time `dup` parameter (wave-2 fix): the notice is said once, on the page the create moved
+ * to; the form keeps it while the page stays open, and a reload or a later edit no longer shows it. The other parameters (saved, return,
+ * focus) are kept in their order. null = no `dup` there (nothing to replace).
+ */
+export function withoutDupParam(pathname: string, search: string): string | null {
+  const params = new URLSearchParams(search);
+  if (!params.has("dup")) return null;
+  params.delete("dup");
+  const rest = params.toString();
+  return rest ? `${pathname}?${rest}` : pathname;
+}
+
+/**
  * The duplicate notice of a new customer's page: the parameter's entries with the other customers the reader can see (read under RLS; one
  * he cannot see, or the customer himself, is left out), each with the count the save answered.
  */

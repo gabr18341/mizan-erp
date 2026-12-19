@@ -120,7 +120,7 @@ export function applyRowErrors(result: { ok: boolean; code?: string; detail?: un
 }
 
 /** M5: a duplicate warning of import_customers_validate / _apply: a number a customer the importer can see holds, or an earlier row holds. */
-export type PartyWarning = { row: number; field: "tax_number" | "commercial_registration" } & ({ code: string; name: string } | { otherRow: number });
+export type PartyWarning = { row: number; field: "tax_number" | "commercial_registration" } & ({ code: string; name: string; others?: number } | { otherRow: number });
 
 /** The duplicate_identity warnings of a customers import answer, in row order; anything else is ignored (the file stays valid with them). */
 export function partyWarnings(warnings: unknown): PartyWarning[] {
@@ -129,7 +129,11 @@ export function partyWarnings(warnings: unknown): PartyWarning[] {
   for (const w of warnings as Record<string, unknown>[]) {
     if (w?.code !== "duplicate_identity" || typeof w.row !== "number" || (w.field !== "tax_number" && w.field !== "commercial_registration")) continue;
     if (typeof w.other_row === "number") out.push({ row: w.row, field: w.field, otherRow: w.other_row });
-    else if (typeof w.customer_code === "string" && typeof w.customer_name === "string") out.push({ row: w.row, field: w.field, code: w.customer_code, name: w.customer_name });
+    else if (typeof w.customer_code === "string" && typeof w.customer_name === "string") {
+      // count: how many customers the importer can see hold it (the first is named); `others` only when there are more
+      const others = typeof w.count === "number" && Number.isInteger(w.count) && w.count > 1 ? w.count - 1 : 0;
+      out.push({ row: w.row, field: w.field, code: w.customer_code, name: w.customer_name, ...(others > 0 ? { others } : {}) });
+    }
   }
   return out.sort((a, b) => a.row - b.row);
 }
@@ -156,18 +160,29 @@ export function partyRowWarnings(warnings: unknown): Map<number, PartyRowWarning
  * the suppliers RPCs `TAX_NUMBER_IN_USE` / `COMMERCIAL_REGISTRATION_IN_USE` (M6, read by partyRowWarnings); each kind is read only
  * with its own reader, and both become {row, field} with the holder (a party the importer can see) or the earlier row of the file.
  */
-export type PartyImportWarning = { row: number; field: "tax_number" | "commercial_registration" } & ({ holder: { name: string; code: string } } | { earlierRow: number });
+export type PartyImportWarning = { row: number; field: "tax_number" | "commercial_registration" }
+  & ({ holder: { name: string; code: string; others?: number } } | { earlierRow: number });
 
 /** The duplicate-number warnings of an import answer of `kind`, by row (1 = the first data row), in row order; others are ignored. */
 export function partyImportWarnings(kind: PartyKind, warnings: unknown): Map<number, PartyImportWarning[]> {
   const out = new Map<number, PartyImportWarning[]>();
   const add = (w: PartyImportWarning) => out.set(w.row, [...(out.get(w.row) ?? []), w]);
   if (kind === "customers") {
-    for (const w of partyWarnings(warnings)) add("otherRow" in w ? { row: w.row, field: w.field, earlierRow: w.otherRow } : { row: w.row, field: w.field, holder: { name: w.name, code: w.code } });
+    for (const w of partyWarnings(warnings)) {
+      add("otherRow" in w ? { row: w.row, field: w.field, earlierRow: w.otherRow }
+        : { row: w.row, field: w.field, holder: { name: w.name, code: w.code, ...(w.others ? { others: w.others } : {}) } });
+    }
   } else {
     for (const w of [...partyRowWarnings(warnings).values()].flat().sort((a, b) => a.row - b.row)) {
       add("firstRow" in w ? { row: w.row, field: w.field, earlierRow: w.firstRow } : { row: w.row, field: w.field, holder: { name: w.supplierName, code: w.supplierCode } });
     }
   }
   return out;
+}
+
+/** How many rows show their duplicate warnings: a row with an error shows its errors only, so its warnings are not counted. */
+export function shownWarningRows(warnings: ReadonlyMap<number, readonly PartyImportWarning[]>, errorRows: ReadonlySet<number>): number {
+  let n = 0;
+  for (const row of warnings.keys()) if (!errorRows.has(row)) n += 1;
+  return n;
 }

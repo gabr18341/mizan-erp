@@ -19,7 +19,7 @@ import { useRequestId } from "@/lib/hooks/useRequestId";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { ActionResult } from "@/lib/actions/result";
 import { applyPartyImportAction, validatePartyImportAction } from "../actions";
-import { PARTY_COLUMNS, PARTY_MAX_OPENINGS, PARTY_MAX_ROWS, applyRowErrors, partyImportWarnings, partyRows, partyTemplate } from "../party-import-model";
+import { PARTY_COLUMNS, PARTY_MAX_OPENINGS, PARTY_MAX_ROWS, applyRowErrors, partyImportWarnings, partyRows, partyTemplate, shownWarningRows } from "../party-import-model";
 import type { PartyImportWarning, PartyKind, PartyProblem, PartyRow } from "../party-import-model";
 
 type RowError = { row: number; field: string; code: string; max?: number };
@@ -68,6 +68,7 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
   // M5 + M6: a tax number or registration held by a party of this kind the importer can see (named), or by an earlier row - imported
   // all the same, said on its row (the earlier row as the file's line, the number the table shows)
   const warnText = (w: PartyImportWarning) => `${header(w.field)}: ${"earlierRow" in w ? t("warnEarlier", { line: loaded?.lines[w.earlierRow - 1] ?? w.earlierRow })
+    : w.holder.others ? t(`warnHeldOthers.${kind}`, { name: w.holder.name, code: w.holder.code, count: w.holder.others })
     : t(`warnHeld.${kind}`, { name: w.holder.name, code: w.holder.code })}`;
 
   async function onFile(file: File) {
@@ -140,6 +141,7 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
   const clean = !!validation?.valid && validation.errors.length === 0;
   // M5 + M6: duplicate tax numbers / registrations of either kind (never a refusal: the file stays valid), by row
   const warnings = partyImportWarnings(kind, validation?.warnings);
+  const warnedRows = shownWarningRows(warnings, new Set(errorsByRow.keys()));   // a row with an error shows its errors only
   return (
     <Stack gap="lg">
       <Card>
@@ -159,7 +161,7 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
             {clean ? <Alert tone="info">{t("clean", { rows: validation.rows, openings: validation.openings })}</Alert>
               : <Alert tone="error">{t("hasErrors", { count: errorsByRow.size })}</Alert>}
             {validation.truncated ? <Alert tone="info">{t("truncated")}</Alert> : null}
-            {warnings.size > 0 ? <Alert tone="warning"><span data-testid="import-warnings">{t("warnings", { count: warnings.size })}</span></Alert> : null}
+            {warnedRows > 0 ? <Alert tone="warning"><span data-testid="import-warnings">{t("warnings", { count: warnedRows })}</span></Alert> : null}
             <DataTable label={t("rows")} rows={loaded.rows.map((r, i) => ({ r, n: i + 1 }))} rowKey={(x) => String(x.n)}
               rowAttrs={(x) => ({ "data-testid": `import-row-${x.n}`, "data-bad": errorsByRow.has(x.n) ? "true" : "false" })} rowState={(x) => (errorsByRow.has(x.n) ? "bad" : undefined)} columns={[
                 { key: "line", header: t("line"), cell: (x) => loaded.lines[x.n - 1] ?? x.n },

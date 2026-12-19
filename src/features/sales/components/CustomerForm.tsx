@@ -18,7 +18,7 @@ import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { withReturn } from "@/lib/nav/return-path";
 import type { Currency, CustomerDetail, CustomerType, DuplicateIdentity } from "@/types/sales";
 import { deactivateCustomerAction, saveCustomerAction } from "../actions";
-import { checkCustomerPhone, checkLegalText, customerChanges, duplicatesParam, duplicateWarnings, legalFieldsShown, parseCreditLimit, parseTermsDays } from "../customer-model";
+import { checkCustomerPhone, checkLegalText, customerChanges, duplicatesParam, duplicateWarnings, legalFieldsShown, parseCreditLimit, parseTermsDays, withoutDupParam } from "../customer-model";
 import type { CustomerValues, LegalTextField } from "../customer-model";
 import { DuplicateNotice } from "./DuplicateNotice";
 import { customerErrorsOf } from "./customer-errors";
@@ -92,6 +92,12 @@ export function CustomerForm({ companyId, customer, priceLists, branches, canMan
     nationalId: customer?.nationalId ?? "", email: customer?.email ?? "",
   });
   const [dups, setDups] = useState<DuplicateIdentity[]>(duplicates);
+  // the notice a create carried here in ?dup= is said once (wave-2 fix): this form keeps it in its state; the parameter leaves the address
+  // after the first render, so a reload or a later edit's refresh no longer shows a stale notice
+  useEffect(() => {
+    const next = withoutDupParam(window.location.pathname, window.location.search);
+    if (next !== null) router.replace(next, { scroll: false });
+  }, [router]);
   const [errors, setErrors] = useState<CustomerErrors>(NO_ERRORS);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState(false);

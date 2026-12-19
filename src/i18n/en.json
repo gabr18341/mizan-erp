@@ -6126,7 +6126,11 @@
         "suppliers": "Recorded for supplier {name} ({code}).",
         "customers": "Recorded for customer {name} ({code})."
       },
-      "warnEarlier": "Repeated on line {line} of the file."
+      "warnHeldOthers": {
+        "suppliers": "Recorded for supplier {name} ({code}) {count, plural, one {and one other supplier} other {and # other suppliers}}.",
+        "customers": "Recorded for customer {name} ({code}) {count, plural, one {and one other customer} other {and # other customers}}."
+      },
+      "warnEarlier": "Already on line {line} of the file."
     },
     "errors": {
       "DRAFT_NOT_OWN": "This draft belongs to another member: he completes it, or a member who records purchase invoices at its branch.",
