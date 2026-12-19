@@ -626,6 +626,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"employee_identity": {
+                  Row: {
+                    "company_id": string,"created_at": string,"created_by": string | null,"date_of_birth": string | null,"employee_id": string,"gender": string | null,"id": string,"id_expiry": string | null,"id_number": string | null,"id_type": string | null,"nationality": string | null,"social_insurance_no": string | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"created_at"?: string,"created_by"?: string | null,"date_of_birth"?: string | null,"employee_id": string,"gender"?: string | null,"id"?: string,"id_expiry"?: string | null,"id_number"?: string | null,"id_type"?: string | null,"nationality"?: string | null,"social_insurance_no"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "company_id"?: string,"created_at"?: string,"created_by"?: string | null,"date_of_birth"?: string | null,"employee_id"?: string,"gender"?: string | null,"id"?: string,"id_expiry"?: string | null,"id_number"?: string | null,"id_type"?: string | null,"nationality"?: string | null,"social_insurance_no"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "employee_identity_company_id_employee_id_fkey"
+      columns: ["company_id","employee_id"]
+isOneToOne: true
+      referencedRelation: "employees"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "employee_identity_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"employee_salary": {
                   Row: {
                     "basic": number,"company_id": string,"created_at": string,"created_by": string | null,"currency": string,"effective_from": string,"employee_id": string,"id": string,"updated_at": string,"updated_by": string | null
@@ -3755,6 +3781,9 @@ isOneToOne: false
                            },
 "employee_component_set":
 { Args: { "p_company_id": string,"p_component": Json,"p_employee_id": string }; Returns: Json
+                           },
+"employee_identity_set":
+{ Args: { "p_company_id": string,"p_identity": Json }; Returns: Json
                            },
 "employee_salary_set":
 { Args: { "p_company_id": string,"p_employee_id": string,"p_salary": Json }; Returns: Json

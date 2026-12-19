@@ -11,6 +11,14 @@ export type EmployeeRow = {
   bankAccount: string | null;
 };
 
+export type IdentityType = "national_id" | "passport" | "residence";
+export type Gender = "male" | "female";
+/** An employee's identity (M4, 20270121000004): read with hr.employees.manage at the employee's branch only (RLS); dates ISO. */
+export type EmployeeIdentity = {
+  idType: IdentityType | null; idNumber: string | null; idExpiry: string | null; nationality: string | null; dateOfBirth: string | null;
+  gender: Gender | null; socialInsuranceNo: string | null;
+};
+
 export type SalaryRow = { id: string; effectiveFrom: string; basic: number; currency: "SDG" | "USD" };
 export type PayComponent = {
   id: string; code: string; nameAr: string; kind: "allowance" | "deduction" | "employer_contribution"; calc: "fixed" | "percent_of_basic";

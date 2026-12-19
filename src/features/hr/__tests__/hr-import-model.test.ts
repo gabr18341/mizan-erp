@@ -23,6 +23,19 @@ describe("HR import files (carry 8)", () => {
     const big = [["employee_code", "day", "status"], ...Array.from({ length: 3001 }, () => ["E1", "2026-12-01", "absent"])];
     expect(hrRows("attendance", big).problems).toEqual([{ code: "too_many_rows", max: 3000 }]);
   });
+  it("maps the identity columns (M4) and keeps their cells as typed (the server reads the words and the dates)", () => {
+    expect(keyOfHrHeader("employees", "رقم الوثيقة")).toBe("id_number");
+    expect(keyOfHrHeader("employees", "Social insurance number")).toBe("social_insurance_no");
+    const r = hrRows("employees", [["الاسم", "تاريخ التعيين", "نوع الوثيقة", "رقم الوثيقة", "تاريخ الميلاد", "الجنس"], ["أحمد", "2024-01-01", "جواز سفر", "p ٠١٢", "١٤/٠٥/١٩٩٠", "ذكر"]]);
+    expect(r.problems).toEqual([]);
+    expect(r.rows).toEqual([{ full_name: "أحمد", hired_on: "2024-01-01", id_type: "جواز سفر", id_number: "p ٠١٢", date_of_birth: "١٤/٠٥/١٩٩٠", gender: "ذكر" }]);
+  });
+  it("writes a template whose sample rows fill every column (identity included)", () => {
+    const lines = hrTemplate("employees", "en").replace("\uFEFF", "").split("\r\n").filter(Boolean);
+    const width = lines[0].split(",").length;
+    expect(width).toBe(18);
+    expect(lines.slice(1).every((l) => l.split(",").length === width)).toBe(true);
+  });
   it("writes a template Excel opens in Arabic (BOM, headers, samples)", () => {
     const csv = hrTemplate("employees", "ar");
     expect(csv.startsWith("\uFEFFالاسم,")).toBe(true);

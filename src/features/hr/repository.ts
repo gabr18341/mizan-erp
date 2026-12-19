@@ -5,8 +5,8 @@ import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
 import type {
-  AdvanceDetail, AttendanceDay, ComponentAmount, Department, EmployeeComponent, EmployeeRow, HrSettings, Installment, LeaveType, PayComponent,
-  PayrollLine, RunDetail, RunRow, SalaryRow,
+  AdvanceDetail, AttendanceDay, ComponentAmount, Department, EmployeeComponent, EmployeeIdentity, EmployeeRow, HrSettings, Installment, LeaveType,
+  PayComponent, PayrollLine, RunDetail, RunRow, SalaryRow,
 } from "@/types/hr";
 
 type Db = SupabaseClient<Database>;
@@ -111,6 +111,18 @@ export const hrRepo = {
     if (error) readFailed("employee salary", error);
     return (data ?? []).map((s) => ({ id: s.id, effectiveFrom: s.effective_from, basic: n(s.basic), currency: s.currency as SalaryRow["currency"] }));
   },
+  /** The identity (M4): hr.employees.manage at the employee's branch - RLS gives nobody else the row; null when none is recorded. */
+  async identity(companyId: string, employeeId: string): Promise<EmployeeIdentity | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("employee_identity")
+      .select("id_type,id_number,id_expiry,nationality,date_of_birth,gender,social_insurance_no").eq("company_id", companyId).eq("employee_id", employeeId).maybeSingle();
+    if (error) readFailed("employee identity", error);
+    if (!data) return null;
+    return {
+      idType: data.id_type as EmployeeIdentity["idType"], idNumber: data.id_number, idExpiry: data.id_expiry, nationality: data.nationality,
+      dateOfBirth: data.date_of_birth, gender: data.gender as EmployeeIdentity["gender"], socialInsuranceNo: data.social_insurance_no,
+    };
+  },
   async employeeComponents(companyId: string, employeeId: string): Promise<EmployeeComponent[]> {
     const db = await createServerClient();
     const { data, error } = await db.from("employee_components").select("id,component_id,rate,effective_from,effective_to").eq("company_id", companyId)
@@ -207,6 +219,7 @@ export const hrRepo = {
   // ------------------------------------------------------------ employees (20270120000007)
   employeeUpsert: (companyId: string, p: Json) => call((db) => db.rpc("employee_upsert", { p_company_id: companyId, p_employee: p })),
   salarySet: (companyId: string, employeeId: string, p: Json) => call((db) => db.rpc("employee_salary_set", { p_company_id: companyId, p_employee_id: employeeId, p_salary: p })),
+  identitySet: (companyId: string, p: Json) => call((db) => db.rpc("employee_identity_set", { p_company_id: companyId, p_identity: p })),   // M4
   componentSet: (companyId: string, employeeId: string, p: Json) => call((db) => db.rpc("employee_component_set", { p_company_id: companyId, p_employee_id: employeeId, p_component: p })),
   payComponentUpsert: (companyId: string, p: Json) => call((db) => db.rpc("pay_component_upsert", { p_company_id: companyId, p_component: p })),
   importValidate: (companyId: string, rows: Json) => call((db) => db.rpc("import_employees_validate", { p_company_id: companyId, p_rows: rows })),

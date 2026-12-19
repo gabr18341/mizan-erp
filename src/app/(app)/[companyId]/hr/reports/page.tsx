@@ -71,7 +71,9 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   if (tab === "payroll") {
     const key: Col = group === "branch" ? { key: "branch", value: (r) => s(r, "branch_name_ar") }
       : group === "month" ? { key: "month", value: (r) => s(r, "month") } : { key: "employee", value: (r) => `${s(r, "full_name")} (${s(r, "code")})` };
-    cols = [key, { key: "employees", num: true, value: (r) => n(r, "employees") },
+    // M4: by employee, the social insurance number - the server sends the key only to hr.employees.manage of the employee's branch
+    const si: Col[] = group === "employee" && rows.some((r) => "social_insurance_no" in r) ? [{ key: "social_insurance_no", value: (r) => s(r, "social_insurance_no") }] : [];
+    cols = [key, ...si, { key: "employees", num: true, value: (r) => n(r, "employees") },
       ...["basic", "absence", "late", "overtime", "allowances", "deductions", "adjustments", "advances", "net", "paid", "outstanding", "employer_contributions"]
         .map((k) => ({ key: k, num: true, money: true, value: (r: Row) => n(r, k) }))];
   } else if (tab === "advances") {

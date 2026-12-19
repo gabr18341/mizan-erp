@@ -43,6 +43,19 @@ export const employeeSchema = z.object({
 });
 export type EmployeeInput = z.output<typeof employeeSchema>;
 
+/** employee_identity_set (M4): only the keys the form changed; null clears one. The RPC normalises and judges every value. */
+export const identitySchema = z.object({
+  ...company, employeeId: z.uuid(),
+  idType: z.enum(["national_id", "passport", "residence"]).nullable().optional(),
+  idNumber: z.string().trim().min(1).max(60).nullable().optional(),
+  idExpiry: date.nullable().optional(),
+  nationality: z.string().trim().min(1).max(60).nullable().optional(),
+  dateOfBirth: date.nullable().optional(),
+  gender: z.enum(["male", "female"]).nullable().optional(),
+  socialInsuranceNo: z.string().trim().min(1).max(60).nullable().optional(),
+});
+export type IdentityInput = z.output<typeof identitySchema>;
+
 export const salarySchema = z.object({ ...company, employeeId: z.uuid(), effectiveFrom: date, basic: decimalText(2, { zero: true }), currency: z.enum(["SDG", "USD"]) });
 export const componentSchema = z.object({
   ...company, employeeId: z.uuid(), componentId: z.uuid(), rate: decimalText(4, { zero: true }).optional(), effectiveFrom: date, effectiveTo: date.optional(),

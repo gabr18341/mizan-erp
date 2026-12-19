@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { Actions, Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { EmployeeForm } from "@/features/hr/components/EmployeeForm";
+import { IdentityPanelLazy } from "@/features/hr/components/IdentityPanelLazy";
 import { PayPanelLazy } from "@/features/hr/components/PayPanelLazy";
 import { hrService } from "@/features/hr/service";
 import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
@@ -25,7 +26,8 @@ export default function EmployeePage({ params, searchParams }: PageProps<"/[comp
 
 /**
  * An employee's card: his details (hr.employees.manage changes them; a fix link «أضف الهاتف» for the payslip lands here, and goes back),
- * his pay (hr.payroll.view only, q9) and the way to give him an advance (hr.advances.manage).
+ * the identity (hr.employees.manage only, M4: the panel is rendered and its row read for no one else), his pay (hr.payroll.view only,
+ * q9) and the way to give him an advance (hr.advances.manage).
  */
 async function Employee({ params, searchParams }: { params: Promise<{ companyId: string; id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [{ companyId, id }, sp] = await Promise.all([params, searchParams]);
@@ -35,9 +37,10 @@ async function Employee({ params, searchParams }: { params: Promise<{ companyId:
   const [t, employee] = await Promise.all([getTranslations("hr.employee"), hrService.employee(companyId, id)]);
   if (!employee) notFound();
   const c = shell.can;
-  const [data, pay] = await Promise.all([
+  const [data, pay, identity] = await Promise.all([
     employeeFormData(companyId, shell, { departmentId: employee.departmentId, memberId: employee.memberId }),
     c.hrPayrollView ? Promise.all([hrService.salaries(companyId, id), hrService.employeeComponents(companyId, id), hrService.payComponents(companyId)]) : null,
+    c.hrEmployees ? hrService.identity(companyId, id) : undefined,
   ]);
   // the bank account is shown to hr.employees.manage only (carry 3; the column's own privacy is a follow-up)
   const shown = c.hrEmployees ? employee : { ...employee, bankAccount: null };
@@ -50,6 +53,9 @@ async function Employee({ params, searchParams }: { params: Promise<{ companyId:
         ) : undefined} />
         {sp.saved === "1" ? <Alert tone="success">{t("saved")}</Alert> : null}
         <EmployeeForm companyId={companyId} employee={shown} {...data} canManage={!!c.hrEmployees} back={back} />
+        {identity !== undefined ? (
+          <IdentityPanelLazy companyId={companyId} employeeId={id} identity={identity} hiredOn={employee.hiredOn} today={data.today} />
+        ) : null}
         {pay ? (
           <PayPanelLazy companyId={companyId} employeeId={id} salaries={pay[0]} components={pay[1]} catalog={pay[2]} canWrite={!!c.hrEmployees}
             hiredOn={employee.hiredOn} today={data.today} />
