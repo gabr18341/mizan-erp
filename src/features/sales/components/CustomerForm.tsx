@@ -97,11 +97,12 @@ export function CustomerForm({ companyId, customer, priceLists, branches, canMan
   const [pending, setPending] = useState(false);
   const phoneCheck = checkCustomerPhone(phone);
   const showBranches = !isCash && branches.length > 1;
-  // M5: the legal fields of the chosen type, and any other that held a value when the page was read (nothing stored is hidden); the national
-  // ID only when it was read (customer_national_id: a member who manages customers; a new customer's is typed by such a member)
+  // M5: the legal fields of the chosen type, any other that held a value when the page was read (nothing stored is hidden) and any other the
+  // user has typed in (fix round 1, I3: switching the type never drops a typed value unseen; it stays shown, and is sent, until cleared); the
+  // national ID only when it was read (customer_national_id: a member who manages customers; a new customer's is typed by such a member)
   const nidReadable = !customer || customer.nationalId !== undefined;
   const legalShown = isCash ? [] : legalFieldsShown(customerType, { taxNumber: customer?.taxNumber, commercialRegistration: customer?.commercialRegistration,
-    contactName: customer?.contactName, nationalId: customer?.nationalId }).filter((f) => f !== "nationalId" || nidReadable);
+    contactName: customer?.contactName, nationalId: customer?.nationalId }, legal).filter((f) => f !== "nationalId" || nidReadable);
   const shown = ["name", "code", "address", "notes", ...(isCash ? [] : ["phone", "currency", "creditLimit", "paymentTermsDays", "priceListId", "customerType", "email", ...legalShown]),
     ...(showBranches ? ["branchIds"] : [])];
   // sent here to fix one field (the invoice's «أضف رقم الهاتف», a credit refusal's «عدّل حد الائتمان»): the cursor starts in it

@@ -54,7 +54,11 @@ export type CustomerValues = {
   contactName?: string | null; email?: string | null;
 };
 
-/** The change set of an edit: only the keys whose value differs (branches compared as a set). A new customer sends every key that has a value. */
+/**
+ * The change set of an edit: only the keys whose value differs (branches compared as a set). A new customer sends every key that has a value.
+ * M5 (fix round 1, I1): the three legal numbers are compared as stored (checkLegalText: trimmed, Latin digits), so a number stored with
+ * Arabic-Indic digits that the user did not touch is never sent back.
+ */
 export function customerChanges(before: CustomerValues | null, after: CustomerValues): Partial<CustomerValues> {
   const out: Partial<CustomerValues> = {};
   const set = <K extends keyof CustomerValues>(k: K) => { out[k] = after[k]; };
@@ -64,7 +68,9 @@ export function customerChanges(before: CustomerValues | null, after: CustomerVa
     if (after[k] === undefined) continue; // M5: a key the form does not carry
     if (before === null) {
       if (after[k] !== null && after[k] !== "") set(k);
-    } else if (k === "creditLimit" ? !sameDecimal(before.creditLimit, after.creditLimit) : (before[k] ?? null) !== after[k]) set(k);
+    } else if (k === "creditLimit" ? !sameDecimal(before.creditLimit, after.creditLimit)
+      : k === "taxNumber" || k === "commercialRegistration" || k === "nationalId" ? !sameLegalNumber(k, before[k], after[k])
+      : (before[k] ?? null) !== after[k]) set(k);
   }
   const sameBranches = before !== null && before.branchIds.length === after.branchIds.length && before.branchIds.every((b) => after.branchIds.includes(b));
   if (before === null ? after.branchIds.length > 0 : !sameBranches) set("branchIds");
@@ -74,6 +80,15 @@ export function customerChanges(before: CustomerValues | null, after: CustomerVa
 function sameDecimal(a: string | null, b: string | null): boolean {
   if (a === null || b === null) return a === b;
   return Number(a) === Number(b);
+}
+
+/** Two legal numbers as the server stores them (checkLegalText's cleaning; a value it would refuse is compared as it is). */
+function sameLegalNumber(field: "taxNumber" | "commercialRegistration" | "nationalId", a: string | null | undefined, b: string | null | undefined): boolean {
+  const stored = (v: string | null | undefined) => {
+    const c = checkLegalText(field, v);
+    return c.ok ? c.value : v;
+  };
+  return stored(a) === stored(b);
 }
 
 // ------------------------------------------------------------------ M5: the customer's type and legal data (migration 20270121000005)
@@ -92,12 +107,13 @@ const OWN: Record<CustomerType, readonly LegalField[]> = {
 };
 
 /**
- * The legal fields the form shows for a type: its own, and any other that already holds a value (nothing stored is hidden, so it can be
- * read and cleared). The database accepts any field on any type (decision B).
+ * The legal fields the form shows for a type: its own, and any other that holds a value in one of `sources` - the stored customer (nothing
+ * stored is hidden, so it can be read and cleared) and what the user has typed (fix round 1, I3: a value typed before the type is switched
+ * stays on screen, and is sent, until it is cleared). The database accepts any field on any type (decision B).
  */
-export function legalFieldsShown(type: CustomerType, values: Partial<Record<LegalField, string | null | undefined>>): LegalField[] {
+export function legalFieldsShown(type: CustomerType, ...sources: Partial<Record<LegalField, string | null | undefined>>[]): LegalField[] {
   const all: LegalField[] = ["taxNumber", "commercialRegistration", "contactName", "nationalId"];
-  return all.filter((f) => OWN[type].includes(f) || (values[f] ?? "").trim() !== "");
+  return all.filter((f) => OWN[type].includes(f) || sources.some((values) => (values[f] ?? "").trim() !== ""));
 }
 
 /** The longest value of each text the server accepts (the columns' checks). */
@@ -140,21 +156,43 @@ export function duplicateWarnings(warnings: readonly Warning[] | undefined): Dup
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** The largest holder count a duplicates parameter carries (the server counts customers; a larger number in a URL is not believed). */
+export const DUP_COUNT_MAX = 100000;
+
 /**
- * The warnings of a NEW customer carried to his page (the form moves there after the create): "tax_number:<id>,commercial_registration:<id>".
- * Only the other customer's id travels; the page reads his name under RLS (nothing the reader could not read already).
+ * The warnings of a NEW customer carried to his page (the form moves there after the create):
+ * "tax_number:<id>:<count>,commercial_registration:<id>:<count>" (fix round 1, I2: the count travels, so «and N others» is kept). Only the
+ * other customer's id and the count travel; the page reads his name under RLS (nothing the reader could not read already).
  */
 export function duplicatesParam(list: readonly DuplicateIdentity[]): string {
-  return list.map((d) => `${d.field}:${d.customerId}`).join(",");
+  return list.map((d) => `${d.field}:${d.customerId}:${Math.min(Math.max(Math.trunc(d.count), 1), DUP_COUNT_MAX)}`).join(",");
 }
 
-/** The parameter read back: well-formed pairs only, at most one per field. */
-export function parseDuplicatesParam(value: string | string[] | undefined): { field: DuplicateIdentity["field"]; customerId: string }[] {
+/**
+ * The parameter read back: well-formed entries only, at most one per field. The count is a whole number 1..DUP_COUNT_MAX in plain digits;
+ * absent (a link of the first form, "<field>:<id>") or malformed, it reads as 1 (the one customer named).
+ */
+export function parseDuplicatesParam(value: string | string[] | undefined): { field: DuplicateIdentity["field"]; customerId: string; count: number }[] {
   if (typeof value !== "string") return [];
-  const out: { field: DuplicateIdentity["field"]; customerId: string }[] = [];
+  const out: { field: DuplicateIdentity["field"]; customerId: string; count: number }[] = [];
   for (const part of value.split(",").slice(0, 2)) {
-    const [field, id] = part.split(":");
-    if ((field === "tax_number" || field === "commercial_registration") && id && UUID.test(id) && !out.some((o) => o.field === field)) out.push({ field, customerId: id });
+    const [field, id, n, ...rest] = part.split(":");
+    if ((field === "tax_number" || field === "commercial_registration") && id && UUID.test(id) && rest.length === 0 && !out.some((o) => o.field === field)) {
+      const count = n !== undefined && /^[1-9][0-9]{0,5}$/.test(n) && Number(n) <= DUP_COUNT_MAX ? Number(n) : 1;
+      out.push({ field, customerId: id, count });
+    }
   }
   return out;
+}
+
+/**
+ * The duplicate notice of a new customer's page: the parameter's entries with the other customers the reader can see (read under RLS; one
+ * he cannot see, or the customer himself, is left out), each with the count the save answered.
+ */
+export function duplicatesFromParam(entries: readonly { field: DuplicateIdentity["field"]; customerId: string; count: number }[],
+  refs: readonly { id: string; code: string; name: string }[], self: string): DuplicateIdentity[] {
+  return entries.flatMap((d) => {
+    const ref = d.customerId === self ? undefined : refs.find((r) => r.id === d.customerId);
+    return ref ? [{ field: d.field, customerId: ref.id, customerCode: ref.code, customerName: ref.name, count: d.count }] : [];
+  });
 }

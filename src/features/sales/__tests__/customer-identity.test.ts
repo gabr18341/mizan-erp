@@ -6,7 +6,8 @@ import { fail, ok } from "@/lib/actions/result";
 import { PARTY_COLUMNS, partyRows, partyTemplate, partyWarnings } from "@/features/purchases/party-import-model";
 import { customerErrorsOf } from "../components/customer-errors";
 import {
-  checkLegalText, customerChanges, defaultCustomerType, duplicatesParam, duplicateWarnings, legalFieldsShown, parseDuplicatesParam,
+  checkLegalText, customerChanges, defaultCustomerType, DUP_COUNT_MAX, duplicatesFromParam, duplicatesParam, duplicateWarnings, legalFieldsShown,
+  parseDuplicatesParam,
 } from "../customer-model";
 import type { CustomerValues } from "../customer-model";
 import { customerSchema } from "../schemas";
@@ -49,6 +50,23 @@ describe("the legal fields the form shows", () => {
     expect(legalFieldsShown("individual", { taxNumber: "300", contactName: " " })).toEqual(["taxNumber", "nationalId"]);
     expect(legalFieldsShown("company", { nationalId: "123" })).toEqual(["taxNumber", "commercialRegistration", "contactName", "nationalId"]);
   });
+  it("a value the user typed stays shown when the type is switched (fix round 1, I3): the stored and the typed values both count", () => {
+    // the full form: an individual's typed national ID, then «شركة»: still shown (and so sent) until it is cleared
+    const stored = { taxNumber: null, commercialRegistration: null, contactName: null, nationalId: null };
+    const typed = { taxNumber: "", commercialRegistration: "", contactName: "", nationalId: "1234567", email: "" };
+    expect(legalFieldsShown("company", stored, typed)).toEqual(["taxNumber", "commercialRegistration", "contactName", "nationalId"]);
+    expect(legalFieldsShown("company", stored, { ...typed, nationalId: " " })).toEqual(["taxNumber", "commercialRegistration", "contactName"]);
+    // a company's typed tax number and contact, then «فرد»
+    expect(legalFieldsShown("individual", stored, { ...typed, nationalId: "", taxNumber: "300", contactName: "أحمد" }))
+      .toEqual(["taxNumber", "contactName", "nationalId"]);
+    // a stored value stays shown even when the user has emptied the box (so the clear is sent)
+    expect(legalFieldsShown("individual", { taxNumber: "300" }, { taxNumber: "" })).toEqual(["taxNumber", "nationalId"]);
+  });
+  it("the quick add: a tax number typed for a company stays shown after switching to individual; an empty one is hidden", () => {
+    expect(legalFieldsShown("individual", { taxNumber: "300" }).includes("taxNumber")).toBe(true);
+    expect(legalFieldsShown("individual", { taxNumber: "" }).includes("taxNumber")).toBe(false);
+    expect(legalFieldsShown("company", { taxNumber: "" }).includes("taxNumber")).toBe(true);
+  });
 });
 
 describe("a legal text as the server takes it", () => {
@@ -82,6 +100,31 @@ describe("the change set and the payload (customer_upsert: a key not sent stays)
     expect(customerChanges(before, { ...before, taxNumber: null, customerType: "individual" })).toEqual({ customerType: "individual", taxNumber: null });
     expect(customerChanges(before, { ...before, nationalId: undefined })).toEqual({});
     expect(customerChanges({ ...before, nationalId: "9" }, { ...before })).toEqual({}); // not carried after: not sent (not cleared)
+  });
+  // fix round 1 (I1): the form fills its boxes with the stored values and cleans them as the server does (Latin digits) before comparing
+  const formAfter = (b: CustomerValues, edit: Partial<CustomerValues>): CustomerValues => {
+    const clean = (f: "taxNumber" | "commercialRegistration" | "nationalId") => {
+      const c = checkLegalText(f, b[f] ?? "");
+      return c.ok ? c.value : null;
+    };
+    return { ...b, taxNumber: clean("taxNumber"), commercialRegistration: clean("commercialRegistration"), nationalId: clean("nationalId"), ...edit };
+  };
+  it("a stored number with Arabic-Indic digits the user did not touch is never sent: editing only the phone sends only the phone", () => {
+    const stored = { ...before, taxNumber: "٣٠٠١٢٣", commercialRegistration: "س ت ۴۵", nationalId: "١٢ ٣" };
+    expect(formAfter(stored, {}).taxNumber).toBe("300123");
+    expect(customerChanges(stored, formAfter(stored, { phone: "+249912345678" }))).toEqual({ phone: "+249912345678" });
+    expect(customerChanges(stored, formAfter(stored, {}))).toEqual({});
+  });
+  it("... the same with Latin digits", () => {
+    const stored = { ...before, taxNumber: "300123", commercialRegistration: "CR 45", nationalId: "12 3" };
+    expect(customerChanges(stored, formAfter(stored, { phone: "+249912345678" }))).toEqual({ phone: "+249912345678" });
+  });
+  it("... but a real change of a number is sent, and clearing it sends null", () => {
+    const stored = { ...before, taxNumber: "٣٠٠١٢٣" };
+    expect(customerChanges(stored, formAfter(stored, { taxNumber: "300124" }))).toEqual({ taxNumber: "300124" });
+    expect(customerChanges(stored, formAfter(stored, { taxNumber: null }))).toEqual({ taxNumber: null });
+    // the contact name is not a number: compared as it is
+    expect(customerChanges({ ...before, contactName: "مكتب ٣" }, { ...before, contactName: "مكتب 3" })).toEqual({ contactName: "مكتب 3" });
   });
   it("a new customer sends its type and every legal field with a value", () => {
     expect(customerChanges(null, { ...before, code: "", taxNumber: "300", nationalId: "", email: null }))
@@ -121,15 +164,30 @@ describe("duplicate warnings (never a refusal)", () => {
     ])).toEqual([{ field: "commercial_registration", customerId: O, customerCode: "A1", customerName: "أ", count: 1 }]);
     expect(duplicateWarnings(undefined)).toEqual([]);
   });
-  it("travel to a new customer's page as ids only, and come back well-formed", () => {
-    const p = duplicatesParam([{ field: "tax_number", customerId: O, customerCode: "A1", customerName: "أ", count: 1 }]);
-    expect(p).toBe(`tax_number:${O}`);
-    expect(parseDuplicatesParam(p)).toEqual([{ field: "tax_number", customerId: O }]);
+  it("travel to a new customer's page as ids and counts only, and come back well-formed", () => {
+    const p = duplicatesParam([{ field: "tax_number", customerId: O, customerCode: "A1", customerName: "أ", count: 3 },
+      { field: "commercial_registration", customerId: K, customerCode: "A2", customerName: "ب", count: 1 }]);
+    expect(p).toBe(`tax_number:${O}:3,commercial_registration:${K}:1`);
+    expect(parseDuplicatesParam(p)).toEqual([{ field: "tax_number", customerId: O, count: 3 }, { field: "commercial_registration", customerId: K, count: 1 }]);
     expect(parseDuplicatesParam(`tax_number:${O},commercial_registration:${K},x:y`)).toEqual([
-      { field: "tax_number", customerId: O }, { field: "commercial_registration", customerId: K }]);
+      { field: "tax_number", customerId: O, count: 1 }, { field: "commercial_registration", customerId: K, count: 1 }]);
     expect(parseDuplicatesParam(`national_id:${O}`)).toEqual([]);
     expect(parseDuplicatesParam("tax_number:not-a-uuid")).toEqual([]);
     expect(parseDuplicatesParam(["x"])).toEqual([]);
+  });
+  it("the count is a bounded whole number (fix round 1, I2): anything else reads as 1; an entry with more parts is dropped", () => {
+    for (const bad of ["0", "-2", "2.5", "1e3", "abc", "٣", "", "0002", String(DUP_COUNT_MAX + 1), "9999999"]) {
+      expect(parseDuplicatesParam(`tax_number:${O}:${bad}`)).toEqual([{ field: "tax_number", customerId: O, count: 1 }]);
+    }
+    expect(parseDuplicatesParam(`tax_number:${O}:${DUP_COUNT_MAX}`)).toEqual([{ field: "tax_number", customerId: O, count: DUP_COUNT_MAX }]);
+    expect(parseDuplicatesParam(`tax_number:${O}:2:9`)).toEqual([]);
+    expect(duplicatesParam([{ field: "tax_number", customerId: O, customerCode: "A1", customerName: "أ", count: 10 ** 9 }])).toBe(`tax_number:${O}:${DUP_COUNT_MAX}`);
+  });
+  it("the new customer's page names the customers the reader can see, with the count the save answered («and N others» kept)", () => {
+    const refs = [{ id: O, code: "A1", name: "أ" }, { id: K, code: "A2", name: "ب" }];
+    expect(duplicatesFromParam(parseDuplicatesParam(`tax_number:${O}:4,commercial_registration:${C}:2`), refs, K))
+      .toEqual([{ field: "tax_number", customerId: O, customerCode: "A1", customerName: "أ", count: 4 }]);
+    expect(duplicatesFromParam([{ field: "tax_number", customerId: K, count: 2 }], refs, K)).toEqual([]); // never the customer himself
   });
 });
 

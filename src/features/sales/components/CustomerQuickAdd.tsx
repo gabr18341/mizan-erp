@@ -13,7 +13,7 @@ import { Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import type { Currency, CustomerRow, CustomerType, DuplicateIdentity } from "@/types/sales";
 import { saveCustomerAction } from "../actions";
-import { checkCustomerPhone, checkLegalText, duplicateWarnings } from "../customer-model";
+import { checkCustomerPhone, checkLegalText, duplicateWarnings, legalFieldsShown } from "../customer-model";
 import { customerErrorsOf } from "./customer-errors";
 import type { CustomerErrors } from "./customer-errors";
 import { DuplicateNotice } from "./DuplicateNotice";
@@ -23,7 +23,8 @@ import { DuplicateNotice } from "./DuplicateNotice";
  * screen (customer_upsert); the new customer is handed back to be chosen at once. Credit limit and branches are set later on his page.
  * The sale form mounts it only while open (lazy-loaded), outside its own <form>: closing it drops what was typed.
  * M5: the type (starting at `defaultType`, the company's) and, for a company, the tax number; nothing else of the legal data here. A tax
- * number another customer holds is saved and said before the new customer is handed back («تابع»).
+ * number typed before the type is switched to individual stays shown and is sent until it is cleared (fix round 1, I3: never dropped unseen).
+ * A tax number another customer holds is saved and said before the new customer is handed back («تابع»).
  */
 export function CustomerQuickAdd({ companyId, open, onClose, onAdded, defaultType = "individual" }: {
   companyId: string; open: boolean; onClose: () => void; onAdded: (c: CustomerRow) => void; defaultType?: CustomerType;
@@ -42,6 +43,7 @@ export function CustomerQuickAdd({ companyId, open, onClose, onAdded, defaultTyp
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<CustomerErrors>({ form: null, fields: {} });
   const check = checkCustomerPhone(phone);
+  const taxShown = legalFieldsShown(customerType, { taxNumber }).includes("taxNumber");
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -49,7 +51,7 @@ export function CustomerQuickAdd({ companyId, open, onClose, onAdded, defaultTyp
     const fields: Record<string, string> = {};
     if (name.trim() === "") fields.name = tc("field.name");
     if (check.kind === "invalid") fields.phone = tc("field.phone");
-    const tax = customerType === "company" ? checkLegalText("taxNumber", taxNumber) : ({ ok: true, value: null } as const);
+    const tax = taxShown ? checkLegalText("taxNumber", taxNumber) : ({ ok: true, value: null } as const);
     if (!tax.ok) fields.taxNumber = tc("field.taxNumber");
     if (Object.keys(fields).length > 0) return setErrors({ form: null, fields });
     setErrors({ form: null, fields: {} });
@@ -95,7 +97,7 @@ export function CustomerQuickAdd({ companyId, open, onClose, onAdded, defaultTyp
         <RadioGroup legend={t("type")} name="quick-customer-type" value={customerType} onChange={(v) => setCustomerType(v as CustomerType)}
           errors={[errors.fields.customerType]}
           options={[{ value: "individual", label: t("typeIndividual") }, { value: "company", label: t("typeCompany") }]} />
-        {customerType === "company" ? (
+        {taxShown ? (
           <TextInput label={t("taxNumber")} value={taxNumber} onChange={(e) => setTaxNumber(e.target.value)} maxLength={80} dir="ltr" autoComplete="off"
             hint={t("quick.taxHint")} error={errors.fields.taxNumber} />
         ) : null}
