@@ -432,7 +432,10 @@ function TaxSupplies({ supplies }: { supplies: TaxReport["supplies"] }) {
           <tr key={k}>
             <th scope="row">{t(`kinds.${k}`)}</th>
             <Num v={amount("sales", k)} />
-            {hidden ? <td className="mz-num"><span className="mz-meta" aria-label={t("purchasesHidden")}>—</span></td> : <Num v={amount("purchases", k)} />}
+            {hidden ? (
+              // the dash is decoration; a screen reader hears that the figure is not shown (the line under the table says why)
+              <td className="mz-num"><span className="mz-meta" aria-hidden="true">—</span><span className="mz-sr">{t("hiddenCell")}</span></td>
+            ) : <Num v={amount("purchases", k)} />}
           </tr>
         ))}
       />

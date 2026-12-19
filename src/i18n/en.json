@@ -449,7 +449,8 @@
         "kind_not_zero": "Zero-rated and exempt taxes have a rate of 0 — set the rate to 0 or change the kind to standard"
       },
       "kind": {
-        "rate_not_zero": "This tax has a rate above 0 — set the rate to 0 when you change the kind"
+        "rate_not_zero": "This tax has a rate above 0 — set the rate to 0 when you change the kind",
+        "in_use": "Documents already use this tax, so its kind cannot change — create a new tax with the kind you need"
       }
     },
     "voucher": {
@@ -1864,13 +1865,12 @@
       },
       "supplies": {
         "title": "Sales and purchases by tax kind",
-        "hint": "Document values before tax and after discounts, in SDG, net of returns and cancellations.",
-        "side": "Side",
+        "hint": "Document values before tax and after discounts, in SDG, net of returns and cancellations. Lines without a tax are not included in these figures.",
         "kind": "Kind",
-        "amount": "Value",
         "sales": "Sales",
         "purchases": "Purchases",
         "purchasesHidden": "Purchase figures need the cost view permission.",
+        "hiddenCell": "Not shown",
         "kinds": {
           "standard": "Standard-rated",
           "zero": "Zero-rated",

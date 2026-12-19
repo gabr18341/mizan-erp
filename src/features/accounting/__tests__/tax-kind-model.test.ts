@@ -1,4 +1,9 @@
+import { createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
+import ar from "@/i18n/ar.json";
+import en from "@/i18n/en.json";
+import { errorMessage, fieldMessage } from "@/lib/actions/error-message";
+import type { ErrorsTranslator } from "@/lib/actions/error-message";
 import { kindLocksRate, kindRateAgree, rateForKind, supplyLines, TAX_KINDS, toTaxKind } from "../components/tax-kind-model";
 import { taxSchema } from "../schemas";
 
@@ -70,6 +75,35 @@ describe("taxSchema kind (T006 M1)", () => {
       const r = taxSchema.safeParse({ ...base, rate: "5", kind });
       expect(r.success).toBe(false);
       expect(r.error?.issues.map((i) => i.path.join("."))).toEqual(["rate"]);
+    }
+  });
+});
+
+/** A translator over the real "errors" namespace of a language. */
+const translator = (locale: "ar" | "en"): ErrorsTranslator =>
+  createTranslator({ locale, messages: { errors: locale === "ar" ? ar.errors : en.errors }, namespace: "errors" }) as unknown as ErrorsTranslator;
+
+describe("the kind of a used tax (T006 M1 fix round 1: tax_upsert {field:'kind', code:'in_use'})", () => {
+  const inUse = { ok: false as const, code: "VALIDATION_FAILED" as const, detail: { errors: [{ field: "kind", code: "in_use" }] } };
+
+  it("puts its own sentence on the kind selector in both languages, not the generic in_use one (which speaks of accounts)", () => {
+    for (const [loc, msgs] of [["ar", ar], ["en", en]] as const) {
+      const t = translator(loc);
+      expect(fieldMessage(t, "kind", "in_use")).toBe(msgs.errors.fieldAt.kind.in_use);
+      expect(fieldMessage(t, "kind", "in_use")).not.toBe(msgs.errors.field.in_use);
+      expect(errorMessage(t, inUse)).toBe(msgs.errors.VALIDATION_FAILED);
+    }
+  });
+});
+
+describe("tax report supplies texts (T006 M1)", () => {
+  it("says in both languages that lines without a tax are left out, and keeps no unused key", () => {
+    expect(ar.accounting.reports.supplies.hint).toContain("بلا ضريبة");
+    expect(en.accounting.reports.supplies.hint).toContain("Lines without a tax are not included");
+    for (const s of [ar.accounting.reports.supplies, en.accounting.reports.supplies]) {
+      expect(Object.keys(s)).not.toContain("side");
+      expect(Object.keys(s)).not.toContain("amount");
+      expect(s.hiddenCell).toBeTruthy();
     }
   });
 });
