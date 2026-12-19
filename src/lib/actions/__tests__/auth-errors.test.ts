@@ -31,6 +31,10 @@ describe("mapAuthError", () => {
     expect(authReason(res)).toBe("captcha");
   });
 
+  it("a password change without the second step (insufficient_aal) is MFA_REQUIRED, not «sign in again»", () => {
+    expect(mapAuthError(err("insufficient_aal", 401))).toEqual({ ok: false, code: "MFA_REQUIRED" });
+  });
+
   it("anything else is UNKNOWN; ok results have no reason", () => {
     expect(mapAuthError(err("something_new", 500))).toEqual({ ok: false, code: "UNKNOWN" });
     expect(authReason({ ok: true, data: null, warnings: [] })).toBeUndefined();

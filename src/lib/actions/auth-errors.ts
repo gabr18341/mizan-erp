@@ -24,6 +24,10 @@ export function mapAuthError(error: ErrorLike): ActionResult<never> {
       return fail("DUPLICATE", { field: "email" });
     case "captcha_failed":
       return fail("VALIDATION_FAILED", { reason: "captcha" satisfies AuthReason });
+    // A password change by an account with an authenticator, from a session without its code (e.g. a recovery link): GoTrue answers
+    // 401 insufficient_aal. It is not a sign-in problem: the second step is missing.
+    case "insufficient_aal":
+      return fail("MFA_REQUIRED");
     default:
       return fail(toActionError(error).code);
   }
