@@ -3,6 +3,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { z } from "zod";
 import { filtersFromSearch } from "@/features/accounting/schemas";
 import { accountingService, LEDGER_EXPORT_CAP, reportTable, toCsv } from "@/features/accounting/service";
+import { csvResponse } from "@/lib/export/csv";
 import type { Json } from "@/types/database";
 import { isReportKind } from "@/types/accounting";
 
@@ -40,11 +41,5 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/accounti
   if ((res.data as { restricted_lines_omitted?: boolean } | null)?.restricted_lines_omitted === true) table.rows.push([t("restrictedOmitted")]);
   const body = toCsv(table.columns.map((c) => t(`columns.${c}`)), table.rows);
   const stamp = (sp.get("to") ?? sp.get("as_of") ?? new Date().toISOString().slice(0, 10)).replace(/[^0-9-]/g, "");
-  return new Response(body, {
-    headers: {
-      ...PRIVATE,
-      "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="${report}-${stamp}.csv"`,
-    },
-  });
+  return csvResponse(body, `${report}-${stamp}.csv`);
 }
