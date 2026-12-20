@@ -317,6 +317,7 @@ erDiagram
         uuid client_request_id "مفتاح إعادة المحاولة (فريد مع الشركة)"
         text request_hash "md5 للحمولة (سند قبض العميل)"
         jsonb party_snapshot "M7: الطرف كما كان يوم الإصدار؛ null للمسودة؛ لا يتغيّر بعد الترحيل"
+        jsonb seller_snapshot "T7-A1: الشركة (البائع) كما كانت يوم الترحيل، لكل سند مرحّل؛ null للمسودة؛ لا يتغيّر بعده"
     }
     voucher_allocations {
         uuid id PK
@@ -703,6 +704,7 @@ erDiagram
         numeric price_rate "سعر الدولار الذي حُلّت به أسعار القائمة المحوَّلة عند الحفظ"
         text status
         jsonb party_snapshot "M7: العميل كما كان حين خرج العرض من المسودة؛ null للمسودة؛ يُعاد كتابته إن تغيّر العميل والعرض صادر قابل للتعديل ويُمسح بعودته إلى المسودة؛ لا يتغيّر بعد التحويل"
+        jsonb seller_snapshot "T7-A1: الشركة (البائع) كما كانت حين خرج العرض من المسودة؛ null للمسودة ويُمسح بعودته إليها؛ لا يتغيّر بعد التحويل"
     }
     sales_quote_lines {
         uuid id PK
@@ -746,6 +748,7 @@ erDiagram
         timestamptz client_created_at
         uuid pos_shift_client_uuid "وردية الجهاز حتى تصل"
         jsonb party_snapshot "M7: الطرف كما كان يوم الإصدار؛ null للمسودة؛ لا يتغيّر بعد الترحيل"
+        jsonb seller_snapshot "T7-A1: الشركة (البائع) كما كانت يوم الترحيل (فاتورة نقطة البيع: يوم الرفع)؛ null للمسودة؛ لا يتغيّر بعده"
     }
     sales_invoice_lines {
         uuid id PK
@@ -786,6 +789,7 @@ erDiagram
         uuid client_request_id "إلزامي، فريد لكل شركة"
         uuid approved_by FK
         jsonb party_snapshot "M7: العميل كما كان يوم المرتجع (يُكتب عند إدراجه، والمرتجع لا يكون مسودة)؛ لا يتغيّر بعده"
+        jsonb seller_snapshot "T7-A1: الشركة (البائع) كما كانت يوم المرتجع (عند إدراجه)؛ لا يتغيّر بعده"
     }
     sales_return_lines {
         uuid id PK
@@ -924,6 +928,7 @@ erDiagram
         text currency
         text status
         jsonb party_snapshot "M7: المورد كما كان حين خرج الأمر من المسودة؛ null للمسودة وللأمر الملغى من المسودة؛ يُعاد كتابته إن تغيّر المورد والأمر مُرسَل قابل للتعديل ويُمسح بعودته إلى المسودة؛ لا يتغيّر منذ أول استلام أو الإقفال أو الإلغاء"
+        jsonb seller_snapshot "T7-A1: الشركة كما كانت حين خرج الأمر من المسودة؛ null للمسودة وللملغى من المسودة ويُمسح بعودته إليها؛ لا يتغيّر منذ أول استلام أو الإقفال أو الإلغاء"
     }
     purchase_order_lines {
         uuid id PK
@@ -1137,6 +1142,7 @@ erDiagram
         text status "draft / approved / paid / cancelled"
         numeric exchange_rate
         uuid approved_by
+        jsonb seller_snapshot "T7-A1: الشركة كما كانت يوم الاعتماد، بائع كل قسيمة من المسير؛ null للمسودة؛ لا يتغيّر بعده"
     }
     payroll_lines {
         uuid id PK

@@ -242,6 +242,14 @@ jobs:
           m7_out="$(psql "$LOCAL_DB_URL" -X -A -t -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/backfill-m7-snap.sql")"
           echo "$m7_out"
           test "$(grep -c '^UPDATE 0$' <<<"$m7_out")" = 7 && test "$(wc -l <<<"$m7_out")" = 7
+          # T7-A1: the seller snapshot backfill of 20270122000001 is six UPDATEs (one per shared document table) between its own markers; run
+          # again each updates no row (six lines, every one "UPDATE 0")
+          sed -n '/^-- ==== BEGIN BACKFILL A1-SELLER ====$/,/^-- ==== END BACKFILL A1-SELLER ====$/p' \
+            "$RUNNER_TEMP/later/20270122000001_seller_snapshot.sql" > "$RUNNER_TEMP/backfill-a1-seller.sql"
+          grep -q '^update public.sales_invoices d$' "$RUNNER_TEMP/backfill-a1-seller.sql"
+          a1_out="$(psql "$LOCAL_DB_URL" -X -A -t -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/backfill-a1-seller.sql")"
+          echo "$a1_out"
+          test "$(grep -c '^UPDATE 0$' <<<"$a1_out")" = 6 && test "$(wc -l <<<"$a1_out")" = 6
           # no -q: the command tag is the proof that the second run updated no row
           test "$(psql "$LOCAL_DB_URL" -X -A -t -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/backfill-t003-ca.sql")" = "UPDATE 0"
           psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1 -f scripts/db-upgrade/assert.sql | tee "$RUNNER_TEMP/fp2.txt"

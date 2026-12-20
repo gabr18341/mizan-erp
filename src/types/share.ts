@@ -22,7 +22,8 @@ export type SharedPayment = { method: "cash" | "bank" | "credit" | "cash_usd"; c
 
 /**
  * The seller (public_document_view `company`): its name, and since migration 20270121000003 (M3) its legal identity, each null when not set.
- * The identity keys are optional: an older server sends {name} only.
+ * The identity keys are optional: an older server sends {name} only. Since migration 20270122000001 (T7-A1) it is the seller as the document
+ * was issued (its seller_snapshot; a document of before T7-A1: the company's name only), the company's live row only for a draft quote or order.
  */
 export type SharedCompany = {
   name: string;
