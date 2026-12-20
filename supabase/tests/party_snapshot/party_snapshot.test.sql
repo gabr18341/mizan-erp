@@ -156,7 +156,8 @@ begin
   -- a document without a snapshot (a draft quote): the customer as he is now
   q := tests.sinv_qsave(r, 'user', tests.sinv_qp(r, jsonb_build_array(tests.sinv_l(tests.tr_k(r, 'a'), 1, 10)), jsonb_build_object('customer_id', v_cust)));
   v := tests.shr_view(tests.shr_create(r, 'user', 'sales_quote', (q ->> 'id')::uuid));
-  -- T7-A3 (20270122000002): a quote names its customer only (the tax number and registration are on a company's sales invoice alone)
+  -- T7-A3 (20270122000002): a quote names its customer only (the tax number and registration are on a sales invoice alone: T7-A3b,
+  -- 20270122000004, whatever the customer's type)
   return next is(v -> 'customer', jsonb_build_object('name', 'عميل الرابط الجديد'),
                  'a draft quote (no snapshot) names the customer as he is now (his name only: T7-A3)');
   -- a posted document of before M7 (no snapshot): live data
