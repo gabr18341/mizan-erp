@@ -28,7 +28,7 @@
 | `DUPLICATE` | قيمة فريدة مكررة (`detail.field`) |
 | `IN_USE` | لا يمكن الحذف/الإيقاف لوجود حركات |
 | `RATE_LIMITED` | تجاوز حد الطلبات؛ HTTP 429 (`detail.retry_after` بالثواني) — TRD 07 §1 |
-| `MFA_REQUIRED` | مسؤول منصة بجلسة بلا الخطوة الثانية (`aal` ليس `aal2`)؛ لا يُقال إلا لمسؤول (بعد فحص `platform_admins`)؛ التطبيق يوجّهه إلى `/two-step` (T005 Task 13b، migration 20270120000013) |
+| `MFA_REQUIRED` | جلسة بلا الخطوة الثانية (`aal` ليس `aal2`) لمسؤول منصة (بعد فحص `platform_admins`؛ T005 Task 13b، migration 20270120000013)، أو لعضو شركة فعّل التحقق بخطوتين (في `private.authorize` بعد `NOT_A_MEMBER`؛ migration 20270121000008)؛ التطبيق يوجّهه إلى `/two-step`، ونقطة البيع توقف البيع حتى دخول جديد بالرمز |
 
 التحذيرات غير المانعة تُعاد في `warnings: [{code, detail}]` (مثل `NEGATIVE_STOCK`, `RATE_STALE`, `EXPIRED_BATCH`).
 

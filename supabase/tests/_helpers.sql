@@ -193,3 +193,33 @@ begin
   end if;
   return v_id;
 end $$;
+
+-- 20270121000008 (members' two-step in the database): the RLS helper private.mfa_satisfied reads GoTrue's auth.mfa_factors. A real Supabase
+-- database has it; a local harness without GoTrue's tables gets the same shape here (the columns the helper and the tests use), so every
+-- policy can run. Nothing is created where the table exists.
+do $$
+begin
+  if to_regclass('auth.mfa_factors') is null then
+    if to_regtype('auth.factor_type') is null then create type auth.factor_type as enum ('totp', 'webauthn', 'phone'); end if;
+    if to_regtype('auth.factor_status') is null then create type auth.factor_status as enum ('unverified', 'verified'); end if;
+    create table auth.mfa_factors (
+      id uuid primary key, user_id uuid not null references auth.users (id) on delete cascade, friendly_name text,
+      factor_type auth.factor_type not null, status auth.factor_status not null, created_at timestamptz not null,
+      updated_at timestamptz not null, secret text);
+    create index mfa_factors_user_id_idx on auth.mfa_factors (user_id);
+  end if;
+end $$;
+
+-- A TOTP factor of p_user (verified or not), as GoTrue stores one after enroll (unverified) and the first correct code (verified).
+create or replace function tests.add_mfa_factor(p_user uuid, p_verified boolean default true)
+returns uuid
+language plpgsql
+as $$
+declare
+  v_id uuid := gen_random_uuid();
+begin
+  insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at)
+  values (v_id, p_user, 'Mizan test ' || v_id::text, 'totp', case when p_verified then 'verified' else 'unverified' end::auth.factor_status,
+          now(), now());
+  return v_id;
+end $$;
