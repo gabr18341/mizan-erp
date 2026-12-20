@@ -1,5 +1,6 @@
 "use client";
 
+import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -53,7 +54,7 @@ export type QuoteFormList = { id: string; name: string; isDefault: boolean; isAc
  * discount and notes. «احفظ العرض» is sales_quote_save with a request id per content: a retry after a lost answer finds the same quote.
  * There is no warehouse, no stock and no batch: a quote moves nothing (the warehouse is chosen by the conversion).
  */
-export function QuoteForm({ companyId, branches, initialBranchId, customers, taxes, priceLists, usdRate, today, canOverridePrice, canManageCustomers = false, quote = null, ownCustomer = null, defaultCustomerType = "individual" }: {
+function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes, priceLists, usdRate, today, canOverridePrice, canManageCustomers = false, quote = null, ownCustomer = null, defaultCustomerType = "individual" }: {
   companyId: string; branches: QuoteFormBranch[]; initialBranchId: string | null; customers: CustomerRow[]; taxes: SaleTax[]; priceLists: QuoteFormList[];
   /** the dollar rate in force (null = none: a dollar-priced item has no price on a pound quote) */
   usdRate: string | null;
@@ -77,6 +78,7 @@ export function QuoteForm({ companyId, branches, initialBranchId, customers, tax
   const te = useTranslations("errors");
   const ui = useUiMessages();
   const router = useRouter();
+  const created = useFormCreated();
   const requestIds = useRequestId();
   const inFlight = useRef(false);
   const [pending, setPending] = useState(false);
@@ -217,6 +219,7 @@ export function QuoteForm({ companyId, branches, initialBranchId, customers, tax
       const res = await saveQuoteAction(companyId, { ...body, requestId: requestIds.forAttempt(JSON.stringify(body)) });
       if (res.ok) {
         requestIds.reset();
+        if (!quote) created(); // a new quote exists: «عرض سعر جديد» opens empty next time (T7-F); an edit is not a create
         router.push(`/${companyId}/sales/quotes/${res.data.id}?saved=1`);
         return; // the button stays blocked while the page changes
       }
@@ -321,4 +324,9 @@ export function QuoteForm({ companyId, branches, initialBranchId, customers, tax
     {canManageCustomers && quickAdd ? <CustomerQuickAdd companyId={companyId} open onClose={() => setQuickAdd(false)} onAdded={customerAdded} defaultType={defaultCustomerType} /> : null}
     </>
   );
+}
+
+/** QuoteForm that opens empty on the next visit after a successful create (FreshForm, T007 T7-F). A change to an existing quote, or a refused save, keeps the form as it is. */
+export function QuoteForm(props: Parameters<typeof QuoteFormBody>[0]) {
+  return <FreshForm><QuoteFormBody {...props} /></FreshForm>;
 }

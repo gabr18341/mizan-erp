@@ -1,5 +1,6 @@
 "use client";
 
+import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
@@ -38,7 +39,7 @@ type Mode = "invoices" | "pick" | "account";
  * debt), or stays on account whole. Ticked amounts always reconcile with the receipt amount before posting. A dollar customer paying into a
  * pound box pays his invoices only (S29): the form says so, offers neither choice, and after a refusal offers the exact amount the server named.
  */
-export function CollectForm({ companyId, debtors, boxes, initialCustomer, initialItems, back, canOpenReceipt = true }: {
+function CollectFormBody({ companyId, debtors, boxes, initialCustomer, initialItems, back, canOpenReceipt = true }: {
   companyId: string; debtors: { id: string; label: string; currency: "SDG" | "USD"; code?: string }[]; boxes: CashBoxRef[]; initialCustomer?: string;
   /** the open debts of the customer chosen first (null = not readable); others are read when chosen */
   initialItems?: ArAgingItem[] | null;
@@ -52,6 +53,7 @@ export function CollectForm({ companyId, debtors, boxes, initialCustomer, initia
   const te = useTranslations("errors");
   const router = useRouter();
   const form = useActionForm(postReceiptAction);
+  const created = useFormCreated();
   const requestIds = useRequestId();
   const busy = useRef(false);
   const ui = useUiMessages();
@@ -122,6 +124,7 @@ export function CollectForm({ companyId, debtors, boxes, initialCustomer, initia
     busy.current = false;
     if (res?.ok) {
       requestIds.reset();
+      created(); // the next visit starts over: the customer of ?customer= (not the last one paid for), no old «تم» (T7-F)
       const r = res.data as { id?: string; number?: string } | null;
       setDone({ text: t("done", { number: String(r?.number ?? "") }), id: typeof r?.id === "string" ? r.id : null });
       setAmount("");
@@ -217,4 +220,9 @@ export function CollectForm({ companyId, debtors, boxes, initialCustomer, initia
       </Form>
     </Card>
   );
+}
+
+/** CollectForm that opens empty on the next visit after a successful create (FreshForm, T007 T7-F). The amount was already emptied after a receipt; a refused one keeps what was typed. */
+export function CollectForm(props: Parameters<typeof CollectFormBody>[0]) {
+  return <FreshForm><CollectFormBody {...props} /></FreshForm>;
 }

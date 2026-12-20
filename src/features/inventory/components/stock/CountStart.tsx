@@ -1,5 +1,6 @@
 "use client";
 
+import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useLocale, useTranslations } from "next-intl";
 import { carryReturn } from "@/lib/nav/carry-return";
 import { useRouter } from "next/navigation";
@@ -29,7 +30,7 @@ import { nameOf } from "./stock-format";
 type Scope = "all" | "category" | "items";
 
 /** Starts a count of one warehouse (stock_count_start): all its stock, one category (and sub-categories) or chosen items. */
-export function CountStart({ companyId, warehouses, branchNames, categories, defaultWarehouseId, preview }: {
+function CountStartBody({ companyId, warehouses, branchNames, categories, defaultWarehouseId, preview }: {
   companyId: string; warehouses: WarehouseOption[]; branchNames: Record<string, string>; categories: CategoryRow[]; defaultWarehouseId: string;
   preview?: { errors?: DocErrors; scope?: Scope };
 }) {
@@ -40,6 +41,7 @@ export function CountStart({ companyId, warehouses, branchNames, categories, def
   const router = useRouter();
   const docErrors = useDocErrors();
   const intent = useIntentKey();
+  const created = useFormCreated();
   const [warehouseId, setWarehouseId] = useState(defaultWarehouseId);
   const [scope, setScope] = useState<Scope>(preview?.scope ?? "all");
   const [categoryId, setCategoryId] = useState("");
@@ -65,6 +67,7 @@ export function CountStart({ companyId, warehouses, branchNames, categories, def
         setErrors(docErrors(res)); return;
       }
       intent.reset();
+      created(); // the count exists: «جرد جديد» opens on the default warehouse and scope next time (T7-F)
       router.push(carryReturn(hrefWithBranch(`/${companyId}/inventory/counts/${(res.data as { id: string }).id}`, wh?.branchId ?? null), window.location.search));
     } finally {
       setPending(false);
@@ -109,4 +112,9 @@ export function CountStart({ companyId, warehouses, branchNames, categories, def
       </Form>
     </Card>
   );
+}
+
+/** CountStart that opens empty on the next visit after a successful create (FreshForm, T007 T7-F). A refused start keeps the chosen scope. */
+export function CountStart(props: Parameters<typeof CountStartBody>[0]) {
+  return <FreshForm><CountStartBody {...props} /></FreshForm>;
 }

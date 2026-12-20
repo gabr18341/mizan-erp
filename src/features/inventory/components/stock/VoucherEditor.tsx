@@ -1,5 +1,6 @@
 "use client";
 
+import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useLocale, useTranslations } from "next-intl";
 import { carryReturn } from "@/lib/nav/carry-return";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
@@ -43,7 +44,7 @@ export type VoucherDraftValues = { id?: string; warehouseId: string; reasonId: s
  * the voucher date (today by default, a past day allowed, O32), note and lines. A draft moves nothing; stock, cost and the reason's account are judged when it is posted. The unit-cost column of a
  * receipt exists only for a member who holds inventory.cost.view (`costVisible`): without it no cost is rendered, read or sent.
  */
-export function VoucherEditor({ companyId, today, direction, warehouses, reasons, fractions, branchNames, initial, canSave, costVisible, costLabels, preview }: {
+function VoucherEditorBody({ companyId, today, direction, warehouses, reasons, fractions, branchNames, initial, canSave, costVisible, costLabels, preview }: {
   companyId: string;
   /** The company's day as the server computed it for this render (never the device's clock). */
   today: string; direction: VoucherDirection; warehouses: WarehouseOption[]; reasons: VoucherReason[]; fractions: Record<string, boolean>; branchNames: Record<string, string>;
@@ -58,6 +59,7 @@ export function VoucherEditor({ companyId, today, direction, warehouses, reasons
   const router = useRouter();
   const voucherErrors = useVoucherErrors({ costVisible, today });
   const intent = useIntentKey();
+  const formCreated = useFormCreated();
   const [v, setV] = useState(initial);
   const trackDay = useDefaultDay(today, v.docDate, (docDate) => setV((cur) => ({ ...cur, docDate })));
   const [problems, setProblems] = useState<Record<string, LineProblem>>(preview?.problems ?? {});
@@ -106,7 +108,7 @@ export function VoucherEditor({ companyId, today, direction, warehouses, reasons
       intent.reset();
       const d = res.data as { id: string; number: string };
       if (v.id) { own.saved(t("saved", { number: d.number })); startReread(() => router.refresh()); }
-      else { setCreated(true); startReread(() => router.push(carryReturn(hrefWithBranch(`/${companyId}/inventory/${voucherPath(direction)}/${d.id}`, wh?.branchId ?? null), window.location.search))); }
+      else { setCreated(true); formCreated(); startReread(() => router.push(carryReturn(hrefWithBranch(`/${companyId}/inventory/${voucherPath(direction)}/${d.id}`, wh?.branchId ?? null), window.location.search))); }
     } finally {
       setPending(false);
     }
@@ -158,4 +160,9 @@ export function VoucherEditor({ companyId, today, direction, warehouses, reasons
       ) : null}
     </Form>
   );
+}
+
+/** VoucherEditor that opens empty on the next visit after a successful create (FreshForm, T007 T7-F). A NEW document only («إذن جديد»): an edited draft (initial.id) or a refused save keeps its lines. */
+export function VoucherEditor(props: Parameters<typeof VoucherEditorBody>[0]) {
+  return <FreshForm><VoucherEditorBody {...props} /></FreshForm>;
 }

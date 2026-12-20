@@ -1,5 +1,6 @@
 "use client";
 
+import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import Decimal from "decimal.js";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -34,7 +35,7 @@ const blank = (key: number): Line => ({ key, accountId: "", debit: "", credit: "
  * «رحّل القيد» stays disabled until debits equal credits (in SDG; a USD account's line is converted at today's rate for
  * this preview only — journal_post converts and enforces the balance itself).
  */
-export function JournalEditor({
+function JournalEditorBody({
   companyId,
   accounts,
   branches,
@@ -71,6 +72,7 @@ export function JournalEditor({
   const [draftId, setDraftId] = useState<string | undefined>(initial?.id);
   // T002D: one key per content for a NEW entry's save, kept across retries (a lost answer must not save it twice)
   const requestId = useRequestId();
+  const created = useFormCreated();
   const [entryDate, setEntryDate] = useState(initial?.entryDate ?? today());
   const [branchId, setBranchId] = useState(initial?.branchId ?? branches[0]?.id ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
@@ -156,6 +158,7 @@ export function JournalEditor({
     if (res?.ok) {
       const id = (res.data as { id: string }).id;
       requestId.reset();
+      if (!initial) created(); // a draft saved from «قيد جديد»: the next «قيد جديد» opens empty, not on this draft (T7-F)
       setDraftId(id);
       setNotice(t("draftSaved"));
       if (!initial) router.replace(`/${companyId}/accounting/journals/${id}`);
@@ -168,6 +171,7 @@ export function JournalEditor({
     const res = await post.submit(payload());
     if (res?.ok) {
       requestId.reset();
+      if (!initial) created(); // posted from «قيد جديد»: never the same lines again under a new key (T7-F)
       const data = res.data as { id: string; number: string };
       router.push(`/${companyId}/accounting/journals/${data.id}?posted=${encodeURIComponent(data.number)}`);
       router.refresh();
@@ -298,4 +302,9 @@ function LineField({ id, short, first, error, children }: {
       {error ? <span className="mz-field__hint" role="alert">{error}</span> : null}
     </div>
   );
+}
+
+/** JournalEditor that opens empty on the next visit after a successful create (FreshForm, T007 T7-F). A saved draft being edited, or a refused save or post, keeps the entry as it is. */
+export function JournalEditor(props: Parameters<typeof JournalEditorBody>[0]) {
+  return <FreshForm><JournalEditorBody {...props} /></FreshForm>;
 }

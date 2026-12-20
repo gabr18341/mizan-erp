@@ -1,5 +1,6 @@
 "use client";
 
+import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -78,7 +79,7 @@ type Saved = { id: string; number: string | null };
  *   with the token (E4-I1); the server's codes are said on their field, line or payment (E4-I2); warnings go to the invoice page (I3).
  * A second press while the first is in flight is ignored, and the request id makes a retry find the same invoice: one sale, never two.
  */
-export function SaleForm({ companyId, warehouses, customers, boxes, taxes, priceLists, usd: usdAtLoad, draft, initialWarehouseId, canCancelDraft, canManageCustomers = false, canCollect = false, canRates = false, canAccounts = false, initialCustomerId, stashScope = null, defaultCustomerType = "individual" }: {
+function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLists, usd: usdAtLoad, draft, initialWarehouseId, canCancelDraft, canManageCustomers = false, canCollect = false, canRates = false, canAccounts = false, initialCustomerId, stashScope = null, defaultCustomerType = "individual" }: {
   companyId: string; warehouses: WarehouseRef[]; customers: CustomerRow[]; boxes: CashBoxRef[]; taxes: SaleTax[]; priceLists: SalePriceList[];
   /** the dollar rate in force and the rounding step (null = no rate: the dollar method is not offered) */
   usd: UsdTender | null;
@@ -111,6 +112,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   const ui = useUiMessages();
   const router = useRouter();
   const form = useActionForm(confirmSaleAction);
+  const created = useFormCreated();
   const requestIds = useRequestId();
   const inFlight = useRef(false);
   const [locked, setLocked] = useState(false);
@@ -371,6 +373,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
       requestIds.reset();
       tokens.current = {};
       posted.current = true;
+      created(); // the invoice exists: «فاتورة جديدة» opens empty next time (its lines, payments and lock were kept: T7-F)
       const codes = [...new Set(res.warnings.map((w) => w.code).filter((c) => /^[A-Z_]{3,40}$/.test(c)))];
       router.push(`/${companyId}/sales/invoices/${res.data.id}?saved=1${codes.length ? `&warn=${codes.join(".")}` : ""}`);
       return true;
@@ -732,4 +735,9 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
     {canManageCustomers && quickAdd ? <CustomerQuickAdd companyId={companyId} open onClose={() => setQuickAdd(false)} onAdded={customerAdded} defaultType={defaultCustomerType} /> : null}
     </FixBack.Provider>
   );
+}
+
+/** SaleForm that opens empty on the next visit after a successful create (FreshForm, T007 T7-F). A refused or failed save keeps the sale on screen; a draft reopened by ?draft= is keyed by the page. */
+export function SaleForm(props: Parameters<typeof SaleFormBody>[0]) {
+  return <FreshForm><SaleFormBody {...props} /></FreshForm>;
 }
