@@ -54,7 +54,7 @@ describe("the customer's legal data on the till (M5)", () => {
   });
 
   it("never keeps a national ID, an e-mail or a contact person, whatever a server sends", async () => {
-    const rogue = { ...credit(), customer_type: "individual", national_id: "NID-1", email: "a@b.sd", contact_name: "x" } as ServerCustomer;
+    const rogue = { ...credit(), customer_type: "individual", national_id: "NID-1", email: "a@example.com", contact_name: "x" } as ServerCustomer;
     const db = await freshDb({ customers: [bootstrap().customers[0], rogue] });
     const cached = (await db.customers.get(IDS.credit)) as Record<string, unknown> | undefined;
     expect(cached?.national_id).toBeUndefined();

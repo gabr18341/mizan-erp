@@ -115,12 +115,12 @@ describe("platform actions", () => {
     repo.currentUserId.mockResolvedValue("user-1");
     expect(await adminFindMemberAction({ companyId: ID, query: "  " })).toMatchObject({ ok: false, code: "VALIDATION_FAILED" });
     expect(repo.adminMemberFind).not.toHaveBeenCalled();
-    const m = { member_id: ID, role: "owner", status: "active", full_name: "أحمد", email: "a@x.sd", has_pin: true, has_pos_pin: false };
+    const m = { member_id: ID, role: "owner", status: "active", full_name: "أحمد", email: "a@example.com", has_pin: true, has_pos_pin: false };
     repo.adminMemberFind.mockResolvedValue({ ok: true, data: { members: [m] }, warnings: [] });
-    expect(await adminFindMemberAction({ companyId: ID, query: " a@x.sd " })).toEqual({ ok: true, data: [m], warnings: [] });
-    expect(repo.adminMemberFind).toHaveBeenCalledWith(ID, "a@x.sd");
+    expect(await adminFindMemberAction({ companyId: ID, query: " a@example.com " })).toEqual({ ok: true, data: [m], warnings: [] });
+    expect(repo.adminMemberFind).toHaveBeenCalledWith(ID, "a@example.com");
     repo.adminMemberFind.mockResolvedValue({ ok: false, code: "INSUFFICIENT_PERMISSION" });
-    expect(await adminFindMemberAction({ companyId: ID, query: "a@x.sd" })).toEqual({ ok: false, code: "INSUFFICIENT_PERMISSION" });
+    expect(await adminFindMemberAction({ companyId: ID, query: "a@example.com" })).toEqual({ ok: false, code: "INSUFFICIENT_PERMISSION" });
   });
 
   // Not via "/": its prerendered shell is empty, so the "password changed" message would be swapped for a blank page

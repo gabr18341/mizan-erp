@@ -104,7 +104,7 @@ begin
   return next throws_ok(format($q$update public.customers set national_id = %L where id = %L$q$, '١٢٣', v_id), '23514', null, '... a national ID too');
   return next lives_ok(format($q$update public.customers set contact_name = %L where id = %L$q$, 'مكتب ٣', v_id), '... a contact name keeps them');
   return next lives_ok(format($q$update public.customers set customer_type = 'company', tax_number = '300-123', commercial_registration = 'CR 55',
-                                 national_id = '1234567', contact_name = 'أحمد', email = 'a@b.sd' where id = %L$q$, v_id), 'valid values are stored');
+                                 national_id = '1234567', contact_name = 'أحمد', email = 'a@example.com' where id = %L$q$, v_id), 'valid values are stored');
   return next throws_ok(format($q$update public.customers set customer_type = 'company' where company_id = %L and is_cash_customer$q$, c), '23514', null,
     'the cash customer is never a company (database check)');
   return next throws_ok(format($q$update public.customers set tax_number = '1' where company_id = %L and is_cash_customer$q$, c), '23514', null,
@@ -181,16 +181,16 @@ declare
   r jsonb := tests.sinv_new('cli04@x.test'); v_res jsonb; v_id uuid; v public.customers%rowtype; v_n int;
 begin
   v_res := tests.cli_up(r, 'user', jsonb_build_object('name', 'مؤسسة النيل', 'customer_type', 'company', 'tax_number', ' 300-123 ',
-             'commercial_registration', chr(160) || 'س ت 4455', 'contact_name', ' أحمد علي ', 'email', ' info@nile.sd '));
+             'commercial_registration', chr(160) || 'س ت 4455', 'contact_name', ' أحمد علي ', 'email', ' info@example.com '));
   v_id := (v_res ->> 'id')::uuid;
   v := tests.cli_row(v_id);
   return next ok(v.customer_type = 'company' and v.tax_number = '300-123' and v.commercial_registration = 'س ت 4455' and v.contact_name = 'أحمد علي'
-                 and v.email = 'info@nile.sd' and v.national_id is null, 'every field is stored, trimmed (spaces and no-break spaces)');
+                 and v.email = 'info@example.com' and v.national_id is null, 'every field is stored, trimmed (spaces and no-break spaces)');
   return next is(v_res -> 'warnings', '[]'::jsonb, 'no warning when nothing is shared with another customer');
   -- "not sent stays"
   perform tests.cli_up(r, 'user', jsonb_build_object('id', v_id, 'phone', '0912345678'));
   v := tests.cli_row(v_id);
-  return next ok(v.tax_number = '300-123' and v.commercial_registration = 'س ت 4455' and v.contact_name = 'أحمد علي' and v.email = 'info@nile.sd',
+  return next ok(v.tax_number = '300-123' and v.commercial_registration = 'س ت 4455' and v.contact_name = 'أحمد علي' and v.email = 'info@example.com',
                  'keys not sent keep their value');
   -- a company field for an individual and a national ID for a company are accepted (the form shows only the relevant fields)
   perform tests.cli_up(r, 'user', jsonb_build_object('id', v_id, 'national_id', '1234567'));
@@ -211,7 +211,7 @@ begin
                  'too long, a bidi override, an e-mail without a dot in its domain: each field is named');
   return next is(tests.cli_verrs(r, 'user', jsonb_build_object('name', 'خطأ', 'tax_number', 123, 'email', true)), 'tax_number/invalid email/invalid',
                  'a value that is not a string: invalid');
-  return next is(tests.cli_verrs(r, 'user', jsonb_build_object('name', 'خطأ', 'contact_name', 'أ' || chr(9) || 'ب', 'email', 'a b@c.sd')),
+  return next is(tests.cli_verrs(r, 'user', jsonb_build_object('name', 'خطأ', 'contact_name', 'أ' || chr(9) || 'ب', 'email', 'a b@example.com')),
                  'contact_name/invalid email/invalid', 'a tab, a space in an e-mail: invalid');
   return next is(tests.cli_verrs(r, 'user', jsonb_build_object('name', '', 'tax_number', repeat('1', 41))), 'name/invalid tax_number/invalid',
                  'the M5 errors come with the others');
@@ -240,7 +240,7 @@ begin
                  '{"field":"national_id","reason":"cash_customer"}'::jsonb, '... nor a national ID');
   return next is(tests.cli_err(r, 'user', jsonb_build_object('id', v_cash, 'customer_type', 'individual', 'tax_number', null, 'name', 'نقدي')), null,
                  'sending individual and clearing what it does not hold is accepted');
-  perform tests.cli_up(r, 'user', jsonb_build_object('id', v_cash, 'contact_name', 'المحاسب', 'email', 'cash@x.sd'));
+  perform tests.cli_up(r, 'user', jsonb_build_object('id', v_cash, 'contact_name', 'المحاسب', 'email', 'cash@example.com'));
   return next ok((tests.cli_row(v_cash)).contact_name = 'المحاسب' and (tests.cli_row(v_cash)).customer_type = 'individual',
                  'its contact and e-mail may be edited, as its name; it stays an individual');
   return next is(tests.cli_err(r, 'user', jsonb_build_object('id', v_cash, 'currency', 'USD')) -> 'detail',
@@ -376,13 +376,13 @@ declare
   r jsonb := tests.pos_new('cli09@x.test'); o jsonb; x jsonb; v_since timestamptz;
 begin
   perform tests.cli_up(r, 'user', jsonb_build_object('id', tests.tr_k(r, 'cc'), 'customer_type', 'company', 'tax_number', '300-777',
-             'commercial_registration', 'CR-77', 'national_id', 'NID-POS-99', 'contact_name', 'جهة الاتصال', 'email', 'pos@x.sd'));
+             'commercial_registration', 'CR-77', 'national_id', 'NID-POS-99', 'contact_name', 'جهة الاتصال', 'email', 'pos@example.com'));
   o := tests.pos_boot(r, 'cash_u', 't1');
   x := (select e from jsonb_array_elements(o -> 'customers') e where e ->> 'id' = r ->> 'cc');
   return next ok(x ->> 'customer_type' = 'company' and x ->> 'tax_number' = '300-777' and x ->> 'commercial_registration' = 'CR-77',
                  'pos_bootstrap: a customer carries its type, tax number and registration');
   return next ok(not (x ? 'national_id') and not (x ? 'email') and not (x ? 'contact_name'), '... never the national ID, the e-mail or the contact');
-  return next ok(o::text !~ 'NID-POS-99' and o::text !~ 'pos@x.sd', '... nowhere in the bootstrap');
+  return next ok(o::text !~ 'NID-POS-99' and o::text !~ 'pos@example.com', '... nowhere in the bootstrap');
   return next ok(x ?& array['id', 'code', 'name', 'phone', 'currency', 'price_list_id', 'credit_limit', 'payment_terms_days', 'is_cash_customer',
                             'is_active', 'balance'], 'the keys an older device reads are all still there');
   x := (select e from jsonb_array_elements(o -> 'customers') e where (e ->> 'is_cash_customer')::boolean);
@@ -406,13 +406,13 @@ begin
   perform tests.as_user(tests.tr_k(r, 'user'));
   v := public.import_customers_validate(c, jsonb_build_array(
          jsonb_build_object('name', 'شركة أ', 'customer_type', 'شركة', 'tax_number', ' 777 ', 'commercial_registration', 'CR 1', 'contact_name', 'م. أحمد',
-                            'email', 'a@x.sd'),
+                            'email', 'a@example.org'),
          jsonb_build_object('name', 'فرد ب', 'customer_type', 'فرد', 'national_id', 1234567),
          jsonb_build_object('name', 'شركة ج', 'customer_type', 'Company', 'tax_number', '300555')));
   return next is(v ->> 'valid', 'true', 'a file with the new columns is valid');
   return next ok(v -> 'preview' -> 0 ->> 'customer_type' = 'company' and v -> 'preview' -> 0 ->> 'tax_number' = '777'
                  and v -> 'preview' -> 0 ->> 'commercial_registration' = 'CR 1' and v -> 'preview' -> 0 ->> 'contact_name' = 'م. أحمد'
-                 and v -> 'preview' -> 0 ->> 'email' = 'a@x.sd', 'the preview carries them (trimmed; «شركة» = company)');
+                 and v -> 'preview' -> 0 ->> 'email' = 'a@example.org', 'the preview carries them (trimmed; «شركة» = company)');
   return next ok(v -> 'preview' -> 1 ->> 'customer_type' = 'individual' and v -> 'preview' -> 1 ->> 'national_id' = '1234567',
                  '«فرد» = individual; a number cell is read as its text');
   return next is(tests.cli_warns(v), 'TAX_NUMBER_IN_USE:tax_number:OLD1', 'a tax number an existing customer holds: a warning, the file stays valid');
@@ -445,14 +445,14 @@ begin
   -- apply: stored; the live answer carries the warnings, the stored job none (and no national ID anywhere in it)
   perform tests.as_user(tests.tr_k(r, 'user'));
   v := public.import_customers_apply(c, jsonb_build_object('request_id', gen_random_uuid(), 'rows', jsonb_build_array(
-         jsonb_build_object('name', 'مستورد', 'customer_type', 'company', 'tax_number', '300-555', 'national_id', 'NID-IMP-1', 'email', 'imp@x.sd'),
+         jsonb_build_object('name', 'مستورد', 'customer_type', 'company', 'tax_number', '300-555', 'national_id', 'NID-IMP-1', 'email', 'imp@example.com'),
          jsonb_build_object('name', 'مستورد قديم'))));
   return next is(v ->> 'customers', '2', 'apply creates the customers');
   return next is(tests.cli_warns(v), 'TAX_NUMBER_IN_USE:tax_number:OLD1', '... its answer carries the warnings');
   perform tests.as_postgres();
   select id into v_id from public.customers where company_id = c and name = 'مستورد';
   return next ok((tests.cli_row(v_id)).customer_type = 'company' and (tests.cli_row(v_id)).tax_number = '300-555'
-                 and (tests.cli_row(v_id)).national_id = 'NID-IMP-1' and (tests.cli_row(v_id)).email = 'imp@x.sd', '... with their legal data');
+                 and (tests.cli_row(v_id)).national_id = 'NID-IMP-1' and (tests.cli_row(v_id)).email = 'imp@example.com', '... with their legal data');
   return next is((select customer_type from public.customers where company_id = c and name = 'مستورد قديم'), 'individual', '... the default type');
   perform tests.as_postgres();
   select to_jsonb(j) into v_job from public.import_jobs j where j.id = (v ->> 'id')::uuid;

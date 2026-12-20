@@ -44,7 +44,7 @@ describe("rendered confirmation template -> /auth/confirm", () => {
 
   it("the other templates render links that reach the confirm page with their own type", async () => {
     for (const [file, type, next] of [["recovery.html", "recovery", "/reset-password"], ["email_change.html", "email_change", "/"]] as const) {
-      const res = await GET(new NextRequest(firstLink(render(file, { ...vars, Email: "a@b.co", NewEmail: "c@d.co" }))));
+      const res = await GET(new NextRequest(firstLink(render(file, { ...vars, Email: "a@example.com", NewEmail: "c@example.com" }))));
       const to = new URL(res.headers.get("location")!);
       expect(to.searchParams.get("type"), file).toBe(type);
       expect(to.searchParams.get("next"), file).toBe(next);

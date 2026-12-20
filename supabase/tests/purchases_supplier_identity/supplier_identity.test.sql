@@ -59,7 +59,7 @@ begin
   s := (tests.sup_up(r, 'acc_u', '{"name":"مورد الفحص"}'::jsonb) ->> 'id')::uuid;
   perform tests.as_postgres();
   return next lives_ok(format($q$update public.suppliers set tax_number = '300-123', commercial_registration = 'CR 77', contact_name = 'أحمد',
-                                 email = 'a@b.sd' where id = %L$q$, s), 'sid_01: plain values pass');
+                                 email = 'a@example.com' where id = %L$q$, s), 'sid_01: plain values pass');
   return next throws_ok(format($q$update public.suppliers set tax_number = ' 300' where id = %L$q$, s), '23514', null,
                         'sid_01: a tax number with a leading blank is refused');
   return next throws_ok(format($q$update public.suppliers set tax_number = '' where id = %L$q$, s), '23514', null,
@@ -111,20 +111,20 @@ begin
   return next is(tests.sid_bank((a ->> 'id')::uuid), 'none', 'sid_02: ... and no bank row is made');
   -- create with every new key (trimmed; the IBAN compact and upper case; Arabic digits of the account made ASCII)
   a := tests.sup_up(r, 'acc_u', jsonb_build_object('name', 'شركة النيل', 'tax_number', '  300-123-456 ', 'commercial_registration', E'\u00a0CR/2024/77',
-         'contact_name', ' عثمان علي ', 'email', 'sales@nile.sd ', 'bank_name', ' بنك الخرطوم ', 'bank_account_no', '٠١٢٣ ٤٥٦٧',
+         'contact_name', ' عثمان علي ', 'email', 'sales@example.com ', 'bank_name', ' بنك الخرطوم ', 'bank_account_no', '٠١٢٣ ٤٥٦٧',
          'iban', 'sd21 2901 0501 2340 01'));
   s := (a ->> 'id')::uuid;
   return next is((a ->> 'created') || ':' || (a ->> 'bank_changed') || ':' || (a -> 'warnings'), 'true:true:[]', 'sid_02: created, bank set');
   perform tests.as_postgres();
   return next is((select tax_number || '|' || commercial_registration || '|' || contact_name || '|' || email from public.suppliers where id = s),
-                 '300-123-456|CR/2024/77|عثمان علي|sales@nile.sd', 'sid_02: legal and contact data stored trimmed');
+                 '300-123-456|CR/2024/77|عثمان علي|sales@example.com', 'sid_02: legal and contact data stored trimmed');
   return next is(tests.sid_bank(s), 'بنك الخرطوم|0123 4567|SD2129010501234001', 'sid_02: bank data stored (IBAN compact, upper case; ASCII digits)');
   -- not sent stays unchanged (an update of the name only; a reactivation)
   perform tests.sup_up(r, 'acc_u', jsonb_build_object('id', s, 'name', 'شركة النيل للتوريدات'));
   perform tests.sup_up(r, 'acc_u', jsonb_build_object('id', s, 'is_active', true));
   perform tests.as_postgres();
   return next is((select name || '|' || tax_number || '|' || commercial_registration || '|' || contact_name || '|' || email from public.suppliers where id = s),
-                 'شركة النيل للتوريدات|300-123-456|CR/2024/77|عثمان علي|sales@nile.sd', 'sid_02: a key not sent stays unchanged');
+                 'شركة النيل للتوريدات|300-123-456|CR/2024/77|عثمان علي|sales@example.com', 'sid_02: a key not sent stays unchanged');
   return next is(tests.sid_bank(s), 'بنك الخرطوم|0123 4567|SD2129010501234001', 'sid_02: ... the bank data too');
   -- one bank key alone: the others stay
   a := tests.sup_up(r, 'acc_u', jsonb_build_object('id', s, 'bank_account_no', '777-888'));
@@ -145,17 +145,17 @@ begin
   return next is(tests.sid_codes(e),
                  'bank_account_no/invalid bank_name/invalid commercial_registration/invalid contact_name/invalid email/invalid iban/checksum tax_number/invalid',
                  'sid_02: every wrong field is named (a mistyped IBAN: iban/checksum)');
-  e := tests.sup_err(r, 'acc_u', format($q$select public.supplier_upsert(%L, %L)$q$, c, jsonb_build_object('id', s, 'iban', 'SD21 2901', 'email', 'a b@c.sd')));
+  e := tests.sup_err(r, 'acc_u', format($q$select public.supplier_upsert(%L, %L)$q$, c, jsonb_build_object('id', s, 'iban', 'SD21 2901', 'email', 'a b@example.com')));
   return next is(tests.sid_codes(e), 'email/invalid iban/invalid', 'sid_02: an IBAN of the wrong shape: iban/invalid; a blank in an e-mail: invalid');
   e := tests.sup_err(r, 'acc_u', format($q$select public.supplier_upsert(%L, %L)$q$, c, jsonb_build_object('id', s, 'bank_account_no', true, 'iban', 12)));
   return next is(tests.sid_codes(e), 'bank_account_no/invalid iban/invalid', 'sid_02: a value that is not a string is invalid');
   perform tests.as_postgres();
   return next is((select to_jsonb(x) - 'updated_at' from public.suppliers x where id = s), old, 'sid_02: nothing was written');
   -- the IBAN of a Gulf supplier, the e-mail kept as typed
-  a := tests.sup_up(r, 'acc_u', jsonb_build_object('name', 'Gulf Trading', 'currency', 'USD', 'iban', 'AE07 0331 2345 6789 0123 456', 'email', 'Ops@Gulf.AE'));
+  a := tests.sup_up(r, 'acc_u', jsonb_build_object('name', 'Gulf Trading', 'currency', 'USD', 'iban', 'AE07 0331 2345 6789 0123 456', 'email', 'Ops@Example.COM'));
   perform tests.as_postgres();
   return next is(tests.sid_bank((a ->> 'id')::uuid) || '|' || (select email from public.suppliers where id = (a ->> 'id')::uuid),
-                 '-|-|AE070331234567890123456|Ops@Gulf.AE', 'sid_02: a UAE IBAN passes; the e-mail is kept as typed');
+                 '-|-|AE070331234567890123456|Ops@Example.COM', 'sid_02: a UAE IBAN passes; the e-mail is kept as typed');
   -- the writer's right: purchases.suppliers.manage (a payer may read the bank data, not change it)
   perform tests.as_postgres();
   insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'branch_manager', 'purchases.payment.post', true);
@@ -437,13 +437,13 @@ begin
                  'sid_07: a file without the new columns validates exactly as before (the same preview, warnings [])');
   -- the new columns: cleaned as supplier_upsert cleans them; the duplicate numbers are warnings (existing supplier; an earlier row)
   v := public.import_suppliers_validate(c, jsonb_build_array(
-         jsonb_build_object('name', 'مورد أ', 'tax_number', ' tx 1 ', 'contact_name', 'سامي', 'email', 'a@a.sd', 'bank_name', 'بنك النيل',
+         jsonb_build_object('name', 'مورد أ', 'tax_number', ' tx 1 ', 'contact_name', 'سامي', 'email', 'a@example.org', 'bank_name', 'بنك النيل',
                             'bank_account_no', '٩٨٧٦', 'iban', 'gb82 west 1234 5698 7654 32'),
          jsonb_build_object('name', 'مورد ب', 'commercial_registration', 'CR 5'),
          jsonb_build_object('name', 'مورد ج', 'commercial_registration', 'cr5')));
   return next is((v ->> 'valid') || ':' || (v -> 'errors'), 'true:[]', 'sid_07: a file with the new columns is valid');
   return next is((v -> 'preview' -> 0) - 'row' - 'phone' - 'address' - 'currency' - 'payment_terms_days' - 'notes' - 'opening_balance' - 'opening_branch_id',
-                 '{"name":"مورد أ","tax_number":"tx 1","contact_name":"سامي","email":"a@a.sd","bank_name":"بنك النيل","bank_account_no":"9876","iban":"GB82WEST12345698765432"}'::jsonb,
+                 '{"name":"مورد أ","tax_number":"tx 1","contact_name":"سامي","email":"a@example.org","bank_name":"بنك النيل","bank_account_no":"9876","iban":"GB82WEST12345698765432"}'::jsonb,
                  'sid_07: the preview carries the cleaned values of the columns the row has');
   return next is(v -> 'warnings', jsonb_build_array(
                    jsonb_build_object('code', 'TAX_NUMBER_IN_USE', 'row', 1, 'field', 'tax_number', 'party_id', s0, 'party_code', 'S00001', 'party_name', 'مورد قائم',

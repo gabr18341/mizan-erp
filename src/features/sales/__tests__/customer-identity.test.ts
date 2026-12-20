@@ -86,8 +86,8 @@ describe("a legal text as the server takes it", () => {
     expect(checkLegalText("nationalId", "12\u202e34").ok).toBe(false);
     expect(checkLegalText("contactName", "a\u2028b").ok).toBe(false);
     expect(checkLegalText("email", "a@b").ok).toBe(false);
-    expect(checkLegalText("email", "a b@c.sd").ok).toBe(false);
-    expect(checkLegalText("email", " info@nile.sd ")).toEqual({ ok: true, value: "info@nile.sd" });
+    expect(checkLegalText("email", "a b@example.com").ok).toBe(false);
+    expect(checkLegalText("email", " info@example.com ")).toEqual({ ok: true, value: "info@example.com" });
   });
 });
 
@@ -96,7 +96,7 @@ describe("the change set and the payload (customer_upsert: a key not sent stays)
     paymentTermsDays: null, priceListId: null, branchIds: [], notes: null, customerType: "company", taxNumber: "300", commercialRegistration: null,
     contactName: null, email: null };
   it("sends only the legal fields that changed; a field the form does not carry is never sent", () => {
-    expect(customerChanges(before, { ...before, taxNumber: "301", email: "a@b.sd" })).toEqual({ taxNumber: "301", email: "a@b.sd" });
+    expect(customerChanges(before, { ...before, taxNumber: "301", email: "a@example.com" })).toEqual({ taxNumber: "301", email: "a@example.com" });
     expect(customerChanges(before, { ...before, taxNumber: null, customerType: "individual" })).toEqual({ customerType: "individual", taxNumber: null });
     expect(customerChanges(before, { ...before, nationalId: undefined })).toEqual({});
     expect(customerChanges({ ...before, nationalId: "9" }, { ...before })).toEqual({}); // not carried after: not sent (not cleared)
@@ -230,9 +230,9 @@ describe("the cash customer's refusals and the words in both languages", () => {
 describe("the customers import file (import_customers_validate F)", () => {
   it("reads the new columns by their Arabic, English or key headers; an old file keeps working", () => {
     const r = partyRows("customers", [["الاسم", "نوع العميل", "Tax number", "commercial_registration", "الرقم الوطني", "مسؤول التواصل", "Email"],
-      ["أ", "شركة", "300", "CR 1", "", "عثمان", "a@b.sd"]]);
+      ["أ", "شركة", "300", "CR 1", "", "عثمان", "a@example.com"]]);
     expect(r.problems).toEqual([]);
-    expect(r.rows).toEqual([{ name: "أ", customer_type: "شركة", tax_number: "300", commercial_registration: "CR 1", contact_name: "عثمان", email: "a@b.sd" }]);
+    expect(r.rows).toEqual([{ name: "أ", customer_type: "شركة", tax_number: "300", commercial_registration: "CR 1", contact_name: "عثمان", email: "a@example.com" }]);
     expect(partyRows("customers", [["الاسم", "الهاتف"], ["ب", "0912345678"]]).rows).toEqual([{ name: "ب", phone: "0912345678" }]);
   });
   it("the template carries the new columns in both languages and reads back clean", () => {

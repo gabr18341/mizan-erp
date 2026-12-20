@@ -176,11 +176,11 @@ describe("platformRepo.shellData", () => {
 describe("list reads", () => {
   it("listMembers joins member_branches and never selects secrets", async () => {
     seed({
-      company_members: ok([{ id: "m1", user_id: null, invited_email: "a@b.co", role: "cashier", status: "invited", all_branches: false }]),
+      company_members: ok([{ id: "m1", user_id: null, invited_email: "a@example.com", role: "cashier", status: "invited", all_branches: false }]),
       member_branches: ok([{ member_id: "m1", branch_id: "b1" }, { member_id: "other", branch_id: "b2" }]),
     });
     expect(await platformRepo.listMembers(C)).toEqual([
-      { id: "m1", userId: null, email: "a@b.co", role: "cashier", status: "invited", allBranches: false, branchIds: ["b1"] },
+      { id: "m1", userId: null, email: "a@example.com", role: "cashier", status: "invited", allBranches: false, branchIds: ["b1"] },
     ]);
   });
 

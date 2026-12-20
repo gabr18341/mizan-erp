@@ -15,7 +15,7 @@ function setup(over: Record<string, unknown> = {}) {
   };
   return { auth, api: createBrowserAuth(() => auth as unknown as Auth, () => "https://app.example") };
 }
-const cred = { email: "a@b.co", password: "12345678" };
+const cred = { email: "a@example.com", password: "12345678" };
 
 describe("browser auth: sign-up branching", () => {
   it("a returned session (confirmation off) means signedIn", async () => {
@@ -32,7 +32,7 @@ describe("browser auth: sign-up branching", () => {
     const { auth, api } = setup();
     await api.signUp(cred, { next: "/invite/xyz" });
     expect(auth.signUp).toHaveBeenLastCalledWith({
-      email: "a@b.co",
+      email: "a@example.com",
       password: "12345678",
       options: { emailRedirectTo: "https://app.example/invite/xyz" },
     });
@@ -71,9 +71,9 @@ describe("browser auth: CAPTCHA token", () => {
     expect(auth.signInWithPassword.mock.lastCall?.[0].options).toEqual({ captchaToken: "tok-1" });
     await api.signUp(cred, { captchaToken: "tok-2" });
     expect(auth.signUp.mock.lastCall?.[0].options.captchaToken).toBe("tok-2");
-    await api.requestPasswordReset("a@b.co", "tok-3");
+    await api.requestPasswordReset("a@example.com", "tok-3");
     expect(auth.resetPasswordForEmail.mock.lastCall?.[1].captchaToken).toBe("tok-3");
-    await api.resendSignup("a@b.co", { captchaToken: "tok-4" });
+    await api.resendSignup("a@example.com", { captchaToken: "tok-4" });
     expect(auth.resend.mock.lastCall?.[0].options.captchaToken).toBe("tok-4");
   });
 
@@ -86,18 +86,18 @@ describe("browser auth: CAPTCHA token", () => {
 describe("browser auth: resend, recovery, new password", () => {
   it("resend asks for a signup email with the confirm redirect", async () => {
     const { auth, api } = setup();
-    expect(await api.resendSignup("a@b.co")).toMatchObject({ ok: true });
+    expect(await api.resendSignup("a@example.com")).toMatchObject({ ok: true });
     expect(auth.resend).toHaveBeenCalledWith({
       type: "signup",
-      email: "a@b.co",
+      email: "a@example.com",
       options: { emailRedirectTo: "https://app.example/onboarding" },
     });
   });
 
   it("recovery uses redirectTo = <origin>/auth/confirm?type=recovery&next=/reset-password", async () => {
     const { auth, api } = setup();
-    await api.requestPasswordReset("a@b.co");
-    expect(auth.resetPasswordForEmail).toHaveBeenCalledWith("a@b.co", {
+    await api.requestPasswordReset("a@example.com");
+    expect(auth.resetPasswordForEmail).toHaveBeenCalledWith("a@example.com", {
       redirectTo: "https://app.example/auth/confirm?type=recovery&next=%2Freset-password",
     });
   });
@@ -105,8 +105,8 @@ describe("browser auth: resend, recovery, new password", () => {
   it("forgot-password stays neutral: the per-account email 429 is a success, the per-IP 429 is an error", async () => {
     const failing = (code: string) =>
       setup({ resetPasswordForEmail: vi.fn().mockResolvedValue({ error: { code, message: "x", status: 429 } }) }).api;
-    expect(await failing("over_email_send_rate_limit").requestPasswordReset("a@b.co")).toMatchObject({ ok: true });
-    expect(await failing("over_request_rate_limit").requestPasswordReset("a@b.co")).toMatchObject({ ok: false, code: "RATE_LIMITED" });
+    expect(await failing("over_email_send_rate_limit").requestPasswordReset("a@example.com")).toMatchObject({ ok: true });
+    expect(await failing("over_request_rate_limit").requestPasswordReset("a@example.com")).toMatchObject({ ok: false, code: "RATE_LIMITED" });
   });
 
   it("updatePassword calls updateUser({ password }), then signs the other sessions out", async () => {

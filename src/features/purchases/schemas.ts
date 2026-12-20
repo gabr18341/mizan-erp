@@ -47,8 +47,8 @@ export const supplierSchema = z.object({
   contactName: nullableText(200),
   email: nullableText(254),
   bankName: nullableText(100),
-  bankAccountNo: nullableText(60),
-  iban: nullableText(60),
+  bankAccountNo: nullableText(40),
+  iban: nullableText(34),
 });
 export type SupplierInput = z.infer<typeof supplierSchema>;
 

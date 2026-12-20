@@ -52,7 +52,7 @@ export const identitySchema = z.object({
   nationality: z.string().trim().min(1).max(60).nullable().optional(),
   dateOfBirth: date.nullable().optional(),
   gender: z.enum(["male", "female"]).nullable().optional(),
-  socialInsuranceNo: z.string().trim().min(1).max(60).nullable().optional(),
+  socialInsuranceNo: z.string().trim().min(1).max(30).nullable().optional(),
 });
 export type IdentityInput = z.output<typeof identitySchema>;
 

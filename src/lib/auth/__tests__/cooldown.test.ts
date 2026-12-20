@@ -24,6 +24,6 @@ describe("resend cooldown", () => {
   });
 
   it("keys by lower-cased trimmed email", () => {
-    expect(resendStorageKey(" A@B.co ")).toBe(resendStorageKey("a@b.co"));
+    expect(resendStorageKey(" A@Example.COM ")).toBe(resendStorageKey("a@example.com"));
   });
 });
