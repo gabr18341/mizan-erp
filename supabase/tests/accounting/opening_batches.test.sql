@@ -438,7 +438,7 @@ begin
                  and not has_table_privilege('authenticated', 'public.opening_import_batches', 'DELETE')
                  and has_table_privilege('authenticated', 'public.opening_import_batches', 'SELECT'),
     'authenticated: select only');
-  return next is((select string_agg(cmd, ',') from pg_policies where schemaname = 'public' and tablename = 'opening_import_batches'), 'SELECT',
+  return next is((select string_agg(cmd, ',') from pg_policies where schemaname = 'public' and tablename = 'opening_import_batches' and permissive = 'PERMISSIVE'), 'SELECT',
     'one policy, select');
   return next is((select r2.key_type || ':' || r2.max_hits || ':' || r2.window_seconds from private.rate_limit_rules r2
                    where r2.scope = 'rpc:opening_balances_undo'), 'company:10:3600', 'undo rate-limit rule: company, 10 per hour');

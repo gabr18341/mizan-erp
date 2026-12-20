@@ -85,18 +85,18 @@ describe("the Sales area follows its sections (E5-M3) and no role is shown a sec
     expect(keys({ reports: true }, "sales")).toEqual(["receipts", "reports"]);
   });
   it("a cashier (sells, no stock, no books) sees Home, Sales and nothing of Inventory, Accounting or Settings", () => {
-    expect(ids({ salesCreate: true, salesPost: true, customersView: true })).toEqual(["home", "sales"]);
+    expect(ids({ salesCreate: true, salesPost: true, customersView: true })).toEqual(["home", "sales", "twoStep"]);
     expect(keys({ salesCreate: true, salesPost: true, customersView: true }, "sales")).toEqual(["newSale", "invoices", "quotes", "customers", "debts", "returns", "reports"]);
   });
   it("a member who may prepare but not post an invoice gets no «new sale» (the form posts; E4-I4)", () => {
     expect(keys({ salesCreate: true, customersView: true }, "sales")).toEqual(["invoices", "quotes", "customers", "debts", "returns"]);
   });
   it("a storekeeper (stock, no sales, no books) sees Home and Inventory only", () => {
-    expect(ids({ inventory: true, stockTransfer: true })).toEqual(["home", "inventory"]);
+    expect(ids({ inventory: true, stockTransfer: true })).toEqual(["home", "inventory", "twoStep"]);
   });
   it("an accountant sees Accounting and sales reports but no sale entry or collection", () => {
     const on = { accounts: true, journal: true, reports: true, salesPost: false };
-    expect(ids(on)).toEqual(["home", "sales", "accounting"]);
+    expect(ids(on)).toEqual(["home", "sales", "accounting", "twoStep"]);
     expect(keys(on, "sales")).toEqual(["receipts", "reports"]);
   });
   it("the customers list is offered to whoever reads or manages customers, and to no one else (nav round N1)", () => {
@@ -160,7 +160,7 @@ describe("the POS review board (fix wave 6)", () => {
     expect(sales?.sections.map((s) => s.href)).toEqual(["/c/sales/pos-review", "/c/sales/pos-shifts"]);
     expect(areas({ salesCreate: true, salesPost: true }).find((a) => a.id === "sales")!.sections.map((s) => s.key)).not.toContain("posReview");
     // no POS review for an approver; since nav round N2 an approver gets their own approval-PIN entry (and nothing else)
-    expect(areas({ discountApprove: true }).map((a) => a.id)).toEqual(["home", "approvalPin"]);
+    expect(areas({ discountApprove: true }).map((a) => a.id)).toEqual(["home", "approvalPin", "twoStep"]);
   });
   it("nav N4b: the POS shifts for supervisors and for sellers who post or read reports, never in a cashier's shell", () => {
     const keys = (on: Partial<ShellPermissions>) => areas(on).find((a) => a.id === "sales")?.sections.map((s) => s.key) ?? [];
@@ -183,11 +183,11 @@ describe("the POS review board (fix wave 6)", () => {
 
 describe("the way into the till and the approval PIN (nav round N2)", () => {
   it("gives every POS member «نقطة البيع» as an area of its own, never a Sales section", () => {
-    // the real cashier's shell also has inventory (derived from pos.use): home, pos, inventory, posPin
-    expect(navAreas(shell({ posUse: true, inventory: true })).map((a) => a.id)).toEqual(["home", "pos", "inventory", "posPin"]);
+    // the real cashier's shell also has inventory (derived from pos.use): home, pos, inventory, posPin, twoStep
+    expect(navAreas(shell({ posUse: true, inventory: true })).map((a) => a.id)).toEqual(["home", "pos", "inventory", "posPin", "twoStep"]);
     // navAreas alone, with pos.use only
     const cashier = navAreas(shell({ posUse: true }));
-    expect(cashier.map((a) => a.id)).toEqual(["home", "pos", "posPin"]);
+    expect(cashier.map((a) => a.id)).toEqual(["home", "pos", "posPin", "twoStep"]);
     expect(cashier.find((a) => a.id === "pos")!.href).toBe("/c/pos");
     expect(navTrail(cashier, "/c/pos").map((c) => `${c.label}@${c.href}`)).toEqual(["nav.home@/c", "nav.pos@/c/pos"]);
     expect(activeNav(cashier, "/c/pos")).toEqual({ area: "pos", section: null });
@@ -229,7 +229,7 @@ describe("the purchases area (T005 Task 11)", () => {
   });
   it("sits between sales and inventory and marks «اشتريت بضاعة» on its page", () => {
     const areas = navAreas(shell({ salesCreate: true, salesPost: true, inventory: true, costView: true, purchaseInvoice: true }));
-    expect(areas.map((a) => a.id)).toEqual(["home", "sales", "purchases", "inventory"]);
+    expect(areas.map((a) => a.id)).toEqual(["home", "sales", "purchases", "inventory", "twoStep"]);
     expect(activeNav(areas, "/c/purchases/new")).toEqual({ area: "purchases", section: "quickBuy" });
   });
 });
@@ -249,5 +249,25 @@ describe("the HR area (T005 Task 12, carry 3)", () => {
   });
   it("has no HR area without an HR right", () => {
     expect(navAreas(shell({ salesCreate: true, salesPost: true })).some((a) => a.id === "hr")).toBe(false);
+  });
+});
+
+describe("the member's own two-step verification in the menu (sidebar fix: no button in the foot)", () => {
+  it("is an entry of its own for a member with no Settings hub (a cashier), with Home as its trail", () => {
+    const cashier = navAreas(shell({ posUse: true, salesCreate: true, salesPost: true }));
+    expect(cashier.filter((a) => a.id === "twoStep").map((a) => `${a.label}@${a.href}`)).toEqual(["settings.twoStep.title@/c/settings/two-step"]);
+    expect(navTrail(cashier, "/c/settings/two-step").map((c) => `${c.label}@${c.href}`)).toEqual(["nav.home@/c", "settings.twoStep.title@/c/settings/two-step"]);
+    expect(activeNav(cashier, "/c/settings/two-step")).toEqual({ area: "twoStep", section: null });
+  });
+  it("stays a card of the Settings hub, never a menu entry, for a member who may open the hub", () => {
+    for (const on of [{ settings: true }, { members: true }, { terminals: true }, { auditView: true }] as Partial<ShellPermissions>[]) {
+      const areas = navAreas(shell(on));
+      expect(areas.map((a) => a.id)).not.toContain("twoStep");
+      expect(areas.find((a) => a.id === "settings")!.sections.map((s) => s.key)).not.toContain("twoStep");
+      expect(settingsSections("c", can(on)).map((s) => s.href)).toContain("/c/settings/two-step");
+    }
+  });
+  it("is not added when the menu is Home alone (I3)", () => {
+    expect(navAreas(shell({})).map((a) => a.id)).toEqual(["home"]);
   });
 });

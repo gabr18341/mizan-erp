@@ -240,19 +240,19 @@ begin
        from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'public' and c.relkind in ('r', 'p')
         and c.relname <> 'platform_admins'
-        and (select count(*) from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname) <> 1),
-    '', 'exactly one policy per public table (platform_admins excepted)');
+        and (select count(*) from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname and p.permissive = 'PERMISSIVE') <> 1),
+    '', 'exactly one permissive policy per public table (platform_admins excepted; the restrictive mfa_aal2 of 20270121000008 is not counted)');
   return next is(
-    (select count(*) from pg_policies where schemaname = 'public' and tablename = 'platform_admins'),
-    0::bigint, 'platform_admins has no policy');
+    (select count(*) from pg_policies where schemaname = 'public' and tablename = 'platform_admins' and permissive = 'PERMISSIVE'),
+    0::bigint, 'platform_admins has no permissive policy (nothing can grant a read of it)');
   -- Task 6: private.check_request is deliberately executable by API roles; everything else is not (T003 CC: the journal policies call entry_cost_restricted).
   return next is(
     (select coalesce(string_agg(p.proname, ', ' order by p.proname collate "C"), '')
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'private' and p.proname <> 'check_request'
         and has_function_privilege('authenticated', p.oid, 'execute')),
-    'can_access_branch, entry_cost_restricted, has_permission, hr_cash_hidden_ids, is_member, is_platform_admin, opening_cost_restricted',
-    'authenticated may execute exactly the seven RLS helpers in private (besides check_request; T003 Task CC added entry_cost_restricted and opening_cost_restricted; T005 8b hr_cash_hidden_ids; T005 10b is_platform_admin)');
+    'can_access_branch, entry_cost_restricted, has_permission, hr_cash_hidden_ids, is_member, is_platform_admin, mfa_satisfied, opening_cost_restricted',
+    'authenticated may execute exactly the eight RLS helpers in private (besides check_request; T003 Task CC added entry_cost_restricted and opening_cost_restricted; T005 8b hr_cash_hidden_ids; T005 10b is_platform_admin; 20270121000008 mfa_satisfied)');
   return next is(
     (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'private' and p.proname <> 'check_request'

@@ -3,7 +3,7 @@ import type { ActionResult } from "./result";
 // JSON responses of the route handlers that wrap an RPC read (private: per-user data, never cached by a proxy).
 export const PRIVATE_HEADERS = { "Cache-Control": "private, no-store" } as const;
 
-const FORBIDDEN = new Set(["INSUFFICIENT_PERMISSION", "NOT_A_MEMBER", "BRANCH_OUT_OF_SCOPE", "TERMINAL_NOT_ACTIVE"]);
+const FORBIDDEN = new Set(["INSUFFICIENT_PERMISSION", "NOT_A_MEMBER", "BRANCH_OUT_OF_SCOPE", "TERMINAL_NOT_ACTIVE", "MFA_REQUIRED"]);
 
 /** An ActionResult as a response: 200 on success, 401 / 403 / 429 for those errors, 400 for the rest. */
 export function actionResponse<T>(res: ActionResult<T>): Response {

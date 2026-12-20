@@ -1097,7 +1097,7 @@ declare
 begin
   foreach v_t in array array['cash_accounts', 'vouchers', 'voucher_allocations'] loop
     return next ok((select c.relrowsecurity and c.relforcerowsecurity from pg_class c where c.oid = ('public.' || v_t)::regclass), v_t || ': RLS enabled and forced');
-    return next is((select count(*)::int from pg_policies where schemaname = 'public' and tablename = v_t and cmd = 'SELECT' and roles = array['authenticated']::name[]), 1,
+    return next is((select count(*)::int from pg_policies where schemaname = 'public' and tablename = v_t and cmd = 'SELECT' and roles = array['authenticated']::name[] and permissive = 'PERMISSIVE'), 1,
       v_t || ': one select policy to authenticated');
     return next is((select count(*)::int from pg_policies where schemaname = 'public' and tablename = v_t and cmd <> 'SELECT'), 0, v_t || ': no write policy');
     return next ok(has_table_privilege('authenticated', 'public.' || v_t, 'SELECT'), v_t || ': authenticated can select');

@@ -141,6 +141,8 @@ export const STOP_CODES = new Set([
   "INSUFFICIENT_PERMISSION",
   "BRANCH_OUT_OF_SCOPE",
   "SUBSCRIPTION_READ_ONLY",
+  // migration 20270121000008: a member with two-step on whose session lacks the second step (an old aal1 session); a new online sign-in fixes it
+  "MFA_REQUIRED",
 ]);
 
 /**

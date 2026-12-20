@@ -614,13 +614,15 @@
       "intro": "Enter your email and we will send you a link to choose a new password.",
       "submit": "Send the link",
       "sent": "If this email has an account, we sent a link to it. Open it to choose a new password.",
-      "back": "Back to sign in"
+      "back": "Back to sign in",
+      "expired": "The password link has expired or was already used. If you have not saved the new password yet, ask for a new link here."
     },
     "reset": {
       "title": "Choose a new password",
       "intro": "At least 8 characters. You will be signed in right after.",
       "submit": "Save the password",
-      "done": "Your password was changed. Taking you to your account…"
+      "done": "Your password was changed. Taking you to your account…",
+      "window": "The link works for {minutes} minutes after you open it, so save the new password before then."
     },
     "checkEmail": {
       "title": "Check your email",
@@ -675,10 +677,13 @@
   },
   "invite": {
     "title": "Invitation to join a company",
-    "intro": "Sign in with the email the invitation was sent to, then accept it.",
+    "signedInAs": "You are signed in as {email}",
+    "signedIn": "You are signed in",
+    "intro": "Accept the invitation if this is the email it was sent to.",
     "needLogin": "Sign in or create an account with the invited email to accept.",
     "accept": "Accept invitation",
-    "invalid": "The invitation is invalid or expired — ask the owner for a new one",
+    "switchAccount": "Use another account",
+    "invalid": "There is no open invitation for this account. Sign in with the email the invitation was sent to, or ask the owner for a new one if it has expired.",
     "login": "Sign in",
     "signup": "Create one"
   },
@@ -3395,6 +3400,7 @@
       "INSUFFICIENT_PERMISSION": "You may not sell at the point of sale of this branch.",
       "BRANCH_OUT_OF_SCOPE": "This device belongs to a branch you do not work in.",
       "NOT_AUTHENTICATED": "Your session ended. Sign in, then open the point of sale.",
+      "MFA_REQUIRED": "Your account has two-step verification on, and this session has no code. Sign in again while online and enter the code, then open the point of sale.",
       "SUBSCRIPTION_READ_ONLY": "The subscription has ended, so invoices are not uploaded until it is renewed.",
       "RATE_LIMITED": "Too many requests in a short time. Try again in a few minutes.",
       "VALIDATION_FAILED": "The point of sale link is not valid.",

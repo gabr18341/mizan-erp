@@ -63,6 +63,18 @@ export const platformRepo = {
     return error || !data?.claims.sub ? null : data.claims.sub;
   },
 
+  /**
+   * The signed-in account (verified claims): id and email, or null when signed out. The invite page shows the email, because an invite
+   * opened in a browser signed in to another account (the owner's own, for one) is refused NOT_FOUND by member_accept_invite.
+   */
+  async currentAccount(): Promise<{ id: string; email: string | null } | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.auth.getClaims();
+    if (error || !data?.claims.sub) return null;
+    const email = data.claims.email;
+    return { id: data.claims.sub, email: typeof email === "string" && email ? email : null };
+  },
+
   /** The session's assurance level from the server-validated claims (T005 Task 13b): aal2 after the second step, null when signed out. */
   async sessionLevel(): Promise<"aal1" | "aal2" | null> {
     const db = await createServerClient();
