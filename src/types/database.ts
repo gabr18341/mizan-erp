@@ -3760,6 +3760,9 @@ isOneToOne: false
 "advance_installment_postpone":
 { Args: { "p_company_id": string,"p_installment_id": string,"p_reason": string }; Returns: Json
                            },
+"alerts_counts":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
 "approval_request":
 { Args: { "p_approver_member_id": string,"p_company_id": string,"p_permission": string,"p_pin": string }; Returns: Json
                            },

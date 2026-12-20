@@ -525,6 +525,19 @@
 - **هوية المشتري على صفحة المشاركة (T007 T7-A3، migration 20270122000002):** `customer` في `public_document_view` = `{name, tax_number, commercial_registration}` على رابط فاتورة مبيعات لعميل نوعه `company` كما صدرت (من `party_snapshot`، وإلا الصف الحي)، و`{name}` وحده في غير ذلك (المرتجع وعرض السعر وسند القبض وفاتورة الفرد والعميل النقدي)؛ و`supplier` لأمر الشراء `{name}` وحده. الورق المطبوع في نقطة البيع يطبع رقم المشتري الضريبي وسجله لأي عميل غير نقدي، فرداً كان أو شركة.
 - **كشف حساب العميل كرابط مشاركة (T007 T7-C، migration 20270122000004):** لا دالة جديدة ولا توقيع متغيّر. نوع مستند جديد `customer_statement` في `share_link_create`/`share_link_revoke`، و`p_doc_id` هو معرّف **العميل**. من يشارك: `sales.customers.view` وعضو يغطي **كل الفروع** (الكشف حساب العميل كله أو لا شيء: عضو مقيَّد بفروع يرى رصيداً جزئياً ليس ما يدين به العميل)؛ عضو مقيَّد بفروع، أو بلا الإذن، أو عميل غير موجود أو لشركة أخرى ⇒ `NOT_FOUND` بلا فرق. الإنشاء يُعدّ (`rpc:share_statement`: 30 لكل 600 ثانية لكل مستخدم ⇒ `RATE_LIMITED`) ثم يجمّد في `private.share_links.snapshot` كشف آخر 90 يوماً بتاريخ الشركة (حساب العميل كله، `branch_scoped` دائماً `false` ويرفض القيد `share_links_snapshot_whole_check` غير ذلك)، مع هوية البائع يومها، ورابطه ينتهي بعد 7 أيام. يُعاد الرابط الحي حين تطابق لقطته الجديدة عدا `as_of`، وإلا رمز جديد. اللقطة لا توجد إلا على صف `customer_statement`، ويجوز أن تُمسح لاحقاً (تنظيف)؛ رابط كشف بلا لقطة ⇒ `NOT_FOUND`. `public_document_view` يعيد اللقطة وحدها بلا أي قراءة حية: `{type:'customer_statement', branch:null, company:{المفاتيح العشرة}, customer:{name}, document:{as_of, from, to, currency, opening_balance, closing_balance, debit_total, credit_total, truncated, branch_scoped}, lines:[{date, source_type, number, debit, credit, balance}]}` — لا معرّف قيد ولا فرع ولا بيان ولا وصف ولا تكلفة. نقطة البيع لا تسجّل رمز كشف (`register_share_token` ⇒ `NOT_FOUND`).
 
+### 10.3 أعداد جرس التنبيهات (T007 T7-D، migration 20270122000006)
+
+- **`alerts_counts(p_company_id uuid, p_filters jsonb default '{}') returns jsonb`:** دالة قراءة `VOLATILE security definer`، `search_path = ''`، مهلة 10 ث، `private.authorize(company, null, null, false)` (أي عضو فعّال، والشركة للقراءة فقط مقبولة). حد `rpc:alerts_counts`: 30 في الدقيقة لكل مستخدم ⇒ `RATE_LIMITED`. لا تكتب شيئاً ولا تدقيق.
+- `p_filters`: `{branch_ids?}` فقط. غير كائن ⇒ `VALIDATION_FAILED {field:'filters', code:'invalid'}`؛ مفتاح آخر ⇒ `{field:'filters', code:'unknown_key', key}`؛ `branch_ids` ليست مصفوفة (≤ 500) من معرّفات ⇒ `{field:'branch_ids', code:'invalid'}`. النطاق فروع المستدعي مقاطعةً مع `branch_ids` (فرع لا يغطيه يُسقط ولا يوسّع؛ `[]` أو `null` = فروعه).
+- النتيجة `{as_of: timestamptz}` + المفاتيح التي يحق له رؤيتها؛ **المفتاح الغائب يعني «لا يحق»** (لا يُعطى صفراً بدل المنع). أعداد فقط: لا مبلغ ولا تكلفة ولا اسم ولا معرّف.
+
+  | المفتاح | ما يعدّه | الصلاحية |
+  |---|---|---|
+  | `low_stock` | صفوف `report_low_stock` بالمستويين (مستوى الصنف لمن نطاقه كل المخازن العادية)، بنطاق `private.inv_report_args`؛ يتوقف عند 1000 (1000 = «1000 أو أكثر») | أي صلاحية فعالة `inventory.*` أو `pos.use` (قاعدة `can.inventory` في الهيكل) |
+  | `expiry` | صفوف `report_expiry` بلا `days` (`expiry_alert_days` لكل صنف، والمنتهية ضمنها)؛ يتوقف عند 1000 | مثل `low_stock` |
+  | `ar_overdue` | عملاء `report_ar_aging` الذين `overdue > 0` (بند غير دائن، مستحق > 0، متأخر يوماً فأكثر؛ مدين بلا تاريخ استحقاق لا يتأخر، O38) عبر `private.customer_open_items` | `sales.customers.view` |
+  | `ap_overdue` | موردو `report_ap_aging` الذين `overdue > 0` عبر `private.supplier_open_items` | (`purchases.payment.post` أو `purchases.suppliers.manage`) **و** `inventory.cost.view` |
+
 ## 11. الدوال الداخلية المشتركة (`private`)
 
 | الدالة | الغرض |
