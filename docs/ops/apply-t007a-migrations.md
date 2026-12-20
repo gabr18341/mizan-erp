@@ -239,7 +239,8 @@ select count(*) from (
   union all select seller_snapshot, company_id from public.vouchers union all select seller_snapshot, company_id from public.payroll_runs) x
   join public.companies c on c.id = x.company_id
  where x.s is not null and (x.s ->> 'name' is distinct from c.name or jsonb_strip_nulls(x.s) - 'v' - 'name' <> '{}'::jsonb);
-                                                                   -- 0 (P2 was 0: every stamp is {v, name} with every other key null)
+                                                                   -- 0 (P2 was 0: every stamp is {v, name} with every other key null;
+                                                                   --    run it right after the apply: a document issued later carries the profile)
 
 -- A6 the tax correction mark: nothing set by the migration
 select count(*) from public.taxes where kind_corrected_at is not null or kind_corrected_by is not null;           -- 0
