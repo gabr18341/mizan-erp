@@ -13,7 +13,7 @@ read-only. The apply uses **self-checking apply files** pasted into the Supabase
 
 | batch | files | production before | production after |
 |---|---|---|---|
-| 6 (T007a) | `20270122000001` … `20270122000003` (3 files) | `20270121000007` | `20270122000003` |
+| 6 (T007a) | `20270122000001` … `20270122000003` (3 files) | `20270121000008` (93 ledger rows) | `20270122000003` (96 ledger rows) |
 
 The files, in the order they are applied. `md5` is the md5 of the migration file at the commit being applied; each apply file refuses to
 run unless the text pasted into it has exactly this md5 (§2). A file whose md5 differs from this table was changed after the runbook was
@@ -21,13 +21,15 @@ written: stop and ask.
 
 | # | apply file | md5 of the migration | runs only after | what it does |
 |---|---|---|---|---|
-| 01 | `01_20270122000001_seller_snapshot.sql` | `33d0c2f8bdc5dc47da2d7992100a610d` | `20270121000007` | `seller_snapshot` on 6 document tables, trigger `party_snapshot_seller`; **backfill A1-SELLER (company name only) under `ACCESS EXCLUSIVE` on the 6 tables**; `public_document_view` reads the stamp |
+| 01 | `01_20270122000001_seller_snapshot.sql` | `33d0c2f8bdc5dc47da2d7992100a610d` | `20270121000008` | `seller_snapshot` on 6 document tables, trigger `party_snapshot_seller`; **backfill A1-SELLER (company name only) under `ACCESS EXCLUSIVE` on the 6 tables**; `public_document_view` reads the stamp |
 | 02 | `02_20270122000002_share_buyer_identity_rule.sql` | `0b892064d0ec54be6417ecb4c0d1cbda` | `20270122000001` | `public_document_view` only: the buyer's tax number and registration only on a sales invoice link of a company customer; the seller built from named keys. No data change |
 | 03 | `03_20270122000003_acc_tax_kind_correct.sql` | `fda8d6f55a61c33ad6afe50980743d7d` | `20270122000002` | `taxes.kind_corrected_at` / `kind_corrected_by` (no backfill); new RPC `tax_kind_correct` |
 
 The batch adds **1 public RPC** (`scripts/rpc-signatures.json`: 187 → 188: `tax_kind_correct`; `docs/trd/03-rpc-catalog.md`), 1 private
 trigger function (`private.seller_snapshot_stamp`), 8 columns on existing tables, 6 triggers, no table, no permission, no error code and no
 storage bucket. No existing signature changes. Only file 01 changes existing rows.
+No file creates a table, so none needs the restrictive `mfa_aal2` policy that `20270121000008` put on every public table with RLS;
+no file redefines `private.authorize` (the one function `20270121000008` redefined).
 
 ## 0. Order, and when
 
@@ -52,9 +54,11 @@ the back office: P8 just before file 01, the three files back to back, §3, then
 Stop on any answer that differs from the one written after `--`.
 
 ```sql
--- P1 ledger: production is at the batch-5 head and nothing is newer
-select max(version) from supabase_migrations.schema_migrations;                                   -- = '20270121000007'
-select version from supabase_migrations.schema_migrations where version > '20270121000007';      -- 0 rows
+-- P1 ledger: production is at 20270121000008 (members' two-step, merged from main and applied 2026-12-20 after batch 5) and nothing
+--    is newer. The local harness has 92 rows at this version (one per migration file); production has 93 (controller's count of 2026-12-20)
+select max(version) from supabase_migrations.schema_migrations;                                   -- = '20270121000008'
+select count(*) from supabase_migrations.schema_migrations;                                        -- 93
+select version from supabase_migrations.schema_migrations where version > '20270121000008';      -- 0 rows
 
 -- P2 THE IDENTITY PRE-CHECK. Backfill A1-SELLER stamps every document issued before file 01 with the company's NAME ONLY (owner's
 --    decision: an old document keeps the look it had; the profile was empty when it was issued). That is true only while no company has
@@ -112,15 +116,15 @@ select current_user, (select rolsuper from pg_roles where rolname = current_user
 ```
 
 **P10 schema fingerprint (controller).** Run the fingerprint query of §3 A2 on production now. The local reference (every migration up to
-and including `20270121000007` on the local harness, commit of this runbook) is:
+and including `20270121000008` on the local harness, commit of this runbook) is:
 
 | part | count | fingerprint |
 |---|---|---|
-| F1 functions | 308 | `c01bc518e7201092b1b1e050d613c474` |
+| F1 functions | 309 | `664ca992a6f5a046ae21d5e90e8d7dd7` |
 | F2 columns | 1652 | `10f75e1c2b3b1381a7f52be1638845b8` |
-| F3 policies+triggers | 241 | `cab88a2f72416155d860f3b62673ce70` |
+| F3 policies+triggers | 345 | `ec6cb4376ecf956a41215a2f4b51c32e` |
 
-Equal: production is exactly the repository at `20270121000007`, and the same query after the apply must give the §3 values. Different:
+Equal: production is exactly the repository at `20270121000008`, and the same query after the apply must give the §3 values. Different:
 production has something the repository does not (or lacks something): do not apply until the controller has found the difference (dump
 the inner rows of the differing part on production and on the local reference and compare). The query reads catalog names and source
 texts only; it is independent of the search path and of the Postgres version (production 17, harness 16): it uses no deparsed expression.
@@ -154,13 +158,13 @@ transaction. It **applies whole or not at all**. It refuses to run, and changes 
 
 1. **Build the files** (controller, on a machine with the repo, at the commit being applied; the output directory is outside the repo):
    ```
-   node scripts/ops/build-apply-files.mjs --glob 'supabase/migrations/20270122*.sql' --prev 20270121000007 \
+   node scripts/ops/build-apply-files.mjs --glob 'supabase/migrations/20270122*.sql' --prev 20270121000008 \
        --out /path/outside/the/repo/t007a-apply --label T007a
    ```
-   Expect exactly 3 lines, the md5 of each equal to the table above, prev `20270121000007`, `20270122000001`, `20270122000002`. The
+   Expect exactly 3 lines, the md5 of each equal to the table above, prev `20270121000008`, `20270122000001`, `20270122000002`. The
    generator refuses a migration whose text holds one of the dollar-quote tags it would use, or a carriage return; its unit test is
    `scripts/__tests__/build-apply-files.test.mjs`. Before the files go to the owner, the controller runs them on the local harness (a
-   database at `20270121000007` with that version in the ledger, the three files with `psql` in order, a re-run of each refused, the
+   database at `20270121000008` with that version in the ledger, the three files with `psql` in order, a re-run of each refused, the
    fingerprint equal to a database migrated normally) — the T007 Task 8 report records that run.
 2. **Run them** (owner, Supabase → SQL editor, production project): open a new query, paste the WHOLE of `01_…sql`, Run. Expected:
    `Success. No rows returned`. Then `02_…sql`, then `03_…sql`, each in its own Run. If file N is refused, stop and read the table above;
@@ -171,8 +175,9 @@ transaction. It **applies whole or not at all**. It refuses to run, and changes 
 
 ```sql
 -- A1 ledger (Supabase list_migrations shows 20270122000003 last)
-select version, name from supabase_migrations.schema_migrations where version > '20270121000007' order by 1;
+select version, name from supabase_migrations.schema_migrations where version > '20270121000008' order by 1;
                                 -- 3 rows: 20270122000001 seller_snapshot, 20270122000002 share_buyer_identity_rule, 20270122000003 acc_tax_kind_correct
+select count(*), max(version) from supabase_migrations.schema_migrations;                            -- P1's count + 3 (96), '20270122000003'
 
 -- A2 schema fingerprint (controller; the same query as P10)
 select 'F1 functions' as part, count(*) as n, md5(string_agg(x, E'\n' order by x collate "C")) as fingerprint from (
@@ -193,9 +198,9 @@ select 'F3 policies+triggers', count(*), md5(string_agg(x, E'\n' order by x coll
    join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
    where not t.tgisinternal and n.nspname in ('public', 'private')) s
 order by 1;
--- F1 functions          310   6fba4fda23b32a44046b39605c9f56ac
+-- F1 functions          311   9420850bbf2f494f94ee5a75584773b6
 -- F2 columns            1660  038c39402f56616eaa0138ec2e4ff857
--- F3 policies+triggers  247   270f6bd3fd2e44b930724a2cdb3d975f
+-- F3 policies+triggers  351   99016cb11703dee55943302cf3e8f7f3
 -- (the local reference: the harness after the three apply files, identical to the harness after the three migrations applied normally)
 
 -- A3 the three functions the batch writes: source md5, definer, settings; authenticated / anon
