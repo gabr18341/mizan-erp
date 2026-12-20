@@ -12,7 +12,7 @@
 --     exceptional act with its own reason, audit event and «once» mark. One signature is added, none is changed (188 in the snapshot).
 --  B. taxes.kind_corrected_at timestamptz and taxes.kind_corrected_by uuid, nullable, set together (taxes_kind_corrected_check).
 --     kind_corrected_by is the company_members.id private.authorize returns (the pattern of stock_transfers.shortage_approved_by): a foreign
---     key (company_id, kind_corrected_by) -> company_members (company_id, id) on delete restrict. kind_corrected_at not null = «corrected»,
+--     key (company_id, kind_corrected_by) -> company_members (company_id, id) on delete restrict, indexed. kind_corrected_at not null = «corrected»,
 --     the mark that makes it once; tax_upsert never writes either column, so an ordinary save keeps the mark.
 --  C. public.tax_kind_correct(p_company_id uuid, p_tax_id uuid, p_kind text, p_reason text) returns jsonb {id, kind, kind_corrected_at}:
 --       * private.authorize(p_company_id, 'accounting.settings.manage', null, true): a user without the permission, a non-member and a
@@ -44,6 +44,9 @@ alter table public.taxes
   add constraint taxes_kind_corrected_check check ((kind_corrected_at is null) = (kind_corrected_by is null)),
   add constraint taxes_kind_corrected_by_fkey foreign key (company_id, kind_corrected_by)
     references public.company_members (company_id, id) on delete restrict;
+
+-- every foreign key is indexed (000_invariants test 03), as stock_transfers_approver_idx
+create index taxes_kind_corrected_by_idx on public.taxes (company_id, kind_corrected_by);
 
 comment on column public.taxes.kind_corrected_at is
   'When the kind of this legacy 0% tax was corrected (tax_kind_correct, once). null = never corrected.';
