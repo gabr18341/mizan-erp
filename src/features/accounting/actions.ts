@@ -22,6 +22,7 @@ import {
   reverseJournalSchema,
   setExchangeRateSchema,
   taxSchema,
+  taxKindCorrectSchema,
   undoOpeningSchema,
   voucherSchema,
 } from "./schemas";
@@ -97,6 +98,10 @@ export async function closeYearAction(input: z.input<typeof closeYearSchema>) {
 
 export async function upsertTaxAction(input: z.input<typeof taxSchema>) {
   return run(taxSchema, input, accountingService.upsertTax);
+}
+
+export async function correctTaxKindAction(input: z.input<typeof taxKindCorrectSchema>) {
+  return run(taxKindCorrectSchema, input, accountingService.correctTaxKind);
 }
 
 export async function validateOpeningAction(input: z.input<typeof openingSchema>) {

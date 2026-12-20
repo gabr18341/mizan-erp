@@ -450,7 +450,9 @@
       },
       "kind": {
         "rate_not_zero": "This tax has a rate above 0 — set the rate to 0 when you change the kind",
-        "in_use": "Documents already use this tax, so its kind cannot change — create a new tax with the kind you need"
+        "in_use": "Documents already use this tax, so its kind cannot change — create a new tax with the kind you need",
+        "not_standard": "This tax is not standard, so there is nothing to correct",
+        "already_corrected": "The kind of this tax was already corrected, and it can be corrected only once — for another kind, create a new tax and use it on new documents"
       }
     },
     "voucher": {
@@ -1742,7 +1744,30 @@
       "empty": "No taxes defined",
       "yes": "Yes",
       "no": "No",
-      "whoAdds": "Whoever has the accounting settings permission (the owner or the accountant) adds taxes."
+      "whoAdds": "Whoever has the accounting settings permission (the owner or the accountant) adds taxes.",
+      "correct": {
+        "open": "Correct the kind (exempt / zero-rated)",
+        "title": "Correct the kind of «{name}»",
+        "explain": "This tax has a rate of 0% and is recorded as standard. If it meant exempt or zero-rated from the start, correct its kind here: the tax report then classifies all its documents, past and future, by the new kind. No amount and no journal entry changes.",
+        "once": "The correction can be made only once and cannot be undone. It is recorded in the audit log with its reason.",
+        "kind": "The right kind",
+        "reason": "Reason for the correction",
+        "reasonHint": "Up to 400 characters, kept in the audit log",
+        "confirm": "Correct the kind for good",
+        "done": "The kind of the tax was corrected",
+        "corrected": "Kind corrected once",
+        "errors": {
+          "kind": {
+            "invalid": "Choose the right kind: exempt or zero-rated",
+            "not_standard": "This tax is not standard, so there is nothing to correct",
+            "rate_not_zero": "This tax has a rate above 0%, so its kind cannot be corrected — for exempt goods, create a new tax of the kind exempt",
+            "already_corrected": "The kind of this tax was already corrected, and it can be corrected only once — for another kind, create a new tax and use it on new documents"
+          },
+          "reason": {
+            "invalid": "Write the reason for the correction (1 to 400 characters)"
+          }
+        }
+      }
     },
     "opening": {
       "title": "Opening balances",

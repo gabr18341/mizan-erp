@@ -1062,6 +1062,12 @@
     "security_definer": true
   },
   {
+    "name": "tax_kind_correct",
+    "args": "p_company_id uuid, p_tax_id uuid, p_kind text, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "tax_upsert",
     "args": "p_company_id uuid, p_tax jsonb",
     "returns": "jsonb",

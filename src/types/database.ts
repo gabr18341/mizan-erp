@@ -3463,14 +3463,14 @@ isOneToOne: false
                   ]
                 },"taxes": {
                   Row: {
-                    "account_in": string | null,"account_out": string | null,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"is_inclusive": boolean,"kind": string,"name_ar": string,"rate": number,"updated_at": string,"updated_by": string | null
+                    "account_in": string | null,"account_out": string | null,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"is_inclusive": boolean,"kind": string,"kind_corrected_at": string | null,"kind_corrected_by": string | null,"name_ar": string,"rate": number,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "account_in"?: string | null,"account_out"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"is_inclusive"?: boolean,"kind"?: string,"name_ar": string,"rate": number,"updated_at"?: string,"updated_by"?: string | null
+                    "account_in"?: string | null,"account_out"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"is_inclusive"?: boolean,"kind"?: string,"kind_corrected_at"?: string | null,"kind_corrected_by"?: string | null,"name_ar": string,"rate": number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "account_in"?: string | null,"account_out"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"is_inclusive"?: boolean,"kind"?: string,"name_ar"?: string,"rate"?: number,"updated_at"?: string,"updated_by"?: string | null
+                    "account_in"?: string | null,"account_out"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"is_inclusive"?: boolean,"kind"?: string,"kind_corrected_at"?: string | null,"kind_corrected_by"?: string | null,"name_ar"?: string,"rate"?: number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -3491,6 +3491,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "companies"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "taxes_kind_corrected_by_fkey"
+      columns: ["company_id","kind_corrected_by"]
+isOneToOne: false
+      referencedRelation: "company_members"
+      referencedColumns: ["company_id","id"]
     }
                   ]
                 },"units": {
@@ -4227,6 +4233,9 @@ isOneToOne: false
                            },
 "sync_issue_resolve":
 { Args: { "p_action": string,"p_company_id": string,"p_issue_id": string,"p_payload"?: Json,"p_reason"?: string }; Returns: Json
+                           },
+"tax_kind_correct":
+{ Args: { "p_company_id": string,"p_kind": string,"p_reason": string,"p_tax_id": string }; Returns: Json
                            },
 "tax_upsert":
 { Args: { "p_company_id": string,"p_tax": Json }; Returns: Json

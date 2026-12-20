@@ -20,10 +20,13 @@ import { upsertTaxAction } from "../actions";
 import { accountOptions } from "./account-options";
 import { TAX_ACCOUNT_KEY } from "./system-keys";
 import { kindLocksRate, rateForKind, TAX_KINDS } from "./tax-kind-model";
+import { canCorrectTaxKind } from "./tax-kind-correct-model";
+import { TaxKindCorrect } from "./TaxKindCorrect";
 
 /**
  * Taxes (tax_upsert): name, kind (standard / zero-rated / exempt, T006 M1: the two others lock the rate at 0), rate 0..100, inclusive
- * flag and optional accounts (allowed ones only; null = mapping).
+ * flag and optional accounts (allowed ones only; null = mapping). T007 Task 4 (T7-A2): a standard tax at 0% never corrected offers the one
+ * correction of its kind (exempt / zero-rated) to whoever manages the taxes (TaxKindCorrect).
  */
 export function TaxesManager({ companyId, taxes, accounts, canManage }: {
   companyId: string; taxes: TaxRow[]; accounts: AccountRow[]; canManage: boolean;
@@ -37,6 +40,7 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
   const form = useActionForm(upsertTaxAction);
   const [editing, setEditing] = useState<TaxRow | "new" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [correcting, setCorrecting] = useState<TaxRow | null>(null);
   const current = editing === "new" ? null : editing;
   // the kind and the rate typed for the standard kind live while the dialog is open; open() resets them for each tax
   const [kind, setKind] = useState<TaxKind>("standard");
@@ -107,14 +111,26 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
                 {taxes.map((x) => (
                   <tr key={x.id}>
                     <td>{x.nameAr}</td>
-                    <td>{t(`kinds.${x.kind}`)}</td>
+                    <td>
+                      {t(`kinds.${x.kind}`)}
+                      {x.kindCorrectedAt ? <Text variant="meta">{t("correct.corrected")}</Text> : null}
+                    </td>
                     <td className="mz-num"><bdi dir="ltr">{Number(x.rate).toString()}%</bdi></td>
                     <td>{x.isInclusive ? t("yes") : t("no")}</td>
                     <td className="mz-hide-sm">{x.accountOut && byId.get(x.accountOut) ? label(byId.get(x.accountOut)!) : t("defaultAccount")}</td>
                     <td className="mz-hide-sm">{x.accountIn && byId.get(x.accountIn) ? label(byId.get(x.accountIn)!) : t("defaultAccount")}</td>
                     <td><StatusBadge tone={x.isActive ? "posted" : "neutral"}>{a(`status.${x.isActive ? "active" : "inactive"}`)}</StatusBadge></td>
                     {canManage ? (
-                      <td><Button variant="ghost" onClick={() => open(x)}>{c("edit")}<span className="mz-sr"> {x.nameAr}</span></Button></td>
+                      <td>
+                        <div className="mz-row">
+                          <Button variant="ghost" onClick={() => open(x)}>{c("edit")}<span className="mz-sr"> {x.nameAr}</span></Button>
+                          {canCorrectTaxKind(x) ? (
+                            <Button variant="ghost" onClick={() => { setNotice(null); setCorrecting(x); }}>
+                              {t("correct.open")}<span className="mz-sr"> {x.nameAr}</span>
+                            </Button>
+                          ) : null}
+                        </div>
+                      </td>
                     ) : null}
                   </tr>
                 ))}
@@ -154,6 +170,10 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
             </div>
           </form>
         </Dialog>
+      ) : null}
+      {canManage && correcting ? (
+        <TaxKindCorrect key={correcting.id} companyId={companyId} tax={correcting} open onClose={() => setCorrecting(null)}
+          onDone={() => { setCorrecting(null); setNotice(t("correct.done")); router.refresh(); }} />
       ) : null}
     </div>
   );
