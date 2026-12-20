@@ -4,7 +4,7 @@
 import { errorMessage } from "@/lib/actions/error-message";
 import type { ErrorsTranslator } from "@/lib/actions/error-message";
 import type { ActionResult } from "@/lib/actions/result";
-import { renderTemplate, withLinkPlaceholder } from "@/lib/whatsapp";
+import { renderTemplate, withLinkPlaceholder, withTotalPlaceholder } from "@/lib/whatsapp";
 
 /**
  * The reminder's text. The company's own text wins (it may use {customer_name} {number} {total} {link}, and {overdue} once the settings
@@ -34,7 +34,7 @@ export function statementMessage(o: {
   vars: { customer_name: string; total: string; date: string };
   link: string | null;
 }): string {
-  const body = renderTemplate(o.template?.trim() ? o.template : o.texts.balance, o.vars);
+  const body = renderTemplate(withTotalPlaceholder(o.template?.trim() ? o.template : o.texts.balance), o.vars);
   return o.link ? `${body.trimEnd()}\n${renderTemplate(o.texts.linkLine, { link: o.link })}` : body;
 }
 

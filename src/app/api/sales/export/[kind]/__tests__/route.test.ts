@@ -202,6 +202,13 @@ describe("statement", () => {
     expect(l[2]).toBe("2026-12-02,فاتورة INV-1,,900,,1000");
     expect(l[3]).toBe("2026-12-05,سند RC-1,دفعة,,250.5,749.5");
     expect(l[4]).toBe("2026-12-20,,الرصيد الختامي,900,250.5,749.5");
+    expect(l).toHaveLength(6); // (the last is the empty piece after the final CRLF) a whole-account statement has no note under it
+  });
+  it("a member of some branches only gets the note under the file: the closing balance is theirs, not the whole account", async () => {
+    svc.statement.mockResolvedValueOnce(ok({ ...statement(), branch_scoped: true }));
+    const l = lines(await body(await get("statement", `company=${C}&customer=${CUST}`)));
+    expect(l).toHaveLength(7);
+    expect(l[5]).toContain("فروعك");
   });
 });
 

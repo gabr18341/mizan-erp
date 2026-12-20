@@ -95,8 +95,8 @@ async function invite(ownerPage: Page, browser: Browser, w: World, role: string)
   return page;
 }
 
-/** A server action call (Next sends it as a POST with the `next-action` header). */
-const isAction = (route: Route) => route.request().method() === "POST" && !!route.request().headers()["next-action"];
+/** The bell's read: a GET of /api/alerts/counts (a route handler, not a Server Action, so it never queues a save). */
+const isAction = (route: Route) => route.request().method() === "GET" && new URL(route.request().url()).pathname === "/api/alerts/counts";
 
 // the bell's accessible name: «التنبيهات» alone, or «التنبيهات: <n>» (alerts.bellWithCount). Only the visible bell matches a role query:
 // the phone bar's copy is hidden on a wide screen and the side menu's below 1024px.
@@ -108,7 +108,7 @@ test.describe("alerts bell", () => {
   test("a low item and an overdue debt: the bell shows 2 after the page, and «الديون» opens the debts", async ({ page, browser }) => {
     const w = await world(page);
 
-    // a fresh tab (no 10-minute memory): every server action is held until the page has loaded
+    // a fresh tab (no 10-minute memory): the bell's read is held until the page has loaded
     const fresh = await (await browser.newContext({ storageState: await page.context().storageState() })).newPage();
     const held: Route[] = [];
     await fresh.route("**/*", (route) => (isAction(route) ? void held.push(route) : route.fallback()));

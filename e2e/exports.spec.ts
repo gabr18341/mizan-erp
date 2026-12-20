@@ -148,7 +148,8 @@ test.describe("Excel (CSV) exports", () => {
     expect(statement.lines[1]).toContain("محمد أحمد");
     const invoice = statement.lines.find((l) => l.includes("فاتورة"));
     expect(invoice, statement.text).toBeTruthy();
-    expect(invoice!.split(",").slice(3).map(Number)).toEqual([10000, 0, 10000]);
+    // the last three fields, read from the end: a description that holds a comma is quoted and would shift a split from the front
+    expect(invoice!.split(",").slice(-3).map(Number)).toEqual([10000, 0, 10000]);
     expect(statement.lines.at(-1)!.split(",").at(-1)).toBe("10000");
 
     // the customers list: the phone keeps its leading zero in the file (written ="0912…"), the balance is a number, no national ID column

@@ -250,12 +250,22 @@ describe("reminder: the debt reminder links to the customer's statement (T7-C)",
     expect(await svc.reminder("c", "cust")).toEqual(ok({ token: "tok-2", number: null }));
   });
 
-  it("the server's refusals pass through with their detail (RATE_LIMITED keeps retry_after)", async () => {
+  it("the link limit does not stop the reminder: it goes as text, flagged so the button says why", async () => {
     const svc = makeSalesService(repo({
       shareLink: vi.fn().mockResolvedValue(fail("RATE_LIMITED", { retry_after: 90 })),
-      oldestOpenInvoice: vi.fn().mockResolvedValue(null),
+      oldestOpenInvoice: vi.fn().mockResolvedValue({ id: "i", number: "INV-1" }),
     }));
-    expect(await svc.reminder("c", "cust")).toEqual(fail("RATE_LIMITED", { retry_after: 90 }));
+    expect(await svc.reminder("c", "cust")).toEqual(ok({ token: null, number: "INV-1", linkLimited: true }));
+  });
+
+  it("a database not yet at the statement migration (VALIDATION_FAILED) sends the text with no link, no flag", async () => {
+    const svc = makeSalesService(repo({ shareLink: vi.fn().mockResolvedValue(fail("VALIDATION_FAILED")), oldestOpenInvoice: vi.fn().mockResolvedValue(null) }));
+    expect(await svc.reminder("c", "cust")).toEqual(ok({ token: null, number: null }));
+  });
+
+  it("a real permission failure still shows", async () => {
+    const svc = makeSalesService(repo({ shareLink: vi.fn().mockResolvedValue(fail("INSUFFICIENT_PERMISSION")), oldestOpenInvoice: vi.fn().mockResolvedValue(null) }));
+    expect(await svc.reminder("c", "cust")).toEqual(fail("INSUFFICIENT_PERMISSION"));
   });
 
   it("a member who does not cover every branch gets no link call at all, only the number", async () => {
