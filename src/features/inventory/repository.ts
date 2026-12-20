@@ -626,14 +626,18 @@ export const stockRepo = {
     return { status: head.data.status, warehouseId: head.data.warehouse_id, lines: lines.map((l) => ({ id: l.id, itemId: l.item_id, batchId: l.batch_id, bookQty: plain(l.book_qty_at_start) ?? "0", countedQty: plain(l.counted_qty) })) };
   },
 
-  /** Current quantities (base unit) of some items in one warehouse, per batch. Quantities only, under RLS (the warehouse's branch). */
+  /**
+   * Current quantities (base unit) of some items in one warehouse, per batch. Quantities only, under RLS (the warehouse's branch).
+   * Zero rows are not read (T007 Task 8): the caller shows a missing key as 0, and spent batches would otherwise count against
+   * allPages' cap and fail the count review preview of a batch-heavy merchant.
+   */
   async balances(companyId: string, warehouseId: string, itemIds: string[]): Promise<{ itemId: string; batchId: string | null; qty: string }[]> {
     if (itemIds.length === 0) return [];
     const db = await createServerClient();
     const out: { itemId: string; batchId: string | null; qty: string }[] = [];
     for (let i = 0; i < itemIds.length; i += 200) {
       const rows = await allPages((from, to) => db.from("stock_balances").select("item_id,batch_id,qty").eq("company_id", companyId)
-        .eq("warehouse_id", warehouseId).in("item_id", itemIds.slice(i, i + 200)).order("id").range(from, to), "stock_balances");
+        .eq("warehouse_id", warehouseId).in("item_id", itemIds.slice(i, i + 200)).neq("qty", 0).order("id").range(from, to), "stock_balances");
       for (const b of rows) out.push({ itemId: b.item_id, batchId: b.batch_id, qty: plain(b.qty) ?? "0" });
     }
     return out;

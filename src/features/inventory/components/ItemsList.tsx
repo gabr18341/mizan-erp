@@ -128,7 +128,7 @@ export function ItemsList({
             {!answer && lookup.isError ? <Banner tone="error">{l("failed")}</Banner> : null}
             {!answer && !lookup.isError ? <p className="mz-body">{l("searching")}</p> : null}
             {answer && !answer.ok ? <Banner tone="error">{message(answer)}</Banner> : null}
-            {answer?.ok ? <LookupResults companyId={companyId} result={answer.data} /> : null}
+            {answer?.ok ? <LookupResults companyId={companyId} result={answer.data} currentBranch={currentBranch} /> : null}
           </div>
         </Card>
       ) : (
