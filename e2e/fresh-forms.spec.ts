@@ -235,6 +235,9 @@ test.describe("«new» forms open empty after a save (T007 Task 7, database)", (
 
     // 1. «قيد جديد»: rent 600,000 against the main box, posted
     const postJournal = async (amountText: string) => {
+      // R42: a new entry starts on the main branch when the shell shows «all branches» (the fixture's second branch, code «KH», sorts
+      // before «MAIN»: the entry started there and the main box was refused as another branch's box, cash_box_branch)
+      await expect(page.getByRole("main").getByRole("combobox", { name: "الفرع", exact: true })).toHaveValue("الفرع الرئيسي", { timeout: 20_000 });
       await shown(page.getByLabel("البيان")).fill("إيجار");
       await pickOption(selectField(page, "الحساب — السطر 1"), "5221", "الإيجارات");
       await shown(page.getByLabel("مدين — السطر 1", { exact: true })).fill(amountText);

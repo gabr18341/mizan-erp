@@ -41,12 +41,15 @@ function JournalEditorBody({
   branches,
   rate,
   initial,
+  defaultBranchId,
 }: {
   companyId: string;
   accounts: AccountRow[];
   branches: Branch[];
   rate: RateInfo | null;
   initial?: JournalDetail | null;
+  /** R42: where a NEW entry's branch starts (documentBranchId: the shell's branch, else the main branch); a saved entry keeps its own */
+  defaultBranchId?: string | null;
 }) {
   const t = useTranslations("accounting.journals");
   const types = useTranslations("accounting.type");
@@ -74,7 +77,7 @@ function JournalEditorBody({
   const requestId = useRequestId();
   const created = useFormCreated();
   const [entryDate, setEntryDate] = useState(initial?.entryDate ?? today());
-  const [branchId, setBranchId] = useState(initial?.branchId ?? branches[0]?.id ?? "");
+  const [branchId, setBranchId] = useState(initial?.branchId ?? branches.find((b) => b.id === defaultBranchId)?.id ?? branches[0]?.id ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [lines, setLines] = useState<Line[]>(() => {
     const src = initial?.lines.length
@@ -213,7 +216,7 @@ function JournalEditorBody({
                 <LineField short={t("account")} first={i === 0}>
                   <SearchSelect label={`${t("account")} — ${t("line", { n })}`} labelHidden messages={ui.select} placeholder={t("accountChoose")}
                     value={l.accountId} onChange={setAccountOf(l.key)} options={accountChoices} limit={400} disabled={readOnly}
-                    error={lineError(l.key, "accountId")} />
+                    error={lineError(l.key, "accountId") ?? lineError(l.key, "branchId")} />
                 </LineField>
                 <LineField id={`${ids}-d${l.key}`} label={`${t("debit")} — ${t("line", { n })}`} first={i === 0} short={t("debit")}
                   error={lineError(l.key, "debit") ?? lineError(l.key, "amount")}>

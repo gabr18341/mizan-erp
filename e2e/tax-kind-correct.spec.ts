@@ -52,7 +52,8 @@ test("the owner corrects a legacy 0% tax to exempt once; the report follows, the
   const list = must(await owner.from("price_lists").select("id").eq("company_id", companyId).eq("is_default", true).single(), "price list") as { id: string };
   const item = must(await owner.rpc("item_upsert", { p_company_id: companyId, p_item: {
     code: `TKC${stamp().slice(-6)}`, name_ar: "خدمة توصيل", kind: "service", base_unit_id: unit.id, price_currency: "SDG", track_batches: false,
-    is_weighed: false, units: [{ unit_id: unit.id, factor: 1, barcodes: [] }], prices: [{ price_list_id: list.id, unit_id: unit.id, price: 4000 }],
+    // the item carries the tax: a sale line may only name its item's own tax (sales_invoice_save_draft: tax_id/not_item_tax)
+    is_weighed: false, tax_id: tax.id, units: [{ unit_id: unit.id, factor: 1, barcodes: [] }], prices: [{ price_list_id: list.id, unit_id: unit.id, price: 4000 }],
   } }), "item_upsert") as { id: string };
   const iu = must(await owner.from("item_units").select("id").eq("company_id", companyId).eq("item_id", item.id).single(), "item unit") as { id: string };
   const sale = must(await owner.rpc("sales_invoice_save_draft", { p_company_id: companyId, p_invoice: {
