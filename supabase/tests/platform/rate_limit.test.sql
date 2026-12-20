@@ -236,7 +236,8 @@ begin
               ('rpc:onboarding_create_company','user',5,3600), ('rpc:opening_balances_apply','company',10,3600),
               ('rpc:opening_balances_undo','company',10,3600), ('rpc:opening_stock_apply','company',10,3600), ('rpc:opening_stock_undo','company',10,3600),
               ('rpc:pos_bootstrap','terminal',6,3600), ('rpc:pos_pin_set','user',5,3600), ('rpc:pos_sync','terminal',30,60),
-              ('rpc:public_document_view','token',120,60), ('rpc:report_*','user',30,60)$q$,
+              ('rpc:public_document_view','token',120,60), ('rpc:report_*','user',30,60),
+              ('rpc:share_statement','user',30,600)$q$,   -- T7-C (20270122000004): statement share links
     'rules seeded with the agreed values');
 end $$;
 
