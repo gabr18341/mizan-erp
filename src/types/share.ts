@@ -126,7 +126,7 @@ export type SharedPayslip = {
 };
 
 /**
- * A customer's account statement (migration 20270122000004, T7-C): frozen when the link was made, nothing read live, so `as_of` is the
+ * A customer's account statement (migration 20270122000005, T7-C): frozen when the link was made, nothing read live, so `as_of` is the
  * day it is true for and the page says so. The customer is {name} alone (no tax number, phone or id); the lines carry the journal
  * entry's number (what customer_statement returns), never an invoice or receipt id. `truncated`: more than 2000 lines, only the first
  * are here. `branch_scoped`: always false since the statement is the whole account or nothing (only a member of every branch can make the link); a true one is refused by the page, never shown. The link lives 7 days.

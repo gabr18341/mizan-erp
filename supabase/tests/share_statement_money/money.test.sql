@@ -1,4 +1,4 @@
--- T7-C (migration 20270122000004), fix round 1: the amounts a customer statement link freezes (its own group: the share_statement bundle has
+-- T7-C (migration 20270122000005), fix round 1: the amounts a customer statement link freezes (its own group: the share_statement bundle has
 -- little headroom, and this file needs only the receivables fixture, not the snapshot helpers).
 --   ssm_01 the window edge: an entry dated exactly 91 days back is in opening_balance, one dated 90 days back is a line
 --   ssm_02 a customer without any movement: lines [], opening = closing = 0, totals 0

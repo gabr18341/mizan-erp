@@ -1,4 +1,4 @@
--- T7-C (migration 20270122000004): a customer's account statement as a share link (كشف حساب العميل كرابط مشاركة), frozen when the link is
+-- T7-C (migration 20270122000005): a customer's account statement as a share link (كشف حساب العميل كرابط مشاركة), frozen when the link is
 -- made: share_link_create(company, 'customer_statement', customer_id) stores a snapshot of the last 90 days (customer_statement) with the
 -- seller's identity of that day; public_document_view returns the snapshot, never a live read; the link lives 7 days.
 --   sst_00 the column and its checks (a snapshot only on a statement row, never branch scoped), the type check, the rate rule,
@@ -14,6 +14,7 @@
 --   sst_08 a statement is the WHOLE account or nothing (fix round 1): a branch-limited manager is refused NOT_FOUND, no row is written
 --          and no rate hit is kept; an all-branches member's statement covers every branch (branch_scoped false)
 --   sst_09 31 links in 10 minutes by one member: RATE_LIMITED (30 per 600 s per user); another member is not counted with him
+--   sst_10 T7-A3b (20270122000004) is kept: an individual's invoice link names his numbers, his statement link {name} only
 -- Helpers: sales/invoices.test.sql (tests.sinv_*), inventory (tests.tr_*, tests.inv_err), party_snapshot/helpers.test.sql (tests.psn_cust),
 -- seller_snapshot/helpers.test.sql (tests.ssn_profile, tests.ssn_fill, tests.ssn_live, tests.ssn_keys).
 
@@ -386,4 +387,21 @@ begin
   return next ok(tests.sst_cerr(r, 'acc_u', cc) is null, 'sst_09: another member is counted on his own');
   return next ok(tests.shr_cerr(r, 'user', 'sales_invoice', (select id from public.sales_invoices where company_id = tests.tr_k(r, 'company') limit 1)) is null,
                  'sst_09: an invoice link is not counted with statements');
+end $$;
+
+-- ------------------------------------------------------------------ sst_10 T7-A3b survives this migration (it redefines public_document_view
+-- after 20270122000004): an individual's shared invoice still names his numbers (also share_identity sbi_02), his statement link names him only
+create or replace function tests.test_sst_10_keeps_t7_a3b()
+returns setof text language plpgsql as $$
+declare r jsonb := tests.sst_new('sst10@x.test'); v_cust uuid; v_inv uuid; v jsonb;
+begin
+  v_cust := tests.psn_cust(r, 'علي التاجر', jsonb_build_object('customer_type', 'individual', 'tax_number', '300-222', 'commercial_registration', 'CR-88'));
+  perform tests.as_postgres();
+  v_inv := tests.sst_sell(r, v_cust, 100);
+  v := tests.sst_view(tests.ssn_share(r, 'user', 'sales_invoice', v_inv));
+  return next is(v -> 'customer', jsonb_build_object('name', 'علي التاجر', 'tax_number', '300-222', 'commercial_registration', 'CR-88'),
+                 'sst_10: an individual''s shared invoice still names his tax number and registration (T7-A3b)');
+  v := tests.sst_view(tests.sst_share(r, 'user', v_cust));
+  return next is(v -> 'customer', jsonb_build_object('name', 'علي التاجر'), 'sst_10: his statement link names him only: {name}');
+  return next ok(strpos(v::text, '300-222') = 0 and strpos(v::text, 'CR-88') = 0, 'sst_10: ... his numbers are nowhere on the statement');
 end $$;

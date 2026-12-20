@@ -47,7 +47,8 @@
 --   private.share_check_args(text, uuid)            latest earlier body: 20270120000009_hr_reports_payslip.sql - accepts 'customer_statement';
 --   private.share_doc_visible(uuid, text, uuid)     latest earlier body: 20270120000009_hr_reports_payslip.sql - the statement rule (B);
 --   public.share_link_create(uuid, text, uuid)      latest earlier body: 20270120000009_hr_reports_payslip.sql - the snapshot, rate, reuse (C);
---   public.public_document_view(text)               latest earlier body: 20270122000002_share_buyer_identity_rule.sql - the snapshot (D).
+--   public.public_document_view(text)               latest earlier body: 20270122000004_share_buyer_ids_any_type.sql - the snapshot (D);
+--                                                   it keeps T7-A3b (the buyer's numbers on any customer's sales invoice: pinned by sst_10).
 -- Deferred (fix round 1, the controller): over customer_statement's 2000-line cap the NEWEST lines are dropped (needs a change to
 -- customer_statement); created_by of a reused link names the first member; share_link_revoke reaches every live statement link of the customer.
 set local lock_timeout = '5s';
@@ -206,7 +207,8 @@ begin
   return v_token;
 end $$;
 
--- ================================================================ public.public_document_view (latest earlier body: 20270122000002)
+-- ================================================================ public.public_document_view (latest earlier body: 20270122000004)
+-- The body of 20270122000004 (T7-A3b) byte for byte, but for the lines marked "T7-C".
 create or replace function public.public_document_view(p_token text)
 returns jsonb
 language plpgsql volatile security definer set search_path = ''
@@ -227,7 +229,7 @@ declare
   v_employee uuid;                 -- T5-9: the employee of a payslip
   v_party jsonb;                   -- M7: the document's party snapshot (null: none, the live row is read)
   v_seller jsonb;                  -- T7-A1: the document's seller snapshot (null: none, the company's live row is read)
-  v_company_buyer boolean := false; -- T7-A3: a sales invoice to a company (as issued): its buyer's tax number and registration are shown
+  v_invoice_buyer boolean := false; -- T7-A3b: a sales invoice link (any customer type): its buyer's tax number and registration are shown
   v_out jsonb;
 begin
   if p_token is null or p_token !~ '^[A-Za-z0-9_-]{43}$' then
@@ -435,29 +437,22 @@ begin
                               'country', c.country, 'phone', c.phone, 'email', c.email)
       into v_company from public.companies c where c.id = v_link.company_id;
   end if;
-  -- T7-A3 (B): a sales invoice whose customer is a company AS THE INVOICE WAS ISSUED (its snapshot's customer_type); the live row only when
-  -- the invoice holds no snapshot. Anything but the exact text 'company' (a missing or null type included) is not a company: show less.
-  if v_link.document_type = 'sales_invoice' then
-    if v_party is not null then
-      v_company_buyer := coalesce(v_party ->> 'customer_type' = 'company', false);
-    else
-      v_company_buyer := coalesce((select cu.customer_type = 'company' from public.customers cu
-                                    where cu.company_id = v_link.company_id and cu.id = v_customer), false);
-    end if;
-  end if;
+  -- T7-A3b (the owner's decision of 2026-12-20; was T7-A3 B): every sales invoice link shows its buyer's tax number and registration, whatever
+  -- the customer's type; their values come from the snapshot as issued (the live row only when the invoice holds none), null = not set
+  v_invoice_buyer := v_link.document_type = 'sales_invoice';
   v_out := jsonb_build_object(
     'type', v_link.document_type,
     'company', v_company,   -- M3: was jsonb_build_object('name', <name>); T7-A1: the seller snapshot first
     'branch', (select jsonb_build_object('name_ar', b.name_ar, 'name_en', b.name_en, 'address', b.address, 'phone', b.phone)
                  from public.branches b where b.company_id = v_link.company_id and b.id = v_branch),
     -- M7: the customer as the document was issued to him (its snapshot), else as he is now; never his national ID, phone, e-mail, contact
-    -- or address. T7-A3 (A): his name, tax number and registration on a company's sales invoice only; {name} alone on every other document
+    -- or address. T7-A3b (A): his name, tax number and registration on a sales invoice (any type); {name} alone on every other document
     'customer', case when v_party is not null
-                     then case when v_company_buyer   -- T7-A3
+                     then case when v_invoice_buyer   -- T7-A3b
                                then jsonb_build_object('name', v_party ->> 'name', 'tax_number', v_party ->> 'tax_number',
                                                        'commercial_registration', v_party ->> 'commercial_registration')
                                else jsonb_build_object('name', v_party ->> 'name') end   -- T7-A3
-                     else (select case when v_company_buyer   -- T7-A3
+                     else (select case when v_invoice_buyer   -- T7-A3b
                                        then jsonb_build_object('name', cu.name, 'tax_number', cu.tax_number, 'commercial_registration', cu.commercial_registration)
                                        else jsonb_build_object('name', cu.name) end   -- T7-A3
                              from public.customers cu where cu.company_id = v_link.company_id and cu.id = v_customer) end,
