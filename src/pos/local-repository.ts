@@ -107,12 +107,34 @@ function splitItem(it: ServerItem): { item: LocalItem; barcodes: LocalBarcode[];
  */
 export const snapshotTime = (serverTime: string): string => new Date(new Date(serverTime).getTime() + 60_000).toISOString();
 
-const localCustomer = (c: ServerCustomer, at: string): LocalCustomer => ({
-  ...c,
-  credit_limit: dec(c.credit_limit),
-  balance: new Decimal(c.balance).toString(),
-  snapshot_at: at,
-});
+// M5: keys a device never keeps, whatever a server sends (the national ID, the e-mail and the contact person stay on the server)
+const NOT_KEPT = ["national_id", "email", "contact_name"] as const;
+
+const localCustomer = (c: ServerCustomer, at: string): LocalCustomer => {
+  const kept = { ...c } as ServerCustomer & Partial<Record<(typeof NOT_KEPT)[number], unknown>>;
+  for (const k of NOT_KEPT) delete kept[k];
+  return {
+    ...kept,
+    credit_limit: dec(c.credit_limit),
+    balance: new Decimal(c.balance).toString(),
+    snapshot_at: at,
+  };
+};
+
+/**
+ * M5: a cached customer's type, tax number and commercial registration as a receipt would print them. An absent key (an older server, or a
+ * customer cached before M5 and unchanged since: pos_delta sends a customer when he changes) reads as unknown: type null, numbers null.
+ */
+export function customerLegal(c: Pick<ServerCustomer, "customer_type" | "tax_number" | "commercial_registration"> | null | undefined): {
+  type: "individual" | "company" | null; taxNumber: string | null; commercialRegistration: string | null;
+} {
+  const text = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? v : null);
+  return {
+    type: c?.customer_type === "individual" || c?.customer_type === "company" ? c.customer_type : null,
+    taxNumber: text(c?.tax_number),
+    commercialRegistration: text(c?.commercial_registration),
+  };
+}
 
 async function putCommon(db: PosDb, c: PosCommon): Promise<void> {
   await db.meta.bulkPut([

@@ -20,10 +20,27 @@ export type SharedLine = {
 
 export type SharedPayment = { method: "cash" | "bank" | "credit" | "cash_usd"; currency: Currency; amount: number; change_amount: number };
 
+/**
+ * The seller (public_document_view `company`): its name, and since migration 20270121000003 (M3) its legal identity, each null when not set.
+ * The identity keys are optional: an older server sends {name} only.
+ */
+export type SharedCompany = {
+  name: string;
+  legal_name?: string | null; name_en?: string | null; tax_number?: string | null; commercial_registration?: string | null;
+  address?: string | null; city?: string | null; country?: string | null; phone?: string | null; email?: string | null;
+};
+
+/**
+ * The document's party (M7, migration 20270121000007): as the document was issued (its snapshot), else as he is now - the name, and since M7
+ * the tax number and the commercial registration (null when not set; optional: an older server sends {name} only). Nothing else of the party
+ * reaches the public page (no phone, e-mail, address, national ID or bank data).
+ */
+export type SharedParty = { name: string; tax_number?: string | null; commercial_registration?: string | null };
+
 type Common = {
-  company: { name: string };
+  company: SharedCompany;
   branch: { name_ar: string; name_en: string | null; address: string | null; phone: string | null } | null;
-  customer: { name: string } | null;
+  customer: SharedParty | null;
 };
 
 export type SharedInvoice = Common & {
@@ -78,9 +95,9 @@ export type SharedQuote = Common & {
  */
 export type SharedPurchaseOrder = {
   type: "purchase_order";
-  company: { name: string };
+  company: SharedCompany;
   branch: { name_ar: string; name_en: string | null; address: string | null; phone: string | null } | null;
-  supplier: { name: string } | null;
+  supplier: SharedParty | null;
   document: { number: string; date: string; expected_date: string | null; status: "draft" | "sent" | "partly_received" | "received" | "closed" | "cancelled"; notes: string | null };
   lines: { line_no: number; item_name_ar: string; item_name_en: string | null; unit_name_ar: string; unit_name_en: string | null; qty: number }[];
 };
@@ -92,7 +109,7 @@ export type SharedPurchaseOrder = {
  */
 export type SharedPayslip = {
   type: "payslip";
-  company: { name: string };
+  company: SharedCompany;
   branch: { name_ar: string; name_en: string | null; address: string | null; phone: string | null } | null;
   employee: { name: string; code: string };
   document: {

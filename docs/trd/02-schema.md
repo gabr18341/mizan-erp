@@ -54,7 +54,8 @@ vouchers            company_id, branch_id, type ('receipt','payment','transfer',
 voucher_allocations voucher_id, document_type, document_id, amount, amount_base, fx_diff_base
                     -- document_type 'customer_debit' (T004، migration 20270113000014): دين غير فاتورة سمّاه سند القبض؛ document_id = معرّف سطر القيد (journal_lines.id)
                     -- المدين، ويُدار عبر السجل private.settlement_sources والعرض private.settlement_customer_debits (انظر أدناه)
-taxes               company_id, name_ar, rate numeric(7,4), is_inclusive, account_out, account_in, is_active
+taxes               company_id, name_ar, rate numeric(7,4), is_inclusive, account_out, account_in, is_active,
+                    kind ('standard' افتراضي | 'zero' خاضعة بنسبة صفر | 'exempt' معفاة؛ الصفرية والمعفاة نسبتها 0، T006 M1)
 opening_import_batches company_id, fiscal_year_id, import_id, batch_no, batch_count, row_count, rows_md5,
                     entry_id→journal_entries, result jsonb (نتيجة الدفعة تُعاد عند التكرار), created_by, created_at,
                     undone_at null, undone_by null
@@ -160,6 +161,10 @@ customers           company_id, code, name, phone, address, price_list_id, curre
                     credit_limit numeric null, payment_terms_days int null,
                     all_branches bool default true, is_cash_customer bool, is_active, notes
                     unique(company_id, lower(code)) · عميل نقدي واحد لكل شركة (`customers_one_cash_uq`) ومفتوح لكل الفروع بالجنيه وبلا حد ائتمان · فهرس GIN pg_trgm على name
+                    -- M5 (20270121000005): customer_type ('individual','company') not null default 'individual', tax_number (≤ 40),
+                    -- commercial_registration (≤ 60), national_id (≤ 40), contact_name (≤ 200), email (≤ 254)، كلها nullable بقيود M3 (والأرقام الثلاثة بأرقام لاتينية فقط)؛ النقدي فرد بلا أرقام
+                    -- (customers_cash_identity_check)؛ فهرسان على (company_id, private.customer_identity_key(...)) لتنبيه التكرار؛
+                    -- authenticated يقرأ الأعمدة كلها ما عدا national_id (صلاحية أعمدة، لا SELECT على الجدول)؛ يُقرأ بـcustomer_national_id
 customer_branches   customer_id, branch_id   -- pk(company_id, customer_id, branch_id)؛ المجموعة الفارغة = كل الفروع
 sales_quotes        company_id, branch_id, number ('QUOTE-<branch>-<000001>' عند الإنشاء), customer_id, quote_date, valid_until null,
                     currency, price_list_id null, price_rate null, status ('draft','sent','accepted','rejected','converted'),
@@ -243,7 +248,7 @@ sync_issues         company_id, branch_id, terminal_id, batch_id null, doc_type 
 private.share_links id, company_id, token text unique (^[A-Za-z0-9_-]{43}$ = 32 بايت base64url), document_type ('sales_invoice','sales_return','customer_receipt','sales_quote' — migration 20270113000021),
                     document_id, created_at/by→company_members, revoked_at, revoked_by (null ما لم يوجد revoked_at), expires_at null
                     -- (migration 20270112000005) في مخطط private: لا منح لأي دور API؛ تُكتب وتُقرأ عبر `share_link_create` و`share_link_revoke` و`public_document_view` ودالة `private.register_share_token` (رمز صنعه جهاز بلا اتصال) فقط
-storage (حاويات خاصة): `payment-attachments` (5 MB؛ migration 20270112000007، قراءتها بالفرع منذ 20270113000019) و`company-logos` (200 KB؛ png/jpeg/webp؛ تنشئها migration 20270113000020 بسياستي insert بـ`settings.manage` وselect لعضو الشركة، بلا update ولا delete). عمود `companies.logo_path` يضبطه `company_update_settings` فقط.
+storage (حاويات خاصة): `payment-attachments` (5 MB؛ migration 20270112000007، قراءتها بالفرع منذ 20270113000019) و`company-logos` (200 KB؛ png/jpeg/webp؛ تنشئها migration 20270113000020 بسياستي insert بـ`settings.manage` وselect لعضو الشركة، بلا update ولا delete). عمود `companies.logo_path` يضبطه `company_update_settings` فقط. أعمدة هوية الشركة (M3، migration 20270121000003) `legal_name`, `name_en`, `tax_number`, `commercial_registration`, `address`, `city`, `country`, `phone`, `email` (كلها nullable، بقيود قص وطول ومنع محارف التحكم وفواصل الأسطر والفقرات (U+2028، U+2029) وbidi، والهاتف والبريد بنمطيهما) يكتبها `company_profile_update` فقط، ويقرؤها كل عضو نشط كبقية صف الشركة.
 private.pos_item_touches company_id, item_id, touched_at   -- pk(company_id, item_id)؛ تختمها triggers على جداول الصنف (والحذف أيضاً) فيجد `pos_delta` الأصناف المتغيرة
 ```
 - **المبيعات ونقطة البيع في company_members [T004]:** الأعمدة `pos_pin_hash` و`pos_pin_failed_count` (≥ 0) و`pos_pin_locked_until` (migration 20270112000006) رمز بيع **منفصل** عن رمز الاعتماد (`pin_hash` وعدّاده): خطأ الرمز الحالي في `pos_pin_set` يزيد عدّاد رمز البيع وحده.
@@ -252,7 +257,10 @@ private.pos_item_touches company_id, item_id, touched_at   -- pk(company_id, ite
 ## 4. المشتريات (PRD 05)
 
 ```text
-suppliers           company_id, code, name, phone, address, currency, payment_terms_days, is_active
+suppliers           company_id, code, name, phone, address, currency, payment_terms_days, is_active,
+                    tax_number, commercial_registration, contact_name, email               -- M6 (20270121000006)
+supplier_bank       company_id, supplier_id unique, bank_name, bank_account_no, iban, bank_changed_at, bank_changed_by, bank_first_entry
+                    -- محمي purchases.suppliers.manage أو purchases.payment.post (M6، 20270121000006)
 purchase_orders     company_id, branch_id, number, supplier_id, order_date, currency, exchange_rate, status, totals
 purchase_order_lines ...
 purchase_invoices   company_id, branch_id, warehouse_id, number, supplier_invoice_no, invoice_date,
@@ -262,6 +270,13 @@ purchase_invoice_lines invoice_id, item_id, item_unit_id, qty, unit_cost, discou
                     batch_no, expiry_date, production_date, allocated_extra_cost_base, line_total
 purchase_invoice_extra_costs invoice_id, description, amount, account_id
 purchase_returns / purchase_return_lines   (+ batch_id إلزامي للمتتبعة)
+-- M7 (20270121000007): party_snapshot jsonb null على sales_invoices وsales_returns وsales_quotes وpurchase_invoices وpurchase_returns
+-- وpurchase_orders وvouchers (طرف عميل أو مورد): العميل / المورد كما كان يوم إصدار المستند. يكتبه المشغّل party_snapshot وحده
+-- (private.party_snapshot_stamp) من private.customer_party_snapshot / private.supplier_party_snapshot (الشكل v1: الاسم والرمز والنوع والرقم
+-- الضريبي والسجل التجاري وجهة الاتصال والهاتف والبريد والعنوان؛ أبداً لا الرقم الوطني ولا بيانات البنك: قيد <table>_party_snapshot_check).
+-- يُكتب عند الترحيل (posted_at) وعند إدراج المرتجعات وعند خروج العرض وأمر الشراء من المسودة، ولا يتغيّر بعد الترحيل (DOCUMENT_NOT_DRAFT
+-- {reason:'party_snapshot_immutable'})؛ المسودة null والقراءة تعود إلى بيانات الطرف الحالية. أمر الشراء الملغى من المسودة مباشرة
+-- (purchase_order_close: مسودة -> ملغى) لم يُرسَل قط فيبقى null.
 ```
 
 ## 5. الموارد البشرية (PRD 06)
@@ -271,6 +286,10 @@ departments         company_id, name_ar
 employees           company_id, branch_id, department_id, code, full_name, phone, job_title,
                     hire_date, end_date, status, pay_method, bank_ref, member_id null, notes
 employee_salary     company_id, employee_id, effective_from, basic numeric, currency   -- محمي hr.payroll.view
+employee_identity   company_id, employee_id unique, id_type ('national_id','passport','residence'), id_number,
+                    id_expiry, nationality, date_of_birth, gender ('male','female'), social_insurance_no
+                    -- فريد: (الشركة، private.identity_doc_key = النوع والرقم، والجواز مع الجنسية؛ جواز بلا جنسية لا يُقارن)، (الشركة، رقم التأمين)
+                    -- محمي hr.employees.manage + فرع الموظف (M4، 20270121000004)
 pay_components      company_id, code, name_ar, kind ('allowance','deduction','employer_contribution'),
                     calc ('fixed','percent_of_basic'), default_value, account_id, liability_account_id
 employee_components company_id, employee_id, component_id, value, effective_from, effective_to

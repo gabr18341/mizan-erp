@@ -11,6 +11,9 @@ import { PrintAction } from "@/components/ui/PrintAction";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { PageHeader, Text } from "@/components/ui/text";
 import type { SharedPurchaseOrder } from "@/types/share";
+import { SharedCompanyIdentity } from "@/features/sales/components/SharedCompanyIdentity";
+import { sharedCompanyLines } from "@/features/sales/components/shared-company";
+import { partySnapshot } from "@/types/party";
 
 const DOCUMENT_PAGE_CSS = "size: A4 portrait; margin: 14mm;";
 const qty = (v: number) => {
@@ -38,16 +41,23 @@ export async function SharedOrderView({ doc, both = false }: { doc: SharedPurcha
   const name = (ar: string, eng: string | null) => (both && eng && eng !== ar ? `${ar} / ${eng}` : en && eng ? eng : ar);
   const branchName = doc.branch ? (en && doc.branch.name_en ? doc.branch.name_en : doc.branch.name_ar) : null;
   const branchLine = [branchName, doc.branch?.address, doc.branch?.phone].filter(Boolean).join(" · ");
+  // M3: the company's legal name (else its name), tax number, commercial registration and contact, when set
+  const seller = sharedCompanyLines(doc.company, { en, both });
   const facts: { term: string; value: ReactNode }[] = [{ term: t("date"), value: <bdi dir="ltr">{date(d.date)}</bdi> }];
   if (doc.supplier) facts.push({ term: t("supplier"), value: <bdi>{doc.supplier.name}</bdi> });
+  // M7: the supplier's tax number and registration as the order was sent to him (the server sends its snapshot first), when set
+  const supplier = partySnapshot(doc.supplier);
+  if (supplier?.taxNumber) facts.push({ term: t("supplierTaxNumber"), value: <bdi dir="ltr">{supplier.taxNumber}</bdi> });
+  if (supplier?.commercialRegistration) facts.push({ term: t("supplierCommercialRegistration"), value: <bdi dir="ltr">{supplier.commercialRegistration}</bdi> });
   if (d.expected_date) facts.push({ term: t("expectedDate"), value: <bdi dir="ltr">{date(d.expected_date)}</bdi> });
   const stopped = d.status === "closed" || d.status === "cancelled";
 
   return (
     <Stack gap="lg">
-      <PageHeader eyebrow={<bdi>{doc.company.name}</bdi>} title={<>{t("kind.purchase_order")} <bdi dir="ltr">{d.number}</bdi></>}
+      <PageHeader eyebrow={<bdi>{seller.title}</bdi>} title={<>{t("kind.purchase_order")} <bdi dir="ltr">{d.number}</bdi></>}
         intro={branchLine ? <bdi>{branchLine}</bdi> : undefined}
         actions={<NoPrint><PrintAction label={t("print")} pageCss={DOCUMENT_PAGE_CSS} /></NoPrint>} />
+      <SharedCompanyIdentity lines={seller} both={both} />
       {stopped ? (
         <Alert tone="warning"><StatusBadge tone="cancelled">{t(`orderStatus.${d.status}`)}</StatusBadge> {t("orderStoppedNotice")}</Alert>
       ) : null}

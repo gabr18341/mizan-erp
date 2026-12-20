@@ -4,9 +4,11 @@ import { createServerClient } from "@/lib/supabase/server";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
+import { identityTerm } from "@/lib/search/identity-term";
+import { partyShown } from "@/types/party";
 import type {
   Currency, ExtraCost, InvoicePayment, ItemRef, OrderDetail, OrderLine, OrderRow, OrderStatus, PurchaseInvoiceDetail, PurchaseInvoiceRow, ReturnDetail,
-  ReturnRow, SupplierOpening, SupplierPaymentDetail, SupplierPaymentRow, SupplierRow, UnitRef,
+  ReturnRow, SupplierBank, SupplierOpening, SupplierPaymentDetail, SupplierPaymentRow, SupplierRow, UnitRef,
 } from "@/types/purchases";
 
 type Db = SupabaseClient<Database>;
@@ -50,11 +52,19 @@ async function unitsOf(db: Db, companyId: string, ids: string[]): Promise<Map<st
   if (error) readFailed("units", error);
   return new Map((data ?? []).map((u) => [u.id, { id: u.id, name: u.name_ar }]));
 }
-async function suppliersOf(db: Db, companyId: string, ids: string[]): Promise<Map<string, { name: string; phone: string | null; isActive: boolean }>> {
+async function suppliersOf(db: Db, companyId: string, ids: string[]): Promise<Map<string, { name: string; phone: string | null; isActive: boolean; termsDays: number | null; tax_number: string | null; commercial_registration: string | null }>> {
   if (ids.length === 0) return new Map();
-  const { data, error } = await db.from("suppliers").select("id,name,phone,is_active").eq("company_id", companyId).in("id", ids);
+  const { data, error } = await db.from("suppliers").select("id,name,phone,is_active,payment_terms_days,tax_number,commercial_registration").eq("company_id", companyId).in("id", ids);
   if (error) readFailed("suppliers", error);
-  return new Map((data ?? []).map((s) => [s.id, { name: s.name, phone: s.phone, isActive: s.is_active }]));
+  return new Map((data ?? []).map((s) => [s.id, { name: s.name, phone: s.phone, isActive: s.is_active, termsDays: s.payment_terms_days,
+    tax_number: s.tax_number, commercial_registration: s.commercial_registration }]));
+}
+
+/** M7: the supplier a document page shows - its snapshot (as issued) first, else the supplier as he is now. */
+function docSupplier(snapshot: unknown, live: { name: string; tax_number: string | null; commercial_registration: string | null } | null | undefined):
+  { supplierName: string; partyIdentity: { taxNumber: string | null; commercialRegistration: string | null } } {
+  const p = partyShown(snapshot, live);
+  return { supplierName: p.name, partyIdentity: { taxNumber: p.taxNumber, commercialRegistration: p.commercialRegistration } };
 }
 async function warehousesOf(db: Db, companyId: string, ids: string[]): Promise<Map<string, { name: string; isActive: boolean }>> {
   if (ids.length === 0) return new Map();
@@ -66,7 +76,34 @@ async function warehousesOf(db: Db, companyId: string, ids: string[]): Promise<M
 const supplierRow = (s: Database["public"]["Tables"]["suppliers"]["Row"]): SupplierRow => ({
   id: s.id, code: s.code, name: s.name, phone: s.phone, address: s.address, currency: s.currency as Currency,
   paymentTermsDays: s.payment_terms_days, notes: s.notes, isActive: s.is_active,
+  taxNumber: s.tax_number, commercialRegistration: s.commercial_registration, contactName: s.contact_name, email: s.email,
 });
+
+/**
+ * Members by user id with what the app names them by: the e-mail they were invited with, and their role for the one who has none (the
+ * owner's own row: the screen says «المالك», as StockApproval / SaleApproval do). Who changed a supplier's bank data (M6).
+ */
+async function membersOf(db: Db, companyId: string, userIds: string[]): Promise<Map<string, { email: string | null; role: string }>> {
+  if (userIds.length === 0) return new Map();
+  const { data, error } = await db.from("company_members").select("user_id,invited_email,role").eq("company_id", companyId).in("user_id", userIds);
+  if (error) readFailed("company_members", error);
+  return new Map((data ?? []).filter((m) => m.user_id).map((m) => [m.user_id as string, { email: m.invited_email, role: m.role }]));
+}
+
+/**
+ * The or-filter of a suppliers search (null = nothing typed): the name, code and phone as typed; the tax number and the commercial
+ * registration by the customers search's rule (identityTerm: the typed Arabic-Indic and Persian digits made ASCII, the separators kept, a
+ * run of blanks or dots as '_'), so «300 777» and «300.777» find a stored «300-777» (polish S1). What would break the filter (% _ , and
+ * brackets) becomes a blank, as before; a quote, backslash, colon or star is dropped, as the customers search drops it, so none can act as a
+ * LIKE escape (polish N2).
+ */
+export function supplierSearchFilter(q: string | null | undefined): string | null {
+  const term = q?.trim().replace(/[%_,()]/g, " ").replace(/["'\\:*]/g, "").trim();
+  if (!term) return null;
+  const id = identityTerm(q ?? "");
+  return `name.ilike.%${term}%,code.ilike.%${term}%,phone.ilike.%${term}%`
+    + (id !== null ? `,tax_number.ilike.%${id}%,commercial_registration.ilike.%${id}%` : "");
+}
 
 export const purchasesRepo = {
   async currentUserId(): Promise<string | null> {
@@ -93,8 +130,8 @@ export const purchasesRepo = {
     let q = db.from("suppliers").select("*").eq("company_id", companyId);
     if (opts.status === "active" || opts.status === undefined) q = q.eq("is_active", true);
     else if (opts.status === "inactive") q = q.eq("is_active", false);
-    const term = opts.q?.trim().replace(/[%_,()]/g, " ").trim();
-    if (term) q = q.or(`name.ilike.%${term}%,code.ilike.%${term}%,phone.ilike.%${term}%`);
+    const filter = supplierSearchFilter(opts.q);
+    if (filter) q = q.or(filter);
     const { data, error } = await q.order("code").limit(opts.limit ?? 500);
     if (error) readFailed("suppliers", error);
     return (data ?? []).map(supplierRow);
@@ -105,6 +142,28 @@ export const purchasesRepo = {
     const { data, error } = await db.from("suppliers").select("*").eq("company_id", companyId).eq("id", id).maybeSingle();
     if (error) readFailed("supplier", error);
     return data ? supplierRow(data) : null;
+  },
+
+  /**
+   * M6: the bank data of one supplier (`supplierId`: his card), or of every supplier whose bank data changed since `changedSince` (ISO; the
+   * payment screen's warning: one small read, no list of ids in the address), from supplier_bank under RLS (purchases.suppliers.manage or
+   * purchases.payment.post; anyone else reads none: an empty map), with the member who last changed it (e-mail and role) and whether that
+   * was the first entry of the data or a change of it.
+   */
+  async supplierBanks(companyId: string, opts: { supplierId: string } | { changedSince: string }): Promise<Map<string, SupplierBank>> {
+    const db = await createServerClient();
+    let q = db.from("supplier_bank").select("supplier_id,bank_name,bank_account_no,iban,bank_changed_at,bank_changed_by,bank_first_entry").eq("company_id", companyId);
+    q = "supplierId" in opts ? q.eq("supplier_id", opts.supplierId) : q.gte("bank_changed_at", opts.changedSince);
+    const { data, error } = await q.order("bank_changed_at", { ascending: false }).limit(1000);
+    if (error) readFailed("supplier bank", error);
+    const people = await membersOf(db, companyId, uniq((data ?? []).map((b) => b.bank_changed_by)));
+    return new Map((data ?? []).map((b) => {
+      const who = b.bank_changed_by ? people.get(b.bank_changed_by) : undefined;
+      return [b.supplier_id, {
+        supplierId: b.supplier_id, bankName: b.bank_name, bankAccountNo: b.bank_account_no, iban: b.iban, changedAt: b.bank_changed_at,
+        changedBy: b.bank_changed_by, changedByName: who?.email ?? null, changedByRole: who?.role ?? null, firstEntry: b.bank_first_entry,
+      }];
+    }));
   },
 
   /** The supplier's opening (the last one entered; an undone one stays readable so it can be entered again). null = none or not readable. */
@@ -158,7 +217,7 @@ export const purchasesRepo = {
     const s = sup.get(o.data.supplier_id);
     return {
       id: o.data.id, number: o.data.number, status: o.data.status as OrderStatus, source: o.data.source as OrderRow["source"], supplierId: o.data.supplier_id,
-      supplierName: s?.name ?? "", supplierPhone: s?.phone ?? null, supplierActive: s?.isActive ?? true, orderDate: o.data.order_date, expectedDate: o.data.expected_date,
+      ...docSupplier(o.data.party_snapshot, s), supplierPhone: s?.phone ?? null, supplierActive: s?.isActive ?? true, orderDate: o.data.order_date, expectedDate: o.data.expected_date,
       currency: o.data.currency as Currency, warehouseId: o.data.warehouse_id, branchId: o.data.branch_id, warehouseName: wh.get(o.data.warehouse_id)?.name ?? "",
       warehouseActive: wh.get(o.data.warehouse_id)?.isActive ?? true, notes: o.data.notes, closeReason: o.data.close_reason,
       lines: ls.map((l): OrderLine => ({
@@ -178,7 +237,7 @@ export const purchasesRepo = {
 
   async invoices(companyId: string, opts: { status?: "draft" | "posted" | "cancelled"; supplierId?: string; limit?: number } = {}): Promise<PurchaseInvoiceRow[]> {
     const db = await createServerClient();
-    let q = db.from("purchase_invoices").select("id,number,status,supplier_id,supplier_invoice_no,invoice_date,currency,total,balance_due,created_at").eq("company_id", companyId);
+    let q = db.from("purchase_invoices").select("id,number,status,supplier_id,supplier_invoice_no,invoice_date,due_date,currency,total,balance_due,created_at").eq("company_id", companyId);
     q = opts.status ? q.eq("status", opts.status) : q.neq("status", "draft");
     if (opts.supplierId) q = q.eq("supplier_id", opts.supplierId);
     const { data, error } = await q.order("created_at", { ascending: false }).limit(opts.limit ?? 100);
@@ -186,7 +245,8 @@ export const purchasesRepo = {
     const sup = await suppliersOf(db, companyId, uniq((data ?? []).map((i) => i.supplier_id)));
     return (data ?? []).map((i) => ({
       id: i.id, number: i.number, status: i.status as PurchaseInvoiceRow["status"], supplierId: i.supplier_id, supplierName: sup.get(i.supplier_id)?.name ?? "",
-      supplierInvoiceNo: i.supplier_invoice_no, invoiceDate: i.invoice_date, currency: i.currency as Currency, total: n(i.total), balanceDue: n(i.balance_due), createdAt: i.created_at,
+      supplierInvoiceNo: i.supplier_invoice_no, invoiceDate: i.invoice_date, dueDate: i.due_date, currency: i.currency as Currency, total: n(i.total), balanceDue: n(i.balance_due),
+      createdAt: i.created_at, supplierTermsDays: sup.get(i.supplier_id)?.termsDays ?? null,
     }));
   },
 
@@ -217,8 +277,9 @@ export const purchasesRepo = {
     }
     const draftPays = Array.isArray(i.draft_payments) ? (i.draft_payments as PurchaseInvoiceDetail["draftPayments"]) : [];
     return {
-      id: i.id, number: i.number, status: i.status as PurchaseInvoiceDetail["status"], supplierId: i.supplier_id, supplierName: sup.get(i.supplier_id)?.name ?? "",
-      supplierActive: sup.get(i.supplier_id)?.isActive ?? true, supplierInvoiceNo: i.supplier_invoice_no, invoiceDate: i.invoice_date, currency: i.currency as Currency,
+      id: i.id, number: i.number, status: i.status as PurchaseInvoiceDetail["status"], supplierId: i.supplier_id, ...docSupplier(i.party_snapshot, sup.get(i.supplier_id)),
+      supplierActive: sup.get(i.supplier_id)?.isActive ?? true, supplierTermsDays: sup.get(i.supplier_id)?.termsDays ?? null, supplierInvoiceNo: i.supplier_invoice_no,
+      invoiceDate: i.invoice_date, dueDate: i.due_date, currency: i.currency as Currency,
       total: n(i.total), balanceDue: n(i.balance_due), createdAt: i.created_at, branchId: i.branch_id, warehouseId: i.warehouse_id,
       warehouseName: wh.get(i.warehouse_id)?.name ?? "", orderId: i.order_id, orderNumber: (order.data as { number: string } | null)?.number ?? null,
       exchangeRate: i.exchange_rate === null ? null : n(i.exchange_rate), notes: i.notes, subtotal: n(i.subtotal), discountTotal: n(i.discount_total), taxTotal: n(i.tax_total),
@@ -286,7 +347,7 @@ export const purchasesRepo = {
     ]);
     const d = r.data;
     return {
-      id: d.id, number: d.number, kind: d.kind as ReturnRow["kind"], supplierId: d.supplier_id, supplierName: sup.get(d.supplier_id)?.name ?? "",
+      id: d.id, number: d.number, kind: d.kind as ReturnRow["kind"], supplierId: d.supplier_id, ...docSupplier(d.party_snapshot, sup.get(d.supplier_id)),
       originalInvoiceId: d.original_invoice_id, originalNumber: (inv.data as { number: string | null } | null)?.number ?? null, returnDate: d.return_date,
       currency: d.currency as Currency, total: n(d.total), supplierRef: d.supplier_ref, notes: d.notes, warehouseName: d.warehouse_id ? wh.get(d.warehouse_id)?.name ?? null : null,
       taxTotal: n(d.tax_total), inventoryAmount: n(d.inventory_amount), cogsAmount: n(d.cogs_amount),
@@ -329,7 +390,7 @@ export const purchasesRepo = {
     const nums = invIds.length ? (await db.from("purchase_invoices").select("id,number").eq("company_id", companyId).in("id", invIds)).data ?? [] : [];
     const numOf = new Map(nums.map((x) => [x.id, x.number]));
     return {
-      id: v.id, number: v.number, status: v.status, supplierId: v.party_id ?? "", supplierName: v.party_id ? sup.get(v.party_id)?.name ?? "" : "", date: v.voucher_date,
+      id: v.id, number: v.number, status: v.status, supplierId: v.party_id ?? "", ...docSupplier(v.party_snapshot, v.party_id ? sup.get(v.party_id) : null), date: v.voucher_date,
       currency: v.currency as Currency, amount: n(v.amount), discount: n(v.discount_amount), reference: v.reference, hasAttachment: !!v.attachment_path,
       boxName: box.data?.name ?? "", notes: v.notes, exchangeRate: v.exchange_rate === null ? null : n(v.exchange_rate),
       allocations: rows.map((a) => ({ documentType: a.document_type, documentId: a.document_id, number: numOf.get(a.document_id) ?? null, amount: n(a.amount) })),

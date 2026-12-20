@@ -23,7 +23,7 @@ export default function SuppliersPage({ params, searchParams }: PageProps<"/[com
 }
 
 /**
- * «الموردون» (PRD 05 §2): search by name, code or phone; active or stopped; what we owe each one (only with the cost view: it is cost, q8);
+ * «الموردون» (PRD 05 §2): search by name, code, phone or tax number (M6); active or stopped; what we owe each one (only with the cost view: it is cost, q8);
  * add one or import a file (purchases.suppliers.manage). Opened by a fix link («أضف مورداً»), the way back is offered.
  */
 async function Suppliers({ params, searchParams }: { params: Promise<{ companyId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {

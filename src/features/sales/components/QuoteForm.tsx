@@ -24,7 +24,7 @@ import { isStaleActionError } from "@/lib/actions/stale-action";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { LookupItem } from "@/types/inventory";
-import type { CustomerRow, QuoteDetail, SaleTax } from "@/types/sales";
+import type { CustomerRow, CustomerType, QuoteDetail, SaleTax } from "@/types/sales";
 import { saveQuoteAction } from "../quote-actions";
 import { money } from "./format";
 import { customerOptions } from "./customer-options";
@@ -53,7 +53,7 @@ export type QuoteFormList = { id: string; name: string; isDefault: boolean; isAc
  * discount and notes. «احفظ العرض» is sales_quote_save with a request id per content: a retry after a lost answer finds the same quote.
  * There is no warehouse, no stock and no batch: a quote moves nothing (the warehouse is chosen by the conversion).
  */
-export function QuoteForm({ companyId, branches, initialBranchId, customers, taxes, priceLists, usdRate, today, canOverridePrice, canManageCustomers = false, quote = null, ownCustomer = null }: {
+export function QuoteForm({ companyId, branches, initialBranchId, customers, taxes, priceLists, usdRate, today, canOverridePrice, canManageCustomers = false, quote = null, ownCustomer = null, defaultCustomerType = "individual" }: {
   companyId: string; branches: QuoteFormBranch[]; initialBranchId: string | null; customers: CustomerRow[]; taxes: SaleTax[]; priceLists: QuoteFormList[];
   /** the dollar rate in force (null = none: a dollar-priced item has no price on a pound quote) */
   usdRate: string | null;
@@ -62,6 +62,8 @@ export function QuoteForm({ companyId, branches, initialBranchId, customers, tax
   /** pos.price.override: the price is typed on the line and another price list may be chosen (the server refuses both otherwise) */
   canOverridePrice: boolean;
   canManageCustomers?: boolean;
+  /** M5: the type a customer added here starts with (the company's activity: wholesale = company) */
+  defaultCustomerType?: CustomerType;
   /** the quote being changed (draft or sent); null = a new one */
   quote?: QuoteDetail | null;
   /** the quote's own customer, active or not (a stopped one is not in `customers`): kept on the form, never switched silently */
@@ -316,7 +318,7 @@ export function QuoteForm({ companyId, branches, initialBranchId, customers, tax
       </Row>
     </Form>
     {/* outside the form: the dialog has a form of its own */}
-    {canManageCustomers && quickAdd ? <CustomerQuickAdd companyId={companyId} open onClose={() => setQuickAdd(false)} onAdded={customerAdded} /> : null}
+    {canManageCustomers && quickAdd ? <CustomerQuickAdd companyId={companyId} open onClose={() => setQuickAdd(false)} onAdded={customerAdded} defaultType={defaultCustomerType} /> : null}
     </>
   );
 }

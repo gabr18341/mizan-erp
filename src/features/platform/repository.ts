@@ -24,6 +24,8 @@ import type {
 } from "@/types/platform";
 import type { SharedDocument } from "@/types/share";
 import { LOGO_BUCKET, logoExtension, logoUploadFailure } from "./logo";
+import { PROFILE_FIELDS, profileIncomplete } from "./company-profile";
+import type { ProfileField } from "./company-profile";
 import type { LogoType } from "./logo";
 
 /** The document an approval token is bound to: type, id (uuid) and an optional reason; no other key, 1 KB at most (TRD 03 §1). */
@@ -100,6 +102,36 @@ export const platformRepo = {
     call((db) =>
       db.rpc("company_update_settings", { p_company_id: companyId, p_settings: settings }),
     ),
+
+  companyProfileUpdate: (companyId: string, profile: Json) =>
+    call((db) => db.rpc("company_profile_update", { p_company_id: companyId, p_profile: profile })),
+
+  /**
+   * M3 «بيانات الشركة»: the company's legal identity as stored (the nine columns of migration 20270121000003) and whether taxes are on
+   * (settings.tax_enabled), read with the member's session (companies_select: any active member).
+   */
+  async companyProfile(companyId: string): Promise<{ profile: Record<ProfileField, string | null>; taxEnabled: boolean }> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("companies").select("legal_name,name_en,tax_number,commercial_registration,address,city,country,phone,email,tax_enabled:settings->tax_enabled").eq("id", companyId).maybeSingle();
+    if (error) readFailed("company profile", error);
+    const row: Partial<Record<ProfileField | "tax_enabled", unknown>> = data ?? {};
+    const profile = Object.fromEntries(PROFILE_FIELDS.map((f) => [f, typeof row[f] === "string" ? (row[f] as string) : null])) as Record<ProfileField, string | null>;
+    return { profile, taxEnabled: row.tax_enabled === true };
+  },
+
+  /**
+   * M3: «أكمل بيانات شركتك» (taxes on, no tax number). A hint on the dashboard: a failed read (or a database without the columns yet)
+   * logs and answers false, never an error page.
+   */
+  async companyProfileNotice(companyId: string): Promise<boolean> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("companies").select("tax_number,tax_enabled:settings->tax_enabled").eq("id", companyId).maybeSingle();
+    if (error) {
+      console.error("read failed", { what: "company profile notice", code: error.code });
+      return false;
+    }
+    return profileIncomplete(data as { tax_enabled?: unknown; tax_number?: unknown } | null);
+  },
 
   /**
    * The settings the company settings page edits (companies.settings; nav round N4 item 5), as stored, and the logo (Task 6: companies.logo_path

@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/ui/text";
 import { SupplierPaymentForm } from "@/features/purchases/components/SupplierPaymentForm";
 import { money } from "@/features/purchases/components/format";
 import { purchasesService } from "@/features/purchases/service";
+import { BANK_CHANGE_DAYS, bankChangeNotice, zonedDay } from "@/features/purchases/supplier-identity-model";
 import { salesService } from "@/features/sales/service";
 import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 import { purchaseShell } from "../../purchases-ctx";
@@ -19,13 +20,21 @@ export default function NewPaymentPage({ params, searchParams }: PageProps<"/[co
   );
 }
 
-/** «سدّد مورداً»: every active supplier (owed or not: an advance is a payment too), those we owe first with what we owe them. */
+/**
+ * «سدّد مورداً»: every active supplier (owed or not: an advance is a payment too), those we owe first with what we owe them. M6: a supplier
+ * whose bank data was entered or changed in the last 30 days carries the day, the member (their e-mail, else their role: the owner) and
+ * the data now (supplier_bank: the payer holds purchases.payment.post); the form warns of a change and says a first entry calmly before
+ * the payment (it never refuses it).
+ */
 async function NewPayment({ params, searchParams }: { params: Promise<{ companyId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [{ companyId }, sp] = await Promise.all([params, searchParams]);
   const { shell, refusal } = await purchaseShell(companyId, (c) => !!c.purchasePayment);
   if (refusal || !shell) return refusal;
-  const [t, suppliers, aging, boxes] = await Promise.all([
-    getTranslations("purchases.pay"), purchasesService.suppliers(companyId, { status: "all" }), purchasesService.apAging(companyId), salesService.cashBoxes(companyId),
+  const now = new Date();
+  const [t, roles, suppliers, aging, boxes, banks, zone] = await Promise.all([
+    getTranslations("purchases.pay"), getTranslations("roles"), purchasesService.suppliers(companyId, { status: "all" }), purchasesService.apAging(companyId), salesService.cashBoxes(companyId),
+    purchasesService.supplierBanks(companyId, { changedSince: new Date(now.getTime() - BANK_CHANGE_DAYS * 86_400_000).toISOString() }),
+    purchasesService.companyZone(companyId),
   ]);
   const owed = new Map((aging?.rows ?? []).map((r) => [r.supplier_id, r]));
   const wanted = typeof sp.supplier === "string" ? sp.supplier : undefined;
@@ -33,7 +42,12 @@ async function NewPayment({ params, searchParams }: { params: Promise<{ companyI
     .sort((a, b) => Number((owed.get(b.id)?.balance ?? 0) > 0) - Number((owed.get(a.id)?.balance ?? 0) > 0))
     .map((s) => {
       const b = owed.get(s.id)?.balance ?? 0;
-      return { id: s.id, currency: s.currency, label: b > 0 ? t("owedLabel", { name: s.name, amount: money(b, s.currency) }) : s.name };
+      const bank = banks.get(s.id);
+      const notice = bankChangeNotice(bank, now, { roleLabel: (r) => (roles.has(r) ? roles(r) : r) });
+      return {
+        id: s.id, currency: s.currency, label: b > 0 ? t("owedLabel", { name: s.name, amount: money(b, s.currency) }) : s.name,
+        ...(notice && bank ? { bankChange: { kind: notice.kind, day: zonedDay(notice.at, zone), by: notice.by, bankName: bank.bankName, accountNo: bank.bankAccountNo, iban: bank.iban } } : {}),
+      };
     });
   const first = list.find((s) => s.id === wanted)?.id ?? list[0]?.id;
   const items = first ? await purchasesService.supplierDebts(companyId, first) : null;

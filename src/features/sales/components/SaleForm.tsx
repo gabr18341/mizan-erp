@@ -25,7 +25,7 @@ import { useActionForm } from "@/lib/hooks/useActionForm";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { LookupItem } from "@/types/inventory";
-import type { CashBoxRef, CustomerRow, PaymentMethod, SaleDraft, SalePriceList, SaleTax, WarehouseRef } from "@/types/sales";
+import type { CashBoxRef, CustomerRow, CustomerType, PaymentMethod, SaleDraft, SalePriceList, SaleTax, WarehouseRef } from "@/types/sales";
 import { cancelSaleDraftAction, confirmSaleAction, postSaleDraftAction, saleRefsAction, uploadPaymentAttachmentAction } from "../actions";
 import { ATTACHMENT_TYPES, attachmentProblem } from "../attachment";
 import { money } from "./format";
@@ -78,7 +78,7 @@ type Saved = { id: string; number: string | null };
  *   with the token (E4-I1); the server's codes are said on their field, line or payment (E4-I2); warnings go to the invoice page (I3).
  * A second press while the first is in flight is ignored, and the request id makes a retry find the same invoice: one sale, never two.
  */
-export function SaleForm({ companyId, warehouses, customers, boxes, taxes, priceLists, usd: usdAtLoad, draft, initialWarehouseId, canCancelDraft, canManageCustomers = false, canCollect = false, canRates = false, canAccounts = false, initialCustomerId, stashScope = null }: {
+export function SaleForm({ companyId, warehouses, customers, boxes, taxes, priceLists, usd: usdAtLoad, draft, initialWarehouseId, canCancelDraft, canManageCustomers = false, canCollect = false, canRates = false, canAccounts = false, initialCustomerId, stashScope = null, defaultCustomerType = "individual" }: {
   companyId: string; warehouses: WarehouseRef[]; customers: CustomerRow[]; boxes: CashBoxRef[]; taxes: SaleTax[]; priceLists: SalePriceList[];
   /** the dollar rate in force and the rounding step (null = no rate: the dollar method is not offered) */
   usd: UsdTender | null;
@@ -90,6 +90,8 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   canCancelDraft: boolean;
   /** sales.customers.manage: «أضف عميلاً» next to the customer, and «عدّل حد الائتمان» on a credit refusal (nav round N1) */
   canManageCustomers?: boolean;
+  /** M5: the type a customer added here starts with (the company's activity: wholesale = company) */
+  defaultCustomerType?: CustomerType;
   /** sales.receipt.post: «حصّل من العميل» on a credit refusal (nav round N1) */
   canCollect?: boolean;
   /** rates.manage: «أدخل سعر الدولار اليوم» opens the shell's rate dialog (nav round N1) */
@@ -727,7 +729,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
           onClose={() => setNeed(null)} />
       ) : null}
     </Form>
-    {canManageCustomers && quickAdd ? <CustomerQuickAdd companyId={companyId} open onClose={() => setQuickAdd(false)} onAdded={customerAdded} /> : null}
+    {canManageCustomers && quickAdd ? <CustomerQuickAdd companyId={companyId} open onClose={() => setQuickAdd(false)} onAdded={customerAdded} defaultType={defaultCustomerType} /> : null}
     </FixBack.Provider>
   );
 }

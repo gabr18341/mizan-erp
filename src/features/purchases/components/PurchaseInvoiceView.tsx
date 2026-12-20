@@ -9,13 +9,17 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
 import type { CashBoxRef } from "@/types/sales";
 import type { PurchaseInvoiceDetail } from "@/types/purchases";
-import { fractionToPercent } from "../purchase-model";
+import { fractionToPercent, invoiceDueShown } from "../purchase-model";
 import { InvoiceDocActions } from "./InvoiceDocActions";
 import { day, money, qty } from "./format";
+import { PartyIdentityHint } from "@/components/PartyIdentityHint";
+import { hasPartyIdentity } from "@/types/party";
 
 /** One purchase invoice: its figures in its currency (and pounds), the items with their discount as a percent, the extra costs, the payments. */
-export async function PurchaseInvoiceView({ companyId, inv, boxes, saved, can, usdRate }: {
+export async function PurchaseInvoiceView({ companyId, inv, boxes, saved, can, usdRate, today }: {
   companyId: string; inv: PurchaseInvoiceDetail; boxes: CashBoxRef[]; saved: boolean; usdRate: string | null;
+  /** today in the company's zone: an automatic draft without a date is due from the day of its post (with or without terms) */
+  today: string;
   can: { post: boolean; cancel: boolean; prices: boolean; items: boolean; returns: boolean; pay: boolean };
 }) {
   const [t, ts] = await Promise.all([getTranslations("purchases.invoice"), getTranslations("purchases.status")]);
@@ -23,6 +27,7 @@ export async function PurchaseInvoiceView({ companyId, inv, boxes, saved, can, u
   const box = (id: string | null) => boxes.find((b) => b.id === id)?.name ?? "—";
   const discounted = inv.lines.some((l) => l.discount > 0);
   const taxed = inv.lines.some((l) => l.taxAmount !== 0);
+  const due = invoiceDueShown(inv, inv.supplierTermsDays, today);
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={inv.number ? t("title", { number: inv.number }) : t("draftTitle")}
@@ -30,8 +35,13 @@ export async function PurchaseInvoiceView({ companyId, inv, boxes, saved, can, u
       {saved ? <Alert tone="success">{t("draftSaved")}</Alert> : null}
       {inv.status === "cancelled" ? <Alert tone="warning">{t("cancelledNotice", { reason: inv.cancelReason ?? "" })}</Alert> : null}
       <FactGrid columns={3} items={[
-        { label: t("supplier"), icon: "user", value: <Link href={`/${companyId}/purchases/suppliers/${inv.supplierId}`}><bdi>{inv.supplierName}</bdi></Link> },
+        { label: t("supplier"), icon: "user", value: <Link href={`/${companyId}/purchases/suppliers/${inv.supplierId}`}><bdi>{inv.supplierName}</bdi></Link>,
+          hint: hasPartyIdentity(inv.partyIdentity) ? <PartyIdentityHint identity={inv.partyIdentity} /> : undefined },
         { label: t("invoiceDate"), icon: "calendar", value: <bdi dir="ltr">{day(inv.invoiceDate ?? inv.createdAt)}</bdi> },
+        // M2: the stored due date; an automatic draft: the date its post would set (today + 0 days without a date or terms), marked automatic;
+        // posted without one (a supplier without terms at its post): its invoice date + his terms now, as the aging counts it; a cancelled draft: none
+        { label: t("dueDate"), icon: "calendar", value: due.date ? <bdi dir="ltr" data-testid="pinv-due">{day(due.date)}</bdi> : "—",
+          hint: due.auto && due.date ? t("dueAutoTag") : undefined },
         { label: t("supplierInvoiceNo"), icon: "receipt", value: inv.supplierInvoiceNo ? <bdi dir="ltr">{inv.supplierInvoiceNo}</bdi> : "—" },
         { label: t("warehouse"), icon: "warehouse", value: <bdi>{inv.warehouseName}</bdi> },
         { label: t("total"), icon: "wallet", value: <bdi dir="ltr" data-testid="pinv-total">{money(inv.total, cur)}</bdi> },

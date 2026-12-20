@@ -50,6 +50,8 @@ export const FIXES = {
   receipts: { to: "sales/receipts", can: "receiptPost" },
   // a plan limit or a read-only company: the owner's «الاشتراك» page (T005 Task 10b); everyone else is told to ask the owner
   subscription: { to: "settings/subscription", can: "settings" },
+  // M3 «أكمل بيانات شركتك» (taxes on, no tax number): the company details page, from the dashboard's notice (nothing to come back to)
+  companyProfile: { to: "settings/company-profile", can: "settings", back: false },
   // a plan whose seats are fewer than the members and open invites: suspend a member first (T005 Task 10b fix round 1, I2)
   members: { to: "settings/members", can: "members" },
   // T005 Task 11: a stopped supplier on an order or an invoice (activate him on his page and come back); the suppliers list (add one)

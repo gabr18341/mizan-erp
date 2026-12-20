@@ -14,6 +14,8 @@ import { PaymentImageLink } from "@/features/purchases/components/PaymentImageLi
 import { day, money } from "@/features/purchases/components/format";
 import { purchasesService } from "@/features/purchases/service";
 import { purchaseShell } from "../../purchases-ctx";
+import { PartyIdentityHint } from "@/components/PartyIdentityHint";
+import { hasPartyIdentity } from "@/types/party";
 
 export default function PaymentPage({ params }: PageProps<"/[companyId]/purchases/payments/[id]">) {
   return (
@@ -36,7 +38,8 @@ async function Payment({ params }: { params: Promise<{ companyId: string; id: st
       <PageHeader title={t("titleOf", { number: p.number ?? "" })}
         actions={<><StatusBadge tone={p.status === "posted" ? "posted" : "cancelled"}>{ts(p.status)}</StatusBadge><NoPrint><PrintAction label={t("print")} pageCss="size: A4 portrait; margin: 14mm;" /></NoPrint></>} />
       <FactGrid columns={3} items={[
-        { label: t("supplier"), icon: "user", value: <Link href={`/${companyId}/purchases/suppliers/${p.supplierId}`}><bdi>{p.supplierName}</bdi></Link> },
+        { label: t("supplier"), icon: "user", value: <Link href={`/${companyId}/purchases/suppliers/${p.supplierId}`}><bdi>{p.supplierName}</bdi></Link>,
+          hint: hasPartyIdentity(p.partyIdentity) ? <PartyIdentityHint identity={p.partyIdentity} /> : undefined },
         { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(p.date)}</bdi> },
         { label: t("box"), icon: "bank", value: <bdi>{p.boxName}</bdi> },
         { label: t("amount"), icon: "cash", value: <bdi dir="ltr" data-testid="payment-amount">{money(p.amount, p.currency)}</bdi> },

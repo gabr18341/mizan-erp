@@ -493,6 +493,13 @@ begin
   if (select count(*) from audit.log where company_id = v_c and table_name = 'customers' and action = 'insert' and user_id is null) <> 1 then
     raise exception 'upgrade: the cash customer insert should be one audited row without a user';
   end if;
+  -- M5 (BACKFILL M5-TYPE): the cash customer is an individual; the backfill wrote no audit row (the trigger is off around it)
+  if (select customer_type from public.customers where company_id = v_c and is_cash_customer) is distinct from 'individual' then
+    raise exception 'upgrade: the cash customer should be an individual after the M5-TYPE backfill';
+  end if;
+  if exists (select 1 from audit.log where company_id = v_c and table_name = 'customers' and action = 'update') then
+    raise exception 'upgrade: the M5-TYPE backfill should write no audit row';
+  end if;
   perform set_config('request.jwt.claims', jsonb_build_object('sub', v_owner::text, 'role', 'authenticated')::text, true);
   j := public.customer_statement(v_c, (select id from public.customers where company_id = v_c and is_cash_customer), null, null);
   if j ->> 'closing_balance' is distinct from '0' then
@@ -565,7 +572,7 @@ select md5(coalesce((select string_agg(id::text || code || coalesce(parent_id::t
            || coalesce((select string_agg(id::text || name_ar || is_default::text || is_active::text, ',' order by id)
                           from public.price_lists), '')
            || coalesce((select string_agg(id::text || name_ar || company_id::text || allows_fractions::text, ',' order by id) from public.units), '')
-           || coalesce((select string_agg(id::text || code || name || is_cash_customer::text || coalesce(price_list_id::text, ''), ',' order by id)
+           || coalesce((select string_agg(id::text || code || name || is_cash_customer::text || coalesce(price_list_id::text, '') || customer_type, ',' order by id)
                           from public.customers), '')
            || coalesce((select string_agg(id::text || is_default_sales::text, ',' order by id) from public.warehouses), '')
            || coalesce((select string_agg(id::text || direction || name_ar || coalesce(account_id::text, '') || is_active::text, ',' order by id)

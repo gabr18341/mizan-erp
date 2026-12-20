@@ -45,6 +45,14 @@ export type ServerCustomer = {
   is_cash_customer: boolean;
   is_active: boolean;
   balance: number | string;
+  /**
+   * M5 (migration 20270121000005): what a later receipt may print of its buyer. Optional: an older server, or a device's cache written before
+   * M5, has none of them (customerLegal in local-repository.ts reads an absent key as unknown / null). The server never sends the national ID,
+   * the e-mail or the contact person, and the device never keeps them.
+   */
+  customer_type?: "individual" | "company";
+  tax_number?: string | null;
+  commercial_registration?: string | null;
 };
 
 export type ServerUser = {
@@ -69,8 +77,16 @@ export type ServerTax = { id: string; name_ar: string; rate: number | string; is
 export type PosCommon = {
   /** last_number: the highest invoice number of this terminal the server knows (the device continues after max(local, it)) */
   terminal: { id: string; code: string; name: string; branch_id: string; last_number?: number };
-  /** logo_path (Task 6): the object in company-logos the till keeps for offline printing (logo-cache.ts); null = no logo */
-  company: { id: string; name: string; base_currency: string; timezone: string; logo_path: string | null; settings: Record<string, unknown> };
+  /**
+   * logo_path (Task 6): the object in company-logos the till keeps for offline printing (logo-cache.ts); null = no logo.
+   * M3 (migration 20270121000003): the legal identity the receipt prints (null = not set). Optional: an older server, or a device's cache
+   * written before M3, has none of them (receipt-core.ts companyIdentity reads an absent key as null).
+   */
+  company: {
+    id: string; name: string; base_currency: string; timezone: string; logo_path: string | null; settings: Record<string, unknown>;
+    legal_name?: string | null; name_en?: string | null; tax_number?: string | null; commercial_registration?: string | null;
+    address?: string | null; city?: string | null; country?: string | null; phone?: string | null; email?: string | null;
+  };
   subscription_ends_at: string | null;
   branch: { id: string; code: string; name_ar: string; name_en: string | null; address: string | null; phone: string | null; settings: Record<string, unknown> };
   warehouse: { id: string; code: string; name_ar: string } | null;
@@ -146,7 +162,17 @@ export type PosInvoice = {
   change_due: Dec;
   type: "invoice";
   share_token: string;
+  /**
+   * M7 (fix round 1): the buyer as the receipt prints him, kept on the LOCAL invoice at the sale (the cached customer's name, tax number and
+   * commercial registration then; null = the cash customer or none), so a reprint never prints newer data. Local only: protocol.ts
+   * (syncPayloadOf) leaves it out of the upload, pos_sync's payload is unchanged. Absent on an invoice of an older build (the print falls
+   * back to the cache: receipt-core receiptBuyer). Not indexed (no Dexie version change).
+   */
+  printedCustomer?: PrintedCustomer | null;
 };
+
+/** M7: what a POS invoice keeps of its buyer for its prints (never a national ID: the server never sends it to a till). */
+export type PrintedCustomer = { name: string; taxNumber: string | null; commercialRegistration: string | null };
 
 export type PosShiftDoc = { client_uuid: string; cashier_member_id: string; opened_at: string; opening_cash: Dec };
 export type PosCashMovementDoc = {

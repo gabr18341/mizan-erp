@@ -444,6 +444,13 @@
       },
       "extra_users": {
         "below_usage": "Your members and open invites exceed this plan — suspend a member or add users"
+      },
+      "rate": {
+        "kind_not_zero": "Zero-rated and exempt taxes have a rate of 0 — set the rate to 0 or change the kind to standard"
+      },
+      "kind": {
+        "rate_not_zero": "This tax has a rate above 0 — set the rate to 0 when you change the kind",
+        "in_use": "Documents already use this tax, so its kind cannot change — create a new tax with the kind you need"
       }
     },
     "voucher": {
@@ -754,6 +761,7 @@
     "quickExpense": "I paid an expense",
     "quickStock": "Inventory",
     "alertsTitle": "Alerts",
+    "profileIncomplete": "Complete your company details: taxes are on and no tax number prints on your invoices.",
     "alert": {
       "fx_stale": "The dollar rate is more than a day old — update it before selling in dollars.",
       "sync_issues": "{count, plural, one {1 POS document waits for a decision} other {# POS documents wait for a decision}}.",
@@ -812,6 +820,34 @@
   "settings": {
     "eyebrow": "Settings",
     "title": "Settings",
+    "companyProfileDesc": "The legal name, tax number, commercial registration and address printed on your invoices",
+    "companyProfile": {
+      "title": "Company details",
+      "intro": "What prints at the top of your invoices, receipts and the share page. An empty field is not printed; with no legal name the company name prints.",
+      "legalName": "Legal name",
+      "legalNameHint": "As in the commercial register, e.g. «Al Amal Trading Co. Ltd». It prints in place of the company name.",
+      "nameEn": "Name in English",
+      "nameEnHint": "Printed under the name on the A4 invoice and on the shared document page.",
+      "taxNumber": "Tax number",
+      "taxNumberHint": "Printed on every invoice as «Tax No.».",
+      "commercialRegistration": "Commercial registration no.",
+      "address": "Address",
+      "city": "City",
+      "country": "Country",
+      "phone": "Company phone",
+      "email": "Email",
+      "branchNote": "Each branch's address and phone still print under the company details; change them in «Branches».",
+      "taxNeeded": "Taxes are on for your company and there is no tax number yet: add it so it prints on your invoices.",
+      "save": "Save company details",
+      "saved": "Company details saved. Every document viewed or printed from now on shows them, earlier ones included, and POS devices take them at their next connection.",
+      "errors": {
+        "tooLong": "The text is too long ({max} characters at most) — shorten it.",
+        "control": "The text has a line break or a hidden control or direction character — remove it (it may come from pasting).",
+        "phone": "Not a valid phone: digits, spaces, +, - and brackets only, 4 to 30.",
+        "email": "Not a valid email, e.g. info@example.com.",
+        "invalid": "Not a valid value — check it."
+      }
+    },
     "branchesDesc": "Your company's branches and their details",
     "membersDesc": "Who works with you and what they can do",
     "terminalsDesc": "Registered POS devices",
@@ -1689,7 +1725,14 @@
       "add": "New tax",
       "edit": "Edit tax",
       "name": "Name",
+      "kind": "Tax kind",
+      "kinds": {
+        "standard": "Standard (rated)",
+        "zero": "Zero-rated",
+        "exempt": "Exempt"
+      },
       "rate": "Rate %",
+      "rateLocked": "Zero-rated and exempt taxes have a rate of 0.",
       "inclusive": "Prices include the tax",
       "accountOut": "Sales tax account",
       "accountIn": "Purchase tax account",
@@ -1848,6 +1891,20 @@
       "taxKinds": {
         "output": "Sales",
         "input": "Purchases"
+      },
+      "supplies": {
+        "title": "Sales and purchases by tax kind",
+        "hint": "Document values before tax and after discounts, in SDG, net of returns and cancellations. Lines without a tax are not included in these figures.",
+        "kind": "Kind",
+        "sales": "Sales",
+        "purchases": "Purchases",
+        "purchasesHidden": "Purchase figures need the cost view permission.",
+        "hiddenCell": "Not shown",
+        "kinds": {
+          "standard": "Standard-rated",
+          "zero": "Zero-rated",
+          "exempt": "Exempt"
+        }
       },
       "computed": "Computed",
       "consolidated": "Consolidated",
@@ -3211,6 +3268,8 @@
     "onAccount": "Earlier balance / on account",
     "print": "Print or save as PDF",
     "issuedBy": "Issued with Mizan — accounting and point of sale",
+    "taxNumber": "Tax No.",
+    "commercialRegistration": "C.R. No.",
     "notFoundTitle": "This link is not valid",
     "notFound": "It may have been revoked or have expired. Ask the shop for a new link.",
     "rateLimited": "This link was opened too many times in a short while — try again in a minute.",
@@ -3277,7 +3336,11 @@
       "owed": "Still owed to you",
       "privacy": "This payslip is for you alone: do not share it.",
       "issuedBy": "Issued by Mizan"
-    }
+    },
+    "customerTaxNumber": "Customer's tax number",
+    "customerCommercialRegistration": "Customer's commercial registration",
+    "supplierTaxNumber": "Supplier's tax number",
+    "supplierCommercialRegistration": "Supplier's commercial registration"
   },
   "pos": {
     "title": "Point of sale",
@@ -3473,7 +3536,9 @@
       "tax": "Tax",
       "change": "Change",
       "scan": "Scan to view the invoice",
-      "thanks": "Thank you"
+      "thanks": "Thank you",
+      "taxNumber": "Tax No.",
+      "commercialRegistration": "C.R. No."
     },
     "errors": {
       "EMPTY_CART": "The invoice is empty.",
@@ -4494,7 +4559,7 @@
       "empty": "No customers yet besides the cash customer. Add one to sell on credit or in dollars and send invoices by WhatsApp.",
       "emptySearch": "No customer matches the search.",
       "whoAdds": "Customers are added by members who manage customers (the owner, the accountant or a branch manager).",
-      "search": "Search by name, code or phone",
+      "search": "Search by name, code, phone, tax number or commercial registration",
       "status": "Status",
       "statusActive": "Active",
       "statusInactive": "Stopped",
@@ -4517,6 +4582,17 @@
       "phoneHint": "A Sudanese number such as 0912345678, or a number outside Sudan with its country code such as +971501234567 — WhatsApp reaches both.",
       "phoneSaved": "It will be saved as {phone}.",
       "address": "Address",
+      "legal": "Type and legal details",
+      "legalHint": "All optional. A company has its tax number, commercial registration and contact person; an individual has a national ID.",
+      "type": "Customer type",
+      "typeIndividual": "Individual",
+      "typeCompany": "Company",
+      "taxNumber": "Tax number",
+      "commercialRegistration": "Commercial registration",
+      "contactName": "Contact person",
+      "nationalId": "National ID",
+      "nationalIdHint": "Only members who manage customers see it; it is never printed or sent to the POS.",
+      "email": "Email",
       "currencySDG": "Sudanese pound (SDG)",
       "currencyUSD": "Dollar (USD) — his invoices and debt are in dollars",
       "currencyFixed": "A customer's currency cannot change once he has entries.",
@@ -4557,13 +4633,22 @@
           "creditLimit": "Write a positive amount with at most 2 decimals (4 for dollars)",
           "paymentTermsDays": "Write a whole number of days from 0 to 3650",
           "priceListId": "The price list was not found — refresh and choose another",
-          "branchIds": "Choose valid branches — refresh the page"
-        }
+          "branchIds": "Choose valid branches — refresh the page",
+          "customerType": "Choose the customer type: individual or company",
+          "taxNumber": "Tax number: up to 40 characters, no special characters",
+          "commercialRegistration": "Commercial registration: up to 60 characters, no special characters",
+          "nationalId": "National ID: up to 40 characters, no special characters",
+          "contactName": "Contact person: up to 200 characters on one line",
+          "email": "Enter a valid email such as name@example.com"
+        },
+        "cashIdentity": "The cash customer is always an individual, without a tax number, registration or national ID"
       },
       "quick": {
         "title": "New customer",
-        "hint": "Name, phone and currency now; credit limit and branches later on the customer's page.",
-        "added": "«{name}» was added and chosen for this invoice."
+        "hint": "Name, phone, currency and type now; credit limit, branches and the other details later on the customer's page.",
+        "added": "«{name}» was added and chosen for this invoice.",
+        "taxHint": "Optional.",
+        "continue": "Continue with this customer"
       },
       "branchesNone": "Choose at least one branch, or keep «All branches»",
       "branchesMine": "All your branches",
@@ -4660,7 +4745,14 @@
         },
         "returnBack": "Go back to where you were"
       },
-      "import": "Import from a file"
+      "import": "Import from a file",
+      "dup": {
+        "intro": "The customer was saved. Check whether it is a customer you already have:",
+        "taxNumber": "The same tax number is recorded for",
+        "commercialRegistration": "The same commercial registration is recorded for",
+        "others": "{count, plural, one {and one other customer} other {and # other customers}}."
+      },
+      "typeColumn": "Type"
     },
     "returns": {
       "title": "Returns",
@@ -5070,6 +5162,10 @@
       "label": "Open subscription",
       "who": "The company owner renews the subscription and upgrades the plan from «Subscription»."
     },
+    "companyProfile": {
+      "label": "Complete company details",
+      "who": "The company owner completes the company details (legal name, tax number) from «Settings → Company details»."
+    },
     "members": {
       "label": "Users",
       "who": "The owner, or whoever manages users, suspends members and manages invites."
@@ -5340,7 +5436,7 @@
     },
     "suppliers": {
       "title": "Suppliers",
-      "intro": "Search by name, code or phone. Press a supplier's name to open his card.",
+      "intro": "Search by name, code, phone, tax number or commercial registration. Press a supplier's name to open their card.",
       "eyebrow": "Supplier",
       "add": "Add a supplier",
       "import": "Import from a file",
@@ -5377,7 +5473,12 @@
         "name": "Write the supplier's name.",
         "code": "The code has no spaces.",
         "phone": "The phone number is not valid.",
-        "terms": "Whole days from 0 to 3650."
+        "terms": "Whole days from 0 to 3650.",
+        "email": "The email address is not valid.",
+        "bankAccountNo": "Latin letters, digits, spaces and - / . only, up to 40 characters.",
+        "iban": "Not a valid IBAN: two country letters, two digits, then 11 to 30 characters.",
+        "ibanChecksum": "The check digits don't match: a character of the IBAN is mistyped.",
+        "text": "Up to {max} characters, on one line."
       },
       "save": "Save the supplier",
       "saving": "Saving…",
@@ -5403,7 +5504,30 @@
       "newIntro": "A name is enough to start; add the phone to send him purchase orders on WhatsApp.",
       "quickTitle": "New supplier",
       "quickIntro": "Name, phone and currency are enough to buy now; the rest goes on his card later.",
-      "quickSave": "Add and choose him"
+      "quickSave": "Add and choose him",
+      "legalTitle": "Legal details",
+      "taxNumber": "Tax number",
+      "taxNumberHint": "As on the supplier's tax invoices.",
+      "commercialRegistration": "Commercial registration",
+      "contactTitle": "Contact",
+      "contactName": "Contact person",
+      "email": "Email",
+      "bankTitle": "Bank details",
+      "bankName": "Bank",
+      "bankNameHint": "e.g. Bank of Khartoum (Bankak).",
+      "bankAccountNo": "Account number",
+      "bankAccountNoHint": "As the bank or the Bankak app shows it: Latin letters and digits.",
+      "iban": "IBAN",
+      "ibanHint": "For international transfers; its check digits are verified.",
+      "bankChangedBy": "Bank details last changed on {day} by {who}.",
+      "bankChanged": "Bank details last changed on {day}.",
+      "bankEnteredBy": "Bank details entered on {day} by {who}, not changed since.",
+      "bankEntered": "Bank details entered on {day}, not changed since.",
+      "bankPrivate": "Only members who manage or pay suppliers see the bank details, and every change is kept in the audit log with its old and new values.",
+      "dupTax": "The same tax number is recorded for supplier {name} ({code}).",
+      "dupCr": "The same commercial registration is recorded for supplier {name} ({code}).",
+      "dupOpen": "Open that supplier",
+      "openNew": "Open the supplier's card"
     },
     "opening": {
       "title": "Opening balance",
@@ -5443,6 +5567,13 @@
       "supplierInvoiceNoHint": "As printed on his invoice; it stops the same invoice being recorded twice.",
       "invoiceDate": "Invoice date",
       "invoiceDateHint": "Empty = today. An earlier date is recorded at that date's exchange rate.",
+      "dueDate": "Due date",
+      "dueDateAuto": "Automatic: the invoice date + {days, plural, one {# day} other {# days}} (the supplier's payment terms). Change it for this invoice alone if you agreed otherwise.",
+      "dueDateAutoNoTerms": "Automatic: the invoice day itself (the supplier has no payment terms). Change it if you agreed on a term.",
+      "dueDateChosen": "A date you chose for this invoice: it does not change with the date, the supplier or the supplier’s terms.",
+      "dueDateReset": "Automatic",
+      "dueDateAutoZero": "Automatic: the invoice day itself (the supplier's payment terms are 0 days). Change it for this invoice alone if you agreed otherwise.",
+      "dueAutoTag": "Automatic",
       "rate": "Dollar rate for this invoice",
       "rateHint": "Empty = the rate of the invoice date (today {rate}). Write another rate only if it differs.",
       "rateNone": "No dollar rate is recorded: enter it first.",
@@ -5517,7 +5648,10 @@
         "batch": "Write the batch number and expiry date.",
         "payAmount": "Write the amount paid.",
         "rate": "The exchange rate is not a valid number.",
-        "extraAmount": "An extra cost amount is not a valid number."
+        "extraAmount": "An extra cost amount is not a valid number.",
+        "dueBefore": "The due date is before the invoice date.",
+        "dueTooFar": "The due date is more than ten years after the invoice date.",
+        "dueInvalid": "The due date is not a real day."
       },
       "post": "Post the invoice",
       "postQuick": "Record the purchase",
@@ -5559,6 +5693,8 @@
       "noDrafts": "No drafts.",
       "number": "Number",
       "date": "Date",
+      "due": "Due",
+      "dueAuto": "Automatic",
       "supplier": "Supplier",
       "supplierNo": "Supplier's number",
       "total": "Total",
@@ -5799,7 +5935,14 @@
       "noSuppliers": "No suppliers yet.",
       "agingUnknown": "The suppliers' balances could not be read; the list shows no amounts.",
       "discountInvalid": "The earned discount is not a valid number.",
-      "discountNotHere": "No earned discount when a dollar supplier is paid from a pound box: remove it or choose a dollar box."
+      "discountNotHere": "No earned discount when a dollar supplier is paid from a pound box: remove it or choose a dollar box.",
+      "bankChanged": "This supplier's bank details changed on {day}, by {who}.",
+      "bankChangedNoName": "This supplier's bank details changed on {day}.",
+      "bankEntered": "Bank details for this supplier were entered on {day} by {who}.",
+      "bankEnteredNoName": "Bank details for this supplier were entered on {day}.",
+      "bankConfirm": "Confirm the account with the supplier directly, on a number you know, before you transfer.",
+      "bankNow": "The account now: {bank}",
+      "bankNowNone": "No account is recorded now."
     },
     "payments": {
       "title": "Supplier payments",
@@ -5978,9 +6121,20 @@
         "credit_not_supported": "A negative balance (an advance) is not imported yet.",
         "no_exchange_rate": "There is no dollar rate to record the balance.",
         "unknown": "Unknown column.",
-        "too_long": "Longer than allowed."
+        "too_long": "Longer than allowed.",
+        "checksum": "The IBAN's check digits don't match."
       },
-      "applyRows": "Rows were refused at import and nothing was imported: correct them in the file and choose it again."
+      "applyRows": "Rows were refused at import and nothing was imported: correct them in the file and choose it again.",
+      "warnings": "{count, plural, one {One row has a number already recorded} other {# rows have a number already recorded}}: imported as it is, check it.",
+      "warnHeld": {
+        "suppliers": "Recorded for supplier {name} ({code}).",
+        "customers": "Recorded for customer {name} ({code})."
+      },
+      "warnHeldOthers": {
+        "suppliers": "Recorded for supplier {name} ({code}) {count, plural, one {and one other supplier} other {and # other suppliers}}.",
+        "customers": "Recorded for customer {name} ({code}) {count, plural, one {and one other customer} other {and # other customers}}."
+      },
+      "warnEarlier": "Already on line {line} of the file."
     },
     "errors": {
       "DRAFT_NOT_OWN": "This draft belongs to another member: he completes it, or a member who records purchase invoices at its branch.",
@@ -6013,7 +6167,9 @@
       "warning": {
         "ORDER_QTY_EXCEEDED": "More was received than the purchase order asked for (line {line}: ordered {ordered}).",
         "NEGATIVE_STOCK": "An item's balance went below zero in the warehouse.",
-        "other": "The document was recorded with a note — check it."
+        "other": "The document was recorded with a note — check it.",
+        "TAX_NUMBER_IN_USE": "The same tax number is recorded for supplier {party_name} ({party_code}).",
+        "COMMERCIAL_REGISTRATION_IN_USE": "The same commercial registration is recorded for supplier {party_name} ({party_code})."
       },
       "supplier_id": {
         "required": "Choose the supplier.",
@@ -6031,6 +6187,11 @@
       },
       "invoice_date": {
         "future": "The invoice date is in the future."
+      },
+      "due_date": {
+        "invalid": "The due date is not a real day.",
+        "before_invoice_date": "The due date is before the invoice date ({invoice_date}).",
+        "too_far": "The due date is more than ten years after the invoice date."
       },
       "exchange_rate": {
         "missing": "There is no dollar rate for this date: enter the rate.",
@@ -6131,6 +6292,28 @@
       },
       "name": {
         "duplicate": "A supplier with the same name and phone exists."
+      },
+      "tax_number": {
+        "invalid": "The tax number is not valid (up to 40 characters on one line)."
+      },
+      "commercial_registration": {
+        "invalid": "The commercial registration is not valid (up to 60 characters on one line)."
+      },
+      "contact_name": {
+        "invalid": "The contact person is not valid (up to 200 characters on one line)."
+      },
+      "email": {
+        "invalid": "The email address is not valid."
+      },
+      "bank_name": {
+        "invalid": "The bank name is not valid (up to 100 characters on one line)."
+      },
+      "bank_account_no": {
+        "invalid": "The account number is not valid: Latin letters, digits, spaces and - / . only, up to 40 characters."
+      },
+      "iban": {
+        "invalid": "Not a valid IBAN.",
+        "checksum": "The check digits don't match: a character of the IBAN is mistyped."
       }
     }
   },
@@ -6194,7 +6377,7 @@
     },
     "employee": {
       "newTitle": "New employee",
-      "newIntro": "Set the salary on the card after saving.",
+      "newIntro": "Add the identity and the salary on the card after saving.",
       "saved": "Employee saved.",
       "name": "Full name",
       "nameRequired": "Enter the employee's name.",
@@ -6228,6 +6411,37 @@
       "readOnly": "You can view this employee only. The owner or the HR officer changes the details.",
       "giveAdvance": "Pay an advance",
       "lost": "The answer did not arrive and the employee may have been saved. Check the list before trying again."
+    },
+    "identity": {
+      "title": "Identity",
+      "intro": "Only those who manage employees at the employee's branch see this; the branch manager and the accountant do not.",
+      "idType": "Document type",
+      "noType": "No document",
+      "type": {
+        "national_id": "National ID",
+        "passport": "Passport",
+        "residence": "Residence permit"
+      },
+      "idNumber": "Document number",
+      "idNumberHint": "As on the document: Latin letters and digits; / - and spaces are allowed inside.",
+      "idExpiry": "Document expiry",
+      "nationality": "Nationality",
+      "nationalityHint": "For example: Sudanese.",
+      "dateOfBirth": "Date of birth",
+      "genderLabel": "Gender",
+      "noGender": "Not set",
+      "gender": {
+        "male": "Male",
+        "female": "Female"
+      },
+      "socialInsuranceNo": "Social insurance number",
+      "socialInsuranceHint": "Shown in the payroll summary by employee to those who manage employees.",
+      "save": "Save identity",
+      "saving": "Saving…",
+      "saved": "Identity saved.",
+      "unchanged": "Nothing changed to save.",
+      "expired": "The document expired on {date}: renew it and record the new date.",
+      "lost": "No answer reached us, and the identity may have been saved. Refresh the page before trying again."
     },
     "pay": {
       "title": "Salary and components",
@@ -6300,7 +6514,7 @@
         "attendance": "Import an attendance file"
       },
       "intro": {
-        "employees": "An Excel or CSV file with at least the name and the hire date, up to {max} rows. A salary column needs the payroll right.",
+        "employees": "An Excel or CSV file with at least the name and the hire date, up to {max} rows. A salary column needs the payroll right; the identity columns (document type and number, nationality, date of birth, gender, insurance number) are optional. In Excel, format the document number and insurance number columns as Text before typing, so leading zeros are kept.",
         "attendance": "A fingerprint device file or a sheet with the employee code, the day and the status, up to {max} rows. The whole file is applied, or none of it."
       },
       "fileName": {
@@ -6312,7 +6526,7 @@
         "attendance": "Record the attendance"
       },
       "done": {
-        "employees": "{count, plural, =0 {No employee added} one {# employee added} other {# employees added}}; {salaries, plural, =0 {no salary set} one {# salary set} other {# salaries set}}.",
+        "employees": "{count, plural, =0 {No employee added} one {# employee added} other {# employees added}}; {salaries, plural, =0 {no salary set} one {# salary set} other {# salaries set}}; {identities, plural, =0 {no identity recorded} one {# identity recorded} other {# identities recorded}}.",
         "attendance": "Attendance recorded: {created, plural, =0 {nothing new} one {# new day} other {# new days}}, {updated, plural, =0 {nothing changed} one {# day changed} other {# days changed}}, {cleared, plural, =0 {nothing back to «present»} one {# day back to «present»} other {# days back to «present»}}."
       },
       "toList": {
@@ -6344,7 +6558,9 @@
       "ok": "OK",
       "cancel": "Start over",
       "another": "Import another file",
-      "atomic": "If one row is refused, nothing of the file is recorded."
+      "atomic": "If one row is refused, nothing of the file is recorded.",
+      "expired": "{count, plural, one {# expired document} other {# expired documents}} will be imported as they are; renew them later on the employee's card:",
+      "expiredRow": "Line {line}: expired on {date}"
     },
     "advances": {
       "title": "Advances",
@@ -6610,7 +6826,8 @@
         "type": "Leave type",
         "entitled": "Entitled",
         "used": "Used",
-        "available": "Available"
+        "available": "Available",
+        "social_insurance_no": "Insurance no."
       }
     },
     "settings": {
@@ -6691,10 +6908,15 @@
         "member_id": "This user is linked to another employee.",
         "code": "The code is used by another employee.",
         "name_ar": "One with this name exists.",
-        "employee_id": "The employee is repeated."
+        "employee_id": "The employee is repeated.",
+        "id_number": "The same document is recorded for another employee.",
+        "social_insurance_no": "The same insurance number is recorded for another employee."
       },
       "notDraft": "The run is no longer a draft: refresh the page.",
       "branchScope": "This employee is in a branch outside your rights.",
+      "rateLimited": {
+        "identity_duplicates": "You entered numbers already recorded for other employees too many times, so new document or insurance numbers are not accepted from you for {minutes, plural, one {# minute} other {# minutes}}. The rest of the identity still saves as usual."
+      },
       "rowsRefused": "{count, plural, =0 {No refused rows} one {# row refused: see the reason on its line.} other {# rows refused: see the reason on each line.}}",
       "day": {
         "payroll_approved": "This month's run is approved: correct it with a correction run, not by changing attendance.",
@@ -6776,6 +6998,38 @@
       },
       "basic_salary": {
         "not_allowed": "A salary column needs the payroll-view right."
+      },
+      "id_type": {
+        "required": "Choose the document type.",
+        "invalid": "Document type: national ID, passport or residence permit."
+      },
+      "id_number": {
+        "required": "Enter the document number.",
+        "invalid": "The document number has 3 to 40 Latin letters or digits.",
+        "duplicate": "The same document is recorded for another employee.",
+        "duplicate_row": "The document is repeated in the file.",
+        "out_of_scope": "Document numbers are imported only by a member who covers every branch of the company. Enter it on the employee's card, or ask a member who covers all branches to import the file."
+      },
+      "id_expiry": {
+        "invalid": "Write the expiry as 2030-12-31 or 31/12/2030.",
+        "before_birth": "The document expires before the date of birth."
+      },
+      "nationality": {
+        "invalid": "The nationality is text of up to 60 characters."
+      },
+      "date_of_birth": {
+        "invalid": "Write the date of birth as 1990-12-31 or 31/12/1990, after 1900.",
+        "future": "The date of birth must be before today.",
+        "after_hire": "The date of birth is after the hire date ({hired_on})."
+      },
+      "gender": {
+        "invalid": "Gender: male or female."
+      },
+      "social_insurance_no": {
+        "invalid": "The insurance number has up to 30 Latin letters or digits.",
+        "duplicate": "The same insurance number is recorded for another employee.",
+        "duplicate_row": "The insurance number is repeated in the file.",
+        "out_of_scope": "Insurance numbers are imported only by a member who covers every branch of the company. Enter it on the employee's card, or ask a member who covers all branches to import the file."
       }
     }
   },
@@ -6808,5 +7062,9 @@
     "cancel": "Cancel",
     "tillNote": "Point of sale: the code is asked only at an online sign-in. A registered device keeps selling offline and opens with the POS PIN as before.",
     "loadFailed": "Could not read the verification status — check the connection and refresh the page"
+  },
+  "party": {
+    "taxNumber": "Tax number",
+    "commercialRegistration": "Commercial registration"
   }
 }

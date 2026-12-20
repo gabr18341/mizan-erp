@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   allocateByValue, apItemKey, badNumber, priceInPounds, typed, autoAllocations, centsText, checkPlan, fractionToPercent, lineAmounts, oldestFirst, percentToFraction, returnLineShown,
-  statementText, sumLines, toBase, unitCostBase,
+  statementText, sumLines, toBase, unitCostBase, AUTO_DUE, addDays, autoDueDate, dueDateFromDraft, dueDateMode, dueDatePayload, dueDateProblem, dueHint, editDueDate, invoiceDueShown, postedDueDate, shownDueDate,
 } from "../purchase-model";
 import type { ApItem } from "../purchase-model";
 
@@ -178,5 +178,109 @@ describe("the quick price edit in pounds (fix round 1, I-3)", () => {
     expect(priceInPounds("٥٬٥٠٠", "SDG", null)).toBe("5500.00");
     expect(priceInPounds("3", "USD", null)).toBeNull();
     expect(priceInPounds("x", "SDG", "1")).toBeNull();
+  });
+});
+
+describe("the due date of a purchase invoice (M2, 20270121000002)", () => {
+  it("adds days to a calendar day, across months, years and leap days", () => {
+    expect(addDays("2026-12-19", 30)).toBe("2027-01-18");
+    expect(addDays("2028-02-28", 1)).toBe("2028-02-29");
+    expect(addDays("2027-02-28", 1)).toBe("2027-03-01");
+    expect(addDays("2026-03-10", 0)).toBe("2026-03-10");
+    expect(addDays("2026-01-05", -10)).toBe("2025-12-26");
+    expect(addDays("2026-02-30", 1)).toBeNull();
+    expect(addDays("19/12/2026", 1)).toBeNull();
+  });
+  it("automatic: the invoice date (today without one) + the supplier's terms; no terms = the invoice date (the day the aging counts it due; the post stores none)", () => {
+    expect(autoDueDate("2026-12-01", "2026-12-19", 30)).toBe("2026-12-31");
+    expect(autoDueDate("", "2026-12-19", 30)).toBe("2027-01-18");
+    expect(autoDueDate("2026-12-01", "2026-12-19", null)).toBe("2026-12-01");
+    expect(autoDueDate("", "2026-12-19", 0)).toBe("2026-12-19");
+  });
+  it("shown: the date the person chose, else the automatic one that follows the date and the supplier", () => {
+    const auto = { dueDate: "", touched: false };
+    expect(shownDueDate(auto, "2026-12-01", "2026-12-19", 30)).toBe("2026-12-31");
+    expect(shownDueDate(auto, "2026-12-10", "2026-12-19", 30)).toBe("2027-01-09");
+    expect(shownDueDate(auto, "2026-12-10", "2026-12-19", 60)).toBe("2027-02-08");
+    const chosen = { dueDate: "2027-01-05", touched: true };
+    expect(shownDueDate(chosen, "2026-12-10", "2026-12-19", 60)).toBe("2027-01-05");
+  });
+  it("an edit: a day chooses it; an empty edit (emptied, or a day still being typed) stays the person's: shown empty, never refilled", () => {
+    expect(editDueDate("2027-01-05")).toEqual({ dueDate: "2027-01-05", touched: true });
+    expect(editDueDate("")).toEqual({ dueDate: "", touched: true });
+    expect(shownDueDate(editDueDate(""), "2026-12-01", "2026-12-19", 30)).toBe("");
+    expect(dueDateMode(editDueDate(""))).toBe("empty");
+    expect(dueDateMode(editDueDate("2027-01-05"))).toBe("chosen");
+    expect(dueDateMode(AUTO_DUE)).toBe("auto");
+    expect(shownDueDate(AUTO_DUE, "2026-12-01", "2026-12-19", 30)).toBe("2026-12-31");
+  });
+  it("the draft it starts from: a stored date is a chosen one; none (null) is automatic", () => {
+    expect(dueDateFromDraft("2027-01-05")).toEqual({ dueDate: "2027-01-05", touched: true });
+    expect(dueDateFromDraft(null)).toEqual(AUTO_DUE);
+    expect(dueDateFromDraft(undefined)).toEqual(AUTO_DUE);
+  });
+  it("the payload: the chosen date, else null (automatic: the server resolves it at post and keeps it when the date or supplier changes)", () => {
+    expect(dueDatePayload({ dueDate: "2027-01-05", touched: true })).toBe("2027-01-05");
+    expect(dueDatePayload({ dueDate: "", touched: false })).toBeNull();
+    expect(dueDatePayload({ dueDate: "2027-01-05", touched: false })).toBeNull();
+    expect(dueDatePayload(editDueDate(""))).toBeNull();
+  });
+  it("the read-only screens (review findings 1 and 2): a stored date; a draft's effective automatic date; a posted invoice without one is due on its date", () => {
+    const inv = (x: object) => ({ status: "draft" as const, number: null, dueDate: null, invoiceDate: null, ...x });
+    // a stored date, whatever the status
+    expect(invoiceDueShown(inv({ dueDate: "2027-01-05" }), 30, "2026-12-19")).toEqual({ date: "2027-01-05", auto: false });
+    expect(invoiceDueShown(inv({ status: "posted", number: "P-1", invoiceDate: "2026-12-01", dueDate: "2026-12-31" }), null, "2026-12-19"))
+      .toEqual({ date: "2026-12-31", auto: false });
+    // an automatic draft: the invoice date (today without one) + the terms, marked automatic
+    expect(invoiceDueShown(inv({ invoiceDate: "2026-12-01" }), 30, "2026-12-19")).toEqual({ date: "2026-12-31", auto: true });
+    expect(invoiceDueShown(inv({}), 30, "2026-12-19")).toEqual({ date: "2027-01-18", auto: true });
+    expect(invoiceDueShown(inv({ invoiceDate: "2026-12-01" }), 0, "2026-12-19")).toEqual({ date: "2026-12-01", auto: true });
+    // a draft of a supplier without terms: its invoice date, or today without one (as the form and the server's effective_due_date), automatic
+    expect(invoiceDueShown(inv({ invoiceDate: "2026-12-01" }), null, "2026-12-19")).toEqual({ date: "2026-12-01", auto: true });
+    expect(invoiceDueShown(inv({}), null, "2026-12-19")).toEqual({ date: "2026-12-19", auto: true });
+    expect(invoiceDueShown(inv({}), undefined, "2026-12-19")).toEqual({ date: "2026-12-19", auto: true });
+    // posted (or cancelled after its post) without a stored date: what the aging counts (private.supplier_open_items), the invoice date + the
+    // supplier's CURRENT terms (none: the invoice date itself)
+    expect(invoiceDueShown(inv({ status: "posted", number: "P-2", invoiceDate: "2026-12-01" }), 30, "2026-12-19")).toEqual({ date: "2026-12-31", auto: false });
+    expect(invoiceDueShown(inv({ status: "posted", number: "P-2", invoiceDate: "2026-12-01" }), 0, "2026-12-19")).toEqual({ date: "2026-12-01", auto: false });
+    expect(invoiceDueShown(inv({ status: "posted", number: "P-2", invoiceDate: "2026-12-01" }), null, "2026-12-19")).toEqual({ date: "2026-12-01", auto: false });
+    expect(invoiceDueShown(inv({ status: "cancelled", number: "P-3", invoiceDate: "2026-12-02" }), null, "2026-12-19")).toEqual({ date: "2026-12-02", auto: false });
+    expect(invoiceDueShown(inv({ status: "cancelled", number: "P-3", invoiceDate: "2026-12-02" }), 30, "2026-12-19")).toEqual({ date: "2027-01-01", auto: false });
+    // a stored date wins over the supplier's terms now, whatever they are
+    expect(invoiceDueShown(inv({ status: "posted", number: "P-4", invoiceDate: "2026-12-01", dueDate: "2026-12-10" }), 30, "2026-12-19")).toEqual({ date: "2026-12-10", auto: false });
+    expect(invoiceDueShown(inv({ status: "posted", number: "P-4", invoiceDate: "2026-12-01", dueDate: "2026-12-10" }), 0, "2026-12-19")).toEqual({ date: "2026-12-10", auto: false });
+    // a cancelled draft (never posted): no due date
+    expect(invoiceDueShown(inv({ status: "cancelled", invoiceDate: "2026-12-01" }), 30, "2026-12-19")).toEqual({ date: null, auto: false });
+  });
+  it("the list's due date of an invoice that was posted: stored, else the invoice date + the supplier's current terms (the aging's rule)", () => {
+    const r = (x: object) => ({ number: "P-1", dueDate: null, invoiceDate: "2026-12-01", ...x });
+    expect(postedDueDate(r({}), 30)).toBe("2026-12-31");
+    expect(postedDueDate(r({}), 0)).toBe("2026-12-01");
+    expect(postedDueDate(r({}), null)).toBe("2026-12-01");
+    expect(postedDueDate(r({}), undefined)).toBe("2026-12-01");
+    expect(postedDueDate(r({ dueDate: "2026-12-10" }), 30)).toBe("2026-12-10");
+    expect(postedDueDate(r({ dueDate: "2026-12-10" }), null)).toBe("2026-12-10");
+    // never posted (a cancelled draft): none
+    expect(postedDueDate(r({ number: null }), 30)).toBeNull();
+    expect(postedDueDate(r({ number: null, invoiceDate: null }), 30)).toBeNull();
+  });
+  it("the form's hint (review finding 3): null terms = none; 0 days are terms of 0 days, not \"no terms\"", () => {
+    expect(dueHint("chosen", 30)).toBe("chosen");
+    expect(dueHint("auto", 30)).toBe("days");
+    expect(dueHint("empty", 1)).toBe("days");
+    expect(dueHint("auto", 0)).toBe("zero");
+    expect(dueHint("auto", null)).toBe("noTerms");
+    expect(dueHint("empty", undefined)).toBe("noTerms");
+  });
+  it("the checks of the server, before anything is sent: a day, not before the invoice date (today without one), at most 3,650 days after", () => {
+    expect(dueDateProblem(AUTO_DUE, "2026-12-01", "2026-12-19")).toBeNull();
+    expect(dueDateProblem(editDueDate(""), "2026-12-01", "2026-12-19")).toBeNull();
+    expect(dueDateProblem({ dueDate: "2026-12-01", touched: true }, "2026-12-01", "2026-12-19")).toBeNull();
+    expect(dueDateProblem({ dueDate: "2026-11-30", touched: true }, "2026-12-01", "2026-12-19")).toBe("before");
+    expect(dueDateProblem({ dueDate: "2026-12-18", touched: true }, "", "2026-12-19")).toBe("before");
+    expect(dueDateProblem({ dueDate: "2036-11-28", touched: true }, "2026-12-01", "2026-12-19")).toBeNull();
+    expect(dueDateProblem({ dueDate: "2036-11-29", touched: true }, "2026-12-01", "2026-12-19")).toBe("tooFar");
+    expect(dueDateProblem({ dueDate: "2027-02-30", touched: true }, "2026-12-01", "2026-12-19")).toBe("invalid");
+    expect(dueDateProblem({ dueDate: "2027-01-05", touched: true }, "not a date", "2026-12-19")).toBeNull();
   });
 });

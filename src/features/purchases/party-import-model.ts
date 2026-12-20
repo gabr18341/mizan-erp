@@ -9,10 +9,18 @@ export const PARTY_COLUMNS: Record<PartyKind, readonly (readonly [key: string, a
     ["name", "الاسم", "Name"], ["phone", "الهاتف", "Phone"], ["address", "العنوان", "Address"], ["currency", "العملة", "Currency"],
     ["payment_terms_days", "مدة السداد بالأيام", "Payment terms (days)"], ["notes", "ملاحظات", "Notes"],
     ["opening_balance", "الرصيد الافتتاحي", "Opening balance"], ["branch", "فرع الرصيد", "Branch of the balance"],
+    // M6 (20270121000006): optional; a file without them imports exactly as before
+    ["tax_number", "الرقم الضريبي", "Tax number"], ["commercial_registration", "السجل التجاري", "Commercial registration"],
+    ["contact_name", "اسم المسؤول", "Contact person"], ["email", "البريد الإلكتروني", "Email"], ["bank_name", "اسم البنك", "Bank"],
+    ["bank_account_no", "رقم الحساب", "Account number"], ["iban", "الآيبان", "IBAN"],
   ],
   customers: [
     ["name", "الاسم", "Name"], ["phone", "الهاتف", "Phone"], ["currency", "العملة", "Currency"], ["credit_limit", "حد الائتمان", "Credit limit"],
     ["payment_terms_days", "مدة السداد بالأيام", "Payment terms (days)"], ["branches", "الفروع", "Branches"], ["opening_balance", "الرصيد الافتتاحي", "Opening balance"],
+    // M5 (migration 20270121000005 F): optional; a file without them imports as before (the type is then the company's default)
+    ["customer_type", "نوع العميل", "Customer type"], ["tax_number", "الرقم الضريبي", "Tax number"],
+    ["commercial_registration", "السجل التجاري", "Commercial registration"], ["national_id", "الرقم الوطني", "National ID"],
+    ["contact_name", "مسؤول التواصل", "Contact person"], ["email", "البريد الإلكتروني", "Email"],
   ],
 };
 
@@ -83,8 +91,12 @@ export function partyTemplate(kind: PartyKind, lang: "ar" | "en"): string {
   const cols = PARTY_COLUMNS[kind];
   const head = cols.map(([, ar, en]) => (lang === "ar" ? ar : en));
   const sample: Record<PartyKind, string[][]> = {
-    suppliers: [["شركة النيل للتوريدات", "0912345678", "الخرطوم بحري", "SDG", "30", "", "150000", ""], ["Gulf Trading", "+971501234567", "", "USD", "", "", "", ""]],
-    customers: [["محمد أحمد", "0912345678", "SDG", "500000", "30", "", "20000"], ["بقالة السلام", "0923456789", "SDG", "", "", "", ""]],
+    suppliers: [
+      ["شركة النيل للتوريدات", "0912345678", "الخرطوم بحري", "SDG", "30", "", "150000", "", "300123456", "", "عثمان علي", "", "بنك الخرطوم", "1234567", ""],
+      ["Gulf Trading", "+971501234567", "", "USD", "", "", "", "", "", "", "", "", "", "", "AE070331234567890123456"],
+    ],
+    customers: [["محمد أحمد", "0912345678", "SDG", "500000", "30", "", "20000", "فرد", "", "", "", "", ""],
+      ["بقالة السلام", "0923456789", "SDG", "", "", "", "", "شركة", "300123456", "12345", "", "عثمان علي", ""]],
   };
   return "\uFEFF" + [head, ...sample[kind]].map((r) => r.map(quote).join(",")).join("\r\n") + "\r\n";
 }
@@ -105,4 +117,46 @@ export function applyRowErrors(result: { ok: boolean; code?: string; detail?: un
   if (typeof d.row !== "number") return [];
   const first = errs.find((e) => typeof e.field === "string" && typeof e.code === "string");
   return [{ row: d.row, field: first ? String(first.field) : typeof d.field === "string" ? d.field : "name", code: first ? String(first.code) : String(result.code ?? "invalid").toLowerCase() }];
+}
+
+/**
+ * A duplicate-number warning of the customers (M5) or suppliers (M6) import, for the screen: {row, field} with the holder (a party the
+ * importer can see; `others` = how many more hold it) or the earlier row of the file that has the number.
+ */
+export type PartyImportWarning = { row: number; field: "tax_number" | "commercial_registration" }
+  & ({ holder: { name: string; code: string; others?: number } } | { earlierRow: number });
+
+/** The field each duplicate-number warning code names. */
+const WARNING_FIELD: Readonly<Record<string, PartyImportWarning["field"] | undefined>> = {
+  TAX_NUMBER_IN_USE: "tax_number", COMMERCIAL_REGISTRATION_IN_USE: "commercial_registration",
+};
+
+/**
+ * The duplicate-number warnings of an import answer (import_customers_* and import_suppliers_* answer one shape since the final fix
+ * round: {code: TAX_NUMBER_IN_USE | COMMERCIAL_REGISTRATION_IN_USE, row, field, party_id, party_code, party_name, count} for a number a
+ * party holds, {code, row, field, first_row} for one an earlier row of the file has), by row (1 = the first data row), in row order;
+ * anything else is ignored (the file stays valid with them).
+ */
+export function partyImportWarnings(warnings: unknown): Map<number, PartyImportWarning[]> {
+  const found: PartyImportWarning[] = [];
+  for (const w of Array.isArray(warnings) ? (warnings as (Record<string, unknown> | null)[]) : []) {
+    const field = w && typeof w.code === "string" ? WARNING_FIELD[w.code] : undefined;
+    if (!w || !field || w.field !== field || typeof w.row !== "number") continue;
+    if (typeof w.first_row === "number") found.push({ row: w.row, field, earlierRow: w.first_row });
+    else if (typeof w.party_code === "string" && typeof w.party_name === "string") {
+      // count: how many parties the importer can see hold it (the first is named); `others` only when there are more
+      const others = typeof w.count === "number" && Number.isInteger(w.count) && w.count > 1 ? w.count - 1 : 0;
+      found.push({ row: w.row, field, holder: { name: w.party_name, code: w.party_code, ...(others > 0 ? { others } : {}) } });
+    }
+  }
+  const out = new Map<number, PartyImportWarning[]>();
+  for (const w of found.sort((a, b) => a.row - b.row)) out.set(w.row, [...(out.get(w.row) ?? []), w]);
+  return out;
+}
+
+/** How many rows show their duplicate warnings: a row with an error shows its errors only, so its warnings are not counted. */
+export function shownWarningRows(warnings: ReadonlyMap<number, readonly PartyImportWarning[]>, errorRows: ReadonlySet<number>): number {
+  let n = 0;
+  for (const row of warnings.keys()) if (!errorRows.has(row)) n += 1;
+  return n;
 }

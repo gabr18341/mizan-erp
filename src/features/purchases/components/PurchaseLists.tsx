@@ -6,11 +6,12 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { EmptyState } from "@/components/ui/states";
 import { withReturn } from "@/lib/nav/return-path";
 import type { ApAgingRow, OrderRow, PurchaseInvoiceRow, ReturnRow, SupplierPaymentRow, SupplierRow } from "@/types/purchases";
+import { postedDueDate } from "../purchase-model";
 import { day, money } from "./format";
 
 const tone = (s: string) => (s === "posted" || s === "received" ? "posted" : s === "cancelled" || s === "closed" ? "cancelled" : s === "draft" ? "draft" : "neutral");
 
-/** The suppliers: name (his card), code, phone, currency, terms, and what we owe him when the page read the aging (cost view). */
+/** The suppliers: name (his card), code, phone, tax number (M6), currency, terms, and what we owe him when the page read the aging (cost view). */
 export async function SuppliersTable({ companyId, rows, balances, back }: { companyId: string; rows: SupplierRow[]; balances?: Map<string, number>; back?: string | null }) {
   const t = await getTranslations("purchases.suppliers");
   const base = `/${companyId}/purchases/suppliers`;
@@ -20,6 +21,7 @@ export async function SuppliersTable({ companyId, rows, balances, back }: { comp
         { key: "name", header: t("name"), kind: "name", cell: (r) => <Link href={withReturn(`${base}/${r.id}`, back)}><bdi>{r.name}</bdi></Link> },
         { key: "code", header: t("code"), cell: (r) => <bdi dir="ltr">{r.code}</bdi> },
         { key: "phone", header: t("phone"), cell: (r) => (r.phone ? <bdi dir="ltr">{r.phone}</bdi> : "—") },
+        { key: "tax", header: t("taxNumber"), cell: (r) => (r.taxNumber ? <bdi dir="ltr">{r.taxNumber}</bdi> : "—") },
         { key: "currency", header: t("currency"), cell: (r) => <bdi dir="ltr">{r.currency}</bdi> },
         { key: "terms", header: t("terms"), kind: "num", cell: (r) => (r.paymentTermsDays === null ? "—" : t("days", { count: r.paymentTermsDays })) },
         ...(balances ? [{ key: "balance", header: t("balance"), kind: "num" as const, cell: (r: SupplierRow) => {
@@ -38,6 +40,13 @@ export async function InvoicesTable({ companyId, rows, drafts = false }: { compa
     <DataTable label={drafts ? t("drafts") : t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `pinv-${r.number ?? r.id}` })} columns={[
       { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={`/${companyId}/purchases/invoices/${r.id}`}><bdi dir="ltr">{r.number ?? t("draft")}</bdi></Link> },
       { key: "date", header: t("date"), cell: (r) => <bdi dir="ltr">{day(r.invoiceDate ?? r.createdAt)}</bdi> },
+      // M2: the stored due date; a draft without one is automatic (set at post); posted without one (a supplier without terms at its post):
+      // the invoice date + his terms now, as the aging counts it; a cancelled draft: none
+      { key: "due", header: t("due"), cell: (r) => {
+        if (r.status === "draft") return r.dueDate ? <bdi dir="ltr">{day(r.dueDate)}</bdi> : t("dueAuto");
+        const due = postedDueDate(r, r.supplierTermsDays);
+        return due ? <bdi dir="ltr">{day(due)}</bdi> : "—";
+      } },
       { key: "supplier", header: t("supplier"), cell: (r) => <bdi>{r.supplierName}</bdi> },
       { key: "ref", header: t("supplierNo"), cell: (r) => (r.supplierInvoiceNo ? <bdi dir="ltr">{r.supplierInvoiceNo}</bdi> : "—") },
       { key: "total", header: t("total"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.total, r.currency)}</bdi> },

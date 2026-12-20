@@ -53,7 +53,8 @@ export function SupplierQuickAdd({ companyId, open, onClose, onAdded }: {
     setPending(false);
     lost.current = !res;
     if (res?.ok) {
-      onAdded({ id: res.data.id, code: res.data.code, name: name.trim(), phone: phone.trim() || null, address: null, currency, paymentTermsDays: null, notes: null, isActive: true });
+      onAdded({ id: res.data.id, code: res.data.code, name: name.trim(), phone: phone.trim() || null, address: null, currency, paymentTermsDays: null, notes: null, isActive: true,
+        taxNumber: null, commercialRegistration: null, contactName: null, email: null });
       setName(""); setPhone(""); setCurrency("SDG");
       return;
     }

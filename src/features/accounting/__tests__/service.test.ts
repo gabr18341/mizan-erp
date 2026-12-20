@@ -35,6 +35,16 @@ describe("accountingService", () => {
     expect(await makeAccountingService(other).openingToolsRestricted(C)).toBe(false);
   });
 
+  it("upsertTax sends kind only when the form gives one (T006 M1: absent = unchanged)", async () => {
+    const repo = fakeRepo({ taxUpsert: vi.fn(async () => ok({ id: D })) });
+    const svc = makeAccountingService(repo);
+    const base = { companyId: C, nameAr: "معفاة", rate: "0", isInclusive: false, accountOut: null, accountIn: null };
+    await svc.upsertTax({ ...base, kind: "exempt" });
+    expect(repo.taxUpsert).toHaveBeenLastCalledWith(C, { name_ar: "معفاة", rate: 0, is_inclusive: false, account_out: null, account_in: null, kind: "exempt" });
+    await svc.upsertTax({ ...base, id: D });
+    expect(repo.taxUpsert).toHaveBeenLastCalledWith(C, { id: D, name_ar: "معفاة", rate: 0, is_inclusive: false, account_out: null, account_in: null });
+  });
+
   it("sends the parsed rate as a number", async () => {
     const repo = fakeRepo();
     await makeAccountingService(repo).setExchangeRate({ companyId: C, currency: "USD", rate: "2650" });

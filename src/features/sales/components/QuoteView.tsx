@@ -15,6 +15,8 @@ import { day, money, qty } from "./format";
 import { QuoteActions, QuoteShare } from "./QuoteActions";
 import { canConvert, canEditLines, convertedInvoice, offListLines } from "./quote-model";
 import { RevokeShareLink } from "./RevokeShareLink";
+import { PartyIdentityHint } from "@/components/PartyIdentityHint";
+import { hasPartyIdentity } from "@/types/party";
 
 /** A quote's status as a badge: accepted and converted read as done, rejected as cancelled, a draft as a draft. */
 export const quoteTone = (s: QuoteStatus): "posted" | "draft" | "cancelled" | "neutral" =>
@@ -66,7 +68,8 @@ export async function QuoteView({ companyId, quote: q, today, saved, canChange, 
         { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(q.date)}</bdi> },
         { label: t("validUntil"), icon: "clock", value: q.validUntil ? <bdi dir="ltr" data-testid="quote-valid-until">{day(q.validUntil)}</bdi> : t("noEnd"),
           tone: q.expired ? "warn" : undefined },
-        { label: t("customer"), icon: "user", value: customerHref ? <Link href={customerHref}><bdi>{q.customerName}</bdi></Link> : <bdi>{q.customerName}</bdi> },
+        { label: t("customer"), icon: "user", value: customerHref ? <Link href={customerHref}><bdi>{q.customerName}</bdi></Link> : <bdi>{q.customerName}</bdi>,
+          hint: hasPartyIdentity(q.partyIdentity) ? <PartyIdentityHint identity={q.partyIdentity} /> : undefined },
         { label: t("total"), icon: "receipt", value: <bdi dir="ltr" data-testid="quote-total">{money(q.total, cur)}</bdi> },
         ...(q.discountTotal !== "0" && Number(q.discountTotal) !== 0 ? [{ label: t("discount"), icon: "tag" as const, value: <bdi dir="ltr">{money(q.discountTotal, cur)}</bdi> }] : []),
         ...(Number(q.taxTotal) !== 0 ? [{ label: t("tax"), icon: "percent" as const, value: <bdi dir="ltr">{money(q.taxTotal, cur)}</bdi> }] : []),

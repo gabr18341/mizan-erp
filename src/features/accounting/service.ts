@@ -261,6 +261,7 @@ export function makeAccountingService(repo: AccountingRepo) {
         account_out: i.accountOut,
         account_in: i.accountIn,
         ...(i.isActive === undefined ? {} : { is_active: i.isActive }),
+        ...(i.kind === undefined ? {} : { kind: i.kind }),
       }),
 
     // ---------------------------------------------------------------- opening balances

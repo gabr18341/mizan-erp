@@ -27,6 +27,7 @@ import type {
   UpdateMemberInput,
   ChangePinInput,
   CompanySettingsInput,
+  CompanyProfileInput,
   CompanyLogoUploadInput,
   MemberRefInput,
   QuickButtonsInput,
@@ -83,6 +84,11 @@ export function makePlatformService(repo: PlatformRepo) {
     setQuickButtons: (i: QuickButtonsInput): Res => repo.quickButtonsSet(i.companyId, i.branchId,
       i.buttons.map((b) => ({ item_id: b.itemId, ...(b.itemUnitId ? { item_unit_id: b.itemUnitId } : {}), ...(b.label ? { label: b.label } : {}) }))),
     updateCompanySettings: (i: CompanySettingsInput): Res => repo.companyUpdateSettings(i.companyId, i.settings as Json),
+    /** M3 «بيانات الشركة»: the stored identity (the page's form) and whether taxes are on. */
+    companyProfile: (companyId: string) => repo.companyProfile(companyId),
+    /** M3: «أكمل بيانات شركتك» on the dashboard (taxes on, no tax number); false when it cannot be read (the notice is a hint). */
+    companyProfileNotice: (companyId: string) => repo.companyProfileNotice(companyId),
+    updateCompanyProfile: (i: CompanyProfileInput): Res => repo.companyProfileUpdate(i.companyId, i.profile as Json),
     /**
      * Task 6 «ارفع الشعار»: the file goes to company-logos under a new name (upsert:false), then company_update_settings points logo_path at it
      * (the RPC checks settings.manage and the path's shape). An upload whose save fails stays an orphan (append-only bucket, Open decision 5).

@@ -10,6 +10,10 @@ export const HR_COLUMNS: Record<HrImportKind, readonly (readonly [key: string, a
     ["department", "القسم", "Department"], ["job_title", "الوظيفة", "Job title"], ["hired_on", "تاريخ التعيين", "Hired on"],
     ["pay_method", "طريقة الصرف", "Pay method"], ["bank_account", "الحساب البنكي", "Bank account"], ["basic_salary", "الراتب الأساسي", "Basic salary"],
     ["salary_currency", "عملة الراتب", "Salary currency"],
+    // the identity (M4, 20270121000004): optional; the import already needs hr.employees.manage, the right that reads it
+    ["id_type", "نوع الوثيقة", "Document type"], ["id_number", "رقم الوثيقة", "Document number"], ["id_expiry", "انتهاء الوثيقة", "Document expiry"],
+    ["nationality", "الجنسية", "Nationality"], ["date_of_birth", "تاريخ الميلاد", "Date of birth"], ["gender", "الجنس", "Gender"],
+    ["social_insurance_no", "رقم التأمين الاجتماعي", "Social insurance number"],
   ],
   attendance: [
     ["employee_code", "رقم الموظف", "Employee code"], ["day", "اليوم", "Day"], ["status", "الحالة", "Status"], ["leave_type_code", "نوع الإجازة", "Leave type"],
@@ -100,8 +104,25 @@ const quote = (s: string) => (/[",\n\r;]/.test(s) ? `"${s.replace(/"/g, '""')}"`
 export function hrTemplate(kind: HrImportKind, lang: "ar" | "en"): string {
   const head = HR_COLUMNS[kind].map(([, ar, en]) => (lang === "ar" ? ar : en));
   const sample: Record<HrImportKind, string[][]> = {
-    employees: [["أحمد علي", "", "0912345678", "", "المبيعات", "بائع", "2026-01-01", "cash", "", "300000", "SDG"], ["سارة محمد", "", "0923456789", "", "", "محاسبة", "01/03/2026", "bank", "BNK-1234", "450000", "SDG"]],
+    employees: [
+      ["أحمد علي", "", "0912345678", "", "المبيعات", "بائع", "2026-01-01", "cash", "", "300000", "SDG", "الرقم الوطني", "11223344556", "", "سوداني", "1990-05-14", "ذكر", ""],
+      ["سارة محمد", "", "0923456789", "", "", "محاسبة", "01/03/2026", "bank", "BNK-1234", "450000", "SDG", "جواز سفر", "P01234567", "31/12/2030", "سودانية", "15/08/1995", "أنثى", "SI-2041"],
+    ],
     attendance: [["E00001", "2026-12-14", "absent", "", "", "", ""], ["E00002", "2026-12-14", "present", "", "20", "", "زحمة"]],
   };
   return "\uFEFF" + [head, ...sample[kind]].map((r) => r.map(quote).join(",")).join("\r\n") + "\r\n";
+}
+
+/** An expired document the employees import will store all the same (the server's warning {code:'ID_EXPIRED', row, id_expiry}, M4). */
+export type ExpiredIdentity = { row: number; idExpiry: string };
+/** The ID_EXPIRED warnings of import_employees_validate / _apply, in row order; anything else is ignored. */
+export function expiredIdentities(warnings: unknown): ExpiredIdentity[] {
+  if (!Array.isArray(warnings)) return [];
+  const out: ExpiredIdentity[] = [];
+  for (const w of warnings as unknown[]) {
+    if (!w || typeof w !== "object") continue;
+    const { code, row, id_expiry } = w as { code?: unknown; row?: unknown; id_expiry?: unknown };
+    if (code === "ID_EXPIRED" && typeof row === "number" && Number.isInteger(row) && row > 0 && typeof id_expiry === "string") out.push({ row, idExpiry: id_expiry });
+  }
+  return out.sort((a, b) => a.row - b.row);
 }

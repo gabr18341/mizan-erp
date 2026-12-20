@@ -10,16 +10,21 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
+import { RadioGroup } from "@/components/ui/inputs";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
-import type { AccountRow, TaxRow } from "@/types/accounting";
+import type { AccountRow, TaxKind, TaxRow } from "@/types/accounting";
 import { upsertTaxAction } from "../actions";
 import { accountOptions } from "./account-options";
 import { TAX_ACCOUNT_KEY } from "./system-keys";
+import { kindLocksRate, rateForKind, TAX_KINDS } from "./tax-kind-model";
 
-/** Taxes (tax_upsert): name, rate 0..100, inclusive flag and optional accounts (allowed ones only; null = mapping). */
+/**
+ * Taxes (tax_upsert): name, kind (standard / zero-rated / exempt, T006 M1: the two others lock the rate at 0), rate 0..100, inclusive
+ * flag and optional accounts (allowed ones only; null = mapping).
+ */
 export function TaxesManager({ companyId, taxes, accounts, canManage }: {
   companyId: string; taxes: TaxRow[]; accounts: AccountRow[]; canManage: boolean;
 }) {
@@ -33,6 +38,15 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
   const [editing, setEditing] = useState<TaxRow | "new" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const current = editing === "new" ? null : editing;
+  // the kind and the rate typed for the standard kind live while the dialog is open; open() resets them for each tax
+  const [kind, setKind] = useState<TaxKind>("standard");
+  const [rate, setRate] = useState("");
+  function open(x: TaxRow | "new") {
+    setNotice(null);
+    setKind(x === "new" ? "standard" : x.kind);
+    setRate(x === "new" ? "" : Number(x.rate).toString());
+    setEditing(x);
+  }
   // tax_upsert: an active SDG leaf, liability for sales tax, asset for purchase tax, never a cash box, and of the system
   // accounts only the default tax account of that side (2131 / 1154).
   const allowed = (type: "liability" | "asset") =>
@@ -48,7 +62,9 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
       companyId,
       id: current?.id,
       nameAr: String(d.get("name") ?? ""),
-      rate: String(d.get("rate") ?? ""),
+      // a locked rate is sent as 0 whatever the field held (the RPC refuses another rate for these kinds)
+      rate: kindLocksRate(kind) ? "0" : String(d.get("rate") ?? ""),
+      kind,
       isInclusive: d.get("inclusive") === "on",
       accountOut: String(d.get("accountOut") ?? "") || null,
       accountIn: String(d.get("accountIn") ?? "") || null,
@@ -66,7 +82,7 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
       {notice ? <Banner tone="info">{notice}</Banner> : null}
       {canManage ? (
         <div className="mz-row">
-          <Button variant="primary" onClick={() => { setNotice(null); setEditing("new"); }}>{t("add")}</Button>
+          <Button variant="primary" onClick={() => open("new")}>{t("add")}</Button>
         </div>
       ) : null}
       <Card>
@@ -78,6 +94,7 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
               <thead>
                 <tr>
                   <th scope="col" className="mz-col-name">{t("name")}</th>
+                  <th scope="col">{t("kind")}</th>
                   <th scope="col" className="mz-num">{t("rate")}</th>
                   <th scope="col">{t("inclusive")}</th>
                   <th scope="col" className="mz-hide-sm">{t("accountOut")}</th>
@@ -90,13 +107,14 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
                 {taxes.map((x) => (
                   <tr key={x.id}>
                     <td>{x.nameAr}</td>
+                    <td>{t(`kinds.${x.kind}`)}</td>
                     <td className="mz-num"><bdi dir="ltr">{Number(x.rate).toString()}%</bdi></td>
                     <td>{x.isInclusive ? t("yes") : t("no")}</td>
                     <td className="mz-hide-sm">{x.accountOut && byId.get(x.accountOut) ? label(byId.get(x.accountOut)!) : t("defaultAccount")}</td>
                     <td className="mz-hide-sm">{x.accountIn && byId.get(x.accountIn) ? label(byId.get(x.accountIn)!) : t("defaultAccount")}</td>
                     <td><StatusBadge tone={x.isActive ? "posted" : "neutral"}>{a(`status.${x.isActive ? "active" : "inactive"}`)}</StatusBadge></td>
                     {canManage ? (
-                      <td><Button variant="ghost" onClick={() => { setNotice(null); setEditing(x); }}>{c("edit")}<span className="mz-sr"> {x.nameAr}</span></Button></td>
+                      <td><Button variant="ghost" onClick={() => open(x)}>{c("edit")}<span className="mz-sr"> {x.nameAr}</span></Button></td>
                     ) : null}
                   </tr>
                 ))}
@@ -109,11 +127,13 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
         <Dialog open={editing !== null} onClose={() => setEditing(null)} title={current ? t("edit") : t("add")} closeLabel={c("cancel")}>
           <form key={current?.id ?? "new"} onSubmit={onSubmit} className="mz-stack" noValidate>
             {form.error ? <Banner tone="error">{form.error}</Banner> : null}
-            <div className="mz-grid-2">
-              <Field label={t("name")} name="name" required maxLength={120} defaultValue={current?.nameAr} error={form.fields.nameAr} />
-              <Field label={t("rate")} name="rate" required inputMode="decimal" dir="ltr" defaultValue={current ? Number(current.rate).toString() : ""}
-                error={form.fields.rate} />
-            </div>
+            <Field label={t("name")} name="name" required maxLength={120} defaultValue={current?.nameAr} error={form.fields.nameAr} />
+            <RadioGroup legend={t("kind")} name="kind" value={kind} onChange={(v) => setKind(v as TaxKind)}
+              options={TAX_KINDS.map((k) => ({ value: k, label: t(`kinds.${k}`) }))} errors={[form.fields.kind]} />
+            {/* zero-rated and exempt: the rate is 0 and cannot be typed (readOnly, so it is still read and announced) */}
+            <Field label={t("rate")} name="rate" required inputMode="decimal" dir="ltr" value={rateForKind(kind, rate)}
+              onChange={(e) => setRate(e.target.value)} readOnly={kindLocksRate(kind)}
+              hint={kindLocksRate(kind) ? t("rateLocked") : undefined} error={form.fields.rate} />
             <label className="mz-check">
               <input type="checkbox" name="inclusive" defaultChecked={current?.isInclusive ?? false} />
               <span>{t("inclusive")}</span>

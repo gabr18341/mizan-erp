@@ -28,10 +28,12 @@ async function NewSale({ params, searchParams }: { params: Promise<{ companyId: 
   if (!shell?.can.salesCreate || !shell.can.salesPost) return <NoPermission />;
   // ?draft=<id>: a draft listed under «مسودات», continued here (review I-2); a draft that is no longer a draft opens a blank form
   const draftId = typeof sp.draft === "string" && /^[0-9a-f-]{36}$/i.test(sp.draft) ? sp.draft : null;
-  const [warehouses, customers, boxes, taxes, priceLists, rate, step, found, me] = await Promise.all([
+  const [warehouses, customers, boxes, taxes, priceLists, rate, step, found, me, customerType] = await Promise.all([
     salesService.warehouses(companyId), salesService.customers(companyId), salesService.cashBoxes(companyId),
     salesService.taxes(companyId), salesService.priceLists(companyId), salesService.usdRate(companyId), salesService.priceStep(companyId),
     draftId ? salesService.draft(companyId, draftId) : null, salesService.currentUserId(),
+    // M5: the type a customer added from the sale starts with
+    shell.can.customersManage ? salesService.customerTypeDefault(companyId) : null,
   ]);
   // one's OWN draft is continued (R1-I-1), another user's only by a member who may cancel drafts (S7); else a blank form
   const draft = found && canContinueDraft(found, me, shell.can.salesCancel) ? found : null;
@@ -48,6 +50,7 @@ async function NewSale({ params, searchParams }: { params: Promise<{ companyId: 
         usd={rate === null ? null : { rate, step }} draft={draft}
         initialWarehouseId={initial} canCancelDraft={shell.can.salesCancel}
         canManageCustomers={!!shell.can.customersManage} canCollect={shell.can.receiptPost} canRates={shell.can.rates} canAccounts={shell.can.accounts}
+        defaultCustomerType={customerType ?? undefined}
         stashScope={me ? { userId: me, branch: currentBranchId(sp, shell.branches) ?? "all" } : null}
         initialCustomerId={typeof sp.customer === "string" && /^[0-9a-f-]{36}$/i.test(sp.customer) ? sp.customer : null} />
     </Stack>

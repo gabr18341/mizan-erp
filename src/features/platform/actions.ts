@@ -28,6 +28,7 @@ import {
   updateMemberSchema,
   changePinSchema,
   companySettingsSchema,
+  companyProfileSchema,
   companyLogoReadSchema,
   companyLogoUploadSchema,
   companyRefSchema,
@@ -150,6 +151,11 @@ export async function findTerminalAction(input: z.input<typeof findTerminalSchem
 /** A section of the company settings page (company_update_settings; the owner: settings.manage is checked by the RPC). */
 export async function updateCompanySettingsAction(input: z.input<typeof companySettingsSchema>) {
   return run(companySettingsSchema, input, platformService.updateCompanySettings);
+}
+
+/** M3 «بيانات الشركة»: the company's legal identity (company_profile_update; settings.manage is checked by the RPC). */
+export async function updateCompanyProfileAction(input: z.input<typeof companyProfileSchema>) {
+  return run(companyProfileSchema, input, platformService.updateCompanyProfile);
 }
 
 /**

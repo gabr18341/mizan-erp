@@ -261,3 +261,120 @@ export function priceInPounds(price: string, currency: "SDG" | "USD", rate: stri
 export function statementText(t: { title: string; balance: string; lines: string[] }): string {
   return [t.title, ...t.lines, t.balance].filter((s) => s.trim() !== "").join("\n");
 }
+
+// ------------------------------------------------------------------ the due date of a purchase invoice (M2, 20270121000002)
+
+/** The longest due date the server takes: 3,650 days after the invoice date (the longest supplier terms). */
+export const DUE_MAX_DAYS = 3650;
+
+const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** A calendar day 'YYYY-MM-DD' + n days (n may be negative), computed on the calendar (UTC, no clock); null when it is not a real day. */
+export function addDays(day: string, n: number): string | null {
+  const m = DAY.exec(day);
+  if (!m) return null;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  if (d.getUTCFullYear() !== Number(m[1]) || d.getUTCMonth() !== Number(m[2]) - 1 || d.getUTCDate() !== Number(m[3])) return null;
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * The automatic due date, the server's rule (decision A): the invoice date (today when the draft has none: it is posted that day) + the
+ * supplier's payment terms. No terms: the invoice date, the day the aging counts such an invoice due (the post stores no due date for it,
+ * as for a sales invoice). null when the date is not a day.
+ */
+export function autoDueDate(invoiceDate: string, today: string, termsDays: number | null): string | null {
+  return addDays(invoiceDate || today, termsDays ?? 0);
+}
+
+/** The due date on the form: a day the person chose (`touched`), else automatic, following the invoice date and the supplier. */
+export type DueDateState = { dueDate: string; touched: boolean };
+
+/** What the form shows: the chosen day, else the automatic one. */
+export function shownDueDate(s: DueDateState, invoiceDate: string, today: string, termsDays: number | null): string {
+  return s.touched ? s.dueDate : autoDueDate(invoiceDate, today, termsDays) ?? "";
+}
+
+/**
+ * An edit of the field is the person's own: a day is the chosen date; an empty value (an emptied field, or a day still being typed: the date
+ * field reports "" until it is one) stays theirs, shown empty and sent as automatic (null). Only «تلقائي» (AUTO_DUE) gives the filled
+ * automatic date back: an empty edit must not, or the field would refill under the person's fingers.
+ */
+export function editDueDate(value: string): DueDateState {
+  return { dueDate: value.trim(), touched: true };
+}
+
+/** Automatic again: the field shows the date + the supplier's terms and follows them. */
+export const AUTO_DUE: DueDateState = { dueDate: "", touched: false };
+
+/** What the field is: automatic (filled from the date and terms), a chosen day, or emptied by the person (automatic when sent). */
+export function dueDateMode(s: DueDateState): "auto" | "chosen" | "empty" {
+  return !s.touched ? "auto" : s.dueDate ? "chosen" : "empty";
+}
+
+/** A saved draft's state: a stored date is one the person chose; null (automatic) follows the date and the supplier. */
+export function dueDateFromDraft(stored: string | null | undefined): DueDateState {
+  return stored ? { dueDate: stored, touched: true } : AUTO_DUE;
+}
+
+/** The due_date the form sends: the chosen day, else null (automatic: the post resolves it from the date and the supplier's terms). */
+export function dueDatePayload(s: DueDateState): string | null {
+  return s.touched && s.dueDate ? s.dueDate : null;
+}
+
+/**
+ * Which hint the form's due date shows: the chosen date's, else the automatic one's by the supplier's terms. Only null (or unknown) terms
+ * are "no terms"; 0 days are terms of their own (due on the invoice date), worded as such (review finding 3: `termsDays ? … :` read 0 as none).
+ */
+export function dueHint(mode: "auto" | "chosen" | "empty", termsDays: number | null | undefined): "chosen" | "days" | "zero" | "noTerms" {
+  if (mode === "chosen") return "chosen";
+  if (termsDays === null || termsDays === undefined) return "noTerms";
+  return termsDays === 0 ? "zero" : "days";
+}
+
+/**
+ * The due date a read-only screen shows (the invoice view, the list), and whether it is the automatic one:
+ * - a stored date: that date (a draft's chosen date, a posted invoice's date);
+ * - a DRAFT without one (automatic): the date the post will resolve and the server's effective_due_date reads, the invoice date (today
+ *   without one) + the supplier's terms now (none: + 0 days), marked automatic;
+ * - an invoice that was POSTED (or cancelled after its post) without one: postedDueDate, what the aging counts;
+ * - a cancelled draft (never posted, no number): none.
+ */
+export function invoiceDueShown(
+  inv: { status: "draft" | "posted" | "cancelled"; number: string | null; dueDate: string | null; invoiceDate: string | null },
+  termsDays: number | null | undefined, today: string,
+): { date: string | null; auto: boolean } {
+  if (inv.dueDate) return { date: inv.dueDate, auto: false };
+  if (inv.status === "draft") return { date: autoDueDate(inv.invoiceDate ?? "", today, termsDays ?? null), auto: true };
+  return { date: postedDueDate(inv, termsDays), auto: false };
+}
+
+/**
+ * The due date of an invoice that was posted (number set: posted, or cancelled after its post), as the aging and the reports count it
+ * (private.supplier_open_items: coalesce(due_date, invoice_date + the supplier's CURRENT payment_terms_days), 20270121000002 D): the stored
+ * date, else - an invoice of a supplier that had no terms at its post, which the post leaves without one (as sales invoices) - its invoice
+ * date + the supplier's terms now, its invoice date itself while he has none. Never posted (no number): none.
+ */
+export function postedDueDate(
+  inv: { number: string | null; dueDate: string | null; invoiceDate: string | null }, termsDays: number | null | undefined,
+): string | null {
+  if (inv.dueDate) return inv.dueDate;
+  if (inv.number === null || !inv.invoiceDate) return null;
+  return addDays(inv.invoiceDate, termsDays ?? 0);
+}
+
+/**
+ * The server's checks of a chosen due date (purchase_invoice_save_draft, M2 B), before anything is sent: not a day = "invalid"; before the
+ * invoice date (today without one) = "before"; more than 3,650 days after it = "tooFar". An automatic date, or an invoice date that is not a
+ * day (it gets its own error), is not judged here.
+ */
+export function dueDateProblem(s: DueDateState, invoiceDate: string, today: string): "invalid" | "before" | "tooFar" | null {
+  if (!s.touched || !s.dueDate) return null;
+  if (addDays(s.dueDate, 0) === null) return "invalid";
+  const from = invoiceDate || today;
+  const max = addDays(from, DUE_MAX_DAYS);
+  if (max === null) return null;
+  if (s.dueDate < from) return "before";
+  return s.dueDate > max ? "tooFar" : null;
+}

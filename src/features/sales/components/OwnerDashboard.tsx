@@ -17,8 +17,10 @@ import { day, money } from "./format";
  * the month's profit, cash, payables and expiry, quick actions, alerts, sales by branch and the latest operations. A block the RPC left
  * out (the member may not read it) is not shown at all.
  */
-export async function OwnerDashboard({ companyId, companyName, data, can, purchases }: {
+export async function OwnerDashboard({ companyId, companyName, data, can, purchases, profileIncomplete = false }: {
   companyId: string; companyName: string; data: Data | null;
+  /** M3 «أكمل بيانات شركتك»: taxes are on and no tax number prints on the invoices; shown with the alerts, its fix the company details page */
+  profileIncomplete?: boolean;
   /** T005 Task 11 (carry 7): a member who buys but does not sell gets no `recent` from the RPC; his latest purchase invoices instead */
   purchases?: { id: string; number: string | null; supplierName: string; total: number; currency: "SDG" | "USD" }[];
   /** the quick actions this member can use (a «new sale» for a member who cannot post leads to «no permission», review m-7) */
@@ -35,6 +37,7 @@ export async function OwnerDashboard({ companyId, companyName, data, can, purcha
       <Stack gap="lg">
         <PageHeader eyebrow={t("eyebrow")} title={t("greeting")} intro={t("intro", { company: companyName })} />
         <Alert tone="warning">{t("unavailable")}</Alert>
+        {profileIncomplete ? <ProfileNotice text={t("profileIncomplete")} /> : null}
       </Stack>
     );
   }
@@ -59,9 +62,10 @@ export async function OwnerDashboard({ companyId, companyName, data, can, purcha
           tone={data.low_stock_count > 0 ? "warn" : undefined} hint={data.low_stock_count > 0 ? t("lowStockHint") : t("lowStockNone")} />
       </KpiGrid>
 
-      {data.alerts.length > 0 ? (
+      {data.alerts.length > 0 || profileIncomplete ? (
         <Stack>
           <Heading>{t("alertsTitle")}</Heading>
+          {profileIncomplete ? <ProfileNotice text={t("profileIncomplete")} /> : null}
           {data.alerts.map((a) => (
             // the POS issues lead to the board that resolves them, for a member who may (fix wave 6 round 1, m5)
             <Alert key={a.code} tone="warning"
@@ -144,4 +148,9 @@ export async function OwnerDashboard({ companyId, companyName, data, can, purcha
       ) : null}
     </Stack>
   );
+}
+
+/** M3: «أكمل بيانات شركتك», with the way to the company details page (or who completes them, for a member who cannot). */
+function ProfileNotice({ text }: { text: string }) {
+  return <Alert tone="warning" action={<FixLink fix={{ id: "companyProfile" }} />}>{text}</Alert>;
 }

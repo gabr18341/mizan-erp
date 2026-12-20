@@ -168,6 +168,12 @@
     "security_definer": true
   },
   {
+    "name": "company_profile_update",
+    "args": "p_company_id uuid, p_profile jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "company_update_settings",
     "args": "p_company_id uuid, p_settings jsonb",
     "returns": "jsonb",
@@ -175,6 +181,12 @@
   },
   {
     "name": "customer_deactivate",
+    "args": "p_company_id uuid, p_customer_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "customer_national_id",
     "args": "p_company_id uuid, p_customer_id uuid",
     "returns": "jsonb",
     "security_definer": true
@@ -218,6 +230,12 @@
   {
     "name": "employee_component_set",
     "args": "p_company_id uuid, p_employee_id uuid, p_component jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "employee_identity_set",
+    "args": "p_company_id uuid, p_identity jsonb",
     "returns": "jsonb",
     "security_definer": true
   },

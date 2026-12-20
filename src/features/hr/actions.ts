@@ -7,8 +7,8 @@ import type { Json } from "@/types/database";
 import { hrService } from "./service";
 import {
   advanceCancelSchema, advanceSchema, attendanceImportSchema, attendanceSchema, componentSchema, departmentSchema, employeeSchema, employeesImportApplySchema,
-  employeesImportValidateSchema, leaveTypeSchema, lineAdjustSchema, payComponentSchema, payslipSchema, postponeSchema, runCreateSchema, runIdSchema,
-  runPaySchema, runReasonSchema, salarySchema, settingsSchema,
+  employeesImportValidateSchema, identitySchema, leaveTypeSchema, lineAdjustSchema, payComponentSchema, payslipSchema, postponeSchema, runCreateSchema,
+  runIdSchema, runPaySchema, runReasonSchema, salarySchema, settingsSchema,
 } from "./schemas";
 
 // Order per TRD 08 §2: zod first, then the session, then exactly one service call. Not exported (a "use server" module exports async
@@ -23,6 +23,10 @@ async function run<S extends z.ZodType, T>(schema: S, input: unknown, call: (dat
 /** «احفظ الموظف» (employee_upsert; hr.employees.manage is the RPC's). */
 export async function saveEmployeeAction(input: z.input<typeof employeeSchema>) {
   return run(employeeSchema, input, ({ companyId, ...rest }) => hrService.saveEmployee(companyId, rest));
+}
+/** «احفظ بيانات الهوية» (employee_identity_set; hr.employees.manage at the employee's branch is the RPC's). */
+export async function saveIdentityAction(input: z.input<typeof identitySchema>) {
+  return run(identitySchema, input, ({ companyId, employeeId, ...rest }) => hrService.setIdentity(companyId, employeeId, rest));
 }
 /** «احفظ الراتب» (employee_salary_set; hr.employees.manage and hr.payroll.view). */
 export async function setSalaryAction(input: z.input<typeof salarySchema>) {

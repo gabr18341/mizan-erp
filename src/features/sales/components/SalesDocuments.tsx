@@ -16,6 +16,8 @@ import { AttachmentLink } from "./AttachmentLink";
 import { onAccountPart } from "./receipt-model";
 import { RevokeShareLink } from "./RevokeShareLink";
 import { ShareActions } from "./ShareActions";
+import { PartyIdentityHint } from "@/components/PartyIdentityHint";
+import { hasPartyIdentity } from "@/types/party";
 
 // The return and receipt documents and their lists (nav round N4 item 3, audit A12 / B6): view a posted document, print it A4 and send it on
 // WhatsApp (the server issues share links for both), and reach it from a list. Copies InvoiceView / InvoiceList.
@@ -68,7 +70,8 @@ export async function ReturnView({ companyId, doc, saved, customerHref, phoneFix
       {saved ? <Alert tone="success">{t("saved")}</Alert> : null}
       <FactGrid columns={3} items={[
         { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(doc.date)}</bdi> },
-        { label: t("customer"), icon: "user", value: customerHref ? <Link href={customerHref}><bdi>{doc.customerName}</bdi></Link> : <bdi>{doc.customerName}</bdi> },
+        { label: t("customer"), icon: "user", value: customerHref ? <Link href={customerHref}><bdi>{doc.customerName}</bdi></Link> : <bdi>{doc.customerName}</bdi>,
+          hint: hasPartyIdentity(doc.partyIdentity) ? <PartyIdentityHint identity={doc.partyIdentity} /> : undefined },
         { label: t("invoice"), icon: "receipt", value: doc.invoiceId && doc.invoiceNumber
           ? <Link href={`/${companyId}/sales/invoices/${doc.invoiceId}`}><bdi dir="ltr">{doc.invoiceNumber}</bdi></Link> : "—" },
         { label: t("total"), icon: "receipt", value: <bdi dir="ltr" data-testid="return-total">{money(doc.total, cur)}</bdi> },
@@ -133,7 +136,8 @@ export async function ReceiptView({ companyId, doc, saved, customerHref, phoneFi
       {doc.status === "cancelled" ? <Alert tone="warning">{doc.cancelReason ? t("cancelledWhy", { reason: doc.cancelReason }) : t("cancelled")}</Alert> : null}
       <FactGrid columns={3} items={[
         { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(doc.date)}</bdi> },
-        { label: t("customer"), icon: "user", value: customerHref ? <Link href={customerHref}><bdi>{doc.customerName}</bdi></Link> : <bdi>{doc.customerName}</bdi> },
+        { label: t("customer"), icon: "user", value: customerHref ? <Link href={customerHref}><bdi>{doc.customerName}</bdi></Link> : <bdi>{doc.customerName}</bdi>,
+          hint: hasPartyIdentity(doc.partyIdentity) ? <PartyIdentityHint identity={doc.partyIdentity} /> : undefined },
         { label: t("amount"), icon: "cash", value: <bdi dir="ltr" data-testid="receipt-amount">{money(doc.amount, cur)}</bdi>, tone: "good" },
         { label: t("box"), icon: "bank", value: <bdi>{doc.boxName}</bdi> },
         ...(doc.reference ? [{ label: t("reference"), icon: "tag" as const, value: <bdi dir="ltr">{doc.reference}</bdi> }] : []),

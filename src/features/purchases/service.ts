@@ -17,6 +17,9 @@ export function supplierPayload(i: Omit<SupplierInput, "companyId">): Json {
   return compact({
     id: i.id, name: i.name, code: i.code, phone: i.phone, address: i.address, notes: i.notes, currency: i.currency,
     payment_terms_days: i.paymentTermsDays, is_active: i.isActive,
+    // M6 (20270121000006)
+    tax_number: i.taxNumber, commercial_registration: i.commercialRegistration, contact_name: i.contactName, email: i.email,
+    bank_name: i.bankName, bank_account_no: i.bankAccountNo, iban: i.iban,
   });
 }
 
@@ -48,7 +51,7 @@ export function invoicePayload(i: PurchaseInvoiceInput): { ok: true; payload: Js
     ok: true,
     payload: compact({
       id: i.id, request_id: i.requestId, warehouse_id: i.warehouseId, supplier_id: i.supplierId, supplier_invoice_no: i.supplierInvoiceNo,
-      invoice_date: i.invoiceDate, exchange_rate: i.exchangeRate === undefined ? undefined : Number(i.exchangeRate), order_id: i.orderId, notes: i.notes,
+      invoice_date: i.invoiceDate, due_date: i.dueDate, exchange_rate: i.exchangeRate === undefined ? undefined : Number(i.exchangeRate), order_id: i.orderId, notes: i.notes,
       lines,
       extra_costs: i.extraCosts.map((x) => compact({ description: x.description, amount: Number(x.amount), paid_by: x.paidBy, cash_account_id: x.paidBy === "cash" ? x.cashAccountId : undefined })),
       payments: i.payments.map((p) => compact({ method: p.method, amount: Number(p.amount), cash_account_id: p.cashAccountId, reference: p.reference })),
@@ -85,6 +88,7 @@ export const purchasesService = {
   suppliers: repo.suppliers,
   supplier: repo.supplier,
   supplierOpening: repo.supplierOpening,
+  supplierBanks: repo.supplierBanks,
   orders: repo.orders,
   order: repo.order,
   invoices: repo.invoices,
@@ -98,7 +102,8 @@ export const purchasesService = {
   itemBatches: repo.itemBatches,
   findSupplier: repo.findSupplier,
 
-  saveSupplier: (companyId: string, i: Omit<SupplierInput, "companyId">) => asRes<{ id: string; code: string; created: boolean }>(repo.upsertSupplier(companyId, supplierPayload(i))),
+  saveSupplier: (companyId: string, i: Omit<SupplierInput, "companyId">) =>
+    asRes<{ id: string; code: string; created: boolean; bank_changed?: boolean }>(repo.upsertSupplier(companyId, supplierPayload(i))),
   deactivateSupplier: repo.deactivateSupplier,
   setOpening: (companyId: string, i: { requestId: string; supplierId: string; branchId?: string; lines: { amount: string; dueDate?: string; reference?: string }[] }) =>
     repo.openingSet(companyId, compact({

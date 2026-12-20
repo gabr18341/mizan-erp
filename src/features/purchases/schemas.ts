@@ -41,6 +41,14 @@ export const supplierSchema = z.object({
   currency: z.enum(["SDG", "USD"]).optional(),
   paymentTermsDays: z.number().int().min(0).max(3650).nullable().optional(),
   isActive: z.boolean().optional(),
+  // M6 (20270121000006): legal, contact and bank data; absent = unchanged, null = cleared (the server checks shape and check digits)
+  taxNumber: nullableText(40),
+  commercialRegistration: nullableText(60),
+  contactName: nullableText(200),
+  email: nullableText(254),
+  bankName: nullableText(100),
+  bankAccountNo: nullableText(60),
+  iban: nullableText(60),
 });
 export type SupplierInput = z.infer<typeof supplierSchema>;
 
@@ -85,6 +93,8 @@ export const invoiceSchema = z.object({
   supplierId: z.uuid(),
   supplierInvoiceNo: text(60),
   invoiceDate: date.optional(),
+  /** M2: the due date: a day the person chose; null = automatic (the date + the supplier's terms, resolved at post); absent = unchanged */
+  dueDate: date.nullable().optional(),
   /** an override of the rate of the invoice date (purchases.rate.override); absent = the rate of the date */
   exchangeRate: z.string().regex(/^\d{1,12}(\.\d{1,6})?$/).optional(),
   orderId: z.uuid().optional(),

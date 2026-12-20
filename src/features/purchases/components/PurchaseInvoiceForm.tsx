@@ -26,7 +26,8 @@ import type { LookupItem } from "@/types/inventory";
 import type { OrderDetail, PriceSuggestion, PurchaseInvoiceDetail, SupplierRow } from "@/types/purchases";
 import type { CashBoxRef, SaleTax, WarehouseRef } from "@/types/sales";
 import { confirmPurchaseAction, itemFlagsAction, orderLinesAction, savePurchaseDraftAction } from "../actions";
-import { allocateByValue, badNumber, centsText, fractionToPercent, lineAmounts, percentToFraction, sumLines, toBase, typed } from "../purchase-model";
+import { AUTO_DUE, allocateByValue, badNumber, centsText, dueDateFromDraft, dueDateMode, dueDatePayload, dueDateProblem, editDueDate, fractionToPercent, lineAmounts, percentToFraction, shownDueDate, sumLines, toBase, typed } from "../purchase-model";
+import type { DueDateState } from "../purchase-model";
 import { NO_PURCHASE_ERRORS, purchaseErrorsOf, purchaseWarning, recordFix } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
 import { lazyRetry } from "@/components/ui/lazy-retry";
@@ -51,7 +52,7 @@ type Posted = { id: string; number: string; suggestions: PriceSuggestion[]; warn
 
 let seq = 0;
 const nextKey = () => `l${++seq}`;
-const SHOWN = ["supplier_id", "warehouse_id", "supplier_invoice_no", "invoice_date", "exchange_rate", "order_id"] as const;
+const SHOWN = ["supplier_id", "warehouse_id", "supplier_invoice_no", "invoice_date", "due_date", "exchange_rate", "order_id"] as const;
 
 /**
  * A purchase invoice (PRD 05 §4). `quick` is «اشتريت بضاعة» for the merchant on a phone: supplier, items by barcode, quantity, price and
@@ -92,6 +93,9 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   const branchId = warehouses.find((w) => w.id === warehouseId)?.branchId ?? null;
   const [invoiceNo, setInvoiceNo] = useState(draft?.supplierInvoiceNo ?? "");
   const [invoiceDate, setInvoiceDate] = useState(draft?.invoiceDate ?? "");
+  // M2: the due date: a day the person chose, else automatic (the date + the supplier's terms; the post resolves and stores it)
+  const [due, setDue] = useState<DueDateState>(() => dueDateFromDraft(draft?.dueDate));
+  const termsDays = supplier?.paymentTermsDays ?? null;
   const [rate, setRate] = useState(draft?.exchangeRate !== null && draft?.exchangeRate !== undefined ? String(draft.exchangeRate) : "");
   const [orderId, setOrderId] = useState(draft?.orderId ?? order?.id ?? "");
   const [notes, setNotes] = useState(draft?.notes ?? "");
@@ -165,6 +169,8 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
       warehouseId, supplierId,
       ...(invoiceNo.trim() ? { supplierInvoiceNo: invoiceNo.trim() } : {}),
       ...(invoiceDate ? { invoiceDate } : {}),
+      // M2: the full form always says what it shows (a day, or null = automatic); the quick form has no due date and sends none (automatic)
+      ...(full ? { dueDate: dueDatePayload(due) } : {}),
       ...(currency === "USD" && typed(rate) ? { exchangeRate: typed(rate) } : {}),
       ...(orderId ? { orderId } : {}),
       ...(notes.trim() ? { notes: notes.trim() } : {}),
@@ -196,6 +202,8 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     });
     if (payMode === "part" && !(Number(typed(payAmount)) > 0)) out.fields.payment = t("field.payAmount");
     if (currency === "USD" && badNumber(rate)) out.fields.exchange_rate = t("field.rate");
+    const dueProblem = full ? dueDateProblem(due, invoiceDate, today) : null;
+    if (dueProblem) out.fields.due_date = dueProblem === "before" ? t("field.dueBefore") : dueProblem === "tooFar" ? t("field.dueTooFar") : t("field.dueInvalid");
     extras.forEach((x) => { if (badNumber(x.amount)) out.fields.extras = t("field.extraAmount"); });
     if (payMode !== "credit" && !box) out.fields.payment = t("noBox", { currency });
     return out.form || Object.keys(out.fields).length || Object.keys(out.lines).length ? out : null;
@@ -275,7 +283,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
             names={new Map(lines.map((l) => [`${l.itemId}:${l.unitId}`, `${l.itemName} — ${l.units.find((u) => u.unitId === l.unitId)?.name ?? ""}`]))} />
         ) : null}
         <Actions>
-          <Button variant="primary" icon="plus" onClick={() => { setPosted(null); setLines([]); setExtras([]); setDraftId(""); setInvoiceNo(""); setPayAmount(""); setReference(""); setOrderId(""); }}>
+          <Button variant="primary" icon="plus" onClick={() => { setPosted(null); setLines([]); setExtras([]); setDraftId(""); setInvoiceNo(""); setPayAmount(""); setReference(""); setOrderId(""); setDue(AUTO_DUE); }}>
             {mode === "quick" ? t("another") : t("anotherFull")}
           </Button>
           <Button href={`/${companyId}/purchases/payables`}>{t("toPayables")}</Button>
@@ -316,8 +324,10 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
           {warehouses.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "warehouses" }} />}>{t("noWarehouse")}</Alert> : null}
           {full ? (
             <InvoiceHeaderFields invoiceNo={invoiceNo} invoiceDate={invoiceDate} rate={rate} currency={currency} today={today} usdRate={usdRate}
+              dueDate={shownDueDate(due, invoiceDate, today, termsDays)} dueMode={dueDateMode(due)} termsDays={termsDays} onDueAuto={() => { edited(); setDue(AUTO_DUE); }}
               canRate={can.rateOverride} errors={errors.fields} onChange={(p) => { edited(); if (p.invoiceNo !== undefined) setInvoiceNo(p.invoiceNo);
-                if (p.invoiceDate !== undefined) setInvoiceDate(p.invoiceDate); if (p.rate !== undefined) setRate(p.rate); }} />
+                if (p.invoiceDate !== undefined) setInvoiceDate(p.invoiceDate); if (p.rate !== undefined) setRate(p.rate);
+                if (p.dueDate !== undefined) setDue(editDueDate(p.dueDate)); }} />
           ) : null}
           {order ? <Text variant="meta">{t("fromOrder", { number: order.number })}</Text> : null}
           {/* an open order of the chosen supplier to receive: its lines fill the invoice */}

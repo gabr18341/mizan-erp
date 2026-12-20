@@ -52,6 +52,15 @@ erDiagram
         timestamptz trial_ends_at
         timestamptz subscription_ends_at
         int max_branches
+        text legal_name "M3: هوية الشركة على المستندات (كلها nullable)"
+        text name_en
+        text tax_number
+        text commercial_registration
+        text address
+        text city
+        text country
+        text phone
+        text email
         jsonb settings "الوحدات المخفية، التقريب، الطباعة، allow_negative_stock (O37: الافتراضي غير مسموح؛ الشركة الجديدة تُكتب false)، max_discount_pct في settings الفرع، whatsapp_template وscale_barcode وreceipt"
     }
     branches {
@@ -307,6 +316,7 @@ erDiagram
         text attachment_path
         uuid client_request_id "مفتاح إعادة المحاولة (فريد مع الشركة)"
         text request_hash "md5 للحمولة (سند قبض العميل)"
+        jsonb party_snapshot "M7: الطرف كما كان يوم الإصدار؛ null للمسودة؛ لا يتغيّر بعد الترحيل"
     }
     voucher_allocations {
         uuid id PK
@@ -324,6 +334,7 @@ erDiagram
         boolean is_inclusive
         uuid account_out FK
         uuid account_in FK
+        text kind "standard | zero | exempt (T006 M1)"
     }
     opening_import_batches {
         uuid company_id PK
@@ -643,6 +654,12 @@ erDiagram
         boolean all_branches
         boolean is_cash_customer "عميل نقدي واحد لكل شركة"
         boolean is_active
+        text customer_type "M5: individual / company (النقدي فرد دائماً)"
+        text tax_number "M5: كما كُتب بأرقام لاتينية؛ التكرار تنبيه لا رفض"
+        text commercial_registration "M5"
+        text national_id "M5: لا يُقرأ من الجدول (صلاحية أعمدة)؛ customer_national_id"
+        text contact_name "M5"
+        text email "M5"
     }
     customer_openings {
         uuid id PK
@@ -685,6 +702,7 @@ erDiagram
         uuid price_list_id FK
         numeric price_rate "سعر الدولار الذي حُلّت به أسعار القائمة المحوَّلة عند الحفظ"
         text status
+        jsonb party_snapshot "M7: العميل كما كان حين خرج العرض من المسودة؛ null للمسودة؛ يُعاد كتابته إن تغيّر العميل والعرض صادر قابل للتعديل ويُمسح بعودته إلى المسودة؛ لا يتغيّر بعد التحويل"
     }
     sales_quote_lines {
         uuid id PK
@@ -727,6 +745,7 @@ erDiagram
         uuid cashier_member_id FK
         timestamptz client_created_at
         uuid pos_shift_client_uuid "وردية الجهاز حتى تصل"
+        jsonb party_snapshot "M7: الطرف كما كان يوم الإصدار؛ null للمسودة؛ لا يتغيّر بعد الترحيل"
     }
     sales_invoice_lines {
         uuid id PK
@@ -766,6 +785,7 @@ erDiagram
         text status "posted فقط"
         uuid client_request_id "إلزامي، فريد لكل شركة"
         uuid approved_by FK
+        jsonb party_snapshot "M7: العميل كما كان يوم المرتجع (يُكتب عند إدراجه، والمرتجع لا يكون مسودة)؛ لا يتغيّر بعده"
     }
     sales_return_lines {
         uuid id PK
@@ -859,6 +879,7 @@ erDiagram
 ```mermaid
 erDiagram
     suppliers ||--o{ purchase_orders : ""
+    suppliers ||--o| supplier_bank : "البيانات البنكية"
     purchase_orders ||--|{ purchase_order_lines : ""
     suppliers ||--o{ purchase_invoices : ""
     branches ||--o{ purchase_invoices : ""
@@ -878,7 +899,21 @@ erDiagram
         text phone "واتساب"
         text currency "SDG / USD"
         int payment_terms_days
+        text tax_number "M6"
+        text commercial_registration "M6"
+        text contact_name "M6"
+        text email "M6"
         boolean is_active
+    }
+    supplier_bank {
+        uuid id PK "محمي: purchases.suppliers.manage أو purchases.payment.post"
+        uuid supplier_id FK "UK"
+        text bank_name
+        text bank_account_no "الحساب المحلي / بنكك"
+        text iban "آيبان بخانات تحقق"
+        timestamptz bank_changed_at "يضعه trigger عند التغيير فقط"
+        uuid bank_changed_by
+        boolean bank_first_entry "أول إدخال لا تغيير (trigger)"
     }
     purchase_orders {
         uuid id PK
@@ -888,6 +923,7 @@ erDiagram
         date order_date
         text currency
         text status
+        jsonb party_snapshot "M7: المورد كما كان حين خرج الأمر من المسودة؛ null للمسودة وللأمر الملغى من المسودة؛ يُعاد كتابته إن تغيّر المورد والأمر مُرسَل قابل للتعديل ويُمسح بعودته إلى المسودة؛ لا يتغيّر منذ أول استلام أو الإقفال أو الإلغاء"
     }
     purchase_order_lines {
         uuid id PK
@@ -904,6 +940,7 @@ erDiagram
         text number
         text supplier_invoice_no
         date invoice_date
+        date due_date "الاستحقاق (M2)"
         uuid supplier_id FK
         text currency
         numeric exchange_rate "سعر الصفقة"
@@ -912,6 +949,7 @@ erDiagram
         numeric total_base
         numeric balance_due
         text status
+        jsonb party_snapshot "M7: الطرف كما كان يوم الإصدار؛ null للمسودة؛ لا يتغيّر بعد الترحيل"
     }
     purchase_invoice_lines {
         uuid id PK
@@ -940,6 +978,7 @@ erDiagram
         uuid original_invoice_id FK
         text number
         text status
+        jsonb party_snapshot "M7: المورد كما كان يوم المرتجع (يُكتب عند إدراجه، والمرتجع لا يكون مسودة)؛ لا يتغيّر بعده"
     }
     purchase_return_lines {
         uuid id PK
@@ -963,6 +1002,8 @@ erDiagram
 | `20270120000004` | `purchase_invoices`, `purchase_invoice_lines`, `purchase_invoice_extra_costs` | السداد في `document_payments` القائم (`document_type = 'purchase_invoice'`) |
 | `20270120000005` | `purchase_returns`, `purchase_return_lines` | الرصيد الدائن في `document_payments` (`purchase_return`) |
 | `20270120000006` | — | أعمدة: `vouchers.discount_amount` (خصم مكتسب، سند صرف لمورد فقط)، `private.settlement_sources.voucher_type`؛ علاقات التسوية `private.settlement_purchase_invoices` و`settlement_purchase_returns` |
+| `20270121000002` | — | عمود `purchase_invoices.due_date` (M2): يُخزَّن عند الاعتماد (المُختار، وإلا التاريخ + مدة سداد المورد)، ويبقى فارغاً لمورد بلا مدة سداد كما في فواتير المبيعات (تُعدّ مستحقة في تاريخها كما قبل M2)، ومسودة بلا قيمة = تلقائي؛ أعمار الدائنين تقرأ `coalesce(due_date, invoice_date + مدة المورد)` كما في جانب العملاء، فلا يحرّك تغييرُ مدة المورد فاتورةً لها تاريخ مخزَّن |
+| `20270121000006` | `supplier_bank` | مهمة الحقول الناقصة M6: أعمدة `suppliers.tax_number`, `commercial_registration`, `contact_name`, `email` (تُقرأ مع المورد)؛ البيانات البنكية في جدول مستقل (لا أعمدة في `suppliers` التي يقرؤها مدير الفرع) يُقرأ بـ`purchases.suppliers.manage` أو `purchases.payment.post` فقط ويُكتب بـ`supplier_upsert`؛ `bank_changed_at`/`bank_changed_by` يضعهما trigger عند تغيّر قيمة بنكية فعلاً، و`bank_first_entry` يميّز أول إدخال (إدراج الصف) عن التغيير؛ الرقم الضريبي والسجل التجاري المكرران تحذير لا رفض (فهرسان على مفتاح الرقم المطبَّع) |
 
 ## 6. الموارد البشرية والرواتب
 
@@ -972,6 +1013,7 @@ erDiagram
     departments ||--o{ employees : ""
     company_members |o--o| employees : "الكاشير موظف أيضاً"
     employees ||--o{ employee_salary : "تاريخ الراتب"
+    employees ||--o| employee_identity : "الهوية"
     employees ||--o{ employee_components : "بدلات وخصومات"
     pay_components ||--o{ employee_components : ""
     accounts ||--o{ pay_components : "الحساب المرتبط"
@@ -1006,6 +1048,17 @@ erDiagram
         uuid id PK
         uuid company_id FK
         text name_ar
+    }
+    employee_identity {
+        uuid id PK "محمي: hr.employees.manage وفرع الموظف"
+        uuid employee_id FK "UK"
+        text id_type "national_id / passport / residence"
+        text id_number "UK مع النوع (والجواز مع الجنسية)"
+        date id_expiry
+        text nationality
+        date date_of_birth
+        text gender "male / female"
+        text social_insurance_no "UK"
     }
     employee_salary {
         uuid id PK "محمي: hr.payroll.view"
@@ -1117,6 +1170,7 @@ erDiagram
 | `20270120000007` | `departments`, `employees`, `employee_salary`, `pay_components`, `employee_components`, `hr_settings`, `leave_types`, `leave_balances`, `attendance_days`, `employee_advances`, `advance_installments` | `hr_settings` صف لكل شركة (الإجازة السنوية، معدل الإضافي، قاعدة التأخير، مقسوم الغياب)؛ الحضور بالاستثناءات فقط (لا صف = حاضر) |
 | `20270120000008` | `payroll_runs`, `payroll_lines`, `payroll_adjustments`, `payroll_payments`, `payroll_payment_lines` | المسير من نوعين (`regular` و`correction`)؛ الصرف دفعات مستقلة لها سندات؛ السلفة الناتجة عن زيادة صرف بلا سند (`payroll_line_id`, `entry_id`) |
 | `20270120000009`, `000010` | — | نوع مشاركة `payslip`؛ حجب سندات الرواتب والسلف في الصندوق عمّن لا يملك صلاحيتها |
+| `20270121000004` | `employee_identity` | مهمة الحقول الناقصة M4: هوية الموظف في جدول مستقل (لا أعمدة في `employees` التي يقرؤها مدير الفرع)؛ تُقرأ بـ`hr.employees.manage` وفرع الموظف فقط، وتُكتب بـ`employee_identity_set`. رقم الوثيقة ورقم التأمين فريدان في الشركة كلها، فلا يُجاب من لا يغطي كل الفروع بما يكشف أرقام فروع لا يقرؤها: الاستيراد يرفض له العمودين (`out_of_scope`)، و`employee_identity_set` تجيبه بالتصادم دون رفع وتحسبه، وبعد 10 في الساعة يُرفض له تغيير أي رقم (`RATE_LIMITED`). خطر متبقٍّ مقبول (القرار H في رأس الـmigration): يعرف هذا العضو، رقماً واحداً في كل طلب، هل الرقم مسجّل في الشركة — 10 إجابات «مسجّل» في الساعة على الأكثر، أما «غير مسجّل» فكتابة حقيقية للرقم عند موظف من فرعه تُسجَّل في التدقيق ولا يحدّها إلا حدّ الطلبات العام للمستخدم؛ ولا يُذكر أبداً أي موظف أو فرع يحمل الرقم |
 
 المنصة (§1) في T005: `public.subscription_requests`, `public.company_credit_movements`, `private.payment_methods`, `private.platform_settings`، وأعمدة أسعار جديدة في `plans` و`subscription_events.request_id` (`20270120000011`)؛ حاوية `subscription-receipts`.
 

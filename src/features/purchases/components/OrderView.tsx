@@ -13,6 +13,8 @@ import { Heading, PageHeader, Text } from "@/components/ui/text";
 import type { OrderDetail } from "@/types/purchases";
 import { OrderActions } from "./OrderActions";
 import { day, money, qty } from "./format";
+import { PartyIdentityHint } from "@/components/PartyIdentityHint";
+import { hasPartyIdentity } from "@/types/party";
 
 const DOCUMENT_PAGE_CSS = "size: A4 portrait; margin: 14mm;";
 
@@ -35,7 +37,8 @@ export async function OrderView({ companyId, order, saved, can, phoneHref }: {
       {open && !order.supplierActive ? <Alert tone="warning" action={<FixLink fix={{ id: "supplier", recordId: order.supplierId }} />}>{t("supplierStopped")}</Alert> : null}
       {open && !order.warehouseActive ? <Alert tone="warning" action={<FixLink fix={{ id: "warehouses" }} />}>{t("warehouseStopped")}</Alert> : null}
       <FactGrid columns={3} items={[
-        { label: t("supplier"), icon: "user", value: <Link href={`/${companyId}/purchases/suppliers/${order.supplierId}`}><bdi>{order.supplierName}</bdi></Link> },
+        { label: t("supplier"), icon: "user", value: <Link href={`/${companyId}/purchases/suppliers/${order.supplierId}`}><bdi>{order.supplierName}</bdi></Link>,
+          hint: hasPartyIdentity(order.partyIdentity) ? <PartyIdentityHint identity={order.partyIdentity} /> : undefined },
         { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(order.orderDate)}</bdi> },
         { label: t("expected"), icon: "clock", value: order.expectedDate ? <bdi dir="ltr">{day(order.expectedDate)}</bdi> : "—" },
         { label: t("warehouse"), icon: "warehouse", value: <bdi>{order.warehouseName}</bdi> },

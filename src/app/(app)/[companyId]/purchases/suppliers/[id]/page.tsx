@@ -23,6 +23,7 @@ export default function SupplierPage({ params, searchParams }: PageProps<"/[comp
 /**
  * A supplier's card: his details (changed by purchases.suppliers.manage; «فعّل» when stopped: the fix of a refused order or invoice, and
  * back), his opening balance (accounting.opening; cost, so with the cost view), and the ways to buy from him, pay him or read his statement.
+ * M6: his bank data only for purchases.suppliers.manage or purchases.payment.post (supplier_bank's own rule; RLS decides again).
  */
 async function Supplier({ params, searchParams }: { params: Promise<{ companyId: string; id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [{ companyId, id }, sp] = await Promise.all([params, searchParams]);
@@ -32,7 +33,12 @@ async function Supplier({ params, searchParams }: { params: Promise<{ companyId:
   const [t, supplier] = await Promise.all([getTranslations("purchases.suppliers"), purchasesService.supplier(companyId, id)]);
   if (!supplier) notFound();
   const c = shell.can;
-  const opening = c.costView ? await purchasesService.supplierOpening(companyId, id) : null;
+  const readsBank = !!c.suppliersManage || !!c.purchasePayment;
+  const [opening, banks, zone] = await Promise.all([
+    c.costView ? purchasesService.supplierOpening(companyId, id) : null,
+    readsBank ? purchasesService.supplierBanks(companyId, { supplierId: id }) : null,
+    readsBank ? purchasesService.companyZone(companyId) : undefined,
+  ]);
   const here = `/${companyId}/purchases/suppliers/${id}`;
   const back = safeReturnPath(sp[RETURN_PARAM], companyId);
   return (
@@ -40,6 +46,7 @@ async function Supplier({ params, searchParams }: { params: Promise<{ companyId:
       <PageHeader eyebrow={t("eyebrow")} title={supplier.name} intro={supplier.code} />
       {sp.saved === "1" ? <Alert tone="success">{t("saved")}</Alert> : null}
       <SupplierForm companyId={companyId} supplier={supplier} canManage={!!c.suppliersManage} back={back} focus={sp.focus === "phone" ? "phone" : null}
+        bank={banks ? banks.get(id) ?? null : undefined} zone={zone}
         links={{
           statement: c.costView ? `${here}/statement` : undefined,
           pay: c.costView && c.purchasePayment ? withReturn(`/${companyId}/purchases/payments/new?supplier=${id}`, here) : undefined,

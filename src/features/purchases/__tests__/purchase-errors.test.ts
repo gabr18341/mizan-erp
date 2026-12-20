@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createTranslator } from "next-intl";
 import ar from "@/i18n/ar.json";
-import { purchaseErrorsOf, recordFix } from "../components/purchase-errors";
+import en from "@/i18n/en.json";
+import { purchaseErrorsOf, purchaseWarning, recordFix } from "../components/purchase-errors";
 
 // The purchase forms' error mapping, now apart from the sales one (fix round 1, M-10): the same routing, the purchases sentences.
 const tr = (namespace: string) => createTranslator({ locale: "ar", messages: ar, namespace: namespace as never }) as unknown as Parameters<typeof purchaseErrorsOf>[0];
@@ -19,6 +20,14 @@ describe("purchaseErrorsOf", () => {
     expect(r.lines[2]).toBe(ar.purchases.errors.discount.invalid);
     expect(r.fields.supplier_invoice_no).toContain("PUR-MAIN-7");
     expect(r.form).toContain("1,500");
+  });
+  it("the due date's refusals (M2) go to the due date field with their own sentences", () => {
+    const r = purchaseErrorsOf(tp, te, vf([{ field: "due_date", code: "before_invoice_date", invoice_date: "2026-12-14" }]), { shown: ["due_date"] });
+    expect(r.fields.due_date).toContain("2026-12-14");
+    expect(r.fields.due_date).toContain("تاريخ الاستحقاق");
+    expect(purchaseErrorsOf(tp, te, vf([{ field: "due_date", code: "too_far", max: 3650 }]), { shown: ["due_date"] }).fields.due_date)
+      .toBe(ar.purchases.errors.due_date.too_far);
+    expect(purchaseErrorsOf(tp, te, vf([{ field: "due_date", code: "invalid" }]), { shown: ["due_date"] }).fields.due_date).toBe(ar.purchases.errors.due_date.invalid);
   });
   it("the purchase-only codes, and a draft posted or cancelled meanwhile", () => {
     expect(purchaseErrorsOf(tp, te, { ok: false, code: "INSUFFICIENT_PERMISSION", detail: { permission: "inventory.cost.view" } }).form).toBe(ar.purchases.errors.code.costView);
@@ -46,6 +55,20 @@ describe("purchase price sentences (no cost field name in the client messages)",
     for (const all of [ar as Record<string, unknown>, en]) {
       const client = Object.fromEntries(Object.entries(all).filter(([k]) => k !== "inventoryCost" && k !== "inventoryReports"));
       expect(JSON.stringify(client)).not.toMatch(leak);
+    }
+  });
+});
+
+describe("purchaseWarning: the duplicate-number warnings (final fix round: one shape with the customers')", () => {
+  it("names the holder from party_name / party_code, in Arabic and English", () => {
+    for (const [locale, messages] of [["ar", ar], ["en", en]] as const) {
+      const t = createTranslator({ locale, messages, namespace: "purchases.errors" as never }) as unknown as Parameters<typeof purchaseWarning>[0];
+      for (const code of ["TAX_NUMBER_IN_USE", "COMMERCIAL_REGISTRATION_IN_USE"]) {
+        const text = purchaseWarning(t, { code, detail: { code, field: "x", party_id: "s", party_code: "S00001", party_name: "النيل", count: 1 } });
+        expect(text).toContain("النيل");
+        expect(text).toContain("S00001");
+        expect(text).not.toContain("{");
+      }
     }
   });
 });

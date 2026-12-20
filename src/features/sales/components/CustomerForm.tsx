@@ -8,17 +8,19 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Form } from "@/components/ui/Form";
-import { Checkbox, Fieldset, Select, TextInput, Textarea } from "@/components/ui/inputs";
+import { Checkbox, Fieldset, RadioGroup, Select, TextInput, Textarea } from "@/components/ui/inputs";
 import { Actions, Row, Stack } from "@/components/ui/layout";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Heading, Text } from "@/components/ui/text";
 import type { ActionResult } from "@/lib/actions/result";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
-import type { Currency, CustomerDetail } from "@/types/sales";
+import { withReturn } from "@/lib/nav/return-path";
+import type { Currency, CustomerDetail, CustomerType, DuplicateIdentity } from "@/types/sales";
 import { deactivateCustomerAction, saveCustomerAction } from "../actions";
-import { checkCustomerPhone, customerChanges, parseCreditLimit, parseTermsDays } from "../customer-model";
-import type { CustomerValues } from "../customer-model";
+import { checkCustomerPhone, checkLegalText, customerChanges, duplicatesParam, duplicateWarnings, legalFieldsShown, parseCreditLimit, parseTermsDays, withoutDupParam } from "../customer-model";
+import type { CustomerValues, LegalTextField } from "../customer-model";
+import { DuplicateNotice } from "./DuplicateNotice";
 import { customerErrorsOf } from "./customer-errors";
 import type { CustomerErrors } from "./customer-errors";
 
@@ -29,7 +31,10 @@ const NO_ERRORS: CustomerErrors = { form: null, fields: {} };
 
 function valuesOf(c: CustomerDetail): CustomerValues {
   return { name: c.name, code: c.code, phone: c.phone, address: c.address, currency: c.currency, creditLimit: c.creditLimit,
-    paymentTermsDays: c.paymentTermsDays, priceListId: c.priceListId, branchIds: c.allBranches ? [] : c.branchIds, notes: c.notes };
+    paymentTermsDays: c.paymentTermsDays, priceListId: c.priceListId, branchIds: c.allBranches ? [] : c.branchIds, notes: c.notes,
+    // M5: the type and legal data (the national ID only when it was read: a member who manages customers)
+    customerType: c.customerType, taxNumber: c.taxNumber, commercialRegistration: c.commercialRegistration, contactName: c.contactName, email: c.email,
+    ...(c.nationalId !== undefined ? { nationalId: c.nationalId } : {}) };
 }
 
 /**
@@ -38,8 +43,12 @@ function valuesOf(c: CustomerDetail): CustomerValues {
  * what changed. The cash customer is protected as the server protects it (only its name, address and notes here; no phone, see
  * PhoneHint). A member limited to some branches cannot change the credit terms of a customer open to all branches (BRANCH_OUT_OF_SCOPE):
  * those fields are shown locked with the reason. `back` (a validated `return`): saving sends the user back there (principle 2).
+ * M5: the type (individual / company; a new customer starts with `defaultType`, the company's) and the legal data of that type - a company's
+ * tax number, commercial registration and contact person, an individual's national ID (only when `customer.nationalId` was read, i.e. for a
+ * member who manages customers), the e-mail for both; a field of the other type that holds a value is shown too. Not for the cash customer.
+ * A save whose tax number or registration another customer holds goes through, and says so (`duplicates`: carried to a new customer's page).
  */
-export function CustomerForm({ companyId, customer, priceLists, branches, canManage, memberAllBranches, back, focus, links }: {
+export function CustomerForm({ companyId, customer, priceLists, branches, canManage, memberAllBranches, back, focus, links, defaultType = "individual", duplicates = [] }: {
   companyId: string;
   customer: CustomerDetail | null;
   priceLists: PriceListOption[];
@@ -50,6 +59,10 @@ export function CustomerForm({ companyId, customer, priceLists, branches, canMan
   back: string | null;
   focus: "phone" | "creditLimit" | "branches" | null;
   links?: { statement?: string; collect?: string; newSale?: string };
+  /** M5: the type a new customer starts with (the company's activity) */
+  defaultType?: CustomerType;
+  /** M5: the duplicate warnings of the save that created this customer (read back from the page's URL) */
+  duplicates?: DuplicateIdentity[];
 }) {
   const t = useTranslations("sales.customers");
   const tc = useTranslations("sales.customers.errors");
@@ -72,12 +85,32 @@ export function CustomerForm({ companyId, customer, priceLists, branches, canMan
   const [allBranches, setAllBranches] = useState(customer ? customer.allBranches : true);
   const [branchIds, setBranchIds] = useState<string[]>(customer && !customer.allBranches ? customer.branchIds : []);
   const [notes, setNotes] = useState(customer?.notes ?? "");
+  // M5: the type and the legal data
+  const [customerType, setCustomerType] = useState<CustomerType>(customer?.customerType ?? defaultType);
+  const [legal, setLegal] = useState<Record<LegalTextField, string>>({
+    taxNumber: customer?.taxNumber ?? "", commercialRegistration: customer?.commercialRegistration ?? "", contactName: customer?.contactName ?? "",
+    nationalId: customer?.nationalId ?? "", email: customer?.email ?? "",
+  });
+  const [dups, setDups] = useState<DuplicateIdentity[]>(duplicates);
+  // the notice a create carried here in ?dup= is said once (wave-2 fix): this form keeps it in its state; the parameter leaves the address
+  // after the first render, so a reload or a later edit's refresh no longer shows a stale notice
+  useEffect(() => {
+    const next = withoutDupParam(window.location.pathname, window.location.search);
+    if (next !== null) router.replace(next, { scroll: false });
+  }, [router]);
   const [errors, setErrors] = useState<CustomerErrors>(NO_ERRORS);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const phoneCheck = checkCustomerPhone(phone);
   const showBranches = !isCash && branches.length > 1;
-  const shown = ["name", "code", "address", "notes", ...(isCash ? [] : ["phone", "currency", "creditLimit", "paymentTermsDays", "priceListId"]), ...(showBranches ? ["branchIds"] : [])];
+  // M5: the legal fields of the chosen type, any other that held a value when the page was read (nothing stored is hidden) and any other the
+  // user has typed in (fix round 1, I3: switching the type never drops a typed value unseen; it stays shown, and is sent, until cleared); the
+  // national ID only when it was read (customer_national_id: a member who manages customers; a new customer's is typed by such a member)
+  const nidReadable = !customer || customer.nationalId !== undefined;
+  const legalShown = isCash ? [] : legalFieldsShown(customerType, { taxNumber: customer?.taxNumber, commercialRegistration: customer?.commercialRegistration,
+    contactName: customer?.contactName, nationalId: customer?.nationalId }, legal).filter((f) => f !== "nationalId" || nidReadable);
+  const shown = ["name", "code", "address", "notes", ...(isCash ? [] : ["phone", "currency", "creditLimit", "paymentTermsDays", "priceListId", "customerType", "email", ...legalShown]),
+    ...(showBranches ? ["branchIds"] : [])];
   // sent here to fix one field (the invoice's «أضف رقم الهاتف», a credit refusal's «عدّل حد الائتمان»): the cursor starts in it
   const phoneRef = useRef<HTMLInputElement>(null);
   const limitRef = useRef<HTMLInputElement>(null);
@@ -112,11 +145,21 @@ export function CustomerForm({ companyId, customer, priceLists, branches, canMan
     if (showBranches && !allBranches && branchIds.length === 0) fields.branchIds = t("branchesNone");
     if (!lim.ok) fields.creditLimit = tc("field.creditLimit");
     if (!days.ok) fields.paymentTermsDays = tc("field.paymentTermsDays");
+    // M5: each legal field the form shows (and the e-mail), cleaned as the server takes it; a field not shown is not sent
+    const legalOut: Partial<Record<LegalTextField, string | null>> = {};
+    if (!isCash) {
+      for (const f of [...legalShown, "email"] as LegalTextField[]) {
+        const v = checkLegalText(f, legal[f]);
+        if (v.ok) legalOut[f] = v.value;
+        else fields[f] = tc(`field.${f}`);
+      }
+    }
     if (Object.keys(fields).length > 0) return setErrors({ form: null, fields });
     const after: CustomerValues = {
       name: name.trim(), code: code.trim(), phone: isCash ? before?.phone ?? null : phoneCheck.value, address: address.trim() || null, currency,
       creditLimit: lim.ok ? lim.value : null, paymentTermsDays: days.ok ? days.value : null, priceListId: priceList || null,
       branchIds: allBranches ? [] : branchIds, notes: notes.trim() || null,
+      ...(isCash ? {} : { customerType, ...legalOut }),
     };
     const changes = customerChanges(before, after);
     if (customer && Object.keys(changes).length === 0) {
@@ -129,13 +172,19 @@ export function CustomerForm({ companyId, customer, priceLists, branches, canMan
     const res = await saveCustomerAction({ companyId, ...(customer ? { id: customer.id } : {}), ...changes })
       .catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     if (res?.ok) {
-      if (back) {
+      const found = duplicateWarnings(res.warnings);
+      setDups(found);
+      // M5: a save another customer shares a number with is said before going anywhere: a new customer's page carries it, an edit stays
+      if (back && found.length === 0) {
         setNotice(t("savedReturning"));
         router.push(back);
         return;
       }
       setPending(false);
-      if (!customer) return router.push(`/${companyId}/sales/customers/${res.data.id}?saved=1`);
+      if (!customer) {
+        return router.push(withReturn(`/${companyId}/sales/customers/${res.data.id}`, back,
+          { saved: "1", ...(found.length ? { dup: duplicatesParam(found) } : {}) }));
+      }
       setNotice(t("saved"));
       router.refresh();
       return;
@@ -173,6 +222,7 @@ export function CustomerForm({ companyId, customer, priceLists, branches, canMan
       {confirmStop ? <Alert tone="warning">{t("stopWarning")}</Alert> : null}
       {!canManage ? <Alert tone="info">{t("readOnly")}</Alert> : null}
       {isCash ? <Alert tone="info">{t("cashNote")}</Alert> : null}
+      {dups.length ? <DuplicateNotice companyId={companyId} duplicates={dups} /> : null}
       <Card>
         <Fieldset disabled={!canManage || pending}>
           <Row>
@@ -187,6 +237,40 @@ export function CustomerForm({ companyId, customer, priceLists, branches, canMan
           <TextInput label={t("address")} value={address} onChange={(e) => setAddress(e.target.value)} maxLength={500} autoComplete="off" error={errors.fields.address} />
         </Fieldset>
       </Card>
+      {!isCash ? (
+        <Card>
+          <Fieldset disabled={!canManage || pending}>
+            <Heading>{t("legal")}</Heading>
+            <Text variant="meta">{t("legalHint")}</Text>
+            <RadioGroup legend={t("type")} name="customer-type" value={customerType} onChange={(v) => setCustomerType(v as CustomerType)}
+              errors={[errors.fields.customerType]}
+              options={[{ value: "individual", label: t("typeIndividual") }, { value: "company", label: t("typeCompany") }]} />
+            {legalShown.includes("taxNumber") || legalShown.includes("commercialRegistration") ? (
+              <Row>
+                {legalShown.includes("taxNumber") ? (
+                  <TextInput label={t("taxNumber")} value={legal.taxNumber} onChange={(e) => setLegal((l) => ({ ...l, taxNumber: e.target.value }))}
+                    maxLength={80} dir="ltr" autoComplete="off" error={errors.fields.taxNumber} />
+                ) : null}
+                {legalShown.includes("commercialRegistration") ? (
+                  <TextInput label={t("commercialRegistration")} value={legal.commercialRegistration}
+                    onChange={(e) => setLegal((l) => ({ ...l, commercialRegistration: e.target.value }))}
+                    maxLength={120} dir="ltr" autoComplete="off" error={errors.fields.commercialRegistration} />
+                ) : null}
+              </Row>
+            ) : null}
+            {legalShown.includes("contactName") ? (
+              <TextInput label={t("contactName")} value={legal.contactName} onChange={(e) => setLegal((l) => ({ ...l, contactName: e.target.value }))}
+                maxLength={200} autoComplete="off" error={errors.fields.contactName} />
+            ) : null}
+            {legalShown.includes("nationalId") ? (
+              <TextInput label={t("nationalId")} value={legal.nationalId} onChange={(e) => setLegal((l) => ({ ...l, nationalId: e.target.value }))}
+                maxLength={80} dir="ltr" autoComplete="off" hint={t("nationalIdHint")} error={errors.fields.nationalId} />
+            ) : null}
+            <TextInput label={t("email")} value={legal.email} onChange={(e) => setLegal((l) => ({ ...l, email: e.target.value }))} type="email"
+              inputMode="email" dir="ltr" maxLength={254} autoComplete="off" error={errors.fields.email} />
+          </Fieldset>
+        </Card>
+      ) : null}
       {!isCash ? (
         <Card>
           <Fieldset disabled={!canManage || pending}>
