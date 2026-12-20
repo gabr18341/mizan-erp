@@ -7,7 +7,7 @@ import type { ShellData, ShellPermissions } from "@/types/platform";
  * Labels are full message keys (the hub pages and the menu translate them the same way); `desc` is the hub card's line.
  */
 export type NavSection = { key: string; href: string; icon: IconName; label: string; desc: string; /** false: on the hub only, not in the side menu (it lives in another area of the menu) */ menu?: false };
-export type NavArea = { id: "home" | "expense" | "pos" | "sales" | "purchases" | "hr" | "inventory" | "accounting" | "settings" | "posPin" | "approvalPin"; href: string; icon: IconName; label: string; sections: NavSection[] };
+export type NavArea = { id: "home" | "expense" | "pos" | "sales" | "purchases" | "hr" | "inventory" | "accounting" | "settings" | "posPin" | "approvalPin" | "twoStep"; href: string; icon: IconName; label: string; sections: NavSection[] };
 
 type StockArea = "transfers" | "writeOffs" | "counts" | "vouchers" | "opening";
 
