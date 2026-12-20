@@ -30,7 +30,7 @@ export type ItemsListFilters = { category: string; kind: string; status: string 
  * (`costVisible`): otherwise they are not rendered at all.
  */
 export function ItemsList({
-  companyId, rows, costVisible, costLabels, nextHref, firstHref, filters, categories, units, canManage, branchId, baseHref, preview,
+  companyId, rows, costVisible, costLabels, nextHref, firstHref, filters, categories, units, canManage, branchId, baseHref, preview, onHandMine = false,
 }: {
   companyId: string;
   rows: ItemListRow[];
@@ -48,6 +48,8 @@ export function ItemsList({
   baseHref: string;
   /** Design preview only: the search box starts with this text and this answer (no request is made). */
   preview?: { query: string; result: LookupResult };
+  /** T007 Task 6: the member does not cover every branch, so «الرصيد» is the stock of HIS warehouses only and the list says so. */
+  onHandMine?: boolean;
 }) {
   const t = useTranslations("inventory.items");
   const l = useTranslations("inventory.lookup");
@@ -158,6 +160,7 @@ export function ItemsList({
                       <th scope="col">{t("columns.name")}</th>
                       <th scope="col">{t("columns.category")}</th>
                       <th scope="col">{t("columns.unit")}</th>
+                      <th scope="col" className="mz-num">{t("columns.onHand")}</th>
                       <th scope="col" className="mz-num">{t("columns.price")}</th>
                       {showCost ? <th scope="col" className="mz-num">{costLabels.avgColumn}</th> : null}
                       {showCost ? <th scope="col" className="mz-num">{costLabels.lastColumn}</th> : null}
@@ -175,6 +178,9 @@ export function ItemsList({
                         </td>
                         <td data-label={t("columns.category")}>{r.categoryId ? catName.get(r.categoryId) ?? "—" : "—"}</td>
                         <td data-label={t("columns.unit")}>{unitName.get(r.baseUnitId) ?? "—"}</td>
+                        <td data-label={t("columns.onHand")} className="mz-num" data-testid="item-on-hand">
+                          {r.onHand === null ? "—" : <>{fmtNum(r.onHand)} {unitName.get(r.baseUnitId) ?? ""}</>}
+                        </td>
                         <td data-label={t("columns.price")} className="mz-num">
                           {r.basePrice !== null ? <Amount value={fmtNum(r.basePrice)} currency={r.priceCurrency} /> : "—"}
                         </td>
@@ -194,6 +200,7 @@ export function ItemsList({
               </div>
             )}
           </Card>
+          {onHandMine && rows.length > 0 ? <p className="mz-meta" data-testid="on-hand-scope">{t("onHandMine")}</p> : null}
           <div className="mz-row">
             {firstHref ? <Link className="mz-link mz-link--tap" href={firstHref}>{t("first")}</Link> : null}
             {nextHref ? <Link className="mz-link mz-link--tap" href={nextHref}>{t("next")}</Link> : null}

@@ -19,6 +19,7 @@ function repoWith(over: Partial<Record<keyof InventoryRepo, unknown>> = {}) {
     ]),
     listItems: vi.fn(async () => ({ rows: [{ id: "i1", code: "A", nameAr: "أ", basePrice: null }], next: null })),
     itemCosts: vi.fn(async () => new Map([["i1", { avg: "10", last: "9" }]])),
+    onHand: vi.fn(async () => new Map<string, string>()),
     itemLookup: vi.fn(async () => ok({ items: [], warnings: [] })),
     scaleBarcodeParse: vi.fn(async () => ok(null)),
     itemByScaleCode: vi.fn(async () => null),

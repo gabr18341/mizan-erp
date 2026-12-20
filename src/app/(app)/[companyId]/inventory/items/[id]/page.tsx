@@ -5,9 +5,11 @@ import { z } from "zod";
 import { NoPermission } from "@/components/NoPermission";
 import { Eyebrow } from "@/components/ui/Eyebrow";
 import { ItemForm } from "@/features/inventory/components/ItemForm";
+import { ItemStockCard } from "@/features/inventory/components/ItemStockCard";
 import { nameOf } from "@/features/inventory/components/format";
 import { inventoryService } from "@/features/inventory/service";
 import { ReturnBanner } from "@/components/ReturnBanner";
+import { currentBranchId } from "@/lib/branch/current-branch";
 import { getShell } from "../../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
 
@@ -38,7 +40,12 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   ]);
   if (!item) notFound();
   // The pound price of a dollar item is the server's (item_lookup); nothing is computed in the page.
-  const sdg = item.priceCurrency === "USD" ? await inventoryService.sdgPrices(companyId, item, priceLists, shell.branches.find((b) => b.isActive)?.id) : undefined;
+  // T007 Task 6: a stock item's balance per warehouse (the member's warehouses, RLS), read beside the dollar prices
+  const [sdg, stock] = await Promise.all([
+    item.priceCurrency === "USD" ? inventoryService.sdgPrices(companyId, item, priceLists, shell.branches.find((b) => b.isActive)?.id) : Promise.resolve(undefined),
+    item.kind === "stock" ? inventoryService.itemWarehouseBalances(companyId, item.id) : Promise.resolve(null),
+  ]);
+  const baseUnit = units.find((u) => u.id === item.baseUnitId);
   return (
     <div className="mz-stack mz-stack--lg">
       <div>
@@ -46,6 +53,10 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
         <h1 className="mz-h-page">{nameOf(item, locale)}</h1>
       </div>
       <ReturnBanner companyId={companyId} searchParams={searchParams} />
+      {stock ? (
+        <ItemStockCard companyId={companyId} itemCode={item.code} unitName={baseUnit ? nameOf(baseUnit, locale) : ""} rows={stock}
+          mine={!shell.allBranches} branchId={currentBranchId(sp, shell.branches)} />
+      ) : null}
       <ItemForm companyId={companyId} detail={item} categories={categories} units={units} priceLists={priceLists} taxes={taxes}
         branches={shell.branches.filter((b) => b.isActive)} canManage={shell.can.itemsManage} canPrices={shell.can.pricesManage} costVisible={costVisible}
         costLabels={costT ? { avgColumn: costT("avgColumn"), lastColumn: costT("lastColumn"), title: costT("title"), avg: costT("avg"), last: costT("last"), none: costT("none") } : undefined}

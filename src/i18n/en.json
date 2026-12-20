@@ -2120,6 +2120,7 @@
         "name": "Name",
         "category": "Category",
         "unit": "Unit",
+        "onHand": "On hand",
         "price": "Retail price",
         "status": "Status"
       },
@@ -2139,7 +2140,8 @@
         "inactive": "Inactive",
         "all": "All"
       },
-      "labels": "Print labels"
+      "labels": "Print labels",
+      "onHandMine": "On hand here covers your branches' warehouses only, not every warehouse of the company."
     },
     "item": {
       "eyebrow": "Items",
@@ -2219,7 +2221,19 @@
       "factorSuggest": "Suggested factor: {value}",
       "factorApply": "Use suggestion",
       "baseSwitchNote": "Barcodes and prices stay with their own unit. The previous base unit is now an ordinary unit — enter its factor before saving.",
-      "sdgInactive": "This item is priced in dollars and is stopped, so no pound price is computed now."
+      "sdgInactive": "This item is priced in dollars and is stopped, so no pound price is computed now.",
+      "stock": {
+        "title": "Stock by warehouse",
+        "warehouse": "Warehouse",
+        "qty": "On hand",
+        "total": "Total",
+        "inactive": "Inactive",
+        "empty": "This item has no stock in your warehouses now.",
+        "mine": "Covers your branches' warehouses only, not every warehouse of the company.",
+        "transitNote": "Goods sent in a transfer and not yet received are not counted here.",
+        "itemCard": "Item card (all movements)",
+        "label": "The item's stock in each warehouse"
+      }
     },
     "categories": {
       "eyebrow": "Inventory",

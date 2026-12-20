@@ -80,6 +80,7 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
         canManage={shell.can.itemsManage}
         branchId={shell.branches.find((b) => b.isActive)?.id}
         baseHref={base}
+        onHandMine={!shell.allBranches}
       />
     </div>
   );

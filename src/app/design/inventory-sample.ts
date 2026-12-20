@@ -36,7 +36,7 @@ export const sampleTaxes: TaxOption[] = [{ id: id(31), nameAr: "ضريبة ال�
 
 const row = (n: number, code: string, nameAr: string, cat: string | null, unit: string, price: string | null, cost: ItemListRow["cost"], extra: Partial<ItemListRow> = {}): ItemListRow => ({
   id: id(100 + n), code, nameAr, nameEn: null, kind: "stock", categoryId: cat, baseUnitId: unit, priceCurrency: "SDG",
-  trackBatches: false, isWeighed: false, isActive: true, minStock: null, basePrice: price, cost, ...extra,
+  trackBatches: false, isWeighed: false, isActive: true, minStock: null, basePrice: price, cost, onHand: "24", ...extra,
 });
 
 /** `withCost` false drops the cost key altogether, as the repository does for a member who may not see cost. */
@@ -44,11 +44,11 @@ export function sampleItems(withCost: boolean): ItemListRow[] {
   const rows = [
     row(1, "SUG1", "سكر الأمل 1 كيلو", CAT.sugar, U.piece, "1500", { avg: "1180.5", last: "1200" }),
     row(2, "RICE5", "أرز بسمتي 5 كيلو", CAT.food, U.piece, "9800", { avg: "8200", last: "8400" }),
-    row(3, "OIL1", "زيت طعام 1 لتر", CAT.food, U.piece, "3200", { avg: "2650", last: null }, { trackBatches: true }),
-    row(4, "TOM", "طماطم", CAT.food, U.kilo, "900", null, { isWeighed: true }),
+    row(3, "OIL1", "زيت طعام 1 لتر", CAT.food, U.piece, "3200", { avg: "2650", last: null }, { trackBatches: true, onHand: "-3" }),
+    row(4, "TOM", "طماطم", CAT.food, U.kilo, "900", null, { isWeighed: true, onHand: "12.75" }),
     row(5, "JUI", "عصير مانجو 200 مل", CAT.drinks, U.piece, "600", { avg: "410", last: "420" }, { trackBatches: true }),
     row(6, "TV1", "جهاز تلفاز بالدولار", null, U.piece, "180", { avg: "98000", last: "99000" }, { priceCurrency: "USD" }),
-    row(7, "OLD1", "صنف قديم", null, U.piece, null, null, { isActive: false }),
+    row(7, "OLD1", "صنف قديم", null, U.piece, null, null, { isActive: false, onHand: "0" }),
   ];
   return withCost ? rows : rows.map((r) => {
     const plain = { ...r };

@@ -5,9 +5,10 @@ import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
 import type { ReportRpc } from "@/lib/inventory/reports";
+import { sumDecimal } from "@/lib/money/decimal-sum";
 import type {
   BranchPriceDetail, CategoryRow, Currency, ItemCost, ItemCursor, ItemDetail, ItemFilters, ItemKind, ItemListRow, ItemPriceDetail,
-  ItemUnitDetail, PriceListRow, TaxOption, UnitRow,
+  ItemUnitDetail, ItemWarehouseBalance, PriceListRow, TaxOption, UnitRow,
 } from "@/types/inventory";
 import type {
   AdjustmentDetail, AdjustmentReason, AdjustmentRow, AdjustmentStatus, ApproverOption, CountDetail, CountRow, CountScope, CountStatus, ItemRef, ItemStock, Me,
@@ -128,7 +129,7 @@ export const inventoryRepo = {
   async listItems(
     companyId: string,
     opts: { filters: ItemFilters; categoryIds?: string[]; after?: ItemCursor | null; limit: number; defaultListId?: string | null },
-  ): Promise<{ rows: ItemListRow[]; next: ItemCursor | null }> {
+  ): Promise<{ rows: Omit<ItemListRow, "onHand">[]; next: ItemCursor | null }> {
     const db = await createServerClient();
     let q = db.from("items").select(ITEM_COLS).eq("company_id", companyId);
     const status = opts.filters.status ?? "active";
@@ -158,7 +159,7 @@ export const inventoryRepo = {
       for (const p of prices.data ?? []) if (baseItemUnit.get(p.item_id) === p.item_unit_id) basePrice.set(p.item_id, plain(p.price) ?? "0");
     }
 
-    const rows: ItemListRow[] = page.map((r) => ({
+    const rows: Omit<ItemListRow, "onHand">[] = page.map((r) => ({
       id: r.id, code: r.code, nameAr: r.name_ar, nameEn: r.name_en, kind: r.kind as ItemKind, categoryId: r.category_id,
       baseUnitId: r.base_unit_id, priceCurrency: r.price_currency as Currency, trackBatches: r.track_batches, isWeighed: r.is_weighed,
       isActive: r.is_active, minStock: plain(r.min_stock), basePrice: basePrice.get(r.id) ?? null,
@@ -176,6 +177,72 @@ export const inventoryRepo = {
     if (error) readFailed("item_costs", error);
     for (const c of data ?? []) out.set(c.item_id, { avg: plain(c.avg_cost_base) ?? "0", last: plain(c.last_cost_base) });
     return out;
+  },
+
+  /**
+   * T007 Task 6: the quantity on hand (base unit) of each given item, summed over its batches and the member's NORMAL warehouses.
+   * stock_balances under RLS (stock_balances_select: the warehouses of the member's branches); the transit warehouse (company level,
+   * visible to every member) is left out, as the balances report leaves it out. Read by item id in batches of 200 on
+   * stock_balances_item_batch_idx, never unfiltered; the transit id is read beside the balances, not before them. Exact decimal sums
+   * (decimal-sum, no float), negative kept (D2). An item without any balance row is absent from the map.
+   */
+  async onHand(companyId: string, itemIds: string[]): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    const ids = [...new Set(itemIds)];
+    if (ids.length === 0) return out;
+    const db = await createServerClient();
+    const batches: string[][] = [];
+    for (let i = 0; i < ids.length; i += 200) batches.push(ids.slice(i, i + 200));
+    const [transit, ...parts] = await Promise.all([
+      db.from("warehouses").select("id").eq("company_id", companyId).eq("kind", "transit"),
+      ...batches.map((batch) => allPages((from, to) => db.from("stock_balances").select("item_id,warehouse_id,qty").eq("company_id", companyId)
+        .in("item_id", batch).order("id").range(from, to), "stock_balances")),
+    ]);
+    if (transit.error) readFailed("warehouses", transit.error);
+    const skip = new Set((transit.data ?? []).map((w) => w.id));
+    const qty = new Map<string, string[]>();
+    for (const rows of parts) for (const b of rows) {
+      if (skip.has(b.warehouse_id)) continue;
+      const list = qty.get(b.item_id) ?? [];
+      list.push(plain(b.qty) ?? "0");
+      qty.set(b.item_id, list);
+    }
+    for (const [itemId, values] of qty) {
+      const sum = sumDecimal(values);
+      if (sum === null) readFailed("stock_balances", { code: "qty_not_decimal" });
+      out.set(itemId, sum);
+    }
+    return out;
+  },
+
+  /**
+   * T007 Task 6: the item page's stock table. Two reads under RLS: the item's balances, then those warehouses by id. Batches are added
+   * up per warehouse, a net zero is dropped, the transit warehouse is not listed, an inactive warehouse is kept (isActive false: the
+   * page marks it). Ordered by warehouse code in code-unit order (collate "C"). Quantities only: neither table has a cost column.
+   */
+  async itemWarehouseBalances(companyId: string, itemId: string): Promise<ItemWarehouseBalance[]> {
+    const db = await createServerClient();
+    const rows = await allPages((from, to) => db.from("stock_balances").select("warehouse_id,qty").eq("company_id", companyId)
+      .eq("item_id", itemId).order("id").range(from, to), "stock_balances");
+    const byWh = new Map<string, string[]>();
+    for (const b of rows) byWh.set(b.warehouse_id, [...(byWh.get(b.warehouse_id) ?? []), plain(b.qty) ?? "0"]);
+    const net = new Map<string, string>();
+    for (const [w, values] of byWh) {
+      const sum = sumDecimal(values);
+      if (sum === null) readFailed("stock_balances", { code: "qty_not_decimal" });
+      if (sum !== "0") net.set(w, sum);
+    }
+    if (net.size === 0) return [];
+    const whIds = [...net.keys()];
+    const found: { id: string; code: string; name_ar: string; name_en: string | null; is_active: boolean; kind: string }[] = [];
+    for (let i = 0; i < whIds.length; i += 200) {
+      const { data, error } = await db.from("warehouses").select("id,code,name_ar,name_en,is_active,kind").eq("company_id", companyId).in("id", whIds.slice(i, i + 200));
+      if (error) readFailed("warehouses", error);
+      found.push(...(data ?? []));
+    }
+    return found.filter((w) => w.kind === "normal")
+      .map((w) => ({ warehouseId: w.id, code: w.code, nameAr: w.name_ar, nameEn: w.name_en, isActive: w.is_active, qty: net.get(w.id)! }))
+      .sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
   },
 
   async getItem(companyId: string, id: string, costVisible: boolean): Promise<ItemDetail | null> {

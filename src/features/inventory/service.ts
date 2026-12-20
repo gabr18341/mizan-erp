@@ -9,7 +9,7 @@ import type { ActionResult } from "@/lib/actions/result";
 import { scaleLabelRejected } from "@/lib/inventory/ean13";
 import { subtreeIds } from "@/lib/inventory/category-tree";
 import type { Json } from "@/types/database";
-import type { Currency, ItemCursor, ItemDetail, ItemFilters, ItemKind, ItemsPage, LookupItem, LookupResult, PriceListRow } from "@/types/inventory";
+import type { Currency, ItemCursor, ItemDetail, ItemFilters, ItemKind, ItemsPage, ItemWarehouseBalance, LookupItem, LookupResult, PriceListRow } from "@/types/inventory";
 import { OVERRIDABLE_PERMISSIONS, inventoryRepo, reportRepo, settingsRepo, stockRepo } from "./repository";
 import type { InventoryRepo, ReportRepo, SettingsRepo, StockRepo } from "./repository";
 import { CSV_LIST_LIMIT, CSV_ROWS_CAP, LIST_LIMIT, REPORT_DEFS, SCREEN_LIMIT, rpcFilters, toView } from "@/lib/inventory/reports";
@@ -104,11 +104,19 @@ export function makeInventoryService(repo: InventoryRepo) {
       opts: { costVisible: boolean; defaultListId?: string | null },
     ): Promise<ItemsPage> {
       const categoryIds = filters.categoryId ? subtreeIds(await repo.listCategories(companyId), filters.categoryId) : undefined;
-      const { rows, next } = await repo.listItems(companyId, { filters, categoryIds, after, limit: ITEMS_PAGE_SIZE, defaultListId: opts.defaultListId });
-      if (!opts.costVisible) return { rows, next, costVisible: false };
-      const costs = await repo.itemCosts(companyId, rows.map((r) => r.id));
+      const { rows: listed, next } = await repo.listItems(companyId, { filters, categoryIds, after, limit: ITEMS_PAGE_SIZE, defaultListId: opts.defaultListId });
+      // T007 Task 6: the page's stock items only (a service has no balance); cost and quantities are read side by side
+      const [onHand, costs] = await Promise.all([
+        repo.onHand(companyId, listed.filter((r) => r.kind !== "service").map((r) => r.id)),
+        opts.costVisible ? repo.itemCosts(companyId, listed.map((r) => r.id)) : Promise.resolve(null),
+      ]);
+      const rows = listed.map((r) => ({ ...r, onHand: r.kind === "service" ? null : onHand.get(r.id) ?? "0" }));
+      if (!costs) return { rows, next, costVisible: false };
       return { rows: rows.map((r) => ({ ...r, cost: costs.get(r.id) ?? null })), next, costVisible: true };
     },
+
+    /** T007 Task 6: the item page's stock table (quantities only, the member's warehouses). */
+    itemWarehouseBalances: (companyId: string, itemId: string): Promise<ItemWarehouseBalance[]> => repo.itemWarehouseBalances(companyId, itemId),
 
     getItem: (companyId: string, id: string, opts: { costVisible: boolean }): Promise<ItemDetail | null> =>
       repo.getItem(companyId, id, opts.costVisible),
