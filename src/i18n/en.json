@@ -7151,5 +7151,24 @@
   "party": {
     "taxNumber": "Tax number",
     "commercialRegistration": "Commercial registration"
+  },
+  "alerts": {
+    "bell": "Alerts",
+    "bellWithCount": "Alerts: {count}",
+    "title": "Alerts",
+    "close": "Close",
+    "none": "No alerts right now",
+    "manyCount": "{count}+",
+    "kind": {
+      "low_stock": "Items below their minimum",
+      "expiry": "Batches expiring or expired",
+      "ar_overdue": "Overdue customer debts",
+      "ap_overdue": "Overdue supplier payables",
+      "rate_stale": "The dollar rate is old — update it",
+      "subscription_ending": "The subscription ends soon"
+    },
+    "daysLeft": "{days} days left",
+    "ended": "Ended",
+    "loadFailed": "Could not load the alerts — check the connection and reload the page."
   }
 }

@@ -4,7 +4,7 @@ import { leaveByDocument } from "@/lib/actions/two-step";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { logoutAction } from "@/features/platform/actions";
 import { AudienceProvider } from "@/lib/hooks/useAudience";
@@ -25,6 +25,19 @@ import { SideMenu } from "./ui/SideMenu";
 import { TimedBanner } from "./ui/TimedBanner";
 import { searchWithBranch, shellBranch } from "@/lib/branch/current-branch";
 import { navAreas } from "@/lib/nav/sections";
+import { Dialog } from "./ui/Dialog";
+import { AlertsBell, useAlertItems } from "@/features/alerts/components/AlertsBell";
+import { subscriptionDaysLeft } from "@/features/alerts/alerts-model";
+
+// the alerts bell's panel (T7-D): its code is fetched when the bell is first hovered, focused or opened, never with the page. A failed fetch
+// shows one line in the dialog (never the error page); the next page load tries again.
+const loadAlertsPanel = () =>
+  import("@/features/alerts/components/AlertsPanel").then((m) => ({ default: m.AlertsPanel }), () => ({ default: AlertsPanelFailed }));
+const AlertsPanel = lazy(loadAlertsPanel);
+function AlertsPanelFailed() {
+  const t = useTranslations("alerts");
+  return <p className="mz-meta">{t("loadFailed")}</p>;
+}
 
 /**
  * The side menu holds everything about where you are: the logo, the company and branch, today's dollar rate, the areas
@@ -112,6 +125,17 @@ export function AppShell({
   }, [menuOpen]);
   const closeMenu = () => setMenuOpen(false);
 
+  // The alerts bell (T7-D): counts read after the page is idle (never awaited by a page), kept 10 minutes per company, user and branch;
+  // a failed read shows no count. The rate and the subscription come from what the shell already has.
+  const alerts = useAlertItems({
+    companyId: company.id, userId, branchId: scope.current, rateStale: rate?.stale === true, canRates,
+    subscriptionDaysLeft: subscriptionDaysLeft(data.renewal), canSettings: data.can.settings,
+  });
+  const [alertsOpen, setAlertsOpen] = useState(false);
+  const [alertsUsed, setAlertsUsed] = useState(false);
+  const openAlerts = () => { setAlertsUsed(true); setAlertsOpen(true); };
+  const warmAlerts = () => void loadAlertsPanel();
+
   // Only modules that exist and are enabled appear (D5); the hub pages read the same list.
   const areas = navAreas(data).map((a) => ({ ...a, label: t(a.label), sections: a.sections.map((s) => ({ ...s, label: t(s.label) })) }));
 
@@ -143,6 +167,7 @@ export function AppShell({
             {logos.top}
           </Link>
           <span className="mz-mobilebar__spacer" />
+          <AlertsBell items={alerts} onOpen={openAlerts} onWarm={warmAlerts} />
           {/* a glance at today's rate; it is changed from the menu */}
           <span className="mz-mobilebar__rate">
             <span className="mz-rate__label">{t("rate.short")}</span>
@@ -157,6 +182,7 @@ export function AppShell({
               {logos.side}
               <span className="mz-sidebar__tagline">{t("brand.tagline")}</span>
             </Link>
+            <AlertsBell items={alerts} onOpen={openAlerts} onWarm={warmAlerts} side />
             <button ref={closeButton} type="button" className="mz-sidebar__close" aria-label={t("shell.closeMenu")} onClick={closeMenu}>
               <Icon name="close" />
             </button>
@@ -271,6 +297,13 @@ export function AppShell({
             <FixScope.Provider value={fixScope}>{children}</FixScope.Provider>
           </div>
         </main>
+        {alertsUsed ? (
+          <Dialog open={alertsOpen} onClose={() => setAlertsOpen(false)} title={t("alerts.title")} closeLabel={t("alerts.close")}>
+            <Suspense fallback={null}>
+              <AlertsPanel items={alerts} onClose={() => setAlertsOpen(false)} onRate={() => setRateOpen(true)} />
+            </Suspense>
+          </Dialog>
+        ) : null}
       </div>
     </AudienceProvider>
   );

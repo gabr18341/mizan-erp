@@ -883,6 +883,29 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 }
 
 .mz-sidebar__head { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-4) var(--space-3) var(--space-3); }
+/* The alerts bell (T7-D): in the phone bar, and at the head of the side menu from 1024px (one of the two shows at a time) */
+.mz-bell {
+  position: relative; flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0;
+  background: transparent; color: var(--ink); cursor: pointer;
+}
+.mz-bell:hover { background: var(--ice); }
+.mz-bell:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.mz-bell__count {
+  position: absolute; inset-block-start: 4px; inset-inline-end: 2px; min-width: 18px; padding-inline: 4px;
+  font-size: 12px; line-height: 18px; font-weight: 600; text-align: center; background: var(--danger); color: var(--paper);
+}
+@media (max-width: 1023.98px) { .mz-bell--side { display: none; } }
+.mz-alerts { list-style: none; margin: 0; padding: 0; }
+.mz-alerts__row {
+  display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 48px; padding: var(--space-2) var(--space-3);
+  border: 0; border-block-end: 1px solid var(--rule); background: transparent; color: var(--ink); font: inherit; text-align: start;
+  text-decoration: none; cursor: pointer;
+}
+.mz-alerts li:last-child .mz-alerts__row { border-block-end: 0; }
+.mz-alerts__row:hover { background: var(--tint); }
+.mz-alerts__row:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.mz-alerts__label { flex: 1; }
+.mz-alerts__count { font-weight: 600; font-variant-numeric: tabular-nums; }
 .mz-sidebar__brand {
   flex: 1; display: flex; flex-direction: column; align-items: center; gap: var(--space-1); padding-block: var(--space-2);
   color: inherit; text-decoration: none; border-radius: var(--radius-md);
