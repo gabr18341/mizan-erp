@@ -45,7 +45,7 @@ no file redefines `private.authorize` (the one function `20270121000008` redefin
 
 **Quiet window.** Production today: 1 company, its profile empty, no tax defined, a handful of documents (P3 gives the exact numbers).
 Every block holds its locks for milliseconds. Still apply in a short quiet hour — about 15 minutes, no sale being made at the counter or in
-the back office: P8 just before file 01, the three files back to back, §3, then the deploy. Every file sets `set local lock_timeout =
+the back office: P3 and P8 again just before file 01 (A5 compares with that P3), the three files back to back, §3, then the deploy. Every file sets `set local lock_timeout =
 '5s'`: a file that meets a long transaction stops, nothing of that file stays, and the same file is run again. Take a dump first
 (`docs/ops/backup-restore.md` §1).
 
@@ -70,7 +70,8 @@ select count(*) from public.companies
 --    Not 0: STOP. Do not apply file 01. The owner decides (for example: accept name-only for the old documents, or a reviewed migration
 --    that stamps that company's profile instead); the decision is written in the release log before anything is applied.
 
--- P3 the size of the backfill (save the numbers: §3 A5 compares with them)
+-- P3 the size of the backfill (run it again immediately before file 01 and save THOSE numbers: §3 A5 compares with them; a document
+--    issued in between would otherwise make A5 differ)
 select 'sales_invoices' as tbl, count(*) from public.sales_invoices where posted_at is not null
 union all select 'sales_returns', count(*) from public.sales_returns
 union all select 'sales_quotes', count(*) from public.sales_quotes where status <> 'draft'
@@ -113,6 +114,20 @@ select pid, usename, state, now() - xact_start as age, left(query, 80) from pg_s
 
 -- P9 who runs the files
 select current_user, (select rolsuper from pg_roles where rolname = current_user), current_setting('server_version');   -- postgres, false, 17.x
+
+-- P11 the anonymous reader on real data: the OLDEST live share link of each document type in use, read through
+--    public_document_view. The token is selected inside the query: never paste a token into the repository or a chat. Each call counts
+--    one hit against that link's rate limit (private.hit); nothing else is written. Keep the rows in the release log (they show the
+--    company and buyer names: keep them out of the repository); §3 A7 runs the same query and compares.
+select l.document_type, l.created_at,
+       md5((x.v - 'company' - 'customer' - 'supplier')::text) as rest_md5,
+       x.v -> 'company' as company, coalesce(x.v -> 'customer', x.v -> 'supplier') as buyer
+  from (select distinct on (s.document_type) s.document_type, s.token, s.created_at
+          from private.share_links s
+         where s.revoked_at is null and (s.expires_at is null or s.expires_at > now())
+         order by s.document_type, s.created_at, s.id) l
+  cross join lateral (select public.public_document_view(l.token) as v) x
+ order by 1;                                                       -- one row per type in use; save every column
 ```
 
 **P10 schema fingerprint (controller).** Run the fingerprint query of §3 A2 on production now. The local reference (every migration up to
@@ -154,6 +169,7 @@ transaction. It **applies whole or not at all**. It refuses to run, and changes 
 | `النص غير مكتمل (md5 …). أعد نسخ الملف NN كاملًا` | the pasted text is not the migration (cut short, altered, line ends changed) | paste the whole file again; never edit it by hand |
 | `الترتيب خاطئ: المتوقع قبل هذا الملف <prev> والموجود <max>` | a file was skipped, or the wrong file was opened | run the file the message names as missing first |
 | `canceling statement due to lock timeout` | a long transaction held a table (P8) | P8, then the same file again |
+| `deadlock detected` (file 01: it takes `ACCESS EXCLUSIVE` on six tables one after another, and a writer held one of them while waiting for another) | the file was rolled back whole; nothing of it stays | P8, then the same file again |
 | anything else | the migration itself failed | stop; production stays at the previous file; send the message to the controller |
 
 1. **Build the files** (controller, on a machine with the repo, at the commit being applied; the output directory is outside the repo):
@@ -237,7 +253,8 @@ union all select 'payroll_runs', count(*) from public.payroll_runs where seller_
                                                                    -- 6 rows, every count 0
 select (select count(*) from public.sales_invoices where seller_snapshot is not null) as si,
        (select count(*) from public.vouchers where seller_snapshot is not null) as vouchers,
-       (select count(*) from public.payroll_runs where seller_snapshot is not null) as runs;       -- = P3
+       (select count(*) from public.payroll_runs where seller_snapshot is not null) as runs;       -- = P3 as re-run just before file 01
+                                                                   --   (more only if a document was issued after file 01: at least P3)
 select count(*) from (
   select seller_snapshot s, company_id from public.sales_invoices union all select seller_snapshot, company_id from public.sales_returns
   union all select seller_snapshot, company_id from public.sales_quotes union all select seller_snapshot, company_id from public.purchase_orders
@@ -249,6 +266,15 @@ select count(*) from (
 
 -- A6 the tax correction mark: nothing set by the migration
 select count(*) from public.taxes where kind_corrected_at is not null or kind_corrected_by is not null;           -- 0
+
+-- A7 the anonymous reader on the same links: run the P11 query again (it picks the same oldest live link of each type) and compare:
+--    * rest_md5: EQUAL for every row (everything but the seller and the buyer is unchanged: type, branch, document, lines, payments,
+--      allocations, the payslip's employee). A different rest_md5 is a stop: compare the two answers before the deploy. (The document's
+--      own status can change if someone paid or cancelled it in between: that is why the window is quiet.)
+--    * company: the same ten keys with the same values (P2 was 0: the profile was empty, the stamp is the name only); now built from the
+--      document's seller_snapshot instead of the live row.
+--    * buyer: the same name. tax_number and commercial_registration are GONE except on a sales_invoice of a customer of type 'company'
+--      (as issued); a purchase_order's supplier is {name} only. Anything else differing is a stop.
 ```
 
 Then: Supabase advisors (security, performance) on production; any new finding goes to the owner before the deploy is announced.
@@ -285,11 +311,28 @@ The by-hand form of the e2e `e2e/seller-identity.spec.ts` (Task 3), then the res
 - **Buyer identity on old links.** An existing non-cash customer typed «شركة» (company) keeps the tax number and commercial registration
   on the share links of the invoices already issued to him (the rule reads the type the invoice was issued with). Returns, quotes,
   receipts and purchase orders stop showing the buyer's numbers on their links, old ones included.
+- **The till paper differs from the share link for an individual.** The till prints the buyer's tax number and commercial registration
+  for ANY non-cash customer who has them, an individual included (`src/pos/client-service.ts` `shownCustomer`, `receiptBuyer`); the share
+  link shows them only on a sales invoice of a customer of type «شركة».
+- **A tax kind correction rewrites past tax reports.** After `tax_kind_correct` turns a 0% «standard» tax into «zero» or «exempt»,
+  `report_tax` classifies every line of that tax by the new kind, in past periods too, including a period whose return was already
+  filed. No amount changes, only the standard / zero / exempt split of the supplies. Tell the merchant before he corrects a tax.
 - **No rollback by migration.** No file has a down migration (`docs/ops/rollback.md`):
   - a file that is refused or fails leaves nothing of itself; production stays at the previous file and the old app keeps working on it.
     Do not deploy the new app until all 3 files are in (§0 step 4);
   - after the apply, the app can be rolled back in Vercel (`rollback.md` §1): the old app works on the new database. Meanwhile the
     database trigger, not the app, still stamps every document it issues, so nothing is missing for the new app's return;
+  - **but not while a till holds unsent sales made by the new build.** The new till stores the printed seller on each local invoice
+    (`printedSeller`, `src/pos/client-service.ts`) and strips it before upload (`LOCAL_ONLY_KEYS` in `src/pos/protocol.ts`). The old build
+    strips only `printedCustomer`, and the server refuses any invoice key it does not know (`private.pos_invoice_apply`,
+    `20270112000006_pos_server.sql`: `VALIDATION_FAILED {field:'printedSeller', code:'unknown'}`). So after an app rollback every till
+    invoice the new build saved and had not uploaded is refused at upload and becomes a rejected sync issue. **Before any app rollback,
+    every till must have uploaded its queue** (the till shows nothing waiting; the POS review screen shows its sales); **otherwise keep
+    those tills closed until the app is rolled forward again**, then open them online so they upload with the new build. A rejected issue
+    of this kind cannot be fixed by «retry»: the stored payload still holds the key (refused again), and an edited payload without it is
+    refused as `edit_not_allowed`. Discard it with a reason naming the device invoice number, and enter the same sale in the back office
+    as a sales invoice (same customer, lines and payment) so the money and the stock are booked; check the shift's cash difference
+    afterwards;
   - a wrong migration is answered by a new, reviewed migration (`rollback.md` §3). Do not drop `seller_snapshot` by hand: a stamp is the
     seller on the day of the document and cannot be rebuilt later. A restore (`rollback.md` §4) is for a disaster only.
 - The apply files hold the migrations' text in full: they are built for this commit only. A migration changed after the files were built
