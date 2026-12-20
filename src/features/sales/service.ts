@@ -212,6 +212,8 @@ export function makeSalesService(repo: SalesRepo) {
 
     customers: repo.customers,
     customerList: repo.customerList,
+    /** The customers list whole, for the Excel export (the same filters and branch rule as `customerList`). */
+    customerListAll: repo.customerListAll,
     customerDetail: repo.customerDetail,
     priceListOptions: repo.priceListOptions,
 

@@ -86,6 +86,8 @@ const asRes = <T,>(r: Res) => r as unknown as Res<T>;
 export const purchasesService = {
   currentUserId: repo.currentUserId,
   suppliers: repo.suppliers,
+  /** The suppliers list whole, for the Excel export (the same filters as `suppliers`). */
+  suppliersAll: repo.suppliersAll,
   supplier: repo.supplier,
   supplierOpening: repo.supplierOpening,
   supplierBanks: repo.supplierBanks,

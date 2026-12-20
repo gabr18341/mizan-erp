@@ -3,11 +3,11 @@ import { NextRequest } from "next/server";
 import { createTranslator } from "next-intl";
 import ar from "@/i18n/ar.json";
 import { ok } from "@/lib/actions/result";
-import type { ApAging, SupplierStatement } from "@/types/purchases";
+import type { ApAging, SupplierRow, SupplierStatement } from "@/types/purchases";
 
 // The Excel (CSV) export of the purchases screens: every purchase figure is cost (owner q8), so a member without inventory.cost.view gets no
 // file, whatever his purchases right; the aging also needs purchases.payment.post or suppliers.manage; the current branch is kept.
-const svc = vi.hoisted(() => ({ currentUserId: vi.fn(), apAgingResult: vi.fn(), supplier: vi.fn(), statement: vi.fn(), shellData: vi.fn() }));
+const svc = vi.hoisted(() => ({ currentUserId: vi.fn(), apAgingResult: vi.fn(), supplier: vi.fn(), statement: vi.fn(), suppliersAll: vi.fn(), shellData: vi.fn() }));
 vi.mock("@/features/purchases/service", () => ({ purchasesService: svc }));
 vi.mock("@/features/platform/service", () => ({ platformService: { shellData: svc.shellData } }));
 vi.mock("next-intl/server", () => ({
@@ -46,6 +46,13 @@ const statement = (scoped = false): SupplierStatement => ({
   totals: { debit: 400.25, credit: 1000 }, closing_balance: 599.75, truncated: false, branch_scoped: scoped,
 });
 
+const supplierRow = (over: Partial<SupplierRow> = {}): SupplierRow & { bankAccountNo: string; iban: string } => ({
+  id: SUP, code: "00007", name: "مورد الخرطوم", phone: "0911222333", address: "شارع", currency: "SDG", paymentTermsDays: 30, notes: null, isActive: true,
+  taxNumber: "0300123", commercialRegistration: null, contactName: "علي", email: "a@example.com",
+  // the row must never carry bank data into the file even if some read one day put it there
+  bankAccountNo: "9876543210", iban: "SD21 1234 5678 9012 34", ...over,
+});
+
 beforeEach(() => {
   vi.resetAllMocks();
   svc.currentUserId.mockResolvedValue("u1");
@@ -53,6 +60,7 @@ beforeEach(() => {
   svc.apAgingResult.mockResolvedValue(ok(aging()));
   svc.supplier.mockResolvedValue({ id: SUP, code: "S00001", name: "مورد" });
   svc.statement.mockResolvedValue(ok(statement()));
+  svc.suppliersAll.mockResolvedValue({ rows: [supplierRow(), supplierRow({ id: "s2", code: "S2", name: "مورد +2", phone: null, taxNumber: null, isActive: false, currency: "USD" })], cut: false });
 });
 
 describe("GET /api/purchases/export/<kind>: who may download", () => {
@@ -132,5 +140,33 @@ describe("supplier-statement", () => {
     expect(l[3]).toBe("2026-12-09,سداد,,400.25,599.75");
     expect(l[4]).toBe("2026-12-20,علينا له الآن,1000,400.25,599.75");
     expect(l[5]).toBe("يظهر هنا ما يخص فروعك فقط.");
+  });
+});
+
+describe("suppliers (the list)", () => {
+  it("the page's list; the code, the phone and the legal numbers keep their zeros; never bank data, never the contact's e-mail", async () => {
+    const res = await get("suppliers", `company=${C}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-disposition")).toMatch(/filename="purchases-suppliers-\d{4}-\d{2}-\d{2}\.csv"/);
+    const text = await body(res);
+    const l = lines(text);
+    expect(l[0]).toBe("الرمز,الاسم,الهاتف,الرقم الضريبي,السجل التجاري,العملة,الحالة");
+    expect(l[1]).toBe('="00007",مورد الخرطوم,="0911222333",="0300123",,SDG,نشط');
+    expect(l[2]).toBe("S2,مورد +2,,,,USD,موقوف");
+    for (const gone of ["9876543210", "SD21", "bankAccountNo", "iban", "example.com", "شارع"]) expect(text).not.toContain(gone);
+  });
+  it("needs a purchases right but not the cost view (no figure of this list is cost), as the page", async () => {
+    svc.shellData.mockResolvedValue(shell({ can: { costView: false, purchasePayment: false, suppliersManage: false, purchaseInvoice: true } }));
+    expect((await get("suppliers", `company=${C}`)).status).toBe(200);
+    svc.shellData.mockResolvedValue(shell({ can: { costView: true, purchasePayment: false, suppliersManage: false } })); // no purchases right
+    expect((await get("suppliers", `company=${C}`)).status).toBe(403);
+  });
+  it("keeps the search and the status; refuses a status that is not one; a cut list says to narrow the filter", async () => {
+    await get("suppliers", `company=${C}&q=%D9%85%D9%88%D8%B1%D8%AF&status=inactive`);
+    expect(svc.suppliersAll).toHaveBeenLastCalledWith(C, { q: "مورد", status: "inactive" });
+    expect((await get("suppliers", `company=${C}&status=gone`)).status).toBe(400);
+    svc.suppliersAll.mockResolvedValue({ rows: [supplierRow()], cut: true });
+    const l = lines(await body(await get("suppliers", `company=${C}`))).filter((x) => x !== "");
+    expect(l.at(-1)).toMatch(/^قُطع هذا الملف عند 10,?000 سطر\. ضيّق المرشّح/);
   });
 });

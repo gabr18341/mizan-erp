@@ -101,7 +101,7 @@ export function makeInventoryService(repo: InventoryRepo) {
       companyId: string,
       filters: ItemFilters,
       after: ItemCursor | null,
-      opts: { costVisible: boolean; defaultListId?: string | null; branchId?: string | null },
+      opts: { costVisible: boolean; defaultListId?: string | null; branchId?: string | null; pageSize?: number },
     ): Promise<ItemsPage> {
       // T007 Task 6: the warehouse scope (the shell's branch, as the reports) starts at once; the quantities of the page's stock items
       // (a service has no balance) and the cost are read beside the page's price reads, not after them
@@ -109,7 +109,7 @@ export function makeInventoryService(repo: InventoryRepo) {
       scope.catch(() => undefined);
       const categoryIds = filters.categoryId ? subtreeIds(await repo.listCategories(companyId), filters.categoryId) : undefined;
       const { rows: listed, next, extra } = await repo.listItems(companyId, {
-        filters, categoryIds, after, limit: ITEMS_PAGE_SIZE, defaultListId: opts.defaultListId,
+        filters, categoryIds, after, limit: opts.pageSize ?? ITEMS_PAGE_SIZE, defaultListId: opts.defaultListId,
         alongside: (page) => Promise.all([
           scope.then((sc) => repo.onHand(companyId, page.filter((r) => r.kind !== "service").map((r) => r.id), sc)),
           opts.costVisible ? repo.itemCosts(companyId, page.map((r) => r.id)) : Promise.resolve(null),

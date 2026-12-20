@@ -2,9 +2,12 @@
 // with the page's own header words. Pure: the route reads, this shapes. Numbers are numbers, codes and phones are {text}.
 import type { CsvCell } from "@/lib/export/csv";
 import type { Tr } from "@/lib/export/route";
-import type { ArAging, CustomerStatement, ItemProfitability, SalesSummary, SummaryGroup } from "@/types/sales";
+import type { ArAging, CustomerListRow, CustomerStatement, ItemProfitability, SalesSummary, SummaryGroup } from "@/types/sales";
 
-export const SALES_EXPORTS = ["summary", "ar-aging", "statement"] as const;
+/** The most customers the Excel export holds (the repository never pages past 10,000 rows): past it the file says so. */
+export const CUSTOMERS_EXPORT_CAP = 10_000;
+
+export const SALES_EXPORTS = ["summary", "ar-aging", "statement", "customers"] as const;
 export type SalesExport = (typeof SALES_EXPORTS)[number];
 export const isSalesExport = (v: string): v is SalesExport => (SALES_EXPORTS as readonly string[]).includes(v);
 
@@ -63,4 +66,22 @@ export function statementTable(st: CustomerStatement, w: { statement: Tr }): Exp
     [isoDay(st.to), null, w.statement("closing"), st.totals.debit, st.totals.credit, st.closing_balance],
   ];
   return { header, rows };
+}
+
+/**
+ * The customers screen's list (CustomersList): code, name, type, phone, tax number, commercial registration, currency, credit limit,
+ * and what each owes when the member may read balances (`balances` given: sales.customers.view; a customer with none shows an empty cell).
+ * Never the national ID: it is not a field of the row. Codes, phones and legal numbers are {text} (their zeros stay).
+ */
+export function customersTable(rows: CustomerListRow[], balances: Map<string, number> | undefined, w: { customers: Tr }): ExportTable {
+  const header = [w.customers("code"), w.customers("name"), w.customers("typeColumn"), w.customers("phone"), w.customers("taxNumber"), w.customers("commercialRegistration"),
+    w.customers("currency"), w.customers("creditLimit"), ...(balances ? [w.customers("balance")] : []), w.customers("state")];
+  const out: CsvCell[][] = rows.map((r) => [
+    { text: r.code }, r.isCash ? `${r.name} · ${w.customers("cash")}` : r.name, w.customers(r.customerType === "company" ? "typeCompany" : "typeIndividual"),
+    { text: r.phone ?? "" }, { text: r.taxNumber ?? "" }, { text: r.commercialRegistration ?? "" }, r.currency,
+    r.isCash || r.creditLimit === null ? null : r.creditLimit, // no limit = an empty cell, never a word in a number column
+    ...(balances ? [balances.get(r.id) || null] : []),
+    w.customers(r.isActive ? "active" : "inactive"),
+  ]);
+  return { header, rows: out };
 }

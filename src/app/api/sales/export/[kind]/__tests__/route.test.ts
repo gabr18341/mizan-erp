@@ -3,12 +3,12 @@ import { NextRequest } from "next/server";
 import { createTranslator } from "next-intl";
 import ar from "@/i18n/ar.json";
 import { ok } from "@/lib/actions/result";
-import type { ArAging, CustomerStatement, ItemProfitability, SalesSummary } from "@/types/sales";
+import type { ArAging, CustomerListRow, CustomerStatement, ItemProfitability, SalesSummary } from "@/types/sales";
 
 // The Excel (CSV) export of the sales screens: the same permission and the same service call as the page, the cost columns of the
 // profitability only for a member holding inventory.cost.view, the current branch kept, formula-safe cells, a BOM and an ASCII file name.
 const svc = vi.hoisted(() => ({
-  currentUserId: vi.fn(), salesSummary: vi.fn(), itemProfitability: vi.fn(), arAgingResult: vi.fn(), customer: vi.fn(), statement: vi.fn(), shellData: vi.fn(),
+  currentUserId: vi.fn(), salesSummary: vi.fn(), itemProfitability: vi.fn(), arAgingResult: vi.fn(), customer: vi.fn(), statement: vi.fn(), customerListAll: vi.fn(), shellData: vi.fn(),
 }));
 vi.mock("@/features/sales/service", () => ({ salesService: svc }));
 vi.mock("@/features/platform/service", () => ({ platformService: { shellData: svc.shellData } }));
@@ -55,6 +55,13 @@ const statement = (): CustomerStatement => ({
   totals: { debit: 900, credit: 250.5 }, closing_balance: 749.5, truncated: false, branch_scoped: false,
 });
 
+const customer = (over: Partial<CustomerListRow> = {}): CustomerListRow & { nationalId: string; national_id: string } => ({
+  id: CUST, code: "00123", name: "محمد أحمد", phone: "0912345678", currency: "SDG", isCash: false, priceListId: null, isActive: true, creditLimit: "1000000",
+  allBranches: true, branchIds: [], customerType: "individual", taxNumber: null, commercialRegistration: null,
+  // a row must never carry an identity number into the file even if some read one day put it there
+  nationalId: "112233445566", national_id: "112233445566", ...over,
+});
+
 beforeEach(() => {
   vi.resetAllMocks();
   svc.currentUserId.mockResolvedValue("u1");
@@ -64,6 +71,7 @@ beforeEach(() => {
   svc.arAgingResult.mockResolvedValue(ok(aging()));
   svc.customer.mockResolvedValue({ id: CUST, code: "00123", name: "عميل" });
   svc.statement.mockResolvedValue(ok(statement()));
+  svc.customerListAll.mockResolvedValue({ rows: [customer(), customer({ id: "c2", code: "C2", name: "شركة النيل", customerType: "company", taxNumber: "0300777", commercialRegistration: "00045", phone: null, creditLimit: null, isActive: false })], cut: false });
 });
 
 describe("GET /api/sales/export/<kind>: who may download", () => {
@@ -194,5 +202,51 @@ describe("statement", () => {
     expect(l[2]).toBe("2026-12-02,فاتورة INV-1,,900,,1000");
     expect(l[3]).toBe("2026-12-05,سند RC-1,دفعة,,250.5,749.5");
     expect(l[4]).toBe("2026-12-20,,الرصيد الختامي,900,250.5,749.5");
+  });
+});
+
+describe("customers (the list)", () => {
+  it("the page's list with the legal numbers; the phone, the code and the numbers keep their zeros; no national ID anywhere", async () => {
+    svc.arAgingResult.mockResolvedValue(ok(aging()));
+    const res = await get("customers", `company=${C}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-disposition")).toMatch(/filename="sales-customers-\d{4}-\d{2}-\d{2}\.csv"/);
+    const text = await body(res);
+    const l = lines(text);
+    expect(l[0]).toBe("الرمز,اسم العميل,النوع,رقم الهاتف,الرقم الضريبي,السجل التجاري,العملة,حد الدين,عليه,الحالة");
+    expect(l[1]).toBe('="00123",محمد أحمد,فرد,="0912345678",,,SDG,1000000,5000,نشط');
+    expect(l[2]).toBe('C2,شركة النيل,شركة أو مؤسسة,,="0300777",="00045",SDG,,,موقوف');
+    for (const gone of ["112233445566", "nationalId", "national_id", "الرقم الوطني", "iban", "bank"]) expect(text).not.toContain(gone);
+  });
+  it("keeps the search, the status and the shell's branch (his own only) in the read", async () => {
+    await get("customers", `company=${C}&q=%20%D9%85%D8%AD%D9%85%D8%AF%20&status=all&branch=${B1}`);
+    expect(svc.customerListAll).toHaveBeenLastCalledWith(C, { q: "محمد", status: "all", branchId: B1 });
+    svc.shellData.mockResolvedValue(shell({ branches: [B1] }));
+    await get("customers", `company=${C}&branch=${B2}`);
+    expect(svc.customerListAll).toHaveBeenLastCalledWith(C, { q: "", status: "active", branchId: null });
+    expect((await get("customers", `company=${C}&status=gone`)).status).toBe(400);
+  });
+  it("a member who manages customers but may not view them gets the list without the balance column, and the aging is never read", async () => {
+    svc.shellData.mockResolvedValue(shell({ can: { customersView: false, customersManage: true } }));
+    const l = lines(await body(await get("customers", `company=${C}`)));
+    expect(svc.arAgingResult).not.toHaveBeenCalled();
+    expect(l[0]).toBe("الرمز,اسم العميل,النوع,رقم الهاتف,الرقم الضريبي,السجل التجاري,العملة,حد الدين,الحالة");
+    expect(l[1]).toBe('="00123",محمد أحمد,فرد,="0912345678",,,SDG,1000000,نشط');
+  });
+  it("a member with neither right gets no file", async () => {
+    svc.shellData.mockResolvedValue(shell({ can: { customersView: false, customersManage: false } }));
+    expect((await get("customers", `company=${C}`)).status).toBe(403);
+    expect(svc.customerListAll).not.toHaveBeenCalled();
+  });
+  it("a balance read that failed leaves the column out (as the page), and a cut list says to narrow the filter", async () => {
+    svc.arAgingResult.mockResolvedValue({ ok: false, code: "RATE_LIMITED" });
+    svc.customerListAll.mockResolvedValue({ rows: [customer()], cut: true });
+    const l = lines(await body(await get("customers", `company=${C}`))).filter((x) => x !== "");
+    expect(l[0]).not.toContain("عليه,");
+    expect(l.at(-1)).toMatch(/^قُطع هذا الملف عند 10,?000 سطر\. ضيّق المرشّح/);
+  });
+  it("says so when the balances were read for the first debtors only", async () => {
+    svc.arAgingResult.mockResolvedValue(ok({ ...aging(), truncated: true }));
+    expect(await body(await get("customers", `company=${C}`))).toMatch(/قرأنا أرصدة أول 2 عميلاً/);
   });
 });

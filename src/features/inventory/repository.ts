@@ -60,6 +60,14 @@ export function afterFilter(c: ItemCursor): string {
 const ITEM_COLS = "id,code,name_ar,name_en,kind,category_id,base_unit_id,price_currency,track_batches,is_weighed,is_active,min_stock";
 
 /** One function per catalog RPC (TRD 03 §5) and per read, same name in camelCase. */
+/** Ids per read of a list of items: a page of the items screen (50) is one group; the Excel export reads pages of 500 in groups of 50. */
+const ITEM_IDS_PER_READ = 50;
+function idGroups(ids: string[]): string[][] {
+  const out: string[][] = [];
+  for (let i = 0; i < ids.length; i += ITEM_IDS_PER_READ) out.push(ids.slice(i, i + ITEM_IDS_PER_READ));
+  return out;
+}
+
 export const inventoryRepo = {
   async currentUserId(): Promise<string | null> {
     const db = await createServerClient();
@@ -157,16 +165,20 @@ export const inventoryRepo = {
     // the default list's price of each item's base unit
     const basePrice = new Map<string, string>();
     if (ids.length && opts.defaultListId) {
-      const [units, prices] = await Promise.all([
-        db.from("item_units").select("id,item_id,unit_id").eq("company_id", companyId).in("item_id", ids),
-        db.from("item_prices").select("item_id,item_unit_id,price").eq("company_id", companyId).eq("price_list_id", opts.defaultListId).in("item_id", ids),
-      ]);
-      if (units.error) readFailed("item_units", units.error);
-      if (prices.error) readFailed("item_prices", prices.error);
+      // in groups of ITEM_IDS_PER_READ ids (a page of 50 is one group: unchanged), so a big page (the Excel export) keeps each address short
+      // and each read under PostgREST's 1000 rows
+      const groups = await Promise.all(idGroups(ids).map((group) => Promise.all([
+        db.from("item_units").select("id,item_id,unit_id").eq("company_id", companyId).in("item_id", group),
+        db.from("item_prices").select("item_id,item_unit_id,price").eq("company_id", companyId).eq("price_list_id", opts.defaultListId as string).in("item_id", group),
+      ])));
       const baseUnit = new Map(page.map((r) => [r.id, r.base_unit_id]));
       const baseItemUnit = new Map<string, string>();
-      for (const u of units.data ?? []) if (baseUnit.get(u.item_id) === u.unit_id) baseItemUnit.set(u.item_id, u.id);
-      for (const p of prices.data ?? []) if (baseItemUnit.get(p.item_id) === p.item_unit_id) basePrice.set(p.item_id, plain(p.price) ?? "0");
+      for (const [units, prices] of groups) {
+        if (units.error) readFailed("item_units", units.error);
+        if (prices.error) readFailed("item_prices", prices.error);
+        for (const u of units.data ?? []) if (baseUnit.get(u.item_id) === u.unit_id) baseItemUnit.set(u.item_id, u.id);
+        for (const p of prices.data ?? []) if (baseItemUnit.get(p.item_id) === p.item_unit_id) basePrice.set(p.item_id, plain(p.price) ?? "0");
+      }
     }
 
     const rows: Omit<ItemListRow, "onHand">[] = page.map((r) => ({
@@ -183,9 +195,11 @@ export const inventoryRepo = {
     const out = new Map<string, ItemCost>();
     if (itemIds.length === 0) return out;
     const db = await createServerClient();
-    const { data, error } = await db.from("item_costs").select("item_id,avg_cost_base,last_cost_base").eq("company_id", companyId).in("item_id", itemIds);
-    if (error) readFailed("item_costs", error);
-    for (const c of data ?? []) out.set(c.item_id, { avg: plain(c.avg_cost_base) ?? "0", last: plain(c.last_cost_base) });
+    const groups = await Promise.all(idGroups(itemIds).map((group) => db.from("item_costs").select("item_id,avg_cost_base,last_cost_base").eq("company_id", companyId).in("item_id", group)));
+    for (const { data, error } of groups) {
+      if (error) readFailed("item_costs", error);
+      for (const c of data ?? []) out.set(c.item_id, { avg: plain(c.avg_cost_base) ?? "0", last: plain(c.last_cost_base) });
+    }
     return out;
   },
 

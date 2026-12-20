@@ -120,7 +120,7 @@ async function download(page: Page): Promise<{ lines: string[]; text: string; na
 test.describe("Excel (CSV) exports", () => {
   test.beforeEach(() => test.skip(skipReason !== null, skipReason ?? ""));
 
-  test("the debts and a customer's statement download with a BOM, the customer's line, and figures that add up; a cashier gets no file", async ({ page, browser }) => {
+  test("the debts, a statement, the customers and the items download with a BOM, the customer's line and figures that add up; a phone keeps its zero; a cashier gets only what his pages show", async ({ page, browser }) => {
     test.setTimeout(240_000);
     const w = await world(page);
     await creditSale(page, w);
@@ -151,7 +151,28 @@ test.describe("Excel (CSV) exports", () => {
     expect(invoice!.split(",").slice(3).map(Number)).toEqual([10000, 0, 10000]);
     expect(statement.lines.at(-1)!.split(",").at(-1)).toBe("10000");
 
-    // a cashier (pos.use only) is refused the file, as his page refuses him: JSON, no file, nothing of the customer
+    // the customers list: the phone keeps its leading zero in the file (written ="0912…"), the balance is a number, no national ID column
+    await page.goto(`/${w.companyId}/sales/customers`);
+    const customers = await download(page);
+    expect(customers.name).toMatch(/^sales-customers-\d{4}-\d{2}-\d{2}\.csv$/);
+    expect(customers.lines[0]).toContain("رقم الهاتف");
+    expect(customers.lines[0]).not.toContain("الرقم الوطني");
+    const customerRow = customers.lines.find((l) => l.includes("محمد أحمد"));
+    expect(customerRow, customers.text).toBeTruthy();
+    expect(customerRow).toContain('="0912345678"');
+    expect(customerRow!.split(",")).toContain("10000");
+
+    // the items list: the item with its stock; the owner holds the cost view, so the cost columns are there
+    await page.goto(`/${w.companyId}/inventory/items`);
+    const items = await download(page);
+    expect(items.name).toMatch(/^inventory-items-\d{4}-\d{2}-\d{2}\.csv$/);
+    expect(items.lines[0]).toContain("متوسط التكلفة");
+    const itemRow = items.lines.find((l) => l.includes(w.itemCode));
+    expect(itemRow, items.text).toBeTruthy();
+    expect(itemRow).toContain("أرز النيل 1 كيلو");
+    expect(itemRow!.split(",")).toContain("98"); // 100 in stock, 2 sold
+
+    // a cashier (pos.use only) is refused the files his pages refuse him: JSON, no file, nothing of the customer
     const member = await cashier(page, browser, w.companyId);
     const refused = await member.request.get(`/api/sales/export/ar-aging?company=${w.companyId}`);
     expect(refused.status()).toBe(403);
@@ -161,6 +182,14 @@ test.describe("Excel (CSV) exports", () => {
     expect(refusedStatement.status()).toBe(403);
     const noCost = await member.request.get(`/api/sales/export/summary?company=${w.companyId}&group=profit`);
     expect(noCost.status()).toBe(403);
+    expect((await member.request.get(`/api/sales/export/customers?company=${w.companyId}`)).status()).toBe(403);
+    expect((await member.request.get(`/api/purchases/export/suppliers?company=${w.companyId}`)).status()).toBe(403);
+    // he does see the items list (his till sells them), so he gets that file, but never the cost columns
+    const cashierItems = await member.request.get(`/api/inventory/items/export?company=${w.companyId}`);
+    expect(cashierItems.status()).toBe(200);
+    const cashierText = await cashierItems.text();
+    expect(cashierText).toContain(w.itemCode);
+    expect(cashierText).not.toMatch(/متوسط التكلفة|آخر تكلفة|3000/);
     await member.context().close();
   });
 });

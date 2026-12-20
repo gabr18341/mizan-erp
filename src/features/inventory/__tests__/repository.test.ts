@@ -104,6 +104,19 @@ describe("inventoryRepo reads", () => {
     expect(calls).toContainEqual(["in", "item_id", ["i1"]]);
   });
 
+  it("a big page (the Excel export reads 500 at a time) asks its costs and prices in groups of 50 ids: a short address, under 1000 rows each", async () => {
+    const ids = Array.from({ length: 120 }, (_, i) => `i${i}`);
+    const calls: [string, ...unknown[]][] = [];
+    db.from.mockImplementation(() => query({ data: [], error: null }, calls));
+    await inventoryRepo.itemCosts(C, ids);
+    const asked = calls.filter((c) => c[0] === "in").map((c) => (c[2] as string[]).length);
+    expect(asked).toEqual([50, 50, 20]);
+    // a page of the screen (50) is still one read
+    calls.length = 0;
+    await inventoryRepo.itemCosts(C, ids.slice(0, 50));
+    expect(calls.filter((c) => c[0] === "in")).toHaveLength(1);
+  });
+
   it("a failed read throws a generic error", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     db.from.mockImplementation(() => query({ data: null, error: { code: "42501" } }, []));

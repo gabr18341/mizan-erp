@@ -3,9 +3,12 @@
 // inventory.cost.view before it reads. Pure: the route reads, this shapes.
 import type { CsvCell } from "@/lib/export/csv";
 import type { Tr } from "@/lib/export/route";
-import type { ApAging, SupplierStatement } from "@/types/purchases";
+import type { ApAging, SupplierRow, SupplierStatement } from "@/types/purchases";
 
-export const PURCHASES_EXPORTS = ["ap-aging", "supplier-statement"] as const;
+/** The most suppliers the Excel export holds (the repository never pages past 10,000 rows): past it the file says so. */
+export const SUPPLIERS_EXPORT_CAP = 10_000;
+
+export const PURCHASES_EXPORTS = ["ap-aging", "supplier-statement", "suppliers"] as const;
 export type PurchasesExport = (typeof PURCHASES_EXPORTS)[number];
 export const isPurchasesExport = (v: string): v is PurchasesExport => (PURCHASES_EXPORTS as readonly string[]).includes(v);
 
@@ -35,4 +38,16 @@ export function supplierStatementTable(st: SupplierStatement, w: { statement: Tr
     [isoDay(st.to), w.statement("closing"), st.totals.credit, st.totals.debit, st.closing_balance],
   ];
   return { header, rows };
+}
+
+/**
+ * The suppliers screen's list: code, name, phone, tax number, commercial registration, currency and state. Never bank data (it is not a
+ * field of the row, and lives in its own table). Codes, phones and legal numbers are {text} (their zeros stay).
+ */
+export function suppliersTable(rows: SupplierRow[], w: { suppliers: Tr }): ExportTable {
+  const header = [w.suppliers("code"), w.suppliers("name"), w.suppliers("phone"), w.suppliers("taxNumber"), w.suppliers("commercialRegistration"), w.suppliers("currency"), w.suppliers("state")];
+  const out: CsvCell[][] = rows.map((r) => [
+    { text: r.code }, r.name, { text: r.phone ?? "" }, { text: r.taxNumber ?? "" }, { text: r.commercialRegistration ?? "" }, r.currency, w.suppliers(r.isActive ? "active" : "inactive"),
+  ]);
+  return { header, rows: out };
 }

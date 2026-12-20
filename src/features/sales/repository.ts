@@ -8,6 +8,7 @@ import type { Database, Json } from "@/types/database";
 import { signFailure } from "./attachment";
 import { isExpired } from "./quote-rules";
 import { defaultCustomerType } from "./customer-model";
+import { CUSTOMERS_EXPORT_CAP } from "./export";
 import { asciiDigits, identityTerm } from "@/lib/search/identity-term";
 import { partyShown } from "@/types/party";
 import type { AttachmentRef, CashBoxRef, CustomerDetail, CustomerType, CustomerOpening, ReceiptDetail, ReceiptListRow, ReturnDetail, ReturnListRow, CustomerListRow, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, QuoteDetail, QuoteRow, QuoteStatus, SaleApprover, SaleDraft, SalePriceList, SaleTax, ShareDocType, WarehouseRef } from "@/types/sales";
@@ -186,6 +187,31 @@ function quoteRow(r: { id: string; number: string; quote_date: string; valid_unt
     expired: isExpired(r.valid_until, today) && (status === "draft" || status === "sent" || status === "accepted") };
 }
 
+/**
+ * The customers screen's query: its columns and its filters (every search word must match; active / stopped / all), ordered the cash
+ * customer first, then by name. The caller adds the last order key (id) and the window.
+ */
+function customerListQuery(db: Awaited<ReturnType<typeof createServerClient>>, companyId: string, opts: { q?: string; status?: "active" | "inactive" | "all" }) {
+  let q = db.from("customers")
+    .select("id,code,name,phone,currency,is_cash_customer,price_list_id,is_active,credit_limit,all_branches,customer_type,tax_number,commercial_registration,customer_branches(branch_id)")
+    .eq("company_id", companyId);
+  if (opts.status !== "all") q = q.eq("is_active", opts.status !== "inactive");
+  // every word must match (one or-filter per word: PostgREST ANDs them); M5: the tax number and the registration are searched too
+  for (const f of customerSearchFilters(opts.q ?? "")) q = q.or(f);
+  return q.order("is_cash_customer", { ascending: false }).order("name");
+}
+
+function customerListRow(c: {
+  id: string; code: string; name: string; phone: string | null; currency: string; is_cash_customer: boolean; price_list_id: string | null; is_active: boolean;
+  credit_limit: number | null; all_branches: boolean; customer_type: string; tax_number: string | null; commercial_registration: string | null; customer_branches: unknown;
+}): CustomerListRow {
+  const branchIds = ((c.customer_branches ?? []) as { branch_id: string }[]).map((b) => b.branch_id);
+  return { id: c.id, code: c.code, name: c.name, phone: c.phone, currency: c.currency as CustomerRow["currency"], isCash: c.is_cash_customer,
+    priceListId: c.price_list_id, isActive: c.is_active, creditLimit: c.credit_limit === null ? null : String(c.credit_limit),
+    allBranches: c.all_branches, branchIds, customerType: customerTypeOf(c.customer_type), taxNumber: c.tax_number,
+    commercialRegistration: c.commercial_registration };
+}
+
 export const salesRepo = {
   async currentUserId(): Promise<string | null> {
     const db = await createServerClient();
@@ -294,23 +320,30 @@ export const salesRepo = {
   async customerList(companyId: string, opts: { q?: string; status?: "active" | "inactive" | "all"; branchId?: string | null; limit?: number } = {}): Promise<{ rows: CustomerListRow[]; more: boolean }> {
     const db = await createServerClient();
     const limit = opts.limit ?? 300;
-    let q = db.from("customers")
-      .select("id,code,name,phone,currency,is_cash_customer,price_list_id,is_active,credit_limit,all_branches,customer_type,tax_number,commercial_registration,customer_branches(branch_id)")
-      .eq("company_id", companyId);
-    if (opts.status !== "all") q = q.eq("is_active", opts.status !== "inactive");
-    // every word must match (one or-filter per word: PostgREST ANDs them); M5: the tax number and the registration are searched too
-    for (const f of customerSearchFilters(opts.q ?? "")) q = q.or(f);
-    const { data, error } = await q.order("is_cash_customer", { ascending: false }).order("name").order("id").limit(opts.branchId ? 2000 : limit + 1);
+    const { data, error } = await customerListQuery(db, companyId, opts).order("id").limit(opts.branchId ? 2000 : limit + 1);
     if (error) readFailed("customers", error);
-    const all = (data ?? []).map((c) => {
-      const branchIds = ((c.customer_branches ?? []) as { branch_id: string }[]).map((b) => b.branch_id);
-      return { id: c.id, code: c.code, name: c.name, phone: c.phone, currency: c.currency as CustomerRow["currency"], isCash: c.is_cash_customer,
-        priceListId: c.price_list_id, isActive: c.is_active, creditLimit: c.credit_limit === null ? null : String(c.credit_limit),
-        allBranches: c.all_branches, branchIds, customerType: customerTypeOf(c.customer_type), taxNumber: c.tax_number,
-        commercialRegistration: c.commercial_registration } satisfies CustomerListRow;
-    });
+    const all = (data ?? []).map(customerListRow);
     const rows = opts.branchId ? all.filter((c) => c.allBranches || c.branchIds.includes(opts.branchId as string)) : all;
     return { rows: rows.slice(0, limit), more: rows.length > limit };
+  },
+
+  /**
+   * The customers screen's list, ALL of it (the Excel export, T007 Task 15): the same query, filters, order and branch rule as customerList,
+   * read in pages of 1000 (PostgREST's max_rows) up to CUSTOMERS_EXPORT_CAP rows. `cut` = there were more: a partial file is never silent.
+   */
+  async customerListAll(companyId: string, opts: { q?: string; status?: "active" | "inactive" | "all"; branchId?: string | null } = {}): Promise<{ rows: CustomerListRow[]; cut: boolean }> {
+    const db = await createServerClient();
+    const out: CustomerListRow[] = [];
+    let read = 0;
+    for (let from = 0; from <= CUSTOMERS_EXPORT_CAP; from += 1000) {
+      const { data, error } = await customerListQuery(db, companyId, opts).order("id").range(from, from + 999);
+      if (error) readFailed("customers", error);
+      const page = data ?? [];
+      read += page.length;
+      for (const c of page.map(customerListRow)) if (!opts.branchId || c.allBranches || c.branchIds.includes(opts.branchId)) out.push(c);
+      if (page.length < 1000) break;
+    }
+    return { rows: out.slice(0, CUSTOMERS_EXPORT_CAP), cut: read > CUSTOMERS_EXPORT_CAP };
   },
 
   /**

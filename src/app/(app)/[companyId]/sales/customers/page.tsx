@@ -4,7 +4,8 @@ import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { Button } from "@/components/ui/Button";
-import { Actions, Stack } from "@/components/ui/layout";
+import { DownloadLink } from "@/components/ui/DownloadLink";
+import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { CustomersList } from "@/features/sales/components/CustomersList";
 import type { CustomerFilters } from "@/features/sales/components/CustomersList";
@@ -25,7 +26,7 @@ const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v
 
 async function Customers({ params, searchParams }: { params: Promise<{ companyId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [{ companyId }, sp] = await Promise.all([params, searchParams]);
-  const [t, ts, shell] = await Promise.all([getTranslations("sales.customers"), getTranslations("sales"), getShell(companyId)]);
+  const [t, ts, te, shell] = await Promise.all([getTranslations("sales.customers"), getTranslations("sales"), getTranslations("exports"), getShell(companyId)]);
   const canManage = !!shell?.can.customersManage;
   if (!shell || (!shell.can.customersView && !canManage)) return <NoPermission />;
   const status = first(sp.status);
@@ -45,13 +46,15 @@ async function Customers({ params, searchParams }: { params: Promise<{ companyId
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={ts("eyebrow")} title={t("title")} intro={t("intro")}
-        actions={canManage ? (
+        actions={(
           <Actions>
-            <Button variant="primary" icon="plus" href={`/${companyId}/sales/customers/new`}>{t("add")}</Button>
+            {canManage ? <Button variant="primary" icon="plus" href={`/${companyId}/sales/customers/new`}>{t("add")}</Button> : null}
             {/* the customers import (T005 Task 11, carry 2) */}
-            <Button icon="upload" href={`/${companyId}/sales/customers/import`}>{t("import")}</Button>
+            {canManage ? <Button icon="upload" href={`/${companyId}/sales/customers/import`}>{t("import")}</Button> : null}
+            {/* the Excel (CSV) of this list: the same search, status and branch */}
+            <NoPrint><DownloadLink variant="button" href={`/api/sales/export/customers?company=${companyId}&q=${encodeURIComponent(filters.q)}&status=${filters.status}${branchId ? `&branch=${branchId}` : ""}`}>{te("download")}</DownloadLink></NoPrint>
           </Actions>
-        ) : undefined} />
+        )} />
       {/* opened from «شاشة العملاء» to enter an opening balance (review N3 I-3): the way back, kept by the filters and the rows */}
       <ReturnBanner companyId={companyId} searchParams={sp} />
       <CustomersList companyId={companyId} back={back} rows={list.rows} more={list.more} filters={filters} balances={balances} canManage={canManage}

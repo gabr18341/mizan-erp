@@ -28,7 +28,7 @@ bank data or another company's rows. Cost columns only with `inventory.cost.view
 | Screen | Export today | Permission | Gated columns | Gap |
 |---|---|---|---|---|
 | Inventory reports (10: balances, valuation, item card, low stock, expiry, negative stock, in transit, slow moving, count differences, write-offs) | `GET /api/inventory/reports/<report>?format=csv` | `inventory` + the report RPC | cost and value columns: `inventory.cost.view` AND returned by the RPC | none |
-| Items list | `GET /api/inventory/items/export` | `inventory` | average and last cost: `inventory.cost.view` | **this batch (T15)** |
+| Items list | `GET /api/inventory/items/export?category=&kind=&status=&branch=` | `inventory` (a till user has it) | average and last cost: `inventory.cost.view`; the stock follows the shell's branch; up to 20,000 items | none (added by T15) |
 | Item page, stock table | none | | | later — owner decision |
 | Categories, units, warehouses, price lists | none | | | later — owner decision |
 | Transfers, receipt and issue vouchers, write-offs, counts, opening (lists and documents) | none (print only) | | | later — owner decision |
@@ -37,11 +37,11 @@ bank data or another company's rows. Cost columns only with `inventory.cost.view
 
 | Screen | Export today | Permission | Gated columns | Gap |
 |---|---|---|---|---|
-| Sales reports: by day, branch, cashier, item, category, customer, payment method | `GET /api/sales/export/summary?group=…` | `sales.post` or `reports` | none | **this batch (T14)** |
-| Sales reports: item profitability | `GET /api/sales/export/summary?group=profit` | `reports` AND `inventory.cost.view` | cost, margin | **this batch (T14)** |
-| Debts (receivables aging) | `GET /api/sales/export/ar-aging` | `sales.customers.view` | none | **this batch (T14)** |
-| Customer statement | `GET /api/sales/export/statement?customer=…&from=&to=` | `sales.customers.view` | none | **this batch (T14)** |
-| Customers list | `GET /api/sales/export/customers` | `sales.customers.view` or `.manage` | balance: `sales.customers.view`; never the national ID | **this batch (T15)** |
+| Sales reports: by day, branch, cashier, item, category, customer, payment method | `GET /api/sales/export/summary?group=…` | `sales.post` or `reports` | none | none (added by T14) |
+| Sales reports: item profitability | `GET /api/sales/export/summary?group=profit` | `reports` AND `inventory.cost.view` | cost, margin | none (added by T14) |
+| Debts (receivables aging) | `GET /api/sales/export/ar-aging` | `sales.customers.view` | none | none (added by T14) |
+| Customer statement | `GET /api/sales/export/statement?customer=…&from=&to=` | `sales.customers.view` | none | none (added by T14) |
+| Customers list | `GET /api/sales/export/customers?q=&status=&branch=` | `sales.customers.view` or `.manage` | balance: `sales.customers.view`; never the national ID | none (added by T15) |
 | Invoices, returns, receipts, quotes, POS review, POS shifts (lists) | none | | | later — owner decision |
 
 ## Purchases
@@ -49,9 +49,9 @@ bank data or another company's rows. Cost columns only with `inventory.cost.view
 | Screen | Export today | Permission | Gated columns | Gap |
 |---|---|---|---|---|
 | Purchase reports: by day, supplier, item, and the aging tab | a button on the page, built in the browser by the shared builder (the rows as shown) | purchases right + `inventory.cost.view` (aging: `purchases.payment.post` or `suppliers.manage`) | every figure is cost | none (kept) |
-| Payables («علينا للموردين») | `GET /api/purchases/export/ap-aging` | `purchases.payment.post` or `suppliers.manage`, and `inventory.cost.view` | everything is cost | **this batch (T14)** |
-| Supplier statement | `GET /api/purchases/export/supplier-statement?supplier=…&from=&to=` | a purchases right + `inventory.cost.view` | everything is cost | **this batch (T14)** |
-| Suppliers list | `GET /api/purchases/export/suppliers` | a purchases right | never bank data | **this batch (T15)** |
+| Payables («علينا للموردين») | `GET /api/purchases/export/ap-aging` | `purchases.payment.post` or `suppliers.manage`, and `inventory.cost.view` | everything is cost | none (added by T14) |
+| Supplier statement | `GET /api/purchases/export/supplier-statement?supplier=…&from=&to=` | a purchases right + `inventory.cost.view` | everything is cost | none (added by T14) |
+| Suppliers list | `GET /api/purchases/export/suppliers?q=&status=` | a purchases right (no cost view needed, as the page) | never bank data | none (added by T15) |
 | Orders, invoices, returns, payments (lists) | none | | | later — owner decision |
 
 ## Accounting
