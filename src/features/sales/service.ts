@@ -379,10 +379,13 @@ export function makeSalesService(repo: SalesRepo) {
      * against the 30 per 10 minutes, so exactly one is made). `number` stays the oldest open invoice's number, for the company texts that
      * were written around it; null when there is none.
      */
-    async reminder(companyId: string, customerId: string): Res<{ token: string | null; number: string | null }> {
+    async reminder(companyId: string, customerId: string, withLink = true): Res<{ token: string | null; number: string | null }> {
       const inv = await repo.oldestOpenInvoice(companyId, customerId);
+      // a statement link is the whole account, made only by a member who covers every branch: any other member (or a shell that was stale)
+      // sends the reminder as text, with no link (the server's bare NOT_FOUND is the same answer, so it is not an error here)
+      if (!withLink) return ok({ token: null, number: inv?.number ?? null });
       const res = await repo.shareLink(companyId, "customer_statement", customerId);
-      if (!res.ok) return res;
+      if (!res.ok) return res.code === "NOT_FOUND" ? ok({ token: null, number: inv?.number ?? null }) : res;
       return ok({ token: String(res.data), number: inv?.number ?? null });
     },
   };

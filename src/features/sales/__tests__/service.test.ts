@@ -257,4 +257,16 @@ describe("reminder: the debt reminder links to the customer's statement (T7-C)",
     }));
     expect(await svc.reminder("c", "cust")).toEqual(fail("RATE_LIMITED", { retry_after: 90 }));
   });
+
+  it("a member who does not cover every branch gets no link call at all, only the number", async () => {
+    const shareLink = vi.fn();
+    const svc = makeSalesService(repo({ shareLink, oldestOpenInvoice: vi.fn().mockResolvedValue({ id: "i", number: "INV-1" }) }));
+    expect(await svc.reminder("c", "cust", false)).toEqual(ok({ token: null, number: "INV-1" }));
+    expect(shareLink).not.toHaveBeenCalled();
+  });
+
+  it("a bare NOT_FOUND (a stale shell) falls back to the no-link reminder, not an error", async () => {
+    const svc = makeSalesService(repo({ shareLink: vi.fn().mockResolvedValue(fail("NOT_FOUND")), oldestOpenInvoice: vi.fn().mockResolvedValue(null) }));
+    expect(await svc.reminder("c", "cust")).toEqual(ok({ token: null, number: null }));
+  });
 });

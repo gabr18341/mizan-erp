@@ -18,10 +18,12 @@ import type { PhoneFix } from "./customer-links";
  * frozen now (the page the customer opens says «كما في <today>»). Disabled, with the reason, when the customer has no usable phone; the
  * WhatsApp window opens inside the click and gets its address when the link is ready. Only a wa.me link: nothing is sent by itself.
  */
-export function RemindButton({ companyId, customerId, name, phone, total, overdue, phoneFix, template }: {
+export function RemindButton({ companyId, customerId, name, phone, total, overdue, canLink, phoneFix, template }: {
   companyId: string; customerId: string; name: string; phone: string | null; total: string;
   /** what is past its due date, formatted; "" when nothing is overdue (the message then names the balance alone) */
   overdue: string;
+  /** the member covers every branch: only he can make the statement link; any other sends the reminder as text */
+  canLink: boolean;
   /** the company's own text (whatsapp_template.reminder, nav round N4); used when there is a link to send */
   template?: string | null;
   /** how the user fixes a missing or wrong phone (nav round N1) */
@@ -43,7 +45,7 @@ export function RemindButton({ companyId, customerId, name, phone, total, overdu
     let stale = false;
     setPending(true);
     try {
-      const res = await debtReminderAction({ companyId, customerId }).catch((e: unknown) => { stale = isStaleActionError(e); return null; });
+      const res = await debtReminderAction({ companyId, customerId, withLink: canLink }).catch((e: unknown) => { stale = isStaleActionError(e); return null; });
       if (!res) { win.close(); return setError(stale ? te("staleVersion") : t("failed")); }
       if (!res.ok) { win.close(); return setError(statementLinkError(t, te, res)); }
       const text = reminderMessage({

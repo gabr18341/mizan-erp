@@ -3389,7 +3389,6 @@
       "title": "Account statement as of",
       "print": "Print or save as PDF",
       "frozen": "This is a fixed copy of your statement as of {date}, not a live balance. Anything you paid or bought after that day is not in it — ask the shop for the current balance.",
-      "branchScoped": "Covers this branch's entries only — not your whole account with the shop. Ask the shop for your full balance.",
       "truncated": "The statement is too long to show in full: only the first 2,000 lines appear. Ask the shop for the full statement.",
       "customer": "Customer",
       "asOf": "As of",
@@ -3410,7 +3409,8 @@
         "other": "Entry",
         "customer_opening": "Opening balance"
       },
-      "issuedBy": "Issued with Mizan — accounting and point of sale"
+      "issuedBy": "Issued with Mizan — accounting and point of sale",
+      "partialRefused": "This statement cannot be shown because it does not cover your whole account. Ask the shop for a new one."
     }
   },
   "pos": {
@@ -4128,7 +4128,8 @@
         "failed": "Could not cancel the link. Try again."
       },
       "quoteText": "Hello {customer_name}, quote {number} for {total}. Details: {link}",
-      "purchaseOrderText": "Hello {customer_name}, purchase order {number}. Details: {link}"
+      "purchaseOrderText": "Hello {customer_name}, purchase order {number}. Details: {link}",
+      "noLinkNotice": "The account statement link can only be sent by someone who works across all branches. The reminder will go as text, with no link."
     },
     "return": {
       "title": "Return from invoice {number}",
@@ -4224,7 +4225,8 @@
       "total": "Total",
       "credit": "has a credit of {amount}",
       "agingNote": "The columns count days past the due date.",
-      "truncated": "Only the first {count} debtors are shown — the rest are not in this list."
+      "truncated": "Only the first {count} debtors are shown — the rest are not in this list.",
+      "noLinkNotice": "The account statement link can only be sent by someone who works across all branches. The reminder will go as text, with no link."
     },
     "statement": {
       "title": "Statement of {name}",

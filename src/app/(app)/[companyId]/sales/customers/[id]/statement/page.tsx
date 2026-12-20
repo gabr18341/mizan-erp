@@ -43,10 +43,10 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
         labels={{ from: t("from"), to: t("to"), apply: t("apply") }} />
       {res.ok ? (
         <>
-          <StatementSend companyId={companyId} customerId={id} linked={!from && !to} template={templates.statement} phone={customer.phone} name={customer.name} total={money(String(res.data.closing_balance), customer.currency)} date={res.data.to}
+          <StatementSend companyId={companyId} customerId={id} linked={!from && !to} canLink={shell.allBranches} template={templates.statement} phone={customer.phone} name={customer.name} total={money(String(res.data.closing_balance), customer.currency)} date={res.data.to}
             phoneFix={phoneFix(companyId, customer, !!shell.can.customersManage, withReturn(`/${companyId}/sales/customers/${id}/statement`, null, { ...(from ? { from } : {}), ...(to ? { to } : {}) }))} />
           <StatementView st={res.data} />
-          <Card><RevokeShareLink companyId={companyId} docType="customer_statement" docId={id} /></Card>
+          {shell.allBranches ? <Card><RevokeShareLink companyId={companyId} docType="customer_statement" docId={id} /></Card> : null}
         </>
       ) : <Alert tone="error">{errorMessage(te, res)}</Alert>}
     </Stack>

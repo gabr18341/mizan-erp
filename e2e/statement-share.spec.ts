@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
 import { clickHydrated } from "./hydration";
 import { pickOption, selectField } from "./search-select";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
@@ -91,6 +91,26 @@ async function whatsappText(popup: Page): Promise<{ path: string; text: string }
   return { path: wa.pathname, text: wa.searchParams.get("text") ?? "" };
 }
 
+/** A member the owner invites with a role on the main branch only (so NOT every branch), signed up and accepted in a phone context of his own (as hr.spec.ts). */
+async function branchMember(owner: Page, browser: Browser, companyId: string, role: string): Promise<Page> {
+  const email = testEmail(role);
+  await owner.goto(`/${companyId}/settings/members`);
+  await owner.getByLabel("البريد الإلكتروني").fill(email);
+  await owner.getByLabel("الدور").selectOption(role);
+  await owner.getByRole("checkbox", { name: "الفرع الرئيسي" }).check();
+  await owner.getByRole("button", { name: "أنشئ رابط الدعوة" }).click();
+  const link = await owner.getByLabel("رابط الدعوة (ينتهي بعد 7 أيام)").inputValue();
+  const page = await (await browser.newContext({ viewport: PHONE, isMobile: true, hasTouch: true })).newPage();
+  await page.goto(link);
+  await page.getByRole("link", { name: "أنشئ حساباً" }).click();
+  await page.getByLabel("البريد الإلكتروني").fill(email);
+  await page.getByLabel("كلمة المرور").fill(PASSWORD);
+  await page.getByRole("button", { name: "أنشئ الحساب" }).click();
+  await page.getByRole("button", { name: "اقبل الدعوة" }).click();
+  await expect(page.getByRole("heading", { name: "صباح الخير" })).toBeVisible({ timeout: 20_000 });
+  return page;
+}
+
 const linkOf = (text: string) => text.match(/https?:\/\/\S+\/share\/[A-Za-z0-9_-]+/)?.[0];
 
 test.describe("statement link", () => {
@@ -124,7 +144,7 @@ test.describe("statement link", () => {
     await expect(guest.getByText("نسخة ثابتة من كشف حسابك")).toBeVisible();
     await expect(guest.getByText("محمد أحمد").first()).toBeVisible();
     await expect(guest.getByTestId("statement-closing")).toContainText("10,000");
-    await expect(guest.getByText("يشمل حركات هذا الفرع فقط")).toHaveCount(0); // the owner sees every branch
+    await expect(guest.getByText("لا يغطي كل حسابك")).toHaveCount(0); // a whole-account statement, never refused as partial
     await expect(guest.getByText("0912345678")).toHaveCount(0);
     await expect(guest.getByRole("navigation")).toHaveCount(0);
     await expect(guest.locator(`a[href*='${w.companyId}']`)).toHaveCount(0);
@@ -170,5 +190,37 @@ test.describe("statement link", () => {
     await clickHydrated(page.getByRole("button", { name: "أرسل الرصيد واتساب" }));
     await expect(page.getByText("أنشأت روابط كشوف كثيرة في وقت قصير")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText("تعذّر تجهيز الرابط الآن")).toHaveCount(0);
+  });
+
+  test("a member of one branch only is told the statement link is not his to send, and his reminder still goes out as text with no link and no error", async ({ page, browser }) => {
+    test.setTimeout(240_000);
+    const w = await world(page);
+    await creditSale(page, w);
+    const member = await branchMember(page, browser, w.companyId, "branch_manager");
+    await member.context().route("https://wa.me/**", (r) => r.fulfill({ body: "whatsapp" }));
+
+    await member.goto(`/${w.companyId}/sales/debts`);
+    const row = member.getByTestId(`debt-${w.customer.code}`);
+    await expect(row).toContainText("10,000");
+    // said before he clicks
+    await expect(member.getByText("رابط كشف الحساب لا يرسله إلا من يعمل على كل الفروع")).toBeVisible();
+    const [popup] = await Promise.all([member.waitForEvent("popup"), clickHydrated(row.getByRole("button", { name: "ذكّر بالدين" }))]);
+    const wa = await whatsappText(popup);
+    expect(wa.path).toMatch(/^\/2499\d{8}$/);
+    expect(wa.text).toContain("محمد أحمد");
+    expect(wa.text).toContain("10,000");
+    expect(wa.text).not.toContain("/share/");
+    await expect(member.getByText("لم نجد هذا العميل")).toHaveCount(0);
+    await expect(member.getByText("تعذّر تجهيز الرابط الآن")).toHaveCount(0);
+
+    // the statement page: the same notice, the balance goes as text, and no «ألغِ الرابط» that could only fail
+    await member.goto(`/${w.companyId}/sales/customers/${w.customer.id}/statement`);
+    await expect(member.getByText("رابط كشف الحساب لا يرسله إلا من يعمل على كل الفروع")).toBeVisible();
+    await expect(member.getByRole("button", { name: "ألغِ الرابط", exact: true })).toHaveCount(0);
+    const [popup2] = await Promise.all([member.waitForEvent("popup"), clickHydrated(member.getByRole("button", { name: "أرسل الرصيد واتساب" }))]);
+    const sent = await whatsappText(popup2);
+    expect(sent.text).toContain("10,000");
+    expect(sent.text).not.toContain("/share/");
+    await expect(member.getByText("لم نجد هذا العميل")).toHaveCount(0);
   });
 });

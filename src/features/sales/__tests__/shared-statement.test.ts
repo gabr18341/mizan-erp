@@ -46,11 +46,16 @@ describe("the public statement's view model", () => {
     expect(m.rows[0].balance).toMatch(/-300|300-|−300/);
   });
 
-  it("carries the two warnings as the link says them, and neither when it does not", () => {
-    expect(statementViewModel(doc()).branchScoped).toBe(false);
+  it("carries «cut at 2000 lines» as the link says it", () => {
     expect(statementViewModel(doc()).truncated).toBe(false);
-    expect(statementViewModel(doc({ branch_scoped: true })).branchScoped).toBe(true);
     expect(statementViewModel(doc({ truncated: true })).truncated).toBe(true);
+  });
+
+  it("flags a snapshot that says branch_scoped (it cannot be made any more): the page refuses it, so it never shows a partial balance", () => {
+    expect(statementViewModel(doc()).branchScoped).toBe(false);
+    expect(statementViewModel(doc({ branch_scoped: true })).branchScoped).toBe(true);
+    expect(ar.share.statement.partialRefused).toContain("لا يغطي كل حسابك");
+    expect(en.share.statement.partialRefused).toBeTruthy();
   });
 
   it("names an unknown kind of line «قيد», and every kind it names has both languages' words", () => {
@@ -74,11 +79,10 @@ describe("the public statement's view model", () => {
 });
 
 describe("the public statement's words", () => {
-  it("says «كشف حساب حتى», that it is a fixed copy as of the date, and the branch warning in plain words", () => {
+  it("says «كشف حساب حتى», that it is a fixed copy as of the date, ", () => {
     expect(ar.share.statement.title).toBe("كشف حساب حتى");
     expect(ar.share.statement.frozen).toContain("{date}");
     expect(ar.share.statement.frozen).toContain("ليست رصيداً حياً");
-    expect(ar.share.statement.branchScoped).toContain("يشمل حركات هذا الفرع فقط");
     expect(ar.share.statement.asOf).toBe("كما في");
   });
 

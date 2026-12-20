@@ -20,8 +20,7 @@ const DOCUMENT_PAGE_CSS = "size: A4 portrait; margin: 14mm;";
 
 /**
  * A customer's statement behind a share link (T7-C): the copy frozen when the link was made. It says «كشف حساب حتى <date>» and, in a
- * notice of its own, that it is a copy as of that day and not the live balance; it says when it covers part of the account (the creator's
- * branches) and when it is cut at 2000 lines. It shows what public_document_view returned and nothing else: the customer's name, no tax
+ * notice of its own, that it is a copy as of that day and not the live balance; it refuses a statement that covers part of the account, and says when it is cut at 2000 lines. It shows what public_document_view returned and nothing else: the customer's name, no tax
  * number, no phone, no id. Printable on A4 and on a phone.
  */
 export async function SharedStatementView({ doc, both = false }: { doc: SharedStatement; both?: boolean }) {
@@ -33,6 +32,16 @@ export async function SharedStatementView({ doc, both = false }: { doc: SharedSt
   const m = statementViewModel(doc);
   // M3: the company's legal name (else its name), tax number, commercial registration and contact, when set
   const seller = sharedCompanyLines(doc.company, { en, both });
+
+  // a statement of part of the account cannot be made any more; one that arrives anyway is refused, never shown as the customer's balance
+  if (m.branchScoped) {
+    return (
+      <Stack gap="lg">
+        <PageHeader eyebrow={<bdi>{seller.title}</bdi>} title={t("title")} />
+        <Alert tone="warning">{t("partialRefused")}</Alert>
+      </Stack>
+    );
+  }
 
   const reference = (r: StatementRow) => <>{t(`source.${r.source}`)} <bdi dir="ltr">{r.number}</bdi></>;
   type Line = { key: string; date: string; reference: ReactNode; debit: string | null; credit: string | null; balance: string };
@@ -58,7 +67,6 @@ export async function SharedStatementView({ doc, both = false }: { doc: SharedSt
       <SharedCompanyIdentity lines={seller} both={both} />
       {/* a copy as of a day, never read as the live balance (Review Focus 2) */}
       <Alert tone="info">{t("frozen", { date: m.asOf })}</Alert>
-      {m.branchScoped ? <Alert tone="warning">{t("branchScoped")}</Alert> : null}
       {m.truncated ? <Alert tone="warning">{t("truncated")}</Alert> : null}
       <DescriptionList items={[
         { term: t("customer"), value: <bdi>{m.customer}</bdi> },

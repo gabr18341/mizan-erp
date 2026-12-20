@@ -20,10 +20,12 @@ import type { PhoneFix } from "./customer-links";
  * a period of the user's choosing the text carries the figure alone, as before, and says so. The window opens inside the click and gets its
  * address when the link is ready; nothing is sent by itself.
  */
-export function StatementSend({ companyId, customerId, linked, phone, name, total, date, phoneFix, template }: {
+export function StatementSend({ companyId, customerId, linked: wantsLink, canLink, phone, name, total, date, phoneFix, template }: {
   companyId: string; customerId: string;
   /** the screen shows the default period: the link is the same statement, so it is sent too */
   linked: boolean;
+  /** the member covers every branch (shell.allBranches): any other cannot make the statement link */
+  canLink: boolean;
   phone: string | null; name: string; total: string; date: string;
   /** the company's own text (whatsapp_template.statement, nav round N4) */
   template?: string | null;
@@ -37,6 +39,7 @@ export function StatementSend({ companyId, customerId, linked, phone, name, tota
   const [error, setError] = useState<string | null>(null);
   const [fallback, setFallback] = useState<string | null>(null);
   const state = phoneState(phone);
+  const linked = wantsLink && canLink;
 
   async function send() {
     if (pending || state !== "ok") return;
@@ -50,8 +53,9 @@ export function StatementSend({ companyId, customerId, linked, phone, name, tota
       if (linked) {
         const res = await shareTokenAction({ companyId, docType: "customer_statement", docId: customerId }).catch((e: unknown) => { stale = isStaleActionError(e); return null; });
         if (!res) { win.close(); return setError(stale ? te("staleVersion") : t("failed")); }
-        if (!res.ok) { win.close(); return setError(statementLinkError(t, te, res)); }
-        link = `${window.location.origin}/share/${res.data.token}`;
+        // NOT_FOUND from a member the page took for an all-branches one (stale shell): the balance goes as text, with no link
+        if (!res.ok && res.code !== "NOT_FOUND") { win.close(); return setError(statementLinkError(t, te, res)); }
+        if (res.ok) link = `${window.location.origin}/share/${res.data.token}`;
       }
       const text = statementMessage({ template, texts: { balance: t("statementText"), linkLine: t("statementLinkLine") }, vars: { customer_name: name, total, date }, link });
       const wa = whatsappLink(phone, text);
@@ -67,7 +71,7 @@ export function StatementSend({ companyId, customerId, linked, phone, name, tota
       {error ? <Alert tone="error">{error}</Alert> : null}
       <Button type="button" pending={pending} pendingLabel={t("preparing")} disabled={state !== "ok"} onClick={() => void send()}>{ts("send")}</Button>
       <PhoneHint state={state} fix={phoneFix} />
-      {linked ? null : <Text variant="meta">{t("statementRangeNote")}</Text>}
+      {!canLink ? <Text variant="meta">{t("noLinkNotice")}</Text> : linked ? null : <Text variant="meta">{t("statementRangeNote")}</Text>}
       {fallback ? <Link href={fallback}>{t("openWhatsapp")}</Link> : null}
     </>
   );

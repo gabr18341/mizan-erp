@@ -28,7 +28,7 @@ async function Debts({ params, searchParams }: { params: Promise<{ companyId: st
       <PageHeader eyebrow={t("eyebrow")} title={t("debts.title")} intro={`${t("debts.intro")} ${t("debts.agingNote")}`} />
       {aging ? (
         <DebtsList reminderTemplate={templates.reminder} companyId={companyId} aging={aging} phones={new Map(customers.map((c) => [c.id, c]))} canCollect={shell.can.receiptPost}
-          canManageCustomers={!!shell.can.customersManage} back={hrefWithBranch(`/${companyId}/sales/debts`, currentBranchId(sp, shell.branches))} />
+          canManageCustomers={!!shell.can.customersManage} canLink={shell.allBranches} back={hrefWithBranch(`/${companyId}/sales/debts`, currentBranchId(sp, shell.branches))} />
       ) : <Alert tone="error">{t("reports.failed")}</Alert>}
     </Stack>
   );
