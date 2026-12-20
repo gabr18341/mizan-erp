@@ -183,10 +183,11 @@ export const isUploaderChanged = (r: { ok: boolean; code?: string; detail?: unkn
 export type OutboxDoc = { key: string; kind: SyncDocKind; seq: number; doc: SyncPayload };
 
 /**
- * M7 (fix round 1): the keys an outbox document holds for the device alone (the invoice's printedCustomer, its buyer as printed at the sale).
- * pos_doc_sync refuses an unknown key, so they never go into a request: the payload pos_sync gets is exactly the document without them.
+ * M7 (fix round 1): the keys an outbox document holds for the device alone (the invoice's printedCustomer, its buyer as printed at the sale;
+ * T7-A1: printedSeller, its seller as printed at the sale). pos_doc_sync refuses an unknown key, so they never go into a request: the
+ * payload pos_sync gets is exactly the document without them.
  */
-const LOCAL_ONLY_KEYS = ["printedCustomer"] as const;
+export const LOCAL_ONLY_KEYS = ["printedCustomer", "printedSeller"] as const;
 /** What a request sends of an outbox document: the document without its local-only keys (a copy; the stored document is untouched). */
 export function syncPayloadOf(doc: SyncPayload): SyncPayload {
   if (!LOCAL_ONLY_KEYS.some((k) => k in doc)) return doc;

@@ -3539,7 +3539,9 @@
       "scan": "امسح الرمز لعرض الفاتورة",
       "thanks": "شكراً لتسوقكم",
       "taxNumber": "الرقم الضريبي",
-      "commercialRegistration": "السجل التجاري"
+      "commercialRegistration": "السجل التجاري",
+      "customerTaxNumber": "الرقم الضريبي للعميل",
+      "customerCommercialRegistration": "السجل التجاري للعميل"
     },
     "errors": {
       "EMPTY_CART": "الفاتورة فارغة.",

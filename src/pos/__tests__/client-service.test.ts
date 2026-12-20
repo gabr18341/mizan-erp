@@ -354,6 +354,48 @@ describe("posClient.checkout", () => {
   });
 });
 
+describe("T007 Task 3 (A5, Review Focus 4): the cart keeps the customer as he was shown when chosen", () => {
+  it("a customer dropped from the cache after setCustomer and before the sale: the invoice still keeps his name", async () => {
+    const { db, pos } = await client();
+    await pos.addByBarcode(barcode(ITEMS.a));
+    await pos.setCustomer(IDS.credit);
+    const shown = (await db.customers.get(IDS.credit))!;
+    await db.customers.delete(IDS.credit); // a delta took him out (or the cache was rebuilt) while the cart was open
+    const inv = await pos.checkout(CASH("5000"));
+    expect(inv.customer_id).toBe(IDS.credit);
+    expect(inv.printedCustomer?.name).toBe(shown.name);
+    expect((await invoicesOf(db))[0].printedCustomer?.name).toBe(shown.name);
+  });
+
+  it("a held cart keeps him too: resumed after he left the cache, the sale still names him", async () => {
+    const { db, pos } = await client();
+    await pos.addByBarcode(barcode(ITEMS.a));
+    await pos.setCustomer(IDS.credit);
+    const name = (await db.customers.get(IDS.credit))!.name;
+    const id = await pos.hold();
+    await db.customers.delete(IDS.credit);
+    await pos.resume(id);
+    expect((await pos.checkout(CASH("5000"))).printedCustomer?.name).toBe(name);
+  });
+
+  it("the cache row at the sale wins over what was shown (the customer's data as of the sale), and the cash customer is null", async () => {
+    const { db, pos } = await client();
+    await pos.addByBarcode(barcode(ITEMS.a));
+    await pos.setCustomer(IDS.credit);
+    await db.customers.update(IDS.credit, { name: "اسم يوم البيع" });
+    expect((await pos.checkout(CASH("5000"))).printedCustomer?.name).toBe("اسم يوم البيع");
+    await pos.addByBarcode(barcode(ITEMS.a));
+    await pos.setCustomer(IDS.cashCustomer);
+    await db.customers.delete(IDS.cashCustomer);
+    expect((await pos.checkout(CASH("5000"))).printedCustomer).toBeNull();
+    // set then cleared: no customer, nothing kept
+    await pos.addByBarcode(barcode(ITEMS.a));
+    await pos.setCustomer(IDS.credit);
+    await pos.setCustomer(null);
+    expect((await pos.checkout(CASH("5000"))).printedCustomer).toBeNull();
+  });
+});
+
 describe("posClient credit (Review Focus 3)", () => {
   it("counts the device's unsynced credit invoices on top of the cached balance; over the limit a supervisor approves", async () => {
     const { pos } = await client();

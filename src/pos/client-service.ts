@@ -29,6 +29,7 @@ import type {
   PosShiftCloseDoc,
   PosShiftDoc,
   PrintedCustomer,
+  PrintedSeller,
   ServerPermission,
   ServerUnit,
 } from "./types";
@@ -129,6 +130,12 @@ type Cart = {
   /** the USD rate the cart's prices were shown at (sent as rate_used) */
   rate: Dec | null;
   approvals: { discount?: DiscountApproval; credit?: CreditApproval };
+  /**
+   * T7-A5: the customer as the till showed him when he was chosen (setCustomer, from the cache then; null = the cash customer, none, or
+   * not cached). The sale keeps the cache row as of the sale when there is one, else this, so a customer a delta took out of the cache
+   * while the cart was open (or held) is still named on the paper. Absent from a held cart of an older build (normalize: null).
+   */
+  customerShown: PrintedCustomer | null;
 };
 type Approval = { approverMemberId: string };
 export type CreditCheck = { ok: true } | { ok: false; reason: "LIMIT" | "NOT_CACHED" | "CASH_CUSTOMER" };
@@ -182,7 +189,25 @@ export function fractionError(rule: FractionRule, qty: Dec): "fraction_not_allow
   return null;
 }
 
-const emptyCart = (): Cart => ({ lines: [], customerId: null, headerPct: null, rate: null, approvals: {} });
+const emptyCart = (): Cart => ({ lines: [], customerId: null, headerPct: null, rate: null, approvals: {}, customerShown: null });
+
+/** M7 / T7-A5: what an invoice keeps of a cached customer (null for the cash customer or none). */
+function shownCustomer(c: (Parameters<typeof customerLegal>[0] & { name: string; is_cash_customer: boolean }) | null | undefined): PrintedCustomer | null {
+  if (!c || c.is_cash_customer) return null;
+  const legal = customerLegal(c);
+  return { name: c.name, taxNumber: legal.taxNumber, commercialRegistration: legal.commercialRegistration };
+}
+
+/** T7-A1: what an invoice keeps of the cached company (its name and its legal identity at the sale; never the email). */
+function sellerOf(c: Partial<PosCommon["company"]> | null | undefined): PrintedSeller | undefined {
+  if (!c || typeof c.name !== "string") return undefined;
+  const text = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? v : null);
+  return {
+    name: c.name, legal_name: text(c.legal_name), name_en: text(c.name_en), tax_number: text(c.tax_number),
+    commercial_registration: text(c.commercial_registration), address: text(c.address), city: text(c.city), country: text(c.country),
+    phone: text(c.phone),
+  };
+}
 const fix2 = (d: Decimal) => d.toFixed(2);
 
 /** a line's discount amount from its percentage (recomputed whenever the quantity changes) */
@@ -642,6 +667,8 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     /** The sale's customer; the lines still at a list price are priced again from that customer's list (E3-M7). */
     async setCustomer(customerId: string | null): Promise<void> {
       cart.customerId = customerId;
+      // T7-A5: the customer as shown now, kept in the cart (held carts too) in case he leaves the cache before the sale
+      cart.customerShown = customerId ? shownCustomer(await db.customers.get(customerId)) : null;
       delete cart.approvals.credit;
       for (const l of cart.lines) {
         if (l.list_price === null || l.unit_price !== l.list_price || l.scale_price !== null) continue;
@@ -949,11 +976,12 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     const rateRow = rate ? await db.rates.get("USD") : undefined;
     const key = uuidv7(at.getTime());
     const snapshot = structuredClone(cart);
-    // M7 (fix round 1): the buyer as the receipt prints him, from the cache NOW (a reprint never reads newer data); kept on the device only
+    // M7 (fix round 1): the buyer as the receipt prints him, from the cache NOW (a reprint never reads newer data); kept on the device only.
+    // T7-A5: a customer no longer in the cache is kept as the cart showed him when he was chosen
     const buyer = snapshot.customerId ? await db.customers.get(snapshot.customerId) : undefined;
-    const legal = customerLegal(buyer);
-    const printedCustomer: PrintedCustomer | null = buyer && !buyer.is_cash_customer
-      ? { name: buyer.name, taxNumber: legal.taxNumber, commercialRegistration: legal.commercialRegistration } : null;
+    const printedCustomer: PrintedCustomer | null = !snapshot.customerId ? null : buyer ? shownCustomer(buyer) : (snapshot.customerShown ?? null);
+    // T7-A1: the seller as the receipt prints it, from the cached company NOW (no network); kept on the device only
+    const printedSeller = sellerOf(await getMeta<PosCommon["company"]>(db, "company"));
     const invoice = await commitNumbered<PosInvoice>(db, (counter) => ({
       key,
       doc: {
@@ -977,6 +1005,7 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
         type: "invoice",
         share_token: shareToken(),
         printedCustomer,
+        ...(printedSeller ? { printedSeller } : {}),
       },
       extra: { customerId: snapshot.customerId, ...(credit.gt(0) ? { credit: fix2(credit) } : {}) },
     }));

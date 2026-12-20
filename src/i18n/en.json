@@ -3538,7 +3538,9 @@
       "scan": "Scan to view the invoice",
       "thanks": "Thank you",
       "taxNumber": "Tax No.",
-      "commercialRegistration": "C.R. No."
+      "commercialRegistration": "C.R. No.",
+      "customerTaxNumber": "Customer tax No.",
+      "customerCommercialRegistration": "Customer C.R. No."
     },
     "errors": {
       "EMPTY_CART": "The invoice is empty.",

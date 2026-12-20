@@ -23,6 +23,12 @@ export type ReceiptLabels = {
   /** M3: the labels of the company's tax number and commercial registration (absent: the value prints without a label) */
   taxNumber?: string;
   commercialRegistration?: string;
+  /**
+   * T7-A4: the labels of the BUYER's tax number and commercial registration («الرقم الضريبي للعميل»), so the paper never shows two
+   * «الرقم الضريبي» rows for two parties. Absent (an older caller): the company's labels above.
+   */
+  customerTaxNumber?: string;
+  customerCommercialRegistration?: string;
 };
 
 /**
@@ -134,6 +140,28 @@ export function companyIdentity(company: unknown, lang: "ar" | "en" = "ar"): Com
   };
 }
 
+const NAME_MAX = 200;
+
+/**
+ * T007 Task 3 (T7-A1): the seller a receipt prints. An invoice that kept its seller at the sale (printedSeller) prints that seller: its
+ * name, and its legal identity cleaned as a cached one (companyIdentity: not trusted), whatever the cache holds now. An invoice of an older
+ * build (no printedSeller, or a value that is not an object) prints the cached company's NAME only, with no identity lines: the mirror of
+ * the server's name-only backfill (an older sale never takes a profile filled after it). A kept seller whose name is not a text prints the
+ * cached name with its own (cleaned) identity. Never throws.
+ */
+export function receiptSeller(
+  invoice: Pick<PosInvoice, "printedSeller">,
+  cachedCompany: unknown,
+  lang: "ar" | "en",
+): { company: string; identity: CompanyIdentity | null } {
+  const cachedName = cachedCompany && typeof cachedCompany === "object" && typeof (cachedCompany as { name?: unknown }).name === "string"
+    ? (cachedCompany as { name: string }).name : "";
+  const kept: unknown = (invoice as { printedSeller?: unknown }).printedSeller;
+  if (!kept || typeof kept !== "object" || Array.isArray(kept)) return { company: cachedName, identity: null };
+  const name = identityText((kept as { name?: unknown }).name, NAME_MAX);
+  return { company: name ?? cachedName, identity: companyIdentity(kept, lang) };
+}
+
 /** The name a document prints at its top: the legal name when set, else the company name (as before M3). */
 export function documentCompanyName(d: Pick<ReceiptData, "company" | "identity">): string {
   return d.identity?.legalName ?? d.company;
@@ -165,19 +193,27 @@ export function receiptCustomerIdentity(v: { taxNumber?: unknown; commercialRegi
 }
 
 /**
- * M7 (fix round 1): the buyer a receipt prints: the one the invoice kept at the sale (printedCustomer: his name, tax number and registration
- * then; null = the cash customer or none), so a reprint never prints newer data; for an invoice of an older build that has no such key, the
- * device's cached customer (as before). Every value is cleaned as a cached one (not trusted); a malformed kept buyer prints none. Never throws.
+ * M7 (fix round 1), T007 Task 3 (T7-A5): the buyer a receipt prints is what the invoice kept at the sale (printedCustomer: his name, tax
+ * number and registration then), so a reprint never prints newer data; the NAME always stays:
+ * - an invoice of an older build (no printedCustomer): the cached customer's name only, never a tax number or registration (they may have
+ *   been added after the sale);
+ * - printedCustomer null with a customer_id whose cached customer is not the cash customer (the till did not have him in its cache at the
+ *   sale): his name only;
+ * - the cash customer, or no customer: nothing.
+ * `cached` is the device's customer of the invoice's customer_id (the caller reads it). Every value is cleaned as a cached one (not
+ * trusted); a malformed kept buyer prints none. Never throws.
  */
 export function receiptBuyer(
-  invoice: Pick<PosInvoice, "printedCustomer">,
+  invoice: Pick<PosInvoice, "printedCustomer"> & Partial<Pick<PosInvoice, "customer_id">>,
   cached: { name: string; is_cash_customer: boolean; tax_number?: unknown; commercial_registration?: unknown } | null | undefined,
 ): { customer: string | null; customerIdentity: CustomerIdentity | null } {
   const none = { customer: null, customerIdentity: null };
-  if (!("printedCustomer" in invoice) || invoice.printedCustomer === undefined) {
-    if (!cached || cached.is_cash_customer) return none;
-    return { customer: cached.name, customerIdentity: receiptCustomerIdentity({ taxNumber: cached.tax_number, commercialRegistration: cached.commercial_registration }) };
-  }
+  const cachedName = () => {
+    const name = cached && !cached.is_cash_customer ? identityText(cached.name, NAME_MAX) : null;
+    return name === null ? none : { customer: cached!.name, customerIdentity: null };
+  };
+  if (!("printedCustomer" in invoice) || invoice.printedCustomer === undefined) return cachedName();
+  if (invoice.printedCustomer === null) return invoice.customer_id ? cachedName() : none;
   const kept: unknown = invoice.printedCustomer;
   if (!kept || typeof kept !== "object" || Array.isArray(kept)) return none;
   const k = kept as { name?: unknown; taxNumber?: unknown; commercialRegistration?: unknown };
@@ -190,8 +226,9 @@ export function customerIdentityRows(d: Pick<ReceiptData, "customer" | "customer
   const id = d.customer ? d.customerIdentity : null;
   if (!id) return [];
   return [
-    { label: d.labels.taxNumber ?? "", value: id.taxNumber },
-    { label: d.labels.commercialRegistration ?? "", value: id.commercialRegistration },
+    // T7-A4: the buyer's own labels, else (an older caller) the company's
+    { label: d.labels.customerTaxNumber ?? d.labels.taxNumber ?? "", value: id.taxNumber },
+    { label: d.labels.customerCommercialRegistration ?? d.labels.commercialRegistration ?? "", value: id.commercialRegistration },
   ].filter((r): r is { label: string; value: string } => typeof r.value === "string" && r.value !== "");
 }
 

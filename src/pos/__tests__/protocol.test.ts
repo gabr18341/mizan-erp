@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSyncBatch, matchResults, reviewCodesOf, syncCodeKey, takeBatch } from "../protocol";
+import { buildSyncBatch, docBytes, LOCAL_ONLY_KEYS, matchResults, reviewCodesOf, syncCodeKey, syncPayloadOf, takeBatch } from "../protocol";
 import type { OutboxDoc } from "../protocol";
 import { isTillPage } from "../sw-cache-rule";
 
@@ -49,6 +49,33 @@ describe("the pos_sync protocol (one place)", () => {
   it("the review codes of a posted document; warnings only are not reviews", () => {
     expect(reviewCodesOf({ status: "posted", warnings: [{ code: "SHIFT_UNKNOWN" }, { code: "CLOCK_SKEW" }, { code: "SHIFT_UNKNOWN" }] })).toEqual(["SHIFT_UNKNOWN"]);
     expect(reviewCodesOf({ status: "rejected", warnings: [{ code: "SHIFT_UNKNOWN" }] })).toEqual([]);
+  });
+});
+
+describe("T007 Task 3: the keys the till keeps for itself never leave the device", () => {
+  const doc = {
+    client_uuid: "u9", number: "T1-000009", customer_id: "c1",
+    printedCustomer: { name: "عميل", taxNumber: "300-111", commercialRegistration: "CR-77" },
+    printedSeller: { name: "شركة", legal_name: "شركة الأمل", name_en: null, tax_number: "300-SELLER", commercial_registration: "CR-S",
+      address: "شارع", city: null, country: null, phone: "0912" },
+  };
+
+  it("LOCAL_ONLY_KEYS lists both, and syncPayloadOf drops them (a copy: the stored document is untouched)", () => {
+    expect([...LOCAL_ONLY_KEYS]).toEqual(["printedCustomer", "printedSeller"]);
+    const out = syncPayloadOf(doc as never) as unknown as Record<string, unknown>;
+    expect(out).toEqual({ client_uuid: "u9", number: "T1-000009", customer_id: "c1" });
+    expect(doc.printedSeller.tax_number).toBe("300-SELLER");
+    // one of them alone is dropped too
+    const { printedCustomer: _c, ...sellerOnly } = doc;
+    void _c;
+    expect(Object.keys(syncPayloadOf(sellerOnly as never))).toEqual(["client_uuid", "number", "customer_id"]);
+  });
+
+  it("buildSyncBatch and docBytes work on the payload without them", () => {
+    const r: OutboxDoc = { key: "k9", kind: "invoice", seq: 9, doc: doc as never };
+    const json = JSON.stringify(buildSyncBatch([r]));
+    for (const v of ["printedSeller", "printedCustomer", "300-SELLER", "شركة الأمل", "300-111"]) expect(json).not.toContain(v);
+    expect(docBytes(r)).toBe(new TextEncoder().encode(JSON.stringify({ kind: "invoice", seq: 9, payload: { client_uuid: "u9", number: "T1-000009", customer_id: "c1" } })).length);
   });
 });
 
