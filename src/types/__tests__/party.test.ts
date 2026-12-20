@@ -55,6 +55,20 @@ describe("partyShown", () => {
   });
 });
 
+describe("partySnapshot of a share answer's party (T7-A3, migration 20270122000002)", () => {
+  it("a {name}-only party (every link but a company's sales invoice) gives no numbers: the share views print no tax or registration label", () => {
+    const p = partySnapshot({ name: "علي التاجر" });
+    expect(p).toEqual({ name: "علي التاجر", taxNumber: null, commercialRegistration: null });
+    expect(hasPartyIdentity(p)).toBe(false);
+  });
+
+  it("a company's invoice party with both numbers null or blank gives no numbers either", () => {
+    for (const v of [{ name: "شركة النيل", tax_number: null, commercial_registration: null }, { name: "شركة النيل", tax_number: " ", commercial_registration: "" }]) {
+      expect(hasPartyIdentity(partySnapshot(v))).toBe(false);
+    }
+  });
+});
+
 describe("hasPartyIdentity", () => {
   it("is true when a tax number or a registration is set, false otherwise", () => {
     expect(hasPartyIdentity({ taxNumber: "1", commercialRegistration: null })).toBe(true);

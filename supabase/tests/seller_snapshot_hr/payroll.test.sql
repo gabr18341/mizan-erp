@@ -31,3 +31,30 @@ begin
   update public.payroll_runs set status = 'paid' where id = v_run;
   return next is(tests.ssn_snap('payroll_runs', v_run), s, 'a paid run keeps its stamp');
 end $$;
+
+-- ------------------------------------------------------------------ ssn_12 the pay RPC and the cancel of a pay voucher keep the stamp; the payslip's keys (T7-A3 carry)
+create or replace function tests.test_ssn_12_payroll_pay_and_cancel()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.hrr_new('ssn12@x.test'); c uuid := tests.hrr_k(r, 'company'); e1 uuid; v_run uuid; s jsonb; v jsonb; v_vch uuid;
+begin
+  perform tests.ssn_fill(r, tests.ssn_profile('11'));
+  e1 := tests.hrr_emp(r, 'موظف القسيمة', 'main', 100000);
+  v_run := tests.hrr_run(r, (r ->> 'm0')::date, null, true);
+  s := tests.ssn_snap('payroll_runs', v_run);
+  return next is(s, tests.ssn_want(c), 'the approved run is stamped');
+  perform tests.ssn_fill(r, tests.ssn_profile('22'));
+  v := tests.hrr_as(r, 'acc', format('public.payroll_run_pay(%L, %L, %L, null)', c, v_run, r ->> 'box'));
+  v_vch := (v ->> 'voucher_id')::uuid;
+  return next is((select status from public.payroll_runs where id = v_run), 'paid', 'payroll_run_pay: the run is paid');
+  return next is(tests.ssn_snap('payroll_runs', v_run), s, '... and keeps its stamp');
+  perform tests.hrr_as(r, 'user', format('public.voucher_cancel(%L, %L, %L)', c, v_vch, 'صرف خاطئ'));
+  return next is((select status from public.payroll_runs where id = v_run), 'approved', 'the pay voucher cancelled: the run is approved again');
+  return next is(tests.ssn_snap('payroll_runs', v_run), s, '... and still keeps its stamp');
+  -- T7-A3: the payslip's answer keys (the employee's name and code only; no national ID, no bank)
+  v := tests.ssn_view(tests.ssn_share(r, 'hr', 'payslip', tests.hrr_line(v_run, e1)));
+  return next is(tests.ssn_keys(v), 'adjustments,branch,company,document,employee,lines,type', 'a payslip: the top-level keys (no customer)');
+  return next is(tests.ssn_keys(v -> 'employee'), 'code,name', '... the employee: name and code only');
+  return next is(v -> 'company', s - 'v', '... the run''s seller');
+  return next ok(v::text !~ 'national_id' and v::text !~ 'bank' and v::text !~ 'iban', '... no national ID, no bank data');
+end $$;

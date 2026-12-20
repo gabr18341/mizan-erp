@@ -32,9 +32,11 @@ export type SharedCompany = {
 };
 
 /**
- * The document's party (M7, migration 20270121000007): as the document was issued (its snapshot), else as he is now - the name, and since M7
- * the tax number and the commercial registration (null when not set; optional: an older server sends {name} only). Nothing else of the party
- * reaches the public page (no phone, e-mail, address, national ID or bank data).
+ * The document's party (M7, migration 20270121000007): as the document was issued (its snapshot), else as he is now. Since T7-A3 (migration
+ * 20270122000002, the owner's rule) the tax number and the commercial registration are sent ONLY on a sales invoice whose customer is a
+ * company (as the invoice was issued; null when not set): every other link - a return, a quote, a receipt, an individual's or the cash
+ * customer's invoice, and a purchase order's supplier - is {name} alone, so both keys are optional and the views print them only when set.
+ * Nothing else of the party reaches the public page (no phone, e-mail, address, contact, national ID or bank data).
  */
 export type SharedParty = { name: string; tax_number?: string | null; commercial_registration?: string | null };
 

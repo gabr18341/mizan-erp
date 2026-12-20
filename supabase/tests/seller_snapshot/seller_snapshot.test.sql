@@ -323,3 +323,61 @@ begin
   return next is(tests.ssn_keys(v -> 'company'), k, 'a live document (a draft quote): the same ten keys');
   return next is(tests.ssn_keys(v), 'branch,company,customer,document,lines,type', '... and the page''s own keys are unchanged');
 end $$;
+
+-- a posted purchase invoice of p_qty of A at 10 from s1 into W that receives the line p_line of the order p_order, made by the owner; its id
+-- (inline, not tests.pin_*: this bundle stays small)
+create or replace function tests.ssn_receive(r jsonb, p_order uuid, p_line uuid, p_qty numeric)
+returns uuid language plpgsql as $$
+declare v_id uuid;
+begin
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  v_id := (public.purchase_invoice_save_draft(tests.tr_k(r, 'company'), jsonb_build_object('warehouse_id', r ->> 'w', 'supplier_id', r ->> 's1',
+             'order_id', p_order, 'lines', jsonb_build_array(jsonb_build_object('item_id', r ->> 'a', 'qty', p_qty, 'unit_cost', 10,
+             'order_line_id', p_line)))) ->> 'id')::uuid;
+  perform public.purchase_invoice_post(tests.tr_k(r, 'company'), v_id, gen_random_uuid());
+  perform tests.as_postgres();
+  return v_id;
+end $$;
+
+-- ------------------------------------------------------------------ ssn_11 the stamp survives the receipt of an order and the cancel of a receipt (T7-A3 carry)
+create or replace function tests.test_ssn_11_order_receive_and_receipt_cancel()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.po_new('ssn11@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a'); v_po uuid; v_line uuid; s jsonb;
+  v_pi2 uuid; v_rcp uuid; sr jsonb;
+begin
+  perform tests.ssn_fill(r, tests.ssn_profile('11'));
+  v_po := (tests.po_new_order(r, 'user', 'w', 's1', jsonb_build_array(tests.po_l(a, 10)), '{"status":"sent"}') ->> 'id')::uuid;
+  s := tests.ssn_snap('purchase_orders', v_po);
+  return next is(s, tests.ssn_want(c), 'a sent order is stamped');
+  perform tests.ssn_fill(r, tests.ssn_profile('22'));
+  perform tests.as_postgres();
+  v_line := (select id from public.purchase_order_lines where order_id = v_po);
+  perform tests.ssn_receive(r, v_po, v_line, 4);
+  perform tests.as_postgres();
+  return next is((select status from public.purchase_orders where id = v_po), 'partly_received', 'an invoice of 4 of 10: the order is partly received');
+  return next is(tests.ssn_snap('purchase_orders', v_po), s, '... and keeps the stamp of the day it was sent');
+  v_pi2 := tests.ssn_receive(r, v_po, v_line, 6);
+  perform tests.as_postgres();
+  return next is((select status from public.purchase_orders where id = v_po), 'received', 'the other 6: the order is received');
+  return next is(tests.ssn_snap('purchase_orders', v_po), s, '... and keeps its stamp');
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform public.purchase_invoice_cancel(c, v_pi2, 'خطأ في الإدخال');
+  perform tests.as_postgres();
+  return next is((select status from public.purchase_orders where id = v_po), 'partly_received', 'the cancel of the second invoice: partly received again');
+  return next is(tests.ssn_snap('purchase_orders', v_po), s, '... and still the stamp of the day it was sent');
+  -- a customer receipt: its cancel keeps the stamp
+  perform tests.ssn_sell(r);
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  v_rcp := (public.customer_receipt_post(c, jsonb_build_object('request_id', gen_random_uuid(), 'customer_id', r ->> 'cc', 'cash_account_id', r ->> 'box',
+                                                                'amount', 50, 'currency', 'SDG')) ->> 'id')::uuid;
+  perform tests.as_postgres();
+  sr := tests.ssn_snap('vouchers', v_rcp);
+  return next is(sr ->> 'tax_number', '30022', 'a posted receipt is stamped');
+  perform tests.ssn_fill(r, tests.ssn_profile('33'));
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform public.voucher_cancel(c, v_rcp, 'خطأ');
+  perform tests.as_postgres();
+  return next is((select status from public.vouchers where id = v_rcp), 'cancelled', 'the receipt is cancelled');
+  return next is(tests.ssn_snap('vouchers', v_rcp), sr, '... and keeps its stamp');
+end $$;

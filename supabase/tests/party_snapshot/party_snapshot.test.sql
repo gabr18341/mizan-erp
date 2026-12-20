@@ -156,8 +156,9 @@ begin
   -- a document without a snapshot (a draft quote): the customer as he is now
   q := tests.sinv_qsave(r, 'user', tests.sinv_qp(r, jsonb_build_array(tests.sinv_l(tests.tr_k(r, 'a'), 1, 10)), jsonb_build_object('customer_id', v_cust)));
   v := tests.shr_view(tests.shr_create(r, 'user', 'sales_quote', (q ->> 'id')::uuid));
-  return next is(v -> 'customer', jsonb_build_object('name', 'عميل الرابط الجديد', 'tax_number', '000', 'commercial_registration', null),
-                 'a draft quote (no snapshot) names the customer as he is now');
+  -- T7-A3 (20270122000002): a quote names its customer only (the tax number and registration are on a company's sales invoice alone)
+  return next is(v -> 'customer', jsonb_build_object('name', 'عميل الرابط الجديد'),
+                 'a draft quote (no snapshot) names the customer as he is now (his name only: T7-A3)');
   -- a posted document of before M7 (no snapshot): live data
   perform tests.as_postgres();
   alter table public.sales_invoices disable trigger party_snapshot, disable trigger sales_invoices_guard;
@@ -169,7 +170,8 @@ begin
   t := tests.shr_create(r, 'user', 'purchase_order', (p ->> 'id')::uuid);
   perform tests.psn_sup_set(r, tests.tr_k(r, 's1'), '{"name":"مورد جديد","tax_number":"321","bank_name":"بنك","bank_account_no":"11223344"}');
   v := tests.shr_view(t);
-  return next is(v -> 'supplier', jsonb_build_object('name', 'مورد الخرطوم', 'tax_number', null, 'commercial_registration', null),
-                 'the shared order names its supplier as it was sent');
+  -- T7-A3 (20270122000002): an order names its supplier only (controller's ruling A3)
+  return next is(v -> 'supplier', jsonb_build_object('name', 'مورد الخرطوم'),
+                 'the shared order names its supplier as it was sent (his name only: T7-A3)');
   return next ok(not v ? 'customer' and v::text !~ '11223344', '... no customer key, no bank data');
 end $$;

@@ -330,7 +330,9 @@ begin
   -- shows that; an invoice posted now carries the profile
   v := tests.shr_view(t);
   perform tests.as_postgres();
-  return next ok(v -> 'company' ->> 'name' = cname and v -> 'company' -> 'tax_number' = 'null'::jsonb and v -> 'company' -> 'legal_name' = 'null'::jsonb,
+  -- T7-A3 carry: the whole company object (the name, every other key null)
+  return next is(v -> 'company', jsonb_build_object('name', cname, 'legal_name', null, 'name_en', null, 'tax_number', null,
+                   'commercial_registration', null, 'address', null, 'city', null, 'country', null, 'phone', null, 'email', null),
                  'cid_06: the invoice posted before the profile was set still shows the seller as it was then (T7-A1)');
   v := tests.shr_view(tests.shr_create(r, 'user', 'sales_invoice', tests.shr_invoice(r)));
   perform tests.as_postgres();

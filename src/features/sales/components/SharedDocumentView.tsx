@@ -64,7 +64,7 @@ export async function SharedDocumentView({ doc: shared, both = false }: { doc: S
 
   const facts: { term: string; value: ReactNode }[] = [{ term: t("date"), value: <bdi dir="ltr">{date(d.date)}</bdi> }];
   if (doc.customer) facts.push({ term: t("customer"), value: <bdi>{doc.customer.name}</bdi> });
-  // M7: the buyer's tax number and registration as the document was issued (the server sends its snapshot first), when set
+  // M7: the buyer's tax number and registration as the document was issued, when sent and set (T7-A3: a company's sales invoice only)
   const buyer = partySnapshot(doc.customer);
   if (buyer?.taxNumber) facts.push({ term: t("customerTaxNumber"), value: <bdi dir="ltr">{buyer.taxNumber}</bdi> });
   if (buyer?.commercialRegistration) facts.push({ term: t("customerCommercialRegistration"), value: <bdi dir="ltr">{buyer.commercialRegistration}</bdi> });
