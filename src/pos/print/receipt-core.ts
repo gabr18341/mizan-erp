@@ -210,15 +210,18 @@ export function receiptBuyer(
   const none = { customer: null, customerIdentity: null };
   const cachedName = () => {
     const name = cached && !cached.is_cash_customer ? identityText(cached.name, NAME_MAX) : null;
-    return name === null ? none : { customer: cached!.name, customerIdentity: null };
+    // fix round 1: the cleaned name is what prints (a cached value is not trusted), as receiptSeller does
+    return name === null ? none : { customer: name, customerIdentity: null };
   };
   if (!("printedCustomer" in invoice) || invoice.printedCustomer === undefined) return cachedName();
   if (invoice.printedCustomer === null) return invoice.customer_id ? cachedName() : none;
   const kept: unknown = invoice.printedCustomer;
   if (!kept || typeof kept !== "object" || Array.isArray(kept)) return none;
   const k = kept as { name?: unknown; taxNumber?: unknown; commercialRegistration?: unknown };
-  if (typeof k.name !== "string" || k.name.trim() === "") return none;
-  return { customer: k.name, customerIdentity: receiptCustomerIdentity({ taxNumber: k.taxNumber, commercialRegistration: k.commercialRegistration }) };
+  // fix round 1: the kept name prints cleaned too (bidi overrides and control characters dropped, capped)
+  const name = identityText(k.name, NAME_MAX);
+  if (name === null) return none;
+  return { customer: name, customerIdentity: receiptCustomerIdentity({ taxNumber: k.taxNumber, commercialRegistration: k.commercialRegistration }) };
 }
 
 /** M7: the customer's identity values to print, labelled: [] when the customer is not printed or nothing is set. */

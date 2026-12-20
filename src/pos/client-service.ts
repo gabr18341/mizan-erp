@@ -200,10 +200,12 @@ function shownCustomer(c: (Parameters<typeof customerLegal>[0] & { name: string;
 
 /** T7-A1: what an invoice keeps of the cached company (its name and its legal identity at the sale; never the email). */
 function sellerOf(c: Partial<PosCommon["company"]> | null | undefined): PrintedSeller | undefined {
-  if (!c || typeof c.name !== "string") return undefined;
+  // fix round 1: only a missing company leaves the seller out; a blank or missing name is kept as "" with the identity, and the print
+  // then shows the cached name of the day (receiptSeller), never nothing
+  if (!c || typeof c !== "object") return undefined;
   const text = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? v : null);
   return {
-    name: c.name, legal_name: text(c.legal_name), name_en: text(c.name_en), tax_number: text(c.tax_number),
+    name: typeof c.name === "string" && c.name.trim() !== "" ? c.name : "", legal_name: text(c.legal_name), name_en: text(c.name_en), tax_number: text(c.tax_number),
     commercial_registration: text(c.commercial_registration), address: text(c.address), city: text(c.city), country: text(c.country),
     phone: text(c.phone),
   };
@@ -665,20 +667,25 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     },
 
     /** The sale's customer; the lines still at a list price are priced again from that customer's list (E3-M7). */
-    async setCustomer(customerId: string | null): Promise<void> {
-      cart.customerId = customerId;
-      // T7-A5: the customer as shown now, kept in the cart (held carts too) in case he leaves the cache before the sale
-      cart.customerShown = customerId ? shownCustomer(await db.customers.get(customerId)) : null;
-      delete cart.approvals.credit;
-      for (const l of cart.lines) {
-        if (l.list_price === null || l.unit_price !== l.list_price || l.scale_price !== null) continue;
-        const item = await db.items.get(l.item_id);
-        const price = item ? await unitPrice(item, l.item_unit_id) : null;
-        if (price !== null) {
-          l.unit_price = price;
-          l.list_price = price;
+    setCustomer(customerId: string | null): Promise<void> {
+      // T007 Task 3 fix round 1: one change of the cart at a time (serial), and the customer's id and how he was shown are set together,
+      // after the cache read: two quick choices, or a checkout in between, never pair one customer's id with another's name
+      return serial(async () => {
+        const row = customerId ? await db.customers.get(customerId) : undefined;
+        cart.customerId = customerId;
+        // T7-A5: the customer as shown now, kept in the cart (held carts too) in case he leaves the cache before the sale
+        cart.customerShown = customerId ? shownCustomer(row) : null;
+        delete cart.approvals.credit;
+        for (const l of cart.lines) {
+          if (l.list_price === null || l.unit_price !== l.list_price || l.scale_price !== null) continue;
+          const item = await db.items.get(l.item_id);
+          const price = item ? await unitPrice(item, l.item_unit_id) : null;
+          if (price !== null) {
+            l.unit_price = price;
+            l.list_price = price;
+          }
         }
-      }
+      });
     },
 
     /**

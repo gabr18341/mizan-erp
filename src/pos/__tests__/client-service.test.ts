@@ -3,6 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import { createPosClient, fractionError, PosError } from "../client-service";
 import { getMeta, pendingOutbox, setBlocked, setMeta } from "../local-repository";
 import type { PosDb } from "../local-repository";
+import { receiptSeller } from "../print/receipt-core";
+import { buildSyncBatch } from "../protocol";
+import type { OutboxDoc } from "../protocol";
 import type { PosBootstrap, PosInvoice } from "../types";
 import { bootstrap, freshDb, IDS, ITEMS } from "./fixtures";
 
@@ -393,6 +396,71 @@ describe("T007 Task 3 (A5, Review Focus 4): the cart keeps the customer as he wa
     await pos.setCustomer(IDS.credit);
     await pos.setCustomer(null);
     expect((await pos.checkout(CASH("5000"))).printedCustomer).toBeNull();
+  });
+});
+
+describe("T007 Task 3 fix round 1: the cart's customer and the seller kept at the sale", () => {
+  it("two overlapping setCustomer calls end with the id and the shown customer of the LAST one, and so does the sale", async () => {
+    const { db, pos } = await client();
+    await pos.addByBarcode(barcode(ITEMS.a));
+    // the first read is slow: without the queue its answer would land after the second call
+    const get = db.customers.get.bind(db.customers);
+    let first = true;
+    const spy = vi.spyOn(db.customers, "get").mockImplementation(((key: string) => {
+      if (first && key === IDS.credit) {
+        first = false;
+        return new Promise((r) => setTimeout(r, 30)).then(() => get(key));
+      }
+      return get(key);
+    }) as never);
+    const a = pos.setCustomer(IDS.credit);
+    const b = pos.setCustomer(IDS.cashCustomer);
+    await Promise.all([a, b]);
+    spy.mockRestore();
+    expect(pos.customerId()).toBe(IDS.cashCustomer);
+    // the chosen customer leaves the cache before the sale: the sale keeps what the cart showed for HIM (the cash customer: nothing),
+    // never the first customer's name under his id
+    await db.customers.delete(IDS.cashCustomer);
+    const inv = await pos.checkout(CASH("5000"));
+    expect(inv.customer_id).toBe(IDS.cashCustomer);
+    expect(inv.printedCustomer).toBeNull();
+    // the other order: the credit customer last, a matching pair
+    await pos.addByBarcode(barcode(ITEMS.a));
+    const c = pos.setCustomer(IDS.cashCustomer);
+    const d = pos.setCustomer(IDS.credit);
+    await Promise.all([c, d]);
+    expect(pos.customerId()).toBe(IDS.credit);
+    const inv2 = await pos.checkout(CASH("5000"));
+    expect(inv2.customer_id).toBe(IDS.credit);
+    expect(inv2.printedCustomer?.name).toBe((await db.customers.get(IDS.credit))!.name);
+  });
+
+  it("no company in the cache: the sale is saved without printedSeller and still builds its upload", async () => {
+    const { db, pos } = await client();
+    await db.meta.delete("company");
+    await pos.addByBarcode(barcode(ITEMS.a));
+    const inv = await pos.checkout(CASH("5000"));
+    expect("printedSeller" in inv).toBe(false);
+    const rows = (await pendingOutbox(db, 50)) as OutboxDoc[];
+    const batch = buildSyncBatch(rows);
+    const sent = batch.docs.find((x) => x.kind === "invoice")!.payload as unknown as Record<string, unknown>;
+    expect(sent.client_uuid).toBe(inv.client_uuid);
+    expect("printedSeller" in sent).toBe(false);
+    expect("printedCustomer" in sent).toBe(false);
+  });
+
+  it("a blank or missing company name keeps the seller (name \"\") and its identity; the reprint shows the cached name of the day", async () => {
+    for (const name of ["   ", undefined]) {
+      const { db, pos } = await client();
+      const c = (await getMeta<Record<string, unknown>>(db, "company"))!;
+      await setMeta(db, "company", { ...c, name, tax_number: "300-KEPT" });
+      await pos.addByBarcode(barcode(ITEMS.a));
+      const inv = await pos.checkout(CASH("5000"));
+      expect(inv.printedSeller).toMatchObject({ name: "", tax_number: "300-KEPT" });
+      const s = receiptSeller(inv, { ...c, name: "اسم اليوم", tax_number: "300-NOW" }, "ar");
+      expect(s.company).toBe("اسم اليوم");
+      expect(s.identity?.taxNumber).toBe("300-KEPT");
+    }
   });
 });
 

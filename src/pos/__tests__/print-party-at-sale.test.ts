@@ -75,7 +75,7 @@ describe("receiptBuyer: what a receipt prints of its buyer", () => {
     expect(receiptBuyer({}, undefined)).toEqual({ customer: null, customerIdentity: null });
   });
 
-  it("printedCustomer null: no buyer, whatever the cache holds", () => {
+  it("printedCustomer null with no customer_id: no buyer, whatever the cache holds", () => {
     expect(receiptBuyer({ printedCustomer: null }, cached)).toEqual({ customer: null, customerIdentity: null });
   });
 
@@ -182,5 +182,17 @@ describe("T007 Task 3 (A5): what is printed is what was kept at the sale, and th
     const { customerTaxNumber: _a, customerCommercialRegistration: _b, ...older } = labels;
     void _a; void _b;
     expect(customerIdentityRows({ ...d, labels: older })[0].label).toBe("الرقم الضريبي");
+  });
+});
+
+describe("T007 Task 3 fix round 1: the printed buyer's name is cleaned (a cached or kept value is not trusted)", () => {
+  it("the cache fallback and the kept buyer print the cleaned name", () => {
+    const dirty = "  عميل\u202E\nآجل\u0007 ";
+    expect(receiptBuyer({ customer_id: IDS.credit }, { name: dirty, is_cash_customer: false }).customer).toBe("عميل آجل");
+    expect(receiptBuyer({ printedCustomer: null, customer_id: IDS.credit }, { name: dirty, is_cash_customer: false }).customer).toBe("عميل آجل");
+    expect(receiptBuyer({ printedCustomer: { name: dirty, taxNumber: null, commercialRegistration: null } }, undefined).customer).toBe("عميل آجل");
+    expect(receiptBuyer({ printedCustomer: { name: "x".repeat(250), taxNumber: null, commercialRegistration: null } }, undefined).customer).toBe("x".repeat(200));
+    // a blank cached name: nothing to print
+    expect(receiptBuyer({ customer_id: IDS.credit }, { name: " \u202E ", is_cash_customer: false })).toEqual({ customer: null, customerIdentity: null });
   });
 });

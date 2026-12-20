@@ -109,7 +109,8 @@ async function till(browser: Browser, w: World, options: BrowserContextOptions) 
   await page.getByLabel("النقدية الافتتاحية في الدرج").fill("10000");
   await page.getByRole("button", { name: "افتح الوردية" }).click();
   await expect(page.getByLabel(SCAN)).toBeVisible();
-  return { context, page };
+  // the shift's open asked for a delta (events.ts: at most one a minute); the next one is due a minute after this
+  return { context, page, lastRefresh: Date.now() };
 }
 
 const printed = (page: Page) => page.evaluate(() => (window as Window & { __printed?: string[] }).__printed ?? []);
@@ -156,16 +157,18 @@ const cachedTax = (page: Page, companyId: string) => page.evaluate((id) => new P
   };
 }), companyId);
 
-/** Waits until the till's cache holds `tax` (a delta runs when the network comes back, at most once a minute: the test toggles it). */
-async function tillLearns(context: Awaited<ReturnType<typeof till>>["context"], page: Page, companyId: string, tax: string) {
-  await expect.poll(async () => {
-    const now = await cachedTax(page, companyId);
-    if (now !== tax) {
-      await context.setOffline(true);
-      await context.setOffline(false);
-    }
-    return now;
-  }, { timeout: 150_000, intervals: [5_000] }).toBe(tax);
+/**
+ * The till learns the profile through ONE delta: the network coming back asks for one, at most once a minute (events.ts), so the test
+ * waits out the minute since the last request it caused, takes the network away and back once, and waits for the cache. Not a reload:
+ * the reprint button lives in the page's memory (the last sale).
+ */
+async function tillLearns(t: Awaited<ReturnType<typeof till>>, companyId: string, tax: string) {
+  const wait = t.lastRefresh + 61_000 - Date.now();
+  if (wait > 0) await t.page.waitForTimeout(wait);
+  await t.context.setOffline(true);
+  await t.context.setOffline(false);
+  t.lastRefresh = Date.now();
+  await expect.poll(() => cachedTax(t.page, companyId), { timeout: 30_000 }).toBe(tax);
 }
 
 /** Every uploaded invoice of the terminal (the server posts the till's queue after each sale while online). */
@@ -176,13 +179,12 @@ async function uploaded(w: World, n: number) {
   }, { timeout: 60_000 }).toBe(n);
 }
 
-/** The public page of a share link, opened with no session. */
-async function shared(browser: Browser, token: string, options: BrowserContextOptions): Promise<string> {
+/** The public page of a share link, opened with no session, once it shows `seller` (the name the document was issued under). */
+async function shared(browser: Browser, token: string, options: BrowserContextOptions, seller: string): Promise<string> {
   const context = await browser.newContext(options);
   const page = await context.newPage();
   await page.goto(`/share/${token}`);
-  // a POS invoice's link opens once its upload is posted; the page names the invoice in its heading
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("فاتورة", { timeout: 20_000 });
+  await expect(page.getByText(seller).first()).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("تعذّر عرض المستند الآن")).toHaveCount(0);
   const text = await page.locator("body").innerText();
   await context.close();
@@ -212,11 +214,11 @@ test.describe("the seller as it was when the document was issued (T7-A1)", () =>
 
       // 2. the owner fills the profile
       must(await w.owner.rpc("company_profile_update", { p_company_id: w.companyId, p_profile: FIRST }), "profile (first)");
-      await tillLearns(t.context, t.page, w.companyId, FIRST.tax_number);
+      await tillLearns(t, w.companyId, FIRST.tax_number);
 
       // 3. the share links and the reprint of the earlier documents do not change
       for (const token of [w.officeToken, tillBefore.token]) {
-        const text = await shared(browser, token, v.options);
+        const text = await shared(browser, token, v.options, COMPANY);
         expect(text).toContain(COMPANY);
         for (const x of [FIRST.tax_number, FIRST.legal_name, FIRST.commercial_registration]) expect(text).not.toContain(x);
       }
@@ -236,18 +238,18 @@ test.describe("the seller as it was when the document was issued (T7-A1)", () =>
 
       // 5. the profile changes again: neither the reprint nor the share link of that sale changes
       must(await w.owner.rpc("company_profile_update", { p_company_id: w.companyId, p_profile: LATER }), "profile (later)");
-      await tillLearns(t.context, t.page, w.companyId, LATER.tax_number);
+      await tillLearns(t, w.companyId, LATER.tax_number);
       await t.page.getByTestId("pos-last-sale").getByRole("button", { name: "أعد الطباعة", exact: true }).click();
       await expect.poll(async () => (await printed(t.page)).length).toBe(4);
       const again = (await printed(t.page))[3];
       expect(again).toContain(`<h1>${FIRST.legal_name}</h1>`);
       expect(again).toContain(FIRST.tax_number);
       for (const x of [LATER.tax_number, LATER.legal_name, LATER.commercial_registration]) expect(again).not.toContain(x);
-      const text = await shared(browser, after.token, v.options);
+      const text = await shared(browser, after.token, v.options, FIRST.legal_name);
       expect(text).toContain(FIRST.tax_number);
       for (const x of [LATER.tax_number, LATER.legal_name]) expect(text).not.toContain(x);
       // and the first share links still show the name only
-      for (const x of [LATER.tax_number, FIRST.tax_number]) expect(await shared(browser, w.officeToken, v.options)).not.toContain(x);
+      for (const x of [LATER.tax_number, FIRST.tax_number]) expect(await shared(browser, w.officeToken, v.options, COMPANY)).not.toContain(x);
 
       await t.context.close();
     });
