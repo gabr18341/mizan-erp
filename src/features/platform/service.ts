@@ -45,6 +45,7 @@ type Res = Promise<ActionResult<Json>>;
 export function makePlatformService(repo: PlatformRepo) {
   return {
     currentUserId: () => repo.currentUserId(),
+    currentAccount: () => repo.currentAccount(),
     sessionLevel: () => repo.sessionLevel(),
     hasRecoverySession: (cookie: string | undefined) => repo.hasRecoverySession(cookie),
 

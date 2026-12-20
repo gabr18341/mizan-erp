@@ -675,10 +675,13 @@
   },
   "invite": {
     "title": "Invitation to join a company",
-    "intro": "Sign in with the email the invitation was sent to, then accept it.",
+    "signedInAs": "You are signed in as {email}",
+    "signedIn": "You are signed in",
+    "intro": "Accept the invitation if this is the email it was sent to.",
     "needLogin": "Sign in or create an account with the invited email to accept.",
     "accept": "Accept invitation",
-    "invalid": "The invitation is invalid or expired — ask the owner for a new one",
+    "switchAccount": "Use another account",
+    "invalid": "There is no open invitation for this account. Sign in with the email the invitation was sent to, or ask the owner for a new one if it has expired.",
     "login": "Sign in",
     "signup": "Create one"
   },
