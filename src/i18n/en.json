@@ -2141,7 +2141,7 @@
         "all": "All"
       },
       "labels": "Print labels",
-      "onHandMine": "On hand here covers your branches' warehouses only, not every warehouse of the company."
+      "onHandScope": "On hand covers the warehouses of: {scope}"
     },
     "item": {
       "eyebrow": "Items",
@@ -2229,9 +2229,9 @@
         "total": "Total",
         "inactive": "Inactive",
         "empty": "This item has no stock in your warehouses now.",
-        "mine": "Covers your branches' warehouses only, not every warehouse of the company.",
+        "scope": "Covers the warehouses of: {scope}",
         "transitNote": "Goods sent in a transfer and not yet received are not counted here.",
-        "itemCard": "Item card (all movements)",
+        "itemCard": "Item card",
         "label": "The item's stock in each warehouse"
       }
     },

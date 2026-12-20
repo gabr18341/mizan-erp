@@ -8,6 +8,7 @@ import { inventoryService } from "@/features/inventory/service";
 import type { ItemCursor, ItemFilters } from "@/types/inventory";
 import { getShell } from "../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
+import { stockScope } from "../reports/report-ctx";
 
 const cursorSchema = z.object({ name: z.string().max(300), id: z.uuid() });
 const KINDS = ["stock", "service"] as const;
@@ -41,20 +42,23 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   const filters: ItemFilters = { categoryId: category, kind, status };
 
   const costVisible = shell.can.costView;
-  const [t, categories, units, lists, costT] = await Promise.all([
+  const [t, categories, units, lists, costT, scope] = await Promise.all([
     getTranslations("inventory.items"),
     inventoryService.listCategories(companyId),
     inventoryService.listUnits(companyId),
     inventoryService.listPriceLists(companyId),
     costVisible ? getTranslations("inventoryCost") : Promise.resolve(null),
+    stockScope(shell, sp),
   ]);
-  const page = await inventoryService.itemsPage(companyId, filters, after, { costVisible, defaultListId: lists.find((l) => l.isDefault)?.id ?? null });
+  // T007 Task 6: the quantities follow the shell's branch, as the inventory reports do
+  const page = await inventoryService.itemsPage(companyId, filters, after, { costVisible, defaultListId: lists.find((l) => l.isDefault)?.id ?? null, branchId: scope.branchId });
 
   const base = `/${companyId}/inventory/items`;
   const keep = new URLSearchParams();
   if (category) keep.set("category", category);
   if (kind) keep.set("kind", kind);
   if (status !== "active") keep.set("status", status);
+  if (scope.branchId) keep.set("branch", scope.branchId); // the pages keep the quantities' scope (R42)
   const link = (extra?: Record<string, string>) => {
     const q = new URLSearchParams(keep);
     for (const [k, v] of Object.entries(extra ?? {})) q.set(k, v);
@@ -80,7 +84,8 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
         canManage={shell.can.itemsManage}
         branchId={shell.branches.find((b) => b.isActive)?.id}
         baseHref={base}
-        onHandMine={!shell.allBranches}
+        onHandScope={scope.scopeLabel}
+        currentBranch={scope.branchId}
       />
     </div>
   );

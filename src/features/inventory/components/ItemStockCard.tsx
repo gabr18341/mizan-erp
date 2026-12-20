@@ -14,18 +14,19 @@ import { fmtNum, nameOf } from "./format";
 /**
  * T007 Task 6: the item page's stock on hand, one row per warehouse the member can see (stock_balances under RLS), with the total.
  * A server component: no client code is added to the route. Quantities only: the rows carry no cost, so none can be shown. An inactive
- * warehouse that still holds stock is listed and marked. A member who does not cover every branch is told that the total is HIS
- * warehouses', so a branch manager does not read it as the company's stock. The item card link opens the report with the code filled in.
+ * warehouse that still holds stock is listed and marked. The scope is the shell's branch (one rule with the inventory reports) and is
+ * labelled, so a branch manager does not read his figure as the company's. The item card link opens the report with the code filled in
+ * and the same branch, so the card and the report agree.
  */
-export async function ItemStockCard({ companyId, itemCode, unitName, rows, mine, branchId }: {
+export async function ItemStockCard({ companyId, itemCode, unitName, rows, scopeLabel, branchId }: {
   companyId: string;
   itemCode: string;
   /** the base unit's name: every figure is in it */
   unitName: string;
   rows: ItemWarehouseBalance[];
-  /** the member does not cover every branch */
-  mine: boolean;
-  /** the shell's current branch, carried by the item card link */
+  /** what the figures cover, as the inventory reports label it (stockScope): a branch, «كل فروعك», or the whole company */
+  scopeLabel: string;
+  /** the shell's current branch: the scope of the rows, and carried by the item card link so the report covers the same warehouses */
   branchId: string | null;
 }) {
   const [t, locale] = await Promise.all([getTranslations("inventory.item.stock"), getLocale()]);
@@ -56,7 +57,7 @@ export async function ItemStockCard({ companyId, itemCode, unitName, rows, mine,
               footer={{ warehouse: t("total"), qty: <span data-testid="item-stock-total">{qty(total)} {unitName}</span> }}
             />
           )}
-          {mine ? <Text variant="meta" testId="item-stock-scope">{t("mine")}</Text> : null}
+          <Text variant="meta" testId="item-stock-scope">{t("scope", { scope: scopeLabel })}</Text>
           <Text variant="meta">{t("transitNote")}</Text>
           <Link href={cardHref} tap>{t("itemCard")}</Link>
         </Stack>

@@ -10,6 +10,13 @@ const U2 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2";
 
 const ok = <T,>(data: T, warnings: { code: string }[] = []) => ({ ok: true as const, data, warnings });
 
+/** A fake listItems that, like the real one, runs `alongside` with the page's id and kind and returns its answer as `extra`. */
+function listed(rows: Record<string, unknown>[]) {
+  return vi.fn(async (_c: string, o: { alongside?: (p: { id: string; kind: string }[]) => Promise<unknown> }) => ({
+    rows, next: null, ...(o?.alongside ? { extra: await o.alongside(rows.map((r) => ({ id: r.id as string, kind: (r.kind as string) ?? "stock" }))) } : {}),
+  }));
+}
+
 function repoWith(over: Partial<Record<keyof InventoryRepo, unknown>> = {}) {
   const repo = {
     currentUserId: vi.fn(async () => "u"),
@@ -17,9 +24,10 @@ function repoWith(over: Partial<Record<keyof InventoryRepo, unknown>> = {}) {
       { id: "food", parentId: null, nameAr: "غذاء", nameEn: null, isActive: true },
       { id: "juice", parentId: "food", nameAr: "عصائر", nameEn: null, isActive: true },
     ]),
-    listItems: vi.fn(async () => ({ rows: [{ id: "i1", code: "A", nameAr: "أ", basePrice: null }], next: null })),
+    listItems: listed([{ id: "i1", code: "A", nameAr: "أ", basePrice: null }]),
     itemCosts: vi.fn(async () => new Map([["i1", { avg: "10", last: "9" }]])),
     onHand: vi.fn(async () => new Map<string, string>()),
+    warehouseScope: vi.fn(async () => ({ branchId: null, warehouses: new Map() })),
     itemLookup: vi.fn(async () => ok({ items: [], warnings: [] })),
     scaleBarcodeParse: vi.fn(async () => ok(null)),
     itemByScaleCode: vi.fn(async () => null),
@@ -44,7 +52,7 @@ describe("items page and cost confidentiality", () => {
   });
 
   it("adds cost for a member who may see it; a missing cost row is null", async () => {
-    const repo = repoWith({ listItems: vi.fn(async () => ({ rows: [{ id: "i1" }, { id: "i2" }], next: null })) });
+    const repo = repoWith({ listItems: listed([{ id: "i1" }, { id: "i2" }]) });
     const page = await makeInventoryService(repo).itemsPage(C, {}, null, { costVisible: true });
     expect(page.costVisible).toBe(true);
     expect(page.rows.map((r) => r.cost)).toEqual([{ avg: "10", last: "9" }, null]);

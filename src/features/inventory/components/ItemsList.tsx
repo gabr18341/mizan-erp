@@ -14,6 +14,7 @@ import { SearchSelect } from "@/components/ui/SearchSelect";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
 import { categoryOptions } from "@/lib/inventory/category-tree";
 import type { ActionResult } from "@/lib/actions/result";
 import type { CategoryRow, CostLabels, ItemListRow, LookupResult, UnitRow } from "@/types/inventory";
@@ -30,7 +31,7 @@ export type ItemsListFilters = { category: string; kind: string; status: string 
  * (`costVisible`): otherwise they are not rendered at all.
  */
 export function ItemsList({
-  companyId, rows, costVisible, costLabels, nextHref, firstHref, filters, categories, units, canManage, branchId, baseHref, preview, onHandMine = false,
+  companyId, rows, costVisible, costLabels, nextHref, firstHref, filters, categories, units, canManage, branchId, baseHref, preview, onHandScope, currentBranch = null,
 }: {
   companyId: string;
   rows: ItemListRow[];
@@ -48,8 +49,10 @@ export function ItemsList({
   baseHref: string;
   /** Design preview only: the search box starts with this text and this answer (no request is made). */
   preview?: { query: string; result: LookupResult };
-  /** T007 Task 6: the member does not cover every branch, so «الرصيد» is the stock of HIS warehouses only and the list says so. */
-  onHandMine?: boolean;
+  /** T007 Task 6: what «الرصيد» covers, labelled as the inventory reports label their scope (a branch, «كل فروعك», the company). */
+  onHandScope?: string;
+  /** The shell's current branch (R42): carried by the item links and the filters, so the quantities keep their scope. */
+  currentBranch?: string | null;
 }) {
   const t = useTranslations("inventory.items");
   const l = useTranslations("inventory.lookup");
@@ -81,7 +84,7 @@ export function ItemsList({
     if (f.category) sp.set("category", f.category);
     if (f.kind) sp.set("kind", f.kind);
     if (f.status && f.status !== "active") sp.set("status", f.status);
-    router.push(`${baseHref}${sp.size ? `?${sp}` : ""}`);
+    router.push(hrefWithBranch(`${baseHref}${sp.size ? `?${sp}` : ""}`, currentBranch));
   }
 
   async function onEnter(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -96,7 +99,7 @@ export function ItemsList({
       : await queryClient.fetchQuery({ queryKey: lookupKey(q), queryFn: lookupFn(q), staleTime: 5_000 }).catch(() => undefined);
     if (latestQuery.current !== q) return;
     const id = enterTarget(q, res?.ok ? { query: q, items: res.data.items } : undefined);
-    if (id) router.push(itemHref(companyId, id));
+    if (id) router.push(hrefWithBranch(itemHref(companyId, id), currentBranch));
   }
 
   const searching = debounced !== "";
@@ -172,7 +175,7 @@ export function ItemsList({
                       <tr key={r.id} className={r.isActive ? "" : "is-inactive"}>
                         <td data-label={t("columns.code")}><span className="mz-code">{r.code}</span></td>
                         <td className="mz-col-name">
-                          <Link className="mz-link" href={itemHref(companyId, r.id)}>{nameOf(r, locale)}</Link>
+                          <Link className="mz-link" href={hrefWithBranch(itemHref(companyId, r.id), currentBranch)}>{nameOf(r, locale)}</Link>
                           {r.isWeighed ? <> <span className="mz-tag">{t("weighed")}</span></> : null}
                           {r.trackBatches ? <> <span className="mz-tag">{t("batches")}</span></> : null}
                         </td>
@@ -200,7 +203,7 @@ export function ItemsList({
               </div>
             )}
           </Card>
-          {onHandMine && rows.length > 0 ? <p className="mz-meta" data-testid="on-hand-scope">{t("onHandMine")}</p> : null}
+          {onHandScope && rows.length > 0 ? <p className="mz-meta" data-testid="on-hand-scope">{t("onHandScope", { scope: onHandScope })}</p> : null}
           <div className="mz-row">
             {firstHref ? <Link className="mz-link mz-link--tap" href={firstHref}>{t("first")}</Link> : null}
             {nextHref ? <Link className="mz-link mz-link--tap" href={nextHref}>{t("next")}</Link> : null}
