@@ -55,14 +55,20 @@ describe("partyShown", () => {
   });
 });
 
-describe("partySnapshot of a share answer's party (T7-A3, migration 20270122000002)", () => {
-  it("a {name}-only party (every link but a company's sales invoice) gives no numbers: the share views print no tax or registration label", () => {
+describe("partySnapshot of a share answer's party (T7-A3 / T7-A3b, migrations 20270122000002 and 20270122000004)", () => {
+  it("a {name}-only party (every link but a sales invoice) gives no numbers: the share views print no tax or registration label", () => {
     const p = partySnapshot({ name: "علي التاجر" });
     expect(p).toEqual({ name: "علي التاجر", taxNumber: null, commercialRegistration: null });
     expect(hasPartyIdentity(p)).toBe(false);
   });
 
-  it("a company's invoice party with both numbers null or blank gives no numbers either", () => {
+  it("an individual's invoice party gives his numbers when set (T7-A3b)", () => {
+    const p = partySnapshot({ name: "علي التاجر", tax_number: "300-222", commercial_registration: null });
+    expect(p).toEqual({ name: "علي التاجر", taxNumber: "300-222", commercialRegistration: null });
+    expect(hasPartyIdentity(p)).toBe(true);
+  });
+
+  it("an invoice party (any customer type) with both numbers null or blank gives no numbers either", () => {
     for (const v of [{ name: "شركة النيل", tax_number: null, commercial_registration: null }, { name: "شركة النيل", tax_number: " ", commercial_registration: "" }]) {
       expect(hasPartyIdentity(partySnapshot(v))).toBe(false);
     }
