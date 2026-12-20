@@ -3,34 +3,44 @@
 --
 -- Decisions
 --   A. A new document type 'customer_statement' whose document id is the CUSTOMER's id. private.share_links gains `snapshot jsonb`: the
---      statement as it was when the link was made, required for that type and forbidden for every other (share_links_snapshot_check:
---      (document_type = 'customer_statement') = (snapshot is not null)). Existing rows have no snapshot and another type: unchanged.
---   B. Who may share (private.share_doc_visible 'customer_statement'): sales.customers.view AND customer_statement's own visibility rule
---      (20270112000001 G): the member covers every branch, or the customer is open to every branch, or one of the customer's branches is one
---      of the member's. Then 'posted' (a customer has no draft). Anyone else, another company's customer and an unknown id all get null, so
---      share_link_create and share_link_revoke answer the same bare NOT_FOUND (no existence oracle).
+--      statement as it was when the link was made. share_links_snapshot_check (fix round 1: one direction only): a snapshot exists only on a
+--      'customer_statement' row; a statement row MAY have none, so a later cleanup can drop the ledger copy of an expired or revoked link
+--      without deleting the row (share_link_create always writes it; the anonymous page answers NOT_FOUND for a statement row without one).
+--      share_links_snapshot_whole_check: a stored snapshot is never branch scoped (document.branch_scoped = false), so a future change of
+--      the visibility rule (B) cannot quietly bring partial balances back. Existing rows have no snapshot and another type: unchanged.
+--      The column and the three checks are added in ONE alter table (one scan, one lock).
+--   B. Who may share (private.share_doc_visible 'customer_statement'; the controller's ruling, fix round 1: a statement link is the
+--      customer's WHOLE account or nothing): sales.customers.view AND a member who covers EVERY branch (company_members.all_branches, the
+--      same test customer_statement uses for branch_scoped), and a customer of the company. Then 'posted' (a customer has no draft). A
+--      branch-limited member would freeze his branches' lines only, a "closing balance" that is not what the customer owes (bought 250 at
+--      branch B, paid 250 at the main branch: B's manager would send "you owe 250", the true balance is 0); a reminder quoting a wrong debt is
+--      worse than none. So he, anyone without the permission, another company's customer and an unknown id all get null: share_link_create
+--      and share_link_revoke answer the same bare NOT_FOUND (no new code, no existence oracle).
 --   C. share_link_create for a statement (the controller's ruling C: no user-chosen dates, the signature is fixed):
 --        * counted first: the rule ('rpc:share_statement', 'user', 30, 600), key 'u:<uid>:share_statement' through private.hit (the hook
 --          does not apply: the scope is not an RPC name); every call counts, a reused link included, because each one reads the ledger.
 --          Platform limit (20261126051042): a call that raises rolls its hit back, so refused calls are not counted;
 --        * the window is the last 90 days, the company's date (its time zone): public.customer_statement(company, customer, today - 90,
---          null), called AS THE CALLER, so a member limited to branches freezes his branches' lines only (branch_scoped: true);
+--          null), called AS THE CALLER, who covers every branch (B): the whole account, branch_scoped false (the key is kept, always false;
+--          share_links_snapshot_whole_check refuses a snapshot that says true);
 --        * snapshot = {company: the ten A1 keys of the company's row now, customer: {name}, document: {as_of, from, to, currency,
 --          opening_balance, closing_balance, debit_total, credit_total, truncated, branch_scoped}, lines: [{date, source_type, number, debit,
 --          credit, balance}]}. Built key by key: no entry id, branch id, memo or description (no internal free text), no customer id or
 --          code, no cost, never the customer's national ID, phone, e-mail, tax number or registration.
 --        * one link per statement: a live link of the same customer whose snapshot equals the new one but for document.as_of is returned;
 --          else a new token that expires in 7 days (as a payslip). A movement, another day (from/to move), another scope or a profile change
---          makes another snapshot and so another link; the older links stay live until they expire or are revoked.
+--          makes another snapshot and so another link; the older links stay live until they expire or are revoked. Two members who both
+--          cover every branch see the same statement and get the same link (created_by names the first).
 --   D. public_document_view: for a statement it returns {type: 'customer_statement', branch: null} || the snapshot's four parts by name
---      (company, customer, document, lines; a key a future writer adds at the top of a stored snapshot never reaches the page). Nothing is
+--      (company, customer, document, lines; a key a future writer adds at the top of a stored snapshot never reaches the page); a statement
+--      row whose snapshot was cleared is NOT_FOUND, like a revoked one. Nothing is
 --      read live: a payment, a new invoice or a profile change after the link was made does not change the page. A revoked or expired
 --      link is NOT_FOUND as before; the per-token rate (120 a minute) is unchanged.
 --   E. Not redefined: share_link_revoke (20270112000005; it calls share_check_args and share_doc_visible, so it follows them and revokes
 --      every live statement link of the customer); private.register_share_token (20270113000021; its type CASE ends in `else false`, so a
 --      POS device never registers a statement token: NOT_FOUND).
 --
--- New: the column private.share_links.snapshot and its check share_links_snapshot_check; the rate rule 'rpc:share_statement'. No table, no
+-- New: the column private.share_links.snapshot and its checks share_links_snapshot_check, share_links_snapshot_whole_check; the rate rule 'rpc:share_statement'. No table, no
 -- function, no permission, no error code; scripts/rpc-signatures.json unchanged (188). src/types/database.ts unchanged (private schema).
 -- Changed constraint: private.share_links.share_links_document_type_check (latest: 20270120000009) - adds 'customer_statement'.
 -- Redefined (same signatures, volatility, security definer, search_path, settings and grants; changes marked "T7-C" in the bodies):
@@ -38,17 +48,22 @@
 --   private.share_doc_visible(uuid, text, uuid)     latest earlier body: 20270120000009_hr_reports_payslip.sql - the statement rule (B);
 --   public.share_link_create(uuid, text, uuid)      latest earlier body: 20270120000009_hr_reports_payslip.sql - the snapshot, rate, reuse (C);
 --   public.public_document_view(text)               latest earlier body: 20270122000002_share_buyer_identity_rule.sql - the snapshot (D).
+-- Deferred (fix round 1, the controller): over customer_statement's 2000-line cap the NEWEST lines are dropped (needs a change to
+-- customer_statement); created_by of a reused link names the first member; share_link_revoke reaches every live statement link of the customer.
 set local lock_timeout = '5s';
 
 -- ================================================================ private.share_links (A)
-alter table private.share_links add column snapshot jsonb;
--- the type check (latest: 20270120000009)
-alter table private.share_links drop constraint share_links_document_type_check,
+-- one alter table: the column, the type check (latest: 20270120000009) and the two snapshot checks
+alter table private.share_links
+  add column snapshot jsonb,
+  drop constraint share_links_document_type_check,
   add constraint share_links_document_type_check
-  check (document_type in ('sales_invoice', 'sales_return', 'customer_receipt', 'sales_quote', 'purchase_order', 'payslip',
-                           'customer_statement'));   -- T7-C: customer_statement
-alter table private.share_links add constraint share_links_snapshot_check
-  check ((document_type = 'customer_statement') = (snapshot is not null));
+    check (document_type in ('sales_invoice', 'sales_return', 'customer_receipt', 'sales_quote', 'purchase_order', 'payslip',
+                             'customer_statement')),   -- T7-C: customer_statement
+  add constraint share_links_snapshot_check
+    check (document_type = 'customer_statement' or snapshot is null),
+  add constraint share_links_snapshot_whole_check
+    check (snapshot is null or coalesce(snapshot -> 'document' -> 'branch_scoped' = 'false'::jsonb, false));   -- a missing key is refused too
 
 -- ================================================================ the rate rule (C)
 insert into private.rate_limit_rules (scope, key_type, max_hits, window_seconds) values ('rpc:share_statement', 'user', 30, 600);
@@ -108,18 +123,13 @@ begin
       join public.payroll_runs r on r.company_id = l.company_id and r.id = l.run_id
      where l.company_id = p_company and l.id = p_id;
     v_ok := private.has_permission(p_company, 'hr.payroll.view');
-  elsif p_type = 'customer_statement' then   -- T7-C (B): a customer; customer_statement's own rule (sales.customers.view and its visibility)
-    -- the member covers every branch, or the customer is open to every branch, or one of the customer's branches is the member's
-    -- (customer_statement, 20270112000001 G); no branch of its own, so it returns here. Anyone else = null = NOT_FOUND, as for every type.
+  elsif p_type = 'customer_statement' then   -- T7-C (B): a customer's WHOLE account or nothing
+    -- sales.customers.view and a member who covers every branch (customer_statement's own test for branch_scoped), and a customer of the
+    -- company; no branch of its own, so it returns here. A branch-limited member and anyone else = null = NOT_FOUND, as for every type.
     if private.has_permission(p_company, 'sales.customers.view')
-       and exists (select 1 from public.customers c
-                    where c.company_id = p_company and c.id = p_id
-                      and (c.all_branches
-                           or exists (select 1 from public.company_members m
-                                       where m.company_id = p_company and m.user_id = auth.uid() and m.status = 'active' and m.all_branches)
-                           or exists (select 1 from public.customer_branches cb
-                                       where cb.company_id = c.company_id and cb.customer_id = c.id
-                                         and private.can_access_branch(p_company, cb.branch_id)))) then
+       and exists (select 1 from public.company_members m
+                    where m.company_id = p_company and m.user_id = auth.uid() and m.status = 'active' and m.all_branches)
+       and exists (select 1 from public.customers c where c.company_id = p_company and c.id = p_id) then
       return 'posted';
     end if;
     return null;
@@ -152,7 +162,8 @@ begin
   end if;
 
   -- T7-C (C, D): a statement is counted (30 per 10 minutes per user) and frozen now: the last 90 days of customer_statement, read AS THE
-  -- CALLER (his branch scope), the seller's identity of today, named keys only (no entry id, branch id, memo or description)
+  -- CALLER (who covers every branch: B), the seller's identity of today, named keys only (no entry id, branch id, memo or description);
+  -- share_links_snapshot_whole_check refuses the insert of a snapshot whose branch_scoped is not false
   if p_doc_type = 'customer_statement' then
     select r.max_hits, r.window_seconds into v_rule from private.rate_limit_rules r where r.scope = 'rpc:share_statement';
     if found then
@@ -237,6 +248,9 @@ begin
 
   -- T7-C (E): a statement is the snapshot frozen when the link was made, nothing read live; its four parts by name
   if v_link.document_type = 'customer_statement' then
+    if v_link.snapshot is null then   -- a cleared ledger copy (A): nothing to show
+      raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+    end if;
     return jsonb_build_object('type', 'customer_statement', 'branch', null)
            || jsonb_build_object('company', v_link.snapshot -> 'company', 'customer', v_link.snapshot -> 'customer',
                                  'document', v_link.snapshot -> 'document', 'lines', v_link.snapshot -> 'lines');

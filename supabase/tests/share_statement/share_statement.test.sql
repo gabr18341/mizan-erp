@@ -1,32 +1,36 @@
 -- T7-C (migration 20270122000004): a customer's account statement as a share link (كشف حساب العميل كرابط مشاركة), frozen when the link is
 -- made: share_link_create(company, 'customer_statement', customer_id) stores a snapshot of the last 90 days (customer_statement) with the
 -- seller's identity of that day; public_document_view returns the snapshot, never a live read; the link lives 7 days.
---   sst_00 the column and its check, the type check, the rate rule, privileges unchanged, a POS device never registers a statement token
+--   sst_00 the column and its checks (a snapshot only on a statement row, never branch scoped), the type check, the rate rule,
+--          privileges unchanged, a POS device never registers a statement token; a statement row whose snapshot was cleared: NOT_FOUND
 --   sst_01 a customer with two invoices and a receipt: the page's lines and closing balance are customer_statement's
 --   sst_02 no line of another customer; nothing internal or private: no entry id, branch id, memo, description, cost, id, code, national ID
---   sst_03 a member without sales.customers.view, a customer outside the member's branches, another company's customer: the very answer
+--   sst_03 a member without sales.customers.view, a branch-limited member (any customer), another company's customer: the very answer
 --          of a customer that does not exist (NOT_FOUND); revoking is refused the same way
 --   sst_04 two calls without a movement: one token; after a new receipt: a new token, the old one still shows its old balance
 --   sst_05 a payment after the link is made changes nothing on the page; as_of is the day it was made
 --   sst_06 a change of the company's profile after the link is made changes nothing on the page
 --   sst_07 revoked: NOT_FOUND; expired (7 days, expires_at moved in the test): NOT_FOUND
---   sst_08 a member limited to a branch: branch_scoped true and the lines of that branch only
+--   sst_08 a statement is the WHOLE account or nothing (fix round 1): a branch-limited manager is refused NOT_FOUND, no row is written
+--          and no rate hit is kept; an all-branches member's statement covers every branch (branch_scoped false)
 --   sst_09 31 links in 10 minutes by one member: RATE_LIMITED (30 per 600 s per user); another member is not counted with him
 -- Helpers: sales/invoices.test.sql (tests.sinv_*), inventory (tests.tr_*, tests.inv_err), party_snapshot/helpers.test.sql (tests.psn_cust),
 -- seller_snapshot/helpers.test.sql (tests.ssn_profile, tests.ssn_fill, tests.ssn_live, tests.ssn_keys).
 
--- the fixture: tests.sinv_new + stock of A in WB (branch B), a second customer `other`, a customer limited to the main branch `mainonly`
+-- the fixture: tests.sinv_new + stock of A in WB (branch B), a second customer `other`, a customer limited to the main branch `mainonly`,
+-- an accountant of every branch `acc_u`
 create or replace function tests.sst_new(p_email text)
 returns jsonb language plpgsql as $$
-declare r jsonb := tests.sinv_new(p_email); v_other uuid; v_mainonly uuid;
+declare r jsonb := tests.sinv_new(p_email); v_other uuid; v_mainonly uuid; v_acc uuid := tests.create_user('acc.' || p_email);
 begin
+  perform tests.add_member(tests.tr_k(r, 'company'), v_acc, 'accountant', null);
   perform tests.tr_stock(r, 'wb', 'a', 50, 10);
   perform tests.as_user(tests.tr_k(r, 'user'));
   v_other := (public.customer_upsert(tests.tr_k(r, 'company'), '{"name":"عميل آخر","currency":"SDG","credit_limit":100000}'::jsonb) ->> 'id')::uuid;
   v_mainonly := (public.customer_upsert(tests.tr_k(r, 'company'), jsonb_build_object('name', 'عميل الرئيسي', 'currency', 'SDG',
                    'credit_limit', 100000, 'branch_ids', jsonb_build_array(r ->> 'main'))) ->> 'id')::uuid;
   perform tests.as_postgres();
-  return r || jsonb_build_object('other', v_other, 'mainonly', v_mainonly);
+  return r || jsonb_build_object('other', v_other, 'mainonly', v_mainonly, 'acc_u', v_acc);
 end $$;
 
 -- a posted credit invoice of one unit of A at p_price for a customer, from warehouse p_wh (W: main branch, WB: branch B); its id
@@ -133,11 +137,20 @@ begin
   return next col_type_is('private', 'share_links', 'snapshot', 'jsonb', 'sst_00: ... of type jsonb');
   return next is((select row(r2.key_type, r2.max_hits, r2.window_seconds)::text from private.rate_limit_rules r2 where r2.scope = 'rpc:share_statement'),
                  '(user,30,600)', 'sst_00: the rate rule rpc:share_statement is 30 per 600 s per user');
-  -- the check: a statement row needs a snapshot, any other type has none
-  return next throws_ok(format($q$insert into private.share_links (company_id, token, document_type, document_id) values (%L, %L, 'customer_statement', %L)$q$,
-                               c, repeat('a', 43), r ->> 'cc'),
-                        '23514', 'new row for relation "share_links" violates check constraint "share_links_snapshot_check"',
-                        'sst_00: a statement link without a snapshot is refused by share_links_snapshot_check');
+  -- the checks: a snapshot only on a statement row (which may have none: a cleanup can clear it), and never branch scoped
+  return next lives_ok(format($q$insert into private.share_links (company_id, token, document_type, document_id) values (%L, %L, 'customer_statement', %L)$q$,
+                              c, repeat('a', 43), r ->> 'cc'),
+                       'sst_00: a statement row may have no snapshot (a cleared ledger copy)');
+  return next is(tests.sst_verr(repeat('a', 43)), jsonb_build_object('code', 'NOT_FOUND', 'detail', null),
+                 'sst_00: ... and its page is NOT_FOUND');
+  return next throws_ok(format($q$insert into private.share_links (company_id, token, document_type, document_id, snapshot) values (%L, %L, 'customer_statement', %L, %L)$q$,
+                               c, repeat('e', 43), r ->> 'cc', '{"document":{"branch_scoped":true}}'),
+                        '23514', 'new row for relation "share_links" violates check constraint "share_links_snapshot_whole_check"',
+                        'sst_00: a branch-scoped snapshot is refused by share_links_snapshot_whole_check');
+  return next throws_ok(format($q$insert into private.share_links (company_id, token, document_type, document_id, snapshot) values (%L, %L, 'customer_statement', %L, '{}')$q$,
+                               c, repeat('f', 43), r ->> 'cc'),
+                        '23514', 'new row for relation "share_links" violates check constraint "share_links_snapshot_whole_check"',
+                        'sst_00: ... and so is a snapshot that does not say branch_scoped false');
   v_inv := tests.sst_sell(r, tests.tr_k(r, 'cc'), 100);
   return next throws_ok(format($q$insert into private.share_links (company_id, token, document_type, document_id, snapshot) values (%L, %L, 'sales_invoice', %L, '{}')$q$,
                                c, repeat('b', 43), v_inv),
@@ -250,8 +263,8 @@ begin
   return next is(tests.sst_cerr(r, 'cash_u', cc), want, 'sst_03: a member without sales.customers.view (cashier): the same answer');
   return next is(tests.sst_cerr(r, 'km_u', cc), want, 'sst_03: a storekeeper: the same answer');
   return next is(tests.sst_cerr(r, 'bm_u', tests.tr_k(r, 'mainonly')), want, 'sst_03: a branch-B manager, a customer of the main branch only: the same answer');
+  return next is(tests.sst_cerr(r, 'bm_u', cc), want, 'sst_03: a branch-B manager, a customer of every branch: the same answer (whole account or nothing)');
   return next is(tests.sst_cerr(r, 'user', tests.tr_k(r2, 'cc')), want, 'sst_03: another company''s customer: the same answer');
-  return next ok(tests.sst_cerr(r, 'bm_u', cc) is null, 'sst_03: ... while the branch-B manager may share a customer of every branch');
   -- revoking follows share_doc_visible
   perform tests.as_user(tests.tr_k(r, 'cash_u'));
   e := tests.inv_err(format($q$select public.share_link_revoke(%L, 'customer_statement', %L)$q$, r ->> 'company', cc));
@@ -259,6 +272,7 @@ begin
   perform tests.as_postgres();
   return next is((select count(*)::int from private.share_links where document_type = 'customer_statement' and document_id = tests.tr_k(r, 'mainonly')), 0,
                  'sst_03: no link was made for the refused calls');
+  return next ok(tests.sst_cerr(r, 'acc_u', tests.tr_k(r, 'mainonly')) is null, 'sst_03: ... while an accountant of every branch may share any customer');
 end $$;
 
 -- ------------------------------------------------------------------ sst_04 one token while nothing moves, a new one after a movement
@@ -279,8 +293,8 @@ begin
   return next is(tests.sst_view(t1), v1, 'sst_04: the old link still shows what it showed');
   return next is((tests.sst_view(t1) -> 'document' ->> 'closing_balance')::numeric, 100::numeric, 'sst_04: ... its old balance, 100');
   return next is(tests.sst_share(r, 'user', cc), t3, 'sst_04: a third call matches the newest link');
-  -- the same balance seen by a member of another scope is another snapshot: another token
-  return next isnt(tests.sst_share(r, 'bm_u', cc), t3, 'sst_04: a branch-B manager''s statement (another scope) is another link');
+  -- another member of every branch sees the same statement: the same link
+  return next is(tests.sst_share(r, 'acc_u', cc), t3, 'sst_04: an accountant of every branch gets the same link');
 end $$;
 
 -- ------------------------------------------------------------------ sst_05 a payment after the link is made
@@ -333,23 +347,27 @@ begin
   return next isnt(tests.sst_share(r, 'user', cc), t2, 'sst_07: after expiry the next call makes a new token');
 end $$;
 
--- ------------------------------------------------------------------ sst_08 a member limited to a branch
+-- ------------------------------------------------------------------ sst_08 the whole account or nothing
 create or replace function tests.test_sst_08_branch_scope()
 returns setof text language plpgsql as $$
 declare r jsonb := tests.sst_new('sst08@x.test'); cc uuid := tests.tr_k(r, 'cc'); v jsonb; s jsonb;
 begin
-  perform tests.sst_sell(r, cc, 100);          -- main branch
   perform tests.sst_sell(r, cc, 250, 'wb');    -- branch B
-  perform tests.sst_receipt(r, cc, 40);        -- main branch
-  v := tests.sst_view(tests.sst_share(r, 'bm_u', cc));
-  s := tests.sst_stmt(r, 'bm_u', cc);
-  return next is(v -> 'document' -> 'branch_scoped', 'true'::jsonb, 'sst_08: a branch-B manager''s statement is branch scoped');
-  return next is(jsonb_array_length(v -> 'lines'), 1, 'sst_08: ... one line: the invoice of branch B only');
-  return next is((v -> 'lines' -> 0 ->> 'debit')::numeric, 250::numeric, 'sst_08: ... that invoice, 250');
-  return next is((v -> 'document' ->> 'closing_balance')::numeric, (s ->> 'closing_balance')::numeric, 'sst_08: closing = his customer_statement''s (250)');
+  perform tests.sst_receipt(r, cc, 250);       -- main branch: the customer owes nothing
+  return next is((tests.sst_stmt(r, 'bm_u', cc) ->> 'closing_balance')::numeric, 250::numeric,
+                 'sst_08: (branch B''s manager alone would see 250 owed; the true balance is 0)');
+  return next is(tests.sst_cerr(r, 'bm_u', cc), jsonb_build_object('code', 'NOT_FOUND', 'detail', null),
+                 'sst_08: a branch-limited manager cannot make a statement link: NOT_FOUND');
+  return next is((select count(*)::int from private.share_links where document_type = 'customer_statement' and document_id = cc), 0,
+                 'sst_08: ... no row was written');
+  return next is((select count(*)::int from private.rate_hits where key = 'u:' || (r ->> 'bm_u') || ':share_statement'), 0,
+                 'sst_08: ... and no rate hit was kept');
   v := tests.sst_view(tests.sst_share(r, 'user', cc));
-  return next ok(v -> 'document' -> 'branch_scoped' = 'false'::jsonb and jsonb_array_length(v -> 'lines') = 3,
-                 'sst_08: the owner''s statement of the same customer: every branch, three lines');
+  s := tests.sst_stmt(r, 'user', cc);
+  return next ok(v -> 'document' -> 'branch_scoped' = 'false'::jsonb and jsonb_array_length(v -> 'lines') = 2,
+                 'sst_08: the owner''s statement: every branch, two lines');
+  return next is((v -> 'document' ->> 'closing_balance')::numeric, 0::numeric, 'sst_08: ... the true balance, 0');
+  return next is((v -> 'document' ->> 'closing_balance')::numeric, (s ->> 'closing_balance')::numeric, 'sst_08: ... = customer_statement''s');
 end $$;
 
 -- ------------------------------------------------------------------ sst_09 the rate limit
@@ -365,7 +383,7 @@ begin
   e := tests.sst_cerr(r, 'user', cc);
   return next is(e ->> 'code', 'RATE_LIMITED', 'sst_09: the 31st: RATE_LIMITED');
   return next ok((e -> 'detail' ->> 'retry_after')::int between 1 and 600, 'sst_09: ... with retry_after');
-  return next ok(tests.sst_cerr(r, 'bm_u', cc) is null, 'sst_09: another member is counted on his own');
+  return next ok(tests.sst_cerr(r, 'acc_u', cc) is null, 'sst_09: another member is counted on his own');
   return next ok(tests.shr_cerr(r, 'user', 'sales_invoice', (select id from public.sales_invoices where company_id = tests.tr_k(r, 'company') limit 1)) is null,
                  'sst_09: an invoice link is not counted with statements');
 end $$;
