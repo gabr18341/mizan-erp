@@ -383,13 +383,19 @@ export function makeSalesService(repo: SalesRepo) {
      * against the 30 per 10 minutes, so exactly one is made). `number` stays the oldest open invoice's number, for the company texts that
      * were written around it; null when there is none.
      */
-    async reminder(companyId: string, customerId: string, withLink = true): Res<{ token: string | null; number: string | null }> {
+    async reminder(companyId: string, customerId: string, withLink = true): Res<{ token: string | null; number: string | null; linkLimited?: boolean }> {
       const inv = await repo.oldestOpenInvoice(companyId, customerId);
       // a statement link is the whole account, made only by a member who covers every branch: any other member (or a shell that was stale)
       // sends the reminder as text, with no link (the server's bare NOT_FOUND is the same answer, so it is not an error here)
       if (!withLink) return ok({ token: null, number: inv?.number ?? null });
       const res = await repo.shareLink(companyId, "customer_statement", customerId);
-      if (!res.ok) return res.code === "NOT_FOUND" ? ok({ token: null, number: inv?.number ?? null }) : res;
+      if (!res.ok) {
+        // a reminder must never fail to go out because its link could not be made: NOT_FOUND (stale shell), VALIDATION_FAILED (a database
+        // not yet at the statement migration) and RATE_LIMITED (30 links per 10 minutes) send the text with no link; RATE_LIMITED says so
+        if (res.code === "NOT_FOUND" || res.code === "VALIDATION_FAILED") return ok({ token: null, number: inv?.number ?? null });
+        if (res.code === "RATE_LIMITED") return ok({ token: null, number: inv?.number ?? null, linkLimited: true });
+        return res;
+      }
       return ok({ token: String(res.data), number: inv?.number ?? null });
     },
   };

@@ -38,6 +38,7 @@ export function StatementSend({ companyId, customerId, linked: wantsLink, canLin
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fallback, setFallback] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const state = phoneState(phone);
   const linked = wantsLink && canLink;
 
@@ -45,6 +46,7 @@ export function StatementSend({ companyId, customerId, linked: wantsLink, canLin
     if (pending || state !== "ok") return;
     setError(null);
     setFallback(null);
+    setNote(null);
     const win = openPending(); // before any await: the click's gesture is still alive
     let stale = false;
     setPending(true);
@@ -53,8 +55,11 @@ export function StatementSend({ companyId, customerId, linked: wantsLink, canLin
       if (linked) {
         const res = await shareTokenAction({ companyId, docType: "customer_statement", docId: customerId }).catch((e: unknown) => { stale = isStaleActionError(e); return null; });
         if (!res) { win.close(); return setError(stale ? te("staleVersion") : t("failed")); }
-        // NOT_FOUND from a member the page took for an all-branches one (stale shell): the balance goes as text, with no link
-        if (!res.ok && res.code !== "NOT_FOUND") { win.close(); return setError(statementLinkError(t, te, res)); }
+        // the balance never fails to go out for want of a link: NOT_FOUND (a stale shell), VALIDATION_FAILED (a database not yet at the statement
+        // migration) and RATE_LIMITED (the link limit, said in a line) send it as text, with no link
+        const noLink = !res.ok && (res.code === "NOT_FOUND" || res.code === "VALIDATION_FAILED" || res.code === "RATE_LIMITED");
+        if (!res.ok && res.code === "RATE_LIMITED") setNote(t("linkLimitedNote"));
+        if (!res.ok && !noLink) { win.close(); return setError(statementLinkError(t, te, res)); }
         if (res.ok) link = `${window.location.origin}/share/${res.data.token}`;
       }
       const text = statementMessage({ template, texts: { balance: t("statementText"), linkLine: t("statementLinkLine") }, vars: { customer_name: name, total, date }, link });
@@ -69,6 +74,7 @@ export function StatementSend({ companyId, customerId, linked: wantsLink, canLin
   return (
     <>
       {error ? <Alert tone="error">{error}</Alert> : null}
+      {note ? <Text variant="meta">{note}</Text> : null}
       <Button type="button" pending={pending} pendingLabel={t("preparing")} disabled={state !== "ok"} onClick={() => void send()}>{ts("send")}</Button>
       <PhoneHint state={state} fix={phoneFix} />
       {!canLink ? <Text variant="meta">{t("noLinkNotice")}</Text> : linked ? null : <Text variant="meta">{t("statementRangeNote")}</Text>}

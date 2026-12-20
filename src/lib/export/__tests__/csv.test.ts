@@ -10,6 +10,16 @@ describe("csvText: the one Excel-friendly CSV builder", () => {
     expect(csv).toBe(`${BOM}الصنف,الكمية\r\nقلم,3\r\nدفتر,4.5\r\n`);
   });
 
+  it("neutralises a formula that starts after spaces, and keeps a negative number a number", () => {
+    const csv = csvText(["x"], [[" =SUM(A1)"], ["  +cmd"], ["\u00a0@sum"], [" -cmd"], ["-5"], ["-1250.75"], [-3], ["a =b"]]);
+    expect(csv).toContain("\r\n' =SUM(A1)\r\n");
+    expect(csv).toContain("\r\n'  +cmd\r\n");
+    expect(csv).toContain("\r\n'\u00a0@sum\r\n");
+    expect(csv).toContain("\r\n' -cmd\r\n");
+    expect(csv).toContain("\r\n-5\r\n-1250.75\r\n-3\r\n");
+    expect(csv).toContain("\r\na =b\r\n");
+  });
+
   it("neutralises a cell a merchant typed that Excel would run as a formula (= + - @ tab CR)", () => {
     const csv = csvText(["x"], [["=SUM(A1)"], ["+cmd"], ["-cmd"], ["@sum"], ["\t=1"], ["\r=1"], ["=HYPERLINK(\"u\")"]]);
     expect(csv).toContain("\r\n'=SUM(A1)\r\n");

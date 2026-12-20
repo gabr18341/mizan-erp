@@ -11,8 +11,8 @@ export type CsvCell = string | number | null | { text: string };
 const BOM = "\uFEFF";
 /** A text that is itself a plain number (the report tables carry their figures as strings): kept as it is, a negative one included. */
 const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/;
-/** A text Excel would run as a formula, or a tab or carriage return that starts one. */
-const FORMULA_START = /^[=+\-@\t\r]/;
+/** A text Excel would run as a formula (also after leading spaces, which it ignores), or a tab or carriage return that starts one. */
+const FORMULA_START = /^[\t\r]|^[\s\u00a0\ufeff]*[=+\-@]/;
 /** What a {text} cell may hold to be written ="…": digits, spaces, + and -. Nothing else, so no value can break out of the quotes. */
 const TEXT_DIGITS = /^[0-9 +-]+$/;
 

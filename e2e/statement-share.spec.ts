@@ -10,7 +10,7 @@ import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 // where it was written (no browser or database there). A credit sale puts the customer in «الديون»; «ذكّر بالدين» opens WhatsApp with his
 // STATEMENT link (frozen at that moment, «كما في <today>»); the link opens without a session on a phone and shows the statement and nothing
 // of the app or the customer's phone; the same link goes with «أرسل الرصيد واتساب» (and not with a period of the user's own); cancelling it
-// from the statement page makes the link «غير صالح»; and a burst of links answers with the wait instead of a bare failure.
+// from the statement page makes the link «غير صالح»; and after the link limit the balance still goes out as text with one calm line.
 const PASSWORD = "E2e-pass-" + Date.now();
 const stamp = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 const E2E_EMAIL = process.env.E2E_EMAIL ?? "e2e@mizan.test";
@@ -176,7 +176,7 @@ test.describe("statement link", () => {
     await guestContext.close();
   });
 
-  test("a burst of statement links answers with the wait, not a bare failure", async ({ page }) => {
+  test("after the link limit the balance still goes out as text, with one calm line and no error", async ({ page }) => {
     test.setTimeout(180_000);
     const w = await world(page);
     // 30 links per 10 minutes per user, every call counted (the server refuses the next one with RATE_LIMITED)
@@ -186,10 +186,16 @@ test.describe("statement link", () => {
       limited = r.error?.message === "RATE_LIMITED" || r.error?.code === "PT429";
     }
     expect(limited, "the server refused the burst").toBe(true);
+    await page.context().route("https://wa.me/**", (r) => r.fulfill({ body: "whatsapp" }));
     await page.goto(`/${w.companyId}/sales/customers/${w.customer.id}/statement`);
-    await clickHydrated(page.getByRole("button", { name: "أرسل الرصيد واتساب" }));
-    await expect(page.getByText("أنشأت روابط كشوف كثيرة في وقت قصير")).toBeVisible({ timeout: 20_000 });
+    const [popup] = await Promise.all([page.waitForEvent("popup"), clickHydrated(page.getByRole("button", { name: "أرسل الرصيد واتساب" }))]);
+    const sent = await whatsappText(popup);
+    expect(sent.path).toMatch(/^\/2499\d{8}$/);
+    expect(sent.text).toContain("محمد أحمد");
+    expect(sent.text).not.toContain("/share/");
+    await expect(page.getByText("بلغتَ حدّ روابط الكشوف مؤقتاً")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText("تعذّر تجهيز الرابط الآن")).toHaveCount(0);
+    await expect(page.getByText("أنشأت روابط كشوف كثيرة")).toHaveCount(0);
   });
 
   test("a member of one branch only is told the statement link is not his to send, and his reminder still goes out as text with no link and no error", async ({ page, browser }) => {

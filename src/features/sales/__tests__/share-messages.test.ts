@@ -55,6 +55,10 @@ describe("statementMessage", () => {
     expect(statementMessage({ texts, vars: v, link: LINK })).toBe(`مرحباً محمد أحمد، رصيد حسابك لدينا حتى 2027-02-10: 7,500.50 ج.س.\nكشف حسابك: ${LINK}`);
   });
 
+  it("a company text without {total} still carries the balance, with no link too (N3)", () => {
+    expect(statementMessage({ template: "{customer_name} رصيدك كما في {date}", texts, vars: v, link: null })).toBe("محمد أحمد رصيدك كما في 2027-02-10\n7,500.50 ج.س");
+  });
+
   it("with no link (a period of his own) the balance alone; a company text is used as it is", () => {
     expect(statementMessage({ texts, vars: v, link: null })).not.toContain("http");
     expect(statementMessage({ template: "{customer_name} {total}", texts, vars: v, link: LINK })).toBe(`محمد أحمد 7,500.50 ج.س\nكشف حسابك: ${LINK}`);

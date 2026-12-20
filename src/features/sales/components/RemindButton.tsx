@@ -35,12 +35,14 @@ export function RemindButton({ companyId, customerId, name, phone, total, overdu
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fallback, setFallback] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const state = phoneState(phone);
 
   async function remind() {
     if (pending || state !== "ok") return;
     setError(null);
     setFallback(null);
+    setNote(null);
     const win = openPending(); // before any await: the click's gesture is still alive
     let stale = false;
     setPending(true);
@@ -48,6 +50,7 @@ export function RemindButton({ companyId, customerId, name, phone, total, overdu
       const res = await debtReminderAction({ companyId, customerId, withLink: canLink }).catch((e: unknown) => { stale = isStaleActionError(e); return null; });
       if (!res) { win.close(); return setError(stale ? te("staleVersion") : t("failed")); }
       if (!res.ok) { win.close(); return setError(statementLinkError(t, te, res)); }
+      if (res.data.linkLimited) setNote(t("linkLimitedNote"));
       const text = reminderMessage({
         template,
         texts: { withOverdue: t("reminderStatementText"), balanceOnly: t("reminderBalanceText"), noLink: t("reminderNoLink") },
@@ -67,6 +70,7 @@ export function RemindButton({ companyId, customerId, name, phone, total, overdu
       <Button type="button" pending={pending} pendingLabel={t("preparing")} disabled={state !== "ok"} onClick={() => void remind()}>{td("remindDebt")}</Button>
       <PhoneHint state={state} fix={phoneFix} />
       {error ? <Text variant="meta">{error}</Text> : null}
+      {note ? <Text variant="meta">{note}</Text> : null}
       {fallback ? <Link href={fallback}>{t("openWhatsapp")}</Link> : null}
     </>
   );

@@ -97,6 +97,8 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/sales/ex
     const ts = await getTranslations("sales.statement");
     table = statementTable(res.data, { statement: loose(ts) });
     if (res.data.truncated) tail.push(ts("truncated"));
+    // a member of some branches only: the closing balance is theirs, not the customer's whole account
+    if (res.data.branch_scoped) tail.push(ts("branchScoped"));
     name = "sales-statement";
   }
   return csvResponse(csvText(table.header, [...table.rows, ...tail.map((m) => [m])]), csvFileName(name, companyToday()));

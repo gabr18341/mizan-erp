@@ -4129,7 +4129,8 @@
       },
       "quoteText": "Hello {customer_name}, quote {number} for {total}. Details: {link}",
       "purchaseOrderText": "Hello {customer_name}, purchase order {number}. Details: {link}",
-      "noLinkNotice": "The account statement link can only be sent by someone who works across all branches. The reminder will go as text, with no link."
+      "noLinkNotice": "The account statement link can only be sent by someone who works across all branches. The reminder will go as text, with no link.",
+      "linkLimitedNote": "The statement-link limit was reached for now, so this was sent as text with no link. Links come back in a few minutes."
     },
     "return": {
       "title": "Return from invoice {number}",
@@ -4250,7 +4251,8 @@
         "other": "Entry",
         "customer_opening": "Opening balance"
       },
-      "truncated": "Only the first 2,000 lines are shown — narrow the period."
+      "truncated": "Only the first 2,000 lines are shown — narrow the period.",
+      "branchScoped": "Only what concerns your branches is shown, so the closing balance is not the customer's whole account."
     },
     "reports": {
       "title": "Sales reports",
