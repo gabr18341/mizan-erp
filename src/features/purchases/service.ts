@@ -158,6 +158,10 @@ export const purchasesService = {
     const res = await repo.apAging(companyId, compact({ branch_ids: filters.branchIds?.length ? filters.branchIds : undefined, supplier_id: filters.supplierId }));
     return res.ok ? (res.data as unknown as ApAging) : null;
   },
+  /** The same read with its refusal kept (the Excel export answers 403 or 429 as the RPC did). */
+  async apAgingResult(companyId: string, filters: { branchIds?: string[] } = {}): Promise<ActionResult<ApAging>> {
+    return (await repo.apAging(companyId, compact({ branch_ids: filters.branchIds?.length ? filters.branchIds : undefined }))) as unknown as ActionResult<ApAging>;
+  },
   /** One supplier's open debts (the payment form): his row of the aging, with its items. */
   async supplierDebts(companyId: string, supplierId: string): Promise<ActionResult<{ row: ApAgingRow | null; items: ApItem[] }>> {
     const res = await repo.apAging(companyId, { supplier_id: supplierId });

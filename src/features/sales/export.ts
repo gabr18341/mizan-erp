@@ -1,0 +1,66 @@
+// The Excel (CSV) tables of the sales screens (T007 Task 14): each one is the table its page shows, from the same answer the page reads,
+// with the page's own header words. Pure: the route reads, this shapes. Numbers are numbers, codes and phones are {text}.
+import type { CsvCell } from "@/lib/export/csv";
+import type { Tr } from "@/lib/export/route";
+import type { ArAging, CustomerStatement, ItemProfitability, SalesSummary, SummaryGroup } from "@/types/sales";
+
+export const SALES_EXPORTS = ["summary", "ar-aging", "statement"] as const;
+export type SalesExport = (typeof SALES_EXPORTS)[number];
+export const isSalesExport = (v: string): v is SalesExport => (SALES_EXPORTS as readonly string[]).includes(v);
+
+/** The report tabs of the sales reports page (SalesReports.REPORT_TABS), kept here so the route does not import a component. */
+export const SALES_REPORT_GROUPS: readonly (SummaryGroup | "profit")[] = ["day", "branch", "cashier", "item", "category", "customer", "payment_method", "profit"];
+
+export type ExportTable = { header: string[]; rows: CsvCell[][] };
+
+/** An ISO day from a date or a timestamp; the text itself when it is neither. */
+const isoDay = (v: string | null | undefined) => (v ? (/^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : v) : "");
+/** A debit or credit column: the amount, or an empty cell when there is none (as the page). */
+const side = (n: number) => (n > 0 ? n : null);
+
+/** Sales by day, branch, cashier, item, category, customer or payment method (SalesReports): the rows and the page's totals line. */
+export function summaryTable(group: SummaryGroup, s: SalesSummary, w: { reports: Tr; methods: Tr }): ExportTable {
+  const withQty = group === "item" || group === "category";
+  const label = (r: SalesSummary["rows"][number]) =>
+    group === "payment_method" ? w.methods(r.key) : group === "category" && r.key === "none" ? w.reports("noCategory") : r.code ? `${r.label} (${r.code})` : r.label;
+  const header = [w.reports(`group.${group}`), ...(withQty ? [w.reports("qty")] : []), w.reports("invoices"), w.reports("sales"), w.reports("returns"), w.reports("net")];
+  const rows: CsvCell[][] = s.rows.map((r) => [label(r), ...(withQty ? [r.qty ?? 0] : []), r.invoices, r.sales, r.returns, r.net]);
+  rows.push([w.reports("total"), ...(withQty ? [null] : []), s.totals.invoices, s.totals.sales, s.totals.returns, s.totals.net]);
+  return { header, rows };
+}
+
+/**
+ * Item profitability: the cost, the margin and its percentage only for a member holding inventory.cost.view AND only when the answer
+ * carried them. A caller without the right never reaches here (the route refuses first); this is the second lock.
+ */
+export function profitTable(p: ItemProfitability, w: { reports: Tr }, costView: boolean): ExportTable {
+  const cost = costView && p.rows.every((r) => r.cost !== undefined && r.cost !== null);
+  const header = [w.reports("key"), w.reports("qty"), w.reports("sales"), ...(cost ? [w.reports("cost"), w.reports("margin"), w.reports("marginPct")] : [])];
+  const rows: CsvCell[][] = p.rows.map((r) => [`${r.label} (${r.code})`, r.qty, r.sales, ...(cost ? [r.cost, r.margin, r.margin_pct] : [])]);
+  rows.push([w.reports("total"), null, p.totals.sales, ...(cost ? [p.totals.cost, p.totals.margin, p.totals.margin_pct] : [])]);
+  return { header, rows };
+}
+
+/** «الديون»: the debtors the page lists (balance above zero), each in his own currency, with the aging buckets by days past due. */
+export const AR_BUCKETS = ["not_due", "d0_30", "d31_60", "d61_90", "d90_plus"] as const;
+export function arAgingTable(a: ArAging, w: { debts: Tr; exports: Tr }): ExportTable {
+  const header = [w.exports("code"), w.debts("customer"), w.exports("currency"), w.debts("balance"), ...AR_BUCKETS.map((b) => w.debts(`age.${b}`)), w.debts("overdue")];
+  const rows: CsvCell[][] = a.rows.filter((r) => r.balance > 0)
+    .map((r) => [{ text: r.code }, r.name, r.currency, r.balance, ...AR_BUCKETS.map((b) => r[b]), r.overdue]);
+  return { header, rows };
+}
+
+/**
+ * One customer's statement as the page's ledger: the opening line (carrying the customer's code and name), each movement, and the closing
+ * line with the period's totals. The debit and credit cells are empty when there is no amount.
+ */
+export function statementTable(st: CustomerStatement, w: { statement: Tr }): ExportTable {
+  const src = (s: string) => w.statement(w.statement.has(`source.${s}`) ? `source.${s}` : "source.other");
+  const header = [w.statement("date"), w.statement("reference"), w.statement("description"), w.statement("debit"), w.statement("credit"), w.statement("balance")];
+  const rows: CsvCell[][] = [
+    [isoDay(st.from), { text: st.customer.code }, `${st.customer.name} — ${w.statement("opening")}`, null, null, st.opening_balance],
+    ...st.rows.map((r): CsvCell[] => [isoDay(r.entry_date), `${src(r.source_type)} ${r.number}`.trim(), r.memo ?? r.description ?? "", side(r.debit), side(r.credit), r.balance]),
+    [isoDay(st.to), null, w.statement("closing"), st.totals.debit, st.totals.credit, st.closing_balance],
+  ];
+  return { header, rows };
+}

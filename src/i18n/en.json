@@ -7170,5 +7170,12 @@
     "daysLeft": "{days} days left",
     "ended": "Ended",
     "loadFailed": "Could not load the alerts — check the connection and reload the page."
+  },
+  "exports": {
+    "download": "Download Excel (CSV)",
+    "capped": "This file was cut at {count} rows. Narrow the filter (period, branch or category) and download it again.",
+    "truncated": "This file is incomplete: the report is larger than one read returns. Narrow the period or the branch and download it again.",
+    "currency": "Currency",
+    "code": "Code"
   }
 }

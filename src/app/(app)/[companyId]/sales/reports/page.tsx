@@ -1,8 +1,9 @@
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
-import { Stack } from "@/components/ui/layout";
+import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { Button } from "@/components/ui/Button";
+import { DownloadLink } from "@/components/ui/DownloadLink";
 import { PageHeader } from "@/components/ui/text";
 import { RangeFilter } from "@/features/sales/components/RangeFilter";
 import { REPORT_TABS, SalesReports } from "@/features/sales/components/SalesReports";
@@ -25,7 +26,7 @@ export default function SalesReportsPage({ params, searchParams }: PageProps<"/[
 
 async function Reports({ params, searchParams }: { params: Promise<{ companyId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [{ companyId }, sp] = await Promise.all([params, searchParams]);
-  const [t, shell] = await Promise.all([getTranslations("sales.reports"), getShell(companyId)]);
+  const [t, te, shell] = await Promise.all([getTranslations("sales.reports"), getTranslations("exports"), getShell(companyId)]);
   if (!shell?.can.salesPost && !shell?.can.reports) return <NoPermission />;
   const profitAllowed = Boolean(shell.can.reports && shell.can.costView);
   const group = REPORT_TABS.find((g) => g === sp.group) ?? "day";
@@ -40,7 +41,13 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   return (
     <Stack gap="lg">
       <PageHeader title={t("title")}
-        actions={shell.can.posUse || shell.can.posSyncResolve ? <Button icon="clock" href={hrefWithBranch(`/${companyId}/sales/pos-shifts`, branch)}>{t("shifts")}</Button> : undefined} />
+        actions={(
+          <Actions>
+            {shell.can.posUse || shell.can.posSyncResolve ? <Button icon="clock" href={hrefWithBranch(`/${companyId}/sales/pos-shifts`, branch)}>{t("shifts")}</Button> : null}
+            {/* the Excel (CSV) of the tab shown, with its period and branch; the profitability only for who the page shows it to */}
+            {group !== "profit" || profitAllowed ? <NoPrint><DownloadLink variant="button" href={`/api/sales/export/summary?company=${companyId}&group=${group}${query}`}>{te("download")}</DownloadLink></NoPrint> : null}
+          </Actions>
+        )} />
       <RangeFilter action={base} from={range.from ?? ""} to={range.to ?? ""} keep={{ group, ...(branch ? { branch } : {}) }} labels={{ from: t("from"), to: t("to"), apply: t("apply") }} />
       <SalesReports base={base} active={group} query={query} profitAllowed={profitAllowed}
         summary={summary?.ok ? summary.data : null} profit={profit?.ok ? profit.data : null} />

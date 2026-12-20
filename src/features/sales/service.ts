@@ -198,6 +198,8 @@ export function makeSalesService(repo: SalesRepo) {
     itemProfitability: (companyId: string, range: ReportRange) =>
       repo.itemProfitability(companyId, filters(range)) as Res<unknown> as Res<ItemProfitability>,
     arAging: (companyId: string) => data<ArAging>(repo.arAging(companyId)),
+    /** The same read with its refusal kept: the Excel export answers 403 or 429 as the RPC did, where the page shows only «تعذّر». */
+    arAgingResult: async (companyId: string): Promise<ActionResult<ArAging>> => (await repo.arAging(companyId)) as unknown as ActionResult<ArAging>,
     /** One customer's aging row (report_ar_aging {customer_id}; review M3: never cut by the 1,000-debtor limit); null = not readable. */
     customerAging: async (companyId: string, customerId: string): Promise<{ row: ArAging["rows"][number] | null; balance: number } | null> => {
       const a = await data<ArAging>(repo.arAging(companyId, { customer_id: customerId }));

@@ -1,0 +1,38 @@
+// The Excel (CSV) tables of the purchases screens (T007 Tasks 14 and 15): each one is the table its page shows, from the same answer the
+// page reads, with the page's own header words. Every purchase figure is cost (owner q8): the route refuses a member without
+// inventory.cost.view before it reads. Pure: the route reads, this shapes.
+import type { CsvCell } from "@/lib/export/csv";
+import type { Tr } from "@/lib/export/route";
+import type { ApAging, SupplierStatement } from "@/types/purchases";
+
+export const PURCHASES_EXPORTS = ["ap-aging", "supplier-statement"] as const;
+export type PurchasesExport = (typeof PURCHASES_EXPORTS)[number];
+export const isPurchasesExport = (v: string): v is PurchasesExport => (PURCHASES_EXPORTS as readonly string[]).includes(v);
+
+export type ExportTable = { header: string[]; rows: CsvCell[][] };
+
+const isoDay = (v: string | null | undefined) => (v ? (/^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : v) : "");
+const side = (n: number) => (n > 0 ? n : null);
+const BUCKETS = ["not_due", "d0_30", "d31_60", "d61_90", "d90_plus"] as const;
+
+/** «علينا للموردين»: the suppliers the page lists (something owed or an advance), each in his own currency, with the aging buckets. */
+export function apAgingTable(a: ApAging, w: { payables: Tr; reports: Tr; exports: Tr }): ExportTable {
+  const header = [w.exports("code"), w.payables("supplier"), w.reports("col.currency"), w.payables("balance"), ...BUCKETS.map((b) => w.reports(`col.${b}`)),
+    w.payables("overdue"), w.payables("due7"), w.payables("advance")];
+  const rows: CsvCell[][] = a.rows.filter((r) => r.balance > 0 || r.advance > 0)
+    .map((r) => [{ text: r.code }, r.name, r.currency, r.balance, ...BUCKETS.map((b) => r[b]), r.overdue, r.due_7d, r.advance]);
+  return { header, rows };
+}
+
+/** One supplier's statement as the page's table: the opening line (carrying his code and name), each movement, the closing line. */
+export function supplierStatementTable(st: SupplierStatement, w: { statement: Tr }): ExportTable {
+  const what = (r: { description: string | null; source_type: string }) =>
+    r.description ?? w.statement(w.statement.has(`source.${r.source_type}`) ? `source.${r.source_type}` : "source.other");
+  const header = [w.statement("date"), w.statement("what"), w.statement("credit"), w.statement("debit"), w.statement("balance")];
+  const rows: CsvCell[][] = [
+    [isoDay(st.from), `${st.supplier.name} (${st.supplier.code}) — ${w.statement("opening")}`, null, null, st.opening_balance],
+    ...st.rows.map((r): CsvCell[] => [isoDay(r.entry_date), r.number ? `${what(r)} · ${r.number}` : what(r), side(r.credit), side(r.debit), r.balance]),
+    [isoDay(st.to), w.statement("closing"), st.totals.credit, st.totals.debit, st.closing_balance],
+  ];
+  return { header, rows };
+}

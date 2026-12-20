@@ -2,8 +2,9 @@ import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { RouteSkeleton } from "@/components/Loaders";
 import { Alert } from "@/components/ui/Alert";
+import { DownloadLink } from "@/components/ui/DownloadLink";
 import { KpiCard, KpiGrid } from "@/components/ui/KpiCard";
-import { Stack } from "@/components/ui/layout";
+import { NoPrint, Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { PayablesTable } from "@/features/purchases/components/PurchaseLists";
 import { money } from "@/features/purchases/components/format";
@@ -24,7 +25,7 @@ async function Payables({ params, searchParams }: { params: Promise<{ companyId:
   const [{ companyId }, sp] = await Promise.all([params, searchParams]);
   const { shell, refusal } = await purchaseShell(companyId, (c) => !!(c.purchasePayment || c.suppliersManage));
   if (refusal || !shell) return refusal;
-  const t = await getTranslations("purchases.payables");
+  const [t, te] = await Promise.all([getTranslations("purchases.payables"), getTranslations("exports")]);
   const branch = currentBranchId(sp, shell.branches);
   const aging = await purchasesService.apAging(companyId, { branchIds: branch ? [branch] : undefined });
   if (!aging) return <Alert tone="error">{t("failed")}</Alert>;
@@ -35,7 +36,8 @@ async function Payables({ params, searchParams }: { params: Promise<{ companyId:
   }
   return (
     <Stack gap="lg">
-      <PageHeader title={t("title")} intro={t("intro")} />
+      <PageHeader title={t("title")} intro={t("intro")}
+        actions={<NoPrint><DownloadLink variant="button" href={`/api/purchases/export/ap-aging?company=${companyId}${branch ? `&branch=${branch}` : ""}`}>{te("download")}</DownloadLink></NoPrint>} />
       <KpiGrid label={t("title")}>
         {[...per.entries()].map(([cur, v]) => (
           <KpiCard key={cur} label={t("totalOf", { currency: cur })} value={money(v.balance, cur as "SDG" | "USD")} icon="bank" testId={`payables-total-${cur}`}
