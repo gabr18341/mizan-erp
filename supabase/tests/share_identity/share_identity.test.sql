@@ -1,7 +1,8 @@
--- T7-A3 (migration 20270122000002): what the anonymous share page shows about the buyer (sbi_01-08). The owner's rule: the buyer's tax
--- number and commercial registration appear only on a sales invoice link, and only when the customer is a company (as the invoice was
--- issued); a purchase order link names its supplier only. Helpers: seller_snapshot/helpers.test.sql (tests.ssn_*), party_snapshot/
--- helpers.test.sql (tests.psn_*).
+-- T7-A3 (migration 20270122000002) and T7-A3b (migration 20270122000004): what the anonymous share page shows about the buyer (sbi_01-09).
+-- The owner's rule (T7-A3b, their decision of 2026-12-20): the buyer's tax number and commercial registration appear on a sales invoice
+-- link only, whenever they are set as the invoice was issued, whatever the customer's type (company or individual): {name, tax_number,
+-- commercial_registration}, null = not set. A return, a quote and a customer receipt name the customer only; a purchase order link names
+-- its supplier only. Helpers: seller_snapshot/helpers.test.sql (tests.ssn_*), party_snapshot/helpers.test.sql (tests.psn_*).
 
 -- a posted invoice of one unit of A for a customer, paid by p_method (credit, or cash for the cash customer), its id
 create or replace function tests.sbi_sell(r jsonb, p_cust uuid, p_method text default 'credit')
@@ -22,6 +23,17 @@ declare v uuid;
 begin
   v := tests.psn_cust(r, p_name, jsonb_build_object('customer_type', 'individual', 'tax_number', '300-222', 'commercial_registration', 'CR-88',
                                                     'national_id', 'NID-888', 'phone', '0912000888', 'email', 'person@example.test'));
+  perform tests.as_postgres();
+  return v;
+end $$;
+
+-- an individual customer without a tax number, a registration or a national ID, its id (T7-A3b)
+create or replace function tests.sbi_bare(r jsonb, p_name text)
+returns uuid language plpgsql as $$
+declare v uuid;
+begin
+  v := tests.psn_cust(r, p_name, jsonb_build_object('customer_type', 'individual', 'tax_number', null, 'commercial_registration', null,
+                                                    'national_id', null));
   perform tests.as_postgres();
   return v;
 end $$;
@@ -69,16 +81,23 @@ begin
   return next ok(tests.sbi_clean(v), 'sbi_01: ... and nothing private of the customer (no national ID, phone, e-mail, contact, address)');
 end $$;
 
--- ------------------------------------------------------------------ sbi_02 an individual's sales invoice
+-- ------------------------------------------------------------------ sbi_02 an individual's sales invoice (T7-A3b: his numbers when set)
 create or replace function tests.test_sbi_02_individual_invoice()
 returns setof text language plpgsql as $$
-declare r jsonb := tests.po_new('sbi02@x.test'); v_cust uuid := tests.sbi_person(r, 'علي التاجر'); v_inv uuid; v jsonb;
+declare
+  r jsonb := tests.po_new('sbi02@x.test'); v_cust uuid := tests.sbi_person(r, 'علي التاجر'); v_bare uuid := tests.sbi_bare(r, 'سعاد');
+  v_inv uuid; v_binv uuid; v jsonb;
 begin
   v_inv := tests.sbi_sell(r, v_cust);
+  v_binv := tests.sbi_sell(r, v_bare);
   return next is(tests.psn_snap('sales_invoices', v_inv) ->> 'tax_number', '300-222', 'sbi_02: the individual''s invoice snapshot holds his tax number');
   v := tests.ssn_view(tests.ssn_share(r, 'user', 'sales_invoice', v_inv));
-  return next is(v -> 'customer', jsonb_build_object('name', 'علي التاجر'), 'sbi_02: an individual''s invoice names him only: {name} exactly');
-  return next ok(strpos(v::text, '300-222') = 0 and strpos(v::text, 'CR-88') = 0, 'sbi_02: ... his tax number and registration are nowhere in the answer');
+  return next is(v -> 'customer', jsonb_build_object('name', 'علي التاجر', 'tax_number', '300-222', 'commercial_registration', 'CR-88'),
+                 'sbi_02: an individual''s invoice with numbers names his tax number and registration (T7-A3b)');
+  return next ok(tests.sbi_clean(v), 'sbi_02: ... and nothing private (no national ID, phone, e-mail, contact, address, type)');
+  v := tests.ssn_view(tests.ssn_share(r, 'user', 'sales_invoice', v_binv));
+  return next is(v -> 'customer', jsonb_build_object('name', 'سعاد', 'tax_number', null, 'commercial_registration', null),
+                 'sbi_02: an individual''s invoice without numbers: the same three keys, both null (the views print no label)');
   return next ok(tests.sbi_clean(v), 'sbi_02: ... nor anything private');
 end $$;
 
@@ -129,43 +148,51 @@ begin
   return next is(v -> 'supplier', jsonb_build_object('name', 'مورد الخرطوم'), 'sbi_04: a draft order (live row): {name} exactly');
 end $$;
 
--- ------------------------------------------------------------------ sbi_05 the type as the invoice was issued
-create or replace function tests.test_sbi_05_type_as_issued()
+-- ------------------------------------------------------------------ sbi_05 the numbers as the invoice was issued (T7-A3b: the type decides nothing)
+create or replace function tests.test_sbi_05_numbers_as_issued()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.po_new('sbi05@x.test'); v_co uuid := tests.psn_cust(r, 'شركة النيل'); v_p uuid := tests.sbi_person(r, 'علي التاجر');
-  v_inv1 uuid; v_inv2 uuid; t1 text; t2 text;
+  v_b uuid := tests.sbi_bare(r, 'سعاد'); v_inv1 uuid; v_inv2 uuid; v_inv3 uuid; t1 text; t2 text; t3 text; s2 jsonb;
+  co jsonb := jsonb_build_object('name', 'شركة النيل', 'tax_number', '300-111', 'commercial_registration', 'CR-77');
+  pe jsonb := jsonb_build_object('name', 'علي التاجر', 'tax_number', '300-222', 'commercial_registration', 'CR-88');
+  bn jsonb := jsonb_build_object('name', 'سعاد', 'tax_number', null, 'commercial_registration', null);
 begin
   v_inv1 := tests.sbi_sell(r, v_co);
   v_inv2 := tests.sbi_sell(r, v_p);
+  v_inv3 := tests.sbi_sell(r, v_b);
   t1 := tests.ssn_share(r, 'user', 'sales_invoice', v_inv1);
   t2 := tests.ssn_share(r, 'user', 'sales_invoice', v_inv2);
+  t3 := tests.ssn_share(r, 'user', 'sales_invoice', v_inv3);
+  s2 := tests.psn_snap('sales_invoices', v_inv2);
+  -- the type changed after the invoice: nothing changes on the page
   perform tests.sbi_type(v_co, 'individual');
   perform tests.sbi_type(v_p, 'company');
-  return next is(tests.ssn_view(t1) -> 'customer', jsonb_build_object('name', 'شركة النيل', 'tax_number', '300-111', 'commercial_registration', 'CR-77'),
-                 'sbi_05: issued to a company, the customer an individual today: the numbers still show (the snapshot decides)');
-  return next is(tests.ssn_view(t2) -> 'customer', jsonb_build_object('name', 'علي التاجر'),
-                 'sbi_05: issued to an individual, the customer a company today: the numbers do not show');
-  -- an invoice without a snapshot (before M7, not reached by its backfill): the customer's row today decides
+  return next is(tests.ssn_view(t1) -> 'customer', co, 'sbi_05: issued to a company, the customer an individual today: the numbers as issued');
+  return next is(tests.ssn_view(t2) -> 'customer', pe, 'sbi_05: issued to an individual with numbers, a company today: the numbers as issued');
+  -- the numbers changed after the invoice: the snapshot wins over the live row
+  perform tests.psn_cust_set(r, v_p, '{"tax_number":null,"commercial_registration":null}');
+  perform tests.psn_cust_set(r, v_b, '{"tax_number":"300-333","commercial_registration":"CR-99"}');
+  perform tests.as_postgres();
+  return next is((select jsonb_build_object('p', p.tax_number, 'b', b.tax_number) from public.customers p, public.customers b where p.id = v_p and b.id = v_b),
+                 jsonb_build_object('p', null, 'b', '300-333'), 'sbi_05: (the live rows: the individual''s numbers cleared, the other''s added)');
+  return next is(tests.ssn_view(t2) -> 'customer', pe, 'sbi_05: an individual''s numbers cleared after the invoice: still shown as issued');
+  return next is(tests.ssn_view(t3) -> 'customer', bn, 'sbi_05: numbers added after an invoice issued without them: not shown (null as issued)');
+  -- a snapshot whose type is missing or not 'company' changes nothing either (the type is no longer read)
   perform tests.as_postgres();
   alter table public.sales_invoices disable trigger party_snapshot, disable trigger sales_invoices_guard;
-  update public.sales_invoices set party_snapshot = null where id in (v_inv1, v_inv2);
+  update public.sales_invoices set party_snapshot = s2 - 'customer_type' where id = v_inv2;
   alter table public.sales_invoices enable trigger party_snapshot, enable trigger sales_invoices_guard;
-  return next is(tests.ssn_view(t1) -> 'customer', jsonb_build_object('name', 'شركة النيل'),
-                 'sbi_05: no snapshot, an individual today: {name}');
-  return next is(tests.ssn_view(t2) -> 'customer', jsonb_build_object('name', 'علي التاجر', 'tax_number', '300-222', 'commercial_registration', 'CR-88'),
-                 'sbi_05: no snapshot, a company today: his live name and numbers');
-  -- a snapshot whose type is missing or not exactly 'company': in doubt, less
+  return next is(tests.ssn_view(t2) -> 'customer', pe, 'sbi_05: a snapshot without a type: its numbers all the same');
+  -- an invoice without a snapshot (before M7, not reached by its backfill): the customer's row today, whatever his type
   alter table public.sales_invoices disable trigger party_snapshot, disable trigger sales_invoices_guard;
-  update public.sales_invoices set party_snapshot = private.customer_party_snapshot(cu.*) - 'customer_type'
-    from public.customers cu where cu.id = v_p and sales_invoices.id = v_inv2;
-  update public.sales_invoices set party_snapshot = private.customer_party_snapshot(cu.*) || '{"customer_type":"Company"}'
-    from public.customers cu where cu.id = v_co and sales_invoices.id = v_inv1;
+  update public.sales_invoices set party_snapshot = null where id in (v_inv1, v_inv2, v_inv3);
   alter table public.sales_invoices enable trigger party_snapshot, enable trigger sales_invoices_guard;
-  return next is(tests.ssn_view(t2) -> 'customer', jsonb_build_object('name', 'علي التاجر'),
-                 'sbi_05: a snapshot without a type is not a company (even when the row today is one)');
-  return next is(tests.ssn_view(t1) -> 'customer', jsonb_build_object('name', 'شركة النيل'),
-                 'sbi_05: a snapshot type that is not exactly ''company'' is not a company');
+  return next is(tests.ssn_view(t1) -> 'customer', co, 'sbi_05: no snapshot, an individual today with numbers: his live numbers');
+  return next is(tests.ssn_view(t2) -> 'customer', jsonb_build_object('name', 'علي التاجر', 'tax_number', null, 'commercial_registration', null),
+                 'sbi_05: no snapshot, numbers cleared today: nulls');
+  return next is(tests.ssn_view(t3) -> 'customer', jsonb_build_object('name', 'سعاد', 'tax_number', '300-333', 'commercial_registration', 'CR-99'),
+                 'sbi_05: no snapshot, an individual today with numbers added: his live numbers');
 end $$;
 
 -- ------------------------------------------------------------------ sbi_06 the cash customer; never a national ID
@@ -176,7 +203,8 @@ begin
   select name into v_name from public.customers where id = (r ->> 'cash_cust')::uuid;
   v_inv := tests.sbi_sell(r, (r ->> 'cash_cust')::uuid, 'cash');
   v := tests.ssn_view(tests.ssn_share(r, 'user', 'sales_invoice', v_inv));
-  return next is(v -> 'customer', jsonb_build_object('name', v_name), 'sbi_06: the cash customer''s invoice: {name} exactly');
+  return next is(v -> 'customer', jsonb_build_object('name', v_name, 'tax_number', null, 'commercial_registration', null),
+                 'sbi_06: the cash customer''s invoice: his name, both numbers null (he holds none: customers_cash_identity_check)');
   return next ok(not (v::text ~ 'national_id'), 'sbi_06: ... no national_id in the answer');
 end $$;
 
@@ -202,7 +230,7 @@ begin
   return next is(tests.ssn_keys(v -> 'customer'), 'commercial_registration,name,tax_number', 'sbi_07: invoice to a company: customer keys');
   return next is(tests.ssn_keys(v -> 'company'), k10, 'sbi_07: ... company: the ten keys');
   v := tests.ssn_view(tests.ssn_share(r, 'user', 'sales_invoice', v_pinv)); v_all := v_all || v;
-  return next is(tests.ssn_keys(v -> 'customer'), 'name', 'sbi_07: invoice to an individual: customer keys');
+  return next is(tests.ssn_keys(v -> 'customer'), 'commercial_registration,name,tax_number', 'sbi_07: invoice to an individual: customer keys (T7-A3b)');
   v := tests.ssn_view(tests.ssn_share(r, 'user', 'sales_return', v_ret)); v_all := v_all || v;
   return next is(tests.ssn_keys(v), 'branch,company,customer,document,lines,payments,type', 'sbi_07: return: the top-level keys');
   return next is(tests.ssn_keys(v -> 'customer'), 'name', 'sbi_07: return: customer keys');
@@ -253,4 +281,27 @@ begin
   return next ok(strpos(v::text, 'planted') = 0, 'sbi_08: ... no planted value anywhere in the invoice answer');
   v := tests.ssn_view(tp);
   return next ok(strpos(v::text, 'planted') = 0 and tests.ssn_keys(v -> 'supplier') = 'name', 'sbi_08: ... nor in the order answer');
+end $$;
+
+-- ------------------------------------------------------------------ sbi_09 T7-A3b: an individual with numbers on the other documents
+create or replace function tests.test_sbi_09_individual_other_documents()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.po_new('sbi09@x.test'); v_p uuid := tests.sbi_person(r, 'علي التاجر'); v_inv uuid; v_ret uuid; v_q uuid; v_rcp uuid; v jsonb;
+  n jsonb := jsonb_build_object('name', 'علي التاجر');
+begin
+  v_inv := tests.sbi_sell(r, v_p);
+  v_ret := tests.ssn_return(r, v_inv);
+  v_q := (tests.sinv_qsave(r, 'user', tests.sinv_qp(r, jsonb_build_array(tests.sinv_l(tests.tr_k(r, 'a'), 1, 10)),
+           jsonb_build_object('customer_id', v_p, 'status', 'sent'))) ->> 'id')::uuid;
+  v_rcp := tests.sbi_receipt(r, v_p);
+  return next is(tests.psn_snap('sales_returns', v_ret) ->> 'tax_number', '300-222', 'sbi_09: the return''s snapshot holds his tax number');
+  v := tests.ssn_view(tests.ssn_share(r, 'user', 'sales_return', v_ret));
+  return next is(v -> 'customer', n, 'sbi_09: an individual''s return: {name} exactly');
+  return next ok(tests.sbi_clean(v) and strpos(v::text, '300-222') = 0 and strpos(v::text, 'CR-88') = 0, 'sbi_09: ... no number, nothing private');
+  v := tests.ssn_view(tests.ssn_share(r, 'user', 'sales_quote', v_q));
+  return next is(v -> 'customer', n, 'sbi_09: an individual''s sent quote: {name} exactly');
+  v := tests.ssn_view(tests.ssn_share(r, 'user', 'customer_receipt', v_rcp));
+  return next is(v -> 'customer', n, 'sbi_09: an individual''s receipt: {name} exactly');
+  return next ok(tests.sbi_clean(v) and strpos(v::text, '300-222') = 0, 'sbi_09: ... no number, nothing private');
 end $$;
