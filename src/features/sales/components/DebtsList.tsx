@@ -35,7 +35,7 @@ export async function DebtsList({ companyId, aging, phones, canCollect, canManag
         { key: "overdue", header: t("overdue"), kind: "num", cell: (r) => (r.overdue > 0 ? <bdi dir="ltr">{money(r.overdue, r.currency)}</bdi> : "—") },
         { key: "actions", header: t("remind"), kind: "actions", cell: (r) => (
           <Actions>
-            <RemindButton template={reminderTemplate} companyId={companyId} customerId={r.customer_id} name={r.name} phone={phones.get(r.customer_id)?.phone ?? null} total={money(r.balance, r.currency)}
+            <RemindButton template={reminderTemplate} companyId={companyId} customerId={r.customer_id} name={r.name} phone={phones.get(r.customer_id)?.phone ?? null} total={money(r.balance, r.currency)} overdue={r.overdue > 0 ? money(r.overdue, r.currency) : ""}
               phoneFix={phoneFix(companyId, { id: r.customer_id, isCash: phones.get(r.customer_id)?.isCash ?? false }, canManageCustomers, back)} />
             <Button variant="ghost" href={`/${companyId}/sales/customers/${r.customer_id}/statement`}>{t("statement")}</Button>
             {canCollect ? <Button variant="ghost" href={collectHref(companyId, r.customer_id, back)}>{t("collect")}</Button> : null}

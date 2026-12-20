@@ -233,3 +233,28 @@ describe("«ألغِ الرابط» (nav N4b item 9)", () => {
     expect(await refused.revokeShareLinks("c", "customer_receipt", "d")).toMatchObject({ ok: false, code: "NOT_FOUND" });
   });
 });
+
+describe("reminder: the debt reminder links to the customer's statement (T7-C)", () => {
+  it("asks share_link_create for the customer_statement of the customer, once, and keeps the oldest open invoice's number", async () => {
+    const shareLink = vi.fn().mockResolvedValue(ok("tok-1"));
+    const oldestOpenInvoice = vi.fn().mockResolvedValue({ id: "inv", number: "INV-000007" });
+    const svc = makeSalesService(repo({ shareLink, oldestOpenInvoice }));
+    expect(await svc.reminder("c", "cust")).toEqual(ok({ token: "tok-1", number: "INV-000007" }));
+    expect(shareLink).toHaveBeenCalledTimes(1);
+    expect(shareLink).toHaveBeenCalledWith("c", "customer_statement", "cust");
+  });
+
+  it("a customer with no open invoice still gets his statement link, with no number", async () => {
+    const shareLink = vi.fn().mockResolvedValue(ok("tok-2"));
+    const svc = makeSalesService(repo({ shareLink, oldestOpenInvoice: vi.fn().mockResolvedValue(null) }));
+    expect(await svc.reminder("c", "cust")).toEqual(ok({ token: "tok-2", number: null }));
+  });
+
+  it("the server's refusals pass through with their detail (RATE_LIMITED keeps retry_after)", async () => {
+    const svc = makeSalesService(repo({
+      shareLink: vi.fn().mockResolvedValue(fail("RATE_LIMITED", { retry_after: 90 })),
+      oldestOpenInvoice: vi.fn().mockResolvedValue(null),
+    }));
+    expect(await svc.reminder("c", "cust")).toEqual(fail("RATE_LIMITED", { retry_after: 90 }));
+  });
+});

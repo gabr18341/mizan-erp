@@ -3384,7 +3384,34 @@
     "customerTaxNumber": "Customer's tax number",
     "customerCommercialRegistration": "Customer's commercial registration",
     "supplierTaxNumber": "Supplier's tax number",
-    "supplierCommercialRegistration": "Supplier's commercial registration"
+    "supplierCommercialRegistration": "Supplier's commercial registration",
+    "statement": {
+      "title": "Account statement as of",
+      "print": "Print or save as PDF",
+      "frozen": "This is a fixed copy of your statement as of {date}, not a live balance. Anything you paid or bought after that day is not in it — ask the shop for the current balance.",
+      "branchScoped": "Covers this branch's entries only — not your whole account with the shop. Ask the shop for your full balance.",
+      "truncated": "The statement is too long to show in full: only the first 2,000 lines appear. Ask the shop for the full statement.",
+      "customer": "Customer",
+      "asOf": "As of",
+      "period": "Period",
+      "linesLabel": "Account entries",
+      "date": "Date",
+      "reference": "Document",
+      "debit": "Debit",
+      "credit": "Credit",
+      "balance": "Balance",
+      "opening": "Opening balance",
+      "closing": "Closing balance",
+      "source": {
+        "sales_invoice": "Invoice",
+        "sales_return": "Return",
+        "voucher": "Voucher",
+        "opening": "Opening balance",
+        "other": "Entry",
+        "customer_opening": "Opening balance"
+      },
+      "issuedBy": "Issued with Mizan — accounting and point of sale"
+    }
   },
   "pos": {
     "title": "Point of sale",
@@ -4064,11 +4091,19 @@
       "print": "Print A4",
       "preparing": "Preparing the link…",
       "failed": "The link could not be prepared now — try again shortly.",
+      "linkError": {
+        "NOT_FOUND": "The customer was not found, or you cannot see this account — reload the page and try again.",
+        "RATE_LIMITED": "You made many statement links in a short time. Wait {minutes, plural, one {# minute} other {# minutes}}, then try again.",
+        "VALIDATION_FAILED": "The customer for this statement could not be identified — reload the page and try again."
+      },
       "badPhone": "The customer's phone number cannot be used for WhatsApp — write it as a Sudanese number or with its country code in the customer's details, then try again.",
       "invoiceText": "Hello {customer_name}, your invoice {number} for {total}. Details: {link}",
-      "reminderText": "Hello {customer_name}, a reminder that {total} is due to us. Invoice {number}: {link}",
+      "reminderStatementText": "Hello {customer_name}, a reminder that {overdue} is overdue, out of your balance of {total} with us. Your statement: {link}",
+      "reminderBalanceText": "Hello {customer_name}, a reminder of your account balance with us: {total}. Your statement: {link}",
       "reminderNoLink": "Hello {customer_name}, a reminder that {total} is due to us. Thank you for your business.",
       "statementText": "Hello {customer_name}, your balance with us as of {date}: {total}.",
+      "statementLinkLine": "Your statement: {link}",
+      "statementRangeNote": "The link shows the last 90 days up to today. With a custom period the balance is sent as text only, with no link.",
       "langLabel": "Link language",
       "langAr": "Arabic",
       "langBoth": "Arabic and English",
@@ -4182,6 +4217,7 @@
         "d90_plus": "Over 90"
       },
       "remind": "WhatsApp reminder",
+      "remindDebt": "Remind of the debt",
       "statement": "Statement",
       "collect": "Collect",
       "empty": "Nobody owes you right now.",

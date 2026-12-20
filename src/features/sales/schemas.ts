@@ -110,7 +110,7 @@ export const attachmentOpenSchema = z.object({
 
 export const shareSchema = z.object({
   companyId: z.uuid(),
-  docType: z.enum(["sales_invoice", "sales_return", "customer_receipt", "sales_quote", "purchase_order"]),
+  docType: z.enum(["sales_invoice", "sales_return", "customer_receipt", "sales_quote", "purchase_order", "customer_statement"]),
   docId: z.uuid(),
 });
 

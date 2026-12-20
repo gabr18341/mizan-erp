@@ -374,13 +374,16 @@ export function makeSalesService(repo: SalesRepo) {
       return ok({ revoked: Number((res.data as { revoked?: unknown } | null)?.revoked ?? 0) });
     },
 
-    /** What a debt reminder links to: the customer's oldest invoice with something still owed, and its share token. */
+    /**
+     * What a debt reminder links to (T7-C): the customer's statement, frozen now (share_link_create 'customer_statement'; every call counts
+     * against the 30 per 10 minutes, so exactly one is made). `number` stays the oldest open invoice's number, for the company texts that
+     * were written around it; null when there is none.
+     */
     async reminder(companyId: string, customerId: string): Res<{ token: string | null; number: string | null }> {
       const inv = await repo.oldestOpenInvoice(companyId, customerId);
-      if (!inv) return ok({ token: null, number: null });
-      const res = await repo.shareLink(companyId, "sales_invoice", inv.id);
+      const res = await repo.shareLink(companyId, "customer_statement", customerId);
       if (!res.ok) return res;
-      return ok({ token: String(res.data), number: inv.number });
+      return ok({ token: String(res.data), number: inv?.number ?? null });
     },
   };
 }

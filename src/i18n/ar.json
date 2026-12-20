@@ -3385,7 +3385,34 @@
     "customerTaxNumber": "الرقم الضريبي للعميل",
     "customerCommercialRegistration": "السجل التجاري للعميل",
     "supplierTaxNumber": "الرقم الضريبي للمورد",
-    "supplierCommercialRegistration": "السجل التجاري للمورد"
+    "supplierCommercialRegistration": "السجل التجاري للمورد",
+    "statement": {
+      "title": "كشف حساب حتى",
+      "print": "اطبع أو احفظ PDF",
+      "frozen": "هذه نسخة ثابتة من كشف حسابك كما في {date}، وليست رصيداً حياً. ما دفعته أو اشتريته بعد هذا اليوم لا يظهر فيها — اسأل المتجر عن الرصيد الحالي.",
+      "branchScoped": "يشمل حركات هذا الفرع فقط — وليس كل حسابك لدى المتجر. اسأل المتجر عن رصيدك الكامل.",
+      "truncated": "الكشف أطول من أن يُعرض كاملاً: ظهر أول 2000 سطر فقط. اطلب من المتجر الكشف الكامل.",
+      "customer": "العميل",
+      "asOf": "كما في",
+      "period": "الفترة",
+      "linesLabel": "حركات الحساب",
+      "date": "التاريخ",
+      "reference": "المستند",
+      "debit": "عليه",
+      "credit": "له",
+      "balance": "الرصيد",
+      "opening": "رصيد أول المدة",
+      "closing": "الرصيد الختامي",
+      "source": {
+        "sales_invoice": "فاتورة",
+        "sales_return": "مرتجع",
+        "voucher": "سند",
+        "opening": "رصيد افتتاحي",
+        "other": "قيد",
+        "customer_opening": "رصيد افتتاحي"
+      },
+      "issuedBy": "صادر عبر ميزان — نظام محاسبة ونقاط بيع"
+    }
   },
   "pos": {
     "title": "نقطة البيع",
@@ -4065,11 +4092,19 @@
       "print": "اطبع A4",
       "preparing": "جارٍ تجهيز الرابط…",
       "failed": "تعذّر تجهيز الرابط الآن — حاول بعد قليل.",
+      "linkError": {
+        "NOT_FOUND": "لم نجد هذا العميل أو لا يمكنك رؤية حسابه — حدّث الصفحة وأعد المحاولة.",
+        "RATE_LIMITED": "أنشأت روابط كشوف كثيرة في وقت قصير. انتظر {minutes, plural, one {دقيقة} two {دقيقتين} few {# دقائق} many {# دقيقة} other {# دقيقة}} ثم أعد المحاولة.",
+        "VALIDATION_FAILED": "تعذّر تحديد العميل لهذا الكشف — حدّث الصفحة وأعد المحاولة."
+      },
       "badPhone": "رقم هاتف العميل لا يصلح لواتساب — اكتبه رقماً سودانياً أو بمفتاح الدولة في بيانات العميل، ثم أعد المحاولة.",
       "invoiceText": "مرحباً {customer_name}، فاتورتك {number} بمبلغ {total}. التفاصيل: {link}",
-      "reminderText": "مرحباً {customer_name}، نذكّرك بمبلغ {total} مستحق لدينا. تفاصيل الفاتورة {number}: {link}",
+      "reminderStatementText": "مرحباً {customer_name}، نذكّرك بمبلغ {overdue} متأخر السداد من رصيدك {total} لدينا. كشف حسابك: {link}",
+      "reminderBalanceText": "مرحباً {customer_name}، نذكّرك برصيد حسابك لدينا {total}. كشف حسابك: {link}",
       "reminderNoLink": "مرحباً {customer_name}، نذكّرك بمبلغ {total} مستحق لدينا. شكراً لتعاملك معنا.",
       "statementText": "مرحباً {customer_name}، رصيد حسابك لدينا حتى {date}: {total}.",
+      "statementLinkLine": "كشف حسابك: {link}",
+      "statementRangeNote": "الرابط يعرض آخر 90 يوماً حتى اليوم. مع فترة مخصصة يُرسل الرصيد نصاً فقط، بلا رابط.",
       "langLabel": "لغة الرابط",
       "langAr": "عربي",
       "langBoth": "عربي وإنجليزي",
@@ -4183,6 +4218,7 @@
         "d90_plus": "أكثر من 90"
       },
       "remind": "تذكير واتساب",
+      "remindDebt": "ذكّر بالدين",
       "statement": "كشف الحساب",
       "collect": "تحصيل",
       "empty": "لا أحد عليه دين الآن.",

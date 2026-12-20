@@ -4,28 +4,71 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
-import { phoneState, renderTemplate, whatsappLink, withTotalPlaceholder } from "@/lib/whatsapp";
+import { Link } from "@/components/ui/Link";
+import { Text } from "@/components/ui/text";
+import { isStaleActionError } from "@/lib/actions/stale-action";
+import { phoneState, whatsappLink } from "@/lib/whatsapp";
+import { shareTokenAction } from "../actions";
+import { openPending } from "./wa-window";
 import { PhoneHint } from "./PhoneHint";
+import { statementLinkError, statementMessage } from "./share-messages";
 import type { PhoneFix } from "./customer-links";
 
-/** Sends the customer his balance as of the statement's end date (a statement has no public page yet: the text carries the figure). */
-export function StatementSend({ phone, name, total, date, phoneFix, template }: { phone: string | null; name: string; total: string; date: string; /** the company's own text (whatsapp_template.statement, nav round N4) */ template?: string | null; /** how the user fixes a missing or wrong phone (nav round N1) */ phoneFix?: PhoneFix }) {
+/**
+ * Sends the customer his balance as of the statement's end date, with the link of his statement (T7-C: a public page, frozen now, that says
+ * «كما في <today>»). The link shows the last 90 days up to today, so it goes only when the screen shows the default period (`linked`); with
+ * a period of the user's choosing the text carries the figure alone, as before, and says so. The window opens inside the click and gets its
+ * address when the link is ready; nothing is sent by itself.
+ */
+export function StatementSend({ companyId, customerId, linked, phone, name, total, date, phoneFix, template }: {
+  companyId: string; customerId: string;
+  /** the screen shows the default period: the link is the same statement, so it is sent too */
+  linked: boolean;
+  phone: string | null; name: string; total: string; date: string;
+  /** the company's own text (whatsapp_template.statement, nav round N4) */
+  template?: string | null;
+  /** how the user fixes a missing or wrong phone (nav round N1) */
+  phoneFix?: PhoneFix;
+}) {
   const t = useTranslations("sales.share");
+  const te = useTranslations("errors");
   const ts = useTranslations("sales.statement");
+  const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fallback, setFallback] = useState<string | null>(null);
   const state = phoneState(phone);
-  function send() {
-    if (state !== "ok") return;
-    const wa = whatsappLink(phone, renderTemplate(withTotalPlaceholder(template || t("statementText")), { customer_name: name, total, date }));
-    if (!wa) return setError(t("badPhone"));
+
+  async function send() {
+    if (pending || state !== "ok") return;
     setError(null);
-    window.open(wa, "_blank", "noopener");
+    setFallback(null);
+    const win = openPending(); // before any await: the click's gesture is still alive
+    let stale = false;
+    setPending(true);
+    try {
+      let link: string | null = null;
+      if (linked) {
+        const res = await shareTokenAction({ companyId, docType: "customer_statement", docId: customerId }).catch((e: unknown) => { stale = isStaleActionError(e); return null; });
+        if (!res) { win.close(); return setError(stale ? te("staleVersion") : t("failed")); }
+        if (!res.ok) { win.close(); return setError(statementLinkError(t, te, res)); }
+        link = `${window.location.origin}/share/${res.data.token}`;
+      }
+      const text = statementMessage({ template, texts: { balance: t("statementText"), linkLine: t("statementLinkLine") }, vars: { customer_name: name, total, date }, link });
+      const wa = whatsappLink(phone, text);
+      if (!wa) { win.close(); return setError(t("badPhone")); }
+      if (!win.go(wa)) setFallback(wa);
+    } finally {
+      setPending(false);
+    }
   }
+
   return (
     <>
       {error ? <Alert tone="error">{error}</Alert> : null}
-      <Button type="button" disabled={state !== "ok"} onClick={send}>{ts("send")}</Button>
+      <Button type="button" pending={pending} pendingLabel={t("preparing")} disabled={state !== "ok"} onClick={() => void send()}>{ts("send")}</Button>
       <PhoneHint state={state} fix={phoneFix} />
+      {linked ? null : <Text variant="meta">{t("statementRangeNote")}</Text>}
+      {fallback ? <Link href={fallback}>{t("openWhatsapp")}</Link> : null}
     </>
   );
 }

@@ -6,17 +6,27 @@ import { Button } from "@/components/ui/Button";
 import { Link } from "@/components/ui/Link";
 import { Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
-import { phoneState, renderTemplate, whatsappLink, withLinkPlaceholder } from "@/lib/whatsapp";
+import { phoneState, whatsappLink } from "@/lib/whatsapp";
 import { debtReminderAction } from "../actions";
 import { openPending } from "./wa-window";
 import { PhoneHint } from "./PhoneHint";
+import { reminderMessage, statementLinkError } from "./share-messages";
 import type { PhoneFix } from "./customer-links";
 
 /**
- * «تذكير واتساب» of one debtor: a ready message with what he owes and the link of his oldest open invoice (PRD 04 §7). Disabled, with the
- * reason, when the customer has no usable phone; the WhatsApp window opens inside the click and gets its address when the link is ready.
+ * «ذكّر بالدين» of one debtor (PRD 04 §7, T7-C): a ready message with what is overdue out of what he owes, and the link of his statement,
+ * frozen now (the page the customer opens says «كما في <today>»). Disabled, with the reason, when the customer has no usable phone; the
+ * WhatsApp window opens inside the click and gets its address when the link is ready. Only a wa.me link: nothing is sent by itself.
  */
-export function RemindButton({ companyId, customerId, name, phone, total, phoneFix, template }: { companyId: string; customerId: string; name: string; phone: string | null; total: string; /** the company's own text (whatsapp_template.reminder, nav round N4); used when there is a link to send */ template?: string | null; /** how the user fixes a missing or wrong phone (nav round N1) */ phoneFix?: PhoneFix }) {
+export function RemindButton({ companyId, customerId, name, phone, total, overdue, phoneFix, template }: {
+  companyId: string; customerId: string; name: string; phone: string | null; total: string;
+  /** what is past its due date, formatted; "" when nothing is overdue (the message then names the balance alone) */
+  overdue: string;
+  /** the company's own text (whatsapp_template.reminder, nav round N4); used when there is a link to send */
+  template?: string | null;
+  /** how the user fixes a missing or wrong phone (nav round N1) */
+  phoneFix?: PhoneFix;
+}) {
   const t = useTranslations("sales.share");
   const te = useTranslations("errors");
   const td = useTranslations("sales.debts");
@@ -34,11 +44,14 @@ export function RemindButton({ companyId, customerId, name, phone, total, phoneF
     setPending(true);
     try {
       const res = await debtReminderAction({ companyId, customerId }).catch((e: unknown) => { stale = isStaleActionError(e); return null; });
-      if (!res?.ok) { win.close(); return setError(stale ? te("staleVersion") : t("failed")); }
-      const vars = { customer_name: name, total, number: res.data.number ?? "" };
-      const text = res.data.token
-        ? renderTemplate(withLinkPlaceholder(template || t("reminderText")), { ...vars, link: `${window.location.origin}/share/${res.data.token}` })
-        : renderTemplate(t("reminderNoLink"), vars);
+      if (!res) { win.close(); return setError(stale ? te("staleVersion") : t("failed")); }
+      if (!res.ok) { win.close(); return setError(statementLinkError(t, te, res)); }
+      const text = reminderMessage({
+        template,
+        texts: { withOverdue: t("reminderStatementText"), balanceOnly: t("reminderBalanceText"), noLink: t("reminderNoLink") },
+        vars: { customer_name: name, total, overdue, number: res.data.number },
+        link: res.data.token ? `${window.location.origin}/share/${res.data.token}` : null,
+      });
       const wa = whatsappLink(phone, text);
       if (!wa) { win.close(); return setError(t("badPhone")); }
       if (!win.go(wa)) setFallback(wa);
@@ -49,7 +62,7 @@ export function RemindButton({ companyId, customerId, name, phone, total, phoneF
 
   return (
     <>
-      <Button type="button" pending={pending} pendingLabel={t("preparing")} disabled={state !== "ok"} onClick={() => void remind()}>{td("remind")}</Button>
+      <Button type="button" pending={pending} pendingLabel={t("preparing")} disabled={state !== "ok"} onClick={() => void remind()}>{td("remindDebt")}</Button>
       <PhoneHint state={state} fix={phoneFix} />
       {error ? <Text variant="meta">{error}</Text> : null}
       {fallback ? <Link href={fallback}>{t("openWhatsapp")}</Link> : null}

@@ -14,10 +14,11 @@ import { DescriptionList } from "@/components/ui/List";
 import { PrintAction } from "@/components/ui/PrintAction";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatMoney } from "@/lib/money";
-import type { Currency, SharedDocument, SharedLine, SharedPayslip, SharedPurchaseOrder } from "@/types/share";
+import type { Currency, SharedDocument, SharedLine, SharedPayslip, SharedPurchaseOrder, SharedStatement } from "@/types/share";
 import { SharedOrderView } from "@/features/purchases/components/SharedOrderView";
 import { SharedPayslipView } from "@/features/hr/components/SharedPayslipView";
 import { SharedCompanyIdentity } from "./SharedCompanyIdentity";
+import { SharedStatementView } from "./SharedStatementView";
 import { sharedCompanyLines } from "./shared-company";
 import { partySnapshot } from "@/types/party";
 
@@ -43,6 +44,8 @@ const date = (v: string) => {
 export async function SharedDocumentView({ doc: shared, both = false }: { doc: SharedDocument; both?: boolean }) {
   // a purchase order goes to a supplier: no prices, no totals (T005 Task 11, carry 3)
   if (shared.type === "purchase_order") return <SharedOrderView doc={shared} both={both} />;
+  // a statement is a frozen copy of one customer's account (T7-C)
+  if (shared.type === "customer_statement") return <SharedStatementView doc={shared} both={both} />;
   // a payslip goes to one employee: his pay only (T005 Task 12, carry 5)
   if (shared.type === "payslip") return <SharedPayslipView doc={shared} both={both} />;
   const doc = shared;
@@ -199,7 +202,7 @@ function onAccountOf(doc: Extract<SharedDocument, { type: "customer_receipt" }>)
   return typeof doc.on_account === "number" ? doc.on_account : null;
 }
 
-function totals(doc: Exclude<SharedDocument, { type: "customer_receipt" } | SharedPurchaseOrder | SharedPayslip>, t: T) {
+function totals(doc: Exclude<SharedDocument, { type: "customer_receipt" } | SharedPurchaseOrder | SharedPayslip | SharedStatement>, t: T) {
   const d = doc.document;
   const cur = d.currency;
   const row = (term: string, v: number, large = false) => ({ term, value: <Amount value={money(v, cur)} currency={cur} large={large} /> });
