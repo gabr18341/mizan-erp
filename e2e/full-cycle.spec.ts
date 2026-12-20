@@ -142,7 +142,12 @@ test.describe("full cycle: purchases and payroll against the written figures (T0
     await openArea(page, "المشتريات", "فواتير المشتريات", true);
     await page.getByRole("link", { name: "فاتورة جديدة" }).filter({ visible: true }).first().click();
     await pickOption(selectField(page, "المورد"), SUPPLIER);
-    // two branches, «all branches» in the shell: the document starts in the main branch's warehouse; asserted before posting
+    // two branches, «all branches» in the shell: the rule (src/lib/branch/current-branch.ts documentBranchId) starts a document in the main
+    // branch. PRODUCT DEFECT found here (CI run 50648729323): the full purchase invoice does not follow it; it opens on the first warehouse
+    // flagged default-for-sales (purchases/invoices/new/page.tsx -> PurchaseInvoiceForm useState), which was B2's («فرع الثاني»). The failing
+    // assertion is kept (soft, so the rest of the cycle still runs and reports); the warehouse is then chosen by hand, as a merchant would.
+    await expect.soft(page.getByLabel("المخزن المستلم"), "a new purchase invoice starts in the main branch's warehouse (documentBranchId)").toHaveValue(w.mainWarehouse);
+    await page.getByLabel("المخزن المستلم").selectOption(w.mainWarehouse);
     await expect(page.getByLabel("المخزن المستلم")).toHaveValue(w.mainWarehouse);
     await page.getByLabel("رقم فاتورة المورد").fill("T-1");
     await addItem(page, w.a.code, ITEM_A, "10", "10");
