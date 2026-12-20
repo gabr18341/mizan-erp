@@ -27,6 +27,25 @@ describe("platformRepo.currentUserId", () => {
   });
 });
 
+describe("platformRepo.currentAccount", () => {
+  it("returns null when signed out or the claims are bad", async () => {
+    db.getClaims.mockResolvedValue({ data: null, error: new Error("bad jwt") });
+    expect(await platformRepo.currentAccount()).toBeNull();
+    db.getClaims.mockResolvedValue({ data: null, error: null });
+    expect(await platformRepo.currentAccount()).toBeNull();
+  });
+
+  it("returns the verified id and email (shown on the invite page)", async () => {
+    db.getClaims.mockResolvedValue({ data: { claims: { sub: "user-1", email: "a@example.com" } }, error: null });
+    expect(await platformRepo.currentAccount()).toEqual({ id: "user-1", email: "a@example.com" });
+  });
+
+  it("an account without an email claim still counts as signed in", async () => {
+    db.getClaims.mockResolvedValue({ data: { claims: { sub: "user-1" } }, error: null });
+    expect(await platformRepo.currentAccount()).toEqual({ id: "user-1", email: null });
+  });
+});
+
 describe("platformRepo rpc wrapper", () => {
   it("returns ok data on success", async () => {
     db.rpc.mockResolvedValue({ data: { id: "x" }, error: null, status: 200 });
