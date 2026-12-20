@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSyncBatch, matchResults, reviewCodesOf, syncCodeKey, takeBatch } from "../protocol";
+import { BLOCK_CODES, buildSyncBatch, matchResults, reviewCodesOf, STOP_CODES, syncCodeKey, takeBatch, WIPE_CODES } from "../protocol";
 import type { OutboxDoc } from "../protocol";
 import { isTillPage } from "../sw-cache-rule";
 
@@ -7,6 +7,12 @@ const row = (seq: number, kind: OutboxDoc["kind"] = "invoice", extra = ""): Outb
   ({ key: `k${seq}`, kind, seq, doc: { client_uuid: `u${seq}`, note: extra } as never });
 
 describe("the pos_sync protocol (one place)", () => {
+  it("MFA_REQUIRED (two-step on, a session without the code; migration 20270121000008) stops selling and keeps the device's cache", () => {
+    expect(STOP_CODES.has("MFA_REQUIRED")).toBe(true);
+    expect(BLOCK_CODES.has("MFA_REQUIRED")).toBe(true);
+    expect(WIPE_CODES.has("MFA_REQUIRED")).toBe(false);
+  });
+
   it("builds ONE ordered docs list {kind, seq, payload}; seq must strictly increase", () => {
     expect(buildSyncBatch([row(3), row(1, "shift"), row(2, "cash_movement")])).toEqual({
       docs: [

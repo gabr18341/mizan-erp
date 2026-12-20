@@ -59,9 +59,10 @@ test.describe("real mail from the local stack", () => {
     const newPassword = "New-pass-" + stamp();
     await signUpViaUi(page, email, oldPassword);
 
-    // An ordinary signed-in session is NOT a recovery session: the reset page refuses it.
+    // An ordinary signed-in session is NOT a recovery session: the reset page refuses it, and says the link expired or was used.
     await page.goto("/reset-password");
-    await expect(page).toHaveURL(/\/forgot-password$/);
+    await expect(page).toHaveURL(/\/forgot-password\?expired=1$/);
+    await expect(page.getByText("انتهت مهلة رابط تعيين كلمة المرور أو استُخدم من قبل", { exact: false })).toBeVisible();
 
     // Sign out (clear the session cookies), then ask for a recovery link like a forgetful user.
     await context.clearCookies();

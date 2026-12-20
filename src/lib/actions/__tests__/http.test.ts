@@ -10,6 +10,7 @@ describe("actionResponse", () => {
     expect(await good.json()).toEqual({ ok: true, data: { a: 1 }, warnings: [] });
     expect([
       fail("NOT_AUTHENTICATED"), fail("TERMINAL_NOT_ACTIVE"), fail("INSUFFICIENT_PERMISSION"), fail("RATE_LIMITED"), fail("VALIDATION_FAILED"),
-    ].map((r) => actionResponse(r).status)).toEqual([401, 403, 403, 429, 400]);
+      fail("MFA_REQUIRED"),
+    ].map((r) => actionResponse(r).status)).toEqual([401, 403, 403, 429, 400, 403]);
   });
 });

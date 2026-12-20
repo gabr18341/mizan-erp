@@ -16,9 +16,14 @@ No key or secret is written in this repository: only the names of the settings a
 - Company members: optional. «التحقق بخطوتين» in the side menu (every member, the cashier too) opens
   `/<company>/settings/two-step`: turn on (setup), turn off (a current code first), status. Once on, every sign-in asks for the code
   before any page (`src/proxy.ts`).
-- The database enforces two-step for platform admins only. For a member it is enforced by the app's gate (the proxy), not by the
-  RPCs or RLS: someone holding a member's password could still call the Supabase API directly at aal1. Making it binding in the
-  database (private.authorize / restrictive RLS for accounts with a verified factor) is a follow-up.
+- The database enforces it for members too (migration `20270121000008_member_mfa_enforced.sql`, owner 2026-12-20): an account with a
+  verified authenticator acts only from an aal2 session. Every RPC answers `MFA_REQUIRED` below it (`private.authorize`, after
+  `NOT_A_MEMBER`), and the restrictive policy `mfa_aal2` on every public table and on `storage.objects` reads nothing. So a session made
+  with the password alone, or with an emailed recovery link alone, can no longer read or change the company's data through the
+  Supabase API. An account without a verified authenticator is unchanged. The app's gate (the proxy) stays, for the redirect to
+  `/two-step`. A new public table must create its own `mfa_aal2` policy (pgTAP `member_mfa_01` fails otherwise).
+- Password recovery: the emailed link is good for 15 minutes after it is opened (`RECOVERY_MAX_AGE_SECONDS`). After that, or once the
+  link was used, `/reset-password` sends a signed-in visitor to `/forgot-password?expired=1`, which says so.
 
 **Point of sale, for a member with two-step on**
 
@@ -26,6 +31,9 @@ No key or secret is written in this repository: only the names of the settings a
 - A till already signed in on a registered device keeps working **offline** exactly as before: the service worker serves the till,
   sales queue in IndexedDB, the till's lock opens with the member's **POS PIN** (unchanged; it is not the two-step code).
 - The till's sync calls (`/api/pos/*`) and Server Actions are never redirected by the gate, so a queued sale uploads as before.
+- A till whose session is older than the member's two-step (signed in before it was turned on, so aal1) is answered `MFA_REQUIRED`
+  by the server (`20270121000008`): selling stops with «سجّل الدخول من جديد وأنت متصل وأدخل الرمز», the queue is kept and uploads after
+  that sign-in.
 - If the session expires and the member must sign in again, that sign-in (online) asks for the code once; then the till works as before.
 
 **Who is a platform admin in production** (owner decision, 2026-12-17): the platform admin mailbox («بريد إدارة المنصة», the address the
