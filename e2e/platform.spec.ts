@@ -179,12 +179,12 @@ test.describe("platform flows (need the database)", () => {
     await expect(cashier.locator("#branch-switcher option", { hasText: "فرع الخرطوم" })).toHaveCount(0);
     const cashierHome = new URL(cashier.url()).pathname;
     // No way into the company's settings: no «الإعدادات» link anywhere; the settings pages a cashier has are his own: the POS PIN (a
-    // direct entry of the menu) and, since T005 Task 13b, «التحقق بخطوتين» (every member's own two-step, beside «اخرج»). Exactly these two
+    // direct entry of the menu) and, since T005 Task 13b, «التحقق بخطوتين» (every member's own two-step, a direct entry too). Exactly these two
     // links lead under /settings (final fix wave: the T005 link made the old count of one wrong).
     const menu = cashier.getByRole("navigation", { name: "التنقل الرئيسي" });
     await expect(cashier.getByRole("link", { name: "الإعدادات", exact: true })).toHaveCount(0);
     await expect(menu.getByRole("link", { name: "رمز نقطة البيع الخاص بي", exact: true })).toHaveAttribute("href", new RegExp(`^${cashierHome}/settings/pos-pin(\\?|$)`));
-    await expect(cashier.getByTestId("two-step-link")).toHaveAttribute("href", new RegExp(`^${cashierHome}/settings/two-step(\\?|$)`));
+    await expect(menu.getByRole("link", { name: "التحقق بخطوتين", exact: true })).toHaveAttribute("href", new RegExp(`^${cashierHome}/settings/two-step(\\?|$)`));
     const settingsPaths = await cashier.locator('a[href*="/settings"]').evaluateAll((as) => as.map((a) => new URL((a as HTMLAnchorElement).href).pathname).sort());
     expect(settingsPaths).toEqual([`${cashierHome}/settings/pos-pin`, `${cashierHome}/settings/two-step`]);
     // the PIN page itself: its back link leads Home, never to a Settings hub

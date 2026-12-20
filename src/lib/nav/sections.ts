@@ -7,7 +7,7 @@ import type { ShellData, ShellPermissions } from "@/types/platform";
  * Labels are full message keys (the hub pages and the menu translate them the same way); `desc` is the hub card's line.
  */
 export type NavSection = { key: string; href: string; icon: IconName; label: string; desc: string; /** false: on the hub only, not in the side menu (it lives in another area of the menu) */ menu?: false };
-export type NavArea = { id: "home" | "expense" | "pos" | "sales" | "purchases" | "hr" | "inventory" | "accounting" | "settings" | "posPin" | "approvalPin"; href: string; icon: IconName; label: string; sections: NavSection[] };
+export type NavArea = { id: "home" | "expense" | "pos" | "sales" | "purchases" | "hr" | "inventory" | "accounting" | "settings" | "posPin" | "approvalPin" | "twoStep"; href: string; icon: IconName; label: string; sections: NavSection[] };
 
 type StockArea = "transfers" | "writeOffs" | "counts" | "vouchers" | "opening";
 
@@ -181,7 +181,7 @@ export function settingsSections(companyId: string, c: ShellPermissions): NavSec
     ...s("posPin", "lock", !!c.posUse, { href: `/${companyId}/settings/pos-pin` }),
     // every approver's OWN approval PIN (nav round N2): the secret of the back-office approval dialogs, apart from the POS PIN
     ...s("approvalPin", "shield", canApproveAnything(c), { href: `/${companyId}/settings/approval-pin` }),
-    // every member's OWN two-step verification (T005 Task 13b): a card of the hub for who opens it; the side menu's foot links it for every member, the cashier too (AppShell)
+    // every member's OWN two-step verification (T005 Task 13b): a card of the hub for who opens it; an entry of its own in the menu for the others (navAreas)
     ...s("twoStep", "shield", canOpenSettingsHub(c), { href: `/${companyId}/settings/two-step`, menu: false }),
     // T003 9c: permissions per role, negative stock; read by inventory members, changed by the owner
     ...s("inventory", "box", c.settings),
@@ -235,6 +235,12 @@ export function navAreas(shell: Pick<ShellData, "company" | "can">): NavArea[] {
   if (!canOpenSettingsHub(c) && canApproveAnything(c)) {
     // an approver with no company setting: their own approval PIN as an entry of its own (the hub holds it for the others)
     areas.push({ id: "approvalPin", href: `/${id}/settings/approval-pin`, icon: "shield", label: "settings.approvalPin.title", sections: [] });
+  }
+  if (!canOpenSettingsHub(c) && areas.length > 1) {
+    // every member's OWN two-step verification (T005 Task 13b) as an entry of its own for who has no Settings hub (a cashier); the hub
+    // holds it for the others. It used to be a button in the menu's foot, whose long label pushed the menu sideways. Not shown when the
+    // menu is Home alone (I3: permissions unread).
+    areas.push({ id: "twoStep", href: `/${id}/settings/two-step`, icon: "shield", label: "settings.twoStep.title", sections: [] });
   }
   return areas.map((a) => ({ ...a, sections: a.sections.filter((s) => s.menu !== false) }));
 }

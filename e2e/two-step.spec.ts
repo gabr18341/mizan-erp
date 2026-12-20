@@ -96,8 +96,9 @@ test.describe("two-step verification (database)", () => {
     await expect(page).toHaveURL(/\/[0-9a-f-]{36}$/, { timeout: 20_000 });
     const home = new URL(page.url()).pathname;
 
-    // from the side menu (no direct link)
-    await page.getByTestId("two-step-link").click();
+    // from the Settings hub's card (an owner has the hub; no button in the menu's foot any more)
+    await page.goto(`${home}/settings`);
+    await page.getByRole("link", { name: /التحقق بخطوتين/ }).click();
     await expect(page).toHaveURL(/\/settings\/two-step$/);
     await expect(page.getByTestId("two-step-status")).toHaveText("غير مفعّل", { timeout: 20_000 });
     await expect(page.getByText("يُطلب الرمز عند تسجيل الدخول والإنترنت متصل فقط")).toBeVisible();
@@ -114,7 +115,8 @@ test.describe("two-step verification (database)", () => {
     await expect(again.getByRole("heading", { name: "صباح الخير" })).toBeVisible({ timeout: 20_000 });
 
     // turning it off: a wrong code changes nothing, a fresh one does
-    await again.getByTestId("two-step-link").click();
+    await again.goto(`${home}/settings`);
+    await again.getByRole("link", { name: /التحقق بخطوتين/ }).click();
     await again.getByRole("button", { name: "أوقف التحقق بخطوتين" }).click();
     const off = again.getByTestId("two-step-disable");
     await off.getByLabel("الرمز المكوّن من ستة أرقام").fill("000000");
