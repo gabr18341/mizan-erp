@@ -113,7 +113,8 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
                     <td>{x.nameAr}</td>
                     <td>
                       {t(`kinds.${x.kind}`)}
-                      {x.kindCorrectedAt ? <Text variant="meta">{t("correct.corrected")}</Text> : null}
+                      {/* fix round 1: an unused corrected tax may be set back to standard by tax_upsert; the mark is then not shown */}
+                      {x.kindCorrectedAt && x.kind !== "standard" ? <Text variant="meta">{t("correct.corrected")}</Text> : null}
                     </td>
                     <td className="mz-num"><bdi dir="ltr">{Number(x.rate).toString()}%</bdi></td>
                     <td>{x.isInclusive ? t("yes") : t("no")}</td>
@@ -139,6 +140,8 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
           </div>
         )}
       </Card>
+      {/* fix round 1: who manages the taxes (and corrects a kind), for a member who reads only, under a list too */}
+      {!canManage && taxes.length > 0 ? <Text variant="meta">{t("whoAdds")}</Text> : null}
       {canManage ? (
         <Dialog open={editing !== null} onClose={() => setEditing(null)} title={current ? t("edit") : t("add")} closeLabel={c("cancel")}>
           <form key={current?.id ?? "new"} onSubmit={onSubmit} className="mz-stack" noValidate>

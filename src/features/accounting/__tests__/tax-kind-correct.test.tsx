@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
 import { createTranslator } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -11,7 +12,11 @@ import { taxKindCorrectSchema } from "../schemas";
 import { makeAccountingService } from "../service";
 import type { AccountingRepo } from "../repository";
 import { TaxKindCorrectView } from "../components/TaxKindCorrect";
+import { TaxesManager } from "../components/TaxesManager";
 import { canCorrectTaxKind, correctionErrors, correctionInput } from "../components/tax-kind-correct-model";
+
+// TaxesManager reads the router (refresh after a save); a static render has none
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {}, push: () => {}, replace: () => {} }) }));
 
 // T007 Task 4 (T7-A2): the one correction of a legacy 0% tax's kind (tax_kind_correct, migration 20270122000003).
 const C = "11111111-1111-4111-8111-111111111111";
@@ -145,5 +150,49 @@ describe("TaxKindCorrectView", () => {
     const html = render("ar", fail("VALIDATION_FAILED", { errors: ALL_CODES }));
     const e = ar.accounting.taxes.correct.errors;
     for (const s of [e.kind.invalid, e.kind.not_standard, e.kind.rate_not_zero, e.kind.already_corrected, e.reason.invalid]) expect(html).toContain(s);
+  });
+});
+
+// fix round 1 (review minors): the zod codes of the action say the field's own sentence; the reason field has maxLength 400; the «corrected»
+// mark only on a tax that is not standard; the who-can line under a list for a member who reads only
+describe("fix round 1", () => {
+  it("the action's zod codes on the reason and the kind say the dialog's own sentences", () => {
+    const t = tr("ar", ar, "accounting.taxes.correct");
+    const te = tr("ar", ar, "errors");
+    const e = ar.accounting.taxes.correct.errors;
+    for (const code of ["too_big", "too_small"]) {
+      expect(correctionErrors(t, te, fail("VALIDATION_FAILED", { errors: [{ field: "reason", code }] })).reason).toEqual([e.reason.invalid]);
+    }
+    expect(correctionErrors(t, te, fail("VALIDATION_FAILED", { errors: [{ field: "kind", code: "invalid_value" }] })).kind).toEqual([e.kind.invalid]);
+  });
+
+  it("the reason field is limited to 400 characters", () => {
+    expect(render("ar")).toMatch(/<textarea[^>]*maxLength="400"/i);
+  });
+});
+
+describe("TaxesManager marks and who-can (fix round 1)", () => {
+  const manager = (taxes: TaxRow[], canManage: boolean) => renderToStaticMarkup(
+    <NextIntlClientProvider locale="ar" messages={ar} timeZone="Africa/Khartoum">
+      <QueryClientProvider client={new QueryClient()}>
+        <TaxesManager companyId={C} taxes={taxes} accounts={[]} canManage={canManage} />
+      </QueryClientProvider>
+    </NextIntlClientProvider>,
+  );
+  const m = ar.accounting.taxes;
+
+  it("the «corrected» mark only on a corrected tax whose kind is not standard; the button only on a correctable tax", () => {
+    const at = "2026-12-20T10:00:00Z";
+    expect(manager([tax({ kind: "exempt", kindCorrectedAt: at })], true)).toContain(m.correct.corrected);
+    expect(manager([tax({ kind: "standard", kindCorrectedAt: at })], true)).not.toContain(m.correct.corrected);
+    expect(manager([tax({ kind: "standard", kindCorrectedAt: at })], true)).not.toContain(m.correct.open);
+    expect(manager([tax()], true)).toContain(m.correct.open);
+  });
+
+  it("a member who reads only sees who manages the taxes under the list, and no correction button", () => {
+    const html = manager([tax()], false);
+    expect(html).toContain(m.whoAdds);
+    expect(html).not.toContain(m.correct.open);
+    expect(manager([tax()], true)).not.toContain(m.whoAdds);
   });
 });

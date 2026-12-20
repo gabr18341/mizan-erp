@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { ErrorAlert } from "@/components/ui/Alert";
 import { ConfirmDialog } from "@/components/ui/dialogs";
+import { Field } from "@/components/ui/Field";
 import { RadioGroup } from "@/components/ui/inputs";
 import { Text } from "@/components/ui/text";
 import type { ActionResult } from "@/lib/actions/result";
@@ -37,6 +38,9 @@ export function TaxKindCorrect({ companyId, tax, open, onClose, onDone }: {
   );
 }
 
+/** The reason's length (tax_kind_correct's reason rule, 1..400 after trimming). */
+export const REASON_MAX = 400;
+
 /** The dialog itself, without state (what TaxKindCorrect shows; rendered on its own by the tests). */
 export function TaxKindCorrectView({ tax, open, onClose, kind, onKind, reason, onReason, onConfirm, pending, result, error }: {
   tax: TaxRow; open: boolean; onClose: () => void; kind: CorrectableTaxKind | null; onKind: (k: CorrectableTaxKind) => void;
@@ -52,14 +56,16 @@ export function TaxKindCorrectView({ tax, open, onClose, kind, onKind, reason, o
   const other = result && !result.ok && result.code !== "VALIDATION_FAILED";
   return (
     <ConfirmDialog open={open} onClose={onClose} onConfirm={onConfirm} tone="danger" pending={pending}
-      title={tc("title", { name: tax.nameAr })} confirmLabel={tc("confirm")} cancelLabel={c("cancel")} confirmDisabled={kind === null}
-      notices={other ? <ErrorAlert error={error} refusal={result} /> : null}
-      reason={{ label: tc("reason"), value: reason, onChange: onReason, required: true, hint: tc("reasonHint"),
-                error: errs.reason.length ? errs.reason.join(" ") : undefined }}>
+      title={tc("title", { name: tax.nameAr })} confirmLabel={tc("confirm")} cancelLabel={c("cancel")}
+      confirmDisabled={kind === null || reason.trim() === ""}
+      notices={other ? <ErrorAlert error={error} refusal={result} /> : null}>
       <Text>{tc("explain")}</Text>
       <Text variant="meta">{tc("once")}</Text>
       <RadioGroup legend={tc("kind")} name="correct-kind" value={kind ?? ""} onChange={(v) => onKind(v as CorrectableTaxKind)}
         options={CORRECTABLE_TAX_KINDS.map((k) => ({ value: k, label: t(`kinds.${k}`) }))} errors={errs.kind} />
+      {/* fix round 1: the reason field is the dialog's own so it can carry maxLength (ConfirmDialog's reason prop has none) */}
+      <Field as="textarea" label={tc("reason")} value={reason} onChange={(e) => onReason(e.target.value)} required rows={3}
+        maxLength={REASON_MAX} hint={tc("reasonHint")} error={errs.reason.length ? errs.reason.join(" ") : undefined} />
     </ConfirmDialog>
   );
 }

@@ -21,8 +21,9 @@ export function correctionInput(companyId: string, taxId: string, kind: Correcta
 
 /**
  * The sentences of a VALIDATION_FAILED answer, every error of it, by field: the dialog's own sentence (accounting.taxes.correct.errors.
- * <field>.<code>; the general editor's kind/rate_not_zero says something else) else the general one. Any other answer: none (the
- * dialog's error line and its fix link say it).
+ * <field>.<code>; the general editor's kind/rate_not_zero says something else), else the field's own «invalid» sentence (fix round 1:
+ * the action's zod codes, e.g. reason too_big / too_small or kind invalid_value, say what the RPC's reason/invalid says), else the
+ * general one. Any other answer: none (the dialog's error line and its fix link say it).
  */
 export function correctionErrors(t: ErrorsTranslator, te: ErrorsTranslator, result: ActionResult<unknown> | null | undefined) {
   const out: { kind: string[]; reason: string[] } = { kind: [], reason: [] };
@@ -30,7 +31,8 @@ export function correctionErrors(t: ErrorsTranslator, te: ErrorsTranslator, resu
   const errors = (result.detail as { errors?: { field: string; code: string }[] } | undefined)?.errors ?? [];
   for (const e of errors) {
     const key = `errors.${e.field}.${e.code}`;
-    const text = t.has(key) ? t(key) : fieldMessage(te, e.field, e.code);
+    const own = `errors.${e.field}.invalid`;
+    const text = t.has(key) ? t(key) : t.has(own) ? t(own) : fieldMessage(te, e.field, e.code);
     (e.field === "reason" ? out.reason : out.kind).push(text);
   }
   return out;
