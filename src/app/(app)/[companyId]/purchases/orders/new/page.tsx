@@ -35,7 +35,8 @@ async function NewOrder({ params, searchParams }: { params: Promise<{ companyId:
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={order ? t("editTitle", { number: order.number }) : t("newTitle")} intro={t("newIntro")} />
-      <OrderForm companyId={companyId} suppliers={suppliers} warehouses={scoped} today={todayIso(zone)} canManageSuppliers={!!shell.can.suppliersManage}
+      {/* T7-F fix 1: keyed on ?order=: editing order B after order A on the kept-alive page saved A's lines under B's id */}
+      <OrderForm key={orderId ?? "new"} companyId={companyId} suppliers={suppliers} warehouses={scoped} today={todayIso(zone)} canManageSuppliers={!!shell.can.suppliersManage}
         order={order} back={safeReturnPath(sp[RETURN_PARAM], companyId)} />
     </Stack>
   );

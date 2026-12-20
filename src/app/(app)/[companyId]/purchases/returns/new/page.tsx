@@ -38,7 +38,8 @@ async function NewReturn({ params, searchParams }: { params: Promise<{ companyId
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={invoice ? t("newTitleOf", { number: invoice.number ?? "" }) : kind === "goods" ? t("newGoodsTitle") : t("newCreditTitle")} intro={t("newIntro")} />
       {invoice && invoice.status !== "posted" ? <Alert tone="warning">{t("notPosted")}</Alert> : (
-        <ReturnForm companyId={companyId} invoice={invoice} kind={kind} suppliers={suppliers} taxes={taxes} warehouses={scoped}
+        // T7-F fix 1: keyed on the invoice and kind the address names: another invoice's return on the kept-alive page starts from that invoice
+        <ReturnForm key={`${invoiceId ?? ""}:${kind}`} companyId={companyId} invoice={invoice} kind={kind} suppliers={suppliers} taxes={taxes} warehouses={scoped}
           branches={shell.branches.filter((b) => b.isActive).map((b) => ({ id: b.id, name: b.nameAr }))} back={safeReturnPath(sp[RETURN_PARAM], companyId)} />
       )}
     </Stack>

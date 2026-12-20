@@ -86,7 +86,12 @@ async function openHub(page: Page, area: keyof typeof HUB_TITLE, card: string) {
   if (await menu.isVisible()) await menu.click();
   await page.getByRole("navigation").getByRole("link", { name: area, exact: true }).filter({ visible: true }).first().click();
   const title = HUB_TITLE[area];
-  await expect(page.getByRole("heading", { name: title, exact: true, level: 1 })).toBeVisible({ timeout: 20_000 });
+  const hub = page.getByRole("heading", { name: title, exact: true, level: 1 });
+  // a form left with unsaved edits asks first (LeaveGuard): the steps that leave a draft on purpose answer «غادر دون حفظ»
+  const leave = page.getByRole("dialog", { name: "هل تغادر دون حفظ؟" });
+  await expect(hub.or(leave)).toBeVisible({ timeout: 20_000 });
+  if (await leave.isVisible()) await leave.getByRole("button", { name: "غادر دون حفظ" }).click();
+  await expect(hub).toBeVisible({ timeout: 20_000 });
   await page.getByRole("main").getByRole("navigation", { name: title, exact: true }).getByRole("link", { name: new RegExp(`^${card}`) }).first().click();
 }
 
@@ -350,5 +355,78 @@ test.describe("«new» forms open empty after a save (T007 Task 7, database)", (
     await expect(shown(page.getByLabel("الرمز", { exact: true }))).toHaveValue("");
     await expect(shown(page.getByLabel("الاسم بالعربية"))).toHaveValue("");
     await expect(page.getByRole("button", { name: "احفظ الصنف" })).toBeEnabled();
+  });
+
+  // Fix round 1. The page is kept alive, so a link that changes only the address's search part (?customer=B after A) reuses the form:
+  // it showed A and recorded B's sale or payment for A. The pages now key the form on what the address names. A draft left unsaved
+  // is still kept (the sale offers it back), and a refused save keeps what was typed.
+  test("a customer named by the address: «فاتورة جديدة لهذا العميل» and «تحصيل» open on that customer after another one; a draft left and a refused save keep their values", async ({ page }) => {
+    test.setTimeout(360_000);
+    const w = await world(page);
+    const b = must(await w.db.rpc("customer_upsert", { p_company_id: w.companyId, p_customer: {
+      name: "سلمى عثمان", phone: "0911111112", currency: "SDG", credit_limit: 1000000, payment_terms_days: 30,
+    } }), "customer B") as { id: string };
+    const B = must(await w.db.from("customers").select("id,code,name").eq("id", b.id).single(), "customer B") as { id: string; code: string; name: string };
+    const A = w.customer;
+    const creditSale = async (qty: string) => {
+      await saleLine(page, w.itemCode, qty);
+      await page.getByRole("combobox", { name: "طريقة الدفع" }).selectOption("credit");
+      await expect(shown(page.getByTestId("sale-remaining"))).toHaveText("المدفوع يساوي الإجمالي");
+      await page.getByRole("button", { name: "اعتمد البيع" }).click();
+      await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1/, { timeout: 20_000 });
+    };
+
+    // 1. A owes: a credit sale from «فاتورة جديدة» (no customer in the address)
+    await openHub(page, "المبيعات", "فاتورة جديدة");
+    await pickOption(selectField(page, "العميل"), A.code, A.name);
+    await creditSale("2");
+
+    // 2. a sale for A left half-filled, then B's own «فاتورة جديدة لهذا العميل» (/sales/new?customer=B on the kept-alive page): B is
+    // chosen, never A, and A's unsaved sale is offered back
+    await openHub(page, "المبيعات", "فاتورة جديدة");
+    await pickOption(selectField(page, "العميل"), A.code, A.name);
+    await saleLine(page, w.itemCode, "3");
+    await openHub(page, "المبيعات", "العملاء");
+    await shown(page.getByRole("link", { name: B.name })).first().click();
+    await expect(page.getByRole("heading", { level: 1, name: B.name })).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("link", { name: "فاتورة جديدة لهذا العميل" }).click();
+    await expect(page).toHaveURL(new RegExp(`/sales/new\\?customer=${B.id}`), { timeout: 20_000 });
+    await expect(selectField(page, "العميل")).toHaveValue(new RegExp(B.name), { timeout: 20_000 });
+    await expect(page.getByRole("button", { name: "أكمل ما كتبت" })).toBeVisible();
+    await expect(shown(page.getByLabel(`الكمية ${ITEM}`, { exact: true }))).toHaveCount(0);
+    await page.getByRole("button", { name: "ابدأ من جديد" }).click();
+    await creditSale("1"); // B owes now
+    const invoices = must(await w.db.from("sales_invoices").select("customer_id,status").eq("company_id", w.companyId).eq("status", "posted"), "invoices") as { customer_id: string }[];
+    expect(invoices.map((i) => i.customer_id).sort()).toEqual([A.id, B.id].sort());
+
+    // 3. «تحصيل من عميل» with A chosen and an amount typed, left; B's «تحصيل» from «الديون» (/sales/collect?customer=B): B, no amount
+    await openHub(page, "المبيعات", "تحصيل من عميل");
+    await pickOption(selectField(page, "العميل"), A.code, new RegExp(A.name));
+    await shown(page.getByLabel("المبلغ", { exact: true })).fill("500");
+    await openHub(page, "المبيعات", "الديون");
+    await page.getByTestId(`debt-${B.code}`).getByRole("link", { name: "تحصيل" }).click();
+    await expect(page).toHaveURL(new RegExp(`/sales/collect\\?.*customer=${B.id}`), { timeout: 20_000 });
+    await expect(selectField(page, "العميل")).toHaveValue(new RegExp(B.name), { timeout: 20_000 });
+    await expect(shown(page.getByLabel("المبلغ", { exact: true }))).toHaveValue("");
+
+    // 4. a new quote left half-filled and opened again WITHOUT saving keeps its line (a draft in progress is never thrown away)
+    await openHub(page, "المبيعات", "عروض الأسعار");
+    await openNew(page, "عرض سعر جديد");
+    await saleLine(page, w.itemCode, "3");
+    await openHub(page, "المبيعات", "العملاء");
+    await openHub(page, "المبيعات", "عروض الأسعار");
+    await openNew(page, "عرض سعر جديد");
+    await expect(shown(page.getByLabel(`الكمية ${ITEM}`, { exact: true }))).toHaveValue(/^3(\.0+)?$/, { timeout: 20_000 });
+
+    // 5. a refused save keeps what was typed: a new customer with A's code is refused on the code, the name stays, the button works
+    await openHub(page, "المبيعات", "العملاء");
+    await openNew(page, "أضف عميلاً");
+    await shown(page.getByLabel("اسم العميل", { exact: true })).fill("عميل برمز مكرر");
+    await shown(page.getByLabel("الرمز", { exact: true })).fill(A.code);
+    await page.getByRole("button", { name: "احفظ العميل" }).click();
+    await expect(shown(page.getByText("هذا الرمز مستخدم لعميل آخر — اختر رمزاً غيره"))).toBeVisible({ timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/customers\/new$/);
+    await expect(shown(page.getByLabel("اسم العميل", { exact: true }))).toHaveValue("عميل برمز مكرر");
+    await expect(page.getByRole("button", { name: "احفظ العميل" })).toBeEnabled();
   });
 });

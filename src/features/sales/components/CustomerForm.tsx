@@ -183,11 +183,13 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
         router.push(back);
         return;
       }
-      setPending(false);
+      // a new customer: the button stays pending while the page changes (no request id: a second press on a slow line made a second
+      // customer; T7-F fix 1). FreshForm opens the form empty on the next visit.
       if (!customer) {
         return router.push(withReturn(`/${companyId}/sales/customers/${res.data.id}`, back,
           { saved: "1", ...(found.length ? { dup: duplicatesParam(found) } : {}) }));
       }
+      setPending(false);
       setNotice(t("saved"));
       router.refresh();
       return;
