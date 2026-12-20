@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
+import { clickHydrated } from "./hydration";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 
 // T007 Task 4 (T7-A2), against a real database (CI: local stack, E2E_REQUIRE_SUPABASE=1; elsewhere it names why it skips).
@@ -16,6 +17,8 @@ const testEmail = (tag: string) => {
 const TAX = "معفاة قديمة 0%";
 const OPEN = "صحّح النوع (معفاة / صفرية)";
 const CONFIRM = "صحّح النوع نهائياً";
+/** A text matched as itself inside a longer accessible name: «(» and «/» in OPEN are literal brackets, not a regex group. */
+const literal = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&"));
 
 let skipReason: string | null = "BLOCKER: Supabase was not probed";
 test.beforeAll(async () => {
@@ -72,8 +75,9 @@ test("the owner corrects a legacy 0% tax to exempt once; the report follows, the
 
   // the screen: what it does, once, and the confirmation
   await page.goto(`/${companyId}/accounting/taxes`);
-  const row = page.getByRole("row", { name: new RegExp(TAX) });
-  await row.getByRole("button", { name: new RegExp(OPEN) }).click();
+  const row = page.getByRole("row", { name: literal(TAX) });
+  // the button's name is «صحّح النوع (معفاة / صفرية) <tax>» (its hidden tail names the tax); clicked once React holds the page
+  await clickHydrated(row.getByRole("button", { name: literal(OPEN) }));
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("ولا يتغيّر أي مبلغ ولا أي قيد");
   await expect(dialog).toContainText("التصحيح مرة واحدة فقط ولا يمكن التراجع عنه");
@@ -84,9 +88,11 @@ test("the owner corrects a legacy 0% tax to exempt once; the report follows, the
   await dialog.getByRole("button", { name: CONFIRM }).click();
   await expect(page.getByText("صُحّح نوع الضريبة")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(row).toContainText("معفاة");
+  // the kind column (the row's name already holds «معفاة» through the tax's own name): the new kind, no longer «عادية»
+  await expect(row.getByRole("cell").nth(1)).toContainText("معفاة");
+  await expect(row.getByRole("cell").nth(1)).not.toContainText("عادية");
   await expect(row).toContainText("صُحّح النوع مرة واحدة");
-  await expect(row.getByRole("button", { name: new RegExp(OPEN) })).toHaveCount(0);
+  await expect(row.getByRole("button", { name: literal(OPEN) })).toHaveCount(0);
 
   // the report follows; the amounts stay; a second correction is refused
   const after = must(await owner.rpc("report_tax", { p_company_id: companyId, p_filters: window }), "report after") as Rep;
