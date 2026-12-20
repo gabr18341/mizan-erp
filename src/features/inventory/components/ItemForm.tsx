@@ -1,5 +1,6 @@
 "use client";
 
+import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -32,7 +33,7 @@ export type SdgPrices = { prices: Record<string, { amount: string | null; source
  * who may see cost) the cost. Everything is a request to item_upsert / barcode_generate / branch_price_set; the RPC decides every rule
  * and its answer is shown next to the field it concerns. For a member without inventory.items.manage the same page is read-only.
  */
-export function ItemForm({
+function ItemFormBody({
   companyId, detail, categories, units, priceLists, taxes, branches, canManage, canPrices, costVisible, costLabels, sdg, justSaved,
 }: {
   companyId: string;
@@ -58,6 +59,7 @@ export function ItemForm({
   const ui = useUiMessages();
   const router = useRouter();
   const form = useActionForm(saveItemAction);
+  const created = useFormCreated();
   const gen = useActionForm(generateBarcodeAction);
 
   const activeUnits = units.filter((u) => u.isActive);
@@ -130,8 +132,10 @@ export function ItemForm({
     const res = await form.submit(buildItemInput(companyId, f, original));
     if (res?.ok) {
       const id = (res.data as { id?: string } | null)?.id;
-      if (!editing && id) router.push(carryReturn(`/${companyId}/inventory/items/${id}?saved=1`, window.location.search));
-      else { setSaved(true); setReseed(true); router.refresh(); }
+      if (!editing && id) {
+        created(); // a new item exists: «صنف جديد» opens empty next time, not on this item's code and units (T7-F)
+        router.push(carryReturn(`/${companyId}/inventory/items/${id}?saved=1`, window.location.search));
+      } else { setSaved(true); setReseed(true); router.refresh(); }
     }
   }
 
@@ -464,4 +468,9 @@ function BranchPrices({ companyId, detail, priceLists, branches, unitLabel }: {
       </div>
     </Card>
   );
+}
+
+/** ItemForm that opens empty on the next visit after a successful create (FreshForm, T007 T7-F). Editing an item, or a refused save, keeps the form as it is. */
+export function ItemForm(props: Parameters<typeof ItemFormBody>[0]) {
+  return <FreshForm><ItemFormBody {...props} /></FreshForm>;
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useLocale, useTranslations } from "next-intl";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { hasEdits } from "@/components/ui/leave-guard-model";
@@ -39,7 +40,7 @@ export type TransferDraftValues = { id?: string; sourceWarehouseId: string; dest
  * company-level state, not a warehouse). Saving creates or replaces the draft (stock_transfer_save_draft); nothing moves until it is
  * sent. The source defaults to a warehouse of the shell's current branch (R42).
  */
-export function TransferEditor({ companyId, today, warehouses, destinations, fractions, branchNames, initial, canSave, preview }: {
+function TransferEditorBody({ companyId, today, warehouses, destinations, fractions, branchNames, initial, canSave, preview }: {
   companyId: string;
   /** The company's day as the server computed it for this render (never the device's clock). */
   today: string; warehouses: WarehouseOption[];
@@ -59,6 +60,7 @@ export function TransferEditor({ companyId, today, warehouses, destinations, fra
   const router = useRouter();
   const docErrors = useDocErrors();
   const intent = useIntentKey();
+  const formCreated = useFormCreated();
   const [v, setV] = useState(initial);
   const trackDay = useDefaultDay(today, v.docDate, (docDate) => setV((cur) => ({ ...cur, docDate })));
   const [problems, setProblems] = useState<Record<string, LineProblem>>(preview?.problems ?? {});
@@ -117,7 +119,7 @@ export function TransferEditor({ companyId, today, warehouses, destinations, fra
       intent.reset();
       const d = res.data as { id: string; number: string };
       if (v.id) { own.saved(t("saved", { number: d.number })); startReread(() => router.refresh()); }
-      else { setCreated(true); startReread(() => router.push(hrefWithBranch(`/${companyId}/inventory/transfers/${d.id}`, src?.branchId ?? null))); }
+      else { setCreated(true); formCreated(); startReread(() => router.push(hrefWithBranch(`/${companyId}/inventory/transfers/${d.id}`, src?.branchId ?? null))); }
     } finally {
       setPending(false);
     }
@@ -167,4 +169,9 @@ export function TransferEditor({ companyId, today, warehouses, destinations, fra
       ) : null}
     </Form>
   );
+}
+
+/** TransferEditor that opens empty on the next visit after a successful create (FreshForm, T007 T7-F). A NEW document only («تحويل جديد»): an edited draft (initial.id) or a refused save keeps its lines. */
+export function TransferEditor(props: Parameters<typeof TransferEditorBody>[0]) {
+  return <FreshForm><TransferEditorBody {...props} /></FreshForm>;
 }

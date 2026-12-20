@@ -2,7 +2,7 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { FixLink } from "@/components/ui/FixLink";
 import { Banner } from "@/components/ui/Banner";
@@ -43,6 +43,9 @@ export function ExpenseForm({
   const router = useRouter();
   const form = useActionForm(postExpenseAction);
   const [saved, setSaved] = useState(false);
+  // T7-F fix 1: «سُجّل المصروف» belongs to the expense just recorded: it goes when the page is hidden (Next keeps it alive; the
+  // cleanup runs on hide, as in the preserving-ui-state guide) and on the first edit of the next one
+  useLayoutEffect(() => () => setSaved(false), []);
   const [draftId, setDraftId] = useState<string | undefined>();
   const [formKey, setFormKey] = useState(0);
   const requestId = useRequestId();
@@ -88,7 +91,7 @@ export function ExpenseForm({
 
   return (
     <Card>
-      <form key={formKey} onSubmit={onSubmit} className="mz-stack" noValidate>
+      <form key={formKey} onSubmit={onSubmit} onChange={() => { if (saved) setSaved(false); }} className="mz-stack" noValidate>
         {form.error ? (
           <Banner tone="error" action={<FixLink refusal={form.refusal} />}>
             {/* this form has no date: the generic PERIOD_CLOSED text ("choose a date") would send the merchant nowhere */}

@@ -2,6 +2,8 @@
 
 import { createContext, Fragment, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { FRESH_START, markCreated, shownAgain } from "./fresh-form-model";
+import type { FreshState } from "./fresh-form-model";
 
 /**
  * A «new record» form that opens empty on its next visit (T005 final fix wave 2). Next keeps a visited page alive but hidden
@@ -19,18 +21,14 @@ export function useFormCreated(): () => void {
 }
 
 export function FreshForm({ children }: { children: ReactNode }) {
+  const state = useRef<FreshState>(FRESH_START);
   const [generation, setGeneration] = useState(0);
-  const created = useRef(false);
-  const shown = useRef(false);
   useLayoutEffect(() => {
-    // the first run is the mount; a later run is the hidden page shown again
-    if (shown.current && created.current) {
-      created.current = false;
-      setGeneration((g) => g + 1);
-    }
-    shown.current = true;
+    // the first run is the mount; a later run is the hidden page shown again (fresh-form-model.ts decides)
+    state.current = shownAgain(state.current);
+    setGeneration(state.current.generation);
   }, []);
-  const mark = useCallback(() => { created.current = true; }, []);
+  const mark = useCallback(() => { state.current = markCreated(state.current); }, []);
   return (
     <Created.Provider value={mark}>
       <Fragment key={generation}>{children}</Fragment>

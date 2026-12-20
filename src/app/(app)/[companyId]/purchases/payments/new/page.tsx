@@ -56,7 +56,8 @@ async function NewPayment({ params, searchParams }: { params: Promise<{ companyI
     <Stack gap="lg">
       <PageHeader title={t("title")} intro={t("intro")} />
       {!aging ? <Alert tone="info">{t("agingUnknown")}</Alert> : null}
-      <SupplierPaymentForm companyId={companyId} suppliers={list} boxes={scopedBoxes} initialSupplier={first} initialItems={items?.ok ? items.data.items : null}
+      {/* T7-F fix 1: keyed on ?supplier= (the address, not the list's first): another supplier's «ادفع» on the kept-alive page opens on him */}
+      <SupplierPaymentForm key={wanted ?? ""} companyId={companyId} suppliers={list} boxes={scopedBoxes} initialSupplier={first} initialItems={items?.ok ? items.data.items : null}
         back={safeReturnPath(sp[RETURN_PARAM], companyId)} />
     </Stack>
   );

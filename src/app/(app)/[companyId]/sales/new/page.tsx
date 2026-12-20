@@ -37,6 +37,7 @@ async function NewSale({ params, searchParams }: { params: Promise<{ companyId: 
   ]);
   // one's OWN draft is continued (R1-I-1), another user's only by a member who may cancel drafts (S7); else a blank form
   const draft = found && canContinueDraft(found, me, shell.can.salesCancel) ? found : null;
+  const customerParam = typeof sp.customer === "string" && /^[0-9a-f-]{36}$/i.test(sp.customer) ? sp.customer : null;
   // R42/O36: the current branch's sales warehouse; with «all branches» the main branch's (the inventory documents' rule)
   const initial = defaultWarehouseId(
     warehouses.map((w) => ({ id: w.id, code: w.code, nameAr: w.name, nameEn: null, branchId: w.branchId, ...(w.isDefaultSales ? { isDefaultSales: true as const } : {}) })),
@@ -46,13 +47,15 @@ async function NewSale({ params, searchParams }: { params: Promise<{ companyId: 
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("sale.title")} />
       {found && !draft ? <Alert tone="warning" action={<FixLink fix={{ id: "drafts" }} />}>{t("sale.notOwnDraft")}</Alert> : null}
-      <SaleForm key={draft?.id ?? "new"} companyId={companyId} warehouses={warehouses} customers={customers} boxes={boxes} taxes={taxes} priceLists={priceLists}
+      {/* T7-F fix 1: the form is keyed on what the address names: ?customer=B after ?customer=A (a search-param-only navigation reuses the
+          kept-alive page) starts over on B, never A's sale for B; an unsaved sale left behind is kept and offered back («أكمل ما كتبت») */}
+      <SaleForm key={draft?.id ?? `new:${customerParam ?? ""}`} companyId={companyId} warehouses={warehouses} customers={customers} boxes={boxes} taxes={taxes} priceLists={priceLists}
         usd={rate === null ? null : { rate, step }} draft={draft}
         initialWarehouseId={initial} canCancelDraft={shell.can.salesCancel}
         canManageCustomers={!!shell.can.customersManage} canCollect={shell.can.receiptPost} canRates={shell.can.rates} canAccounts={shell.can.accounts}
         defaultCustomerType={customerType ?? undefined}
         stashScope={me ? { userId: me, branch: currentBranchId(sp, shell.branches) ?? "all" } : null}
-        initialCustomerId={typeof sp.customer === "string" && /^[0-9a-f-]{36}$/i.test(sp.customer) ? sp.customer : null} />
+        initialCustomerId={customerParam} />
     </Stack>
   );
 }

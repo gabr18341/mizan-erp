@@ -39,7 +39,8 @@ async function Collect({ params, searchParams }: { params: Promise<{ companyId: 
     <Stack gap="lg">
       <PageHeader title={t("title")} intro={t("intro")} />
       {aging?.truncated ? <Alert tone="info">{td("truncated", { count: rows.length })}</Alert> : null}
-      <CollectForm canOpenReceipt={canReadReceipts(shell.can)} companyId={companyId} debtors={debtors} boxes={boxes} initialItems={firstItems} initialCustomer={typeof sp.customer === "string" ? sp.customer : undefined}
+      {/* T7-F fix 1: keyed on ?customer=: «حصّل» from customer B after A (same page, kept alive) opens on B, never records B's payment for A */}
+      <CollectForm key={typeof sp.customer === "string" ? sp.customer : ""} canOpenReceipt={canReadReceipts(shell.can)} companyId={companyId} debtors={debtors} boxes={boxes} initialItems={firstItems} initialCustomer={typeof sp.customer === "string" ? sp.customer : undefined}
         back={safeReturnPath(sp[RETURN_PARAM], companyId)} />
     </Stack>
   );

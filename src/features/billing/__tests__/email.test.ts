@@ -65,7 +65,7 @@ describe("adminRequestsUrl (fix round 1 m1: never a link to a host the request n
 
 describe("parseAdminEmails (MIZAN_ADMIN_EMAILS)", () => {
   it("splits on commas, semicolons and spaces and keeps only addresses", () => {
-    expect(parseAdminEmails(" a@x.sd; b@y.com ,not-an-email  c@z.org ")).toEqual(["a@x.sd", "b@y.com", "c@z.org"]);
+    expect(parseAdminEmails(" a@example.com; b@example.com ,not-an-email  c@example.com ")).toEqual(["a@example.com", "b@example.com", "c@example.com"]);
     expect(parseAdminEmails(undefined)).toEqual([]);
   });
 });

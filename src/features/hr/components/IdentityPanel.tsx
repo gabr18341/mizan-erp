@@ -92,7 +92,7 @@ export function IdentityPanel({ companyId, employeeId, identity, hiredOn, today 
         <DateInput label={t("dateOfBirth")} value={form.dateOfBirth} onChange={set("dateOfBirth")} messages={ui.date} max={latestBirthDay(today)} error={errors.fields.date_of_birth} />
         <Select label={t("genderLabel")} value={form.gender} onChange={(e) => set("gender")(e.target.value as Gender | "")} options={genderOptions}
           error={errors.fields.gender} />
-        <TextInput label={t("socialInsuranceNo")} hint={t("socialInsuranceHint")} dir="ltr" autoComplete="off" maxLength={60} value={form.socialInsuranceNo}
+        <TextInput label={t("socialInsuranceNo")} hint={t("socialInsuranceHint")} dir="ltr" autoComplete="off" maxLength={30} value={form.socialInsuranceNo}
           onChange={(e) => set("socialInsuranceNo")(e.target.value)} error={errors.fields.social_insurance_no} data-testid="identity-si" />
         <Actions>
           <Button variant="primary" type="submit" pending={pending} pendingLabel={t("saving")} data-testid="identity-save">{t("save")}</Button>

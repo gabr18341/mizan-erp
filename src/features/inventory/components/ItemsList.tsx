@@ -14,6 +14,7 @@ import { SearchSelect } from "@/components/ui/SearchSelect";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
 import { categoryOptions } from "@/lib/inventory/category-tree";
 import type { ActionResult } from "@/lib/actions/result";
 import type { CategoryRow, CostLabels, ItemListRow, LookupResult, UnitRow } from "@/types/inventory";
@@ -30,7 +31,7 @@ export type ItemsListFilters = { category: string; kind: string; status: string 
  * (`costVisible`): otherwise they are not rendered at all.
  */
 export function ItemsList({
-  companyId, rows, costVisible, costLabels, nextHref, firstHref, filters, categories, units, canManage, branchId, baseHref, preview,
+  companyId, rows, costVisible, costLabels, nextHref, firstHref, filters, categories, units, canManage, branchId, baseHref, preview, onHandScope, currentBranch = null,
 }: {
   companyId: string;
   rows: ItemListRow[];
@@ -48,6 +49,10 @@ export function ItemsList({
   baseHref: string;
   /** Design preview only: the search box starts with this text and this answer (no request is made). */
   preview?: { query: string; result: LookupResult };
+  /** T007 Task 6: what «الرصيد» covers, labelled as the inventory reports label their scope (a branch, «كل فروعك», the company). */
+  onHandScope?: string;
+  /** The shell's current branch (R42): carried by the item links and the filters, so the quantities keep their scope. */
+  currentBranch?: string | null;
 }) {
   const t = useTranslations("inventory.items");
   const l = useTranslations("inventory.lookup");
@@ -79,7 +84,7 @@ export function ItemsList({
     if (f.category) sp.set("category", f.category);
     if (f.kind) sp.set("kind", f.kind);
     if (f.status && f.status !== "active") sp.set("status", f.status);
-    router.push(`${baseHref}${sp.size ? `?${sp}` : ""}`);
+    router.push(hrefWithBranch(`${baseHref}${sp.size ? `?${sp}` : ""}`, currentBranch));
   }
 
   async function onEnter(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -94,7 +99,7 @@ export function ItemsList({
       : await queryClient.fetchQuery({ queryKey: lookupKey(q), queryFn: lookupFn(q), staleTime: 5_000 }).catch(() => undefined);
     if (latestQuery.current !== q) return;
     const id = enterTarget(q, res?.ok ? { query: q, items: res.data.items } : undefined);
-    if (id) router.push(itemHref(companyId, id));
+    if (id) router.push(hrefWithBranch(itemHref(companyId, id), currentBranch));
   }
 
   const searching = debounced !== "";
@@ -123,7 +128,7 @@ export function ItemsList({
             {!answer && lookup.isError ? <Banner tone="error">{l("failed")}</Banner> : null}
             {!answer && !lookup.isError ? <p className="mz-body">{l("searching")}</p> : null}
             {answer && !answer.ok ? <Banner tone="error">{message(answer)}</Banner> : null}
-            {answer?.ok ? <LookupResults companyId={companyId} result={answer.data} /> : null}
+            {answer?.ok ? <LookupResults companyId={companyId} result={answer.data} currentBranch={currentBranch} /> : null}
           </div>
         </Card>
       ) : (
@@ -158,6 +163,7 @@ export function ItemsList({
                       <th scope="col">{t("columns.name")}</th>
                       <th scope="col">{t("columns.category")}</th>
                       <th scope="col">{t("columns.unit")}</th>
+                      <th scope="col" className="mz-num">{t("columns.onHand")}</th>
                       <th scope="col" className="mz-num">{t("columns.price")}</th>
                       {showCost ? <th scope="col" className="mz-num">{costLabels.avgColumn}</th> : null}
                       {showCost ? <th scope="col" className="mz-num">{costLabels.lastColumn}</th> : null}
@@ -169,12 +175,15 @@ export function ItemsList({
                       <tr key={r.id} className={r.isActive ? "" : "is-inactive"}>
                         <td data-label={t("columns.code")}><span className="mz-code">{r.code}</span></td>
                         <td className="mz-col-name">
-                          <Link className="mz-link" href={itemHref(companyId, r.id)}>{nameOf(r, locale)}</Link>
+                          <Link className="mz-link" href={hrefWithBranch(itemHref(companyId, r.id), currentBranch)}>{nameOf(r, locale)}</Link>
                           {r.isWeighed ? <> <span className="mz-tag">{t("weighed")}</span></> : null}
                           {r.trackBatches ? <> <span className="mz-tag">{t("batches")}</span></> : null}
                         </td>
                         <td data-label={t("columns.category")}>{r.categoryId ? catName.get(r.categoryId) ?? "—" : "—"}</td>
                         <td data-label={t("columns.unit")}>{unitName.get(r.baseUnitId) ?? "—"}</td>
+                        <td data-label={t("columns.onHand")} className="mz-num" data-testid="item-on-hand">
+                          {r.onHand === null ? "—" : <>{fmtNum(r.onHand)} {unitName.get(r.baseUnitId) ?? ""}</>}
+                        </td>
                         <td data-label={t("columns.price")} className="mz-num">
                           {r.basePrice !== null ? <Amount value={fmtNum(r.basePrice)} currency={r.priceCurrency} /> : "—"}
                         </td>
@@ -194,6 +203,7 @@ export function ItemsList({
               </div>
             )}
           </Card>
+          {onHandScope && rows.length > 0 ? <p className="mz-meta" data-testid="on-hand-scope">{t("onHandScope", { scope: onHandScope })}</p> : null}
           <div className="mz-row">
             {firstHref ? <Link className="mz-link mz-link--tap" href={firstHref}>{t("first")}</Link> : null}
             {nextHref ? <Link className="mz-link mz-link--tap" href={nextHref}>{t("next")}</Link> : null}

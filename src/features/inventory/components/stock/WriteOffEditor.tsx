@@ -1,5 +1,6 @@
 "use client";
 
+import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useLocale, useTranslations } from "next-intl";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { hasEdits } from "@/components/ui/leave-guard-model";
@@ -40,7 +41,7 @@ export type WriteOffDraftValues = { id?: string; warehouseId: string; reason: Ad
  * day allowed, O32), note, lines. A draft moves nothing and
  * stock is not checked until it is carried out. Each save that changes the content makes a new version (an approval covers one version).
  */
-export function WriteOffEditor({ companyId, today, warehouses, fractions, branchNames, initial, canSave, preview }: {
+function WriteOffEditorBody({ companyId, today, warehouses, fractions, branchNames, initial, canSave, preview }: {
   companyId: string;
   /** The company's day as the server computed it for this render (never the device's clock). */
   today: string; warehouses: WarehouseOption[]; fractions: Record<string, boolean>; branchNames: Record<string, string>; initial: WriteOffDraftValues; canSave: boolean;
@@ -55,6 +56,7 @@ export function WriteOffEditor({ companyId, today, warehouses, fractions, branch
   const router = useRouter();
   const docErrors = useDocErrors();
   const intent = useIntentKey();
+  const formCreated = useFormCreated();
   const [v, setV] = useState(initial);
   const trackDay = useDefaultDay(today, v.docDate, (docDate) => setV((cur) => ({ ...cur, docDate })));
   const [problems, setProblems] = useState<Record<string, LineProblem>>(preview?.problems ?? {});
@@ -105,7 +107,7 @@ export function WriteOffEditor({ companyId, today, warehouses, fractions, branch
       intent.reset();
       const d = res.data as { id: string; number: string };
       if (v.id) { own.saved(t("saved", { number: d.number })); startReread(() => router.refresh()); }
-      else { setCreated(true); startReread(() => router.push(hrefWithBranch(`/${companyId}/inventory/write-offs/${d.id}`, wh?.branchId ?? null))); }
+      else { setCreated(true); formCreated(); startReread(() => router.push(hrefWithBranch(`/${companyId}/inventory/write-offs/${d.id}`, wh?.branchId ?? null))); }
     } finally {
       setPending(false);
     }
@@ -146,4 +148,9 @@ export function WriteOffEditor({ companyId, today, warehouses, fractions, branch
       ) : null}
     </Form>
   );
+}
+
+/** WriteOffEditor that opens empty on the next visit after a successful create (FreshForm, T007 T7-F). A NEW document only («إتلاف جديد»): an edited draft (initial.id) or a refused save keeps its lines. */
+export function WriteOffEditor(props: Parameters<typeof WriteOffEditorBody>[0]) {
+  return <FreshForm><WriteOffEditorBody {...props} /></FreshForm>;
 }

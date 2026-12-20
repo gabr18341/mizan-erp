@@ -94,6 +94,9 @@ export const accountingRepo = {
     call((db) => db.rpc("account_mapping_set", { p_company_id: companyId, p_key: key, p_account_id: accountId, p_branch_id: branchId ?? undefined })),
   taxUpsert: (companyId: string, tax: Json) =>
     call((db) => db.rpc("tax_upsert", { p_company_id: companyId, p_tax: tax })),
+  /** tax_kind_correct (T7-A2): the one correction of a legacy 0% tax's kind; {id, kind, kind_corrected_at}. */
+  taxKindCorrect: (companyId: string, taxId: string, kind: string, reason: string) =>
+    call((db) => db.rpc("tax_kind_correct", { p_company_id: companyId, p_tax_id: taxId, p_kind: kind, p_reason: reason })),
   openingBalancesValidate: (companyId: string, rows: Json) =>
     call((db) => db.rpc("opening_balances_validate", { p_company_id: companyId, p_rows: rows })),
   openingBalancesApply: (companyId: string, rows: Json) =>
@@ -361,7 +364,7 @@ export const accountingRepo = {
   async listTaxes(companyId: string): Promise<TaxRow[]> {
     const db = await createServerClient();
     const { data, error } = await db.from("taxes")
-      .select("id,name_ar,rate,is_inclusive,account_out,account_in,is_active,kind").eq("company_id", companyId).order("created_at");
+      .select("id,name_ar,rate,is_inclusive,account_out,account_in,is_active,kind,kind_corrected_at").eq("company_id", companyId).order("created_at");
     if (error) readFailed("taxes", error);
     return (data ?? []).map((t) => ({
       id: t.id,
@@ -372,6 +375,7 @@ export const accountingRepo = {
       accountIn: t.account_in,
       isActive: t.is_active,
       kind: toTaxKind(t.kind),
+      kindCorrectedAt: t.kind_corrected_at,
     }));
   },
 };

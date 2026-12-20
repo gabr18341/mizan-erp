@@ -136,6 +136,12 @@ export function taxKindRateAgree(kind: TaxKind, rate: string): boolean {
   return Number.isNaN(n) || n === 0;
 }
 
+/**
+ * The kinds a legacy 0% standard tax may be corrected to, once (tax_kind_correct, T007 Task 4 / T7-A2, migration 20270122000003).
+ */
+export const CORRECTABLE_TAX_KINDS = ["exempt", "zero"] as const;
+export type CorrectableTaxKind = (typeof CORRECTABLE_TAX_KINDS)[number];
+
 export type TaxRow = {
   id: string;
   nameAr: string;
@@ -145,6 +151,8 @@ export type TaxRow = {
   accountIn: string | null;
   isActive: boolean;
   kind: TaxKind;
+  /** T7-A2: when the kind was corrected (tax_kind_correct, once); null = never */
+  kindCorrectedAt: string | null;
 };
 
 export const REPORT_KINDS = [

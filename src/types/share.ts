@@ -22,7 +22,8 @@ export type SharedPayment = { method: "cash" | "bank" | "credit" | "cash_usd"; c
 
 /**
  * The seller (public_document_view `company`): its name, and since migration 20270121000003 (M3) its legal identity, each null when not set.
- * The identity keys are optional: an older server sends {name} only.
+ * The identity keys are optional: an older server sends {name} only. Since migration 20270122000001 (T7-A1) it is the seller as the document
+ * was issued (its seller_snapshot; a document of before T7-A1: the company's name only), the company's live row only for a draft quote or order.
  */
 export type SharedCompany = {
   name: string;
@@ -31,9 +32,11 @@ export type SharedCompany = {
 };
 
 /**
- * The document's party (M7, migration 20270121000007): as the document was issued (its snapshot), else as he is now - the name, and since M7
- * the tax number and the commercial registration (null when not set; optional: an older server sends {name} only). Nothing else of the party
- * reaches the public page (no phone, e-mail, address, national ID or bank data).
+ * The document's party (M7, migration 20270121000007): as the document was issued (its snapshot), else as he is now. Since T7-A3 (migration
+ * 20270122000002, the owner's rule) the tax number and the commercial registration are sent ONLY on a sales invoice whose customer is a
+ * company (as the invoice was issued; null when not set): every other link - a return, a quote, a receipt, an individual's or the cash
+ * customer's invoice, and a purchase order's supplier - is {name} alone, so both keys are optional and the views print them only when set.
+ * Nothing else of the party reaches the public page (no phone, e-mail, address, contact, national ID or bank data).
  */
 export type SharedParty = { name: string; tax_number?: string | null; commercial_registration?: string | null };
 

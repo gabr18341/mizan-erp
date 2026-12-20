@@ -43,10 +43,10 @@ describe("purchasesRepo.supplierBanks: who entered or changed the bank data", ()
   it("an invited member is named by the e-mail; a first entry is told from a change; an unknown member is not named", async () => {
     db.tables = {
       supplier_bank: [bankRow({ supplier_id: "s1", bank_changed_by: "u-acc", bank_first_entry: true }), bankRow({ supplier_id: "s2", bank_changed_by: "u-gone" })],
-      company_members: [{ user_id: "u-acc", invited_email: "acc@x.sd", role: "accountant" }],
+      company_members: [{ user_id: "u-acc", invited_email: "acc@example.com", role: "accountant" }],
     };
     const banks = await purchasesRepo.supplierBanks(C, { changedSince: "2026-11-19T12:00:00Z" });
-    expect(banks.get("s1")).toMatchObject({ changedByName: "acc@x.sd", changedByRole: "accountant", firstEntry: true });
+    expect(banks.get("s1")).toMatchObject({ changedByName: "acc@example.com", changedByRole: "accountant", firstEntry: true });
     expect(banks.get("s2")).toMatchObject({ changedByName: null, changedByRole: null, firstEntry: false });
     expect(db.filters.filter((f) => f.table === "supplier_bank").map((f) => f.op)).toContain("gte");
     expect(db.filters.find((f) => f.table === "supplier_bank" && f.op === "select")?.args[0]).toContain("bank_first_entry");

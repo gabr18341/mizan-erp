@@ -9,7 +9,7 @@ import type { ActionResult } from "@/lib/actions/result";
 import { scaleLabelRejected } from "@/lib/inventory/ean13";
 import { subtreeIds } from "@/lib/inventory/category-tree";
 import type { Json } from "@/types/database";
-import type { Currency, ItemCursor, ItemDetail, ItemFilters, ItemKind, ItemsPage, LookupItem, LookupResult, PriceListRow } from "@/types/inventory";
+import type { Currency, ItemCursor, ItemDetail, ItemFilters, ItemKind, ItemsPage, ItemWarehouseBalance, LookupItem, LookupResult, PriceListRow } from "@/types/inventory";
 import { OVERRIDABLE_PERMISSIONS, inventoryRepo, reportRepo, settingsRepo, stockRepo } from "./repository";
 import type { InventoryRepo, ReportRepo, SettingsRepo, StockRepo } from "./repository";
 import { CSV_LIST_LIMIT, CSV_ROWS_CAP, LIST_LIMIT, REPORT_DEFS, SCREEN_LIMIT, rpcFilters, toView } from "@/lib/inventory/reports";
@@ -101,14 +101,30 @@ export function makeInventoryService(repo: InventoryRepo) {
       companyId: string,
       filters: ItemFilters,
       after: ItemCursor | null,
-      opts: { costVisible: boolean; defaultListId?: string | null },
+      opts: { costVisible: boolean; defaultListId?: string | null; branchId?: string | null },
     ): Promise<ItemsPage> {
+      // T007 Task 6: the warehouse scope (the shell's branch, as the reports) starts at once; the quantities of the page's stock items
+      // (a service has no balance) and the cost are read beside the page's price reads, not after them
+      const scope = repo.warehouseScope(companyId, opts.branchId ?? null);
+      scope.catch(() => undefined);
       const categoryIds = filters.categoryId ? subtreeIds(await repo.listCategories(companyId), filters.categoryId) : undefined;
-      const { rows, next } = await repo.listItems(companyId, { filters, categoryIds, after, limit: ITEMS_PAGE_SIZE, defaultListId: opts.defaultListId });
-      if (!opts.costVisible) return { rows, next, costVisible: false };
-      const costs = await repo.itemCosts(companyId, rows.map((r) => r.id));
+      const { rows: listed, next, extra } = await repo.listItems(companyId, {
+        filters, categoryIds, after, limit: ITEMS_PAGE_SIZE, defaultListId: opts.defaultListId,
+        alongside: (page) => Promise.all([
+          scope.then((sc) => repo.onHand(companyId, page.filter((r) => r.kind !== "service").map((r) => r.id), sc)),
+          opts.costVisible ? repo.itemCosts(companyId, page.map((r) => r.id)) : Promise.resolve(null),
+        ]),
+      });
+      if (!extra) throw new Error("listItems did not run alongside");
+      const [onHand, costs] = extra;
+      const rows = listed.map((r) => ({ ...r, onHand: r.kind === "service" ? null : onHand.get(r.id) ?? "0" }));
+      if (!costs) return { rows, next, costVisible: false };
       return { rows: rows.map((r) => ({ ...r, cost: costs.get(r.id) ?? null })), next, costVisible: true };
     },
+
+    /** T007 Task 6: the item page's stock table (quantities only) in the shell's branch, or every warehouse of the member for null. */
+    itemWarehouseBalances: (companyId: string, itemId: string, branchId: string | null): Promise<ItemWarehouseBalance[]> =>
+      repo.itemWarehouseBalances(companyId, itemId, branchId),
 
     getItem: (companyId: string, id: string, opts: { costVisible: boolean }): Promise<ItemDetail | null> =>
       repo.getItem(companyId, id, opts.costVisible),
@@ -473,7 +489,8 @@ export function makeReportService(repo: ReportRepo) {
     if (def.cost === "only" && !o.costView) return { status: "restricted" };
     let item: { id: string; code: string; nameAr: string; nameEn: string | null } | null = null;
     if (def.filters.includes("item") && q.itemCode) {
-      item = await repo.itemByCode(companyId, q.itemCode);
+      // the code as stored first (the item page's link), then its Latin-digit form (typed by hand on an Arabic keypad)
+      item = (await repo.itemByCode(companyId, q.itemCode)) ?? (q.itemCodeLatin ? await repo.itemByCode(companyId, q.itemCodeLatin) : null);
       if (!item) return { status: "itemNotFound", code: q.itemCode };
     }
     if (def.itemRequired && !item) return { status: "needItem" };

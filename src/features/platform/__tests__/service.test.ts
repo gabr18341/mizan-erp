@@ -69,11 +69,11 @@ describe("platformService", () => {
     const repo = fakeRepo();
     await makePlatformService(repo).inviteMember({
       companyId: C,
-      email: "a@b.co",
+      email: "a@example.com",
       role: "cashier",
       branchIds: [B],
     });
-    expect(repo.memberInvite).toHaveBeenCalledWith(C, "a@b.co", "cashier", [B]);
+    expect(repo.memberInvite).toHaveBeenCalledWith(C, "a@example.com", "cashier", [B]);
   });
 
   it("returns repository errors unchanged", async () => {

@@ -120,3 +120,13 @@ describe("count review preview read (m-h at the query level)", () => {
     expect(JSON.stringify(calls)).not.toContain("book_qty_at_start");
   });
 });
+
+describe("stock balances for the count review preview (T007 Task 8 follow-up of the Task 6 re-review)", () => {
+  it("reads only non-zero balances: a missing key is already shown as 0, and zero rows would push a batch-heavy item past the read cap", async () => {
+    const calls: [string, ...unknown[]][] = [];
+    db.from.mockImplementation((table: string) => { calls.push(["from", table]); return query({ data: [{ item_id: "i1", batch_id: null, qty: "5" }], error: null }, calls); });
+    expect(await stockRepo.balances(C, "w", ["i1"])).toEqual([{ itemId: "i1", batchId: null, qty: "5" }]);
+    expect(calls).toContainEqual(["from", "stock_balances"]);
+    expect(calls).toContainEqual(["neq", "qty", 0]);
+  });
+});

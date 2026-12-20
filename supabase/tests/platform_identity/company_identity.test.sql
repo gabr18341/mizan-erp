@@ -326,7 +326,15 @@ begin
   perform tests.cid_set(o, c, jsonb_build_object('legal_name', 'شركة الأمل للتجارة', 'name_en', 'Al Amal Trading', 'tax_number', '300123456700003',
             'commercial_registration', 'CR-998', 'address', 'شارع المك نمر', 'city', 'الخرطوم', 'country', 'السودان',
             'phone', '+249 155 000 111', 'email', 'info@amal.example'));
+  -- T7-A1 (20270122000001): a document keeps the seller as it was issued - the invoice shared above was posted with nothing set and still
+  -- shows that; an invoice posted now carries the profile
   v := tests.shr_view(t);
+  perform tests.as_postgres();
+  -- T7-A3 carry: the whole company object (the name, every other key null)
+  return next is(v -> 'company', jsonb_build_object('name', cname, 'legal_name', null, 'name_en', null, 'tax_number', null,
+                   'commercial_registration', null, 'address', null, 'city', null, 'country', null, 'phone', null, 'email', null),
+                 'cid_06: the invoice posted before the profile was set still shows the seller as it was then (T7-A1)');
+  v := tests.shr_view(tests.shr_create(r, 'user', 'sales_invoice', tests.shr_invoice(r)));
   perform tests.as_postgres();
   return next is(v -> 'company', jsonb_build_object('name', cname, 'legal_name', 'شركة الأمل للتجارة', 'name_en', 'Al Amal Trading',
                    'tax_number', '300123456700003', 'commercial_registration', 'CR-998', 'address', 'شارع المك نمر', 'city', 'الخرطوم',

@@ -3,6 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import { createPosClient, fractionError, PosError } from "../client-service";
 import { getMeta, pendingOutbox, setBlocked, setMeta } from "../local-repository";
 import type { PosDb } from "../local-repository";
+import { receiptSeller } from "../print/receipt-core";
+import { buildSyncBatch } from "../protocol";
+import type { OutboxDoc } from "../protocol";
 import type { PosBootstrap, PosInvoice } from "../types";
 import { bootstrap, freshDb, IDS, ITEMS } from "./fixtures";
 
@@ -351,6 +354,113 @@ describe("posClient.checkout", () => {
     const { pos } = await client({}, { shift: false });
     await pos.addByBarcode(barcode(ITEMS.a));
     await expect(pos.checkout(CASH("5000"))).rejects.toMatchObject({ code: "NO_SHIFT" });
+  });
+});
+
+describe("T007 Task 3 (A5, Review Focus 4): the cart keeps the customer as he was shown when chosen", () => {
+  it("a customer dropped from the cache after setCustomer and before the sale: the invoice still keeps his name", async () => {
+    const { db, pos } = await client();
+    await pos.addByBarcode(barcode(ITEMS.a));
+    await pos.setCustomer(IDS.credit);
+    const shown = (await db.customers.get(IDS.credit))!;
+    await db.customers.delete(IDS.credit); // a delta took him out (or the cache was rebuilt) while the cart was open
+    const inv = await pos.checkout(CASH("5000"));
+    expect(inv.customer_id).toBe(IDS.credit);
+    expect(inv.printedCustomer?.name).toBe(shown.name);
+    expect((await invoicesOf(db))[0].printedCustomer?.name).toBe(shown.name);
+  });
+
+  it("a held cart keeps him too: resumed after he left the cache, the sale still names him", async () => {
+    const { db, pos } = await client();
+    await pos.addByBarcode(barcode(ITEMS.a));
+    await pos.setCustomer(IDS.credit);
+    const name = (await db.customers.get(IDS.credit))!.name;
+    const id = await pos.hold();
+    await db.customers.delete(IDS.credit);
+    await pos.resume(id);
+    expect((await pos.checkout(CASH("5000"))).printedCustomer?.name).toBe(name);
+  });
+
+  it("the cache row at the sale wins over what was shown (the customer's data as of the sale), and the cash customer is null", async () => {
+    const { db, pos } = await client();
+    await pos.addByBarcode(barcode(ITEMS.a));
+    await pos.setCustomer(IDS.credit);
+    await db.customers.update(IDS.credit, { name: "اسم يوم البيع" });
+    expect((await pos.checkout(CASH("5000"))).printedCustomer?.name).toBe("اسم يوم البيع");
+    await pos.addByBarcode(barcode(ITEMS.a));
+    await pos.setCustomer(IDS.cashCustomer);
+    await db.customers.delete(IDS.cashCustomer);
+    expect((await pos.checkout(CASH("5000"))).printedCustomer).toBeNull();
+    // set then cleared: no customer, nothing kept
+    await pos.addByBarcode(barcode(ITEMS.a));
+    await pos.setCustomer(IDS.credit);
+    await pos.setCustomer(null);
+    expect((await pos.checkout(CASH("5000"))).printedCustomer).toBeNull();
+  });
+});
+
+describe("T007 Task 3 fix round 1: the cart's customer and the seller kept at the sale", () => {
+  it("two overlapping setCustomer calls end with the id and the shown customer of the LAST one, and so does the sale", async () => {
+    const { db, pos } = await client();
+    await pos.addByBarcode(barcode(ITEMS.a));
+    // the first read is slow: without the queue its answer would land after the second call
+    const get = db.customers.get.bind(db.customers);
+    let first = true;
+    const spy = vi.spyOn(db.customers, "get").mockImplementation(((key: string) => {
+      if (first && key === IDS.credit) {
+        first = false;
+        return new Promise((r) => setTimeout(r, 30)).then(() => get(key));
+      }
+      return get(key);
+    }) as never);
+    const a = pos.setCustomer(IDS.credit);
+    const b = pos.setCustomer(IDS.cashCustomer);
+    await Promise.all([a, b]);
+    spy.mockRestore();
+    expect(pos.customerId()).toBe(IDS.cashCustomer);
+    // the chosen customer leaves the cache before the sale: the sale keeps what the cart showed for HIM (the cash customer: nothing),
+    // never the first customer's name under his id
+    await db.customers.delete(IDS.cashCustomer);
+    const inv = await pos.checkout(CASH("5000"));
+    expect(inv.customer_id).toBe(IDS.cashCustomer);
+    expect(inv.printedCustomer).toBeNull();
+    // the other order: the credit customer last, a matching pair
+    await pos.addByBarcode(barcode(ITEMS.a));
+    const c = pos.setCustomer(IDS.cashCustomer);
+    const d = pos.setCustomer(IDS.credit);
+    await Promise.all([c, d]);
+    expect(pos.customerId()).toBe(IDS.credit);
+    const inv2 = await pos.checkout(CASH("5000"));
+    expect(inv2.customer_id).toBe(IDS.credit);
+    expect(inv2.printedCustomer?.name).toBe((await db.customers.get(IDS.credit))!.name);
+  });
+
+  it("no company in the cache: the sale is saved without printedSeller and still builds its upload", async () => {
+    const { db, pos } = await client();
+    await db.meta.delete("company");
+    await pos.addByBarcode(barcode(ITEMS.a));
+    const inv = await pos.checkout(CASH("5000"));
+    expect("printedSeller" in inv).toBe(false);
+    const rows = (await pendingOutbox(db, 50)) as OutboxDoc[];
+    const batch = buildSyncBatch(rows);
+    const sent = batch.docs.find((x) => x.kind === "invoice")!.payload as unknown as Record<string, unknown>;
+    expect(sent.client_uuid).toBe(inv.client_uuid);
+    expect("printedSeller" in sent).toBe(false);
+    expect("printedCustomer" in sent).toBe(false);
+  });
+
+  it("a blank or missing company name keeps the seller (name \"\") and its identity; the reprint shows the cached name of the day", async () => {
+    for (const name of ["   ", undefined]) {
+      const { db, pos } = await client();
+      const c = (await getMeta<Record<string, unknown>>(db, "company"))!;
+      await setMeta(db, "company", { ...c, name, tax_number: "300-KEPT" });
+      await pos.addByBarcode(barcode(ITEMS.a));
+      const inv = await pos.checkout(CASH("5000"));
+      expect(inv.printedSeller).toMatchObject({ name: "", tax_number: "300-KEPT" });
+      const s = receiptSeller(inv, { ...c, name: "اسم اليوم", tax_number: "300-NOW" }, "ar");
+      expect(s.company).toBe("اسم اليوم");
+      expect(s.identity?.taxNumber).toBe("300-KEPT");
+    }
   });
 });
 

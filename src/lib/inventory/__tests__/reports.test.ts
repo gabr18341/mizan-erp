@@ -36,6 +36,12 @@ describe("URL filters -> RPC filters", () => {
     expect(filterDate("x")).toBeNull();
     expect(filterDate(undefined)).toBeUndefined();
   });
+  it("an item code is kept as given (codes are stored as typed); its Latin-digit form comes beside it only when it differs (T007 Task 6)", () => {
+    expect(queryFromSearch("item-card", { item: " ٠٠١٢٣ " }).query).toEqual({ itemCode: "٠٠١٢٣", itemCodeLatin: "00123" });
+    expect(queryFromSearch("item-card", { item: "۱۲A" }).query).toEqual({ itemCode: "۱۲A", itemCodeLatin: "12A" });
+    expect(queryFromSearch("item-card", { item: "SUG1" }).query).toEqual({ itemCode: "SUG1" });
+    expect(queryFromSearch("item-card", new URLSearchParams(`item=${encodeURIComponent("ص-٧")}`)).query).toEqual({ itemCode: "ص-٧", itemCodeLatin: "ص-7" });
+  });
   it("only the keys the report has; the branch is the shell's (one id), never 'all' when none is chosen", () => {
     const { query, errors } = queryFromSearch("balances", { warehouse: W, category: W, item: "SUG1", zero: "1", from: "2026-01-01", days: "9", reason: "lost" });
     expect(errors).toEqual({});

@@ -6,14 +6,18 @@ import { Amount } from "@/components/ui/Amount";
 import { FixLink } from "@/components/ui/FixLink";
 import { Banner } from "@/components/ui/Banner";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { LookupResult } from "@/types/inventory";
 import { fmtNum, itemHref, nameOf } from "./format";
 
 /**
  * The answer of /api/inventory/lookup (item_lookup, plus the scale-label reading): matched items with the pound price the SERVER
- * computed for each unit. Reused by every screen that searches items.
+ * computed for each unit. Reused by every screen that searches items. An item link carries the shell's current branch (currentBranch),
+ * like the items list's row links, so opening an item from the search keeps the scope.
  */
-export function LookupResults({ companyId, result, onPick }: { companyId: string; result: LookupResult; onPick?: (id: string) => void }) {
+export function LookupResults({ companyId, result, onPick, currentBranch = null }: {
+  companyId: string; result: LookupResult; onPick?: (id: string) => void; currentBranch?: string | null;
+}) {
   const t = useTranslations("inventory.lookup");
   const locale = useLocale();
   const kinds = { barcode: t("matchBarcode"), code: t("matchCode"), name: t("matchName") } as const;
@@ -39,7 +43,7 @@ export function LookupResults({ companyId, result, onPick }: { companyId: string
             return (
               <li key={it.id}>
                 <div className="mz-row">
-                  <Link className="mz-link" href={itemHref(companyId, it.id)} onClick={() => onPick?.(it.id)}>
+                  <Link className="mz-link" href={hrefWithBranch(itemHref(companyId, it.id), currentBranch)} onClick={() => onPick?.(it.id)}>
                     {nameOf(it, locale)}
                   </Link>
                   <span className="mz-code">{it.code}</span>

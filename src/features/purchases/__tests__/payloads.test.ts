@@ -55,8 +55,8 @@ describe("the other payloads", () => {
     expect(supplierPayload({ id: "x", phone: null, paymentTermsDays: 30 })).toEqual({ id: "x", phone: null, payment_terms_days: 30 });
   });
   it("a supplier: the M6 keys under the server's names, only those present (null clears)", () => {
-    expect(supplierPayload({ id: "x", taxNumber: "300", commercialRegistration: null, contactName: "سامي", email: "a@b.sd", bankName: "بنك",
-      bankAccountNo: "123", iban: null })).toEqual({ id: "x", tax_number: "300", commercial_registration: null, contact_name: "سامي", email: "a@b.sd",
+    expect(supplierPayload({ id: "x", taxNumber: "300", commercialRegistration: null, contactName: "سامي", email: "a@example.com", bankName: "بنك",
+      bankAccountNo: "123", iban: null })).toEqual({ id: "x", tax_number: "300", commercial_registration: null, contact_name: "سامي", email: "a@example.com",
       bank_name: "بنك", bank_account_no: "123", iban: null });
     expect(supplierPayload({ id: "x", name: "ن" })).toEqual({ id: "x", name: "ن" });
   });

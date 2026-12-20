@@ -1,5 +1,6 @@
 "use client";
 
+import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
@@ -35,12 +36,13 @@ const NO_ENTRY: ReturnEntry = { qty: "", batches: {} };
  * goes back (cash, Bankak, or off the customer's account). The refund method starts from what is still owed (sales_invoice_open); when
  * that cannot be read the user chooses (E4-C2). The server's codes are said on their line (E4-I2).
  */
-export function ReturnForm({ companyId, inv, boxes }: { companyId: string; inv: InvoiceDetail; boxes: CashBoxRef[] }) {
+function ReturnFormBody({ companyId, inv, boxes }: { companyId: string; inv: InvoiceDetail; boxes: CashBoxRef[] }) {
   const t = useTranslations("sales.return");
   const ts = useTranslations("sales.errors");
   const te = useTranslations("errors");
   const router = useRouter();
   const form = useActionForm(postReturnAction);
+  const created = useFormCreated();
   const requestIds = useRequestId();
   const busy = useRef(false);
   const ui = useUiMessages();
@@ -79,6 +81,7 @@ export function ReturnForm({ companyId, inv, boxes }: { companyId: string; inv: 
     setSentLines(picked.map((p) => p.originalLineId));
     if (res?.ok) {
       requestIds.reset();
+      created(); // the return is posted: this invoice's return page opens empty next time, never the same lines under a new key (T7-F)
       setSent(true); // the edits are saved: leaving to the invoice is not a loss
       // the return's own document (nav round N4 item 3, B6): print it and send it on WhatsApp
       const rid = (res.data as { id?: unknown } | null)?.id;
@@ -142,4 +145,9 @@ export function ReturnForm({ companyId, inv, boxes }: { companyId: string; inv: 
       <Button variant="primary" type="submit" block pending={form.pending}>{t("submit")}</Button>
     </Form>
   );
+}
+
+/** ReturnForm that opens empty on the next visit after a successful create (FreshForm, T007 T7-F). A refused or failed return keeps the typed quantities. */
+export function ReturnForm(props: Parameters<typeof ReturnFormBody>[0]) {
+  return <FreshForm><ReturnFormBody {...props} /></FreshForm>;
 }

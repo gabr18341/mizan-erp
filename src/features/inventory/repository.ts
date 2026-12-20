@@ -5,9 +5,10 @@ import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
 import type { ReportRpc } from "@/lib/inventory/reports";
+import { sumDecimal } from "@/lib/money/decimal-sum";
 import type {
   BranchPriceDetail, CategoryRow, Currency, ItemCost, ItemCursor, ItemDetail, ItemFilters, ItemKind, ItemListRow, ItemPriceDetail,
-  ItemUnitDetail, PriceListRow, TaxOption, UnitRow,
+  ItemUnitDetail, ItemWarehouseBalance, PriceListRow, TaxOption, UnitRow,
 } from "@/types/inventory";
 import type {
   AdjustmentDetail, AdjustmentReason, AdjustmentRow, AdjustmentStatus, ApproverOption, CountDetail, CountRow, CountScope, CountStatus, ItemRef, ItemStock, Me,
@@ -124,11 +125,18 @@ export const inventoryRepo = {
     return (data ?? []).map((t) => ({ id: t.id, nameAr: t.name_ar, rate: plain(t.rate) ?? "0", isActive: t.is_active }));
   },
 
-  /** A page of items after `after` (keyset on name, id). Reads ONE extra row to know whether another page exists. Never reads cost. */
-  async listItems(
+  /**
+   * A page of items after `after` (keyset on name, id). Reads ONE extra row to know whether another page exists. Never reads cost.
+   * `alongside` (T007 Task 6 fix 1) runs with the page's id and kind beside the base-price reads, so a read that only needs the ids (the
+   * quantities on hand, the cost) does not wait for them; its answer comes back as `extra`.
+   */
+  async listItems<T = undefined>(
     companyId: string,
-    opts: { filters: ItemFilters; categoryIds?: string[]; after?: ItemCursor | null; limit: number; defaultListId?: string | null },
-  ): Promise<{ rows: ItemListRow[]; next: ItemCursor | null }> {
+    opts: {
+      filters: ItemFilters; categoryIds?: string[]; after?: ItemCursor | null; limit: number; defaultListId?: string | null;
+      alongside?: (page: { id: string; kind: ItemKind }[]) => Promise<T>;
+    },
+  ): Promise<{ rows: Omit<ItemListRow, "onHand">[]; next: ItemCursor | null; extra?: T }> {
     const db = await createServerClient();
     let q = db.from("items").select(ITEM_COLS).eq("company_id", companyId);
     const status = opts.filters.status ?? "active";
@@ -143,6 +151,9 @@ export const inventoryRepo = {
     const page = all.slice(0, opts.limit);
     const ids = page.map((r) => r.id);
 
+    const extra = opts.alongside ? opts.alongside(page.map((r) => ({ id: r.id, kind: r.kind as ItemKind }))) : undefined;
+    // awaited at the end (its failure fails the page); marked handled now so a failing price read first leaves no unhandled rejection
+    extra?.catch(() => undefined);
     // the default list's price of each item's base unit
     const basePrice = new Map<string, string>();
     if (ids.length && opts.defaultListId) {
@@ -158,13 +169,13 @@ export const inventoryRepo = {
       for (const p of prices.data ?? []) if (baseItemUnit.get(p.item_id) === p.item_unit_id) basePrice.set(p.item_id, plain(p.price) ?? "0");
     }
 
-    const rows: ItemListRow[] = page.map((r) => ({
+    const rows: Omit<ItemListRow, "onHand">[] = page.map((r) => ({
       id: r.id, code: r.code, nameAr: r.name_ar, nameEn: r.name_en, kind: r.kind as ItemKind, categoryId: r.category_id,
       baseUnitId: r.base_unit_id, priceCurrency: r.price_currency as Currency, trackBatches: r.track_batches, isWeighed: r.is_weighed,
       isActive: r.is_active, minStock: plain(r.min_stock), basePrice: basePrice.get(r.id) ?? null,
     }));
     const last = page[page.length - 1];
-    return { rows, next: all.length > opts.limit && last ? { name: last.name_ar, id: last.id } : null };
+    return { rows, next: all.length > opts.limit && last ? { name: last.name_ar, id: last.id } : null, ...(extra ? { extra: await extra } : {}) };
   },
 
   /** Average and last cost of the given items. ONLY for a member with inventory.cost.view (RLS refuses everyone else anyway). */
@@ -176,6 +187,78 @@ export const inventoryRepo = {
     if (error) readFailed("item_costs", error);
     for (const c of data ?? []) out.set(c.item_id, { avg: plain(c.avg_cost_base) ?? "0", last: plain(c.last_cost_base) });
     return out;
+  },
+
+  /**
+   * T007 Task 6: the warehouses a stock figure covers. ONE scope with the inventory reports (R42, controller ruling of fix round 1):
+   * `branchId` is the shell's current branch as the reports read it (currentBranchId / shellBranch().current): a chosen branch = the
+   * normal warehouses of that branch; null = every normal warehouse the member can see (RLS: the warehouses of the member's branches),
+   * the same set report_stock_balances reads for null. Inactive warehouses are kept (one that still holds stock is counted and marked);
+   * the transit warehouse is never part of it (goods in transit are not on hand). Read with stockRepo.warehouses, under RLS.
+   */
+  async warehouseScope(companyId: string, branchId: string | null): Promise<WarehouseScope> {
+    const all = await stockRepo.warehouses(companyId, true);
+    return { branchId, warehouses: new Map(all.filter((w) => !branchId || w.branchId === branchId).map((w) => [w.id, w])) };
+  },
+
+  /**
+   * T007 Task 6: the quantity on hand (base unit) of each given item in the scope's warehouses, summed over batches and warehouses.
+   * stock_balances under RLS, by item id in batches of 200 (stock_balances_item_batch_idx), never unfiltered; zero rows are not read
+   * (`qty <> 0`: they change no sum, and batch-tracked items keep them forever). A chosen branch's warehouses narrow the read too. Exact
+   * decimal sums (decimal-sum, no float), negative kept (D2). An item without any balance row is absent from the map.
+   */
+  async onHand(companyId: string, itemIds: string[], scope: WarehouseScope): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    const ids = [...new Set(itemIds)];
+    if (ids.length === 0 || scope.warehouses.size === 0) return out;
+    const db = await createServerClient();
+    const whIds = [...scope.warehouses.keys()];
+    const narrow = scope.branchId !== null && whIds.length <= 200;
+    const batches: string[][] = [];
+    for (let i = 0; i < ids.length; i += 200) batches.push(ids.slice(i, i + 200));
+    const parts = await Promise.all(batches.map((batch) => allPages((from, to) => {
+      let q = db.from("stock_balances").select("item_id,warehouse_id,qty").eq("company_id", companyId).in("item_id", batch).neq("qty", 0);
+      if (narrow) q = q.in("warehouse_id", whIds);
+      return q.order("id").range(from, to);
+    }, "stock_balances")));
+    const qty = new Map<string, string[]>();
+    for (const rows of parts) for (const b of rows) {
+      if (!scope.warehouses.has(b.warehouse_id)) continue;
+      const list = qty.get(b.item_id) ?? [];
+      list.push(plain(b.qty) ?? "0");
+      qty.set(b.item_id, list);
+    }
+    for (const [itemId, values] of qty) {
+      const sum = sumDecimal(values);
+      if (sum === null) readFailed("stock_balances", { code: "qty_not_decimal" });
+      out.set(itemId, sum);
+    }
+    return out;
+  },
+
+  /**
+   * T007 Task 6: the item page's stock table in the scope's warehouses. The scope's warehouses and the item's balances (`qty <> 0`) are
+   * read side by side, under RLS. Batches are added up per warehouse, a net zero is dropped, an inactive warehouse is kept (isActive
+   * false: the page marks it). Ordered by warehouse code in code-unit order (collate "C"). Quantities only: no cost column anywhere.
+   */
+  async itemWarehouseBalances(companyId: string, itemId: string, branchId: string | null): Promise<ItemWarehouseBalance[]> {
+    const db = await createServerClient();
+    const [scope, rows] = await Promise.all([
+      inventoryRepo.warehouseScope(companyId, branchId),
+      allPages((from, to) => db.from("stock_balances").select("warehouse_id,qty").eq("company_id", companyId)
+        .eq("item_id", itemId).neq("qty", 0).order("id").range(from, to), "stock_balances"),
+    ]);
+    const byWh = new Map<string, string[]>();
+    for (const b of rows) if (scope.warehouses.has(b.warehouse_id)) byWh.set(b.warehouse_id, [...(byWh.get(b.warehouse_id) ?? []), plain(b.qty) ?? "0"]);
+    const out: ItemWarehouseBalance[] = [];
+    for (const [w, values] of byWh) {
+      const sum = sumDecimal(values);
+      if (sum === null) readFailed("stock_balances", { code: "qty_not_decimal" });
+      if (sum === "0") continue;
+      const wh = scope.warehouses.get(w)!;
+      out.push({ warehouseId: w, code: wh.code, nameAr: wh.nameAr, nameEn: wh.nameEn, isActive: wh.isActive !== false, qty: sum });
+    }
+    return out.sort((x, y) => (x.code < y.code ? -1 : x.code > y.code ? 1 : 0));
   },
 
   async getItem(companyId: string, id: string, costVisible: boolean): Promise<ItemDetail | null> {
@@ -265,19 +348,34 @@ export const inventoryRepo = {
 
 export type InventoryRepo = typeof inventoryRepo;
 
+/** The warehouses a stock figure covers (T007 Task 6): the shell's chosen branch, or null for every warehouse the member can see. */
+export type WarehouseScope = { branchId: string | null; warehouses: Map<string, WarehouseOption> };
+
 // ====================================================================== stock documents (T003 Task 9b)
 // RPCs of TRD 03 §5.3-5.6 with their exact argument names, and the reads of the document screens. Nothing here reads a cost table
 // (stock_transfer_line_costs, stock_adjustment_line_costs, stock_move_costs, item_costs): a document screen shows quantities only, so
 // cost cannot reach any member's page, action or route response through it.
 
-/** Reads `table` in pages of 1000 (PostgREST's max_rows) until a short page: documents hold up to 2000 lines. */
+/** The most rows allPages returns. Documents hold up to 2000 lines; a read that would go past this fails instead of returning part. */
+export const ALL_PAGES_CAP = 10_000;
+
+/**
+ * Reads `table` in pages of 1000 (PostgREST's max_rows) until a short page. Past ALL_PAGES_CAP rows it FAILS through readFailed
+ * (T007 Task 6 fix 1): a partial answer would be a wrong total or a document with lines missing, never a safe one. Reaching exactly the
+ * cap costs one more (empty) page read to tell "complete" from "cut".
+ */
 async function allPages<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: PostgrestError | null }>, what: string): Promise<T[]> {
   const out: T[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await page(from, from + 999);
     if (error) readFailed(what, error);
-    out.push(...(data ?? []));
-    if ((data ?? []).length < 1000 || from >= 9000) break;
+    const rows = data ?? [];
+    if (from >= ALL_PAGES_CAP) {
+      if (rows.length > 0) readFailed(what, { code: "row_cap" });
+      break;
+    }
+    out.push(...rows);
+    if (rows.length < 1000) break;
   }
   return out;
 }
@@ -528,14 +626,18 @@ export const stockRepo = {
     return { status: head.data.status, warehouseId: head.data.warehouse_id, lines: lines.map((l) => ({ id: l.id, itemId: l.item_id, batchId: l.batch_id, bookQty: plain(l.book_qty_at_start) ?? "0", countedQty: plain(l.counted_qty) })) };
   },
 
-  /** Current quantities (base unit) of some items in one warehouse, per batch. Quantities only, under RLS (the warehouse's branch). */
+  /**
+   * Current quantities (base unit) of some items in one warehouse, per batch. Quantities only, under RLS (the warehouse's branch).
+   * Zero rows are not read (T007 Task 8): the caller shows a missing key as 0, and spent batches would otherwise count against
+   * allPages' cap and fail the count review preview of a batch-heavy merchant.
+   */
   async balances(companyId: string, warehouseId: string, itemIds: string[]): Promise<{ itemId: string; batchId: string | null; qty: string }[]> {
     if (itemIds.length === 0) return [];
     const db = await createServerClient();
     const out: { itemId: string; batchId: string | null; qty: string }[] = [];
     for (let i = 0; i < itemIds.length; i += 200) {
       const rows = await allPages((from, to) => db.from("stock_balances").select("item_id,batch_id,qty").eq("company_id", companyId)
-        .eq("warehouse_id", warehouseId).in("item_id", itemIds.slice(i, i + 200)).order("id").range(from, to), "stock_balances");
+        .eq("warehouse_id", warehouseId).in("item_id", itemIds.slice(i, i + 200)).neq("qty", 0).order("id").range(from, to), "stock_balances");
       for (const b of rows) out.push({ itemId: b.item_id, batchId: b.batch_id, qty: plain(b.qty) ?? "0" });
     }
     return out;

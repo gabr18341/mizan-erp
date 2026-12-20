@@ -59,9 +59,9 @@ describe("supplierFieldProblem (the server's codes)", () => {
     expect(supplierFieldProblem("tax_number", "12\u2028")).toBeNull(); // at the end it is trimmed, as the server trims it
   });
   it("e-mail: one @, a dot in the domain, no blank", () => {
-    expect(supplierFieldProblem("email", "sales@nile.sd")).toBeNull();
+    expect(supplierFieldProblem("email", "sales@example.com")).toBeNull();
     expect(supplierFieldProblem("email", "a@b")).toBe("invalid");
-    expect(supplierFieldProblem("email", "a b@c.sd")).toBe("invalid");
+    expect(supplierFieldProblem("email", "a b@example.com")).toBe("invalid");
     expect(supplierFieldProblem("email", "no-at.sd")).toBe("invalid");
   });
   it("account number: digits, letters, blanks, . / - and a leading +; local formats are never refused for not being an IBAN", () => {
@@ -105,7 +105,7 @@ describe("supplierExtraPayload (only what changed)", () => {
     expect(supplierExtraPayload({ ...EMPTY_SUPPLIER_EXTRA, tax_number: "9", bank_name: "بنك" }, EMPTY_SUPPLIER_EXTRA, all)).toEqual({ tax_number: "9", bank_name: "بنك" });
   });
   it("a member who may not read the bank data sends none of its keys", () => {
-    expect(supplierExtraPayload({ ...stored, bank_name: "", email: "a@b.sd" }, stored, SUPPLIER_ID_FIELDS)).toEqual({ email: "a@b.sd" });
+    expect(supplierExtraPayload({ ...stored, bank_name: "", email: "a@example.com" }, stored, SUPPLIER_ID_FIELDS)).toEqual({ email: "a@example.com" });
   });
 });
 
@@ -141,32 +141,32 @@ describe("bankChangeRecent / bankChangeNotice (the payment screen's warning)", (
     expect(bankChangeRecent("not a date", now)).toBe(false);
   });
   it("the notice names the day and the member, or nothing", () => {
-    expect(bankChangeNotice({ changedAt: "2026-12-10T08:00:00Z", changedByName: "acc@x.sd" }, now)).toEqual({ at: "2026-12-10T08:00:00Z", by: "acc@x.sd", kind: "changed" });
-    expect(bankChangeNotice({ changedAt: "2026-10-10T08:00:00Z", changedByName: "acc@x.sd" }, now)).toBeNull();
+    expect(bankChangeNotice({ changedAt: "2026-12-10T08:00:00Z", changedByName: "acc@example.com" }, now)).toEqual({ at: "2026-12-10T08:00:00Z", by: "acc@example.com", kind: "changed" });
+    expect(bankChangeNotice({ changedAt: "2026-10-10T08:00:00Z", changedByName: "acc@example.com" }, now)).toBeNull();
     expect(bankChangeNotice(null, now)).toBeNull();
   });
   const roleLabel = (r: string) => ({ owner: "المالك", accountant: "محاسب" })[r] ?? r;
   it("the owner, who has no e-mail, is named by their role (the house rule: email ?? role label)", () => {
     const owner = { changedAt: "2026-12-10T08:00:00Z", changedByName: null, changedByRole: "owner", firstEntry: false };
     expect(bankChangeNotice(owner, now, { roleLabel })).toEqual({ at: "2026-12-10T08:00:00Z", by: "المالك", kind: "changed" });
-    expect(bankChangeNotice({ ...owner, changedByName: "acc@x.sd", changedByRole: "accountant" }, now, { roleLabel })?.by).toBe("acc@x.sd");
+    expect(bankChangeNotice({ ...owner, changedByName: "acc@example.com", changedByRole: "accountant" }, now, { roleLabel })?.by).toBe("acc@example.com");
     // a member who is no longer known (no row): not named
     expect(bankChangeNotice({ ...owner, changedByRole: null }, now, { roleLabel })?.by).toBeNull();
   });
   it("a first entry is told from a change; an unknown one is a change (the safer reading)", () => {
     const at = "2026-12-10T08:00:00Z";
-    expect(bankChangeNotice({ changedAt: at, changedByName: "a@x.sd", firstEntry: true }, now)?.kind).toBe("entered");
-    expect(bankChangeNotice({ changedAt: at, changedByName: "a@x.sd", firstEntry: false }, now)?.kind).toBe("changed");
-    expect(bankChangeNotice({ changedAt: at, changedByName: "a@x.sd" }, now)?.kind).toBe("changed");
+    expect(bankChangeNotice({ changedAt: at, changedByName: "a@example.org", firstEntry: true }, now)?.kind).toBe("entered");
+    expect(bankChangeNotice({ changedAt: at, changedByName: "a@example.org", firstEntry: false }, now)?.kind).toBe("changed");
+    expect(bankChangeNotice({ changedAt: at, changedByName: "a@example.org" }, now)?.kind).toBe("changed");
     // an old first entry is no notice at all
-    expect(bankChangeNotice({ changedAt: "2026-10-10T08:00:00Z", changedByName: "a@x.sd", firstEntry: true }, now)).toBeNull();
+    expect(bankChangeNotice({ changedAt: "2026-10-10T08:00:00Z", changedByName: "a@example.org", firstEntry: true }, now)).toBeNull();
   });
 });
 
 describe("memberName", () => {
   const roleLabel = (r: string) => (r === "owner" ? "Owner" : r);
   it("the e-mail, else the role's label, else nobody", () => {
-    expect(memberName("acc@x.sd", "accountant", roleLabel)).toBe("acc@x.sd");
+    expect(memberName("acc@example.com", "accountant", roleLabel)).toBe("acc@example.com");
     expect(memberName(null, "owner", roleLabel)).toBe("Owner");
     expect(memberName("", "owner", roleLabel)).toBe("Owner");
     expect(memberName(null, null, roleLabel)).toBeNull();

@@ -16,6 +16,17 @@ Is the old app safe on the new database? For batch 4 (T005), yes, with one gap:
   `/two-step`. Subscription requests wait until the new app is back. Merchants are not affected.
 - The new screens (purchases, HR, payroll, subscription requests) disappear; their data stays and comes back with the new app.
 
+For batch 6 (T007a, `docs/ops/apply-t007a-migrations.md`), the old app is safe on the new database, with one **condition on the
+tills**:
+- The new till keeps the printed seller on each local invoice (`printedSeller`) and strips it before upload; the old build does not strip
+  it, and the server refuses an unknown invoice key (`private.pos_invoice_apply`: `VALIDATION_FAILED {field:'printedSeller',
+  code:'unknown'}`). An invoice saved by the new build and uploaded by the old one becomes a rejected sync issue.
+- **Before rolling the app back, every till must have uploaded its queue.** A till that has not: keep it closed until the app is rolled
+  forward again, then open it online.
+- An invoice already rejected this way cannot be retried (the stored payload still holds the key; an edited payload without it is
+  `edit_not_allowed`): discard the issue with a reason naming the device invoice number, enter the same sale in the back office as a sales
+  invoice, and check the shift's cash difference.
+
 After a rollback, a fix goes through the normal path (branch, CI, review, merge); then promote the new deployment.
 
 ## 2. A migration block failed during the apply

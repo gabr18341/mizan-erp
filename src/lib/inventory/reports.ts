@@ -75,6 +75,12 @@ export function filterDate(v: string | undefined): string | null | undefined {
 /** What the URL asks for, as the screen keeps it (the GET form's state). `errors`: field -> code, nothing is sent for a bad field. */
 export type ReportQuery = {
   warehouseId?: string; categoryId?: string; itemCode?: string; from?: string; to?: string; days?: number; reason?: string; zero?: boolean;
+  /**
+   * T007 Task 6 fix 1: the same code with Arabic-Indic / Persian digits made Latin, only when that differs from `itemCode`. Item codes
+   * are stored as typed, so the code as given (a link from the item page) is looked up first and this one only when it finds nothing
+   * (a code typed by hand on an Arabic keypad).
+   */
+  itemCodeLatin?: string;
   /** the keyset of the page asked for (the RPC validates it) */
   after?: unknown;
 };
@@ -91,7 +97,14 @@ export function queryFromSearch(kind: InventoryReport, sp: Sp): { query: ReportQ
   };
   id("warehouse", "warehouseId");
   id("category", "categoryId");
-  if (has("item")) { const v = one(sp, "item"); if (v) q.itemCode = latin(v).slice(0, 60); }
+  if (has("item")) {
+    const v = one(sp, "item");
+    if (v) {
+      q.itemCode = v.slice(0, 60);
+      const l = latin(q.itemCode);
+      if (l !== q.itemCode) q.itemCodeLatin = l;
+    }
+  }
   for (const k of ["from", "to"] as const) {
     if (!has(k)) continue;
     const d = filterDate(one(sp, k));

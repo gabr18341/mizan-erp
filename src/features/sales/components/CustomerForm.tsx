@@ -1,5 +1,6 @@
 "use client";
 
+import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -48,7 +49,7 @@ function valuesOf(c: CustomerDetail): CustomerValues {
  * member who manages customers), the e-mail for both; a field of the other type that holds a value is shown too. Not for the cash customer.
  * A save whose tax number or registration another customer holds goes through, and says so (`duplicates`: carried to a new customer's page).
  */
-export function CustomerForm({ companyId, customer, priceLists, branches, canManage, memberAllBranches, back, focus, links, defaultType = "individual", duplicates = [] }: {
+function CustomerFormBody({ companyId, customer, priceLists, branches, canManage, memberAllBranches, back, focus, links, defaultType = "individual", duplicates = [] }: {
   companyId: string;
   customer: CustomerDetail | null;
   priceLists: PriceListOption[];
@@ -70,6 +71,7 @@ export function CustomerForm({ companyId, customer, priceLists, branches, canMan
   const c = useTranslations("common");
   const ui = useUiMessages();
   const router = useRouter();
+  const created = useFormCreated();
   const before = customer ? valuesOf(customer) : null;
   const isCash = !!customer?.isCash;
   // a limited member and a customer open to all branches: the credit terms, currency, price list and branches are not his to change
@@ -172,6 +174,7 @@ export function CustomerForm({ companyId, customer, priceLists, branches, canMan
     const res = await saveCustomerAction({ companyId, ...(customer ? { id: customer.id } : {}), ...changes })
       .catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     if (res?.ok) {
+      if (!customer) created(); // a new customer exists: «عميل جديد» opens empty next time (T7-F); an edit is not a create
       const found = duplicateWarnings(res.warnings);
       setDups(found);
       // M5: a save another customer shares a number with is said before going anywhere: a new customer's page carries it, an edit stays
@@ -180,11 +183,13 @@ export function CustomerForm({ companyId, customer, priceLists, branches, canMan
         router.push(back);
         return;
       }
-      setPending(false);
+      // a new customer: the button stays pending while the page changes (no request id: a second press on a slow line made a second
+      // customer; T7-F fix 1). FreshForm opens the form empty on the next visit.
       if (!customer) {
         return router.push(withReturn(`/${companyId}/sales/customers/${res.data.id}`, back,
           { saved: "1", ...(found.length ? { dup: duplicatesParam(found) } : {}) }));
       }
+      setPending(false);
       setNotice(t("saved"));
       router.refresh();
       return;
@@ -327,4 +332,9 @@ export function CustomerForm({ companyId, customer, priceLists, branches, canMan
       </Stack>
     </Form>
   );
+}
+
+/** CustomerForm that opens empty on the next visit after a successful create (FreshForm, T007 T7-F). Editing a customer, or a refused save, keeps the form as it is. */
+export function CustomerForm(props: Parameters<typeof CustomerFormBody>[0]) {
+  return <FreshForm><CustomerFormBody {...props} /></FreshForm>;
 }

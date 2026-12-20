@@ -52,7 +52,15 @@ export type ItemListRow = {
   basePrice: string | null;
   /** Present only for a member with inventory.cost.view. `null` there means "no cost yet". */
   cost?: ItemCost | null;
+  /**
+   * T007 Task 6: the quantity on hand in the base unit, summed over the member's NORMAL warehouses (stock_balances under RLS: the
+   * warehouses of the member's branches; the transit warehouse is not on hand). Decimal text, may be negative (D2). null: a service item.
+   */
+  onHand: string | null;
 };
+
+/** One warehouse of the item page's stock table (T007 Task 6): batches added up, quantities only (stock_balances has no cost column). */
+export type ItemWarehouseBalance = { warehouseId: string; code: string; nameAr: string; nameEn: string | null; isActive: boolean; qty: string };
 
 /** Keyset cursor of the items list: the last row's (name, id). */
 export type ItemCursor = { name: string; id: string };

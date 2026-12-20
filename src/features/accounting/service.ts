@@ -30,6 +30,7 @@ import type {
   SetExchangeRateInput,
   MappingInput,
   TaxInput,
+  TaxKindCorrectInput,
   UndoOpeningInput,
   VoucherInput,
 } from "./schemas";
@@ -263,6 +264,8 @@ export function makeAccountingService(repo: AccountingRepo) {
         ...(i.isActive === undefined ? {} : { is_active: i.isActive }),
         ...(i.kind === undefined ? {} : { kind: i.kind }),
       }),
+    /** T7-A2: the one audited correction of a legacy 0% tax's kind (no amount changes). */
+    correctTaxKind: (i: TaxKindCorrectInput): Res => repo.taxKindCorrect(i.companyId, i.taxId, i.kind, i.reason),
 
     // ---------------------------------------------------------------- opening balances
     validateOpening: (i: OpeningInput): Res => repo.openingBalancesValidate(i.companyId, openingRows(i)),

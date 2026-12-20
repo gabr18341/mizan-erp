@@ -116,6 +116,9 @@
 #      one approval, one subscription_events row, one receipt number; the other VALIDATION_FAILED status/not_pending; (c) (T005 Task 10c)
 #      two approves of one renewal that uses a company credit: one applied movement, the balance 0 (never below); (d) (10c fix round 1)
 #      an approve spending a credit vs the owner's next submit: the submit waits and prices with the balance after it; no deadlock.
+#  31. (T007 Task 4, T7-A2) the one correction of a legacy 0% tax's kind from two sessions at once (exempt and zero): the row lock queues
+#      them; exactly one commits, the other waits and is refused VALIDATION_FAILED kind/already_corrected; the tax keeps the first kind,
+#      one tax_kind_correct audit event; no deadlock.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -2409,3 +2412,34 @@ wait $p1; r1=$?; wait $p2; r2=$?
 [ "$("${P[@]}" -c "select sum(amount)::numeric(20,2) from public.company_credit_movements where company_id = '$SC'")" = "0.00" ] || fail "30d: balance 0"
 "${P[@]}" -c "drop table public.zz_sub" >/dev/null
 echo "ok - 30: subscription requests from two sessions: two submits of one company (one pending, the other DUPLICATE pending_exists), two approves of one request (one approval, one event, one receipt number, the other not_pending), two approves of a renewal using a credit (spent once, balance 0), an approve spending a credit vs the next submit (the submit prices after it); no deadlock"
+
+# ---------------------------------------------------------------- 31. (T007 Task 4, T7-A2) tax_kind_correct from two sessions
+"${P[@]}" <<'SQL' >/dev/null || fail "31 fixture"
+do $$
+declare v_o uuid := gen_random_uuid(); r jsonb; v_c uuid; v_t uuid;
+begin
+  insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+  values (v_o, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'conc-tkc-owner@x.test', now(), now());
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o, 'role', 'authenticated')::text, true);
+  r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'conc tkc', 'branch_name', 'main'));
+  v_c := (r ->> 'company_id')::uuid;
+  insert into public.taxes (company_id, name_ar, rate) values (v_c, 'معفاة قديمة', 0) returning id into v_t;
+  drop table if exists public.zz_tkc;
+  create table public.zz_tkc (company uuid, owner uuid, tax uuid);
+  insert into public.zz_tkc values (v_c, v_o, v_t);
+end $$;
+SQL
+read -r KC KO KT < <("${P[@]}" -F ' ' -c "select company, owner, tax from public.zz_tkc")
+kclaims="select set_config('request.jwt.claims', '{\"sub\":\"$KO\",\"role\":\"authenticated\"}', true);"
+rm -f "$T"/k*.err "$T"/k*.out
+"${P[@]}" -c "begin; $kclaims select public.tax_kind_correct('$KC', '$KT', 'exempt', 'الأولى')::text; select pg_sleep(1); commit;" >"$T/k1.out" 2>"$T/k1.err" & p1=$!
+sleep 0.3
+"${P[@]}" -c "begin; $kclaims select public.tax_kind_correct('$KC', '$KT', 'zero', 'الثانية')::text; commit;" >"$T/k2.out" 2>"$T/k2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+! grep -qi deadlock "$T"/k*.err || fail "31: deadlock: $(cat "$T"/k*.err)"
+[ $r1 -eq 0 ] || fail "31: the first correction commits: $(cat "$T"/k1.err)"
+[ $r2 -ne 0 ] && grep -q "VALIDATION_FAILED" "$T/k2.err" && grep -q "already_corrected" "$T/k2.err" || fail "31: the second waits and is refused already_corrected (exit $r2): $(cat "$T"/k2.err)"
+[ "$("${P[@]}" -c "select kind || ' ' || (kind_corrected_at is not null)::text from public.taxes where id = '$KT'")" = "exempt true" ] || fail "31: the tax keeps the first correction"
+[ "$("${P[@]}" -c "select count(*) from audit.log where company_id = '$KC' and action = 'tax_kind_correct'")" = "1" ] || fail "31: one audit event"
+"${P[@]}" -c "drop table public.zz_tkc" >/dev/null
+echo "ok - 31: tax_kind_correct from two sessions at once: the row lock queues them, one correction (exempt), the other already_corrected; one audit event, no deadlock"

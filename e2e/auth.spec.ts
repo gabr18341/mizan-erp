@@ -149,7 +149,7 @@ test.describe("no database needed", () => {
       route.fulfill({ status: 429, contentType: "application/json", body: JSON.stringify({ code: 429, error_code: "over_request_rate_limit", msg: "rate limit" }) }),
     );
     await page.goto("/login");
-    await page.getByLabel("البريد الإلكتروني").fill("a@b.co");
+    await page.getByLabel("البريد الإلكتروني").fill("a@example.com");
     await page.getByLabel("كلمة المرور").fill("whatever-123");
     await page.getByRole("button", { name: "ادخل" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "محاولات كثيرة" })).toBeVisible();

@@ -30,7 +30,8 @@ async function NewAdvance({ params, searchParams }: { params: Promise<{ companyI
   return (
     <Stack gap="lg">
       <PageHeader title={t("title")} intro={t("intro")} />
-      <AdvanceForm companyId={companyId} month={month} initialEmployee={typeof sp.employee === "string" ? sp.employee : undefined}
+      {/* T7-F fix 1: keyed on ?employee=: another employee's «اصرف سلفة» on the kept-alive page opens on that employee */}
+      <AdvanceForm key={typeof sp.employee === "string" ? sp.employee : ""} companyId={companyId} month={month} initialEmployee={typeof sp.employee === "string" ? sp.employee : undefined}
         employees={employees.map((e) => ({ value: e.id, label: `${e.fullName} (${e.code})` }))}
         boxes={boxes.filter((b) => b.currency === "SDG" && inScope(b.branchId)).map((b) => ({ value: b.id, label: b.name }))} />
     </Stack>

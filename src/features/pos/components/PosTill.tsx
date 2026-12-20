@@ -28,7 +28,7 @@ import { getMeta, ITEMS_AT } from "@/pos/local-repository";
 import { scanMayTakeFocus } from "./scan-focus";
 import { cachedLogo } from "@/pos/logo-cache";
 import { printHtml } from "@/pos/print/print-frame";
-import { companyIdentity, money, qty as fmtQty, receiptBuyer, receiptFooter } from "@/pos/print/receipt-core";
+import { money, qty as fmtQty, receiptBuyer, receiptFooter, receiptSeller } from "@/pos/print/receipt-core";
 import type { ReceiptData, ReceiptLabels } from "@/pos/print/receipt-core";
 import { receipt58 } from "@/pos/print/receipt58";
 import { receipt80 } from "@/pos/print/receipt80";
@@ -130,28 +130,32 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
     price: t("receipt.price"), total: t("receipt.total"), subtotal: t("receipt.subtotal"), discount: t("receipt.discount"), tax: t("receipt.tax"),
     change: t("receipt.change"), scan: t("receipt.scan"), thanks: t("receipt.thanks"), currency: t("currency"),
     taxNumber: t("receipt.taxNumber"), commercialRegistration: t("receipt.commercialRegistration"),
+    customerTaxNumber: t("receipt.customerTaxNumber"), customerCommercialRegistration: t("receipt.customerCommercialRegistration"),
     methods: { cash: t("methods.cash"), bank: t("methods.bank"), credit: t("methods.credit"), cash_usd: t("methods.cash_usd") },
   }), [t]);
 
   const receiptOf = useCallback(async (invoice: PosInvoice): Promise<ReceiptData> => {
     const [company, branch, users, customer, logo] = await Promise.all([
       getMeta<PosCommon["company"]>(db, "company"), getMeta<PosCommon["branch"]>(db, "branch"), db.users.toArray(),
-      // M7: read only for an invoice of an older build, which kept no buyer (receiptBuyer)
-      invoice.customer_id && invoice.printedCustomer === undefined ? db.customers.get(invoice.customer_id) : undefined,
+      // M7 / T7-A5: read only when the invoice kept no buyer (an older build: undefined; not cached at the sale: null), for his name only
+      invoice.customer_id && !invoice.printedCustomer ? db.customers.get(invoice.customer_id) : undefined,
       cachedLogo(db), // Task 6: the device's copy (printed offline too); null = none, or a value that is not a safe image
     ]);
     const lang = document.documentElement.lang === "en" ? "en" : "ar";
     // M7 (fix round 1): the buyer the invoice kept at the sale (a reprint never prints newer data), else the cache
     const buyer = receiptBuyer(invoice, customer);
+    // T7-A1: the seller the invoice kept at the sale (a reprint never prints a profile filled or changed later); an older invoice: the
+    // cached company's name only
+    const seller = receiptSeller(invoice, company, lang);
     const when = new Intl.DateTimeFormat("en-GB", { timeZone: company?.timezone ?? "Africa/Khartoum", dateStyle: "short", timeStyle: "short" })
       .format(new Date(invoice.client_created_at));
     return {
-      invoice, company: company?.name ?? "", branch: { name: branch?.name_ar ?? "", address: branch?.address ?? null, phone: branch?.phone ?? null },
+      invoice, company: seller.company, branch: { name: branch?.name_ar ?? "", address: branch?.address ?? null, phone: branch?.phone ?? null },
       cashier: memberLabel(users.find((u) => u.member_id === invoice.cashier_member_id)), customer: buyer.customer,
       names: { ...namesRef.current }, shareUrl: `${window.location.origin}/share/${invoice.share_token}`, printedAt: when, labels,
       lang, logo,
-      // M3: the legal identity of the cached company (a cache from before M3 has none: the header prints as before)
-      identity: companyIdentity(company, lang),
+      // M3 / T7-A1: the legal identity kept on the invoice at the sale (null for an older invoice: the name only)
+      identity: seller.identity,
       // M7: the buyer's tax number and registration as the invoice kept them at the sale (an older local invoice: the device's cache now);
       // the server keeps its own snapshot at the upload
       customerIdentity: buyer.customerIdentity,

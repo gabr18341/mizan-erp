@@ -68,7 +68,7 @@ for (const [lang, m] of [["ar", ar], ["en", en]] as const) {
     });
 
     it("names people by e-mail, else role", () => {
-      expect(personText({ m1: { email: "a@x.sd", role: "owner" }, m2: { email: null, role: "branch_manager" } }, "m2", roles)).toBe(roles("branch_manager"));
+      expect(personText({ m1: { email: "a@example.com", role: "owner" }, m2: { email: null, role: "branch_manager" } }, "m2", roles)).toBe(roles("branch_manager"));
       expect(personText({}, "m9", roles)).toBe("—");
     });
   });

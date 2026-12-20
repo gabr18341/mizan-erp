@@ -71,8 +71,8 @@ describe("posReviewRepo reads under RLS", () => {
   });
 
   it("names members without reading any PIN column", async () => {
-    db.tables = { company_members: [{ id: "m1", invited_email: "a@x.sd", role: "cashier" }] };
-    expect(await posReviewRepo.people(C)).toEqual({ m1: { email: "a@x.sd", role: "cashier" } });
+    db.tables = { company_members: [{ id: "m1", invited_email: "a@example.com", role: "cashier" }] };
+    expect(await posReviewRepo.people(C)).toEqual({ m1: { email: "a@example.com", role: "cashier" } });
     const select = db.filters.find((f) => f.table === "company_members" && f.op === "select")!.args[0] as string;
     expect(select).not.toMatch(/pin/);
   });
@@ -84,13 +84,13 @@ describe("posReviewRepo reads under RLS", () => {
         { role_code: "accountant", permission: "pos.sync.resolve" },
       ],
       company_members: [
-        { id: "m1", user_id: "u1", invited_email: "mgr@x.sd", role: "branch_manager", all_branches: false },
-        { id: "m2", user_id: "u2", invited_email: "mgr2@x.sd", role: "branch_manager", all_branches: false },
+        { id: "m1", user_id: "u1", invited_email: "mgr@example.com", role: "branch_manager", all_branches: false },
+        { id: "m2", user_id: "u2", invited_email: "mgr2@example.com", role: "branch_manager", all_branches: false },
       ],
       member_branches: [{ member_id: "m1" }],
     };
     const h = await posReviewRepo.holders(C, "b1", ["pos.sync.resolve", "sales.discount.approve"]);
-    expect(h).toEqual([{ memberId: "m1", email: "mgr@x.sd", role: "branch_manager" }]);
+    expect(h).toEqual([{ memberId: "m1", email: "mgr@example.com", role: "branch_manager" }]);
     const roles = db.filters.find((f) => f.table === "company_members" && f.op === "in")!.args;
     expect(roles).toEqual(["role", ["branch_manager"]]);
   });

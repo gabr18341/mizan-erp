@@ -169,6 +169,19 @@ export type PosInvoice = {
    * back to the cache: receipt-core receiptBuyer). Not indexed (no Dexie version change).
    */
   printedCustomer?: PrintedCustomer | null;
+  /**
+   * T007 Task 3 (T7-A1): the seller as the receipt prints it, kept on the LOCAL invoice at the sale (the cached company's name and legal
+   * identity then), so a reprint never prints a profile filled or changed later. Local only, like printedCustomer: protocol.ts
+   * LOCAL_ONLY_KEYS leaves it out of the upload (the server stamps its own seller at pos_sync: the accepted limit of T7-A1). Absent on an
+   * invoice of an older build: the print then shows the cached company NAME only (receipt-core receiptSeller). Not indexed.
+   */
+  printedSeller?: PrintedSeller;
+};
+
+/** T7-A1: what a POS invoice keeps of its seller for its prints (the cached company's fields at the sale; never its email or bank). */
+export type PrintedSeller = {
+  name: string; legal_name: string | null; name_en: string | null; tax_number: string | null; commercial_registration: string | null;
+  address: string | null; city: string | null; country: string | null; phone: string | null;
 };
 
 /** M7: what a POS invoice keeps of its buyer for its prints (never a national ID: the server never sends it to a till). */
