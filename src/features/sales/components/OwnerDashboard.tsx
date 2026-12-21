@@ -9,7 +9,8 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { EmptyState } from "@/components/ui/states";
 import { Actions, Stack } from "@/components/ui/layout";
 import { Heading, PageHeader } from "@/components/ui/text";
-import type { OwnerDashboard as Data } from "@/types/sales";
+import type { DashboardTrends as Trends, OwnerDashboard as Data } from "@/types/sales";
+import { DashboardTrends } from "./DashboardTrends";
 import { day, money } from "./format";
 
 /**
@@ -17,8 +18,12 @@ import { day, money } from "./format";
  * the month's profit, cash, payables and expiry, quick actions, alerts, sales by branch and the latest operations. A block the RPC left
  * out (the member may not read it) is not shown at all.
  */
-export async function OwnerDashboard({ companyId, companyName, data, can, purchases, profileIncomplete = false }: {
+export async function OwnerDashboard({ companyId, companyName, data, can, purchases, profileIncomplete = false, trends, branch = null }: {
   companyId: string; companyName: string; data: Data | null;
+  /** the period's figures against the period before, and the charts (dashboard-trends.ts); absent = none drawn */
+  trends?: Trends;
+  /** the shell's current branch, kept on the charts' links */
+  branch?: string | null;
   /** M3 «أكمل بيانات شركتك»: taxes are on and no tax number prints on the invoices; shown with the alerts, its fix the company details page */
   profileIncomplete?: boolean;
   /** T005 Task 11 (carry 7): a member who buys but does not sell gets no `recent` from the RPC; his latest purchase invoices instead */
@@ -27,6 +32,8 @@ export async function OwnerDashboard({ companyId, companyName, data, can, purcha
   can?: { sell: boolean; collect: boolean; posReview?: boolean; /** nav round N2: the same flags as the side menu */ expense?: boolean; inventory?: boolean; pos?: boolean;
     /** round 1, minor 6: the KPI cards link only where the member may open the page (sales reports; inventory reports) */
     salesReports?: boolean;
+    /** the income statement (reports.profit.view): the profit and expense cards and the six months' chart link to it */
+    incomeStatement?: boolean;
     /** T005 Task 11: «اشتريت بضاعة» (purchases.invoice.post with the cost view) and «علينا للموردين» (the payables page) */
     buy?: boolean; payables?: boolean };
 }) {
@@ -78,6 +85,14 @@ export async function OwnerDashboard({ companyId, companyName, data, can, purcha
         </Stack>
       ) : null}
 
+      {trends ? (
+        <Stack>
+          <Heading>{t("trends.label")}</Heading>
+          <DashboardTrends base={base} trends={trends} data={data} branch={branch}
+            links={{ salesReports: can?.salesReports ?? true, incomeStatement: can?.incomeStatement ?? false, debts: data.receivables !== undefined }} />
+        </Stack>
+      ) : null}
+
       <Stack>
         <Heading>{t("quickTitle")}</Heading>
         <Actions>
@@ -109,7 +124,8 @@ export async function OwnerDashboard({ companyId, companyName, data, can, purcha
           tone={data.expiring_count > 0 ? "warn" : undefined} hint={t("expiringHint", { count: data.expiring_count })} />
       </KpiGrid>
 
-      {data.branch_sales && data.branch_sales.length > 1 ? (
+      {/* with the trends the branches are a chart there; without them (no period read) the table stays */}
+      {!trends && data.branch_sales && data.branch_sales.length > 1 ? (
         <Stack>
           <Heading>{t("branchesTitle")}</Heading>
           <DataTable label={t("branchesTitle")} rows={data.branch_sales} rowKey={(b) => b.branch_id} columns={[

@@ -1,0 +1,90 @@
+import { Suspense } from "react";
+import { AppShell } from "@/components/AppShell";
+import { shellLogos } from "@/components/ShellLogos";
+import { DesignGate } from "@/components/DesignGate";
+import { OwnerDashboard } from "@/features/sales/components/OwnerDashboard";
+import { chartRanges, change, isTrendPeriod, monthEnd, monthsBack, periodRanges, sumRange } from "@/features/sales/trend-math";
+import type { DashboardTrends, OwnerDashboard as Data, TrendPeriod } from "@/types/sales";
+import { sampleShell } from "../sample";
+
+// The owner's dashboard with its charts, on fabricated figures (design preview only, MIZAN_DESIGN_PREVIEW=1). ?period=today|7d|month;
+// ?empty=1: a company with no sales yet (the charts still stand, flat).
+const TODAY = "2026-12-21";
+
+/** A day's sales, fabricated but steady: a weekly rhythm and a slow climb, so the charts look like a shop's month. */
+function sampleDay(d: string, empty: boolean): number {
+  if (empty) return 0;
+  const t = Date.parse(`${d}T00:00:00Z`) / 86_400_000;
+  const week = [0.7, 0.9, 1, 1.05, 1.25, 1.4, 0.55][Math.floor(t) % 7];
+  return Math.round((600_000 + (t % 60) * 9_000) * week / 1000) * 1000;
+}
+
+function sampleTrends(period: TrendPeriod, empty: boolean): DashboardTrends {
+  const { current, previous } = periodRanges(TODAY, period);
+  const chart = chartRanges(TODAY, period);
+  const byDay = new Map<string, number>();
+  for (let k = 0; k < 75; k++) {
+    const d = new Date(Date.parse(`${TODAY}T00:00:00Z`) - k * 86_400_000).toISOString().slice(0, 10);
+    byDay.set(d, sampleDay(d, empty));
+  }
+  const c = sumRange(byDay, current);
+  const p = sumRange(byDay, previous);
+  const months = [5, 4, 3, 2, 1, 0].map((n) => {
+    const from = monthsBack(TODAY, n);
+    const revenue = empty ? 0 : [14.1, 15.2, 13.8, 16.1, 16.4, 12.6][5 - n] * 1_000_000;
+    const expense = empty ? 0 : [11.0, 11.6, 10.9, 12.3, 12.9, 10.4][5 - n] * 1_000_000;
+    return { from, to: n === 0 ? TODAY : monthEnd(from), revenue, expense };
+  });
+  const profitNow = empty ? 0 : 2_200_000;
+  const profitPrev = empty ? 0 : 2_450_000;
+  const expenseNow = empty ? 0 : 10_400_000;
+  const expensePrev = empty ? 0 : 9_550_000;
+  return {
+    period, current, previous,
+    sales: {
+      current: c, previous: p, change: change(c, p),
+      points: chart.days.map((d, k) => ({ day: d, prevDay: chart.previous[k], current: byDay.get(d) ?? 0, previous: chart.previous[k] ? byDay.get(chart.previous[k]!) ?? 0 : null })),
+    },
+    categories: empty ? [] : [
+      { key: "c1", label: "مواد غذائية", net: 6_200_000 }, { key: "c2", label: "منظفات", net: 4_100_000 },
+      { key: "c3", label: "مشروبات", net: 3_300_000 }, { key: "c4", label: "أدوات منزلية", net: 2_600_000 }, { key: "c5", label: "حلويات", net: 1_150_000 },
+    ],
+    months,
+    profit: { current: profitNow, previous: profitPrev, change: change(profitNow, profitPrev) },
+    expense: { current: expenseNow, previous: expensePrev, change: change(expenseNow, expensePrev, false) },
+  };
+}
+
+const sampleData: Data = {
+  as_of: TODAY, branch_scoped: false, sales_today: 742_000, invoices_today: 38,
+  branch_sales: [
+    { branch_id: sampleShell.branches[0].id, name: "الفرع الرئيسي", today: 452_000, month: 9_400_000 },
+    { branch_id: sampleShell.branches[1].id, name: "فرع الخرطوم", today: 290_000, month: 5_600_000 },
+  ],
+  receivables: [{ currency: "SDG", balance: 4_820_000, not_due: 3_280_000, overdue: 1_540_000, customers: 14 }],
+  net_profit_month: 2_200_000, profit_month: { revenue: 12_600_000, expense: 10_400_000, net_income: 2_200_000 },
+  cash_balances: { total: 6_900_000, boxes: [] }, payables: 2_150_000,
+  low_stock_count: 6, expiring_count: 2, alerts: [], recent: [],
+};
+
+export default function OwnerDashboardPreview({ searchParams }: PageProps<"/design/owner-dashboard">) {
+  return (
+    <Suspense fallback={null}>
+      <DesignGate>
+        <Body searchParams={searchParams} />
+      </DesignGate>
+    </Suspense>
+  );
+}
+
+async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const sp = await searchParams;
+  const period = isTrendPeriod(sp.period) ? sp.period : "month";
+  const empty = sp.empty === "1";
+  return (
+    <AppShell logos={shellLogos} data={sampleShell}>
+      <OwnerDashboard companyId={sampleShell.company.id} companyName={sampleShell.company.name} data={sampleData} trends={sampleTrends(period, empty)}
+        can={{ sell: true, collect: true, expense: true, inventory: true, salesReports: true, incomeStatement: true }} />
+    </AppShell>
+  );
+}

@@ -785,7 +785,73 @@
     "quickBuy": "اشتريت بضاعة",
     "payablesDue": "علينا للموردين خلال 7 أيام ({currency})",
     "payablesDueHint": "{count, plural, =0 {لا موردين} one {مورد واحد} two {موردان} few {# موردين} many {# مورداً} other {# مورد}} · متأخر {overdue}",
-    "recentPurchases": "آخر المشتريات"
+    "recentPurchases": "آخر المشتريات",
+    "trends": {
+      "label": "اتجاه شغلك",
+      "periodLabel": "الفترة",
+      "period": {
+        "today": "اليوم",
+        "7d": "7 أيام",
+        "month": "هذا الشهر"
+      },
+      "vs": {
+        "today": "عن أمس",
+        "7d": "عن الأيام السبعة السابقة",
+        "month": "عن نفس الأيام من الشهر الماضي"
+      },
+      "vsShort": {
+        "today": "عن أمس",
+        "7d": "عن الأسبوع السابق",
+        "month": "عن الشهر الماضي"
+      },
+      "sales": {
+        "today": "مبيعات اليوم",
+        "7d": "مبيعات 7 أيام",
+        "month": "مبيعات الشهر"
+      },
+      "profit": "صافي الربح",
+      "expense": "المصروفات والتكلفة",
+      "noPct": "لا مقارنة",
+      "sr": "{label}: {dir, select, up {ارتفع} down {انخفض} other {لم يتغيّر}}{pct, select, none {} other { {pct}}} {vs}، {good, select, yes {وهذا تحسّن} other {وهذا تراجع}}.",
+      "salesChart": {
+        "today": "مبيعات آخر 7 أيام",
+        "7d": "مبيعات آخر 7 أيام",
+        "month": "المبيعات اليومية"
+      },
+      "seriesNow": {
+        "today": "هذه الأيام",
+        "7d": "هذه الأيام",
+        "month": "هذا الشهر"
+      },
+      "seriesPrev": {
+        "today": "الأسبوع السابق",
+        "7d": "الأسبوع السابق",
+        "month": "الشهر الماضي"
+      },
+      "salesAria": "المبيعات يوماً بيوم مقارنة بالفترة السابقة",
+      "detail": "التقرير التفصيلي",
+      "best": "أعلى يوم: {day} · {amount}",
+      "dayCol": "اليوم",
+      "amountCol": "المبيعات",
+      "categories": "المبيعات حسب الفئة",
+      "categoriesLink": "كل الفئات",
+      "categoriesNote": "أعلى الفئات في الفترة",
+      "categoriesEmpty": "لا مبيعات في الفترة بعد.",
+      "pl": "الإيراد والمصروف",
+      "plLink": "قائمة الدخل",
+      "revenue": "إيراد",
+      "expenseShort": "مصروف",
+      "plProfit": "الربح {amount}",
+      "plAria": "الإيراد والمصروف لآخر ستة أشهر",
+      "monthCol": "الشهر",
+      "debts": "ديون العملاء",
+      "debtsLink": "الديون",
+      "notDue": "غير مستحق {amount}",
+      "overdue": "متأخر {amount}",
+      "debtsAria": "من ديون العملاء: غير مستحق {notDue}، ومتأخر {overdue}",
+      "branchesMonth": "مبيعات الفروع هذا الشهر",
+      "branchesToday": "مبيعات الفروع اليوم"
+    }
   },
   "noPermission": {
     "title": "لا تملك صلاحية",

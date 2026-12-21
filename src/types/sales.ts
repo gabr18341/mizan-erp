@@ -31,6 +31,28 @@ export type OwnerDashboard = {
   alerts: { code: "fx_stale" | "sync_issues" | "negative_stock" | "subscription_ending"; count?: number; ends_at?: string; age_minutes?: number | null }[];
 };
 
+/** The dashboard's trends (src/app/(app)/[companyId]/dashboard-trends.ts), read from the existing reports; a block absent = not readable. */
+export type TrendPeriod = "today" | "7d" | "month";
+export type DayRange = { from: string; to: string };
+export type TrendChange = {
+  /** the percentage change, one decimal; null when the earlier figure is zero (no honest percentage) */
+  pct: number | null;
+  dir: "up" | "down" | "flat";
+  /** good news: a rise is good for sales and profit, bad for expenses */
+  good: boolean;
+};
+export type TrendCompared = { current: number; previous: number; change: TrendChange };
+export type DashboardTrends = {
+  period: TrendPeriod;
+  current: DayRange;
+  previous: DayRange;
+  sales?: TrendCompared & { points: { day: string; prevDay: string | null; current: number; previous: number | null }[] };
+  categories?: { key: string; label: string; net: number }[];
+  months?: { from: string; to: string; revenue: number; expense: number }[];
+  profit?: TrendCompared;
+  expense?: TrendCompared;
+};
+
 export type SummaryGroup = "day" | "branch" | "cashier" | "item" | "category" | "customer" | "payment_method";
 export type SalesSummary = {
   from: string;
