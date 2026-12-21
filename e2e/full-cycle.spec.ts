@@ -114,8 +114,8 @@ async function openArea(page: Page, area: string, card: string, first = false) {
   const heading = page.getByRole("heading", { name: area, exact: true, level: 1 });
   if (first) await clickHydrated(link);
   else await link.click();
-  // CI: a click on the menu right after a save on the same page (its router.refresh still running) was lost once, and the page stayed;
-  // so the click is repeated until the hub's heading shows (a click that did land only leads to the same hub again)
+  // a click on the menu can be held by a page's LeaveGuard while a save's refresh is still on its way (see the attendance step, which waits
+  // for that); the click is repeated until the hub's heading shows, and a click that did land only leads to the same hub again
   await expect(async () => {
     if (!(await heading.isVisible())) await link.click();
     await expect(heading).toBeVisible({ timeout: 5_000 });
@@ -266,6 +266,9 @@ test.describe("full cycle: purchases and payroll against the written figures (T0
       await page.getByTestId(`absent-${w.e2Code}`).click();
       await page.getByTestId("attendance-save").click();
       await expect(page.getByTestId("attendance-saved")).toBeVisible({ timeout: 20_000 });
+      // the save refreshes the page's stored day; until it is back the form still counts as edited and its LeaveGuard holds a click on the
+      // menu behind «leave without saving?» (CI lost two runs there). Nothing left to save = the save button is off again.
+      await expect(page.getByTestId("attendance-save")).toBeDisabled({ timeout: 20_000 });
     }
 
     // ---------------------------------------------------------------- payroll 3 (fcy_01..03): the month's run for all branches, approved
