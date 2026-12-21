@@ -273,9 +273,11 @@ test.describe("full cycle: purchases and payroll against the written figures (T0
 
     // ---------------------------------------------------------------- payroll 3 (fcy_01..03): the month's run for all branches, approved
     await openArea(page, "الموارد البشرية", "الرواتب");
-    await page.getByLabel("الشهر", { exact: true }).selectOption(w.month);
-    await page.getByLabel("الفرع", { exact: true }).selectOption("");
-    await expect(page.getByLabel("الفرع", { exact: true })).toHaveValue("");
+    // the run's own «الفرع» field, in the page (the side menu has the shell's branch switcher, also named «الفرع»)
+    const runForm = page.getByRole("main");
+    await runForm.getByLabel("الشهر", { exact: true }).selectOption(w.month);
+    await runForm.getByLabel("الفرع", { exact: true }).selectOption("");
+    await expect(runForm.getByLabel("الفرع", { exact: true })).toHaveValue("");
     await page.getByTestId("run-create").click();
     await expect(page.getByRole("table", { name: "سطور المسير" })).toBeVisible({ timeout: 20_000 });
     // E1: 300,000 - 30,000 (installment) = 270,000; E2: 450,000 - 450,000 / 30 x 2 = 420,000 (private.payroll_run_compute)
