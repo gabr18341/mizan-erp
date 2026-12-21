@@ -44,7 +44,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           companyId={sampleShell.company.id}
           rows={sampleItems(!cashier)}
           costVisible={!cashier}
-          costLabels={costT ? { avgColumn: costT("avgColumn"), lastColumn: costT("lastColumn"), title: costT("title"), avg: costT("avg"), last: costT("last"), none: costT("none") } : undefined}
+          costLabels={costT ? { avgColumn: costT("avgColumn"), lastColumn: costT("lastColumn"), title: costT("title"), avg: costT.raw("avg") as string, last: costT.raw("last") as string, none: costT("none") } : undefined}
           nextHref={null}
           firstHref={null}
           filters={{ category: "", kind: "", status: "active" }}
