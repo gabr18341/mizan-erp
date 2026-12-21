@@ -75,7 +75,7 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
         companyId={companyId}
         rows={page.rows}
         costVisible={page.costVisible}
-        costLabels={costT ? { avgColumn: costT("avgColumn"), lastColumn: costT("lastColumn"), title: costT("title"), avg: costT("avg"), last: costT("last"), none: costT("none") } : undefined}
+        costLabels={costT ? { avgColumn: costT("avgColumn"), lastColumn: costT("lastColumn"), title: costT("title"), avg: costT.raw("avg") as string, last: costT.raw("last") as string, none: costT("none") } : undefined}
         nextHref={page.next ? link({ after: JSON.stringify(page.next) }) : null}
         firstHref={after ? link() : null}
         filters={{ category: category ?? "", kind: kind ?? "", status }}
