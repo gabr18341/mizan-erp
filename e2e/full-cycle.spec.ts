@@ -195,7 +195,8 @@ test.describe("full cycle: purchases and payroll against the written figures (T0
 
     // ---------------------------------------------------------------- purchases 5 (fcp_05): shortages to an order of 20, received 12 + 8
     await page.goto(`/${w.companyId}`);
-    await clickHydrated(page.getByTestId("kpi-low-stock"));
+    // the test id sits on the card's <output>; the React handler is on the card's link around it (KpiCard), so wait on and click the link
+    await clickHydrated(page.getByRole("link").filter({ has: page.getByTestId("kpi-low-stock") }));
     await expect(page).toHaveURL(/\/inventory\/reports\/low-stock/);
     await page.getByRole("link", { name: "حوّل النقص إلى أوامر شراء" }).click();
     // B is short in both branches' warehouses (an item's minimum): the order is made for the main branch's warehouse, chosen and asserted
