@@ -29,7 +29,6 @@ All components are RTL-correct (logical CSS properties), keep 44 px touch target
 | `StickyBar` | | save bar kept in view above the bottom nav |
 | `NoPrint` / `PrintPreview` | | hide on paper / scaled on-screen preview of a print layout |
 | `PaperFrame` | | a page that is one printable document without the app shell (the public share link): A4-wide sheet, plain on paper |
-| `PrintOnly` | | shown on paper only (a report's print header); hidden on screen (`mz-print-only`) |
 
 ```tsx
 <Stack gap="lg"><PageHeader title="…" /><Card><Row><Button variant="primary">…</Button></Row></Card></Stack>
@@ -150,9 +149,21 @@ Plural and count sentences: ICU `plural` in the i18n messages (Arabic has zero/o
   the typed text is shown while it is there (`shown = typed ? typed.text : isoToDisplay(value)`), so a parent that applies `onChange`
   later (a transition, a URL-driven filter) does not bring the old date back meanwhile; a different value from the parent still
   replaces the typed text. Gallery: «تاريخ بأب متأخر». Default behaviour otherwise unchanged.
-- `PrintAction { label, pageCss? }` (client): the print button of a report page. While the page is shown it puts `mz-print-report` on
-  `<html>` and one `@page` rule (A4 landscape, `REPORT_PAGE_CSS`) through `usePrintScope`, removed when the page is hidden or unmounted,
-  so nothing leaks into another page's printout. Print-only styles live under `html.mz-print-report` (src/styles/app.css).
+- `PrintAction { label, paper?: "a4" | "a4-landscape", scope?: "report" | "document", pageCss? }` (client): the one print button. While the
+  page is shown it puts `mz-print-report` (scope report, the default: the page itself prints) or `mz-print-doc` (scope document: only the
+  page's `PrintDocument` prints, the screen is hidden) on `<html>` and one `@page` rule (`PAPER_CSS[paper]`, A4 landscape by default) with
+  «صفحة x من y» in the bottom margin, through `usePrintScope`; removed when the page is hidden or unmounted, so nothing leaks into another
+  page's printout. It waits for the logo and the fonts before `window.print()`. `pageCss` is legacy (the statement pages until #52 lands).
+- Unified printing (`PrintDocument.tsx`), every printed document and report: `PrintDocument { company, logo, labels, title, number?, meta?,
+  status?, notice?, parties?, children, totals?, words?, notes?, aside?, signatures?, footer?, screen? }` — the letterhead (logo when
+  uploaded, legal name, English name, tax no. / CR, address · phone · e-mail, branch), the document title and number, its facts, the
+  parties, the body (a `PrintTable`), the totals with the amount in words, notes, signature lines and the footer. Paper only by default
+  (pair it with `NoPrint` around the screen and `PrintAction scope="document"`); `screen` shows it on screen too (the share pages in a
+  `PaperFrame`). `PrintReportHeader { company, logo, labels, title, scope? }` heads a report on paper. `PrintTable { label, columns
+  {key, header, num?, hidden?, cell}, rows, rowKey, numbered?, foot?, rowTestId?, empty? }` repeats its head on every page and never
+  splits a row; `PrintFacts`, `PrintAmount { value, words? }` (vouchers), `PrintHeading`. Pages get the identity with
+  `companyLetterhead(companyId)` (src/app/(app)/[companyId]/print-letterhead.ts → `Letterhead`, spread it into the component). Black on
+  white for mono printers; the Nile colour only on the title, the letterhead rule and the table head rules. Preview: `/design/print?doc=`.
 - Report screens: `Form action={path}` (a GET form), `FilterBar` of shared inputs with `defaultValue` + `name`, `HiddenInput` for the
   shell's `?branch=`, `DataTable footer` for the server's totals, `Pagination` for `after`, `DownloadLink` for the CSV route,
   `Restricted` for the cost-only report, `EmptyState` / `LoadingState`, `Alert` for the cap («تظهر أول N سطر»).

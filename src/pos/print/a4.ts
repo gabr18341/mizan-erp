@@ -1,4 +1,6 @@
-// The A4 invoice of a POS sale (PRD 04 §5.4, D12): the same content as the receipt on a full page, with a lines table.
+// The A4 invoice of a POS sale (PRD 04 §5.4, D12): the same content as the receipt on a full page, with a lines table. It stays a standalone
+// HTML string (offline, printed through print-frame), drawn to match the app's unified print (components/ui/PrintDocument): black on white,
+// the Nile colour only on the letterhead rule, the document title and the table head rules.
 import { renderSVG } from "uqr";
 import { customerIdentityRows, documentCompanyName, escapeHtml as e, identityLines, logoImg, money, qty } from "./receipt-core";
 import type { ReceiptData } from "./receipt-core";
@@ -19,12 +21,14 @@ export function a4(d: ReceiptData): string {
   return `<!doctype html><html lang="${d.lang}" dir="${d.lang === "ar" ? "rtl" : "ltr"}"><head><meta charset="utf-8"><title>${e(inv.number)}</title><style>
 @page { size: A4; margin: 15mm; }
 body { margin: 0; font: 12px/1.5 "IBM Plex Sans Arabic", Tahoma, Arial, sans-serif; color: #000; }
-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10mm; }
+header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10mm; padding-bottom: 4mm; border-bottom: 2px solid #0f3d3e; }
 h1 { font-size: 20px; margin: 0; }
-h2 { font-size: 16px; margin: 0 0 2mm; }
+h2 { font-size: 16px; margin: 0 0 2mm; color: #0f3d3e; }
 p { margin: 0; }
 table { width: 100%; border-collapse: collapse; margin-top: 6mm; }
 th, td { padding: 2mm; border-bottom: 1px solid #999; text-align: start; }
+thead th { border-block: 1.5px solid #0f3d3e; font-size: 11px; }
+* { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 td.n { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .totals { width: 45%; margin-inline-start: auto; }
 .grand th, .grand td { font-size: 15px; font-weight: 700; border-bottom: 2px solid #000; }

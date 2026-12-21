@@ -11,9 +11,11 @@ import { PrintAction } from "@/components/ui/PrintAction";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
 import { PaymentImageLink } from "@/features/purchases/components/PaymentImageLink";
+import { PaymentPrint } from "@/features/purchases/components/PaymentPrint";
 import { day, money } from "@/features/purchases/components/format";
 import { purchasesService } from "@/features/purchases/service";
 import { purchaseShell } from "../../purchases-ctx";
+import { companyLetterhead } from "../../../print-letterhead";
 import { PartyIdentityHint } from "@/components/PartyIdentityHint";
 import { hasPartyIdentity } from "@/types/party";
 
@@ -31,12 +33,15 @@ async function Payment({ params }: { params: Promise<{ companyId: string; id: st
   const { shell, refusal } = await purchaseShell(companyId, (c) => !!c.purchasePayment);
   if (refusal || !shell) return refusal;
   if (!z.uuid().safeParse(id).success) notFound();
-  const [t, ts, p] = await Promise.all([getTranslations("purchases.payments"), getTranslations("purchases.status"), purchasesService.payment(companyId, id)]);
+  const [t, ts, p, letterhead] = await Promise.all([getTranslations("purchases.payments"), getTranslations("purchases.status"),
+    purchasesService.payment(companyId, id), companyLetterhead(companyId)]);
   if (!p) notFound();
   return (
     <Stack gap="lg">
+      <NoPrint>
+    <Stack gap="lg">
       <PageHeader title={t("titleOf", { number: p.number ?? "" })}
-        actions={<><StatusBadge tone={p.status === "posted" ? "posted" : "cancelled"}>{ts(p.status)}</StatusBadge><NoPrint><PrintAction label={t("print")} pageCss="size: A4 portrait; margin: 14mm;" /></NoPrint></>} />
+        actions={<><StatusBadge tone={p.status === "posted" ? "posted" : "cancelled"}>{ts(p.status)}</StatusBadge><PrintAction label={t("print")} paper="a4" scope="document" /></>} />
       <FactGrid columns={3} items={[
         { label: t("supplier"), icon: "user", value: <Link href={`/${companyId}/purchases/suppliers/${p.supplierId}`}><bdi>{p.supplierName}</bdi></Link>,
           hint: hasPartyIdentity(p.partyIdentity) ? <PartyIdentityHint identity={p.partyIdentity} /> : undefined },
@@ -58,6 +63,9 @@ async function Payment({ params }: { params: Promise<{ companyId: string; id: st
         )}
       </Stack>
       {p.notes ? <Text variant="meta">{p.notes}</Text> : null}
+    </Stack>
+      </NoPrint>
+      <PaymentPrint payment={p} letterhead={letterhead} />
     </Stack>
   );
 }

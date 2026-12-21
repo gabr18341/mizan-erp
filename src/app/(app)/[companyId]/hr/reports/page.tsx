@@ -6,6 +6,8 @@ import { Alert } from "@/components/ui/Alert";
 import { DataTable } from "@/components/ui/DataTable";
 import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
+import { PrintReportHeader } from "@/components/ui/PrintDocument";
+import type { PrintTerm } from "@/components/ui/PrintDocument";
 import { EmptyState } from "@/components/ui/states";
 import { Tabs } from "@/components/ui/Tabs";
 import { PageHeader } from "@/components/ui/text";
@@ -16,6 +18,7 @@ import { RangeFilter } from "@/features/sales/components/RangeFilter";
 import { currentBranchId } from "@/lib/branch/current-branch";
 import type { ShellPermissions } from "@/types/platform";
 import { hrShell } from "../hr-ctx";
+import { companyLetterhead } from "../../print-letterhead";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const pick = (v: string | string[] | undefined) => (typeof v === "string" && DAY.test(v) ? v : undefined);
@@ -56,12 +59,12 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   const year = typeof sp.year === "string" && /^\d{4}$/.test(sp.year) ? Number(sp.year) : undefined;
   const branchIds = branch ? [branch] : undefined;
   const name = tab === "payroll" ? "payroll_summary" : tab === "leave" ? "leave_balances" : tab;
-  const res = await hrService.report(companyId, name, {
+  const [res, letterhead] = await Promise.all([hrService.report(companyId, name, {
     branch_ids: branchIds,
     ...(tab === "payroll" ? { from: range.from, to: range.to, group_by: group } : {}),
     ...(tab === "attendance" ? { from: range.from, to: range.to } : {}),
     ...(tab === "leave" ? { year } : {}),
-  });
+  }), companyLetterhead(companyId)]);
   const branchName = new Map(shell.branches.map((b) => [b.id, b.nameAr]));
   const s = (r: Row, k: string) => (r[k] === null || r[k] === undefined ? "" : String(r[k]));
   const n = (r: Row, k: string) => Number(r[k] ?? 0);
@@ -93,6 +96,14 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
     const v = c.value(r);
     return c.num ? <bdi dir="ltr">{typeof v === "number" ? (c.money ? money(v) : qty(v)) : v}</bdi> : <bdi>{v}</bdi>;
   };
+  // unified printing: what the printed report covers (its period, grouping and branch), under the letterhead
+  const ranged = tab === "payroll" || tab === "attendance";
+  const scope: PrintTerm[] = [
+    ...(ranged && range.from ? [{ term: t("from"), value: <bdi dir="ltr">{range.from}</bdi> }] : []),
+    ...(ranged && range.to ? [{ term: t("to"), value: <bdi dir="ltr">{range.to}</bdi> }] : []),
+    ...(tab === "payroll" ? [{ term: t("groupLabel"), value: t(`group.${group}`) }] : []),
+    ...(branch ? [{ term: t("col.branch"), value: <bdi>{branchName.get(branch) ?? ""}</bdi> }] : []),
+  ];
   const base = `/${companyId}/hr/reports`;
   const keep = { tab, ...(tab === "payroll" ? { group } : {}), ...(branch ? { branch } : {}) };
   const query = (extra: Record<string, string>) => `${base}?${new URLSearchParams({ ...keep, ...(range.from ? { from: range.from } : {}), ...(range.to ? { to: range.to } : {}), ...extra })}`;
@@ -112,6 +123,7 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   }
   return (
     <Stack gap="lg">
+      <PrintReportHeader {...letterhead} title={`${t("title")} — ${t(`tab.${tab}`)}`} scope={scope} />
       <PageHeader title={t("title")} intro={t("intro")} actions={<NoPrint><Actions><PrintAction label={t("print")} /></Actions></NoPrint>} />
       <Tabs label={t("tabsLabel")} active={tab} items={tabs.map((x) => ({ id: x, label: t(`tab.${x}`), href: `${base}?tab=${x}${branch ? `&branch=${branch}` : ""}` }))} />
       <NoPrint>

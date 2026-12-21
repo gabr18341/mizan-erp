@@ -11,6 +11,8 @@ import { sampleCategories } from "../../../inventory-sample";
 import { sampleReport } from "../../../inventory-reports-sample";
 import { sampleWarehouses, storeWarehouses } from "../../../stock-sample";
 import { previewCtx } from "../preview-ctx";
+import { letterheadFrom } from "@/components/print-letterhead";
+import { sampleCompany, sampleLogo } from "../../../print-sample";
 
 /**
  * One inventory report with sample data (T003 9c), through the same view and mapping as the page. ?as=store: the Khartoum storekeeper
@@ -45,6 +47,7 @@ async function Body({ params, searchParams }: { params: Promise<{ report: string
         const view = toView(report, sampleReport(report, { cost: ctx.costView, state: state === "empty" || state === "capped" ? state : undefined, warehouse: sp.as === "store" ? "KH" : undefined }), ctx.costView);
         return { status: "ok" as const, view, item: report === "item-card" ? { code: "SUG1", nameAr: "سكر الأمل 1 كيلو", nameEn: null } : null, capped: view.truncated };
       })();
+  const letterhead = await letterheadFrom(sampleCompany, sampleLogo);
   const next = read?.status === "ok" && "next" in read.view && read.view.truncated && read.view.next ? read.view.next : null;
   return (
     <AppShell logos={shellLogos} data={shell} rate={sampleRate}>
@@ -52,7 +55,7 @@ async function Body({ params, searchParams }: { params: Promise<{ report: string
         warehouses={warehouses} categories={sampleCategories}
         nextHref={next ? `${path}?${searchOf(sp, { after: encodeAfter(next) })}` : null}
         firstHref={sp.after ? (searchOf(sp, {}, ["after"]) ? `${path}?${searchOf(sp, {}, ["after"])}` : path) : null}
-        csvHref={`${path}?${searchOf(sp, { format: "csv" })}`} />
+        csvHref={`${path}?${searchOf(sp, { format: "csv" })}`} letterhead={letterhead} />
     </AppShell>
   );
 }

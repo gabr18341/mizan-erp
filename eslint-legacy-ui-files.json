@@ -62,7 +62,6 @@
   "src/features/accounting/components/OpeningBalances.tsx",
   "src/features/accounting/components/OpeningWarning.tsx",
   "src/features/accounting/components/PeriodsManager.tsx",
-  "src/features/accounting/components/PrintButton.tsx",
   "src/features/accounting/components/RateWidget.tsx",
   "src/features/accounting/components/RecentExpenses.tsx",
   "src/features/accounting/components/ReportFilters.tsx",

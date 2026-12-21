@@ -5,7 +5,7 @@ import { Card } from "@/components/ui/Card";
 import { FactGrid } from "@/components/ui/FactGrid";
 import { Row, Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
-import { PrintButton } from "@/features/accounting/components/PrintButton";
+import { PrintAction } from "@/components/ui/PrintAction";
 import { isoToDisplay } from "@/lib/date/dates";
 import type { RequestRow } from "../types";
 
@@ -21,7 +21,7 @@ export async function SubscriptionReceipt({ request, companyName, planName, back
   const q = request.approvedQuote ?? request.quote;
   return (
     <Stack gap="lg">
-      <PageHeader title={t("doc.title")} actions={<Row noPrint><PrintButton label={t("doc.print")} /><Button href={back}>{t("doc.back")}</Button></Row>} />
+      <PageHeader title={t("doc.title")} actions={<Row noPrint><PrintAction label={t("doc.print")} paper="a4" /><Button href={back}>{t("doc.back")}</Button></Row>} />
       <Card>
         <FactGrid columns={2} items={[
           { label: t("doc.number"), value: <bdi dir="ltr" data-testid="receipt-number">{request.receiptNumber}</bdi> },

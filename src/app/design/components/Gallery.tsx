@@ -22,7 +22,9 @@ import { DataTable } from "@/components/ui/DataTable";
 import { ConfirmDialog, FormDialog } from "@/components/ui/dialogs";
 import { FileInput } from "@/components/ui/FileInput";
 import { CellCheckbox, CellInput, Checkbox, CodeInput, NumberInput, RadioGroup, Select, Switch, TextInput } from "@/components/ui/inputs";
-import { Actions, Columns, FilterBar, PrintOnly, Row, Stack } from "@/components/ui/layout";
+import { Actions, Columns, FilterBar, Row, Stack } from "@/components/ui/layout";
+import { PrintReportHeader } from "@/components/ui/PrintDocument";
+import { printCompany } from "@/lib/print/company";
 import { Link } from "@/components/ui/Link";
 import { Chip, DescriptionList, List, ListItem } from "@/components/ui/List";
 import { Pagination } from "@/components/ui/Pagination";
@@ -329,7 +331,9 @@ export function Gallery() {
             </FilterBar>
             <Row><Button type="submit" variant="primary">اعرض</Button><PrintAction label="اطبع" /></Row>
           </Form>
-          <PrintOnly><Text>رأس الطباعة: يظهر على الورق فقط</Text></PrintOnly>
+          <PrintReportHeader company={printCompany({ name: "النيل للتجارة", tax_number: "300123456700003", city: "الخرطوم" }, { en: false })}
+            labels={{ taxNumber: "الرقم الضريبي", commercialRegistration: "السجل التجاري" }} title="رأس الطباعة: يظهر على الورق فقط"
+            scope={[{ term: "الفترة", value: "01/11/2026 – 30/11/2026" }]} />
           <DateInput label="تاريخ بأب متأخر" value={lateDate} onChange={(v) => { setTimeout(() => setLateDate(v), 1000); }} messages={ui.date}
             hint={`القيمة عند الأب: ${lateDate || "—"}`} />
         </Stack>

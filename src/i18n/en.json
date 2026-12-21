@@ -7113,5 +7113,55 @@
   "party": {
     "taxNumber": "Tax number",
     "commercialRegistration": "Commercial registration"
+  },
+  "printDoc": {
+    "printedAt": "Printed on",
+    "period": "Period",
+    "print": "Print",
+    "kind": {
+      "purchaseOrder": "Purchase order",
+      "purchaseInvoice": "Purchase invoice",
+      "purchaseReturn": "Purchase return",
+      "supplierPayment": "Payment voucher",
+      "issueVoucher": "Stock issue voucher",
+      "receiptVoucher": "Stock receipt voucher",
+      "transfer": "Stock transfer",
+      "count": "Stock count",
+      "writeOff": "Write-off",
+      "opening": "Opening stock",
+      "journal": "Journal entry",
+      "payrollRun": "Payroll run",
+      "subscriptionReceipt": "Subscription receipt",
+      "shiftZ": "Shift Z report"
+    },
+    "taxNumber": "VAT No.",
+    "commercialRegistration": "CR No.",
+    "printedBy": "Printed by Mizan",
+    "inWords": "Amount in words:",
+    "notes": "Notes",
+    "reason": "Reason",
+    "status": {
+      "draft": "Draft",
+      "posted": "Posted",
+      "cancelled": "Cancelled"
+    },
+    "sign": {
+      "sourceStorekeeper": "Source storekeeper",
+      "receiver": "Received by",
+      "deliverer": "Delivered by",
+      "accountant": "Accountant",
+      "manager": "Manager",
+      "storekeeper": "Storekeeper",
+      "seller": "Seller",
+      "payer": "Paid by",
+      "cashier": "Cashier",
+      "preparedBy": "Prepared by",
+      "reviewedBy": "Reviewed by",
+      "approvedBy": "Approved by",
+      "employee": "Employee",
+      "supplier": "Supplier",
+      "counter": "Counted by",
+      "stamp": "Stamp"
+    }
   }
 }

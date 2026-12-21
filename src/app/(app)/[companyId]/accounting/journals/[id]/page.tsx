@@ -5,6 +5,8 @@ import { z } from "zod";
 import { NoPermission } from "@/components/NoPermission";
 import { Banner } from "@/components/ui/Banner";
 import { Eyebrow } from "@/components/ui/Eyebrow";
+import { NoPrint } from "@/components/ui/layout";
+import { PrintAction } from "@/components/ui/PrintAction";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { JournalEditor } from "@/features/accounting/components/JournalEditor";
 import { JournalView } from "@/features/accounting/components/JournalView";
@@ -12,6 +14,7 @@ import { fmtDate } from "@/features/accounting/components/format-lite";
 import { ReverseJournal } from "@/features/accounting/components/ReverseJournal";
 import { accountingService } from "@/features/accounting/service";
 import { getShell } from "../../../shell-data";
+import { companyLetterhead } from "../../../print-letterhead";
 import { RouteSkeleton } from "@/components/Loaders";
 
 export default function JournalPage({ params, searchParams }: PageProps<"/[companyId]/accounting/journals/[id]">) {
@@ -30,17 +33,20 @@ async function Journal({ params, searchParams }: {
   const shell = await getShell(companyId);
   if (!shell?.can.journal) return <NoPermission />;
   if (!z.uuid().safeParse(id).success) notFound();
-  const [t, entry, accounts, rate] = await Promise.all([
+  const [t, tp, entry, accounts, rate, letterhead] = await Promise.all([
     getTranslations("accounting"),
+    getTranslations("printDoc"),
     accountingService.getJournal(companyId, id),
     accountingService.listAccounts(companyId),
     accountingService.currentRate(companyId),
+    companyLetterhead(companyId),
   ]);
   if (!entry) notFound();
   const posted = typeof sp.posted === "string" ? sp.posted : null;
   const tone = entry.status === "posted" ? "posted" : entry.status === "draft" ? "draft" : "cancelled";
   return (
     <div className="mz-stack mz-stack--lg">
+      <NoPrint>
       <div className="mz-row" style={{ justifyContent: "space-between" }}>
         <div>
           <Eyebrow>{t("journals.title")}</Eyebrow>
@@ -52,15 +58,19 @@ async function Journal({ params, searchParams }: {
             <span className="mz-meta"><bdi dir="ltr">{fmtDate(entry.entryDate)}</bdi>{entry.description ? ` · ${entry.description}` : ""}</span>
           </div>
         </div>
-        {entry.status === "posted" && entry.sourceType === "manual" ? <ReverseJournal companyId={companyId} entryId={entry.id} /> : null}
+        <div className="mz-row">
+          {entry.status !== "draft" ? <PrintAction label={tp("print")} paper="a4" scope="document" /> : null}
+          {entry.status === "posted" && entry.sourceType === "manual" ? <ReverseJournal companyId={companyId} entryId={entry.id} /> : null}
+        </div>
       </div>
-      {posted && entry.status === "posted" ? <Banner tone="info">{t("journals.posted", { number: posted })}</Banner> : null}
+      </NoPrint>
+      {posted && entry.status === "posted" ? <NoPrint><Banner tone="info">{t("journals.posted", { number: posted })}</Banner></NoPrint> : null}
       {entry.status === "draft" ? (
         <JournalEditor companyId={companyId} accounts={accounts} branches={shell.branches.filter((b) => b.isActive)} rate={rate} initial={entry} />
       ) : (
         <>
-          <p className="mz-body">{t("journals.readOnly")}</p>
-          <JournalView entry={entry} accounts={accounts} branches={shell.branches} />
+          <NoPrint><p className="mz-body">{t("journals.readOnly")}</p></NoPrint>
+          <JournalView entry={entry} accounts={accounts} branches={shell.branches} letterhead={letterhead} />
         </>
       )}
     </div>

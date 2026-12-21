@@ -8,6 +8,9 @@ import { FixLink } from "@/components/ui/FixLink";
 import { Link } from "@/components/ui/Link";
 import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
+import { PrintDocument, PrintTable } from "@/components/ui/PrintDocument";
+import { partyLines } from "@/components/print-letterhead";
+import type { Letterhead } from "@/components/print-letterhead";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
 import type { OrderDetail } from "@/types/purchases";
@@ -16,56 +19,85 @@ import { day, money, qty } from "./format";
 import { PartyIdentityHint } from "@/components/PartyIdentityHint";
 import { hasPartyIdentity } from "@/types/party";
 
-const DOCUMENT_PAGE_CSS = "size: A4 portrait; margin: 14mm;";
-
 /**
  * One purchase order: what was ordered and received, the note the supplier sees, the expected prices (cost: shown to this member only),
  * and the actions — send to the supplier, print, receive it on an invoice, change it while open, close it.
  */
-export async function OrderView({ companyId, order, saved, can, phoneHref }: {
+export async function OrderView({ companyId, order, saved, can, phoneHref, letterhead }: {
   companyId: string; order: OrderDetail; saved: boolean; can: { write: boolean; invoice: boolean }; phoneHref: string | null;
+  /** unified printing: the company's letterhead (identity and logo) on the printed order */
+  letterhead: Letterhead;
 }) {
-  const [t, ts] = await Promise.all([getTranslations("purchases.orders"), getTranslations("purchases.status")]);
+  const [t, ts, tp] = await Promise.all([getTranslations("purchases.orders"), getTranslations("purchases.status"), getTranslations("printDoc")]);
   const open = order.status === "draft" || order.status === "sent" || order.status === "partly_received";
   const tone = order.status === "received" ? "posted" : order.status === "closed" || order.status === "cancelled" ? "cancelled" : order.status === "draft" ? "draft" : "neutral";
   return (
-    <Stack gap="lg">
-      <PageHeader eyebrow={t("eyebrow")} title={t("titleOf", { number: order.number })}
-        actions={<><StatusBadge tone={tone}>{ts(order.status)}</StatusBadge><NoPrint><PrintAction label={t("print")} pageCss={DOCUMENT_PAGE_CSS} /></NoPrint></>} />
-      {saved ? <Alert tone="success">{t("saved")}</Alert> : null}
-      {order.closeReason ? <Alert tone="info">{t("closedBecause", { reason: order.closeReason })}</Alert> : null}
-      {open && !order.supplierActive ? <Alert tone="warning" action={<FixLink fix={{ id: "supplier", recordId: order.supplierId }} />}>{t("supplierStopped")}</Alert> : null}
-      {open && !order.warehouseActive ? <Alert tone="warning" action={<FixLink fix={{ id: "warehouses" }} />}>{t("warehouseStopped")}</Alert> : null}
-      <FactGrid columns={3} items={[
-        { label: t("supplier"), icon: "user", value: <Link href={`/${companyId}/purchases/suppliers/${order.supplierId}`}><bdi>{order.supplierName}</bdi></Link>,
-          hint: hasPartyIdentity(order.partyIdentity) ? <PartyIdentityHint identity={order.partyIdentity} /> : undefined },
-        { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(order.orderDate)}</bdi> },
-        { label: t("expected"), icon: "clock", value: order.expectedDate ? <bdi dir="ltr">{day(order.expectedDate)}</bdi> : "—" },
-        { label: t("warehouse"), icon: "warehouse", value: <bdi>{order.warehouseName}</bdi> },
-        { label: t("source"), icon: "info", value: t(`sourceKind.${order.source}`) },
-      ]} />
-      <Stack>
-        <Heading>{t("items")}</Heading>
-        <DataTable label={t("items")} rows={order.lines} rowKey={(l) => l.id} rowAttrs={(l) => ({ "data-testid": `poline-${l.itemCode}` })} columns={[
-          { key: "item", header: t("item"), kind: "name", cell: (l) => <bdi>{l.itemName}</bdi> },
-          { key: "qty", header: t("qty"), kind: "num", cell: (l) => <bdi dir="ltr">{`${qty(l.qty)} ${l.unitName}`}</bdi> },
-          { key: "received", header: t("received"), kind: "num", cell: (l) => <bdi dir="ltr">{qty(l.receivedQty)}</bdi> },
-          { key: "price", header: t("expectedPrice"), kind: "num", cell: (l) => (l.unitCost === null ? "—" : <bdi dir="ltr">{money(l.unitCost, order.currency)}</bdi>) },
-        ]} />
-      </Stack>
-      {order.notes ? <Card tone="ice"><Stack><Text variant="label">{t("notes")}</Text><Text>{order.notes}</Text><Text variant="meta">{t("notesHint")}</Text></Stack></Card> : null}
+    <>
       <NoPrint>
-        <Stack>
-          <Actions>
-            {open && can.invoice ? <Button variant="primary" icon="receipt" href={`/${companyId}/purchases/invoices/new?order=${order.id}`}>{t("receive")}</Button> : null}
-            {(order.status === "draft" || order.status === "sent") && can.write ? <Button icon="clipboard" href={`/${companyId}/purchases/orders/new?order=${order.id}`}>{t("edit")}</Button> : null}
-          </Actions>
-          {can.write ? (
-            <OrderActions companyId={companyId} orderId={order.id} number={order.number} status={order.status} supplierName={order.supplierName}
-              phone={order.supplierPhone} phoneHref={phoneHref} canWrite={can.write} />
-          ) : null}
+        <Stack gap="lg">
+          <PageHeader eyebrow={t("eyebrow")} title={t("titleOf", { number: order.number })}
+            actions={<><StatusBadge tone={tone}>{ts(order.status)}</StatusBadge><PrintAction label={t("print")} paper="a4" scope="document" /></>} />
+          {saved ? <Alert tone="success">{t("saved")}</Alert> : null}
+          {order.closeReason ? <Alert tone="info">{t("closedBecause", { reason: order.closeReason })}</Alert> : null}
+          {open && !order.supplierActive ? <Alert tone="warning" action={<FixLink fix={{ id: "supplier", recordId: order.supplierId }} />}>{t("supplierStopped")}</Alert> : null}
+          {open && !order.warehouseActive ? <Alert tone="warning" action={<FixLink fix={{ id: "warehouses" }} />}>{t("warehouseStopped")}</Alert> : null}
+          <FactGrid columns={3} items={[
+            { label: t("supplier"), icon: "user", value: <Link href={`/${companyId}/purchases/suppliers/${order.supplierId}`}><bdi>{order.supplierName}</bdi></Link>,
+              hint: hasPartyIdentity(order.partyIdentity) ? <PartyIdentityHint identity={order.partyIdentity} /> : undefined },
+            { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(order.orderDate)}</bdi> },
+            { label: t("expected"), icon: "clock", value: order.expectedDate ? <bdi dir="ltr">{day(order.expectedDate)}</bdi> : "—" },
+            { label: t("warehouse"), icon: "warehouse", value: <bdi>{order.warehouseName}</bdi> },
+            { label: t("source"), icon: "info", value: t(`sourceKind.${order.source}`) },
+          ]} />
+          <Stack>
+            <Heading>{t("items")}</Heading>
+            <DataTable label={t("items")} rows={order.lines} rowKey={(l) => l.id} rowAttrs={(l) => ({ "data-testid": `poline-${l.itemCode}` })} columns={[
+              { key: "item", header: t("item"), kind: "name", cell: (l) => <bdi>{l.itemName}</bdi> },
+              { key: "qty", header: t("qty"), kind: "num", cell: (l) => <bdi dir="ltr">{`${qty(l.qty)} ${l.unitName}`}</bdi> },
+              { key: "received", header: t("received"), kind: "num", cell: (l) => <bdi dir="ltr">{qty(l.receivedQty)}</bdi> },
+              { key: "price", header: t("expectedPrice"), kind: "num", cell: (l) => (l.unitCost === null ? "—" : <bdi dir="ltr">{money(l.unitCost, order.currency)}</bdi>) },
+            ]} />
+          </Stack>
+          {order.notes ? <Card tone="ice"><Stack><Text variant="label">{t("notes")}</Text><Text>{order.notes}</Text><Text variant="meta">{t("notesHint")}</Text></Stack></Card> : null}
+          <Stack>
+            <Actions>
+              {open && can.invoice ? <Button variant="primary" icon="receipt" href={`/${companyId}/purchases/invoices/new?order=${order.id}`}>{t("receive")}</Button> : null}
+              {(order.status === "draft" || order.status === "sent") && can.write ? <Button icon="clipboard" href={`/${companyId}/purchases/orders/new?order=${order.id}`}>{t("edit")}</Button> : null}
+            </Actions>
+            {can.write ? (
+              <OrderActions companyId={companyId} orderId={order.id} number={order.number} status={order.status} supplierName={order.supplierName}
+                phone={order.supplierPhone} phoneHref={phoneHref} canWrite={can.write} />
+            ) : null}
+          </Stack>
         </Stack>
       </NoPrint>
-    </Stack>
+      {/* unified printing: the order as the supplier receives it on paper */}
+      <PrintDocument
+        {...letterhead}
+        title={tp("kind.purchaseOrder")}
+        number={order.number}
+        meta={[
+          { term: t("date"), value: <bdi dir="ltr">{day(order.orderDate)}</bdi> },
+          ...(order.expectedDate ? [{ term: t("expected"), value: <bdi dir="ltr">{day(order.expectedDate)}</bdi> }] : []),
+        ]}
+        status={{ label: ts(order.status), tone: order.status === "draft" ? "draft" : order.status === "closed" || order.status === "cancelled" ? "void" : "ok" }}
+        notice={order.closeReason ? t("closedBecause", { reason: order.closeReason }) : null}
+        parties={[
+          { label: t("supplier"), name: <bdi>{order.supplierName}</bdi>, lines: partyLines(order.partyIdentity, letterhead.labels) },
+          { label: t("warehouse"), name: <bdi>{order.warehouseName}</bdi> },
+        ]}
+        notes={order.notes ? [{ label: t("notes"), value: <bdi>{order.notes}</bdi> }] : []}
+        signatures={[tp("sign.preparedBy"), tp("sign.approvedBy"), tp("sign.supplier")]}
+        footer={letterhead.footer}
+      >
+        <PrintTable label={t("items")} rows={order.lines} rowKey={(l) => l.id} numbered columns={[
+          { key: "item", header: t("item"), cell: (l) => <bdi>{l.itemName}</bdi> },
+          { key: "qty", header: t("qty"), num: true, cell: (l) => <bdi dir="ltr">{`${qty(l.qty)} ${l.unitName}`}</bdi> },
+          { key: "received", header: t("received"), num: true, hidden: !order.lines.some((l) => Number(l.receivedQty) !== 0), cell: (l) => <bdi dir="ltr">{qty(l.receivedQty)}</bdi> },
+          { key: "price", header: t("expectedPrice"), num: true, hidden: order.lines.every((l) => l.unitCost === null),
+            cell: (l) => (l.unitCost === null ? "—" : <bdi dir="ltr">{money(l.unitCost, order.currency)}</bdi>) },
+        ]} />
+      </PrintDocument>
+    </>
   );
 }

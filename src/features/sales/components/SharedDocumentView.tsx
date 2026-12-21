@@ -2,27 +2,20 @@ import { createTranslator } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
 import arMessages from "@/i18n/ar.json";
 import enMessages from "@/i18n/en.json";
-import type { ReactNode } from "react";
 import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
-import { Alert } from "@/components/ui/Alert";
 import { Amount } from "@/components/ui/Amount";
-import { DataTable } from "@/components/ui/DataTable";
-import type { Column } from "@/components/ui/DataTable";
-import { Heading, PageHeader, Text } from "@/components/ui/text";
-import { NoPrint, Stack } from "@/components/ui/layout";
-import { DescriptionList } from "@/components/ui/List";
+import { Text } from "@/components/ui/text";
+import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
-import { StatusBadge } from "@/components/ui/StatusBadge";
+import { PrintAmount, PrintDocument, PrintHeading, PrintTable } from "@/components/ui/PrintDocument";
+import type { PrintColumn, PrintParty, PrintTerm, PrintTotal } from "@/components/ui/PrintDocument";
+import { letterheadFrom } from "@/components/print-letterhead";
+import { amountInWords } from "@/lib/print/amount-words";
 import { formatMoney } from "@/lib/money";
 import type { Currency, SharedDocument, SharedLine, SharedPayslip, SharedPurchaseOrder } from "@/types/share";
 import { SharedOrderView } from "@/features/purchases/components/SharedOrderView";
 import { SharedPayslipView } from "@/features/hr/components/SharedPayslipView";
-import { SharedCompanyIdentity } from "./SharedCompanyIdentity";
-import { sharedCompanyLines } from "./shared-company";
 import { partySnapshot } from "@/types/party";
-
-/** A4 portrait: an invoice, a return or a receipt is a portrait page (reports print landscape). */
-const DOCUMENT_PAGE_CSS = "size: A4 portrait; margin: 14mm;";
 
 // JSON numbers of numeric columns, formatted through their string form (no float arithmetic anywhere on this page)
 const money = (v: number, currency: Currency) => formatMoney(String(v), currency, { audience: "merchant" }).split(" ")[0];
@@ -37,8 +30,10 @@ const date = (v: string) => {
 };
 
 /**
- * The document of a public share link, read-only and printable (PRD 04 §6). Server-rendered: only the print button runs in the browser.
- * It shows what public_document_view returns and nothing else (no id, no cost).
+ * The document of a public share link, read-only and printable (PRD 04 §6), on the unified print document (PrintDocument, shown on screen
+ * as the sheet itself): the seller as the document was issued, the customer, the lines, the totals and the amount in words. Server-rendered:
+ * only the print button runs in the browser. It shows what public_document_view returns and nothing else (no id, no cost, no logo: the RPC
+ * does not send one).
  */
 export async function SharedDocumentView({ doc: shared, both = false }: { doc: SharedDocument; both?: boolean }) {
   // a purchase order goes to a supplier: no prices, no totals (T005 Task 11, carry 3)
@@ -46,7 +41,7 @@ export async function SharedDocumentView({ doc: shared, both = false }: { doc: S
   // a payslip goes to one employee: his pay only (T005 Task 12, carry 5)
   if (shared.type === "payslip") return <SharedPayslipView doc={shared} both={both} />;
   const doc = shared;
-  const [tHere, locale] = await Promise.all([getTranslations("share"), getLocale()]);
+  const [tHere, tp, locale] = await Promise.all([getTranslations("share"), getTranslations("printDoc"), getLocale()]);
   // the request loads only its own language's messages, so the two catalogs are read directly here
   const tAr = createTranslator({ locale: "ar", messages: arMessages, namespace: "share" });
   const tEn = createTranslator({ locale: "en", messages: enMessages, namespace: "share" });
@@ -57,119 +52,119 @@ export async function SharedDocumentView({ doc: shared, both = false }: { doc: S
   const cur = d.currency;
   const cancelled = d.status === "cancelled";
   const expired = doc.type === "sales_quote" && doc.document.expired;
-  const branchName = doc.branch ? (en && doc.branch.name_en ? doc.branch.name_en : doc.branch.name_ar) : null;
-  const branchLine = [branchName, doc.branch?.address, doc.branch?.phone].filter(Boolean).join(" · ");
-  // M3: the company's legal name (else its name), tax number, commercial registration and contact, when set
-  const seller = sharedCompanyLines(doc.company, { en, both });
+  // M3 / T7-A1: the seller as the document was issued, and the issuing branch
+  const letterhead = await letterheadFrom(doc.company, null, { branch: doc.branch, both });
 
-  const facts: { term: string; value: ReactNode }[] = [{ term: t("date"), value: <bdi dir="ltr">{date(d.date)}</bdi> }];
-  if (doc.customer) facts.push({ term: t("customer"), value: <bdi>{doc.customer.name}</bdi> });
+  const meta: PrintTerm[] = [{ term: t("date"), value: <bdi dir="ltr">{date(d.date)}</bdi> }];
+  if (doc.type === "sales_invoice" && doc.document.due_date) meta.push({ term: t("dueDate"), value: <bdi dir="ltr">{date(doc.document.due_date)}</bdi> });
+  // a quote: until when its prices hold (the company's calendar, judged on the server: Review Focus 1)
+  if (doc.type === "sales_quote" && doc.document.valid_until) meta.push({ term: t("validUntil"), value: <bdi dir="ltr">{date(doc.document.valid_until)}</bdi> });
+  if (doc.type === "sales_return" && doc.document.original_number) meta.push({ term: t("originalInvoice"), value: <bdi dir="ltr">{doc.document.original_number}</bdi> });
+
   // M7: the buyer's tax number and registration as the document was issued, when sent and set (T7-A3b: a sales invoice only, any customer type)
   const buyer = partySnapshot(doc.customer);
-  if (buyer?.taxNumber) facts.push({ term: t("customerTaxNumber"), value: <bdi dir="ltr">{buyer.taxNumber}</bdi> });
-  if (buyer?.commercialRegistration) facts.push({ term: t("customerCommercialRegistration"), value: <bdi dir="ltr">{buyer.commercialRegistration}</bdi> });
-  if (doc.type === "sales_invoice" && doc.document.due_date) facts.push({ term: t("dueDate"), value: <bdi dir="ltr">{date(doc.document.due_date)}</bdi> });
-  // a quote: until when its prices hold (the company's calendar, judged on the server: Review Focus 1)
-  if (doc.type === "sales_quote" && doc.document.valid_until) facts.push({ term: t("validUntil"), value: <bdi dir="ltr">{date(doc.document.valid_until)}</bdi> });
-  if (doc.type === "sales_return" && doc.document.original_number) facts.push({ term: t("originalInvoice"), value: <bdi dir="ltr">{doc.document.original_number}</bdi> });
+  const parties: PrintParty[] = doc.customer ? [{
+    label: t("customer"),
+    name: <bdi>{doc.customer.name}</bdi>,
+    lines: [
+      ...(buyer?.taxNumber ? [<>{t("customerTaxNumber")}: <bdi dir="ltr">{buyer.taxNumber}</bdi></>] : []),
+      ...(buyer?.commercialRegistration ? [<>{t("customerCommercialRegistration")}: <bdi dir="ltr">{buyer.commercialRegistration}</bdi></>] : []),
+    ],
+  }] : [];
   if (doc.type === "customer_receipt") {
-    facts.push({ term: t("method"), value: t(`methods.${doc.document.method}`) });
-    if (doc.document.reference) facts.push({ term: t("reference"), value: <bdi>{doc.document.reference}</bdi> });
+    parties.push({ label: t("method"), name: t(`methods.${doc.document.method}`), lines: doc.document.reference ? [<>{t("reference")}: <bdi>{doc.document.reference}</bdi></>] : [] });
   }
+
+  const notice = cancelled ? <>{t("cancelled")} — {t("cancelledNotice")}</> : expired ? <>{t("expired")} — {t("expiredNotice")}</> : null;
+  const total = doc.type === "customer_receipt" ? doc.document.amount : doc.document.total;
+  const words = amountInWords(String(total), cur, both || !en ? "ar" : "en");
+  const notes = "notes" in d && d.notes ? [{ label: t("notes"), value: <bdi>{d.notes}</bdi> }] : [];
+  const signatures = doc.type === "sales_invoice" ? [tp("sign.receiver"), tp("sign.seller")]
+    : doc.type === "sales_return" ? [tp("sign.receiver"), tp("sign.accountant")]
+    : doc.type === "customer_receipt" ? [tp("sign.cashier"), tp("sign.payer")] : [];
 
   return (
     <Stack gap="lg">
-      <PageHeader
-        eyebrow={<bdi>{seller.title}</bdi>}
-        title={<>{t(`kind.${doc.type}`)} <bdi dir="ltr">{d.number}</bdi></>}
-        intro={branchLine ? <bdi>{branchLine}</bdi> : undefined}
-        actions={<NoPrint><PrintAction label={t("print")} pageCss={DOCUMENT_PAGE_CSS} /></NoPrint>}
-      />
-      <SharedCompanyIdentity lines={seller} both={both} />
-      {cancelled ? (
-        <Alert tone="warning">
-          <StatusBadge tone="cancelled">{t("cancelled")}</StatusBadge> {t("cancelledNotice")}
-        </Alert>
-      ) : null}
-      {expired ? (
-        <Alert tone="warning">
-          <StatusBadge tone="cancelled">{t("expired")}</StatusBadge> {t("expiredNotice")}
-        </Alert>
-      ) : null}
-      <DescriptionList items={facts} />
+      <NoPrint><Actions><PrintAction label={t("print")} paper="a4" /></Actions></NoPrint>
+      <PrintDocument
+        screen
+        {...letterhead}
+        title={t(`kind.${doc.type}`)}
+        number={d.number}
+        meta={meta}
+        status={cancelled ? { label: t("cancelled"), tone: "void" } : expired ? { label: t("expired"), tone: "void" } : undefined}
+        notice={notice}
+        parties={parties}
+        totals={doc.type === "customer_receipt" ? [] : totals(doc, t)}
+        words={words ? { label: tp("inWords"), value: words } : null}
+        notes={notes}
+        signatures={signatures}
+        footer={t("issuedBy")}
+      >
+        {doc.type === "customer_receipt" ? <ReceiptBody doc={doc} t={t} /> : <Lines lines={doc.lines} currency={cur} en={en} both={both} t={t} />}
+        {/* a quote has no payments */}
+        {(doc.type === "sales_invoice" || doc.type === "sales_return") && doc.payments.length > 0 ? (
+          <>
+            <PrintHeading>{t("paymentsLabel")}</PrintHeading>
+            <PrintTable
+              label={t("paymentsLabel")}
+              rows={doc.payments.map((p, n) => ({ ...p, n }))}
+              rowKey={(p) => String(p.n)}
+              columns={[
+                { key: "method", header: t("method"), cell: (p) => t(`methods.${p.method}`) },
+                { key: "amount", header: t("amount"), num: true, cell: (p) => <bdi dir="ltr">{money(p.amount, p.currency)}</bdi> },
+              ]}
+            />
+          </>
+        ) : null}
+      </PrintDocument>
+    </Stack>
+  );
+}
 
-      {doc.type === "customer_receipt" ? (
-        <Stack>
-          <Text variant="label">{t("amount")}</Text>
-          <Amount value={money(doc.document.amount, cur)} currency={cur} large />
-          {doc.allocations.length > 0 ? (
-            <>
-              <Heading>{t("allocationsLabel")}</Heading>
-              <DataTable
-                label={t("allocationsLabel")}
-                rows={doc.allocations}
-                rowKey={(a) => a.number}
-                columns={[
-                  { key: "number", header: t("invoice"), kind: "name", rowHeader: true, cell: (a) => <bdi dir="ltr">{a.number}</bdi> },
-                  { key: "amount", header: t("amount"), kind: "num", cell: (a) => <Amount value={money(a.amount, a.currency)} currency={a.currency} /> },
-                ]}
-              />
-            </>
-          ) : null}
-          {/* the earlier debts it settled by name (an opening balance, an older debt): never called a credit on the account (N6) */}
-          {(doc.debit_allocations?.length ?? 0) > 0 ? (
-            <>
-              <Heading>{t("debtsLabel")}</Heading>
-              <DataTable
-                label={t("debtsLabel")}
-                rows={(doc.debit_allocations ?? []).map((a, i) => ({ ...a, key: String(i) }))}
-                rowKey={(a) => a.key}
-                columns={[
-                  { key: "kind", header: t("debt"), kind: "name", rowHeader: true,
-                    cell: (a) => <>{t(`debtKind.${a.kind}`)}{a.reference ? <> · <bdi>{a.reference}</bdi></> : null}</> },
-                  { key: "date", header: t("date"), cell: (a) => <bdi dir="ltr">{date(a.date)}</bdi> },
-                  { key: "amount", header: t("amount"), kind: "num", cell: (a) => <Amount value={money(a.amount, a.currency)} currency={a.currency} /> },
-                ]}
-              />
-            </>
-          ) : null}
-          {onAccountOf(doc) !== null && Number(onAccountOf(doc)) > 0 ? (
-            <Text>{t("onAccountLeft")}: <Amount value={money(Number(onAccountOf(doc)), cur)} currency={cur} /></Text>
-          ) : doc.allocations.length === 0 && (doc.debit_allocations?.length ?? 0) === 0 && onAccountOf(doc) === null ? (
-            // an older server sends neither: what the receipt settled is not known here
-            <Text variant="meta">{t("onAccount")}</Text>
-          ) : null}
-        </Stack>
-      ) : (
-        <Lines lines={doc.lines} currency={cur} en={en} both={both} t={t} />
-      )}
-
-      {doc.type !== "customer_receipt" ? (
-        <Stack>
-          <Heading>{t("totalsLabel")}</Heading>
-          <DescriptionList items={totals(doc, t)} />
-        </Stack>
-      ) : null}
-
-      {/* a quote has no payments */}
-      {(doc.type === "sales_invoice" || doc.type === "sales_return") && doc.payments.length > 0 ? (
-        <Stack>
-          <Heading>{t("paymentsLabel")}</Heading>
-          <DataTable
-            label={t("paymentsLabel")}
-            rows={doc.payments.map((p, n) => ({ ...p, n }))}
-            rowKey={(p) => String(p.n)}
+/** A receipt's body: the amount in its box, then what it settled (invoices, earlier debts) and what is left on the account. */
+function ReceiptBody({ doc, t }: { doc: Extract<SharedDocument, { type: "customer_receipt" }>; t: T }) {
+  const cur = doc.document.currency;
+  return (
+    <>
+      <PrintAmount value={<Amount value={money(doc.document.amount, cur)} currency={cur} large />} />
+      {doc.allocations.length > 0 ? (
+        <>
+          <PrintHeading>{t("allocationsLabel")}</PrintHeading>
+          <PrintTable
+            label={t("allocationsLabel")}
+            rows={doc.allocations}
+            rowKey={(a) => a.number}
             columns={[
-              { key: "method", header: t("method"), kind: "name", rowHeader: true, cell: (p) => t(`methods.${p.method}`) },
-              { key: "amount", header: t("amount"), kind: "num", cell: (p) => <Amount value={money(p.amount, p.currency)} currency={p.currency} /> },
+              { key: "number", header: t("invoice"), cell: (a) => <bdi dir="ltr">{a.number}</bdi> },
+              { key: "amount", header: t("amount"), num: true, cell: (a) => <bdi dir="ltr">{money(a.amount, a.currency)}</bdi> },
             ]}
           />
-        </Stack>
+        </>
       ) : null}
-
-      {"notes" in d && d.notes ? <DescriptionList items={[{ term: t("notes"), value: <bdi>{d.notes}</bdi> }]} /> : null}
-      <Text variant="meta">{t("issuedBy")}</Text>
-    </Stack>
+      {/* the earlier debts it settled by name (an opening balance, an older debt): never called a credit on the account (N6) */}
+      {(doc.debit_allocations?.length ?? 0) > 0 ? (
+        <>
+          <PrintHeading>{t("debtsLabel")}</PrintHeading>
+          <PrintTable
+            label={t("debtsLabel")}
+            rows={(doc.debit_allocations ?? []).map((a, i) => ({ ...a, key: String(i) }))}
+            rowKey={(a) => a.key}
+            columns={[
+              { key: "kind", header: t("debt"), cell: (a) => <>{t(`debtKind.${a.kind}`)}{a.reference ? <> · <bdi>{a.reference}</bdi></> : null}</> },
+              { key: "date", header: t("date"), cell: (a) => <bdi dir="ltr">{date(a.date)}</bdi> },
+              { key: "amount", header: t("amount"), num: true, cell: (a) => <bdi dir="ltr">{money(a.amount, a.currency)}</bdi> },
+            ]}
+          />
+        </>
+      ) : null}
+      {onAccountOf(doc) !== null && Number(onAccountOf(doc)) > 0 ? (
+        <Text>{t("onAccountLeft")}: <Amount value={money(Number(onAccountOf(doc)), cur)} currency={cur} /></Text>
+      ) : doc.allocations.length === 0 && (doc.debit_allocations?.length ?? 0) === 0 && onAccountOf(doc) === null ? (
+        // an older server sends neither: what the receipt settled is not known here
+        <Text variant="meta">{t("onAccount")}</Text>
+      ) : null}
+    </>
   );
 }
 
@@ -180,18 +175,15 @@ function Lines({ lines, currency, en, both, t }: { lines: SharedLine[]; currency
   const name = (ar: string, eng: string | null | undefined) => (both && eng && eng !== ar ? `${ar} / ${eng}` : en && eng ? eng : ar);
   const anyDiscount = lines.some((l) => Number(l.discount) !== 0);
   const anyTax = lines.some((l) => Number(l.tax_amount) !== 0);
-  const columns: Column<SharedLine>[] = [
-    {
-      key: "item", header: t("item"), kind: "name", rowHeader: true,
-      cell: (l) => <bdi>{name(l.item_name_ar, l.item_name_en)} — {name(l.unit_name_ar, l.unit_name_en)}</bdi>,
-    },
-    { key: "qty", header: t("qty"), kind: "num", cell: (l) => <bdi dir="ltr">{qty(l.qty)}</bdi> },
-    { key: "price", header: t("price"), kind: "num", cell: (l) => <Amount value={qty(l.unit_price)} currency={currency} /> },
-    { key: "discount", header: t("discount"), kind: "num", hidden: !anyDiscount, cell: (l) => <Amount value={money(l.discount, currency)} currency={currency} /> },
-    { key: "tax", header: t("tax"), kind: "num", hidden: !anyTax, cell: (l) => <Amount value={money(l.tax_amount, currency)} currency={currency} /> },
-    { key: "total", header: t("lineTotal"), kind: "num", cell: (l) => <Amount value={money(l.line_total, currency)} currency={currency} /> },
+  const columns: PrintColumn<SharedLine>[] = [
+    { key: "item", header: t("item"), cell: (l) => <bdi>{name(l.item_name_ar, l.item_name_en)} — {name(l.unit_name_ar, l.unit_name_en)}</bdi> },
+    { key: "qty", header: t("qty"), num: true, cell: (l) => <bdi dir="ltr">{qty(l.qty)}</bdi> },
+    { key: "price", header: t("price"), num: true, cell: (l) => <bdi dir="ltr">{qty(l.unit_price)}</bdi> },
+    { key: "discount", header: t("discount"), num: true, hidden: !anyDiscount, cell: (l) => <bdi dir="ltr">{money(l.discount, currency)}</bdi> },
+    { key: "tax", header: t("tax"), num: true, hidden: !anyTax, cell: (l) => <bdi dir="ltr">{money(l.tax_amount, currency)}</bdi> },
+    { key: "total", header: t("lineTotal"), num: true, cell: (l) => <bdi dir="ltr">{money(l.line_total, currency)}</bdi> },
   ];
-  return <DataTable label={t("linesLabel")} rows={lines} rowKey={(l) => String(l.line_no)} columns={columns} />;
+  return <PrintTable label={t("linesLabel")} rows={lines} rowKey={(l) => String(l.line_no)} columns={columns} numbered />;
 }
 
 /** The receipt's part left on the account; null when the server did not say (an older answer). */
@@ -202,8 +194,8 @@ function onAccountOf(doc: Extract<SharedDocument, { type: "customer_receipt" }>)
 function totals(doc: Exclude<SharedDocument, { type: "customer_receipt" } | SharedPurchaseOrder | SharedPayslip>, t: T) {
   const d = doc.document;
   const cur = d.currency;
-  const row = (term: string, v: number, large = false) => ({ term, value: <Amount value={money(v, cur)} currency={cur} large={large} /> });
-  const items = [row(t("subtotal"), d.subtotal)];
+  const row = (term: string, v: number, grand = false): PrintTotal => ({ term, value: <Amount value={money(v, cur)} currency={cur} />, grand });
+  const items: PrintTotal[] = [row(t("subtotal"), d.subtotal)];
   if (Number(d.discount_total) !== 0) items.push(row(t("discount"), d.discount_total));
   if (Number(d.tax_total) !== 0) items.push(row(t("tax"), d.tax_total));
   items.push(row(t("total"), d.total, true));

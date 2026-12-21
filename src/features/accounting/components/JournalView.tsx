@@ -2,16 +2,23 @@ import Decimal from "decimal.js";
 import { useLocale, useTranslations } from "next-intl";
 import { Amount } from "@/components/ui/Amount";
 import { Card } from "@/components/ui/Card";
+import { NoPrint } from "@/components/ui/layout";
+import { PrintDocument, PrintTable } from "@/components/ui/PrintDocument";
+import type { Letterhead } from "@/components/print-letterhead";
 import type { AccountRow, JournalDetail } from "@/types/accounting";
-import { fmt } from "./format";
+import { fmt, fmtDate } from "./format";
 
-/** A posted or reversed entry: read only (posted documents never change). */
-export function JournalView({ entry, accounts, branches = [] }: {
+/** A posted or reversed entry: read only (posted documents never change). Printed (unified printing) as a signed journal voucher. */
+export function JournalView({ entry, accounts, branches = [], letterhead }: {
   entry: JournalDetail;
   accounts: AccountRow[];
   branches?: { id: string; nameAr: string; nameEn: string | null }[];
+  /** unified printing: the company's letterhead (identity and logo) on the printed entry */
+  letterhead: Letterhead;
 }) {
   const t = useTranslations("accounting.journals");
+  const ta = useTranslations("accounting");
+  const tp = useTranslations("printDoc");
   const locale = useLocale();
   const byId = new Map(accounts.map((a) => [a.id, a]));
   const branchName = (id: string) => {
@@ -20,7 +27,14 @@ export function JournalView({ entry, accounts, branches = [] }: {
   };
   const sum = (k: "debit" | "credit") =>
     entry.lines.reduce((acc, l) => acc.plus(l[k] || "0"), new Decimal(0)).toFixed(2);
+  const accountName = (id: string) => {
+    const a = byId.get(id);
+    return a ? (locale === "en" && a.nameEn ? a.nameEn : a.nameAr) : "";
+  };
+  const sourceKey = `sourceTypes.${entry.sourceType}`;
   return (
+    <>
+    <NoPrint>
     <Card>
       <div className="mz-table-wrap">
         <table className="mz-table">
@@ -67,5 +81,31 @@ export function JournalView({ entry, accounts, branches = [] }: {
         </table>
       </div>
     </Card>
+    </NoPrint>
+    <PrintDocument
+      {...letterhead}
+      title={tp("kind.journal")}
+      number={entry.number ?? undefined}
+      meta={[
+        { term: t("date"), value: <bdi dir="ltr">{fmtDate(entry.entryDate)}</bdi> },
+        { term: t("branch"), value: <bdi>{branchName(entry.branchId)}</bdi> },
+        ...(t.has(sourceKey) ? [{ term: t("source"), value: t(sourceKey) }] : []),
+      ]}
+      status={{ label: ta(`status.${entry.status}`), tone: entry.status === "posted" ? "ok" : entry.status === "draft" ? "draft" : "void" }}
+      notes={entry.description ? [{ label: t("description"), value: <bdi>{entry.description}</bdi> }] : []}
+      signatures={[tp("sign.preparedBy"), tp("sign.reviewedBy"), tp("sign.approvedBy")]}
+      footer={letterhead.footer}
+    >
+      <PrintTable label={t("editTitle")} rows={entry.lines.map((l, i) => ({ ...l, i }))} rowKey={(l) => String(l.i)} numbered
+        foot={{ account: t("totals"), debit: <bdi dir="ltr">{fmt(sum("debit"))}</bdi>, credit: <bdi dir="ltr">{fmt(sum("credit"))}</bdi> }}
+        columns={[
+          { key: "account", header: t("account"), cell: (l) => <><bdi dir="ltr">{byId.get(l.accountId)?.code ?? ""}</bdi> <bdi>{accountName(l.accountId)}</bdi>
+            {l.counterpartyBranchId ? <> · {t("counterparty", { branch: branchName(l.counterpartyBranchId) })}</> : null}</> },
+          { key: "memo", header: t("memo"), cell: (l) => (l.memo ? <bdi>{l.memo}</bdi> : "") },
+          { key: "debit", header: t("debit"), num: true, cell: (l) => (Number(l.debit) ? <bdi dir="ltr">{fmt(l.debit)}</bdi> : "") },
+          { key: "credit", header: t("credit"), num: true, cell: (l) => (Number(l.credit) ? <bdi dir="ltr">{fmt(l.credit)}</bdi> : "") },
+        ]} />
+    </PrintDocument>
+    </>
   );
 }

@@ -33,7 +33,7 @@ const eslintConfig = defineConfig([
         // Browser-side Supabase Auth calls (client-only). The one place a component reaches Supabase, through the hook-like
         // module, never through a repository.
         { type: "browser-auth", pattern: "src/lib/auth/**", mode: "file" },
-        { type: "shared", pattern: ["src/lib/actions/**", "src/lib/money/**", "src/lib/inventory/**", "src/lib/branch/**", "src/lib/pos/**", "src/types/**"], mode: "file" },
+        { type: "shared", pattern: ["src/lib/actions/**", "src/lib/money/**", "src/lib/inventory/**", "src/lib/branch/**", "src/lib/pos/**", "src/lib/print/**", "src/types/**"], mode: "file" },
         // The offline POS on the device (IndexedDB, the outbox, the sync loop). Browser code: no server or Supabase imports;
         // the sync transport is injected by the page.
         { type: "pos-client", pattern: "src/pos/**", mode: "file" },

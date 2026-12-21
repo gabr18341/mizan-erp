@@ -13,6 +13,7 @@ import { errorMessage } from "@/lib/actions/error-message";
 import { REPORT_DEFS, checkChoices, encodeAfter, isInventoryReport, queryFromSearch, searchOf } from "@/lib/inventory/reports";
 import { getShell } from "../../../shell-data";
 import { reportCtx } from "../report-ctx";
+import { companyLetterhead } from "../../../print-letterhead";
 
 export default function Page({ params, searchParams }: PageProps<"/[companyId]/inventory/reports/[report]">) {
   return <Suspense fallback={<ReportLoadingView />}><Body params={params} searchParams={searchParams} /></Suspense>;
@@ -30,10 +31,11 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   // the choices first: a warehouse or category id must be one the page offers (current branch's warehouses, the company's
   // categories) before anything is read (I2); a refused value is shown at its field and never sent
   const listed = !(def.cost === "only" && !ctx.costView);
-  const [warehouses, categories, te] = await Promise.all([
+  const [warehouses, categories, te, letterhead] = await Promise.all([
     def.filters.includes("warehouse") && listed ? stockService.warehousesWithInactive(companyId) : Promise.resolve(null),
     def.filters.includes("category") && listed ? inventoryService.listCategories(companyId) : Promise.resolve(null),
     getTranslations("errors"),
+    companyLetterhead(companyId),
   ]);
   const errors: Record<string, string> = { ...formErrors, ...checkChoices(query, { warehouses, categories, branchId: ctx.branchId }) };
   const bad = Object.keys(errors).length > 0;
@@ -53,7 +55,7 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
       nextHref={next ? `${path}?${searchOf(sp, { after: encodeAfter(next) })}` : null}
       firstHref={sp.after ? (searchOf(sp, {}, ["after"]) ? `${path}?${searchOf(sp, {}, ["after"])}` : path) : null}
       csvHref={`/api/inventory/reports/${report}?${searchOf(sp, { company: companyId, format: "csv" }, ["after"])}`}
-      keepReturn={safeReturnPath(sp[RETURN_PARAM], companyId)} />
+      keepReturn={safeReturnPath(sp[RETURN_PARAM], companyId)} letterhead={letterhead} />
     </WithReturn>
   );
 }

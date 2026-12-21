@@ -6,7 +6,10 @@ import { DataTable } from "@/components/ui/DataTable";
 import { DocumentHeader } from "@/components/ui/DocumentHeader";
 import type { TimelineStep } from "@/components/ui/DocumentHeader";
 import { Link } from "@/components/ui/Link";
-import { Stack } from "@/components/ui/layout";
+import { NoPrint, Row, Stack } from "@/components/ui/layout";
+import { PrintAction } from "@/components/ui/PrintAction";
+import { PrintDocument, PrintTable } from "@/components/ui/PrintDocument";
+import type { Letterhead } from "@/components/print-letterhead";
 import { Tabs } from "@/components/ui/Tabs";
 import { EmptyState } from "@/components/ui/states";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
@@ -17,7 +20,7 @@ import { CountSheet } from "./CountSheet";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import type { SheetLine } from "./CountSheet";
 import { CountStart } from "./CountStart";
-import { base, withBranch, covers, words, step } from "./views-common";
+import { base, withBranch, covers, printItem, printTone, words, step } from "./views-common";
 import type { StockCtx } from "./views-common";
 import { STOCK_LIST_CAP, listIsCapped, qtyDecimalsFor, statusTone } from "./stock-model";
 import { fmtDay, fmtNum, itemLabel, nameOf, unitLabel, warehouseLabel, unbroken } from "./stock-format";
@@ -61,13 +64,15 @@ export async function CountNewView({ ctx, warehouses, categories, defaultWarehou
   );
 }
 
-export async function CountDocView({ ctx, doc, names, categories, expectation, preview }: {
+export async function CountDocView({ ctx, doc, names, categories, expectation, preview, letterhead }: {
   ctx: StockCtx; doc: CountDetail; names: DocNames; categories: CategoryRow[];
   /** At review (R46): per line the current book and the difference the post will make (stockService.countPreview). */
   expectation?: { lineId: string; currentQty: string; diffQty: string | null; moved: boolean }[];
   preview?: Parameters<typeof CountSheet>[0]["preview"];
+  /** unified printing: the company's letterhead (identity and logo) on the printed count */
+  letterhead: Letterhead;
 }) {
-  const [t, { locale, tc, who }] = await Promise.all([getTranslations("inventory.stock.counts"), words()]);
+  const [t, { locale, tc, who }, tp] = await Promise.all([getTranslations("inventory.stock.counts"), words(), getTranslations("printDoc")]);
   const timeline: TimelineStep[] = [step("started", t("steps.started"), names, doc.startedBy, doc.startedAt, ctx, who)];
   if (doc.submittedAt) timeline.push(step("submitted", t("steps.submitted"), names, doc.submittedBy, doc.submittedAt, ctx, who));
   if (doc.postedAt) timeline.push(step("posted", t("steps.posted"), names, doc.postedBy, doc.postedAt, ctx, who));
@@ -85,7 +90,10 @@ export async function CountDocView({ ctx, doc, names, categories, expectation, p
   const diffOf = (l: CountDetail["lines"][number]) => (doc.status === "posted" ? l.diffQty : exp.get(l.id)?.diffQty ?? null);
   // a figure with its unit, kept left-to-right so "-2" never reads "2-" (minor 22)
   const qtyOf = (v: string | null, itemId: string) => (v === null ? "—" : <bdi dir="ltr">{`${fmtNum(v)} ${unit(itemId)}`}</bdi>);
+  const warehouse = withBranch(warehouseLabel(names, doc.warehouseId, locale), ctx, doc.branchId);
   return (
+    <Stack gap="lg">
+      <NoPrint>
     <Stack gap="lg">
       <DocumentHeader eyebrow={t("eyebrow")} title={doc.number} status={{ tone: statusTone("count", doc.status), label: t(`status.${doc.status}`) }}
         meta={[
@@ -95,6 +103,7 @@ export async function CountDocView({ ctx, doc, names, categories, expectation, p
           ...(doc.cancelReason ? [{ term: t("facts.cancelReason"), value: doc.cancelReason }] : []),
         ]}
         timeline={timeline} timelineLabel={tc("timeline")} links={[{ label: t("title"), href: base(ctx, "counts") }]} />
+      <Row><PrintAction label={tp("print")} paper="a4" scope="document" /></Row>
       <CountSheet companyId={ctx.companyId} fractions={ctx.fractions} lines={sheet} expected={expectation ? Object.fromEntries(expectation.map((e) => [e.lineId, e.diffQty])) : undefined} canCount={ctx.can.count && covers(ctx, doc.branchId)} canPost={ctx.can.countPost && covers(ctx, doc.branchId)} preview={preview}
         count={{ id: doc.id, number: doc.number, status: doc.status, branchId: doc.branchId, warehouseId: doc.warehouseId }} />
       {review ? (
@@ -115,6 +124,38 @@ export async function CountDocView({ ctx, doc, names, categories, expectation, p
           </Stack>
         </Card>
       ) : null}
+    </Stack>
+      </NoPrint>
+      {/* unified printing: the count on paper; while it is being counted the book stays off it (the counters count blind) and an uncounted
+          line is left blank to be filled by hand */}
+      <PrintDocument
+        {...letterhead}
+        title={tp("kind.count")}
+        number={doc.number}
+        meta={[
+          { term: t("steps.started"), value: <bdi dir="ltr">{fmtDay(doc.startedAt)}</bdi> },
+          ...(doc.postedAt ? [{ term: t("steps.posted"), value: <bdi dir="ltr">{fmtDay(doc.postedAt)}</bdi> }] : []),
+        ]}
+        status={{ label: t(`status.${doc.status}`), tone: printTone(doc.status) }}
+        notice={doc.cancelReason ? `${t("facts.cancelReason")}: ${doc.cancelReason}` : null}
+        parties={[
+          { label: tc("warehouse"), name: <bdi>{warehouse}</bdi> },
+          { label: t("facts.scope"), name: scope },
+        ]}
+        notes={doc.note ? [{ label: tc("docNote"), value: <bdi>{doc.note}</bdi> }] : []}
+        signatures={[tp("sign.counter"), tp("sign.storekeeper"), tp("sign.approvedBy")]}
+        footer={letterhead.footer}
+      >
+        <PrintTable label={tc("lines")} rows={doc.lines} rowKey={(l) => l.id} numbered columns={[
+          { key: "item", header: tc("item"), cell: (l) => printItem(names, l.itemId, locale) },
+          { key: "batch", header: tc("batch"), hidden: doc.lines.every((l) => !l.batchId), cell: (l) => (l.batchId ? <bdi>{unbroken(names.batches[l.batchId]?.batchNo ?? "—")}</bdi> : "—") },
+          { key: "unit", header: tc("unit"), cell: (l) => <bdi>{unit(l.itemId)}</bdi> },
+          { key: "book", header: t("bookAtStart"), num: true, hidden: !review, cell: (l) => (l.bookQty == null ? "—" : <bdi dir="ltr">{fmtNum(l.bookQty)}</bdi>) },
+          { key: "counted", header: t("counted"), num: true, cell: (l) => (l.countedQty !== null ? <bdi dir="ltr">{fmtNum(l.countedQty)}</bdi> : review ? t("notCounted") : "") },
+          { key: "after", header: t("movesAfter"), num: true, hidden: doc.status !== "posted", cell: (l) => (l.movesAfterQty === null ? "—" : <bdi dir="ltr">{fmtNum(l.movesAfterQty)}</bdi>) },
+          { key: "diff", header: doc.status === "posted" ? t("diff") : t("diffToPost"), num: true, hidden: !review, cell: (l) => { const d = diffOf(l); return d === null ? "—" : <bdi dir="ltr">{fmtNum(d)}</bdi>; } },
+        ]} />
+      </PrintDocument>
     </Stack>
   );
 }

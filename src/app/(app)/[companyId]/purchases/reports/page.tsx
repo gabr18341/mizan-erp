@@ -5,6 +5,8 @@ import { Alert } from "@/components/ui/Alert";
 import { DataTable } from "@/components/ui/DataTable";
 import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
+import { PrintReportHeader } from "@/components/ui/PrintDocument";
+import type { PrintTerm } from "@/components/ui/PrintDocument";
 import { Restricted } from "@/components/ui/Restricted";
 import { EmptyState } from "@/components/ui/states";
 import { Tabs } from "@/components/ui/Tabs";
@@ -16,6 +18,7 @@ import { RangeFilter } from "@/features/sales/components/RangeFilter";
 import { currentBranchId } from "@/lib/branch/current-branch";
 import type { PurchasesSummaryGroup } from "@/types/purchases";
 import { purchaseShell } from "../purchases-ctx";
+import { companyLetterhead } from "../../print-letterhead";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const pick = (v: string | string[] | undefined) => (typeof v === "string" && DAY.test(v) ? v : undefined);
@@ -37,15 +40,23 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   const [{ companyId }, sp] = await Promise.all([params, searchParams]);
   const { shell, refusal } = await purchaseShell(companyId, () => true);
   if (refusal || !shell) return refusal;
-  const t = await getTranslations("purchases.reports");
+  const [t, tShell] = await Promise.all([getTranslations("purchases.reports"), getTranslations("shell")]);
   const tab = TABS.find((x) => x === sp.group) ?? "day";
   const branch = currentBranchId(sp, shell.branches);
   const range = { from: pick(sp.from), to: pick(sp.to), branchIds: branch ? [branch] : undefined };
   const agingAllowed = !!(shell.can.purchasePayment || shell.can.suppliersManage);
-  const [summary, aging] = await Promise.all([
+  const [summary, aging, letterhead] = await Promise.all([
     tab === "aging" ? null : purchasesService.summary(companyId, { ...range, groupBy: tab as PurchasesSummaryGroup }),
     tab === "aging" && agingAllowed ? purchasesService.apAging(companyId, { branchIds: range.branchIds }) : null,
+    companyLetterhead(companyId),
   ]);
+  // unified printing: what the printed report covers (its period and branch), under the letterhead
+  const branchRow = branch ? shell.branches.find((b) => b.id === branch) : undefined;
+  const scope: PrintTerm[] = [
+    ...(tab !== "aging" && range.from ? [{ term: t("from"), value: <bdi dir="ltr">{range.from}</bdi> }] : []),
+    ...(tab !== "aging" && range.to ? [{ term: t("to"), value: <bdi dir="ltr">{range.to}</bdi> }] : []),
+    ...(branchRow ? [{ term: tShell("branch"), value: <bdi>{branchRow.nameAr}</bdi> }] : []),
+  ];
   const base = `/${companyId}/purchases/reports`;
   const query = `${range.from ? `&from=${range.from}` : ""}${range.to ? `&to=${range.to}` : ""}${branch ? `&branch=${branch}` : ""}`;
   let body;
@@ -91,6 +102,7 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   }
   return (
     <Stack gap="lg">
+      <PrintReportHeader {...letterhead} title={`${t("title")} — ${t(`group.${tab}`)}`} scope={scope} />
       <PageHeader title={t("title")} intro={t("intro")} actions={<NoPrint><Actions><PrintAction label={t("print")} /></Actions></NoPrint>} />
       <NoPrint>
         {tab !== "aging" ? <RangeFilter action={base} from={range.from ?? ""} to={range.to ?? ""} keep={{ group: tab, ...(branch ? { branch } : {}) }}

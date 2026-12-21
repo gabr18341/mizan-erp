@@ -24,6 +24,8 @@ import { sampleRate } from "../../../accounting-sample";
 import { sampleCategories } from "../../../inventory-sample";
 import { sampleShell } from "../../../sample";
 import { PreviewRefresh } from "../../../PreviewRefresh";
+import { letterheadFrom } from "@/components/print-letterhead";
+import { sampleCompany, sampleLogo } from "../../../print-sample";
 import {
   ownerCtx, sampleAdjustments, sampleApprovers, sampleCountOpen, sampleCountPosted, sampleCounts, sampleCountSubmitted, sampleNames, sampleOpening, sampleOpenings,
   sampleReversal, sampleTransferDraft, sampleTransferReceived, sampleTransfers, sampleTransferSent, sampleWarehouses, sampleWriteOffDraft, sampleWriteOffPosted,
@@ -73,6 +75,7 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
   // ?post=off: the owner switched inventory.voucher.post off for this member's role (effective permission), so no post button
   // the company day of this render, computed here on the server like the real pages do (stockCtx)
   const ctx = { ...base, timezone: PREVIEW_TZ, today: todayIso(PREVIEW_TZ), branch: currentBranchId(sp, shell.branches) ?? base.branch, can: sp.post === "off" ? { ...base.can, voucherPost: false } : base.can };
+  const letterhead = await letterheadFrom(sampleCompany, sampleLogo);
   const SCREENS: Record<string, () => Promise<React.ReactNode> | React.ReactNode> = {
     // ?many=1: a full first page (the cap), to show the «latest 100 only» note
     transfers: () => TransferListView({ ctx, rows: sp.many === "1" ? Array.from({ length: 100 }, (_, i) => ({ ...sampleTransfers[i % sampleTransfers.length], id: `many-${i}`, number: `TRF-MAIN-${200 - i}` })) : sampleTransfers, names: sampleNames, tab: "all" }),
@@ -81,32 +84,32 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
       initial: sp.error || dated ? { sourceWarehouseId: W.main, destWarehouseId: W.kh, staged: false, note: "", docDate: dated ? PAST_DAY : ctx.today, lines: linesOf(sampleTransferSent).map((l, i) => (i === 1 ? { ...l, qty: "40,5" } : i === 2 ? { ...l, qty: "60", batchId: "", trackBatches: true } : l)) } : undefined,
       preview: sp.error === "date" ? { errors: dateErrors } : sp.error ? { problems: { [sampleTransferSent.lines[1].id]: "comma", [sampleTransferSent.lines[2].id]: "batch" } } : undefined,
     }),
-    "transfer-draft": () => TransferDocView({ ctx, doc: { ...(changed ? sampleTransferDraftChanged : sampleTransferDraft), docDate: dated ? PAST_DAY : null }, names: sampleNames, warehouses: sampleWarehouses, destinations: sampleWarehouses, approvers: [],
+    "transfer-draft": () => TransferDocView({ letterhead, ctx, doc: { ...(changed ? sampleTransferDraftChanged : sampleTransferDraft), docDate: dated ? PAST_DAY : null }, names: sampleNames, warehouses: sampleWarehouses, destinations: sampleWarehouses, approvers: [],
       // ?saveOk=1: the editor's save answers «saved» (3 s later) instead of calling the server; the cookie decides what the re-read holds
       preview: { actions: sp.sendStale === "1" ? { sendStale: true } : sp.sendFail === "period" ? { fail: { send: closed } } : sp.sendFail === "count" ? { fail: { send: countRefusal } } : sp.sendFail === "countDest" ? { fail: { send: countDest } } : sp.sendFail === "countToday" ? { fail: { send: countToday } } : undefined,
         editor: sp.saveOk === "1" ? { saveAs: sampleTransferDraft.number, stallMs } : sp.error === "date" ? { errors: dateErrors } : undefined } }),
     "transfer-receive": () => TransferDocView({
-      ctx: { ...storeCtx, today: ctx.today }, doc: sampleTransferSent, names: sampleNames, warehouses: [], destinations: [], approvers: sampleApprovers.slice(0, 1),
+      letterhead, ctx: { ...storeCtx, today: ctx.today }, doc: sampleTransferSent, names: sampleNames, warehouses: [], destinations: [], approvers: sampleApprovers.slice(0, 1),
       // ?receiveDate=past: the receipt dated a day before today; ?refused=period|beforeSend: the database's answer to the receipt (O32)
       preview: { actions: { ...(sp.receiveDate === "past" ? { receiveDate: "2026-12-02" } : {}), ...(sp.refused === "period" ? { fail: { receive: closed } } : sp.refused === "count" ? { fail: { receive: countRefusal } } : sp.refused === "countToday" ? { fail: { receive: countToday } } : sp.refused === "beforeSend" ? { fail: { receive: beforeSend } } : {}), ...(sp.short ? { entries: { [sampleTransferSent.lines[0].id]: { text: "10", note: "" }, [sampleTransferSent.lines[1].id]: { text: "38", note: "كيسان ممزقان" }, [sampleTransferSent.lines[2].id]: { text: "", note: "" } }, tried: true, approval: sp.short === "approval" } : {}) } },
     }),
-    "transfer-received": () => TransferDocView({ ctx, doc: sampleTransferReceived, names: sampleNames, warehouses: [], destinations: [], approvers: [] }),
+    "transfer-received": () => TransferDocView({ letterhead, ctx, doc: sampleTransferReceived, names: sampleNames, warehouses: [], destinations: [], approvers: [] }),
     counts: () => CountListView({ ctx, rows: sampleCounts, names: sampleNames, categories: sampleCategories, tab: "open" }),
     "count-new": () => CountNewView({ ctx, warehouses: as === "store" ? storeWarehouses : sampleWarehouses, categories: sampleCategories, defaultWarehouseId: as === "store" ? W.kh : W.main,
       preview: sp.error ? { scope: "category", errors: { form: null, fields: { scope: "في النطاق صنف على جرد آخر مفتوح في هذا المخزن — اعتمد ذلك الجرد أو ألغِه، أو غيّر النطاق" }, lines: {}, rows: {} } } : undefined }),
-    "count-sheet": () => CountDocView({ ctx: storeCtx, doc: sampleCountOpen, names: sampleNames, categories: sampleCategories,
+    "count-sheet": () => CountDocView({ letterhead, ctx: storeCtx, doc: sampleCountOpen, names: sampleNames, categories: sampleCategories,
       preview: sp.error ? { entries: { [`${sampleCountOpen.lines[4].itemId}:`]: "7,25" }, problems: true } : { entries: { [`${sampleCountOpen.lines[4].itemId}:`]: "7.250" }, slowSave: sp.slowSave === "1" } }),
-    "count-review": () => CountDocView({ ctx, doc: sampleCountSubmitted, names: sampleNames, categories: sampleCategories, expectation: sampleCountExpectation }),
-    "count-posted": () => CountDocView({ ctx, doc: sampleCountPosted, names: sampleNames, categories: sampleCategories }),
+    "count-review": () => CountDocView({ letterhead, ctx, doc: sampleCountSubmitted, names: sampleNames, categories: sampleCategories, expectation: sampleCountExpectation }),
+    "count-posted": () => CountDocView({ letterhead, ctx, doc: sampleCountPosted, names: sampleNames, categories: sampleCategories }),
     "write-offs": () => WriteOffListView({ ctx, rows: sampleAdjustments, names: sampleNames, tab: "all" }),
     "write-off-new": () => WriteOffNewView({ ctx, warehouses: sampleWarehouses, defaultWarehouseId: W.main,
       initial: { warehouseId: W.main, reason: "expired", note: "", docDate: dated ? PAST_DAY : ctx.today, lines: toEditorLines(sampleWriteOffDraft.lines, sampleNames, "ar", sampleFractions, "expired") },
       preview: sp.error === "date" ? { errors: dateErrors } : undefined }),
-    "write-off-draft": () => WriteOffDocView({ ctx: as === "store" ? { ...storeCtx, today: ctx.today, branch: null, accessible: new Set([sampleWriteOffDraft.branchId]) } : ctx, doc: { ...(changed ? sampleWriteOffDraftChanged : sampleWriteOffDraft), docDate: dated ? PAST_DAY : null }, names: sampleNames, warehouses: sampleWarehouses, approvers: sampleApprovers,
+    "write-off-draft": () => WriteOffDocView({ letterhead, ctx: as === "store" ? { ...storeCtx, today: ctx.today, branch: null, accessible: new Set([sampleWriteOffDraft.branchId]) } : ctx, doc: { ...(changed ? sampleWriteOffDraftChanged : sampleWriteOffDraft), docDate: dated ? PAST_DAY : null }, names: sampleNames, warehouses: sampleWarehouses, approvers: sampleApprovers,
       preview: { approval: sp.approval === "1" ? "post" : undefined, stale: sp.stale === "1", failPost: sp.postFail === "count" ? countRefusal : sp.postFail === "period" ? closed : undefined }, editorPreview: sp.saveOk === "1" ? { saveAs: sampleWriteOffDraft.number, stallMs } : sp.error === "date" ? { errors: dateErrors } : undefined }),
-    "write-off-posted": () => WriteOffDocView({ ctx, doc: sampleWriteOffPosted, names: sampleNames, warehouses: [], approvers: sampleApprovers, preview: { replayed: sp.replayed === "1" } }),
-    "write-off-reversed": () => WriteOffDocView({ ctx, doc: sampleWriteOffReversed, names: sampleNames, warehouses: [], approvers: [] }),
-    reversal: () => WriteOffDocView({ ctx, doc: sampleReversal, names: sampleNames, warehouses: [], approvers: [] }),
+    "write-off-posted": () => WriteOffDocView({ letterhead, ctx, doc: sampleWriteOffPosted, names: sampleNames, warehouses: [], approvers: sampleApprovers, preview: { replayed: sp.replayed === "1" } }),
+    "write-off-reversed": () => WriteOffDocView({ letterhead, ctx, doc: sampleWriteOffReversed, names: sampleNames, warehouses: [], approvers: [] }),
+    reversal: () => WriteOffDocView({ letterhead, ctx, doc: sampleReversal, names: sampleNames, warehouses: [], approvers: [] }),
     opening: () => OpeningListView({ ctx, rows: sampleOpenings, warehouses: sampleWarehouses, cost: costLabels,
       preview: sp.state === "errors" ? {
         rows: [
@@ -121,7 +124,7 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
         ]), valid: false, rows: 3, items: 3, entryDate: "2026-01-01", truncated: false, count: 2,
         errors: { 2: { batch_no: "هذا الصنف يتتبع التشغيلات — اختر التشغيلة" }, 3: { item: "لهذا الصنف مخزون افتتاحي في هذا المخزن من قبل — صحّحه بجرد" } } },
       } : sp.state === "applied" ? { applied: { id: sampleOpening.id, rows: 3, value: "1180500" } } : undefined }),
-    "opening-doc": () => OpeningDocView({ ctx, doc: sampleOpening, names: sampleNames, preview: { open: sp.undo === "1", error: sp.undo === "1" && sp.refused ? "تحرّك صنف من هذا المستند بعده (بيع أو تحويل أو جرد) — لا يمكن التراجع" : undefined } }),
+    "opening-doc": () => OpeningDocView({ letterhead, ctx, doc: sampleOpening, names: sampleNames, preview: { open: sp.undo === "1", error: sp.undo === "1" && sp.refused ? "تحرّك صنف من هذا المستند بعده (بيع أو تحويل أو جرد) — لا يمكن التراجع" : undefined } }),
     "opening-restricted": () => OpeningRestrictedView(),
     "issue-vouchers": voucherScreens(ctx, sp, "issue", "list"),
     "receipt-vouchers": voucherScreens(ctx, sp, "receipt", "list"),

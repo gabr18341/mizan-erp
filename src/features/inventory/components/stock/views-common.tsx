@@ -5,7 +5,7 @@ import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { DocNames, Me } from "@/types/stock";
 import type { EditorLine } from "./DocLinesEditor";
 import { qtyDecimalsFor } from "./stock-qty";
-import { fmtWhen, itemLabel, personLabel, unitLabel } from "./stock-format";
+import { fmtWhen, itemLabel, personLabel, unbroken, unitLabel } from "./stock-format";
 
 /** What every document page knows about the caller and the company. */
 export type StockCtx = {
@@ -48,3 +48,13 @@ export function toEditorLines(lines: { id: string; itemId: string; unitId: strin
   });
 }
 
+
+/** The tone of a stock document's status on paper (unified printing): a draft or a count still being counted, a cancelled / reversed / undone document, or a done one. */
+export const printTone = (status: string): "ok" | "draft" | "void" =>
+  status === "draft" || status === "in_progress" ? "draft" : status === "cancelled" || status === "reversed" || status === "undone" ? "void" : "ok";
+
+/** An item on a printed stock document: its name, then its code left-to-right (unified printing). */
+export function printItem(names: DocNames, itemId: string, locale: string) {
+  const code = names.items[itemId]?.code;
+  return <><bdi>{itemLabel(names, itemId, locale)}</bdi>{code ? <> <bdi dir="ltr">{unbroken(code)}</bdi></> : null}</>;
+}

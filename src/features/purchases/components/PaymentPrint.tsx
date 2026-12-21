@@ -1,0 +1,49 @@
+import { getLocale, getTranslations } from "next-intl/server";
+import { PrintAmount, PrintDocument, PrintFacts, PrintHeading, PrintTable } from "@/components/ui/PrintDocument";
+import { partyLines } from "@/components/print-letterhead";
+import type { Letterhead } from "@/components/print-letterhead";
+import { amountInWords } from "@/lib/print/amount-words";
+import type { SupplierPaymentDetail } from "@/types/purchases";
+import { day, money } from "./format";
+
+/**
+ * A supplier payment on paper (unified printing): the payment voucher with the amount in figures and words, whom it was paid to, from which
+ * box, its reference and what it settled, signed by the cashier, the accountant and the supplier who received it. Paper only: the payment's
+ * page prints it alone (PrintAction scope "document").
+ */
+export async function PaymentPrint({ payment: p, letterhead }: { payment: SupplierPaymentDetail; letterhead: Letterhead }) {
+  const [t, ts, tp, locale] = await Promise.all([getTranslations("purchases.payments"), getTranslations("purchases.status"), getTranslations("printDoc"), getLocale()]);
+  const words = amountInWords(String(p.amount), p.currency, locale === "en" ? "en" : "ar");
+  const settledDoc = (a: SupplierPaymentDetail["allocations"][number]) => (a.documentType === "purchase_invoice" ? <bdi dir="ltr">{a.number ?? ""}</bdi> : t("opening"));
+  return (
+    <PrintDocument
+      {...letterhead}
+      title={tp("kind.supplierPayment")}
+      number={p.number ?? undefined}
+      meta={[{ term: t("date"), value: <bdi dir="ltr">{day(p.date)}</bdi> }]}
+      status={{ label: ts(p.status), tone: p.status === "posted" ? "ok" : p.status === "draft" ? "draft" : "void" }}
+      parties={[{ label: t("supplier"), name: <bdi>{p.supplierName}</bdi>, lines: partyLines(p.partyIdentity, letterhead.labels) }]}
+      notes={p.notes ? [{ label: tp("notes"), value: <bdi>{p.notes}</bdi> }] : []}
+      signatures={[tp("sign.cashier"), tp("sign.accountant"), tp("sign.receiver")]}
+      footer={letterhead.footer}
+    >
+      <PrintAmount value={<bdi dir="ltr">{money(p.amount, p.currency)}</bdi>} words={words ? <>{tp("inWords")} {words}</> : null} />
+      <PrintFacts items={[
+        { term: t("box"), value: <bdi>{p.boxName}</bdi> },
+        ...(p.reference ? [{ term: t("reference"), value: <bdi dir="ltr">{p.reference}</bdi> }] : []),
+        ...(p.discount ? [{ term: t("discount"), value: <bdi dir="ltr">{money(p.discount, p.currency)}</bdi> }] : []),
+        // the supplier is in the party box and the settled documents in the table below: the facts name only what is not there
+        ...(p.allocations.length === 0 ? [{ term: t("settled"), value: t("onAccount") }] : []),
+      ]} />
+      {p.allocations.length > 0 ? (
+        <>
+          <PrintHeading>{t("settled")}</PrintHeading>
+          <PrintTable label={t("settled")} rows={p.allocations} rowKey={(a) => `${a.documentType}:${a.documentId}`} numbered columns={[
+            { key: "doc", header: t("document"), cell: settledDoc },
+            { key: "amount", header: t("amount"), num: true, cell: (a) => <bdi dir="ltr">{money(a.amount, p.currency)}</bdi> },
+          ]} />
+        </>
+      ) : null}
+    </PrintDocument>
+  );
+}

@@ -3,13 +3,15 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup as html } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { DateInput } from "../DateInput";
-import { PrintOnly } from "../layout";
+import { PrintDocument, PrintReportHeader, PrintTable } from "../PrintDocument";
+import { pageNumberCss } from "../use-print-scope";
+import { printCompany } from "@/lib/print/company";
 
 vi.mock("@/lib/hooks/useUiMessages", () => ({
   useUiMessages: () => ({ date: { placeholder: "يوم/شهر/سنة", format: "f", notReal: "n", required: "r", pick: "اختر", before: (d: string) => d, after: (d: string) => d } }),
 }));
 import { DateFilter } from "../DateFilter";
-import { PRINT_REPORT_CLASS, PrintAction, REPORT_PAGE_CSS } from "../PrintAction";
+import { PAPER_CSS, PRINT_DOCUMENT_CLASS, PRINT_REPORT_CLASS, PrintAction, REPORT_PAGE_CSS } from "../PrintAction";
 
 const h = createElement as unknown as (type: unknown, props?: unknown, ...children: unknown[]) => ReactElement;
 const DM = { placeholder: "يوم/شهر/سنة", format: "f", notReal: "n", required: "r", pick: "p", before: (d: string) => d, after: (d: string) => d };
@@ -39,12 +41,43 @@ describe("DateFilter: a date of a report's GET form", () => {
 });
 
 describe("report print", () => {
-  it("PrintOnly is hidden on screen (mz-print-only), shown on paper", () => {
-    expect(html(h(PrintOnly, null, "تقرير"))).toBe('<div class="mz-print-only">تقرير</div>');
+  const company = printCompany({ name: "النيل", legal_name: "شركة النيل المحدودة", tax_number: "300", city: "الخرطوم", phone: "0912" }, { en: false });
+  const labels = { taxNumber: "الرقم الضريبي", commercialRegistration: "السجل التجاري" };
+  it("a report's print header is on paper only and carries the letterhead, the title and the scope", () => {
+    const out = html(h(PrintReportHeader, { company, labels, title: "ميزان المراجعة", scope: [{ term: "الفترة", value: "نوفمبر" }] }));
+    expect(out).toMatch(/^<div class="mz-pd-report"/);
+    expect(out).toContain("شركة النيل المحدودة");
+    expect(out).toContain("ميزان المراجعة");
+    expect(out).toContain("نوفمبر");
+    expect(out).not.toContain("<img");
+  });
+  it("a document prints on paper only unless `screen`; the logo shows only when there is one; the tax number is labelled", () => {
+    const paper = html(h(PrintDocument, { company, labels, title: "أمر شراء", number: "PO-1" }));
+    expect(paper).toMatch(/^<article class="mz-pd mz-pd--paper"/);
+    expect(paper).not.toContain("<img");
+    expect(paper).toContain('data-testid="print-tax-number"');
+    const screen = html(h(PrintDocument, { company, labels, title: "فاتورة", number: "INV-1", screen: true, logo: "data:image/png;base64,AA==" }));
+    expect(screen).toMatch(/^<article class="mz-pd mz-pd--screen"/);
+    expect(screen).toContain('<img class="mz-pd__logo"');
+    expect(screen).toMatch(/<h1[^>]*>فاتورة/);
+  });
+  it("a print table numbers its rows and leaves hidden columns out", () => {
+    type R = { id: string; n: string };
+    const out = html(h(PrintTable<R>, { label: "أصناف", rows: [{ id: "a", n: "أسمنت" }], rowKey: (r: R) => r.id, numbered: true,
+      columns: [{ key: "n", header: "الصنف", cell: (r: R) => r.n }, { key: "x", header: "مخفي", hidden: true, cell: () => "x" }] }));
+    expect(out).toContain("أسمنت");
+    expect(out).not.toContain("مخفي");
+    expect(out).toMatch(/<td[^>]*>1<\/td>/);
+  });
+  it("page numbers follow the page's language", () => {
+    expect(pageNumberCss("ar")).toContain('"صفحة " counter(page) " من " counter(pages)');
+    expect(pageNumberCss("en")).toContain('"Page " counter(page) " of " counter(pages)');
   });
   it("PrintAction is one button; the scope is A4 landscape on <html> only while mounted (the effect runs in the browser)", () => {
     expect(html(h(PrintAction, { label: "اطبع" }))).toMatch(/^<button[^>]*type="button"[^>]*>اطبع<\/button>$/);
     expect(PRINT_REPORT_CLASS).toBe("mz-print-report");
     expect(REPORT_PAGE_CSS).toContain("A4 landscape");
+    expect(PAPER_CSS.a4).toContain("A4 portrait");
+    expect(PRINT_DOCUMENT_CLASS).toBe("mz-print-doc");
   });
 });

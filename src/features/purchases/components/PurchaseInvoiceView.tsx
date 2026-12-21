@@ -1,10 +1,15 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
 import { FactGrid } from "@/components/ui/FactGrid";
 import { Link } from "@/components/ui/Link";
-import { Actions, Stack } from "@/components/ui/layout";
+import { Actions, NoPrint, Stack } from "@/components/ui/layout";
+import { PrintAction } from "@/components/ui/PrintAction";
+import { PrintDocument, PrintTable } from "@/components/ui/PrintDocument";
+import { partyLines } from "@/components/print-letterhead";
+import type { Letterhead } from "@/components/print-letterhead";
+import { amountInWords } from "@/lib/print/amount-words";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
 import type { CashBoxRef } from "@/types/sales";
@@ -16,22 +21,27 @@ import { PartyIdentityHint } from "@/components/PartyIdentityHint";
 import { hasPartyIdentity } from "@/types/party";
 
 /** One purchase invoice: its figures in its currency (and pounds), the items with their discount as a percent, the extra costs, the payments. */
-export async function PurchaseInvoiceView({ companyId, inv, boxes, saved, can, usdRate, today }: {
+export async function PurchaseInvoiceView({ companyId, inv, boxes, saved, can, usdRate, today, letterhead }: {
   companyId: string; inv: PurchaseInvoiceDetail; boxes: CashBoxRef[]; saved: boolean; usdRate: string | null;
   /** today in the company's zone: an automatic draft without a date is due from the day of its post (with or without terms) */
   today: string;
   can: { post: boolean; cancel: boolean; prices: boolean; items: boolean; returns: boolean; pay: boolean };
+  /** unified printing: the company's letterhead (identity and logo) on the printed invoice */
+  letterhead: Letterhead;
 }) {
-  const [t, ts] = await Promise.all([getTranslations("purchases.invoice"), getTranslations("purchases.status")]);
+  const [t, ts, tp, locale] = await Promise.all([getTranslations("purchases.invoice"), getTranslations("purchases.status"), getTranslations("printDoc"), getLocale()]);
   const cur = inv.currency;
   const box = (id: string | null) => boxes.find((b) => b.id === id)?.name ?? "—";
   const discounted = inv.lines.some((l) => l.discount > 0);
   const taxed = inv.lines.some((l) => l.taxAmount !== 0);
   const due = invoiceDueShown(inv, inv.supplierTermsDays, today);
+  const words = amountInWords(String(inv.total), cur, locale === "en" ? "en" : "ar");
   return (
     <Stack gap="lg">
+      <NoPrint>
+    <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={inv.number ? t("title", { number: inv.number }) : t("draftTitle")}
-        actions={<StatusBadge tone={inv.status === "posted" ? "posted" : inv.status === "cancelled" ? "cancelled" : "draft"}>{ts(inv.status)}</StatusBadge>} />
+        actions={<><StatusBadge tone={inv.status === "posted" ? "posted" : inv.status === "cancelled" ? "cancelled" : "draft"}>{ts(inv.status)}</StatusBadge><PrintAction label={tp("print")} paper="a4" scope="document" /></>} />
       {saved ? <Alert tone="success">{t("draftSaved")}</Alert> : null}
       {inv.status === "cancelled" ? <Alert tone="warning">{t("cancelledNotice", { reason: inv.cancelReason ?? "" })}</Alert> : null}
       <FactGrid columns={3} items={[
@@ -91,6 +101,50 @@ export async function PurchaseInvoiceView({ companyId, inv, boxes, saved, can, u
       </Actions>
       <InvoiceDocActions companyId={companyId} invoiceId={inv.id} status={inv.status} supplierId={inv.supplierId} canPost={can.post} canCancel={can.cancel}
         canPrices={can.prices} canItems={can.items} names={inv.lines.map((l) => [`${l.itemId}:${l.unitId}`, `${l.itemName} — ${l.unitName}`])} usdRate={usdRate} />
+    </Stack>
+      </NoPrint>
+      {/* unified printing: the supplier's invoice as it was received and recorded */}
+      <PrintDocument
+        {...letterhead}
+        title={tp("kind.purchaseInvoice")}
+        number={inv.number ?? undefined}
+        meta={[
+          { term: t("invoiceDate"), value: <bdi dir="ltr">{day(inv.invoiceDate ?? inv.createdAt)}</bdi> },
+          ...(due.date ? [{ term: t("dueDate"), value: <bdi dir="ltr">{day(due.date)}</bdi> }] : []),
+          ...(inv.supplierInvoiceNo ? [{ term: t("supplierInvoiceNo"), value: <bdi dir="ltr">{inv.supplierInvoiceNo}</bdi> }] : []),
+          ...(inv.orderNumber ? [{ term: t("order"), value: <bdi dir="ltr">{inv.orderNumber}</bdi> }] : []),
+          ...(cur === "USD" && inv.exchangeRate ? [{ term: t("rateUsed"), value: <bdi dir="ltr">{String(inv.exchangeRate)}</bdi> }] : []),
+        ]}
+        status={{ label: ts(inv.status), tone: inv.status === "posted" ? "ok" : inv.status === "draft" ? "draft" : "void" }}
+        notice={inv.status === "cancelled" ? t("cancelledNotice", { reason: inv.cancelReason ?? "" }) : null}
+        parties={[
+          { label: t("supplier"), name: <bdi>{inv.supplierName}</bdi>, lines: partyLines(inv.partyIdentity, letterhead.labels) },
+          { label: t("warehouse"), name: <bdi>{inv.warehouseName}</bdi> },
+        ]}
+        totals={[
+          { term: t("subtotal"), value: <bdi dir="ltr">{money(inv.subtotal, cur)}</bdi> },
+          ...(inv.discountTotal ? [{ term: t("discountTotal"), value: <bdi dir="ltr">{money(inv.discountTotal, cur)}</bdi> }] : []),
+          ...(inv.taxTotal ? [{ term: t("taxTotal"), value: <bdi dir="ltr">{money(inv.taxTotal, cur)}</bdi> }] : []),
+          { term: t("total"), value: <bdi dir="ltr">{money(inv.total, cur)}</bdi>, grand: true },
+          ...(inv.paidAmount ? [{ term: t("payAmount", { currency: cur }), value: <bdi dir="ltr">{money(inv.paidAmount, cur)}</bdi> }] : []),
+          ...(inv.status === "posted" ? [{ term: t("owed"), value: <bdi dir="ltr">{money(inv.balanceDue, cur)}</bdi> }] : []),
+          // the extra costs are in pounds and outside the invoice's total (they enter the cost of its items)
+          ...(inv.extraCostsTotal ? [{ term: t("extras"), value: <bdi dir="ltr">{money(inv.extraCostsTotal, "SDG")}</bdi> }] : []),
+        ]}
+        words={words ? { label: tp("inWords"), value: words } : null}
+        notes={inv.notes ? [{ label: t("notes"), value: <bdi>{inv.notes}</bdi> }] : []}
+        signatures={[tp("sign.preparedBy"), tp("sign.approvedBy")]}
+        footer={letterhead.footer}
+      >
+        <PrintTable label={t("items")} rows={inv.lines} rowKey={(l) => l.id} numbered columns={[
+          { key: "item", header: t("item"), cell: (l) => <><bdi>{l.itemName}</bdi>{l.batchNo ? <> · {t("batchLine", { batch: l.batchNo, expiry: day(l.expiryDate) })}</> : null}</> },
+          { key: "qty", header: t("qty"), num: true, cell: (l) => <bdi dir="ltr">{`${qty(l.qty)} ${l.unitName}`}</bdi> },
+          { key: "price", header: t("price", { currency: cur }), num: true, cell: (l) => <bdi dir="ltr">{money(l.unitCost, cur)}</bdi> },
+          { key: "discount", header: t("discount"), num: true, hidden: !discounted, cell: (l) => (l.discount > 0 ? <bdi dir="ltr">{`${fractionToPercent(l.discount)}%`}</bdi> : "—") },
+          { key: "tax", header: t("tax"), num: true, hidden: !taxed, cell: (l) => <bdi dir="ltr">{money(l.taxAmount, cur)}</bdi> },
+          { key: "total", header: t("lineTotal"), num: true, cell: (l) => <bdi dir="ltr">{money(l.lineTotal, cur)}</bdi> },
+        ]} />
+      </PrintDocument>
     </Stack>
   );
 }

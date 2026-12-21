@@ -7114,5 +7114,55 @@
   "party": {
     "taxNumber": "الرقم الضريبي",
     "commercialRegistration": "السجل التجاري"
+  },
+  "printDoc": {
+    "printedAt": "تاريخ الطباعة",
+    "period": "الفترة",
+    "print": "اطبع",
+    "kind": {
+      "purchaseOrder": "أمر شراء",
+      "purchaseInvoice": "فاتورة مشتريات",
+      "purchaseReturn": "مرتجع مشتريات",
+      "supplierPayment": "سند صرف",
+      "issueVoucher": "إذن صرف مخزني",
+      "receiptVoucher": "إذن استلام مخزني",
+      "transfer": "إذن تحويل مخزني",
+      "count": "محضر جرد",
+      "writeOff": "إذن إتلاف",
+      "opening": "رصيد أول المدة",
+      "journal": "قيد يومية",
+      "payrollRun": "مسير رواتب",
+      "subscriptionReceipt": "إيصال اشتراك",
+      "shiftZ": "تقرير إغلاق الوردية (Z)"
+    },
+    "taxNumber": "الرقم الضريبي",
+    "commercialRegistration": "السجل التجاري",
+    "printedBy": "طُبع بواسطة ميزان",
+    "inWords": "المبلغ كتابةً:",
+    "notes": "ملاحظات",
+    "reason": "السبب",
+    "status": {
+      "draft": "مسودة",
+      "posted": "مُعتمد",
+      "cancelled": "ملغى"
+    },
+    "sign": {
+      "sourceStorekeeper": "أمين مخزن المصدر",
+      "receiver": "المستلم",
+      "deliverer": "المسلِّم",
+      "accountant": "المحاسب",
+      "manager": "المدير",
+      "storekeeper": "أمين المخزن",
+      "seller": "البائع",
+      "payer": "الدافع",
+      "cashier": "أمين الصندوق",
+      "preparedBy": "أعدّه",
+      "reviewedBy": "راجعه",
+      "approvedBy": "اعتمده",
+      "employee": "الموظف",
+      "supplier": "المورد",
+      "counter": "القائم بالجرد",
+      "stamp": "الختم"
+    }
   }
 }

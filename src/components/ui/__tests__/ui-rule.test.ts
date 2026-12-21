@@ -71,7 +71,6 @@ const PINNED = new Set([
   "src/features/accounting/components/OpeningBalances.tsx",
   "src/features/accounting/components/OpeningWarning.tsx",
   "src/features/accounting/components/PeriodsManager.tsx",
-  "src/features/accounting/components/PrintButton.tsx",
   "src/features/accounting/components/RateWidget.tsx",
   "src/features/accounting/components/RecentExpenses.tsx",
   "src/features/accounting/components/ReportFilters.tsx",
@@ -99,8 +98,8 @@ const PINNED = new Set([
   "src/features/platform/components/SignupForm.tsx",
   "src/features/platform/components/TerminalsList.tsx",
 ]);
-const PINNED_COUNT = 90;
-const PINNED_SHA256 = "5aa07b8d808c33f5583dd9e3745312e4bd88f5946ebab56b3316ef3bfc1bca7c";
+const PINNED_COUNT = 89;
+const PINNED_SHA256 = "85cbed6e84c05c6ef35c8364a11b029cad1ddc93de9a4b2f0eaf07b62015b454";
 const allowlist: string[] = JSON.parse(readFileSync("eslint-legacy-ui-files.json", "utf8"));
 
 describe("shared-component lint rule: legacy allowlist", () => {
@@ -109,7 +108,7 @@ describe("shared-component lint rule: legacy allowlist", () => {
     expect(allowlist.length).toBeLessThanOrEqual(PINNED_COUNT);
     expect(new Set(allowlist).size).toBe(allowlist.length);
   });
-  it("the pinned list itself is the exact sorted PINNED_COUNT entries (94 when the rule was introduced, 90 after the hub pages moved onto NavCard) (editing it means changing the count and the hash too)", () => {
+  it("the pinned list itself is the exact sorted PINNED_COUNT entries (94 when the rule was introduced, 90 after the hub pages moved onto NavCard, 89 after PrintButton gave way to PrintAction) (editing it means changing the count and the hash too)", () => {
     const sorted = [...PINNED].sort();
     expect(PINNED.size).toBe(PINNED_COUNT);
     expect(createHash("sha256").update(sorted.join("\n")).digest("hex")).toBe(PINNED_SHA256);

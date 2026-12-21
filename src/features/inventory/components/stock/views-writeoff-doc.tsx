@@ -4,27 +4,32 @@ import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
 import { DocumentHeader } from "@/components/ui/DocumentHeader";
 import type { TimelineStep } from "@/components/ui/DocumentHeader";
-import { Stack } from "@/components/ui/layout";
+import { NoPrint, Row, Stack } from "@/components/ui/layout";
+import { PrintAction } from "@/components/ui/PrintAction";
+import { PrintDocument, PrintTable } from "@/components/ui/PrintDocument";
+import type { Letterhead } from "@/components/print-letterhead";
 import { Heading } from "@/components/ui/text";
 import type { AdjustmentDetail, ApproverOption, DocNames, WarehouseOption } from "@/types/stock";
 import { WriteOffActions } from "./WriteOffActions";
 import { DraftSavedNotice, DraftScope } from "./DraftScope";
 import type { WriteOffEditor } from "./WriteOffEditor";
 import { WriteOffEditorLazy } from "./DraftEditorsLazy";
-import { base, withBranch, covers, words, step, toEditorLines } from "./views-common";
+import { base, withBranch, covers, printItem, printTone, words, step, toEditorLines } from "./views-common";
 import type { StockCtx } from "./views-common";
 import { statusTone } from "./stock-model";
 import { initialDocDate } from "./doc-date";
 import { fmtDay, fmtIsoDate, fmtNum, itemLabel, unitLabel, warehouseLabel, unbroken } from "./stock-format";
 
 // (nav N4a round 1: each page imports its own view module, so a page ships only its own client parts)
-export async function WriteOffDocView({ ctx, doc, names, warehouses, approvers, preview, editorPreview }: {
+export async function WriteOffDocView({ ctx, doc, names, warehouses, approvers, preview, editorPreview, letterhead }: {
   ctx: StockCtx; doc: AdjustmentDetail; names: DocNames; warehouses: WarehouseOption[]; approvers: ApproverOption[];
   preview?: Parameters<typeof WriteOffActions>[0]["preview"];
   /** Design previews only (the editor's preview save). */
   editorPreview?: Parameters<typeof WriteOffEditor>[0]["preview"];
+  /** unified printing: the company's letterhead (identity and logo) on the printed write-off */
+  letterhead: Letterhead;
 }) {
-  const [t, { locale, tc, who }] = await Promise.all([getTranslations("inventory.stock.writeOffs"), words()]);
+  const [t, { locale, tc, who }, tp] = await Promise.all([getTranslations("inventory.stock.writeOffs"), words(), getTranslations("printDoc")]);
   const warehouse = warehouseLabel(names, doc.warehouseId, locale);
   const timeline: TimelineStep[] = [step("created", t("steps.created"), names, doc.createdBy, doc.createdAt, ctx, who)];
   if (doc.updatedBy && doc.makers.length > 1) timeline.push(step("edited", t("steps.edited"), names, doc.updatedBy, null, ctx, who));
@@ -50,6 +55,8 @@ export async function WriteOffDocView({ ctx, doc, names, warehouses, approvers, 
   return (
     <DraftScope version={String(doc.version)}>
     <Stack gap="lg">
+      <NoPrint>
+    <Stack gap="lg">
       <DocumentHeader eyebrow={t(`kind.${doc.kind}`)} title={doc.number} status={{ tone: statusTone("writeOff", doc.status), label: t(`status.${doc.status}`) }}
         meta={[
           { term: t("facts.warehouse"), value: withBranch(warehouse, ctx, doc.branchId) },
@@ -62,6 +69,7 @@ export async function WriteOffDocView({ ctx, doc, names, warehouses, approvers, 
           ...(doc.cancelReason ? [{ term: t("facts.cancelReason"), value: doc.cancelReason }] : []),
         ]}
         timeline={timeline} timelineLabel={tc("timeline")} links={links} />
+      <Row><PrintAction label={tp("print")} paper="a4" scope="document" /></Row>
       {editing ? (
         <>
           {/* keyed on the stored version: a read at a new version starts the editor from it (I-A, the «version changed» path) */}
@@ -77,6 +85,40 @@ export async function WriteOffDocView({ ctx, doc, names, warehouses, approvers, 
         warehouse={warehouse} reverseLink={{ prefix: `/${ctx.companyId}/inventory/write-offs/`, branch: ctx.branch }} preview={preview}
         doc={{ id: doc.id, number: doc.number, kind: doc.kind, status: doc.status, version: doc.version, makers: doc.makers, postedBy: doc.postedBy, approvedBy: doc.approvedBy }}
         summary={linesTable} />
+    </Stack>
+      </NoPrint>
+      {/* unified printing: the write-off (or its reversal) on paper, signed by who prepared it, the storekeeper and the approver */}
+      <PrintDocument
+        {...letterhead}
+        title={doc.kind === "reversal" ? t("kind.reversal") : tp("kind.writeOff")}
+        number={doc.number}
+        meta={[
+          { term: tc("docDate"), value: <bdi dir="ltr">{fmtIsoDate(doc.docDate) || tc("docDateUnset")}</bdi> },
+          ...(doc.postedAt ? [{ term: t("facts.posted"), value: <bdi dir="ltr">{fmtDay(doc.postedAt)}</bdi> }] : []),
+        ]}
+        status={{ label: t(`status.${doc.status}`), tone: printTone(doc.status) }}
+        notice={[
+          doc.reversesId ? t("reversalOf", { number: doc.reversesNumber ?? "" }) : null,
+          doc.reversedById ? t("reversedBy", { number: doc.reversedByNumber ?? "" }) : null,
+          doc.cancelReason ? `${t("facts.cancelReason")}: ${doc.cancelReason}` : null,
+        ].filter(Boolean).join(" · ") || null}
+        parties={[
+          { label: t("facts.warehouse"), name: <bdi>{withBranch(warehouse, ctx, doc.branchId)}</bdi> },
+          { label: t("facts.reason"), name: doc.kind === "reversal" ? t("kind.reversal") : t(`reasons.${doc.reason}`) },
+        ]}
+        notes={doc.note ? [{ label: tp("notes"), value: <bdi>{doc.note}</bdi> }] : []}
+        signatures={[tp("sign.preparedBy"), tp("sign.storekeeper"), tp("sign.approvedBy")]}
+        footer={letterhead.footer}
+      >
+        <PrintTable label={tc("lines")} rows={doc.lines} rowKey={(l) => l.id} numbered columns={[
+          { key: "item", header: tc("item"), cell: (l) => printItem(names, l.itemId, locale) },
+          { key: "batch", header: tc("batch"), hidden: doc.lines.every((l) => !l.batchId), cell: (l) => (l.batchId ? <bdi>{unbroken(names.batches[l.batchId]?.batchNo ?? "—")}</bdi> : "—") },
+          { key: "unit", header: tc("unit"), cell: (l) => <bdi>{unitOf(l.unitId)}</bdi> },
+          { key: "qty", header: tc("qty"), num: true, cell: (l) => <bdi dir="ltr">{fmtNum(l.qty)}</bdi> },
+          { key: "reason", header: t("reason"), cell: (l) => t(`reasons.${l.reason}`) },
+          { key: "note", header: tc("note"), hidden: doc.lines.every((l) => !l.note), cell: (l) => (l.note ? <bdi>{l.note}</bdi> : "—") },
+        ]} />
+      </PrintDocument>
     </Stack>
     </DraftScope>
   );

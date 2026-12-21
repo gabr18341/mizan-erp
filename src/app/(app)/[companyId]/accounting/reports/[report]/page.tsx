@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { Eyebrow } from "@/components/ui/Eyebrow";
+import { PrintReportHeader } from "@/components/ui/PrintDocument";
+import type { PrintTerm } from "@/components/ui/PrintDocument";
 import { ReportError, ReportView } from "@/features/accounting/components/ReportView";
 import { ReportFilters } from "@/features/accounting/components/ReportFilters";
 import { isWholeCompany } from "@/features/accounting/components/report-scope";
@@ -12,6 +14,7 @@ import { errorMessage } from "@/lib/actions/error-message";
 import { isReportKind } from "@/types/accounting";
 import type { LedgerReport } from "@/types/accounting";
 import { getShell } from "../../../shell-data";
+import { companyLetterhead } from "../../../print-letterhead";
 import { RouteSkeleton } from "@/components/Loaders";
 
 export default function ReportPage({ params, searchParams }: PageProps<"/[companyId]/accounting/reports/[report]">) {
@@ -43,12 +46,13 @@ async function Report({ params, searchParams }: {
   if (!shell?.can.reports) return <NoPermission />;
   const filters = filtersFromSearch(sp);
   const needsAccount = report === "general-ledger" && !filters.accountId;
-  const [t, te, locale, accounts, res] = await Promise.all([
+  const [t, te, locale, accounts, res, letterhead] = await Promise.all([
     getTranslations("accounting"),
     getTranslations("errors"),
     getLocale(),
     report === "general-ledger" ? accountingService.listAccounts(companyId) : Promise.resolve([]),
     needsAccount ? Promise.resolve(null) : accountingService.report(report, companyId, filters),
+    companyLetterhead(companyId),
   ]);
   const branchNames = shell.branches.map((b) => ({ id: b.id, name: locale === "en" && b.nameEn ? b.nameEn : b.nameAr }));
   const wholeCompany = isWholeCompany(shell.allBranches, shell.branches, filters.branchIds);
@@ -62,9 +66,19 @@ async function Report({ params, searchParams }: {
       })}`;
     }
   }
+  // unified printing: what the printed report covers (its period or date, branch, level), under the letterhead
+  const branchShown = filters.branchIds?.length ? branchNames.filter((b) => filters.branchIds!.includes(b.id)).map((b) => b.name).join(locale === "en" ? ", " : "، ") : "";
+  const scope: PrintTerm[] = [
+    ...(filters.asOf ? [{ term: t("reports.asOf"), value: <bdi dir="ltr">{filters.asOf}</bdi> }] : []),
+    ...(filters.from ? [{ term: t("reports.from"), value: <bdi dir="ltr">{filters.from}</bdi> }] : []),
+    ...(filters.to ? [{ term: t("reports.to"), value: <bdi dir="ltr">{filters.to}</bdi> }] : []),
+    { term: t("reports.branch"), value: branchShown ? <bdi>{branchShown}</bdi> : t("reports.allBranches") },
+    ...(filters.level ? [{ term: t("reports.level"), value: <bdi dir="ltr">{filters.level}</bdi> }] : []),
+  ];
   // R44: keyed on the branch filter, so a branch chosen in the shell (?branch=) is what the form shows and «اعرض» keeps
   return (
     <div className="mz-stack mz-stack--lg">
+      <PrintReportHeader {...letterhead} title={t(`reports.kinds.${report}`)} scope={scope} />
       <div>
         <Eyebrow>{t("reports.title")}</Eyebrow>
         <h1 className="mz-h-page">{t(`reports.kinds.${report}`)}</h1>

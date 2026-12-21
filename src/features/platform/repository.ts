@@ -24,6 +24,7 @@ import type {
 } from "@/types/platform";
 import type { SharedDocument } from "@/types/share";
 import { LOGO_BUCKET, logoExtension, logoUploadFailure } from "./logo";
+import type { CompanyIdentitySource } from "@/lib/print/company";
 import { PROFILE_FIELDS, profileIncomplete } from "./company-profile";
 import type { ProfileField } from "./company-profile";
 import type { LogoType } from "./logo";
@@ -161,6 +162,26 @@ export const platformRepo = {
       logo = { path: data.logo_path, url: signed.data?.signedUrl ?? null };
     }
     return { whatsappTemplate: st.whatsapp_template ?? null, scaleBarcode: st.scale_barcode ?? null, receipt: st.receipt ?? null, logo };
+  },
+
+  /**
+   * Unified printing: the letterhead of the company's printed documents, read with the member's session: its name and legal identity
+   * (M3, as the companies row holds it now) and its logo as a signed link (1 hour: a page left open still prints it; null when none was
+   * uploaded or the object cannot be read now, and the letterhead then prints the name alone).
+   */
+  async printLetterhead(companyId: string): Promise<{ company: CompanyIdentitySource; logo: string | null }> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("companies")
+      .select("name,legal_name,name_en,tax_number,commercial_registration,address,city,country,phone,email,logo_path").eq("id", companyId).maybeSingle();
+    if (error) readFailed("print letterhead", error);
+    const { logo_path: path, ...company } = data ?? { name: "", logo_path: null };
+    let logo: string | null = null;
+    if (path) {
+      const signed = await db.storage.from(LOGO_BUCKET).createSignedUrl(path, 3600);
+      if (signed.error) console.error("sign failed", { what: "print logo" });
+      logo = signed.data?.signedUrl ?? null;
+    }
+    return { company: company as CompanyIdentitySource, logo };
   },
 
   /**

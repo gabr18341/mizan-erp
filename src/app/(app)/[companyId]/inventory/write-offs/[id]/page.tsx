@@ -4,6 +4,7 @@ import { NoPermission } from "@/components/NoPermission";
 import { WriteOffDocView } from "@/features/inventory/components/stock/views-writeoff-doc";
 import { stockService } from "@/features/inventory/service";
 import { isUuid, stockCtx } from "../../stock-ctx";
+import { companyLetterhead } from "../../../print-letterhead";
 import { RouteSkeleton } from "@/components/Loaders";
 
 export default function Page({ params, searchParams }: PageProps<"/[companyId]/inventory/write-offs/[id]">) {
@@ -16,7 +17,7 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   if (!loaded) return <NoPermission />;
   if (!isUuid(id)) notFound();
   // the version and the lines come from one read: an approval is asked for exactly what is shown (post-v<n>)
-  const doc = await stockService.adjustment(companyId, id);
+  const [doc, letterhead] = await Promise.all([stockService.adjustment(companyId, id), companyLetterhead(companyId)]);
   if (!doc) notFound();
   const needApprovers = (doc.status === "draft" || doc.status === "posted") && doc.kind === "write_off";
   // everyone the RPC refuses for this document is left out (I-7): the caller and the makers; on a reversal also whoever posted or
@@ -30,5 +31,5 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
     doc.status === "draft" ? stockService.warehouses(companyId) : Promise.resolve([]),
     needApprovers ? stockService.approvers(companyId, doc.branchId, exclude) : Promise.resolve([]),
   ]);
-  return <WriteOffDocView ctx={loaded.ctx} doc={doc} names={names} warehouses={warehouses} approvers={approvers} />;
+  return <WriteOffDocView ctx={loaded.ctx} doc={doc} names={names} warehouses={warehouses} approvers={approvers} letterhead={letterhead} />;
 }
