@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
-import { clickHydrated } from "./hydration";
+import { clickHydrated, hydrated } from "./hydration";
 import { pickOption, selectField } from "./search-select";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 
@@ -199,10 +199,16 @@ test.describe("full cycle: purchases and payroll against the written figures (T0
     await clickHydrated(page.getByRole("link").filter({ has: page.getByTestId("kpi-low-stock") }));
     await expect(page).toHaveURL(/\/inventory\/reports\/low-stock/);
     await page.getByRole("link", { name: "حوّل النقص إلى أوامر شراء" }).click();
+    // the link opens «أوامر الشراء» with its «حوّل النقص إلى أوامر» card (ShortagesToOrders). Wait for that page before touching its field:
+    // the low-stock report has its own (searchable, hidden) «المخزن» filter, and the card's field is a native <select> controlled by React.
+    await expect(page).toHaveURL(/\/purchases\/orders(\?|$)/);
+    const runShortages = page.getByRole("button", { name: "أنشئ الأوامر", exact: true });
+    await hydrated(runShortages);
+    const shortagesWarehouse = page.locator("select").and(page.getByLabel("المخزن", { exact: true }));
     // B is short in both branches' warehouses (an item's minimum): the order is made for the main branch's warehouse, chosen and asserted
-    await page.getByLabel("المخزن", { exact: true }).selectOption(w.mainWarehouse);
-    await expect(page.getByLabel("المخزن", { exact: true })).toHaveValue(w.mainWarehouse);
-    await page.getByRole("button", { name: "أنشئ الأوامر" }).click();
+    await shortagesWarehouse.selectOption(w.mainWarehouse);
+    await expect(shortagesWarehouse).toHaveValue(w.mainWarehouse);
+    await runShortages.click();
     await expect(page.getByTestId("shortage-orders")).toBeVisible({ timeout: 20_000 });
     await page.getByRole("link", { name: /^PO-/ }).filter({ visible: true }).first().click();
     // R54: 10 x 2 - 0 = 20 (purchase_order_from_shortages)
