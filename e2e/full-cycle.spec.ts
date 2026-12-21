@@ -280,10 +280,10 @@ test.describe("full cycle: purchases and payroll against the written figures (T0
     await expect(runForm.getByLabel("الفرع", { exact: true })).toHaveValue("");
     await page.getByTestId("run-create").click();
     await expect(page.getByRole("table", { name: "سطور المسير" })).toBeVisible({ timeout: 20_000 });
-    // E1: 300,000 - 30,000 (installment) = 270,000; E2: 450,000 - 450,000 / 30 x 2 = 420,000 (private.payroll_run_compute)
-    await expect(page.getByTestId(`net-${w.e1Code}`)).toHaveText("270,000");
-    await expect(page.getByTestId(`net-${w.e2Code}`)).toHaveText("420,000");
-    await expect(page.getByTestId("run-net")).toHaveText("690,000");
+    // the money cells read «270,000 ج.س» (figure, then the currency); E1: 300,000 - 30,000 (installment) = 270,000; E2: 450,000 - 450,000 / 30 x 2 = 420,000 (private.payroll_run_compute)
+    await expect(page.getByTestId(`net-${w.e1Code}`)).toHaveText(startsWith("270,000"));
+    await expect(page.getByTestId(`net-${w.e2Code}`)).toHaveText(startsWith("420,000"));
+    await expect(page.getByTestId("run-net")).toHaveText(startsWith("690,000"));
     await page.getByTestId("run-approve").click();
     await page.getByRole("dialog").getByRole("button", { name: "اعتمد المسير" }).click();
     await expect(page.getByTestId("run-notice")).toContainText("اعتُمد المسير", { timeout: 20_000 });
