@@ -707,7 +707,10 @@
     "crumbNew": "جديد",
     "crumbReturn": "مرتجع",
     "crumbStatement": "كشف الحساب",
-    "crumbReport": "التقرير"
+    "crumbReport": "التقرير",
+    "foldMenu": "اطوِ القائمة",
+    "unfoldMenu": "وسّع القائمة",
+    "foldShortcut": "Ctrl B"
   },
   "nav": {
     "home": "الرئيسية",

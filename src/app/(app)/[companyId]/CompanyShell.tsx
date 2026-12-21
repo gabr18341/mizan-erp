@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { cookies } from "next/headers";
+import { MENU_FOLD_COOKIE, isMenuFolded } from "@/lib/nav/menu-fold";
 import { AppShell } from "@/components/AppShell";
 import { shellLogos } from "@/components/ShellLogos";
 import { NoPermission } from "@/components/NoPermission";
@@ -25,8 +27,10 @@ export async function CompanyShell({
       </main>
     );
   }
+  // the desktop menu opens as the person left it (folded to its icons or open): read here so the first paint already has it
+  const folded = isMenuFolded((await cookies()).get(MENU_FOLD_COOKIE)?.value);
   return (
-    <AppShell logos={shellLogos} data={data} rate={rate}>
+    <AppShell logos={shellLogos} data={data} rate={rate} folded={folded}>
       {children}
     </AppShell>
   );
