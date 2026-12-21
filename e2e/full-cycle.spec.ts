@@ -111,9 +111,15 @@ async function world(page: Page): Promise<World> {
 /** The side menu's area (from the dashboard or any page), then a card of its hub, matched from the start of its name, literally. */
 async function openArea(page: Page, area: string, card: string, first = false) {
   const link = page.getByRole("navigation").getByRole("link", { name: area, exact: true }).filter({ visible: true }).first();
+  const heading = page.getByRole("heading", { name: area, exact: true, level: 1 });
   if (first) await clickHydrated(link);
   else await link.click();
-  await expect(page.getByRole("heading", { name: area, exact: true, level: 1 })).toBeVisible({ timeout: 20_000 });
+  // CI: a click on the menu right after a save on the same page (its router.refresh still running) was lost once, and the page stayed;
+  // so the click is repeated until the hub's heading shows (a click that did land only leads to the same hub again)
+  await expect(async () => {
+    if (!(await heading.isVisible())) await link.click();
+    await expect(heading).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 30_000 });
   await page.getByRole("main").getByRole("navigation", { name: area, exact: true }).getByRole("link", { name: startsWith(card) }).first().click();
 }
 
@@ -248,12 +254,15 @@ test.describe("full cycle: purchases and payroll against the written figures (T0
     await expect(page.getByTestId("advance-done")).toBeVisible({ timeout: 20_000 });
 
     // ---------------------------------------------------------------- payroll 2 (fcy_02): E2 absent on the 1st and the 2nd of the month
+    await openArea(page, "الموارد البشرية", "حضور اليوم");
     for (const d of ["01", "02"]) {
-      await openArea(page, "الموارد البشرية", "حضور اليوم");
+      // the second day is chosen on the same page, in its «اليوم» field (the page reloads on ?day=)
       const day = page.getByLabel("اليوم", { exact: true });
       await day.fill(`${d}/${w.month.slice(5, 7)}/${w.year}`);
       await day.press("Tab");
       await expect(page).toHaveURL(new RegExp(`[?&]day=${w.month}-${d}`), { timeout: 20_000 });
+      // the day's form is a fresh one (AttendanceToday is keyed on the day): no «saved» left from the day before
+      await expect(page.getByTestId("attendance-saved")).toHaveCount(0);
       await page.getByTestId(`absent-${w.e2Code}`).click();
       await page.getByTestId("attendance-save").click();
       await expect(page.getByTestId("attendance-saved")).toBeVisible({ timeout: 20_000 });
