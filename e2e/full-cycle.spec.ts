@@ -291,8 +291,10 @@ test.describe("full cycle: purchases and payroll against the written figures (T0
       await dialog.getByRole("radio", { name: "موظفون أختارهم" }).check();
       await dialog.getByRole("checkbox", { name: name }).check();
       await dialog.getByRole("button", { name: /^اصرف/ }).click();
-      await expect(page.getByTestId("run-notice")).toContainText("صُرف", { timeout: 20_000 });
-      vouchers.push((await page.getByTestId("run-notice").innerText()).match(/PAY-[A-Za-z0-9-]*\d/)?.[0] ?? "");
+      // «صُرف {amount} بالسند {number}.»: wait for this payment's own voucher (the first payment's notice is still there until the second lands)
+      const voucherOf = async () => ((await page.getByTestId("run-notice").innerText().catch(() => "")).match(/PAY-[A-Za-z0-9-]*\d/)?.[0] ?? "");
+      await expect.poll(async () => { const v = await voucherOf(); return v !== "" && !vouchers.includes(v); }, { message: `${name}'s pay voucher`, timeout: 20_000 }).toBe(true);
+      vouchers.push(await voucherOf());
     }
     expect(vouchers.every((v) => v !== "")).toBe(true);
     // E2's voucher cancelled from the vouchers list: the run gets his 420,000 back
