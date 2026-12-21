@@ -707,7 +707,10 @@
     "crumbNew": "New",
     "crumbReturn": "Return",
     "crumbStatement": "Statement",
-    "crumbReport": "Report"
+    "crumbReport": "Report",
+    "foldMenu": "Collapse menu",
+    "unfoldMenu": "Expand menu",
+    "foldShortcut": "Ctrl B"
   },
   "nav": {
     "home": "Home",

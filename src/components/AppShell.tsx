@@ -4,7 +4,7 @@ import { leaveByDocument } from "@/lib/actions/two-step";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { logoutAction } from "@/features/platform/actions";
 import { AudienceProvider } from "@/lib/hooks/useAudience";
@@ -25,6 +25,7 @@ import { SideMenu } from "./ui/SideMenu";
 import { TimedBanner } from "./ui/TimedBanner";
 import { searchWithBranch, shellBranch } from "@/lib/branch/current-branch";
 import { navAreas } from "@/lib/nav/sections";
+import { MENU_FOLD_COOKIE } from "@/lib/nav/menu-fold";
 
 /**
  * The side menu holds everything about where you are: the logo, the company and branch, today's dollar rate, the areas
@@ -32,10 +33,14 @@ import { navAreas } from "@/lib/nav/sections";
  * with a menu button opens the same menu as a drawer over the page (no bottom bar: the areas no longer fit in one).
  * `can.*` only decides which links appear; every action is authorized again by the RPCs.
  */
+// the platform never changes while the page is open: nothing to subscribe to
+const noSubscribe = () => () => {};
+
 export function AppShell({
   data,
   rate = null,
   logos,
+  folded: foldedAtLoad = false,
   children,
 }: {
   data: ShellData;
@@ -43,6 +48,8 @@ export function AppShell({
   logos: { top: ReactNode; side: ReactNode };
   /** Latest USD rate (null: none entered yet). */
   rate?: RateInfo | null;
+  /** The desktop menu starts folded to its icons (the person's last choice, read by the server from the MENU_FOLD_COOKIE). */
+  folded?: boolean;
   children: ReactNode;
 }) {
   const t = useTranslations();
@@ -112,6 +119,46 @@ export function AppShell({
   }, [menuOpen]);
   const closeMenu = () => setMenuOpen(false);
 
+  // Desktop (from 1024px): the menu folds to a strip of its icons and back, from the button at its head or Ctrl+B (⌘B on a Mac). The
+  // choice is kept in a cookie the server reads, so the next page opens the same way with no jump. The phone's drawer is not affected.
+  const [folded, setFolded] = useState(foldedAtLoad);
+  const toggleFold = () => setFolded((f) => {
+    document.cookie = `${MENU_FOLD_COOKIE}=${f ? "open" : "folded"}; path=/; max-age=31536000; samesite=lax`;
+    return !f;
+  });
+  // ⌘ on a Mac, Ctrl elsewhere: read in the browser only (the server's render, and its first hydration, say Ctrl)
+  const mac = useSyncExternalStore(noSubscribe, () => /Mac|iPhone|iPad/.test(navigator.platform), () => false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "b") return;
+      // a field being written in keeps its own Ctrl+B; the fold is for the desktop layout only
+      const el = e.target as HTMLElement | null;
+      if (el?.isContentEditable || el?.closest("input, textarea, select")) return;
+      if (!window.matchMedia("(min-width: 1024px)").matches) return;
+      e.preventDefault();
+      toggleFold();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+  const foldLabel = folded ? t("shell.unfoldMenu") : t("shell.foldMenu");
+  // One tip beside the menu, on hover and on keyboard focus: the fold button's name and shortcut, and in the folded strip the name of
+  // each icon. It is fixed to the page just past the menu's edge (inside the menu its scrolling box would cut it off).
+  const [tip, setTip] = useState<{ text: string; keys?: string; top: number; start: number } | null>(null);
+  const showTip = (e: { target: EventTarget | null }) => {
+    const target = e.target as HTMLElement | null;
+    const side = target?.closest<HTMLElement>(".mz-sidebar");
+    const fold = target?.closest<HTMLElement>(".mz-sidebar__fold");
+    const el = fold ?? (folded ? target?.closest<HTMLElement>(".mz-menu__link, .mz-sidebar__foot .mz-btn") : null);
+    const text = fold ? foldLabel : el?.textContent?.trim();
+    if (!el || !side || !text) return setTip(null);
+    const r = el.getBoundingClientRect();
+    const s = side.getBoundingClientRect();
+    const rtl = getComputedStyle(side).direction === "rtl";
+    setTip({ text, keys: fold ? (mac ? "⌘ B" : t("shell.foldShortcut")) : undefined, top: r.top + r.height / 2, start: (rtl ? window.innerWidth - s.left : s.right) + 8 });
+  };
+  const hideTip = () => setTip(null);
+
   // Only modules that exist and are enabled appear (D5); the hub pages read the same list.
   const areas = navAreas(data).map((a) => ({ ...a, label: t(a.label), sections: a.sections.map((s) => ({ ...s, label: t(s.label) })) }));
 
@@ -123,7 +170,7 @@ export function AppShell({
 
   return (
     <AudienceProvider role={data.role}>
-      <div className={menuOpen ? "mz-app is-menu-open" : "mz-app"}>
+      <div className={`mz-app${menuOpen ? " is-menu-open" : ""}${folded ? " is-folded" : ""}`}>
         <a className="mz-skip" href="#main">
           {t("common.skipToContent")}
         </a>
@@ -151,7 +198,8 @@ export function AppShell({
         </header>
         {/* the dimmed page behind the open drawer: a tap on it closes the drawer (keyboard: Escape or the close button) */}
         {menuOpen ? <button type="button" className="mz-sidebar__scrim" tabIndex={-1} aria-hidden="true" onClick={closeMenu} /> : null}
-        <aside id={menuId} className="mz-sidebar" aria-label={t("shell.menu")}>
+        <aside id={menuId} className="mz-sidebar" aria-label={t("shell.menu")}
+          onPointerOver={showTip} onPointerLeave={hideTip} onFocus={showTip} onBlur={hideTip} onScroll={hideTip}>
           <div className="mz-sidebar__head">
             <Link href={`/${company.id}`} className="mz-sidebar__brand" onClick={closeMenu}>
               {logos.side}
@@ -159,6 +207,11 @@ export function AppShell({
             </Link>
             <button ref={closeButton} type="button" className="mz-sidebar__close" aria-label={t("shell.closeMenu")} onClick={closeMenu}>
               <Icon name="close" />
+            </button>
+            {/* desktop only (app.css): fold the menu to its icons, or unfold it; the name and the shortcut show beside it on hover and focus */}
+            <button type="button" className="mz-sidebar__fold" aria-expanded={!folded} aria-controls={menuId}
+              aria-keyshortcuts={mac ? "Meta+B" : "Control+B"} aria-label={foldLabel} onClick={() => { setTip(null); toggleFold(); }} data-testid="menu-fold">
+              <Icon name={folded ? "panelUnfold" : "panelFold"} flip />
             </button>
           </div>
           <div className="mz-sidebar__context">
@@ -198,7 +251,7 @@ export function AppShell({
             onNavigate={closeMenu}
           />
           <div className="mz-sidebar__foot">
-            <LocaleToggle />
+            <LocaleToggle inMenu />
             <button
               type="button"
               className="mz-btn"
@@ -215,10 +268,15 @@ export function AppShell({
               }}
             >
               <Icon name="logout" />
-              {t("auth.logout")}
+              <span className="mz-sidebar__foot-text">{t("auth.logout")}</span>
             </button>
           </div>
         </aside>
+        {tip ? (
+          <span className="mz-sidebar__tip" aria-hidden="true" style={{ top: tip.top, insetInlineStart: tip.start }}>
+            {tip.text}{tip.keys ? <kbd>{tip.keys}</kbd> : null}
+          </span>
+        ) : null}
         <main id="main" className="mz-main" inert={menuOpen}>
           <div className="mz-stack mz-stack--lg">
             {/* back to the step before, and where this page sits (every page of the app) */}

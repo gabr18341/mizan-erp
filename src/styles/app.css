@@ -1343,3 +1343,50 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
 .mz-skel-chart__bars { display: flex; flex-direction: column; gap: var(--space-3); min-height: 200px; }
 .mz-skel-chart__bar { display: flex; flex-direction: column; gap: var(--space-1); }
 .mz-skel-chart__split { display: flex; flex-direction: column; justify-content: center; gap: var(--space-3); min-height: 200px; }
+
+/* ---------- the side menu folds to its icons (feat/sidebar-collapse) ----------
+   Desktop only (from 1024px): the button at the menu's head, or Ctrl+B / ⌘B, folds it to a 68px strip of the areas' icons and back.
+   The phone's drawer is untouched (the button is hidden under 1024px). */
+.mz-sidebar__fold, .mz-sidebar__tip { display: none; }
+@media (min-width: 1024px) {
+  .mz-sidebar__head { align-items: center; }
+  .mz-sidebar__fold {
+    position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0;
+    border-radius: var(--radius-md); background: transparent; color: var(--graphite); cursor: pointer;
+  }
+  .mz-sidebar__fold:hover { background: var(--ice); color: var(--nile); }
+  .mz-sidebar__fold:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+  /* the fold button's name and shortcut, and a folded icon's name: beside the menu, at the item's height (AppShell places it) */
+  .mz-sidebar__tip {
+    display: block; position: fixed; z-index: 60; transform: translateY(-50%); padding: 6px 10px; border-radius: var(--radius-md);
+    background: var(--ink); color: var(--paper); font-size: 13px; font-weight: 500; line-height: 1.4; white-space: nowrap; pointer-events: none;
+  }
+  .mz-sidebar__tip kbd {
+    margin-inline-start: var(--space-2); padding: 0 5px; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: var(--radius-sm);
+    font-family: var(--font-mono); font-size: 11px; color: rgba(255, 255, 255, 0.85);
+  }
+  .mz-sidebar__foot-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .mz-app.is-folded { grid-template-columns: 68px minmax(0, 1fr); }
+  .mz-app.is-folded .mz-sidebar { overflow-x: hidden; }
+  .mz-app.is-folded .mz-sidebar__head { flex-direction: column; gap: var(--space-2); padding: var(--space-3) 0 var(--space-2); }
+  .mz-app.is-folded .mz-sidebar__brand { padding-block: var(--space-1); }
+  .mz-app.is-folded .mz-logo--side { width: 48px; height: auto; }
+  .mz-app.is-folded .mz-sidebar__tagline { display: none; }
+  /* the company, branch and rate leave the strip; the rate's dialog stays in the page (the stale-rate notice opens it) */
+  .mz-app.is-folded .mz-sidebar__context, .mz-app.is-folded .mz-sidebar__context .mz-rate { display: contents; }
+  .mz-app.is-folded .mz-sidebar__context > .mz-sidebar__label, .mz-app.is-folded .mz-sidebar__context > .mz-field__input,
+  .mz-app.is-folded .mz-sidebar__context .mz-rate > .mz-btn, .mz-app.is-folded .mz-sidebar__context .mz-rate > .mz-rate { display: none; }
+  .mz-app.is-folded .mz-menu { padding-inline: 10px; }
+  .mz-app.is-folded .mz-menu__link { justify-content: center; padding-inline: 0; }
+  .mz-app.is-folded .mz-menu__text, .mz-app.is-folded .mz-menu__toggle, .mz-app.is-folded .mz-menu__sub,
+  .mz-app.is-folded .mz-sidebar__foot-text { display: none; }
+  .mz-app.is-folded .mz-sidebar__foot { flex-direction: column; padding: var(--space-2) 10px; }
+  .mz-app.is-folded .mz-sidebar__foot .mz-btn { min-height: 44px; padding-inline: 0; border-color: transparent; background: transparent; }
+  .mz-app.is-folded .mz-sidebar__foot .mz-btn:hover { background: var(--ice); }
+}
+@media (min-width: 1024px) and (prefers-reduced-motion: no-preference) {
+  .mz-app { transition: grid-template-columns 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .mz-sidebar__tip { animation: mz-sidebar-tip 120ms ease-out; }
+}
+@keyframes mz-sidebar-tip { from { opacity: 0; } to { opacity: 1; } }
