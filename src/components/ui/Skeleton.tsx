@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
  * prefers-reduced-motion). Decorative: the group is one polite status named by `label` (SkeletonGroup / PageSkeleton).
  */
 type Width = "full" | "3/4" | "2/3" | "1/2" | "1/3" | "1/4";
-export function Skeleton({ width = "full", height = "text" }: { width?: Width; height?: "text" | "title" | "figure" | "field" | "block" | "icon" }) {
+export function Skeleton({ width = "full", height = "text" }: { width?: Width; height?: "text" | "title" | "figure" | "field" | "block" | "icon" | "spark" }) {
   return <span className={`mz-skel mz-skel--h-${height} mz-skel--w-${width.replace("/", "-")}`} aria-hidden="true" />;
 }
 
@@ -28,8 +28,8 @@ export function SkeletonGroup({ label, children }: { label: string; children: Re
   );
 }
 
-/** The figures row of a dashboard (KpiGrid's shape). */
-export function SkeletonKpis({ count = 3 }: { count?: number }) {
+/** The figures row of a dashboard (KpiGrid's shape); `spark`: each card ends with its small trend line (the trends' cards). */
+export function SkeletonKpis({ count = 3, spark = false }: { count?: number; spark?: boolean }) {
   return (
     <div className="mz-kpis">
       {Array.from({ length: count }, (_, i) => (
@@ -37,9 +37,57 @@ export function SkeletonKpis({ count = 3 }: { count?: number }) {
           <span className="mz-kpi__head"><Skeleton width="1/2" /><Skeleton height="icon" width="1/4" /></span>
           <Skeleton height="figure" width="2/3" />
           <Skeleton width="3/4" />
+          {spark ? <Skeleton height="spark" /> : null}
         </div>
       ))}
     </div>
+  );
+}
+
+/** A chart card of the owner's dashboard (ChartCard's frame): its title and link, then a plot box or bar rows of the same height. */
+function SkeletonChart({ kind, wide = false }: { kind: "plot" | "bars" | "split"; wide?: boolean }) {
+  return (
+    <div className={`mz-chart mz-skel-chart${wide ? " mz-chart--wide" : ""}`}>
+      <span className="mz-chart__head"><Skeleton width="1/3" height="title" /><Skeleton width="1/4" /></span>
+      {kind === "plot" ? <span className={`mz-skel-chart__plot${wide ? " mz-skel-chart__plot--tall" : ""}`} /> : null}
+      {kind === "bars" ? (
+        <span className="mz-skel-chart__bars">
+          {(["3/4", "2/3", "1/2", "1/3", "1/4"] as const).map((w) => (
+            <span key={w} className="mz-skel-chart__bar"><Skeleton width="1/3" /><Skeleton width={w} /></span>
+          ))}
+        </span>
+      ) : null}
+      {kind === "split" ? <span className="mz-skel-chart__split"><Skeleton height="figure" width="2/3" /><Skeleton height="title" /><Skeleton width="1/2" /></span> : null}
+    </div>
+  );
+}
+
+/**
+ * The owner's dashboard (OwnerDashboard): today's three figures, then «اتجاه شغلك» with its period tabs, the three compared figures
+ * with their lines and the charts (the day-by-day sales wide, the categories, revenue against expenses, debts, branches), then the
+ * quick actions.
+ */
+function SkeletonOwnerDashboard() {
+  return (
+    <>
+      <SkeletonKpis />
+      <div className="mz-skel-section">
+        <Skeleton height="title" width="1/4" />
+        <span className="mz-skel-tabs"><Skeleton height="field" /><Skeleton height="field" /><Skeleton height="field" /></span>
+        <SkeletonKpis spark />
+        <div className="mz-dash-charts">
+          <SkeletonChart kind="plot" wide />
+          <SkeletonChart kind="bars" />
+          <SkeletonChart kind="plot" />
+          <SkeletonChart kind="split" />
+          <SkeletonChart kind="bars" />
+        </div>
+      </div>
+      <div className="mz-skel-section">
+        <Skeleton height="title" width="1/4" />
+        <span className="mz-skel-actions"><Skeleton height="field" /><Skeleton height="field" /><Skeleton height="field" /><Skeleton height="field" /></span>
+      </div>
+    </>
   );
 }
 
@@ -98,7 +146,7 @@ export function PageSkeleton({ variant = "list", label }: { variant?: PageSkelet
     <SkeletonGroup label={label}>
       <SkeletonHeader />
       {variant === "hub" ? <SkeletonNavCards /> : null}
-      {variant === "dashboard" ? <><SkeletonKpis /><SkeletonNavCards count={3} /></> : null}
+      {variant === "dashboard" ? <SkeletonOwnerDashboard /> : null}
       {variant === "list" ? <div className="mz-card"><SkeletonTable /></div> : null}
       {variant === "report" ? <><div className="mz-card"><SkeletonForm fields={2} /></div><div className="mz-card"><SkeletonTable rows={8} columns={5} /></div></> : null}
       {variant === "detail" ? <><SkeletonKpis count={3} /><div className="mz-card"><SkeletonTable rows={4} /></div></> : null}

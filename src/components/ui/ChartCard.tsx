@@ -1,0 +1,110 @@
+import NextLink from "next/link";
+import type { ReactNode } from "react";
+
+/**
+ * A dashboard chart in its card (server-safe): the title, the way to the detailed report, an optional legend, the chart, a one-line
+ * summary, and the figures as a table for screen readers (the chart itself is for the eye; its keyboard layer moves the tooltip).
+ */
+export function ChartCard({ title, link, legend, summary, table, children, testId, wide }: {
+  title: string;
+  /** the detailed report with the same filters */
+  link?: { href: string; label: string };
+  legend?: { label: string; tone: "main" | "prev" | "alt" }[];
+  summary?: ReactNode;
+  /** [label, value] rows read by screen readers in place of the drawing */
+  table?: { caption: string; head: [string, string]; rows: [string, string][] };
+  children: ReactNode;
+  testId?: string;
+  /** two columns wide from the desktop layout up */
+  wide?: boolean;
+}) {
+  return (
+    <figure className={`mz-chart${wide ? " mz-chart--wide" : ""}`} data-testid={testId}>
+      <figcaption className="mz-chart__head">
+        <span className="mz-chart__title">{title}</span>
+        {link ? <NextLink className="mz-chart__link" href={link.href}>{link.label}</NextLink> : null}
+      </figcaption>
+      {legend?.length ? (
+        <ul className="mz-chart__legend">
+          {legend.map((l) => <li key={l.label}><span className={`mz-chart__key mz-chart__key--${l.tone}`} aria-hidden="true" />{l.label}</li>)}
+        </ul>
+      ) : null}
+      {children}
+      {table ? (
+        <table className="mz-chart__sr">
+          <caption>{table.caption}</caption>
+          <thead><tr><th scope="col">{table.head[0]}</th><th scope="col">{table.head[1]}</th></tr></thead>
+          <tbody>{table.rows.map(([a, b]) => <tr key={a}><th scope="row">{a}</th><td><bdi dir="ltr">{b}</bdi></td></tr>)}</tbody>
+        </table>
+      ) : null}
+      {summary ? <p className="mz-chart__summary">{summary}</p> : null}
+    </figure>
+  );
+}
+
+/**
+ * Ranked bars, one colour (a share of the largest), each row a link to its report: sales by category, by branch. The label and the
+ * exact figure are text, so the bars need no tooltip and read well on a phone.
+ */
+export function BarList({ rows, label }: { label: string; rows: { key: string; label: string; value: number; valueText: string; href?: string }[] }) {
+  const max = Math.max(...rows.map((r) => r.value), 0);
+  return (
+    <ul className="mz-chart-bars" aria-label={label}>
+      {rows.map((r) => {
+        const body = (
+          <>
+            <span className="mz-chart-bars__label"><bdi>{r.label}</bdi></span>
+            <span className="mz-chart-bars__track" aria-hidden="true">
+              <span className="mz-chart-bars__fill" style={{ inlineSize: `${max > 0 ? Math.max((r.value / max) * 100, 1) : 0}%` }} />
+            </span>
+            <span className="mz-chart-bars__value"><bdi dir="ltr">{r.valueText}</bdi></span>
+          </>
+        );
+        return <li key={r.key}>{r.href ? <NextLink className="mz-chart-bars__row" href={r.href}>{body}</NextLink> : <span className="mz-chart-bars__row">{body}</span>}</li>;
+      })}
+    </ul>
+  );
+}
+
+/** One bar split in two (what customers owe: not yet due, overdue), with its two parts written out below it. */
+export function SplitBar({ parts, label }: { label: string; parts: [{ value: number; text: string }, { value: number; text: string }] }) {
+  const total = parts[0].value + parts[1].value;
+  const share = (v: number) => (total > 0 ? `${(v / total) * 100}%` : "0%");
+  return (
+    <div className="mz-chart-split">
+      <div className="mz-chart-split__bar" role="img" aria-label={label}>
+        <span className="mz-chart-split__a" style={{ inlineSize: share(parts[0].value) }} />
+        <span className="mz-chart-split__b" style={{ inlineSize: share(parts[1].value) }} />
+      </div>
+      <ul className="mz-chart__legend">
+        <li><span className="mz-chart__key mz-chart__key--main" aria-hidden="true" />{parts[0].text}</li>
+        <li><span className="mz-chart__key mz-chart__key--alt" aria-hidden="true" />{parts[1].text}</li>
+      </ul>
+    </div>
+  );
+}
+
+/** The dashboard's cards of charts: one column on a phone, three from 900 px (a `wide` card takes two). */
+export function ChartGrid({ label, children }: { label: string; children: ReactNode }) {
+  return <section className="mz-dash-charts" aria-label={label}>{children}</section>;
+}
+
+/** A large figure inside a chart card (the total the bar below divides). */
+export function ChartFigure({ children, testId }: { children: ReactNode; testId?: string }) {
+  return <output className="mz-dash-figure" data-testid={testId}><bdi dir="ltr">{children}</bdi></output>;
+}
+
+/** The period the dashboard compares, as links (the page reads it from the address, so it is shareable and works without script). */
+export function PeriodLinks({ label, options, note }: { label: string; note?: string; options: { href: string; label: string; current: boolean; testId?: string }[] }) {
+  return (
+    <div className="mz-dash-periodbar">
+      <nav className="mz-dash-period" aria-label={label}>
+        {options.map((o) => (
+          <NextLink key={o.href} className="mz-dash-period__opt" href={o.href} aria-current={o.current ? "page" : undefined} data-testid={o.testId}
+            scroll={false}>{o.label}</NextLink>
+        ))}
+      </nav>
+      {note ? <span className="mz-dash-period__note">{note}</span> : null}
+    </div>
+  );
+}
