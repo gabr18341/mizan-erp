@@ -728,3 +728,103 @@ html:not(.no-anim) .c-step:not(.on){opacity:.4}
   .c-step-n{margin-top:6px}
 }
 @media(max-width:560px){.c-form{grid-template-columns:1fr}.c-field:nth-child(n){grid-column:1/-1}.c-cards{grid-template-columns:1fr}.c-send .btn{width:100%;justify-content:center}}
+
+/* ===== floating WhatsApp button (components/whatsapp-fab.tsx) =====
+   Square like every control on the page. WhatsApp green is used only here, so the button reads as WhatsApp at a
+   glance; deep ink on it is 10:1. Layers: above the nav (50), under the cursor ring (90), loader (100) and menu (120). */
+.wf{--wa:#25D366;--wa-ink:#0A0F14;--wf-gap:clamp(14px,2.4vw,26px);position:fixed;inset-block-end:var(--wf-gap);inset-inline-end:var(--wf-gap);z-index:60;font-family:var(--ft)}
+.wf-btn{position:relative;display:grid;place-items:center;width:60px;height:60px;background:var(--wa);color:var(--wa-ink);text-decoration:none;box-shadow:0 18px 40px -14px rgba(37,211,102,.55),0 6px 16px -6px rgba(0,0,0,.6);transition:background-color .25s ease}
+.js .wf-btn{visibility:hidden;opacity:0}
+/* failsafe: if the page script never runs, the boot timer's ld-done shows the plain link */
+.ld-done .wf:not(.wf-js) .wf-btn{visibility:visible;opacity:1}
+.wf-btn:hover{background:#3BE07A}
+.wf-btn:focus-visible{outline:2px solid #F3C9A6;outline-offset:8px}
+.wf-ic{grid-area:1/1;display:grid;place-items:center;transition:transform .45s var(--ease),opacity .3s ease}
+.wf-ic svg{width:30px;height:30px}
+.wf-ic-x{opacity:0;transform:rotate(-90deg) scale(.5)}
+.wf-open .wf-ic-wa{opacity:0;transform:rotate(90deg) scale(.5)}
+.wf-open .wf-ic-x{opacity:1;transform:none}
+/* square ring around the button: the page's scroll fills it */
+.wf-ring{position:absolute;inset:-6px;width:72px;height:72px;max-width:none;pointer-events:none;overflow:visible}
+html[dir=rtl] .wf-ring{transform:scaleX(-1)}
+.wf-ring rect{fill:none;stroke-width:2}
+.wf-track{stroke:rgba(234,220,200,.14)}
+.wf-prog{stroke:var(--wa);stroke-dasharray:0 999}
+.wf-js .wf-prog{stroke-dasharray:none}
+html:not(.js) .wf-prog,.no-anim .wf-prog{stroke:transparent}
+/* the gentle ping while there is an unread preview */
+.wf-btn::after{content:"";position:absolute;inset:0;border:2px solid var(--wa);opacity:0;pointer-events:none}
+.wf-unread:not(.wf-open) .wf-btn::after{animation:wf-ping 2.2s var(--ease) infinite}
+@keyframes wf-ping{0%{transform:scale(1);opacity:.7}80%,100%{transform:scale(1.5);opacity:0}}
+.wf-dot{position:absolute;inset-block-start:-9px;inset-inline-end:-9px;display:grid;place-items:center;min-width:22px;height:22px;padding-inline:5px;background:var(--gold);color:var(--deep);font:600 12px/1 var(--fd);transform:scale(0);transition:transform .35s cubic-bezier(.3,1.6,.5,1)}
+.wf-unread:not(.wf-open) .wf-dot{transform:scale(1)}
+
+/* the chat panel */
+.wf-panel{position:absolute;inset-block-end:calc(100% + 18px);inset-inline-end:0;width:min(372px,calc(100vw - 2 * var(--wf-gap)));max-height:min(600px,calc(100svh - 130px));display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:#0D282B;color:var(--tint);border:1px solid var(--line);box-shadow:0 40px 80px -30px rgba(0,0,0,.8)}
+.wf-panel[hidden]{display:none}
+.wf-panel :focus-visible{outline-color:#F3C9A6}
+.wf-head{display:flex;align-items:center;gap:12px;padding:14px 14px 14px 16px;background:var(--nile);border-bottom:1px solid var(--line)}
+.wf-head>div{flex:1}
+.wf-head b{display:block;font:500 16px/1.3 var(--fd)}
+html[lang=ar] .wf-head b{font-family:var(--font-banzeen),var(--fd);font-weight:400;font-size:18px}
+.wf-head small{display:block;color:var(--soft);font-size:12.5px;line-height:1.5}
+.wf-av{position:relative;flex:none;width:42px;height:42px;background:var(--deep);display:grid;place-items:center}
+.wf-av img{width:30px;height:30px;object-fit:contain}
+.wf-av i{position:absolute;inset-block-end:-3px;inset-inline-end:-3px;width:12px;height:12px;background:var(--wa);border:2px solid var(--nile)}
+.wf-x{flex:none;display:grid;place-items:center;width:44px;height:44px;border:0;background:transparent;cursor:pointer;color:var(--tint);transition:background-color .2s}
+.wf-x:hover{background:rgba(234,220,200,.1)}
+.wf-x svg{width:22px;height:22px}
+.wf-body{overflow:auto;overscroll-behavior:contain;padding:16px;background:#0D282B url(/wa/pattern.svg) repeat;background-size:160px}
+.wf-chat{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.wf-msg{justify-self:start;max-width:88%;padding:10px 13px;background:#256063;font-size:14.5px;line-height:1.6}
+.wf-msg[hidden],.wf-typing[hidden]{display:none}
+.wf-shot{display:grid;gap:8px;max-width:94%}
+.wf-shot img{width:100%;height:auto;aspect-ratio:16/8;object-fit:cover;object-position:top;border:1px solid rgba(234,220,200,.2)}
+.wf-typing{justify-self:start;display:inline-flex;gap:4px;padding:13px 15px;background:#256063}
+.wf-typing i,.wf-pk-typing i{width:7px;height:7px;border-radius:50%;background:var(--tint);opacity:.5;animation:dot 1.2s infinite}
+.wf-typing i:nth-child(2),.wf-pk-typing i:nth-child(2){animation-delay:.15s}
+.wf-typing i:nth-child(3),.wf-pk-typing i:nth-child(3){animation-delay:.3s}
+.wf-ql{margin:18px 0 8px;color:var(--soft);font-size:12.5px}
+.wf-q{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.wf-q a{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:8px 14px;background:rgba(10,15,20,.55);border:1px solid var(--line);text-decoration:none;font-size:14.5px;line-height:1.4;transition:border-color .2s,background-color .2s}
+.wf-q a:hover{border-color:var(--wa);background:rgba(37,211,102,.08)}
+.wf-q svg{flex:none;width:18px;height:18px;color:var(--wa);transition:transform .3s var(--ease)}
+html[dir=rtl] .wf-q svg,html[dir=rtl] .wf-pk-cta::after{transform:scaleX(-1)}
+.wf-q a:hover svg{transform:translateX(3px)}
+html[dir=rtl] .wf-q a:hover svg{transform:scaleX(-1) translateX(3px)}
+.wf-foot{display:grid;gap:8px;padding:14px 16px 16px;border-top:1px solid var(--line);background:#0D282B}
+.wf-cta{display:flex;align-items:center;justify-content:center;gap:10px;min-height:48px;padding:0 18px;background:var(--wa);color:var(--wa-ink);text-decoration:none;font:600 15px/1 var(--fd);transition:background-color .2s}
+html[lang=ar] .wf-cta{font-family:var(--font-banzeen),var(--fd);font-weight:400;font-size:17px}
+.wf-cta:hover{background:#3BE07A}
+.wf-cta svg{width:22px;height:22px;flex:none}
+.wf-foot small{color:var(--soft);font-size:12px;line-height:1.5;text-align:center}
+
+/* the preview that peeks out while scrolling (only with motion on) */
+.wf-peek{display:none}
+.wf-js .wf-peek{position:absolute;inset-block-end:calc(100% + 18px);inset-inline-end:0;width:min(272px,calc(100vw - 2 * var(--wf-gap)));display:grid;gap:9px;padding:14px;background:var(--paper);color:var(--ink);box-shadow:0 30px 60px -24px rgba(0,0,0,.7);cursor:pointer;visibility:hidden;opacity:0}
+.wf-js .wf-peek::after{content:"";position:absolute;inset-block-start:100%;inset-inline-end:22px;border:9px solid transparent;border-top-color:var(--paper);border-bottom:0}
+.wf-open .wf-peek,.no-anim .wf-peek{display:none!important}
+/* the typing dots and the message share one row: the message replaces the dots */
+.wf-pk-h{grid-row:1}.wf-pk-typing,.wf-pk-msg{grid-area:2/1}.wf-pk-card{grid-row:3}.wf-pk-cta{grid-row:4}
+.wf-pk-h{display:flex;align-items:center;gap:9px}
+.wf-pk-h b{font:500 14px/1.2 var(--fd)}
+.wf-pk-av{display:grid;place-items:center;width:30px;height:30px;background:var(--wa);color:var(--wa-ink)}
+.wf-pk-av svg{width:18px;height:18px}
+.wf-pk-typing{display:inline-flex;gap:4px;justify-self:start;padding:9px 11px;background:var(--ice)}
+.wf-pk-typing i{background:var(--graphite)}
+.wf-pk-msg{justify-self:start;padding:8px 11px;background:#DCF8C6;font-size:13.5px;line-height:1.5}
+.wf-pk-card{display:flex;align-items:center;gap:10px;padding:9px 10px;border:1px solid rgba(10,15,20,.1);color:var(--nile)}
+.wf-pk-card svg{width:28px;height:28px;flex:none}
+.wf-pk-card>div{flex:1;display:grid;gap:6px}
+.wf-pk-card small{font:500 12px/1 var(--fd);color:var(--graphite);text-align:start}
+.wf-pk-bar{display:block;height:5px;background:rgba(15,61,62,.12)}
+.wf-pk-bar i{display:block;height:100%;background:var(--wa)}
+.wf-pk-cta{display:inline-flex;align-items:center;gap:6px;justify-self:start;font:500 13px/1 var(--fd);color:#0B7A3B}
+.wf-pk-cta::after{content:"→";display:inline-block}
+
+@media (max-width:560px){
+  .wf-btn{width:56px;height:56px}
+  .wf-ring{width:68px;height:68px}
+  .wf-panel{max-height:calc(100svh - 110px)}
+}
+@media print{.wf{display:none}}

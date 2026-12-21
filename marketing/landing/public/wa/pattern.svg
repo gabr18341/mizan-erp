@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160" fill="none" stroke="#EADCC8" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" opacity=".07">
+  <!-- invoice -->
+  <path d="M14 12h16l6 6v24H14z M19 24h12 M19 30h12 M19 36h7"/>
+  <!-- box -->
+  <path d="M96 18l14-7 14 7v15l-14 7-14-7z M96 18l14 7 14-7 M110 25v15"/>
+  <!-- balance scale -->
+  <path d="M60 70v30 M44 76h32 M44 76l-7 13h14z M76 76l-7 13h14z M52 100h16"/>
+  <!-- coin -->
+  <circle cx="132" cy="84" r="10"/><path d="M132 78v12 M128 81h6a2 2 0 0 1 0 4h-4a2 2 0 0 0 0 4h6"/>
+  <!-- chat bubble -->
+  <path d="M16 118h28v18H26l-6 6v-6h-4z"/>
+  <!-- cloud sync -->
+  <path d="M96 140h18a7 7 0 0 0 1-14 10 10 0 0 0-19-2 7 7 0 0 0 0 16z"/>
+  <!-- dots -->
+  <circle cx="66" cy="20" r="1.5"/><circle cx="140" cy="130" r="1.5"/><circle cx="34" cy="70" r="1.5"/><circle cx="86" cy="118" r="1.5"/>
+</svg>
