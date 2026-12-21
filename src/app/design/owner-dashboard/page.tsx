@@ -2,13 +2,14 @@ import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
 import { shellLogos } from "@/components/ShellLogos";
 import { DesignGate } from "@/components/DesignGate";
+import { RouteSkeleton } from "@/components/Loaders";
 import { OwnerDashboard } from "@/features/sales/components/OwnerDashboard";
 import { chartRanges, change, isTrendPeriod, monthEnd, monthsBack, periodRanges, sumRange } from "@/features/sales/trend-math";
 import type { DashboardTrends, OwnerDashboard as Data, TrendPeriod } from "@/types/sales";
 import { sampleShell } from "../sample";
 
 // The owner's dashboard with its charts, on fabricated figures (design preview only, MIZAN_DESIGN_PREVIEW=1). ?period=today|7d|month;
-// ?empty=1: a company with no sales yet (the charts still stand, flat).
+// ?empty=1: a company with no sales yet (the charts still stand, flat). ?loading=1: the skeleton shown while the page loads.
 const TODAY = "2026-12-21";
 
 /** A day's sales, fabricated but steady: a weekly rhythm and a slow climb, so the charts look like a shop's month. */
@@ -83,8 +84,11 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const empty = sp.empty === "1";
   return (
     <AppShell logos={shellLogos} data={sampleShell}>
-      <OwnerDashboard companyId={sampleShell.company.id} companyName={sampleShell.company.name} data={sampleData} trends={sampleTrends(period, empty)}
-        can={{ sell: true, collect: true, expense: true, inventory: true, salesReports: true, incomeStatement: true }} />
+      {/* ?loading=1: the page's skeleton (its Suspense fallback), to compare its shape with the page */}
+      {sp.loading === "1" ? <RouteSkeleton variant="dashboard" /> : (
+        <OwnerDashboard companyId={sampleShell.company.id} companyName={sampleShell.company.name} data={sampleData} trends={sampleTrends(period, empty)}
+          can={{ sell: true, collect: true, expense: true, inventory: true, salesReports: true, incomeStatement: true }} />
+      )}
     </AppShell>
   );
 }
