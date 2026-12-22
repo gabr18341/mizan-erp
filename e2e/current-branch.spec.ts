@@ -101,3 +101,14 @@ test.describe("report filter follows the current branch (R44)", () => {
     await expect(page.locator("#branch-switcher")).toHaveValue(B1);
   });
 });
+
+// PR #61: the menu is translated in the browser, from the texts the page sends; one that is not sent shows as its key (settings.audit.title)
+for (const [locale, menu, audit] of [["ar", "التنقل الرئيسي", "سجل التدقيق"], ["en", "Main navigation", "Audit log"]] as const) {
+  test(`the owner's menu shows words, no message key (${locale})`, async ({ page, context, baseURL }) => {
+    await context.addCookies([{ name: "mizan_locale", value: locale, url: baseURL! }]);
+    await page.goto("/design/dashboard");
+    const nav = page.getByRole("navigation", { name: menu });
+    await expect(nav.locator("a", { hasText: audit })).toHaveCount(1); // its section is closed here
+    await expect(nav).not.toContainText(/[a-z]+\.[a-z]+/i);
+  });
+}

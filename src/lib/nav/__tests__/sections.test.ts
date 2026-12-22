@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import ar from "@/i18n/ar.json";
+import en from "@/i18n/en.json";
+import { pageMessages } from "@/i18n/server-only";
 import type { ShellPermissions } from "@/types/platform";
 import { activeNav, canApproveAnything, canOpenSettingsHub, hrSections, inventorySections, navAreas, navTrail, posEntry, settingsSections } from "../sections";
 
@@ -30,6 +33,19 @@ describe("the side menu's areas", () => {
     // the hub pages still show both cards
     expect(inventorySections("c", can({ inventory: true })).map((s) => s.key)).toContain("settings");
     expect(settingsSections("c", can({ settings: true })).map((s) => s.key)).toContain("warehouses");
+  });
+});
+
+describe("the menu and the page trail are translated in the browser", () => {
+  // every right on, and the menus of who has no Settings hub (their own PIN, approval PIN and two-step entries)
+  const all = { company: { id: "c" } as never, can: new Proxy({}, { get: () => true }) as ShellPermissions };
+  const menus = [navAreas(all), navAreas(shell({ posUse: true, stockAdjust: true }))];
+  const paths = menus[0].flatMap((a) => [a.href, ...a.sections.flatMap((s) => [s.href, `${s.href}/new`, `${s.href}/x`, `${s.href}/x/return`, `${s.href}/x/statement`])]);
+  const labels = [...new Set([...menus.flatMap((m) => m.flatMap((a) => [a.label, ...a.sections.map((s) => s.label)])), ...paths.flatMap((p) => navTrail(menus[0], p).map((c) => c.label))])];
+  it.each([["ar", ar], ["en", en]] as const)("%s: each of their labels is in the catalogue the page sends", (_l, messages) => {
+    expect(labels).toEqual(expect.arrayContaining(["settings.audit.title", "settings.approvalPin.title", "shell.crumbReturn"]));
+    const sent = pageMessages(messages);
+    expect(labels.filter((k) => typeof k.split(".").reduce<unknown>((o, x) => (o as Record<string, unknown> | undefined)?.[x], sent) !== "string")).toEqual([]);
   });
 });
 
