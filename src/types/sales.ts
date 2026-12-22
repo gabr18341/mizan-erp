@@ -88,6 +88,8 @@ export type CustomerStatement = {
 
 /** A draft invoice reopened in the sale form (review I-2): what the form needs to continue it; prices are the saved ones. */
 export type SaleDraft = {
+  /** its version, as the server wrote it */
+  updatedAt?: string;
   id: string; createdBy: string | null; warehouseId: string; customerId: string; discount: string; notes: string;
   lines: { itemId: string; itemUnitId: string; qty: string; price: string; taxId: string | null; code: string; name: string; unitName: string }[];
   payments: { method: PaymentMethod; amount: string; cashAccountId: string; reference: string; attachmentPath: string | null }[];
@@ -167,6 +169,8 @@ export type SaleInput = {
   requestId: string;
   /** the draft an earlier refused attempt left: saved again (replaced) instead of a new one, so a retry leaves no hidden draft (E4-I4) */
   draftId?: string;
+  /** the version of that draft the form holds */
+  version?: string;
   warehouseId: string;
   customerId?: string;
   /** the invoice's currency = the customer's (a dollar customer's invoice is USD, nav round N1); absent = SDG. The server checks it. */

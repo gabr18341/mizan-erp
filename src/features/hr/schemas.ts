@@ -26,7 +26,7 @@ const reason = z.string().trim().min(1).max(400);
 const company = { companyId: z.uuid() };
 
 export const employeeSchema = z.object({
-  earlier: earlierSchema,
+  requestId: z.uuid().optional(),
   ...company,
   id: z.uuid().optional(),
   code: z.string().trim().max(30).regex(/^\S*$/).nullable().optional().transform((s) => (s === undefined ? undefined : s ? s : null)),
@@ -59,10 +59,10 @@ export const identitySchema = z.object({
 export type IdentityInput = z.output<typeof identitySchema>;
 
 export const salarySchema = z.object({
-  earlier: earlierSchema,
+  requestId: z.uuid().optional(),
   ...company, employeeId: z.uuid(), effectiveFrom: date, basic: decimalText(2, { zero: true }), currency: z.enum(["SDG", "USD"]) });
 export const componentSchema = z.object({
-  earlier: earlierSchema,
+  requestId: z.uuid().optional(),
   ...company, employeeId: z.uuid(), componentId: z.uuid(), rate: decimalText(4, { zero: true }).optional(), effectiveFrom: date, effectiveTo: date.optional(),
 });
 export const payComponentSchema = z.object({ ...company, id: z.uuid(), rate: decimalText(4, { zero: true }).optional(), isActive: z.boolean().optional() });
@@ -89,7 +89,7 @@ export const runCreateSchema = z.object({ earlier: earlierSchema, ...company, mo
 export const runIdSchema = z.object({ ...company, runId: z.uuid() });
 export const runReasonSchema = runIdSchema.extend({ reason });
 export const lineAdjustSchema = z.object({
-  earlier: earlierSchema,
+  requestId: z.uuid().optional(),
   ...company, lineId: z.uuid(), id: z.uuid().optional(), remove: z.boolean().optional(),
   kind: z.enum(["bonus", "penalty", "end_of_service", "other"]).optional(), amount: decimalText(2, { signed: true }).optional(), reason: reason.optional(),
 });
@@ -103,10 +103,10 @@ export const settingsSchema = z.object({
   graceMinutes: z.number().int().min(0).max(240).optional(), unit: z.enum(["minute", "hour"]).optional(),
 });
 export const leaveTypeSchema = z.object({
-  earlier: earlierSchema,
+  requestId: z.uuid().optional(),
   ...company, id: z.uuid().optional(), nameAr: z.string().trim().min(1).max(120).optional(), paid: z.boolean().optional(),
   annualDays: z.number().int().min(0).max(366).nullable().optional(), isActive: z.boolean().optional(),
 });
 export const departmentSchema = z.object({
-  earlier: earlierSchema,
+  requestId: z.uuid().optional(),
   ...company, id: z.uuid().optional(), nameAr: z.string().trim().min(1).max(120).optional(), isActive: z.boolean().optional() });

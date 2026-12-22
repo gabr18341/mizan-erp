@@ -1,6 +1,6 @@
 "use client";
 
-import { draftOf } from "@/lib/actions/recorded";
+import { draftOf, nextVersion } from "@/lib/actions/recorded-read";
 import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
@@ -22,6 +22,7 @@ import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Heading, Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
+import { useStartOver } from "@/lib/hooks/useStartOver";
 import { usePlace } from "@/lib/hooks/usePlace";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { ActionResult } from "@/lib/actions/result";
@@ -136,8 +137,12 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   const [pending, setPending] = useState<"post" | "draft" | null>(null);
   const [posted, setPosted] = useState<Posted | null>(null);
   const [draftId, setDraftId] = useState(draft?.id ?? "");
+  /** the version of that draft this form holds: a colleague's change after it is refused and said */
+  const version = useRef<string | undefined>(draft?.updatedAt);
   const [quickAdd, setQuickAdd] = useState(false);
   const addOnce = useCreateOnce();
+  /** the supplier an earlier press of the quick add had recorded */
+  const [again, setAgain] = useState<string | null>(null);
   const [lost, setLost] = useState(false);
 
   const usableBoxes = boxes.filter((b) => b.branchId === branchId && b.currency === currency);
@@ -208,7 +213,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   }
   function invoiceBody() {
     return {
-      ...(draftId ? { id: draftId } : {}),
+      ...(draftId ? { id: draftId, version: version.current } : {}),
       warehouseId, supplierId,
       ...(invoiceNo.trim() ? { supplierInvoiceNo: invoiceNo.trim() } : {}),
       ...(invoiceDate ? { invoiceDate } : {}),
@@ -263,6 +268,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     // the answer was lost (M-2): the invoice may be recorded already; the same press again is safe (same request id), but say where to look
     if (!res) { setLost(true); return setErrors({ ...NO_PURCHASE_ERRORS, form: stale ? `${te("staleVersion")} ${t("checkListStale")}` : `${te("network")} ${t("checkList")}` }); }
     setLost(false);
+    version.current = nextVersion(res, draftId, version.current);
     if (doc.refused(res)) {
       // an earlier press is an invoice already, with other content: this one was not recorded, and the next press is an invoice of its own. A
       // draft a colleague changed stays this invoice: the next press puts what is on the screen in its place
@@ -292,7 +298,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     busy.current = false;
     setPending(null);
     if (res?.ok) {
-      if (res.data.draftId) setDraftId(res.data.draftId);
+      if (res.data.draftId) { setDraftId(res.data.draftId); version.current = res.data.version; }
       if (res.data.failed) return failed(res.data.failed);
       created();
       const p = (res.data.post ?? {}) as { id?: string; number?: string; price_suggestions?: PriceSuggestion[]; replayed?: boolean };
@@ -373,7 +379,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     <>
     <Form onSubmit={submit} gap="lg">
       <LeaveGuard when={dirty} messages={ui.leave} />
-      <RecordedBefore answer={doc.earlier} list={can.openInvoice ? `/${companyId}/purchases/invoices` : undefined} open={can.openInvoice ? (id) => `/${companyId}/purchases/invoices/${id}` : undefined} />
+      <RecordedBefore answer={doc.earlier} onNew={onAnother} list={can.openInvoice ? `/${companyId}/purchases/invoices` : undefined} open={can.openInvoice ? (id) => `/${companyId}/purchases/invoices/${id}` : undefined} />
       {errors.form ? (
         <Alert tone="error" action={errors.refusal ? <FixLink fix={recordFix(errors.refusal, { supplierId })} refusal={recordFix(errors.refusal, { supplierId }) ? null : errors.refusal} />
           : lost && can.openInvoice ? <Button variant="ghost" href={carryBranch(`/${companyId}/purchases/invoices`, window.location.search)}>{t("openList")}</Button> : undefined}>
@@ -389,6 +395,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
           {can.manageSuppliers
             ? <Button type="button" variant="ghost" icon="plus" onClick={() => setQuickAdd(true)}>{ts("quickTitle")}</Button>
             : <Text variant="meta">{ts("whoCanAdd")}</Text>}
+          {again && again === supplierId ? <Alert tone="success">{te("recorded.before")}</Alert> : null}
           {suppliers.length === 0 && !can.manageSuppliers ? <Alert tone="info">{ts("none")}</Alert> : null}
           {warehouses.length > 1 || full || (warehouses.length > 0 && !warehouseId) ? (
             <Select label={t("warehouse")} value={warehouseId} onChange={(e) => { edited(); chooseWarehouse(e.target.value); }} error={errors.fields.warehouse_id}
@@ -499,8 +506,8 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
       {/* final fix wave: the quick-add dialog holds a <form> of its own, so it is rendered after this form, never inside it: a nested
           <form> lost the «أضف واختره» submit (the dialog closed, the supplier was not chosen; e2e purchases.spec) */}
       {can.manageSuppliers && quickAdd ? (
-        <SupplierQuickAdd companyId={companyId} once={addOnce} suppliers={suppliers} open={quickAdd} onClose={() => setQuickAdd(false)}
-          onAdded={(s) => { setSuppliers((xs) => [...xs, s]); chooseSupplier(s.id, [...suppliers, s]); setQuickAdd(false); }} />
+        <SupplierQuickAdd companyId={companyId} once={addOnce} open={quickAdd} onClose={() => setQuickAdd(false)}
+          onAdded={(s, before) => { setAgain(before ? s.id : null); setSuppliers((xs) => [...xs, s]); chooseSupplier(s.id, [...suppliers, s]); setQuickAdd(false); }} />
       ) : null}
     </>
   );
@@ -531,15 +538,7 @@ function initialLines(draft: PurchaseInvoiceDetail | null | undefined, order: Or
  * or an order is left for the plain one instead (the page keys the form on them): that order opened again later receives its rest.
  */
 export function PurchaseInvoiceForm(props: Omit<Parameters<typeof PurchaseInvoiceFormBody>[0], "onAnother">) {
-  const [again, setAgain] = useState(0);
-  const router = useRouter();
-  const another = () => {
-    if (!props.draft && !props.order) return setAgain((n) => n + 1);
-    const q = new URLSearchParams(window.location.search);
-    q.delete("draft");
-    q.delete("order");
-    router.replace([window.location.pathname, q.toString()].filter(Boolean).join("?"));
-  };
+  const [again, another] = useStartOver(!!(props.draft || props.order));
   return (
     <FreshForm key={again}>
       <PurchaseInvoiceFormBody {...props} onAnother={another} />

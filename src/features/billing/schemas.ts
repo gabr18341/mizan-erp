@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { earlierSchema } from "@/lib/actions/earlier-schema";
 import { normalizePhone } from "@/lib/whatsapp";
 import { isReceiptPath, receiptProblem } from "./receipt-file";
 
@@ -41,7 +40,7 @@ export const rejectSchema = z.object({ requestId: z.uuid(), reason: text(500) })
 export type RejectInput = z.infer<typeof rejectSchema>;
 
 export const planSchema = z.object({
-  earlier: earlierSchema,
+  requestId: z.uuid().optional(),
   code: z.string().regex(/^[a-z][a-z0-9_]{1,29}$/),
   name: text(120),
   nameEn: optional(120),
@@ -59,7 +58,7 @@ export const planSchema = z.object({
 export type PlanInput = z.infer<typeof planSchema>;
 
 export const methodSchema = z.object({
-  earlier: earlierSchema,
+  requestId: z.uuid().optional(),
   id: z.uuid().optional(),
   nameAr: text(120),
   nameEn: optional(120),

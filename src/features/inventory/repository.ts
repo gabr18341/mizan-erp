@@ -1,7 +1,7 @@
 import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@/lib/supabase/server";
-import { madeSince, recordedUnder } from "@/lib/supabase/recorded";
+import { recordedAs, recordedUnder } from "@/lib/supabase/recorded";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
@@ -71,7 +71,7 @@ function idGroups(ids: string[]): string[][] {
 
 export const inventoryRepo = {
   recordedUnder,
-  madeSince,
+  recordedAs,
   async currentUserId(): Promise<string | null> {
     const db = await createServerClient();
     const { data, error } = await db.auth.getClaims();
@@ -91,8 +91,8 @@ export const inventoryRepo = {
       p_company_id: companyId, p_branch_id: branchId, p_price_list_id: priceListId, p_item_unit_id: itemUnitId,
       p_price: price as number, // null deletes the branch price (the RPC accepts it; the generated type does not model nullable arguments)
     })),
-  barcodeGenerate: (companyId: string, itemUnitId: string) =>
-    call((db) => db.rpc("barcode_generate", { p_company_id: companyId, p_item_unit_id: itemUnitId })),
+  barcodeGenerate: (companyId: string, itemUnitId: string, requestId?: string) =>
+    call((db) => db.rpc("barcode_generate_v2", { p_company_id: companyId, p_item_unit_id: itemUnitId, p_request_id: requestId })),
   itemCategoryUpsert: (companyId: string, category: Json) =>
     call((db) => db.rpc("item_category_upsert", { p_company_id: companyId, p_category: category })),
   unitUpsert: (companyId: string, unit: Json) => call((db) => db.rpc("unit_upsert", { p_company_id: companyId, p_unit: unit })),
@@ -401,7 +401,7 @@ const s = (v: unknown): string => (v === null || v === undefined ? "" : String(v
 
 export const stockRepo = {
   recordedUnder,
-  madeSince,
+  recordedAs,
   // ------------------------------------------------------------------ RPCs
   openingStockValidate: (companyId: string, rows: Json) => call((db) => db.rpc("opening_stock_validate", { p_company_id: companyId, p_rows: rows })),
   openingStockApply: (companyId: string, rows: Json) => call((db) => db.rpc("opening_stock_apply", { p_company_id: companyId, p_rows: rows })),

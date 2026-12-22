@@ -1,7 +1,7 @@
 "use client";
 
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
-import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import type { CreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -44,6 +44,7 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
   current: string | null; defaultBranch: string | null; preview?: WarehousesPreview;
 }) {
   const t = useTranslations("inventory.warehouses");
+  const te = useTranslations("errors");
   const locale = useLocale();
   const router = useRouter();
   const { message, network } = useErrorMessages();
@@ -133,20 +134,20 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
         </Card>
       ))}
       {canManage ? (
-        <WarehouseDialog once={once} warehouses={warehouses}
+        <WarehouseDialog once={once}
           key={editing === null ? "closed" : editing.kind === "new" ? `new-${editing.branchId}` : editing.row.id}
           companyId={companyId} editing={editing} branches={activeBranches} branchName={branchName} preview={preview}
           onClose={() => setEditing(null)}
-          onSaved={() => { setEditing(null); dispatch({ type: "start" }); setNotice(t("saved")); router.refresh(); }}
+          onSaved={(again) => { setEditing(null); dispatch({ type: "start" }); setNotice(again ? te("recorded.before") : t("saved")); router.refresh(); }}
         />
       ) : null}
     </Stack>
   );
 }
 
-function WarehouseDialog({ companyId, once, warehouses, editing, branches, branchName, onClose, onSaved, preview }: {
-  companyId: string; once: CreateOnce; warehouses: { id: string }[]; editing: Editing | null; branches: BranchRef[]; branchName: (b: Pick<BranchRef, "nameAr" | "nameEn">) => string;
-  onClose: () => void; onSaved: () => void; preview?: WarehousesPreview;
+function WarehouseDialog({ companyId, once, editing, branches, branchName, onClose, onSaved, preview }: {
+  companyId: string; once: CreateOnce; editing: Editing | null; branches: BranchRef[]; branchName: (b: Pick<BranchRef, "nameAr" | "nameEn">) => string;
+  onClose: () => void; onSaved: (again: boolean) => void; preview?: WarehousesPreview;
 }) {
   const ui = useUiMessages();
   const t = useTranslations("inventory.warehouses");
@@ -188,10 +189,10 @@ function WarehouseDialog({ companyId, once, warehouses, editing, branches, branc
     if (row && changes && Object.keys(changes).length === 0) { onClose(); return; }
     const res = await form.submit(row
       ? { companyId, id: row.id, ...changes }
-      : once.send(code, { companyId, branchId, code: code.trim(), nameAr: nameAr.trim(), nameEn: nameEn.trim() || undefined, isDefaultSales, isActive }, { list: warehouses }));
+      : once.send({ companyId, branchId, code: code.trim(), nameAr: nameAr.trim(), nameEn: nameEn.trim() || undefined, isDefaultSales, isActive }));
     if (!row && (once.refused(res) || !res)) router.refresh();
     setResult(res);
-    if (res?.ok) onSaved();
+    if (res?.ok) onSaved(replayed(res));
   }
 
   return (

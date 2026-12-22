@@ -1,7 +1,7 @@
 "use client";
 
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
-import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import type { CreateOnce } from "@/lib/hooks/useCreateOnce";
 import { Text } from "@/components/ui/text";
 import { useLocale, useTranslations } from "next-intl";
@@ -43,6 +43,7 @@ export function ChartOfAccounts({
 }) {
   const t = useTranslations("accounting.accounts");
   const a = useTranslations("accounting");
+  const te = useTranslations("errors");
   const locale = useLocale();
   const [query, setQuery] = useState("");
   const [showInactive, setShowInactive] = useState(false);
@@ -152,7 +153,7 @@ export function ChartOfAccounts({
             open={adding}
             initialParentCode={addSeq === 0 ? initialAdd?.parentCode : undefined}
             onClose={() => setAdding(false)}
-            onSaved={() => { setAdding(false); setNotice(t("saved")); }}
+            onSaved={(again) => { setAdding(false); setNotice(again ? te("recorded.before") : t("saved")); }}
           />
           <RenameDialog key={`r-${renaming?.id ?? ""}`} companyId={companyId} account={renaming} onClose={() => setRenaming(null)}
             onSaved={() => { setRenaming(null); setNotice(t("saved")); }} />
@@ -179,7 +180,7 @@ function AddAccountDialog({
   open: boolean;
   initialParentCode?: string;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (again: boolean) => void;
 }) {
   const t = useTranslations("accounting.accounts");
   const a = useTranslations("accounting");
@@ -223,7 +224,7 @@ function AddAccountDialog({
     e.preventDefault();
     if (!parent || !codeOk || full) return;
     const data = new FormData(e.currentTarget);
-    const res = await form.submit(once.send(code, {
+    const res = await form.submit(once.send({
       companyId,
       parentId: parent.id,
       code: code.trim(),
@@ -232,11 +233,11 @@ function AddAccountDialog({
       isGroup,
       normalBalance: normal,
       type: parent.type,
-    }, { list: accounts }));
+    }));
     if (once.refused(res) || !res) router.refresh();
     if (res?.ok) {
       router.refresh();
-      onSaved();
+      onSaved(replayed(res));
     }
   }
 

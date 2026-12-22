@@ -1,8 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { recordedIn } from "@/lib/actions/recorded";
+import { recordedIn } from "@/lib/actions/recorded-read";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { replayed } from "@/lib/hooks/useCreateOnce";
+import { similarFields } from "@/lib/actions/similar";
+import type { SimilarField } from "@/lib/actions/similar";
 import type { CreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
@@ -30,13 +33,12 @@ import { DuplicateNotice } from "./DuplicateNotice";
  * number typed before the type is switched to individual stays shown and is sent until it is cleared (fix round 1, I3: never dropped unseen).
  * A tax number another customer holds is saved and said before the new customer is handed back («تابع»).
  */
-export function CustomerQuickAdd({ companyId, once, customers, doc, open, onClose, onAdded, defaultType = "individual" }: {
+export function CustomerQuickAdd({ companyId, once, doc, open, onClose, onAdded, defaultType = "individual" }: {
   /** the form's: this dialog is made anew at each opening, what a lost answer left is not forgotten */
   companyId: string; once: CreateOnce;
   /** the document he is chosen for */
   doc: "invoice" | "quote";
-  /** those the form lists: one of the same name there is not the one a lost press made */
-  customers: readonly { id: string; name: string }[]; open: boolean; onClose: () => void; onAdded: (c: CustomerRow, known?: boolean) => void; defaultType?: CustomerType;
+  open: boolean; onClose: () => void; onAdded: (c: CustomerRow, known?: boolean) => void; defaultType?: CustomerType;
 }) {
   const t = useTranslations("sales.customers");
   const tc = useTranslations("sales.customers.errors");
@@ -48,7 +50,7 @@ export function CustomerQuickAdd({ companyId, once, customers, doc, open, onClos
   const [customerType, setCustomerType] = useState<CustomerType>(defaultType);
   const [taxNumber, setTaxNumber] = useState("");
   // M5: saved, but another customer holds its tax number: said first, handed back on «تابع»
-  const [added, setAdded] = useState<{ row: CustomerRow; dups: DuplicateIdentity[] } | null>(null);
+  const [added, setAdded] = useState<{ row: CustomerRow; dups: DuplicateIdentity[]; similar: SimilarField[]; again: boolean } | null>(null);
   const [pending, setPending] = useState(false);
   const router = useRouter();
   /** the customer that was named, as he is stored: taking him never carries what was typed here */
@@ -69,17 +71,17 @@ export function CustomerQuickAdd({ companyId, once, customers, doc, open, onClos
     setErrors({ form: null, fields: {} });
     setPending(true);
     let stale = false;
-    const res = await saveCustomerAction(once.send(name, { companyId, name: name.trim(), currency, customerType, ...(check.value ? { phone: check.value } : {}),
-      ...(tax.ok && tax.value ? { taxNumber: tax.value } : {}) }, { list: customers }))
+    const res = await saveCustomerAction(once.send({ companyId, name: name.trim(), currency, customerType, ...(check.value ? { phone: check.value } : {}),
+      ...(tax.ok && tax.value ? { taxNumber: tax.value } : {}) }))
       .catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     setPending(false);
     const named = once.refused(res);
     if (res?.ok) {
       const row: CustomerRow = { id: res.data.id, code: res.data.code, name: name.trim(), phone: check.value, currency, isCash: false, priceListId: null };
-      const dups = duplicateWarnings(res.warnings);
+      const dups = duplicateWarnings(res.warnings), again = replayed(res), similar = similarFields(again, res.warnings);
       setName(""); setPhone(""); setCurrency("SDG"); setCustomerType(defaultType); setTaxNumber("");
-      if (dups.length) return setAdded({ row, dups });
-      onAdded(row);
+      if (dups.length + similar.length) return setAdded({ row, dups, similar, again });
+      onAdded(row, again);
       return;
     }
     // made by an earlier press, or by this one: the customers read again show him
@@ -90,11 +92,12 @@ export function CustomerQuickAdd({ companyId, once, customers, doc, open, onClos
 
   if (added) {
     return (
-      <Dialog open={open} onClose={() => onAdded(added.row)} title={t("quick.title")} closeLabel={t("quick.continue")} tone="warning">
-        <Text>{t("quick.added", { name: added.row.name, doc })}</Text>
-        <DuplicateNotice companyId={companyId} duplicates={added.dups} links={false} />
+      <Dialog open={open} onClose={() => onAdded(added.row, added.again)} title={t("quick.title")} closeLabel={t("quick.continue")} tone="warning">
+        <Text>{added.again ? te("recorded.before") : t("quick.added", { name: added.row.name, doc })}</Text>
+        {added.dups.length ? <DuplicateNotice companyId={companyId} duplicates={added.dups} links={false} /> : null}
+        {added.similar.map((x) => <Alert key={x} tone="warning">{t(x === "tax_number" ? "dup.someTax" : "dup.someCr")}</Alert>)}
         <Row>
-          <Button variant="primary" onClick={() => onAdded(added.row)}>{t("quick.continue")}</Button>
+          <Button variant="primary" onClick={() => onAdded(added.row, added.again)}>{t("quick.continue")}</Button>
         </Row>
       </Dialog>
     );

@@ -28,7 +28,7 @@ import { saveVoucherAction } from "../../actions";
 import { DocDateField, useDefaultDay } from "./DocDateField";
 import { DocLinesEditor } from "./DocLinesEditor";
 import type { EditorLine } from "./DocLinesEditor";
-import { recordedIn } from "@/lib/actions/recorded";
+import { recordedIn } from "@/lib/actions/recorded-read";
 import { isConflict, NO_ERRORS, previewSaved, useIntentKey, useSavedBefore } from "./doc-client";
 import { docDatePayload, withoutDateError } from "./doc-date";
 import { useDateRefusal, useOwnSave, useReportDraft } from "./draft-scope-ctx";

@@ -1,7 +1,7 @@
 "use client";
 
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
-import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import type { CreateOnce } from "@/lib/hooks/useCreateOnce";
 import { Text } from "@/components/ui/text";
 import { useLocale, useTranslations } from "next-intl";
@@ -25,6 +25,7 @@ export function UnitsManager({ companyId, units, canManage, preview }: {
   companyId: string; units: UnitRow[]; canManage: boolean; preview?: { adding?: boolean };
 }) {
   const t = useTranslations("inventory.units");
+  const te = useTranslations("errors");
   const locale = useLocale();
   const router = useRouter();
   const once = useCreateOnce();
@@ -79,14 +80,14 @@ export function UnitsManager({ companyId, units, canManage, preview }: {
         )}
       </Card>
       {canManage ? (
-        <UnitDialog once={once} units={units} key={editing === null ? "closed" : editing === "new" ? "new" : editing.id} companyId={companyId} editing={editing}
-          onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setNotice(t("saved")); router.refresh(); }} />
+        <UnitDialog once={once} key={editing === null ? "closed" : editing === "new" ? "new" : editing.id} companyId={companyId} editing={editing}
+          onClose={() => setEditing(null)} onSaved={(again) => { setEditing(null); setNotice(again ? te("recorded.before") : t("saved")); router.refresh(); }} />
       ) : null}
     </div>
   );
 }
 
-function UnitDialog({ companyId, once, units, editing, onClose, onSaved }: { companyId: string; once: CreateOnce; units: UnitRow[]; editing: UnitRow | "new" | null; onClose: () => void; onSaved: () => void }) {
+function UnitDialog({ companyId, once, editing, onClose, onSaved }: { companyId: string; once: CreateOnce; editing: UnitRow | "new" | null; onClose: () => void; onSaved: (again: boolean) => void }) {
   const t = useTranslations("inventory.units");
   const c = useTranslations("common");
   const router = useRouter();
@@ -103,9 +104,9 @@ function UnitDialog({ companyId, once, units, editing, onClose, onSaved }: { com
       nameEn: unit ? (nameEn.trim() === "" ? null : nameEn) : nameEn.trim() || undefined,
       allowsFractions: fractions,
     };
-    const res = await form.submit(unit ? input : once.send(nameAr, input, { list: units }));
+    const res = await form.submit(unit ? input : once.send(input));
     if (!unit && (once.refused(res) || !res)) router.refresh();
-    if (res?.ok) onSaved();
+    if (res?.ok) onSaved(replayed(res));
   }
   return (
     <Dialog open={editing !== null} onClose={onClose} title={unit ? t("editTitle") : t("addTitle")} closeLabel={c("cancel")}>

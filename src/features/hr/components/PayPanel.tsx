@@ -1,8 +1,8 @@
 "use client";
 
-import { recordedIn } from "@/lib/actions/recorded";
+import { recordedIn } from "@/lib/actions/recorded-read";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
-import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
@@ -38,7 +38,6 @@ export function PayPanel({ companyId, employeeId, salaries, components, catalog,
   const ui = useUiMessages();
   const router = useRouter();
   const busy = useRef(false);
-  /** the salary and the components are kept by date: another date after a lost answer is a second one */
   const once = useCreateOnce();
   const [dialog, setDialog] = useState<"salary" | "component" | null>(null);
   const [from, setFrom] = useState(salaries.length ? today : hiredOn);
@@ -48,6 +47,7 @@ export function PayPanel({ companyId, employeeId, salaries, components, catalog,
   const [rate, setRate] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [again, setAgain] = useState(false);
   const byId = new Map(catalog.map((x) => [x.id, x]));
   const current = salaries[0] ?? null;
 
@@ -57,17 +57,20 @@ export function PayPanel({ companyId, employeeId, salaries, components, catalog,
   async function submit() {
     if (busy.current) return;
     setError(null);
+    setAgain(false);
     if (dialog === "salary" && amountText(basic) === null) return setError(t("basicInvalid"));
     if (dialog === "component" && badNumber(rate)) return setError(t("rateInvalid"));
     busy.current = true;
     setPending(true);
     const res = dialog === "salary"
-      ? await setSalaryAction(once.send(from, { companyId, employeeId, effectiveFrom: from, basic: typed(basic), currency }, { scope })).catch(() => undefined)
-      : await setComponentAction(once.send(from, { companyId, employeeId, componentId, effectiveFrom: from, ...(rate.trim() ? { rate: typed(rate) } : {}) }, { scope })).catch(() => undefined);
+      ? await setSalaryAction(once.send({ companyId, employeeId, effectiveFrom: from, basic: typed(basic), currency }, scope)).catch(() => undefined)
+      : await setComponentAction(once.send({ companyId, employeeId, componentId, effectiveFrom: from, ...(rate.trim() ? { rate: typed(rate) } : {}) }, scope)).catch(() => undefined);
     busy.current = false;
     setPending(false);
-    if (once.refused(res) || !res) { router.refresh(); if (res) return; }
-    if (res?.ok) { setDialog(null); setBasic(""); setRate(""); router.refresh(); return; }
+    const named = once.refused(res, scope);
+    if (named || res?.ok || !res) router.refresh();
+    if (named) return;
+    if (res?.ok) { setAgain(replayed(res)); setDialog(null); setBasic(""); setRate(""); return; }
     setError(res ? hrMessage(th, te, res) : te("network"));
   }
   const unit = (p: PayComponent | undefined) => (p?.calc === "percent_of_basic" ? "%" : "");
@@ -76,6 +79,7 @@ export function PayPanel({ companyId, employeeId, salaries, components, catalog,
     <Card>
       <Stack>
         <Heading>{t("title")}</Heading>
+        {again ? <Alert tone="success">{te("recorded.before")}</Alert> : null}
         {current ? (
           <Text testId="salary-current">{t("current", { amount: money(current.basic, current.currency), date: day(current.effectiveFrom) })}</Text>
         ) : <Alert tone="warning">{t("noSalary")}</Alert>}

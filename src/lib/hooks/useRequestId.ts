@@ -1,11 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { draftOf, recordedIn, requestConflict } from "@/lib/actions/recorded";
+import { draftOf, recordedIn, requestConflict } from "@/lib/actions/recorded-read";
 import type { ActionResult } from "@/lib/actions/result";
-
-/** True when a failed result is the server's "this request id was used for different content" answer. */
-export const isRequestConflict = requestConflict;
 
 type Answer = ActionResult<unknown> | undefined;
 
@@ -37,6 +34,8 @@ export function useDocumentRequestId() {
     /** the id this press sends */
     get(): string { clear(); return (id.current ??= crypto.randomUUID()); },
     reset() { id.current = null; },
+    /** another document: a new id, and what was said of the last one goes */
+    startOver() { clear(); id.current = null; },
     refused(res: Answer): boolean {
       if (!said(res)) return false;
       if (!draftOf(res)) id.current = null; // a draft kept for the form (a colleague changed it): still this document

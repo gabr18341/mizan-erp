@@ -5,6 +5,7 @@ import { z } from "zod";
 import { RouteSkeleton } from "@/components/Loaders";
 import { WithReturn } from "@/components/ReturnBanner";
 import { Alert } from "@/components/ui/Alert";
+import { SavedBefore } from "@/components/ui/SavedBefore";
 import { Button } from "@/components/ui/Button";
 import { Actions, Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
@@ -35,7 +36,7 @@ async function Employee({ params, searchParams }: { params: Promise<{ companyId:
   const { shell, refusal } = await hrShell(companyId, (c) => !!(c.hrView || c.hrEmployees), "employees");
   if (refusal || !shell) return refusal;
   if (!z.uuid().safeParse(id).success) notFound();
-  const [t, employee] = await Promise.all([getTranslations("hr.employee"), hrService.employee(companyId, id)]);
+  const [t, te, employee] = await Promise.all([getTranslations("hr.employee"), getTranslations("errors"), hrService.employee(companyId, id)]);
   if (!employee) notFound();
   const c = shell.can;
   const [data, pay, identity] = await Promise.all([
@@ -53,6 +54,7 @@ async function Employee({ params, searchParams }: { params: Promise<{ companyId:
           <Actions><Button icon="wallet" href={hrefWithBranch(`/${companyId}/hr/advances/new?employee=${id}`, currentBranchId(sp, shell.branches))}>{t("giveAdvance")}</Button></Actions>
         ) : undefined} />
         {sp.saved === "1" ? <Alert tone="success">{t("saved")}</Alert> : null}
+        {sp.saved === "again" ? <SavedBefore /> : null}
         <EmployeeForm companyId={companyId} employee={shown} {...data} canManage={!!c.hrEmployees} back={back} />
         {identity !== undefined ? (
           <IdentityPanelLazy companyId={companyId} employeeId={id} identity={identity} hiredOn={employee.hiredOn} today={data.today} />

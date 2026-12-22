@@ -1,7 +1,9 @@
 "use client";
 
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
-import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import { similarFields } from "@/lib/actions/similar";
+import type { SimilarField } from "@/lib/actions/similar";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -81,6 +83,8 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
   const stored = storedSupplierExtra(supplier, bank ?? null);
   const [extra, setExtra] = useState<SupplierExtraForm>(stored);
   const [dups, setDups] = useState<SupplierDuplicate[]>([]);
+  /** a repeated press: a number another supplier holds, without his name */
+  const [similar, setSimilar] = useState<SimilarField[]>([]);
   const [made, setMade] = useState<string | null>(null);
   const once = useCreateOnce();
   const [errors, setErrors] = useState<PurchaseErrors>(NO_PURCHASE_ERRORS);
@@ -100,6 +104,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
     if (pending || !canManage || made) return;
     setNotice(null);
     setDups([]);
+    setSimilar([]);
     const fields: Record<string, string> = {};
     const days = parseTerms(terms);
     if (name.trim() === "") fields.name = t("field.name");
@@ -124,23 +129,24 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
       // M6: only the fields that changed (a key not sent stays: another tab's change is kept, an unchanged number is warned of nothing)
       ...Object.fromEntries(Object.entries(changed).map(([f, v]) => [INPUT_KEY[f as SupplierExtraField], v])),
     };
-    const res = await saveSupplierAction(supplier ? body : once.send(name, body)).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
+    const res = await saveSupplierAction(supplier ? body : once.send(body)).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     const named = !supplier && once.refused(res);
     if (res?.ok) {
-      const found = supplierDuplicates(res.warnings);
+      const found = supplierDuplicates(res.warnings), again = !supplier && replayed(res), like = similarFields(again, res.warnings);
       if (!supplier) created();
       // a duplicate number is said before leaving the page: the person decides whether the two are one supplier
-      if (found.length > 0) {
+      if (found.length + like.length > 0) {
         setPending(false);
         setDups(found);
-        setNotice(t("saved"));
+        setSimilar(like);
+        setNotice(again ? te("recorded.before") : t("saved"));
         if (!supplier) setMade(res.data.id);
         else router.refresh();
         return;
       }
-      if (back) { setNotice(t("savedReturning")); router.push(back); return; }
+      if (back) { setNotice(again ? te("recorded.before") : t("savedReturning")); router.push(back); return; }
       setPending(false);
-      if (!supplier) return router.push(carryBranch(`/${companyId}/purchases/suppliers/${res.data.id}?saved=1`, window.location.search));
+      if (!supplier) return router.push(carryBranch(`/${companyId}/purchases/suppliers/${res.data.id}?saved=${again ? "again" : "1"}`, window.location.search));
       setNotice(t("saved"));
       router.refresh();
       return;
@@ -190,6 +196,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
           ))}</span>
         </Alert>
       ) : null}
+      {similar.length > 0 ? <Alert tone="warning">{similar.map((x) => t(x === "tax_number" ? "dupTaxSome" : "dupCrSome")).join(" ")}</Alert> : null}
       <RecordedBefore answer={once.earlierOf()} open={(id) => `/${companyId}/purchases/suppliers/${id}`} />
       {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
       {supplier && !supplier.isActive ? (

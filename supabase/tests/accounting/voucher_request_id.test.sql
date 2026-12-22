@@ -16,7 +16,7 @@ declare
   v_req uuid := gen_random_uuid(); a jsonb; b jsonb; v_before bigint;
 begin
   a := public.voucher_save_draft(v_c, tests.vc_expense(v_box, v_elec, 100, jsonb_build_object('request_id', v_req)));
-  return next is(a, jsonb_build_object('id', a -> 'id', 'status', 'draft'), 'a fresh save keeps the old result shape (no replayed key)');
+  return next is(a - 'updated_at', jsonb_build_object('id', a -> 'id', 'status', 'draft'), 'a fresh save keeps the old result shape but for the version (no replayed key)');
   return next is((select client_request_id from public.vouchers where id = (a ->> 'id')::uuid), v_req, 'the request id is stored');
   select count(*) into v_before from audit.log where company_id = v_c;
   b := public.voucher_save_draft(v_c, tests.vc_expense(v_box, v_elec, 100, jsonb_build_object('request_id', v_req)));
@@ -150,7 +150,7 @@ begin
   -- receipt: same behaviour
   a := public.voucher_save_draft(v_c, tests.vr_receipt(v_box, tests.vc_acc(v_c, '4213'), 50, jsonb_build_object('request_id', v_req)));
   b := public.voucher_save_draft(v_c, tests.vr_receipt(v_box, tests.vc_acc(v_c, '4213'), 50, jsonb_build_object('request_id', v_req)));
-  return next is(b, a || '{"replayed":true}'::jsonb, 'receipt: replay returns the same id and status');
+  return next is(b, (a - 'updated_at') || '{"replayed":true}'::jsonb, 'receipt: replay returns the same id and status');
   perform public.voucher_post(v_c, (a ->> 'id')::uuid);
   return next is((public.voucher_post(v_c, (a ->> 'id')::uuid) ->> 'replayed')::boolean, true, 'receipt: post replay');
   return next is((select count(*)::int from public.journal_entries where company_id = v_c and source_id = (a ->> 'id')::uuid), 1, 'receipt: one entry');

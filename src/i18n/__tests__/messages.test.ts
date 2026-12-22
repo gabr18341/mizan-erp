@@ -65,3 +65,21 @@ describe("no key is written twice in one object", () => {
     expect(repeatedKeys(readFileSync(new URL(`../${locale}.json`, import.meta.url), "utf8"))).toEqual([]);
   });
 });
+
+// PR #58 review: two general field texts were overwritten by the request-id messages of the same keys (errors.recorded.unknown / .same)
+describe("errors.field: its own texts, not those of errors.recorded", () => {
+  it("unknown and same", () => {
+    expect([ar.errors.field.unknown, ar.errors.field.same]).toEqual(["هذا الحقل غير معروف", "يجب أن يختلف المخزنان"]);
+    expect([en.errors.field.unknown, en.errors.field.same]).toEqual(["This field is not recognised", "The two warehouses must be different"]);
+  });
+  it("no general field text speaks of an earlier record or waits for its number", () => {
+    for (const m of [ar, en]) for (const [k, v] of Object.entries(m.errors.field)) {
+      expect(Object.values(m.errors.recorded), k).not.toContain(v);
+      expect(typeof v === "string" ? v : "", k).not.toContain("{label}");
+    }
+  });
+});
+it("a journal entry a colleague changed: the button that shows it says that what was typed here is lost", () => {
+  expect(ar.errors.recorded.theirs).toContain("احذف ما كتبته");
+  expect(en.errors.recorded.theirs).toContain("discard what I typed");
+});

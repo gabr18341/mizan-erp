@@ -2,7 +2,7 @@ import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { createAnonClient } from "@/lib/supabase/anon";
 import { createServerClient } from "@/lib/supabase/server";
-import { madeSince, recordedUnder } from "@/lib/supabase/recorded";
+import { madeSince, recordedAs, recordedUnder } from "@/lib/supabase/recorded";
 import { recoveryGate } from "@/lib/actions/auth-recovery";
 import { mapAuthError } from "@/lib/actions/auth-errors";
 import type { OtpType } from "@/lib/actions/auth-confirm";
@@ -59,6 +59,7 @@ function readFailed(what: string, error: { code?: string }): never {
 export const platformRepo = {
   recordedUnder,
   madeSince,
+  recordedAs,
   /** Verified user id of the current session (JWT checked via getClaims), or null. */
   async currentUserId(): Promise<string | null> {
     const db = await createServerClient();
@@ -329,14 +330,8 @@ export const platformRepo = {
       }),
     ),
 
-  adminSubscriptionExtend: (companyId: string, months: number, paymentNote: string) =>
-    call((db) =>
-      db.rpc("admin_subscription_extend", {
-        p_company_id: companyId,
-        p_months: months,
-        p_payment_note: paymentNote,
-      }),
-    ),
+  adminSubscriptionExtend: (companyId: string, extension: Json) =>
+    call((db) => db.rpc("admin_subscription_extend_v2", { p_company_id: companyId, p_extension: extension })),
 
   adminCompanySuspend: (companyId: string, reason: string) =>
     call((db) =>

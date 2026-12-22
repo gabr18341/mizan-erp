@@ -1,7 +1,7 @@
 "use client";
 
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
-import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { Text } from "@/components/ui/text";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -37,6 +37,7 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
   const a = useTranslations("accounting");
   const c = useTranslations("common");
   const ui = useUiMessages();
+  const te = useTranslations("errors");
   const locale = useLocale();
   const router = useRouter();
   const once = useCreateOnce();
@@ -77,11 +78,11 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
       accountIn: String(d.get("accountIn") ?? "") || null,
       isActive: current ? d.get("active") === "on" : undefined,
     };
-    const res = await form.submit(current ? input : once.send(input.nameAr, input, { list: taxes }));
+    const res = await form.submit(current ? input : once.send(input));
     if (!current && (once.refused(res) || !res)) router.refresh();
     if (res?.ok) {
       setEditing(null);
-      setNotice(t("saved"));
+      setNotice(replayed(res) ? te("recorded.before") : t("saved"));
       router.refresh();
     }
   }

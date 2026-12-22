@@ -1,8 +1,8 @@
 "use client";
 
-import { recordedIn } from "@/lib/actions/recorded";
+import { recordedIn } from "@/lib/actions/recorded-read";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
-import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { Text } from "@/components/ui/text";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -32,6 +32,7 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
   const t = useTranslations("accounting.cash");
   const a = useTranslations("accounting");
   const c = useTranslations("common");
+  const te = useTranslations("errors");
   const locale = useLocale();
   const ui = useUiMessages();
   const router = useRouter();
@@ -58,11 +59,11 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
       name: String(d.get("name") ?? ""),
       nameEn: String(d.get("nameEn") ?? "").trim() || undefined,
     };
-    const res = await form.submit(current ? input : once.send(input.name, input, { list: boxes }));
+    const res = await form.submit(current ? input : once.send(input));
     if (!current && (once.refused(res) || !res)) router.refresh();
     if (res?.ok) {
       setEditing(null);
-      setNotice(t("saved"));
+      setNotice(replayed(res) ? te("recorded.before") : t("saved"));
       router.refresh();
     }
   }

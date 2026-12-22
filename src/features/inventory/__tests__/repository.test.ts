@@ -42,8 +42,8 @@ describe("inventoryRepo RPCs", () => {
     expect(db.rpc).toHaveBeenLastCalledWith("price_list_upsert", { p_company_id: C, p_price_list: { name_ar: "ق" } });
     await inventoryRepo.branchPriceSet(C, "b", "l", "u", null);
     expect(db.rpc).toHaveBeenLastCalledWith("branch_price_set", { p_company_id: C, p_branch_id: "b", p_price_list_id: "l", p_item_unit_id: "u", p_price: null });
-    await inventoryRepo.barcodeGenerate(C, "u");
-    expect(db.rpc).toHaveBeenLastCalledWith("barcode_generate", { p_company_id: C, p_item_unit_id: "u" });
+    await inventoryRepo.barcodeGenerate(C, "u", "r");
+    expect(db.rpc).toHaveBeenLastCalledWith("barcode_generate_v2", { p_company_id: C, p_item_unit_id: "u", p_request_id: "r" });
     await inventoryRepo.itemCategoryUpsert(C, { name_ar: "ف" });
     expect(db.rpc).toHaveBeenLastCalledWith("item_category_upsert", { p_company_id: C, p_category: { name_ar: "ف" } });
     await inventoryRepo.unitUpsert(C, { name_ar: "ح" });

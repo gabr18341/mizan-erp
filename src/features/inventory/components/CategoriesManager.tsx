@@ -1,8 +1,8 @@
 "use client";
 
-import { recordedIn } from "@/lib/actions/recorded";
+import { recordedIn } from "@/lib/actions/recorded-read";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
-import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import type { CreateOnce } from "@/lib/hooks/useCreateOnce";
 import { Text } from "@/components/ui/text";
 import { useLocale, useTranslations } from "next-intl";
@@ -30,6 +30,7 @@ export function CategoriesManager({ companyId, categories, canManage, preview }:
   companyId: string; categories: CategoryRow[]; canManage: boolean; preview?: { editing?: Editing; error?: string };
 }) {
   const t = useTranslations("inventory.categories");
+  const te = useTranslations("errors");
   const locale = useLocale();
   const router = useRouter();
   const once = useCreateOnce();
@@ -75,14 +76,14 @@ export function CategoriesManager({ companyId, categories, canManage, preview }:
       {canManage ? (
         <CategoryDialog once={once} key={editing ? (editing.mode === "edit" ? editing.cat.id : `new-${editing.parentId ?? ""}`) : "closed"}
           companyId={companyId} categories={categories} editing={editing} onClose={() => setEditing(null)}
-          onSaved={() => { setEditing(null); setNotice(t("saved")); router.refresh(); }} />
+          onSaved={(again) => { setEditing(null); setNotice(again ? te("recorded.before") : t("saved")); router.refresh(); }} />
       ) : null}
     </div>
   );
 }
 
 function CategoryDialog({ companyId, once, categories, editing, onClose, onSaved }: {
-  companyId: string; once: CreateOnce; categories: CategoryRow[]; editing: Editing | null; onClose: () => void; onSaved: () => void;
+  companyId: string; once: CreateOnce; categories: CategoryRow[]; editing: Editing | null; onClose: () => void; onSaved: (again: boolean) => void;
 }) {
   const t = useTranslations("inventory.categories");
   const c = useTranslations("common");
@@ -102,9 +103,9 @@ function CategoryDialog({ companyId, once, categories, editing, onClose, onSaved
       companyId, ...(cat ? { id: cat.id } : {}), nameAr, nameEn: cat ? (nameEn.trim() === "" ? null : nameEn) : nameEn.trim() || undefined,
       parentId: cat ? (parentId || null) : parentId || undefined,
     };
-    const res = await form.submit(cat ? input : once.send(nameAr, input, { list: categories }));
+    const res = await form.submit(cat ? input : once.send(input));
     if (!cat && (once.refused(res) || !res)) router.refresh();
-    if (res?.ok) onSaved();
+    if (res?.ok) onSaved(replayed(res));
   }
 
   return (

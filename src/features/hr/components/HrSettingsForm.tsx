@@ -1,7 +1,7 @@
 "use client";
 
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
-import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
@@ -49,6 +49,8 @@ export function HrSettingsForm({ companyId, settings, leaveTypes, departments, c
   const [grace, setGrace] = useState(String(settings?.lateRule.graceMinutes ?? 0));
   const [unit, setUnit] = useState<"minute" | "hour">(settings?.lateRule.unit ?? "minute");
   const once = useCreateOnce();
+  /** the leave type or department just added was recorded by an earlier press */
+  const [again, setAgain] = useState(false);
   const [errors, setErrors] = useState<HrErrors>(NO_HR_ERRORS);
   const [saved, setSaved] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
@@ -87,11 +89,11 @@ export function HrSettingsForm({ companyId, settings, leaveTypes, departments, c
       if (dialog.days.trim() !== "" && days === null) return setDialogError({ text: t("invalid.days") });
       const input = { companyId, ...(dialog.id ? { id: dialog.id } : {}), nameAr: dialog.name.trim(), annualDays: days, isActive: dialog.active,
         ...(canPay ? { paid: dialog.paid } : {}) };
-      call = () => saveLeaveTypeAction(dialog.id ? input : once.send(dialog.name, input, { scope: dialog.kind, list: leaveTypes }));
+      call = () => saveLeaveTypeAction(dialog.id ? input : once.send(input, dialog.kind));
     } else if (dialog.kind === "dept") {
       if (!dialog.name.trim()) return setDialogError({ text: t("invalid.name") });
       const input = { companyId, ...(dialog.id ? { id: dialog.id } : {}), nameAr: dialog.name.trim(), isActive: dialog.active };
-      call = () => saveDepartmentAction(dialog.id ? input : once.send(dialog.name, input, { scope: dialog.kind, list: departments }));
+      call = () => saveDepartmentAction(dialog.id ? input : once.send(input, dialog.kind));
     } else {
       const r = amountText(dialog.rate, 4);
       if (r === null || (dialog.percent && Number(r) > 100)) return setDialogError({ text: t("invalid.rate") });
@@ -102,14 +104,17 @@ export function HrSettingsForm({ companyId, settings, leaveTypes, departments, c
     const res = await call().catch(() => undefined);
     busy.current = false;
     setPending(null);
-    if (res?.ok) { if (!dialog.id) once.refused(res); setDialog(null); router.refresh(); return; }
-    if (!dialog.id && (once.refused(res) || !res)) { router.refresh(); if (res) return; }
+    const named = !dialog.id && once.refused(res, dialog.kind);
+    if (named || res?.ok || !res) router.refresh();
+    if (named) return;
+    if (res?.ok) { setAgain(replayed(res)); setDialog(null); return; }
     setDialogError(res ? { text: hrErrorsOf(th, te, res).form, refusal: res } : { text: te("network") });
   }
-  const open = (d: Dialog) => { setDialogError({ text: null }); setDialog(d); };
+  const open = (d: Dialog) => { setAgain(false); setDialogError({ text: null }); setDialog(d); };
 
   return (
     <Stack gap="lg">
+      {again ? <Alert tone="success">{te("recorded.before")}</Alert> : null}
       <Alert tone="info">{t("appliesTo")}</Alert>
       <Card>
         <Form onSubmit={saveValues}>

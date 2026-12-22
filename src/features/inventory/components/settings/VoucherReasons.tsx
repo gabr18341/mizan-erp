@@ -1,7 +1,7 @@
 "use client";
 
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
-import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import type { CreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -43,6 +43,7 @@ export function VoucherReasons({ companyId, reasons, accounts, canManage, previe
   companyId: string; reasons: VoucherReason[] | null; accounts: ReasonAccountOption[]; canManage: boolean; preview?: ReasonsPreview;
 }) {
   const t = useTranslations("settings.inventory.reasons");
+  const te = useTranslations("errors");
   const locale = useLocale();
   const router = useRouter();
   const { message, network } = useErrorMessages();
@@ -112,15 +113,15 @@ export function VoucherReasons({ companyId, reasons, accounts, canManage, previe
         );
       })}
       {canManage ? (
-        <ReasonDialog once={once} reasons={reasons} key={editing === null ? "closed" : editing.kind === "new" ? `new-${editing.direction}` : editing.row.id} companyId={companyId} editing={editing} accounts={accounts} preview={preview}
-          onClose={() => setEditing(null)} onSaved={() => { setEditing(null); dispatch({ type: "start" }); setStatus(t("saved")); router.refresh(); }} />
+        <ReasonDialog once={once} key={editing === null ? "closed" : editing.kind === "new" ? `new-${editing.direction}` : editing.row.id} companyId={companyId} editing={editing} accounts={accounts} preview={preview}
+          onClose={() => setEditing(null)} onSaved={(again) => { setEditing(null); dispatch({ type: "start" }); setStatus(again ? te("recorded.before") : t("saved")); router.refresh(); }} />
       ) : null}
     </Stack>
   );
 }
 
-function ReasonDialog({ companyId, once, reasons, editing, accounts, onClose, onSaved, preview }: {
-  companyId: string; once: CreateOnce; reasons: VoucherReason[]; editing: Editing | null; accounts: ReasonAccountOption[]; onClose: () => void; onSaved: () => void; preview?: ReasonsPreview;
+function ReasonDialog({ companyId, once, editing, accounts, onClose, onSaved, preview }: {
+  companyId: string; once: CreateOnce; editing: Editing | null; accounts: ReasonAccountOption[]; onClose: () => void; onSaved: (again: boolean) => void; preview?: ReasonsPreview;
 }) {
   const t = useTranslations("settings.inventory.reasons");
   const e = useTranslations("errors");
@@ -158,11 +159,11 @@ function ReasonDialog({ companyId, once, reasons, editing, accounts, onClose, on
       if (Object.keys(changes).length === 0) { onClose(); return; }
       res = await form.submit({ companyId, id: row.id, ...changes });
     } else if (editing?.kind === "new") {
-      res = await form.submit(once.send(nameAr, { companyId, direction: editing.direction, nameAr: nameAr.trim(), ...(nameEn.trim() ? { nameEn: nameEn.trim() } : {}), ...(accountId ? { accountId } : {}) }, { scope: editing.direction, list: reasons }));
+      res = await form.submit(once.send({ companyId, direction: editing.direction, nameAr: nameAr.trim(), ...(nameEn.trim() ? { nameEn: nameEn.trim() } : {}), ...(accountId ? { accountId } : {}) }, editing.direction));
     }
-    if (!row && (once.refused(res) || !res)) router.refresh();
+    if (editing?.kind === "new" && (once.refused(res, editing.direction) || !res)) router.refresh();
     setResult(res);
-    if (res?.ok) onSaved();
+    if (res?.ok) onSaved(replayed(res));
   }
 
   return (

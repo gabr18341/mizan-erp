@@ -4,6 +4,8 @@ import { Suspense } from "react";
 import { z } from "zod";
 import { NoPermission } from "@/components/NoPermission";
 import { Alert } from "@/components/ui/Alert";
+import { SavedBefore } from "@/components/ui/SavedBefore";
+import { similarParam } from "@/lib/actions/similar";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { CustomerForm } from "@/features/sales/components/CustomerForm";
@@ -26,7 +28,7 @@ export default function CustomerPage({ params, searchParams }: PageProps<"/[comp
 
 async function Customer({ params, searchParams }: { params: Promise<{ companyId: string; id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [{ companyId, id }, sp] = await Promise.all([params, searchParams]);
-  const [t, ts, shell] = await Promise.all([getTranslations("sales.customers"), getTranslations("sales"), getShell(companyId)]);
+  const [t, te, ts, shell] = await Promise.all([getTranslations("sales.customers"), getTranslations("errors"), getTranslations("sales"), getShell(companyId)]);
   const canManage = !!shell?.can.customersManage;
   if (!shell || (!shell.can.customersView && !canManage)) return <NoPermission />;
   if (!z.uuid().safeParse(id).success) notFound();
@@ -56,6 +58,7 @@ async function Customer({ params, searchParams }: { params: Promise<{ companyId:
     <Stack gap="lg">
       <PageHeader eyebrow={ts("eyebrow")} title={customer.name} intro={customer.code} />
       {sp.saved === "1" ? <Alert tone="success">{t("saved")}</Alert> : null}
+      {sp.saved === "again" ? <SavedBefore>{similarParam(sp.similar).map((x) => t(x === "tax_number" ? "dup.someTax" : "dup.someCr")).join(" ")}</SavedBefore> : null}
       <CustomerForm companyId={companyId} customer={customer} priceLists={priceLists} canManage={canManage} memberAllBranches={shell.allBranches}
         branches={shell.branches.filter((b) => b.isActive).map((b) => ({ id: b.id, name: b.nameAr }))}
         back={safeReturnPath(sp[RETURN_PARAM], companyId)} focus={focus} duplicates={duplicates}

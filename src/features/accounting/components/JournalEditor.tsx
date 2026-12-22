@@ -2,13 +2,13 @@
 
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
-import { draftOf, recordedIn } from "@/lib/actions/recorded";
+import { draftOf, nextVersion, recordedIn } from "@/lib/actions/recorded-read";
 import type { ActionResult } from "@/lib/actions/result";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import Decimal from "decimal.js";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Amount } from "@/components/ui/Amount";
 import { Banner } from "@/components/ui/Banner";
@@ -47,6 +47,7 @@ function JournalEditorBody({
   rate,
   initial,
   defaultBranchId,
+  onAnother,
 }: {
   companyId: string;
   accounts: AccountRow[];
@@ -55,8 +56,10 @@ function JournalEditorBody({
   initial?: JournalDetail | null;
   /** R42: where a NEW entry's branch starts (documentBranchId: the shell's branch, else the main branch); a saved entry keeps its own */
   defaultBranchId?: string | null;
+  onAnother: () => void;
 }) {
   const t = useTranslations("accounting.journals");
+  const te = useTranslations("errors");
   const types = useTranslations("accounting.type");
   const ui = useUiMessages();
   const locale = useLocale();
@@ -78,6 +81,8 @@ function JournalEditorBody({
   );
 
   const [draftId, setDraftId] = useState<string | undefined>(initial?.id);
+  /** the version of that draft this form holds: a colleague's change after it is refused and said */
+  const version = useRef(initial?.updatedAt);
   // T002D: one key for a NEW entry, whatever is edited (a lost answer must not save it twice)
   const requestId = useDocumentRequestId();
   const created = useFormCreated();
@@ -156,6 +161,7 @@ function JournalEditorBody({
     return {
       companyId,
       id: draftId,
+      version: draftId ? version.current : undefined,
       // only a new entry carries the key (a saved draft is updated by its id)
       requestId: draftId ? undefined : key,
       branchId,
@@ -167,10 +173,10 @@ function JournalEditorBody({
 
   /** An earlier press recorded something else. On «قيد جديد» the next press is an entry of its own; a saved entry's page shows it as it is now. */
   function recordedBefore(res: ActionResult<unknown> | undefined): boolean {
-    if (initial || !requestId.refused(res)) {
-      if (initial && recordedIn(res)) router.refresh();
-      return false;
-    }
+    version.current = nextVersion(res, draftId, version.current);
+    const was = recordedIn(res);
+    if (initial && was) router.refresh();
+    if ((initial && was?.status !== "colleague") || !requestId.refused(res)) return false;
     setDraftId(draftOf(res)); // kept when a colleague changed it: the next press puts this content in its place
     return true;
   }
@@ -215,7 +221,7 @@ function JournalEditorBody({
 
   return (
     <div className="mz-stack mz-stack--lg">
-      <RecordedBefore answer={requestId.earlier} list={`/${companyId}/accounting/journals`} open={(id) => `/${companyId}/accounting/journals/${id}`} />
+      <RecordedBefore answer={requestId.earlier} onNew={onAnother} use={initial ? <Button variant="ghost" onClick={onAnother}>{te("recorded.theirs")}</Button> : undefined} list={`/${companyId}/accounting/journals`} open={(id) => `/${companyId}/accounting/journals/${id}`} />
       {serverError ? <Banner tone="error">{serverError}</Banner> : null}
       {notice ? <Banner tone="info">{notice}</Banner> : null}
       <Card>
@@ -330,6 +336,7 @@ function LineField({ id, short, first, error, children }: {
 }
 
 /** JournalEditor that opens empty on the next visit after a successful create (FreshForm, T007 T7-F). A saved draft being edited, or a refused save or post, keeps the entry as it is. */
-export function JournalEditor(props: Parameters<typeof JournalEditorBody>[0]) {
-  return <FreshForm><JournalEditorBody {...props} /></FreshForm>;
+export function JournalEditor(props: Omit<Parameters<typeof JournalEditorBody>[0], "onAnother">) {
+  const [again, setAgain] = useState(0);
+  return <FreshForm key={again}><JournalEditorBody {...props} onAnother={() => setAgain((n) => n + 1)} /></FreshForm>;
 }

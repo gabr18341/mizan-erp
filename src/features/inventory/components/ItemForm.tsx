@@ -1,7 +1,7 @@
 "use client";
 
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
-import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
@@ -11,6 +11,7 @@ import type { FormEvent } from "react";
 import { Amount } from "@/components/ui/Amount";
 import { FixLink } from "@/components/ui/FixLink";
 import { Banner } from "@/components/ui/Banner";
+import { SavedBefore } from "@/components/ui/SavedBefore";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Field } from "@/components/ui/Field";
@@ -53,7 +54,7 @@ function ItemFormBody({
   /** Only for a member who may see cost (read on the server; see CostLabels). */
   costLabels?: CostLabels;
   sdg?: SdgPrices;
-  justSaved?: boolean;
+  justSaved?: boolean | "again";
 }) {
   const keepBranch = useKeepBranch();
   const t = useTranslations("inventory.item");
@@ -74,7 +75,7 @@ function ItemFormBody({
   const original = useMemo(() => (detail ? formFromDetail(detail) : null), [detail]);
   const [f, setF] = useState<ItemFormState>(() => original ?? emptyForm(defaultUnit?.id ?? ""));
   const [barcodeDraft, setBarcodeDraft] = useState<Record<string, string>>({});
-  const [saved, setSaved] = useState(justSaved === true);
+  const [saved, setSaved] = useState<boolean | "again">(justSaved ?? false);
   const [genError, setGenError] = useState<string | null>(null);
   const [factorsBlocked, setFactorsBlocked] = useState(false);
   // after a successful save the form takes the saved item (new unit rows get their ids, so "generate" works at once)
@@ -109,8 +110,8 @@ function ItemFormBody({
   }
   async function generate(key: string, itemUnitId: string) {
     setGenError(null);
-    const res = await gen.submit(genOnce.send(itemUnitId, { companyId, itemUnitId }, { scope: itemUnitId, list: (f.units.find((u) => u.key === key)?.barcodes ?? []).map((id) => ({ id })) }));
-    genOnce.refused(res);
+    const res = await gen.submit(genOnce.send({ companyId, itemUnitId }, itemUnitId));
+    genOnce.refused(res, itemUnitId);
     if (res?.ok && typeof res.data === "string") {
       const code = res.data;
       // barcode_generate stores the barcode on the unit already; the list shows it and the next save keeps it
@@ -138,13 +139,13 @@ function ItemFormBody({
     if (fractional.size > 0) return;
     setFactorsBlocked(false);
     const input = buildItemInput(companyId, f, original);
-    const res = await form.submit(editing ? input : once.send(f.code, input));
+    const res = await form.submit(editing ? input : once.send(input));
     if (!editing) once.refused(res);
     if (res?.ok) {
       const id = (res.data as { id?: string } | null)?.id;
       if (!editing && id) {
         created(); // a new item exists: «صنف جديد» opens empty next time, not on this item's code and units (T7-F)
-        router.push(keepBranch(carryReturn(`/${companyId}/inventory/items/${id}?saved=1`, window.location.search)));
+        router.push(keepBranch(carryReturn(`/${companyId}/inventory/items/${id}?saved=${replayed(res) ? "again" : "1"}`, window.location.search)));
       } else { setSaved(true); setReseed(true); router.refresh(); }
     }
   }
@@ -168,7 +169,7 @@ function ItemFormBody({
   return (
     <>
     <form onSubmit={onSubmit} className="mz-stack mz-stack--lg" noValidate>
-      {saved ? <Banner tone="info">{t("saved")}</Banner> : null}
+      {saved === "again" ? <SavedBefore /> : saved ? <Banner tone="info">{t("saved")}</Banner> : null}
       {editing ? null : <RecordedBefore answer={once.earlierOf()} open={(id) => `/${companyId}/inventory/items/${id}`} />}
       {topError && (editing || !once.earlierOf()) ? <Banner tone="error">{topError}</Banner> : null}
       {!canManage ? <Banner tone="info">{t("readOnly")}</Banner> : null}

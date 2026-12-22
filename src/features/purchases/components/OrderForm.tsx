@@ -83,6 +83,8 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, def
   const [pending, setPending] = useState<"draft" | "sent" | null>(null);
   const [quickAdd, setQuickAdd] = useState(false);
   const addOnce = useCreateOnce();
+  /** the supplier an earlier press of the quick add had recorded */
+  const [again, setAgain] = useState<string | null>(null);
   const branchId = warehouses.find((w) => w.id === warehouseId)?.branchId ?? null;
   const supplier = suppliers.find((s) => s.id === supplierId) ?? null;
 
@@ -139,6 +141,7 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, def
         <Stack>
           <SearchSelect label={t("supplier")} options={suppliers.filter((s) => s.isActive || s.id === supplierId).map((s) => ({ value: s.id, label: s.name, hint: s.code }))}
             messages={ui.select} value={supplierId} placeholder={ti("supplierPick")} onChange={(v) => { edited(); setSupplierId(v); }} error={errors.fields.supplier_id} />
+          {again && again === supplierId ? <Alert tone="success">{te("recorded.before")}</Alert> : null}
           {canManageSuppliers ? <Button type="button" variant="ghost" icon="plus" onClick={() => setQuickAdd(true)}>{ts("quickTitle")}</Button> : <Text variant="meta">{ts("whoCanAdd")}</Text>}
           <Select label={t("warehouse")} value={warehouseId} onChange={(e) => { edited(); setWarehouseId(e.target.value); }} error={errors.fields.warehouse_id}
             hint={at.warehouseHint(warehouseId, warehouses)}
@@ -179,8 +182,8 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, def
       {/* final fix wave: the quick-add dialog holds a <form> of its own, so it is rendered after this form, never inside it: a nested
           <form> lost the «أضف واختره» submit (the dialog closed, the supplier was not chosen; e2e purchases.spec) */}
       {canManageSuppliers && quickAdd ? (
-        <SupplierQuickAdd companyId={companyId} once={addOnce} suppliers={suppliers} open={quickAdd} onClose={() => setQuickAdd(false)}
-          onAdded={(s) => { setSuppliers((xs) => [...xs, s]); setSupplierId(s.id); setQuickAdd(false); }} />
+        <SupplierQuickAdd companyId={companyId} once={addOnce} open={quickAdd} onClose={() => setQuickAdd(false)}
+          onAdded={(s, before) => { setAgain(before ? s.id : null); setSuppliers((xs) => [...xs, s]); setSupplierId(s.id); setQuickAdd(false); }} />
       ) : null}
     </>
   );

@@ -1,8 +1,8 @@
 import "server-only";
 import { fail, ok } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
-import { alreadyDone, nameRecorded, saveOneDraft, unlessMade, withRow } from "@/lib/actions/recorded";
-import type { Earlier, OneDraft, Stored } from "@/lib/actions/recorded";
+import { alreadyDone, nameKept, nameRecorded, onDraft, savedVersion, saveOneDraft, withRow } from "@/lib/actions/recorded";
+import type { OneDraft, Stored } from "@/lib/actions/recorded";
 import type { Json } from "@/types/database";
 import type { ApAging, ApAgingRow, PriceSuggestion, PurchasesSummary, PurchasesSummaryGroup, StoredPurchase, SupplierStatement } from "@/types/purchases";
 import { percentToFraction } from "./purchase-model";
@@ -17,7 +17,7 @@ const compact = (o: Record<string, Json | undefined>): Record<string, Json> =>
 /** The p_supplier of supplier_upsert: only the keys the input carries (absent = unchanged, null = cleared). */
 export function supplierPayload(i: Omit<SupplierInput, "companyId">): Json {
   return compact({
-    id: i.id, name: i.name, code: i.code, phone: i.phone, address: i.address, notes: i.notes, currency: i.currency,
+    id: i.id, request_id: i.requestId, name: i.name, code: i.code, phone: i.phone, address: i.address, notes: i.notes, currency: i.currency,
     payment_terms_days: i.paymentTermsDays, is_active: i.isActive,
     // M6 (20270121000006)
     tax_number: i.taxNumber, commercial_registration: i.commercialRegistration, contact_name: i.contactName, email: i.email,
@@ -143,9 +143,9 @@ export const purchasesService = {
   itemFlags: repo.itemFlags,
   itemBatches: repo.itemBatches,
 
-  saveSupplier: (companyId: string, { earlier, ...i }: Omit<SupplierInput, "companyId">) =>
-    asRes<{ id: string; code: string; created: boolean; bank_changed?: boolean }>(unlessMade(i.id ? undefined : earlier, (e: Earlier) => withRow(repo.madeSince("suppliers", companyId, e), (id) => repo.supplier(companyId, id)),
-      () => repo.upsertSupplier(companyId, supplierPayload(i)))),
+  saveSupplier: async (companyId: string, i: Omit<SupplierInput, "companyId">) =>
+    nameKept(await asRes<{ id: string; code: string; created: boolean; bank_changed?: boolean }>(repo.upsertSupplier(companyId, supplierPayload(i))),
+      (id) => withRow(repo.recordedAs("suppliers", companyId, id), (x) => repo.supplier(companyId, x)), i.name),
   deactivateSupplier: repo.deactivateSupplier,
   setOpening: async (companyId: string, i: { requestId: string; supplierId: string; branchId?: string; lines: { amount: string; dueDate?: string; reference?: string }[] }) =>
     nameRecorded(await repo.openingSet(companyId, compact({
@@ -175,11 +175,11 @@ export const purchasesService = {
     const p = invoicePayload(i);
     if (!p.ok) return { refused: fail("VALIDATION_FAILED", { errors: p.errors }) };
     return saveOneDraft({
-      draftId: i.id,
-      save: (id) => repo.saveInvoiceDraft(companyId, { ...(p.payload as Record<string, Json>), ...(id ? { id } : {}) }),
+      draftId: i.id, version: i.version,
+      save: (id, version) => repo.saveInvoiceDraft(companyId, { ...(p.payload as Record<string, Json>), ...onDraft(id, version) }),
       byRequest: () => repo.recordedUnder("purchase_invoices", companyId, i.requestId),
       stored: (id) => storedInvoice(companyId, id, i),
-      others: (id) => repo.changedByOther("purchase_invoices", companyId, id),
+      draft: (id) => repo.draftNow("purchase_invoices", companyId, id),
     });
   },
   /** «احفظ كمسودة». An invoice an earlier press posted already with this content is opened as it is (`status` says it is posted). */
@@ -192,7 +192,7 @@ export const purchasesService = {
    * «احفظ ورحّل» as ONE idempotent step (Review Focus 2). The form sends ONE request id per invoice on the screen, whatever is edited. Whatever
    * the timing, the presses make one invoice that holds what was pressed last, or the refusal names the invoice an earlier press recorded.
    */
-  async confirmInvoice(companyId: string, i: PurchaseInvoiceInput, postRequestId: string): Res<{ draftId: string; post: Json | null; failed?: ActionResult<Json> }> {
+  async confirmInvoice(companyId: string, i: PurchaseInvoiceInput, postRequestId: string): Res<{ draftId: string; version?: string; post: Json | null; failed?: ActionResult<Json> }> {
     const replay = async (was: Stored): Res<{ draftId: string; post: Json | null }> => {
       // posted already with this content: its own post answers again (with the price suggestions) when it was this form's
       const again = await repo.postInvoice(companyId, was.id, postRequestId);
@@ -209,7 +209,7 @@ export const purchasesService = {
       return "posted" in done ? replay(done.posted) : done.refused;
     }
     // the draft stays saved when the post is refused: the form keeps it (its id) and says why
-    if (!posted.ok) return ok({ draftId, post: null, failed: posted });
+    if (!posted.ok) return ok({ draftId, ...savedVersion(one.saved), post: null, failed: posted });
     if (!postedAsSaved(one.saved, posted.data)) {
       const number = (posted.data as { number?: string } | null)?.number ?? null;
       return fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "changed", recorded: { id: draftId, label: number, status: "posted" } });

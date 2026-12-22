@@ -16,7 +16,7 @@ const onInvoice = { warehouseId: "w", customerId: "cash", currency: "SDG", disco
   lines: [{ itemId: "i", itemUnitId: "u", qty: "2.000000", unitPrice: "25.0000" }], payments: [{ method: "cash", currency: "SDG", amount: "50.00", cashAccountId: "box", reference: null }] };
 
 function repo(over: Partial<SalesRepo>): SalesRepo {
-  return { changedByOther: async () => null, ...over } as SalesRepo;
+  return { draftNow: async () => null, ...over } as SalesRepo;
 }
 
 describe("confirmSale: one press or two make one invoice", () => {
@@ -64,12 +64,29 @@ describe("confirmSale: one press or two make one invoice", () => {
   it("a colleague changed the draft a lost press left (the transport cost he added): named once and kept; the next press, with its id, is saved and posted", async () => {
     const draft = { id: "d", number: null, status: "draft", total: 100 };
     const saveInvoiceDraft = vi.fn(async (_c: string, p: { id?: string }) => ok(p.id ? draft : { ...draft, replayed: true })), postInvoice = vi.fn(async () => ok({ id: "d", number: "INV-1" }));
-    const svc = makeSalesService(repo({ saveInvoiceDraft, postInvoice, changedByOther: vi.fn(async () => ({ id: "d", label: null, status: "draft" })) } as never));
-    expect(await svc.confirmSale(input)).toEqual(fail("DUPLICATE", { field: "draft", draftId: "d", recorded: { id: "d", label: null, status: "colleague" } }));
+    const svc = makeSalesService(repo({ saveInvoiceDraft, postInvoice, draftNow: vi.fn(async () => ({ version: "v2", other: true, number: null })) } as never));
+    expect(await svc.confirmSale(input)).toEqual(fail("DUPLICATE", { field: "draft", draftId: "d", version: "v2", recorded: { id: "d", label: null, status: "colleague" } }));
     expect(saveInvoiceDraft).toHaveBeenCalledTimes(1);
     expect(postInvoice).not.toHaveBeenCalled();
-    await svc.confirmSale({ ...input, draftId: "d" });
+    await svc.confirmSale({ ...input, draftId: "d", version: "v2" });
+    expect(saveInvoiceDraft.mock.lastCall![1]).toMatchObject({ id: "d", expected_updated_at: "v2" });
     expect(postInvoice).toHaveBeenCalledTimes(1);
+  });
+  it("a colleague's change the server finds under the lock (expected_updated_at) is named with its version, on a draft of this form or one a lost press left; nothing is posted", async () => {
+    const changed = fail("VALIDATION_FAILED", { errors: [{ field: "expected_updated_at", code: "changed", updated_at: "v3" }] });
+    const colleague = fail("DUPLICATE", { field: "draft", draftId: "d", version: "v3", recorded: { id: "d", label: null, status: "colleague" } });
+    const postInvoice = vi.fn();
+    expect(await makeSalesService(repo({ saveInvoiceDraft: vi.fn(async () => changed), postInvoice } as never)).confirmSale({ ...input, draftId: "d", version: "v1" })).toEqual(colleague);
+    const saveInvoiceDraft = vi.fn(async (_c: string, p: { id?: string }) => (p.id ? changed : ok({ id: "d", number: null, status: "draft", replayed: true })));
+    expect(await makeSalesService(repo({ saveInvoiceDraft, postInvoice, draftNow: vi.fn(async () => ({ version: "v2", other: false, number: null })) } as never)).confirmSale(input)).toEqual(colleague);
+    expect(saveInvoiceDraft.mock.lastCall![1]).toMatchObject({ id: "d", expected_updated_at: "v2" });
+    expect(postInvoice).not.toHaveBeenCalled();
+  });
+  it("a refusal that keeps the draft gives the version its save made; a new draft is sent none", async () => {
+    const saveInvoiceDraft = vi.fn(async () => ok({ id: "d", number: null, status: "draft", updated_at: "v1" }));
+    const svc = makeSalesService(repo({ saveInvoiceDraft, postInvoice: vi.fn(async () => fail("INSUFFICIENT_STOCK", {})) } as never));
+    expect(await svc.confirmSale(input)).toEqual(fail("INSUFFICIENT_STOCK", { draftId: "d", version: "v1" }));
+    expect(JSON.stringify(saveInvoiceDraft.mock.calls)).not.toContain("expected_updated_at");
   });
 
   it("losing the race to the other press (DOCUMENT_NOT_DRAFT posted) is a success too", async () => {
@@ -146,7 +163,7 @@ describe("a refused sale leaves ONE draft, and approvals post that draft (E4-I4,
       currentUserId: vi.fn().mockResolvedValue("seller"), postedSale: vi.fn().mockRejectedValue(new Error("read failed")),
       postInvoice: vi.fn().mockResolvedValue(fail("DOCUMENT_NOT_DRAFT", { status: "posted" })),
     }));
-    expect(await svc.confirmSale({ ...input, draftId: "d" })).toEqual(fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "other", id: "d", number: "INV-7", same: false }));
+    expect(await svc.confirmSale({ ...input, draftId: "d" })).toEqual(fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "other", id: "d", number: "INV-7" }));
     // an approved post sends no content: nothing is said of it
     expect(await svc.postSaleDraft("c", "d", {})).toEqual(fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "other", id: "d", number: "INV-7" }));
   });

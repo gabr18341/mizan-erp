@@ -328,7 +328,7 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
       </Row>
     </Form>
     {/* outside the form: the dialog has a form of its own */}
-    {canManageCustomers && quickAdd ? <CustomerQuickAdd companyId={companyId} once={addOnce} doc="quote" customers={allCustomers} open onClose={() => setQuickAdd(false)} onAdded={customerAdded} defaultType={defaultCustomerType} /> : null}
+    {canManageCustomers && quickAdd ? <CustomerQuickAdd companyId={companyId} once={addOnce} doc="quote" open onClose={() => setQuickAdd(false)} onAdded={customerAdded} defaultType={defaultCustomerType} /> : null}
     </>
   );
 }
