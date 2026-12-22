@@ -1,5 +1,6 @@
 "use client";
 
+import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
@@ -97,6 +98,7 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
     [allCustomers, cashLabel, offered.inactiveId, stoppedTag],
   );
   const [quickAdd, setQuickAdd] = useState(false);
+  const addOnce = useCreateOnce();
   // a new quote follows the shell's branch until any edit (Next keeps this page alive); a saved one keeps its own
   const branchOf = useSettledChoice(quote?.branchId ?? (branches.some((b) => b.id === initialBranchId) ? initialBranchId as string : ""));
   const branchId = branchOf.value;
@@ -326,7 +328,7 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
       </Row>
     </Form>
     {/* outside the form: the dialog has a form of its own */}
-    {canManageCustomers && quickAdd ? <CustomerQuickAdd companyId={companyId} open onClose={() => setQuickAdd(false)} onAdded={customerAdded} defaultType={defaultCustomerType} /> : null}
+    {canManageCustomers && quickAdd ? <CustomerQuickAdd companyId={companyId} once={addOnce} customers={allCustomers} open onClose={() => setQuickAdd(false)} onAdded={customerAdded} defaultType={defaultCustomerType} /> : null}
     </>
   );
 }

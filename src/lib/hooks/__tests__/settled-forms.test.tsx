@@ -476,6 +476,28 @@ describe("a sale is recorded once and never offered back once posted (T007c roun
     f.unmount();
     expect(offered(A)?.maybe).toBe(false);
   });
+  it("his own cancel whose answer was lost: pressed again it is done, blamed on nobody", async () => {
+    const f = open(A);
+    f.reprops({ canCancelDraft: true });
+    type(f);
+    act.order.mockResolvedValue({ ok: false, code: "INSUFFICIENT_STOCK", detail: { draftId: "D" } });
+    await f.submit();
+    act.cancel.mockResolvedValue(undefined);
+    (f.elements().find((e) => e.props.children === "draftKept")!.props.action as { props: { onClick: () => void } }).props.onClick();
+    await new Promise((r) => setTimeout(r));
+    await discard(f, { ok: false, code: "DOCUMENT_NOT_DRAFT", detail: { status: "cancelled" } });
+    expect([shows(f, "draftDiscarded"), shows(f, "code.draftCancelled")]).toEqual([true, false]);
+  });
+  it("a draft a colleague changed after a lost press: named with its link; the next press carries its id", async () => {
+    const f = open(A);
+    type(f);
+    act.order.mockResolvedValue({ ok: false, code: "DUPLICATE", detail: { field: "draft", draftId: "D", recorded: { id: "D", label: null, status: "colleague" } } });
+    await f.submit();
+    const alert = f.elements().find((e) => e.props.children === "recorded.colleague")!;
+    expect((alert.props.action as { props: { href: string } }).props.href).toContain("/sales/invoices/D");
+    await f.submit();
+    expect((sent() as { draftId?: string }[]).map((x) => x.draftId)).toEqual([undefined, "D"]);
+  });
   it("a draft another user posted: his invoice stays named while the seller edits, and the next press is a new sale, not the same refusal", async () => {
     const f = open(A);
     type(f);

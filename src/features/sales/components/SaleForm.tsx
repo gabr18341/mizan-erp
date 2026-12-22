@@ -1,5 +1,7 @@
 "use client";
 
+import { recordedIn } from "@/lib/actions/recorded";
+import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -137,6 +139,9 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   const customerChoices = useMemo(() => customerOptions(allCustomers, { cashLabel }), [allCustomers, cashLabel]);
   const warehouseChoices = useMemo(() => warehouses.map((w) => ({ value: w.id, label: placeLabel(place, w.name, w.branchId), hint: w.code })), [warehouses, place]);
   const [quickAdd, setQuickAdd] = useState(false);
+  /** the draft whose cancel had no answer */
+  const cancelLost = useRef<string | null>(null);
+  const addOnce = useCreateOnce();
   /**
    * a credit refusal: what the banner offers (nav round N1, review I1): «حصّل من العميل» only when he owes or is overdue (creditRefusal),
    * «عدّل حد الائتمان» for holders, «ادفع الباقي الآن» when this sale alone is above the limit
@@ -420,6 +425,14 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     }
     const d = (res.detail ?? {}) as { draftId?: string; context?: SaleApprovalNeed["context"]; errors?: Parameters<typeof applyListPrices>[1];
       status?: string; by?: string; id?: string };
+    const was = recordedIn(res);
+    if (was?.status === "colleague") {
+      // a lost press left this draft and a colleague changed it since: said with its link; the next press puts what is here in its place
+      setDraftId(was.id);
+      setElsewhere(was.id);
+      setErrors({ ...NO_SALES_ERRORS, form: te("recorded.colleague", { label: was.label ?? "none" }) });
+      return false;
+    }
     if (typeof d.draftId === "string") {
       setDraftId(d.draftId);
       if (res.code !== "DOCUMENT_NOT_DRAFT") setMarkSaved(true); // the refusal kept the sale as a draft: the screen as it stands is saved
@@ -585,7 +598,10 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   async function discardDraft() {
     if (!draftId) return;
     const res = await cancelSaleDraftAction({ companyId, invoiceId: draftId }).catch(() => undefined);
-    if (res?.ok) {
+    // his own cancel, whose answer was lost: done
+    const mine = cancelLost.current === draftId && !!res && !res.ok && res.code === "DOCUMENT_NOT_DRAFT";
+    cancelLost.current = !res || (!res.ok && res.code === "UNKNOWN") ? draftId : null;
+    if (res?.ok || mine) {
       setDraftId(null);
       setSavedSig(null);
       ids.current.requestId = null;
@@ -791,7 +807,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
           onClose={() => setNeed(null)} />
       ) : null}
     </Form>
-    {canManageCustomers && quickAdd ? <CustomerQuickAdd companyId={companyId} open onClose={() => setQuickAdd(false)} onAdded={customerAdded} defaultType={defaultCustomerType} /> : null}
+    {canManageCustomers && quickAdd ? <CustomerQuickAdd companyId={companyId} once={addOnce} customers={allCustomers} open onClose={() => setQuickAdd(false)} onAdded={customerAdded} defaultType={defaultCustomerType} /> : null}
     </FixBack.Provider>
   );
 }

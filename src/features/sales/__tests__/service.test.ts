@@ -16,7 +16,7 @@ const onInvoice = { warehouseId: "w", customerId: "cash", currency: "SDG", disco
   lines: [{ itemId: "i", itemUnitId: "u", qty: "2.000000", unitPrice: "25.0000" }], payments: [{ method: "cash", currency: "SDG", amount: "50.00", cashAccountId: "box", reference: null }] };
 
 function repo(over: Partial<SalesRepo>): SalesRepo {
-  return { ...over } as SalesRepo;
+  return { changedByOther: async () => null, ...over } as SalesRepo;
 }
 
 describe("confirmSale: one press or two make one invoice", () => {
@@ -59,6 +59,17 @@ describe("confirmSale: one press or two make one invoice", () => {
     // changed between this save and this post, the same total: said, not taken for this sale
     const between = makeSalesService(repo({ saveInvoiceDraft: vi.fn().mockResolvedValue(ok(mine)), postInvoice: vi.fn().mockResolvedValue(ok({ ...mine, customer_id: "other", number: "INV-1" })) }));
     expect(await between.confirmSale(sale)).toMatchObject({ ok: false, detail: { by: "changed" } });
+  });
+
+  it("a colleague changed the draft a lost press left (the transport cost he added): named once and kept; the next press, with its id, is saved and posted", async () => {
+    const draft = { id: "d", number: null, status: "draft", total: 100 };
+    const saveInvoiceDraft = vi.fn(async (_c: string, p: { id?: string }) => ok(p.id ? draft : { ...draft, replayed: true })), postInvoice = vi.fn(async () => ok({ id: "d", number: "INV-1" }));
+    const svc = makeSalesService(repo({ saveInvoiceDraft, postInvoice, changedByOther: vi.fn(async () => ({ id: "d", label: null, status: "draft" })) } as never));
+    expect(await svc.confirmSale(input)).toEqual(fail("DUPLICATE", { field: "draft", draftId: "d", recorded: { id: "d", label: null, status: "colleague" } }));
+    expect(saveInvoiceDraft).toHaveBeenCalledTimes(1);
+    expect(postInvoice).not.toHaveBeenCalled();
+    await svc.confirmSale({ ...input, draftId: "d" });
+    expect(postInvoice).toHaveBeenCalledTimes(1);
   });
 
   it("losing the race to the other press (DOCUMENT_NOT_DRAFT posted) is a success too", async () => {
