@@ -1,5 +1,8 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import type { CreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useReducer, useState } from "react";
@@ -43,6 +46,7 @@ export function VoucherReasons({ companyId, reasons, accounts, canManage, previe
   const locale = useLocale();
   const router = useRouter();
   const { message, network } = useErrorMessages();
+  const once = useCreateOnce();
   const rowForm = useActionForm(saveVoucherReasonAction);
   const [row, dispatch] = useReducer(rowRefusalReducer, preview?.rowError ? { refused: preview.rowError, offline: false } : NO_REFUSAL);
   const [status, setStatus] = useState<string | null>(null);
@@ -108,21 +112,22 @@ export function VoucherReasons({ companyId, reasons, accounts, canManage, previe
         );
       })}
       {canManage ? (
-        <ReasonDialog key={editing === null ? "closed" : editing.kind === "new" ? `new-${editing.direction}` : editing.row.id} companyId={companyId} editing={editing} accounts={accounts} preview={preview}
+        <ReasonDialog once={once} reasons={reasons} key={editing === null ? "closed" : editing.kind === "new" ? `new-${editing.direction}` : editing.row.id} companyId={companyId} editing={editing} accounts={accounts} preview={preview}
           onClose={() => setEditing(null)} onSaved={() => { setEditing(null); dispatch({ type: "start" }); setStatus(t("saved")); router.refresh(); }} />
       ) : null}
     </Stack>
   );
 }
 
-function ReasonDialog({ companyId, editing, accounts, onClose, onSaved, preview }: {
-  companyId: string; editing: Editing | null; accounts: ReasonAccountOption[]; onClose: () => void; onSaved: () => void; preview?: ReasonsPreview;
+function ReasonDialog({ companyId, once, reasons, editing, accounts, onClose, onSaved, preview }: {
+  companyId: string; once: CreateOnce; reasons: VoucherReason[]; editing: Editing | null; accounts: ReasonAccountOption[]; onClose: () => void; onSaved: () => void; preview?: ReasonsPreview;
 }) {
   const t = useTranslations("settings.inventory.reasons");
   const e = useTranslations("errors");
   const c = useTranslations("common");
   const ui = useUiMessages();
   const locale = useLocale();
+  const router = useRouter();
   const form = useActionForm(saveVoucherReasonAction);
   const { message, fieldErrors } = useErrorMessages();
   const row = editing?.kind === "edit" ? editing.row : null;
@@ -133,7 +138,8 @@ function ReasonDialog({ companyId, editing, accounts, onClose, onSaved, preview 
   const [local, setLocal] = useState<Record<string, string>>({});
   const server = result ? fieldErrors(result) : form.fields;
   const fields: Record<string, string> = { ...server, ...local };
-  const error = result ? message(result) : form.error;
+  const earlier = editing?.kind === "new" ? once.earlierOf(editing.direction) : null;
+  const error = earlier ? null : result ? message(result) : form.error;
   // the stored account may be one the helpful filter leaves out (it became unusable): it stays selectable, so the form shows what is stored
   const options = row?.accountId && !accounts.some((a) => a.id === row.accountId)
     ? [{ id: row.accountId, code: row.accountCode ?? "", nameAr: row.accountNameAr ?? "", nameEn: row.accountNameEn ?? null }, ...accounts] : accounts;
@@ -152,15 +158,16 @@ function ReasonDialog({ companyId, editing, accounts, onClose, onSaved, preview 
       if (Object.keys(changes).length === 0) { onClose(); return; }
       res = await form.submit({ companyId, id: row.id, ...changes });
     } else if (editing?.kind === "new") {
-      res = await form.submit({ companyId, direction: editing.direction, nameAr: nameAr.trim(), ...(nameEn.trim() ? { nameEn: nameEn.trim() } : {}), ...(accountId ? { accountId } : {}) });
+      res = await form.submit(once.send(nameAr, { companyId, direction: editing.direction, nameAr: nameAr.trim(), ...(nameEn.trim() ? { nameEn: nameEn.trim() } : {}), ...(accountId ? { accountId } : {}) }, { scope: editing.direction, list: reasons }));
     }
+    if (!row && (once.refused(res) || !res)) router.refresh();
     setResult(res);
     if (res?.ok) onSaved();
   }
 
   return (
     <FormDialog open={editing !== null} title={row ? t("editTitle") : t(editing?.kind === "new" && editing.direction === "receipt" ? "addTitleReceipt" : "addTitleIssue")} onClose={onClose} onSubmit={onSubmit} pending={form.pending} error={error} refusal={result ?? form.refusal} submitLabel={c("save")} cancelLabel={c("cancel")}>
-      {row ? <Text variant="meta">{t("directionFixed")}</Text> : null}
+      {row ? <Text variant="meta">{t("directionFixed")}</Text> : <RecordedBefore answer={earlier} />}
       <TextInput label={t("nameAr")} value={nameAr} onChange={(ev) => setNameAr(ev.target.value)} maxLength={80} required error={fields.nameAr} />
       <CodeInput label={t("nameEn")} value={nameEn} onChange={(ev) => setNameEn(ev.target.value)} maxLength={80} error={fields.nameEn} />
       <SearchSelect label={t("account")} hint={t("accountHint")} value={accountId} onChange={setAccountId} error={fields.accountId}

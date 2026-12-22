@@ -1,5 +1,8 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import type { CreateOnce } from "@/lib/hooks/useCreateOnce";
 import { Text } from "@/components/ui/text";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -24,6 +27,7 @@ export function UnitsManager({ companyId, units, canManage, preview }: {
   const t = useTranslations("inventory.units");
   const locale = useLocale();
   const router = useRouter();
+  const once = useCreateOnce();
   const toggle = useActionForm(saveUnitAction);
   const [editing, setEditing] = useState<UnitRow | "new" | null>(preview?.adding ? "new" : null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -75,16 +79,17 @@ export function UnitsManager({ companyId, units, canManage, preview }: {
         )}
       </Card>
       {canManage ? (
-        <UnitDialog key={editing === null ? "closed" : editing === "new" ? "new" : editing.id} companyId={companyId} editing={editing}
+        <UnitDialog once={once} units={units} key={editing === null ? "closed" : editing === "new" ? "new" : editing.id} companyId={companyId} editing={editing}
           onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setNotice(t("saved")); router.refresh(); }} />
       ) : null}
     </div>
   );
 }
 
-function UnitDialog({ companyId, editing, onClose, onSaved }: { companyId: string; editing: UnitRow | "new" | null; onClose: () => void; onSaved: () => void }) {
+function UnitDialog({ companyId, once, units, editing, onClose, onSaved }: { companyId: string; once: CreateOnce; units: UnitRow[]; editing: UnitRow | "new" | null; onClose: () => void; onSaved: () => void }) {
   const t = useTranslations("inventory.units");
   const c = useTranslations("common");
+  const router = useRouter();
   const form = useActionForm(saveUnitAction);
   const unit = editing && editing !== "new" ? editing : null;
   const [nameAr, setNameAr] = useState(unit?.nameAr ?? "");
@@ -93,17 +98,20 @@ function UnitDialog({ companyId, editing, onClose, onSaved }: { companyId: strin
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const res = await form.submit({
+    const input = {
       companyId, ...(unit ? { id: unit.id } : {}), nameAr,
       nameEn: unit ? (nameEn.trim() === "" ? null : nameEn) : nameEn.trim() || undefined,
       allowsFractions: fractions,
-    });
+    };
+    const res = await form.submit(unit ? input : once.send(nameAr, input, { list: units }));
+    if (!unit && (once.refused(res) || !res)) router.refresh();
     if (res?.ok) onSaved();
   }
   return (
     <Dialog open={editing !== null} onClose={onClose} title={unit ? t("editTitle") : t("addTitle")} closeLabel={c("cancel")}>
       <form onSubmit={onSubmit} className="mz-stack" noValidate>
-        {form.error ? <Banner tone="error">{form.error}</Banner> : null}
+        {unit ? null : <RecordedBefore answer={once.earlierOf()} />}
+        {form.error && (unit || !once.earlierOf()) ? <Banner tone="error">{form.error}</Banner> : null}
         <Field label={t("nameAr")} value={nameAr} onChange={(e) => setNameAr(e.target.value)} required error={form.fields.nameAr} maxLength={60} />
         <Field label={t("nameEn")} value={nameEn} onChange={(e) => setNameEn(e.target.value)} dir="ltr" error={form.fields.nameEn} maxLength={60} />
         <Switch label={t("allowsFractions")} hint={t("allowsFractionsHint")} checked={fractions} onChange={setFractions} />

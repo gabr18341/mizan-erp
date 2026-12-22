@@ -1,5 +1,7 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -169,6 +171,7 @@ export function AdminPlans({ plans }: { plans: AdminPlan[] }) {
   const t = useTranslations("billing.admin");
   const c = useTranslations("common");
   const router = useRouter();
+  const once = useCreateOnce();
   const save = useActionForm(upsertPlanAction);
   const [editing, setEditing] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -177,13 +180,15 @@ export function AdminPlans({ plans }: { plans: AdminPlan[] }) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     setSaved(false);
-    const res = await save.submit({
+    const input = {
       code: String(fd.get("code") ?? ""), name: String(fd.get("name") ?? ""), nameEn: textOrNull(fd.get("nameEn")),
       maxBranches: numOf(fd.get("maxBranches")), maxUsers: numOrNull(fd.get("maxUsers")), maxTerminals: numOrNull(fd.get("maxTerminals")),
       priceMonthly: numOf(fd.get("priceMonthly")), priceYearly: numOrNull(fd.get("priceYearly")),
       extraBranchMonthly: numOrNull(fd.get("extraBranchMonthly")), extraUserMonthly: numOrNull(fd.get("extraUserMonthly")),
-      currency: fd.get("currency") === "SDG" ? "SDG" : "USD", isActive: fd.get("isActive") === "on", sort: numOrNull(fd.get("sort")) ?? 0,
-    });
+      currency: (fd.get("currency") === "SDG" ? "SDG" : "USD") as "SDG" | "USD", isActive: fd.get("isActive") === "on", sort: numOrNull(fd.get("sort")) ?? 0,
+    };
+    const res = await save.submit(editing === "new" ? once.send(input.code, input, { list: plans.map((x) => ({ id: x.code })) }) : input);
+    if (editing === "new" && (once.refused(res) || !res)) router.refresh();
     if (res?.ok) { setSaved(true); setEditing(null); router.refresh(); }
   }
 
@@ -204,7 +209,8 @@ export function AdminPlans({ plans }: { plans: AdminPlan[] }) {
       {editing ? (
         <Card>
           <Form key={editing} onSubmit={(e) => void onSubmit(e)}>
-            <ErrorAlert error={save.error} refusal={save.refusal} />
+            <RecordedBefore answer={editing === "new" ? once.earlierOf() : null} />
+            <ErrorAlert error={editing === "new" && once.earlierOf() ? null : save.error} refusal={save.refusal} />
             <Field label={t("planCode")} name="code" defaultValue={p?.code ?? ""} readOnly={!!p} required dir="ltr" pattern="[a-z][a-z0-9_]{1,29}" error={save.fields.code} />
             <Field label={t("planName")} name="name" defaultValue={p?.name ?? ""} required maxLength={120} error={save.fields.name} />
             <Field label={t("planNameEn")} name="nameEn" defaultValue={p?.nameEn ?? ""} maxLength={120} dir="ltr" />
@@ -241,6 +247,7 @@ export function AdminPlans({ plans }: { plans: AdminPlan[] }) {
 export function AdminMethods({ methods }: { methods: AdminMethod[] }) {
   const t = useTranslations("billing.admin");
   const router = useRouter();
+  const once = useCreateOnce();
   const save = useActionForm(upsertPaymentMethodAction);
   const [editing, setEditing] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -249,13 +256,15 @@ export function AdminMethods({ methods }: { methods: AdminMethod[] }) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     setSaved(false);
-    const res = await save.submit({
+    const input = {
       ...(editing && editing !== "new" ? { id: editing } : {}),
       nameAr: String(fd.get("nameAr") ?? ""), nameEn: textOrNull(fd.get("nameEn")), bankName: textOrNull(fd.get("bankName")),
       accountHolder: textOrNull(fd.get("accountHolder")), accountNumber: textOrNull(fd.get("accountNumber")),
       instructionsAr: textOrNull(fd.get("instructionsAr")), instructionsEn: textOrNull(fd.get("instructionsEn")),
       isActive: fd.get("isActive") === "on", sort: numOrNull(fd.get("sort")) ?? 0,
-    });
+    };
+    const res = await save.submit(editing === "new" ? once.send(input.nameAr, input, { list: methods }) : input);
+    if (editing === "new" && (once.refused(res) || !res)) router.refresh();
     if (res?.ok) { setSaved(true); setEditing(null); router.refresh(); }
   }
 
@@ -274,7 +283,8 @@ export function AdminMethods({ methods }: { methods: AdminMethod[] }) {
       {editing ? (
         <Card>
           <Form key={editing} onSubmit={(e) => void onSubmit(e)}>
-            <ErrorAlert error={save.error} refusal={save.refusal} />
+            <RecordedBefore answer={editing === "new" ? once.earlierOf() : null} />
+            <ErrorAlert error={editing === "new" && once.earlierOf() ? null : save.error} refusal={save.refusal} />
             <Field label={t("methodNameAr")} name="nameAr" defaultValue={m?.nameAr ?? ""} required maxLength={120} error={save.fields.nameAr} />
             <Field label={t("methodNameEn")} name="nameEn" defaultValue={m?.nameEn ?? ""} maxLength={120} dir="ltr" />
             <Field label={t("bankName")} name="bankName" defaultValue={m?.bankName ?? ""} maxLength={120} />

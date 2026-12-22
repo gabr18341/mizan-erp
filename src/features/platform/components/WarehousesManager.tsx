@@ -1,5 +1,8 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import type { CreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useReducer, useState } from "react";
@@ -44,6 +47,7 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
   const locale = useLocale();
   const router = useRouter();
   const { message, network } = useErrorMessages();
+  const once = useCreateOnce();
   const rowForm = useActionForm(upsertWarehouseAction);
   const [row, dispatch] = useReducer(rowRefusalReducer, preview?.rowError ? { refused: preview.rowError, offline: false } : NO_REFUSAL);
   const [notice, setNotice] = useState<string | null>(null);
@@ -129,7 +133,7 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
         </Card>
       ))}
       {canManage ? (
-        <WarehouseDialog
+        <WarehouseDialog once={once} warehouses={warehouses}
           key={editing === null ? "closed" : editing.kind === "new" ? `new-${editing.branchId}` : editing.row.id}
           companyId={companyId} editing={editing} branches={activeBranches} branchName={branchName} preview={preview}
           onClose={() => setEditing(null)}
@@ -140,14 +144,15 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
   );
 }
 
-function WarehouseDialog({ companyId, editing, branches, branchName, onClose, onSaved, preview }: {
-  companyId: string; editing: Editing | null; branches: BranchRef[]; branchName: (b: Pick<BranchRef, "nameAr" | "nameEn">) => string;
+function WarehouseDialog({ companyId, once, warehouses, editing, branches, branchName, onClose, onSaved, preview }: {
+  companyId: string; once: CreateOnce; warehouses: { id: string }[]; editing: Editing | null; branches: BranchRef[]; branchName: (b: Pick<BranchRef, "nameAr" | "nameEn">) => string;
   onClose: () => void; onSaved: () => void; preview?: WarehousesPreview;
 }) {
   const ui = useUiMessages();
   const t = useTranslations("inventory.warehouses");
   const e = useTranslations("errors");
   const c = useTranslations("common");
+  const router = useRouter();
   const form = useActionForm(upsertWarehouseAction);
   const { message, fieldErrors } = useErrorMessages();
   const row = editing?.kind === "edit" ? editing.row : null;
@@ -160,7 +165,8 @@ function WarehouseDialog({ companyId, editing, branches, branchName, onClose, on
   const [result, setResult] = useState<ActionResult<unknown> | undefined>(editing ? preview?.dialogError : undefined);
   const [local, setLocal] = useState<Record<string, string>>({});
 
-  const duplicate = isDuplicateCode(result);
+  const made = !row && once.earlierOf() !== null;
+  const duplicate = !made && isDuplicateCode(result);
   const server = result ? fieldErrors(result) : form.fields;
   const fields: Record<string, string> = { ...server, ...(duplicate ? { code: t("duplicateCode") } : {}), ...local };
   const error = result ? (duplicate ? t("duplicateCode") : message(result)) : form.error;
@@ -182,14 +188,16 @@ function WarehouseDialog({ companyId, editing, branches, branchName, onClose, on
     if (row && changes && Object.keys(changes).length === 0) { onClose(); return; }
     const res = await form.submit(row
       ? { companyId, id: row.id, ...changes }
-      : { companyId, branchId, code: code.trim(), nameAr: nameAr.trim(), nameEn: nameEn.trim() || undefined, isDefaultSales, isActive });
+      : once.send(code, { companyId, branchId, code: code.trim(), nameAr: nameAr.trim(), nameEn: nameEn.trim() || undefined, isDefaultSales, isActive }, { list: warehouses }));
+    if (!row && (once.refused(res) || !res)) router.refresh();
     setResult(res);
     if (res?.ok) onSaved();
   }
 
   return (
     <FormDialog open={editing !== null} title={row ? t("editTitle") : t("addTitle")} onClose={onClose} onSubmit={onSubmit}
-      pending={form.pending} error={error} submitLabel={c("save")} cancelLabel={c("cancel")}>
+      pending={form.pending} error={made ? null : error} submitLabel={c("save")} cancelLabel={c("cancel")}>
+      {row ? null : <RecordedBefore answer={once.earlierOf()} />}
       {row ? (
         <Text variant="meta">{t("branchFixed", { branch: branchName(branches.find((b) => b.id === row.branchId) ?? { nameAr: "—", nameEn: null }) })}</Text>
       ) : (

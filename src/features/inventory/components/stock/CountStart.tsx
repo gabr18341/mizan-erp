@@ -26,7 +26,7 @@ import { categoryOptions } from "@/lib/inventory/category-tree";
 import type { CategoryRow } from "@/types/inventory";
 import type { WarehouseOption } from "@/types/stock";
 import { startCountAction } from "../../actions";
-import { isConflict, NO_ERRORS, useDocErrors, useIntentKey, useItemSearch } from "./doc-client";
+import { isConflict, NO_ERRORS, useDocErrors, useIntentKey, useItemSearch, useSavedBefore } from "./doc-client";
 import type { DocErrors } from "./doc-client";
 import { nameOf } from "./stock-format";
 
@@ -39,6 +39,7 @@ function CountStartBody({ companyId, warehouses, branchNames, categories, defaul
 }) {
   const t = useTranslations("inventory.stock.counts");
   const tc = useTranslations("inventory.stock.common");
+  const savedBefore = useSavedBefore();
   const locale = useLocale();
   const ui = useUiMessages();
   const at = usePlace(place);
@@ -71,7 +72,7 @@ function CountStartBody({ companyId, warehouses, branchNames, categories, defaul
       }).catch(() => undefined);
       if (!res) { setErrors(docErrors(undefined, true)); return; }
       if (!res.ok) {
-        if (isConflict(res)) { intent.reset(); setErrors({ ...NO_ERRORS, form: tc("requestConflict") }); return; }
+        if (isConflict(res)) { intent.reset(); setErrors({ ...NO_ERRORS, form: savedBefore(res) }); return; }
         setErrors(docErrors(res)); return;
       }
       intent.reset();

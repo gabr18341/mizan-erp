@@ -26,7 +26,7 @@ import { saveTransferAction } from "../../actions";
 import { DocDateField, useDefaultDay } from "./DocDateField";
 import { DocLinesEditor } from "./DocLinesEditor";
 import type { EditorLine } from "./DocLinesEditor";
-import { isConflict, NO_ERRORS, previewSaved, useDocErrors, useIntentKey } from "./doc-client";
+import { isConflict, NO_ERRORS, previewSaved, useDocErrors, useIntentKey, useSavedBefore } from "./doc-client";
 import type { DocErrors } from "./doc-client";
 import { docDatePayload, withoutDateError } from "./doc-date";
 import { docSignature, linePayloads, transferHead } from "./stock-model";
@@ -59,6 +59,7 @@ function TransferEditorBody({ companyId, today, warehouses, destinations, fracti
 }) {
   const t = useTranslations("inventory.stock.transfers");
   const tc = useTranslations("inventory.stock.common");
+  const savedBefore = useSavedBefore();
   const ui = useUiMessages();
   const at = usePlace(place);
   const locale = useLocale();
@@ -121,7 +122,7 @@ function TransferEditorBody({ companyId, today, warehouses, destinations, fracti
       })).catch(() => undefined);
       if (!res) { setErrors(docErrors(undefined, true)); return; }
       if (!res.ok) {
-        if (isConflict(res)) { intent.reset(); setErrors({ ...NO_ERRORS, form: tc("requestConflict") }); return; }
+        if (isConflict(res)) { intent.reset(); setErrors({ ...NO_ERRORS, form: savedBefore(res) }); return; }
         setErrors(docErrors(res, false, { dateEditable: true, lineItem, today })); return;
       }
       setErrors(NO_ERRORS);

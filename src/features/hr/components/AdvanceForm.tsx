@@ -1,5 +1,6 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -19,7 +20,7 @@ import { Heading, Text } from "@/components/ui/text";
 import { money } from "@/features/sales/components/format";
 import type { DocumentPlace } from "@/lib/branch/document-default";
 import { isStaleActionError } from "@/lib/actions/stale-action";
-import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { usePlace } from "@/lib/hooks/usePlace";
 import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
@@ -32,7 +33,7 @@ import { carryBranch } from "@/lib/branch/current-branch";
 /**
  * «اصرف سلفة» (PRD 06 §4, H6): paid now from a pound box (a payment voucher with the employee as party, Dr 1151), deducted from his
  * salary in installments from a month. The schedule is shown before it is sent (the server's rule: equal parts to the cent, the rest on
- * the last). One request id per content: a press after a lost answer finds the same advance (replayed), never a second one.
+ * the last). One request id per advance on the screen: a press after a lost answer finds the same advance (replayed), or is told what was paid.
  */
 function AdvanceFormBody({ companyId, employees, boxes, place, month, initialEmployee }: {
   companyId: string; employees: { value: string; label: string }[];
@@ -48,7 +49,7 @@ function AdvanceFormBody({ companyId, employees, boxes, place, month, initialEmp
   const ui = useUiMessages();
   const at = usePlace(place);
   const router = useRouter();
-  const ids = useRequestId();
+  const ids = useDocumentRequestId();
   const busy = useRef(false);
   const [employeeId, setEmployeeId] = useState(employees.some((e) => e.value === initialEmployee) ? initialEmployee! : "");
   const [amount, setAmount] = useState("");
@@ -81,7 +82,7 @@ function AdvanceFormBody({ companyId, employees, boxes, place, month, initialEmp
     busy.current = true;
     setPending(true);
     let stale = false;
-    const res = await createAdvanceAction({ companyId, ...body, requestId: ids.forAttempt(JSON.stringify(body)) })
+    const res = await createAdvanceAction({ companyId, ...body, requestId: ids.get() })
       .catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     busy.current = false;
     setPending(false);
@@ -92,7 +93,7 @@ function AdvanceFormBody({ companyId, employees, boxes, place, month, initialEmp
       return;
     }
     if (!res) { setLost(!stale); if (stale) setErrors({ ...NO_HR_ERRORS, form: te("staleVersion") }); return; }
-    if (isRequestConflict(res)) ids.reset();
+    if (ids.refused(res)) return;
     setErrors(hrErrorsOf(th, te, res, ["employee_id", "amount", "installments", "installment_amount", "start_month", "cash_account_id"]));
   }
 
@@ -100,6 +101,7 @@ function AdvanceFormBody({ companyId, employees, boxes, place, month, initialEmp
     <Card>
       <Form onSubmit={submit}>
         <LeaveGuard when={amount.trim() !== "" && !pending} messages={ui.leave} />
+        <RecordedBefore answer={ids.earlier} list={`/${companyId}/hr/advances`} open={(id) => `/${companyId}/hr/advances/${id}`} />
         {lost ? <Alert tone="warning"><span data-testid="lost-answer">{t("lost")}</span></Alert> : null}
         {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}><span data-testid="hr-error">{errors.form}</span></Alert> : null}
         <SearchSelect label={t("employee")} options={employees} messages={ui.select} value={employeeId} onChange={(v) => { edited(); setEmployeeId(v); }}

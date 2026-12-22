@@ -1,5 +1,7 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -102,6 +104,7 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
     if (next !== null) router.replace(next, { scroll: false });
   }, [router]);
   const [errors, setErrors] = useState<CustomerErrors>(NO_ERRORS);
+  const once = useCreateOnce();
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const phoneCheck = checkCustomerPhone(phone);
@@ -172,8 +175,9 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
     setErrors(NO_ERRORS);
     setPending(true);
     let stale = false;
-    const res = await saveCustomerAction({ companyId, ...(customer ? { id: customer.id } : {}), ...changes })
+    const res = await saveCustomerAction(customer ? { companyId, id: customer.id, ...changes } : once.send(after.name, { companyId, ...changes }))
       .catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
+    const named = !customer && once.refused(res);
     if (res?.ok) {
       if (!customer) created(); // a new customer exists: «عميل جديد» opens empty next time (T7-F); an edit is not a create
       const found = duplicateWarnings(res.warnings);
@@ -196,6 +200,7 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
       return;
     }
     setPending(false);
+    if (named) return;
     fail(res, stale);
   }
 
@@ -223,6 +228,7 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
   return (
     <Form onSubmit={submit} gap="lg">
       {notice ? <Alert tone="success" action={back && !pending ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : undefined}>{notice}</Alert> : null}
+      <RecordedBefore answer={once.earlierOf()} open={(id) => `/${companyId}/sales/customers/${id}`} />
       {errors.form ? <Alert tone="error">{errors.form}</Alert> : null}
       {customer && !customer.isActive ? <Alert tone="warning">{t("inactiveBanner")}</Alert> : null}
       {confirmStop ? <Alert tone="warning">{t("stopWarning")}</Alert> : null}

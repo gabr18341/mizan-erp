@@ -13,7 +13,7 @@ export function RecentExpenses({ items, accounts }: { items: VoucherRow[]; accou
   const byId = new Map(accounts.map((a) => [a.id, a]));
   return (
     <Card>
-      <div className="mz-stack">
+      <div className="mz-stack" id="recent-expenses">
         <h2 className="mz-h-feature">{t("recent")}</h2>
         {items.length === 0 ? (
           <p className="mz-body">{t("recentEmpty")}</p>

@@ -1,5 +1,7 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -80,6 +82,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
   const [extra, setExtra] = useState<SupplierExtraForm>(stored);
   const [dups, setDups] = useState<SupplierDuplicate[]>([]);
   const [made, setMade] = useState<string | null>(null);
+  const once = useCreateOnce();
   const [errors, setErrors] = useState<PurchaseErrors>(NO_PURCHASE_ERRORS);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -121,7 +124,8 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
       // M6: only the fields that changed (a key not sent stays: another tab's change is kept, an unchanged number is warned of nothing)
       ...Object.fromEntries(Object.entries(changed).map(([f, v]) => [INPUT_KEY[f as SupplierExtraField], v])),
     };
-    const res = await saveSupplierAction(body).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
+    const res = await saveSupplierAction(supplier ? body : once.send(name, body)).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
+    const named = !supplier && once.refused(res);
     if (res?.ok) {
       const found = supplierDuplicates(res.warnings);
       if (!supplier) created();
@@ -142,6 +146,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
       return;
     }
     setPending(false);
+    if (named) return;
     failed(res, stale);
   }
 
@@ -185,6 +190,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
           ))}</span>
         </Alert>
       ) : null}
+      <RecordedBefore answer={once.earlierOf()} open={(id) => `/${companyId}/purchases/suppliers/${id}`} />
       {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
       {supplier && !supplier.isActive ? (
         <Alert tone="warning" action={canManage ? <Button disabled={pending} onClick={() => void setActive(true)}>{t("reactivate")}</Button> : undefined}>{t("inactiveBanner")}</Alert>

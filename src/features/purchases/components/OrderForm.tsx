@@ -1,5 +1,6 @@
 "use client";
 
+import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -15,11 +16,12 @@ import { Form } from "@/components/ui/Form";
 import { ItemPicker } from "@/components/ui/ItemPicker";
 import { CellInput, Select, Textarea } from "@/components/ui/inputs";
 import { Actions, Stack } from "@/components/ui/layout";
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Heading, Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
-import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { usePlace } from "@/lib/hooks/usePlace";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { LookupItem } from "@/types/inventory";
@@ -62,7 +64,7 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, def
   const ui = useUiMessages();
   const at = usePlace(place);
   const router = useRouter();
-  const ids = useRequestId();
+  const ids = useDocumentRequestId();
   const busy = useRef(false);
   const [suppliers, setSuppliers] = useState(initialSuppliers);
   const [supplierId, setSupplierId] = useState(order?.supplierId ?? "");
@@ -80,6 +82,7 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, def
   const [errors, setErrors] = useState<PurchaseErrors>(NO_PURCHASE_ERRORS);
   const [pending, setPending] = useState<"draft" | "sent" | null>(null);
   const [quickAdd, setQuickAdd] = useState(false);
+  const addOnce = useCreateOnce();
   const branchId = warehouses.find((w) => w.id === warehouseId)?.branchId ?? null;
   const supplier = suppliers.find((s) => s.id === supplierId) ?? null;
 
@@ -111,7 +114,7 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, def
     busy.current = true;
     setPending(status);
     let stale = false;
-    const res = await saveOrderAction({ companyId, ...body, requestId: ids.forAttempt(JSON.stringify(body)) }).catch((e: unknown) => { stale = isStaleActionError(e); return undefined; });
+    const res = await saveOrderAction({ companyId, ...body, requestId: ids.get() }).catch((e: unknown) => { stale = isStaleActionError(e); return undefined; });
     busy.current = false;
     if (res?.ok) {
       ids.reset();
@@ -120,7 +123,7 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, def
       return;
     }
     setPending(null);
-    if (isRequestConflict(res)) ids.reset();
+    if (ids.refused(res)) return;
     setErrors(res ? purchaseErrorsOf(tp, te, res, { shown: ["supplier_id", "warehouse_id", "expected_date", "notes"] }) : { ...NO_PURCHASE_ERRORS, form: te(stale ? "staleVersion" : "network") });
   }
 
@@ -129,6 +132,7 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, def
     <>
     <Form onSubmit={(e: FormEvent<HTMLFormElement>) => { e.preventDefault(); void save("sent"); }} gap="lg">
       <LeaveGuard when={lines.length > 0 && pending === null} messages={ui.leave} />
+      <RecordedBefore answer={ids.earlier} list={`/${companyId}/purchases/orders`} open={(id) => `/${companyId}/purchases/orders/${id}`} />
       {errors.form ? <Alert tone="error" action={<FixLink fix={fix} refusal={fix ? null : errors.refusal} />}><span data-testid="purchase-error">{errors.form}</span></Alert> : null}
       {supplier && !supplier.isActive ? <Alert tone="warning" action={<FixLink fix={{ id: "supplier", recordId: supplier.id }} />}>{ti("supplierStopped")}</Alert> : null}
       <Card>
@@ -175,7 +179,7 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, def
       {/* final fix wave: the quick-add dialog holds a <form> of its own, so it is rendered after this form, never inside it: a nested
           <form> lost the «أضف واختره» submit (the dialog closed, the supplier was not chosen; e2e purchases.spec) */}
       {canManageSuppliers && quickAdd ? (
-        <SupplierQuickAdd companyId={companyId} open={quickAdd} onClose={() => setQuickAdd(false)}
+        <SupplierQuickAdd companyId={companyId} once={addOnce} suppliers={suppliers} open={quickAdd} onClose={() => setQuickAdd(false)}
           onAdded={(s) => { setSuppliers((xs) => [...xs, s]); setSupplierId(s.id); setQuickAdd(false); }} />
       ) : null}
     </>

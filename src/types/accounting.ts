@@ -312,3 +312,14 @@ export type ReportFilters = {
 
 /** One row of account_mappings: the account a system key posts to, for the company (branchId null) or one branch. */
 export type MappingRow = { key: string; branchId: string | null; accountId: string };
+
+/** A voucher no longer a draft, as far as the form decides it (repository.storedVoucher). */
+export type StoredVoucher = {
+  status: string; number: string | null; mine: boolean; type: string; voucherDate: string; cashAccountId: string; toCashAccountId: string | null; counterAccountId: string | null;
+  amount: number; reference: string | null; notes: string | null;
+};
+/** The same for a manual journal entry; `engine` = a line the posting may have added itself (rounding, between branches). */
+export type StoredJournal = {
+  status: string; number: string | null; mine: boolean; branchId: string; entryDate: string; description: string | null;
+  lines: { accountId: string; debit: boolean; amount: number; memo: string | null; branchId: string; engine: boolean }[];
+};

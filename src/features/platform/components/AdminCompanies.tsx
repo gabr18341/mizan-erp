@@ -1,5 +1,9 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { endDay } from "@/lib/date/dates";
+import { recordedIn } from "@/lib/actions/recorded";
+import type { ActionResult } from "@/lib/actions/result";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -18,7 +22,7 @@ import type { AdminCompanyRow, AdminMemberMatch, PlanRow } from "@/types/platfor
 import { adminActivateAction, adminClearPinsAction, adminExtendAction, adminFindMemberAction, adminSuspendAction } from "../actions";
 
 type Kind = "activate" | "extend" | "suspend" | "pins";
-const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "—");
+const day = (iso: string | null) => (iso ? endDay(iso) : "—");
 
 /** Platform team only. The RPCs check platform_admins; this page shows what they return and nothing financial. */
 export function AdminCompanies({ companies, plans, credits = [] }: {
@@ -33,7 +37,10 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
   const activate = useActionForm(adminActivateAction);
   const extend = useActionForm(adminExtendAction);
   const suspend = useActionForm(adminSuspendAction);
+  /** the extension an earlier press made: said until the next press */
+  const [extended, setExtended] = useState<ActionResult<unknown> | null>(null);
   const [open, setOpen] = useState<{ id: string; kind: Kind } | null>(null);
+  const ofThis = open?.kind === "extend" && recordedIn(extended ?? undefined)?.id === open.id ? extended : null;
   const [done, setDone] = useState(false);
   // fix round 1 (I1): a manual activation that would drop paid add-ons or paid days waits for this blocking confirmation
   const [confirm, setConfirm] = useState<{ input: { companyId: string; planCode: string; months: number; paymentNote?: string }; loss: ActivationLoss | null } | null>(null);
@@ -46,6 +53,7 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
     const months = Number(data.get("months"));
     const paymentNote = String(data.get("paymentNote") ?? "").trim() || undefined;
     setDone(false);
+    setExtended(null);
     if (open.kind === "activate") {
       const co = companies.find((x) => x.id === open.id);
       const plan = plans.find((p) => p.code === String(data.get("planCode")));
@@ -61,8 +69,10 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
       open.kind === "activate"
         ? await activate.submit({ companyId: open.id, planCode: String(data.get("planCode")), months, paymentNote })
         : open.kind === "extend"
-          ? await extend.submit({ companyId: open.id, months, paymentNote })
+          ? await extend.submit({ companyId: open.id, months, paymentNote, endsAt: companies.find((x) => x.id === open.id)?.subscriptionEndsAt ?? null })
           : await suspend.submit({ companyId: open.id, reason: String(data.get("reason")) });
+    // its end moved since this page was read: the page read again carries the new one, so the next press is an extension of its own
+    if (recordedIn(res)) { setExtended(res ?? null); router.refresh(); }
     if (res?.ok) {
       setDone(true);
       setOpen(null);
@@ -147,7 +157,8 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
         <Card>
           <form key={`${open.id}-${open.kind}`} onSubmit={onSubmit} className="mz-stack">
             <h2 className="mz-h-feature">{t(open.kind)}</h2>
-            <ErrorAlert error={active.error} refusal={active.refusal} />
+            <RecordedBefore answer={ofThis} />
+            <ErrorAlert error={ofThis ? null : active.error} refusal={active.refusal} />
             {open.kind === "activate" ? (
               <Field label={t("plan")} as="select" name="planCode" required error={active.fields.planCode}>
                 {plans.map((p) => (

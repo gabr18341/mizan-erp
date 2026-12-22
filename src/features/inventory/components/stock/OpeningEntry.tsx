@@ -1,5 +1,7 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useLocale, useTranslations } from "next-intl";
 import { useRefusalError } from "@/lib/hooks/useRefusalError";
 import { useRouter } from "next/navigation";
@@ -26,7 +28,7 @@ import type { QuantityProblem } from "@/lib/money/numerals";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { Warning } from "@/lib/actions/result";
 import { applyOpeningAction, validateOpeningAction } from "../../actions";
-import { DocWarnings, isConflict, useDocErrors, valuesOf } from "./doc-client";
+import { DocWarnings, useDocErrors, valuesOf } from "./doc-client";
 import { OPENING_COST_DECIMALS, OPENING_QTY_DECIMALS, OPENING_ROWS_CAP, openingClientErrors, openingRowsPayload } from "./stock-model";
 import type { OpeningDraft } from "./stock-model";
 import { fmtIsoDate, fmtNum, unbroken } from "./stock-format";
@@ -42,7 +44,7 @@ type Check = { signature: string; valid: boolean; rows: number; items: number; e
 /**
  * Opening stock entry: rows of warehouse code, item code, unit, quantity, unit cost (and batch/expiry for a tracked item). "Check" runs
  * opening_stock_validate and marks each row's problems; "Apply" is offered only for exactly the content that was checked and runs
- * opening_stock_apply with one request id per content (a double tap or a retry is recorded once). 1000 rows at most (R28/R29).
+ * opening_stock_apply with one request id until it is recorded (a double tap, a retry, a file corrected after a lost answer: the stock is entered once). 1000 rows at most (R28/R29).
  */
 export function OpeningEntry({ companyId, warehouseCodes, defaultWarehouseCode: first, place, cost, preview }: {
   companyId: string; warehouseCodes: { code: string; label: string; branchId: string }[];
@@ -79,7 +81,7 @@ export function OpeningEntry({ companyId, warehouseCodes, defaultWarehouseCode: 
   const [done, setDone] = useState<{ id: string; rows: number; value: string; data?: unknown; warnings?: Warning[] } | null>(
     preview?.applied ? { ...preview.applied, data: preview.applied.replayed ? { replayed: true, warnings: null } : {} } : null,
   );
-  const ids = useState(() => new Map<string, string>())[0];
+  const requestId = useDocumentRequestId();
   const payload = openingRowsPayload(rows);
   const signature = JSON.stringify(payload);
   const checked = check?.signature === signature && check.valid;
@@ -112,17 +114,17 @@ export function OpeningEntry({ companyId, warehouseCodes, defaultWarehouseCode: 
   async function apply() {
     setPending(true); setError(null);
     try {
-      let requestId = ids.get(signature);
-      if (!requestId) { requestId = crypto.randomUUID(); ids.set(signature, requestId); }
-      const res = await applyOpeningAction({ companyId, requestId, rows: payload }).catch(() => undefined);
+      const res = await applyOpeningAction({ companyId, requestId: requestId.get(), rows: payload }).catch(() => undefined);
       if (!res) { setError(docErrors(undefined, true).form); return; }
       if (!res.ok) {
-        if (isConflict(res)) ids.delete(signature);
+        // entered already, with other rows: said, the page read again shows it, and only another press enters these too
+        if (requestId.refused(res)) { setConfirm(false); router.refresh(); return; }
         const e = docErrors(res);
         const byRow: Record<number, Record<string, string>> = e.rows;
         if (Object.keys(byRow).length) setCheck({ signature, valid: false, rows: rows.length, items: 0, entryDate: null, truncated: false, errors: byRow, count: Object.keys(byRow).length });
         setError(e.form, res); return;
       }
+      requestId.reset();
       const d = res.data as { id: string; rows: number; value: number | string };
       setConfirm(false);
       setDone({ id: d.id, rows: d.rows, value: String(d.value ?? "0"), data: res.data, warnings: res.warnings });
@@ -273,6 +275,7 @@ export function OpeningEntry({ companyId, warehouseCodes, defaultWarehouseCode: 
           {check?.signature === signature && !check.valid && check.count > 0 ? <Alert tone="error">{t("invalid", { count: check.count })}</Alert> : null}
           {check?.truncated ? <Text variant="meta">{t("truncated")}</Text> : null}
           {!checked ? <Text variant="meta">{t("validateFirst")}</Text> : null}
+          <RecordedBefore answer={requestId.earlier} open={(id) => `/${companyId}/inventory/opening/${id}`} />
           <ErrorAlert error={confirm ? null : error} refusal={refusal} />
         </Stack>
       </Card>

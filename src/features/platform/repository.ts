@@ -2,6 +2,7 @@ import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { createAnonClient } from "@/lib/supabase/anon";
 import { createServerClient } from "@/lib/supabase/server";
+import { madeSince, recordedUnder } from "@/lib/supabase/recorded";
 import { recoveryGate } from "@/lib/actions/auth-recovery";
 import { mapAuthError } from "@/lib/actions/auth-errors";
 import type { OtpType } from "@/lib/actions/auth-confirm";
@@ -56,6 +57,8 @@ function readFailed(what: string, error: { code?: string }): never {
 
 /** One function per platform RPC (TRD 03 §3), same name in camelCase. */
 export const platformRepo = {
+  recordedUnder,
+  madeSince,
   /** Verified user id of the current session (JWT checked via getClaims), or null. */
   async currentUserId(): Promise<string | null> {
     const db = await createServerClient();
@@ -109,6 +112,20 @@ export const platformRepo = {
 
   onboardingCreateCompany: (payload: Json) =>
     call((db) => db.rpc("onboarding_create_company", { p_payload: payload })),
+
+  /** The details a company was made with (onboarding), as they are stored. */
+  async createdCompany(companyId: string, branchId: string): Promise<{ name: string; branchName: string; activityType: string; usdRate: number | null; taxEnabled: boolean } | null> {
+    const db = await createServerClient();
+    const [co, branch] = await Promise.all([
+      db.from("companies").select("name,activity_type,settings").eq("id", companyId).maybeSingle(),
+      db.from("branches").select("name_ar").eq("company_id", companyId).eq("id", branchId).maybeSingle(),
+    ]);
+    if (co.error) readFailed("created company", co.error);
+    if (branch.error) readFailed("created company branch", branch.error);
+    if (!co.data || !branch.data) return null;
+    const s = (co.data.settings ?? {}) as { onboarding_usd_rate?: number; tax_enabled?: boolean };
+    return { name: co.data.name, branchName: branch.data.name_ar, activityType: co.data.activity_type, usdRate: s.onboarding_usd_rate === undefined ? null : Number(s.onboarding_usd_rate), taxEnabled: s.tax_enabled === true };
+  },
 
   companyUpdateSettings: (companyId: string, settings: Json) =>
     call((db) =>
@@ -546,6 +563,14 @@ export const platformRepo = {
       allBranches: m.all_branches,
       branchIds: (links.data ?? []).filter((l) => l.member_id === m.id).map((l) => l.branch_id),
     }));
+  },
+
+  /** The branches of one member or invite (none = every branch). */
+  async memberBranches(companyId: string, memberId: string): Promise<string[]> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("member_branches").select("branch_id").eq("company_id", companyId).eq("member_id", memberId);
+    if (error) readFailed("member_branches", error);
+    return (data ?? []).map((l) => l.branch_id);
   },
 
   async listTerminals(companyId: string): Promise<TerminalRow[]> {

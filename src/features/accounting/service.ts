@@ -1,4 +1,6 @@
 import "server-only";
+import { alreadyDone, recordedIn, saveOneDraft, unlessMade } from "@/lib/actions/recorded";
+import type { Stored } from "@/lib/actions/recorded";
 import Decimal from "decimal.js";
 import type { Json } from "@/types/database";
 import { csvText } from "@/lib/export/csv";
@@ -10,6 +12,8 @@ import type {
   RateInfo,
   ReportFilters,
   ReportKind,
+  StoredJournal,
+  StoredVoucher,
   VoucherRow,
 } from "@/types/accounting";
 import { accountingRepo } from "./repository";
@@ -168,7 +172,7 @@ export function makeAccountingService(repo: AccountingRepo) {
 
     // ---------------------------------------------------------------- chart of accounts
     createAccount: (i: CreateAccountInput): Res =>
-      repo.accountUpsert(i.companyId, {
+      unlessMade(i.earlier, (e) => repo.madeSince("accounts", i.companyId, e), () => repo.accountUpsert(i.companyId, {
         parent_id: i.parentId,
         code: i.code,
         name_ar: i.nameAr,
@@ -176,7 +180,7 @@ export function makeAccountingService(repo: AccountingRepo) {
         type: i.type,
         is_group: i.isGroup,
         normal_balance: i.normalBalance,
-      }),
+      }), { unique: true }),
     renameAccount: (i: RenameAccountInput): Res =>
       repo.accountUpsert(i.companyId, { id: i.id, name_ar: i.nameAr, name_en: i.nameEn ?? null }),
     deactivateAccount: (i: DeactivateAccountInput): Res => repo.accountDeactivate(i.companyId, i.accountId),
@@ -185,37 +189,24 @@ export function makeAccountingService(repo: AccountingRepo) {
     setExchangeRate: (i: SetExchangeRateInput): Res => repo.exchangeRateSet(i.companyId, i.currency, Number(i.rate)),
 
     // ---------------------------------------------------------------- journals
-    saveJournal: (i: JournalInput): Res =>
-      repo.journalSaveDraft(i.companyId, journalPayload(i)),
+    saveJournal: (i: JournalInput): Res => saveAndPost(journalDocument(repo, i), null),
 
     /**
-     * Saves the draft, then posts it. A failed post keeps the draft (its id is returned in detail.draftId). A replayed save
-     * (T002D: a retry after a lost answer) of an entry that is already posted returns that post; a replayed draft is posted.
+     * Saves the draft, then posts it. A failed post keeps the draft (its id is returned in detail.draftId). After a lost answer (T002D) the
+     * entry the first press saved is the one that is completed and posted; posted already, it is a success only with the same content.
      */
-    async postJournal(i: JournalInput): Res {
-      const saved = await repo.journalSaveDraft(i.companyId, journalPayload(i));
-      if (!saved.ok) return saved;
-      const id = idOf(saved.data)!;
-      const replay = saved.data as { status?: string; replayed?: boolean } | null;
-      if (replay?.replayed) {
-        if (replay.status === "posted") {
-          return ok({ id, number: await repo.journalNumber(i.companyId, id), status: "posted", replayed: true });
-        }
-        if (replay.status !== "draft") return fail("DOCUMENT_NOT_DRAFT", { status: replay.status });
-      }
-      return withDraft(await repo.journalPost(i.companyId, id), id);
-    },
+    postJournal: (i: JournalInput): Res => saveAndPost(journalDocument(repo, i), (id) => repo.journalPost(i.companyId, id)),
 
     reverseJournal: (i: ReverseJournalInput): Res => repo.journalReverse(i.companyId, i.entryId, i.reason),
 
     // ---------------------------------------------------------------- cash boxes and vouchers
     upsertCashAccount: (i: CashAccountInput): Res =>
-      repo.cashAccountUpsert(i.companyId, {
+      unlessMade(i.id ? undefined : i.earlier, (e) => repo.madeSince("cash_accounts", i.companyId, e), () => repo.cashAccountUpsert(i.companyId, {
         ...(i.id ? { id: i.id } : { kind: i.kind, branch_id: i.branchId ?? null, currency: i.currency ?? "SDG" }),
         name: i.name,
         name_en: i.nameEn ?? null,
         ...(i.isActive === undefined ? {} : { is_active: i.isActive }),
-      }),
+      })),
 
     async postVoucher(i: VoucherInput): Res {
       return saveAndPostVoucher(repo, i.companyId, {
@@ -255,7 +246,7 @@ export function makeAccountingService(repo: AccountingRepo) {
 
     // ---------------------------------------------------------------- taxes
     upsertTax: (i: TaxInput): Res =>
-      repo.taxUpsert(i.companyId, {
+      unlessMade(i.id ? undefined : i.earlier, (e) => repo.madeSince("taxes", i.companyId, e), () => repo.taxUpsert(i.companyId, {
         ...(i.id ? { id: i.id } : {}),
         name_ar: i.nameAr,
         rate: Number(i.rate),
@@ -264,7 +255,7 @@ export function makeAccountingService(repo: AccountingRepo) {
         account_in: i.accountIn,
         ...(i.isActive === undefined ? {} : { is_active: i.isActive }),
         ...(i.kind === undefined ? {} : { kind: i.kind }),
-      }),
+      })),
     /** T7-A2: the one audited correction of a legacy 0% tax's kind (no amount changes). */
     correctTaxKind: (i: TaxKindCorrectInput): Res => repo.taxKindCorrect(i.companyId, i.taxId, i.kind, i.reason),
 
@@ -307,19 +298,67 @@ function openingRows(i: OpeningInput): Json {
   };
 }
 
-async function saveAndPostVoucher(repo: AccountingRepo, companyId: string, payload: Record<string, Json>): Res {
-  const saved = await repo.voucherSaveDraft(companyId, payload);
-  if (!saved.ok) return payload.id ? withDraft(saved, String(payload.id)) : saved;
-  const id = idOf(saved.data)!;
-  const replay = saved.data as { status?: string; replayed?: boolean } | null;
-  if (replay?.replayed) {
-    // A retry of an earlier save (its response was lost): the voucher may already be posted, or even cancelled since.
-    if (replay.status === "posted") {
-      return ok({ id, number: await repo.voucherNumber(companyId, id), status: "posted", replayed: true });
-    }
-    if (replay.status !== "draft") return fail("DOCUMENT_NOT_DRAFT", { status: replay.status });
-  }
-  return withDraft(await repo.voucherPost(companyId, id), id);
+type Document = Parameters<typeof saveOneDraft>[0];
+
+/** One document per form: its draft saved (saveOneDraft), then posted; `post` null = the draft alone. */
+async function saveAndPost(doc: Document, post: ((id: string) => Res) | null): Res {
+  const replay = (was: Stored) => ok({ id: was.id, number: was.number, status: "posted", replayed: true });
+  const one = await saveOneDraft(doc);
+  if ("refused" in one) return one.refused;
+  if ("posted" in one) return replay(one.posted);
+  if (!post) return ok(one.saved);
+  const id = idOf(one.saved)!;
+  const posted = await post(id);
+  if (posted.ok || posted.code !== "DOCUMENT_NOT_DRAFT") return withDraft(posted, id);
+  // another press won the race, or another member posted or cancelled it
+  const done = await alreadyDone(id, doc.stored, posted);
+  return "posted" in done ? replay(done.posted) : recordedIn(done.refused) ? done.refused : withDraft(done.refused, id);
+}
+
+const same = (a: unknown, b: string | null | undefined) => String(a ?? "").trim() === (b ?? "").trim();
+
+/** The voucher the form sends IS the stored one. The date counts when the form has one (an expense has none). */
+export function sameVoucher(p: Record<string, Json>, v: StoredVoucher): boolean {
+  return same(p.type, v.type) && Number(p.amount) === v.amount && same(p.cash_account_id, v.cashAccountId) && same(p.to_cash_account_id, v.toCashAccountId)
+    && same(p.counter_account_id ?? p.category_account_id, v.counterAccountId) && (p.voucher_date === undefined || same(p.voucher_date, v.voucherDate))
+    && same(p.reference, v.reference) && same(p.notes, v.notes);
+}
+
+/** The entry the form sends IS the stored one: its lines first, then only what the posting adds itself (rounding, between branches). */
+export function sameJournal(i: JournalInput, e: StoredJournal): boolean {
+  const sent = i.lines.map((l) => ({ ...l, d: n(l.debit) ?? 0, c: n(l.credit) ?? 0 }));
+  return same(i.branchId, e.branchId) && same(i.entryDate, e.entryDate) && same(i.description, e.description) && e.lines.length >= sent.length
+    && sent.every((l, k) => {
+      const s = e.lines[k];
+      return same(l.accountId, s.accountId) && l.d > 0 === s.debit && (l.d > 0 ? l.d : l.c) === s.amount && same(l.memo, s.memo) && same(l.branchId ?? i.branchId, s.branchId);
+    })
+    && e.lines.slice(sent.length).every((l) => l.engine);
+}
+
+function journalDocument(repo: AccountingRepo, i: JournalInput): Document {
+  return {
+    draftId: i.id,
+    save: (id) => repo.journalSaveDraft(i.companyId, { ...(journalPayload(i) as Record<string, Json>), ...(id ? { id } : {}) }),
+    byRequest: () => repo.recordedUnder("journal_entries", i.companyId, i.requestId ?? ""),
+    stored: async (id) => {
+      const e = await repo.storedJournal(i.companyId, id);
+      return e && { id, number: e.number, status: e.status, mine: e.mine, same: sameJournal(i, e) };
+    },
+    others: (id) => repo.changedByOther("journal_entries", i.companyId, id),
+  };
+}
+
+function saveAndPostVoucher(repo: AccountingRepo, companyId: string, payload: Record<string, Json>): Res {
+  return saveAndPost({
+    draftId: payload.id as string | undefined,
+    save: (id) => repo.voucherSaveDraft(companyId, { ...payload, ...(id ? { id } : {}) }),
+    byRequest: () => repo.recordedUnder("vouchers", companyId, String(payload.request_id ?? "")),
+    stored: async (id) => {
+      const v = await repo.storedVoucher(companyId, id);
+      return v && { id, number: v.number, status: v.status, mine: v.mine, same: sameVoucher(payload, v) };
+    },
+    others: (id) => repo.changedByOther("vouchers", companyId, id),
+  }, (id) => repo.voucherPost(companyId, id));
 }
 
 /** A report as a flat table for export: column keys (labels are the caller's) and rows of plain cells. */

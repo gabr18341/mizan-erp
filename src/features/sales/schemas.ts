@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { earlierSchema } from "@/lib/actions/earlier-schema";
 import { parseAmountInput } from "@/lib/money";
 import { checkCustomerPhone, checkLegalText } from "./customer-model";
 import type { LegalTextField } from "./customer-model";
@@ -137,6 +138,7 @@ const legalText = (field: LegalTextField) => z.string().max(1000).nullable().opt
   return c.value;
 });
 export const customerSchema = z.object({
+  earlier: earlierSchema,
   companyId: z.uuid(),
   id: z.uuid().optional(),
   name: z.string().trim().min(1).max(200).optional(),

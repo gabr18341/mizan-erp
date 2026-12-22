@@ -1,9 +1,12 @@
 import "server-only";
+import { endDay } from "@/lib/date/dates";
+import { unlessMade } from "@/lib/actions/recorded";
+import type { Recorded } from "@/lib/actions/recorded";
 import type { Json } from "@/types/database";
 import type { OtpType } from "@/lib/actions/auth-confirm";
 import type { ActionResult } from "@/lib/actions/result";
 import type { AdminMemberMatch, ShellData, TerminalRow } from "@/types/platform";
-import { ok } from "@/lib/actions/result";
+import { fail, ok } from "@/lib/actions/result";
 import { adminProbe, landingPath } from "@/lib/actions/landing";
 import { renewalBanner, subscriptionState } from "@/features/billing/price-model";
 import { platformRepo } from "./repository";
@@ -42,6 +45,8 @@ type Res = Promise<ActionResult<Json>>;
  * No permission or business rules here; the RPCs authorize and validate. Inputs are already
  * zod-validated by the Action. The repository is injected for tests.
  */
+const sameSet = (a: string[], b: string[]) => new Set([...a, ...b]).size === new Set(a).size && new Set(a).size === new Set(b).size;
+
 export function makePlatformService(repo: PlatformRepo) {
   return {
     currentUserId: () => repo.currentUserId(),
@@ -117,8 +122,15 @@ export function makePlatformService(repo: PlatformRepo) {
 
     adminActivate: (i: AdminActivateInput): Res =>
       repo.adminSubscriptionActivate(i.companyId, i.planCode, i.months, i.paymentNote ?? ""),
-    adminExtend: (i: AdminExtendInput): Res =>
-      repo.adminSubscriptionExtend(i.companyId, i.months, i.paymentNote ?? ""),
+    async adminExtend(i: AdminExtendInput): Res {
+      const list = await repo.adminCompanies({ limit: 100 });
+      if (!list.ok) return list;
+      const co = list.data.find((x) => x.id === i.companyId);
+      if (!co) return fail("NOT_FOUND");
+      // extended since the page was read (this admin's own press with a lost answer, or another's): said with the new end, nothing added
+      if (co.subscriptionEndsAt !== i.endsAt) return fail("DUPLICATE", { field: "ends_at", recorded: { id: co.id, label: co.subscriptionEndsAt ? endDay(co.subscriptionEndsAt) : "—", status: "extended" } satisfies Recorded });
+      return repo.adminSubscriptionExtend(i.companyId, i.months, i.paymentNote ?? "");
+    },
     adminSuspend: (i: AdminSuspendInput): Res => repo.adminCompanySuspend(i.companyId, i.reason),
     adminClearPins: (i: AdminClearPinsInput): Res => repo.adminMemberClearPins(i.companyId, i.memberId, i.reason),
     adminFindMember: async (i: AdminFindMemberInput): Promise<ActionResult<AdminMemberMatch[]>> => {
@@ -126,23 +138,37 @@ export function makePlatformService(repo: PlatformRepo) {
       return r.ok ? ok(((r.data as { members?: AdminMemberMatch[] } | null)?.members) ?? []) : r;
     },
 
-    createCompany: (i: CreateCompanyInput): Res =>
-      repo.onboardingCreateCompany({
+    async createCompany(i: CreateCompanyInput): Res {
+      const res = await repo.onboardingCreateCompany({
         request_id: i.requestId,
         name: i.name,
         branch_name: i.branchName,
         activity_type: i.activityType,
         usd_rate: i.usdRate,
         tax_enabled: i.taxEnabled,
-      }),
+      });
+      if (!res.ok) return res;
+      // the RPC gives back the company this request made whatever is sent now: made by an earlier press with other details, it is named
+      const { company_id: id, branch_id: branch } = (res.data ?? {}) as { company_id?: string; branch_id?: string };
+      const was = id && branch ? await repo.createdCompany(id, branch) : null;
+      // not read = not known to be the same: no answer, and the same press again is answered by the same request
+      if (!was) throw new Error("read failed: created company");
+      const same = (was.name === i.name && was.branchName === i.branchName && was.activityType === (i.activityType ?? was.activityType)
+        && was.usdRate === (i.usdRate ?? null) && was.taxEnabled === (i.taxEnabled ?? false));
+      return same ? res : fail("DUPLICATE", { field: "request_id", recorded: { id: id!, label: was.name, status: "company" } satisfies Recorded });
+    },
 
-    inviteMember: (i: InviteMemberInput): Res =>
-      repo.memberInvite(i.companyId, i.email, i.role, i.branchIds),
+    async inviteMember(i: InviteMemberInput): Res {
+      const was = i.earlier ? await repo.madeSince("company_members", i.companyId, i.earlier) : null;
+      // the invite of this address, role and branches is there and nobody saw its link: a new link of it is what the same press asked for
+      if (was?.of === i.role && i.earlier?.same && sameSet(await repo.memberBranches(i.companyId, was.id), i.branchIds)) return repo.memberInviteReissue(i.companyId, was.id);
+      return unlessMade(i.earlier, async () => was, () => repo.memberInvite(i.companyId, i.email, i.role, i.branchIds), { unique: true });
+    },
 
     acceptInvite: (i: AcceptInviteInput): Res => repo.memberAcceptInvite(i.token),
 
     upsertBranch: (i: UpsertBranchInput): Res =>
-      repo.branchUpsert(i.companyId, {
+      unlessMade(i.id ? undefined : i.earlier, (e) => repo.madeSince("branches", i.companyId, e), () => repo.branchUpsert(i.companyId, {
         id: i.id,
         code: i.code,
         name_ar: i.nameAr,
@@ -151,10 +177,11 @@ export function makePlatformService(repo: PlatformRepo) {
         phone: i.phone,
         is_active: i.isActive,
         max_discount_pct: i.maxDiscountPct === undefined ? undefined : i.maxDiscountPct === null ? null : Number(i.maxDiscountPct),
-      }),
+        // the RPC compares codes to the letter: KH and kh are two
+      }), { unique: true, itself: (was) => was.label === i.code }),
 
     upsertWarehouse: (i: UpsertWarehouseInput): Res =>
-      repo.warehouseUpsert(i.companyId, {
+      unlessMade(i.id ? undefined : i.earlier, (e) => repo.madeSince("warehouses", i.companyId, e), () => repo.warehouseUpsert(i.companyId, {
         id: i.id,
         branch_id: i.branchId,
         code: i.code,
@@ -162,7 +189,7 @@ export function makePlatformService(repo: PlatformRepo) {
         name_en: i.nameEn,
         is_default_sales: i.isDefaultSales,
         is_active: i.isActive,
-      }),
+      }), { unique: true, itself: (was) => was.label === i.code }),
 
     updateMember: (i: UpdateMemberInput): Res =>
       repo.memberUpdate(i.companyId, i.memberId, {

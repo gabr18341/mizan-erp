@@ -1,6 +1,8 @@
 import "server-only";
 import { fail, ok } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
+import { colleagues, nameRecorded, recordedIn, unlessMade, withRow } from "@/lib/actions/recorded";
+import type { Earlier } from "@/lib/actions/recorded";
 import type { Json } from "@/types/database";
 import type { ArAging, AttachmentRef, CustomerStatement, ItemProfitability, OwnerDashboard, PostedSale, QuoteInput, QuoteStatus, SaleInput, SalesSummary, ShareDocType, SummaryGroup } from "@/types/sales";
 import { parseUnits } from "@/lib/money/decimal-text";
@@ -99,8 +101,8 @@ export function customerPayload(i: CustomerInput): Json {
 }
 
 type SavedDraft = {
-  id: string; number: string | null; status: string; total?: number | string;
-  lines?: { line_no: number; qty?: number | string; unit_price: number | string; list_price: number | string | null; tax_id: string | null }[];
+  id: string; number: string | null; status: string; total?: number | string; replayed?: boolean; customer_id?: string;
+  lines?: { line_no: number; item_id?: string; item_unit_id?: string; qty?: number | string; unit_price: number | string; list_price: number | string | null; tax_id: string | null }[];
 };
 
 /** Two decimal texts or JSON numbers equal as numbers ("2650.00000000" = 2650). */
@@ -130,26 +132,28 @@ export function draftMismatch(i: SaleInput, doc: SavedDraft): { errors: Record<s
 type Sold = { id: string; number: string | null; replayed?: true };
 type SentPayment = { method: string; amount: number | string; currency: string };
 type PostedInvoice = {
-  id: string; number: string | null; total?: number | string; lines?: { line_no: number; qty: number | string; unit_price: number | string }[];
+  id: string; number: string | null; total?: number | string; customer_id?: string; lines?: { line_no: number; item_id?: string; item_unit_id?: string; qty: number | string; unit_price: number | string }[];
   payments?: { line_no?: number; method: string; amount: number | string; currency: string }[];
 };
 
-/** The posted invoice is the one this user saved: same total, same lines (quantity and price), else someone saved it in between. */
+/** The posted invoice is the one this user saved: same customer, total and lines (item, unit, quantity, price), else someone saved it in between. */
 export function sameContent(saved: SavedDraft, posted: PostedInvoice, sent?: SentPayment[]): boolean {
   if (sent && posted.payments) {
     // the payments this call sent (method, amount, currency, in the order sent) against the ones the post returned (final wave, W4 m-1)
     const b = [...posted.payments].sort((x, y) => (x.line_no ?? 0) - (y.line_no ?? 0));
     if (b.length !== sent.length || !sent.every((p, i) => b[i].method === p.method && b[i].currency === p.currency && sameNumber(b[i].amount, p.amount))) return false;
   }
+  const other = (a?: string, b?: string) => a !== undefined && b !== undefined && a !== b;
+  if (other(saved.customer_id, posted.customer_id)) return false;
   if (saved.total !== undefined && posted.total !== undefined && !sameNumber(saved.total, posted.total)) return false;
   const a = saved.lines ?? [];
   const b = posted.lines;
   if (!b) return true;
   if (a.length !== b.length) return false;
   return a.every((l) => {
-    const p = b.find((x) => x.line_no === l.line_no) as { qty?: number | string; unit_price: number | string } | undefined;
+    const p = b.find((x) => x.line_no === l.line_no) as { item_id?: string; item_unit_id?: string; qty?: number | string; unit_price: number | string } | undefined;
     const q = (l as { qty?: number | string }).qty;
-    return !!p && sameNumber(p.unit_price, l.unit_price) && (q === undefined || p.qty === undefined || sameNumber(p.qty, q));
+    return !!p && !other(l.item_id, p.item_id) && !other(l.item_unit_id, p.item_unit_id) && sameNumber(p.unit_price, l.unit_price) && (q === undefined || p.qty === undefined || sameNumber(p.qty, q));
   });
 }
 
@@ -197,7 +201,8 @@ export function makeSalesService(repo: SalesRepo) {
    * The draft is no longer a draft (R1-I-1). Posted by THIS user (an earlier press whose answer was lost, or the other press of a double
    * click): that sale is the success, and `replayed` says nothing new was recorded. But only when it IS that sale: lines changed after the
    * lost answer, or the next customer's sale typed over it, are not on the invoice (by "changed": the goods would leave with no invoice). An
-   * approved post (no `sale`) sends no content: it posts the draft as saved. Posted by someone else: never a success, the form names it and links to it. Cancelled: the draft id is
+   * approved post (no `sale`) sends no content: it posts the draft as saved. Posted by someone else: never a success, the form names it and links to
+   * it; `same` says whether it is this very sale (then no further press may record it again), and is absent when no content was sent. Cancelled: the draft id is
    * dropped (no draftId in the answer), so the next press saves the form's content as a new draft.
    */
   async function notDraft(companyId: string, id: string, detail: unknown, sale?: SaleInput): Res<Sold> {
@@ -208,7 +213,8 @@ export function makeSalesService(repo: SalesRepo) {
         if (sale && !(was && sameSale(sale, was))) return fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "changed", id, number: state.number });
         return ok({ id, number: state.number, replayed: true });
       }
-      return fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "other", id, number: state.number });
+      const his = sale && (await repo.postedSale(companyId, id).catch(() => null));
+      return fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "other", id, number: state.number, ...(sale ? { same: !!his && sameSale(sale, his) } : {}) });
     }
     if (state?.status === "cancelled") return fail("DOCUMENT_NOT_DRAFT", { status: "cancelled", by: "other" });
     return fail("DOCUMENT_NOT_DRAFT", { ...(detail as object | undefined), draftId: id });
@@ -252,8 +258,8 @@ export function makeSalesService(repo: SalesRepo) {
      * customer_upsert from the customers screen or the sale form's quick add (nav round N1): {id, code, created}; M5: + customer_type, and the
      * duplicate-number warnings (TAX_NUMBER_IN_USE / COMMERCIAL_REGISTRATION_IN_USE, the suppliers' shape) as the result's warnings.
      */
-    saveCustomer: (companyId: string, input: CustomerInput) =>
-      repo.upsertCustomer(companyId, customerPayload(input)) as Res<unknown> as Res<{ id: string; code: string; created: boolean }>,
+    saveCustomer: (companyId: string, { earlier, ...input }: CustomerInput & { earlier?: Earlier }) =>
+      unlessMade(input.id ? undefined : earlier, (e) => withRow(repo.madeSince("customers", companyId, e), (id) => repo.customer(companyId, id)), () => repo.upsertCustomer(companyId, customerPayload(input))) as Res<unknown> as Res<{ id: string; code: string; created: boolean }>,
     /** M5: the national ID of one customer (customer_national_id: sales.customers.manage, the customer visible); null = none or not readable. */
     customerNationalId: repo.customerNationalId,
     /** M5: the type a new customer starts with (the company's activity: wholesale = company). */
@@ -264,11 +270,11 @@ export function makeSalesService(repo: SalesRepo) {
     deactivateCustomer: (companyId: string, customerId: string) => repo.deactivateCustomer(companyId, customerId),
     customerOpening: repo.customerOpening,
     /** customer_opening_set (nav round N4 item 1): the payload of the contract; amounts as JSON numbers in the customer's currency. */
-    setOpening: (companyId: string, i: { requestId: string; customerId: string; branchId?: string; lines: { amount: string; dueDate?: string; reference?: string }[] }) =>
-      repo.openingSet(companyId, {
+    setOpening: async (companyId: string, i: { requestId: string; customerId: string; branchId?: string; lines: { amount: string; dueDate?: string; reference?: string }[] }) =>
+      nameRecorded(await repo.openingSet(companyId, {
         request_id: i.requestId, customer_id: i.customerId, ...(i.branchId ? { branch_id: i.branchId } : {}),
         lines: i.lines.map((l) => ({ amount: Number(l.amount), ...(l.dueDate ? { due_date: l.dueDate } : {}), ...(l.reference ? { reference: l.reference } : {}) })),
-      }),
+      }), () => repo.recordedUnder("customer_openings", companyId, i.requestId)),
     undoOpening: (companyId: string, openingId: string, reason: string) => repo.openingUndo(companyId, openingId, reason),
     taxes: repo.taxes,
     usdRate: repo.usdRate,
@@ -299,17 +305,27 @@ export function makeSalesService(repo: SalesRepo) {
         if (rate === null) return fail("VALIDATION_FAILED", keep({ errors: [{ field: "exchange_rate", code: "missing" }] }));
         if (!sameNumber(rate, i.usdRate)) return fail("VALIDATION_FAILED", keep({ errors: [{ field: "exchange_rate", code: "changed", rate: Number(rate) }] }));
       }
-      const saved = await repo.saveInvoiceDraft(i.companyId, salePayload(i));
+      let saved = await repo.saveInvoiceDraft(i.companyId, salePayload(i));
       if (!saved.ok) {
         // the draft is no longer a draft: posted by this user (a lost answer) = success; by another user, or cancelled = said so (R1-I-1)
         if (i.draftId && saved.code === "DOCUMENT_NOT_DRAFT") return notDraft(i.companyId, i.draftId, saved.detail, i);
         return i.draftId ? fail(saved.code, keep((saved.detail as object | undefined) ?? {})) : saved;
       }
-      const doc = saved.data as SavedDraft;
+      let doc = saved.data as SavedDraft;
       // the request id found an invoice already posted. The server compared this content with the draft's FIRST one only (request_hash is not
       // written again when the draft is replaced), and does not ask who posted it: both are checked here, as for a draft id
       if (doc.status === "posted") return notDraft(i.companyId, doc.id, null, i);
       if (doc.status !== "draft") return fail("DOCUMENT_NOT_DRAFT", { status: doc.status, id: doc.id });
+      // the request id found a draft an earlier press left, given as it is now, unchecked: what is on this screen is saved onto it, under the
+      // draft's lock, and that is posted. A colleague's change to it (another customer, a transport cost) is not wiped unseen: it is named
+      // first, and the next press, which carries the draft's id, puts this content in its place
+      if (doc.replayed && !i.draftId) {
+        const his = await repo.changedByOther("sales_invoices", i.companyId, doc.id);
+        if (his) return colleagues(his);
+        saved = await repo.saveInvoiceDraft(i.companyId, salePayload({ ...i, draftId: doc.id }));
+        if (!saved.ok) return saved.code === "DOCUMENT_NOT_DRAFT" ? notDraft(i.companyId, doc.id, saved.detail, i) : fail(saved.code, { ...((saved.detail as object | undefined) ?? {}), draftId: doc.id });
+        doc = saved.data as SavedDraft;
+      }
       // nothing is posted at a price or a total the user did not see (review I-1, I-3): checked for EVERY caller, the holders of
       // pos.price.override included (the server's own not_list_price check skips them)
       const mismatch = draftMismatch(i, doc);
@@ -349,14 +365,25 @@ export function makeSalesService(repo: SalesRepo) {
      * server's total (same request id: nothing was written by the refused call).
      */
     async postReturn(companyId: string, payload: Json): Res {
-      const res = await repo.postReturn(companyId, payload);
+      const named = (r: ActionResult<Json>) => nameRecorded(r, () => repo.recordedUnder("sales_returns", companyId, String((payload as { request_id?: unknown }).request_id ?? "")));
+      const res = await named(await repo.postReturn(companyId, payload));
+      // a repeat after a lost answer: the first press may have been recorded at the server's own total (below), cents away from the form's. The
+      // same content at that total is answered as the return it is; the request id is taken, so nothing is written either way
+      const was = recordedIn(res);
+      const sent = payload as { payments?: { amount: number }[] };
+      if (was && sent.payments?.length === 1) {
+        const doc = await repo.returnDoc(companyId, was.id).catch(() => null);
+        const again = doc ? await repo.postReturn(companyId, { ...sent, payments: [{ ...sent.payments[0], amount: Number(doc.total) }] } as Json) : null;
+        return again?.ok ? again : res;
+      }
       if (res.ok || res.code !== "VALIDATION_FAILED") return res;
       const errors = (res.detail as { errors?: { field?: string; code?: string; total?: number }[] } | undefined)?.errors ?? [];
       const p = payload as { payments?: { amount: number }[] };
       if (errors.length !== 1 || errors[0].field !== "payments" || errors[0].code !== "sum_mismatch" || typeof errors[0].total !== "number" || p.payments?.length !== 1) return res;
-      return repo.postReturn(companyId, { ...p, payments: [{ ...p.payments[0], amount: errors[0].total }] } as Json);
+      return named(await repo.postReturn(companyId, { ...p, payments: [{ ...p.payments[0], amount: errors[0].total }] } as Json));
     },
-    postReceipt: (companyId: string, payload: Json) => repo.postReceipt(companyId, payload),
+    postReceipt: async (companyId: string, payload: Json) =>
+      nameRecorded(await repo.postReceipt(companyId, payload), () => repo.recordedUnder("vouchers", companyId, String((payload as { request_id?: unknown }).request_id ?? ""))),
     uploadPaymentAttachment: repo.uploadPaymentAttachment,
 
     /**
@@ -377,7 +404,7 @@ export function makeSalesService(repo: SalesRepo) {
     companyToday: repo.companyToday,
     /** sales_quote_save from the form: {id, number}. */
     async saveQuote(companyId: string, input: QuoteInput): Res<{ id: string; number: string }> {
-      const res = await repo.saveQuote(companyId, quotePayload(input));
+      const res = await nameRecorded(await repo.saveQuote(companyId, quotePayload(input)), () => repo.recordedUnder("sales_quotes", companyId, input.requestId));
       if (!res.ok) return res;
       const d = res.data as { id: string; number: string };
       return ok({ id: d.id, number: d.number }, res.warnings);

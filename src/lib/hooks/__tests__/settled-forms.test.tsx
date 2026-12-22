@@ -23,6 +23,9 @@ import { TransferEditor } from "@/features/inventory/components/stock/TransferEd
 import { VoucherEditor } from "@/features/inventory/components/stock/VoucherEditor";
 import { WriteOffEditor } from "@/features/inventory/components/stock/WriteOffEditor";
 import { QuoteForm } from "@/features/sales/components/QuoteForm";
+import { makeSalesService } from "@/features/sales/service";
+import type { PostedSale, SaleInput } from "@/types/sales";
+import { fail, ok } from "@/lib/actions/result";
 import { SaleForm } from "@/features/sales/components/SaleForm";
 import { AdvanceForm } from "@/features/hr/components/AdvanceForm";
 import { PurchaseInvoiceForm } from "@/features/purchases/components/PurchaseInvoiceForm";
@@ -436,12 +439,139 @@ describe("a sale is recorded once and never offered back once posted (T007c roun
     act.cancel.mockResolvedValue({ ok: false, code: "VALIDATION_FAILED" });
     const kept = f.elements().find((e) => e.props.children === "draftKept")!;
     (kept.props.action as { props: { onClick: () => void } }).props.onClick();
-    await vi.waitFor(() => expect(f.elements().some((e) => e.props.children === "draftPosted")).toBe(true));
+    await vi.waitFor(() => expect(f.elements().some((e) => e.props.children === "maybeRecorded")).toBe(true));
     await f.submit();
     const [first, next] = act.order.mock.calls.map(([i]) => i as { requestId: string; draftId?: string });
     expect([next.draftId, next.requestId]).toEqual([undefined, first.requestId]);
     f.unmount();
     expect(offered(A)?.maybe).toBe(true);
+  });
+  const discard = async (f: ReturnType<typeof open>, answer: object) => {
+    act.cancel.mockResolvedValue(answer);
+    (f.elements().find((e) => e.props.children === "draftKept")!.props.action as { props: { onClick: () => void } }).props.onClick();
+    await vi.waitFor(() => expect(f.elements().some((e) => e.props.children === "draftKept")).toBe(false));
+  };
+  const shows = (f: ReturnType<typeof open>, text: string) => f.elements().some((e) => e.props.children === text);
+  it("a draft opened by its address, posted with a lost answer, then «ألغِ المسودة»: the warning stays through edits, until the press it warns about", async () => {
+    const g = driveForm(<SaleForm companyId="c" warehouses={warehouses} customers={customers} boxes={[box("a-sdg", A)]} taxes={[]} priceLists={[]} usd={null} canCancelDraft
+      draft={{ id: "D", createdBy: "u", warehouseId: "w-a", customerId: "cash", discount: "0", notes: "", lines: [line], payments: [] }} {...on(A)} />);
+    act.order.mockResolvedValue(undefined);
+    await g.submit();
+    await discard(g, { ok: false, code: "VALIDATION_FAILED" });
+    g.change("notes", "x");
+    g.change("discount", "1");
+    expect(shows(g, "maybeRecorded")).toBe(true);
+    await g.submit();
+    expect(shows(g, "maybeRecorded")).toBe(false);
+  });
+  it("«ألغِ المسودة» on a draft cancelled already: nothing «may be recorded», now or when the sale is resumed; the next press is a new one", async () => {
+    const f = open(A);
+    f.reprops({ canCancelDraft: true });
+    type(f);
+    act.order.mockResolvedValue({ ok: false, code: "INSUFFICIENT_STOCK", detail: { draftId: "D" } });
+    await f.submit();
+    await discard(f, { ok: false, code: "DOCUMENT_NOT_DRAFT", detail: { status: "cancelled" } });
+    expect([shows(f, "maybeRecorded"), shows(f, "code.draftCancelled")]).toEqual([false, true]);
+    await f.submit();
+    const [first, next] = sent() as { requestId: string; draftId?: string }[];
+    expect(next.draftId).toBeUndefined();
+    expect(next.requestId).not.toBe(first.requestId);
+    f.unmount();
+    expect(offered(A)?.maybe).toBe(false);
+  });
+  it("his own cancel whose answer was lost: pressed again it is done, blamed on nobody", async () => {
+    const f = open(A);
+    f.reprops({ canCancelDraft: true });
+    type(f);
+    act.order.mockResolvedValue({ ok: false, code: "INSUFFICIENT_STOCK", detail: { draftId: "D" } });
+    await f.submit();
+    act.cancel.mockResolvedValue(undefined);
+    (f.elements().find((e) => e.props.children === "draftKept")!.props.action as { props: { onClick: () => void } }).props.onClick();
+    await new Promise((r) => setTimeout(r));
+    await discard(f, { ok: false, code: "DOCUMENT_NOT_DRAFT", detail: { status: "cancelled" } });
+    expect([shows(f, "draftDiscarded"), shows(f, "code.draftCancelled")]).toEqual([true, false]);
+  });
+  it("a draft a colleague changed after a lost press: named with its link; the next press carries its id", async () => {
+    const f = open(A);
+    type(f);
+    act.order.mockResolvedValue({ ok: false, code: "DUPLICATE", detail: { field: "draft", draftId: "D", recorded: { id: "D", label: null, status: "colleague" } } });
+    await f.submit();
+    const alert = f.elements().find((e) => e.props.children === "recorded.colleague")!;
+    expect((alert.props.action as { props: { href: string } }).props.href).toContain("/sales/invoices/D");
+    await f.submit();
+    expect((sent() as { draftId?: string }[]).map((x) => x.draftId)).toEqual([undefined, "D"]);
+  });
+  // the real service over one draft a colleague posts while this seller has it open; `kept` = what the invoice holds of what was sent first
+  const colleaguePosts = (kept: (p: PostedSale) => PostedSale | null | Error) => {
+    const made: string[] = [];
+    let first: SaleInput | null = null;
+    const repo = {
+      saveInvoiceDraft: async (_c: string, p: { id?: string }) => {
+        if (p.id === "D") return fail("DOCUMENT_NOT_DRAFT", { status: "posted" });
+        if (!first) return fail("UNKNOWN");
+        made.push(`N${made.length + 1}`);
+        return ok({ id: made.at(-1)!, number: null, status: "draft" });
+      },
+      postInvoice: async (_c: string, id: string) => ok({ id, number: `INV-${id}` }),
+      invoiceState: async () => ({ status: "posted", number: "INV-7", postedBy: "him" }), currentUserId: async () => "me", changedByOther: async () => null,
+      postedSale: async () => {
+        const p = first!;
+        const r = kept({ warehouseId: p.warehouseId, customerId: p.customerId!, currency: "SDG", discount: p.discount ?? "0", total: p.expectedTotal!, notes: p.notes ?? null,
+          lines: p.lines.map((l) => ({ itemId: l.itemId, itemUnitId: l.itemUnitId, qty: l.qty, unitPrice: l.unitPrice })), payments: p.payments.map((x) => ({ method: x.method, currency: "SDG", amount: x.amount, cashAccountId: x.cashAccountId ?? null, reference: null })) } as PostedSale);
+        if (r instanceof Error) throw r;
+        return r;
+      },
+    };
+    const svc = makeSalesService(repo as never);
+    act.order.mockImplementation(async (i: SaleInput) => { if (first) return svc.confirmSale(i); first = i; return { ok: false, code: "INSUFFICIENT_STOCK", detail: { draftId: "D" } }; });
+    return made;
+  };
+  const link = (f: ReturnType<typeof open>, text: string) => (f.elements().find((e) => e.props.children === text)?.props.action as { props: { href: string } } | undefined)?.props.href;
+  it("a colleague posted this very sale: every further press is refused with his invoice, and nothing is recorded twice", async () => {
+    const made = colleaguePosts((p) => p);
+    const f = open(A);
+    type(f);
+    for (let n = 0; n < 4; n++) {
+      await f.submit();
+      if (n) expect(link(f, "code.postedByOtherSame")).toContain("/sales/invoices/D");
+    }
+    expect(made).toEqual([]);
+    const all = sent() as { requestId: string; draftId?: string }[];
+    expect(all.map((x) => x.draftId)).toEqual([undefined, "D", "D", "D"]);
+    expect(new Set(all.map((x) => x.requestId)).size).toBe(1);
+    // typed over with the next customer's sale: told once, then recorded
+    f.change("notes", "بيع آخر");
+    await f.submit();
+    expect(link(f, "code.postedByOtherChanged")).toContain("/sales/invoices/D");
+    await f.submit();
+    expect(made).toEqual(["N1"]);
+  });
+  it.each([["other content", (p: PostedSale) => ({ ...p, notes: "غيره" })], ["content that is not there to read", () => null], ["content whose read failed", () => new Error("read")]] as const)(
+    "a colleague posted the draft with %s: told, with his invoice, and the next press is a sale of its own", async (_what, kept) => {
+      const made = colleaguePosts(kept);
+      const f = open(A);
+      type(f);
+      await f.submit();
+      await f.submit();
+      f.change("notes", "x");
+      expect(link(f, "code.postedByOtherChanged")).toContain("/sales/invoices/D");
+      expect(made).toEqual([]);
+      await f.submit();
+      expect(made).toEqual(["N1"]);
+      const all = sent() as { requestId: string; draftId?: string; notes?: string }[];
+      expect(all[2]).toMatchObject({ draftId: undefined, notes: "x" });
+      expect(all[2].requestId).not.toBe(all[1].requestId);
+    });
+  it("posted by a colleague while the approval was asked: no content was sent to compare, so the ids stay for the next press to do it", async () => {
+    const f = open(A);
+    type(f);
+    act.order.mockResolvedValue({ ok: false, code: "INSUFFICIENT_STOCK", detail: { draftId: "D" } });
+    await f.submit();
+    act.order.mockResolvedValue({ ok: false, code: "DOCUMENT_NOT_DRAFT", detail: { status: "posted", by: "other", id: "D", number: "INV-7" } });
+    await f.submit();
+    expect(link(f, "code.postedByOther")).toContain("/sales/invoices/D");
+    await f.submit();
+    expect((sent() as { draftId?: string }[])[2].draftId).toBe("D");
   });
   it("a sale that may be recorded already says so again when it is resumed after the conflict", async () => {
     const f = open(A);

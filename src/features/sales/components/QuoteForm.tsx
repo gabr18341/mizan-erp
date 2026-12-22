@@ -1,5 +1,7 @@
 "use client";
 
+import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -22,7 +24,7 @@ import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Text } from "@/components/ui/text";
 import { fetchLookup } from "@/features/inventory/components/lookup-client";
 import { isStaleActionError } from "@/lib/actions/stale-action";
-import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { LookupItem } from "@/types/inventory";
@@ -81,7 +83,7 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
   const ui = useUiMessages();
   const router = useRouter();
   const created = useFormCreated();
-  const requestIds = useRequestId();
+  const requestIds = useDocumentRequestId();
   const inFlight = useRef(false);
   const [pending, setPending] = useState(false);
   const [added, setAdded] = useState<CustomerRow[]>([]);
@@ -96,6 +98,7 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
     [allCustomers, cashLabel, offered.inactiveId, stoppedTag],
   );
   const [quickAdd, setQuickAdd] = useState(false);
+  const addOnce = useCreateOnce();
   // a new quote follows the shell's branch until any edit (Next keeps this page alive); a saved one keeps its own
   const branchOf = useSettledChoice(quote?.branchId ?? (branches.some((b) => b.id === initialBranchId) ? initialBranchId as string : ""));
   const branchId = branchOf.value;
@@ -194,12 +197,12 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
     void reprice(listId, currency, id); // a branch may have its own prices
   }
 
-  function customerAdded(c: CustomerRow) {
+  function customerAdded(c: CustomerRow, known?: boolean) {
     const list = [...allCustomers.filter((x) => x.id !== c.id), c];
     setAdded((a) => [...a.filter((x) => x.id !== c.id), c]);
     setQuickAdd(false);
     chooseCustomer(c.id, list);
-    setAddedNotice(tc("quick.added", { name: c.name }));
+    setAddedNotice(tc(known ? "quick.chosen" : "quick.added", { name: c.name, doc: "quote" }));
   }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -221,17 +224,15 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
     inFlight.current = true;
     setPending(true);
     try {
-      const res = await saveQuoteAction(companyId, { ...body, requestId: requestIds.forAttempt(JSON.stringify(body)) });
+      const res = await saveQuoteAction(companyId, { ...body, requestId: requestIds.get() });
       if (res.ok) {
         requestIds.reset();
         if (!quote) created(); // a new quote exists: «عرض سعر جديد» opens empty next time (T7-F); an edit is not a create
         router.push(carryBranch(`/${companyId}/sales/quotes/${res.data.id}?saved=1`, window.location.search));
         return; // the button stays blocked while the page changes
       }
-      if (isRequestConflict(res)) {
-        requestIds.reset();
-        setErrors({ ...NONE, form: tsale("requestConflict") });
-      } else {
+      if (requestIds.refused(res)) setErrors(NONE);
+      else {
         // a price the list no longer has: the server's list price, and the user looks again (as the sale)
         const repriced = applyListPrices(lines, (res.detail as { errors?: Parameters<typeof applyListPrices>[1] } | undefined)?.errors ?? []);
         if (repriced.changed > 0) {
@@ -260,6 +261,7 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
     <Form onSubmit={submit} gap="lg">
       <LeaveGuard when={(lines.length > 0 || notes.trim() !== "") && hasEdits(screenSig, savedSig, pending)} messages={ui.leave} />
       {problem ? <Alert tone="error">{problem}</Alert> : null}
+      <RecordedBefore answer={requestIds.earlier} list={`/${companyId}/sales/quotes`} open={(id) => `/${companyId}/sales/quotes/${id}`} />
       {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
       {notice ? <Alert tone="info">{notice}</Alert> : null}
       {addedNotice ? <Alert tone="success">{addedNotice}</Alert> : null}
@@ -326,7 +328,7 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
       </Row>
     </Form>
     {/* outside the form: the dialog has a form of its own */}
-    {canManageCustomers && quickAdd ? <CustomerQuickAdd companyId={companyId} open onClose={() => setQuickAdd(false)} onAdded={customerAdded} defaultType={defaultCustomerType} /> : null}
+    {canManageCustomers && quickAdd ? <CustomerQuickAdd companyId={companyId} once={addOnce} doc="quote" customers={allCustomers} open onClose={() => setQuickAdd(false)} onAdded={customerAdded} defaultType={defaultCustomerType} /> : null}
     </>
   );
 }

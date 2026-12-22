@@ -1,6 +1,7 @@
 import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@/lib/supabase/server";
+import { madeSince, recordedUnder } from "@/lib/supabase/recorded";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
@@ -69,6 +70,8 @@ function idGroups(ids: string[]): string[][] {
 }
 
 export const inventoryRepo = {
+  recordedUnder,
+  madeSince,
   async currentUserId(): Promise<string | null> {
     const db = await createServerClient();
     const { data, error } = await db.auth.getClaims();
@@ -397,6 +400,8 @@ async function allPages<T>(page: (from: number, to: number) => PromiseLike<{ dat
 const s = (v: unknown): string => (v === null || v === undefined ? "" : String(v));
 
 export const stockRepo = {
+  recordedUnder,
+  madeSince,
   // ------------------------------------------------------------------ RPCs
   openingStockValidate: (companyId: string, rows: Json) => call((db) => db.rpc("opening_stock_validate", { p_company_id: companyId, p_rows: rows })),
   openingStockApply: (companyId: string, rows: Json) => call((db) => db.rpc("opening_stock_apply", { p_company_id: companyId, p_rows: rows })),

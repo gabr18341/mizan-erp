@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import type { ComponentType, ReactNode } from "react";
-import { Alert } from "./Alert";
+import { Banner } from "./Banner";
 import { Button } from "./Button";
 
 /**
@@ -39,5 +39,5 @@ export function lazyRetry<P extends object>(load: () => Promise<ComponentType<P>
 
 function LoadFailed({ onRetry }: { onRetry: () => void }) {
   const t = useTranslations("ui.lazy");
-  return <Alert tone="warning" action={<Button type="button" variant="ghost" onClick={onRetry}>{t("retry")}</Button>}>{t("failed")}</Alert>;
+  return <Banner tone="warn" action={<Button type="button" variant="ghost" onClick={onRetry}>{t("retry")}</Button>}>{t("failed")}</Banner>;
 }

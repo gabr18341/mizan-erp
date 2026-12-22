@@ -1,5 +1,7 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { Text } from "@/components/ui/text";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -37,6 +39,7 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
   const ui = useUiMessages();
   const locale = useLocale();
   const router = useRouter();
+  const once = useCreateOnce();
   const form = useActionForm(upsertTaxAction);
   const [editing, setEditing] = useState<TaxRow | "new" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -62,7 +65,7 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const d = new FormData(e.currentTarget);
-    const res = await form.submit({
+    const input = {
       companyId,
       id: current?.id,
       nameAr: String(d.get("name") ?? ""),
@@ -73,7 +76,9 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
       accountOut: String(d.get("accountOut") ?? "") || null,
       accountIn: String(d.get("accountIn") ?? "") || null,
       isActive: current ? d.get("active") === "on" : undefined,
-    });
+    };
+    const res = await form.submit(current ? input : once.send(input.nameAr, input, { list: taxes }));
+    if (!current && (once.refused(res) || !res)) router.refresh();
     if (res?.ok) {
       setEditing(null);
       setNotice(t("saved"));
@@ -145,7 +150,8 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
       {canManage ? (
         <Dialog open={editing !== null} onClose={() => setEditing(null)} title={current ? t("edit") : t("add")} closeLabel={c("cancel")}>
           <form key={current?.id ?? "new"} onSubmit={onSubmit} className="mz-stack" noValidate>
-            {form.error ? <Banner tone="error">{form.error}</Banner> : null}
+            {current ? null : <RecordedBefore answer={once.earlierOf()} />}
+            {form.error && (current || !once.earlierOf()) ? <Banner tone="error">{form.error}</Banner> : null}
             <Field label={t("name")} name="name" required maxLength={120} defaultValue={current?.nameAr} error={form.fields.nameAr} />
             <RadioGroup legend={t("kind")} name="kind" value={kind} onChange={(v) => setKind(v as TaxKind)}
               options={TAX_KINDS.map((k) => ({ value: k, label: t(`kinds.${k}`) }))} errors={[form.fields.kind]} />

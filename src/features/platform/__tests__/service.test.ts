@@ -9,6 +9,7 @@ const C = "22222222-2222-4222-8222-222222222222";
 function fakeRepo() {
   return {
     onboardingCreateCompany: vi.fn(async () => ok({ company_id: C, branch_id: B })),
+    createdCompany: vi.fn(async () => ({ name: "Acme", branchName: "Main", activityType: "other", usdRate: 2500, taxEnabled: false })),
     memberInvite: vi.fn(async () => ok({ member_id: B })),
     memberSuspend: vi.fn(async () => fail("INSUFFICIENT_PERMISSION")),
     branchUpsert: vi.fn(async () => ok({ id: B })),
@@ -63,6 +64,12 @@ describe("platformService", () => {
       tax_enabled: undefined,
     });
     expect(res).toEqual({ ok: true, data: { company_id: C, branch_id: B }, warnings: [] });
+    // the answer was lost, the name was changed: the RPC gives back the first company; it is named, never opened as the one on the screen
+    expect(await makePlatformService(repo).createCompany({ requestId: B, name: "Acme 2", branchName: "Main", usdRate: 2500 }))
+      .toMatchObject({ ok: false, detail: { recorded: { id: C, label: "Acme", status: "company" } } });
+    // what was made could not be read: no answer, never «it is this one»
+    vi.mocked(repo.createdCompany).mockRejectedValueOnce(new Error("read failed"));
+    await expect(makePlatformService(repo).createCompany({ requestId: B, name: "Acme 2", branchName: "Main" })).rejects.toThrow();
   });
 
   it("passes the company id through to the RPC without deciding on it", async () => {

@@ -89,7 +89,7 @@ export function WriteOffActions({ companyId, today, docDate, lineItems, doc, me,
           // the approver saw another version: start over from the new content (never re-send this token)
           postIntent.reset(); setApproval(null); setDialog(null); setNotice(ta("stale")); router.refresh(); return null;
         }
-        if (isConflict(res)) { (kind === "post" ? postIntent : reverseIntent).reset(); return tc("requestConflict"); }
+        if (isConflict(res)) { (kind === "post" ? postIntent : reverseIntent).reset(); return tc("stepConflict"); }
         if (res.code === "APPROVAL_REQUIRED" && !token) { setDialog(null); setApproval(kind); return null; }
         const why = token ? approvalRefusal(res, "token") : null;
         if (why === "notAllowed" || why === "expired") return ta(`refusal.${why}`);

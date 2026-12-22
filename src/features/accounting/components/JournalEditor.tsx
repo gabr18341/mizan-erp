@@ -1,5 +1,9 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
+import { draftOf, recordedIn } from "@/lib/actions/recorded";
+import type { ActionResult } from "@/lib/actions/result";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import Decimal from "decimal.js";
 import { useLocale, useTranslations } from "next-intl";
@@ -21,7 +25,6 @@ import type { AccountRow, JournalDetail, RateInfo } from "@/types/accounting";
 import type { BranchRow } from "@/types/platform";
 import { postJournalAction, saveJournalAction } from "../actions";
 import { accountOptions } from "./account-options";
-import { isRequestConflict, journalSignature, useRequestId } from "./request-id";
 import { fmt, today } from "./format";
 import { errorsByKey, sentKeys } from "./line-index";
 import { ENGINE_ONLY_KEYS } from "./system-keys";
@@ -75,8 +78,8 @@ function JournalEditorBody({
   );
 
   const [draftId, setDraftId] = useState<string | undefined>(initial?.id);
-  // T002D: one key per content for a NEW entry's save, kept across retries (a lost answer must not save it twice)
-  const requestId = useRequestId();
+  // T002D: one key for a NEW entry, whatever is edited (a lost answer must not save it twice)
+  const requestId = useDocumentRequestId();
   const created = useFormCreated();
   const [entryDate, setEntryDate] = useState(initial?.entryDate ?? today());
   // a new entry follows the shell's branch (Next keeps this page alive) until something is typed: settled below; a saved one keeps its own
@@ -119,8 +122,7 @@ function JournalEditorBody({
 
   const readOnly = initial ? initial.status !== "draft" : false;
   const last = post.result ?? save.result;
-  // T002D: a request id already used for other content: the earlier attempt may have been saved -- check the list
-  const serverError = post.pending || save.pending ? null : isRequestConflict(last) ? t("requestConflict") : message(last);
+  const serverError = post.pending || save.pending || requestId.earlier ? null : message(last);
   const fields = fieldErrors(last);
 
   function update(key: number, patch: Partial<Line>) {
@@ -149,11 +151,13 @@ function JournalEditorBody({
     const sent = lines
       .filter(isSent)
       .map((l) => ({ accountId: l.accountId, debit: l.debit, credit: l.credit, memo: l.memo.trim() || undefined }));
+    // asked for on every press: it also takes the last press's message away, so what this one is refused for is seen
+    const key = requestId.get();
     return {
       companyId,
       id: draftId,
       // only a new entry carries the key (a saved draft is updated by its id)
-      requestId: draftId ? undefined : requestId.forAttempt(journalSignature({ branchId, entryDate, lines: sent })),
+      requestId: draftId ? undefined : key,
       branchId,
       entryDate,
       description: description.trim() || undefined,
@@ -161,16 +165,26 @@ function JournalEditorBody({
     };
   }
 
+  /** An earlier press recorded something else. On «قيد جديد» the next press is an entry of its own; a saved entry's page shows it as it is now. */
+  function recordedBefore(res: ActionResult<unknown> | undefined): boolean {
+    if (initial || !requestId.refused(res)) {
+      if (initial && recordedIn(res)) router.refresh();
+      return false;
+    }
+    setDraftId(draftOf(res)); // kept when a colleague changed it: the next press puts this content in its place
+    return true;
+  }
+
   async function onSave() {
     setNotice(null);
     const res = await save.submit(payload());
-    if (res && !res.ok && isRequestConflict(res)) requestId.reset();
+    if (recordedBefore(res)) return;
     if (res?.ok) {
-      const id = (res.data as { id: string }).id;
+      const { id, status } = res.data as { id: string; status?: string };
       requestId.reset();
       if (!initial) created(); // a draft saved from «قيد جديد»: the next «قيد جديد» opens empty, not on this draft (T7-F)
       setDraftId(id);
-      setNotice(t("draftSaved"));
+      if (status !== "posted") setNotice(t("draftSaved")); // else an earlier press posted it: its page says so
       if (!initial) router.replace(carryBranch(`/${companyId}/accounting/journals/${id}`, window.location.search));
       else router.refresh();
     }
@@ -186,9 +200,9 @@ function JournalEditorBody({
       router.push(carryBranch(`/${companyId}/accounting/journals/${data.id}?posted=${encodeURIComponent(data.number)}`, window.location.search));
       router.refresh();
     } else if (res && !res.ok) {
-      const d = (res.detail as { draftId?: string } | undefined)?.draftId;
+      const d = draftOf(res);
       if (d) setDraftId(d);
-      if (isRequestConflict(res)) requestId.reset();
+      recordedBefore(res);
     }
   }
 
@@ -201,6 +215,7 @@ function JournalEditorBody({
 
   return (
     <div className="mz-stack mz-stack--lg">
+      <RecordedBefore answer={requestId.earlier} list={`/${companyId}/accounting/journals`} open={(id) => `/${companyId}/accounting/journals/${id}`} />
       {serverError ? <Banner tone="error">{serverError}</Banner> : null}
       {notice ? <Banner tone="info">{notice}</Banner> : null}
       <Card>

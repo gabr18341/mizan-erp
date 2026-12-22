@@ -1,5 +1,7 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -26,6 +28,7 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
   const c = useTranslations("common");
   const locale = useLocale();
   const router = useRouter();
+  const once = useCreateOnce();
   const form = useActionForm(upsertBranchAction);
   const [editing, setEditing] = useState<BranchRow | null>(null);
   const [saved, setSaved] = useState(false);
@@ -37,7 +40,7 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
     const formEl = e.currentTarget;
     const data = new FormData(formEl);
     setSaved(false);
-    const res = await form.submit({
+    const input = {
       companyId,
       id: editing?.id,
       code: String(data.get("code") ?? "").trim() || undefined,
@@ -48,7 +51,9 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
       isActive: editing ? data.get("isActive") === "on" : undefined,
       // nav round N4 item 4: blank = no limit (0: every discount needs an approval); on a new branch blank leaves it out
       maxDiscountPct: optional(data.get("maxDiscountPct"), !!editing),
-    });
+    };
+    const res = await form.submit(editing ? input : once.send(input.code ?? "", input, { list: branches }));
+    if (!editing && (once.refused(res) || !res)) router.refresh();
     if (res?.ok) {
       setSaved(true);
       setEditing(null);
@@ -105,7 +110,8 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
       <Card>
         <form key={editing?.id ?? "new"} onSubmit={onSubmit} className="mz-stack">
           <h2 className="mz-h-feature">{editing ? t("editTitle") : t("newTitle")}</h2>
-          {form.error ? <Banner tone="error">{form.error}</Banner> : null}
+          {editing ? null : <RecordedBefore answer={once.earlierOf()} />}
+          {form.error && (editing || !once.earlierOf()) ? <Banner tone="error">{form.error}</Banner> : null}
           {saved ? <Banner tone="info">{t("saved")}</Banner> : null}
           <div className="mz-grid-2">
             <Field label={f("nameAr")} name="nameAr" required maxLength={120} defaultValue={editing?.nameAr} error={form.fields.nameAr} />

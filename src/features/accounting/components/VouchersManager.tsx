@@ -1,8 +1,11 @@
 "use client";
 
+import { draftOf } from "@/lib/actions/recorded";
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Amount } from "@/components/ui/Amount";
 import { FixLink } from "@/components/ui/FixLink";
@@ -21,7 +24,6 @@ import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { AccountRow, CashAccountRow, VoucherRow, VoucherType } from "@/types/accounting";
 import { cancelVoucherAction, postVoucherAction } from "../actions";
 import { accountOptions } from "./account-options";
-import { attemptSignature, isRequestConflict, useRequestId } from "./request-id";
 import { fmt, fmtDate, today } from "./format";
 
 const TONE = { draft: "draft", posted: "posted", cancelled: "cancelled" } as const;
@@ -43,10 +45,12 @@ export function VouchersManager({ companyId, vouchers, boxes, place, accounts, c
 }) {
   const t = useTranslations("accounting.vouchers");
   const a = useTranslations("accounting");
+  const te = useTranslations("errors");
   const locale = useLocale();
   const [open, setOpen] = useState(!!initialOpen);
   const [cancelling, setCancelling] = useState<VoucherRow | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [left, setLeft] = useState<string | null>(null);
   const boxById = useMemo(() => new Map(boxes.map((b) => [b.id, b])), [boxes]);
   const accById = useMemo(() => new Map(accounts.map((x) => [x.id, x])), [accounts]);
 
@@ -59,9 +63,10 @@ export function VouchersManager({ companyId, vouchers, boxes, place, accounts, c
   return (
     <div className="mz-stack mz-stack--lg">
       {notice ? <Banner tone="info">{notice}</Banner> : null}
+      {left ? <Banner tone="warn" action={<Button variant="ghost" href={`#voucher-${left}`}>{te("recorded.openDraft")}</Button>}>{te("recorded.leftDraft")}</Banner> : null}
       {canPost ? (
         <div className="mz-row">
-          <Button variant="primary" onClick={() => { setNotice(null); setOpen(true); }} disabled={boxes.length === 0}>{t("new")}</Button>
+          <Button variant="primary" onClick={() => { setNotice(null); setLeft(null); setOpen(true); }} disabled={boxes.length === 0}>{t("new")}</Button>
           {boxes.length === 0 ? <><span className="mz-meta">{t("noBoxes")}</span><FixLink fix={{ id: "cash" }} /></> : null}
         </div>
       ) : null}
@@ -85,7 +90,7 @@ export function VouchersManager({ companyId, vouchers, boxes, place, accounts, c
               </thead>
               <tbody>
                 {vouchers.map((v) => (
-                  <tr key={v.id}>
+                  <tr key={v.id} id={`voucher-${v.id}`}>
                     <td><span className="mz-code">{v.number ?? "—"}</span></td>
                     <td><bdi dir="ltr">{fmtDate(v.voucherDate)}</bdi></td>
                     <td>{t(`types.${v.type}`)}</td>
@@ -112,17 +117,17 @@ export function VouchersManager({ companyId, vouchers, boxes, place, accounts, c
       </Card>
       {canPost ? (
         <VoucherDialog companyId={companyId} open={open} boxes={boxes} place={place} accounts={accounts} onClose={() => setOpen(false)}
-          onPosted={(number) => { setOpen(false); setNotice(t("posted", { number })); }} />
+          onPosted={(number, again, draft) => { setOpen(false); setLeft(draft); setNotice(again ? te("recorded.again", { number }) : t("posted", { number })); }} />
       ) : null}
       <CancelDialog key={`c-${cancelling?.id ?? ""}`} companyId={companyId} voucher={cancelling} onClose={() => setCancelling(null)}
-        onDone={() => { setCancelling(null); setNotice(t("cancelled")); }} />
+        onDone={() => { setCancelling(null); setLeft(null); setNotice(t("cancelled")); }} />
     </div>
   );
 }
 
 function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPosted }: {
   companyId: string; open: boolean; boxes: CashAccountRow[]; place: DocumentPlace; accounts: AccountRow[];
-  onClose: () => void; onPosted: (number: string) => void;
+  onClose: () => void; onPosted: (number: string, again: boolean, left: string | null) => void;
 }) {
   const t = useTranslations("accounting.vouchers");
   const c = useTranslations("common");
@@ -137,7 +142,9 @@ function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPos
   const boxOf = useSettledChoice(boxes.find((b) => b.isActive && b.branchId === place.branchId)?.id ?? "");
   const boxId = boxOf.value;
   const [draftId, setDraftId] = useState<string | undefined>();
-  const requestId = useRequestId();
+  const requestId = useDocumentRequestId();
+  /** the draft of another type a lost press left, until a post tells of it */
+  const left = useRef<string | null>(null);
   const active = boxes.filter((b) => b.isActive);
   const box = boxes.find((b) => b.id === boxId);
   // Counter accounts: posting accounts that are neither system accounts nor linked to a box (voucher_save_draft rule).
@@ -155,11 +162,11 @@ function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPos
     const toCashAccountId = type === "transfer" ? toBox || undefined : undefined;
     const counterAccountId = type !== "transfer" ? String(d.get("counter") ?? "") || undefined : undefined;
     const amount = String(d.get("amount") ?? "");
-    const res = await form.submit({
+    const send = (id: string | undefined) => form.submit({
       companyId,
-      id: draftId,
-      // the same key for a retry of the same voucher (a lost response must not create it twice)
-      requestId: requestId.forAttempt(attemptSignature({ type, amount, ids: [boxId, toCashAccountId, counterAccountId], date: voucherDate })),
+      id,
+      // one id for the voucher on the screen, whatever is edited: a lost response must not create it twice
+      requestId: requestId.get(),
       type,
       voucherDate,
       cashAccountId: boxId,
@@ -169,23 +176,34 @@ function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPos
       reference: String(d.get("reference") ?? "").trim() || undefined,
       notes: String(d.get("notes") ?? "").trim() || undefined,
     });
+    let res = await send(draftId);
+    // the lost press left a draft of another type, which cannot change: this one is a voucher of its own, and the draft is said, never locked on
+    const drafted = res && !res.ok ? (res.detail as { left?: string } | undefined)?.left : undefined;
+    if (drafted) {
+      left.current = drafted;
+      requestId.reset();
+      res = await send(undefined);
+    }
     if (res?.ok) {
       setDraftId(undefined);
       boxOf.reset();
       requestId.reset();
       router.refresh();
-      onPosted(String((res.data as { number?: string }).number ?? ""));
-    } else if (res && !res.ok) {
-      const id = (res.detail as { draftId?: string } | undefined)?.draftId;
-      if (id) setDraftId(id);
-      if (isRequestConflict(res)) requestId.reset();
+      const done = res.data as { number?: string; replayed?: boolean };
+      onPosted(String(done.number ?? ""), done.replayed === true, left.current);
+      left.current = null;
+    } else if (res) {
+      const id = draftOf(res);
+      if (requestId.refused(res)) { setDraftId(id); router.refresh(); }
+      else if (id) setDraftId(id);
     }
   }
 
   return (
     <Dialog open={open} onClose={() => { boxOf.reset(); setBoxMissing(false); onClose(); }} title={t("new")} closeLabel={c("cancel")}>
       <form onSubmit={onSubmit} className="mz-stack" noValidate>
-        {form.error ? <Banner tone="error" action={<FixLink refusal={form.refusal} />}>{form.error}</Banner> : null}
+        <RecordedBefore answer={requestId.earlier} />
+        {form.error && !requestId.earlier ? <Banner tone="error" action={<FixLink refusal={form.refusal} />}>{form.error}</Banner> : null}
         <fieldset className="mz-field" style={{ border: 0, padding: 0, margin: 0 }} disabled={!!draftId}>
           <legend className="mz-field__label">{t("type")}</legend>
           <div className="mz-seg">

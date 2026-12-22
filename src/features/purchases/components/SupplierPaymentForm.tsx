@@ -14,13 +14,14 @@ import { FixLink } from "@/components/ui/FixLink";
 import { Form } from "@/components/ui/Form";
 import { CellCheckbox, CellInput, RadioGroup, Select, TextInput } from "@/components/ui/inputs";
 import { Actions, Stack } from "@/components/ui/layout";
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Heading, Text } from "@/components/ui/text";
 import { uploadPaymentAttachmentAction } from "@/features/sales/actions";
 import { ATTACHMENT_TYPES, attachmentProblem } from "@/features/sales/attachment";
 import { isStaleActionError } from "@/lib/actions/stale-action";
-import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { usePlace } from "@/lib/hooks/usePlace";
 import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
@@ -64,7 +65,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
   const ui = useUiMessages();
   const at = usePlace(place);
   const router = useRouter();
-  const ids = useRequestId();
+  const ids = useDocumentRequestId();
   const busy = useRef(false);
   const first = suppliers.some((s) => s.id === initialSupplier) ? initialSupplier! : suppliers[0]?.id ?? "";
   const [supplierId, setSupplierId] = useState(first);
@@ -86,7 +87,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
   const [upload, setUpload] = useState<Upload>({ state: "none" });
   const [errors, setErrors] = useState<PurchaseErrors>(NO_PURCHASE_ERRORS);
   const [expected, setExpected] = useState<string | null>(null);
-  const [done, setDone] = useState<{ id: string; number: string } | null>(null);
+  const [done, setDone] = useState<{ id: string; number: string; again: boolean } | null>(null);
   const [pending, setPending] = useState(false);
 
   const debts = items.supplier === supplierId && Array.isArray(items.list) ? oldestFirst(items.list) : [];
@@ -160,14 +161,14 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
     busy.current = true;
     setPending(true);
     let stale = false;
-    const res = await postSupplierPaymentAction({ companyId, ...body, requestId: ids.forAttempt(JSON.stringify(body)) }).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
+    const res = await postSupplierPaymentAction({ companyId, ...body, requestId: ids.get() }).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     busy.current = false;
     setPending(false);
     if (res?.ok) {
       ids.reset();
       created();
-      const d = res.data as { id?: string; number?: string } | null;
-      setDone({ id: String(d?.id ?? ""), number: String(d?.number ?? "") });
+      const d = res.data as { id?: string; number?: string; replayed?: boolean } | null;
+      setDone({ id: String(d?.id ?? ""), number: String(d?.number ?? ""), again: d?.replayed === true });
       boxOf.release();
       setAmount(""); setDiscount(""); setReference(""); setPicked([]); setUpload({ state: "none" });
       void load(supplierId);
@@ -176,7 +177,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
       router.refresh();
       return;
     }
-    if (isRequestConflict(res)) ids.reset();
+    if (ids.refused(res)) return;
     const exp = (res?.ok === false ? ((res.detail as { errors?: { field?: string; code?: string; expected?: unknown }[] } | undefined)?.errors ?? []) : [])
       .find((x) => x.field === "amount" && x.code === "not_fully_allocated");
     setExpected(exp && (typeof exp.expected === "number" || typeof exp.expected === "string") ? String(exp.expected) : null);
@@ -195,8 +196,9 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
           <Alert tone="success" action={<>
             {done.id ? <Button variant="ghost" href={carryBranch(`/${companyId}/purchases/payments/${done.id}`, window.location.search)}>{t("open")}</Button> : null}
             {back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : null}
-          </>}><span data-testid="payment-done">{t("done", { number: done.number })}</span></Alert>
+          </>}><span data-testid="payment-done">{done.again ? te("recorded.again", { number: done.number }) : t("done", { number: done.number })}</span></Alert>
         ) : null}
+        <RecordedBefore answer={ids.earlier} list={`/${companyId}/purchases/payments`} open={(id) => `/${companyId}/purchases/payments/${id}`} />
         {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}><span data-testid="purchase-error">{errors.form}</span></Alert> : null}
         <SearchSelect label={t("supplier")} options={suppliers.map((s) => ({ value: s.id, label: s.label }))} messages={ui.select} value={supplierId}
           onChange={chooseSupplier} error={errors.fields.supplier_id} />

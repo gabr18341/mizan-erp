@@ -9,13 +9,14 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
 import { ConfirmDialog } from "@/components/ui/dialogs";
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { FixLink } from "@/components/ui/FixLink";
 import { Form } from "@/components/ui/Form";
 import { CellInput, Select } from "@/components/ui/inputs";
 import { Actions, Stack } from "@/components/ui/layout";
 import { Heading, Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
-import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { Currency, SupplierOpening as Opening } from "@/types/purchases";
@@ -45,7 +46,7 @@ export function SupplierOpening({ companyId, supplier, opening, canSet, isOwner,
   const c = useTranslations("common");
   const ui = useUiMessages();
   const router = useRouter();
-  const ids = useRequestId();
+  const ids = useDocumentRequestId();
   const busy = useRef(false);
   const [lines, setLines] = useState<Line[]>([empty()]);
   const branchOf = useSettledChoice(defaultBranchId ?? "");
@@ -73,11 +74,12 @@ export function SupplierOpening({ companyId, supplier, opening, canSet, isOwner,
     busy.current = true;
     setPending(true);
     let stale = false;
-    const res = await setSupplierOpeningAction({ companyId, ...body, requestId: ids.forAttempt(JSON.stringify(body)) }).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
+    const res = await setSupplierOpeningAction({ companyId, ...body, requestId: ids.get() }).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     busy.current = false;
     setPending(false);
     if (res?.ok) { ids.reset(); branchOf.release(); setLines([empty()]); router.refresh(); return; }
-    if (isRequestConflict(res)) ids.reset();
+    // his opening is recorded already: the page read again shows it in place of the form
+    if (ids.refused(res)) { router.refresh(); return; }
     setErrors(res ? purchaseErrorsOf(tp, te, res, { currency: cur }) : { ...NO_PURCHASE_ERRORS, form: te(stale ? "staleVersion" : "network") });
   }
   async function undo() {
@@ -96,6 +98,7 @@ export function SupplierOpening({ companyId, supplier, opening, canSet, isOwner,
     <Card>
       <Stack>
         <Heading>{t("title")}</Heading>
+        {live ? null : <RecordedBefore answer={ids.earlier} />}
         {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
         {live ? (
           <Stack>
