@@ -31,11 +31,14 @@ export function ChartCard({ title, link, legend, summary, table, children, testI
       ) : null}
       {children}
       {table ? (
-        <table className="mz-chart__sr">
-          <caption>{table.caption}</caption>
-          <thead><tr><th scope="col">{table.head[0]}</th><th scope="col">{table.head[1]}</th></tr></thead>
-          <tbody>{table.rows.map(([a, b]) => <tr key={a}><th scope="row">{a}</th><td><bdi dir="ltr">{b}</bdi></td></tr>)}</tbody>
-        </table>
+        // the box is what is cut to a point: a table never gets narrower than its words, and would widen a phone's page
+        <div className="mz-chart__sr">
+          <table>
+            <caption>{table.caption}</caption>
+            <thead><tr><th scope="col">{table.head[0]}</th><th scope="col">{table.head[1]}</th></tr></thead>
+            <tbody>{table.rows.map(([a, b]) => <tr key={a}><th scope="row">{a}</th><td><bdi dir="ltr">{b}</bdi></td></tr>)}</tbody>
+          </table>
+        </div>
       ) : null}
       {summary ? <p className="mz-chart__summary">{summary}</p> : null}
     </figure>
@@ -55,7 +58,7 @@ export function BarList({ rows, label }: { label: string; rows: { key: string; l
           <>
             <span className="mz-chart-bars__label"><bdi>{r.label}</bdi></span>
             <span className="mz-chart-bars__track" aria-hidden="true">
-              <span className="mz-chart-bars__fill" style={{ inlineSize: `${max > 0 ? Math.max((r.value / max) * 100, 1) : 0}%` }} />
+              <span className="mz-chart-bars__fill" style={{ inlineSize: `${r.value > 0 ? Math.max((r.value / max) * 100, 1) : 0}%` }} />
             </span>
             <span className="mz-chart-bars__value"><bdi dir="ltr">{r.valueText}</bdi></span>
           </>
@@ -66,8 +69,8 @@ export function BarList({ rows, label }: { label: string; rows: { key: string; l
   );
 }
 
-/** One bar split in two (what customers owe: not yet due, overdue), with its two parts written out below it. */
-export function SplitBar({ parts, label }: { label: string; parts: [{ value: number; text: string }, { value: number; text: string }] }) {
+/** One bar split in two (what customers owe: not yet due, overdue), with its two parts written out below it, and a `note` on what they leave out. */
+export function SplitBar({ parts, label, note }: { label: string; note?: string; parts: [{ value: number; text: string }, { value: number; text: string }] }) {
   const total = parts[0].value + parts[1].value;
   const share = (v: number) => (total > 0 ? `${(v / total) * 100}%` : "0%");
   return (
@@ -80,6 +83,7 @@ export function SplitBar({ parts, label }: { label: string; parts: [{ value: num
         <li><span className="mz-chart__key mz-chart__key--main" aria-hidden="true" />{parts[0].text}</li>
         <li><span className="mz-chart__key mz-chart__key--alt" aria-hidden="true" />{parts[1].text}</li>
       </ul>
+      {note ? <p className="mz-chart__summary">{note}</p> : null}
     </div>
   );
 }

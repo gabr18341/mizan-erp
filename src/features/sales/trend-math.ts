@@ -72,10 +72,13 @@ export function sumRange(byDay: ReadonlyMap<string, number>, r: DayRange): numbe
 
 export type Change = TrendChange;
 
-/** The change from `previous` to `current`; `higherIsBetter` false for expenses (the colour follows the meaning, not the direction). */
+/**
+ * The change from `previous` to `current`; `higherIsBetter` false for expenses (the colour follows the meaning, not the direction). Against
+ * an earlier figure of zero there is nothing to judge by: no percentage and no better or worse (a new company's first expense is no decline).
+ */
 export function change(current: number, previous: number, higherIsBetter = true): Change {
   const diff = current - previous;
   const dir = Math.abs(diff) < 0.005 ? "flat" : diff > 0 ? "up" : "down";
   const pct = previous === 0 ? null : Math.round((diff / Math.abs(previous)) * 1000) / 10;
-  return { pct, dir, good: dir === "flat" ? true : (dir === "up") === higherIsBetter };
+  return { pct, dir, good: dir === "flat" || pct === null ? null : (dir === "up") === higherIsBetter };
 }

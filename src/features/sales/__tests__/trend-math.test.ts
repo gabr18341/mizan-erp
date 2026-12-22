@@ -40,9 +40,12 @@ describe("the change and its meaning", () => {
     expect(change(110, 100, false)).toEqual({ pct: 10, dir: "up", good: false });
     expect(change(90, 100, false)).toEqual({ pct: -10, dir: "down", good: true });
   });
-  it("no percentage against zero, and no change is neutral", () => {
-    expect(change(50, 0).pct).toBeNull();
-    expect(change(0, 0)).toEqual({ pct: null, dir: "flat", good: true });
+  it("no percentage and no judgement against zero, and no change is neutral", () => {
+    expect(change(50, 0)).toEqual({ pct: null, dir: "up", good: null });
+    expect(change(50, 0, false).good).toBeNull();
+    expect(change(-50, 0).good).toBeNull();
+    expect(change(0, 0)).toEqual({ pct: null, dir: "flat", good: null });
+    expect(change(100, 100)).toEqual({ pct: 0, dir: "flat", good: null });
   });
   it("a loss that shrinks is an improvement", () => {
     expect(change(-50, -100)).toEqual({ pct: 50, dir: "up", good: true });

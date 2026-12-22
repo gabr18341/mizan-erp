@@ -38,8 +38,8 @@ export type TrendChange = {
   /** the percentage change, one decimal; null when the earlier figure is zero (no honest percentage) */
   pct: number | null;
   dir: "up" | "down" | "flat";
-  /** good news: a rise is good for sales and profit, bad for expenses */
-  good: boolean;
+  /** good news: a rise is good for sales and profit, bad for expenses; null = no judgement (nothing changed, or nothing to compare with) */
+  good: boolean | null;
 };
 export type TrendCompared = { current: number; previous: number; change: TrendChange };
 export type DashboardTrends = {
@@ -48,10 +48,14 @@ export type DashboardTrends = {
   previous: DayRange;
   sales?: TrendCompared & { points: { day: string; prevDay: string | null; current: number; previous: number | null }[] };
   categories?: { key: string; label: string; net: number }[];
-  months?: { from: string; to: string; revenue: number; expense: number }[];
+  months?: { from: string; to: string; revenue: number; expense: number; net: number }[];
   profit?: TrendCompared;
   expense?: TrendCompared;
+  /** a report this member reads did not answer (the network, a time limit, too many requests): its blocks are missing, and the page says so */
+  failed?: boolean;
 };
+/** What the page gives the dashboard before the trends are read: the period, whether any figure follows it, and the read under way. */
+export type TrendsBlock = { period: TrendPeriod; figures: boolean; load: DashboardTrends | Promise<DashboardTrends> };
 
 export type SummaryGroup = "day" | "branch" | "cashier" | "item" | "category" | "customer" | "payment_method";
 export type SalesSummary = {

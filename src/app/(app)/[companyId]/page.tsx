@@ -34,13 +34,15 @@ async function Dashboard({ params, searchParams }: { params: Promise<{ companyId
     platformService.companyProfileNotice(companyId),
   ]);
   // the trends: the period from the address (?period=today|7d, this month by default), read from the existing reports once the dashboard
-  // has given the company's today; each block only for a member who reads that report (the reports' own permissions decide again)
-  const salesReports = !!(c.salesPost || c.reports);
-  const trends = dash ? await loadDashboardTrends(companyId, {
-    today: dash.as_of.slice(0, 10), period: isTrendPeriod(sp.period) ? sp.period : "month", ...(branch ? { branchIds: [branch] } : {}),
-    sales: salesReports && dash.sales_today !== undefined, profit: dash.net_profit_month !== undefined,
-  }) : undefined;
-  return <OwnerDashboard companyId={companyId} companyName={data.company.name} branch={branch} scope={branchScope(data, sp, `/${companyId}`)} data={dash} trends={trends} purchases={purchases} profileIncomplete={profileIncomplete}
+  // has given the company's today; each block only for a member who reads that report (the reports' own permissions decide again). Not
+  // awaited: the dashboard's own figures are shown at once and these take their place when they come
+  const period = isTrendPeriod(sp.period) ? sp.period : "month";
+  const readsSales = !!(c.salesPost || c.reports) && dash?.sales_today !== undefined;
+  const trends = dash ? {
+    period, figures: readsSales || dash.profit_month !== undefined,
+    load: loadDashboardTrends(companyId, { dash, period, sales: readsSales, ...(branch ? { branchIds: [branch] } : {}) }),
+  } : undefined;
+  return <OwnerDashboard companyId={companyId} companyName={data.company.name} branch={branch} scope={branchScope(data, sp, `/${companyId}`)} data={dash} trends={trends} openBranches={data.branches.filter((b) => b.isActive).map((b) => b.id)} purchases={purchases} profileIncomplete={profileIncomplete}
     can={{ sell: data.can.salesCreate && data.can.salesPost, collect: data.can.receiptPost, posReview: !!data.can.posSyncResolve,
       expense: data.can.expense, inventory: data.can.inventory, pos: !!data.can.posUse,
       salesReports: data.can.salesPost || data.can.reports, incomeStatement: !!c.reports,

@@ -1,5 +1,5 @@
 import NextLink from "next/link";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { Icon } from "./Icon";
 import type { IconName } from "./Icon";
 
@@ -22,9 +22,9 @@ export function KpiCard({ label, value, unit, hint, href, tone, testId, icon, tr
   icon?: IconName;
   /**
    * The change against the compared period: an arrow by the direction, coloured by the meaning (good = green, bad = orange; a rise in
-   * expenses is bad), never by colour alone: `text` is the signed figure, `vs` what it is compared with, `sr` the sentence read aloud.
+   * expenses is bad; null = nothing to judge by: no arrow, no colour), never by colour alone: `text` is the signed figure, `vs` what it is compared with, `sr` the sentence read aloud.
    */
-  trend?: { dir: "up" | "down" | "flat"; good: boolean; text: string; vs: string; sr: string };
+  trend?: { dir: "up" | "down" | "flat"; good: boolean | null; text: string; vs: string; sr: string };
   /** a small line of the figure over time, oldest first (decorative: the trend says it in words) */
   spark?: number[];
 }) {
@@ -33,16 +33,16 @@ export function KpiCard({ label, value, unit, hint, href, tone, testId, icon, tr
       {icon ? (
         <span className="mz-kpi__head"><span className="mz-kpi__label">{label}</span><span className="mz-kpi__icon"><Icon name={icon} /></span></span>
       ) : <span className="mz-kpi__label">{label}</span>}
-      <output className="mz-kpi__value" data-testid={testId}>
+      <output className="mz-kpi__value" data-testid={testId} style={{ "--chars": (unit ? unit.length + 1 : 0) + value.length } as CSSProperties}>
         <bdi dir="ltr">
           {unit ? <span className="mz-kpi__unit">{unit}</span> : null}
           {value}
         </bdi>
       </output>
       {trend ? (
-        <span className={`mz-kpi__trend mz-kpi__trend--${trend.dir === "flat" ? "flat" : trend.good ? "good" : "bad"}`}>
+        <span className={`mz-kpi__trend mz-kpi__trend--${trend.good === null ? "flat" : trend.good ? "good" : "bad"}`}>
           <span aria-hidden="true">
-            {trend.dir === "flat" ? null : <svg className="mz-kpi__arrow" viewBox="0 0 12 12"><path d={trend.dir === "up" ? "M6 1.5l5 7.5H1z" : "M6 10.5L1 3h10z"} /></svg>}
+            {trend.good === null ? null : <svg className="mz-kpi__arrow" viewBox="0 0 12 12"><path d={trend.dir === "up" ? "M6 1.5l5 7.5H1z" : "M6 10.5L1 3h10z"} /></svg>}
             <bdi dir="ltr">{trend.text}</bdi> <span className="mz-kpi__vs">{trend.vs}</span>
           </span>
           <span className="mz-sr">{trend.sr}</span>

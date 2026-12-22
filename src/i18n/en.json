@@ -768,7 +768,7 @@
     "salesTodayHint": "{count, plural, =0 {No invoices yet} one {1 invoice} other {# invoices}} · after returns",
     "debts": "Owed to you by customers",
     "debtsHint": "{count, plural, =0 {Nobody owes you} one {1 customer} other {# customers}} · overdue {overdue}",
-    "debtsUsd": "of which in dollars {amount}",
+    "debtsUsd": "and {amount} in dollars",
     "lowStock": "Items running low",
     "lowStockHint": "Below their minimum — reorder",
     "lowStockNone": "Nothing below its minimum",
@@ -841,7 +841,7 @@
       "profit": "Net profit",
       "expense": "Expenses and cost",
       "noPct": "no comparison",
-      "sr": "{label}: {dir, select, up {up} down {down} other {unchanged}}{pct, select, none {} other { {pct}}} {vs}, {good, select, yes {an improvement} other {a decline}}.",
+      "sr": "{label}: {pct, select, none {no comparison, the period before is zero} other {{dir, select, up {up {pct}} down {down {pct}} other {unchanged}} {vs}}}{good, select, yes {, an improvement} no {, a decline} other {}}.",
       "salesChart": {
         "today": "Sales, last 7 days",
         "7d": "Sales, last 7 days",
@@ -879,7 +879,12 @@
       "overdue": "Overdue {amount}",
       "debtsAria": "Customer debts: not due {notDue}, overdue {overdue}",
       "branchesMonth": "Branch sales this month",
-      "branchesToday": "Branch sales today"
+      "branchesToday": "Branch sales today",
+      "prevShorter": "{previous} days against {current} this month",
+      "credit": "The balance after taking off {amount} customers have with us",
+      "failed": "Some figures could not be read just now, so nothing is shown in their place. Open the page again in a minute.",
+      "loading": "Loading the trends",
+      "zeroBefore": "(nothing in the period before)"
     }
   },
   "noPermission": {

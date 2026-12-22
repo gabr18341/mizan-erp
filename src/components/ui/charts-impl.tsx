@@ -30,7 +30,7 @@ export function TrendChartImpl({ data, labels, rtl, height = 240 }: { data: Tren
   return (
     <div className="mz-chart__plot" style={{ height }}>
       <ResponsiveContainer width="100%" height="100%">
-        <ComposedChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: 4 }}
+        <ComposedChart data={data} aria-label={labels.aria} margin={{ top: 8, right: 4, bottom: 0, left: 4 }}
           onClick={(s: Clicked) => { const d = data[indexOf(s)]; if (d) router.push(d.href); }}>
           <CartesianGrid vertical={false} stroke={GRID} />
           <XAxis dataKey="tick" reversed={rtl} tickLine={false} axisLine={false} tick={AXIS} interval="preserveStartEnd" minTickGap={16} />
@@ -50,17 +50,19 @@ export function TrendChartImpl({ data, labels, rtl, height = 240 }: { data: Tren
 
 export function PairChartImpl({ data, labels, rtl, height = 200 }: { data: PairDatum[]; labels: ChartSeriesLabels; rtl: boolean; height?: number }) {
   const router = useRouter();
+  const first = <Bar key="first" className="mz-chart__s-main" dataKey="first" name={labels.first} fill={NILE} isAnimationActive={false} />;
+  const second = <Bar key="second" className="mz-chart__s-alt" dataKey="second" name={labels.second} fill={GOLD} isAnimationActive={false} />;
   return (
     <div className="mz-chart__plot" style={{ height }}>
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: 4 }} barGap={2} barCategoryGap="28%"
+        <BarChart data={data} aria-label={labels.aria} margin={{ top: 8, right: 4, bottom: 0, left: 4 }} barGap={2} barCategoryGap="28%"
           onClick={(s: Clicked) => { const d = data[indexOf(s)]; if (d) router.push(d.href); }}>
           <CartesianGrid vertical={false} stroke={GRID} />
           <XAxis dataKey="tick" reversed={rtl} tickLine={false} axisLine={false} tick={AXIS} interval={0} />
           <YAxis orientation={rtl ? "right" : "left"} tickLine={false} axisLine={false} tick={AXIS} tickFormatter={compact} width={40} />
           <Tooltip content={<PairTip labels={labels} />} cursor={{ fill: "#0f3d3e", fillOpacity: 0.05 }} isAnimationActive={false} />
-          <Bar className="mz-chart__s-main" dataKey="first" name={labels.first} fill={NILE} isAnimationActive={false} />
-          <Bar className="mz-chart__s-alt" dataKey="second" name={labels.second} fill={GOLD} isAnimationActive={false} />
+          {/* the reversed axis turns the months round, not the two bars of a month: the first one stands first in the reading direction too */}
+          {rtl ? [second, first] : [first, second]}
         </BarChart>
       </ResponsiveContainer>
     </div>

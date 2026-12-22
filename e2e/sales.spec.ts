@@ -101,7 +101,7 @@ test.describe("sales", () => {
     await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1/, { timeout: 20_000 });
 
     await page.goto(`/${w.companyId}`);
-    // this month by default: 10,000 sold, nothing the month before → a rise with no honest percentage, still green (an improvement)
+    // this month by default: 10,000 sold, nothing the month before → no honest percentage, so «no comparison» and no arrow
     await expect(page.getByTestId("dash-period-month")).toHaveAttribute("aria-current", "page");
     await expect(page.getByTestId("trend-sales")).toContainText("10,000");
     await expect(page.getByText("لا مقارنة").first()).toBeVisible();

@@ -847,7 +847,8 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-dl__value { margin: 0; font-weight: 500; color: var(--ink); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 /* the figure follows the card's own width (a 1,250,000.00 stays on one line in a third of the page) */
 .mz-kpi { container-type: inline-size; }
-.mz-kpi__value { font-size: clamp(1.25rem, 13cqi, 2.25rem); white-space: nowrap; overflow-wrap: normal; }
+/* and never wider than the card: a figure of `--chars` characters (KpiCard), each at most 0.64em wide, takes the size that fits them */
+.mz-kpi__value { font-size: clamp(0.875rem, min(13cqi, 156cqi / var(--chars, 12)), 2.25rem); white-space: nowrap; overflow-wrap: normal; }
 
 /* ---------- App shell: side menu (desktop) and drawer (phone) ----------
    The menu holds the logo, the company and branch, the dollar rate, the areas and their sections, the language and sign-out.
@@ -1347,7 +1348,7 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-chart-split__bar { display: flex; block-size: 20px; background: var(--ice); }
 .mz-chart-split__a { display: block; background: var(--nile); }
 .mz-chart-split__b { display: block; background: var(--gold); }
-.mz-dash-figure { font-family: var(--font-display); font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mz-dash-figure { font-family: var(--font-display); font-size: 1.5rem; overflow-wrap: anywhere; font-weight: 600; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: no-preference) { a.mz-chart-bars__row .mz-chart-bars__fill { transition: background-color 150ms ease-out; } }
 a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); }
 .mz-dash-periodbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
@@ -1402,8 +1403,11 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
   .mz-app.is-folded .mz-sidebar__context .mz-rate > .mz-btn, .mz-app.is-folded .mz-sidebar__context .mz-rate > .mz-rate { display: none; }
   .mz-app.is-folded .mz-menu { padding-inline: 10px; }
   .mz-app.is-folded .mz-menu__link { justify-content: center; padding-inline: 0; }
-  .mz-app.is-folded .mz-menu__text, .mz-app.is-folded .mz-menu__toggle, .mz-app.is-folded .mz-menu__sub,
-  .mz-app.is-folded .mz-sidebar__foot-text { display: none; }
+  .mz-app.is-folded .mz-menu__toggle, .mz-app.is-folded .mz-menu__sub { display: none; }
+  /* the words leave the eye, not the screen reader: they are the names of the icons' links and buttons */
+  .mz-app.is-folded .mz-menu__text, .mz-app.is-folded .mz-sidebar__foot-text {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
   .mz-app.is-folded .mz-sidebar__foot { flex-direction: column; padding: var(--space-2) 10px; }
   .mz-app.is-folded .mz-sidebar__foot .mz-btn { min-height: 44px; padding-inline: 0; border-color: transparent; background: transparent; }
   .mz-app.is-folded .mz-sidebar__foot .mz-btn:hover { background: var(--ice); }
@@ -1412,4 +1416,5 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
   .mz-app { transition: grid-template-columns 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
   .mz-sidebar__tip { animation: mz-sidebar-tip 120ms ease-out; }
 }
+@media print { .mz-sidebar__tip { display: none; } }
 @keyframes mz-sidebar-tip { from { opacity: 0; } to { opacity: 1; } }

@@ -62,6 +62,22 @@ function SkeletonChart({ kind, wide = false }: { kind: "plot" | "bars" | "split"
   );
 }
 
+/** The compared figures and the charts under the period tabs: also what holds their place while they are read after the rest of the dashboard. */
+export function SkeletonTrends() {
+  return (
+    <>
+      <SkeletonKpis spark />
+      <div className="mz-dash-charts">
+        <SkeletonChart kind="plot" wide />
+        <SkeletonChart kind="bars" />
+        <SkeletonChart kind="plot" />
+        <SkeletonChart kind="split" />
+        <SkeletonChart kind="bars" />
+      </div>
+    </>
+  );
+}
+
 /**
  * The owner's dashboard (OwnerDashboard): today's three figures, then «اتجاه شغلك» with its period tabs, the three compared figures
  * with their lines and the charts (the day-by-day sales wide, the categories, revenue against expenses, debts, branches), then the
@@ -74,14 +90,7 @@ function SkeletonOwnerDashboard() {
       <div className="mz-skel-section">
         <Skeleton height="title" width="1/4" />
         <span className="mz-skel-tabs"><Skeleton height="field" /><Skeleton height="field" /><Skeleton height="field" /></span>
-        <SkeletonKpis spark />
-        <div className="mz-dash-charts">
-          <SkeletonChart kind="plot" wide />
-          <SkeletonChart kind="bars" />
-          <SkeletonChart kind="plot" />
-          <SkeletonChart kind="split" />
-          <SkeletonChart kind="bars" />
-        </div>
+        <SkeletonTrends />
       </div>
       <div className="mz-skel-section">
         <Skeleton height="title" width="1/4" />

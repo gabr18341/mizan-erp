@@ -9,8 +9,8 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Actions, Stack } from "@/components/ui/layout";
 import { Heading, PageHeader } from "@/components/ui/text";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
-import type { DashboardTrends as Trends, OwnerDashboard as Data } from "@/types/sales";
-import { DashboardTrends } from "./DashboardTrends";
+import type { OwnerDashboard as Data, TrendsBlock } from "@/types/sales";
+import { DashboardTrends, hasTrends } from "./DashboardTrends";
 import { day, money } from "./format";
 import { BranchEmpty, BranchNote } from "@/components/BranchNote";
 import type { BranchScope } from "@/lib/branch/list-scope";
@@ -20,10 +20,12 @@ import type { BranchScope } from "@/lib/branch/list-scope";
  * the month's profit, cash, payables and expiry, quick actions, alerts, sales by branch and the latest operations. A block the RPC left
  * out (the member may not read it) is not shown at all.
  */
-export async function OwnerDashboard({ companyId, companyName, branch = null, scope, data, trends, can, purchases, profileIncomplete = false }: {
+export async function OwnerDashboard({ companyId, companyName, branch = null, scope, data, trends, openBranches, can, purchases, profileIncomplete = false }: {
   companyId: string; companyName: string; data: Data | null;
   /** the period's figures against the period before, and the charts (dashboard-trends.ts); absent = none drawn */
-  trends?: Trends;
+  trends?: TrendsBlock;
+  /** the branches the shell can be narrowed to (active): a stopped one's sales have no report to open; absent = all */
+  openBranches?: readonly string[];
   /** the shell's current branch: the quick actions open their forms in it, and every figure and chart its report (R42) */
   branch?: string | null;
   /** the dashboard is narrowed to that branch: it says so (R42) */
@@ -90,10 +92,10 @@ export async function OwnerDashboard({ companyId, companyName, branch = null, sc
         </Stack>
       ) : null}
 
-      {trends ? (
+      {trends && hasTrends(trends, data) ? (
         <Stack>
           <Heading>{t("trends.label")}</Heading>
-          <DashboardTrends base={base} trends={trends} data={data} branch={branch}
+          <DashboardTrends base={base} block={trends} data={data} branch={branch} openBranches={openBranches}
             links={{ salesReports: can?.salesReports ?? true, incomeStatement: can?.incomeStatement ?? false, debts: data.receivables !== undefined }} />
         </Stack>
       ) : null}

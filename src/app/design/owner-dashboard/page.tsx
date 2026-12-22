@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
 import { shellLogos } from "@/components/ShellLogos";
@@ -5,7 +6,10 @@ import { DesignGate } from "@/components/DesignGate";
 import { RouteSkeleton } from "@/components/Loaders";
 import { OwnerDashboard } from "@/features/sales/components/OwnerDashboard";
 import { chartRanges, change, isTrendPeriod, monthEnd, monthsBack, periodRanges, sumRange } from "@/features/sales/trend-math";
-import type { DashboardTrends, OwnerDashboard as Data, TrendPeriod } from "@/types/sales";
+import { currentBranchId } from "@/lib/branch/current-branch";
+import { branchScope } from "@/lib/branch/list-scope";
+import { MENU_FOLD_COOKIE, isMenuFolded } from "@/lib/nav/menu-fold";
+import type { DashboardTrends, OwnerDashboard as Data, TrendCompared, TrendPeriod, TrendsBlock } from "@/types/sales";
 import { sampleShell } from "../sample";
 
 // The owner's dashboard with its charts, on fabricated figures (design preview only, MIZAN_DESIGN_PREVIEW=1). ?period=today|7d|month;
@@ -34,7 +38,7 @@ function sampleTrends(period: TrendPeriod, empty: boolean): DashboardTrends {
     const from = monthsBack(TODAY, n);
     const revenue = empty ? 0 : [14.1, 15.2, 13.8, 16.1, 16.4, 12.6][5 - n] * 1_000_000;
     const expense = empty ? 0 : [11.0, 11.6, 10.9, 12.3, 12.9, 10.4][5 - n] * 1_000_000;
-    return { from, to: n === 0 ? TODAY : monthEnd(from), revenue, expense };
+    return { from, to: n === 0 ? TODAY : monthEnd(from), revenue, expense, net: revenue - expense };
   });
   const profitNow = empty ? 0 : 2_200_000;
   const profitPrev = empty ? 0 : 2_450_000;
@@ -68,6 +72,43 @@ const sampleData: Data = {
   low_stock_count: 6, expiring_count: 2, alerts: [], recent: [],
 };
 
+/** ?case=: what the plain sample does not show. `late`: the trends come after the rest; `failed`: a report did not answer; `credit`: dollars, and customers who
+ *  paid ahead; `loss`: returns and a loss, against nothing before; `big`: very large figures and long names; `cashier`, `store`: members who read little. */
+const CASES = ["late", "failed", "credit", "loss", "big", "cashier", "store"] as const;
+type Case = (typeof CASES)[number];
+
+function sampleCase(which: Case | undefined, period: TrendPeriod, empty: boolean): { data: Data; trends: TrendsBlock } {
+  const load = sampleTrends(period, empty);
+  const block = (l: DashboardTrends | Promise<DashboardTrends>, figures = true): TrendsBlock => ({ period, figures, load: l });
+  if (empty) return { trends: block(load), data: { ...sampleData, sales_today: 0, invoices_today: 0, receivables: [], net_profit_month: 0, profit_month: { revenue: 0, expense: 0, net_income: 0 },
+    cash_balances: { total: 0, boxes: [] }, payables: 0, low_stock_count: 0, expiring_count: 0, branch_sales: sampleData.branch_sales!.map((b) => ({ ...b, today: 0, month: 0 })) } };
+  if (which === "late") return { data: sampleData, trends: block(new Promise((done) => setTimeout(() => done(load), 3000))) };
+  if (which === "failed") return { data: sampleData, trends: block({ period, current: load.current, previous: load.previous, sales: load.sales, failed: true }) };
+  if (which === "credit") return { trends: block(load), data: { ...sampleData, receivables: [
+    { currency: "SDG", balance: 4_520_000, not_due: 3_280_000, overdue: 1_540_000, customers: 14 }, { currency: "USD", balance: 1_250.5, not_due: 0, overdue: 1_250.5, customers: 2 }] } };
+  if (which === "loss") {
+    const s = load.sales!;
+    return { data: sampleData, trends: block({ ...load, sales: { ...s, previous: 0, change: change(s.current, 0), points: s.points.map((p, k) => ({ ...p, current: k === 2 ? -240_000 : p.current, previous: p.previous === null ? null : 0 })) },
+      categories: [...load.categories!.slice(0, 3), { key: "none", label: "", net: 900_000 }, { key: "c9", label: "أجهزة", net: -350_000 }],
+      profit: { current: -800_000, previous: 0, change: change(-800_000, 0) }, expense: { current: 900_000, previous: 0, change: change(900_000, 0, false) } }) };
+  }
+  if (which === "big") {
+    const x = 1_000_000;
+    const big = (c: TrendCompared) => ({ current: c.current * x, previous: 0.01, change: change(c.current * x, 0.01) });
+    return { data: { ...sampleData, sales_today: 742_000 * x, receivables: [{ currency: "SDG", balance: 4_820_000.55 * x, not_due: 3_280_000.5 * x, overdue: 1_540_000.05 * x, customers: 14 }],
+      branch_sales: sampleData.branch_sales!.map((b, k) => ({ ...b, name: k ? "فرع السوق الشعبي بأم درمان مقابل موقف المواصلات القديم" : b.name, today: b.today * x, month: b.month * x })) },
+    trends: block({ ...load, sales: { ...big(load.sales!), points: load.sales!.points.map((p) => ({ ...p, current: p.current * x, previous: p.previous === null ? null : 0.5 })) },
+      categories: load.categories!.map((c, k) => ({ ...c, label: k ? c.label : "مستلزمات المطابخ والمطاعم والفنادق والمناسبات الكبيرة", net: c.net * x })),
+      months: load.months!.map((m) => ({ ...m, revenue: m.revenue * x, expense: m.expense * x, net: m.net * x })), profit: big(load.profit!), expense: big(load.expense!) }) };
+  }
+  // the RPC leaves out what these members may not read (report_owner_dashboard, decision C)
+  const few: Data = { as_of: TODAY, branch_scoped: true, low_stock_count: 6, expiring_count: 2, alerts: [] };
+  if (which === "store") return { data: few, trends: block({ period, current: load.current, previous: load.previous }, false) };
+  if (which === "cashier") return { data: { ...few, sales_today: 290_000, invoices_today: 12, branch_sales: [sampleData.branch_sales![1]], receivables: sampleData.receivables, recent: [] },
+    trends: block({ period, current: load.current, previous: load.previous, sales: load.sales, categories: load.categories }) };
+  return { data: sampleData, trends: block(load) };
+}
+
 export default function OwnerDashboardPreview({ searchParams }: PageProps<"/design/owner-dashboard">) {
   return (
     <Suspense fallback={null}>
@@ -81,13 +122,19 @@ export default function OwnerDashboardPreview({ searchParams }: PageProps<"/desi
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   const period = isTrendPeriod(sp.period) ? sp.period : "month";
-  const empty = sp.empty === "1";
+  const which = CASES.find((c) => c === sp.case);
+  const { data, trends } = sampleCase(which, period, sp.empty === "1");
+  const branch = currentBranchId(sp, sampleShell.branches);
+  const seller = which !== "store";
+  const all = which !== "store" && which !== "cashier";
   return (
-    <AppShell logos={shellLogos} data={sampleShell}>
+    // the menu as this browser left it, as the company shell reads it (CompanyShell)
+    <AppShell logos={shellLogos} data={sampleShell} folded={isMenuFolded((await cookies()).get(MENU_FOLD_COOKIE)?.value)}>
       {/* ?loading=1: the page's skeleton (its Suspense fallback), to compare its shape with the page */}
       {sp.loading === "1" ? <RouteSkeleton variant="dashboard" /> : (
-        <OwnerDashboard companyId={sampleShell.company.id} companyName={sampleShell.company.name} data={sampleData} trends={sampleTrends(period, empty)}
-          can={{ sell: true, collect: true, expense: true, inventory: true, salesReports: true, incomeStatement: true }} />
+        <OwnerDashboard companyId={sampleShell.company.id} companyName={sampleShell.company.name} data={branch ? { ...data, branch_scoped: true, branch_sales: data.branch_sales?.filter((b) => b.branch_id === branch) } : data} trends={trends}
+          branch={branch} scope={branchScope(sampleShell, sp, "/design/owner-dashboard")}
+          can={{ sell: seller, collect: seller, expense: all, inventory: true, salesReports: seller, incomeStatement: all }} />
       )}
     </AppShell>
   );
