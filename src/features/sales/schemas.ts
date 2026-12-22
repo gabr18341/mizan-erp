@@ -110,11 +110,11 @@ export const attachmentOpenSchema = z.object({
 
 export const shareSchema = z.object({
   companyId: z.uuid(),
-  docType: z.enum(["sales_invoice", "sales_return", "customer_receipt", "sales_quote", "purchase_order"]),
+  docType: z.enum(["sales_invoice", "sales_return", "customer_receipt", "sales_quote", "purchase_order", "customer_statement"]),
   docId: z.uuid(),
 });
 
-export const reminderSchema = z.object({ companyId: z.uuid(), customerId: z.uuid() });
+export const reminderSchema = z.object({ companyId: z.uuid(), customerId: z.uuid(), /** false: a member who does not cover every branch (the server gives him no statement link) */ withLink: z.boolean().optional() });
 
 export const reportRangeSchema = z.object({ from: date.optional(), to: date.optional() });
 

@@ -114,6 +114,12 @@
     "security_definer": true
   },
   {
+    "name": "alerts_counts",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "approval_request",
     "args": "p_company_id uuid, p_approver_member_id uuid, p_pin text, p_permission text",
     "returns": "jsonb",

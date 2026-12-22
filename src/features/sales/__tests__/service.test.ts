@@ -233,3 +233,50 @@ describe("«ألغِ الرابط» (nav N4b item 9)", () => {
     expect(await refused.revokeShareLinks("c", "customer_receipt", "d")).toMatchObject({ ok: false, code: "NOT_FOUND" });
   });
 });
+
+describe("reminder: the debt reminder links to the customer's statement (T7-C)", () => {
+  it("asks share_link_create for the customer_statement of the customer, once, and keeps the oldest open invoice's number", async () => {
+    const shareLink = vi.fn().mockResolvedValue(ok("tok-1"));
+    const oldestOpenInvoice = vi.fn().mockResolvedValue({ id: "inv", number: "INV-000007" });
+    const svc = makeSalesService(repo({ shareLink, oldestOpenInvoice }));
+    expect(await svc.reminder("c", "cust")).toEqual(ok({ token: "tok-1", number: "INV-000007" }));
+    expect(shareLink).toHaveBeenCalledTimes(1);
+    expect(shareLink).toHaveBeenCalledWith("c", "customer_statement", "cust");
+  });
+
+  it("a customer with no open invoice still gets his statement link, with no number", async () => {
+    const shareLink = vi.fn().mockResolvedValue(ok("tok-2"));
+    const svc = makeSalesService(repo({ shareLink, oldestOpenInvoice: vi.fn().mockResolvedValue(null) }));
+    expect(await svc.reminder("c", "cust")).toEqual(ok({ token: "tok-2", number: null }));
+  });
+
+  it("the link limit does not stop the reminder: it goes as text, flagged so the button says why", async () => {
+    const svc = makeSalesService(repo({
+      shareLink: vi.fn().mockResolvedValue(fail("RATE_LIMITED", { retry_after: 90 })),
+      oldestOpenInvoice: vi.fn().mockResolvedValue({ id: "i", number: "INV-1" }),
+    }));
+    expect(await svc.reminder("c", "cust")).toEqual(ok({ token: null, number: "INV-1", linkLimited: true }));
+  });
+
+  it("a database not yet at the statement migration (VALIDATION_FAILED) sends the text with no link, no flag", async () => {
+    const svc = makeSalesService(repo({ shareLink: vi.fn().mockResolvedValue(fail("VALIDATION_FAILED")), oldestOpenInvoice: vi.fn().mockResolvedValue(null) }));
+    expect(await svc.reminder("c", "cust")).toEqual(ok({ token: null, number: null }));
+  });
+
+  it("a real permission failure still shows", async () => {
+    const svc = makeSalesService(repo({ shareLink: vi.fn().mockResolvedValue(fail("INSUFFICIENT_PERMISSION")), oldestOpenInvoice: vi.fn().mockResolvedValue(null) }));
+    expect(await svc.reminder("c", "cust")).toEqual(fail("INSUFFICIENT_PERMISSION"));
+  });
+
+  it("a member who does not cover every branch gets no link call at all, only the number", async () => {
+    const shareLink = vi.fn();
+    const svc = makeSalesService(repo({ shareLink, oldestOpenInvoice: vi.fn().mockResolvedValue({ id: "i", number: "INV-1" }) }));
+    expect(await svc.reminder("c", "cust", false)).toEqual(ok({ token: null, number: "INV-1" }));
+    expect(shareLink).not.toHaveBeenCalled();
+  });
+
+  it("a bare NOT_FOUND (a stale shell) falls back to the no-link reminder, not an error", async () => {
+    const svc = makeSalesService(repo({ shareLink: vi.fn().mockResolvedValue(fail("NOT_FOUND")), oldestOpenInvoice: vi.fn().mockResolvedValue(null) }));
+    expect(await svc.reminder("c", "cust")).toEqual(ok({ token: null, number: null }));
+  });
+});

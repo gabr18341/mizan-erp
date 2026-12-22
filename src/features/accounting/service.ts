@@ -1,6 +1,7 @@
 import "server-only";
 import Decimal from "decimal.js";
 import type { Json } from "@/types/database";
+import { csvText } from "@/lib/export/csv";
 import { fail, ok } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import type {
@@ -379,17 +380,10 @@ export function reportTable(kind: ReportKind, data: unknown, locale: string, lab
 const num = (v: unknown): number | string => (typeof v === "number" ? v : v == null ? "" : String(v));
 
 /**
- * RFC 4180 CSV with a UTF-8 BOM so Excel opens Arabic text correctly. Text cells starting with = + - @ tab or carriage
- * return are prefixed with ' so a spreadsheet never reads them as a formula.
+ * RFC 4180 CSV with a UTF-8 BOM so Excel opens Arabic text correctly: the one builder of the app (src/lib/export/csv.ts, T007 Task 13).
+ * Text cells starting with = + - @ tab or carriage return are prefixed with ' so a spreadsheet never reads them as a formula.
  */
-export function toCsv(header: string[], rows: (string | number)[][]): string {
-  const cell = (v: string | number) => {
-    if (typeof v === "number") return String(v);
-    const s = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
-    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  return "\uFEFF" + [header, ...rows].map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
-}
+export const toCsv = (header: string[], rows: (string | number)[][]): string => csvText(header, rows);
 
 export type AccountingService = ReturnType<typeof makeAccountingService>;
 

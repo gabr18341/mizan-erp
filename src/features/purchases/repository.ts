@@ -5,6 +5,7 @@ import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
 import { identityTerm } from "@/lib/search/identity-term";
+import { SUPPLIERS_EXPORT_CAP } from "./export";
 import { partyShown } from "@/types/party";
 import type {
   Currency, ExtraCost, InvoicePayment, ItemRef, OrderDetail, OrderLine, OrderRow, OrderStatus, PurchaseInvoiceDetail, PurchaseInvoiceRow, ReturnDetail,
@@ -105,6 +106,16 @@ export function supplierSearchFilter(q: string | null | undefined): string | nul
     + (id !== null ? `,tax_number.ilike.%${id}%,commercial_registration.ilike.%${id}%` : "");
 }
 
+/** The suppliers screen's query: its filters (active / stopped / all, the search words) and its order (by code, then id). */
+function supplierListQuery(db: Awaited<ReturnType<typeof createServerClient>>, companyId: string, opts: { status?: "active" | "inactive" | "all"; q?: string }) {
+  let q = db.from("suppliers").select("*").eq("company_id", companyId);
+  if (opts.status === "active" || opts.status === undefined) q = q.eq("is_active", true);
+  else if (opts.status === "inactive") q = q.eq("is_active", false);
+  const filter = supplierSearchFilter(opts.q);
+  if (filter) q = q.or(filter);
+  return q.order("code").order("id");
+}
+
 export const purchasesRepo = {
   async currentUserId(): Promise<string | null> {
     const db = await createServerClient();
@@ -127,14 +138,26 @@ export const purchasesRepo = {
 
   async suppliers(companyId: string, opts: { status?: "active" | "inactive" | "all"; q?: string; limit?: number } = {}): Promise<SupplierRow[]> {
     const db = await createServerClient();
-    let q = db.from("suppliers").select("*").eq("company_id", companyId);
-    if (opts.status === "active" || opts.status === undefined) q = q.eq("is_active", true);
-    else if (opts.status === "inactive") q = q.eq("is_active", false);
-    const filter = supplierSearchFilter(opts.q);
-    if (filter) q = q.or(filter);
-    const { data, error } = await q.order("code").limit(opts.limit ?? 500);
+    const { data, error } = await supplierListQuery(db, companyId, opts).limit(opts.limit ?? 500);
     if (error) readFailed("suppliers", error);
     return (data ?? []).map(supplierRow);
+  },
+
+  /**
+   * The suppliers screen's list, ALL of it (the Excel export, T007 Task 15): the same query, filters and order as `suppliers`, read in pages
+   * of 1000 (PostgREST's max_rows) up to SUPPLIERS_EXPORT_CAP rows. `cut` = there were more: a partial file is never silent.
+   */
+  async suppliersAll(companyId: string, opts: { status?: "active" | "inactive" | "all"; q?: string } = {}): Promise<{ rows: SupplierRow[]; cut: boolean }> {
+    const db = await createServerClient();
+    const out: SupplierRow[] = [];
+    for (let from = 0; from <= SUPPLIERS_EXPORT_CAP; from += 1000) {
+      const { data, error } = await supplierListQuery(db, companyId, opts).range(from, from + 999);
+      if (error) readFailed("suppliers", error);
+      const page = data ?? [];
+      out.push(...page.map(supplierRow));
+      if (page.length < 1000) break;
+    }
+    return { rows: out.slice(0, SUPPLIERS_EXPORT_CAP), cut: out.length > SUPPLIERS_EXPORT_CAP };
   },
 
   async supplier(companyId: string, id: string): Promise<SupplierRow | null> {

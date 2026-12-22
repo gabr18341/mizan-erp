@@ -4,6 +4,8 @@
 // Cost confidentiality (owner decision): a cost value, key or label exists in a view only when `costView` is true AND the RPC returned it
 // (the RPCs drop the keys for a member without inventory.cost.view); the cost-only report (valuation) is not even asked for then.
 
+import { csvFileName as csvFileNameOf, csvText } from "@/lib/export/csv";
+
 export const INVENTORY_REPORTS = [
   "balances", "valuation", "item-card", "low-stock", "expiry", "negative-stock", "in-transit", "slow-moving", "count-differences", "write-offs",
 ] as const;
@@ -382,17 +384,10 @@ export function toTable(v: ReportView, w: CsvWords, dayOf: (ts: string) => strin
 
 // ------------------------------------------------------------------------------------------------ CSV
 /**
- * RFC 4180 CSV with a UTF-8 BOM so Excel opens Arabic text. A text cell starting with = + - @ tab or CR is prefixed with ' (never read as a
- * formula), except a plain number (-12.5 stays a number); null is an empty cell.
+ * RFC 4180 CSV with a UTF-8 BOM so Excel opens Arabic text. The one builder is src/lib/export/csv.ts (T007 Task 13): a text cell starting
+ * with = + - @ tab or CR is prefixed with ' (never read as a formula), except a plain number (-12.5 stays a number); null is an empty cell.
  */
-export function toCsv(header: string[], rows: (string | null)[][]): string {
-  const cell = (v: string | null) => {
-    if (v === null) return "";
-    const s = /^-?\d+(\.\d+)?$/.test(v) ? v : /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
-    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  return "﻿" + [header, ...rows].map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
-}
+export const toCsv = (header: string[], rows: (string | null)[][]): string => csvText(header, rows);
 
 /** An ASCII file name: inventory-<report>-<yyyy-mm-dd>.csv */
-export const csvFileName = (kind: InventoryReport, dayIso: string) => `inventory-${kind}-${dayIso.replace(/[^0-9-]/g, "")}.csv`;
+export const csvFileName = (kind: InventoryReport, dayIso: string) => csvFileNameOf(`inventory-${kind}`, dayIso);

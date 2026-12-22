@@ -2,7 +2,7 @@
 export type Currency = "SDG" | "USD";
 export type PaymentMethod = "cash" | "bank" | "credit" | "cash_usd";
 /** The documents a share link (share_link_create / share_link_revoke) may name; quotes since migration 20270113000021. */
-export type ShareDocType = "sales_invoice" | "sales_return" | "customer_receipt" | "sales_quote" | "purchase_order";
+export type ShareDocType = "sales_invoice" | "sales_return" | "customer_receipt" | "sales_quote" | "purchase_order" | "customer_statement";
 
 /**
  * M7 (migration 20270121000007): what a document page shows of its party besides the name - his tax number and commercial registration as

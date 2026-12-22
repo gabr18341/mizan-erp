@@ -198,6 +198,8 @@ export function makeSalesService(repo: SalesRepo) {
     itemProfitability: (companyId: string, range: ReportRange) =>
       repo.itemProfitability(companyId, filters(range)) as Res<unknown> as Res<ItemProfitability>,
     arAging: (companyId: string) => data<ArAging>(repo.arAging(companyId)),
+    /** The same read with its refusal kept: the Excel export answers 403 or 429 as the RPC did, where the page shows only «تعذّر». */
+    arAgingResult: async (companyId: string): Promise<ActionResult<ArAging>> => (await repo.arAging(companyId)) as unknown as ActionResult<ArAging>,
     /** One customer's aging row (report_ar_aging {customer_id}; review M3: never cut by the 1,000-debtor limit); null = not readable. */
     customerAging: async (companyId: string, customerId: string): Promise<{ row: ArAging["rows"][number] | null; balance: number } | null> => {
       const a = await data<ArAging>(repo.arAging(companyId, { customer_id: customerId }));
@@ -210,6 +212,8 @@ export function makeSalesService(repo: SalesRepo) {
 
     customers: repo.customers,
     customerList: repo.customerList,
+    /** The customers list whole, for the Excel export (the same filters and branch rule as `customerList`). */
+    customerListAll: repo.customerListAll,
     customerDetail: repo.customerDetail,
     priceListOptions: repo.priceListOptions,
 
@@ -374,13 +378,25 @@ export function makeSalesService(repo: SalesRepo) {
       return ok({ revoked: Number((res.data as { revoked?: unknown } | null)?.revoked ?? 0) });
     },
 
-    /** What a debt reminder links to: the customer's oldest invoice with something still owed, and its share token. */
-    async reminder(companyId: string, customerId: string): Res<{ token: string | null; number: string | null }> {
+    /**
+     * What a debt reminder links to (T7-C): the customer's statement, frozen now (share_link_create 'customer_statement'; every call counts
+     * against the 30 per 10 minutes, so exactly one is made). `number` stays the oldest open invoice's number, for the company texts that
+     * were written around it; null when there is none.
+     */
+    async reminder(companyId: string, customerId: string, withLink = true): Res<{ token: string | null; number: string | null; linkLimited?: boolean }> {
       const inv = await repo.oldestOpenInvoice(companyId, customerId);
-      if (!inv) return ok({ token: null, number: null });
-      const res = await repo.shareLink(companyId, "sales_invoice", inv.id);
-      if (!res.ok) return res;
-      return ok({ token: String(res.data), number: inv.number });
+      // a statement link is the whole account, made only by a member who covers every branch: any other member (or a shell that was stale)
+      // sends the reminder as text, with no link (the server's bare NOT_FOUND is the same answer, so it is not an error here)
+      if (!withLink) return ok({ token: null, number: inv?.number ?? null });
+      const res = await repo.shareLink(companyId, "customer_statement", customerId);
+      if (!res.ok) {
+        // a reminder must never fail to go out because its link could not be made: NOT_FOUND (stale shell), VALIDATION_FAILED (a database
+        // not yet at the statement migration) and RATE_LIMITED (30 links per 10 minutes) send the text with no link; RATE_LIMITED says so
+        if (res.code === "NOT_FOUND" || res.code === "VALIDATION_FAILED") return ok({ token: null, number: inv?.number ?? null });
+        if (res.code === "RATE_LIMITED") return ok({ token: null, number: inv?.number ?? null, linkLimited: true });
+        return res;
+      }
+      return ok({ token: String(res.data), number: inv?.number ?? null });
     },
   };
 }

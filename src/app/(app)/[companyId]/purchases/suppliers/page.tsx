@@ -4,9 +4,10 @@ import { RouteSkeleton } from "@/components/Loaders";
 import { WithReturn } from "@/components/ReturnBanner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { DownloadLink } from "@/components/ui/DownloadLink";
 import { Form } from "@/components/ui/Form";
 import { Select, TextInput } from "@/components/ui/inputs";
-import { Actions, FilterBar, Stack } from "@/components/ui/layout";
+import { Actions, FilterBar, NoPrint, Stack } from "@/components/ui/layout";
 import { EmptyState } from "@/components/ui/states";
 import { PageHeader } from "@/components/ui/text";
 import { SuppliersTable } from "@/features/purchases/components/PurchaseLists";
@@ -30,7 +31,7 @@ async function Suppliers({ params, searchParams }: { params: Promise<{ companyId
   const [{ companyId }, sp] = await Promise.all([params, searchParams]);
   const { shell, refusal } = await purchaseShell(companyId, () => true, false);
   if (refusal || !shell) return refusal;
-  const t = await getTranslations("purchases.suppliers");
+  const [t, te] = await Promise.all([getTranslations("purchases.suppliers"), getTranslations("exports")]);
   const q = typeof sp.q === "string" ? sp.q.slice(0, 100) : "";
   const status = sp.status === "inactive" || sp.status === "all" ? sp.status : "active";
   const readsAging = shell.can.costView && (shell.can.purchasePayment || shell.can.suppliersManage);
@@ -42,12 +43,14 @@ async function Suppliers({ params, searchParams }: { params: Promise<{ companyId
   return (
     <WithReturn companyId={companyId} sp={sp}>
       <Stack gap="lg">
-        <PageHeader title={t("title")} intro={t("intro")} actions={canManage ? (
+        <PageHeader title={t("title")} intro={t("intro")} actions={(
           <Actions>
-            <Button variant="primary" icon="plus" href={back ? `${base}/new?return=${encodeURIComponent(back)}` : `${base}/new`}>{t("add")}</Button>
-            <Button icon="upload" href={`${base}/import`}>{t("import")}</Button>
+            {canManage ? <Button variant="primary" icon="plus" href={back ? `${base}/new?return=${encodeURIComponent(back)}` : `${base}/new`}>{t("add")}</Button> : null}
+            {canManage ? <Button icon="upload" href={`${base}/import`}>{t("import")}</Button> : null}
+            {/* the Excel (CSV) of this list: the same search and status; never bank data */}
+            <NoPrint><DownloadLink variant="button" href={`/api/purchases/export/suppliers?company=${companyId}&q=${encodeURIComponent(q)}&status=${status}`}>{te("download")}</DownloadLink></NoPrint>
           </Actions>
-        ) : undefined} />
+        )} />
         <Card>
           <Form key={`${q}|${status}`} action={base}>
             <FilterBar>

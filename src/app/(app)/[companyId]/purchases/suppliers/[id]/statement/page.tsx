@@ -5,8 +5,9 @@ import { z } from "zod";
 import { RouteSkeleton } from "@/components/Loaders";
 import { Alert } from "@/components/ui/Alert";
 import { DataTable } from "@/components/ui/DataTable";
+import { DownloadLink } from "@/components/ui/DownloadLink";
 import { FactGrid } from "@/components/ui/FactGrid";
-import { NoPrint, Stack } from "@/components/ui/layout";
+import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
 import { PageHeader, Text } from "@/components/ui/text";
 import { RangeFilter } from "@/features/sales/components/RangeFilter";
@@ -38,7 +39,7 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
   if (refusal || !shell) return refusal;
   if (!z.uuid().safeParse(id).success) notFound();
   const [from, to] = [pick(sp.from), pick(sp.to)];
-  const [t, tp, te, supplier, res] = await Promise.all([getTranslations("purchases.statement"), getTranslations("purchases.errors"), getTranslations("errors"),
+  const [t, tp, te, tx, supplier, res] = await Promise.all([getTranslations("purchases.statement"), getTranslations("purchases.errors"), getTranslations("errors"), getTranslations("exports"),
     purchasesService.supplier(companyId, id), purchasesService.statement(companyId, id, from, to)]);
   if (!supplier) notFound();
   const here = withReturn(`/${companyId}/purchases/suppliers/${id}/statement`, null, { ...(from ? { from } : {}), ...(to ? { to } : {}) });
@@ -51,7 +52,12 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
   return (
     <Stack gap="lg">
       <PageHeader title={t("title", { name: supplier.name })} intro={st.from && st.to ? t("range", { from: day(st.from), to: day(st.to) }) : undefined}
-        actions={<NoPrint><PrintAction label={t("print")} pageCss="size: A4 portrait; margin: 12mm;" /></NoPrint>} />
+        actions={(
+          <NoPrint><Actions>
+            <DownloadLink variant="button" href={`/api/purchases/export/supplier-statement?company=${companyId}&supplier=${id}${from ? `&from=${from}` : ""}${to ? `&to=${to}` : ""}`}>{tx("download")}</DownloadLink>
+            <PrintAction label={t("print")} pageCss="size: A4 portrait; margin: 12mm;" />
+          </Actions></NoPrint>
+        )} />
       <NoPrint>
         <RangeFilter action={`/${companyId}/purchases/suppliers/${id}/statement`} from={from ?? ""} to={to ?? ""} keep={{}} labels={{ from: t("from"), to: t("to"), apply: t("apply") }} />
       </NoPrint>
