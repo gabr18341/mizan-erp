@@ -50,6 +50,7 @@ returns table (name text, sql text, reads boolean) language sql as $$
     ('admin_platform_settings_set', 'select public.admin_platform_settings_set(''{"whatsapp_number": "249912345678"}'')', false),
     ('admin_subscription_activate', format('select public.admin_subscription_activate(%L, %L, 1, %L)', w ->> 'c', 'dukkan', 'mfa'), false),
     ('admin_subscription_extend', format('select public.admin_subscription_extend(%L, 1, %L)', w ->> 'c', 'mfa'), false),
+    ('admin_subscription_extend_v2', format('select public.admin_subscription_extend_v2(%L, 1, %L, %L)', w ->> 'c', 'mfa', gen_random_uuid()), false),
     ('admin_subscription_request_approve', format('select public.admin_subscription_request_approve(%L, null)', gen_random_uuid()), false),
     ('admin_subscription_request_reject', format('select public.admin_subscription_request_reject(%L, %L)', gen_random_uuid(), 'x'), false),
     ('admin_subscription_requests', 'select public.admin_subscription_requests(''{}''::jsonb)', true)

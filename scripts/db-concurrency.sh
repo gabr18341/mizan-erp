@@ -2443,3 +2443,70 @@ wait $p1; r1=$?; wait $p2; r2=$?
 [ "$("${P[@]}" -c "select count(*) from audit.log where company_id = '$KC' and action = 'tax_kind_correct'")" = "1" ] || fail "31: one audit event"
 "${P[@]}" -c "drop table public.zz_tkc" >/dev/null
 echo "ok - 31: tax_kind_correct from two sessions at once: the row lock queues them, one correction (exempt), the other already_corrected; one audit event, no deadlock"
+
+# ---------------------------------------------------------------- 32. (20270122000007) one request id from two sessions at once, for every create that takes one
+"${P[@]}" <<'SQL' >/dev/null || fail "32 fixture"
+do $$
+declare v_o uuid := gen_random_uuid(); r jsonb; c uuid; m uuid; u uuid; e uuid; i uuid; iu uuid; g uuid; l uuid; v_q text;
+begin
+  insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+  values (v_o, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'conc-rq-owner@x.test', now(), now());
+  insert into public.platform_admins (user_id) values (v_o);
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'conc rq', 'branch_name', 'main'));
+  c := (r ->> 'company_id')::uuid; m := (r ->> 'branch_id')::uuid;
+  update public.companies set plan_code = (select code from public.plans order by code limit 1), max_branches = 50 where id = c;
+  select id into u from public.units where company_id = c limit 1;
+  select id into g from public.accounts where company_id = c and code = '52';
+  i := (public.item_upsert(c, jsonb_build_object('code', 'RQ', 'name_ar', 'صنف', 'base_unit_id', u, 'units', jsonb_build_array(jsonb_build_object('unit_id', u, 'factor', 1)))) ->> 'id')::uuid;
+  select id into iu from public.item_units where item_id = i;
+  e := (public.employee_upsert(c, jsonb_build_object('full_name', 'موظف', 'branch_id', m, 'hired_on', '2020-01-01')) ->> 'id')::uuid;
+  perform public.employee_salary_set(c, e, jsonb_build_object('effective_from', '2020-01-01', 'basic', 1000));
+  perform public.payroll_run_create(c, date_trunc('month', now() at time zone 'Africa/Khartoum')::date, null);
+  select id into l from public.payroll_lines where company_id = c;
+  drop table if exists public.zz_rq;
+  create table public.zz_rq (n serial, owner uuid, fn text, tbl text, call text);
+  -- %R in a call: the request id
+  insert into public.zz_rq (owner, fn, tbl, call)
+  select v_o, x.fn, x.tbl, case when x.fn like 'admin_p%' then format('public.%I(%L::jsonb)', x.fn, x.p || '{"request_id": "%R"}')
+                                when x.fn like 'employee_%_set' then format('public.%I(%L, %L, %L::jsonb)', x.fn, c, e, x.p || '{"request_id": "%R"}')
+                                when x.fn = 'payroll_line_adjust' then format('public.%I(%L, %L, %L::jsonb)', x.fn, c, l, x.p || '{"request_id": "%R"}')
+                                else format('public.%I(%L, %L::jsonb)', x.fn, c, x.p || '{"request_id": "%R"}') end
+    from (values
+      ('customer_upsert', 'public.customers', jsonb_build_object('name', 'ع')), ('supplier_upsert', 'public.suppliers', jsonb_build_object('name', 'م')),
+      ('employee_upsert', 'public.employees', jsonb_build_object('full_name', 'و', 'branch_id', m, 'hired_on', '2026-01-01')),
+      ('employee_salary_set', 'public.employee_salary', jsonb_build_object('effective_from', '2026-02-01', 'basic', 5)),
+      ('employee_component_set', 'public.employee_components', jsonb_build_object('component_id', (select id from public.pay_components where company_id = c and code = 'HOUSING'), 'effective_from', '2026-02-01', 'rate', 5)),
+      ('item_upsert', 'public.items', jsonb_build_object('code', 'RQ2', 'name_ar', 'ص', 'base_unit_id', u, 'units', jsonb_build_array(jsonb_build_object('unit_id', u, 'factor', 1)))),
+      ('unit_upsert', 'public.units', jsonb_build_object('name_ar', 'ط')), ('stock_voucher_reason_upsert', 'public.stock_voucher_reasons', jsonb_build_object('direction', 'issue', 'name_ar', 'س')),
+      ('item_category_upsert', 'public.item_categories', jsonb_build_object('name_ar', 'ف')), ('price_list_upsert', 'public.price_lists', jsonb_build_object('name_ar', 'ق')),
+      ('account_upsert', 'public.accounts', jsonb_build_object('code', '528', 'name_ar', 'ح', 'type', 'expense', 'parent_id', g)),
+      ('cash_account_upsert', 'public.cash_accounts', jsonb_build_object('kind', 'cash', 'name', 'خ', 'branch_id', m)), ('tax_upsert', 'public.taxes', jsonb_build_object('name_ar', 'ض', 'rate', 5)),
+      ('branch_upsert', 'public.branches', jsonb_build_object('code', 'RQ', 'name_ar', 'ب')), ('warehouse_upsert', 'public.warehouses', jsonb_build_object('code', 'RQW', 'name_ar', 'خ', 'branch_id', m)),
+      ('department_upsert', 'public.departments', jsonb_build_object('name_ar', 'د')), ('leave_type_upsert', 'public.leave_types', jsonb_build_object('name_ar', 'ج')),
+      ('payroll_line_adjust', 'public.payroll_adjustments', jsonb_build_object('kind', 'bonus', 'amount', 5, 'reason', 'عيد')),
+      ('admin_plan_upsert', 'public.plans', jsonb_build_object('code', 'conc_rq', 'name', 'خ', 'max_branches', 1, 'price_monthly', 1)),
+      ('admin_payment_method_upsert', 'private.payment_methods', jsonb_build_object('name_ar', 'ط'))) x(fn, tbl, p);
+  insert into public.zz_rq (owner, fn, tbl, call) values (v_o, 'barcode_generate_v2', 'public.item_barcodes', format('public.barcode_generate_v2(%L, %L, ''%%R'')', c, iu)),
+    (v_o, 'admin_subscription_extend_v2', 'public.subscription_events', format('public.admin_subscription_extend_v2(%L, 1, null, ''%%R'')', c));
+end $$;
+SQL
+RQN=$("${P[@]}" -c "select count(*) from public.zz_rq")
+[ "$RQN" = "22" ] || fail "32: expected 22 functions, got $RQN"
+for k in $(seq 1 "$RQN"); do
+  RO=$("${P[@]}" -c "select owner from public.zz_rq where n = $k"); RF=$("${P[@]}" -c "select fn from public.zz_rq where n = $k")
+  RT=$("${P[@]}" -c "select tbl from public.zz_rq where n = $k"); RC=$("${P[@]}" -c "select replace(call, '%R', gen_random_uuid()::text) from public.zz_rq where n = $k")
+  rclaims="select set_config('request.jwt.claims', '{\"sub\":\"$RO\",\"role\":\"authenticated\",\"aal\":\"aal2\"}', true);"
+  before=$("${P[@]}" -c "select count(*) from $RT")
+  rm -f "$T"/q*.err "$T"/q*.out
+  "${P[@]}" -c "begin; $rclaims select 'A ' || ($RC)::text; select pg_sleep(0.5); commit;" >"$T/q1.out" 2>"$T/q1.err" & p1=$!
+  sleep 0.2
+  "${P[@]}" -c "begin; $rclaims select 'A ' || ($RC)::text; commit;" >"$T/q2.out" 2>"$T/q2.err" & p2=$!
+  wait $p1; r1=$?; wait $p2; r2=$?
+  [ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "32: $RF: both sessions are answered: $(cat "$T"/q*.err)"
+  [ "$("${P[@]}" -c "select count(*) - $before from $RT")" = "1" ] || fail "32: $RF: two presses at once must make one record"
+  if [ "$RF" = "barcode_generate_v2" ]; then [ "$(grep '^A ' "$T/q1.out")" = "$(grep '^A ' "$T/q2.out")" ] || fail "32: $RF: the second gets the first's barcode"
+  else ! grep -q replayed "$T/q1.out" && grep -q '"replayed": true' "$T/q2.out" || fail "32: $RF: the second is the first's replay: $(cat "$T"/q*.out)"; fi
+done
+"${P[@]}" -c "drop table public.zz_rq" >/dev/null
+echo "ok - 32: one request id from two sessions at once, for each of the $RQN creates that take one: the second waits, one record, the second answer is the first's replay"

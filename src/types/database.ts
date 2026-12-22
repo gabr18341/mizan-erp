@@ -3742,6 +3742,9 @@ isOneToOne: false
 "admin_subscription_extend":
 { Args: { "p_company_id": string,"p_months": number,"p_payment_note": string }; Returns: Json
                            },
+"admin_subscription_extend_v2":
+{ Args: { "p_company_id": string,"p_months": number,"p_payment_note": string,"p_request_id"?: string }; Returns: Json
+                           },
 "admin_subscription_request_approve":
 { Args: { "p_note": string,"p_request_id": string }; Returns: Json
                            },
@@ -3780,6 +3783,9 @@ isOneToOne: false
                            },
 "barcode_generate":
 { Args: { "p_company_id": string,"p_item_unit_id": string }; Returns: string
+                           },
+"barcode_generate_v2":
+{ Args: { "p_company_id": string,"p_item_unit_id": string,"p_request_id"?: string }; Returns: string
                            },
 "branch_price_set":
 { Args: { "p_branch_id": string,"p_company_id": string,"p_item_unit_id": string,"p_price": number,"p_price_list_id": string }; Returns: Json
