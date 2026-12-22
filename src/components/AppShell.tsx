@@ -25,7 +25,7 @@ import { SideMenu } from "./ui/SideMenu";
 import { TimedBanner } from "./ui/TimedBanner";
 import { hrefWithBranch, shellBranch, switchBranch } from "@/lib/branch/current-branch";
 import { navAreas } from "@/lib/nav/sections";
-import { MENU_FOLD_COOKIE } from "@/lib/nav/menu-fold";
+import { MENU_FOLD_COOKIE, isKeyB } from "@/lib/nav/menu-fold";
 import { Dialog } from "./ui/Dialog";
 import { AlertsBell, useAlertItems } from "@/features/alerts/components/AlertsBell";
 import { subscriptionDaysLeft } from "@/features/alerts/alerts-model";
@@ -40,15 +40,15 @@ function AlertsPanelFailed() {
   return <p className="mz-meta">{t("loadFailed")}</p>;
 }
 
+// the platform never changes while the page is open: nothing to subscribe to
+const noSubscribe = () => () => {};
+
 /**
  * The side menu holds everything about where you are: the logo, the company and branch, today's dollar rate, the areas
  * with their sections, the language and sign-out. Desktop: it stands on the start side (right in Arabic). Phone: a slim bar
  * with a menu button opens the same menu as a drawer over the page (no bottom bar: the areas no longer fit in one).
  * `can.*` only decides which links appear; every action is authorized again by the RPCs.
  */
-// the platform never changes while the page is open: nothing to subscribe to
-const noSubscribe = () => () => {};
-
 export function AppShell({
   data,
   rate = null,
@@ -144,7 +144,7 @@ export function AppShell({
   const mac = useSyncExternalStore(noSubscribe, () => /Mac|iPhone|iPad/.test(navigator.platform), () => false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "b") return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || !isKeyB(e)) return;
       // a field being written in keeps its own Ctrl+B; the fold is for the desktop layout only
       const el = e.target as HTMLElement | null;
       if (el?.isContentEditable || el?.closest("input, textarea, select")) return;
