@@ -436,12 +436,60 @@ describe("a sale is recorded once and never offered back once posted (T007c roun
     act.cancel.mockResolvedValue({ ok: false, code: "VALIDATION_FAILED" });
     const kept = f.elements().find((e) => e.props.children === "draftKept")!;
     (kept.props.action as { props: { onClick: () => void } }).props.onClick();
-    await vi.waitFor(() => expect(f.elements().some((e) => e.props.children === "draftPosted")).toBe(true));
+    await vi.waitFor(() => expect(f.elements().some((e) => e.props.children === "maybeRecorded")).toBe(true));
     await f.submit();
     const [first, next] = act.order.mock.calls.map(([i]) => i as { requestId: string; draftId?: string });
     expect([next.draftId, next.requestId]).toEqual([undefined, first.requestId]);
     f.unmount();
     expect(offered(A)?.maybe).toBe(true);
+  });
+  const discard = async (f: ReturnType<typeof open>, answer: object) => {
+    act.cancel.mockResolvedValue(answer);
+    (f.elements().find((e) => e.props.children === "draftKept")!.props.action as { props: { onClick: () => void } }).props.onClick();
+    await vi.waitFor(() => expect(f.elements().some((e) => e.props.children === "draftKept")).toBe(false));
+  };
+  const shows = (f: ReturnType<typeof open>, text: string) => f.elements().some((e) => e.props.children === text);
+  it("a draft opened by its address, posted with a lost answer, then «ألغِ المسودة»: the warning stays through edits, until the press it warns about", async () => {
+    const g = driveForm(<SaleForm companyId="c" warehouses={warehouses} customers={customers} boxes={[box("a-sdg", A)]} taxes={[]} priceLists={[]} usd={null} canCancelDraft
+      draft={{ id: "D", createdBy: "u", warehouseId: "w-a", customerId: "cash", discount: "0", notes: "", lines: [line], payments: [] }} {...on(A)} />);
+    act.order.mockResolvedValue(undefined);
+    await g.submit();
+    await discard(g, { ok: false, code: "VALIDATION_FAILED" });
+    g.change("notes", "x");
+    g.change("discount", "1");
+    expect(shows(g, "maybeRecorded")).toBe(true);
+    await g.submit();
+    expect(shows(g, "maybeRecorded")).toBe(false);
+  });
+  it("«ألغِ المسودة» on a draft cancelled already: nothing «may be recorded», now or when the sale is resumed; the next press is a new one", async () => {
+    const f = open(A);
+    f.reprops({ canCancelDraft: true });
+    type(f);
+    act.order.mockResolvedValue({ ok: false, code: "INSUFFICIENT_STOCK", detail: { draftId: "D" } });
+    await f.submit();
+    await discard(f, { ok: false, code: "DOCUMENT_NOT_DRAFT", detail: { status: "cancelled" } });
+    expect([shows(f, "maybeRecorded"), shows(f, "code.draftCancelled")]).toEqual([false, true]);
+    await f.submit();
+    const [first, next] = sent() as { requestId: string; draftId?: string }[];
+    expect(next.draftId).toBeUndefined();
+    expect(next.requestId).not.toBe(first.requestId);
+    f.unmount();
+    expect(offered(A)?.maybe).toBe(false);
+  });
+  it("a draft another user posted: his invoice stays named while the seller edits, and the next press is a new sale, not the same refusal", async () => {
+    const f = open(A);
+    type(f);
+    act.order.mockResolvedValue({ ok: false, code: "INSUFFICIENT_STOCK", detail: { draftId: "D" } });
+    await f.submit();
+    act.order.mockResolvedValue({ ok: false, code: "DOCUMENT_NOT_DRAFT", detail: { status: "posted", by: "other", id: "D", number: "INV-7" } });
+    await f.submit();
+    f.change("notes", "x");
+    const alert = f.elements().find((e) => e.props.children === "code.postedByOther")!;
+    expect((alert.props.action as { props: { href: string } }).props.href).toContain("/sales/invoices/D");
+    await f.submit();
+    const all = sent() as { requestId: string; draftId?: string }[];
+    expect(all.map((x) => x.draftId)).toEqual([undefined, "D", undefined]);
+    expect(all[2].requestId).not.toBe(all[1].requestId);
   });
   it("a sale that may be recorded already says so again when it is resumed after the conflict", async () => {
     const f = open(A);

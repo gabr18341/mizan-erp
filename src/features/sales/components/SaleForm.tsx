@@ -196,6 +196,8 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   const [markSaved, setMarkSaved] = useState(!!draft);
   /** the invoice another user posted from this draft (R1-I-1): linked, never shown as this user's sale */
   const [elsewhere, setElsewhere] = useState<string | null>(null);
+  /** an earlier press may be an invoice already: said (what pressing does, the list) until he presses, whatever he edits meanwhile */
+  const [warned, setWarned] = useState(false);
   const [need, setNeed] = useState<SaleApprovalNeed | null>(null);
   /** a credit refusal's approval: the PIN dialog opens only when the user asks for it, so the banner's other ways stay reachable (N5) */
   const [creditNeed, setCreditNeed] = useState<SaleApprovalNeed | null>(null);
@@ -271,7 +273,8 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
    *  server's total: the form computes again from what is on screen (a payment edit keeps it). */
   function edited(linesToo = true) {
     setWarehouseId((p) => p ?? warehouseId);
-    setErrors(NO_SALES_ERRORS);
+    // «recorded as invoice N, press again for a new sale» stays: the next press does record one
+    setErrors((x) => (elsewhere ? { ...NO_SALES_ERRORS, form: x.form } : NO_SALES_ERRORS));
     setProblem(null);
     setCredit(null);
     setCreditNeed(null);
@@ -312,7 +315,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     setDiscount(k.discount);
     setNotes(k.notes);
     setDraftId(k.draftId); // none too: under another sale's draft its own request id would not count
-    if (k.maybe) setErrors({ ...NO_SALES_ERRORS, form: t("maybeRecorded") });
+    if (k.maybe) setWarned(true);
   }
 
   /** «أضف عميلاً» (quick add): the new customer joins the list and is chosen for this invoice. */
@@ -428,15 +431,16 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       setDraftId(null);
       ids.current.requestId = null;
     }
-    // the draft became an invoice with other content than the screen's: what is here was not recorded, and the next press is a sale of its own
-    if (res.code === "DOCUMENT_NOT_DRAFT" && d.by === "changed") {
+    // the draft is an invoice of other content, or another user's: what is here was not recorded, and the next press is a sale of its own
+    if (res.code === "DOCUMENT_NOT_DRAFT" && d.status === "posted" && (d.by === "changed" || d.by === "other")) {
       setDraftId(null);
       ids.current = { ...ids.current, requestId: null, maybe: true };
     }
     // an earlier send whose answer was lost did reach the server, and the sale was changed since: said before anything else is recorded
     if (isRequestConflict(res)) {
       ids.current = { ...ids.current, requestId: null, maybe: true };
-      setErrors({ ...NO_SALES_ERRORS, form: t("maybeRecorded") });
+      setErrors(NO_SALES_ERRORS);
+      setWarned(true);
       return false;
     }
     const mapped = salesErrorsOf(ts, te, res, { shown: SHOWN, itemName, currency });
@@ -503,6 +507,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     setBranchFix(false);
     setNotice(null);
     setElsewhere(null);
+    setWarned(false);
     if (!warehouses.some((w) => w.id === warehouseId)) return setErrors({ ...NO_SALES_ERRORS, fields: { warehouse_id: at.chooseWarehouse } });
     if (lines.length === 0) return setProblem(t("needLines"));
     if (Object.keys(figures.problems.line).length > 0) return setProblem(t("fixLines"));
@@ -585,13 +590,19 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       setSavedSig(null);
       ids.current.requestId = null;
       setNotice(t("draftDiscarded"));
-    } else if (res && (res.code === "VALIDATION_FAILED" || res.code === "DOCUMENT_NOT_DRAFT")) {
-      // posted by an earlier press whose answer was lost (a posted invoice needs a reason), or cancelled already (review m-2)
+    } else if (res?.code === "DOCUMENT_NOT_DRAFT") {
+      // cancelled already (its only answer: sales_invoice_cancel): nothing of it stands, so nothing «may be recorded»
+      setDraftId(null);
+      ids.current.requestId = null;
+      setErrors({ ...NO_SALES_ERRORS, form: ts("code.draftCancelled") });
+    } else if (res?.code === "VALIDATION_FAILED") {
+      // posted by an earlier press whose answer was lost (a posted invoice needs a reason): said until he presses, whatever he edits
       // The request id STAYS (T007c round 6): if its first send made that invoice, the next press is answered by it: «recorded before» for the
       // same content, else «changed» with its number, and only the press after that is a new sale. A new id here would record at once.
       setDraftId(null);
       ids.current = { ...ids.current, maybe: true };
-      setErrors({ ...NO_SALES_ERRORS, form: t("draftPosted") });
+      setErrors(NO_SALES_ERRORS);
+      setWarned(true);
     } else setErrors({ ...NO_SALES_ERRORS, form: res ? salesErrorsOf(ts, te, res, { currency }).form : te("network") });
   }
 
@@ -649,9 +660,10 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
           : plan.problem === "noRate" && problem === t("usdProblem.noRate") ? <FixLink fix={{ id: "rate" }} /> : undefined}>{problem}</Alert>
       ) : null}
       {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
+      {warned ? <Alert tone="warning" action={<Button variant="ghost" href={hrefWithBranch(`/${companyId}/sales/invoices`, scopeBranch === "all" ? null : scopeBranch)}>{t("openList")}</Button>}>{t("maybeRecorded")}</Alert> : null}
       {errors.form ? (
         <Alert tone="error" action={elsewhere ? <Button variant="ghost" href={hrefWithBranch(`/${companyId}/sales/invoices/${elsewhere}`, scopeBranch === "all" ? null : scopeBranch)}>{t("openPosted")}</Button>
-          : errors.form === t("maybeRecorded") ? <Button variant="ghost" href={hrefWithBranch(`/${companyId}/sales/invoices`, scopeBranch === "all" ? null : scopeBranch)}>{t("openList")}</Button> : creditActions ?? <FixLink refusal={errors.refusal} />}>
+          : creditActions ?? <FixLink refusal={errors.refusal} />}>
           {errors.form}
         </Alert>
       ) : null}

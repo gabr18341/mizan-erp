@@ -1,5 +1,8 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import type { FormEvent } from "react";
@@ -41,6 +44,8 @@ export function CustomerQuickAdd({ companyId, open, onClose, onAdded, defaultTyp
   // M5: saved, but another customer holds its tax number: said first, handed back on «تابع»
   const [added, setAdded] = useState<{ row: CustomerRow; dups: DuplicateIdentity[] } | null>(null);
   const [pending, setPending] = useState(false);
+  const once = useCreateOnce();
+  const router = useRouter();
   const [errors, setErrors] = useState<CustomerErrors>({ form: null, fields: {} });
   const check = checkCustomerPhone(phone);
   const taxShown = legalFieldsShown(customerType, { taxNumber }).includes("taxNumber");
@@ -57,7 +62,7 @@ export function CustomerQuickAdd({ companyId, open, onClose, onAdded, defaultTyp
     setErrors({ form: null, fields: {} });
     setPending(true);
     let stale = false;
-    const res = await saveCustomerAction({ companyId, name: name.trim(), currency, customerType, ...(check.value ? { phone: check.value } : {}),
+    const res = await saveCustomerAction({ companyId, earlier: once.before(name), name: name.trim(), currency, customerType, ...(check.value ? { phone: check.value } : {}),
       ...(tax.ok && tax.value ? { taxNumber: tax.value } : {}) })
       .catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     setPending(false);
@@ -69,6 +74,9 @@ export function CustomerQuickAdd({ companyId, open, onClose, onAdded, defaultTyp
       onAdded(row);
       return;
     }
+    // made by an earlier press, or by this one: the customers read again show him
+    if (once.refused(res)) { router.refresh(); return; }
+    if (!res && !stale) router.refresh();
     setErrors(res ? customerErrorsOf(tc, te, res, ["name", "phone", "currency", "customerType", "taxNumber"]) : { form: te(stale ? "staleVersion" : "network"), fields: {} });
   }
 
@@ -88,6 +96,7 @@ export function CustomerQuickAdd({ companyId, open, onClose, onAdded, defaultTyp
     <Dialog open={open} onClose={onClose} title={t("quick.title")} closeLabel={c("cancel")} dismissible={!pending}>
       <Form onSubmit={(e) => void submit(e)}>
         <Text variant="meta">{t("quick.hint")}</Text>
+        <RecordedBefore answer={once.earlier} />
         {errors.form ? <Alert tone="error">{errors.form}</Alert> : null}
         <TextInput label={t("name")} value={name} onChange={(e) => setName(e.target.value)} maxLength={200} autoComplete="off" error={errors.fields.name} />
         <TextInput label={t("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" inputMode="tel" dir="ltr" autoComplete="off" maxLength={40}

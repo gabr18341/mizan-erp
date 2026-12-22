@@ -1,5 +1,6 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -20,7 +21,7 @@ import { usePlace } from "@/lib/hooks/usePlace";
 import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { useActionForm } from "@/lib/hooks/useActionForm";
-import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import type { ArAgingItem, CashBoxRef } from "@/types/sales";
 import { customerDebtsAction, postReceiptAction } from "../actions";
 import { allocationPlan, collectBoxes, debtCap, debtKey, debtKind, expectedAmount, lineErrorsByKey, startAmount } from "./collect-model";
@@ -62,7 +63,7 @@ function CollectFormBody({ companyId, debtors, boxes, place, initialCustomer, in
   const router = useRouter();
   const form = useActionForm(postReceiptAction);
   const created = useFormCreated();
-  const requestIds = useRequestId();
+  const requestIds = useDocumentRequestId();
   const busy = useRef(false);
   const ui = useUiMessages();
   const at = usePlace(place);
@@ -136,13 +137,13 @@ function CollectFormBody({ companyId, debtors, boxes, place, initialCustomer, in
       ...(picking ? { allocations: plan.allocations } : onAccount ? { onAccount: true } : {}) };
     busy.current = true;
     setSentKeys(picking ? plan.keys : []);
-    const res = await form.submit({ ...body, requestId: requestIds.forAttempt(JSON.stringify(body)) });
+    const res = await form.submit({ ...body, requestId: requestIds.get() });
     busy.current = false;
     if (res?.ok) {
       requestIds.reset();
       created(); // the next visit starts over: the customer of ?customer= (not the last one paid for), no old «تم» (T7-F)
-      const r = res.data as { id?: string; number?: string } | null;
-      setDone({ text: t("done", { number: String(r?.number ?? "") }), id: typeof r?.id === "string" ? r.id : null });
+      const r = res.data as { id?: string; number?: string; replayed?: boolean } | null;
+      setDone({ text: r?.replayed ? te("recorded.again", { number: String(r.number ?? "") }) : t("done", { number: String(r?.number ?? "") }), id: typeof r?.id === "string" ? r.id : null });
       setAmount("");
       boxOf.release();
       setReference("");
@@ -151,7 +152,7 @@ function CollectFormBody({ companyId, debtors, boxes, place, initialCustomer, in
       router.refresh();
       return;
     }
-    if (isRequestConflict(res)) requestIds.reset();
+    if (requestIds.refused(res)) return;
     setExpected(expectedAmount(res));
     const mapped = res ? salesErrorsOf(ts, te, res, { currency: boxCur, shown: ["amount", "cash_account_id", "customer_id"] }) : NO_SALES_ERRORS; // a failed request: form.error says why
     setErrors(mapped);
@@ -182,6 +183,7 @@ function CollectFormBody({ companyId, debtors, boxes, place, initialCustomer, in
             {back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : null}
           </>}>{done.text}</Alert>
         ) : null}
+        <RecordedBefore answer={requestIds.earlier} list={canOpenReceipt ? `/${companyId}/sales/receipts` : undefined} open={canOpenReceipt ? (id) => `/${companyId}/sales/receipts/${id}` : undefined} />
         {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
         {errors.form && errors.form !== te("VALIDATION_FAILED") ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
         <SearchSelect label={t("customer")} messages={ui.select} value={customerId} onChange={chooseCustomer} error={errors.fields.customer_id}

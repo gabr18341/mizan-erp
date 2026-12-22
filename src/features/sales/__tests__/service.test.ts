@@ -41,6 +41,26 @@ describe("confirmSale: one press or two make one invoice", () => {
     expect(postInvoice).not.toHaveBeenCalled();
   });
 
+  // the seller's first press left draft d with its answer lost; a member changed it to another customer and item with the same total
+  it("a replay that finds the invoice still a draft saves THIS screen onto it before posting: never another customer's or other items' sale", async () => {
+    const his = { id: "d", number: null, status: "draft", replayed: true, total: 50, customer_id: "other", lines: [{ line_no: 1, item_id: "x", item_unit_id: "u", qty: 1, unit_price: 50, list_price: 50, tax_id: null }] };
+    const mine = { ...his, replayed: undefined, customer_id: "c1", lines: [{ line_no: 1, item_id: "i", item_unit_id: "u", qty: 2, unit_price: 25, list_price: 25, tax_id: null }] };
+    const saveInvoiceDraft = vi.fn().mockResolvedValueOnce(ok(his)).mockResolvedValueOnce(ok(mine));
+    const postInvoice = vi.fn().mockResolvedValue(ok({ ...mine, number: "INV-1" }));
+    const sale = { ...input, customerId: "c1", expectedTotal: "50" };
+    expect(await makeSalesService(repo({ saveInvoiceDraft, postInvoice })).confirmSale(sale)).toEqual(ok({ id: "d", number: "INV-1" }));
+    expect(saveInvoiceDraft.mock.calls[1][1]).toMatchObject({ id: "d", customer_id: "c1", lines: [{ item_id: "i", qty: 2 }], payments: [{ method: "cash", amount: 50 }] });
+    expect(saveInvoiceDraft.mock.invocationCallOrder[1]).toBeLessThan(postInvoice.mock.invocationCallOrder[0]);
+    // posted by him before this save: named, not posted; another refusal keeps the draft for the form
+    const refusedBy = async (second: unknown) => { const post = vi.fn(); const r = await makeSalesService(repo({ saveInvoiceDraft: vi.fn().mockResolvedValueOnce(ok(his)).mockResolvedValueOnce(second), postInvoice: post,
+      invoiceState: vi.fn().mockResolvedValue({ status: "posted", number: "INV-9", postedBy: "him" }), currentUserId: vi.fn().mockResolvedValue("me") })).confirmSale(sale); expect(post).not.toHaveBeenCalled(); return r; };
+    expect(await refusedBy(fail("DOCUMENT_NOT_DRAFT", { status: "posted" }))).toEqual(fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "other", id: "d", number: "INV-9" }));
+    expect(await refusedBy(fail("VALIDATION_FAILED", { errors: [] }))).toEqual(fail("VALIDATION_FAILED", { errors: [], draftId: "d" }));
+    // changed between this save and this post, the same total: said, not taken for this sale
+    const between = makeSalesService(repo({ saveInvoiceDraft: vi.fn().mockResolvedValue(ok(mine)), postInvoice: vi.fn().mockResolvedValue(ok({ ...mine, customer_id: "other", number: "INV-1" })) }));
+    expect(await between.confirmSale(sale)).toMatchObject({ ok: false, detail: { by: "changed" } });
+  });
+
   it("losing the race to the other press (DOCUMENT_NOT_DRAFT posted) is a success too", async () => {
     const svc = makeSalesService(repo({
       saveInvoiceDraft: vi.fn().mockResolvedValue(ok({ id: "d", number: null, status: "draft" })),
@@ -211,6 +231,17 @@ describe("postReturn refunds the server's total", () => {
     const svc = makeSalesService(repo({ postReturn }));
     expect(await svc.postReturn("c", { request_id: "x", payments: [{ method: "cash", amount: 25 }] })).toEqual(ok({ id: "r" }));
     expect(postReturn.mock.calls[1][1]).toEqual({ request_id: "x", payments: [{ method: "cash", amount: 24.99 }] });
+  });
+
+  it("a repeat after a lost answer, recorded at the server's total: that return, not a refusal over cents; other lines are refused with its number", async () => {
+    const conflict = fail("VALIDATION_FAILED", { errors: [{ field: "request_id", code: "conflict" }] });
+    const make = (second: unknown) => { const postReturn = vi.fn().mockResolvedValueOnce(conflict).mockResolvedValueOnce(second);
+      return { postReturn, svc: makeSalesService(repo({ postReturn, recordedUnder: vi.fn().mockResolvedValue({ id: "ret", label: "SR-3", status: "posted" }), returnDoc: vi.fn().mockResolvedValue({ total: "24.99" }) })) }; };
+    const sent = { request_id: "x", payments: [{ method: "cash", amount: 25 }] };
+    const same = make(ok({ id: "ret", replayed: true }));
+    expect(await same.svc.postReturn("c", sent)).toEqual(ok({ id: "ret", replayed: true }));
+    expect(same.postReturn.mock.calls[1][1]).toEqual({ request_id: "x", payments: [{ method: "cash", amount: 24.99 }] });
+    expect(await make(conflict).svc.postReturn("c", sent)).toMatchObject({ ok: false, detail: { recorded: { id: "ret", label: "SR-3" } } });
   });
 
   it("does not retry other validation errors", async () => {

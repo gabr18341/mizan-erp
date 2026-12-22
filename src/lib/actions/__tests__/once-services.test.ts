@@ -1,0 +1,67 @@
+import { describe, expect, it, vi } from "vitest";
+import { ok } from "../result";
+
+vi.mock("@/features/billing/mailer", () => ({ sendRequestEmail: vi.fn() }));
+const hr = vi.hoisted(() => new Proxy({} as Record<string, ReturnType<typeof vi.fn>>, { get: (t, k: string) => (t[k] ??= vi.fn()) }));
+const purchases = vi.hoisted(() => new Proxy({} as Record<string, ReturnType<typeof vi.fn>>, { get: (t, k: string) => (t[k] ??= vi.fn()) }));
+vi.mock("@/features/hr/repository", () => ({ hrRepo: hr }));
+vi.mock("@/features/purchases/repository", () => ({ purchasesRepo: purchases }));
+vi.mock("@/features/sales/repository", () => ({ salesRepo: {} }));
+vi.mock("@/features/accounting/repository", () => ({ accountingRepo: {} }));
+vi.mock("@/features/platform/repository", () => ({ platformRepo: {} }));
+vi.mock("@/features/billing/repository", () => ({ billingRepo: {} }));
+vi.mock("@/features/inventory/repository", () => ({ inventoryRepo: {}, stockRepo: {}, reportRepo: {}, settingsRepo: {} }));
+
+import { makeAccountingService } from "@/features/accounting/service";
+import { makeBillingService } from "@/features/billing/service";
+import { hrService } from "@/features/hr/service";
+import * as inventory from "@/features/inventory/service";
+import { makePlatformService } from "@/features/platform/service";
+import { purchasesService } from "@/features/purchases/service";
+import { makeSalesService } from "@/features/sales/service";
+
+// Every create whose RPC takes no request id: with `earlier` (a press whose answer was lost) the record it made is looked for in its own
+// table and named, and the RPC is not called; with none found, or on an edit, it is. Every RPC with one: a conflict names its document.
+const earlier = { names: ["n"], agoMs: 1 };
+type Repo = Record<string, ReturnType<typeof vi.fn>>;
+const make = { inventory: (r: Repo) => inventory.makeInventoryService(r as never), stock: (r: Repo) => inventory.makeStockService(r as never, r as never), accounting: (r: Repo) => makeAccountingService(r as never),
+  platform: (r: Repo) => makePlatformService(r as never), sales: (r: Repo) => makeSalesService(r as never) };
+type Call = (r: Repo, more: object) => Promise<unknown>;
+const c = { companyId: "c" };
+const creates: [table: string, rpc: string, call: Call][] = [
+  ["customers", "upsertCustomer", (r, m) => make.sales(r).saveCustomer("c", { name: "n", ...m } as never)],
+];
+
+describe("a create whose RPC takes no request id is made once after a lost answer", () => {
+  it.each(creates)("%s", async (table, rpc, call) => {
+    const repo = (found: object | null): Repo => ({ madeSince: vi.fn(async () => found), [rpc]: vi.fn(async () => ok({ id: "new" })) });
+    const was = { id: "x", label: "n", status: "made" };
+    const r = repo(was);
+    expect(await call(r, { earlier })).toMatchObject({ ok: false, detail: { recorded: was } });
+    expect(r.madeSince.mock.calls[0].slice(0, 3)).toEqual([table, "c", earlier]);
+    expect(r[rpc]).not.toHaveBeenCalled();
+    const none = repo(null);
+    expect(await call(none, { earlier })).toMatchObject({ ok: true });
+    expect(none[rpc]).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(none[rpc].mock.calls)).not.toContain("agoMs");
+    const first = repo(was);
+    expect(await call(first, {})).toMatchObject({ ok: true });
+    expect(first.madeSince).not.toHaveBeenCalled();
+  });
+});
+
+const conflict = { ok: false as const, code: "VALIDATION_FAILED" as const, detail: { errors: [{ field: "request_id", code: "conflict" }] } };
+const documents: [table: string, rpc: string, call: (r: Repo) => Promise<unknown>][] = [
+  ["vouchers", "postReceipt", (r) => make.sales(r).postReceipt("c", { request_id: "r" })],
+  ["sales_returns", "postReturn", (r) => make.sales(r).postReturn("c", { request_id: "r" })],
+  ["sales_quotes", "saveQuote", (r) => make.sales(r).saveQuote("c", { requestId: "r", lines: [] } as never)],
+  ["customer_openings", "openingSet", (r) => make.sales(r).setOpening("c", { requestId: "r", customerId: "k", lines: [] })],
+];
+describe("a document changed after a lost answer is refused with the one recorded under its request id", () => {
+  it.each(documents)("%s (%s)", async (table, rpc, call) => {
+    const was = { id: "x", label: "N-7", status: "posted" };
+    const r: Repo = { recordedUnder: vi.fn(async () => was), [rpc]: vi.fn(async () => conflict) };
+    expect(await call(r)).toMatchObject({ ok: false, detail: { errors: conflict.detail.errors, recorded: was } });
+    expect(r.recordedUnder).toHaveBeenCalledWith(table, "c", "r");
+  });
+});
