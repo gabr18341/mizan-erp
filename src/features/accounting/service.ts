@@ -95,17 +95,17 @@ export function makeAccountingService(repo: AccountingRepo) {
 
     // ---------------------------------------------------------------- reads
     listAccounts: (companyId: string): Promise<AccountRow[]> => repo.listAccounts(companyId),
-    listCashAccounts: (companyId: string) => repo.listCashAccounts(companyId),
-    listJournals: (companyId: string, limit = 100) => repo.listJournals(companyId, { limit }),
+    listCashAccounts: (companyId: string, branchId?: string | null) => repo.listCashAccounts(companyId, branchId),
+    listJournals: (companyId: string, branchId?: string | null, limit = 100) => repo.listJournals(companyId, { limit, branchId }),
     getJournal: (companyId: string, id: string) => repo.getJournal(companyId, id),
-    listVouchers: (companyId: string, limit = 100) =>
-      repo.listVouchers(companyId, { limit, types: ["receipt", "payment", "transfer", "expense"] }),
+    listVouchers: (companyId: string, branchId?: string | null, limit = 100) =>
+      repo.listVouchers(companyId, { limit, branchId, types: ["receipt", "payment", "transfer", "expense"] }),
     /**
      * «آخر العمليات» of the merchant: posted and cancelled expenses only. A draft left by a failed post was never booked,
      * so it must not read «دفعت مصروف ...».
      */
-    recentExpenses: (companyId: string, limit = 10): Promise<VoucherRow[]> =>
-      repo.listVouchers(companyId, { limit, types: ["expense"], statuses: ["posted", "cancelled"] }),
+    recentExpenses: (companyId: string, branchId?: string | null, limit = 10): Promise<VoucherRow[]> =>
+      repo.listVouchers(companyId, { limit, branchId, types: ["expense"], statuses: ["posted", "cancelled"] }),
     listFiscalYears: (companyId: string) => repo.listFiscalYears(companyId),
     hasOpeningEntries: (companyId: string, from: string, to: string) => repo.hasOpeningEntries(companyId, from, to),
     listOpeningImportBatches: (companyId: string) => repo.listOpeningImportBatches(companyId),

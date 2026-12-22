@@ -1,4 +1,5 @@
 import { useLocale, useTranslations } from "next-intl";
+import type { ReactNode } from "react";
 import { Amount } from "@/components/ui/Amount";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -7,7 +8,11 @@ import { expenseLabel } from "./expense-kinds";
 import { fmt, fmtDate } from "./format";
 
 /** «آخر العمليات»: the merchant's latest expenses in plain words («دفعت مصروف كهرباء»), never «سند صرف». */
-export function RecentExpenses({ items, accounts }: { items: VoucherRow[]; accounts: AccountRow[] }) {
+export function RecentExpenses({ items, accounts, note, empty }: {
+  items: VoucherRow[]; accounts: AccountRow[];
+  /** the list follows the shell's branch: the line that says so, and its empty state (BranchNote, BranchEmpty) */
+  note?: ReactNode; empty?: ReactNode;
+}) {
   const t = useTranslations("expense");
   const locale = useLocale();
   const byId = new Map(accounts.map((a) => [a.id, a]));
@@ -15,8 +20,9 @@ export function RecentExpenses({ items, accounts }: { items: VoucherRow[]; accou
     <Card>
       <div className="mz-stack" id="recent-expenses">
         <h2 className="mz-h-feature">{t("recent")}</h2>
+        {note}
         {items.length === 0 ? (
-          <p className="mz-body">{t("recentEmpty")}</p>
+          empty ?? <p className="mz-body">{t("recentEmpty")}</p>
         ) : (
           <ul className="mz-feed" data-testid="recent-activity">
             {items.map((v) => (

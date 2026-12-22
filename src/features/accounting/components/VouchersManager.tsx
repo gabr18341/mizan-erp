@@ -6,7 +6,7 @@ import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { Amount } from "@/components/ui/Amount";
 import { FixLink } from "@/components/ui/FixLink";
 import { Banner } from "@/components/ui/Banner";
@@ -17,6 +17,7 @@ import { Field } from "@/components/ui/Field";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import type { DocumentPlace } from "@/lib/branch/document-default";
+import type { BranchScope } from "@/lib/branch/list-scope";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { usePlace } from "@/lib/hooks/usePlace";
 import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
@@ -32,7 +33,7 @@ const TONE = { draft: "draft", posted: "posted", cancelled: "cancelled" } as con
  * Vouchers (accountant): list with cancel, and a form for receipt / payment / transfer. Allocations to party documents
  * are not offered yet (no settleable document type exists before T004 / T005).
  */
-export function VouchersManager({ companyId, vouchers, boxes, place, accounts, canPost, initialOpen }: {
+export function VouchersManager({ companyId, vouchers, boxes, place, accounts, canPost, initialOpen, scope = null, empty }: {
   companyId: string;
   vouchers: VoucherRow[];
   boxes: CashAccountRow[];
@@ -40,18 +41,24 @@ export function VouchersManager({ companyId, vouchers, boxes, place, accounts, c
   place: DocumentPlace;
   accounts: AccountRow[];
   canPost: boolean;
+  /** the list is narrowed to the shell's branch (R42): what was saved in another says where it is; `empty` = its empty state */
+  scope?: BranchScope | null;
+  empty?: ReactNode;
   /** Design preview only. */
   initialOpen?: boolean;
 }) {
   const t = useTranslations("accounting.vouchers");
   const a = useTranslations("accounting");
   const te = useTranslations("errors");
+  const tb = useTranslations("branchScope");
   const locale = useLocale();
   const [open, setOpen] = useState(!!initialOpen);
   /** counts the vouchers started over in the dialog (its key) */
   const [dialog, setDialog] = useState(0);
   const [cancelling, setCancelling] = useState<VoucherRow | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** the branches of the voucher `notice` tells of; empty = nothing to say of them. Judged as shown: the branch may change under it */
+  const [savedIn, setSavedIn] = useState<string[]>([]);
   const [left, setLeft] = useState<string | null>(null);
   const boxById = useMemo(() => new Map(boxes.map((b) => [b.id, b])), [boxes]);
   const accById = useMemo(() => new Map(accounts.map((x) => [x.id, x])), [accounts]);
@@ -64,8 +71,8 @@ export function VouchersManager({ companyId, vouchers, boxes, place, accounts, c
 
   return (
     <div className="mz-stack mz-stack--lg">
-      {notice ? <Banner tone="info">{notice}</Banner> : null}
-      {left ? <Banner tone="warn" action={<Button variant="ghost" href={`#voucher-${left}`}>{te("recorded.openDraft")}</Button>}>{te("recorded.leftDraft")}</Banner> : null}
+      {notice ? <Banner tone="info">{scope && savedIn[0] && !savedIn.includes(scope.branchId) ? `${notice} ${tb("elsewhere", { branch: place.names[savedIn[0]] ?? "—" })}` : notice}</Banner> : null}
+      {left ? <Banner tone="warn" action={<Button variant="ghost" href={`${scope && !vouchers.some((v) => v.id === left) ? scope.allHref : ""}#voucher-${left}`}>{te("recorded.openDraft")}</Button>}>{te("recorded.leftDraft")}</Banner> : null}
       {canPost ? (
         <div className="mz-row">
           <Button variant="primary" onClick={() => { setNotice(null); setLeft(null); setOpen(true); }} disabled={boxes.length === 0}>{t("new")}</Button>
@@ -74,7 +81,7 @@ export function VouchersManager({ companyId, vouchers, boxes, place, accounts, c
       ) : null}
       <Card>
         {vouchers.length === 0 ? (
-          <p className="mz-body">{t("empty")}</p>
+          empty ?? <p className="mz-body">{t("empty")}</p>
         ) : (
           <div className="mz-table-wrap">
             <table className="mz-table">
@@ -119,17 +126,21 @@ export function VouchersManager({ companyId, vouchers, boxes, place, accounts, c
       </Card>
       {canPost ? (
         <VoucherDialog key={`v-${dialog}`} onAnother={() => setDialog((n) => n + 1)} companyId={companyId} open={open} boxes={boxes} place={place} accounts={accounts} onClose={() => setOpen(false)}
-          onPosted={(number, again, draft) => { setOpen(false); setLeft(draft); setNotice(again ? te("recorded.again", { number }) : t("posted", { number })); }} />
+          onPosted={(number, again, draft, branches) => {
+            setOpen(false); setLeft(draft);
+            setSavedIn(branches); setNotice(again ? te("recorded.again", { number }) : t("posted", { number }));
+          }} />
       ) : null}
       <CancelDialog key={`c-${cancelling?.id ?? ""}`} companyId={companyId} voucher={cancelling} onClose={() => setCancelling(null)}
-        onDone={() => { setCancelling(null); setLeft(null); setNotice(t("cancelled")); }} />
+        onDone={() => { setCancelling(null); setLeft(null); setSavedIn([]); setNotice(t("cancelled")); }} />
     </div>
   );
 }
 
 function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPosted, onAnother }: {
   companyId: string; open: boolean; boxes: CashAccountRow[]; place: DocumentPlace; accounts: AccountRow[];
-  onClose: () => void; onPosted: (number: string, again: boolean, left: string | null) => void;
+  onClose: () => void; /** `branches`: the paying box's, and a transfer's receiving one's */
+  onPosted: (number: string, again: boolean, left: string | null, branches: string[]) => void;
   /** a new dialog: nothing of this voucher stays, its type is free again */
   onAnother: () => void;
 }) {
@@ -197,7 +208,7 @@ function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPos
       requestId.reset();
       router.refresh();
       const done = res.data as { number?: string; replayed?: boolean };
-      onPosted(String(done.number ?? ""), done.replayed === true, left.current);
+      onPosted(String(done.number ?? ""), done.replayed === true, left.current, [boxId, ...(type === "transfer" ? [toBox] : [])].flatMap((id) => boxes.find((b) => b.id === id)?.branchId ?? []));
       left.current = null;
     } else if (res) {
       const id = draftOf(res);

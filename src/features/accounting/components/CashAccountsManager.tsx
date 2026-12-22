@@ -7,7 +7,7 @@ import { Text } from "@/components/ui/text";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -17,6 +17,7 @@ import { SearchSelect } from "@/components/ui/SearchSelect";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
+import type { BranchScope } from "@/lib/branch/list-scope";
 import type { CashAccountRow } from "@/types/accounting";
 import type { BranchRow } from "@/types/platform";
 import { upsertCashAccountAction } from "../actions";
@@ -24,15 +25,18 @@ import { upsertCashAccountAction } from "../actions";
 type Branch = Pick<BranchRow, "id" | "nameAr" | "nameEn" | "isActive">;
 
 /** Cash boxes and bank accounts (cash_account_upsert creates the linked leaf account under 111 / 112). */
-export function CashAccountsManager({ companyId, boxes, branches, defaultBranchId, canManage }: {
+export function CashAccountsManager({ companyId, boxes, branches, defaultBranchId, canManage, scope = null, empty }: {
   companyId: string; boxes: CashAccountRow[]; branches: Branch[]; canManage: boolean;
   /** R42: the branch a new box starts in */
   defaultBranchId: string | null;
+  /** the list is narrowed to the shell's branch (R42): a box saved in another says where it is; `empty` = its empty state */
+  scope?: BranchScope | null; empty?: ReactNode;
 }) {
   const t = useTranslations("accounting.cash");
   const a = useTranslations("accounting");
   const c = useTranslations("common");
   const te = useTranslations("errors");
+  const tb = useTranslations("branchScope");
   const locale = useLocale();
   const ui = useUiMessages();
   const router = useRouter();
@@ -41,6 +45,8 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
   const toggle = useActionForm(upsertCashAccountAction);
   const [editing, setEditing] = useState<CashAccountRow | "new" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** the branch of the new box `notice` tells of; judged as shown: the branch may change under it */
+  const [savedIn, setSavedIn] = useState<string | null>(null);
   const branchName = (id: string) => {
     const b = branches.find((x) => x.id === id);
     return b ? (locale === "en" && b.nameEn ? b.nameEn : b.nameAr) : "—";
@@ -64,12 +70,14 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
     if (res?.ok) {
       setEditing(null);
       setNotice(replayed(res) ? te("recorded.before") : t("saved"));
+      setSavedIn(input.branchId ?? null);
       router.refresh();
     }
   }
 
   async function setActive(b: CashAccountRow, isActive: boolean) {
     setNotice(null);
+    setSavedIn(null);
     const res = await toggle.submit({ companyId, id: b.id, kind: b.kind, name: b.name, isActive });
     if (res?.ok) {
       setNotice(t("saved"));
@@ -81,7 +89,7 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
 
   return (
     <div className="mz-stack mz-stack--lg">
-      {notice ? <Banner tone="info">{notice}</Banner> : null}
+      {notice ? <Banner tone="info">{scope && savedIn && savedIn !== scope.branchId ? `${notice} ${tb("elsewhere", { branch: branchName(savedIn) })}` : notice}</Banner> : null}
       {toggle.error ? <Banner tone="error">{toggle.error}</Banner> : null}
       {canManage ? (
         <div className="mz-row">
@@ -90,7 +98,7 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
       ) : null}
       <Card>
         {boxes.length === 0 ? (
-          <>{/* D9 (nav N3): who adds them, for a member who reads only */}<p className="mz-body">{t("empty")}</p>{canManage ? null : <Text variant="meta">{t("whoAdds")}</Text>}</>
+          <>{/* D9 (nav N3): who adds them, for a member who reads only */}{empty ?? <p className="mz-body">{t("empty")}</p>}{canManage ? null : <Text variant="meta">{t("whoAdds")}</Text>}</>
         ) : (
           <div className="mz-table-wrap">
             <table className="mz-table">
