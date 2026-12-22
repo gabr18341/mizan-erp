@@ -4130,7 +4130,7 @@
       "quoteText": "Hello {customer_name}, quote {number} for {total}. Details: {link}",
       "purchaseOrderText": "Hello {customer_name}, purchase order {number}. Details: {link}",
       "noLinkNotice": "The account statement link can only be sent by someone who works across all branches. The reminder will go as text, with no link.",
-      "linkLimitedNote": "The statement-link limit was reached for now, so this was sent as text with no link. Links come back in a few minutes."
+      "linkLimitedNote": "The statement-link limit was reached for now, so this message is text with no link. Links come back in a few minutes."
     },
     "return": {
       "title": "Return from invoice {number}",
