@@ -11,6 +11,7 @@ import type { FormEvent } from "react";
 import { Amount } from "@/components/ui/Amount";
 import { FixLink } from "@/components/ui/FixLink";
 import { Banner } from "@/components/ui/Banner";
+import { SavedBefore } from "@/components/ui/SavedBefore";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Field } from "@/components/ui/Field";
@@ -74,7 +75,7 @@ function ItemFormBody({
   const original = useMemo(() => (detail ? formFromDetail(detail) : null), [detail]);
   const [f, setF] = useState<ItemFormState>(() => original ?? emptyForm(defaultUnit?.id ?? ""));
   const [barcodeDraft, setBarcodeDraft] = useState<Record<string, string>>({});
-  const [saved, setSaved] = useState(!!justSaved);
+  const [saved, setSaved] = useState<boolean | "again">(justSaved ?? false);
   const [genError, setGenError] = useState<string | null>(null);
   const [factorsBlocked, setFactorsBlocked] = useState(false);
   // after a successful save the form takes the saved item (new unit rows get their ids, so "generate" works at once)
@@ -168,7 +169,7 @@ function ItemFormBody({
   return (
     <>
     <form onSubmit={onSubmit} className="mz-stack mz-stack--lg" noValidate>
-      {saved ? <Banner tone="info">{justSaved === "again" ? te("recorded.before") : t("saved")}</Banner> : null}
+      {saved === "again" ? <SavedBefore /> : saved ? <Banner tone="info">{t("saved")}</Banner> : null}
       {editing ? null : <RecordedBefore answer={once.earlierOf()} open={(id) => `/${companyId}/inventory/items/${id}`} />}
       {topError && (editing || !once.earlierOf()) ? <Banner tone="error">{topError}</Banner> : null}
       {!canManage ? <Banner tone="info">{t("readOnly")}</Banner> : null}

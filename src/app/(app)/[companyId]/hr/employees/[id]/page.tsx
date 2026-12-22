@@ -5,6 +5,7 @@ import { z } from "zod";
 import { RouteSkeleton } from "@/components/Loaders";
 import { WithReturn } from "@/components/ReturnBanner";
 import { Alert } from "@/components/ui/Alert";
+import { SavedBefore } from "@/components/ui/SavedBefore";
 import { Button } from "@/components/ui/Button";
 import { Actions, Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
@@ -52,7 +53,8 @@ async function Employee({ params, searchParams }: { params: Promise<{ companyId:
         <PageHeader title={<bdi>{employee.fullName}</bdi>} intro={<bdi dir="ltr">{employee.code}</bdi>} actions={c.hrAdvances && employee.status === "active" ? (
           <Actions><Button icon="wallet" href={hrefWithBranch(`/${companyId}/hr/advances/new?employee=${id}`, currentBranchId(sp, shell.branches))}>{t("giveAdvance")}</Button></Actions>
         ) : undefined} />
-        {sp.saved === "1" || sp.saved === "again" ? <Alert tone="success">{sp.saved === "again" ? te("recorded.before") : t("saved")}</Alert> : null}
+        {sp.saved === "1" ? <Alert tone="success">{t("saved")}</Alert> : null}
+        {sp.saved === "again" ? <SavedBefore /> : null}
         <EmployeeForm companyId={companyId} employee={shown} {...data} canManage={!!c.hrEmployees} back={back} />
         {identity !== undefined ? (
           <IdentityPanelLazy companyId={companyId} employeeId={id} identity={identity} hiredOn={employee.hiredOn} today={data.today} />

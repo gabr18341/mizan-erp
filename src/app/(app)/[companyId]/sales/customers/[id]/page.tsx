@@ -4,6 +4,8 @@ import { Suspense } from "react";
 import { z } from "zod";
 import { NoPermission } from "@/components/NoPermission";
 import { Alert } from "@/components/ui/Alert";
+import { SavedBefore } from "@/components/ui/SavedBefore";
+import { similarParam } from "@/lib/actions/similar";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { CustomerForm } from "@/features/sales/components/CustomerForm";
@@ -55,7 +57,8 @@ async function Customer({ params, searchParams }: { params: Promise<{ companyId:
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={ts("eyebrow")} title={customer.name} intro={customer.code} />
-      {sp.saved === "1" || sp.saved === "again" ? <Alert tone="success">{sp.saved === "again" ? te("recorded.before") : t("saved")}</Alert> : null}
+      {sp.saved === "1" ? <Alert tone="success">{t("saved")}</Alert> : null}
+      {sp.saved === "again" ? <SavedBefore>{similarParam(sp.similar).map((x) => t(x === "tax_number" ? "dup.someTax" : "dup.someCr")).join(" ")}</SavedBefore> : null}
       <CustomerForm companyId={companyId} customer={customer} priceLists={priceLists} canManage={canManage} memberAllBranches={shell.allBranches}
         branches={shell.branches.filter((b) => b.isActive).map((b) => ({ id: b.id, name: b.nameAr }))}
         back={safeReturnPath(sp[RETURN_PARAM], companyId)} focus={focus} duplicates={duplicates}

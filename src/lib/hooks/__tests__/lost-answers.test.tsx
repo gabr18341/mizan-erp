@@ -192,8 +192,8 @@ describe("a document after a lost answer and an edit: the same request id, so th
 });
 
 // the dialogs a document form opens: the form holds what a lost answer left
-function HeldCustomer() { return <CustomerQuickAdd companyId="c" doc="invoice" once={useCreateOnce()} customers={[{ id: "old", name: "علي" }, { id: "far", name: "عمر" }]} open onClose={() => {}} onAdded={act.added} defaultType="individual" />; }
-function HeldSupplier() { return <SupplierQuickAdd companyId="c" once={useCreateOnce()} suppliers={[{ id: "old", name: "مورد" }, { id: "far", name: "عمر" }]} open onClose={() => {}} onAdded={act.added} />; }
+function HeldCustomer() { return <CustomerQuickAdd companyId="c" doc="invoice" once={useCreateOnce()} open onClose={() => {}} onAdded={act.added} defaultType="individual" />; }
+function HeldSupplier() { return <SupplierQuickAdd companyId="c" once={useCreateOnce()} open onClose={() => {}} onAdded={act.added} />; }
 /** The dialog as the form that holds it draws it now, opened anew. */
 const dialogOf = (held: Driven) => driveForm(held.elements().find((e) => "onAdded" in e.props)!);
 

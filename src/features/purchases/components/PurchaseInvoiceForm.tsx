@@ -506,7 +506,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
       {/* final fix wave: the quick-add dialog holds a <form> of its own, so it is rendered after this form, never inside it: a nested
           <form> lost the «أضف واختره» submit (the dialog closed, the supplier was not chosen; e2e purchases.spec) */}
       {can.manageSuppliers && quickAdd ? (
-        <SupplierQuickAdd companyId={companyId} once={addOnce} suppliers={suppliers} open={quickAdd} onClose={() => setQuickAdd(false)}
+        <SupplierQuickAdd companyId={companyId} once={addOnce} open={quickAdd} onClose={() => setQuickAdd(false)}
           onAdded={(s, before) => { setAgain(before ? s.id : null); setSuppliers((xs) => [...xs, s]); chooseSupplier(s.id, [...suppliers, s]); setQuickAdd(false); }} />
       ) : null}
     </>

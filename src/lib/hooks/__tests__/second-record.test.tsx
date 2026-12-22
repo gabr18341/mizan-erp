@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { SavedBefore } from "@/components/ui/SavedBefore";
 import { recordedIn } from "@/lib/actions/recorded";
 import type { ActionResult } from "@/lib/actions/result";
 import { documentPlace } from "@/lib/branch/document-default";
@@ -13,7 +14,7 @@ import { useCreateOnce } from "../useCreateOnce";
 // HIS content. (2) A second record is meant: recorded at once, with no question, whether the first press never arrived, an older one of the same
 // name is there, or he adds an equal one after a success.
 type Row = Record<string, unknown>;
-const net = vi.hoisted(() => ({ kept: new Map<string, { hash: string; answer: unknown }>(), mode: "ok" as "ok" | "never" | "lost", last: undefined as unknown, push: vi.fn(), added: vi.fn(), tables: {} as Record<string, Record<string, unknown>[]>, calls: [] as string[] }));
+const net = vi.hoisted(() => ({ kept: new Map<string, { hash: string; answer: unknown }>(), mode: "ok" as "ok" | "never" | "lost", last: undefined as unknown, push: vi.fn(), added: vi.fn(), tables: {} as Record<string, Record<string, unknown>[]>, calls: [] as string[], said: [] as unknown[] }));
 const wire = vi.hoisted(() => async (real: () => Promise<object>) => Object.fromEntries(Object.entries(await real()).map(([k, f]) => [k, async (i: unknown) => {
   net.last = undefined;
   if (net.mode === "never") throw new Error("offline");
@@ -28,7 +29,7 @@ vi.mock("@/features/accounting/actions", wire);
 vi.mock("@/features/inventory/actions", wire);
 vi.mock("@/features/platform/actions", wire);
 vi.mock("@/features/billing/actions", wire);
-vi.mock("next-intl", () => ({ useTranslations: () => Object.assign((k: string) => k, { has: () => true, raw: (k: string) => k }), useLocale: () => "ar" }));
+vi.mock("next-intl", () => ({ useTranslations: () => Object.assign((k: string, v?: unknown) => { if (v) net.said.push([k, v]); return k; }, { has: () => true, raw: (k: string) => k }), useLocale: () => "ar" }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ refresh() {}, push: net.push, replace() {} }) }));
 vi.mock("@/lib/hooks/useActionForm", () => ({ useActionForm: (f: (i: unknown) => Promise<unknown>) => ({ submit: (i: unknown) => f(i).catch(() => undefined), pending: false, fields: {}, error: null, requestFailed: false, refusal: null, result: net.last }) }));
 
@@ -126,8 +127,8 @@ const values = (o: Record<string, string>) => () => { for (const [k, v] of Objec
 /** The dialog a manager opens, made anew each time as React does; the manager holds the rest. */
 const inDialog = (name: string) => (m: Driven) => driveForm(m.elements().find((e) => (typeof e.type === "function" && e.type.name === name) || (name === "" && "onAdded" in e.props))!);
 const dialogTitled = (title: string) => function titled(f: Driven) { return ({ ...f, submit: async () => { (f.elements().find((e) => e.props.title === title)!.props.onSubmit as (e: unknown) => void)({ preventDefault() {} }); await wait(); } }); };
-function HeldCustomer() { return <CustomerQuickAdd companyId={C} doc="invoice" once={useCreateOnce()} customers={[]} open onClose={() => {}} onAdded={net.added} defaultType="individual" />; }
-function HeldSupplier() { return <SupplierQuickAdd companyId={C} once={useCreateOnce()} suppliers={[]} open onClose={() => {}} onAdded={net.added} />; }
+function HeldCustomer() { return <CustomerQuickAdd companyId={C} doc="invoice" once={useCreateOnce()} open onClose={() => {}} onAdded={net.added} defaultType="individual" />; }
+function HeldSupplier() { return <SupplierQuickAdd companyId={C} once={useCreateOnce()} open onClose={() => {}} onAdded={net.added} />; }
 
 type Case = {
   form: () => ReactElement; open?: (m: Driven) => void; at?: (m: Driven) => Driven; table: string; type: (f: Driven) => void;
@@ -188,10 +189,10 @@ const start = (c: Case) => {
 };
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
 const older = (c: Case) => { net.tables[c.table] = [{ id: "older", company_id: C, code: "C1", currency: "SDG", ...c.older, created_by: "me", created_at: ago(3), updated_by: "me", updated_at: ago(3) }]; };
-beforeEach(() => { Object.assign(net, { mode: "ok", last: undefined, tables: {}, calls: [] }); net.kept.clear(); net.push.mockReset(); net.added.mockReset(); typed.clear(); });
+beforeEach(() => { Object.assign(net, { mode: "ok", last: undefined, tables: {}, calls: [], said: [] }); net.kept.clear(); net.push.mockReset(); net.added.mockReset(); typed.clear(); });
 
 /** «مسجّل من قبل»: on this page, on the record's own page it goes to, or by the form that opened the dialog. */
-const toldBefore = (m: Driven) => m.elements().some((e) => e.props.children === "recorded.before") || net.push.mock.calls.some(([to]) => String(to).includes("saved=again")) || net.added.mock.lastCall?.[1] === true;
+const toldBefore = (m: Driven) => m.elements().some((e) => e.props.children === "recorded.before" || e.props.children === "recorded.addition" || e.type === SavedBefore) || net.push.mock.calls.some(([to]) => String(to).includes("saved=again")) || net.added.mock.lastCall?.[1] === true;
 
 describe("the answer was lost and the record is there: the same press makes no second one, and is a success that says so", () => {
   it.each(Object.entries(cases))("%s", async (_what, c) => {
@@ -267,6 +268,60 @@ describe("a second record is meant, with an older one of the same name: recorded
     expect(await press("ok")).toMatchObject({ ok: true });
     expect(net.tables[c.table]).toHaveLength(2);
     expect(toldBefore(m)).toBe(false);
+  });
+});
+
+describe("what is said of a repeated press is said of that press alone", () => {
+  it("a payslip addition: which one, and not as a success; an equal second one that IS recorded no longer shows it, so no third is added", async () => {
+    const c = cases["payslip addition"];
+    const { m, press } = start(c);
+    const notice = () => m.elements().find((e) => e.props["data-testid"] === "run-notice");
+    const tone = () => m.elements().find((e) => "tone" in e.props && (e.props.children as { props?: Row } | undefined)?.props?.["data-testid"] === "run-notice")?.props.tone;
+    await press("lost");
+    await press("ok");
+    expect([notice()!.props.children, tone()]).toEqual(["recorded.addition", "info"]);
+    expect(net.said).toContainEqual(["recorded.addition", { reason: "عيد", amount: expect.stringContaining("50") }]);
+    c.open!(m); c.type(m);
+    expect(await press("ok")).toMatchObject({ ok: true });
+    expect(net.tables.payroll_adjustments).toHaveLength(2);
+    expect(notice()).toBeUndefined();
+  });
+  it("an item: a real edit after ?saved=again says «saved», not «not recorded again»", async () => {
+    const detail = { id: id(30), code: "S", nameAr: "s", nameEn: null, categoryId: null, kind: "stock", baseUnitId: U, priceCurrency: "SDG", taxId: null, trackBatches: false, isWeighed: false, scaleCode: null, expiryAlertDays: null, minStock: null, isActive: true,
+      units: [{ itemUnitId: id(31), unitId: U, factor: "1", isBase: true, barcodes: [] }], prices: [], branchPrices: [] } as never;
+    const f = driveForm(<ItemForm companyId={C} detail={detail} categories={[]} units={[{ id: U, nameAr: "حبة", nameEn: null, isActive: true, allowsFractions: false }] as never} priceLists={[]} taxes={[]} branches={[]} canManage canPrices costVisible={false} costLabels={{} as never} justSaved="again" />);
+    expect(toldBefore(f)).toBe(true);
+    f.change("nameAr", "شاي");
+    expect(toldBefore(f)).toBe(false);
+    net.mode = "ok";
+    await f.submit(); await wait();
+    expect(net.last).toMatchObject({ ok: true });
+    expect(toldBefore(f)).toBe(false);
+    expect(f.elements().some((e) => e.props.children === "saved")).toBe(true);
+  });
+  it("the record's page: the address forgets ?saved=again at once, so the next save there or a reload does not say it; the rest of the address stays", () => {
+    const replaceState = vi.fn(), location = window.location as unknown as Row;
+    Object.assign(window.history, { replaceState }); Object.assign(location, { search: "?saved=again&similar=tax_number&branch=b", pathname: "/c/x" });
+    driveForm(<SavedBefore />, { effects: true }).elements();
+    expect(replaceState.mock.calls).toEqual([[null, "", "/c/x?branch=b"]]);
+    location.search = "?saved=1";
+    driveForm(<SavedBefore />, { effects: true }).elements();
+    expect(replaceState).toHaveBeenCalledOnce();
+    Object.assign(location, { search: "", pathname: "/c" });
+  });
+  it.each(["customer", "customer from the sale", "supplier"])("%s whose number another holds: the repeat says so without a name, and does not leave unseen", async (what) => {
+    net.kept.clear();
+    const warning = { code: "TAX_NUMBER_IN_USE", field: "tax_number" };
+    const { m, d, press } = start(cases[what]);
+    await press("lost");
+    for (const k of net.kept.values()) (k.answer as Row).warnings = [warning];
+    expect(await press("ok")).toMatchObject({ ok: true, data: { replayed: true } });
+    if (what === "customer") return expect(net.push.mock.lastCall![0]).toContain("saved=again&similar=tax_number");
+    const texts = JSON.stringify([...(what === "supplier" ? m : d).elements()].map((e) => e.props.children).filter((x) => typeof x === "string"));
+    expect(texts).toContain("recorded.before");
+    expect(texts).toContain(what === "supplier" ? "dupTaxSome" : "dup.someTax");
+    expect(net.added).not.toHaveBeenCalled();
+    expect(net.push).not.toHaveBeenCalled();
   });
 });
 

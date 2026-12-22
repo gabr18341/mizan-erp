@@ -15,7 +15,7 @@ P1 is a stop.
 
 | # | apply file | md5 of the migration | runs only after | what it does |
 |---|---|---|---|---|
-| 01 | `01_20270122000007_create_request_id.sql` | `13073c391fcd3236f6b159b542d5122f` | `20270122000006` | new table `private.create_requests` (RLS on, no grant), helpers `private.create_claim`, `private.create_keep`; new RPCs `admin_subscription_extend_v2`, `barcode_generate_v2`; 20 creates redefined to accept `request_id` in their payload |
+| 01 | `01_20270122000007_create_request_id.sql` | `3d237a14098a75172a21b43775863c07` | `20270122000006` | new table `private.create_requests` (RLS on, no grant), helpers `private.create_claim`, `private.create_keep`; new RPCs `admin_subscription_extend_v2`, `barcode_generate_v2`; 20 creates redefined to accept `request_id` in their payload |
 | 02 | `02_20270122000008_draft_expected_version.sql` | `dbaa712ec474e67438d5db44e7584686` | `20270122000007` | helper `private.draft_unchanged`; the four draft saves accept `expected_updated_at` and answer `updated_at`; `onboarding_create_company` answers `replayed` |
 
 The batch adds **2 public RPCs** (`scripts/rpc-signatures.json`: 189 → 191), 3 private functions and 1 private table; **no policy, no
@@ -28,14 +28,19 @@ strips the marks and compares with the latest earlier migration).
 1. CI fully green on the final commit (db, db-upgrade, types-drift, e2e, bundle-size).
 2. §1 on production; **P2 must give the expected md5 for all 25 rows**.
 3. Apply the 2 files **in order, one Run per file** (§2), then §3.
-4. **Apply both files BEFORE the Vercel deploy, never after.** What the new app does on a database without them:
-   - customer, item, unit, category, price list, account, cash box, tax, branch, warehouse: the old functions ignore a key they do not know,
-     so the create works but **the request id does nothing: a press repeated after a lost answer makes a second record, silently**, and the
-     new app no longer looks for the first by its name. This is worse than today, and nothing on the screen shows it;
-   - the functions that check their keys refuse `request_id` as unknown: those creates fail with a validation message;
-   - a generated barcode and an extension call a `_v2` that does not exist: «not found» from the API, nothing recorded;
-   - a save onto an existing draft sends `expected_updated_at`: refused for a sale, a purchase and a voucher; ignored for a journal entry, so a
-     colleague's change is replaced unseen, as today.
+4. **Apply both files BEFORE the Vercel deploy, never after.** What each function of the database as it is now does with the new app's keys
+   (measured on the local harness at `20270122000006`, one call each):
+
+   | new key | the old function REFUSES it (a validation message, nothing recorded) | the old function IGNORES it (the call goes through) |
+   |---|---|---|
+   | `request_id` | `supplier_upsert`, `employee_upsert`, `employee_salary_set`, `employee_component_set`, `stock_voucher_reason_upsert`, `department_upsert`, `leave_type_upsert`, `payroll_line_adjust`, `admin_plan_upsert`, `admin_payment_method_upsert` | `customer_upsert`, `item_upsert`, `unit_upsert`, `item_category_upsert`, `price_list_upsert`, `account_upsert`, `cash_account_upsert`, `tax_upsert`, `branch_upsert`, `warehouse_upsert` |
+   | `expected_updated_at` | `sales_invoice_save_draft`, `purchase_invoice_save_draft` | `voucher_save_draft`, `journal_save_draft` |
+   | `admin_subscription_extend_v2`, `barcode_generate_v2` | do not exist: «not found» from the API, nothing recorded | |
+
+   - Where `request_id` is ignored **a press repeated after a lost answer makes a second record, silently** (a table that allows one of a
+     name or code refuses it instead), and the new app no longer looks for the first by its name: worse than today, and nothing shows it.
+   - Where `expected_updated_at` is ignored a colleague's change to the draft is replaced unseen, as today. Where it is refused no existing
+     sale or purchase draft can be saved.
 5. **The other way round is safe:** the build now in production works on the full batch. It sends neither key, and without them every function
    does what it did. The only difference it sees is one more key (`updated_at`, `replayed`) in five answers, which it does not read.
    A page opened before the deploy keeps the old build's behaviour until it is reloaded.
@@ -140,7 +145,12 @@ Different: do not apply until the difference is found.
 The whole of file 01 took 0.11 s and file 02 0.07 s on the local harness.
 
 **Size after.** One row of a few hundred bytes for each record made by hand (customers, items, units…), never for a till's or a sale's line.
-Rows are never removed by age: removing one would let a page left open longer than that record twice. They go with their company.
+Rows are never removed by age: removing one would let a page left open longer than that record twice. A company's rows go with the company;
+the platform's own (plans, payment methods, extensions: `company_id` null) stay for good, a few a month.
+
+**What a row says.** No amount and no account number, and of a warning only its code and field. But `request_hash` is an unsalted md5 of the
+payload, which may hold a salary: who can read the table could find the amount by trying amounts. Only the database's owner can read it
+(RLS on, no grant to `anon`, `authenticated` or `service_role`), and the owner reads the salaries themselves.
 
 ## 2. The apply (self-checking apply files)
 
@@ -156,7 +166,7 @@ about each are in `docs/ops/apply-t007b-migrations.md` §2 (the same generator).
    Expect exactly 2 lines with the md5 of the table above, prev `20270122000006` and `20270122000007`. Done on the local harness with these
    very files: file 02 first refused, an altered text refused, both applied in order, a second Run of each refused, and the schema `pg_dump`
    and the fingerprint equal to a database migrated normally.
-2. **Run them** (owner, Supabase → SQL editor, production project): the WHOLE of `01_…sql` (about 237 KB: check that the last line is pasted;
+2. **Run them** (owner, Supabase → SQL editor, production project): the WHOLE of `01_…sql` (about 238 KB: check that the last line is pasted;
    the md5 guard refuses a cut text), Run, `Success. No rows returned`. Then `02_…sql` (about 129 KB) in its own Run.
 3. §3. If an RPC answers PGRST202 run `notify pgrst, 'reload schema';` (harmless; the two new RPCs need it if the API has not seen them yet).
 
@@ -187,7 +197,7 @@ select 'F3 policies+triggers', count(*), md5(string_agg(x, E'\n' order by x coll
    join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
    where not t.tgisinternal and n.nspname in ('public', 'private')) s
 order by 1;
--- F1 functions          317   859f753e5381fcce5bcdb7ee233d83e2
+-- F1 functions          317   64b6c394a3c842dca7f98c56d1556e31
 -- F2 columns            1669  07718f1baba0e09733c38e1a34247353
 -- F3 policies+triggers  351   99016cb11703dee55943302cf3e8f7f3   (unchanged)
 
@@ -197,11 +207,11 @@ select n.nspname || '.' || p.proname as fn, md5(p.prosrc), p.prosecdef,
   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
  where p.proname in ('create_claim', 'create_keep', 'draft_unchanged', 'admin_subscription_extend_v2', 'barcode_generate_v2')
  order by 1;                     -- auth = true on the two public ones only; anon = false on all five
--- private.create_claim                           b4d500194f6e29c5d87130b47298d1c4  f
--- private.create_keep                            08ce49b504370b468c6e145cd0ef6ebe  f
+-- private.create_claim                           c06de9885de8fc57451e0c86e23627fa  f
+-- private.create_keep                            aeedfaf7189480e577dcd271f13fa3d5  f
 -- private.draft_unchanged                        7ca6e8b2c13f5cea2d51635b6ae33e15  f
 -- public.admin_subscription_extend_v2            2b8d872129e3cbab2ba4c2447a1e4f18  t
--- public.barcode_generate_v2                     1df8a48fd9af76ad9bea75be26aafd86  t
+-- public.barcode_generate_v2                     6fbcef7a2e3524bf4c091ae881e66a37  t
 
 -- A4 the table: RLS on, no policy, no grant, empty
 select relrowsecurity from pg_class where oid = 'private.create_requests'::regclass;                  -- t

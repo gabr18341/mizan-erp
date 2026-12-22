@@ -117,6 +117,17 @@ describe("the version of a draft (expected_updated_at)", () => {
     expect(changedVersion(conflict())).toBeNull();
     expect(changedVersion(ok(null))).toBeNull();
   });
+  it("a save refused for its content keeps the version it was compared by, for a draft found by the request id too: the next save is compared again", async () => {
+    const refusedAt = (version: string) => ({ refused: fail("VALIDATION_FAILED", { errors: [], draftId: "d", version }) });
+    const save = async (id?: string) => (id ? fail("VALIDATION_FAILED", { errors: [] }) : conflict());
+    const draft = async () => ({ version: "v2", other: false, number: null });
+    const res = await saveOneDraft({ ...o, save, draft });
+    expect(res).toEqual(refusedAt("v2"));
+    expect(nextVersion((res as { refused: ActionResult<never> }).refused, null, undefined)).toBe("v2");
+    expect(await saveOneDraft({ ...o, draftId: "d", version: "v1", save, draft })).toEqual(refusedAt("v1"));
+    const still = { id: "d", number: null, status: "draft", mine: true, same: true };
+    expect(await saveOneDraft({ ...o, save: async (id?: string) => (id ? fail("DOCUMENT_NOT_DRAFT", {}) : conflict()), draft, stored: async () => still })).toEqual({ refused: fail("DOCUMENT_NOT_DRAFT", { draftId: "d", version: "v2" }) });
+  });
   it("the form holds the version an answer carries; an answer about the same draft without one leaves it, another draft's forgets it", () => {
     expect(nextVersion(colleagues("d", "v3"), "d", "v1")).toBe("v3");
     expect(nextVersion(fail("PERIOD_CLOSED", { draftId: "d" }), "d", "v1")).toBe("v1");

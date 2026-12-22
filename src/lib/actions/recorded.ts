@@ -104,6 +104,7 @@ export async function saveOneDraft(o: {
 }): Promise<OneDraft> {
   let res = await o.save(o.draftId, o.version);
   let id = o.draftId;
+  let version = o.version;
   let status = res.ok ? (res.data as { status?: string } | null)?.status ?? "draft" : null;
   if (!id) {
     const found = res.ok ? (res.data as { id: string; replayed?: boolean }) : null;
@@ -114,7 +115,8 @@ export async function saveOneDraft(o: {
     if (status === null || status === "draft") {
       const now = await o.draft(id);
       if (now?.other) return { refused: colleagues(id, now.version, now.number) };
-      res = await o.save(id, now?.version);
+      version = now?.version;
+      res = await o.save(id, version);
       if (typeKept(res)) return { refused: fail("VALIDATION_FAILED", { ...detailOf(res), left: id }) };
       status = res.ok ? (res.data as { status?: string } | null)?.status ?? "draft" : null;
     }
@@ -122,8 +124,9 @@ export async function saveOneDraft(o: {
   if (res.ok && status === "draft") return { saved: res.data };
   const changed = changedVersion(res);
   if (changed) return { refused: colleagues(id, changed) };
-  if (!res.ok && res.code !== "DOCUMENT_NOT_DRAFT") return { refused: refusal(res, { draftId: id }) };
-  return alreadyDone(id, o.stored, res);
+  // with the version it was compared by: without it the next save onto this draft would not be compared, and a colleague's change be replaced unseen
+  if (!res.ok && res.code !== "DOCUMENT_NOT_DRAFT") return { refused: refusal(res, { draftId: id, ...(version ? { version } : {}) }) };
+  return alreadyDone(id, o.stored, res, version);
 }
 
 /** A draft: its version, and whether its last change is someone else's. */
@@ -147,14 +150,14 @@ export const savedVersion = (data: unknown): { version?: string } => {
 const typeKept = (r: ActionResult<unknown>) => !r.ok && Array.isArray(detailOf(r).errors) && (detailOf(r).errors as { field?: string; code?: string }[]).some((e) => e?.field === "type" && e.code === "immutable");
 
 /** The document is no longer a draft: the caller's own success, or a refusal that names it. */
-export async function alreadyDone(id: string, stored: (id: string) => Promise<Stored | null>, res: ActionResult<unknown>): Promise<{ posted: Stored } | { refused: ActionResult<never> }> {
+export async function alreadyDone(id: string, stored: (id: string) => Promise<Stored | null>, res: ActionResult<unknown>, version?: string): Promise<{ posted: Stored } | { refused: ActionResult<never> }> {
   const was = await stored(id);
   if (!was) {
     // recorded, and not his to read (an entry on a cost account): said without its number, and settled
     const status = String((res.ok ? (res.data as { status?: string } | null) : detailOf(res))?.status ?? "posted");
     return { refused: fail("DOCUMENT_NOT_DRAFT", { status, recorded: { id, label: null, status: ENDED.includes(status) ? status : "hidden" } satisfies Recorded }) };
   }
-  if (was.status === "draft") return { refused: refusal(res, { draftId: id }) };
+  if (was.status === "draft") return { refused: refusal(res, { draftId: id, ...(version ? { version } : {}) }) };
   if (was.status === "posted" && was.same) {
     // a colleague's with this very content IS this document: the form keeps its ids, so every further press is refused again
     return was.mine ? { posted: was } : { refused: fail("DOCUMENT_NOT_DRAFT", { status: was.status, by: "same", draftId: id, recorded: { id, label: was.number, status: was.status } satisfies Recorded }) };

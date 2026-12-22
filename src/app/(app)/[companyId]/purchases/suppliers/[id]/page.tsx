@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { z } from "zod";
 import { RouteSkeleton } from "@/components/Loaders";
 import { Alert } from "@/components/ui/Alert";
+import { SavedBefore } from "@/components/ui/SavedBefore";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { SupplierForm } from "@/features/purchases/components/SupplierForm";
@@ -47,7 +48,8 @@ async function Supplier({ params, searchParams }: { params: Promise<{ companyId:
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={supplier.name} intro={supplier.code} />
-      {sp.saved === "1" || sp.saved === "again" ? <Alert tone="success">{sp.saved === "again" ? te("recorded.before") : t("saved")}</Alert> : null}
+      {sp.saved === "1" ? <Alert tone="success">{t("saved")}</Alert> : null}
+      {sp.saved === "again" ? <SavedBefore /> : null}
       <SupplierForm companyId={companyId} supplier={supplier} canManage={!!c.suppliersManage} back={back} focus={sp.focus === "phone" ? "phone" : null}
         bank={banks ? banks.get(id) ?? null : undefined} zone={zone}
         links={{

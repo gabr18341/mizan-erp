@@ -2,6 +2,7 @@
 
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import { similarFields } from "@/lib/actions/similar";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -180,11 +181,11 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
     const named = !customer && once.refused(res);
     if (res?.ok) {
       if (!customer) created(); // a new customer exists: «عميل جديد» opens empty next time (T7-F); an edit is not a create
-      const found = duplicateWarnings(res.warnings);
+      const found = duplicateWarnings(res.warnings), again = !customer && replayed(res), similar = similarFields(again, res.warnings);
       setDups(found);
       // M5: a save another customer shares a number with is said before going anywhere: a new customer's page carries it, an edit stays
-      if (back && found.length === 0) {
-        setNotice(replayed(res) ? te("recorded.before") : t("savedReturning"));
+      if (back && found.length === 0 && similar.length === 0) {
+        setNotice(again ? te("recorded.before") : t("savedReturning"));
         router.push(back);
         return;
       }
@@ -192,7 +193,7 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
       // one is settled; T7-F fix 1). FreshForm opens the form empty on the next visit.
       if (!customer) {
         return router.push(carryBranch(withReturn(`/${companyId}/sales/customers/${res.data.id}`, back,
-          { saved: replayed(res) ? "again" : "1", ...(found.length ? { dup: duplicatesParam(found) } : {}) }), window.location.search));
+          { saved: again ? "again" : "1", ...(similar.length ? { similar: similar.join(",") } : {}), ...(found.length ? { dup: duplicatesParam(found) } : {}) }), window.location.search));
       }
       setPending(false);
       setNotice(t("saved"));

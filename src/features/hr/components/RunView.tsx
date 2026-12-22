@@ -146,13 +146,14 @@ export function RunView({ companyId, run, branchNames, boxes, place, can, openCo
     }
     busy.current = true;
     setPending("adjust");
+    setNotice(null); // what was said of an earlier press is not true of this one
     const res = await adjustLineAction(remove ? { companyId, lineId: adjust.id, id: remove, remove: true }
       : once.send({ companyId, lineId: adjust.id, kind: adj.kind, amount: typed(adj.amount), reason: adj.reason.trim() }, adjust.id)).catch(() => undefined);
     busy.current = false;
     setPending(null);
     if (!remove && (once.refused(res, adjust.id) || !res)) { router.refresh(); if (res) return; }
-    // said: the addition is on the line once, and an equal second one is another press
-    if (replayed(res)) setNotice({ tone: "success", text: te("recorded.before") });
+    // said, with which one it is: nothing was added by this press, and an equal second one is another press
+    if (replayed(res)) setNotice({ tone: "info", text: te("recorded.addition", { reason: adj.reason.trim(), amount: money(Number(typed(adj.amount))) }) });
     if (res?.ok) { setAdjust(null); setAdj({ kind: "bonus", amount: "", reason: "", error: null }); router.refresh(); return; }
     setAdj((x) => ({ ...x, error: res ? hrErrorsOf(th, te, res).form : te("network") }));
   }

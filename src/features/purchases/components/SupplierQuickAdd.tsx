@@ -21,11 +21,10 @@ import type { PurchaseErrors } from "./purchase-errors";
  * «مورد جديد» inside a purchase screen (PRD 05 §2): name, phone and currency are enough to buy; the rest is on his card later. Only for
  * purchases.suppliers.manage (the caller shows «من يستطيع» instead). The new supplier is handed back and chosen at once.
  */
-export function SupplierQuickAdd({ companyId, once, suppliers, open, onClose, onAdded }: {
+export function SupplierQuickAdd({ companyId, once, open, onClose, onAdded }: {
   /** the form's: this dialog is made anew at each opening, what a lost answer left is not forgotten */
   companyId: string; once: CreateOnce;
-  /** those the form lists: one of the same name there is not the one a lost press made */
-  suppliers: readonly { id: string; name: string }[]; open: boolean; onClose: () => void; /** `again`: he was recorded by an earlier press whose answer was lost */ onAdded: (s: SupplierRow, again?: boolean) => void;
+  open: boolean; onClose: () => void; /** `again`: he was recorded by an earlier press whose answer was lost */ onAdded: (s: SupplierRow, again?: boolean) => void;
 }) {
   const t = useTranslations("purchases.suppliers");
   const tp = useTranslations("purchases.errors");
