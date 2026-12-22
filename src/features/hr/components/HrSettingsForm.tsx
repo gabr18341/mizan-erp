@@ -110,7 +110,6 @@ export function HrSettingsForm({ companyId, settings, leaveTypes, departments, c
 
   return (
     <Stack gap="lg">
-      <RecordedBefore answer={once.again} />
       <Alert tone="info">{t("appliesTo")}</Alert>
       <Card>
         <Form onSubmit={saveValues}>

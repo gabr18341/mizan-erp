@@ -1,5 +1,6 @@
 "use client";
 
+import { recordedIn } from "@/lib/actions/recorded";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useTranslations } from "next-intl";
@@ -50,7 +51,8 @@ export function PayPanel({ companyId, employeeId, salaries, components, catalog,
   const byId = new Map(catalog.map((x) => [x.id, x]));
   const current = salaries[0] ?? null;
 
-  const scope = dialog === "component" ? componentId : "salary";
+  const scope = dialog ?? "";
+  const named = recordedIn(once.earlierOf(scope) ?? undefined);
 
   async function submit() {
     if (busy.current) return;
@@ -59,7 +61,6 @@ export function PayPanel({ companyId, employeeId, salaries, components, catalog,
     if (dialog === "component" && badNumber(rate)) return setError(t("rateInvalid"));
     busy.current = true;
     setPending(true);
-    // of one component alone: a change of another is a record of its own
     const res = dialog === "salary"
       ? await setSalaryAction(once.send(from, { companyId, employeeId, effectiveFrom: from, basic: typed(basic), currency }, { scope })).catch(() => undefined)
       : await setComponentAction(once.send(from, { companyId, employeeId, componentId, effectiveFrom: from, ...(rate.trim() ? { rate: typed(rate) } : {}) }, { scope })).catch(() => undefined);
@@ -102,7 +103,7 @@ export function PayPanel({ companyId, employeeId, salaries, components, catalog,
       </Stack>
       <FormDialog open={dialog !== null} title={dialog === "salary" ? t("salaryTitle") : t("componentTitle")} onClose={() => setDialog(null)} onSubmit={(ev) => { ev.preventDefault(); void submit(); }}
         pending={pending} error={error} submitLabel={c("save")} cancelLabel={c("cancel")}>
-        <RecordedBefore answer={once.earlierOf(scope)} />
+        <RecordedBefore answer={once.earlierOf(scope)} about={named?.of ? byId.get(named.of)?.nameAr : undefined} />
         <DateInput label={t("from")} value={from} onChange={setFrom} messages={ui.date} required min={hiredOn} hint={t("fromHint")} />
         {dialog === "salary" ? (
           <>
