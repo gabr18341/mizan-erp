@@ -47,6 +47,12 @@ export function driveForm(element: ReactElement, { effects = false }: { effects?
       const mine = slots;
       return [v, (next: unknown) => write(typeof next === "function" ? (next as (p: unknown) => unknown)(mine[i]) : next)];
     },
+    useReducer: (reduce: (s: unknown, a: unknown) => unknown, init: unknown) => {
+      const [v, write] = slot(() => init);
+      const i = at - 1;
+      const mine = slots;
+      return [v, (a: unknown) => write(reduce(mine[i], a))];
+    },
     useRef: (v: unknown) => slot(() => ({ current: v }))[0],
     useContext: (c: { _currentValue: unknown }) => c._currentValue,
     useSyncExternalStore: (_s: unknown, get: () => unknown) => get(),

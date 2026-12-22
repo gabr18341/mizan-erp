@@ -26,6 +26,20 @@
     "label": "Language"
   },
   "errors": {
+    "recorded": {
+      "posted": "Your previous attempt was recorded as {label} with other content than what you see now, and what is on this page was not recorded. Check it first: pressing again records this page as a new document, in addition to it.",
+      "cancelled": "Your previous attempt was recorded as {label} and then cancelled, and what is on this page was not recorded. Press again to record it.",
+      "other": "Another user recorded this document as {label}, and what is on this page was not recorded. Check it first: pressing again records this page as a new document, in addition to it.",
+      "unknown": "Your previous attempt arrived and was recorded, then the page changed, and what you see now was not recorded. Check the list first: pressing again records this page in addition to it.",
+      "made": "Your previous attempt was saved: “{label}”, and what is on this page was not saved. Check it first: pressing again adds another record.",
+      "import": "The file “{label}” was imported by your previous attempt, and the file shown now was not. Check the list first: pressing again adds what is in this file too.",
+      "extended": "This company’s subscription changed since this page was opened, and now ends on {label}. Nothing was extended now: press again if you want another extension.",
+      "sent": "Your previous request was sent as {label} with its first details, and what is on this page was not sent. Wait for its answer before sending another.",
+      "company": "Your company “{label}” was created by your previous attempt, with its first details. Open it and change what you need in the settings.",
+      "again": "This was already recorded as {number}, and nothing was recorded twice. If it is another document with the same content, enter it again.",
+      "open": "Open {label}",
+      "list": "Open the list"
+    },
     "NOT_AUTHENTICATED": "Sign in, then try again",
     "NOT_A_MEMBER": "You are not a member of this company — ask the owner for an invite",
     "INSUFFICIENT_PERMISSION": "You do not have permission for this — ask the owner",
