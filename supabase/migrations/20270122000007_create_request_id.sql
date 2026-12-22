@@ -9,14 +9,17 @@
 --      reaches the old body without its request_id, so its checks of unknown keys are what they were.
 --   C. Same id, same content (md5 of the payload without the id), same function, same user: the first answer with "replayed": true. Nothing is
 --      written and nothing audited. Its other permissions (a branch, the prices) are asked again first: who lost one since is refused as an
---      ordinary call would be. Other content or another function: VALIDATION_FAILED request_id / conflict, as the documents answer, with
---      `kept` (the first answer) so the form can name the record. Another user: DUPLICATE {field: request_id}, as the documents answer.
+--      ordinary call would be, before anything of the first call is said. Other content or another function: VALIDATION_FAILED request_id /
+--      conflict, as the documents answer, with `kept` (the first answer) so the form can name the record. Another user: DUPLICATE {field: request_id}, as the documents answer.
 --   D. A payload that names a record (`id`) is an update: a repeat sets the same values again, so its request id is checked for its form and
 --      not kept (as the documents' draft saves do). No request id, or null: exactly the behaviour before this file.
 --   E. What is kept is the answer, less what a repeat does not need: no amount of a salary, a component or a payslip, no account number of a
---      payment method, no units or barcodes of an item. The table is private, RLS on, no grant to anyone.
---   F. Rows are never removed: a few hundred bytes per record made by hand, gone with their company (on delete cascade). A row removed by age
---      would let a page left open longer than that record twice.
+--      payment method, no units or barcodes of an item; of a warning only its code and field, never the other party it names (who repeats the
+--      call may no longer be allowed to see that party). request_hash is an unsalted md5 of the payload, and a payload may hold an amount: who
+--      can read the table could find it by trying amounts. The table is private, RLS on, no grant to anyone, so only the database's owner can.
+--   F. Rows are never removed by age: a few hundred bytes per record made by hand. A row removed by age would let a page left open longer than
+--      that record twice. A company's rows go with it (on delete cascade); the platform's own (company_id null: plans, payment methods,
+--      extensions) stay for good.
 --   G. Two functions have no payload to carry the id and nothing that stops two at once: admin_subscription_extend ADDS months, barcode_generate
 --      gave one unit two barcodes. No signature changes (the rule of scripts/check-rpc-signatures.ts: a change is a `_v2`): each gets a `_v2`
 --      that claims, calls the old one, unchanged, and keeps its answer: barcode_generate_v2(company, item unit, request id) and
@@ -47,7 +50,7 @@ revoke all on private.create_requests from public, anon, authenticated;
 
 -- What this call is: null = no request id (or an update), go on as before; {.., response} = made already, answer it; else a claim for create_keep.
 -- p_permission / p_branches: what else the first call was allowed (one branch or an array of them; none = the whole company), asked again
--- before a replay is answered.
+-- before a replay or a conflict is answered.
 create function private.create_claim(p_company_id uuid, p_rpc text, p_payload jsonb, p_permission text default null, p_branches jsonb default null)
 returns jsonb
 language plpgsql set search_path = ''
@@ -86,35 +89,44 @@ begin
   if v_was.created_by is distinct from auth.uid() then
     raise exception using errcode = 'P0001', message = 'DUPLICATE', detail = jsonb_build_object('field', 'request_id')::text;
   end if;
+  -- before anything of the first call is said, a conflict too; a branch that is no uuid is the body's to refuse
+  if p_permission is not null then
+    perform private.authorize(p_company_id, p_permission);
+    for v_b in select e #>> '{}' from jsonb_array_elements(case jsonb_typeof(p_branches) when 'array' then p_branches when 'string' then jsonb_build_array(p_branches)
+                                                                                          else '[]'::jsonb end) e loop
+      if v_b ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+        perform private.authorize(p_company_id, p_permission, v_b::uuid);
+      end if;
+    end loop;
+  end if;
   if v_was.rpc <> p_rpc or v_was.request_hash <> v_hash then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = (jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'request_id', 'code', 'conflict')))
                 || case when v_was.rpc = p_rpc and jsonb_typeof(v_was.response) = 'object' then jsonb_build_object('kept', v_was.response - 'warnings') else '{}'::jsonb end)::text;
   end if;
-  if p_permission is not null then
-    perform private.authorize(p_company_id, p_permission);
-    for v_b in select e #>> '{}' from jsonb_array_elements(case jsonb_typeof(p_branches) when 'array' then p_branches when 'string' then jsonb_build_array(p_branches)
-                                                                                          else '[]'::jsonb end) e loop
-      perform private.authorize(p_company_id, p_permission, v_b::uuid);
-    end loop;
-  end if;
   return jsonb_build_object('company_id', p_company_id, 'request_id', v_req, 'rpc', p_rpc, 'request_hash', v_hash,
     'response', case when jsonb_typeof(v_was.response) = 'object' then v_was.response || '{"replayed": true}'::jsonb else v_was.response end);
 end $$;
 
--- Keeps the answer of a claimed call (p_keys: these keys of it alone) and gives the answer back whole. No claim: only gives it back.
--- An id kept already is written again only by barcode_generate, whose claim found its barcode gone.
+-- Keeps the answer of a claimed call (p_keys: these keys of it alone; E: of a warning its code and field) and gives the answer back whole. No
+-- claim: only gives it back. A plain insert: were the claim's lock ever to fail, the unique constraint refuses the second and its record with it.
 create function private.create_keep(p_claim jsonb, p_response jsonb, p_keys text[] default null)
 returns jsonb
 language plpgsql set search_path = ''
 as $$
+declare
+  v_keep jsonb := p_response;
 begin
   if p_claim is not null then
+    if p_keys is not null then
+      select coalesce(jsonb_object_agg(k, p_response -> k), '{}'::jsonb) into v_keep from unnest(p_keys) k where p_response ? k;
+    end if;
+    if jsonb_typeof(v_keep -> 'warnings') = 'array' then
+      v_keep := v_keep || jsonb_build_object('warnings', (select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('code', w -> 'code', 'field', w -> 'field')) order by n), '[]'::jsonb)
+                                                            from jsonb_array_elements(v_keep -> 'warnings') with ordinality x(w, n)));
+    end if;
     insert into private.create_requests (company_id, request_id, rpc, request_hash, response, created_by)
-    values ((p_claim ->> 'company_id')::uuid, (p_claim ->> 'request_id')::uuid, p_claim ->> 'rpc', p_claim ->> 'request_hash',
-            case when p_keys is null then p_response
-                 else (select coalesce(jsonb_object_agg(k, p_response -> k), '{}'::jsonb) from unnest(p_keys) k where p_response ? k) end, auth.uid())
-    on conflict on constraint create_requests_company_request_uq do update set response = excluded.response;
+    values ((p_claim ->> 'company_id')::uuid, (p_claim ->> 'request_id')::uuid, p_claim ->> 'rpc', p_claim ->> 'request_hash', v_keep, auth.uid());
   end if;
   return p_response;
 end $$;
@@ -182,15 +194,21 @@ language plpgsql security definer set search_path = ''
 as $$
 declare
   v_rq jsonb;
+  v_barcode text;
 begin
   perform private.authorize(p_company_id, 'inventory.items.manage');
   v_rq := private.create_claim(p_company_id, 'barcode_generate', jsonb_build_object('item_unit_id', p_item_unit_id, 'request_id', p_request_id));
-  -- the barcode this id made, while the unit still has it; one removed since is made anew (create_keep then holds the new one)
+  -- the barcode this id made, while the unit still has it; one removed since is made anew, and its row then holds the new one
   if v_rq ? 'response' and exists (select 1 from public.item_barcodes b where b.company_id = p_company_id and b.item_unit_id = p_item_unit_id
                                                                           and b.barcode = v_rq ->> 'response') then
     return v_rq ->> 'response';
   end if;
-  return private.create_keep(v_rq, to_jsonb(public.barcode_generate(p_company_id, p_item_unit_id))) #>> '{}';
+  v_barcode := public.barcode_generate(p_company_id, p_item_unit_id);
+  if v_rq ? 'response' then
+    update private.create_requests r set response = to_jsonb(v_barcode) where r.company_id = p_company_id and r.request_id = p_request_id;
+    return v_barcode;
+  end if;
+  return private.create_keep(v_rq, to_jsonb(v_barcode)) #>> '{}';
 end $$;
 
 revoke execute on function public.admin_subscription_extend_v2(uuid, jsonb), public.barcode_generate_v2(uuid, uuid, uuid) from public, anon;

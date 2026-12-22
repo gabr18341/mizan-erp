@@ -7,7 +7,9 @@
 --   rqi_05 the extension: one id extends once, a new id extends again; another company or other months under one id: conflict
 --   rqi_06 the drafts: a colleague's change is refused under expected_updated_at and named with its version; his own is not; absent = as before
 --   rqi_07 the table and the helpers are out of reach; onboarding says `replayed`
--- Two sessions at once: scripts/db-concurrency.sh, section 32.
+--   rqi_08 the same content for another employee or another payslip line under one id: a conflict, never the first one's answer
+--   rqi_09 a warning's other party is neither kept nor said again; a claim is kept once
+-- Two sessions at once: scripts/db-concurrency.sh, sections 32 and 33.
 
 create or replace function tests.rqi_err(p_sql text)
 returns jsonb language plpgsql as $$
@@ -209,6 +211,10 @@ begin
       r := tests.rqi_as(o, tests.rqi_call(w, f.fn, 'a', q));
       return next is(r #>> '{error,code}', 'INSUFFICIENT_PERMISSION', f.fn || ': who is no admin any more is refused');
       insert into public.platform_admins (user_id) values (o);
+      perform tests.as_user(o); -- a session with the password alone: the repeat, and other content under the id
+      return next is(tests.rqi_err('select ' || tests.rqi_call(w, f.fn, 'a', q)) ->> 'code', 'MFA_REQUIRED', f.fn || ': the repeat asks for two-step too');
+      return next is(tests.rqi_err('select ' || tests.rqi_call(w, f.fn, 'b', q)), '{"code": "MFA_REQUIRED", "detail": null}'::jsonb, f.fn || ': and says nothing of the record before it');
+      perform tests.as_postgres();
     end if;
     -- a bad id, where it is text
     if f.fn <> 'barcode_generate_v2' then
@@ -250,13 +256,19 @@ begin
   insert into public.member_branches (company_id, member_id, branch_id) values (c, m, (w ->> 'b')::uuid);
   foreach f in array array['customer_upsert', 'employee_upsert', 'cash_account_upsert', 'warehouse_upsert', 'employee_salary_set', 'employee_component_set', 'payroll_line_adjust'] loop
     return next is(tests.rqi_as(o, tests.rqi_call(w, f, 'a', (q ->> f)::uuid)) #>> '{error,code}', 'BRANCH_OUT_OF_SCOPE', f || ': the branch lost since');
+    r := tests.rqi_as(o, tests.rqi_call(w, f, 'b', (q ->> f)::uuid));
+    return next ok(r #>> '{error,code}' = 'BRANCH_OUT_OF_SCOPE' and not r #> '{error,detail}' ? 'kept', f || ': and other content is refused so too, before the record is named ' || r::text);
   end loop;
-  update public.company_members set all_branches = true, role = 'accountant' where id = m;
+  update public.company_members set all_branches = true where id = m;
+  r := tests.rqi_as(o, format('public.employee_upsert(%L, %L::jsonb)', c, jsonb_build_object('full_name', 'x', 'branch_id', 'x', 'request_id', q ->> 'employee_upsert')));
+  return next ok(r #>> '{error,detail,errors,0,code}' = 'conflict', 'a branch that is no uuid under a used id: the conflict, no raw error ' || r::text);
+  update public.company_members set role = 'accountant' where id = m;
   delete from public.member_branches where member_id = m;
   -- the accountant keeps items (or not) and prices as the overrides below say
   insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'accountant', 'inventory.items.manage', true), (c, 'accountant', 'inventory.prices.manage', false),
     (c, 'accountant', 'hr.employees.manage', true), (c, 'accountant', 'hr.payroll.view', false) on conflict (company_id, role_code, permission) do update set granted = excluded.granted;
   return next is(tests.rqi_as(o, tests.rqi_call(w, 'item_upsert', 'a', (q ->> 'item_upsert')::uuid)) #> '{error,detail}', '{"permission": "inventory.prices.manage"}'::jsonb, 'an item with prices: the prices'' permission lost since');
+  return next is(tests.rqi_as(o, tests.rqi_call(w, 'item_upsert', 'b', (q ->> 'item_upsert')::uuid)) #> '{error,detail}', '{"permission": "inventory.prices.manage"}'::jsonb, 'other content under its id: the same, before the item is named');
   return next is(tests.rqi_as(o, tests.rqi_call(w, 'leave_type_upsert', 'a', (q ->> 'leave_type_upsert')::uuid)) #> '{error,detail}', '{"permission": "hr.payroll.view"}'::jsonb, 'an unpaid leave type: the payroll''s permission lost since');
 end $$;
 
@@ -379,4 +391,50 @@ begin
   a := tests.rqi_as(u, format('public.onboarding_create_company(%L::jsonb)', jsonb_build_object('request_id', q, 'name', 'x', 'branch_name', 'y')));
   r := tests.rqi_as(u, format('public.onboarding_create_company(%L::jsonb)', jsonb_build_object('request_id', q, 'name', 'other', 'branch_name', 'y')));
   return next ok(not a ? 'replayed' and r = a || '{"replayed": true}', 'onboarding: a company given back says so');
+end $$;
+
+-- ------------------------------------------------------------------ rqi_08 whose record it is, is part of what is asked
+create or replace function tests.test_rqi_08_another_owner_of_the_record()
+returns setof text language plpgsql as $$
+declare w jsonb := tests.rqi_world('W'); w2 jsonb; o uuid := (w ->> 'o')::uuid; c uuid := (w ->> 'c')::uuid; f record; q uuid; e2 uuid; l2 uuid; a jsonb; r jsonb; n bigint;
+begin
+  e2 := (tests.rqi_as(o, tests.rqi_call(w || '{"tag": "two"}', 'employee_upsert', 'a', null)) ->> 'id')::uuid;
+  r := tests.rqi_as(o, format('public.employee_salary_set(%L, %L, ''{"effective_from": "2026-01-01", "basic": 900}'')', c, e2));
+  r := tests.rqi_as(o, format('public.payroll_run_recalculate(%L, %L)', c, w ->> 'run'));
+  select id into l2 from public.payroll_lines where company_id = c and employee_id = e2;
+  return next ok(l2 is not null, 'a second employee has a line of his own ' || r::text);
+  w2 := w || jsonb_build_object('employee', e2, 'line', l2);
+  w := w || jsonb_build_object('line', (select id from public.payroll_lines where company_id = c and employee_id = (w ->> 'employee')::uuid));
+  for f in select * from tests.rqi_fns() x where x.fn in ('employee_salary_set', 'employee_component_set', 'payroll_line_adjust') loop
+    q := gen_random_uuid();
+    a := tests.rqi_as(o, tests.rqi_call(w, f.fn, 'a', q));
+    return next ok(a -> 'error' is null, f.fn || ': recorded for the first ' || a::text);
+    n := tests.rqi_n(f.tbl);
+    r := tests.rqi_as(o, tests.rqi_call(w2, f.fn, 'a', q));
+    return next ok(r #>> '{error,detail,errors,0,code}' = 'conflict' and tests.rqi_id(r #> '{error,detail,kept}') = tests.rqi_id(a), f.fn || ': the same content for the second under its id is a conflict that names the first ' || r::text);
+    return next is(tests.rqi_n(f.tbl), n, f.fn || ': and nothing is recorded');
+  end loop;
+end $$;
+
+-- ------------------------------------------------------------------ rqi_09 the other party of a warning; one claim, one row
+create or replace function tests.test_rqi_09_warnings_and_one_row()
+returns setof text language plpgsql as $$
+declare w jsonb := tests.rqi_world('N'); o uuid := (w ->> 'o')::uuid; c uuid := (w ->> 'c')::uuid; fn text; q uuid; a jsonb; r jsonb; k jsonb; v_claim text;
+begin
+  foreach fn in array array['customer_upsert', 'supplier_upsert'] loop
+    q := gen_random_uuid();
+    r := tests.rqi_as(o, format('public.%I(%L, %L::jsonb)', fn, c, jsonb_build_object('name', 'الطرف الآخر', 'tax_number', '300000000000003')));
+    k := jsonb_build_object('name', 'جديد', 'tax_number', '300000000000003', 'request_id', q);
+    a := tests.rqi_as(o, format('public.%I(%L, %L::jsonb)', fn, c, k));
+    return next is(jsonb_build_array(a #> '{warnings,0,code}', a #> '{warnings,0,party_id}', a #> '{warnings,0,party_name}'), jsonb_build_array('TAX_NUMBER_IN_USE', r -> 'id', 'الطرف الآخر'), fn || ': the first answer names the other party, as before');
+    r := tests.rqi_as(o, format('public.%I(%L, %L::jsonb)', fn, c, k));
+    return next is(r, a || '{"replayed": true, "warnings": [{"code": "TAX_NUMBER_IN_USE", "field": "tax_number"}]}', fn || ': the repeat says a number is in use, not whose');
+    return next is((select x.response -> 'warnings' from private.create_requests x where x.request_id = q), '[{"code": "TAX_NUMBER_IN_USE", "field": "tax_number"}]'::jsonb, fn || ': nor is it kept');
+  end loop;
+
+  v_claim := format('select private.create_keep(%L::jsonb, ''{"id": 1}'')', jsonb_build_object('company_id', c, 'request_id', gen_random_uuid(), 'rpc', 'x', 'request_hash', 'h'));
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', o, 'role', 'authenticated')::text, true);
+  return next is(tests.rqi_err(v_claim), null::jsonb, 'a claim is kept');
+  return next ok(tests.rqi_err(v_claim) ->> 'code' like '%create_requests_company_request_uq%', 'the same claim kept again is refused by the table itself, never written over');
+  perform tests.as_postgres();
 end $$;
