@@ -48,7 +48,7 @@ async function Advances({ params, searchParams }: { params: Promise<{ companyId:
       <Tabs label={t("statusLabel")} active={status} items={STATUS.map((s) => ({ id: s, label: t(`status.${s}`), href: `${base}?status=${s}` }))} />
       {!res.data ? <Alert tone="error">{t("failed")}</Alert> : rows.length === 0 ? <EmptyState>{t("empty")}</EmptyState> : (
         <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `advance-${r.number}` })} columns={[
-          { key: "number", header: t("number"), rowHeader: true, cell: (r) => <Link href={`${base}/${r.id}`}><bdi dir="ltr">{r.number}</bdi></Link> },
+          { key: "number", header: t("number"), rowHeader: true, cell: (r) => <Link href={hrefWithBranch(`${base}/${r.id}`, currentBranchId(sp, shell.branches))}><bdi dir="ltr">{r.number}</bdi></Link> },
           { key: "employee", header: t("employee"), kind: "name", cell: (r) => <bdi>{r.employee_name ?? "—"}</bdi> },
           { key: "date", header: t("date"), cell: (r) => <bdi dir="ltr">{day(r.advance_date)}</bdi> },
           { key: "source", header: t("source"), cell: (r) => (r.source === "voucher" ? <bdi dir="ltr">{r.voucher_number ?? "—"}</bdi> : t("fromCorrection", { run: r.source_run_number ?? "—" })) },

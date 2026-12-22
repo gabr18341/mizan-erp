@@ -1,4 +1,4 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { FixLink } from "@/components/ui/FixLink";
@@ -9,6 +9,7 @@ import { defaultWarehouseId } from "@/features/inventory/components/stock/defaul
 import { SaleForm } from "@/features/sales/components/SaleForm";
 import { salesService } from "@/features/sales/service";
 import { currentBranchId } from "@/lib/branch/current-branch";
+import { documentPlace } from "@/lib/branch/document-default";
 import { getShell } from "../../shell-data";
 import { canContinueDraft } from "@/features/sales/components/draft-owner";
 import { RouteSkeleton } from "@/components/Loaders";
@@ -39,10 +40,9 @@ async function NewSale({ params, searchParams }: { params: Promise<{ companyId: 
   const draft = found && canContinueDraft(found, me, shell.can.salesCancel) ? found : null;
   const customerParam = typeof sp.customer === "string" && /^[0-9a-f-]{36}$/i.test(sp.customer) ? sp.customer : null;
   // R42/O36: the current branch's sales warehouse; with «all branches» the main branch's (the inventory documents' rule)
-  const initial = defaultWarehouseId(
-    warehouses.map((w) => ({ id: w.id, code: w.code, nameAr: w.name, nameEn: null, branchId: w.branchId, ...(w.isDefaultSales ? { isDefaultSales: true as const } : {}) })),
-    shell.branches, currentBranchId(sp, shell.branches),
-  );
+  const initial = defaultWarehouseId(warehouses, shell.branches, currentBranchId(sp, shell.branches));
+  const current = currentBranchId(sp, shell.branches);
+  const place = documentPlace(shell.branches, current, await getLocale());
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("sale.title")} />
@@ -51,10 +51,10 @@ async function NewSale({ params, searchParams }: { params: Promise<{ companyId: 
           kept-alive page) starts over on B, never A's sale for B; an unsaved sale left behind is kept and offered back («أكمل ما كتبت») */}
       <SaleForm key={draft?.id ?? `new:${customerParam ?? ""}`} companyId={companyId} warehouses={warehouses} customers={customers} boxes={boxes} taxes={taxes} priceLists={priceLists}
         usd={rate === null ? null : { rate, step }} draft={draft}
-        initialWarehouseId={initial} canCancelDraft={shell.can.salesCancel}
+        initialWarehouseId={initial} place={place} canCancelDraft={shell.can.salesCancel}
         canManageCustomers={!!shell.can.customersManage} canCollect={shell.can.receiptPost} canRates={shell.can.rates} canAccounts={shell.can.accounts}
         defaultCustomerType={customerType ?? undefined}
-        stashScope={me ? { userId: me, branch: currentBranchId(sp, shell.branches) ?? "all" } : null}
+        stashScope={me ? { userId: me, branch: current ?? "all" } : null}
         initialCustomerId={customerParam} />
     </Stack>
   );

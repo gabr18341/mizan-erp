@@ -1,4 +1,4 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { z } from "zod";
@@ -12,7 +12,7 @@ import { RunView } from "@/features/hr/components/RunView";
 import { hrService } from "@/features/hr/service";
 import { salesService } from "@/features/sales/service";
 import { currentBranchId } from "@/lib/branch/current-branch";
-import { byDocumentBranch } from "@/lib/branch/document-default";
+import { byDocumentBranch, documentPlace } from "@/lib/branch/document-default";
 import { hrShell } from "../../hr-ctx";
 
 export default function RunPage({ params, searchParams }: PageProps<"/[companyId]/hr/payroll/[id]">) {
@@ -35,6 +35,8 @@ async function Run({ params, searchParams }: { params: Promise<{ companyId: stri
   const inScope = (branchId: string) => shell.allBranches || shell.branches.some((b) => b.id === branchId);
   const open = run.corrections.find((x) => x.status === "draft") ?? null;
   const tone = run.status === "draft" ? "draft" : run.status === "cancelled" ? "cancelled" : "posted";
+  const current = run.branchId ?? currentBranchId(sp, shell.branches);
+  const place = documentPlace(shell.branches, current, await getLocale());
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={<bdi dir="ltr">{run.number}</bdi>} intro={<StatusBadge tone={tone}>{t(`status.${run.status}`)}</StatusBadge>} />
@@ -49,7 +51,7 @@ async function Run({ params, searchParams }: { params: Promise<{ companyId: stri
       {/* R42: the pay starts on a box of the run's own branch; an all-branches run on the shell's branch, else the main one */}
       <RunView companyId={companyId} run={run} branchNames={Object.fromEntries(names)} openCorrection={open}
         boxes={byDocumentBranch(boxes.filter((b) => b.currency === "SDG" && inScope(b.branchId)).map((b) => ({ value: b.id, label: b.name, branchId: b.branchId })),
-          (b) => b.branchId, shell.branches, run.branchId ?? currentBranchId(sp, shell.branches))}
+          (b) => b.branchId, shell.branches, current)} place={place}
         can={{ prepare: !!shell.can.hrPayrollPrepare, post: !!shell.can.hrPayrollPost }} />
     </Stack>
   );

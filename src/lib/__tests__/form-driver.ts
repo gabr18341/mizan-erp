@@ -8,7 +8,8 @@ type El = ReactElement<Props>;
 const internals = (React as unknown as Record<string, { H: unknown }>).__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
 const isEl = (n: unknown): n is El => React.isValidElement(n);
 
-function* walk(n: ReactNode): Generator<El> {
+/** Every element of what a component returned, table cells included. */
+export function* walk(n: ReactNode): Generator<El> {
   if (Array.isArray(n)) { for (const c of n) yield* walk(c as ReactNode); return; }
   if (!isEl(n)) return;
   yield n;
@@ -30,10 +31,12 @@ export function driveForm(element: ReactElement) {
   let props = el.props;
   const slots: unknown[] = [];
   let at = 0;
+  let rendering = false;
+  let again = false; // a state set while rendering: React runs the body again before anything is shown
   const slot = <T,>(init: () => T): [T, (v: T) => void] => {
     const i = at++;
     if (!(i in slots)) slots[i] = init();
-    return [slots[i] as T, (v) => { slots[i] = v; }];
+    return [slots[i] as T, (v) => { if (rendering && !Object.is(slots[i], v)) again = true; slots[i] = v; }];
   };
   const hooks: Record<string, unknown> = {
     useState: (init: unknown) => {
@@ -43,14 +46,24 @@ export function driveForm(element: ReactElement) {
     },
     useRef: (v: unknown) => slot(() => ({ current: v }))[0],
     useContext: (c: { _currentValue: unknown }) => c._currentValue,
+    useSyncExternalStore: (_s: unknown, get: () => unknown) => get(),
+    useTransition: () => [false, (f: () => void) => f()],
     useMemo: (f: () => unknown) => f(), useCallback: (f: unknown) => f, useId: () => "id",
     useEffect: () => {}, useLayoutEffect: () => {}, useDebugValue: () => {},
   };
   const render = (): El[] => {
     const before = internals.H;
     internals.H = hooks;
-    at = 0;
-    try { return [...walk(Body(props))]; } finally { internals.H = before; }
+    rendering = true;
+    try {
+      for (let n = 0; n < 10; n++) {
+        at = 0;
+        again = false;
+        const out = Body(props);
+        if (!again) return [...walk(out)];
+      }
+      throw new Error("the form sets its state on every render");
+    } finally { rendering = false; internals.H = before; }
   };
   const field = (label: string, n = 0): Props => {
     const found = render().filter((e) => typeof e.props.label === "string" && e.props.label === label && "onChange" in e.props);

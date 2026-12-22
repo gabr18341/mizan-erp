@@ -13,7 +13,7 @@ import type { OpeningRow, WarehouseOption } from "@/types/stock";
 import { OpeningEntry } from "./OpeningEntry";
 import type { OpeningCostLabels } from "./OpeningEntry";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { base, words } from "./views-common";
+import { base, placeOf, words } from "./views-common";
 import type { StockCtx } from "./views-common";
 import { OPENING_HISTORY_CAP, listIsCapped, statusTone } from "./stock-model";
 import { fmtIsoDate, fmtWhen, nameOf } from "./stock-format";
@@ -31,7 +31,7 @@ export async function OpeningListView({ ctx, rows, warehouses, defaultWarehouseI
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("title")} intro={t("intro")} />
-      <OpeningEntry companyId={ctx.companyId} defaultWarehouseCode={warehouses.find((w) => w.id === defaultWarehouseId)?.code ?? ""} cost={cost} preview={preview}
+      <OpeningEntry companyId={ctx.companyId} defaultWarehouseCode={warehouses.find((w) => w.id === defaultWarehouseId)?.code ?? ""} place={placeOf(ctx)} cost={cost} preview={preview}
         warehouseCodes={warehouses.map((w) => ({ code: w.code, label: `${w.code} — ${nameOf(w, locale)}`, branchId: w.branchId }))} />
       <Card>
         <Stack>

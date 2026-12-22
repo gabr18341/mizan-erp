@@ -16,8 +16,10 @@ export function useSettledChoice(fallback: string) {
     choose: (v: string) => setKept({ value: v, byHand: true }),
     /** an amount was edited, or the form is being sent: what is shown stays (a choice made in the same event wins) */
     settle: () => setKept((k) => k ?? { value, byHand: false }),
-    /** the amount is gone (recorded, or the form closed): follow again, unless the person chose */
+    /** recorded, and the same form goes on for the next one: follow again, unless the person chose */
     release: () => setKept((k) => (k?.byHand ? k : null)),
+    /** the next blank form (the document is recorded, or its dialog closed): the default again, a choice by hand included */
+    reset: () => setKept(null),
     /** the party changed and the value no longer fits: follow again, or with an amount typed ask for a choice ("") instead of moving it */
     refit: (amountTyped: boolean) => setKept(amountTyped ? { value: "", byHand: false } : null),
     kept: kept?.value ?? null,

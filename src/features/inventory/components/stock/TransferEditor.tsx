@@ -4,6 +4,7 @@ import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useLocale, useTranslations } from "next-intl";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { hasEdits } from "@/components/ui/leave-guard-model";
+import { usePlace } from "@/lib/hooks/usePlace";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
@@ -18,6 +19,7 @@ import { Checkbox, Textarea } from "@/components/ui/inputs";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Columns, Row, StickyBar, Stack } from "@/components/ui/layout";
 import { Heading, Text } from "@/components/ui/text";
+import type { DocumentPlace } from "@/lib/branch/document-default";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { WarehouseOption } from "@/types/stock";
 import { saveTransferAction } from "../../actions";
@@ -40,8 +42,10 @@ export type TransferDraftValues = { id?: string; sourceWarehouseId: string; dest
  * company-level state, not a warehouse). Saving creates or replaces the draft (stock_transfer_save_draft); nothing moves until it is
  * sent. The source defaults to a warehouse of the shell's current branch (R42).
  */
-function TransferEditorBody({ companyId, today, warehouses, destinations, fractions, branchNames, initial, canSave, preview }: {
+function TransferEditorBody({ companyId, today, warehouses, destinations, fractions, branchNames, place, initial, canSave, preview }: {
   companyId: string;
+  /** a NEW document: the branch it starts in (R42); an edited draft has its own warehouse */
+  place?: DocumentPlace;
   /** The company's day as the server computed it for this render (never the device's clock). */
   today: string; warehouses: WarehouseOption[];
   /** Where it may go: every active normal warehouse of the company, names only (stockService.transferDestinations, O21). */
@@ -56,13 +60,17 @@ function TransferEditorBody({ companyId, today, warehouses, destinations, fracti
   const t = useTranslations("inventory.stock.transfers");
   const tc = useTranslations("inventory.stock.common");
   const ui = useUiMessages();
+  const at = usePlace(place);
   const locale = useLocale();
   const router = useRouter();
   const docErrors = useDocErrors();
   const intent = useIntentKey();
   const formCreated = useFormCreated();
-  const [v, setV] = useState(initial);
-  const trackDay = useDefaultDay(today, v.docDate, (docDate) => setV((cur) => ({ ...cur, docDate })));
+  // a NEW document's source warehouse follows the shell (null: Next keeps this page alive) until an edit of any field settles it, as in the money forms
+  const [state, setState] = useState(() => ({ ...initial, sourceWarehouseId: initial.id ? initial.sourceWarehouseId : null as string | null }));
+  const v = { ...state, sourceWarehouseId: state.sourceWarehouseId ?? initial.sourceWarehouseId };
+  const setV = (update: (cur: typeof v) => typeof v) => setState((cur) => update({ ...cur, sourceWarehouseId: cur.sourceWarehouseId ?? v.sourceWarehouseId }));
+  const trackDay = useDefaultDay(today, v.docDate, (docDate) => setState((cur) => ({ ...cur, docDate })));
   const [problems, setProblems] = useState<Record<string, LineProblem>>(preview?.problems ?? {});
   const [errors, setErrors] = useState<DocErrors>(preview?.errors ?? NO_ERRORS);
   const [pending, setPending] = useState(false);
@@ -103,6 +111,7 @@ function TransferEditorBody({ companyId, today, warehouses, destinations, fracti
     // an empty or unfinished date is refused by the field itself (it shows its problem when the form is submitted)
     if (v.docDate === "") return;
     if (!lines.ok) { setProblems(lines.problems); return; }
+    if (!v.sourceWarehouseId) { setErrors({ ...NO_ERRORS, fields: { source_warehouse_id: at.chooseWarehouse } }); return; }
     setProblems({});
     setPending(true);
     try {
@@ -134,7 +143,7 @@ function TransferEditorBody({ companyId, today, warehouses, destinations, fracti
       <Card>
         <Stack>
           <Columns>
-            <SearchSelect label={tc("fromWarehouse")} messages={ui.select} value={v.sourceWarehouseId} disabled={!canSave || busy} error={errors.fields.source_warehouse_id}
+            <SearchSelect label={tc("fromWarehouse")} messages={ui.select} value={v.sourceWarehouseId} disabled={!canSave || busy} error={errors.fields.source_warehouse_id} placeholder={at.chooseWarehouse} hint={at.warehouseHint(v.sourceWarehouseId, warehouses)}
               onChange={(id) => setV((cur) => ({ ...cur, sourceWarehouseId: id, destWarehouseId: cur.destWarehouseId === id ? "" : cur.destWarehouseId }))}
               options={warehouses.map(whOption)} />
             <SearchSelect label={tc("toWarehouse")} messages={ui.select} value={v.destWarehouseId} disabled={!canSave || busy} error={errors.fields.dest_warehouse_id}

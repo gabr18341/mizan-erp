@@ -18,6 +18,7 @@ import { afterConvertHref, canConvert, nextStatuses, quoteErrorsOf } from "./quo
 import { quoteFix } from "./quote-fix";
 import type { QuoteErrors } from "./quote-model";
 import { ShareActions } from "./ShareActions";
+import { carryBranch } from "@/lib/branch/current-branch";
 
 const NONE: QuoteErrors = { form: null, fields: {}, lines: {}, payments: {}, expired: false };
 const LABEL = { sent: "markSent", accepted: "markAccepted", rejected: "markRejected" } as const;
@@ -69,7 +70,7 @@ export function QuoteActions({ companyId, id, status, expired, today, canChange,
   }
 
   const convert = () => act("convert", () => convertQuoteAction(companyId, id), (res) => {
-    router.push(afterConvertHref(companyId, (res.data as { invoiceId: string }).invoiceId, can));
+    router.push(carryBranch(afterConvertHref(companyId, (res.data as { invoiceId: string }).invoiceId, can), window.location.search));
   });
   const setStatus = (s: "sent" | "accepted" | "rejected") => act(s, () => setQuoteStatusAction(companyId, id, s), () => {
     setNotice(t("statusChanged"));

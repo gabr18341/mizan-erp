@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byDocumentBranch, documentBranchOrder } from "../document-default";
+import { AT_PARAM, byDocumentBranch, documentPlace, startBranchId } from "../document-default";
 
 const MAIN = "b-main", KH = "b-kh", B3 = "b-3";
 // as the shell lists them: by code, the main branch last
@@ -14,7 +14,6 @@ const ids = (current: string | null, rows = boxes, bs = branches) => byDocumentB
 
 describe("where a new document starts (R42)", () => {
   it("all branches: the main branch first, then the others by age", () => {
-    expect(documentBranchOrder(branches, null)).toEqual([MAIN, KH, B3]);
     expect(ids(null)).toEqual(["main-1", "main-2", "kh-1", "kh-2", "aa-1"]);
   });
   it("a branch chosen in the shell: its own boxes first, in their given order", () => {
@@ -24,7 +23,7 @@ describe("where a new document starts (R42)", () => {
     expect(ids("nope")[0]).toBe("main-1");
     expect(ids(KH, boxes, branches.map((b) => (b.id === KH ? { ...b, isActive: false } : b)))).toEqual(["main-1", "main-2", "aa-1", "kh-1", "kh-2"]);
   });
-  it("the document branch has none: the next branch's by the same rule, never the first by name", () => {
+  it("the document branch has none: the list still offers the others, by age (what the form starts on is DocumentPlace's)", () => {
     expect(ids(null, [box("aa-1", B3), box("kh-1", KH)])[0]).toBe("kh-1");
   });
   it("does not reorder the list it was given; an empty list stays empty", () => {
@@ -32,5 +31,16 @@ describe("where a new document starts (R42)", () => {
     byDocumentBranch(rows, (b) => b.branchId, branches, null);
     expect(rows).toEqual(boxes);
     expect(ids(null, [])).toEqual([]);
+  });
+  it("the place of a new document: its branch (never another when it has nothing) and every branch's name in the reader's language", () => {
+    const named = branches.map((b) => ({ ...b, nameAr: `فرع ${b.code}`, nameEn: b.code === "KH" ? "Khartoum" : null }));
+    expect(documentPlace(named, null, "ar")).toEqual({ branchId: MAIN, names: { [B3]: "فرع AA", [KH]: "فرع KH", [MAIN]: "فرع MAIN" } });
+    expect(documentPlace(named, KH, "en")).toMatchObject({ branchId: KH, names: { [KH]: "Khartoum", [MAIN]: "فرع MAIN" } });
+  });
+  it("a form opened from a document starts in that document's branch, else the shell's; an unknown one is ignored", () => {
+    expect(startBranchId({ [AT_PARAM]: KH, branch: B3 }, branches)).toBe(KH);
+    expect(startBranchId({ branch: B3 }, branches)).toBe(B3);
+    expect(startBranchId({ [AT_PARAM]: "nope", branch: B3 }, branches)).toBe(B3);
+    expect(startBranchId({}, branches)).toBeNull();
   });
 });

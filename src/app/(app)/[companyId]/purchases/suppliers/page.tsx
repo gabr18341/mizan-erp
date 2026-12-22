@@ -14,6 +14,7 @@ import { SuppliersTable } from "@/features/purchases/components/PurchaseLists";
 import { purchasesService } from "@/features/purchases/service";
 import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 import { purchaseShell } from "../purchases-ctx";
+import { currentBranchId } from "@/lib/branch/current-branch";
 
 export default function SuppliersPage({ params, searchParams }: PageProps<"/[companyId]/purchases/suppliers">) {
   return (
@@ -65,7 +66,7 @@ async function Suppliers({ params, searchParams }: { params: Promise<{ companyId
           <EmptyState action={canManage && !q ? <Button variant="primary" icon="plus" href={`${base}/new`}>{t("add")}</Button> : undefined}>
             {q || status !== "active" ? t("emptySearch") : canManage ? t("empty") : `${t("empty")} ${t("whoCanAdd")}`}
           </EmptyState>
-        ) : <SuppliersTable companyId={companyId} rows={rows} balances={balances} back={back} />}
+        ) : <SuppliersTable companyId={companyId} rows={rows} balances={balances} back={back} branch={currentBranchId(sp, shell.branches)} />}
       </Stack>
     </WithReturn>
   );

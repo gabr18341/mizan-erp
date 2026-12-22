@@ -12,6 +12,8 @@ import { Actions, Row, Stack } from "@/components/ui/layout";
 import { Link } from "@/components/ui/Link";
 import { Heading, Text } from "@/components/ui/text";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
+import type { DocumentPlace } from "@/lib/branch/document-default";
+import { usePlace } from "@/lib/hooks/usePlace";
 import type { ItemRef, ShortageResult } from "@/types/purchases";
 import type { WarehouseRef } from "@/types/sales";
 import { itemFlagsAction, ordersFromShortagesAction } from "../actions";
@@ -22,10 +24,12 @@ import { purchaseErrorsOf } from "./purchase-errors";
  * order per supplier (purchase_order_from_shortages). What is not ordered is said by name: items with no earlier supplier (order them by
  * hand) and items already on an open order (a second press orders nothing twice, carry 3).
  */
-export function ShortagesToOrders({ companyId, warehouses, defaultWarehouseId, branch, initialWarehouse }: {
+export function ShortagesToOrders({ companyId, warehouses, defaultWarehouseId, place, branch, initialWarehouse }: {
   companyId: string; warehouses: WarehouseRef[];
   /** R42: the shell's branch's warehouse, else the main one's */
   defaultWarehouseId: string;
+  /** the document's branch (R42) and the branches' names: the form starts on that branch's own, or on none and says so */
+  place: DocumentPlace;
   /** the shell's current branch, kept by «order by hand» */
   branch: string | null;
   /** the warehouse a link names (the low-stock report's) */
@@ -35,7 +39,9 @@ export function ShortagesToOrders({ companyId, warehouses, defaultWarehouseId, b
   const tp = useTranslations("purchases.errors");
   const te = useTranslations("errors");
   const router = useRouter();
+  const at = usePlace(place);
   const busy = useRef(false);
+  const [missing, setMissing] = useState(false);
   const [picked, setWarehouseId] = useState<string | null>(null);
   const warehouseId = picked ?? (warehouses.some((w) => w.id === initialWarehouse) ? initialWarehouse! : defaultWarehouseId);
   const [pending, setPending] = useState(false);
@@ -43,7 +49,8 @@ export function ShortagesToOrders({ companyId, warehouses, defaultWarehouseId, b
   const [error, setError] = useState<{ text: string; refusal: Parameters<typeof FixLink>[0]["refusal"] } | null>(null);
 
   async function run() {
-    if (busy.current || !warehouseId) return;
+    if (busy.current) return;
+    if (!warehouseId) return setMissing(true);
     busy.current = true;
     setPending(true);
     setError(null);
@@ -67,16 +74,18 @@ export function ShortagesToOrders({ companyId, warehouses, defaultWarehouseId, b
         <Heading>{t("title")}</Heading>
         <Text variant="meta">{t("intro")}</Text>
         <Row>
-          <Select label={t("warehouse")} value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} options={warehouses.map((w) => ({ value: w.id, label: w.name }))} />
+          <Select label={t("warehouse")} value={warehouseId} onChange={(e) => { setMissing(false); setWarehouseId(e.target.value); }}
+            error={missing && !warehouseId ? at.chooseWarehouse : undefined} hint={at.warehouseHint(warehouseId, warehouses)}
+            options={[...(warehouseId ? [] : [{ value: "", label: at.chooseWarehouse }]), ...warehouses.map((w) => ({ value: w.id, label: at.label(w.name, w.branchId) }))]} />
         </Row>
-        <Actions><Button variant="primary" icon="clipboard" pending={pending} pendingLabel={t("working")} disabled={!warehouseId} onClick={() => void run()}>{t("run")}</Button></Actions>
+        <Actions><Button variant="primary" icon="clipboard" pending={pending} pendingLabel={t("working")} disabled={warehouses.length === 0} onClick={() => void run()}>{t("run")}</Button></Actions>
         {error ? <Alert tone="error" action={<FixLink refusal={error.refusal} />}>{error.text}</Alert> : null}
         {result ? (
           <Stack>
             {result.orders.length > 0 ? (
               <Alert tone="success">
                 <span data-testid="shortage-orders">{t("made", { count: result.orders.length })}</span>{" "}
-                {result.orders.map((o) => <Link key={o.id} href={`/${companyId}/purchases/orders/${o.id}`}><bdi dir="ltr">{o.number}</bdi></Link>)}
+                {result.orders.map((o) => <Link key={o.id} href={hrefWithBranch(`/${companyId}/purchases/orders/${o.id}`, branch)}><bdi dir="ltr">{o.number}</bdi></Link>)}
               </Alert>
             ) : <Alert tone="info">{t("none")}</Alert>}
             {result.unassigned.length > 0 ? (

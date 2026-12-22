@@ -1,4 +1,4 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { Eyebrow } from "@/components/ui/Eyebrow";
@@ -8,7 +8,7 @@ import { merchantExpenseAccounts } from "@/features/accounting/components/expens
 import { accountingService } from "@/features/accounting/service";
 import { hrService } from "@/features/hr/service";
 import { currentBranchId } from "@/lib/branch/current-branch";
-import { byDocumentBranch } from "@/lib/branch/document-default";
+import { byDocumentBranch, documentPlace } from "@/lib/branch/document-default";
 import { getShell } from "../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
 
@@ -32,6 +32,8 @@ async function Expense({ params, searchParams }: { params: Promise<{ companyId: 
     // H20: the employees paid through a payroll (what this member can read under RLS)
     hrService.hasPayroll(companyId),
   ]);
+  const current = currentBranchId(sp, shell.branches);
+  const place = documentPlace(shell.branches, current, await getLocale());
   return (
     <div className="mz-stack mz-stack--lg" style={{ maxWidth: 560 }}>
       <div>
@@ -39,7 +41,7 @@ async function Expense({ params, searchParams }: { params: Promise<{ companyId: 
         <h1 className="mz-h-page">{t("title")}</h1>
         <p className="mz-body">{t("intro")}</p>
       </div>
-      <ExpenseForm companyId={companyId} boxes={byDocumentBranch(boxes.filter((b) => b.isActive), (b) => b.branchId, shell.branches, currentBranchId(sp, shell.branches))} kinds={merchantExpenseAccounts(accounts)}
+      <ExpenseForm companyId={companyId} boxes={byDocumentBranch(boxes.filter((b) => b.isActive), (b) => b.branchId, shell.branches, current)} place={place} kinds={merchantExpenseAccounts(accounts)}
         payrollHint={payroll ? { href: shell.can.hrPayrollView ? `/${companyId}/hr/payroll` : null } : null} />
       <RecentExpenses items={recent} accounts={accounts} />
     </div>

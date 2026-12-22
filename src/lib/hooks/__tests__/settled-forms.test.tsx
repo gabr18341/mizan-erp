@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { byDocumentBranch } from "@/lib/branch/document-default";
+import { byDocumentBranch, documentPlace } from "@/lib/branch/document-default";
 import { driveForm } from "@/lib/__tests__/form-driver";
 
 const act = vi.hoisted(() => ({ receipt: vi.fn(), payment: vi.fn(), advance: vi.fn(), expense: vi.fn(), openS: vi.fn(), openC: vi.fn(), order: vi.fn() }));
@@ -8,12 +8,21 @@ vi.mock("next-intl", () => ({ useTranslations: () => Object.assign((k: string) =
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {}, push() {} }) }));
 // the request itself: what the form sends is what the action gets
 vi.mock("@/lib/hooks/useActionForm", () => ({ useActionForm: (f: (i: unknown) => unknown) => ({ submit: f, pending: false, fields: {}, error: null, requestFailed: false, refusal: null, result: undefined }) }));
-vi.mock("@/features/sales/actions", () => ({ postReceiptAction: act.receipt, customerDebtsAction: async () => null, setCustomerOpeningAction: act.openC, undoCustomerOpeningAction: vi.fn(), uploadPaymentAttachmentAction: vi.fn() }));
+vi.mock("@/features/sales/actions", () => ({ confirmSaleAction: act.order, postSaleDraftAction: vi.fn(), cancelSaleDraftAction: vi.fn(), saleRefsAction: vi.fn(), postReceiptAction: act.receipt, customerDebtsAction: async () => null, setCustomerOpeningAction: act.openC, undoCustomerOpeningAction: vi.fn(), uploadPaymentAttachmentAction: vi.fn() }));
 vi.mock("@/features/purchases/actions", () => ({ postSupplierPaymentAction: act.payment, supplierDebtsAction: async () => null, setSupplierOpeningAction: act.openS, undoSupplierOpeningAction: vi.fn() }));
 vi.mock("@/features/hr/actions", () => ({ createAdvanceAction: act.advance }));
-vi.mock("@/features/accounting/actions", () => ({ postExpenseAction: act.expense, postVoucherAction: vi.fn() }));
+vi.mock("@/features/accounting/actions", () => ({ postExpenseAction: act.expense, postVoucherAction: vi.fn(), saveJournalAction: vi.fn(), postJournalAction: vi.fn() }));
+vi.mock("@/features/sales/quote-actions", () => ({}));
+vi.mock("@/features/inventory/actions", () => ({ startCountAction: act.order, saveTransferAction: act.order, saveAdjustmentAction: act.order, saveVoucherAction: act.order }));
 
 import { ExpenseForm } from "@/features/accounting/components/ExpenseForm";
+import { JournalEditor } from "@/features/accounting/components/JournalEditor";
+import { CountStart } from "@/features/inventory/components/stock/CountStart";
+import { TransferEditor } from "@/features/inventory/components/stock/TransferEditor";
+import { VoucherEditor } from "@/features/inventory/components/stock/VoucherEditor";
+import { WriteOffEditor } from "@/features/inventory/components/stock/WriteOffEditor";
+import { QuoteForm } from "@/features/sales/components/QuoteForm";
+import { SaleForm } from "@/features/sales/components/SaleForm";
 import { AdvanceForm } from "@/features/hr/components/AdvanceForm";
 import { PurchaseInvoiceForm } from "@/features/purchases/components/PurchaseInvoiceForm";
 import { ReturnForm } from "@/features/purchases/components/ReturnForm";
@@ -25,31 +34,36 @@ import { CustomerOpening } from "@/features/sales/components/CustomerOpening";
 const A = "b-a", B = "b-b";
 const branches = [{ id: A, code: "A", isActive: true, createdAt: "2026-12-01" }, { id: B, code: "B", isActive: true, createdAt: "2026-12-02" }];
 const names = [{ id: A, name: "أ" }, { id: B, name: "ب" }];
+/** What a page passes for the boxes and the place with `shell` chosen. */
+const shown = <T extends { branchId: string }>(rows: T[], shell: string | null) => ({ boxes: at(rows, shell), place: place(shell) });
+const place = (shell: string | null) => documentPlace(branches.map((b) => ({ ...b, nameAr: b.code })), shell, "ar");
 type Box = { id: string; name: string; kind: "cash"; currency: "SDG" | "USD"; branchId: string };
 const box = (id: string, branchId: string, currency: Box["currency"] = "SDG"): Box => ({ id, name: id, kind: "cash", currency, branchId });
 /** The boxes as the page sends them with `shell` chosen. */
 const at = <T extends { branchId: string }>(rows: T[], shell: string | null) => byDocumentBranch(rows, (b) => b.branchId, branches, shell);
 const two = [box("a-sdg", A), box("b-usd", B, "USD"), box("b-sdg", B)];
+// a saved document's link keeps the branch of the address it leaves
+vi.stubGlobal("window", { location: { search: "" } });
 beforeEach(() => vi.clearAllMocks());
 
 describe("money forms: the box or branch follows the shell until an amount is typed, then nothing but a choice moves it", () => {
-  const collect = (boxes = at(two, A), debtors = [{ id: "c1", label: "c1", currency: "SDG" as const }]) => driveForm(<CollectForm companyId="c" debtors={debtors} boxes={boxes} />);
-  const pay = (boxes: ComponentProps<typeof SupplierPaymentForm>["boxes"], suppliers: ComponentProps<typeof SupplierPaymentForm>["suppliers"]) => driveForm(<SupplierPaymentForm companyId="c" suppliers={suppliers} boxes={boxes} />);
+  const collect = (from = shown(two, A), debtors = [{ id: "c1", label: "c1", currency: "SDG" as const }]) => driveForm(<CollectForm companyId="c" debtors={debtors} {...from} />);
+  const pay = (from: ReturnType<typeof shown<Box>>, suppliers: ComponentProps<typeof SupplierPaymentForm>["suppliers"]) => driveForm(<SupplierPaymentForm companyId="c" suppliers={suppliers} {...from} />);
 
   it("collect: follows, settles at the amount, and a retry after a lost answer is the same request", async () => {
     const f = collect();
-    f.reprops({ boxes: at(two, B) });
+    f.reprops(shown(two, B));
     expect(f.value("box")).toBe("b-sdg");
-    f.reprops({ boxes: at(two, A) });
+    f.reprops(shown(two, A));
     expect(f.value("box")).toBe("a-sdg");
     f.change("amount", "500");
-    f.reprops({ boxes: at(two, B) });
+    f.reprops(shown(two, B));
     expect(f.value("box")).toBe("a-sdg");
     act.receipt.mockResolvedValue(undefined); // the answer was lost
     await f.submit();
-    f.reprops({ boxes: at(two, A) });
+    f.reprops(shown(two, A));
     await f.submit();
-    f.reprops({ boxes: at(two, B) });
+    f.reprops(shown(two, B));
     await f.submit();
     const sent = act.receipt.mock.calls.map(([i]) => i as { cashAccountId: string; requestId: string });
     expect(new Set(sent.map((s) => s.cashAccountId))).toEqual(new Set(["a-sdg"]));
@@ -62,7 +76,7 @@ describe("money forms: the box or branch follows the shell until an amount is ty
   });
 
   it("collect, one branch: another customer moves an untouched box only while no amount is typed", () => {
-    const boxes = at([box("usd", A, "USD"), box("sdg", A)], null);
+    const boxes = shown([box("usd", A, "USD"), box("sdg", A)], null);
     const debtors = [{ id: "p", label: "p", currency: "SDG" as const }, { id: "d", label: "d", currency: "USD" as const }] as never;
     const f = collect(boxes, debtors);
     f.change("customer", "d", "value");
@@ -76,7 +90,7 @@ describe("money forms: the box or branch follows the shell until an amount is ty
 
   it("collect: a dollar box that does not fit the next customer leaves no box, and nothing is sent, rather than 500 pounds", async () => {
     const debtors = [{ id: "d", label: "d", currency: "USD" as const }, { id: "p", label: "p", currency: "SDG" as const }] as never;
-    const f = collect(at([box("usd", A, "USD"), box("sdg", A)], null), debtors);
+    const f = collect(shown([box("usd", A, "USD"), box("sdg", A)], null), debtors);
     f.change("amount", "500");
     f.change("customer", "p", "value");
     expect(f.value("box")).toBe("");
@@ -89,15 +103,15 @@ describe("money forms: the box or branch follows the shell until an amount is ty
 
   it("supplier payment: the same for the shell, the supplier and a box chosen by hand", async () => {
     const suppliers = [{ id: "p", label: "p", currency: "SDG" as const }, { id: "d", label: "d", currency: "USD" as const }];
-    const f = pay(at(two, A), suppliers);
-    f.reprops({ boxes: at(two, B) });
+    const f = pay(shown(two, A), suppliers);
+    f.reprops(shown(two, B));
     f.change("supplier", "d", "value");
     expect(f.value("box")).toBe("b-usd");
     f.change("supplier", "p", "value");
     expect(f.value("box")).toBe("b-sdg");
     f.change("amount", "500");
     f.change("supplier", "d", "value");
-    f.reprops({ boxes: at(two, A) });
+    f.reprops(shown(two, A));
     expect(f.value("box")).toBe("b-sdg");
     f.change("box", "b-usd");
     expect(f.value("box")).toBe("b-usd");
@@ -108,22 +122,22 @@ describe("money forms: the box or branch follows the shell until an amount is ty
   });
 
   it("advance", () => {
-    const boxes = (shell: string) => byDocumentBranch([{ value: "a", label: "a", b: A }, { value: "b", label: "b", b: B }], (x) => x.b, branches, shell);
-    const f = driveForm(<AdvanceForm companyId="c" employees={[]} boxes={boxes(A)} month="2026-12" />);
-    f.reprops({ boxes: boxes(B) });
+    const boxes = (shell: string) => shown([{ value: "a", label: "a", branchId: A }, { value: "b", label: "b", branchId: B }], shell);
+    const f = driveForm(<AdvanceForm companyId="c" employees={[]} {...boxes(A)} month="2026-12" />);
+    f.reprops(boxes(B));
     expect(f.value("box")).toBe("b");
     f.change("amount", "500");
-    f.reprops({ boxes: boxes(A) });
+    f.reprops(boxes(A));
     expect(f.value("box")).toBe("b");
   });
 
   it("expense: from the amount field's own handler (it is uncontrolled)", () => {
     const rows = two.map((b) => ({ ...b, accountId: "x", code: "1", isActive: true }));
-    const f = driveForm(<ExpenseForm companyId="c" boxes={at(rows, A)} kinds={[{ id: "k", code: "5221", nameAr: "إيجار", nameEn: null }] as never} />);
-    f.reprops({ boxes: at(rows, B) });
+    const f = driveForm(<ExpenseForm companyId="c" {...shown(rows, A)} kinds={[{ id: "k", code: "5221", nameAr: "إيجار", nameEn: null }] as never} />);
+    f.reprops(shown(rows, B));
     expect(f.value("box")).toBe("b-usd");
     f.change("amount (currency.USD)", "5");
-    f.reprops({ boxes: at(rows, A) });
+    f.reprops(shown(rows, A));
     expect(f.value("box")).toBe("b-usd");
   });
 
@@ -143,7 +157,7 @@ describe("money forms: the box or branch follows the shell until an amount is ty
   });
 
   it("credit note: its amount settles the branch", () => {
-    const f = driveForm(<ReturnForm companyId="c" invoice={null} kind="price_credit" suppliers={[]} branches={names} warehouses={[]} defaultWarehouseId="" defaultBranchId={A} taxes={[]} />);
+    const f = driveForm(<ReturnForm companyId="c" invoice={null} kind="price_credit" suppliers={[]} branches={names} warehouses={[]} defaultWarehouseId="" place={place(A)} defaultBranchId={A} taxes={[]} />);
     f.reprops({ defaultBranchId: B });
     expect(f.value("branch")).toBe(B);
     f.change("amount", "500");
@@ -153,7 +167,7 @@ describe("money forms: the box or branch follows the shell until an amount is ty
 
   it("purchase invoice: an extra cost, or a payment box or amount, settles the warehouse whose branch those boxes are of", () => {
     const warehouses = [{ id: "w-a", code: "A", name: "a", branchId: A }, { id: "w-b", code: "B", name: "b", branchId: B }];
-    const make = () => driveForm(<PurchaseInvoiceForm companyId="c" mode="full" suppliers={[]} warehouses={warehouses} defaultWarehouseId="w-a" boxes={two} taxes={[]} usdRate={null} today="2026-12-22"
+    const make = () => driveForm(<PurchaseInvoiceForm companyId="c" mode="full" suppliers={[]} warehouses={warehouses} defaultWarehouseId="w-a" place={place(A)} boxes={two} taxes={[]} usdRate={null} today="2026-12-22"
       can={{ manageSuppliers: false, prices: false, itemsManage: false, rateOverride: false, openInvoice: true }} />);
     const edits: ((f: ReturnType<typeof make>) => void)[] = [
       (f) => { const extras = f.elements().find((e) => "extras" in e.props)!; (extras.props.onChange as (x: unknown[]) => void)([{ key: "x", description: "", amount: "", paidBy: "cash", cashAccountId: "a-sdg" }]); },
@@ -169,5 +183,116 @@ describe("money forms: the box or branch follows the shell until an amount is ty
       f.reprops({ defaultWarehouseId: "w-b" });
       expect(f.value("warehouse")).toBe("w-a");
     }
+  });
+});
+
+describe("the forms that started in the shell's branch follow it too until something is entered (round 2)", () => {
+  const warehouses = [{ id: "w-a", code: "A", name: "a", nameAr: "a", nameEn: null, branchId: A }, { id: "w-b", code: "B", name: "b", nameAr: "b", nameEn: null, branchId: B }];
+  const customers = [{ id: "cash", code: "0", name: "نقدي", isCash: true, currency: "SDG", priceListId: null }, { id: "c1", code: "1", name: "عميل", isCash: false, currency: "SDG", priceListId: null }] as never;
+  const own = [box("a-sdg", A), box("b-sdg", B)];
+  const sale = (more: object = {}) => driveForm(<SaleForm companyId="c" warehouses={warehouses} customers={customers} boxes={own} taxes={[]} priceLists={[]} usd={null}
+    initialWarehouseId="w-a" place={place(A)} canCancelDraft={false} {...more} />);
+  const toB = { initialWarehouseId: "w-b", place: place(B) }, toA = { initialWarehouseId: "w-a", place: place(A) };
+
+  it("sale: the warehouse and the untouched payment's box follow together; an amount, a customer or a note settles both", () => {
+    const edits: ((f: ReturnType<typeof sale>) => void)[] = [(f) => f.change("amount", "500"), (f) => f.change("customer", "c1", "value"), (f) => f.change("notes", "x"), (f) => f.change("discount", "5")];
+    for (const edit of edits) {
+      const f = sale();
+      f.reprops(toB);
+      expect([f.value("warehouse"), f.value("box")]).toEqual(["w-b", "b-sdg"]);
+      edit(f);
+      f.reprops(toA);
+      expect([f.value("warehouse"), f.value("box")]).toEqual(["w-b", "b-sdg"]);
+    }
+  });
+  it("sale: a warehouse chosen by hand stays, and a reopened draft keeps its own", () => {
+    const f = sale();
+    f.change("warehouse", "w-b", "value");
+    f.reprops(toA);
+    expect([f.value("warehouse"), f.value("box")]).toEqual(["w-b", "b-sdg"]);
+    const draft = { id: "d", createdBy: "u", warehouseId: "w-b", customerId: "cash", discount: "0", notes: "", lines: [], payments: [] };
+    expect(sale({ draft }).value("warehouse")).toBe("w-b");
+  });
+  it("sale: a branch with no warehouse starts on none, offers no box, and is not sent", async () => {
+    const f = sale({ initialWarehouseId: "", place: place("b-c") });
+    expect([f.value("warehouse"), f.value("box")]).toEqual(["", ""]);
+    await f.submit();
+    expect(f.elements().find((e) => e.props.label === "warehouse")!.props.error).toBe("chooseWarehouse");
+    f.change("warehouse", "w-b", "value");
+    expect(f.value("box")).toBe("b-sdg");
+  });
+  it("quote", () => {
+    const f = driveForm(<QuoteForm companyId="c" branches={names} initialBranchId={A} customers={customers} taxes={[]} priceLists={[]} usdRate={null} today="2026-12-22" canOverridePrice={false} />);
+    f.reprops({ initialBranchId: B });
+    expect(f.value("branch")).toBe(B);
+    f.change("discount", "5");
+    f.reprops({ initialBranchId: A });
+    expect(f.value("branch")).toBe(B);
+  });
+  it("journal: a description or a line's account settles it", () => {
+    const list = branches.map((b) => ({ ...b, nameAr: b.code, nameEn: null })) as never;
+    for (const edit of [(f: ReturnType<typeof driveForm>) => f.change("description", "x"),
+      (f: ReturnType<typeof driveForm>) => (f.elements().find((e) => e.props.labelHidden)!.props.onChange as (v: string) => void)("acc")]) {
+      const f = driveForm(<JournalEditor companyId="c" accounts={[]} branches={list} rate={null} defaultBranchId={A} />);
+      f.reprops({ defaultBranchId: B });
+      expect(f.value("branch")).toBe(B);
+      edit(f);
+      f.elements();
+      f.reprops({ defaultBranchId: A });
+      expect(f.value("branch")).toBe(B);
+    }
+  });
+  it("transfer, write-off, voucher and count; an edited draft keeps its own; none chosen is a field error, not a request", async () => {
+    const common = { companyId: "c", today: "2026-12-22", warehouses, fractions: {}, branchNames: {}, canSave: true };
+    const head = { note: "", docDate: "", lines: [] };
+    const cases = [
+      { label: "fromWarehouse", make: (w: string, id?: string) => ({ el: <TransferEditor {...common} place={place(A)} destinations={warehouses} initial={{ ...head, id, sourceWarehouseId: w, destWarehouseId: "", staged: false }} />, key: "sourceWarehouseId" }) },
+      { label: "warehouse", make: (w: string, id?: string) => ({ el: <WriteOffEditor {...common} place={place(A)} initial={{ ...head, id, warehouseId: w, reason: "damaged" }} />, key: "warehouseId" }) },
+      { label: "warehouse", make: (w: string, id?: string) => ({ el: <VoucherEditor {...common} place={place(A)} direction="receipt" reasons={[]} costVisible={false} initial={{ ...head, id, warehouseId: w, reasonId: "r" }} />, key: "warehouseId" }) },
+    ];
+    for (const { label, make } of cases) {
+      const initialOf = (w: string, id?: string) => ({ initial: (make(w, id).el.props as { initial: object }).initial });
+      const f = driveForm(make("w-a").el);
+      f.reprops(initialOf("w-b"));
+      expect(f.value(label)).toBe("w-b");
+      f.change("docNote", "x");
+      f.reprops(initialOf("w-a"));
+      expect(f.value(label)).toBe("w-b");
+      const saved = driveForm(make("w-b", "doc").el);
+      expect(saved.value(label)).toBe("w-b");
+      const none = driveForm(make("").el);
+      (none.elements().find((e) => typeof e.props.onChange === "function" && e.props.today)!.props.onChange as (d: string) => void)("2026-12-22");
+      await none.submit();
+      expect(none.elements().find((e) => e.props.label === label)!.props.error).toBe("chooseWarehouse");
+    }
+    const c = driveForm(<CountStart companyId="c" warehouses={warehouses} branchNames={{}} categories={[]} defaultWarehouseId="w-a" place={place(A)} />);
+    c.reprops({ defaultWarehouseId: "w-b" });
+    expect(c.value("warehouse")).toBe("w-b");
+    c.change("docNote", "x");
+    c.reprops({ defaultWarehouseId: "w-a" });
+    expect(c.value("warehouse")).toBe("w-b");
+    const none = driveForm(<CountStart companyId="c" warehouses={warehouses} branchNames={{}} categories={[]} defaultWarehouseId="" place={place("b-c")} />);
+    await none.submit();
+    expect(none.elements().find((e) => e.props.label === "warehouse")!.props.error).toBe("chooseWarehouse");
+    expect(act.order).not.toHaveBeenCalled();
+  });
+});
+
+describe("no box in the document's branch (round 2)", () => {
+  it("collect, payment, advance: empty, a field error at sending, nothing sent; then the chosen one", async () => {
+    const lone = [box("a-sdg", A)];
+    const f = driveForm(<CollectForm companyId="c" debtors={[{ id: "c1", label: "c1", currency: "SDG" }]} {...shown(lone, B)} />);
+    const p = driveForm(<SupplierPaymentForm companyId="c" suppliers={[{ id: "s", label: "s", currency: "SDG" }]} {...shown(lone, B)} />);
+    const v = driveForm(<AdvanceForm companyId="c" employees={[]} {...shown([{ value: "a-sdg", label: "a", branchId: A }], B)} month="2026-12" />);
+    for (const x of [f, p, v]) {
+      expect(x.value("box")).toBe("");
+      x.change("amount", "500");
+      await x.submit();
+      expect(x.elements().find((e) => e.props.label === "box")!.props.error).toBe("chooseBox");
+    }
+    for (const a of [act.receipt, act.payment, act.advance]) expect(a).not.toHaveBeenCalled();
+    f.change("box", "a-sdg", "value");
+    await f.submit();
+    expect(act.receipt).toHaveBeenCalledOnce();
   });
 });

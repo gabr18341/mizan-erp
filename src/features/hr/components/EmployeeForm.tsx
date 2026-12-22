@@ -23,6 +23,7 @@ import type { EmployeeRow } from "@/types/hr";
 import { saveEmployeeAction } from "../actions";
 import { NO_HR_ERRORS, hrErrorsOf } from "./hr-errors";
 import type { HrErrors } from "./hr-errors";
+import { carryBranch } from "@/lib/branch/current-branch";
 
 type Opt = { value: string; label: string };
 const NEW_DEPT = "__new__";
@@ -92,7 +93,7 @@ function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = nul
       if (!e) created();
       const id = String((res.data as { id?: unknown } | null)?.id ?? e?.id ?? "");
       if (back) { router.push(back); return; }
-      router.push(`/${companyId}/hr/employees/${id}?saved=1`);
+      router.push(carryBranch(`/${companyId}/hr/employees/${id}?saved=1`, window.location.search));
       router.refresh();
       return;
     }

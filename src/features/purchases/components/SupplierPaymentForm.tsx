@@ -21,9 +21,10 @@ import { uploadPaymentAttachmentAction } from "@/features/sales/actions";
 import { ATTACHMENT_TYPES, attachmentProblem } from "@/features/sales/attachment";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import { usePlace } from "@/lib/hooks/usePlace";
 import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
-import type { ByDocumentBranch } from "@/lib/branch/document-default";
+import type { DocumentPlace } from "@/lib/branch/document-default";
 import type { Currency } from "@/types/purchases";
 import type { CashBoxRef } from "@/types/sales";
 import { postSupplierPaymentAction, supplierDebtsAction } from "../actions";
@@ -33,6 +34,7 @@ import type { BankChange } from "../supplier-identity-model";
 import { NO_PURCHASE_ERRORS, purchaseErrorsOf } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
 import { day, money } from "./format";
+import { carryBranch } from "@/lib/branch/current-branch";
 
 type Mode = "auto" | "pick" | "account";
 type Upload = { state: "none" } | { state: "uploading" } | { state: "ready"; path: string; name: string } | { state: "error"; message: string };
@@ -47,10 +49,12 @@ type Upload = { state: "none" } | { state: "uploading" } | { state: "ready"; pat
  * member who changed it and the data now - so the account is confirmed with the supplier first; bank data entered for the first time in
  * those days is said calmly (an information line in its own words, no warning). The payment is never refused for either.
  */
-function SupplierPaymentFormBody({ companyId, suppliers, boxes, initialSupplier, initialItems, back }: {
+function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSupplier, initialItems, back }: {
   companyId: string; suppliers: { id: string; label: string; currency: Currency; bankChange?: BankChange }[];
-  /** the document branch's first (R42): the form starts on the first one */
-  boxes: ByDocumentBranch<CashBoxRef>; initialSupplier?: string;
+  boxes: CashBoxRef[];
+  /** the document's branch (R42) and the branches' names: the form starts on that branch's own, or on none and says so */
+  place: DocumentPlace;
+  initialSupplier?: string;
   initialItems?: ApItem[] | null; back?: string | null;
 }) {
   const created = useFormCreated();
@@ -58,6 +62,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, initialSupplier,
   const tp = useTranslations("purchases.errors");
   const te = useTranslations("errors");
   const ui = useUiMessages();
+  const at = usePlace(place);
   const router = useRouter();
   const ids = useRequestId();
   const busy = useRef(false);
@@ -66,8 +71,8 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, initialSupplier,
   const cur = suppliers.find((s) => s.id === supplierId)?.currency ?? "SDG";
   const bankChange = suppliers.find((s) => s.id === supplierId)?.bankChange;
   const usable = boxes.filter((b) => b.currency === cur || b.currency === "SDG");
-  // until a box is chosen or an amount typed: the first usable box's branch (R42), and there the supplier's currency before pounds
-  const here = usable.filter((b) => b.branchId === usable[0].branchId);
+  // until a box is chosen or an amount typed: a box of the document's branch, there the supplier's currency before pounds
+  const here = usable.filter((b) => b.branchId === place.branchId);
   const boxOf = useSettledChoice((here.find((b) => b.currency === cur) ?? here[0])?.id ?? "");
   const boxId = boxOf.value;
   const box = usable.find((b) => b.id === boxId) ?? null;
@@ -135,9 +140,10 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, initialSupplier,
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busy.current || !boxId) return;
+    if (busy.current) return;
     edited();
     boxOf.settle();
+    if (!boxId) return setErrors({ ...NO_PURCHASE_ERRORS, fields: { cash_account_id: at.chooseBox } });
     if (!(Number(typed(amount)) > 0)) return setErrors({ ...NO_PURCHASE_ERRORS, fields: { amount: t("amountRequired") } });
     if (badNumber(discount)) return setErrors({ ...NO_PURCHASE_ERRORS, fields: { discount_earned: t("discountInvalid") } });
     if (invoicesOnly && Number(discountText) > 0) return setErrors({ ...NO_PURCHASE_ERRORS, form: t("discountNotHere") });
@@ -185,7 +191,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, initialSupplier,
         <LeaveGuard when={(amount.trim() !== "" || picked.length > 0) && !pending} messages={ui.leave} />
         {done ? (
           <Alert tone="success" action={<>
-            {done.id ? <Button variant="ghost" href={`/${companyId}/purchases/payments/${done.id}`}>{t("open")}</Button> : null}
+            {done.id ? <Button variant="ghost" href={carryBranch(`/${companyId}/purchases/payments/${done.id}`, window.location.search)}>{t("open")}</Button> : null}
             {back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : null}
           </>}><span data-testid="payment-done">{t("done", { number: done.number })}</span></Alert>
         ) : null}
@@ -209,8 +215,8 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, initialSupplier,
             ) : <><br />{t("bankNowNone")}</>}
           </Alert>
         ) : null}
-        <Select label={t("box")} value={boxId} onChange={(e) => { edited(); boxOf.choose(e.target.value); }} error={errors.fields.cash_account_id}
-          options={[...(boxId || usable.length === 0 ? [] : [{ value: "", label: t("boxChoose") }]), ...usable.map((b) => ({ value: b.id, label: `${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}` }))]} />
+        <Select label={t("box")} value={boxId} onChange={(e) => { edited(); boxOf.choose(e.target.value); }} error={errors.fields.cash_account_id} hint={at.boxHint(boxId, usable)}
+          options={[...(boxId || usable.length === 0 ? [] : [{ value: "", label: at.chooseBox }]), ...usable.map((b) => ({ value: b.id, label: at.label(`${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}`, b.branchId) }))]} />
         {usable.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "cash" }} />}>{t("noBox")}</Alert> : null}
         <TextInput label={t("amount", { currency: box?.currency ?? cur })} inputMode="decimal" dir="ltr" autoComplete="off" value={amount}
           onChange={(e) => { edited(); boxOf.settle(); setAmount(e.target.value); }} error={errors.fields.amount} />
@@ -252,7 +258,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, initialSupplier,
           statusTestId="payment-image" disabled={upload.state === "uploading"} onFile={(f) => void attach(f)}
           statusText={upload.state === "ready" ? t("imageReady", { name: upload.name }) : upload.state === "uploading" ? t("imageUploading") : upload.state === "error" ? upload.message : ""} />
         <Actions>
-          <Button variant="primary" type="submit" block pending={pending} pendingLabel={t("posting")} disabled={!supplierId || !boxId || upload.state === "uploading"}>{t("submit")}</Button>
+          <Button variant="primary" type="submit" block pending={pending} pendingLabel={t("posting")} disabled={!supplierId || usable.length === 0 || upload.state === "uploading"}>{t("submit")}</Button>
         </Actions>
       </Form>
     </Card>

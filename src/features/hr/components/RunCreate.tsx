@@ -15,6 +15,7 @@ import type { ActionResult } from "@/lib/actions/result";
 import { createRunAction } from "../actions";
 import { addMonths } from "../hr-model";
 import { hrErrorsOf } from "./hr-errors";
+import { carryBranch } from "@/lib/branch/current-branch";
 
 /**
  * «أنشئ مسير الشهر» (payroll_run_create): a month (this one or an earlier one) and a branch or all of them. A regular run of the month that
@@ -41,7 +42,7 @@ export function RunCreate({ companyId, month, branches }: { companyId: string; m
     const res = await createRunAction({ companyId, month: m, branchId: branch || null }).catch(() => undefined);
     busy.current = false;
     setPending(false);
-    if (res?.ok) { router.push(`/${companyId}/hr/payroll/${String((res.data as { id?: unknown } | null)?.id ?? "")}`); return; }
+    if (res?.ok) { router.push(carryBranch(`/${companyId}/hr/payroll/${String((res.data as { id?: unknown } | null)?.id ?? "")}`, window.location.search)); return; }
     if (!res) return setError({ text: te("network") });
     const runId = (res.detail as { run_id?: unknown } | undefined)?.run_id;
     setError({ text: hrErrorsOf(th, te, res).form ?? te("UNKNOWN"), runId: typeof runId === "string" ? runId : undefined, refusal: res });

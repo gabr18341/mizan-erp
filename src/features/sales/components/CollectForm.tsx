@@ -16,6 +16,7 @@ import { CellCheckbox, CellInput, RadioGroup, TextInput } from "@/components/ui/
 import { Actions, Stack } from "@/components/ui/layout";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Heading, Text } from "@/components/ui/text";
+import { usePlace } from "@/lib/hooks/usePlace";
 import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { useActionForm } from "@/lib/hooks/useActionForm";
@@ -25,12 +26,13 @@ import { customerDebtsAction, postReceiptAction } from "../actions";
 import { allocationPlan, collectBoxes, debtCap, debtKey, debtKind, expectedAmount, lineErrorsByKey, startAmount } from "./collect-model";
 import type { PickedDebt } from "./collect-model";
 import { day, money } from "./format";
-import type { ByDocumentBranch } from "@/lib/branch/document-default";
+import type { DocumentPlace } from "@/lib/branch/document-default";
 import { unitsToFixed } from "@/lib/money/decimal-text";
 
 const unitsText = (u: bigint) => unitsToFixed(u, 2);
 import { NO_SALES_ERRORS, salesErrorsOf } from "./sales-errors";
 import type { SalesErrors } from "./sales-errors";
+import { carryBranch } from "@/lib/branch/current-branch";
 
 type Mode = "invoices" | "pick" | "account";
 
@@ -41,10 +43,12 @@ type Mode = "invoices" | "pick" | "account";
  * debt), or stays on account whole. Ticked amounts always reconcile with the receipt amount before posting. A dollar customer paying into a
  * pound box pays his invoices only (S29): the form says so, offers neither choice, and after a refusal offers the exact amount the server named.
  */
-function CollectFormBody({ companyId, debtors, boxes, initialCustomer, initialItems, back, canOpenReceipt = true }: {
+function CollectFormBody({ companyId, debtors, boxes, place, initialCustomer, initialItems, back, canOpenReceipt = true }: {
   companyId: string; debtors: { id: string; label: string; currency: "SDG" | "USD"; code?: string }[];
-  /** the document branch's first (R42): the form starts on the first one */
-  boxes: ByDocumentBranch<CashBoxRef>; initialCustomer?: string;
+  boxes: CashBoxRef[];
+  /** the document's branch (R42) and the branches' names: the form starts on that branch's own, or on none and says so */
+  place: DocumentPlace;
+  initialCustomer?: string;
   /** the open debts of the customer chosen first (null = not readable); others are read when chosen */
   initialItems?: ArAgingItem[] | null;
   /** where the user came from to collect (a refused credit sale, the debts list): offered after the payment is recorded (nav round N1) */
@@ -61,11 +65,12 @@ function CollectFormBody({ companyId, debtors, boxes, initialCustomer, initialIt
   const requestIds = useRequestId();
   const busy = useRef(false);
   const ui = useUiMessages();
+  const at = usePlace(place);
   const first = debtors.some((d) => d.id === initialCustomer) ? (initialCustomer as string) : debtors[0]?.id ?? "";
   const [customerId, setCustomerId] = useState(first);
   const cur = debtors.find((d) => d.id === customerId)?.currency ?? "SDG";
   const usable = collectBoxes(boxes, cur);
-  const boxOf = useSettledChoice(usable[0]?.id ?? "");
+  const boxOf = useSettledChoice(usable.find((b) => b.branchId === place.branchId)?.id ?? "");
   const box = boxOf.value;
   const boxCur = usable.find((b) => b.id === box)?.currency ?? cur;
   const invoicesOnly = cur === "USD" && boxCur === "SDG"; // S29
@@ -119,10 +124,11 @@ function CollectFormBody({ companyId, debtors, boxes, initialCustomer, initialIt
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busy.current || blocked || !box) return;
+    if (busy.current || blocked) return;
     setDone(null);
     edited();
     boxOf.settle();
+    if (!box) return setErrors({ ...NO_SALES_ERRORS, fields: { cash_account_id: at.chooseBox } });
     const onAccount = mode === "account" && !invoicesOnly;
     const body = { companyId, customerId, cashAccountId: box, amount, reference: reference.trim() || undefined,
       ...(picking ? { allocations: plan.allocations } : onAccount ? { onAccount: true } : {}) };
@@ -170,7 +176,7 @@ function CollectFormBody({ companyId, debtors, boxes, initialCustomer, initialIt
         <LeaveGuard when={(amount.trim() !== "" || reference.trim() !== "" || picked.length > 0) && !form.pending} messages={ui.leave} />
         {done ? (
           <Alert tone="success" action={<>
-            {done.id && canOpenReceipt ? <Button variant="ghost" href={`/${companyId}/sales/receipts/${done.id}`}>{t("openReceipt")}</Button> : null}
+            {done.id && canOpenReceipt ? <Button variant="ghost" href={carryBranch(`/${companyId}/sales/receipts/${done.id}`, window.location.search)}>{t("openReceipt")}</Button> : null}
             {back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : null}
           </>}>{done.text}</Alert>
         ) : null}
@@ -178,8 +184,8 @@ function CollectFormBody({ companyId, debtors, boxes, initialCustomer, initialIt
         {errors.form && errors.form !== te("VALIDATION_FAILED") ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
         <SearchSelect label={t("customer")} messages={ui.select} value={customerId} onChange={chooseCustomer} error={errors.fields.customer_id}
           options={debtors.map((d) => ({ value: d.id, label: d.label, hint: d.code }))} />
-        <SearchSelect label={t("box")} messages={ui.select} value={box} placeholder={t("boxChoose")} onChange={(v) => { edited(); boxOf.choose(v); }} error={errors.fields.cash_account_id}
-          options={usable.map((b) => ({ value: b.id, label: `${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}` }))} />
+        <SearchSelect label={t("box")} messages={ui.select} value={box} placeholder={at.chooseBox} hint={at.boxHint(box, usable)} onChange={(v) => { edited(); boxOf.choose(v); }} error={errors.fields.cash_account_id}
+          options={usable.map((b) => ({ value: b.id, label: at.label(`${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}`, b.branchId) }))} />
         {/* D7 (nav N3): no box in the customer's currency: the boxes page, back here after */}
         {usable.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "cash" }} />}>{t("noBox", { currency: cur })}</Alert> : null}
         <TextInput label={t("amount")} inputMode="decimal" dir="ltr" autoComplete="off" value={amount} onChange={(e) => { edited(); boxOf.settle(); setAmount(e.target.value); }}
@@ -225,7 +231,7 @@ function CollectFormBody({ companyId, debtors, boxes, initialCustomer, initialIt
           {!invoicesOnly ? <Text variant="meta">{t("restRule")}</Text> : null}
         </Stack>
         <TextInput label={t("reference")} dir="ltr" autoComplete="off" maxLength={120} value={reference} onChange={(e) => setReference(e.target.value)} />
-        <Actions><Button variant="primary" type="submit" block pending={form.pending} disabled={blocked || !box}>{t("submit")}</Button></Actions>
+        <Actions><Button variant="primary" type="submit" block pending={form.pending} disabled={blocked || usable.length === 0}>{t("submit")}</Button></Actions>
       </Form>
     </Card>
   );

@@ -6,6 +6,7 @@ import { OrderView } from "@/features/purchases/components/OrderView";
 import { purchasesService } from "@/features/purchases/service";
 import { withReturn } from "@/lib/nav/return-path";
 import { purchaseShell } from "../../purchases-ctx";
+import { currentBranchId } from "@/lib/branch/current-branch";
 
 export default function OrderPage({ params, searchParams }: PageProps<"/[companyId]/purchases/orders/[id]">) {
   return (
@@ -25,6 +26,6 @@ async function Order({ params, searchParams }: { params: Promise<{ companyId: st
   // «أضف الهاتف» (owner's navigation rule): the supplier's card with the phone focused, then back to this order
   const here = `/${companyId}/purchases/orders/${id}`;
   const phoneHref = shell.can.suppliersManage ? withReturn(`/${companyId}/purchases/suppliers/${order.supplierId}`, here, { focus: "phone" }) : null;
-  return <OrderView companyId={companyId} order={order} saved={sp.saved === "1"} phoneHref={phoneHref}
+  return <OrderView companyId={companyId} branch={currentBranchId(sp, shell.branches)} order={order} saved={sp.saved === "1"} phoneHref={phoneHref}
     can={{ write: !!shell.can.purchaseOrder, invoice: !!shell.can.purchaseInvoice }} />;
 }

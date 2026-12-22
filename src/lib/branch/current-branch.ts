@@ -86,3 +86,8 @@ export function hrefWithBranch(href: string, branchId: string | null): string {
   const search = searchWithBranch(i < 0 ? "" : href.slice(i + 1), branchId);
   return search ? `${path}?${search}` : path;
 }
+
+/** A link or move made in the browser after an action (a saved document's own page): it keeps the branch of the page it leaves (`search`). */
+export function carryBranch(href: string, search: string): string {
+  return hrefWithBranch(href, branchParams(new URLSearchParams(search))[0] ?? null);
+}

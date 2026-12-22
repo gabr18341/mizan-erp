@@ -27,6 +27,7 @@ import { asksBatches, refundTotal, returnLine, soldFromBatch } from "./return-mo
 import type { ReturnEntry } from "./return-model";
 import { NO_SALES_ERRORS, salesErrorsOf } from "./sales-errors";
 import type { SalesErrors } from "./sales-errors";
+import { carryBranch } from "@/lib/branch/current-branch";
 
 type Method = "cash" | "bank" | "credit";
 const NO_ENTRY: ReturnEntry = { qty: "", batches: {} };
@@ -85,7 +86,7 @@ function ReturnFormBody({ companyId, inv, boxes }: { companyId: string; inv: Inv
       setSent(true); // the edits are saved: leaving to the invoice is not a loss
       // the return's own document (nav round N4 item 3, B6): print it and send it on WhatsApp
       const rid = (res.data as { id?: unknown } | null)?.id;
-      router.push(typeof rid === "string" ? `/${companyId}/sales/returns/${rid}?saved=1` : `/${companyId}/sales/invoices/${inv.id}`);
+      router.push(carryBranch(typeof rid === "string" ? `/${companyId}/sales/returns/${rid}?saved=1` : `/${companyId}/sales/invoices/${inv.id}`, window.location.search));
       return;
     }
     if (isRequestConflict(res)) requestIds.reset();

@@ -31,7 +31,7 @@ async function Journals({ params, searchParams }: { params: Promise<{ companyId:
         </div>
         <Button variant="primary" href={hrefWithBranch(`/${companyId}/accounting/journals/new`, currentBranchId(sp, shell.branches))}>{t("journals.new")}</Button>
       </div>
-      <JournalList companyId={companyId} rows={rows} />
+      <JournalList companyId={companyId} branch={currentBranchId(sp, shell.branches)} rows={rows} />
     </div>
   );
 }

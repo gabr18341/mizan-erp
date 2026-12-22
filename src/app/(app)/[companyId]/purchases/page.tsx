@@ -35,7 +35,7 @@ async function Purchases({ params, searchParams }: { params: Promise<{ companyId
         {purchasesSections(companyId, can).map((s) => <NavCard key={s.key} href={hrefWithBranch(s.href, currentBranchId(sp, shell.branches))} icon={s.icon} title={tAll(s.label)} description={tAll(s.desc)} />)}
       </NavCardGrid>
       {!can.costView ? <CostWho /> : null}
-      {readsInvoices ? <InvoicesTable companyId={companyId} rows={recent} /> : null}
+      {readsInvoices ? <InvoicesTable companyId={companyId} rows={recent} branch={currentBranchId(sp, shell.branches)} /> : null}
     </Stack>
   );
 }

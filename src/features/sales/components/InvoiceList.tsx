@@ -37,7 +37,7 @@ export async function InvoiceList({ companyId, rows, branch, drafts, canSell = f
         { key: "creator", header: t("creator"), cell: (r) => <bdi dir="ltr">{r.creatorName ?? "—"}</bdi> },
         { key: "total", header: t("total"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.total, r.currency)}</bdi> },
         // «أكمل» on one's OWN draft only; a holder of sales.invoice.cancel may cancel any (R1-I-1)
-        { key: "actions", header: t("status"), kind: "actions", cell: (r) => <DraftActions companyId={companyId} id={r.id}
+        { key: "actions", header: t("status"), kind: "actions", cell: (r) => <DraftActions companyId={companyId} branch={branch} id={r.id}
           canContinue={drafts.canContinue && canContinueDraft({ createdBy: r.createdBy ?? null }, drafts.me, drafts.canCancel)} canCancel={drafts.canCancel} /> },
       ]} />
     );
@@ -48,7 +48,7 @@ export async function InvoiceList({ companyId, rows, branch, drafts, canSell = f
     <Stack>
     {unknown ? <Alert tone="info">{t("openUnknown")}</Alert> : null}
     <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `invoice-${r.number ?? r.id}` })} columns={[
-      { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={`/${companyId}/sales/invoices/${r.id}`}><bdi dir="ltr">{r.number ?? "—"}</bdi></Link> },
+      { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={hrefWithBranch(`/${companyId}/sales/invoices/${r.id}`, branch)}><bdi dir="ltr">{r.number ?? "—"}</bdi></Link> },
       { key: "date", header: t("date"), cell: (r) => <bdi dir="ltr">{day(r.date)}</bdi> },
       { key: "customer", header: t("customer"), cell: (r) => <bdi>{r.customerName}</bdi> },
       { key: "total", header: t("total"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.total, r.currency)}</bdi> },

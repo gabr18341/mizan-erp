@@ -33,7 +33,7 @@ async function Returns({ params, searchParams }: { params: Promise<{ companyId: 
             <Button icon="percent" href={hrefWithBranch(`/${companyId}/purchases/returns/new`, currentBranchId(sp, shell.branches))}>{t("newCredit")}</Button>
           </Actions>
         ) : undefined} />
-      <ReturnsTable companyId={companyId} rows={rows} />
+      <ReturnsTable companyId={companyId} rows={rows} branch={currentBranchId(sp, shell.branches)} />
     </Stack>
   );
 }

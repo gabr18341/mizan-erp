@@ -11,8 +11,7 @@ import { CustomerOpening } from "@/features/sales/components/CustomerOpening";
 import { collectHref } from "@/features/sales/components/customer-links";
 import { duplicatesFromParam, parseDuplicatesParam } from "@/features/sales/customer-model";
 import { salesService } from "@/features/sales/service";
-import { currentBranchId } from "@/lib/branch/current-branch";
-import { byDocumentBranch } from "@/lib/branch/document-default";
+import { currentBranchId, documentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 import { getShell } from "../../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
@@ -44,6 +43,10 @@ async function Customer({ params, searchParams }: { params: Promise<{ companyId:
   const duplicates = duplicatesFromParam(dupParam, dupRefs, id);
   // the opening is entered at a branch the member covers and the customer is open to (nav round N4 item 1)
   const openingBranches = shell.branches.filter((b) => b.isActive && (customer.allBranches || customer.branchIds.includes(b.id))).map((b) => ({ id: b.id, name: b.nameAr }));
+  // it starts in the document's branch (R42); when he is not open to that one, in his only branch, else the person chooses
+  const current = currentBranchId(sp, shell.branches);
+  const documentBranch = documentBranchId(current, shell.branches);
+  const openingBranch = openingBranches.length === 1 ? openingBranches[0].id : openingBranches.find((b) => b.id === documentBranch)?.id ?? null;
   // «حصّل من العميل» only for a customer who owes (the collect form lists debtors only); unknown balance = offered, the form decides
   const aging = shell.can.receiptPost && !customer.isCash ? await salesService.customerAging(companyId, id) : null;
   const owes = aging ? aging.balance > 0 : true;
@@ -57,13 +60,13 @@ async function Customer({ params, searchParams }: { params: Promise<{ companyId:
         branches={shell.branches.filter((b) => b.isActive).map((b) => ({ id: b.id, name: b.nameAr }))}
         back={safeReturnPath(sp[RETURN_PARAM], companyId)} focus={focus} duplicates={duplicates}
         links={{
-          statement: shell.can.customersView ? `${here}/statement` : undefined,
-          collect: shell.can.receiptPost && !customer.isCash && owes ? collectHref(companyId, id, here) : undefined,
-          newSale: shell.can.salesCreate && shell.can.salesPost && customer.isActive && !customer.isCash ? `/${companyId}/sales/new?customer=${id}` : undefined,
+          statement: shell.can.customersView ? hrefWithBranch(`${here}/statement`, current) : undefined,
+          collect: shell.can.receiptPost && !customer.isCash && owes ? hrefWithBranch(collectHref(companyId, id, hrefWithBranch(here, current)), current) : undefined,
+          newSale: shell.can.salesCreate && shell.can.salesPost && customer.isActive && !customer.isCash ? hrefWithBranch(`/${companyId}/sales/new?customer=${id}`, current) : undefined,
         }} />
       {!customer.isCash || opening ? (
         <CustomerOpening back={safeReturnPath(sp[RETURN_PARAM], companyId)} companyId={companyId} opening={opening} canSet={shell.can.opening} isOwner={shell.role === "owner"} branches={openingBranches}
-          defaultBranchId={byDocumentBranch(openingBranches, (b) => b.id, shell.branches, currentBranchId(sp, shell.branches))[0]?.id ?? null}
+          defaultBranchId={openingBranch}
           customer={{ id: customer.id, currency: customer.currency, isCash: customer.isCash, isActive: customer.isActive, paymentTermsDays: customer.paymentTermsDays }} />
       ) : null}
     </Stack>

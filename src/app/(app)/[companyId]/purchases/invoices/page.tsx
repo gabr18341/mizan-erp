@@ -31,7 +31,7 @@ async function Invoices({ params, searchParams }: { params: Promise<{ companyId:
       <PageHeader title={t("title")} intro={t("intro")}
         actions={shell.can.purchaseInvoice ? <Button variant="primary" icon="plus" href={hrefWithBranch(`${base}/new`, currentBranchId(sp, shell.branches))}>{t("new")}</Button> : undefined} />
       <Tabs label={t("title")} active={tab} items={[{ id: "posted", label: t("posted"), href: base }, { id: "drafts", label: t("drafts"), href: `${base}?tab=drafts` }]} />
-      <InvoicesTable companyId={companyId} rows={rows} drafts={tab === "drafts"} />
+      <InvoicesTable companyId={companyId} rows={rows} branch={currentBranchId(sp, shell.branches)} drafts={tab === "drafts"} />
     </Stack>
   );
 }

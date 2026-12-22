@@ -25,6 +25,7 @@ import type { SupplierDuplicate, SupplierExtraField, SupplierExtraForm } from ".
 import { day } from "./format";
 import { NO_PURCHASE_ERRORS, purchaseErrorsOf } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
+import { carryBranch } from "@/lib/branch/current-branch";
 
 const SHOWN = ["name", "code", "phone", "address", "currency", "payment_terms_days", "notes", ...SUPPLIER_ID_FIELDS, ...SUPPLIER_BANK_FIELDS] as const;
 const ALL_EXTRA: readonly SupplierExtraField[] = [...SUPPLIER_ID_FIELDS, ...SUPPLIER_BANK_FIELDS];
@@ -133,7 +134,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
       }
       if (back) { setNotice(t("savedReturning")); router.push(back); return; }
       setPending(false);
-      if (!supplier) return router.push(`/${companyId}/purchases/suppliers/${res.data.id}?saved=1`);
+      if (!supplier) return router.push(carryBranch(`/${companyId}/purchases/suppliers/${res.data.id}?saved=1`, window.location.search));
       setNotice(t("saved"));
       router.refresh();
       return;

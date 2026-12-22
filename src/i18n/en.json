@@ -2994,6 +2994,13 @@
     }
   },
   "ui": {
+    "place": {
+      "noWarehouse": "{branch} has no warehouse. Choose one from the list.",
+      "noBox": "{branch} has no suitable cash box or bank. Choose one from the list.",
+      "chooseWarehouse": "Choose the warehouse",
+      "chooseBox": "Choose the cash box or bank",
+      "chooseBranch": "Choose the branch"
+    },
     "date": {
       "placeholder": "dd/mm/yyyy",
       "format": "Type the date as day/month/year, e.g. 31/12/2026",
@@ -4158,7 +4165,6 @@
       "title": "Collect from a customer",
       "intro": "The amount pays the customer's oldest debt first, or the debts you choose, or stays on his account.",
       "customer": "Customer",
-      "boxChoose": "Choose the cash box or bank",
       "box": "Cash box or bank",
       "amount": "Amount",
       "reference": "Transaction number (optional)",
@@ -4207,6 +4213,9 @@
       "amountCents": "Enter the amount with at most 2 decimals."
     },
     "debts": {
+      "branchNote": "These are the debts of {branch} only. A reminder states what the customer owes across all branches.",
+      "wholeSettled": "He owes nothing across the branches together.",
+      "wholeUnknown": "What he owes across all branches could not be worked out. Choose “All branches” to remind him.",
       "title": "Debts",
       "intro": "Who owes you, how much, and since when.",
       "customer": "Customer",
@@ -5965,7 +5974,6 @@
       "intro": "The amount goes to the oldest debt first, or to the debts you choose, or stays as an advance on his account.",
       "supplier": "Supplier",
       "owedLabel": "{name} — we owe {amount}",
-      "boxChoose": "Choose the cash box or bank",
       "box": "From cash box or bank",
       "noBox": "There is no box in the supplier's currency or in pounds.",
       "amount": "Amount ({currency})",

@@ -26,7 +26,7 @@ async function Payments({ params, searchParams }: { params: Promise<{ companyId:
   return (
     <Stack gap="lg">
       <PageHeader title={t("title")} intro={t("intro")} actions={<Button variant="primary" icon="cash" href={hrefWithBranch(`/${companyId}/purchases/payments/new`, currentBranchId(sp, shell.branches))}>{t("new")}</Button>} />
-      <PaymentsTable companyId={companyId} rows={rows} />
+      <PaymentsTable companyId={companyId} rows={rows} branch={currentBranchId(sp, shell.branches)} />
     </Stack>
   );
 }

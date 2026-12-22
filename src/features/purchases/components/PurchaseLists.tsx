@@ -13,13 +13,13 @@ import { day, money } from "./format";
 const tone = (s: string) => (s === "posted" || s === "received" ? "posted" : s === "cancelled" || s === "closed" ? "cancelled" : s === "draft" ? "draft" : "neutral");
 
 /** The suppliers: name (his card), code, phone, tax number (M6), currency, terms, and what we owe him when the page read the aging (cost view). */
-export async function SuppliersTable({ companyId, rows, balances, back }: { companyId: string; rows: SupplierRow[]; balances?: Map<string, number>; back?: string | null }) {
+export async function SuppliersTable({ companyId, rows, balances, back, branch }: { branch: string | null; companyId: string; rows: SupplierRow[]; balances?: Map<string, number>; back?: string | null }) {
   const t = await getTranslations("purchases.suppliers");
   const base = `/${companyId}/purchases/suppliers`;
   return (
     <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `supplier-${r.code}` })}
       rowState={(r) => (r.isActive ? undefined : "inactive")} columns={[
-        { key: "name", header: t("name"), kind: "name", cell: (r) => <Link href={withReturn(`${base}/${r.id}`, back)}><bdi>{r.name}</bdi></Link> },
+        { key: "name", header: t("name"), kind: "name", cell: (r) => <Link href={hrefWithBranch(withReturn(`${base}/${r.id}`, back), branch)}><bdi>{r.name}</bdi></Link> },
         { key: "code", header: t("code"), cell: (r) => <bdi dir="ltr">{r.code}</bdi> },
         { key: "phone", header: t("phone"), cell: (r) => (r.phone ? <bdi dir="ltr">{r.phone}</bdi> : "—") },
         { key: "tax", header: t("taxNumber"), cell: (r) => (r.taxNumber ? <bdi dir="ltr">{r.taxNumber}</bdi> : "—") },
@@ -34,12 +34,12 @@ export async function SuppliersTable({ companyId, rows, balances, back }: { comp
   );
 }
 
-export async function InvoicesTable({ companyId, rows, drafts = false }: { companyId: string; rows: PurchaseInvoiceRow[]; drafts?: boolean }) {
+export async function InvoicesTable({ companyId, rows, branch, drafts = false }: { branch: string | null; companyId: string; rows: PurchaseInvoiceRow[]; drafts?: boolean }) {
   const [t, ts] = await Promise.all([getTranslations("purchases.invoices"), getTranslations("purchases.status")]);
   if (rows.length === 0) return <EmptyState>{drafts ? t("noDrafts") : t("empty")}</EmptyState>;
   return (
     <DataTable label={drafts ? t("drafts") : t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `pinv-${r.number ?? r.id}` })} columns={[
-      { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={`/${companyId}/purchases/invoices/${r.id}`}><bdi dir="ltr">{r.number ?? t("draft")}</bdi></Link> },
+      { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={hrefWithBranch(`/${companyId}/purchases/invoices/${r.id}`, branch)}><bdi dir="ltr">{r.number ?? t("draft")}</bdi></Link> },
       { key: "date", header: t("date"), cell: (r) => <bdi dir="ltr">{day(r.invoiceDate ?? r.createdAt)}</bdi> },
       // M2: the stored due date; a draft without one is automatic (set at post); posted without one (a supplier without terms at its post):
       // the invoice date + his terms now, as the aging counts it; a cancelled draft: none
@@ -56,12 +56,12 @@ export async function InvoicesTable({ companyId, rows, drafts = false }: { compa
   );
 }
 
-export async function OrdersTable({ companyId, rows }: { companyId: string; rows: OrderRow[] }) {
+export async function OrdersTable({ companyId, rows, branch }: { branch: string | null; companyId: string; rows: OrderRow[] }) {
   const [t, ts] = await Promise.all([getTranslations("purchases.orders"), getTranslations("purchases.status")]);
   if (rows.length === 0) return <EmptyState>{t("empty")}</EmptyState>;
   return (
     <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `po-${r.number}` })} columns={[
-      { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={`/${companyId}/purchases/orders/${r.id}`}><bdi dir="ltr">{r.number}</bdi></Link> },
+      { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={hrefWithBranch(`/${companyId}/purchases/orders/${r.id}`, branch)}><bdi dir="ltr">{r.number}</bdi></Link> },
       { key: "date", header: t("date"), cell: (r) => <bdi dir="ltr">{day(r.orderDate)}</bdi> },
       { key: "supplier", header: t("supplier"), cell: (r) => <bdi>{r.supplierName}</bdi> },
       { key: "expected", header: t("expected"), cell: (r) => (r.expectedDate ? <bdi dir="ltr">{day(r.expectedDate)}</bdi> : "—") },
@@ -71,12 +71,12 @@ export async function OrdersTable({ companyId, rows }: { companyId: string; rows
   );
 }
 
-export async function ReturnsTable({ companyId, rows }: { companyId: string; rows: ReturnRow[] }) {
+export async function ReturnsTable({ companyId, rows, branch }: { branch: string | null; companyId: string; rows: ReturnRow[] }) {
   const t = await getTranslations("purchases.returns");
   if (rows.length === 0) return <EmptyState>{t("empty")}</EmptyState>;
   return (
     <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `pret-${r.number}` })} columns={[
-      { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={`/${companyId}/purchases/returns/${r.id}`}><bdi dir="ltr">{r.number}</bdi></Link> },
+      { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={hrefWithBranch(`/${companyId}/purchases/returns/${r.id}`, branch)}><bdi dir="ltr">{r.number}</bdi></Link> },
       { key: "date", header: t("date"), cell: (r) => <bdi dir="ltr">{day(r.returnDate)}</bdi> },
       { key: "kind", header: t("kind"), cell: (r) => t(`kindName.${r.kind}`) },
       { key: "supplier", header: t("supplier"), cell: (r) => <bdi>{r.supplierName}</bdi> },
@@ -86,12 +86,12 @@ export async function ReturnsTable({ companyId, rows }: { companyId: string; row
   );
 }
 
-export async function PaymentsTable({ companyId, rows }: { companyId: string; rows: SupplierPaymentRow[] }) {
+export async function PaymentsTable({ companyId, rows, branch }: { branch: string | null; companyId: string; rows: SupplierPaymentRow[] }) {
   const [t, ts] = await Promise.all([getTranslations("purchases.payments"), getTranslations("purchases.status")]);
   if (rows.length === 0) return <EmptyState>{t("empty")}</EmptyState>;
   return (
     <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `spay-${r.number ?? r.id}` })} columns={[
-      { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={`/${companyId}/purchases/payments/${r.id}`}><bdi dir="ltr">{r.number ?? "—"}</bdi></Link> },
+      { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={hrefWithBranch(`/${companyId}/purchases/payments/${r.id}`, branch)}><bdi dir="ltr">{r.number ?? "—"}</bdi></Link> },
       { key: "date", header: t("date"), cell: (r) => <bdi dir="ltr">{day(r.date)}</bdi> },
       { key: "supplier", header: t("supplier"), cell: (r) => <bdi>{r.supplierName}</bdi> },
       { key: "amount", header: t("amount"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.amount, r.currency)}</bdi> },
@@ -115,7 +115,7 @@ export async function PayablesTable({ companyId, rows, canPay, back, branch }: {
   if (owed.length === 0) return <EmptyState>{t("empty")}</EmptyState>;
   return (
     <DataTable label={t("title")} rows={owed} rowKey={(r) => r.supplier_id} rowAttrs={(r) => ({ "data-testid": `payable-${r.code}` })} columns={[
-      { key: "name", header: t("supplier"), kind: "name", cell: (r) => <Link href={`/${companyId}/purchases/suppliers/${r.supplier_id}`}><bdi>{r.name}</bdi></Link> },
+      { key: "name", header: t("supplier"), kind: "name", cell: (r) => <Link href={hrefWithBranch(`/${companyId}/purchases/suppliers/${r.supplier_id}`, branch)}><bdi>{r.name}</bdi></Link> },
       { key: "balance", header: t("balance"), kind: "num", cellTestId: (r) => `payable-balance-${r.code}`, cell: (r) => <bdi dir="ltr">{money(r.balance, r.currency)}</bdi> },
       { key: "due7", header: t("due7"), kind: "num", cell: (r) => (r.due_7d ? <bdi dir="ltr">{money(r.due_7d, r.currency)}</bdi> : "—") },
       { key: "overdue", header: t("overdue"), kind: "num", cellTone: (r) => (r.overdue > 0 ? "bad" : undefined), cell: (r) => (r.overdue ? <bdi dir="ltr">{money(r.overdue, r.currency)}</bdi> : "—") },

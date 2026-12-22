@@ -25,17 +25,17 @@ import { hasPartyIdentity } from "@/types/party";
 
 const badge = (status: string) => (status === "posted" ? "posted" : "cancelled") as "posted" | "cancelled";
 
-export async function ReturnList({ companyId, rows, canStart }: { companyId: string; rows: ReturnListRow[]; canStart: boolean }) {
+export async function ReturnList({ companyId, rows, canStart, branch }: { branch: string | null; companyId: string; rows: ReturnListRow[]; canStart: boolean }) {
   const [t, ts] = await Promise.all([getTranslations("sales.returns"), getTranslations("sales.status")]);
   if (rows.length === 0) {
-    return <EmptyState action={canStart ? <Button variant="primary" icon="plus" href={`/${companyId}/sales/invoices`}>{t("new")}</Button> : undefined}>{t("empty")}</EmptyState>;
+    return <EmptyState action={canStart ? <Button variant="primary" icon="plus" href={hrefWithBranch(`/${companyId}/sales/invoices`, branch)}>{t("new")}</Button> : undefined}>{t("empty")}</EmptyState>;
   }
   return (
     <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `return-${r.number}` })} columns={[
-      { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={`/${companyId}/sales/returns/${r.id}`}><bdi dir="ltr">{r.number}</bdi></Link> },
+      { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={hrefWithBranch(`/${companyId}/sales/returns/${r.id}`, branch)}><bdi dir="ltr">{r.number}</bdi></Link> },
       { key: "date", header: t("date"), cell: (r) => <bdi dir="ltr">{day(r.date)}</bdi> },
       { key: "customer", header: t("customer"), cell: (r) => <bdi>{r.customerName}</bdi> },
-      { key: "invoice", header: t("invoice"), cell: (r) => (r.invoiceId && r.invoiceNumber ? <Link href={`/${companyId}/sales/invoices/${r.invoiceId}`}><bdi dir="ltr">{r.invoiceNumber}</bdi></Link> : "—") },
+      { key: "invoice", header: t("invoice"), cell: (r) => (r.invoiceId && r.invoiceNumber ? <Link href={hrefWithBranch(`/${companyId}/sales/invoices/${r.invoiceId}`, branch)}><bdi dir="ltr">{r.invoiceNumber}</bdi></Link> : "—") },
       { key: "total", header: t("total"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.total, r.currency)}</bdi> },
       { key: "status", header: t("status"), cell: (r) => <StatusBadge tone={badge(r.status)}>{ts(r.status)}</StatusBadge> },
     ]} />
@@ -53,7 +53,7 @@ export async function ReceiptList({ companyId, rows, canCollect, branch }: {
   }
   return (
     <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `receipt-${r.number ?? r.id}` })} columns={[
-      { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={`/${companyId}/sales/receipts/${r.id}`}><bdi dir="ltr">{r.number ?? "—"}</bdi></Link> },
+      { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={hrefWithBranch(`/${companyId}/sales/receipts/${r.id}`, branch)}><bdi dir="ltr">{r.number ?? "—"}</bdi></Link> },
       { key: "date", header: t("date"), cell: (r) => <bdi dir="ltr">{day(r.date)}</bdi> },
       { key: "customer", header: t("customer"), cell: (r) => <bdi>{r.customerName}</bdi> },
       { key: "box", header: t("box"), cell: (r) => <bdi>{r.boxName}</bdi> },

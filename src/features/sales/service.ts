@@ -151,6 +151,8 @@ export function sameContent(saved: SavedDraft, posted: PostedInvoice, sent?: Sen
   });
 }
 
+const agingFilters = (branchId: string | null, limit?: number) => ({ ...(branchId ? { branch_ids: [branchId] } : {}), ...(limit ? { limit } : {}) });
+
 export function makeSalesService(repo: SalesRepo) {
   /**
    * Posts a draft. A post of an invoice that is already posted is the same success (another press won the race). Any other refusal keeps
@@ -197,9 +199,10 @@ export function makeSalesService(repo: SalesRepo) {
       repo.salesSummary(companyId, filters(range, { group_by: group })) as Res<unknown> as Res<SalesSummary>,
     itemProfitability: (companyId: string, range: ReportRange) =>
       repo.itemProfitability(companyId, filters(range)) as Res<unknown> as Res<ItemProfitability>,
-    arAging: (companyId: string) => data<ArAging>(repo.arAging(companyId)),
+    /** `branchId` narrows it to one branch (the debts page follows the shell, as alerts_counts' ar_overdue does); `limit` above the RPC's 1,000 rows. */
+    arAging: (companyId: string, branchId: string | null = null, limit?: number) => data<ArAging>(repo.arAging(companyId, agingFilters(branchId, limit))),
     /** The same read with its refusal kept: the Excel export answers 403 or 429 as the RPC did, where the page shows only «تعذّر». */
-    arAgingResult: async (companyId: string): Promise<ActionResult<ArAging>> => (await repo.arAging(companyId)) as unknown as ActionResult<ArAging>,
+    arAgingResult: async (companyId: string, branchId: string | null = null): Promise<ActionResult<ArAging>> => (await repo.arAging(companyId, agingFilters(branchId))) as unknown as ActionResult<ArAging>,
     /** One customer's aging row (report_ar_aging {customer_id}; review M3: never cut by the 1,000-debtor limit); null = not readable. */
     customerAging: async (companyId: string, customerId: string): Promise<{ row: ArAging["rows"][number] | null; balance: number } | null> => {
       const a = await data<ArAging>(repo.arAging(companyId, { customer_id: customerId }));

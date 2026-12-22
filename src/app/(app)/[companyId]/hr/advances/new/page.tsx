@@ -1,5 +1,5 @@
 import { todayIso } from "@/lib/date/dates";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { RouteSkeleton } from "@/components/Loaders";
 import { Stack } from "@/components/ui/layout";
@@ -8,7 +8,7 @@ import { AdvanceForm } from "@/features/hr/components/AdvanceForm";
 import { hrService } from "@/features/hr/service";
 import { salesService } from "@/features/sales/service";
 import { currentBranchId } from "@/lib/branch/current-branch";
-import { byDocumentBranch } from "@/lib/branch/document-default";
+import { byDocumentBranch, documentPlace } from "@/lib/branch/document-default";
 import { hrShell } from "../../hr-ctx";
 
 export default function NewAdvancePage({ params, searchParams }: PageProps<"/[companyId]/hr/advances/new">) {
@@ -29,6 +29,8 @@ async function NewAdvance({ params, searchParams }: { params: Promise<{ companyI
   ]);
   const inScope = (branchId: string) => shell.allBranches || shell.branches.some((b) => b.id === branchId);
   const month = todayIso(zone).slice(0, 7);
+  const current = currentBranchId(sp, shell.branches);
+  const place = documentPlace(shell.branches, current, await getLocale());
   return (
     <Stack gap="lg">
       <PageHeader title={t("title")} intro={t("intro")} />
@@ -36,7 +38,7 @@ async function NewAdvance({ params, searchParams }: { params: Promise<{ companyI
       <AdvanceForm key={typeof sp.employee === "string" ? sp.employee : ""} companyId={companyId} month={month} initialEmployee={typeof sp.employee === "string" ? sp.employee : undefined}
         employees={employees.map((e) => ({ value: e.id, label: `${e.fullName} (${e.code})` }))}
         boxes={byDocumentBranch(boxes.filter((b) => b.currency === "SDG" && inScope(b.branchId)).map((b) => ({ value: b.id, label: b.name, branchId: b.branchId })),
-          (b) => b.branchId, shell.branches, currentBranchId(sp, shell.branches))} />
+          (b) => b.branchId, shell.branches, current)} place={place} />
     </Stack>
   );
 }

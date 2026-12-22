@@ -1,11 +1,11 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { Eyebrow } from "@/components/ui/Eyebrow";
 import { VouchersManager } from "@/features/accounting/components/VouchersManager";
 import { accountingService } from "@/features/accounting/service";
 import { currentBranchId } from "@/lib/branch/current-branch";
-import { byDocumentBranch } from "@/lib/branch/document-default";
+import { byDocumentBranch, documentPlace } from "@/lib/branch/document-default";
 import { getShell } from "../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
 
@@ -27,13 +27,15 @@ async function Vouchers({ params, searchParams }: { params: Promise<{ companyId:
     accountingService.listCashAccounts(companyId),
     accountingService.listAccounts(companyId),
   ]);
+  const current = currentBranchId(sp, shell.branches);
+  const place = documentPlace(shell.branches, current, await getLocale());
   return (
     <div className="mz-stack mz-stack--lg">
       <div>
         <Eyebrow>{t("eyebrow")}</Eyebrow>
         <h1 className="mz-h-page">{t("vouchers.title")}</h1>
       </div>
-      <VouchersManager companyId={companyId} vouchers={vouchers} boxes={byDocumentBranch(boxes, (b) => b.branchId, shell.branches, currentBranchId(sp, shell.branches))} accounts={accounts} canPost={shell.can.vouchers} />
+      <VouchersManager companyId={companyId} vouchers={vouchers} boxes={byDocumentBranch(boxes, (b) => b.branchId, shell.branches, current)} place={place} accounts={accounts} canPost={shell.can.vouchers} />
     </div>
   );
 }

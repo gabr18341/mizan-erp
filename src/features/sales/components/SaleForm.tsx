@@ -24,6 +24,8 @@ import type { ActionResult } from "@/lib/actions/result";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import type { DocumentPlace } from "@/lib/branch/document-default";
+import { usePlace } from "@/lib/hooks/usePlace";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { LookupItem } from "@/types/inventory";
 import type { CashBoxRef, CustomerRow, CustomerType, PaymentMethod, SaleDraft, SalePriceList, SaleTax, WarehouseRef } from "@/types/sales";
@@ -46,6 +48,7 @@ import { FixBack } from "@/lib/nav/fix-scope";
 import { lazyRetry } from "@/components/ui/lazy-retry";
 
 import type { SalesErrors } from "./sales-errors";
+import { carryBranch, hrefWithBranch } from "@/lib/branch/current-branch";
 
 const METHODS: PaymentMethod[] = ["cash", "bank", "credit", "cash_usd"];
 // «أضف عميلاً» opens rarely: its dialog is loaded on the first click, not with the form (review M12, bundle margin)
@@ -79,7 +82,7 @@ type Saved = { id: string; number: string | null };
  *   with the token (E4-I1); the server's codes are said on their field, line or payment (E4-I2); warnings go to the invoice page (I3).
  * A second press while the first is in flight is ignored, and the request id makes a retry find the same invoice: one sale, never two.
  */
-function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLists, usd: usdAtLoad, draft, initialWarehouseId, canCancelDraft, canManageCustomers = false, canCollect = false, canRates = false, canAccounts = false, initialCustomerId, stashScope = null, defaultCustomerType = "individual" }: {
+function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLists, usd: usdAtLoad, draft, initialWarehouseId, place, canCancelDraft, canManageCustomers = false, canCollect = false, canRates = false, canAccounts = false, initialCustomerId, stashScope = null, defaultCustomerType = "individual" }: {
   companyId: string; warehouses: WarehouseRef[]; customers: CustomerRow[]; boxes: CashBoxRef[]; taxes: SaleTax[]; priceLists: SalePriceList[];
   /** the dollar rate in force and the rounding step (null = no rate: the dollar method is not offered) */
   usd: UsdTender | null;
@@ -87,6 +90,8 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   draft?: SaleDraft | null;
   /** the warehouse a new invoice starts in (R42/O36: the current branch's sales warehouse; with «all branches» the main branch's) */
   initialWarehouseId: string;
+  /** the document's branch (R42) and the branches' names: the form starts on that branch's own, or on none and says so */
+  place: DocumentPlace;
   /** sales.invoice.cancel: may cancel the draft a refused sale left */
   canCancelDraft: boolean;
   /** sales.customers.manage: «أضف عميلاً» next to the customer, and «عدّل حد الائتمان» on a credit refusal (nav round N1) */
@@ -110,6 +115,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   const tc = useTranslations("sales.customers");
   const te = useTranslations("errors");
   const ui = useUiMessages();
+  const at = usePlace(place);
   const router = useRouter();
   const form = useActionForm(confirmSaleAction);
   const created = useFormCreated();
@@ -122,7 +128,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   // memoized: the pickers keep the same options while the sale's lines change (their folded search text stays cached)
   const cashLabel = t("cashCustomer");
   const customerChoices = useMemo(() => customerOptions(allCustomers, { cashLabel }), [allCustomers, cashLabel]);
-  const warehouseChoices = useMemo(() => warehouses.map((w) => ({ value: w.id, label: w.name, hint: w.code })), [warehouses]);
+  const warehouseChoices = useMemo(() => warehouses.map((w) => ({ value: w.id, label: w.branchId === place.branchId || !place.names[w.branchId] ? w.name : `${w.name} — ${place.names[w.branchId]}`, hint: w.code })), [warehouses, place]);
   const [quickAdd, setQuickAdd] = useState(false);
   /**
    * a credit refusal: what the banner offers (nav round N1, review I1): «حصّل من العميل» only when he owes or is overdue (creditRefusal),
@@ -134,8 +140,9 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   /** the quick-add's «أُضيف العميل…»: its own line, so a repricing notice does not replace it (review M5) */
   const [addedNotice, setAddedNotice] = useState<string | null>(null);
   const [needCustomer, setNeedCustomer] = useState(false);
-  const startWarehouse = draft && warehouses.some((w) => w.id === draft.warehouseId) ? draft.warehouseId : initialWarehouseId;
-  const [warehouseId, setWarehouseId] = useState(warehouses.some((w) => w.id === startWarehouse) ? startWarehouse : warehouses[0]?.id ?? "");
+  // null = not chosen yet: a new sale follows the shell's branch (Next keeps this page alive) until any edit (`edited`) or a choice
+  const [pickedWarehouse, setWarehouseId] = useState<string | null>(draft && warehouses.some((w) => w.id === draft.warehouseId) ? draft.warehouseId : null);
+  const warehouseId = pickedWarehouse ?? initialWarehouseId;
   const branchId = warehouses.find((w) => w.id === warehouseId)?.branchId ?? null;
   const [customerId, setCustomerId] = useState(draft && allCustomers.some((c) => c.id === draft.customerId) ? draft.customerId
     : !draft && initialCustomerId && allCustomers.some((c) => c.id === initialCustomerId) ? initialCustomerId
@@ -149,6 +156,12 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   const [payments, setPayments] = useState<SalePayment[]>(() => (draft && draft.payments.length > 0
     ? draft.payments.map((p) => ({ ...p, key: nextKey(), auto: false }))
     : [{ key: nextKey(), method: "cash" as const, amount: "", auto: true, cashAccountId: boxesFor("cash", boxes, branchId, currency)[0]?.id ?? "", reference: "", attachmentPath: null }]));
+  // the warehouse followed the shell to another branch: the untouched payment takes that branch's box, as after a choice by hand
+  const [boxesOf, setBoxesOf] = useState(branchId);
+  if (boxesOf !== branchId) {
+    setBoxesOf(branchId);
+    setPayments((ps) => rebox(ps, boxes, branchId, currency));
+  }
   const [discount, setDiscount] = useState(draft && Number(draft.discount) > 0 ? draft.discount : "");
   const [notes, setNotes] = useState(draft?.notes ?? "");
   const [usd, setUsd] = useState<UsdTender | null>(usdAtLoad);
@@ -241,6 +254,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   /** Any edit makes the server's last answer stale: its marks go (the draft stays, to be saved again). An edit of the lines also drops the
    *  server's total: the form computes again from what is on screen (a payment edit keeps it). */
   function edited(linesToo = true) {
+    setWarehouseId((p) => p ?? warehouseId);
     setErrors(NO_SALES_ERRORS);
     setProblem(null);
     setCredit(null);
@@ -375,7 +389,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       posted.current = true;
       created(); // the invoice exists: «فاتورة جديدة» opens empty next time (its lines, payments and lock were kept: T7-F)
       const codes = [...new Set(res.warnings.map((w) => w.code).filter((c) => /^[A-Z_]{3,40}$/.test(c)))];
-      router.push(`/${companyId}/sales/invoices/${res.data.id}?saved=1${codes.length ? `&warn=${codes.join(".")}` : ""}`);
+      router.push(carryBranch(`/${companyId}/sales/invoices/${res.data.id}?saved=1${codes.length ? `&warn=${codes.join(".")}` : ""}`, window.location.search));
       return true;
     }
     if (!res) {
@@ -464,6 +478,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     setBranchFix(false);
     setNotice(null);
     setElsewhere(null);
+    if (!warehouseId) return setErrors({ ...NO_SALES_ERRORS, fields: { warehouse_id: at.chooseWarehouse } });
     if (lines.length === 0) return setProblem(t("needLines"));
     if (Object.keys(figures.problems.line).length > 0) return setProblem(t("fixLines"));
     if (figures.problems.discount) return setProblem(ts(`discount.${figures.problems.discount}`));
@@ -574,7 +589,8 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   );
 
   // a credit refusal (limit or overdue): collect from the customer, or raise his limit, and come back to this same draft (principle 2)
-  const back = draftId ? `/${companyId}/sales/new?draft=${draftId}` : customer && !customer.isCash ? `/${companyId}/sales/new?customer=${customer.id}` : `/${companyId}/sales/new`;
+  const back = hrefWithBranch(draftId ? `/${companyId}/sales/new?draft=${draftId}` : customer && !customer.isCash ? `/${companyId}/sales/new?customer=${customer.id}` : `/${companyId}/sales/new`,
+    scopeBranch === "all" ? null : scopeBranch);
   const creditActions = credit && customer && !customer.isCash ? (
     <CreditFix companyId={companyId} customerId={customer.id} back={back} credit={credit} canCollect={canCollect} canManageCustomers={canManageCustomers}
       onApproval={creditNeed && branchId ? () => setNeed(creditNeed) : undefined}
@@ -585,9 +601,9 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       } : undefined} />
   ) : undefined;
   // a dollar customer (review M8): the post needs today's dollar rate even for dollar-priced items, and cash or bank needs a dollar box
-  const usdBoxes = currency === "USD" ? boxes.filter((b) => b.currency === "USD" && (!branchId || b.branchId === branchId)) : [];
+  const usdBoxes = currency === "USD" ? boxes.filter((b) => b.currency === "USD" && b.branchId === branchId) : [];
   const usdNoRateNow = currency === "USD" && !usd;
-  const usdNoBox = currency === "USD" && usdBoxes.length === 0;
+  const usdNoBox = !!branchId && currency === "USD" && usdBoxes.length === 0;
 
   return (
     // every fix link of this form comes back to this sale: its saved draft once a refusal left one, so its lines return (review N3 I-3)
@@ -629,6 +645,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
         <Stack>
           <Row>
             <SearchSelect label={t("warehouse")} messages={ui.select} value={warehouseId} onChange={chooseWarehouse} error={errors.fields.warehouse_id}
+              placeholder={at.chooseWarehouse} hint={at.warehouseHint(warehouseId, warehouses)}
               options={warehouseChoices} />
             <SearchSelect label={t("customer")} messages={ui.select} value={customerId} onChange={(v) => { setAddedNotice(null); void chooseCustomer(v); }}
               error={errors.fields.customer_id} disabled={repricing} options={customerChoices} />
@@ -659,7 +676,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
           ) : null}
           <SaleLinesEditor fallback={linesReadOnly} companyId={companyId} lines={lines} onChange={editLines} currency={currency} priceListId={listId ?? null}
             usdRate={usd?.rate ?? null} taxes={taxMap} canOverridePrice={false} warehouseId={warehouseId} errors={lineErrorsByKey(lines, errors.lines)}
-            branchId={branchId} customerId={customerId} discount={discount} total={total} />
+            branchId={branchId} disabled={!warehouseId} customerId={customerId} discount={discount} total={total} />
           <Row>
             <TextInput label={t("discount")} hint={t("discountHint")} inputMode="decimal" dir="ltr" autoComplete="off" value={discount}
               onChange={(e) => { edited(); setDiscount(e.target.value); }}
@@ -695,10 +712,10 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
                     hint={p.method === "cash_usd" && usd && plan.usdValue ? t("usdValue", { value: money(plan.usdValue), rate: usd.rate.replace(/\.?0+$/, "") }) : undefined} />
                   {p.method !== "credit" ? (
                     <SearchSelect label={t("box")} messages={ui.select} value={p.cashAccountId} onChange={(v) => setPayment(p.key, { cashAccountId: v })}
-                      options={options.map((b) => ({ value: b.id, label: b.name }))} hint={options.length === 0 ? t("noBoxForMethod") : undefined} />
+                      options={options.map((b) => ({ value: b.id, label: b.name }))} hint={branchId && options.length === 0 ? t("noBoxForMethod") : undefined} />
                   ) : null}
                 </Row>
-                {p.method !== "credit" && options.length === 0 ? <FixLink fix={{ id: "cash" }} /> : null}
+                {branchId && p.method !== "credit" && options.length === 0 ? <FixLink fix={{ id: "cash" }} /> : null}
                 {p.method === "bank" ? (
                   <Row>
                     <TextInput label={t("reference")} dir="ltr" autoComplete="off" maxLength={120} value={p.reference}

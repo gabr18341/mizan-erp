@@ -15,6 +15,7 @@ import { hrService } from "@/features/hr/service";
 import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 import { hrShell } from "../../hr-ctx";
 import { employeeFormData } from "../employee-data";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 
 export default function EmployeePage({ params, searchParams }: PageProps<"/[companyId]/hr/employees/[id]">) {
   return (
@@ -49,7 +50,7 @@ async function Employee({ params, searchParams }: { params: Promise<{ companyId:
     <WithReturn companyId={companyId} sp={sp}>
       <Stack gap="lg">
         <PageHeader title={<bdi>{employee.fullName}</bdi>} intro={<bdi dir="ltr">{employee.code}</bdi>} actions={c.hrAdvances && employee.status === "active" ? (
-          <Actions><Button icon="wallet" href={`/${companyId}/hr/advances/new?employee=${id}`}>{t("giveAdvance")}</Button></Actions>
+          <Actions><Button icon="wallet" href={hrefWithBranch(`/${companyId}/hr/advances/new?employee=${id}`, currentBranchId(sp, shell.branches))}>{t("giveAdvance")}</Button></Actions>
         ) : undefined} />
         {sp.saved === "1" ? <Alert tone="success">{t("saved")}</Alert> : null}
         <EmployeeForm companyId={companyId} employee={shown} {...data} canManage={!!c.hrEmployees} back={back} />

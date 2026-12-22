@@ -30,8 +30,9 @@ describe("the warehouse a new stock document starts in (O36)", () => {
   it("the main branch stopped: the next by the same rule", () => {
     expect(defaultWarehouseId(warehouses, [branches[0], { ...branches[1], isActive: false }], null)).toBe("w-kh");
   });
-  it("the main branch has no warehouse (offered to him): the next branch by the rule", () => {
-    expect(defaultWarehouseId([wh("w-kh", "KH", KH, true)], branches, null)).toBe("w-kh");
+  it("the document's branch has no warehouse: none, never another branch's (T007c round 2)", () => {
+    expect(defaultWarehouseId([wh("w-kh", "KH", KH, true)], branches, null)).toBe("");
+    expect(defaultWarehouseId([wh("w-main", "MAIN", MAIN, true)], branches, KH)).toBe("");
   });
   it("nothing to choose: empty", () => {
     expect(defaultWarehouseId([], branches, null)).toBe("");

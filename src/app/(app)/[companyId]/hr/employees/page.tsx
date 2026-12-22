@@ -74,7 +74,7 @@ async function Employees({ params, searchParams }: { params: Promise<{ companyId
         ) : (
           <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `employee-${r.code}` })}
             rowState={(r) => (r.status === "active" ? undefined : "inactive")} columns={[
-              { key: "name", header: t("name"), kind: "name", rowHeader: true, cell: (r) => <Link href={`${base}/${r.id}`}><bdi>{r.fullName}</bdi></Link> },
+              { key: "name", header: t("name"), kind: "name", rowHeader: true, cell: (r) => <Link href={hrefWithBranch(`${base}/${r.id}`, currentBranchId(sp, shell.branches))}><bdi>{r.fullName}</bdi></Link> },
               { key: "code", header: t("code"), cell: (r) => <bdi dir="ltr">{r.code}</bdi> },
               { key: "branch", header: t("branch"), cell: (r) => <bdi>{branch.get(r.branchId) ?? "—"}</bdi> },
               { key: "dept", header: t("department"), cell: (r) => (r.departmentId ? <bdi>{dept.get(r.departmentId) ?? "—"}</bdi> : "—") },

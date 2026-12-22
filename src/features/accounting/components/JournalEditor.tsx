@@ -14,6 +14,7 @@ import { Field } from "@/components/ui/Field";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
+import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { parseAmountInput, roundMoney } from "@/lib/money";
 import type { AccountRow, JournalDetail, RateInfo } from "@/types/accounting";
@@ -24,6 +25,7 @@ import { isRequestConflict, journalSignature, useRequestId } from "./request-id"
 import { fmt, today } from "./format";
 import { errorsByKey, sentKeys } from "./line-index";
 import { ENGINE_ONLY_KEYS } from "./system-keys";
+import { carryBranch } from "@/lib/branch/current-branch";
 
 type Line = { key: number; accountId: string; debit: string; credit: string; memo: string };
 type Branch = Pick<BranchRow, "id" | "nameAr" | "nameEn">;
@@ -77,7 +79,9 @@ function JournalEditorBody({
   const requestId = useRequestId();
   const created = useFormCreated();
   const [entryDate, setEntryDate] = useState(initial?.entryDate ?? today());
-  const [branchId, setBranchId] = useState(initial?.branchId ?? branches.find((b) => b.id === defaultBranchId)?.id ?? branches[0]?.id ?? "");
+  // a new entry follows the shell's branch (Next keeps this page alive) until something is typed: settled below; a saved one keeps its own
+  const branchOf = useSettledChoice(initial?.branchId ?? branches.find((b) => b.id === defaultBranchId)?.id ?? "");
+  const branchId = branchOf.value;
   const [description, setDescription] = useState(initial?.description ?? "");
   const [lines, setLines] = useState<Line[]>(() => {
     const src = initial?.lines.length
@@ -133,6 +137,9 @@ function JournalEditorBody({
     return f;
   };
 
+  // the account handlers are kept across renders, so the branch settles on the content itself, in the render the edit causes
+  if (branchOf.kept === null && (description !== "" || lines.some((l) => l.accountId || l.debit || l.credit || l.memo))) branchOf.settle();
+
   const isSent = (l: Line) => !!(l.accountId || l.debit || l.credit);
   // Which on-screen line each sent line is, frozen at submit (errors refer to the sent list).
   const [submittedKeys, setSubmittedKeys] = useState<number[]>([]);
@@ -164,7 +171,7 @@ function JournalEditorBody({
       if (!initial) created(); // a draft saved from «قيد جديد»: the next «قيد جديد» opens empty, not on this draft (T7-F)
       setDraftId(id);
       setNotice(t("draftSaved"));
-      if (!initial) router.replace(`/${companyId}/accounting/journals/${id}`);
+      if (!initial) router.replace(carryBranch(`/${companyId}/accounting/journals/${id}`, window.location.search));
       else router.refresh();
     }
   }
@@ -176,7 +183,7 @@ function JournalEditorBody({
       requestId.reset();
       if (!initial) created(); // posted from «قيد جديد»: never the same lines again under a new key (T7-F)
       const data = res.data as { id: string; number: string };
-      router.push(`/${companyId}/accounting/journals/${data.id}?posted=${encodeURIComponent(data.number)}`);
+      router.push(carryBranch(`/${companyId}/accounting/journals/${data.id}?posted=${encodeURIComponent(data.number)}`, window.location.search));
       router.refresh();
     } else if (res && !res.ok) {
       const d = (res.detail as { draftId?: string } | undefined)?.draftId;
@@ -200,7 +207,7 @@ function JournalEditorBody({
         <div className="mz-filters">
           <Field label={t("date")} type="date" value={entryDate} onChange={(e) => setEntryDate(e.target.value)} required
             dir="ltr" disabled={readOnly} error={fields.entryDate} />
-          <SearchSelect label={t("branch")} messages={ui.select} value={branchId} onChange={setBranchId} required
+          <SearchSelect label={t("branch")} messages={ui.select} value={branchId} onChange={branchOf.choose} required
             disabled={readOnly} error={fields.branchId} options={branches.map((b) => ({ value: b.id, label: branchName(b) }))} />
           <Field label={t("description")} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500}
             disabled={readOnly} error={fields.description} />

@@ -11,6 +11,7 @@ import type { FixRef } from "@/lib/nav/fix-links";
 import { FixBack, FixScope } from "@/lib/nav/fix-scope";
 import { Button } from "./Button";
 import { Text } from "./text";
+import { carryBranch } from "@/lib/branch/current-branch";
 
 /**
  * The action of a message that sends the user elsewhere (nav round N3, principle 1): «أضف خزينة», «أعد فتح الفترة», «أدخل سعر الدولار»…
@@ -36,5 +37,5 @@ export function FixAction({ fix, refusal }: { fix?: FixRef | null; refusal?: Act
   if (href === null) return null; // no page to fix it yet: the sentence says who does it
   return href === ""
     ? <Button type="button" variant="ghost" onClick={openRateDialog}>{t(`${ref.id}.label`)}</Button>
-    : <Button variant="ghost" href={href}>{t(`${ref.id}.label`)}</Button>;
+    : <Button variant="ghost" href={carryBranch(href, query)}>{t(`${ref.id}.label`)}</Button>;
 }

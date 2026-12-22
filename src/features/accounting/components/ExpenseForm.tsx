@@ -10,8 +10,9 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Field } from "@/components/ui/Field";
 import { SearchSelect } from "@/components/ui/SearchSelect";
-import type { ByDocumentBranch } from "@/lib/branch/document-default";
+import type { DocumentPlace } from "@/lib/branch/document-default";
 import { useActionForm } from "@/lib/hooks/useActionForm";
+import { usePlace } from "@/lib/hooks/usePlace";
 import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { AccountRow, CashAccountRow } from "@/types/accounting";
@@ -27,12 +28,14 @@ import { attemptSignature, isRequestConflict, useRequestId } from "./request-id"
 export function ExpenseForm({
   companyId,
   boxes,
+  place,
   kinds,
   payrollHint = null,
 }: {
   companyId: string;
-  /** the document branch's first (R42): the form starts on the first one */
-  boxes: ByDocumentBranch<CashAccountRow>;
+  boxes: CashAccountRow[];
+  /** the document's branch (R42) and the branches' names: the form starts on that branch's own, or on none and says so */
+  place: DocumentPlace;
   kinds: AccountRow[];
   /**
    * T005 Task 12 (H20): the company pays employees through a payroll. Choosing «أجور نقدية» (5214) then says to use the payroll for them
@@ -42,6 +45,7 @@ export function ExpenseForm({
 }) {
   const t = useTranslations("expense");
   const ui = useUiMessages();
+  const at = usePlace(place);
   const locale = useLocale();
   const router = useRouter();
   const form = useActionForm(postExpenseAction);
@@ -52,12 +56,13 @@ export function ExpenseForm({
   const [draftId, setDraftId] = useState<string | undefined>();
   const [formKey, setFormKey] = useState(0);
   const requestId = useRequestId();
-  const boxOf = useSettledChoice(boxes[0]?.id ?? "");
+  const boxOf = useSettledChoice(boxes.find((b) => b.branchId === place.branchId)?.id ?? "");
+  const [boxMissing, setBoxMissing] = useState(false);
   const boxId = boxOf.value;
   const [kindId, setKindId] = useState(kinds[0]?.id ?? "");
   const wages = payrollHint !== null && kinds.find((k) => k.id === kindId)?.code === "5214";
   // the amount is in the chosen box's currency: the label says which (a USD box takes dollars)
-  const currency = (boxes.find((b) => b.id === boxId) ?? boxes[0])?.currency ?? "SDG";
+  const currency = boxes.find((b) => b.id === boxId)?.currency ?? "SDG";
 
   // C29/C30 (nav N3): the page that adds them for the accountant, who does it for the others
   if (boxes.length === 0) return <Banner tone="warn" action={<FixLink fix={{ id: "cash" }} />}>{t("noBox")}</Banner>;
@@ -67,6 +72,7 @@ export function ExpenseForm({
     e.preventDefault();
     setSaved(false);
     boxOf.settle();
+    if (!boxId) return setBoxMissing(true);
     const data = new FormData(e.currentTarget);
     const amount = String(data.get("amount") ?? "");
     const categoryAccountId = String(data.get("kind") ?? "");
@@ -83,7 +89,7 @@ export function ExpenseForm({
     });
     if (res?.ok) {
       setSaved(true);
-      boxOf.release();
+      boxOf.reset();
       setDraftId(undefined);
       requestId.reset();
       setFormKey((k) => k + 1);
@@ -124,8 +130,9 @@ export function ExpenseForm({
             <span data-testid="expense-payroll-hint">{t("payrollHint")}</span>
           </Banner>
         ) : null}
-        <SearchSelect label={t("box")} name="box" required value={boxId} onChange={boxOf.choose} messages={ui.select} error={form.fields.cashAccountId}
-          options={boxes.map((b) => ({ value: b.id, label: `${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}` }))} />
+        <SearchSelect label={t("box")} name="box" required value={boxId} onChange={(v) => { setBoxMissing(false); boxOf.choose(v); }} messages={ui.select}
+          placeholder={at.chooseBox} hint={at.boxHint(boxId, boxes)} error={boxMissing && !boxId ? at.chooseBox : form.fields.cashAccountId}
+          options={boxes.map((b) => ({ value: b.id, label: at.label(`${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}`, b.branchId) }))} />
         <Field label={t("notes")} name="notes" maxLength={500} error={form.fields.notes} />
         <Button variant="primary" type="submit" block disabled={form.pending}>
           {t("submit")}

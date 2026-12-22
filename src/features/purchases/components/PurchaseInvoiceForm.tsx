@@ -19,8 +19,10 @@ import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Heading, Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import { usePlace } from "@/lib/hooks/usePlace";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { ActionResult } from "@/lib/actions/result";
+import type { DocumentPlace } from "@/lib/branch/document-default";
 import { parseUnits } from "@/lib/money/decimal-text";
 import type { LookupItem } from "@/types/inventory";
 import type { OrderDetail, PriceSuggestion, PurchaseInvoiceDetail, SupplierRow } from "@/types/purchases";
@@ -33,6 +35,7 @@ import type { PurchaseErrors } from "./purchase-errors";
 import { lazyRetry } from "@/components/ui/lazy-retry";
 import { useItemSearch } from "./use-item-search";
 import { money } from "./format";
+import { carryBranch } from "@/lib/branch/current-branch";
 
 // fetched when first needed (the 200 KB budget of this route): the price suggestions after a post, the supplier dialog when opened
 const PriceSuggestions = lazyRetry(() => import("./PriceSuggestions").then((m) => m.PriceSuggestions));
@@ -61,10 +64,12 @@ const SHOWN = ["supplier_id", "warehouse_id", "supplier_invoice_no", "invoice_da
  * SDG, allocated by line value, q2) and a draft. «رحّل» saves and posts as ONE idempotent step (Review Focus 2: two presses, one invoice);
  * after it the new costs and the sale price suggestions are shown, editable for a holder of inventory.prices.manage (hidden otherwise).
  */
-function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers, warehouses, defaultWarehouseId, boxes, taxes, usdRate, today, can, draft, order, openOrders = [], initialSupplierId, back }: {
+function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers, warehouses, defaultWarehouseId, place, boxes, taxes, usdRate, today, can, draft, order, openOrders = [], initialSupplierId, back }: {
   companyId: string; mode: "quick" | "full"; suppliers: SupplierRow[]; warehouses: WarehouseRef[]; boxes: CashBoxRef[]; taxes: SaleTax[];
   /** R42: where a NEW invoice is received (the shell's branch, else the main one); a draft or an order keeps its own */
   defaultWarehouseId: string;
+  /** the document's branch (R42) and the branches' names: the form starts on that branch's own, or on none and says so */
+  place: DocumentPlace;
   /** today's USD rate (a back-dated invoice is posted at the rate of its date, Review Focus 1) */
   usdRate: string | null; today: string;
   can: { manageSuppliers: boolean; prices: boolean; itemsManage: boolean; rateOverride: boolean; openInvoice: boolean };
@@ -82,6 +87,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   const te = useTranslations("errors");
   const ts = useTranslations("purchases.suppliers");
   const ui = useUiMessages();
+  const at = usePlace(place);
   const router = useRouter();
   const ids = useRequestId();
   const busy = useRef(false);
@@ -118,8 +124,8 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   const [quickAdd, setQuickAdd] = useState(false);
   const [lost, setLost] = useState(false);
 
-  const usableBoxes = boxes.filter((b) => (!branchId || b.branchId === branchId) && b.currency === currency);
-  const sdgBoxes = boxes.filter((b) => (!branchId || b.branchId === branchId) && b.currency === "SDG");
+  const usableBoxes = boxes.filter((b) => b.branchId === branchId && b.currency === currency);
+  const sdgBoxes = boxes.filter((b) => b.branchId === branchId && b.currency === "SDG");
   const box = usableBoxes.find((b) => b.id === payBox) ?? usableBoxes[0] ?? null;
   const taxOf = (id: string) => taxes.find((x) => x.id === id) ?? null;
   const amountsOf = (l: Line) => {
@@ -196,6 +202,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   /** The screen's own checks before anything is sent: a line without a price or a percent the column cannot hold says so on the line. */
   function localErrors(): PurchaseErrors | null {
     const out: PurchaseErrors = { ...NO_PURCHASE_ERRORS, fields: {}, lines: {} };
+    if (!warehouseId) out.fields.warehouse_id = at.chooseWarehouse;
     if (!supplierId) out.fields.supplier_id = t("field.supplier");
     if (lines.length === 0) out.form = t("field.noLines");
     lines.forEach((l, i) => {
@@ -211,7 +218,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     const dueProblem = full ? dueDateProblem(due, invoiceDate, today) : null;
     if (dueProblem) out.fields.due_date = dueProblem === "before" ? t("field.dueBefore") : dueProblem === "tooFar" ? t("field.dueTooFar") : t("field.dueInvalid");
     extras.forEach((x) => { if (badNumber(x.amount)) out.fields.extras = t("field.extraAmount"); });
-    if (payMode !== "credit" && !box) out.fields.payment = t("noBox", { currency });
+    if (payMode !== "credit" && !box && warehouseId) out.fields.payment = t("noBox", { currency });
     return out.form || Object.keys(out.fields).length || Object.keys(out.lines).length ? out : null;
   }
 
@@ -267,7 +274,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
       ids.reset();
       created();
       const id = String((res.data as { id?: string } | null)?.id ?? "");
-      router.push(`/${companyId}/purchases/invoices/${id}?saved=1`);
+      router.push(carryBranch(`/${companyId}/purchases/invoices/${id}?saved=1`, window.location.search));
       return;
     }
     failed(res, stale);
@@ -278,7 +285,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     return (
       <Stack gap="lg">
         <Alert tone="success" action={<Actions>
-          {can.openInvoice ? <Button variant="ghost" href={`/${companyId}/purchases/invoices/${posted.id}`}>{t("openInvoice")}</Button> : null}
+          {can.openInvoice ? <Button variant="ghost" href={carryBranch(`/${companyId}/purchases/invoices/${posted.id}`, window.location.search)}>{t("openInvoice")}</Button> : null}
           {back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : null}
         </Actions>}>
           <span data-testid="purchase-posted">{posted.replayed ? t("postedAgain", { number: posted.number }) : t("posted", { number: posted.number })}</span>
@@ -292,7 +299,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
           <Button variant="primary" icon="plus" onClick={() => { setPosted(null); setLines([]); setExtras([]); setDraftId(""); setInvoiceNo(""); setPayAmount(""); setReference(""); setOrderId(""); setDue(AUTO_DUE); }}>
             {mode === "quick" ? t("another") : t("anotherFull")}
           </Button>
-          <Button href={`/${companyId}/purchases/payables`}>{t("toPayables")}</Button>
+          <Button href={carryBranch(`/${companyId}/purchases/payables`, window.location.search)}>{t("toPayables")}</Button>
         </Actions>
       </Stack>
     );
@@ -309,7 +316,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
       <LeaveGuard when={dirty} messages={ui.leave} />
       {errors.form ? (
         <Alert tone="error" action={errors.refusal ? <FixLink fix={recordFix(errors.refusal, { supplierId })} refusal={recordFix(errors.refusal, { supplierId }) ? null : errors.refusal} />
-          : lost && can.openInvoice ? <Button variant="ghost" href={`/${companyId}/purchases/invoices`}>{t("openList")}</Button> : undefined}>
+          : lost && can.openInvoice ? <Button variant="ghost" href={carryBranch(`/${companyId}/purchases/invoices`, window.location.search)}>{t("openList")}</Button> : undefined}>
           <span data-testid="purchase-error">{errors.form}</span>
         </Alert>
       ) : null}
@@ -323,9 +330,10 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
             ? <Button type="button" variant="ghost" icon="plus" onClick={() => setQuickAdd(true)}>{ts("quickTitle")}</Button>
             : <Text variant="meta">{ts("whoCanAdd")}</Text>}
           {suppliers.length === 0 && !can.manageSuppliers ? <Alert tone="info">{ts("none")}</Alert> : null}
-          {warehouses.length > 1 || full ? (
+          {warehouses.length > 1 || full || (warehouses.length > 0 && !warehouseId) ? (
             <Select label={t("warehouse")} value={warehouseId} onChange={(e) => { edited(); setWarehouseId(e.target.value); }} error={errors.fields.warehouse_id}
-              options={warehouses.map((w) => ({ value: w.id, label: w.name }))} />
+              hint={at.warehouseHint(warehouseId, warehouses)}
+              options={[...(warehouseId ? [] : [{ value: "", label: at.chooseWarehouse }]), ...warehouses.map((w) => ({ value: w.id, label: at.label(w.name, w.branchId) }))]} />
           ) : null}
           {warehouses.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "warehouses" }} />}>{t("noWarehouse")}</Alert> : null}
           {full ? (
@@ -348,7 +356,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
         <Stack>
           <Heading>{t("items")}</Heading>
             <ItemPicker label={t("itemSearch")} query={finder.query} onQueryChange={finder.search} options={finder.options} loading={finder.looking}
-              loadingLabel={t("searching")} emptyLabel={t("noMatch")} countLabel={ui.pickerCount} hint={t("itemSearchHint")} onPick={finder.pick} onEnter={finder.enter} />
+              loadingLabel={t("searching")} emptyLabel={t("noMatch")} countLabel={ui.pickerCount} hint={t("itemSearchHint")} onPick={finder.pick} onEnter={finder.enter} disabled={!warehouseId} />
           {finder.note ? <Alert tone="warning">{finder.note}</Alert> : null}
           {lines.length === 0 ? <Text variant="meta">{t("noLinesYet")}</Text> : (
             <DataTable label={t("items")} rows={lines} rowKey={(l) => l.key} editable gridFrom="lg" rowError={lineError} errorSummary={ui.tableErrors}
@@ -391,7 +399,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
           <RadioGroup legend={t("payLegend")} name="pay-mode" value={payMode} onChange={(v) => { edited(); setPayMode(v as PayMode); }}
             options={[{ value: "paid", label: t("payPaid") }, { value: "credit", label: t("payCredit") }, ...(full ? [{ value: "part", label: t("payPart") }] : [])]} />
           {payMode !== "credit" ? (
-            usableBoxes.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "cash" }} />}>{t("noBox", { currency })}</Alert> : (
+            !warehouseId ? <Text variant="meta">{at.chooseWarehouse}</Text> : usableBoxes.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "cash" }} />}>{t("noBox", { currency })}</Alert> : (
               <Row>
                 <Select label={t("box")} value={box?.id ?? ""} onChange={(e) => { setWarehouseId(warehouseId); setPayBox(e.target.value); }} options={usableBoxes.map((b) => ({ value: b.id, label: b.name }))} />
                 {payMode === "part" ? <TextInput label={t("payAmount", { currency })} value={payAmount} onChange={(e) => { setWarehouseId(warehouseId); setPayAmount(e.target.value); }} inputMode="decimal" dir="ltr" error={errors.fields.payment} /> : null}

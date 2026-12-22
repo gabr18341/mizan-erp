@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { carryReturn } from "@/lib/nav/carry-return";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { hasEdits } from "@/components/ui/leave-guard-model";
+import { usePlace } from "@/lib/hooks/usePlace";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
@@ -19,6 +20,7 @@ import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Columns, Row, StickyBar, Stack } from "@/components/ui/layout";
 import { Heading, Text } from "@/components/ui/text";
 import { usePendingStall } from "@/components/ui/use-pending-stall";
+import type { DocumentPlace } from "@/lib/branch/document-default";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { VoucherDirection, VoucherReason } from "@/types/voucher";
 import type { WarehouseOption } from "@/types/stock";
@@ -44,8 +46,10 @@ export type VoucherDraftValues = { id?: string; warehouseId: string; reasonId: s
  * the voucher date (today by default, a past day allowed, O32), note and lines. A draft moves nothing; stock, cost and the reason's account are judged when it is posted. The unit-cost column of a
  * receipt exists only for a member who holds inventory.cost.view (`costVisible`): without it no cost is rendered, read or sent.
  */
-function VoucherEditorBody({ companyId, today, direction, warehouses, reasons, fractions, branchNames, initial, canSave, costVisible, costLabels, preview }: {
+function VoucherEditorBody({ companyId, today, direction, warehouses, reasons, fractions, branchNames, place, initial, canSave, costVisible, costLabels, preview }: {
   companyId: string;
+  /** a NEW document: the branch it starts in (R42); an edited draft has its own warehouse */
+  place?: DocumentPlace;
   /** The company's day as the server computed it for this render (never the device's clock). */
   today: string; direction: VoucherDirection; warehouses: WarehouseOption[]; reasons: VoucherReason[]; fractions: Record<string, boolean>; branchNames: Record<string, string>;
   initial: VoucherDraftValues; canSave: boolean; costVisible: boolean; costLabels?: VoucherCostLabels;
@@ -55,13 +59,17 @@ function VoucherEditorBody({ companyId, today, direction, warehouses, reasons, f
   const t = useTranslations("inventory.stock.vouchers");
   const tc = useTranslations("inventory.stock.common");
   const ui = useUiMessages();
+  const at = usePlace(place);
   const locale = useLocale();
   const router = useRouter();
   const voucherErrors = useVoucherErrors({ costVisible, today });
   const intent = useIntentKey();
   const formCreated = useFormCreated();
-  const [v, setV] = useState(initial);
-  const trackDay = useDefaultDay(today, v.docDate, (docDate) => setV((cur) => ({ ...cur, docDate })));
+  // a NEW document's warehouse follows the shell (null: Next keeps this page alive) until an edit of any field settles it, as in the money forms
+  const [state, setState] = useState(() => ({ ...initial, warehouseId: initial.id ? initial.warehouseId : null as string | null }));
+  const v = { ...state, warehouseId: state.warehouseId ?? initial.warehouseId };
+  const setV = (update: (cur: typeof v) => typeof v) => setState((cur) => update({ ...cur, warehouseId: cur.warehouseId ?? v.warehouseId }));
+  const trackDay = useDefaultDay(today, v.docDate, (docDate) => setState((cur) => ({ ...cur, docDate })));
   const [problems, setProblems] = useState<Record<string, LineProblem>>(preview?.problems ?? {});
   const [errors, setErrors] = useState<VoucherErrors>(preview?.errors ?? NO_ERRORS);
   const [pending, setPending] = useState(false);
@@ -89,6 +97,7 @@ function VoucherEditorBody({ companyId, today, direction, warehouses, reasons, f
     // an empty or unfinished date is refused by the field itself (it shows its problem when the form is submitted)
     if (v.docDate === "") return;
     if (!payload.ok) { setProblems(payload.problems); return; }
+    if (!v.warehouseId) { setErrors({ ...NO_ERRORS, fields: { warehouse_id: at.chooseWarehouse } }); return; }
     setProblems({});
     setPending(true);
     try {
@@ -124,7 +133,7 @@ function VoucherEditorBody({ companyId, today, direction, warehouses, reasons, f
       <Card>
         <Stack>
           <Columns>
-            <SearchSelect label={tc("warehouse")} messages={ui.select} value={v.warehouseId} disabled={!canSave || busy} error={errors.fields.warehouse_id} onChange={(id) => setV((cur) => ({ ...cur, warehouseId: id }))}
+            <SearchSelect label={tc("warehouse")} messages={ui.select} value={v.warehouseId} disabled={!canSave || busy} error={errors.fields.warehouse_id} placeholder={at.chooseWarehouse} hint={at.warehouseHint(v.warehouseId, warehouses)} onChange={(id) => setV((cur) => ({ ...cur, warehouseId: id }))}
               options={warehouses.map((w) => ({ value: w.id, label: `${nameOf(w, locale)} — ${branchNames[w.branchId] ?? ""}` }))} />
             <Select label={t("reason")} value={v.reasonId} disabled={!canSave || busy} error={errors.fields.reason_id} onChange={(e) => setV((cur) => ({ ...cur, reasonId: e.target.value }))}>
               {v.reasonId === "" ? <option value="">{t("chooseReason")}</option> : null}
@@ -155,7 +164,7 @@ function VoucherEditorBody({ companyId, today, direction, warehouses, reasons, f
       {rereadStalled ? <Alert tone="warning" action={<Button variant="ghost" onClick={() => window.location.reload()}>{tc("reload")}</Button>}>{tc("rereadStalled")}</Alert> : null}
       {canSave ? (
         <StickyBar>
-          <Row><Button variant="primary" type="submit" pending={busy} pendingLabel={t("saving")} disabled={v.lines.length === 0 || v.reasonId === "" || v.warehouseId === ""}>{t("save")}</Button></Row>
+          <Row><Button variant="primary" type="submit" pending={busy} pendingLabel={t("saving")} disabled={v.lines.length === 0 || v.reasonId === ""}>{t("save")}</Button></Row>
         </StickyBar>
       ) : null}
     </Form>

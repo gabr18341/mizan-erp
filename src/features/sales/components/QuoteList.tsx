@@ -30,7 +30,7 @@ export async function QuoteList({ companyId, rows, branch, canCreate, filtered }
   }
   return (
     <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `quote-${r.number}` })} columns={[
-      { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={`/${companyId}/sales/quotes/${r.id}`}><bdi dir="ltr">{r.number}</bdi></Link> },
+      { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={hrefWithBranch(`/${companyId}/sales/quotes/${r.id}`, branch)}><bdi dir="ltr">{r.number}</bdi></Link> },
       { key: "date", header: t("date"), cell: (r) => <bdi dir="ltr">{day(r.date)}</bdi> },
       { key: "until", header: t("validUntil"), cell: (r) => (r.validUntil
         ? <><bdi dir="ltr">{day(r.validUntil)}</bdi>{r.expired ? <> <Tag>{t("expired")}</Tag></> : null}</>

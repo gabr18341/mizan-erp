@@ -1,4 +1,4 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { RouteSkeleton } from "@/components/Loaders";
 import { Stack } from "@/components/ui/layout";
@@ -9,6 +9,7 @@ import { purchasesService } from "@/features/purchases/service";
 import { salesService } from "@/features/sales/service";
 import { currentBranchId } from "@/lib/branch/current-branch";
 import { todayIso } from "@/lib/date/dates";
+import { documentPlace } from "@/lib/branch/document-default";
 import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 import { purchaseShell } from "../purchases-ctx";
 
@@ -30,11 +31,13 @@ async function QuickBuy({ params, searchParams }: { params: Promise<{ companyId:
     salesService.taxes(companyId), salesService.usdRate(companyId), purchasesService.companyZone(companyId),
   ]);
   const scoped = shell.allBranches ? warehouses : warehouses.filter((w) => shell.branches.some((b) => b.id === w.branchId));
+  const current = currentBranchId(sp, shell.branches);
+  const place = documentPlace(shell.branches, current, await getLocale());
   return (
     <Stack gap="lg">
       <PageHeader title={t("quickTitle")} intro={t("quickIntro")} />
       {/* T7-F fix 1: keyed on ?supplier=: another supplier's quick purchase on the kept-alive page opens on that supplier */}
-      <PurchaseInvoiceForm key={typeof sp.supplier === "string" ? sp.supplier : ""} companyId={companyId} mode="quick" suppliers={suppliers} warehouses={scoped} defaultWarehouseId={defaultWarehouseId(scoped, shell.branches, currentBranchId(sp, shell.branches))} boxes={boxes} taxes={taxes} usdRate={rate}
+      <PurchaseInvoiceForm key={typeof sp.supplier === "string" ? sp.supplier : ""} companyId={companyId} mode="quick" suppliers={suppliers} warehouses={scoped} defaultWarehouseId={defaultWarehouseId(scoped, shell.branches, current)} place={place} boxes={boxes} taxes={taxes} usdRate={rate}
         today={todayIso(zone)} initialSupplierId={typeof sp.supplier === "string" ? sp.supplier : undefined} back={safeReturnPath(sp[RETURN_PARAM], companyId)}
         can={{ manageSuppliers: !!shell.can.suppliersManage, prices: shell.can.pricesManage, itemsManage: shell.can.itemsManage, rateOverride: !!shell.can.purchaseRate, openInvoice: true }} />
     </Stack>

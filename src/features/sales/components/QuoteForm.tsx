@@ -23,6 +23,7 @@ import { Text } from "@/components/ui/text";
 import { fetchLookup } from "@/features/inventory/components/lookup-client";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { LookupItem } from "@/types/inventory";
 import type { CustomerRow, CustomerType, QuoteDetail, SaleTax } from "@/types/sales";
@@ -35,6 +36,7 @@ import { applyListPrices, customerListId, saleFigures } from "./sale-model";
 import type { SaleLine, TaxRef } from "./sale-model";
 import { lineErrorsByKey, markRepriceFailed, repriceCodes, repriceLines } from "./sale-lines-model";
 import { typedPriceProblem } from "./typed-price";
+import { carryBranch } from "@/lib/branch/current-branch";
 
 // the item picker and the line grid: the sale's own editor (Task 7), fetched as a part of its own; the lines show read-only meanwhile
 const SaleLinesEditor = lazyRetry(() => import("./SaleLinesEditor").then((m) => m.SaleLinesEditor));
@@ -94,7 +96,9 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
     [allCustomers, cashLabel, offered.inactiveId, stoppedTag],
   );
   const [quickAdd, setQuickAdd] = useState(false);
-  const [branchId, setBranchId] = useState(quote?.branchId ?? (branches.some((b) => b.id === initialBranchId) ? initialBranchId as string : branches[0]?.id ?? ""));
+  // a new quote follows the shell's branch until any edit (Next keeps this page alive); a saved one keeps its own
+  const branchOf = useSettledChoice(quote?.branchId ?? (branches.some((b) => b.id === initialBranchId) ? initialBranchId as string : ""));
+  const branchId = branchOf.value;
   const [customerId, setCustomerId] = useState(quote && allCustomers.some((c) => c.id === quote.customerId) ? quote.customerId
     : allCustomers.find((c) => c.isCash)?.id ?? allCustomers[0]?.id ?? "");
   const customer = allCustomers.find((c) => c.id === customerId);
@@ -134,6 +138,7 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
   const noPriceLine = lines.find((_, i) => figures.problems.line[i + 1] === "noPrice");
 
   function edited() {
+    branchOf.settle();
     setErrors(NONE);
     setProblem(null);
   }
@@ -185,7 +190,7 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
 
   function chooseBranch(id: string) {
     edited();
-    setBranchId(id);
+    branchOf.choose(id);
     void reprice(listId, currency, id); // a branch may have its own prices
   }
 
@@ -220,7 +225,7 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
       if (res.ok) {
         requestIds.reset();
         if (!quote) created(); // a new quote exists: «عرض سعر جديد» opens empty next time (T7-F); an edit is not a create
-        router.push(`/${companyId}/sales/quotes/${res.data.id}?saved=1`);
+        router.push(carryBranch(`/${companyId}/sales/quotes/${res.data.id}?saved=1`, window.location.search));
         return; // the button stays blocked while the page changes
       }
       if (isRequestConflict(res)) {

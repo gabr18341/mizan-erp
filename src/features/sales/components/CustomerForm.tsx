@@ -24,6 +24,7 @@ import type { CustomerValues, LegalTextField } from "../customer-model";
 import { DuplicateNotice } from "./DuplicateNotice";
 import { customerErrorsOf } from "./customer-errors";
 import type { CustomerErrors } from "./customer-errors";
+import { carryBranch } from "@/lib/branch/current-branch";
 
 type Branch = { id: string; name: string };
 type PriceListOption = { id: string; name: string; isDefault: boolean; isActive: boolean };
@@ -186,8 +187,8 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
       // a new customer: the button stays pending while the page changes (no request id: a second press on a slow line made a second
       // customer; T7-F fix 1). FreshForm opens the form empty on the next visit.
       if (!customer) {
-        return router.push(withReturn(`/${companyId}/sales/customers/${res.data.id}`, back,
-          { saved: "1", ...(found.length ? { dup: duplicatesParam(found) } : {}) }));
+        return router.push(carryBranch(withReturn(`/${companyId}/sales/customers/${res.data.id}`, back,
+          { saved: "1", ...(found.length ? { dup: duplicatesParam(found) } : {}) }), window.location.search));
       }
       setPending(false);
       setNotice(t("saved"));

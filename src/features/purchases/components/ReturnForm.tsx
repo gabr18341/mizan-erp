@@ -19,6 +19,7 @@ import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Heading, Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import { usePlace } from "@/lib/hooks/usePlace";
 import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { LookupItem } from "@/types/inventory";
@@ -28,8 +29,10 @@ import { itemBatchesAction, itemFlagsAction, postPurchaseReturnAction } from "..
 import { badNumber, returnableQty, typed } from "../purchase-model";
 import { NO_PURCHASE_ERRORS, purchaseErrorsOf, recordFix } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
+import type { DocumentPlace } from "@/lib/branch/document-default";
 import { useItemSearch } from "./use-item-search";
 import { money, qty } from "./format";
+import { carryBranch } from "@/lib/branch/current-branch";
 
 type Kind = "goods" | "price_credit";
 type Batch = { id: string; batchNo: string; expiry: string | null; qty: number };
@@ -45,10 +48,12 @@ let seq = 0;
  * invoice or on the supplier's account. Neither can be undone (no reversal exists, owner decision): the confirmation says so first.
  * A return of a batch the sales already took part of is refused with the batch's figures and the item's page (Review Focus 3).
  */
-function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, branches, warehouses, defaultWarehouseId, defaultBranchId, taxes, back }: {
+function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, branches, warehouses, defaultWarehouseId, defaultBranchId, place, taxes, back }: {
   companyId: string; invoice: PurchaseInvoiceDetail | null; kind: Kind; suppliers: SupplierRow[]; branches: { id: string; name: string }[];
   /** R42, for a return or credit note WITHOUT an invoice: the shell's branch, else the main one (an invoice's return stays in its branch) */
   defaultWarehouseId: string; defaultBranchId: string | null;
+  /** the document's branch (R42) and the branches' names: the form starts on that branch's own, or on none and says so */
+  place: DocumentPlace;
   warehouses: WarehouseRef[]; taxes: SaleTax[]; back?: string | null;
 }) {
   const created = useFormCreated();
@@ -58,6 +63,7 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
   const te = useTranslations("errors");
   const c = useTranslations("common");
   const ui = useUiMessages();
+  const at = usePlace(place);
   const router = useRouter();
   const ids = useRequestId();
   const busy = useRef(false);
@@ -115,6 +121,7 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
     setErrors(NO_PURCHASE_ERRORS);
     branchOf.settle();
     if (!invoice && !supplierId) return setErrors({ ...NO_PURCHASE_ERRORS, fields: { supplier_id: t("supplierRequired") } });
+    if (withoutInvoice && !warehouseId) return setErrors({ ...NO_PURCHASE_ERRORS, fields: { warehouse_id: at.chooseWarehouse } });
     if (kind === "goods" && invoice) {
       if (picked.length === 0) return setErrors({ ...NO_PURCHASE_ERRORS, form: t("pickSome") });
       const bad = invoice.lines.map((l, i) => [i + 1, badNumber(qtys[l.id]) || Number(typed(qtys[l.id]) || 0) > returnableQty(l, invoice.returnedBase)] as const).filter(([, b]) => b);
@@ -148,7 +155,7 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
     if (res?.ok) {
       ids.reset();
       created();
-      router.push(`/${companyId}/purchases/returns/${String((res.data as { id?: string } | null)?.id ?? "")}?saved=1`);
+      router.push(carryBranch(`/${companyId}/purchases/returns/${String((res.data as { id?: string } | null)?.id ?? "")}?saved=1`, window.location.search));
       return;
     }
     setPending(false);
@@ -185,7 +192,8 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
                 onChange={(v) => { setErrors(NO_PURCHASE_ERRORS); setSupplierId(v); }} error={errors.fields.supplier_id} />
               {kind === "goods" ? (
                 <Select label={t("warehouse")} value={warehouseId} onChange={(e) => { setWarehouseId(e.target.value); setFree([]); }} error={errors.fields.warehouse_id}
-                  hint={free.length ? t("warehouseClears") : undefined} options={warehouses.map((w) => ({ value: w.id, label: w.name }))} />
+                  hint={free.length ? t("warehouseClears") : at.warehouseHint(warehouseId, warehouses)}
+                  options={[...(warehouseId ? [] : [{ value: "", label: at.chooseWarehouse }]), ...warehouses.map((w) => ({ value: w.id, label: at.label(w.name, w.branchId) }))]} />
               ) : branches.length > 1 ? (
                 <Select label={t("branch")} value={branchId} onChange={(e) => branchOf.choose(e.target.value)} options={branches.map((b) => ({ value: b.id, label: b.name }))} error={errors.fields.branch_id} />
               ) : null}
