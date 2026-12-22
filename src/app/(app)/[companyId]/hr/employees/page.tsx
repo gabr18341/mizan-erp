@@ -6,16 +6,17 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
 import { Form } from "@/components/ui/Form";
-import { Select, TextInput } from "@/components/ui/inputs";
+import { HiddenInput, Select, TextInput } from "@/components/ui/inputs";
 import { Actions, FilterBar, Stack } from "@/components/ui/layout";
 import { Link } from "@/components/ui/Link";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { EmptyState } from "@/components/ui/states";
 import { PageHeader } from "@/components/ui/text";
 import { day } from "@/features/sales/components/format";
 import { hrService } from "@/features/hr/service";
 import { hrShell } from "../hr-ctx";
-import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
+import { branchKeep, currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
+import { BranchEmpty, BranchNote } from "@/components/BranchNote";
+import { branchScope } from "@/lib/branch/list-scope";
 
 export default function EmployeesPage({ params, searchParams }: PageProps<"/[companyId]/hr/employees">) {
   return (
@@ -37,14 +38,15 @@ async function Employees({ params, searchParams }: { params: Promise<{ companyId
   const q = typeof sp.q === "string" ? sp.q.slice(0, 100) : "";
   const status = sp.status === "ended" || sp.status === "all" ? sp.status : "active";
   const departments = await hrService.departments(companyId);
-  // branch and department filters (fix round 1): only values the member can see are honoured
-  const branchId = typeof sp.branch === "string" && shell.branches.some((b) => b.id === sp.branch) ? sp.branch : "";
+  // the branch is the shell's own (R42): a select here wrote the same ?branch= a second time. The department: only one he can see
+  const branchId = currentBranchId(sp, shell.branches);
   const departmentId = typeof sp.department === "string" && departments.some((d) => d.id === sp.department) ? sp.department : "";
-  const rows = await hrService.employees(companyId, { q, status, branchId: branchId || undefined, departmentId: departmentId || undefined });
+  const rows = await hrService.employees(companyId, { q, status, branchId: branchId ?? undefined, departmentId: departmentId || undefined });
   const dept = new Map(departments.map((d) => [d.id, d.nameAr]));
   const branch = new Map(shell.branches.map((b) => [b.id, b.nameAr]));
   const base = `/${companyId}/hr/employees`;
-  const addHref = hrefWithBranch(`${base}/new`, currentBranchId(sp, shell.branches));
+  const scope = branchScope(shell, sp, base);
+  const addHref = hrefWithBranch(`${base}/new`, branchId);
   const canManage = !!shell.can.hrEmployees;
   return (
     <WithReturn companyId={companyId} sp={sp}>
@@ -52,17 +54,17 @@ async function Employees({ params, searchParams }: { params: Promise<{ companyId
         <PageHeader title={t("title")} intro={t("intro")} actions={canManage ? (
           <Actions>
             <Button variant="primary" icon="plus" href={addHref} data-testid="employee-add">{t("add")}</Button>
-            <Button icon="upload" href={hrefWithBranch(`${base}/import`, currentBranchId(sp, shell.branches))}>{t("import")}</Button>
+            <Button icon="upload" href={hrefWithBranch(`${base}/import`, branchId)}>{t("import")}</Button>
           </Actions>
         ) : undefined} />
+        <BranchNote scope={scope} />
         <Card>
-          <Form key={`${q}|${status}|${branchId}|${departmentId}`} action={base}>
+          <Form key={`${q}|${status}|${departmentId}`} action={base}>
+            {Object.entries(branchKeep(branchId)).map(([k, v]) => <HiddenInput key={k} name={k} value={v} />)}
             <FilterBar>
               <TextInput label={t("search")} name="q" type="search" defaultValue={q} autoComplete="off" dir="auto" maxLength={100} />
               <Select label={t("status")} name="status" defaultValue={status}
                 options={[{ value: "active", label: t("statusActive") }, { value: "ended", label: t("statusEnded") }, { value: "all", label: t("statusAll") }]} />
-              {shell.branches.length > 1 ? <Select label={t("branch")} name="branch" defaultValue={branchId}
-                options={[{ value: "", label: t("allBranches") }, ...shell.branches.map((b) => ({ value: b.id, label: b.nameAr }))]} /> : null}
               {departments.length > 0 ? <Select label={t("department")} name="department" defaultValue={departmentId}
                 options={[{ value: "", label: t("allDepartments") }, ...departments.map((d) => ({ value: d.id, label: d.nameAr }))]} /> : null}
               <Button type="submit">{t("apply")}</Button>
@@ -70,11 +72,11 @@ async function Employees({ params, searchParams }: { params: Promise<{ companyId
           </Form>
         </Card>
         {rows.length === 0 ? (
-          <EmptyState action={canManage ? <Button variant="primary" href={addHref}>{t("add")}</Button> : undefined}>{q || branchId || departmentId ? t("noMatch") : t("empty")}</EmptyState>
+          <BranchEmpty scope={scope} filtered={!!q || !!departmentId || status !== "active"} action={canManage ? <Button variant="primary" href={addHref}>{t("add")}</Button> : undefined}>{q || departmentId ? t("noMatch") : t("empty")}</BranchEmpty>
         ) : (
           <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `employee-${r.code}` })}
             rowState={(r) => (r.status === "active" ? undefined : "inactive")} columns={[
-              { key: "name", header: t("name"), kind: "name", rowHeader: true, cell: (r) => <Link href={hrefWithBranch(`${base}/${r.id}`, currentBranchId(sp, shell.branches))}><bdi>{r.fullName}</bdi></Link> },
+              { key: "name", header: t("name"), kind: "name", rowHeader: true, cell: (r) => <Link href={hrefWithBranch(`${base}/${r.id}`, branchId)}><bdi>{r.fullName}</bdi></Link> },
               { key: "code", header: t("code"), cell: (r) => <bdi dir="ltr">{r.code}</bdi> },
               { key: "branch", header: t("branch"), cell: (r) => <bdi>{branch.get(r.branchId) ?? "—"}</bdi> },
               { key: "dept", header: t("department"), cell: (r) => (r.departmentId ? <bdi>{dept.get(r.departmentId) ?? "—"}</bdi> : "—") },
