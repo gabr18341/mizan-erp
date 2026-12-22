@@ -4,6 +4,7 @@ import { DataTable } from "@/components/ui/DataTable";
 import { Link } from "@/components/ui/Link";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { EmptyState } from "@/components/ui/states";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { InvoiceListRow } from "@/types/sales";
 import { Alert } from "@/components/ui/Alert";
 import { Stack } from "@/components/ui/layout";
@@ -11,8 +12,10 @@ import { DraftActions } from "./DraftActions";
 import { canContinueDraft } from "./draft-owner";
 import { day, money } from "./format";
 
-export async function InvoiceList({ companyId, rows, drafts, canSell = false }: {
+export async function InvoiceList({ companyId, rows, branch, drafts, canSell = false }: {
   companyId: string; rows: InvoiceListRow[];
+  /** the shell's current branch: the empty list's «new» opens its form in it (R42) */
+  branch: string | null;
   /** «فاتورة جديدة» in the empty state (nav N3, D5) */
   canSell?: boolean;
   /** the drafts tab (review I-2): each draft can be continued or cancelled */
@@ -21,7 +24,7 @@ export async function InvoiceList({ companyId, rows, drafts, canSell = false }: 
   const [t, ts] = await Promise.all([getTranslations("sales.invoices"), getTranslations("sales.status")]);
   if (rows.length === 0) {
     return (
-      <EmptyState action={canSell ? <Button variant="primary" icon="plus" href={`/${companyId}/sales/new`}>{t("new")}</Button> : undefined}>
+      <EmptyState action={canSell ? <Button variant="primary" icon="plus" href={hrefWithBranch(`/${companyId}/sales/new`, branch)}>{t("new")}</Button> : undefined}>
         {drafts ? t("noDrafts") : t("empty")}
       </EmptyState>
     );
@@ -34,7 +37,7 @@ export async function InvoiceList({ companyId, rows, drafts, canSell = false }: 
         { key: "creator", header: t("creator"), cell: (r) => <bdi dir="ltr">{r.creatorName ?? "—"}</bdi> },
         { key: "total", header: t("total"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.total, r.currency)}</bdi> },
         // «أكمل» on one's OWN draft only; a holder of sales.invoice.cancel may cancel any (R1-I-1)
-        { key: "actions", header: t("status"), kind: "actions", cell: (r) => <DraftActions companyId={companyId} id={r.id}
+        { key: "actions", header: t("status"), kind: "actions", cell: (r) => <DraftActions companyId={companyId} branch={branch} id={r.id}
           canContinue={drafts.canContinue && canContinueDraft({ createdBy: r.createdBy ?? null }, drafts.me, drafts.canCancel)} canCancel={drafts.canCancel} /> },
       ]} />
     );
@@ -45,7 +48,7 @@ export async function InvoiceList({ companyId, rows, drafts, canSell = false }: 
     <Stack>
     {unknown ? <Alert tone="info">{t("openUnknown")}</Alert> : null}
     <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `invoice-${r.number ?? r.id}` })} columns={[
-      { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={`/${companyId}/sales/invoices/${r.id}`}><bdi dir="ltr">{r.number ?? "—"}</bdi></Link> },
+      { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={hrefWithBranch(`/${companyId}/sales/invoices/${r.id}`, branch)}><bdi dir="ltr">{r.number ?? "—"}</bdi></Link> },
       { key: "date", header: t("date"), cell: (r) => <bdi dir="ltr">{day(r.date)}</bdi> },
       { key: "customer", header: t("customer"), cell: (r) => <bdi>{r.customerName}</bdi> },
       { key: "total", header: t("total"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.total, r.currency)}</bdi> },

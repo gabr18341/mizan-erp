@@ -11,7 +11,7 @@ import type { SummaryGroup } from "@/types/sales";
 
 // GET /api/sales/export/<kind>?company=<id>&…
 //   summary    ?group=day|branch|cashier|item|category|customer|payment_method|profit &from=&to=&branch=   (the sales reports page)
-//   ar-aging                                                                                              (the debts page)
+//   ar-aging   ?branch=                                                                                   (the debts page)
 //   statement  ?customer=<id>&from=&to=                                                                   (a customer's statement page)
 //   customers  ?q=&status=active|inactive|all&branch=                                                      (the customers list)
 // The Excel (CSV) export of those pages: the same permission as the page, the same service call (the RPC authorizes and scopes the
@@ -63,7 +63,7 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/sales/ex
     }
   } else if (kind === "ar-aging") {
     if (Object.keys(errors).length) return refuseFields(errors);
-    const res = await salesService.arAgingResult(companyId);
+    const res = await salesService.arAgingResult(companyId, currentBranchId(sp, shell.branches)); // the page's branch
     if (!res.ok) return refuseResult(res);
     const td = await getTranslations("sales.debts");
     table = arAgingTable(res.data, { debts: loose(td), exports: loose(te) });

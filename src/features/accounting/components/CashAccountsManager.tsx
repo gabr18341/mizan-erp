@@ -21,8 +21,10 @@ import { upsertCashAccountAction } from "../actions";
 type Branch = Pick<BranchRow, "id" | "nameAr" | "nameEn" | "isActive">;
 
 /** Cash boxes and bank accounts (cash_account_upsert creates the linked leaf account under 111 / 112). */
-export function CashAccountsManager({ companyId, boxes, branches, canManage }: {
+export function CashAccountsManager({ companyId, boxes, branches, defaultBranchId, canManage }: {
   companyId: string; boxes: CashAccountRow[]; branches: Branch[]; canManage: boolean;
+  /** R42: the branch a new box starts in */
+  defaultBranchId: string | null;
 }) {
   const t = useTranslations("accounting.cash");
   const a = useTranslations("accounting");
@@ -143,7 +145,7 @@ export function CashAccountsManager({ companyId, boxes, branches, canManage }: {
                   <option value="USD">USD</option>
                 </Field>
                 <SearchSelect label={t("branch")} name="branch" required error={form.fields.branchId} messages={ui.select}
-                  defaultValue={branches.find((b) => b.isActive)?.id}
+                  defaultValue={defaultBranchId ?? undefined}
                   options={branches.filter((b) => b.isActive).map((b) => ({ value: b.id, label: locale === "en" && b.nameEn ? b.nameEn : b.nameAr }))} />
               </div>
             ) : null}

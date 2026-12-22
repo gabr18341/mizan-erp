@@ -9,6 +9,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { EmptyState } from "@/components/ui/states";
 import { Actions, Stack } from "@/components/ui/layout";
 import { Heading, PageHeader } from "@/components/ui/text";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { OwnerDashboard as Data } from "@/types/sales";
 import { day, money } from "./format";
 
@@ -17,8 +18,10 @@ import { day, money } from "./format";
  * the month's profit, cash, payables and expiry, quick actions, alerts, sales by branch and the latest operations. A block the RPC left
  * out (the member may not read it) is not shown at all.
  */
-export async function OwnerDashboard({ companyId, companyName, data, can, purchases, profileIncomplete = false }: {
+export async function OwnerDashboard({ companyId, companyName, branch = null, data, can, purchases, profileIncomplete = false }: {
   companyId: string; companyName: string; data: Data | null;
+  /** the shell's current branch: the quick actions open their forms in it (R42) */
+  branch?: string | null;
   /** M3 «أكمل بيانات شركتك»: taxes are on and no tax number prints on the invoices; shown with the alerts, its fix the company details page */
   profileIncomplete?: boolean;
   /** T005 Task 11 (carry 7): a member who buys but does not sell gets no `recent` from the RPC; his latest purchase invoices instead */
@@ -50,15 +53,15 @@ export async function OwnerDashboard({ companyId, companyName, data, can, purcha
 
       <KpiGrid label={t("kpiLabel")}>
         {data.sales_today !== undefined ? (
-          <KpiCard label={t("salesToday")} value={money(data.sales_today)} icon="trend" testId="kpi-sales-today" href={can?.salesReports ?? true ? `${base}/sales/reports` : undefined}
+          <KpiCard label={t("salesToday")} value={money(data.sales_today)} icon="trend" testId="kpi-sales-today" href={can?.salesReports ?? true ? hrefWithBranch(`${base}/sales/reports`, branch) : undefined}
             hint={t("salesTodayHint", { count: data.invoices_today ?? 0 })} />
         ) : null}
         {data.receivables !== undefined ? (
-          <KpiCard label={t("debts")} value={money(sdg?.balance ?? 0)} icon="wallet" testId="kpi-debts" href={`${base}/sales/debts`}
+          <KpiCard label={t("debts")} value={money(sdg?.balance ?? 0)} icon="wallet" testId="kpi-debts" href={hrefWithBranch(`${base}/sales/debts`, branch)}
             tone={(sdg?.overdue ?? 0) > 0 ? "warn" : undefined}
             hint={<>{t("debtsHint", { count: sdg?.customers ?? 0, overdue: money(sdg?.overdue ?? 0) })}{usd ? ` · ${t("debtsUsd", { amount: money(usd.balance, "USD") })}` : ""}</>} />
         ) : null}
-        <KpiCard label={t("lowStock")} value={String(data.low_stock_count)} icon="alert" testId="kpi-low-stock" href={can?.inventory ?? true ? `${base}/inventory/reports/low-stock` : undefined}
+        <KpiCard label={t("lowStock")} value={String(data.low_stock_count)} icon="alert" testId="kpi-low-stock" href={can?.inventory ?? true ? hrefWithBranch(`${base}/inventory/reports/low-stock`, branch) : undefined}
           tone={data.low_stock_count > 0 ? "warn" : undefined} hint={data.low_stock_count > 0 ? t("lowStockHint") : t("lowStockNone")} />
       </KpiGrid>
 
@@ -69,7 +72,7 @@ export async function OwnerDashboard({ companyId, companyName, data, can, purcha
           {data.alerts.map((a) => (
             // the POS issues lead to the board that resolves them, for a member who may (fix wave 6 round 1, m5)
             <Alert key={a.code} tone="warning"
-              action={a.code === "sync_issues" && can?.posReview ? <Button href={`${base}/sales/pos-review`}>{t("openPosReview")}</Button>
+              action={a.code === "sync_issues" && can?.posReview ? <Button href={hrefWithBranch(`${base}/sales/pos-review`, branch)}>{t("openPosReview")}</Button>
                 // the stale rate opens the shell's rate dialog; the items below zero lead to their report (C17, C41: nav N3)
                 : a.code === "fx_stale" ? <FixLink fix={{ id: "rate" }} /> : a.code === "negative_stock" ? <FixLink fix={{ id: "negativeStock" }} /> : undefined}>
               {a.code === "subscription_ending" ? t("alert.subscription_ending", { date: day(a.ends_at) }) : t(`alert.${a.code}`, { count: a.count ?? 0 })}
@@ -81,14 +84,14 @@ export async function OwnerDashboard({ companyId, companyName, data, can, purcha
       <Stack>
         <Heading>{t("quickTitle")}</Heading>
         <Actions>
-          {can?.sell ?? true ? <Button variant="primary" icon="plus" href={`${base}/sales/new`}>{t("quickSale")}</Button> : null}
-          {can?.buy ? <Button icon="cart" href={`${base}/purchases/new`}>{t("quickBuy")}</Button> : null}
-          {can?.collect ?? true ? <Button icon="cash" href={`${base}/sales/collect`}>{t("quickCollect")}</Button> : null}
+          {can?.sell ?? true ? <Button variant="primary" icon="plus" href={hrefWithBranch(`${base}/sales/new`, branch)}>{t("quickSale")}</Button> : null}
+          {can?.buy ? <Button icon="cart" href={hrefWithBranch(`${base}/purchases/new`, branch)}>{t("quickBuy")}</Button> : null}
+          {can?.collect ?? true ? <Button icon="cash" href={hrefWithBranch(`${base}/sales/collect`, branch)}>{t("quickCollect")}</Button> : null}
           {/* the way into the till of this device (nav round N2) */}
-          {can?.pos ? <Button icon="terminal" href={`${base}/pos`}>{t("quickPos")}</Button> : null}
+          {can?.pos ? <Button icon="terminal" href={hrefWithBranch(`${base}/pos`, branch)}>{t("quickPos")}</Button> : null}
           {/* shown only to a member who may open them, as the side menu does (audit B4: a cashier was led to «no permission») */}
-          {can?.expense ?? true ? <Button icon="wallet" href={`${base}/expense`}>{t("quickExpense")}</Button> : null}
-          {can?.inventory ?? true ? <Button icon="box" href={`${base}/inventory`}>{t("quickStock")}</Button> : null}
+          {can?.expense ?? true ? <Button icon="wallet" href={hrefWithBranch(`${base}/expense`, branch)}>{t("quickExpense")}</Button> : null}
+          {can?.inventory ?? true ? <Button icon="box" href={hrefWithBranch(`${base}/inventory`, branch)}>{t("quickStock")}</Button> : null}
         </Actions>
       </Stack>
 
@@ -98,14 +101,14 @@ export async function OwnerDashboard({ companyId, companyName, data, can, purcha
             hint={data.profit_month ? t("profitDetail", { revenue: money(data.profit_month.revenue), expense: money(data.profit_month.expense) }) : undefined} />
         ) : null}
         {data.cash_balances !== undefined ? <KpiCard label={t("cash")} value={money(data.cash_balances.total)} icon="cash" testId="kpi-cash" /> : null}
-        {data.payables !== undefined ? <KpiCard label={t("payables")} value={money(data.payables)} icon="bank" testId="kpi-payables" href={can?.payables ? `${base}/purchases/payables` : undefined} /> : null}
+        {data.payables !== undefined ? <KpiCard label={t("payables")} value={money(data.payables)} icon="bank" testId="kpi-payables" href={can?.payables ? hrefWithBranch(`${base}/purchases/payables`, branch) : undefined} /> : null}
         {/* T005 Task 6 F / Task 11: what is due to suppliers within 7 days (overdue included), per currency, with the way to pay */}
         {(data.payables_due_7d ?? []).map((p) => (
           <KpiCard key={p.currency} label={t("payablesDue", { currency: p.currency })} value={money(p.amount, p.currency)} icon="clock" testId={`kpi-payables-due-${p.currency}`}
-            href={can?.payables ? `${base}/purchases/payables` : undefined} tone={p.overdue > 0 ? "warn" : undefined}
+            href={can?.payables ? hrefWithBranch(`${base}/purchases/payables`, branch) : undefined} tone={p.overdue > 0 ? "warn" : undefined}
             hint={t("payablesDueHint", { count: p.suppliers, overdue: money(p.overdue, p.currency) })} />
         ))}
-        <KpiCard label={t("expiring")} value={String(data.expiring_count)} icon="clock" href={can?.inventory ?? true ? `${base}/inventory/reports/expiry` : undefined}
+        <KpiCard label={t("expiring")} value={String(data.expiring_count)} icon="clock" href={can?.inventory ?? true ? hrefWithBranch(`${base}/inventory/reports/expiry`, branch) : undefined}
           tone={data.expiring_count > 0 ? "warn" : undefined} hint={t("expiringHint", { count: data.expiring_count })} />
       </KpiGrid>
 
@@ -125,7 +128,7 @@ export async function OwnerDashboard({ companyId, companyName, data, can, purcha
           <Heading>{t("recentPurchases")}</Heading>
           {purchases.length === 0 ? <EmptyState>{t("recentEmpty")}</EmptyState> : (
             <DataTable label={t("recentPurchases")} rows={purchases} rowKey={(r) => r.id} columns={[
-              { key: "number", header: t("recentNumber"), kind: "name", cell: (r) => <Link href={`${base}/purchases/invoices/${r.id}`}><bdi dir="ltr">{r.number ?? ""}</bdi></Link> },
+              { key: "number", header: t("recentNumber"), kind: "name", cell: (r) => <Link href={hrefWithBranch(`${base}/purchases/invoices/${r.id}`, branch)}><bdi dir="ltr">{r.number ?? ""}</bdi></Link> },
               { key: "party", header: t("recentParty"), cell: (r) => <bdi>{r.supplierName}</bdi> },
               { key: "amount", header: t("recentAmount"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.total, r.currency)}</bdi> },
             ]} />

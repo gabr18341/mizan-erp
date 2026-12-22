@@ -12,6 +12,7 @@ import { FilterBar, Stack } from "@/components/ui/layout";
 import { EmptyState } from "@/components/ui/states";
 import type { CustomerListRow } from "@/types/sales";
 import { money } from "./format";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
 
 export type CustomerFilters = { q: string; status: "active" | "inactive" | "all" };
 
@@ -36,7 +37,7 @@ export async function CustomersList({ companyId, rows, more, filters, keep, bala
 }) {
   const t = await getTranslations("sales.customers");
   const base = `/${companyId}/sales/customers`;
-  const addButton = canManage ? <Button variant="primary" icon="plus" href={`${base}/new`}>{t("add")}</Button> : null;
+  const addButton = canManage ? <Button variant="primary" icon="plus" href={hrefWithBranch(`${base}/new`, keep.branch ?? null)}>{t("add")}</Button> : null;
   const searching = filters.q !== "" || filters.status !== "active";
   const named = rows.filter((r) => !r.isCash);
   return (
@@ -60,7 +61,7 @@ export async function CustomersList({ companyId, rows, more, filters, keep, bala
       {rows.length > 0 ? (
         <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `customer-${r.code}` })}
           rowState={(r) => (r.isActive ? undefined : "inactive")} columns={[
-            { key: "name", header: t("name"), kind: "name", cell: (r) => <Link href={withReturn(`${base}/${r.id}`, back)}><bdi>{r.isCash ? `${r.name} · ${t("cash")}` : r.name}</bdi></Link> },
+            { key: "name", header: t("name"), kind: "name", cell: (r) => <Link href={hrefWithBranch(withReturn(`${base}/${r.id}`, back), keep.branch ?? null)}><bdi>{r.isCash ? `${r.name} · ${t("cash")}` : r.name}</bdi></Link> },
             { key: "code", header: t("code"), cell: (r) => <bdi dir="ltr">{r.code}</bdi> },
             { key: "phone", header: t("phone"), cell: (r) => (r.phone ? <bdi dir="ltr">{r.phone}</bdi> : "—") },
             // M5: the type and the tax number (the registration is searched, and shown on the customer's page)

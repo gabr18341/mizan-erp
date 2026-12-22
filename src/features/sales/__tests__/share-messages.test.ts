@@ -3,7 +3,7 @@ import ar from "@/i18n/ar.json";
 import en from "@/i18n/en.json";
 import { fail, ok } from "@/lib/actions/result";
 import type { ErrorsTranslator } from "@/lib/actions/error-message";
-import { reminderMessage, retryMinutes, statementLinkError, statementMessage } from "../components/share-messages";
+import { reminderMessage, retryMinutes, statementLinkError, statementMessage, withoutLink } from "../components/share-messages";
 
 const LINK = "https://example.org/share/abc";
 const vars = { customer_name: "محمد أحمد", total: "30,000.00 ج.س", overdue: "12,000.00 ج.س", number: "INV-000007" };
@@ -44,6 +44,116 @@ describe("reminderMessage", () => {
     expect(text).toContain("30,000.00 ج.س");
     expect(text).not.toMatch(/[{}]/);
     expect(text).not.toContain("http");
+  });
+});
+
+describe("a company's own text with no link to send (T007c)", () => {
+  const PAY = "السداد على بنكك 1234567 باسم متجر النيل";
+  const send = (template: string, v: Partial<typeof vars> = {}) => reminderMessage({ template, texts: arTexts, vars: { ...vars, ...v }, link: null });
+
+  it("{link} at the end: its label goes with it, the payment details and the overdue figure stay", () => {
+    expect(send(`مرحباً {customer_name}، متأخر عليك {overdue} من {total}. ${PAY}. كشف حسابك: {link}`))
+      .toBe(`مرحباً محمد أحمد، متأخر عليك 12,000.00 ج.س من 30,000.00 ج.س. ${PAY}.`);
+    expect(send(`عليك {total}، كشف حسابك: {link}`)).toBe("عليك 30,000.00 ج.س");
+    expect(send(`{customer_name}: فاتورة {number} - {total} - {link}`)).toBe("محمد أحمد: فاتورة INV-000007 - 30,000.00 ج.س");
+  });
+
+  it("{link} in the middle: the sentences around it close up", () => {
+    expect(send(`عليك {total}. كشف حسابك: {link}. ${PAY}`)).toBe(`عليك 30,000.00 ج.س. ${PAY}`);
+    expect(send(`عليك {total}، كشف حسابك: {link}، ${PAY}`)).toBe(`عليك 30,000.00 ج.س، ${PAY}`);
+    expect(send(`عليك {total} (كشف حسابك: {link}) ${PAY}`)).toBe(`عليك 30,000.00 ج.س ${PAY}`);
+    expect(withoutLink(`كشف حسابك: {link} ${PAY}`)).toBe(PAY);
+    expect(send(`Your statement: {link}. You owe {total}`)).toBe("You owe 30,000.00 ج.س");
+  });
+
+  it("{link} on its own line: no empty line, and no label left on the line above", () => {
+    expect(send(`عليك {total}\n{link}\n${PAY}`)).toBe(`عليك 30,000.00 ج.س\n${PAY}`);
+    expect(send(`عليك {total}\nكشف حسابك:\n{link}\n${PAY}`)).toBe(`عليك 30,000.00 ج.س\n${PAY}`);
+    expect(send(`عليك {total}\nكشف حسابك:\n\n{link}\n${PAY}`)).toBe(`عليك 30,000.00 ج.س\n${PAY}`);
+    expect(send(`عليك {total}\r\n\r\n- كشف حسابك: {link}\r\n\r\n${PAY}`)).toBe(`عليك 30,000.00 ج.س\n\n${PAY}`);
+    expect(withoutLink(`{link}\n${PAY}`)).toBe(PAY);
+    expect(withoutLink(`${PAY}\n\n{link}`)).toBe(PAY);
+  });
+
+  it("no {link} in the text: it goes as it is written", () => {
+    expect(send(`عليك {total}.\n\n${PAY}`)).toBe(`عليك 30,000.00 ج.س.\n\n${PAY}`);
+  });
+
+  it("WhatsApp's bold, italic and strike marks go with the label they hold, and stay on words that stay", () => {
+    for (const label of ["*كشف حسابك: {link}*", "*كشف حسابك:* {link}", "*كشف حسابك*: {link}", "_كشف حسابك:_\n{link}", "~*كشف حسابك:*~ {link}", "كشف حسابك: *{link}*"]) {
+      expect(withoutLink(`عليك {total}\n${label}`), label).toBe("عليك {total}");
+    }
+    expect(withoutLink("*عليك {total}* كشف حسابك: {link}")).toBe("*عليك {total}*");
+    expect(withoutLink("*للسداد نقداً:* {link}")).toBe("*للسداد نقداً*");
+  });
+
+  it("only a label that speaks of the statement or the link is cut: other words before the colon may say how to pay", () => {
+    expect(withoutLink("للسداد بنكك باسم محمد أحمد: {link}")).toBe("للسداد بنكك باسم محمد أحمد");
+    expect(withoutLink("السداد باسم محمد وكشف حسابك: {link}")).toBe("السداد باسم محمد");
+    expect(withoutLink("السداد نقداً لدى محل النيل في السوق الكبير وكشف حسابك: {link}")).toBe("السداد نقداً لدى محل النيل في السوق الكبير");
+    expect(withoutLink("Pay cash at the shop and your statement: {link}")).toBe("Pay cash at the shop");
+    expect(withoutLink("هذا كشف حساب محل النيل في السوق الكبير: {link}")).toBe("هذا كشف حساب محل النيل في السوق الكبير");
+    expect(withoutLink("شكراً لك {link}")).toBe("شكراً لك");
+  });
+
+  it("«اضغط الرابط» goes with the link, before or without a label; the words before it stay when they are no label", () => {
+    for (const t of ["للاطلاع على كشف حسابك اضغط الرابط: {link}", "للاطلاع على كشف حسابك اضغط على الرابط التالي:\n{link}", "للتفاصيل: {link}", "اضغط هنا: {link}", "For your statement click the link below: {link}", "Tap here: {link}"]) {
+      expect(withoutLink(`عليك {total}.\n${t}`), t).toBe("عليك {total}.");
+    }
+    // and with no colon
+    for (const t of ["للاطلاع على كشف حسابك اضغط الرابط {link}", "اضغط على الرابط\n{link}", "*اضغط الرابط* {link}", "Click here {link}"]) expect(withoutLink(`عليك {total}.\n${t}`), t).toBe("عليك {total}.");
+    expect(withoutLink("السداد نقداً في المحل اضغط الرابط {link}")).toBe("السداد نقداً في المحل");
+    expect(withoutLink("السداد نقداً في المحل، اضغط الرابط: {link}")).toBe("السداد نقداً في المحل");
+    expect(withoutLink("السداد نقداً في المحل اضغط الرابط: {link}")).toBe("السداد نقداً في المحل");
+  });
+
+  it("a label that speaks of paying is the company's own words, even with «الرابط» or «كشف» in it", () => {
+    expect(withoutLink("رابط الدفع بنكك محمد أحمد: {link}")).toBe("رابط الدفع بنكك محمد أحمد");
+    expect(withoutLink("كشف السداد باسم محمد: {link}")).toBe("كشف السداد باسم محمد");
+    expect(withoutLink("Payment link, bank of Khartoum link: {link}")).toBe("Payment link, bank of Khartoum link");
+  });
+
+  it("backticks around the link or its label go like the brackets", () => {
+    for (const t of ["`{link}`", "```{link}```", "كشف حسابك: `{link}`", "`كشف حسابك: {link}`", "`كشف حسابك:` {link}"]) expect(withoutLink(`عليك {total}\n${t}`), t).toBe("عليك {total}");
+  });
+
+  it("no digit of any script is ever removed", () => {
+    expect(withoutLink("السداد على بنكك رقم ۱۲۳۴۵۶۷: {link}")).toBe("السداد على بنكك رقم ۱۲۳۴۵۶۷");
+    const digits = (s: string) => s.match(/\p{N}/gu)?.join("") ?? "";
+    for (const n of ["1234567", "١٢٣٤٥٦٧", "۱۲۳۴۵۶۷", "१२३४५६७", "１２３４５６７", "①②"]) {
+      for (const text of [`بنكك ${n}: {link}`, `بنكك ${n} وكشف حسابك: {link}`, `*كشف حساب ${n}:*\n\n{link}`, `رابط ${n} statement: {link} ${n}`, `(link ${n}: {link})`, `${n}{link}${n}`, `كشف:\n{link}\n- ${n}`]) {
+        expect(digits(withoutLink(text)), text).toBe(digits(text));
+      }
+    }
+  });
+
+  it("every {link} goes; a value that looks like one stays as typed", () => {
+    expect(withoutLink("كشف: {link}\nب {total}\nالرابط: {link}")).toBe("ب {total}");
+    expect(send("عميلنا {customer_name} {total}. كشف: {link}", { customer_name: "{link}" })).toBe("عميلنا {link} 30,000.00 ج.س.");
+  });
+
+  it("a text that names no balance gets it on a line of its own: never a greeting alone", () => {
+    expect(send("مرحباً {customer_name}، كشف حسابك: {link}")).toBe("مرحباً محمد أحمد\n30,000.00 ج.س");
+  });
+
+  it("a text that is blank once filled is the app's: «{overdue}» with nothing overdue", () => {
+    expect(send("{overdue}\n{link}", { overdue: "" })).toBe(reminderMessage({ texts: arTexts, vars: { ...vars, overdue: "" }, link: null }));
+    expect(send("{overdue}\n{link}")).toBe("12,000.00 ج.س\n30,000.00 ج.س");
+  });
+
+  it("the app's text only when the company has none, or nothing but the link", () => {
+    const app = reminderMessage({ texts: arTexts, vars, link: null });
+    for (const none of ["", "  ", "{link}", "كشف حسابك: {link}"]) expect(send(none)).toBe(app);
+    expect(reminderMessage({ template: null, texts: arTexts, vars, link: null })).toBe(app);
+  });
+
+  it("the statement send: a stored text with {link} loses it and its label, with a link (on its own line) and without", () => {
+    const texts = { balance: ar.sales.share.statementText, linkLine: ar.sales.share.statementLinkLine };
+    const v = { customer_name: "محمد أحمد", total: "7,500.50 ج.س", date: "2027-02-10" };
+    const template = `رصيدك {total}. كشف حسابك: {link}\n${PAY}`;
+    expect(statementMessage({ template, texts, vars: v, link: null })).toBe(`رصيدك 7,500.50 ج.س.\n${PAY}`);
+    expect(statementMessage({ template, texts, vars: v, link: LINK })).toBe(`رصيدك 7,500.50 ج.س.\n${PAY}\nكشف حسابك: ${LINK}`);
+    expect(statementMessage({ template: "{link}", texts, vars: v, link: null })).toBe(statementMessage({ texts, vars: v, link: null }));
   });
 });
 

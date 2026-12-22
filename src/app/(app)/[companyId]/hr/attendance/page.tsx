@@ -6,7 +6,7 @@ import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { AttendanceToday } from "@/features/hr/components/AttendanceToday";
 import { hrService } from "@/features/hr/service";
-import { currentBranchId } from "@/lib/branch/current-branch";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import { hrShell } from "../hr-ctx";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -42,8 +42,8 @@ async function Attendance({ params, searchParams }: { params: Promise<{ companyI
     <Stack gap="lg">
       <PageHeader title={t("title")} intro={t("intro")} />
       <AttendanceToday key={day} companyId={companyId} day={day} today={today} people={people} stored={stored.filter((s) => ids.has(s.employeeId))}
-        leaveTypes={leaveTypes} importHref={`/${companyId}/hr/attendance/import`}
-        reportHref={`/${companyId}/hr/reports?tab=attendance`} />
+        leaveTypes={leaveTypes} importHref={hrefWithBranch(`/${companyId}/hr/attendance/import`, branch)}
+        reportHref={hrefWithBranch(`/${companyId}/hr/reports?tab=attendance`, branch)} />
     </Stack>
   );
 }

@@ -72,7 +72,7 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
   const base = as === "store" ? storeCtx : ownerCtx;
   // ?post=off: the owner switched inventory.voucher.post off for this member's role (effective permission), so no post button
   // the company day of this render, computed here on the server like the real pages do (stockCtx)
-  const ctx = { ...base, timezone: PREVIEW_TZ, today: todayIso(PREVIEW_TZ), branch: currentBranchId(sp, shell.branches) ?? base.branch, can: sp.post === "off" ? { ...base.can, voucherPost: false } : base.can };
+  const ctx = { ...base, timezone: PREVIEW_TZ, today: todayIso(PREVIEW_TZ), branch: currentBranchId(sp, shell.branches) ?? base.branch, documentBranch: currentBranchId(sp, shell.branches) ?? base.documentBranch, can: sp.post === "off" ? { ...base.can, voucherPost: false } : base.can };
   const SCREENS: Record<string, () => Promise<React.ReactNode> | React.ReactNode> = {
     // ?many=1: a full first page (the cap), to show the «latest 100 only» note
     transfers: () => TransferListView({ ctx, rows: sp.many === "1" ? Array.from({ length: 100 }, (_, i) => ({ ...sampleTransfers[i % sampleTransfers.length], id: `many-${i}`, number: `TRF-MAIN-${200 - i}` })) : sampleTransfers, names: sampleNames, tab: "all" }),
@@ -107,7 +107,7 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
     "write-off-posted": () => WriteOffDocView({ ctx, doc: sampleWriteOffPosted, names: sampleNames, warehouses: [], approvers: sampleApprovers, preview: { replayed: sp.replayed === "1" } }),
     "write-off-reversed": () => WriteOffDocView({ ctx, doc: sampleWriteOffReversed, names: sampleNames, warehouses: [], approvers: [] }),
     reversal: () => WriteOffDocView({ ctx, doc: sampleReversal, names: sampleNames, warehouses: [], approvers: [] }),
-    opening: () => OpeningListView({ ctx, rows: sampleOpenings, warehouses: sampleWarehouses, cost: costLabels,
+    opening: () => OpeningListView({ ctx, rows: sampleOpenings, warehouses: sampleWarehouses, defaultWarehouseId: W.main, cost: costLabels,
       preview: sp.state === "errors" ? {
         rows: [
           { key: "a", warehouseCode: "MAIN", itemCode: "SUG1", unit: "كرتونة", qty: "10", unitCost: "26500", batchNo: "", expiryDate: "" },

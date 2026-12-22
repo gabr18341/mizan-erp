@@ -13,7 +13,7 @@ import { CsvDownload } from "@/features/purchases/components/CsvDownload";
 import { money, qty } from "@/features/sales/components/format";
 import { hrService } from "@/features/hr/service";
 import { RangeFilter } from "@/features/sales/components/RangeFilter";
-import { currentBranchId } from "@/lib/branch/current-branch";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import type { ShellPermissions } from "@/types/platform";
 import { hrShell } from "../hr-ctx";
 
@@ -113,7 +113,7 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   return (
     <Stack gap="lg">
       <PageHeader title={t("title")} intro={t("intro")} actions={<NoPrint><Actions><PrintAction label={t("print")} /></Actions></NoPrint>} />
-      <Tabs label={t("tabsLabel")} active={tab} items={tabs.map((x) => ({ id: x, label: t(`tab.${x}`), href: `${base}?tab=${x}${branch ? `&branch=${branch}` : ""}` }))} />
+      <Tabs label={t("tabsLabel")} active={tab} items={tabs.map((x) => ({ id: x, label: t(`tab.${x}`), href: hrefWithBranch(`${base}?tab=${x}`, branch) }))} />
       <NoPrint>
         {tab === "payroll" || tab === "attendance" ? <RangeFilter action={base} from={range.from ?? ""} to={range.to ?? ""} keep={keep}
           labels={{ from: t("from"), to: t("to"), apply: t("apply") }} /> : null}

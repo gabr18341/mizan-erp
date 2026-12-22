@@ -42,7 +42,7 @@ export function OnboardingWizard() {
     });
     if (res?.ok) {
       setDone(true);
-      router.replace(`/${(res.data as { company_id: string }).company_id}`);
+      router.replace(`/${(res.data as { company_id: string }).company_id}`); // branch-free: a company just created
     }
   }
 

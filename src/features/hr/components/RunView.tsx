@@ -14,6 +14,8 @@ import { Link } from "@/components/ui/Link";
 import { List, ListItem } from "@/components/ui/List";
 import { Heading, Text } from "@/components/ui/text";
 import { money } from "@/features/sales/components/format";
+import type { DocumentPlace } from "@/lib/branch/document-default";
+import { usePlace } from "@/lib/hooks/usePlace";
 import type { ActionResult } from "@/lib/actions/result";
 import { withReturn } from "@/lib/nav/return-path";
 import type { AdjustmentKind, PayrollLine, RunDetail } from "@/types/hr";
@@ -21,6 +23,8 @@ import { adjustLineAction, approveRunAction, cancelRunAction, correctRunAction, 
 import { amountText, approveChanged, owedTotal, sumMoney, typed } from "../hr-model";
 import { hrErrorsOf } from "./hr-errors";
 import { PayslipShare } from "./PayslipShare";
+import { carryBranch } from "@/lib/branch/current-branch";
+import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 
 type Notice = { tone: "success" | "error" | "warning" | "info"; text: string; refusal?: ActionResult<unknown>; recalc?: boolean; advances?: boolean };
 const KINDS: AdjustmentKind[] = ["bonus", "penalty", "end_of_service", "other"];
@@ -33,16 +37,22 @@ const KINDS: AdjustmentKind[] = ["bonus", "penalty", "end_of_service", "other"];
  * employee: the cash may be less than the net, and a pay may have no voucher at all; an overpayment beyond what the pay can absorb was
  * turned into an advance at the correction's approval (its advances page shows it, with «ألغِ السلفة»).
  */
-export function RunView({ companyId, run, branchNames, boxes, can, openCorrection }: {
-  companyId: string; run: RunDetail; branchNames: Record<string, string>; boxes: { value: string; label: string }[];
+export function RunView({ companyId, run, branchNames, boxes, place, can, openCorrection }: {
+  companyId: string; run: RunDetail; branchNames: Record<string, string>;
+  boxes: { value: string; label: string; branchId: string }[];
+  /** the document's branch (R42) and the branches' names: the form starts on that branch's own, or on none and says so */
+  place: DocumentPlace;
   can: { prepare: boolean; post: boolean }; openCorrection: { id: string; number: string } | null;
 }) {
+  const keepBranch = useKeepBranch();
   const t = useTranslations("hr.run");
   const th = useTranslations("hr.errors");
   const te = useTranslations("errors");
   const c = useTranslations("common");
   const router = useRouter();
+  const at = usePlace(place);
   const busy = useRef(false);
+  const [boxMissing, setBoxMissing] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [adjust, setAdjust] = useState<PayrollLine | null>(null);
@@ -50,7 +60,8 @@ export function RunView({ companyId, run, branchNames, boxes, can, openCorrectio
   const [confirm, setConfirm] = useState<"approve" | "cancel" | "correct" | null>(null);
   const [reason, setReason] = useState("");
   const [paying, setPaying] = useState(false);
-  const [box, setBox] = useState(boxes[0]?.value ?? "");
+  const [pickedBox, setBox] = useState<string | null>(null);
+  const box = pickedBox ?? boxes.find((b) => b.branchId === place.branchId)?.value ?? "";
   const [who, setWho] = useState<"all" | "pick">("all");
   const [picked, setPicked] = useState<string[]>([]);
   const draft = run.status === "draft";
@@ -58,7 +69,7 @@ export function RunView({ companyId, run, branchNames, boxes, can, openCorrectio
   const correction = run.kind === "correction";
   const owedLines = run.lines.filter((l) => l.net - l.paidAmount > 0);
   const month = run.month.slice(0, 7);
-  const here = `/${companyId}/hr/payroll/${run.id}`;
+  const here = keepBranch(`/${companyId}/hr/payroll/${run.id}`);
   // the run_create / recalculate warning no_salary, read from the lines themselves so it stays after a refresh (fix round 1)
   const noSalary = draft && !correction ? run.lines.filter((l) => l.salaryBasic === 0) : [];
 
@@ -104,10 +115,11 @@ export function RunView({ companyId, run, branchNames, boxes, can, openCorrectio
   const cancel = () => step("cancel", () => cancelRunAction({ companyId, runId: run.id, reason: reason.trim() }), () => ({ tone: "success", text: t("cancelled") }));
   const correct = () => step("correct", () => correctRunAction({ companyId, runId: run.id, reason: reason.trim() }), (r) => {
     const id = String((r.data as { id?: unknown } | null)?.id ?? "");
-    router.push(`/${companyId}/hr/payroll/${id}`);
+    router.push(carryBranch(`/${companyId}/hr/payroll/${id}`, window.location.search));
     return null;
   });
   async function pay() {
+    if (!box) return setBoxMissing(true);
     if (who === "pick" && picked.length === 0) return setNotice({ tone: "error", text: t("pickSomeone") });
     setPaying(false);
     const done = await step("pay", () => payRunAction({ companyId, runId: run.id, cashAccountId: box, employeeIds: who === "all" ? null : picked }), (r) => {
@@ -142,7 +154,7 @@ export function RunView({ companyId, run, branchNames, boxes, can, openCorrectio
     <Stack gap="lg">
       {notice ? (
         <Alert tone={notice.tone} action={notice.recalc && can.prepare ? <Button onClick={() => void recalc()} pending={pending === "recalc"}>{t("recalc")}</Button>
-          : notice.advances ? <Button variant="ghost" href={`/${companyId}/hr/advances`}>{t("toAdvances")}</Button> : <FixLink refusal={notice.refusal} />}>
+          : notice.advances ? <Button variant="ghost" href={keepBranch(`/${companyId}/hr/advances`)}>{t("toAdvances")}</Button> : <FixLink refusal={notice.refusal} />}>
           <span data-testid="run-notice">{notice.text}</span>
         </Alert>
       ) : null}
@@ -153,7 +165,7 @@ export function RunView({ companyId, run, branchNames, boxes, can, openCorrectio
           <Stack>
             <Text testId="run-no-salary">{t("noSalary", { count: noSalary.length })}</Text>
             <List>{noSalary.map((l) => (
-              <ListItem key={l.id}><Link href={withReturn(`/${companyId}/hr/employees/${l.employeeId}`, here)}><bdi>{l.fullName}</bdi></Link></ListItem>
+              <ListItem key={l.id}><Link href={keepBranch(withReturn(`/${companyId}/hr/employees/${l.employeeId}`, here))}><bdi>{l.fullName}</bdi></Link></ListItem>
             ))}</List>
           </Stack>
         </Alert>
@@ -164,7 +176,7 @@ export function RunView({ companyId, run, branchNames, boxes, can, openCorrectio
         {draft && can.post ? <Button variant="primary" onClick={() => setConfirm("approve")} data-testid="run-approve">{t("approve")}</Button> : null}
         {done && can.post && owedLines.length > 0 ? <Button variant="primary" icon="cash" onClick={() => setPaying(true)} data-testid="run-pay">{t("pay")}</Button> : null}
         {done && can.prepare && !correction && !openCorrection ? <Button onClick={() => { setReason(""); setConfirm("correct"); }} data-testid="run-correct">{t("correct")}</Button> : null}
-        {openCorrection ? <Button variant="ghost" href={`/${companyId}/hr/payroll/${openCorrection.id}`}>{t("openCorrection", { number: openCorrection.number })}</Button> : null}
+        {openCorrection ? <Button variant="ghost" href={keepBranch(`/${companyId}/hr/payroll/${openCorrection.id}`)}>{t("openCorrection", { number: openCorrection.number })}</Button> : null}
         {draft && can.prepare ? <Button variant="danger" onClick={() => { setReason(""); setConfirm("cancel"); }}>{t("cancel")}</Button> : null}
       </Actions>
       {draft && !can.post ? <Text variant="meta">{t("approveWho")}</Text> : null}
@@ -182,7 +194,7 @@ export function RunView({ companyId, run, branchNames, boxes, can, openCorrectio
         { key: "act", header: t("actions"), kind: "actions", cell: (l) => (draft && can.prepare
           ? <Button onClick={() => { setAdj({ kind: correction ? "other" : "bonus", amount: "", reason: "", error: null }); setAdjust(l); }} data-testid={`adjust-${l.employeeCode}`}>{t("adjust")}</Button>
           : done ? <PayslipShare companyId={companyId} lineId={l.id} name={l.fullName} month={month} phone={l.phone}
-              phoneHref={withReturn(`/${companyId}/hr/employees/${l.employeeId}`, here)} /> : "") },
+              phoneHref={keepBranch(withReturn(`/${companyId}/hr/employees/${l.employeeId}`, here))} /> : "") },
       ]} footer={{ name: t("total"), adj: <bdi dir="ltr">{money(sumMoney(run.lines.map((l) => l.adjustments)))}</bdi>,
         net: <bdi dir="ltr" data-testid="run-net">{money(sumMoney(run.lines.map((l) => l.net)))}</bdi> }} />
 
@@ -206,10 +218,12 @@ export function RunView({ companyId, run, branchNames, boxes, can, openCorrectio
         <TextInput label={t("reason")} value={adj.reason} maxLength={400} onChange={(e) => setAdj((x) => ({ ...x, reason: e.target.value, error: null }))} data-testid="adjust-reason" />
       </FormDialog>
 
-      <FormDialog open={paying} title={t("payTitle")} onClose={() => setPaying(false)} onSubmit={(e) => { e.preventDefault(); void pay(); }} pending={pending === "pay"}
+      <FormDialog open={paying} title={t("payTitle")} onClose={() => { setPaying(false); setBoxMissing(false); }} onSubmit={(e) => { e.preventDefault(); void pay(); }} pending={pending === "pay"}
         submitLabel={t("payConfirm", { amount: money(owedTotal(who === "all" ? owedLines : owedLines.filter((l) => picked.includes(l.employeeId)))) })}
-        cancelLabel={c("cancel")} submitDisabled={!box}>
-        <Select label={t("box")} value={box} onChange={(e) => setBox(e.target.value)} options={boxes} />
+        cancelLabel={c("cancel")} submitDisabled={boxes.length === 0}>
+        <Select label={t("box")} value={box} onChange={(e) => { setBoxMissing(false); setBox(e.target.value); }}
+          error={boxMissing && !box ? at.chooseBox : undefined} hint={at.boxHint(box, boxes)}
+          options={[...(box || boxes.length === 0 ? [] : [{ value: "", label: at.chooseBox }]), ...boxes.map((b) => ({ value: b.value, label: at.label(b.label, b.branchId) }))]} />
         {boxes.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "cash" }} />}>{t("noBox")}</Alert> : null}
         <RadioGroup legend={t("payWho")} name="pay-who" value={who} onChange={(v) => setWho(v as "all" | "pick")}
           options={[{ value: "all", label: t("payAll", { count: owedLines.length }) }, { value: "pick", label: t("payPick") }]} />

@@ -39,7 +39,7 @@ async function Shifts({ params, searchParams }: { params: Promise<{ companyId: s
     nextHref: rows.length >= SHIFT_LIST_CAP && last ? hrefWithBranch(`${base}?before=${encodeURIComponent(last.openedAt)}&before_id=${last.id}`, branchId) : null,
   };
   const branchNames = Object.fromEntries(shell.branches.map((b) => [b.id, locale === "en" && b.nameEn ? b.nameEn : b.nameAr]));
-  const posHref = shell.can.posUse ? `/${companyId}/pos` : null;
+  const posHref = shell.can.posUse ? hrefWithBranch(`/${companyId}/pos`, branchId) : null;
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={ts("eyebrow")} title={t("title")} intro={t("intro")}

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ERROR_CODES } from "@/lib/actions/result";
 import ar from "../ar.json";
@@ -35,5 +36,32 @@ describe("messages", () => {
   it("one wording for one rule: the quantity field's whole-number message is the server's fraction_not_allowed (minor 13)", () => {
     expect(ar.ui.quantity.whole).toBe(ar.errors.field.fraction_not_allowed);
     expect(en.ui.quantity.whole).toBe(en.errors.field.fraction_not_allowed);
+  });
+});
+
+// JSON.parse keeps the last of two equal keys and says nothing, so an edited string can sit in the file and never be shown.
+/** The full paths written twice in one object. */
+function repeatedKeys(json: string): string[] {
+  const path: { key: string; seen: Set<string> }[] = [];
+  const out: string[] = [];
+  let key = "";
+  for (const m of json.matchAll(/("(?:[^"\\]|\\.)*")(\s*:)?|[{}]/g)) {
+    if (m[0] === "{") { path.push({ key, seen: new Set() }); continue; }
+    if (m[0] === "}") { path.pop(); continue; }
+    if (!m[2]) continue;
+    key = JSON.parse(m[1]) as string;
+    const here = path[path.length - 1];
+    if (here.seen.has(key)) out.push([...path.slice(1).map((p) => p.key), key].join("."));
+    here.seen.add(key);
+  }
+  return out;
+}
+
+describe("no key is written twice in one object", () => {
+  it("the check sees a repeat, and only within the same object", () => {
+    expect(repeatedKeys('{"a":{"x":"1","y":"{x}: 2","x":"3"},"b":{"x":"4"}}')).toEqual(["a.x"]);
+  });
+  it.each(["ar", "en"])("%s.json", (locale) => {
+    expect(repeatedKeys(readFileSync(new URL(`../${locale}.json`, import.meta.url), "utf8"))).toEqual([]);
   });
 });

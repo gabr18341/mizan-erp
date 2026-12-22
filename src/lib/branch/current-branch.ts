@@ -71,6 +71,19 @@ export function documentBranchId(current: string | null, branches: readonly { id
   return mainBranchId(branches);
 }
 
+/** `?at=<branch>`: the branch of the document a «new» form was opened from (an invoice's «سدّد»), which may not be the shell's. */
+export const AT_PARAM = "at";
+
+/** `search` without the place a document gave the page (`at`). */
+export function withoutPlace(search: string): string {
+  const q = new URLSearchParams(search);
+  q.delete(AT_PARAM);
+  return q.toString();
+}
+
+/** The shell's switcher: another branch chosen ends the place a document gave the page. */
+export const switchBranch = (search: string, branchId: string | null): string => searchWithBranch(withoutPlace(search), branchId);
+
 /** The query string with `branch` set to `branchId` (or removed for null); every other parameter is kept as it was. */
 export function searchWithBranch(search: string, branchId: string | null): string {
   const q = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
@@ -85,4 +98,12 @@ export function hrefWithBranch(href: string, branchId: string | null): string {
   const path = i < 0 ? href : href.slice(0, i);
   const search = searchWithBranch(i < 0 ? "" : href.slice(i + 1), branchId);
   return search ? `${path}?${search}` : path;
+}
+
+/** What a GET filter form keeps as hidden inputs: its submit replaces the whole query, the branch with it. */
+export const branchKeep = (branchId: string | null): Record<string, string> => (branchId ? { [BRANCH_PARAM]: branchId } : {});
+
+/** A link or move made in the browser after an action (a saved document's own page): it keeps the branch of the page it leaves (`search`). */
+export function carryBranch(href: string, search: string): string {
+  return hrefWithBranch(href, branchParams(new URLSearchParams(search))[0] ?? null);
 }

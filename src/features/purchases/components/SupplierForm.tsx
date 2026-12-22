@@ -25,6 +25,8 @@ import type { SupplierDuplicate, SupplierExtraField, SupplierExtraForm } from ".
 import { day } from "./format";
 import { NO_PURCHASE_ERRORS, purchaseErrorsOf } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
+import { carryBranch } from "@/lib/branch/current-branch";
+import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 
 const SHOWN = ["name", "code", "phone", "address", "currency", "payment_terms_days", "notes", ...SUPPLIER_ID_FIELDS, ...SUPPLIER_BANK_FIELDS] as const;
 const ALL_EXTRA: readonly SupplierExtraField[] = [...SUPPLIER_ID_FIELDS, ...SUPPLIER_BANK_FIELDS];
@@ -57,6 +59,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
   bank?: SupplierBank | null; zone?: string;
 }) {
   const created = useFormCreated();
+  const keepBranch = useKeepBranch();
   const t = useTranslations("purchases.suppliers");
   const tp = useTranslations("purchases.errors");
   const te = useTranslations("errors");
@@ -133,7 +136,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
       }
       if (back) { setNotice(t("savedReturning")); router.push(back); return; }
       setPending(false);
-      if (!supplier) return router.push(`/${companyId}/purchases/suppliers/${res.data.id}?saved=1`);
+      if (!supplier) return router.push(carryBranch(`/${companyId}/purchases/suppliers/${res.data.id}?saved=1`, window.location.search));
       setNotice(t("saved"));
       router.refresh();
       return;
@@ -170,14 +173,14 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
 
   return (
     <Form onSubmit={submit} gap="lg">
-      {notice ? <Alert tone="success" action={made ? <Button variant="ghost" href={`/${companyId}/purchases/suppliers/${made}?saved=1`}>{t("openNew")}</Button>
+      {notice ? <Alert tone="success" action={made ? <Button variant="ghost" href={keepBranch(`/${companyId}/purchases/suppliers/${made}?saved=1`)}>{t("openNew")}</Button>
         : back && !pending ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : undefined}>{notice}</Alert> : null}
       {dups.length > 0 ? (
         <Alert tone="warning">
           <span data-testid="supplier-duplicates">{dups.map((d) => (
             <span key={`${d.field}:${d.supplierId}`}>
               {t(d.field === "tax_number" ? "dupTax" : "dupCr", { name: d.supplierName, code: d.supplierCode })}{" "}
-              <Link href={`/${companyId}/purchases/suppliers/${d.supplierId}`}>{t("dupOpen")}</Link>{" "}
+              <Link href={keepBranch(`/${companyId}/purchases/suppliers/${d.supplierId}`)}>{t("dupOpen")}</Link>{" "}
             </span>
           ))}</span>
         </Alert>

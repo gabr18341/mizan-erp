@@ -17,7 +17,10 @@ import { Chip, List } from "@/components/ui/List";
 import { Row, Stack } from "@/components/ui/layout";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Text } from "@/components/ui/text";
-import { hrefWithBranch } from "@/lib/branch/current-branch";
+import type { DocumentPlace } from "@/lib/branch/document-default";
+import { carryBranch } from "@/lib/branch/current-branch";
+import { usePlace } from "@/lib/hooks/usePlace";
+import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { categoryOptions } from "@/lib/inventory/category-tree";
 import type { CategoryRow } from "@/types/inventory";
@@ -30,19 +33,22 @@ import { nameOf } from "./stock-format";
 type Scope = "all" | "category" | "items";
 
 /** Starts a count of one warehouse (stock_count_start): all its stock, one category (and sub-categories) or chosen items. */
-function CountStartBody({ companyId, warehouses, branchNames, categories, defaultWarehouseId, preview }: {
-  companyId: string; warehouses: WarehouseOption[]; branchNames: Record<string, string>; categories: CategoryRow[]; defaultWarehouseId: string;
+function CountStartBody({ companyId, warehouses, branchNames, categories, defaultWarehouseId, place, preview }: {
+  companyId: string; warehouses: WarehouseOption[]; branchNames: Record<string, string>; categories: CategoryRow[]; defaultWarehouseId: string; place: DocumentPlace;
   preview?: { errors?: DocErrors; scope?: Scope };
 }) {
   const t = useTranslations("inventory.stock.counts");
   const tc = useTranslations("inventory.stock.common");
   const locale = useLocale();
   const ui = useUiMessages();
+  const at = usePlace(place);
   const router = useRouter();
   const docErrors = useDocErrors();
   const intent = useIntentKey();
   const created = useFormCreated();
-  const [warehouseId, setWarehouseId] = useState(defaultWarehouseId);
+  // follows the shell until the scope, an item or the note is edited (Next keeps this page alive)
+  const whOf = useSettledChoice(defaultWarehouseId);
+  const warehouseId = whOf.value;
   const [scope, setScope] = useState<Scope>(preview?.scope ?? "all");
   const [categoryId, setCategoryId] = useState("");
   const [items, setItems] = useState<{ id: string; label: string }[]>([]);
@@ -55,6 +61,8 @@ function CountStartBody({ companyId, warehouses, branchNames, categories, defaul
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (pending) return;
+    whOf.settle();
+    if (!warehouseId) return setErrors({ ...NO_ERRORS, fields: { warehouse_id: at.chooseWarehouse } });
     setPending(true);
     try {
       const res = await startCountAction({
@@ -68,7 +76,7 @@ function CountStartBody({ companyId, warehouses, branchNames, categories, defaul
       }
       intent.reset();
       created(); // the count exists: «جرد جديد» opens on the default warehouse and scope next time (T7-F)
-      router.push(carryReturn(hrefWithBranch(`/${companyId}/inventory/counts/${(res.data as { id: string }).id}`, wh?.branchId ?? null), window.location.search));
+      router.push(carryReturn(carryBranch(`/${companyId}/inventory/counts/${(res.data as { id: string }).id}`, window.location.search), window.location.search));
     } finally {
       setPending(false);
     }
@@ -80,20 +88,21 @@ function CountStartBody({ companyId, warehouses, branchNames, categories, defaul
   return (
     <Card>
       <Form onSubmit={submit}>
-        <SearchSelect label={tc("warehouse")} messages={ui.select} value={warehouseId} onChange={setWarehouseId} error={errors.fields.warehouse_id}
+        <SearchSelect label={tc("warehouse")} messages={ui.select} value={warehouseId} onChange={whOf.choose} onSame={whOf.choose} error={errors.fields.warehouse_id}
+          placeholder={at.chooseWarehouse} hint={at.warehouseHint(warehouseId, warehouses)}
           options={warehouses.map((w) => ({ value: w.id, label: `${nameOf(w, locale)} — ${branchNames[w.branchId] ?? ""}` }))} />
-        <RadioGroup legend={t("scope.label")} name="count-scope" value={scope} onChange={(v) => setScope(v as Scope)}
+        <RadioGroup legend={t("scope.label")} name="count-scope" value={scope} onChange={(v) => { whOf.settle(); setScope(v as Scope); }}
           options={[{ value: "all", label: t("scope.all") }, { value: "category", label: t("scope.category") }, { value: "items", label: t("scope.items") }]}
           errors={[scopeError]} />
         {scope === "category" ? (
-          <SearchSelect label={t("category")} messages={ui.select} value={categoryId} onChange={setCategoryId} placeholder={t("chooseCategory")} required
+          <SearchSelect label={t("category")} messages={ui.select} value={categoryId} onChange={(v) => { whOf.settle(); setCategoryId(v); }} placeholder={t("chooseCategory")} required
             options={categoryOptions(categories.filter((c) => c.isActive), locale)} />
         ) : null}
         {scope === "items" ? (
           <Stack>
             <ItemPicker label={tc("addItem")} hint={tc("pickHint")} query={search.query} onQueryChange={search.setQuery} options={search.options}
-              onPick={(o) => { setItems((cur) => (cur.some((i) => i.id === o.id) ? cur : [...cur, { id: o.id, label: o.primary }])); search.setQuery(""); }}
-              onEnter={(q) => search.enter(q, (it) => { if (it) setItems((cur) => (cur.some((i) => i.id === it.id) ? cur : [...cur, { id: it.id, label: nameOf(it, locale) }])); })}
+              onPick={(o) => { whOf.settle(); setItems((cur) => (cur.some((i) => i.id === o.id) ? cur : [...cur, { id: o.id, label: o.primary }])); search.setQuery(""); }}
+              onEnter={(q) => search.enter(q, (it) => { if (it) { whOf.settle(); setItems((cur) => (cur.some((i) => i.id === it.id) ? cur : [...cur, { id: it.id, label: nameOf(it, locale) }])); } })}
               loading={search.loading} loadingLabel={tc("searching")} emptyLabel={tc("noItem")} countLabel={ui.pickerCount} />
             {items.length ? (
               <List variant="chips">
@@ -102,7 +111,7 @@ function CountStartBody({ companyId, warehouses, branchNames, categories, defaul
             ) : <Text variant="meta">{t("noItems")}</Text>}
           </Stack>
         ) : null}
-        <Textarea label={tc("docNote")} value={note} maxLength={400} rows={2} onChange={(e) => setNote(e.target.value)} />
+        <Textarea label={tc("docNote")} value={note} maxLength={400} rows={2} onChange={(e) => { whOf.settle(); setNote(e.target.value); }} />
         <Alert tone="info">{t("capHint")} {t("openHint")}</Alert>
         <ErrorAlert error={errors.form} refusal={errors.refusal} />
         <Row>

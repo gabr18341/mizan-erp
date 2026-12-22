@@ -9,18 +9,19 @@ import { InvoicesTable } from "@/features/purchases/components/PurchaseLists";
 import { purchasesService } from "@/features/purchases/service";
 import { purchasesSections } from "@/lib/nav/sections";
 import { purchaseShell } from "./purchases-ctx";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 
-export default function PurchasesPage({ params }: PageProps<"/[companyId]/purchases">) {
+export default function PurchasesPage({ params, searchParams }: PageProps<"/[companyId]/purchases">) {
   return (
     <Suspense fallback={<RouteSkeleton variant="hub" />}>
-      <Purchases params={params} />
+      <Purchases params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
 /** The purchases hub (T005 Task 11): its sections as cards, then the latest purchase invoices for a member who reads them. */
-async function Purchases({ params }: { params: Promise<{ companyId: string }> }) {
-  const { companyId } = await params;
+async function Purchases({ params, searchParams }: { params: Promise<{ companyId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [{ companyId }, sp] = await Promise.all([params, searchParams]);
   const { shell, refusal } = await purchaseShell(companyId, () => true, false);
   if (refusal || !shell) return refusal;
   const [t, tAll] = await Promise.all([getTranslations("purchases"), getTranslations()]);
@@ -31,10 +32,10 @@ async function Purchases({ params }: { params: Promise<{ companyId: string }> })
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("title")} intro={t("intro")} />
       <NavCardGrid label={t("title")}>
-        {purchasesSections(companyId, can).map((s) => <NavCard key={s.key} href={s.href} icon={s.icon} title={tAll(s.label)} description={tAll(s.desc)} />)}
+        {purchasesSections(companyId, can).map((s) => <NavCard key={s.key} href={hrefWithBranch(s.href, currentBranchId(sp, shell.branches))} icon={s.icon} title={tAll(s.label)} description={tAll(s.desc)} />)}
       </NavCardGrid>
       {!can.costView ? <CostWho /> : null}
-      {readsInvoices ? <InvoicesTable companyId={companyId} rows={recent} /> : null}
+      {readsInvoices ? <InvoicesTable companyId={companyId} rows={recent} branch={currentBranchId(sp, shell.branches)} /> : null}
     </Stack>
   );
 }

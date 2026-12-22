@@ -23,6 +23,7 @@ import type { EmployeeRow } from "@/types/hr";
 import { saveEmployeeAction } from "../actions";
 import { NO_HR_ERRORS, hrErrorsOf } from "./hr-errors";
 import type { HrErrors } from "./hr-errors";
+import { carryBranch } from "@/lib/branch/current-branch";
 
 type Opt = { value: string; label: string };
 const NEW_DEPT = "__new__";
@@ -33,9 +34,12 @@ const NEW_DEPT = "__new__";
  * the hire date and, to end his service, the last day. Saved by employee_upsert with every field of the form (an edit sends them all; the
  * RPC keeps what is unchanged). A lost answer is said: a new employee may have been saved, so the list is checked before trying again.
  */
-function EmployeeFormBody({ companyId, employee, branches, departments, members, canManage, back, today }: {
-  companyId: string; employee: EmployeeRow | null; branches: Opt[]; departments: Opt[]; members: Opt[]; canManage: boolean; back?: string | null; today: string;
-}) {
+function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = null, departments, members, canManage, back, today }: {
+  companyId: string; branches: Opt[]; departments: Opt[]; members: Opt[]; canManage: boolean; back?: string | null; today: string;
+} & (
+  // R42: the branch a NEW employee starts in (his pay is booked there); a saved one keeps his own
+  { employee: null; defaultBranchId: string | null } | { employee: EmployeeRow; defaultBranchId?: undefined }
+)) {
   const created = useFormCreated();
   const t = useTranslations("hr.employee");
   const th = useTranslations("hr.errors");
@@ -47,7 +51,8 @@ function EmployeeFormBody({ companyId, employee, branches, departments, members,
   const e = employee;
   const [name, setName] = useState(e?.fullName ?? "");
   const [phone, setPhone] = useState(e?.phone ?? "");
-  const [branchId, setBranchId] = useState(e?.branchId ?? branches[0]?.value ?? "");
+  const [pickedBranch, setBranchId] = useState<string | null>(e?.branchId ?? null);
+  const branchId = pickedBranch ?? defaultBranchId ?? "";
   const [dept, setDept] = useState(e?.departmentId ?? "");
   const [deptName, setDeptName] = useState("");
   const [job, setJob] = useState(e?.jobTitle ?? "");
@@ -88,7 +93,7 @@ function EmployeeFormBody({ companyId, employee, branches, departments, members,
       if (!e) created();
       const id = String((res.data as { id?: unknown } | null)?.id ?? e?.id ?? "");
       if (back) { router.push(back); return; }
-      router.push(`/${companyId}/hr/employees/${id}?saved=1`);
+      router.push(carryBranch(`/${companyId}/hr/employees/${id}?saved=1`, window.location.search));
       router.refresh();
       return;
     }

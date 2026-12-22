@@ -17,7 +17,7 @@ import { CountSheet } from "./CountSheet";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import type { SheetLine } from "./CountSheet";
 import { CountStart } from "./CountStart";
-import { base, withBranch, covers, words, step } from "./views-common";
+import { base, placeOf, withBranch, covers, words, step } from "./views-common";
 import type { StockCtx } from "./views-common";
 import { STOCK_LIST_CAP, listIsCapped, qtyDecimalsFor, statusTone } from "./stock-model";
 import { fmtDay, fmtNum, itemLabel, nameOf, unitLabel, warehouseLabel, unbroken } from "./stock-format";
@@ -56,7 +56,7 @@ export async function CountNewView({ ctx, warehouses, categories, defaultWarehou
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("newTitle")} />
-      <CountStart companyId={ctx.companyId} warehouses={warehouses} branchNames={ctx.branchNames} categories={categories} defaultWarehouseId={defaultWarehouseId} preview={preview} />
+      <CountStart companyId={ctx.companyId} warehouses={warehouses} branchNames={ctx.branchNames} categories={categories} defaultWarehouseId={defaultWarehouseId} place={placeOf(ctx)} preview={preview} />
     </Stack>
   );
 }

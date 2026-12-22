@@ -15,12 +15,15 @@ import type { ActionResult } from "@/lib/actions/result";
 import { createRunAction } from "../actions";
 import { addMonths } from "../hr-model";
 import { hrErrorsOf } from "./hr-errors";
+import { carryBranch } from "@/lib/branch/current-branch";
+import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 
 /**
  * «أنشئ مسير الشهر» (payroll_run_create): a month (this one or an earlier one) and a branch or all of them. A regular run of the month that
  * covers the same employees exists already (DUPLICATE {run_id}): the message opens it instead.
  */
 export function RunCreate({ companyId, month, branches }: { companyId: string; month: string; branches: { value: string; label: string }[] }) {
+  const keepBranch = useKeepBranch();
   const t = useTranslations("hr.payroll");
   const th = useTranslations("hr.errors");
   const te = useTranslations("errors");
@@ -41,7 +44,7 @@ export function RunCreate({ companyId, month, branches }: { companyId: string; m
     const res = await createRunAction({ companyId, month: m, branchId: branch || null }).catch(() => undefined);
     busy.current = false;
     setPending(false);
-    if (res?.ok) { router.push(`/${companyId}/hr/payroll/${String((res.data as { id?: unknown } | null)?.id ?? "")}`); return; }
+    if (res?.ok) { router.push(carryBranch(`/${companyId}/hr/payroll/${String((res.data as { id?: unknown } | null)?.id ?? "")}`, window.location.search)); return; }
     if (!res) return setError({ text: te("network") });
     const runId = (res.detail as { run_id?: unknown } | undefined)?.run_id;
     setError({ text: hrErrorsOf(th, te, res).form ?? te("UNKNOWN"), runId: typeof runId === "string" ? runId : undefined, refusal: res });
@@ -51,7 +54,7 @@ export function RunCreate({ companyId, month, branches }: { companyId: string; m
     <Card>
       <Form onSubmit={submit}>
         {error ? (
-          <Alert tone="error" action={error.runId ? <Button variant="ghost" href={`/${companyId}/hr/payroll/${error.runId}`}>{t("openExisting")}</Button> : <FixLink refusal={error.refusal} />}>
+          <Alert tone="error" action={error.runId ? <Button variant="ghost" href={keepBranch(`/${companyId}/hr/payroll/${error.runId}`)}>{t("openExisting")}</Button> : <FixLink refusal={error.refusal} />}>
             <span data-testid="hr-error">{error.text}</span>
           </Alert>
         ) : null}

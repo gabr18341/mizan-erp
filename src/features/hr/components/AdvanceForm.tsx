@@ -17,27 +17,36 @@ import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Heading, Text } from "@/components/ui/text";
 import { money } from "@/features/sales/components/format";
+import type { DocumentPlace } from "@/lib/branch/document-default";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import { usePlace } from "@/lib/hooks/usePlace";
+import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { createAdvanceAction } from "../actions";
 import { addMonths, installmentSchedule, typed, wholeNumber } from "../hr-model";
 import { NO_HR_ERRORS, hrErrorsOf } from "./hr-errors";
 import type { HrErrors } from "./hr-errors";
+import { carryBranch } from "@/lib/branch/current-branch";
 
 /**
  * «اصرف سلفة» (PRD 06 §4, H6): paid now from a pound box (a payment voucher with the employee as party, Dr 1151), deducted from his
  * salary in installments from a month. The schedule is shown before it is sent (the server's rule: equal parts to the cent, the rest on
  * the last). One request id per content: a press after a lost answer finds the same advance (replayed), never a second one.
  */
-function AdvanceFormBody({ companyId, employees, boxes, month, initialEmployee }: {
-  companyId: string; employees: { value: string; label: string }[]; boxes: { value: string; label: string }[]; month: string; initialEmployee?: string;
+function AdvanceFormBody({ companyId, employees, boxes, place, month, initialEmployee }: {
+  companyId: string; employees: { value: string; label: string }[];
+  boxes: { value: string; label: string; branchId: string }[];
+  /** the document's branch (R42) and the branches' names: the form starts on that branch's own, or on none and says so */
+  place: DocumentPlace;
+  month: string; initialEmployee?: string;
 }) {
   const created = useFormCreated();
   const t = useTranslations("hr.advance");
   const th = useTranslations("hr.errors");
   const te = useTranslations("errors");
   const ui = useUiMessages();
+  const at = usePlace(place);
   const router = useRouter();
   const ids = useRequestId();
   const busy = useRef(false);
@@ -47,7 +56,8 @@ function AdvanceFormBody({ companyId, employees, boxes, month, initialEmployee }
   const [count, setCount] = useState("1");
   const [each, setEach] = useState("");
   const [start, setStart] = useState(addMonths(month, 1));
-  const [boxId, setBoxId] = useState(boxes[0]?.value ?? "");
+  const boxOf = useSettledChoice(boxes.find((b) => b.branchId === place.branchId)?.value ?? "");
+  const boxId = boxOf.value;
   const [notes, setNotes] = useState("");
   const [errors, setErrors] = useState<HrErrors>(NO_HR_ERRORS);
   const [lost, setLost] = useState(false);
@@ -60,6 +70,8 @@ function AdvanceFormBody({ companyId, employees, boxes, month, initialEmployee }
     e.preventDefault();
     if (busy.current) return;
     edited();
+    boxOf.settle();
+    if (!boxId) return setErrors({ ...NO_HR_ERRORS, fields: { cash_account_id: at.chooseBox } });
     if (!employeeId) return setErrors({ ...NO_HR_ERRORS, fields: { employee_id: t("employeeRequired") } });
     if (!preview.ok) return setErrors({ ...NO_HR_ERRORS, fields: { [preview.field]: t(`invalid.${preview.field}`) } });
     const body = {
@@ -76,7 +88,7 @@ function AdvanceFormBody({ companyId, employees, boxes, month, initialEmployee }
     if (res?.ok) {
       ids.reset();
       created();
-      router.push(`/${companyId}/hr/advances/${String((res.data as { id?: unknown } | null)?.id ?? "")}?done=1`);
+      router.push(carryBranch(`/${companyId}/hr/advances/${String((res.data as { id?: unknown } | null)?.id ?? "")}?done=1`, window.location.search));
       return;
     }
     if (!res) { setLost(!stale); if (stale) setErrors({ ...NO_HR_ERRORS, form: te("staleVersion") }); return; }
@@ -92,7 +104,7 @@ function AdvanceFormBody({ companyId, employees, boxes, month, initialEmployee }
         {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}><span data-testid="hr-error">{errors.form}</span></Alert> : null}
         <SearchSelect label={t("employee")} options={employees} messages={ui.select} value={employeeId} onChange={(v) => { edited(); setEmployeeId(v); }}
           placeholder={t("pickEmployee")} error={errors.fields.employee_id} />
-        <TextInput label={t("amount")} inputMode="decimal" dir="ltr" autoComplete="off" value={amount} onChange={(e) => { edited(); setAmount(e.target.value); }}
+        <TextInput label={t("amount")} inputMode="decimal" dir="ltr" autoComplete="off" value={amount} onChange={(e) => { edited(); boxOf.settle(); setAmount(e.target.value); }}
           error={errors.fields.amount} data-testid="advance-amount" />
         <RadioGroup legend={t("how")} name="advance-mode" value={mode} onChange={(v) => { edited(); setMode(v as "count" | "amount"); }}
           options={[{ value: "count", label: t("byCount") }, { value: "amount", label: t("byAmount") }]} />
@@ -100,12 +112,13 @@ function AdvanceFormBody({ companyId, employees, boxes, month, initialEmployee }
           <TextInput label={t("installments")} hint={t("installmentsHint")} inputMode="numeric" dir="ltr" autoComplete="off" value={count}
             onChange={(e) => { edited(); setCount(e.target.value); }} error={errors.fields.installments} data-testid="advance-count" />
         ) : (
-          <TextInput label={t("installmentAmount")} inputMode="decimal" dir="ltr" autoComplete="off" value={each} onChange={(e) => { edited(); setEach(e.target.value); }}
+          <TextInput label={t("installmentAmount")} inputMode="decimal" dir="ltr" autoComplete="off" value={each} onChange={(e) => { edited(); boxOf.settle(); setEach(e.target.value); }}
             error={errors.fields.installment_amount} />
         )}
         <Select label={t("startMonth")} value={start} onChange={(e) => { edited(); setStart(e.target.value); }} error={errors.fields.start_month}
           options={months.map((m) => ({ value: m, label: m }))} />
-        <Select label={t("box")} hint={t("boxHint")} value={boxId} onChange={(e) => { edited(); setBoxId(e.target.value); }} error={errors.fields.cash_account_id} options={boxes} />
+        <Select label={t("box")} hint={at.boxHint(boxId, boxes) ?? t("boxHint")} value={boxId} onChange={(e) => { edited(); boxOf.choose(e.target.value); }} error={errors.fields.cash_account_id} 
+          options={[...(boxId || boxes.length === 0 ? [] : [{ value: "", label: at.chooseBox }]), ...boxes.map((b) => ({ value: b.value, label: at.label(b.label, b.branchId) }))]} />
         {boxes.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "cash" }} />}>{t("noBox")}</Alert> : null}
         <TextInput label={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} />
         <Stack>
@@ -119,7 +132,7 @@ function AdvanceFormBody({ companyId, employees, boxes, month, initialEmployee }
           ) : <Text variant="meta">{t("scheduleHint")}</Text>}
         </Stack>
         <Actions>
-          <Button variant="primary" type="submit" block pending={pending} pendingLabel={t("paying")} disabled={!boxId} data-testid="advance-submit">{t("submit")}</Button>
+          <Button variant="primary" type="submit" block pending={pending} pendingLabel={t("paying")} disabled={boxes.length === 0} data-testid="advance-submit">{t("submit")}</Button>
         </Actions>
       </Form>
     </Card>

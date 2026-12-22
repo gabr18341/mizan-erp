@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { ReceiptList } from "@/features/sales/components/SalesDocuments";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import { salesService } from "@/features/sales/service";
 import { canReadReceipts } from "@/lib/nav/sections";
 import { getShell } from "../../shell-data";
@@ -21,16 +22,16 @@ export default function ReceiptsPage({ params, searchParams }: PageProps<"/[comp
 }
 
 async function Receipts({ params, searchParams }: { params: Promise<{ companyId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const { companyId } = await params;
+  const [{ companyId }, sp] = await Promise.all([params, searchParams]);
   const [t, shell] = await Promise.all([getTranslations("sales"), getShell(companyId)]);
   if (!shell || !canReadReceipts(shell.can)) return <NoPermission />;
   const rows = await salesService.receipts(companyId, { limit: 200 });
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("receipts.title")} intro={t("receipts.intro")}
-        actions={shell.can.receiptPost ? <Button variant="primary" icon="plus" href={`/${companyId}/sales/collect`}>{t("receipts.new")}</Button> : undefined} />
+        actions={shell.can.receiptPost ? <Button variant="primary" icon="plus" href={hrefWithBranch(`/${companyId}/sales/collect`, currentBranchId(sp, shell.branches))}>{t("receipts.new")}</Button> : undefined} />
       <ReturnBanner companyId={companyId} searchParams={searchParams} />
-      <ReceiptList companyId={companyId} rows={rows} canCollect={shell.can.receiptPost} />
+      <ReceiptList companyId={companyId} rows={rows} branch={currentBranchId(sp, shell.branches)} canCollect={shell.can.receiptPost} />
     </Stack>
   );
 }

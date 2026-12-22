@@ -15,6 +15,7 @@ import { setSalePriceAction } from "../actions";
 import { priceInPounds, typed } from "../purchase-model";
 import { purchaseMessage } from "./purchase-errors";
 import { money } from "./format";
+import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 
 /**
  * After a purchase (PRD 05 §4): per item and unit whose cost moved, the cost before and now, the current sale price and its margin, and a
@@ -26,6 +27,7 @@ export function PriceSuggestions({ companyId, suggestions, names, canEdit, usdRa
   /** today's USD rate: a USD-priced item's new price is also shown in pounds (I-3) */
   usdRate: string | null;
 }) {
+  const keepBranch = useKeepBranch();
   const t = useTranslations("purchases.prices");
   const tp = useTranslations("purchases.errors");
   const te = useTranslations("errors");
@@ -73,7 +75,7 @@ export function PriceSuggestions({ companyId, suggestions, names, canEdit, usdRa
               </Stack>
               );
             } },
-            { key: "open", header: t("open"), kind: "actions", hidden: canEdit, cell: (s) => <Button variant="ghost" href={`/${companyId}/inventory/items/${s.item_id}`}>{t("open")}</Button> },
+            { key: "open", header: t("open"), kind: "actions", hidden: canEdit, cell: (s) => <Button variant="ghost" href={keepBranch(`/${companyId}/inventory/items/${s.item_id}`)}>{t("open")}</Button> },
           ]} />
         {!canEdit ? <Alert tone="info">{t("editWho")}</Alert> : null}
       </Stack>

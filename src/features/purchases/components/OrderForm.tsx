@@ -20,6 +20,7 @@ import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Heading, Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import { usePlace } from "@/lib/hooks/usePlace";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { LookupItem } from "@/types/inventory";
 import type { OrderDetail, SupplierRow } from "@/types/purchases";
@@ -27,9 +28,11 @@ import type { WarehouseRef } from "@/types/sales";
 import { saveOrderAction } from "../actions";
 import { NO_PURCHASE_ERRORS, purchaseErrorsOf, recordFix } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
+import type { DocumentPlace } from "@/lib/branch/document-default";
 import { lazyRetry } from "@/components/ui/lazy-retry";
 import { useItemSearch } from "./use-item-search";
 import { badNumber, typed } from "../purchase-model";
+import { carryBranch } from "@/lib/branch/current-branch";
 
 const SupplierQuickAdd = lazyRetry(() => import("./SupplierQuickAdd").then((m) => m.SupplierQuickAdd));
 
@@ -42,8 +45,13 @@ const nextKey = () => `o${++seq}`;
  * the supplier sets the real one) and a note the supplier sees on the shared page («يظهر للمورد», carry 3). Saved as a draft, or saved
  * and marked sent. A stopped supplier or warehouse is refused with the way to fix it (carry 3).
  */
-function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, today, canManageSuppliers, order, back }: {
-  companyId: string; suppliers: SupplierRow[]; warehouses: WarehouseRef[]; today: string; canManageSuppliers: boolean; order?: OrderDetail | null; back?: string | null;
+function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, defaultWarehouseId, place, today, canManageSuppliers, order, back }: {
+  companyId: string; suppliers: SupplierRow[]; warehouses: WarehouseRef[];
+  /** R42: where a NEW order is received (the shell's branch, else the main one); a saved order keeps its own */
+  defaultWarehouseId: string;
+  /** the document's branch (R42) and the branches' names: the form starts on that branch's own, or on none and says so */
+  place: DocumentPlace;
+  today: string; canManageSuppliers: boolean; order?: OrderDetail | null; back?: string | null;
 }) {
   const created = useFormCreated();
   const t = useTranslations("purchases.orders");
@@ -52,12 +60,17 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, tod
   const tp = useTranslations("purchases.errors");
   const te = useTranslations("errors");
   const ui = useUiMessages();
+  const at = usePlace(place);
   const router = useRouter();
   const ids = useRequestId();
   const busy = useRef(false);
   const [suppliers, setSuppliers] = useState(initialSuppliers);
   const [supplierId, setSupplierId] = useState(order?.supplierId ?? "");
-  const [warehouseId, setWarehouseId] = useState(order?.warehouseId ?? warehouses[0]?.id ?? "");
+  // null = not chosen yet: it follows the default until a choice or the first item (as in PurchaseInvoiceForm)
+  const [pickedWarehouse, setWarehouseId] = useState<string | null>(order?.warehouseId ?? null);
+  const wanted = pickedWarehouse ?? defaultWarehouseId;
+  // an order whose warehouse was stopped since: an empty field to choose in (as in PurchaseInvoiceForm)
+  const warehouseId = warehouses.some((w) => w.id === wanted) ? wanted : "";
   const [expected, setExpected] = useState(order?.expectedDate ?? "");
   const [notes, setNotes] = useState(order?.notes ?? "");
   const [lines, setLines] = useState<Line[]>(() => (order?.lines ?? []).map((l) => ({
@@ -74,6 +87,7 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, tod
   const patch = (key: string, p: Partial<Line>) => { edited(); setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...p } : l))); };
   function add(item: LookupItem) {
     edited();
+    setWarehouseId(warehouseId);
     const unit = item.units.find((u) => u.itemUnitId === item.matchedItemUnitId) ?? item.units.find((u) => Number(u.factor) === 1) ?? item.units[0];
     const same = lines.find((l) => l.itemId === item.id && l.unitId === unit?.unitId);
     if (same) return patch(same.key, { qty: String(Number(typed(same.qty) || "0") + 1) });
@@ -85,6 +99,7 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, tod
   async function save(status: "draft" | "sent") {
     if (busy.current) return;
     const local: PurchaseErrors = { ...NO_PURCHASE_ERRORS, fields: {}, lines: {} };
+    if (!warehouseId) local.fields.warehouse_id = at.chooseWarehouse;
     if (!supplierId) local.fields.supplier_id = ti("field.supplier");
     if (lines.length === 0) local.form = ti("field.noLines");
     lines.forEach((l, i) => { if (!(Number(typed(l.qty)) > 0) || badNumber(l.unitCost)) local.lines[i + 1] = badNumber(l.unitCost) ? ti("field.cost") : ti("field.qty"); });
@@ -101,7 +116,7 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, tod
     if (res?.ok) {
       ids.reset();
       created();
-      router.push(`/${companyId}/purchases/orders/${String((res.data as { id?: string } | null)?.id ?? "")}?saved=1`);
+      router.push(carryBranch(`/${companyId}/purchases/orders/${String((res.data as { id?: string } | null)?.id ?? "")}?saved=1`, window.location.search));
       return;
     }
     setPending(null);
@@ -122,7 +137,8 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, tod
             messages={ui.select} value={supplierId} placeholder={ti("supplierPick")} onChange={(v) => { edited(); setSupplierId(v); }} error={errors.fields.supplier_id} />
           {canManageSuppliers ? <Button type="button" variant="ghost" icon="plus" onClick={() => setQuickAdd(true)}>{ts("quickTitle")}</Button> : <Text variant="meta">{ts("whoCanAdd")}</Text>}
           <Select label={t("warehouse")} value={warehouseId} onChange={(e) => { edited(); setWarehouseId(e.target.value); }} error={errors.fields.warehouse_id}
-            options={warehouses.map((w) => ({ value: w.id, label: w.name }))} />
+            hint={at.warehouseHint(warehouseId, warehouses)}
+            options={[...(warehouseId ? [] : [{ value: "", label: at.chooseWarehouse }]), ...warehouses.map((w) => ({ value: w.id, label: at.label(w.name, w.branchId) }))]} />
           {warehouses.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "warehouses" }} />}>{ti("noWarehouse")}</Alert> : null}
           <DateInput label={t("expected")} value={expected} onChange={(v) => { edited(); setExpected(v); }} messages={ui.date} min={order?.orderDate ?? today} error={errors.fields.expected_date} />
           <Textarea label={t("notes")} hint={t("notesHint")} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} error={errors.fields.notes} />
@@ -132,7 +148,7 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, tod
         <Stack>
           <Heading>{t("items")}</Heading>
             <ItemPicker label={ti("itemSearch")} query={finder.query} onQueryChange={finder.search} options={finder.options} loading={finder.looking}
-              loadingLabel={ti("searching")} emptyLabel={ti("noMatch")} countLabel={ui.pickerCount} hint={ti("itemSearchHint")} onPick={finder.pick} onEnter={finder.enter} />
+              loadingLabel={ti("searching")} emptyLabel={ti("noMatch")} countLabel={ui.pickerCount} hint={ti("itemSearchHint")} onPick={finder.pick} onEnter={finder.enter} disabled={!warehouseId} />
           {finder.note ? <Alert tone="warning">{finder.note}</Alert> : null}
           {lines.length === 0 ? <Text variant="meta">{ti("noLinesYet")}</Text> : (
             <DataTable label={t("items")} rows={lines} rowKey={(l) => l.key} editable gridFrom="md" rowError={(l) => errors.lines[lines.indexOf(l) + 1]} errorSummary={ui.tableErrors}

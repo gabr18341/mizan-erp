@@ -10,6 +10,7 @@ import { InvoiceList } from "@/features/sales/components/InvoiceList";
 import { salesService } from "@/features/sales/service";
 import { getShell } from "../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 
 export default function InvoicesPage({ params, searchParams }: PageProps<"/[companyId]/sales/invoices">) {
   return (
@@ -33,14 +34,14 @@ async function Invoices({ params, searchParams }: { params: Promise<{ companyId:
     <Stack gap="lg">
       {/* D5 (nav N3): the list's primary action, for a member whose sale form can post */}
       <PageHeader eyebrow={t("eyebrow")} title={t("invoices.title")}
-        actions={canSell ? <Button variant="primary" icon="plus" href={`/${companyId}/sales/new`}>{t("invoices.new")}</Button> : undefined} />
+        actions={canSell ? <Button variant="primary" icon="plus" href={hrefWithBranch(`/${companyId}/sales/new`, currentBranchId(sp, shell.branches))}>{t("invoices.new")}</Button> : undefined} />
       {/* opened from «قائمة المسودات» on the sale form (review N3 I-3): the way back */}
       <ReturnBanner companyId={companyId} searchParams={sp} />
       {shell.can.salesCreate ? (
         <Tabs label={t("invoices.tabsLabel")} active={drafts ? "drafts" : "posted"}
-          items={[{ id: "posted", label: t("invoices.posted"), href: base }, { id: "drafts", label: t("invoices.drafts"), href: `${base}?tab=drafts` }]} />
+          items={[{ id: "posted", label: t("invoices.posted"), href: hrefWithBranch(base, currentBranchId(sp, shell.branches)) }, { id: "drafts", label: t("invoices.drafts"), href: hrefWithBranch(`${base}?tab=drafts`, currentBranchId(sp, shell.branches)) }]} />
       ) : null}
-      <InvoiceList companyId={companyId} rows={rows} canSell={canSell}
+      <InvoiceList companyId={companyId} rows={rows} branch={currentBranchId(sp, shell.branches)} canSell={canSell}
         drafts={drafts ? { canContinue: shell.can.salesCreate && shell.can.salesPost, canCancel: shell.can.salesCancel, me } : undefined} />
     </Stack>
   );

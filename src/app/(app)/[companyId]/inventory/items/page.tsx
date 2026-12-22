@@ -88,7 +88,7 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
         units={units}
         canManage={shell.can.itemsManage}
         branchId={shell.branches.find((b) => b.isActive)?.id}
-        baseHref={base}
+        baseHref={base} // branch-free: ItemsList adds the branch to it with the filters
         onHandScope={scope.scopeLabel}
         currentBranch={scope.branchId}
       />

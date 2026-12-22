@@ -5,11 +5,12 @@ import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import type { JournalListRow } from "@/types/accounting";
 import { fmt, fmtDate } from "./format";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
 
 const TONE = { draft: "draft", posted: "posted", reversed: "cancelled" } as const;
 
 /** Journal entries, newest first: manual and automatic (vouchers, opening, year close, reversals). */
-export function JournalList({ companyId, rows }: { companyId: string; rows: JournalListRow[] }) {
+export function JournalList({ companyId, rows, branch }: { branch: string | null; companyId: string; rows: JournalListRow[] }) {
   const t = useTranslations("accounting");
   return (
     <Card>
@@ -32,7 +33,7 @@ export function JournalList({ companyId, rows }: { companyId: string; rows: Jour
               {rows.map((r) => (
                 <tr key={r.id}>
                   <td>
-                    <Link className="mz-link mz-code" href={`/${companyId}/accounting/journals/${r.id}`}>
+                    <Link className="mz-link mz-code" href={hrefWithBranch(`/${companyId}/accounting/journals/${r.id}`, branch)}>
                       {r.number ?? t("status.draft")}
                     </Link>
                   </td>

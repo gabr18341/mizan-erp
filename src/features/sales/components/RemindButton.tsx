@@ -24,7 +24,7 @@ export function RemindButton({ companyId, customerId, name, phone, total, overdu
   overdue: string;
   /** the member covers every branch: only he can make the statement link; any other sends the reminder as text */
   canLink: boolean;
-  /** the company's own text (whatsapp_template.reminder, nav round N4); used when there is a link to send */
+  /** the company's own text (whatsapp_template.reminder, nav round N4); sent without its {link} when there is no link (T007c) */
   template?: string | null;
   /** how the user fixes a missing or wrong phone (nav round N1) */
   phoneFix?: PhoneFix;

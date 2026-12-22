@@ -1,7 +1,7 @@
 import { useTranslations } from "next-intl";
-import Link from "next/link";
 import { Banner } from "@/components/ui/Banner";
 import { fmt } from "./format";
+import { KeepBranchLink } from "./KeepBranchLink";
 
 type W = { code: string; balance?: number | string; side?: "debit" | "credit" };
 
@@ -28,7 +28,7 @@ export function ReportWarnings({ companyId, warnings, only }: {
         const k = KINDS[w.code];
         const amount = `SDG ${fmt(String(w.balance ?? 0).replace("-", ""))}`;
         return (
-          <Banner key={w.code} tone="warn" action={<Link className="mz-btn" href={`/${companyId}/${k.path}`}>{t(k.link)}</Link>}>
+          <Banner key={w.code} tone="warn" action={<KeepBranchLink href={`/${companyId}/${k.path}`}>{t(k.link)}</KeepBranchLink>}>
             <span data-testid={k.testId}>{t(k.text, { amount, side: w.side ? t(`side.${w.side}`) : "" })}</span>
           </Banner>
         );

@@ -1,4 +1,4 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { RouteSkeleton } from "@/components/Loaders";
 import { Alert } from "@/components/ui/Alert";
@@ -9,8 +9,10 @@ import { money } from "@/features/purchases/components/format";
 import { purchasesService } from "@/features/purchases/service";
 import { BANK_CHANGE_DAYS, bankChangeNotice, zonedDay } from "@/features/purchases/supplier-identity-model";
 import { salesService } from "@/features/sales/service";
+import { byDocumentBranch, documentPlace, startBranchId } from "@/lib/branch/document-default";
 import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 import { purchaseShell } from "../../purchases-ctx";
+import { currentBranchId } from "@/lib/branch/current-branch";
 
 export default function NewPaymentPage({ params, searchParams }: PageProps<"/[companyId]/purchases/payments/new">) {
   return (
@@ -51,13 +53,17 @@ async function NewPayment({ params, searchParams }: { params: Promise<{ companyI
     });
   const first = list.find((s) => s.id === wanted)?.id ?? list[0]?.id;
   const items = first ? await purchasesService.supplierDebts(companyId, first) : null;
-  const scopedBoxes = shell.allBranches ? boxes : boxes.filter((b) => shell.branches.some((x) => x.id === b.branchId));
+  // an invoice's «سدّد» opens it for the invoice's branch (?at=), which may not be the shell's
+  const current = startBranchId(sp, shell.branches);
+  const place = documentPlace(shell.branches, current, await getLocale(), currentBranchId(sp, shell.branches));
+  const scopedBoxes = byDocumentBranch(shell.allBranches ? boxes : boxes.filter((b) => shell.branches.some((x) => x.id === b.branchId)), (b) => b.branchId,
+    shell.branches, current);
   return (
     <Stack gap="lg">
       <PageHeader title={t("title")} intro={t("intro")} />
       {!aging ? <Alert tone="info">{t("agingUnknown")}</Alert> : null}
       {/* T7-F fix 1: keyed on ?supplier= (the address, not the list's first): another supplier's «ادفع» on the kept-alive page opens on him */}
-      <SupplierPaymentForm key={wanted ?? ""} companyId={companyId} suppliers={list} boxes={scopedBoxes} initialSupplier={first} initialItems={items?.ok ? items.data.items : null}
+      <SupplierPaymentForm key={wanted ?? ""} companyId={companyId} suppliers={list} boxes={scopedBoxes} place={place} initialSupplier={first} initialItems={items?.ok ? items.data.items : null}
         back={safeReturnPath(sp[RETURN_PARAM], companyId)} />
     </Stack>
   );

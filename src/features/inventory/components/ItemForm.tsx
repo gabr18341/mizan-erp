@@ -24,6 +24,7 @@ import {
   buildItemInput, emptyForm, formFromDetail, fractionalFactorKeys, newUnitKey, priceErrorKeys, priceKey, pricesEditable, setBaseUnit, unitFactorProblems,
 } from "./item-form-model";
 import type { ItemFormState } from "./item-form-model";
+import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 
 type Branch = { id: string; nameAr: string; nameEn: string | null };
 export type SdgPrices = { prices: Record<string, { amount: string | null; source: "branch" | "list" }>; warnings: { code: string }[] };
@@ -52,6 +53,7 @@ function ItemFormBody({
   sdg?: SdgPrices;
   justSaved?: boolean;
 }) {
+  const keepBranch = useKeepBranch();
   const t = useTranslations("inventory.item");
   const c = useTranslations("common");
   const te = useTranslations("errors");
@@ -134,7 +136,7 @@ function ItemFormBody({
       const id = (res.data as { id?: string } | null)?.id;
       if (!editing && id) {
         created(); // a new item exists: «صنف جديد» opens empty next time, not on this item's code and units (T7-F)
-        router.push(carryReturn(`/${companyId}/inventory/items/${id}?saved=1`, window.location.search));
+        router.push(keepBranch(carryReturn(`/${companyId}/inventory/items/${id}?saved=1`, window.location.search)));
       } else { setSaved(true); setReseed(true); router.refresh(); }
     }
   }
@@ -390,11 +392,11 @@ function ItemFormBody({
         <div className="mz-sticky-bar">
           <div className="mz-row">
             <Button variant="primary" type="submit" disabled={form.pending}>{form.pending ? c("loading") : t("save")}</Button>
-            <Link className="mz-btn" href={`/${companyId}/inventory/items`}>{c("cancel")}</Link>
+            <Link className="mz-btn" href={keepBranch(`/${companyId}/inventory/items`)}>{c("cancel")}</Link>
           </div>
         </div>
       ) : (
-        <Link className="mz-link mz-link--tap" href={`/${companyId}/inventory/items`}>{c("back")}</Link>
+        <Link className="mz-link mz-link--tap" href={keepBranch(`/${companyId}/inventory/items`)}>{c("back")}</Link>
       )}
 
     </form>

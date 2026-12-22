@@ -13,7 +13,7 @@ import type { OpeningRow, WarehouseOption } from "@/types/stock";
 import { OpeningEntry } from "./OpeningEntry";
 import type { OpeningCostLabels } from "./OpeningEntry";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { base, words } from "./views-common";
+import { base, placeOf, words } from "./views-common";
 import type { StockCtx } from "./views-common";
 import { OPENING_HISTORY_CAP, listIsCapped, statusTone } from "./stock-model";
 import { fmtIsoDate, fmtWhen, nameOf } from "./stock-format";
@@ -24,14 +24,14 @@ export async function OpeningRestrictedView() {
   return <Stack gap="lg"><PageHeader eyebrow={t("eyebrow")} title={t("title")} /><Restricted title={t("restrictedTitle")}>{t("restricted")}</Restricted></Stack>;
 }
 
-export async function OpeningListView({ ctx, rows, warehouses, cost, preview }: {
-  ctx: StockCtx; rows: OpeningRow[]; warehouses: WarehouseOption[]; cost: OpeningCostLabels; preview?: Parameters<typeof OpeningEntry>[0]["preview"];
+export async function OpeningListView({ ctx, rows, warehouses, defaultWarehouseId, cost, preview }: {
+  ctx: StockCtx; rows: OpeningRow[]; warehouses: WarehouseOption[]; defaultWarehouseId: string; cost: OpeningCostLabels; preview?: Parameters<typeof OpeningEntry>[0]["preview"];
 }) {
   const [t, { locale, tc }] = await Promise.all([getTranslations("inventory.stock.opening"), words()]);
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("title")} intro={t("intro")} />
-      <OpeningEntry companyId={ctx.companyId} cost={cost} preview={preview}
+      <OpeningEntry companyId={ctx.companyId} defaultWarehouseCode={warehouses.find((w) => w.id === defaultWarehouseId)?.code ?? ""} place={placeOf(ctx)} cost={cost} preview={preview}
         warehouseCodes={warehouses.map((w) => ({ code: w.code, label: `${w.code} — ${nameOf(w, locale)}`, branchId: w.branchId }))} />
       <Card>
         <Stack>

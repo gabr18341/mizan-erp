@@ -2994,6 +2994,13 @@
     }
   },
   "ui": {
+    "place": {
+      "noWarehouse": "{branch} has no warehouse. Choose one from the list.",
+      "noBox": "{branch} has no suitable cash box or bank. Choose one from the list.",
+      "chooseWarehouse": "Choose the warehouse",
+      "chooseBox": "Choose the cash box or bank",
+      "chooseBranch": "Choose the branch"
+    },
     "date": {
       "placeholder": "dd/mm/yyyy",
       "format": "Type the date as day/month/year, e.g. 31/12/2026",
@@ -3928,6 +3935,10 @@
       "cash_usd": "Cash in dollars"
     },
     "sale": {
+      "warehouseStopped": "This draft's warehouse, “{name}”, is stopped. Reactivate it on the warehouses page or choose another.",
+      "maybeRecorded": "This invoice may have been recorded by your earlier attempt. Check the invoice list first: pressing «Confirm the sale» again records a new invoice.",
+      "openList": "Open the invoice list",
+      "stoppedOption": "{name} (stopped)",
       "title": "New sales invoice",
       "warehouse": "Warehouse",
       "customer": "Customer",
@@ -4071,6 +4082,7 @@
       "attachment": "Receipt image attached",
       "return": "Return from this invoice",
       "saved": "The invoice is confirmed.",
+      "savedAgain": "Invoice {number} was already recorded; nothing was recorded twice. If this is another sale of the same items, record it from «New invoice».",
       "notFound": "We could not find this invoice.",
       "collected": "Collected since",
       "openUnknown": "You cannot see collections, so the open amount is not shown — ask the accountant.",
@@ -4129,8 +4141,8 @@
       },
       "quoteText": "Hello {customer_name}, quote {number} for {total}. Details: {link}",
       "purchaseOrderText": "Hello {customer_name}, purchase order {number}. Details: {link}",
-      "noLinkNotice": "The account statement link can only be sent by someone who works across all branches. The reminder will go as text, with no link.",
-      "linkLimitedNote": "The statement-link limit was reached for now, so this was sent as text with no link. Links come back in a few minutes."
+      "noLinkNotice": "The account statement link can only be sent by someone who works across all branches. The balance will go as text, with no link.",
+      "linkLimitedNote": "The statement-link limit was reached for now, so this message is text with no link. Links come back in a few minutes."
     },
     "return": {
       "title": "Return from invoice {number}",
@@ -4159,7 +4171,7 @@
       "intro": "The amount pays the customer's oldest debt first, or the debts you choose, or stays on his account.",
       "customer": "Customer",
       "box": "Cash box or bank",
-      "amount": "Amount",
+      "amount": "Amount ({currency})",
       "reference": "Transaction number (optional)",
       "submit": "Record the payment",
       "done": "Payment {number} recorded.",
@@ -4206,6 +4218,13 @@
       "amountCents": "Enter the amount with at most 2 decimals."
     },
     "debts": {
+      "scopeAll": "all branches",
+      "scopeMine": "all your branches",
+      "branchNote": "These are the debts of {branch} only. A reminder states what the customer owes across {scope}.",
+      "wholeSettled": "Nothing is owed across {scope} together.",
+      "wholeUnknown": "The debt across {scope} could not be worked out. Choose {scope} in the branch list to send a reminder.",
+      "wholeOwes": "Owed across {scope}: {amount}",
+      "wholeOverdue": "Overdue: {amount}",
       "title": "Debts",
       "intro": "Who owes you, how much, and since when.",
       "customer": "Customer",
@@ -4429,7 +4448,7 @@
         "approvalStale": "The approval is no longer valid (it expired or the invoice changed after it) — ask for it again",
         "notDraft": "The invoice's status changed — refresh the page",
         "postedByOther": "Posted by another user: this draft was posted by someone else as invoice {number} — check it; what is on this page was not recorded.",
-        "postedChanged": "Another user changed this draft before it was posted, so invoice {number} was posted with their content — check it.",
+        "postedChanged": "Invoice {number} was recorded with other content than this page. What is on this page was not recorded. Check invoice {number}; if this is another sale, press «Confirm the sale» to record it.",
         "draftCancelled": "Another user cancelled this draft. What is on the page stays: press «Confirm the sale» to save it as a new draft and post it.",
         "creditAlone": "This invoice alone is above the customer's credit limit: the limit is {limit} and its credit part {new_amount} — put at most {room} on credit and pay the rest now, raise the limit, or ask for approval"
       },
