@@ -42,13 +42,19 @@ function holds(value: unknown, cond: string): boolean {
 
 /**
  * The real supabase client over a small PostgREST of the test's own rows: the URL the client really builds is what decides the rows, so a
- * condition written after a limit, a wrong `or` or a dropped parent shows. `urls` = every request, in order. An embedded table is a key of
+ * condition written after a limit, a wrong `or` or a dropped parent shows. `urls` = every request, in order; an RPC is `rpc/<name> <its body>` and
+ * answers what `rpcs` gives. An embedded table is a key of
  * the row holding its rows (or its one row); `alias:table(…)` reads the key `table`.
  */
-export function restDouble(tables: Tables) {
+export function restDouble(tables: Tables, rpcs?: (name: string) => unknown) {
   const urls: string[] = [];
-  const fetch = async (input: RequestInfo | URL) => {
+  const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
+    if (url.pathname.includes("/rpc/")) {
+      const name = url.pathname.split("/").pop()!;
+      urls.push(`rpc/${name} ${String(init?.body ?? "")}`);
+      return new Response(JSON.stringify(rpcs?.(name) ?? null), { status: 200, headers: { "content-type": "application/json" } });
+    }
     urls.push(decodeURIComponent(url.pathname.split("/").pop() + url.search));
     const embeds = new Map([...(url.searchParams.get("select") ?? "").matchAll(/(?:(\w+):)?(\w+)(!inner)?\(/g)].map((m) => [m[1] ?? m[2], { table: m[2], inner: !!m[3] }]));
     const embedded = (row: Row, name: string): Row[] => {
