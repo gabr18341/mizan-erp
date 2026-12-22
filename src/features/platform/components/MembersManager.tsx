@@ -1,5 +1,6 @@
 "use client";
 
+import { recordedIn } from "@/lib/actions/recorded";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useLocale, useTranslations } from "next-intl";
@@ -46,6 +47,7 @@ export function MembersManager({
   const locale = useLocale();
   const router = useRouter();
   const once = useCreateOnce();
+  const named = recordedIn(once.earlierOf() ?? undefined);
   const invite = useActionForm(inviteMemberAction);
   const suspend = useActionForm(suspendMemberAction);
   const [link, setLink] = useState<{ email: string; url: string } | null>(null);
@@ -261,7 +263,7 @@ export function MembersManager({
       <Card>
         <form onSubmit={onInvite} className="mz-stack">
           <h2 className="mz-h-feature">{t("inviteTitle")}</h2>
-          <RecordedBefore answer={once.earlierOf()} />
+          <RecordedBefore answer={once.earlierOf()} about={named?.of ? r(named.of) : undefined} />
           {invite.error && !once.earlierOf() ? <Banner tone="error">{invite.error}</Banner> : null}
           <div className="mz-grid-2">
             <Field label={f("email")} name="email" type="email" dir="ltr" required error={invite.fields.email} />

@@ -186,7 +186,7 @@ export function makeInventoryService(repo: InventoryRepo) {
     },
 
     saveCategory: (i: CategoryInput): Res =>
-      unlessMade(i.id ? undefined : i.earlier, (e) => repo.madeSince("item_categories", i.companyId, e), () => repo.itemCategoryUpsert(i.companyId, compact({ id: i.id, name_ar: i.nameAr, name_en: i.nameEn, parent_id: i.parentId, is_active: i.isActive })), { unique: true }),
+      unlessMade(i.id ? undefined : i.earlier, (e) => repo.madeSince("item_categories", i.companyId, e), () => repo.itemCategoryUpsert(i.companyId, compact({ id: i.id, name_ar: i.nameAr, name_en: i.nameEn, parent_id: i.parentId, is_active: i.isActive })), { unique: true, itself: (was) => was.label === i.nameAr.trim() && (was.of ?? null) === (i.parentId ?? null) }),
     saveUnit: (i: UnitInput): Res =>
       unlessMade(i.id ? undefined : i.earlier, (e) => repo.madeSince("units", i.companyId, e), () => repo.unitUpsert(i.companyId, compact({ id: i.id, name_ar: i.nameAr, name_en: i.nameEn, is_active: i.isActive, allows_fractions: i.allowsFractions })), { unique: true }),
     savePriceList: (i: PriceListInput): Res =>

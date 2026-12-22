@@ -70,7 +70,6 @@ export function PriceListsManager({ companyId, lists, categories, canManage, pre
 
   return (
     <div className="mz-stack mz-stack--lg">
-      <RecordedBefore answer={once.again} />
       {notice ? <Banner tone="info">{notice}</Banner> : null}
       {toggle.error ? <Banner tone="error">{toggle.error}</Banner> : null}
       {canManage ? (

@@ -112,7 +112,6 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
           <h2 className="mz-h-feature">{editing ? t("editTitle") : t("newTitle")}</h2>
           {editing ? null : <RecordedBefore answer={once.earlierOf()} />}
           {form.error && (editing || !once.earlierOf()) ? <Banner tone="error">{form.error}</Banner> : null}
-          <RecordedBefore answer={once.again} />
           {saved ? <Banner tone="info">{t("saved")}</Banner> : null}
           <div className="mz-grid-2">
             <Field label={f("nameAr")} name="nameAr" required maxLength={120} defaultValue={editing?.nameAr} error={form.fields.nameAr} />

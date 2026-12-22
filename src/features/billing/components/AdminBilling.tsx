@@ -187,7 +187,7 @@ export function AdminPlans({ plans }: { plans: AdminPlan[] }) {
       extraBranchMonthly: numOrNull(fd.get("extraBranchMonthly")), extraUserMonthly: numOrNull(fd.get("extraUserMonthly")),
       currency: (fd.get("currency") === "SDG" ? "SDG" : "USD") as "SDG" | "USD", isActive: fd.get("isActive") === "on", sort: numOrNull(fd.get("sort")) ?? 0,
     };
-    const res = await save.submit(editing === "new" ? once.send(input.code, input) : input);
+    const res = await save.submit(editing === "new" ? once.send(input.code, input, { list: plans.map((x) => ({ id: x.code })) }) : input);
     if (editing === "new" && (once.refused(res) || !res)) router.refresh();
     if (res?.ok) { setSaved(true); setEditing(null); router.refresh(); }
   }
@@ -272,7 +272,6 @@ export function AdminMethods({ methods }: { methods: AdminMethod[] }) {
   return (
     <Stack aria-labelledby="methods-title">
       <Heading id="methods-title">{t("methods")}</Heading>
-      <RecordedBefore answer={once.again} />
       {saved ? <Alert tone="success">{t("saved")}</Alert> : null}
       {methods.map((x) => (
         <Row key={x.id}>

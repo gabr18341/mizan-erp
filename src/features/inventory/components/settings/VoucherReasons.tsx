@@ -75,7 +75,6 @@ export function VoucherReasons({ companyId, reasons, accounts, canManage, previe
           <Heading>{t("title")}</Heading>
           <Text>{t("intro")}</Text>
           {!canManage ? <Text variant="meta">{t("readOnly")}</Text> : null}
-          <RecordedBefore answer={once.again} />
           <LiveStatus>{status}</LiveStatus>
           <ErrorAlert error={rowError} refusal={row.offline ? null : row.refused} />
         </Stack>

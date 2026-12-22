@@ -51,7 +51,7 @@ export function makeBillingService(repo: BillingRepo, send: typeof sendRequestEm
       if (!res.ok || (res.data as { replayed?: boolean } | null)?.replayed !== true) return res;
       const was = await repo.submitted(i.companyId, i.requestId);
       if (was?.status === "rejected") return fail("DUPLICATE", { field: "request_id", recorded: { id: was.id, label: was.number, status: "rejected" } satisfies Recorded });
-      return was && !sameRequest(i, was) ? fail("DUPLICATE", { field: "request_id", recorded: { id: was.id, label: was.number, status: "sent" } satisfies Recorded }) : res;
+      return was && !sameRequest(i, was) ? fail("DUPLICATE", { field: "request_id", recorded: { id: was.id, label: was.number, status: "requested" } satisfies Recorded }) : res;
     },
 
     /**

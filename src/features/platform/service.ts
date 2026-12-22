@@ -156,12 +156,12 @@ export function makePlatformService(repo: PlatformRepo) {
       return same ? res : fail("DUPLICATE", { field: "request_id", recorded: { id: id!, label: was.name, status: "company" } satisfies Recorded });
     },
 
-    inviteMember: (i: InviteMemberInput): Res =>
-      unlessMade(i.earlier, (e) => repo.madeSince("company_members", i.companyId, e), () => repo.memberInvite(i.companyId, i.email, i.role, i.branchIds), {
-        unique: true,
-        // the invite is there and its link was never seen: a new link of the same invite is what the press asked for
-        again: (was) => repo.memberInviteReissue(i.companyId, was.id),
-      }),
+    async inviteMember(i: InviteMemberInput): Res {
+      const was = i.earlier ? await repo.madeSince("company_members", i.companyId, i.earlier) : null;
+      // the invite of this address and role is there and nobody saw its link: a new link of it is what the same press asked for
+      if (was?.of === i.role && i.earlier?.same) return repo.memberInviteReissue(i.companyId, was.id);
+      return unlessMade(i.earlier, async () => was, () => repo.memberInvite(i.companyId, i.email, i.role, i.branchIds), { unique: true });
+    },
 
     acceptInvite: (i: AcceptInviteInput): Res => repo.memberAcceptInvite(i.token),
 

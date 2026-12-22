@@ -40,7 +40,6 @@ export function UnitsManager({ companyId, units, canManage, preview }: {
 
   return (
     <div className="mz-stack mz-stack--lg">
-      <RecordedBefore answer={once.again} />
       {notice ? <Banner tone="info">{notice}</Banner> : null}
       {toggle.error ? <Banner tone="error">{toggle.error}</Banner> : null}
       {canManage ? <div><Button variant="primary" onClick={() => { setNotice(null); setEditing("new"); }}>{t("add")}</Button></div> : null}

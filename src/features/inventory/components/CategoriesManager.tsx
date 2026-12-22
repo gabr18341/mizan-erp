@@ -1,5 +1,6 @@
 "use client";
 
+import { recordedIn } from "@/lib/actions/recorded";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import type { CreateOnce } from "@/lib/hooks/useCreateOnce";
@@ -45,7 +46,6 @@ export function CategoriesManager({ companyId, categories, canManage, preview }:
 
   return (
     <div className="mz-stack mz-stack--lg">
-      <RecordedBefore answer={once.again} />
       {notice ? <Banner tone="info">{notice}</Banner> : null}
       {toggle.error || preview?.error ? <Banner tone="error">{toggle.error ?? preview?.error}</Banner> : null}
       {canManage ? <div><Button variant="primary" onClick={() => { setNotice(null); setEditing({ mode: "add", parentId: null }); }}>{t("add")}</Button></div> : null}
@@ -110,7 +110,7 @@ function CategoryDialog({ companyId, once, categories, editing, onClose, onSaved
   return (
     <Dialog open={editing !== null} onClose={onClose} title={cat ? t("editTitle") : t("addTitle")} closeLabel={c("cancel")}>
       <form onSubmit={onSubmit} className="mz-stack" noValidate>
-        {cat ? null : <RecordedBefore answer={once.earlierOf()} />}
+        {cat ? null : <RecordedBefore answer={once.earlierOf()} about={categories.find((x) => x.id === recordedIn(once.earlierOf() ?? undefined)?.of)?.nameAr} />}
         {form.error && (cat || !once.earlierOf()) ? <Banner tone="error">{form.error}</Banner> : null}
         <Field label={t("nameAr")} value={nameAr} onChange={(e) => setNameAr(e.target.value)} required error={form.fields.nameAr} maxLength={120} />
         <Field label={t("nameEn")} value={nameEn} onChange={(e) => setNameEn(e.target.value)} dir="ltr" error={form.fields.nameEn} maxLength={120} />
