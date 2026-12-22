@@ -47,8 +47,7 @@ export function WhatsAppFab({ s, number, text }: { s: FabStrings; number: string
     const panel = q(".wf-panel");
     const closeBtn = q<HTMLButtonElement>(".wf-x");
     const peek = q(".wf-peek");
-    // a phone's panel leaves out the picture and the second line (globals.css): only what shows is played
-    const msgs = qa(".wf-msg").filter((m) => !(matchMedia("(max-width:560px)").matches && m.classList.contains("wf-wide")));
+    const msgs = qa(".wf-msg");
     const typing = q(".wf-typing");
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const rtl = document.documentElement.dir === "rtl";
@@ -223,11 +222,11 @@ export function WhatsAppFab({ s, number, text }: { s: FabStrings; number: string
         <div className="wf-body" data-lenis-prevent>
           <ol className="wf-chat">
             <li className="wf-msg">{s.hi}</li>
-            <li className="wf-msg wf-shot wf-wide">
+            <li className="wf-msg wf-shot">
               <span>{s.shot}</span>
               <Image src="/screens/invoices.webp" alt={s.shotAlt} width={1600} height={1000} sizes="300px" />
             </li>
-            <li className="wf-msg wf-wide">{s.ask}</li>
+            <li className="wf-msg">{s.ask}</li>
             <li className="wf-typing" aria-hidden="true" hidden><i /><i /><i /></li>
           </ol>
 

@@ -825,27 +825,31 @@ html[lang=ar] .wf-cta{font-family:var(--font-banzeen),var(--fd);font-weight:400;
 @media (max-width:560px){
   .wf-btn{width:56px;height:56px}
   .wf-ring{width:68px;height:68px}
-  /* the smallest panel that still reads: a line of greeting, the questions in one row that slides, the main link */
-  .wf-panel{width:min(292px,calc(100vw - 2 * var(--wf-gap)));inset-block-end:calc(100% + 14px);max-height:calc(100svh - 110px)}
-  .wf-wide,.wf-ql,.wf-foot small,.wf-head small{display:none}
-  .wf-head{gap:9px;padding:2px 2px 2px 2px;padding-inline-start:10px}
-  .wf-head b{font-size:14.5px}
-  html[lang=ar] .wf-head b{font-size:16px}
+  /* the whole panel, drawn smaller: narrower, with smaller type and tighter rows (the links stay 36px or more to a finger) */
+  .wf-panel{width:min(256px,calc(100vw - 2 * var(--wf-gap)));inset-block-end:calc(100% + 14px);max-height:calc(100svh - 110px)}
+  .wf-head{gap:8px;padding:4px 0;padding-inline-start:10px}
+  .wf-head b{font-size:13px;line-height:1.25}
+  html[lang=ar] .wf-head b{font-size:14.5px}
+  .wf-head small{font-size:10px;line-height:1.4}
   .wf-av{width:28px;height:28px}
   .wf-av img{width:20px;height:20px}
   .wf-av i{width:9px;height:9px}
-  .wf-x svg{width:19px;height:19px}
-  .wf-body{padding:8px 0;overflow:hidden}
-  .wf-chat{padding-inline:10px;gap:0}
-  .wf-msg{max-width:100%;padding:7px 10px;font-size:13px;line-height:1.5}
-  .wf-typing{padding:12px 13px}
-  .wf-q{display:flex;gap:6px;margin-top:8px;padding-inline:10px;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}
-  .wf-q::-webkit-scrollbar{display:none}
-  .wf-q li{flex:none}
-  .wf-q a{min-height:40px;padding:4px 11px;font-size:13px;white-space:nowrap}
-  .wf-q svg{display:none}
-  .wf-foot{padding:8px 10px 10px}
-  .wf-cta{min-height:44px;font-size:14px}
-  html[lang=ar] .wf-cta{font-size:16px}
+  .wf-x svg{width:18px;height:18px}
+  .wf-body{padding:9px;background-size:120px}
+  .wf-chat{gap:6px}
+  .wf-msg{max-width:94%;padding:5px 9px;font-size:12px;line-height:1.5}
+  .wf-shot{gap:5px}
+  .wf-shot img{aspect-ratio:16/7.4}
+  .wf-typing{padding:9px 11px}
+  .wf-typing i{width:5px;height:5px}
+  .wf-ql{margin:9px 0 5px;font-size:10.5px}
+  .wf-q{gap:5px}
+  .wf-q a{min-height:36px;padding:3px 10px;font-size:12px;line-height:1.3}
+  .wf-q svg{width:14px;height:14px}
+  .wf-foot{gap:5px;padding:8px 9px 9px}
+  .wf-cta{min-height:40px;gap:7px;padding:0 10px;font-size:13px}
+  html[lang=ar] .wf-cta{font-size:14.5px}
+  .wf-cta svg{width:18px;height:18px}
+  .wf-foot small{font-size:9.5px;line-height:1.4}
 }
 @media print{.wf{display:none}}
