@@ -7,6 +7,7 @@ import { Form } from "@/components/ui/Form";
 import { HiddenInput, Select, TextInput } from "@/components/ui/inputs";
 import { Alert } from "@/components/ui/Alert";
 import { Link } from "@/components/ui/Link";
+import { Tag } from "@/components/ui/Tag";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FilterBar, Stack } from "@/components/ui/layout";
 import type { CustomerListRow } from "@/types/sales";
@@ -63,7 +64,7 @@ export async function CustomersList({ companyId, rows, more, filters, keep, bala
       {rows.length > 0 ? (
         <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `customer-${r.code}` })}
           rowState={(r) => (r.isActive ? undefined : "inactive")} columns={[
-            { key: "name", header: t("name"), kind: "name", cell: (r) => <Link href={hrefWithBranch(withReturn(`${base}/${r.id}`, back), keep.branch ?? null)}><bdi>{r.isCash ? `${r.name} · ${t("cash")}` : r.name}</bdi></Link> },
+            { key: "name", header: t("name"), kind: "name", cell: (r) => <><Link href={hrefWithBranch(withReturn(`${base}/${r.id}`, back), keep.branch ?? null)}><bdi>{r.isCash ? `${r.name} · ${t("cash")}` : r.name}</bdi></Link>{scope && r.allBranches && !r.isCash ? <> <Tag>{t("branchesAll")}</Tag></> : null}</> },
             { key: "code", header: t("code"), cell: (r) => <bdi dir="ltr">{r.code}</bdi> },
             { key: "phone", header: t("phone"), cell: (r) => (r.phone ? <bdi dir="ltr">{r.phone}</bdi> : "—") },
             // M5: the type and the tax number (the registration is searched, and shown on the customer's page)

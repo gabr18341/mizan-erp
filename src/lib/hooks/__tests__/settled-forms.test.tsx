@@ -379,6 +379,8 @@ describe("a sale is recorded once and never offered back once posted (T007c roun
     act.order.mockResolvedValue({ ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ field: "request_id", code: "conflict" }] } });
     await g.submit();
     expect(g.elements().flatMap((e) => e.props.children)).toContain("maybeRecorded");
+    // «افتح القائمة»: of every branch, though this sale is made in branch A (R42)
+    expect(link(g, "maybeRecorded")).toBe("/c/sales/invoices");
     await g.submit();
     const ids = sent().map((s) => s.requestId);
     expect(ids[1]).toBe(ids[0]);
@@ -708,7 +710,10 @@ describe("round 3: payments", () => {
     const f = buy([box("a-sdg", A)]);
     mode(f, "paid");
     act.buy.mockResolvedValue(undefined);
+    location.search = `?branch=${A}`;
     await f.submit();
+    // told to look in the list first: of every branch, not the shell's alone (R42)
+    expect(f.elements().map((e) => (e.props.action as { props?: { href?: string } } | undefined)?.props?.href)).toContain("/c/purchases/invoices");
     f.reprops({ boxes: [box("a-new", A), box("a-sdg", A)] });
     await f.submit();
     const sent = act.buy.mock.calls.map(([i]) => i as { postRequestId: string; invoice: { payments: { cashAccountId: string }[] } });

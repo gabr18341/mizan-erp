@@ -382,7 +382,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
       <RecordedBefore answer={doc.earlier} onNew={onAnother} list={can.openInvoice ? `/${companyId}/purchases/invoices` : undefined} open={can.openInvoice ? (id) => `/${companyId}/purchases/invoices/${id}` : undefined} />
       {errors.form ? (
         <Alert tone="error" action={errors.refusal ? <FixLink fix={recordFix(errors.refusal, { supplierId })} refusal={recordFix(errors.refusal, { supplierId }) ? null : errors.refusal} />
-          : lost && can.openInvoice ? <Button variant="ghost" href={carryBranch(`/${companyId}/purchases/invoices`, window.location.search)}>{t("openList")}</Button> : undefined}>
+          : lost && can.openInvoice ? <Button variant="ghost" href={`/${companyId}/purchases/invoices`}>{t("openList")}</Button> /* branch-free: he looks for one invoice, whatever its branch */ : undefined}>
           <span data-testid="purchase-error">{errors.form}</span>
         </Alert>
       ) : null}

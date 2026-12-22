@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { recordedIn } from "@/lib/actions/recorded-read";
 import type { ActionResult } from "@/lib/actions/result";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 import { Banner } from "./Banner";
 import { Button } from "./Button";
@@ -17,7 +18,7 @@ export function RecordedBefore({ answer, open, list, about, use, onNew }: {
   answer: ActionResult<unknown> | null;
   /** the record's page by its id; absent = it has none, or this member may not open it */
   open?: (id: string) => string;
-  /** the list to look in when the record could not be named */
+  /** the list to look in when the record could not be named: opened for ALL his branches, since which one it is in is not known either (R42) */
   list?: string;
   /** what tells the record apart, when only the form can say it (its branch, its parent); absent = what was read with it */
   about?: string;
@@ -42,7 +43,7 @@ function Said({ answer, open, list, about, use, onNew }: Omit<Parameters<typeof 
     : was.label === null ? "unknown" : /^(other|same)$/.exec((answer.detail as { by?: string }).by ?? "")?.[0] ?? "posted";
   // a hidden document has no page this member may open
   const href = was && open && was.status !== "hidden" ? open(was.id) : list;
-  const link = href ? <Button variant="ghost" href={href.startsWith("#") ? href : keep(href)}>{href === list ? t("list") : t("open", { label })}</Button> : undefined;
+  const link = href ? <Button variant="ghost" href={href === list ? hrefWithBranch(list, null) : keep(href)}>{href === list ? t("list") : t("open", { label })}</Button> : undefined;
   return (
     <Banner tone="warn" action={key === "same" && onNew ? <>{link}<Button variant="ghost" onClick={onNew}>{t("startNew")}</Button></> : use ?? link}>
       <span data-testid="recorded-before">{t(key, { label, about: (about ?? was?.about) || "none" })}</span>

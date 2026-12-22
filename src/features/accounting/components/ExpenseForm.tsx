@@ -122,7 +122,7 @@ export function ExpenseForm({
   return (
     <Card>
       <form key={formKey} onSubmit={onSubmit} onChange={() => { if (saved) setSaved(null); }} className="mz-stack" noValidate>
-        <RecordedBefore answer={requestId.earlier} list="#recent-expenses" onNew={() => { requestId.startOver(); blank(); }} />
+        <RecordedBefore answer={requestId.earlier} list={listBranch ? `/${companyId}/expense#recent-expenses` : "#recent-expenses"} onNew={() => { requestId.startOver(); blank(); }} />
         {form.error && !requestId.earlier ? (
           <Banner tone="error" action={<FixLink refusal={form.refusal} />}>
             {/* this form has no date: the generic PERIOD_CLOSED text ("choose a date") would send the merchant nowhere */}

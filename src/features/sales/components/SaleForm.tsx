@@ -697,7 +697,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
           : plan.problem === "noRate" && problem === t("usdProblem.noRate") ? <FixLink fix={{ id: "rate" }} /> : undefined}>{problem}</Alert>
       ) : null}
       {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
-      {warned ? <Alert tone="warning" action={<Button variant="ghost" href={hrefWithBranch(`/${companyId}/sales/invoices`, scopeBranch === "all" ? null : scopeBranch)}>{t("openList")}</Button>}>{t("maybeRecorded")}</Alert> : null}
+      {warned ? <Alert tone="warning" action={<Button variant="ghost" href={`/${companyId}/sales/invoices`}>{t("openList")}</Button>}>{t("maybeRecorded")}</Alert> : null}{/* branch-free: he looks for one sale, whatever its branch */}
       {errors.form ? (
         <Alert tone="error" action={elsewhere ? (theirs ? <>{toPosted}<Button type="button" variant="ghost" onClick={startNew}>{te("recorded.startNew")}</Button></> : toPosted)
           : creditActions ?? <FixLink refusal={errors.refusal} />}>
