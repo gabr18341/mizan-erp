@@ -13,6 +13,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import type { ByDocumentBranch } from "@/lib/branch/document-default";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { AccountRow, CashAccountRow, VoucherRow, VoucherType } from "@/types/accounting";
@@ -30,7 +31,8 @@ const TONE = { draft: "draft", posted: "posted", cancelled: "cancelled" } as con
 export function VouchersManager({ companyId, vouchers, boxes, accounts, canPost, initialOpen }: {
   companyId: string;
   vouchers: VoucherRow[];
-  boxes: CashAccountRow[];
+  /** the document branch's first (R42): a new voucher starts on the first active one */
+  boxes: ByDocumentBranch<CashAccountRow>;
   accounts: AccountRow[];
   canPost: boolean;
   /** Design preview only. */
@@ -116,7 +118,7 @@ export function VouchersManager({ companyId, vouchers, boxes, accounts, canPost,
 }
 
 function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: {
-  companyId: string; open: boolean; boxes: CashAccountRow[]; accounts: AccountRow[];
+  companyId: string; open: boolean; boxes: ByDocumentBranch<CashAccountRow>; accounts: AccountRow[];
   onClose: () => void; onPosted: (number: string) => void;
 }) {
   const t = useTranslations("accounting.vouchers");
@@ -127,7 +129,8 @@ function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: 
   const router = useRouter();
   const form = useActionForm(postVoucherAction);
   const [type, setType] = useState<Exclude<VoucherType, "expense">>("receipt");
-  const [boxId, setBoxId] = useState(boxes.find((b) => b.isActive)?.id ?? "");
+  const [pickedBox, setBoxId] = useState<string | null>(null);
+  const boxId = pickedBox ?? boxes.find((b) => b.isActive)?.id ?? "";
   const [draftId, setDraftId] = useState<string | undefined>();
   const requestId = useRequestId();
   const active = boxes.filter((b) => b.isActive);

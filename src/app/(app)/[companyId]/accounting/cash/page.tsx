@@ -8,6 +8,7 @@ import { getShell } from "../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { currentBranchId, documentBranchId } from "@/lib/branch/current-branch";
 import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 
 export default function CashPage({ params, searchParams }: PageProps<"/[companyId]/accounting/cash">) {
@@ -32,7 +33,7 @@ async function Cash({ params, searchParams }: { params: Promise<{ companyId: str
       </div>
       {/* sent here to add a box (the sale form's «أضف خزينة دولار», nav round N1): the way back (principle 2) */}
       {back ? <Alert tone="info" action={<Button href={back}>{t("cash.returnBack")}</Button>}>{t("cash.returnHint")}</Alert> : null}
-      <CashAccountsManager companyId={companyId} boxes={boxes} branches={shell.branches} canManage={shell.can.accounts} />
+      <CashAccountsManager companyId={companyId} boxes={boxes} branches={shell.branches} defaultBranchId={documentBranchId(currentBranchId(sp, shell.branches), shell.branches)} canManage={shell.can.accounts} />
     </div>
   );
 }

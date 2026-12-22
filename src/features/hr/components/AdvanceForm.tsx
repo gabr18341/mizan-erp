@@ -17,6 +17,7 @@ import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Heading, Text } from "@/components/ui/text";
 import { money } from "@/features/sales/components/format";
+import type { ByDocumentBranch } from "@/lib/branch/document-default";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
@@ -31,7 +32,9 @@ import type { HrErrors } from "./hr-errors";
  * the last). One request id per content: a press after a lost answer finds the same advance (replayed), never a second one.
  */
 function AdvanceFormBody({ companyId, employees, boxes, month, initialEmployee }: {
-  companyId: string; employees: { value: string; label: string }[]; boxes: { value: string; label: string }[]; month: string; initialEmployee?: string;
+  companyId: string; employees: { value: string; label: string }[];
+  /** the document branch's first (R42): the form starts on the first one */
+  boxes: ByDocumentBranch<{ value: string; label: string }>; month: string; initialEmployee?: string;
 }) {
   const created = useFormCreated();
   const t = useTranslations("hr.advance");
@@ -47,7 +50,8 @@ function AdvanceFormBody({ companyId, employees, boxes, month, initialEmployee }
   const [count, setCount] = useState("1");
   const [each, setEach] = useState("");
   const [start, setStart] = useState(addMonths(month, 1));
-  const [boxId, setBoxId] = useState(boxes[0]?.value ?? "");
+  const [pickedBox, setBoxId] = useState<string | null>(null);
+  const boxId = pickedBox ?? boxes[0]?.value ?? "";
   const [notes, setNotes] = useState("");
   const [errors, setErrors] = useState<HrErrors>(NO_HR_ERRORS);
   const [lost, setLost] = useState(false);

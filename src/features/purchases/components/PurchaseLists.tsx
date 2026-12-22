@@ -4,6 +4,7 @@ import { DataTable } from "@/components/ui/DataTable";
 import { Link } from "@/components/ui/Link";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { EmptyState } from "@/components/ui/states";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
 import { withReturn } from "@/lib/nav/return-path";
 import type { ApAgingRow, OrderRow, PurchaseInvoiceRow, ReturnRow, SupplierPaymentRow, SupplierRow } from "@/types/purchases";
 import { postedDueDate } from "../purchase-model";
@@ -104,7 +105,11 @@ export async function PaymentsTable({ companyId, rows }: { companyId: string; ro
  * «علينا للموردين» (PRD 07 §5): who we owe, how much, how much is overdue or due within 7 days, with «سدّد» per supplier for a member who
  * pays (purchases.payment.post). Amounts in each supplier's currency, never summed across currencies.
  */
-export async function PayablesTable({ companyId, rows, canPay, back }: { companyId: string; rows: ApAgingRow[]; canPay: boolean; back: string }) {
+export async function PayablesTable({ companyId, rows, canPay, back, branch }: {
+  companyId: string; rows: ApAgingRow[]; canPay: boolean; back: string;
+  /** the shell's current branch: «سدّد» opens the payment in it (R42) */
+  branch: string | null;
+}) {
   const t = await getTranslations("purchases.payables");
   const owed = rows.filter((r) => r.balance > 0 || r.advance > 0);
   if (owed.length === 0) return <EmptyState>{t("empty")}</EmptyState>;
@@ -116,7 +121,7 @@ export async function PayablesTable({ companyId, rows, canPay, back }: { company
       { key: "overdue", header: t("overdue"), kind: "num", cellTone: (r) => (r.overdue > 0 ? "bad" : undefined), cell: (r) => (r.overdue ? <bdi dir="ltr">{money(r.overdue, r.currency)}</bdi> : "—") },
       { key: "advance", header: t("advance"), kind: "num", cell: (r) => (r.advance ? <bdi dir="ltr">{money(r.advance, r.currency)}</bdi> : "—") },
       { key: "pay", header: t("pay"), kind: "actions", hidden: !canPay, cell: (r) => (r.balance > 0
-        ? <Button variant="ghost" icon="cash" href={withReturn(`/${companyId}/purchases/payments/new?supplier=${r.supplier_id}`, back)}>{t("payOf", { name: r.name })}</Button> : "") },
+        ? <Button variant="ghost" icon="cash" href={hrefWithBranch(withReturn(`/${companyId}/purchases/payments/new?supplier=${r.supplier_id}`, back), branch)}>{t("payOf", { name: r.name })}</Button> : "") },
     ]} />
   );
 }

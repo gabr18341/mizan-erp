@@ -5,10 +5,12 @@ import { Button } from "@/components/ui/Button";
 import { Stack } from "@/components/ui/layout";
 import { Tabs } from "@/components/ui/Tabs";
 import { PageHeader } from "@/components/ui/text";
+import { defaultWarehouseId } from "@/features/inventory/components/stock/default-warehouse";
 import { OrdersTable } from "@/features/purchases/components/PurchaseLists";
 import { ShortagesToOrders } from "@/features/purchases/components/ShortagesToOrders";
 import { purchasesService } from "@/features/purchases/service";
 import { salesService } from "@/features/sales/service";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import { purchaseShell } from "../purchases-ctx";
 
 export default function OrdersPage({ params, searchParams }: PageProps<"/[companyId]/purchases/orders">) {
@@ -32,8 +34,8 @@ async function Orders({ params, searchParams }: { params: Promise<{ companyId: s
   return (
     <Stack gap="lg">
       <PageHeader title={t("title")} intro={t("intro")}
-        actions={shell.can.purchaseOrder ? <Button variant="primary" icon="plus" href={`${base}/new`}>{t("new")}</Button> : undefined} />
-      {shell.can.purchaseOrder ? <ShortagesToOrders companyId={companyId} warehouses={scoped} initialWarehouse={typeof sp.shortages === "string" ? sp.shortages : undefined} /> : null}
+        actions={shell.can.purchaseOrder ? <Button variant="primary" icon="plus" href={hrefWithBranch(`${base}/new`, currentBranchId(sp, shell.branches))}>{t("new")}</Button> : undefined} />
+      {shell.can.purchaseOrder ? <ShortagesToOrders companyId={companyId} warehouses={scoped} defaultWarehouseId={defaultWarehouseId(scoped, shell.branches, currentBranchId(sp, shell.branches))} initialWarehouse={typeof sp.shortages === "string" ? sp.shortages : undefined} /> : null}
       <Tabs label={t("title")} active={tab} items={[{ id: "open", label: t("open"), href: base }, { id: "all", label: t("all"), href: `${base}?tab=all` }]} />
       <OrdersTable companyId={companyId} rows={rows} />
     </Stack>

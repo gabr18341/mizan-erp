@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
 import { Actions } from "@/components/ui/layout";
 import { EmptyState } from "@/components/ui/states";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { ArAging, CustomerRow } from "@/types/sales";
 import { money } from "./format";
 import { RemindButton } from "./RemindButton";
@@ -13,10 +14,12 @@ import { collectHref, phoneFix } from "./customer-links";
 export const AGING_BUCKETS = ["not_due", "d0_30", "d31_60", "d61_90", "d90_plus"] as const;
 
 /** «الديون» for the shop owner (PRD 04 §7): who owes, how much, since when, and a WhatsApp reminder for each. */
-export async function DebtsList({ companyId, aging, phones, canCollect, canManageCustomers = false, canLink = false, back = null, reminderTemplate }: {
+export async function DebtsList({ companyId, aging, phones, canCollect, canManageCustomers = false, canLink = false, back = null, branch, reminderTemplate }: {
   companyId: string; aging: ArAging; phones: Map<string, CustomerRow>; canCollect: boolean; reminderTemplate?: string | null;
   /** sales.customers.manage: a missing phone links to the customer's phone field, back to `back` (nav round N1) */
   canManageCustomers?: boolean; back?: string | null;
+  /** the shell's current branch: «حصّل» opens the payment in it (R42) */
+  branch: string | null;
   /** the member covers every branch (shell.allBranches): he can send the statement link */
   canLink?: boolean;
 }) {
@@ -41,7 +44,7 @@ export async function DebtsList({ companyId, aging, phones, canCollect, canManag
             <RemindButton template={reminderTemplate} companyId={companyId} customerId={r.customer_id} name={r.name} phone={phones.get(r.customer_id)?.phone ?? null} total={money(r.balance, r.currency)} canLink={canLink} overdue={r.overdue > 0 ? money(r.overdue, r.currency) : ""}
               phoneFix={phoneFix(companyId, { id: r.customer_id, isCash: phones.get(r.customer_id)?.isCash ?? false }, canManageCustomers, back)} />
             <Button variant="ghost" href={`/${companyId}/sales/customers/${r.customer_id}/statement`}>{t("statement")}</Button>
-            {canCollect ? <Button variant="ghost" href={collectHref(companyId, r.customer_id, back)}>{t("collect")}</Button> : null}
+            {canCollect ? <Button variant="ghost" href={hrefWithBranch(collectHref(companyId, r.customer_id, back), branch)}>{t("collect")}</Button> : null}
           </Actions>
         ) },
       ]} />

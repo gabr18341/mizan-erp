@@ -32,9 +32,11 @@ const empty = (): Line => ({ key: ++seq, amount: "", dueDate: "", reference: "" 
  * (supplier_opening_set, accounting.opening). A line without a due date is due after his payment terms (q1). An advance we paid him
  * (a negative amount) is not taken yet and the server says so. The owner may undo an opening nothing was paid against.
  */
-export function SupplierOpening({ companyId, supplier, opening, canSet, isOwner, branches }: {
+export function SupplierOpening({ companyId, supplier, opening, canSet, isOwner, branches, defaultBranchId }: {
   companyId: string; supplier: { id: string; currency: Currency; isActive: boolean }; opening: Opening | null; canSet: boolean; isOwner: boolean;
   branches: { id: string; name: string }[];
+  /** R42: the branch his balance is entered in until another is chosen */
+  defaultBranchId: string | null;
 }) {
   const t = useTranslations("purchases.opening");
   const tp = useTranslations("purchases.errors");
@@ -45,7 +47,8 @@ export function SupplierOpening({ companyId, supplier, opening, canSet, isOwner,
   const ids = useRequestId();
   const busy = useRef(false);
   const [lines, setLines] = useState<Line[]>([empty()]);
-  const [branchId, setBranchId] = useState(branches[0]?.id ?? "");
+  const [picked, setBranchId] = useState<string | null>(null);
+  const branchId = picked ?? defaultBranchId ?? "";
   const [errors, setErrors] = useState<PurchaseErrors>(NO_PURCHASE_ERRORS);
   const [pending, setPending] = useState(false);
   const [undoOpen, setUndoOpen] = useState(false);

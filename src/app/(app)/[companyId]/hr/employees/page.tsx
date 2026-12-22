@@ -15,6 +15,7 @@ import { PageHeader } from "@/components/ui/text";
 import { day } from "@/features/sales/components/format";
 import { hrService } from "@/features/hr/service";
 import { hrShell } from "../hr-ctx";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 
 export default function EmployeesPage({ params, searchParams }: PageProps<"/[companyId]/hr/employees">) {
   return (
@@ -43,13 +44,14 @@ async function Employees({ params, searchParams }: { params: Promise<{ companyId
   const dept = new Map(departments.map((d) => [d.id, d.nameAr]));
   const branch = new Map(shell.branches.map((b) => [b.id, b.nameAr]));
   const base = `/${companyId}/hr/employees`;
+  const addHref = hrefWithBranch(`${base}/new`, currentBranchId(sp, shell.branches));
   const canManage = !!shell.can.hrEmployees;
   return (
     <WithReturn companyId={companyId} sp={sp}>
       <Stack gap="lg">
         <PageHeader title={t("title")} intro={t("intro")} actions={canManage ? (
           <Actions>
-            <Button variant="primary" icon="plus" href={`${base}/new`} data-testid="employee-add">{t("add")}</Button>
+            <Button variant="primary" icon="plus" href={addHref} data-testid="employee-add">{t("add")}</Button>
             <Button icon="upload" href={`${base}/import`}>{t("import")}</Button>
           </Actions>
         ) : undefined} />
@@ -68,7 +70,7 @@ async function Employees({ params, searchParams }: { params: Promise<{ companyId
           </Form>
         </Card>
         {rows.length === 0 ? (
-          <EmptyState action={canManage ? <Button variant="primary" href={`${base}/new`}>{t("add")}</Button> : undefined}>{q || branchId || departmentId ? t("noMatch") : t("empty")}</EmptyState>
+          <EmptyState action={canManage ? <Button variant="primary" href={addHref}>{t("add")}</Button> : undefined}>{q || branchId || departmentId ? t("noMatch") : t("empty")}</EmptyState>
         ) : (
           <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `employee-${r.code}` })}
             rowState={(r) => (r.status === "active" ? undefined : "inactive")} columns={[

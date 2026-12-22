@@ -5,9 +5,11 @@ import { z } from "zod";
 import { RouteSkeleton } from "@/components/Loaders";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
+import { defaultWarehouseId } from "@/features/inventory/components/stock/default-warehouse";
 import { PurchaseInvoiceForm } from "@/features/purchases/components/PurchaseInvoiceForm";
 import { purchasesService } from "@/features/purchases/service";
 import { salesService } from "@/features/sales/service";
+import { currentBranchId } from "@/lib/branch/current-branch";
 import { todayIso } from "@/lib/date/dates";
 import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 import { purchaseShell } from "../../purchases-ctx";
@@ -42,7 +44,7 @@ async function NewInvoice({ params, searchParams }: { params: Promise<{ companyI
       <PageHeader eyebrow={t("eyebrow")} title={draft ? t("draftTitle") : t("newTitle")} intro={t("newIntro")} />
       {/* T7-F fix 1: keyed on the draft, order and supplier the address names: ?draft=B after ?draft=A reused the kept-alive form with A's
           content and B's id (a save overwrote B); likewise another order or supplier */}
-      <PurchaseInvoiceForm key={`${draftId ?? ""}:${orderId ?? ""}:${typeof sp.supplier === "string" ? sp.supplier : ""}`} companyId={companyId} mode="full" suppliers={suppliers} warehouses={scoped} boxes={boxes} taxes={taxes} usdRate={rate}
+      <PurchaseInvoiceForm key={`${draftId ?? ""}:${orderId ?? ""}:${typeof sp.supplier === "string" ? sp.supplier : ""}`} companyId={companyId} mode="full" suppliers={suppliers} warehouses={scoped} defaultWarehouseId={defaultWarehouseId(scoped, shell.branches, currentBranchId(sp, shell.branches))} boxes={boxes} taxes={taxes} usdRate={rate}
         today={todayIso(zone)} draft={draft} order={order} openOrders={openOrders.map((o) => ({ id: o.id, number: o.number, supplierId: o.supplierId }))}
         initialSupplierId={typeof sp.supplier === "string" ? sp.supplier : undefined} back={safeReturnPath(sp[RETURN_PARAM], companyId)}
         can={{ manageSuppliers: !!shell.can.suppliersManage, prices: shell.can.pricesManage, itemsManage: shell.can.itemsManage, rateOverride: !!shell.can.purchaseRate, openInvoice: true }} />

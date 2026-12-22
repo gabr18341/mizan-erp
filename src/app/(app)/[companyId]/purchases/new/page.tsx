@@ -3,9 +3,11 @@ import { Suspense } from "react";
 import { RouteSkeleton } from "@/components/Loaders";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
+import { defaultWarehouseId } from "@/features/inventory/components/stock/default-warehouse";
 import { PurchaseInvoiceForm } from "@/features/purchases/components/PurchaseInvoiceForm";
 import { purchasesService } from "@/features/purchases/service";
 import { salesService } from "@/features/sales/service";
+import { currentBranchId } from "@/lib/branch/current-branch";
 import { todayIso } from "@/lib/date/dates";
 import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 import { purchaseShell } from "../purchases-ctx";
@@ -32,7 +34,7 @@ async function QuickBuy({ params, searchParams }: { params: Promise<{ companyId:
     <Stack gap="lg">
       <PageHeader title={t("quickTitle")} intro={t("quickIntro")} />
       {/* T7-F fix 1: keyed on ?supplier=: another supplier's quick purchase on the kept-alive page opens on that supplier */}
-      <PurchaseInvoiceForm key={typeof sp.supplier === "string" ? sp.supplier : ""} companyId={companyId} mode="quick" suppliers={suppliers} warehouses={scoped} boxes={boxes} taxes={taxes} usdRate={rate}
+      <PurchaseInvoiceForm key={typeof sp.supplier === "string" ? sp.supplier : ""} companyId={companyId} mode="quick" suppliers={suppliers} warehouses={scoped} defaultWarehouseId={defaultWarehouseId(scoped, shell.branches, currentBranchId(sp, shell.branches))} boxes={boxes} taxes={taxes} usdRate={rate}
         today={todayIso(zone)} initialSupplierId={typeof sp.supplier === "string" ? sp.supplier : undefined} back={safeReturnPath(sp[RETURN_PARAM], companyId)}
         can={{ manageSuppliers: !!shell.can.suppliersManage, prices: shell.can.pricesManage, itemsManage: shell.can.itemsManage, rateOverride: !!shell.can.purchaseRate, openInvoice: true }} />
     </Stack>

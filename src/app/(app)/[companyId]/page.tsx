@@ -30,7 +30,7 @@ async function Dashboard({ params, searchParams }: { params: Promise<{ companyId
     // M3 «أكمل بيانات شركتك»: taxes on and no tax number on the invoices (a hint: false when it cannot be read)
     platformService.companyProfileNotice(companyId),
   ]);
-  return <OwnerDashboard companyId={companyId} companyName={data.company.name} data={dash} purchases={purchases} profileIncomplete={profileIncomplete}
+  return <OwnerDashboard companyId={companyId} companyName={data.company.name} branch={branch} data={dash} purchases={purchases} profileIncomplete={profileIncomplete}
     can={{ sell: data.can.salesCreate && data.can.salesPost, collect: data.can.receiptPost, posReview: !!data.can.posSyncResolve,
       expense: data.can.expense, inventory: data.can.inventory, pos: !!data.can.posUse,
       salesReports: data.can.salesPost || data.can.reports,

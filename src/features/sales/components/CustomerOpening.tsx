@@ -33,7 +33,7 @@ const NONE: OpeningErrors = { form: null, lines: {} };
  * may undo it (customer_opening_undo) to enter it again. An advance he paid (a negative amount) is refused by the server (O40) and said
  * plainly. A line without a due date is due after the customer's payment terms (O38).
  */
-export function CustomerOpening({ companyId, customer, opening, canSet, isOwner, branches, back = null }: {
+export function CustomerOpening({ companyId, customer, opening, canSet, isOwner, branches, defaultBranchId, back = null }: {
   companyId: string;
   customer: { id: string; currency: Currency; isCash: boolean; isActive: boolean; paymentTermsDays: number | null };
   opening: Opening | null;
@@ -42,6 +42,8 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
   isOwner: boolean;
   /** the member's active branches the customer is open to: a choice only with more than one */
   branches: { id: string; name: string }[];
+  /** R42, among `branches`: the branch his balance is entered in until another is chosen */
+  defaultBranchId: string | null;
   /** where a fix link came from (the accounting opening screen, review M9): offered once the opening is saved */
   back?: string | null;
 }) {
@@ -56,7 +58,8 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
   const requestIds = useRequestId();
   const busy = useRef(false);
   const [lines, setLines] = useState<OpeningLine[]>([{ ...EMPTY_OPENING_LINE }]);
-  const [branchId, setBranchId] = useState(branches[0]?.id ?? "");
+  const [picked, setBranchId] = useState<string | null>(null);
+  const branchId = picked ?? defaultBranchId ?? "";
   const [errors, setErrors] = useState<OpeningErrors>(NONE);
   const [done, setDone] = useState<string | null>(null);
   const [undoOpen, setUndoOpen] = useState(false);

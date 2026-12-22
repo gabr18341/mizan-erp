@@ -42,8 +42,10 @@ const nextKey = () => `o${++seq}`;
  * the supplier sets the real one) and a note the supplier sees on the shared page («يظهر للمورد», carry 3). Saved as a draft, or saved
  * and marked sent. A stopped supplier or warehouse is refused with the way to fix it (carry 3).
  */
-function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, today, canManageSuppliers, order, back }: {
-  companyId: string; suppliers: SupplierRow[]; warehouses: WarehouseRef[]; today: string; canManageSuppliers: boolean; order?: OrderDetail | null; back?: string | null;
+function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, defaultWarehouseId, today, canManageSuppliers, order, back }: {
+  companyId: string; suppliers: SupplierRow[]; warehouses: WarehouseRef[];
+  /** R42: where a NEW order is received (the shell's branch, else the main one); a saved order keeps its own */
+  defaultWarehouseId: string; today: string; canManageSuppliers: boolean; order?: OrderDetail | null; back?: string | null;
 }) {
   const created = useFormCreated();
   const t = useTranslations("purchases.orders");
@@ -57,7 +59,9 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, tod
   const busy = useRef(false);
   const [suppliers, setSuppliers] = useState(initialSuppliers);
   const [supplierId, setSupplierId] = useState(order?.supplierId ?? "");
-  const [warehouseId, setWarehouseId] = useState(order?.warehouseId ?? warehouses[0]?.id ?? "");
+  // null = not chosen yet: it follows the default until a choice or the first item (as in PurchaseInvoiceForm)
+  const [pickedWarehouse, setWarehouseId] = useState<string | null>(order?.warehouseId ?? null);
+  const warehouseId = pickedWarehouse ?? defaultWarehouseId;
   const [expected, setExpected] = useState(order?.expectedDate ?? "");
   const [notes, setNotes] = useState(order?.notes ?? "");
   const [lines, setLines] = useState<Line[]>(() => (order?.lines ?? []).map((l) => ({
@@ -74,6 +78,7 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, tod
   const patch = (key: string, p: Partial<Line>) => { edited(); setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...p } : l))); };
   function add(item: LookupItem) {
     edited();
+    setWarehouseId(warehouseId);
     const unit = item.units.find((u) => u.itemUnitId === item.matchedItemUnitId) ?? item.units.find((u) => Number(u.factor) === 1) ?? item.units[0];
     const same = lines.find((l) => l.itemId === item.id && l.unitId === unit?.unitId);
     if (same) return patch(same.key, { qty: String(Number(typed(same.qty) || "0") + 1) });

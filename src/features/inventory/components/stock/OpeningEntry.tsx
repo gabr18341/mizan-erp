@@ -42,8 +42,10 @@ type Check = { signature: string; valid: boolean; rows: number; items: number; e
  * opening_stock_validate and marks each row's problems; "Apply" is offered only for exactly the content that was checked and runs
  * opening_stock_apply with one request id per content (a double tap or a retry is recorded once). 1000 rows at most (R28/R29).
  */
-export function OpeningEntry({ companyId, warehouseCodes, cost, preview }: {
-  companyId: string; warehouseCodes: { code: string; label: string; branchId: string }[]; cost: OpeningCostLabels;
+export function OpeningEntry({ companyId, warehouseCodes, defaultWarehouseCode: first, cost, preview }: {
+  companyId: string; warehouseCodes: { code: string; label: string; branchId: string }[];
+  /** R42: the warehouse the first row starts in (the shell's branch's, else the main one's) */
+  defaultWarehouseCode: string; cost: OpeningCostLabels;
   preview?: { rows?: OpeningDraft[]; check?: Check; applied?: { id: string; rows: number; value: string; replayed?: boolean } };
 }) {
   const t = useTranslations("inventory.stock.opening");
@@ -52,8 +54,14 @@ export function OpeningEntry({ companyId, warehouseCodes, cost, preview }: {
   const ui = useUiMessages();
   const router = useRouter();
   const docErrors = useDocErrors();
-  const first = warehouseCodes[0]?.code ?? "";
   const [rows, setRows] = useState<OpeningDraft[]>(preview?.rows ?? [blank(first)]);
+  // Next keeps this page alive: when the shell's branch changed meanwhile, a grid nothing was typed in starts over in the new one
+  const [startedIn, setStartedIn] = useState(first);
+  if (startedIn !== first) {
+    setStartedIn(first);
+    const r = rows[0];
+    if (rows.length === 1 && r.warehouseCode === startedIn && !r.itemCode && !r.unit && !r.qty && !r.unitCost) setRows([blank(first)]);
+  }
   const locale = useLocale();
   // rows read from a file (R45) are shown, not edited: the person fixes the file and reads it again
   const [fromFile, setFromFile] = useState<{ name: string; lines: number[] } | null>(null);

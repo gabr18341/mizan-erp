@@ -61,8 +61,10 @@ const SHOWN = ["supplier_id", "warehouse_id", "supplier_invoice_no", "invoice_da
  * SDG, allocated by line value, q2) and a draft. «رحّل» saves and posts as ONE idempotent step (Review Focus 2: two presses, one invoice);
  * after it the new costs and the sale price suggestions are shown, editable for a holder of inventory.prices.manage (hidden otherwise).
  */
-function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers, warehouses, boxes, taxes, usdRate, today, can, draft, order, openOrders = [], initialSupplierId, back }: {
+function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers, warehouses, defaultWarehouseId, boxes, taxes, usdRate, today, can, draft, order, openOrders = [], initialSupplierId, back }: {
   companyId: string; mode: "quick" | "full"; suppliers: SupplierRow[]; warehouses: WarehouseRef[]; boxes: CashBoxRef[]; taxes: SaleTax[];
+  /** R42: where a NEW invoice is received (the shell's branch, else the main one); a draft or an order keeps its own */
+  defaultWarehouseId: string;
   /** today's USD rate (a back-dated invoice is posted at the rate of its date, Review Focus 1) */
   usdRate: string | null; today: string;
   can: { manageSuppliers: boolean; prices: boolean; itemsManage: boolean; rateOverride: boolean; openInvoice: boolean };
@@ -89,7 +91,10 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   const [supplierId, setSupplierId] = useState(draft?.supplierId ?? order?.supplierId ?? (suppliers.some((s) => s.id === initialSupplierId) ? initialSupplierId! : ""));
   const supplier = suppliers.find((s) => s.id === supplierId) ?? null;
   const currency = supplier?.currency ?? draft?.currency ?? "SDG";
-  const [warehouseId, setWarehouseId] = useState(draft?.warehouseId ?? order?.warehouseId ?? warehouses.find((w) => w.isDefaultSales)?.id ?? warehouses[0]?.id ?? "");
+  // null = not chosen yet: it follows the default (Next keeps this page alive, so the shell's branch can change under an empty form); the
+  // first item, like a choice by hand, settles it
+  const [pickedWarehouse, setWarehouseId] = useState<string | null>(draft?.warehouseId ?? order?.warehouseId ?? null);
+  const warehouseId = pickedWarehouse ?? defaultWarehouseId;
   const branchId = warehouses.find((w) => w.id === warehouseId)?.branchId ?? null;
   const [invoiceNo, setInvoiceNo] = useState(draft?.supplierInvoiceNo ?? "");
   const [invoiceDate, setInvoiceDate] = useState(draft?.invoiceDate ?? "");
@@ -133,6 +138,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   // ------------------------------------------------------------------ items: search, barcode (Enter), the batch flag
   async function add(item: LookupItem) {
     edited();
+    setWarehouseId(warehouseId);
     const unit = item.units.find((u) => u.itemUnitId === item.matchedItemUnitId) ?? item.units.find((u) => Number(u.factor) === 1) ?? item.units[0];
     const same = lines.find((l) => l.itemId === item.id && l.unitId === unit?.unitId && !l.orderLineId);
     if (same) { patch(same.key, { qty: String(Number(typed(same.qty) || "0") + 1) }); return; }

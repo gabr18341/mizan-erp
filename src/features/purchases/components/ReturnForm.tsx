@@ -44,8 +44,10 @@ let seq = 0;
  * invoice or on the supplier's account. Neither can be undone (no reversal exists, owner decision): the confirmation says so first.
  * A return of a batch the sales already took part of is refused with the batch's figures and the item's page (Review Focus 3).
  */
-function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, branches, warehouses, taxes, back }: {
+function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, branches, warehouses, defaultWarehouseId, defaultBranchId, taxes, back }: {
   companyId: string; invoice: PurchaseInvoiceDetail | null; kind: Kind; suppliers: SupplierRow[]; branches: { id: string; name: string }[];
+  /** R42, for a return or credit note WITHOUT an invoice: the shell's branch, else the main one (an invoice's return stays in its branch) */
+  defaultWarehouseId: string; defaultBranchId: string | null;
   warehouses: WarehouseRef[]; taxes: SaleTax[]; back?: string | null;
 }) {
   const created = useFormCreated();
@@ -64,8 +66,11 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
   const [amount, setAmount] = useState("");
   const [taxId, setTaxId] = useState("");
   const [supplierId, setSupplierId] = useState(invoice?.supplierId ?? "");
-  const [branchId, setBranchId] = useState(branches[0]?.id ?? "");
-  const [warehouseId, setWarehouseId] = useState(warehouses[0]?.id ?? "");
+  // null = not chosen yet: they follow the defaults until a choice or the first item (as in PurchaseInvoiceForm)
+  const [pickedBranch, setBranchId] = useState<string | null>(null);
+  const branchId = pickedBranch ?? defaultBranchId ?? "";
+  const [pickedWarehouse, setWarehouseId] = useState<string | null>(null);
+  const warehouseId = pickedWarehouse ?? defaultWarehouseId;
   const [supplierRef, setSupplierRef] = useState("");
   const [notes, setNotes] = useState("");
   const [confirm, setConfirm] = useState(false);
@@ -81,6 +86,7 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
   const patch = (key: number, p: Partial<FreeLine>) => { setErrors(NO_PURCHASE_ERRORS); setFree((ls) => ls.map((l) => (l.key === key ? { ...l, ...p } : l))); };
   async function addItem(item: LookupItem) {
     setErrors(NO_PURCHASE_ERRORS);
+    setWarehouseId(warehouseId);
     const unit = item.units.find((u) => u.itemUnitId === item.matchedItemUnitId) ?? item.units.find((u) => Number(u.factor) === 1) ?? item.units[0];
     const key = ++seq;
     setFree((ls) => [...ls, { key, itemId: item.id, itemCode: item.code, itemName: item.nameAr, units: item.units.map((u) => ({ unitId: u.unitId, name: u.nameAr })),

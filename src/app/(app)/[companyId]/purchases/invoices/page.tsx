@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/ui/text";
 import { InvoicesTable } from "@/features/purchases/components/PurchaseLists";
 import { purchasesService } from "@/features/purchases/service";
 import { purchaseShell } from "../purchases-ctx";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 
 export default function InvoicesPage({ params, searchParams }: PageProps<"/[companyId]/purchases/invoices">) {
   return (
@@ -28,7 +29,7 @@ async function Invoices({ params, searchParams }: { params: Promise<{ companyId:
   return (
     <Stack gap="lg">
       <PageHeader title={t("title")} intro={t("intro")}
-        actions={shell.can.purchaseInvoice ? <Button variant="primary" icon="plus" href={`${base}/new`}>{t("new")}</Button> : undefined} />
+        actions={shell.can.purchaseInvoice ? <Button variant="primary" icon="plus" href={hrefWithBranch(`${base}/new`, currentBranchId(sp, shell.branches))}>{t("new")}</Button> : undefined} />
       <Tabs label={t("title")} active={tab} items={[{ id: "posted", label: t("posted"), href: base }, { id: "drafts", label: t("drafts"), href: `${base}?tab=drafts` }]} />
       <InvoicesTable companyId={companyId} rows={rows} drafts={tab === "drafts"} />
     </Stack>

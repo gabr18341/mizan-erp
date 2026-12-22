@@ -107,7 +107,7 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
     "write-off-posted": () => WriteOffDocView({ ctx, doc: sampleWriteOffPosted, names: sampleNames, warehouses: [], approvers: sampleApprovers, preview: { replayed: sp.replayed === "1" } }),
     "write-off-reversed": () => WriteOffDocView({ ctx, doc: sampleWriteOffReversed, names: sampleNames, warehouses: [], approvers: [] }),
     reversal: () => WriteOffDocView({ ctx, doc: sampleReversal, names: sampleNames, warehouses: [], approvers: [] }),
-    opening: () => OpeningListView({ ctx, rows: sampleOpenings, warehouses: sampleWarehouses, cost: costLabels,
+    opening: () => OpeningListView({ ctx, rows: sampleOpenings, warehouses: sampleWarehouses, defaultWarehouseId: W.main, cost: costLabels,
       preview: sp.state === "errors" ? {
         rows: [
           { key: "a", warehouseCode: "MAIN", itemCode: "SUG1", unit: "كرتونة", qty: "10", unitCost: "26500", batchNo: "", expiryDate: "" },

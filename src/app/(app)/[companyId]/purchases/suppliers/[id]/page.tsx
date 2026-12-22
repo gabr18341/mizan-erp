@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/ui/text";
 import { SupplierForm } from "@/features/purchases/components/SupplierForm";
 import { SupplierOpening } from "@/features/purchases/components/SupplierOpening";
 import { purchasesService } from "@/features/purchases/service";
+import { currentBranchId, documentBranchId } from "@/lib/branch/current-branch";
 import { RETURN_PARAM, safeReturnPath, withReturn } from "@/lib/nav/return-path";
 import { purchaseShell } from "../../purchases-ctx";
 
@@ -55,7 +56,8 @@ async function Supplier({ params, searchParams }: { params: Promise<{ companyId:
         }} />
       {c.costView ? (
         <SupplierOpening companyId={companyId} supplier={{ id: supplier.id, currency: supplier.currency, isActive: supplier.isActive }} opening={opening}
-          canSet={c.opening} isOwner={shell.role === "owner"} branches={shell.branches.filter((b) => b.isActive).map((b) => ({ id: b.id, name: b.nameAr }))} />
+          canSet={c.opening} isOwner={shell.role === "owner"} branches={shell.branches.filter((b) => b.isActive).map((b) => ({ id: b.id, name: b.nameAr }))}
+          defaultBranchId={documentBranchId(currentBranchId(sp, shell.branches), shell.branches)} />
       ) : null}
     </Stack>
   );

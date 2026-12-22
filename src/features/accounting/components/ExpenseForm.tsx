@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Field } from "@/components/ui/Field";
 import { SearchSelect } from "@/components/ui/SearchSelect";
+import type { ByDocumentBranch } from "@/lib/branch/document-default";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { AccountRow, CashAccountRow } from "@/types/accounting";
@@ -29,7 +30,8 @@ export function ExpenseForm({
   payrollHint = null,
 }: {
   companyId: string;
-  boxes: CashAccountRow[];
+  /** the document branch's first (R42): the form starts on the first one */
+  boxes: ByDocumentBranch<CashAccountRow>;
   kinds: AccountRow[];
   /**
    * T005 Task 12 (H20): the company pays employees through a payroll. Choosing «أجور نقدية» (5214) then says to use the payroll for them
@@ -49,7 +51,8 @@ export function ExpenseForm({
   const [draftId, setDraftId] = useState<string | undefined>();
   const [formKey, setFormKey] = useState(0);
   const requestId = useRequestId();
-  const [boxId, setBoxId] = useState(boxes[0]?.id ?? "");
+  const [pickedBox, setBoxId] = useState<string | null>(null);
+  const boxId = pickedBox ?? boxes[0]?.id ?? "";
   const [kindId, setKindId] = useState(kinds[0]?.id ?? "");
   const wages = payrollHint !== null && kinds.find((k) => k.id === kindId)?.code === "5214";
   // the amount is in the chosen box's currency: the label says which (a USD box takes dollars)

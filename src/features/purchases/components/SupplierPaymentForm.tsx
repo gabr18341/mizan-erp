@@ -22,6 +22,7 @@ import { ATTACHMENT_TYPES, attachmentProblem } from "@/features/sales/attachment
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
+import type { ByDocumentBranch } from "@/lib/branch/document-default";
 import type { Currency } from "@/types/purchases";
 import type { CashBoxRef } from "@/types/sales";
 import { postSupplierPaymentAction, supplierDebtsAction } from "../actions";
@@ -46,7 +47,9 @@ type Upload = { state: "none" } | { state: "uploading" } | { state: "ready"; pat
  * those days is said calmly (an information line in its own words, no warning). The payment is never refused for either.
  */
 function SupplierPaymentFormBody({ companyId, suppliers, boxes, initialSupplier, initialItems, back }: {
-  companyId: string; suppliers: { id: string; label: string; currency: Currency; bankChange?: BankChange }[]; boxes: CashBoxRef[]; initialSupplier?: string;
+  companyId: string; suppliers: { id: string; label: string; currency: Currency; bankChange?: BankChange }[];
+  /** the document branch's first (R42): the form starts on the first one */
+  boxes: ByDocumentBranch<CashBoxRef>; initialSupplier?: string;
   initialItems?: ApItem[] | null; back?: string | null;
 }) {
   const created = useFormCreated();
@@ -62,7 +65,10 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, initialSupplier,
   const cur = suppliers.find((s) => s.id === supplierId)?.currency ?? "SDG";
   const bankChange = suppliers.find((s) => s.id === supplierId)?.bankChange;
   const usable = boxes.filter((b) => b.currency === cur || b.currency === "SDG");
-  const [boxId, setBoxId] = useState(usable.find((b) => b.currency === cur)?.id ?? usable[0]?.id ?? "");
+  // until a box is chosen: the first usable box's branch (R42), and there the supplier's currency before pounds
+  const [pickedBox, setBoxId] = useState<string | null>(null);
+  const here = usable.filter((b) => b.branchId === usable[0].branchId);
+  const boxId = pickedBox ?? (here.find((b) => b.currency === cur) ?? here[0])?.id ?? "";
   const box = usable.find((b) => b.id === boxId) ?? null;
   const invoicesOnly = cur === "USD" && box?.currency === "SDG";
   const [items, setItems] = useState<{ supplier: string; list: ApItem[] | null | "loading" }>({ supplier: first, list: initialItems === undefined ? null : initialItems });
@@ -97,7 +103,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, initialSupplier,
     void load(id);
     const c = suppliers.find((s) => s.id === id)?.currency ?? "SDG";
     const next = boxes.filter((b) => b.currency === c || b.currency === "SDG");
-    if (!next.some((b) => b.id === boxId)) setBoxId(next.find((b) => b.currency === c)?.id ?? next[0]?.id ?? "");
+    if (!next.some((b) => b.id === pickedBox)) setBoxId(null);
   }
   async function attach(file: File) {
     const problem = attachmentProblem(file);

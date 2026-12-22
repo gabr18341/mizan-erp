@@ -11,19 +11,21 @@ import { PageHeader } from "@/components/ui/text";
 import { RunView } from "@/features/hr/components/RunView";
 import { hrService } from "@/features/hr/service";
 import { salesService } from "@/features/sales/service";
+import { currentBranchId } from "@/lib/branch/current-branch";
+import { byDocumentBranch } from "@/lib/branch/document-default";
 import { hrShell } from "../../hr-ctx";
 
-export default function RunPage({ params }: PageProps<"/[companyId]/hr/payroll/[id]">) {
+export default function RunPage({ params, searchParams }: PageProps<"/[companyId]/hr/payroll/[id]">) {
   return (
     <Suspense fallback={<RouteSkeleton variant="form" />}>
-      <Run params={params} />
+      <Run params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
 /** One payroll run: its facts (a correction names the run it corrects), its lines and the steps its state allows. */
-async function Run({ params }: { params: Promise<{ companyId: string; id: string }> }) {
-  const { companyId, id } = await params;
+async function Run({ params, searchParams }: { params: Promise<{ companyId: string; id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [{ companyId, id }, sp] = await Promise.all([params, searchParams]);
   const { shell, refusal } = await hrShell(companyId, (c) => !!c.hrPayrollView, "payroll");
   if (refusal || !shell) return refusal;
   if (!z.uuid().safeParse(id).success) notFound();
@@ -44,8 +46,10 @@ async function Run({ params }: { params: Promise<{ companyId: string; id: string
         ...(run.reason ? [{ term: t("reason"), value: <bdi>{run.reason}</bdi> }] : []),
         ...(run.cancelReason ? [{ term: t("cancelReason"), value: <bdi>{run.cancelReason}</bdi> }] : []),
       ]} />
+      {/* R42: the pay starts on a box of the run's own branch; an all-branches run on the shell's branch, else the main one */}
       <RunView companyId={companyId} run={run} branchNames={Object.fromEntries(names)} openCorrection={open}
-        boxes={boxes.filter((b) => b.currency === "SDG" && inScope(b.branchId)).map((b) => ({ value: b.id, label: b.name }))}
+        boxes={byDocumentBranch(boxes.filter((b) => b.currency === "SDG" && inScope(b.branchId)).map((b) => ({ value: b.id, label: b.name, branchId: b.branchId })),
+          (b) => b.branchId, shell.branches, run.branchId ?? currentBranchId(sp, shell.branches))}
         can={{ prepare: !!shell.can.hrPayrollPrepare, post: !!shell.can.hrPayrollPost }} />
     </Stack>
   );

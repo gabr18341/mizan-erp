@@ -21,13 +21,20 @@ import { purchaseErrorsOf } from "./purchase-errors";
  * order per supplier (purchase_order_from_shortages). What is not ordered is said by name: items with no earlier supplier (order them by
  * hand) and items already on an open order (a second press orders nothing twice, carry 3).
  */
-export function ShortagesToOrders({ companyId, warehouses, initialWarehouse }: { companyId: string; warehouses: WarehouseRef[]; initialWarehouse?: string }) {
+export function ShortagesToOrders({ companyId, warehouses, defaultWarehouseId, initialWarehouse }: {
+  companyId: string; warehouses: WarehouseRef[];
+  /** R42: the shell's branch's warehouse, else the main one's */
+  defaultWarehouseId: string;
+  /** the warehouse a link names (the low-stock report's) */
+  initialWarehouse?: string;
+}) {
   const t = useTranslations("purchases.shortages");
   const tp = useTranslations("purchases.errors");
   const te = useTranslations("errors");
   const router = useRouter();
   const busy = useRef(false);
-  const [warehouseId, setWarehouseId] = useState(warehouses.some((w) => w.id === initialWarehouse) ? initialWarehouse! : warehouses[0]?.id ?? "");
+  const [picked, setWarehouseId] = useState<string | null>(null);
+  const warehouseId = picked ?? (warehouses.some((w) => w.id === initialWarehouse) ? initialWarehouse! : defaultWarehouseId);
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<(ShortageResult & { names: Map<string, ItemRef> }) | null>(null);
   const [error, setError] = useState<{ text: string; refusal: Parameters<typeof FixLink>[0]["refusal"] } | null>(null);

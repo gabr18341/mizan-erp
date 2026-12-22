@@ -7,19 +7,21 @@ import { RecentExpenses } from "@/features/accounting/components/RecentExpenses"
 import { merchantExpenseAccounts } from "@/features/accounting/components/expense-kinds";
 import { accountingService } from "@/features/accounting/service";
 import { hrService } from "@/features/hr/service";
+import { currentBranchId } from "@/lib/branch/current-branch";
+import { byDocumentBranch } from "@/lib/branch/document-default";
 import { getShell } from "../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
 
-export default function ExpensePage({ params }: PageProps<"/[companyId]/expense">) {
+export default function ExpensePage({ params, searchParams }: PageProps<"/[companyId]/expense">) {
   return (
     <Suspense fallback={<RouteSkeleton variant="form" />}>
-      <Expense params={params} />
+      <Expense params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function Expense({ params }: { params: Promise<{ companyId: string }> }) {
-  const { companyId } = await params;
+async function Expense({ params, searchParams }: { params: Promise<{ companyId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [{ companyId }, sp] = await Promise.all([params, searchParams]);
   const shell = await getShell(companyId);
   if (!shell?.can.expense) return <NoPermission />;
   const [t, accounts, boxes, recent, payroll] = await Promise.all([
@@ -37,7 +39,7 @@ async function Expense({ params }: { params: Promise<{ companyId: string }> }) {
         <h1 className="mz-h-page">{t("title")}</h1>
         <p className="mz-body">{t("intro")}</p>
       </div>
-      <ExpenseForm companyId={companyId} boxes={boxes.filter((b) => b.isActive)} kinds={merchantExpenseAccounts(accounts)}
+      <ExpenseForm companyId={companyId} boxes={byDocumentBranch(boxes.filter((b) => b.isActive), (b) => b.branchId, shell.branches, currentBranchId(sp, shell.branches))} kinds={merchantExpenseAccounts(accounts)}
         payrollHint={payroll ? { href: shell.can.hrPayrollView ? `/${companyId}/hr/payroll` : null } : null} />
       <RecentExpenses items={recent} accounts={accounts} />
     </div>

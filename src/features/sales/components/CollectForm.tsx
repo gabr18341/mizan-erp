@@ -24,6 +24,7 @@ import { customerDebtsAction, postReceiptAction } from "../actions";
 import { allocationPlan, collectBoxes, debtCap, debtKey, debtKind, expectedAmount, lineErrorsByKey, startAmount } from "./collect-model";
 import type { PickedDebt } from "./collect-model";
 import { day, money } from "./format";
+import type { ByDocumentBranch } from "@/lib/branch/document-default";
 import { unitsToFixed } from "@/lib/money/decimal-text";
 
 const unitsText = (u: bigint) => unitsToFixed(u, 2);
@@ -40,7 +41,9 @@ type Mode = "invoices" | "pick" | "account";
  * pound box pays his invoices only (S29): the form says so, offers neither choice, and after a refusal offers the exact amount the server named.
  */
 function CollectFormBody({ companyId, debtors, boxes, initialCustomer, initialItems, back, canOpenReceipt = true }: {
-  companyId: string; debtors: { id: string; label: string; currency: "SDG" | "USD"; code?: string }[]; boxes: CashBoxRef[]; initialCustomer?: string;
+  companyId: string; debtors: { id: string; label: string; currency: "SDG" | "USD"; code?: string }[];
+  /** the document branch's first (R42): the form starts on the first one */
+  boxes: ByDocumentBranch<CashBoxRef>; initialCustomer?: string;
   /** the open debts of the customer chosen first (null = not readable); others are read when chosen */
   initialItems?: ArAgingItem[] | null;
   /** where the user came from to collect (a refused credit sale, the debts list): offered after the payment is recorded (nav round N1) */
@@ -61,7 +64,8 @@ function CollectFormBody({ companyId, debtors, boxes, initialCustomer, initialIt
   const [customerId, setCustomerId] = useState(first);
   const cur = debtors.find((d) => d.id === customerId)?.currency ?? "SDG";
   const usable = collectBoxes(boxes, cur);
-  const [box, setBox] = useState(usable[0]?.id ?? "");
+  const [pickedBox, setBox] = useState<string | null>(null);
+  const box = pickedBox ?? usable[0]?.id ?? "";
   const boxCur = usable.find((b) => b.id === box)?.currency ?? "SDG";
   const invoicesOnly = cur === "USD" && boxCur === "SDG"; // S29
   const [mode, setMode] = useState<Mode>("invoices");
@@ -101,7 +105,7 @@ function CollectFormBody({ companyId, debtors, boxes, initialCustomer, initialIt
     void loadDebts(id);
     const next = collectBoxes(boxes, debtors.find((d) => d.id === id)?.currency ?? "SDG");
     // the box chosen for the last customer may not fit this one (a dollar box for a pound customer: cash_account_id/currency_mismatch)
-    if (!next.some((b) => b.id === box)) setBox(next[0]?.id ?? "");
+    if (!next.some((b) => b.id === pickedBox)) setBox(null);
   }
 
   function tick(d: ArAgingItem, on: boolean) {

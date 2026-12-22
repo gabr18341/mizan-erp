@@ -11,6 +11,8 @@ import { CustomerOpening } from "@/features/sales/components/CustomerOpening";
 import { collectHref } from "@/features/sales/components/customer-links";
 import { duplicatesFromParam, parseDuplicatesParam } from "@/features/sales/customer-model";
 import { salesService } from "@/features/sales/service";
+import { currentBranchId } from "@/lib/branch/current-branch";
+import { byDocumentBranch } from "@/lib/branch/document-default";
 import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 import { getShell } from "../../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
@@ -61,6 +63,7 @@ async function Customer({ params, searchParams }: { params: Promise<{ companyId:
         }} />
       {!customer.isCash || opening ? (
         <CustomerOpening back={safeReturnPath(sp[RETURN_PARAM], companyId)} companyId={companyId} opening={opening} canSet={shell.can.opening} isOwner={shell.role === "owner"} branches={openingBranches}
+          defaultBranchId={byDocumentBranch(openingBranches, (b) => b.id, shell.branches, currentBranchId(sp, shell.branches))[0]?.id ?? null}
           customer={{ id: customer.id, currency: customer.currency, isCash: customer.isCash, isActive: customer.isActive, paymentTermsDays: customer.paymentTermsDays }} />
       ) : null}
     </Stack>

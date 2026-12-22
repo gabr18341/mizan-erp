@@ -5,9 +5,11 @@ import { z } from "zod";
 import { RouteSkeleton } from "@/components/Loaders";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
+import { defaultWarehouseId } from "@/features/inventory/components/stock/default-warehouse";
 import { OrderForm } from "@/features/purchases/components/OrderForm";
 import { purchasesService } from "@/features/purchases/service";
 import { salesService } from "@/features/sales/service";
+import { currentBranchId } from "@/lib/branch/current-branch";
 import { todayIso } from "@/lib/date/dates";
 import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 import { purchaseShell } from "../../purchases-ctx";
@@ -36,7 +38,7 @@ async function NewOrder({ params, searchParams }: { params: Promise<{ companyId:
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={order ? t("editTitle", { number: order.number }) : t("newTitle")} intro={t("newIntro")} />
       {/* T7-F fix 1: keyed on ?order=: editing order B after order A on the kept-alive page saved A's lines under B's id */}
-      <OrderForm key={orderId ?? "new"} companyId={companyId} suppliers={suppliers} warehouses={scoped} today={todayIso(zone)} canManageSuppliers={!!shell.can.suppliersManage}
+      <OrderForm key={orderId ?? "new"} companyId={companyId} suppliers={suppliers} warehouses={scoped} defaultWarehouseId={defaultWarehouseId(scoped, shell.branches, currentBranchId(sp, shell.branches))} today={todayIso(zone)} canManageSuppliers={!!shell.can.suppliersManage}
         order={order} back={safeReturnPath(sp[RETURN_PARAM], companyId)} />
     </Stack>
   );

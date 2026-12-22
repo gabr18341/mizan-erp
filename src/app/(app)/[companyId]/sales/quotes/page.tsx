@@ -41,7 +41,7 @@ async function Quotes({ params, searchParams }: { params: Promise<{ companyId: s
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("quotes.title")}
-        actions={canCreate ? <Button variant="primary" icon="plus" href={`${base}/new`}>{t("quotes.new")}</Button> : undefined} />
+        actions={canCreate ? <Button variant="primary" icon="plus" href={hrefWithBranch(`${base}/new`, branchId)}>{t("quotes.new")}</Button> : undefined} />
       <ReturnBanner companyId={companyId} searchParams={sp} />
       <Tabs label={t("quotes.tabsLabel")} active={status ?? "all"}
         items={[{ id: "all", label: t("quotes.all"), href: tab() }, ...TABS.map((s) => ({ id: s, label: t(`quotes.status.${s}`), href: tab(s) }))]} />

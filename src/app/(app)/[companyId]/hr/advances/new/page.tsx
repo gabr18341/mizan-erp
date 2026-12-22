@@ -7,6 +7,8 @@ import { PageHeader } from "@/components/ui/text";
 import { AdvanceForm } from "@/features/hr/components/AdvanceForm";
 import { hrService } from "@/features/hr/service";
 import { salesService } from "@/features/sales/service";
+import { currentBranchId } from "@/lib/branch/current-branch";
+import { byDocumentBranch } from "@/lib/branch/document-default";
 import { hrShell } from "../../hr-ctx";
 
 export default function NewAdvancePage({ params, searchParams }: PageProps<"/[companyId]/hr/advances/new">) {
@@ -33,7 +35,8 @@ async function NewAdvance({ params, searchParams }: { params: Promise<{ companyI
       {/* T7-F fix 1: keyed on ?employee=: another employee's «اصرف سلفة» on the kept-alive page opens on that employee */}
       <AdvanceForm key={typeof sp.employee === "string" ? sp.employee : ""} companyId={companyId} month={month} initialEmployee={typeof sp.employee === "string" ? sp.employee : undefined}
         employees={employees.map((e) => ({ value: e.id, label: `${e.fullName} (${e.code})` }))}
-        boxes={boxes.filter((b) => b.currency === "SDG" && inScope(b.branchId)).map((b) => ({ value: b.id, label: b.name }))} />
+        boxes={byDocumentBranch(boxes.filter((b) => b.currency === "SDG" && inScope(b.branchId)).map((b) => ({ value: b.id, label: b.name, branchId: b.branchId })),
+          (b) => b.branchId, shell.branches, currentBranchId(sp, shell.branches))} />
     </Stack>
   );
 }

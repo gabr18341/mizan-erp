@@ -4,6 +4,7 @@ import { AppShell } from "@/components/AppShell";
 import { shellLogos } from "@/components/ShellLogos";
 import { DesignGate } from "@/components/DesignGate";
 import { Eyebrow } from "@/components/ui/Eyebrow";
+import { byDocumentBranch } from "@/lib/branch/document-default";
 import { ExpenseForm } from "@/features/accounting/components/ExpenseForm";
 import { RecentExpenses } from "@/features/accounting/components/RecentExpenses";
 import { merchantExpenseAccounts } from "@/features/accounting/components/expense-kinds";
@@ -29,7 +30,7 @@ export default function ExpensePreview() {
         <AppShell logos={shellLogos} data={sampleShell} rate={sampleStaleRate}>
           <div className="mz-stack mz-stack--lg" style={{ maxWidth: 560 }}>
             <Heading />
-            <ExpenseForm companyId={sampleShell.company.id} boxes={sampleCashAccounts.filter((b) => b.kind === "cash")} kinds={merchantExpenseAccounts(sampleAccounts)} />
+            <ExpenseForm companyId={sampleShell.company.id} boxes={byDocumentBranch(sampleCashAccounts.filter((b) => b.kind === "cash"), (b) => b.branchId, sampleShell.branches, null)} kinds={merchantExpenseAccounts(sampleAccounts)} />
             <RecentExpenses items={sampleRecentExpenses} accounts={sampleAccounts} />
           </div>
         </AppShell>

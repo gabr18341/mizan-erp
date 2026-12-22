@@ -45,7 +45,7 @@ async function Payables({ params, searchParams }: { params: Promise<{ companyId:
         ))}
       </KpiGrid>
       {aging.truncated ? <Alert tone="info">{t("truncated")}</Alert> : null}
-      <PayablesTable companyId={companyId} rows={aging.rows} canPay={!!shell.can.purchasePayment} back={hrefWithBranch(`/${companyId}/purchases/payables`, branch)} />
+      <PayablesTable companyId={companyId} rows={aging.rows} canPay={!!shell.can.purchasePayment} branch={branch} back={hrefWithBranch(`/${companyId}/purchases/payables`, branch)} />
     </Stack>
   );
 }

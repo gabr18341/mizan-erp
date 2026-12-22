@@ -14,6 +14,7 @@ import { Link } from "@/components/ui/Link";
 import { List, ListItem } from "@/components/ui/List";
 import { Heading, Text } from "@/components/ui/text";
 import { money } from "@/features/sales/components/format";
+import type { ByDocumentBranch } from "@/lib/branch/document-default";
 import type { ActionResult } from "@/lib/actions/result";
 import { withReturn } from "@/lib/nav/return-path";
 import type { AdjustmentKind, PayrollLine, RunDetail } from "@/types/hr";
@@ -34,7 +35,9 @@ const KINDS: AdjustmentKind[] = ["bonus", "penalty", "end_of_service", "other"];
  * turned into an advance at the correction's approval (its advances page shows it, with «ألغِ السلفة»).
  */
 export function RunView({ companyId, run, branchNames, boxes, can, openCorrection }: {
-  companyId: string; run: RunDetail; branchNames: Record<string, string>; boxes: { value: string; label: string }[];
+  companyId: string; run: RunDetail; branchNames: Record<string, string>;
+  /** the document branch's first (R42): the form starts on the first one */
+  boxes: ByDocumentBranch<{ value: string; label: string }>;
   can: { prepare: boolean; post: boolean }; openCorrection: { id: string; number: string } | null;
 }) {
   const t = useTranslations("hr.run");
@@ -50,7 +53,8 @@ export function RunView({ companyId, run, branchNames, boxes, can, openCorrectio
   const [confirm, setConfirm] = useState<"approve" | "cancel" | "correct" | null>(null);
   const [reason, setReason] = useState("");
   const [paying, setPaying] = useState(false);
-  const [box, setBox] = useState(boxes[0]?.value ?? "");
+  const [pickedBox, setBox] = useState<string | null>(null);
+  const box = pickedBox ?? boxes[0]?.value ?? "";
   const [who, setWho] = useState<"all" | "pick">("all");
   const [picked, setPicked] = useState<string[]>([]);
   const draft = run.status === "draft";
