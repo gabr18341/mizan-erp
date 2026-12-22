@@ -1,5 +1,7 @@
 "use client";
 
+import { draftOf } from "@/lib/actions/recorded";
+import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -135,6 +137,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   const [posted, setPosted] = useState<Posted | null>(null);
   const [draftId, setDraftId] = useState(draft?.id ?? "");
   const [quickAdd, setQuickAdd] = useState(false);
+  const addOnce = useCreateOnce();
   const [lost, setLost] = useState(false);
 
   const usableBoxes = boxes.filter((b) => b.branchId === branchId && b.currency === currency);
@@ -261,13 +264,15 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     if (!res) { setLost(true); return setErrors({ ...NO_PURCHASE_ERRORS, form: `${te(stale ? "staleVersion" : "network")} ${t("checkList")}` }); }
     setLost(false);
     if (doc.refused(res)) {
-      // an earlier press is an invoice already, with other content: this one was not recorded, and the next press is an invoice of its own
-      settled();
-      setDraftId("");
+      // an earlier press is an invoice already, with other content: this one was not recorded, and the next press is an invoice of its own. A
+      // draft a colleague changed stays this invoice: the next press puts what is on the screen in its place
+      const kept = draftOf(res);
+      if (!kept) settled();
+      setDraftId(kept ?? "");
       return setErrors(NO_PURCHASE_ERRORS);
     }
-    const draftOf = (res.ok ? undefined : (res.detail as { draftId?: unknown } | undefined))?.draftId;
-    if (typeof draftOf === "string") setDraftId(draftOf);
+    const draft = draftOf(res);
+    if (draft) setDraftId(draft);
     const names = new Map(lines.map((l) => [l.itemId, l.itemName]));
     setErrors(purchaseErrorsOf(tp, te, res, { currency, shown: SHOWN, itemName: (id) => names.get(id) }));
   }
@@ -494,7 +499,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
       {/* final fix wave: the quick-add dialog holds a <form> of its own, so it is rendered after this form, never inside it: a nested
           <form> lost the «أضف واختره» submit (the dialog closed, the supplier was not chosen; e2e purchases.spec) */}
       {can.manageSuppliers && quickAdd ? (
-        <SupplierQuickAdd companyId={companyId} open={quickAdd} onClose={() => setQuickAdd(false)}
+        <SupplierQuickAdd companyId={companyId} once={addOnce} suppliers={suppliers} open={quickAdd} onClose={() => setQuickAdd(false)}
           onAdded={(s) => { setSuppliers((xs) => [...xs, s]); chooseSupplier(s.id, [...suppliers, s]); setQuickAdd(false); }} />
       ) : null}
     </>

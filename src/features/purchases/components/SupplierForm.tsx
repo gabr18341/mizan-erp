@@ -117,14 +117,15 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
     let stale = false;
     const changed = supplierExtraPayload(extra, stored, extraFields);
     const body = {
-      companyId, ...(supplier ? { id: supplier.id } : { earlier: once.before(name) }), name: name.trim(), code: code.trim() || (supplier ? supplier.code : null),
+      companyId, ...(supplier ? { id: supplier.id } : {}), name: name.trim(), code: code.trim() || (supplier ? supplier.code : null),
       phone: phone.trim() || null, address: address.trim() || null, notes: notes.trim() || null, paymentTermsDays: days.ok ? days.value : null,
       // the currency of a supplier with entries is fixed (IN_USE has_entries): sent only when it changes
       ...(!supplier || supplier.currency !== currency ? { currency } : {}),
       // M6: only the fields that changed (a key not sent stays: another tab's change is kept, an unchanged number is warned of nothing)
       ...Object.fromEntries(Object.entries(changed).map(([f, v]) => [INPUT_KEY[f as SupplierExtraField], v])),
     };
-    const res = await saveSupplierAction(body).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
+    const res = await saveSupplierAction(supplier ? body : once.send(name, body)).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
+    const named = !supplier && once.refused(res);
     if (res?.ok) {
       const found = supplierDuplicates(res.warnings);
       if (!supplier) created();
@@ -145,7 +146,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
       return;
     }
     setPending(false);
-    if (!supplier && once.refused(res)) return;
+    if (named) return;
     failed(res, stale);
   }
 
@@ -189,7 +190,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
           ))}</span>
         </Alert>
       ) : null}
-      <RecordedBefore answer={once.earlier} open={(id) => `/${companyId}/purchases/suppliers/${id}`} />
+      <RecordedBefore answer={once.earlierOf()} open={(id) => `/${companyId}/purchases/suppliers/${id}`} />
       {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
       {supplier && !supplier.isActive ? (
         <Alert tone="warning" action={canManage ? <Button disabled={pending} onClick={() => void setActive(true)}>{t("reactivate")}</Button> : undefined}>{t("inactiveBanner")}</Alert>

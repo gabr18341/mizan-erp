@@ -63,8 +63,8 @@ export function invoicePayload(i: PurchaseInvoiceInput): { ok: true; payload: Js
 
 /**
  * The invoice the form sends IS the stored one. Everything the form decides is compared; what it leaves to the server (the date, the due date,
- * the rate) is compared with what the server fills in, so clearing a typed date or rate is a change too. Not told apart: an extra cost with no
- * box named (the branch's own), and the due date where the quick form shows none.
+ * the rate, the box of an extra cost) is compared with what the server fills in, so clearing a typed date or rate is a change too. Not told apart: the
+ * due date where the quick form shows none.
  */
 export function samePurchase(i: PurchaseInvoiceInput, p: StoredPurchase): boolean {
   const id = (a?: string | null, b?: string | null) => (a ?? "").toLowerCase() === (b ?? "").toLowerCase();
@@ -79,7 +79,7 @@ export function samePurchase(i: PurchaseInvoiceInput, p: StoredPurchase): boolea
     })
     && i.extraCosts.length === p.extraCosts.length && i.extraCosts.every((x, k) => {
       const s = p.extraCosts[k];
-      return Number(x.amount) === s.amount && x.paidBy === s.paidBy && text(x.description, s.description) && (x.paidBy !== "cash" || !x.cashAccountId || id(x.cashAccountId, s.cashAccountId));
+      return Number(x.amount) === s.amount && x.paidBy === s.paidBy && text(x.description, s.description) && (x.paidBy !== "cash" || id(x.cashAccountId || p.auto.extraBox, s.cashAccountId));
     })
     && i.payments.length === p.payments.length && i.payments.every((x, k) => {
       const s = p.payments[k];
@@ -146,7 +146,12 @@ export const purchasesService = {
 
   saveSupplier: (companyId: string, { earlier, ...i }: Omit<SupplierInput, "companyId">) =>
     asRes<{ id: string; code: string; created: boolean; bank_changed?: boolean }>(unlessMade(i.id ? undefined : earlier, (e: Earlier) => repo.madeSince("suppliers", companyId, e),
-      () => repo.upsertSupplier(companyId, supplierPayload(i)))),
+      () => repo.upsertSupplier(companyId, supplierPayload(i)), {
+      again: async (was) => {
+        const s = await repo.supplier(companyId, was.id);
+        return s ? ok({ id: s.id, code: s.code, created: false, replayed: true }) : fail("NOT_FOUND");
+      },
+    })),
   deactivateSupplier: repo.deactivateSupplier,
   setOpening: async (companyId: string, i: { requestId: string; supplierId: string; branchId?: string; lines: { amount: string; dueDate?: string; reference?: string }[] }) =>
     nameRecorded(await repo.openingSet(companyId, compact({
@@ -180,6 +185,7 @@ export const purchasesService = {
       save: (id) => repo.saveInvoiceDraft(companyId, { ...(p.payload as Record<string, Json>), ...(id ? { id } : {}) }),
       byRequest: () => repo.recordedUnder("purchase_invoices", companyId, i.requestId),
       stored: (id) => storedInvoice(companyId, id, i),
+      others: (id) => repo.changedByOther("purchase_invoices", companyId, id),
     });
   },
   /** «احفظ كمسودة». An invoice an earlier press posted already with this content is opened as it is (`status` says it is posted). */

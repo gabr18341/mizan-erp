@@ -87,7 +87,7 @@ export type StoredPurchase = {
   status: string; number: string | null; mine: boolean; warehouseId: string; supplierId: string; supplierInvoiceNo: string | null; invoiceDate: string | null; dueDate: string | null;
   exchangeRate: number | null; orderId: string | null; notes: string | null; currency: string;
   /** what the server fills when the form leaves it out: the day of the post, the date + the supplier's terms, the rate of the date */
-  auto: { date: string | null; dueDate: string | null; rate: number | null };
+  auto: { date: string | null; dueDate: string | null; rate: number | null; extraBox: string | null };
   lines: { itemId: string; unitId: string; qty: number; unitCost: number; discount: number; taxId: string | null; batchNo: string | null; expiryDate: string | null; orderLineId: string | null }[];
   extraCosts: { description: string | null; amount: number; paidBy: string; cashAccountId: string | null }[];
   payments: { method: string; amount: number; cashAccountId: string | null; reference: string | null }[];

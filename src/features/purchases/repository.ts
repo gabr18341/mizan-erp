@@ -1,7 +1,7 @@
 import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@/lib/supabase/server";
-import { madeSince, recordedUnder } from "@/lib/supabase/recorded";
+import { changedByOther, madeSince, recordedUnder } from "@/lib/supabase/recorded";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
@@ -343,6 +343,20 @@ export const purchasesRepo = {
     const terms = await db.from("suppliers").select("payment_terms_days").eq("company_id", companyId).eq("id", i.supplier_id).maybeSingle();
     if (terms.error) readFailed("supplier terms", terms.error);
     const days = terms.data?.payment_terms_days ?? null;
+    // an extra cost paid in cash with no box named: the box the save takes (purchase_invoice_save_draft)
+    let extraBox: string | null = null;
+    if ((extras.data ?? []).some((x) => x.paid_by === "cash")) {
+      const wh = await db.from("warehouses").select("branch_id").eq("company_id", companyId).eq("id", i.warehouse_id).maybeSingle();
+      if (wh.error) readFailed("warehouse", wh.error);
+      const [boxes, mapped] = await Promise.all([
+        db.from("cash_accounts").select("id,account_id").eq("company_id", companyId).eq("branch_id", wh.data?.branch_id ?? "").eq("kind", "cash").eq("currency", "SDG").eq("is_active", true).order("created_at").order("id"),
+        db.from("account_mappings").select("account_id,branch_id").eq("company_id", companyId).eq("key", "cash"),
+      ]);
+      if (boxes.error) readFailed("boxes", boxes.error);
+      if (mapped.error) readFailed("mappings", mapped.error);
+      const own = (b: { account_id: string }) => (mapped.data ?? []).some((m) => m.account_id === b.account_id && (m.branch_id === null || m.branch_id === wh.data?.branch_id));
+      extraBox = ((boxes.data ?? []).find(own) ?? boxes.data?.[0])?.id ?? null;
+    }
     let rate: number | null = null;
     if (i.currency === "USD" && i.posted_at && i.invoice_date) {
       // the rate of the date as the post reads it (private.sales_rate_at): the last one of that day or before, else the one in force at the post
@@ -356,7 +370,7 @@ export const purchasesRepo = {
     return {
       status: i.status, number: i.number, mine: !!me && i.posted_by === me, warehouseId: i.warehouse_id, supplierId: i.supplier_id, supplierInvoiceNo: i.supplier_invoice_no,
       invoiceDate: i.invoice_date, dueDate: i.due_date, exchangeRate: i.exchange_rate === null ? null : n(i.exchange_rate), orderId: i.order_id, notes: i.notes, currency: i.currency,
-      auto: { date: posted, dueDate: due, rate },
+      auto: { date: posted, dueDate: due, rate, extraBox },
       lines: (lines.data ?? []).map((l) => ({ itemId: l.item_id, unitId: l.unit_id, qty: n(l.qty), unitCost: n(l.unit_cost), discount: n(l.discount), taxId: l.tax_id, batchNo: l.batch_no,
         expiryDate: l.expiry_date, orderLineId: l.order_line_id })),
       extraCosts: (extras.data ?? []).map((x) => ({ description: x.description, amount: n(x.amount), paidBy: x.paid_by, cashAccountId: x.cash_account_id })),
@@ -365,6 +379,7 @@ export const purchasesRepo = {
   },
   recordedUnder,
   madeSince,
+  changedByOther,
 
   // ------------------------------------------------------------ returns and credit notes (20270120000005)
   postReturn: (companyId: string, payload: Json, requestId: string) =>

@@ -5,13 +5,13 @@ import type { Json } from "@/types/database";
 import type { StoredPurchase } from "@/types/purchases";
 
 type Payload = Record<string, unknown> & { id?: string; request_id: string; lines: { qty: number; unit_cost: number }[] };
-type Row = { id: string; request: string; first: string; now: Payload; status: string; number: string | null; postRequest: string | null; by: string };
+type Row = { id: string; request: string; first: string; now: Payload; status: string; number: string | null; postRequest: string | null; by: string; last: string };
 // the two RPCs as 20270121000002 writes them: the request id counts for a NEW draft only, request_hash is the first content's, a replay answers
 // the invoice as it is now, the post keeps its own request id
 const db = vi.hoisted(() => ({ rows: [] as Row[], me: "me", loseSave: false, losePost: false }));
 const contentOf = (p: Payload) => JSON.stringify({ ...p, id: undefined, request_id: undefined });
 const answer = (r: Row, replayed = false) => ok({ id: r.id, status: r.status, number: r.number, lines: r.now.lines, ...(replayed ? { replayed } : {}) } as unknown as Json);
-const repo = vi.hoisted(() => ({ saveInvoiceDraft: vi.fn(), postInvoice: vi.fn(), recordedUnder: vi.fn(), storedInvoice: vi.fn(), currentUserId: vi.fn() }));
+const repo = vi.hoisted(() => ({ saveInvoiceDraft: vi.fn(), postInvoice: vi.fn(), recordedUnder: vi.fn(), storedInvoice: vi.fn(), currentUserId: vi.fn(), changedByOther: vi.fn() }));
 vi.mock("../repository", () => ({ purchasesRepo: repo }));
 import { purchasesService, samePurchase } from "../service";
 
@@ -22,10 +22,10 @@ beforeEach(() => {
     let r = p.id ? db.rows.find((x) => x.id === p.id) : db.rows.find((x) => x.request === p.request_id);
     if (p.id) {
       if (r!.status !== "draft") return fail("DOCUMENT_NOT_DRAFT", { status: r!.status });
-      r!.now = p;
+      Object.assign(r!, { now: p, last: db.me });
     } else if (r) {
       return r.first === contentOf(p) ? answer(r, true) : fail("VALIDATION_FAILED", { errors: [{ field: "request_id", code: "conflict" }] });
-    } else db.rows.push(r = { id: `d${db.rows.length + 1}`, request: p.request_id, first: contentOf(p), now: p, status: "draft", number: null, postRequest: null, by: "" });
+    } else db.rows.push(r = { id: `d${db.rows.length + 1}`, request: p.request_id, first: contentOf(p), now: p, status: "draft", number: null, postRequest: null, by: "", last: db.me });
     if (db.loseSave) lost();
     return answer(r!);
   });
@@ -38,6 +38,7 @@ beforeEach(() => {
     return answer(r);
   });
   repo.recordedUnder.mockImplementation(async (_t: string, _c: string, request: string) => { const r = db.rows.find((x) => x.request === request); return r ? { id: r.id, label: r.number, status: r.status } : null; });
+  repo.changedByOther.mockImplementation(async (_t: string, _c: string, id: string) => { const r = db.rows.find((x) => x.id === id)!; return r.last === db.me ? null : { id, label: null, status: r.status }; });
   repo.storedInvoice.mockImplementation(async (_c: string, id: string): Promise<StoredPurchase> => {
     const r = db.rows.find((x) => x.id === id)!;
     const p = r.now as unknown as { warehouse_id: string; supplier_id: string; notes?: string; lines: { item_id: string; unit_id: string; qty: number; unit_cost: number; order_line_id?: string }[]; payments: { method: string; amount: number; cash_account_id: string }[] };
@@ -50,7 +51,7 @@ beforeEach(() => {
 const line = { itemId: "i", unitId: "u", qty: "10", unitCost: "5", batchNo: undefined, note: undefined };
 const invoice: Invoice = { requestId: "r", warehouseId: "w", supplierId: "s", supplierInvoiceNo: undefined, notes: undefined, lines: [line], extraCosts: [], payments: [{ method: "cash" as const, amount: "50", cashAccountId: "box", reference: undefined }] };
 const stored: StoredPurchase = { status: "posted", number: "PI-1", mine: true, warehouseId: "w", supplierId: "s", supplierInvoiceNo: null, invoiceDate: "2026-12-22", dueDate: null, exchangeRate: 1, orderId: null, notes: null,
-  currency: "SDG", auto: { date: "2026-12-22", dueDate: null, rate: null },
+  currency: "SDG", auto: { date: "2026-12-22", dueDate: null, rate: null, extraBox: "main" },
   lines: [{ itemId: "i", unitId: "u", qty: 10, unitCost: 5, discount: 0, taxId: null, batchNo: null, expiryDate: null, orderLineId: null }], extraCosts: [], payments: [{ method: "cash", amount: 50, cashAccountId: "box", reference: null }] };
 type Invoice = Parameters<typeof purchasesService.confirmInvoice>[1];
 const post = (i: Invoice = invoice, postId = "p") => purchasesService.confirmInvoice("c", i, postId);
@@ -110,13 +111,16 @@ describe("a purchase invoice after a lost answer: one invoice with what was pres
     expect(await purchasesService.saveInvoiceDraft("c", edits.price)).toMatchObject({ ok: true, data: { status: "posted" } });
     expect(db.rows).toHaveLength(1);
   });
-  it("another member changed the draft, or posted it: never posted with his content, never this user's success", async () => {
+  it("a colleague changed the draft: named once, his change kept; the next press puts this page in its place. Posted by another: never this user's success", async () => {
     db.loseSave = true;
     await expect(post()).rejects.toThrow();
     db.loseSave = false;
-    db.rows[0].now = { ...db.rows[0].now, supplier_id: "his" };
-    expect((await post()).ok).toBe(true);
-    expect(db.rows[0].now.supplier_id).toBe("s");
+    Object.assign(db.rows[0], { now: { ...db.rows[0].now, supplier_id: "his" }, last: "him" });
+    expect(await post()).toEqual(fail("DUPLICATE", { field: "draft", draftId: "d1", recorded: { id: "d1", label: null, status: "colleague" } }));
+    expect(db.rows[0]).toMatchObject({ status: "draft", now: { supplier_id: "his" } });
+    expect((await post({ ...invoice, id: "d1" })).ok).toBe(true);
+    expect(db.rows).toHaveLength(1);
+    expect(db.rows[0]).toMatchObject({ status: "posted", now: { supplier_id: "s" } });
     db.me = "me2";
     expect(await post({ ...invoice, id: "d1" })).toMatchObject({ ok: false, detail: { by: "other", recorded: { label: "PI-d1" } } });
   });
@@ -133,7 +137,7 @@ describe("samePurchase", () => {
     const full: Invoice = { ...invoice, supplierInvoiceNo: "77", invoiceDate: "2026-12-20", dueDate: "2027-01-20", exchangeRate: "2600", orderId: "o", notes: "n", extraCosts: [{ amount: "5", paidBy: "cash", cashAccountId: "box", description: "نقل" }],
       lines: [{ ...line, discountPercent: "12.5", taxId: "t", batchNo: "B1", expiryDate: "2027-05-01", orderLineId: "ol" }], payments: [{ method: "bank", amount: "50", cashAccountId: "bank", reference: "TX" }] };
     const was: StoredPurchase = { ...stored, supplierInvoiceNo: "77", invoiceDate: "2026-12-20", dueDate: "2027-01-20", exchangeRate: 2600, orderId: "o", notes: "n", currency: "USD",
-      auto: { date: "2026-12-22", dueDate: "2027-01-19", rate: 2650 }, extraCosts: [{ amount: 5, paidBy: "cash", cashAccountId: "box", description: "نقل" }],
+      auto: { date: "2026-12-22", dueDate: "2027-01-19", rate: 2650, extraBox: "main" }, extraCosts: [{ amount: 5, paidBy: "cash", cashAccountId: "box", description: "نقل" }],
       lines: [{ ...stored.lines[0], discount: 0.125, taxId: "t", batchNo: "B1", expiryDate: "2027-05-01", orderLineId: "ol" }], payments: [{ method: "bank", amount: 50, cashAccountId: "bank", reference: "TX" }] };
     expect(samePurchase(full, was)).toBe(true);
     const l = full.lines[0], x = full.extraCosts[0], p = full.payments[0];
@@ -144,5 +148,11 @@ describe("samePurchase", () => {
       more: { ...full, lines: [l, l] }, extra: { ...full, extraCosts: [] }, extraAmount: { ...full, extraCosts: [{ ...x, amount: "6" }] }, extraBy: { ...full, extraCosts: [{ ...x, paidBy: "supplier" }] }, extraBox: { ...full, extraCosts: [{ ...x, cashAccountId: "b2" }] },
       amount: { ...full, payments: [{ ...p, amount: "49" }] }, box: { ...full, payments: [{ ...p, cashAccountId: "b2" }] }, reference: { ...full, payments: [{ ...p, reference: undefined }] }, credit: { ...full, payments: [] },
     })) expect(samePurchase(i, was), what).toBe(false);
+  });
+  it("an extra cost with no box named is the branch's own box, as the save takes it: cash that left another box is not this invoice", () => {
+    const i: Invoice = { ...invoice, extraCosts: [{ amount: "5", paidBy: "cash", description: undefined, cashAccountId: undefined }] };
+    const from = (cashAccountId: string | null): StoredPurchase => ({ ...stored, extraCosts: [{ amount: 5, paidBy: "cash", cashAccountId, description: null }] });
+    expect(samePurchase(i, from("main"))).toBe(true);
+    expect(samePurchase(i, from("other"))).toBe(false);
   });
 });
