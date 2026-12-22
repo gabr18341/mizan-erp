@@ -7,8 +7,8 @@
 // prerender window. When it did not, the route shipped as a function (ƒ) that ran Serwist at request time on Vercel,
 // where next/dist/server/config.js, src/sw.ts and esbuild are absent: ERR_MODULE_NOT_FOUND, no service worker.
 //
-// Same output as the route: this calls the very createSerwistRoute of @serwist/turbopack with the same options, so the
-// precache manifest (every .next/static file of the build, url-hashed so revision null), the esbuild options (minified
+// Same output as the route: this calls the very createSerwistRoute of @serwist/turbopack with the same options (and globIgnores), so the
+// precache manifest (every .next/static file of the build but the charts, url-hashed so revision null), the esbuild options (minified
 // ESM, browserslist target, source map) and the runtime caching of src/sw.ts are unchanged.
 //
 // On Vercel the @vercel/next builder copies public/** into the build output after the build command exits (files the
@@ -27,6 +27,17 @@ export const SW_FILES = ['sw.js', 'sw.js.map'];
 const SW_SRC = 'src/sw.ts';
 /** what @serwist/turbopack globs under <distDir>static (generateGlobPatterns) */
 const PRECACHE_EXT = /\.(js|css|html|ico|apng|png|avif|jpg|jpeg|jfif|pjpeg|pjp|gif|svg|webp|json|webmanifest)$/;
+
+/**
+ * What only the chart file holds: Recharts names its classes `recharts-…`. The file is drawn on the owner's dashboard alone and is 132 KB
+ * gzipped, so a till never downloads it: it is left out of the precache. Its name changes with every build, so it is found by its content.
+ */
+const CHART_MARK = 'recharts-';
+
+/** The scripts under .next/static that hold the charts (posix paths relative to it). There must be exactly one: see checkServiceWorker. */
+export function chartFiles(staticDir) {
+  return listFiles(staticDir).filter((f) => f.endsWith('.js') && fs.readFileSync(path.join(staticDir, f), 'utf8').includes(CHART_MARK));
+}
 
 /** Every `url` of the injected precache manifest (minified `url:"…"` or JSON `"url":"…"`). */
 export function manifestUrls(swText) {
@@ -49,11 +60,13 @@ export function listFiles(dir) {
 
 /**
  * Pure core: the problems of a generated service worker, [] when it is fine.
- * `staticFiles` are the paths under .next/static; `cwd` is the project root (must not leak into the output).
+ * `staticFiles` are the paths under .next/static, `charts` those of them left out of the precache (chartFiles); `cwd` is the project root (must not leak into the output).
  */
-export function checkServiceWorker({ swText, mapText, staticFiles, cwd }) {
+export function checkServiceWorker({ swText, mapText, staticFiles, charts, cwd }) {
   const problems = [];
-  if (!swText || swText.length < 1000) return ['sw.js is missing or empty'];
+  // none: the charts moved or changed their mark, and may be in every till's download again; several: they are split, or inside a file a page needs
+  if (charts.length !== 1) problems.push(`expected one chart file (a script holding "${CHART_MARK}") to leave out of the precache, found ${charts.length}${charts.length ? `: ${charts.join(', ')}` : ''}`);
+  if (!swText || swText.length < 1000) return [...problems, 'sw.js is missing or empty'];
   if (swText.includes('__SW_MANIFEST')) problems.push('the precache manifest was not injected (self.__SW_MANIFEST left in sw.js)');
   if (!swText.includes('addEventListeners')) problems.push('sw.js does not look like the Serwist worker of src/sw.ts');
   if (!/sourceMappingURL=sw\.js\.map\s*$/.test(swText)) problems.push('sw.js does not end with its sourceMappingURL=sw.js.map');
@@ -61,12 +74,14 @@ export function checkServiceWorker({ swText, mapText, staticFiles, cwd }) {
   const urls = manifestUrls(swText);
   const staticUrls = urls.filter((u) => u.startsWith('/_next/static/'));
   if (staticUrls.length === 0) problems.push('the precache manifest has no /_next/static/ entry');
-  const expected = staticFiles.filter((f) => PRECACHE_EXT.test(f)).map((f) => `/_next/static/${f}`);
+  const expected = staticFiles.filter((f) => PRECACHE_EXT.test(f) && !charts.includes(f)).map((f) => `/_next/static/${f}`);
   const have = new Set(staticUrls);
   const missing = expected.filter((u) => !have.has(u));
   if (missing.length) problems.push(`${missing.length} build asset(s) missing from the precache manifest, e.g. ${missing.slice(0, 3).join(', ')}`);
   const known = new Set(expected);
-  const stale = staticUrls.filter((u) => !known.has(u));
+  const chartUrls = charts.map((f) => `/_next/static/${f}`).filter((u) => have.has(u));
+  if (chartUrls.length) problems.push(`the chart file is in the precache: ${chartUrls.join(', ')}`);
+  const stale = staticUrls.filter((u) => !known.has(u) && !chartUrls.includes(u));
   if (stale.length) problems.push(`${stale.length} precache entr(y/ies) not in .next/static, e.g. ${stale.slice(0, 3).join(', ')}`);
   const odd = urls.filter((u) => !u.startsWith('/') || u.startsWith('//'));
   if (odd.length) problems.push(`precache URLs must be site-relative paths: ${odd.slice(0, 3).join(', ')}`);
@@ -105,7 +120,8 @@ async function generate(cwd) {
   // DEV in @serwist/turbopack is read when the module loads: never build a dev worker (no manifest, unminified).
   process.env.NODE_ENV = 'production';
   const { createSerwistRoute } = await import('@serwist/turbopack');
-  const route = createSerwistRoute({ cwd, swSrc: SW_SRC, useNativeEsbuild: true, additionalPrecacheEntries: [] });
+  const globIgnores = ['**/node_modules/**/*', ...chartFiles(path.join(cwd, '.next', 'static')).map((f) => `**/static/${f}`)];
+  const route = createSerwistRoute({ cwd, swSrc: SW_SRC, useNativeEsbuild: true, additionalPrecacheEntries: [], globIgnores });
   const params = await route.generateStaticParams();
   const names = params.map((p) => p.path).sort();
   if (JSON.stringify(names) !== JSON.stringify([...SW_FILES].sort())) throw new Error(`unexpected Serwist outputs: ${names.join(', ')}`);
@@ -125,6 +141,7 @@ function check(cwd) {
     swText: read('sw.js'),
     mapText: read('sw.js.map'),
     staticFiles: listFiles(path.join(cwd, '.next', 'static')),
+    charts: chartFiles(path.join(cwd, '.next', 'static')),
     cwd,
   });
   const routes = serwistRoutes(readJson(path.join(cwd, '.next', 'app-path-routes-manifest.json')));
