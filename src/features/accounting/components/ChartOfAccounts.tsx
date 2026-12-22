@@ -66,7 +66,6 @@ export function ChartOfAccounts({
 
   return (
     <div className="mz-stack mz-stack--lg">
-      <RecordedBefore answer={once.again} />
       {notice ? <Banner tone="info">{notice}</Banner> : null}
       <div className="mz-row">
         <div style={{ flex: "1 1 240px" }}>

@@ -151,11 +151,13 @@ function JournalEditorBody({
     const sent = lines
       .filter(isSent)
       .map((l) => ({ accountId: l.accountId, debit: l.debit, credit: l.credit, memo: l.memo.trim() || undefined }));
+    // asked for on every press: it also takes the last press's message away, so what this one is refused for is seen
+    const key = requestId.get();
     return {
       companyId,
       id: draftId,
       // only a new entry carries the key (a saved draft is updated by its id)
-      requestId: draftId ? undefined : requestId.get(),
+      requestId: draftId ? undefined : key,
       branchId,
       entryDate,
       description: description.trim() || undefined,

@@ -88,7 +88,6 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
 
   return (
     <div className="mz-stack mz-stack--lg">
-      <RecordedBefore answer={once.again} />
       {notice ? <Banner tone="info">{notice}</Banner> : null}
       {canManage ? (
         <div className="mz-row">

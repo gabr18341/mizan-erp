@@ -1,5 +1,6 @@
 "use client";
 
+import { recordedIn } from "@/lib/actions/recorded";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { Text } from "@/components/ui/text";
@@ -79,7 +80,6 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
 
   return (
     <div className="mz-stack mz-stack--lg">
-      <RecordedBefore answer={once.again} />
       {notice ? <Banner tone="info">{notice}</Banner> : null}
       {toggle.error ? <Banner tone="error">{toggle.error}</Banner> : null}
       {canManage ? (
@@ -139,7 +139,7 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
       {canManage ? (
         <Dialog open={editing !== null} onClose={() => setEditing(null)} title={current ? current.name : t("add")} closeLabel={c("cancel")}>
           <form key={current?.id ?? "new"} onSubmit={onSubmit} className="mz-stack">
-            {current ? null : <RecordedBefore answer={once.earlierOf()} />}
+            {current ? null : <RecordedBefore answer={once.earlierOf()} about={branches.find((b) => b.id === recordedIn(once.earlierOf() ?? undefined)?.of)?.nameAr} />}
             {form.error && (current || !once.earlierOf()) ? <Banner tone="error">{form.error}</Banner> : null}
             {!current ? (
               <div className="mz-grid-2">
