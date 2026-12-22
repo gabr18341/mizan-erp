@@ -60,6 +60,8 @@ export function RunView({ companyId, run, branchNames, boxes, place, can, openCo
   const [adjust, setAdjust] = useState<PayrollLine | null>(null);
   const [adj, setAdj] = useState<{ kind: AdjustmentKind; amount: string; reason: string; error: string | null }>({ kind: "bonus", amount: "", reason: "", error: null });
   const once = useCreateOnce();
+  /** the line's additions as the run was read last, not as they were when the dialog was opened: the one an earlier press made is among them */
+  const onLine = (run.lines.find((l) => l.id === adjust?.id) ?? adjust)?.adjustmentRows ?? [];
   const [confirm, setConfirm] = useState<"approve" | "cancel" | "correct" | null>(null);
   const [reason, setReason] = useState("");
   const [paying, setPaying] = useState(false);
@@ -145,7 +147,7 @@ export function RunView({ companyId, run, branchNames, boxes, place, can, openCo
     busy.current = true;
     setPending("adjust");
     const res = await adjustLineAction(remove ? { companyId, lineId: adjust.id, id: remove, remove: true }
-      : { companyId, earlier: once.before(adj.reason, adjust.id), lineId: adjust.id, kind: adj.kind, amount: typed(adj.amount), reason: adj.reason.trim() }).catch(() => undefined);
+      : once.send(adj.reason, { companyId, lineId: adjust.id, kind: adj.kind, amount: typed(adj.amount), reason: adj.reason.trim() }, { scope: adjust.id, list: onLine })).catch(() => undefined);
     busy.current = false;
     setPending(null);
     // the addition an earlier press made is on the line already: named, and the run read again shows it
@@ -205,11 +207,11 @@ export function RunView({ companyId, run, branchNames, boxes, place, can, openCo
 
       <FormDialog open={adjust !== null} title={t("adjustTitle", { name: adjust?.fullName ?? "" })} onClose={() => setAdjust(null)}
         onSubmit={(e) => { e.preventDefault(); void saveAdjustment(); }} pending={pending === "adjust"} error={adj.error} submitLabel={t("addAdjustment")} cancelLabel={c("cancel")}>
-        <RecordedBefore answer={once.earlier} />
-        {adjust && adjust.adjustmentRows.length > 0 ? (
+        <RecordedBefore answer={once.earlierOf(adjust?.id)} />
+        {onLine.length > 0 ? (
           <Stack>
             <Heading>{t("existing")}</Heading>
-            <List>{adjust.adjustmentRows.map((a) => (
+            <List>{onLine.map((a) => (
               <ListItem key={a.id}>
                 <Text>{t(`kind.${a.kind}`)}: <bdi dir="ltr">{money(a.amount)}</bdi> — <bdi>{a.reason}</bdi></Text>
                 <Button variant="ghost" onClick={() => void saveAdjustment(a.id)}>{t("remove")}</Button>

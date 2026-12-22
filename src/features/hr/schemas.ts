@@ -85,7 +85,7 @@ export type AdvanceInput = z.output<typeof advanceSchema>;
 export const postponeSchema = z.object({ ...company, installmentId: z.uuid(), reason });
 export const advanceCancelSchema = z.object({ ...company, advanceId: z.uuid(), voucherId: z.uuid().nullable(), reason });
 
-export const runCreateSchema = z.object({ ...company, month, branchId: z.uuid().nullable() });
+export const runCreateSchema = z.object({ earlier: earlierSchema, ...company, month, branchId: z.uuid().nullable() });
 export const runIdSchema = z.object({ ...company, runId: z.uuid() });
 export const runReasonSchema = runIdSchema.extend({ reason });
 export const lineAdjustSchema = z.object({

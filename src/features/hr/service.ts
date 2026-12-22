@@ -71,11 +71,11 @@ export const hrService = {
   setIdentity: async (companyId: string, employeeId: string, i: Omit<IdentityInput, "companyId" | "employeeId">) =>
     identitySetResult(await repo.identitySet(companyId, identityPayload(employeeId, i))),
   setSalary: (companyId: string, employeeId: string, i: { effectiveFrom: string; basic: string; currency: "SDG" | "USD"; earlier?: Earlier }) =>
-    unlessMade(i.earlier, (e) => repo.madeSince("employee_salary", companyId, e, { column: "employee_id", id: employeeId }),
-      () => repo.salarySet(companyId, employeeId, { effective_from: i.effectiveFrom, basic: Number(i.basic), currency: i.currency })),
+    unlessMade(i.earlier, (e) => repo.madeSince("employee_salary", companyId, e, { employee_id: employeeId }),
+      () => repo.salarySet(companyId, employeeId, { effective_from: i.effectiveFrom, basic: Number(i.basic), currency: i.currency }), { replaces: true }),
   setComponent: (companyId: string, employeeId: string, i: { componentId: string; rate?: string; effectiveFrom: string; effectiveTo?: string; earlier?: Earlier }) =>
-    unlessMade(i.earlier, (e) => repo.madeSince("employee_components", companyId, e, { column: "employee_id", id: employeeId }), () => repo.componentSet(companyId, employeeId,
-      compact({ component_id: i.componentId, rate: i.rate === undefined ? undefined : Number(i.rate), effective_from: i.effectiveFrom, effective_to: i.effectiveTo }))),
+    unlessMade(i.earlier, (e) => repo.madeSince("employee_components", companyId, e, { employee_id: employeeId, component_id: i.componentId }), () => repo.componentSet(companyId, employeeId,
+      compact({ component_id: i.componentId, rate: i.rate === undefined ? undefined : Number(i.rate), effective_from: i.effectiveFrom, effective_to: i.effectiveTo })), { replaces: true }),
   savePayComponent: (companyId: string, i: { id: string; rate?: string; isActive?: boolean }) =>
     repo.payComponentUpsert(companyId, compact({ id: i.id, rate: i.rate === undefined ? undefined : Number(i.rate), is_active: i.isActive })),
   importValidate: (companyId: string, rows: Record<string, string>[]) => repo.importValidate(companyId, rows),
@@ -93,11 +93,13 @@ export const hrService = {
   cancelAdvance: (companyId: string, advanceId: string, voucherId: string | null, reason: string) =>
     voucherId ? repo.voucherCancel(companyId, voucherId, reason) : repo.advanceCancel(companyId, advanceId, reason),
 
-  createRun: (companyId: string, month: string, branchId: string | null) => repo.runCreate(companyId, `${month}-01`, branchId),
+  /** One run of a month and branch (the RPC refuses a second): another month or branch after a lost answer is a second draft run, so the first is named. */
+  createRun: (companyId: string, month: string, branchId: string | null, earlier?: Earlier) =>
+    unlessMade(earlier && { ...earlier, names: earlier.names.map((m) => `${m}-01`) }, (e) => repo.madeSince("payroll_runs", companyId, e, { kind: "regular" }), () => repo.runCreate(companyId, `${month}-01`, branchId)),
   recalculate: repo.runRecalculate,
   adjustLine: (companyId: string, lineId: string, i: { id?: string; remove?: boolean; kind?: string; amount?: string; reason?: string; earlier?: Earlier }) =>
-    unlessMade(i.id ? undefined : i.earlier, (e) => repo.madeSince("payroll_adjustments", companyId, e, { column: "line_id", id: lineId }), () => repo.lineAdjust(companyId, lineId,
-      compact({ id: i.id, remove: i.remove, kind: i.kind, amount: i.amount === undefined ? undefined : Number(i.amount), reason: i.reason }))),
+    unlessMade(i.id ? undefined : i.earlier, (e) => repo.madeSince("payroll_adjustments", companyId, e, { line_id: lineId }), () => repo.lineAdjust(companyId, lineId,
+      compact({ id: i.id, remove: i.remove, kind: i.kind, amount: i.amount === undefined ? undefined : Number(i.amount), reason: i.reason })), { ask: true }),
   approve: repo.runApprove,
   pay: repo.runPay,
   cancelRun: repo.runCancel,
@@ -121,5 +123,5 @@ export const hrService = {
       () => repo.leaveTypeUpsert(companyId, compact({ id: i.id, name_ar: i.nameAr, paid: i.paid, annual_days: i.annualDays, is_active: i.isActive }))),
   saveDepartment: (companyId: string, i: { id?: string; nameAr?: string; isActive?: boolean; earlier?: Earlier }) =>
     unlessMade(i.id ? undefined : i.earlier, (e) => repo.madeSince("departments", companyId, e),
-      () => repo.departmentUpsert(companyId, compact({ id: i.id, name_ar: i.nameAr, is_active: i.isActive }))),
+      () => repo.departmentUpsert(companyId, compact({ id: i.id, name_ar: i.nameAr, is_active: i.isActive })), { unique: true }),
 };

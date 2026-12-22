@@ -85,11 +85,13 @@ export function HrSettingsForm({ companyId, settings, leaveTypes, departments, c
       const days = dialog.days.trim() === "" ? null : wholeNumber(dialog.days, 366);
       if (!dialog.name.trim()) return setDialogError({ text: t("invalid.name") });
       if (dialog.days.trim() !== "" && days === null) return setDialogError({ text: t("invalid.days") });
-      call = () => saveLeaveTypeAction({ companyId, ...(dialog.id ? { id: dialog.id } : { earlier: once.before(dialog.name, dialog.kind) }), nameAr: dialog.name.trim(), annualDays: days, isActive: dialog.active,
-        ...(canPay ? { paid: dialog.paid } : {}) });
+      const input = { companyId, ...(dialog.id ? { id: dialog.id } : {}), nameAr: dialog.name.trim(), annualDays: days, isActive: dialog.active,
+        ...(canPay ? { paid: dialog.paid } : {}) };
+      call = () => saveLeaveTypeAction(dialog.id ? input : once.send(dialog.name, input, { scope: dialog.kind, list: leaveTypes }));
     } else if (dialog.kind === "dept") {
       if (!dialog.name.trim()) return setDialogError({ text: t("invalid.name") });
-      call = () => saveDepartmentAction({ companyId, ...(dialog.id ? { id: dialog.id } : { earlier: once.before(dialog.name, dialog.kind) }), nameAr: dialog.name.trim(), isActive: dialog.active });
+      const input = { companyId, ...(dialog.id ? { id: dialog.id } : {}), nameAr: dialog.name.trim(), isActive: dialog.active };
+      call = () => saveDepartmentAction(dialog.id ? input : once.send(dialog.name, input, { scope: dialog.kind, list: departments }));
     } else {
       const r = amountText(dialog.rate, 4);
       if (r === null || (dialog.percent && Number(r) > 100)) return setDialogError({ text: t("invalid.rate") });
@@ -108,6 +110,7 @@ export function HrSettingsForm({ companyId, settings, leaveTypes, departments, c
 
   return (
     <Stack gap="lg">
+      <RecordedBefore answer={once.again} />
       <Alert tone="info">{t("appliesTo")}</Alert>
       <Card>
         <Form onSubmit={saveValues}>
@@ -176,7 +179,7 @@ export function HrSettingsForm({ companyId, settings, leaveTypes, departments, c
       <FormDialog open={dialog !== null} title={dialog?.kind === "leave" ? t("leaveTitle") : dialog?.kind === "dept" ? t("deptTitle") : t("componentTitle")}
         onClose={() => setDialog(null)} onSubmit={(e) => void saveDialog(e)} pending={pending === "dialog"} error={dialogError.text} refusal={dialogError.refusal}
         submitLabel={c("save")} cancelLabel={c("cancel")}>
-        {dialog && !dialog.id ? <RecordedBefore answer={once.earlier} /> : null}
+        {dialog && !dialog.id ? <RecordedBefore answer={once.earlierOf(dialog.kind)} /> : null}
         {dialog && dialog.kind !== "component" ? (
           <TextInput label={t("name")} value={dialog.name} maxLength={120} onChange={(e) => setDialog({ ...dialog, name: e.target.value })} data-testid="dialog-name" />
         ) : null}
