@@ -1,5 +1,7 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -43,6 +45,7 @@ export function MembersManager({
   const c = useTranslations("common");
   const locale = useLocale();
   const router = useRouter();
+  const once = useCreateOnce();
   const invite = useActionForm(inviteMemberAction);
   const suspend = useActionForm(suspendMemberAction);
   const [link, setLink] = useState<{ email: string; url: string } | null>(null);
@@ -96,10 +99,12 @@ export function MembersManager({
     setLink(null);
     const res = await invite.submit({
       companyId,
+      earlier: once.before(email.toLowerCase()),
       email,
       role: String(data.get("role")),
       branchIds: data.getAll("branchIds").map(String),
     });
+    if (once.refused(res) || !res) router.refresh();
     if (res?.ok) {
       const token = (res.data as { invite_token: string }).invite_token;
       setLink({ email, url: `${window.location.origin}/invite/${token}` });
@@ -257,7 +262,8 @@ export function MembersManager({
       <Card>
         <form onSubmit={onInvite} className="mz-stack">
           <h2 className="mz-h-feature">{t("inviteTitle")}</h2>
-          {invite.error ? <Banner tone="error">{invite.error}</Banner> : null}
+          <RecordedBefore answer={once.earlier} />
+          {invite.error && !once.earlier ? <Banner tone="error">{invite.error}</Banner> : null}
           <div className="mz-grid-2">
             <Field label={f("email")} name="email" type="email" dir="ltr" required error={invite.fields.email} />
             <Field label={f("role")} as="select" name="role" defaultValue="cashier" error={invite.fields.role}>

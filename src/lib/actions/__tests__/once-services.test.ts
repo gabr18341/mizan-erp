@@ -37,6 +37,9 @@ const creates: [table: string, rpc: string, call: Call][] = [
   ["accounts", "accountUpsert", (r, m) => make.accounting(r).createAccount({ ...c, code: "n", ...m } as never)],
   ["cash_accounts", "cashAccountUpsert", (r, m) => make.accounting(r).upsertCashAccount({ ...c, name: "n", kind: "cash", ...m } as never)],
   ["taxes", "taxUpsert", (r, m) => make.accounting(r).upsertTax({ ...c, nameAr: "n", rate: "0", ...m } as never)],
+  ["branches", "branchUpsert", (r, m) => make.platform(r).upsertBranch({ ...c, code: "n", nameAr: "n", ...m } as never)],
+  ["warehouses", "warehouseUpsert", (r, m) => make.platform(r).upsertWarehouse({ ...c, code: "n", ...m } as never)],
+  ["company_members", "memberInvite", (r, m) => make.platform(r).inviteMember({ ...c, email: "n", role: "cashier", branchIds: [], ...m } as never)],
   ["customers", "upsertCustomer", (r, m) => make.sales(r).saveCustomer("c", { name: "n", ...m } as never)],
   ["suppliers", "upsertSupplier", (r, m) => { Object.assign(purchases, r); return purchasesService.saveSupplier("c", { name: "n", ...m } as never); }],
   ["employees", "employeeUpsert", (r, m) => { Object.assign(hr, r); return hrService.saveEmployee("c", { fullName: "n", ...m } as never); }],
@@ -73,6 +76,16 @@ describe("a create whose RPC takes no request id is made once after a lost answe
     expect(await make.inventory(r).generateBarcode({ ...c, itemUnitId: "u", earlier })).toEqual(ok("2000001"));
     expect(r.barcodeGenerate).not.toHaveBeenCalled();
   });
+  it("a plan and a payment method, in the admin's own list", async () => {
+    const adminOverview = vi.fn(async () => ok({ plans: [{ code: "n" }], methods: [{ id: "m", nameAr: "n" }] }));
+    const planUpsert = vi.fn(async () => ok(null)), methodUpsert = vi.fn(async () => ok(null));
+    const svc = makeBillingService({ adminOverview, planUpsert, methodUpsert } as never);
+    expect(await svc.planUpsert({ code: "n2", earlier } as never)).toMatchObject({ ok: false, detail: { recorded: { label: "n" } } });
+    expect(await svc.methodUpsert({ nameAr: "n2", earlier } as never)).toMatchObject({ ok: false, detail: { recorded: { id: "m" } } });
+    expect([planUpsert, methodUpsert].every((f) => f.mock.calls.length === 0)).toBe(true);
+    await svc.planUpsert({ code: "n2" } as never);
+    expect(planUpsert).toHaveBeenCalledTimes(1);
+  });
 });
 
 const conflict = { ok: false as const, code: "VALIDATION_FAILED" as const, detail: { errors: [{ field: "request_id", code: "conflict" }] } };
@@ -101,5 +114,13 @@ describe("a document changed after a lost answer is refused with the one recorde
     const r: Repo = { recordedUnder: vi.fn(async () => was), [rpc]: vi.fn(async () => conflict) };
     expect(await call(r)).toMatchObject({ ok: false, detail: { errors: conflict.detail.errors, recorded: was } });
     expect(r.recordedUnder).toHaveBeenCalledWith(table, "c", "r");
+  });
+  it("the subscription request, which the RPC gives back whatever is sent: its own content only", async () => {
+    const i = { ...c, requestId: "r", planCode: "dukkan", period: "month" as const, extraBranches: 0, extraUsers: 0, paymentMethodId: "m", transactionNo: "TX", transferDate: "2026-12-22", amount: 50, receiptPath: "c/a.jpg" };
+    const was = { id: "x", number: "SR-1", planCode: "dukkan", period: "month", extraBranches: 0, extraUsers: 0, paymentMethodId: "m", transactionNo: "TX", transferDate: "2026-12-22", amount: 50, receiptPath: "c/a.jpg" };
+    const svc = makeBillingService({ submit: vi.fn(async () => ok({ id: "x", number: "SR-1", replayed: true })), submitted: vi.fn(async () => was) } as never);
+    expect(await svc.submit(i)).toMatchObject({ ok: true });
+    for (const change of [{ planCode: "sharika" }, { period: "year" as const }, { extraUsers: 2 }, { transactionNo: "TX2" }, { amount: 60 }])
+      expect(await svc.submit({ ...i, ...change })).toMatchObject({ ok: false, detail: { recorded: { label: "SR-1", status: "sent" } } });
   });
 });

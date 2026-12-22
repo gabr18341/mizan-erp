@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { earlierSchema } from "@/lib/actions/earlier-schema";
 import { isLogoPath, logoProblem } from "./logo";
 
 // Light UX-level validation, shared by forms and Actions. The RPCs remain the authority (TRD 08 §2).
@@ -16,6 +17,7 @@ export const createCompanySchema = z.object({
 export type CreateCompanyInput = z.infer<typeof createCompanySchema>;
 
 export const inviteMemberSchema = z.object({
+  earlier: earlierSchema,
   companyId: z.uuid(),
   email: z.email().max(254),
   role: text(40),
@@ -27,6 +29,7 @@ export const acceptInviteSchema = z.object({ token: text(200) });
 export type AcceptInviteInput = z.infer<typeof acceptInviteSchema>;
 
 export const upsertBranchSchema = z.object({
+  earlier: earlierSchema,
   companyId: z.uuid(),
   id: z.uuid().optional(),
   code: optionalText(40),
@@ -45,6 +48,7 @@ export type UpsertBranchInput = z.infer<typeof upsertBranchSchema>;
 // null clears the English name. The branch of an existing warehouse cannot change (the RPC says so).
 export const upsertWarehouseSchema = z
   .object({
+  earlier: earlierSchema,
     companyId: z.uuid(),
     id: z.uuid().optional(),
     branchId: z.uuid().optional(),
@@ -145,7 +149,8 @@ export const adminActivateSchema = z.object({
 });
 export type AdminActivateInput = z.infer<typeof adminActivateSchema>;
 
-export const adminExtendSchema = z.object({ companyId: z.uuid(), months, paymentNote });
+/** `endsAt`: the end the page shows. The months are added to the end there is, so a repeat after a lost answer would add them twice. */
+export const adminExtendSchema = z.object({ companyId: z.uuid(), months, paymentNote, endsAt: z.string().max(40).nullable() });
 export type AdminExtendInput = z.infer<typeof adminExtendSchema>;
 
 export const adminSuspendSchema = z.object({ companyId: z.uuid(), reason: text(500) });

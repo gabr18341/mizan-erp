@@ -1,5 +1,7 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -58,7 +60,7 @@ export function SubscriptionPanel({ companyId, data, today }: { companyId: strin
   const [extraUsers, setExtraUsers] = useState(company.extraUsers);
   const [amount, setAmount] = useState<string | null>(null);
   const [upload, setUpload] = useState<Upload>({ state: "none" });
-  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const request = useDocumentRequestId();
   const [sent, setSent] = useState<{ number: string } | null>(null);
   const form = useActionForm(submitSubscriptionRequestAction);
 
@@ -102,7 +104,7 @@ export function SubscriptionPanel({ companyId, data, today }: { companyId: strin
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!plan || !price || !quote) return;
-    const base = { companyId, requestId, planCode: plan.code, period: effPeriod, extraBranches: eb, extraUsers: eu };
+    const base = { companyId, planCode: plan.code, period: effPeriod, extraBranches: eb, extraUsers: eu };
     let payment = {};
     if (!nothingDue) {
       if (upload.state !== "ready") return setUpload({ state: "error", message: t("receiptRequired") });
@@ -112,10 +114,12 @@ export function SubscriptionPanel({ companyId, data, today }: { companyId: strin
         transferDate: String(fd.get("transferDate") ?? ""), amount: amountOf(String(fd.get("amount") ?? "")), receiptPath: upload.path,
       };
     }
-    const res = await form.submit({ ...base, ...payment });
+    const res = await form.submit({ ...base, ...payment, requestId: request.get() });
+    // an earlier press is a request already, with other terms: the page read again shows it waiting
+    if (request.refused(res)) router.refresh();
     if (res?.ok) {
       setSent({ number: String((res.data as { number?: string } | null)?.number ?? "") });
-      setRequestId(crypto.randomUUID());
+      request.reset();
       router.refresh();
     }
   }
@@ -158,6 +162,7 @@ export function SubscriptionPanel({ companyId, data, today }: { companyId: strin
 
       {sent ? <Alert tone="success">{t("sent", { number: sent.number })}</Alert> : null}
 
+      <RecordedBefore answer={request.earlier} />
       {shown ? (
         <Card>
           <Stack>
@@ -220,7 +225,7 @@ export function SubscriptionPanel({ companyId, data, today }: { companyId: strin
             <Alert tone="info">{t("reference")}: <strong><bdi dir="ltr" data-testid="subscription-reference">{company.referenceCode}</bdi></strong></Alert>
 
             <Heading>{t("payForm")}</Heading>
-            <ErrorAlert error={form.error} refusal={form.refusal} />
+            <ErrorAlert error={request.earlier ? null : form.error} refusal={form.refusal} />
             <Field label={t("method")} as="select" name="paymentMethodId" required error={form.fields.paymentMethodId}>
               {methods.map((m) => <option key={m.id} value={m.id}>{m.nameAr}</option>)}
             </Field>

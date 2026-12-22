@@ -45,21 +45,3 @@ export function useDocumentRequestId() {
     },
   };
 }
-
-/** The per-content key of the forms not moved yet to useDocumentRequestId (removed with the last of them). */
-export function useRequestId() {
-  const keys = useRef<Map<string, string>>(new Map());
-  return {
-    forAttempt(signature: string): string {
-      let id = keys.current.get(signature);
-      if (id === undefined) {
-        id = crypto.randomUUID();
-        keys.current.set(signature, id);
-      }
-      return id;
-    },
-    reset() {
-      keys.current = new Map();
-    },
-  };
-}

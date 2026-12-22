@@ -38,6 +38,8 @@ import { ExpenseForm } from "@/features/accounting/components/ExpenseForm";
 import { JournalEditor } from "@/features/accounting/components/JournalEditor";
 import { TaxesManager } from "@/features/accounting/components/TaxesManager";
 import { VouchersManager } from "@/features/accounting/components/VouchersManager";
+import { AdminMethods, AdminPlans } from "@/features/billing/components/AdminBilling";
+import { SubscriptionPanel } from "@/features/billing/components/SubscriptionPanel";
 import { AdvanceForm } from "@/features/hr/components/AdvanceForm";
 import { EmployeeForm } from "@/features/hr/components/EmployeeForm";
 import { HrImport } from "@/features/hr/components/HrImport";
@@ -51,6 +53,11 @@ import { PriceListsManager } from "@/features/inventory/components/PriceListsMan
 import { UnitsManager } from "@/features/inventory/components/UnitsManager";
 import { VoucherReasons } from "@/features/inventory/components/settings/VoucherReasons";
 import { OpeningEntry } from "@/features/inventory/components/stock/OpeningEntry";
+import { AdminCompanies } from "@/features/platform/components/AdminCompanies";
+import { BranchesManager } from "@/features/platform/components/BranchesManager";
+import { MembersManager } from "@/features/platform/components/MembersManager";
+import { OnboardingWizard } from "@/features/platform/components/OnboardingWizard";
+import { WarehousesManager } from "@/features/platform/components/WarehousesManager";
 import { OrderForm } from "@/features/purchases/components/OrderForm";
 import { PartyImport } from "@/features/purchases/components/PartyImport";
 import { PurchaseInvoiceForm } from "@/features/purchases/components/PurchaseInvoiceForm";
@@ -122,6 +129,11 @@ documents["employees import"] = { form: () => <HrImport companyId="c" kind="empl
 
 const nativeFile = (name: string) => (f: Driven) => { (f.elements().find((e) => e.props.type === "file")!.props.onChange as (x: unknown) => void)({ target: { files: [{ name }], value: "" } }); };
 documents["items import"] = { form: () => <ItemsImport companyId="c" canManage />, type: nativeFile("a.csv"), edit: nativeFile("b.csv"), press: importPress("apply") };
+// a request whose credit covers it: no transfer to type
+documents["subscription request"] = { form: () => <SubscriptionPanel companyId="c" today="2026-12-22" data={{ company: { planCode: "basic", extraBranches: 0, extraUsers: 0, endsAt: "2026-12-30", writeUntil: "2027-01-05", state: "active", referenceCode: "R", maxBranches: 1, maxUsers: 1 },
+  usage: { branches: 1, users: 1, terminals: 0 }, plans: [{ code: "basic", name: "b", currency: "SDG", priceMonthly: 10, priceYearly: 100, maxBranches: 1, maxUsers: 1, maxTerminals: 1, extraBranchMonthly: null, extraUserMonthly: null }], methods: [],
+  requests: [], current: null, currentQueued: false, now: "2026-12-22T10:00:00Z", credit: { balances: [{ currency: "SDG", balance: 1000 }], movements: [] }, whatsappNumber: null } as never} />,
+  type: nothing, edit: (f) => { (f.elements().find((e) => e.props.name === "period")!.props.onChange as (v: string) => void)("year"); }, press: async (f) => { await f.submit(); await settle(); } };
 
 const type = (f: Driven, c: Case) => { c.type(f); return c.press ?? ((g: Driven) => g.submit()); };
 const said = (f: Driven) => f.elements().filter((e) => e.type === RecordedBefore).map((e) => e.props.answer).filter(Boolean);
@@ -206,7 +218,9 @@ describe("a create whose RPC takes no request id: after a lost answer the press 
 
 /** The settings screens that add from their own form: the same, whatever their fields are called. */
 const settings: Record<string, Case & { first: string }> = {
+  branch: { form: () => <BranchesManager companyId="c" branches={[]} />, first: "B1", type: () => { typed.set("code", "B1").set("nameAr", "x"); }, edit: () => { typed.set("code", "B2"); } },
   "cash box": { form: () => <CashAccountsManager companyId="c" boxes={[]} branches={[]} canManage defaultBranchId={A} />, first: "خزينة", type: () => { typed.set("name", "خزينة").set("kind", "cash").set("branch", A).set("currency", "SDG"); }, edit: () => { typed.set("name", "خزينة 2"); } },
+  "member invite": { form: () => <MembersManager companyId="c" companyName="c" currentUserId="u" members={[]} branches={[]} />, first: "a@example.com", type: () => { typed.set("email", "A@example.com").set("role", "cashier"); }, edit: () => { typed.set("email", "b@example.com"); } },
   item: { form: () => <ItemForm companyId="c" detail={null} categories={[]} units={[{ id: "u", nameAr: "u", nameEn: null, isActive: true, allowsFractions: false }] as never} priceLists={[]} taxes={[]} branches={[]} canManage canPrices costVisible={false} costLabels={{} as never} justSaved={false} />,
     first: "S1", type: set("code", "S1"), edit: set("code", "S2") },
 };
@@ -238,6 +252,8 @@ describe("a setting or an item is added once too", () => {
       fill: (d, v) => { d.change("parent", "g", "value"); d.change("code", v); } },
     "voucher reason": { manager: () => <VoucherReasons companyId="c" reasons={[]} accounts={[]} canManage />, dialog: "ReasonDialog",
       add: (m) => (m.elements().find((e) => Array.isArray(e.props.children) && e.props.children[0] === "add")!.props.onClick as () => void)(), fill: (d, v) => d.change("nameAr", v) },
+    warehouse: { manager: () => <WarehousesManager companyId="c" branches={[{ id: A, code: "A", nameAr: "أ", nameEn: null, isActive: true } as never]} warehouses={[]} canManage current={A} defaultBranch={A} />, dialog: "WarehouseDialog", add: press("add"),
+      fill: (d, v) => { d.change("code", v); d.change("nameAr", "x"); } },
   };
   it.each(Object.entries(dialogs))("%s, its dialog closed and opened again", async (_name, c) => {
     const m = driveForm(c.manager());
@@ -283,6 +299,11 @@ describe("a setting or an item is added once too", () => {
       const dialog = () => f.elements().find((e) => e.props.title === (button === "addLeave" ? "leaveTitle" : "deptTitle"))!;
       cases.push([f, (v) => f.change(label, v), async () => { (dialog().props.onSubmit as (e: unknown) => void)({ preventDefault() {} }); await settle(); }]);
     }
+    for (const [el, button, field] of [[<AdminPlans key="p" plans={[]} />, "newPlan", "code"], [<AdminMethods key="m" methods={[]} />, "newMethod", "nameAr"]] as const) {
+      const f = driveForm(el);
+      press(button)(f);
+      cases.push([f, (v) => { typed.set(field, v); }, async () => { await f.submit(); await settle(); }]);
+    }
     for (const [f, fill, submit] of cases) {
       act.send.mockReset();
       fill("n1");
@@ -294,5 +315,35 @@ describe("a setting or an item is added once too", () => {
       expect(sent().map((x) => x.earlier?.names)).toEqual([undefined, ["n1"]]);
       expect(said(f)).toEqual([made]);
     }
+  });
+});
+
+describe("two more that the server answers by comparing", () => {
+  it("an extension carries the end the admin saw; one already made is said, the page is read again, and the message stays", async () => {
+    typed.set("months", "3");
+    const f = driveForm(<AdminCompanies companies={[{ id: "co", name: "n", status: "active", planCode: "basic", trialEndsAt: null, subscriptionEndsAt: "2027-01-01", maxBranches: 1, maxTerminals: 1, maxUsers: 1 }] as never} plans={[]} credits={[]} /> as ReactElement);
+    (f.elements().find((e) => e.props.children === "extend" && "onClick" in e.props)!.props.onClick as () => void)();
+    const earlier = { ok: false, code: "DUPLICATE", detail: { field: "ends_at", recorded: { id: "co", label: "2027-04-01", status: "extended" } } };
+    act.send.mockResolvedValue(earlier);
+    await f.submit();
+    expect(act.send.mock.calls[0][0]).toMatchObject({ companyId: "co", months: 3, endsAt: "2027-01-01" });
+    expect(said(f)).toEqual([earlier]);
+    expect(act.refresh).toHaveBeenCalled();
+  });
+
+  it("a new company keeps one id for the visit, and an earlier one is named instead of being opened as this one", async () => {
+    typed.set("name", "بقالة").set("branchName", "الرئيسي").set("activityType", "supermarket");
+    const f = driveForm(<OnboardingWizard />);
+    (f.elements().find((e) => e.type === "form")!.props.ref as { current: unknown }).current = { reportValidity: () => true };
+    press("next")(f);
+    act.send.mockResolvedValue(undefined);
+    await f.submit();
+    typed.set("name", "بقالة النور");
+    const earlier = { ok: false, code: "DUPLICATE", detail: { field: "request_id", recorded: { id: "co", label: "بقالة", status: "company" } } };
+    act.send.mockResolvedValue(earlier);
+    await f.submit();
+    expect(ids()[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(ids()[1]).toBe(ids()[0]);
+    expect(said(f)).toEqual([earlier]);
   });
 });

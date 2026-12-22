@@ -1,5 +1,7 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { recordedIn } from "@/lib/actions/recorded";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
@@ -20,6 +22,7 @@ export function OnboardingWizard() {
   const f = useTranslations("fields");
   const router = useRouter();
   const form = useActionForm(createCompanyAction);
+  const made = recordedIn(form.result) ? form.result ?? null : null;
   // One id per wizard visit: a double click or a retry re-sends the same request, and the RPC answers
   // with the same company (Review Focus 4). The id never changes while the page is open.
   const [requestId] = useState(() => crypto.randomUUID());
@@ -59,7 +62,8 @@ export function OnboardingWizard() {
             <span key={n} className={`mz-steps__dot${n <= step ? " is-done" : ""}`} />
           ))}
         </div>
-        {form.error ? <Banner tone="error">{form.error}</Banner> : null}
+        <RecordedBefore answer={made} open={(id) => `/${id}`} />
+        {form.error && !made ? <Banner tone="error">{form.error}</Banner> : null}
 
         <div className="mz-stack" hidden={step !== 1}>
           <Field label={f("name")} name="name" required maxLength={120} autoComplete="organization" error={form.fields.name} />

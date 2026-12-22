@@ -14,6 +14,7 @@ const repo = vi.hoisted(() => ({
   memberClearPosPin: vi.fn(),
   terminalApprove: vi.fn(),
   adminSubscriptionExtend: vi.fn(),
+  adminCompanies: vi.fn(),
   adminMemberClearPins: vi.fn(),
   adminMemberFind: vi.fn(),
 }));
@@ -94,11 +95,16 @@ describe("platform actions", () => {
 
   it("admin actions need a session and pass the note through", async () => {
     repo.currentUserId.mockResolvedValue(null);
-    expect(await adminExtendAction({ companyId: ID, months: 1 })).toEqual({ ok: false, code: "NOT_AUTHENTICATED" });
+    expect(await adminExtendAction({ companyId: ID, months: 1, endsAt: null })).toEqual({ ok: false, code: "NOT_AUTHENTICATED" });
     repo.currentUserId.mockResolvedValue("user-1");
     repo.adminSubscriptionExtend.mockResolvedValue({ ok: true, data: {}, warnings: [] });
-    await adminExtendAction({ companyId: ID, months: 3, paymentNote: "cash" });
+    repo.adminCompanies.mockResolvedValue({ ok: true, data: [{ id: ID, subscriptionEndsAt: "2027-01-22T00:00:00Z" }], warnings: [] });
+    await adminExtendAction({ companyId: ID, months: 3, paymentNote: "cash", endsAt: "2027-01-22T00:00:00Z" });
     expect(repo.adminSubscriptionExtend).toHaveBeenCalledWith(ID, 3, "cash");
+    // the answer was lost and the months are in already: the end is not the one the page shows, and nothing is added
+    repo.adminCompanies.mockResolvedValue({ ok: true, data: [{ id: ID, subscriptionEndsAt: "2027-04-22T00:00:00Z" }], warnings: [] });
+    expect(await adminExtendAction({ companyId: ID, months: 3, paymentNote: "cash", endsAt: "2027-01-22T00:00:00Z" })).toMatchObject({ ok: false, detail: { recorded: { label: "2027-04-22", status: "extended" } } });
+    expect(repo.adminSubscriptionExtend).toHaveBeenCalledTimes(1);
   });
 
   it("the support PIN reset (T005 task 2) needs a member id and a reason of at most 400 characters, and passes them through", async () => {
