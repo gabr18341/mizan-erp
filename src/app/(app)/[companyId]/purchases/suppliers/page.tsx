@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DownloadLink } from "@/components/ui/DownloadLink";
 import { Form } from "@/components/ui/Form";
-import { Select, TextInput } from "@/components/ui/inputs";
+import { HiddenInput, Select, TextInput } from "@/components/ui/inputs";
 import { Actions, FilterBar, NoPrint, Stack } from "@/components/ui/layout";
 import { EmptyState } from "@/components/ui/states";
 import { PageHeader } from "@/components/ui/text";
@@ -14,7 +14,7 @@ import { SuppliersTable } from "@/features/purchases/components/PurchaseLists";
 import { purchasesService } from "@/features/purchases/service";
 import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 import { purchaseShell } from "../purchases-ctx";
-import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
+import { branchKeep, currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 
 export default function SuppliersPage({ params, searchParams }: PageProps<"/[companyId]/purchases/suppliers">) {
   return (
@@ -54,6 +54,7 @@ async function Suppliers({ params, searchParams }: { params: Promise<{ companyId
         )} />
         <Card>
           <Form key={`${q}|${status}`} action={base}>
+            {Object.entries({ ...branchKeep(currentBranchId(sp, shell.branches)), ...(back ? { [RETURN_PARAM]: back } : {}) }).map(([k, v]) => <HiddenInput key={k} name={k} value={v} />)}
             <FilterBar>
               <TextInput label={t("search")} name="q" type="search" defaultValue={q} autoComplete="off" dir="auto" maxLength={100} />
               <Select label={t("status")} name="status" defaultValue={status}

@@ -6,6 +6,10 @@
 import type { SaleLine, SalePayment } from "./sale-model";
 
 export type SaleStash = {
+  /** the sale itself, the same through every leave and resume: what is posted drops its own copies and no other sale's */
+  saleId: string;
+  /** the request id its sends used (null = never sent): a resumed sale whose answer was lost asks the server for THAT invoice, not a second one */
+  requestId: string | null;
   at: number; userId: string; warehouseId: string; customerId: string; draftId: string | null;
   lines: Omit<SaleLine, "key">[]; payments: Omit<SalePayment, "key">[]; discount: string; notes: string;
 };
@@ -22,11 +26,20 @@ export const stashKey = (companyId: string, scope: StashScope) => `${PREFIX}${co
 
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-/** Stores the form's content (never an uploaded receipt image); an empty form (no line, no note) clears what was kept. */
+/** The sale kept under a key is this one (one that cannot be read is nobody's). */
+function holds(storage: Store, key: string, saleId: string): boolean {
+  try {
+    return (JSON.parse(storage.getItem(key) ?? "null") as SaleStash | null)?.saleId === saleId;
+  } catch {
+    return false;
+  }
+}
+
+/** Stores the form's content (never an uploaded receipt image); emptied (no line, no note), the sale's own copy goes and another's stays. */
 export function keepSale(storage: Store, companyId: string, scope: StashScope, s: Omit<SaleStash, "at" | "userId">, now: number): void {
   if (isStashFrozen()) return; // signed out: the form's last keep after the clear writes nothing (nav N3 re-review N-1)
   try {
-    if (s.lines.length === 0 && s.notes.trim() === "") storage.removeItem(stashKey(companyId, scope));
+    if (s.lines.length === 0 && s.notes.trim() === "") dropSale(storage, companyId, scope, s.saleId);
     else {
       const payments = s.payments.map((p) => ({ ...p, attachmentPath: null }));
       storage.setItem(stashKey(companyId, scope), JSON.stringify({ ...s, payments, userId: scope.userId, at: now }));
@@ -36,19 +49,21 @@ export function keepSale(storage: Store, companyId: string, scope: StashScope, s
   }
 }
 
-export function dropSale(storage: Store, companyId: string, scope: StashScope): void {
+/** Forgets the sale kept under the scope: only when it is `saleId`, if given. */
+export function dropSale(storage: Store, companyId: string, scope: StashScope, saleId?: string): void {
   try {
-    storage.removeItem(stashKey(companyId, scope));
+    const key = stashKey(companyId, scope);
+    if (saleId === undefined || holds(storage, key, saleId)) storage.removeItem(key);
   } catch {
     // nothing to drop
   }
 }
 
-/** Every branch's copy of this member's sale in this company: once it is posted none may be offered back (a second invoice). */
-export function dropMine(storage: Pick<Storage, "key" | "length" | "removeItem">, companyId: string, userId: string): void {
+/** Every branch's copy of this sale: once it is posted none may be offered back (a second invoice). Another sale left unposted stays. */
+export function dropPosted(storage: Store & Pick<Storage, "key" | "length">, companyId: string, userId: string, saleId: string): void {
   try {
     const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter((k) => k?.startsWith(stashKey(companyId, { userId, branch: "" })));
-    for (const k of keys) storage.removeItem(k!);
+    for (const k of keys) if (holds(storage, k!, saleId)) storage.removeItem(k!);
   } catch {
     // nothing to drop
   }
@@ -61,10 +76,10 @@ export function parseSale(raw: string | null, now: number, userId: string): Sale
     const s = JSON.parse(raw) as SaleStash;
     if (typeof s?.at !== "number" || now - s.at > STASH_MS || now < s.at - 60_000) return null;
     if (s.userId !== userId) return null;
-    if (typeof s.warehouseId !== "string" || typeof s.customerId !== "string" || !Array.isArray(s.lines) || !Array.isArray(s.payments)) return null;
+    if (typeof s.saleId !== "string" || typeof s.warehouseId !== "string" || typeof s.customerId !== "string" || !Array.isArray(s.lines) || !Array.isArray(s.payments)) return null;
     if (!s.lines.every((l) => l && typeof l.itemId === "string" && typeof l.itemUnitId === "string" && typeof l.qty === "string")) return null;
     if (!s.payments.every((p) => p && typeof p.method === "string" && typeof p.amount === "string")) return null;
-    return { ...s, discount: typeof s.discount === "string" ? s.discount : "", notes: typeof s.notes === "string" ? s.notes : "",
+    return { ...s, requestId: typeof s.requestId === "string" ? s.requestId : null, discount: typeof s.discount === "string" ? s.discount : "", notes: typeof s.notes === "string" ? s.notes : "",
       draftId: typeof s.draftId === "string" ? s.draftId : null, payments: s.payments.map((p) => ({ ...p, attachmentPath: null })) };
   } catch {
     return null;

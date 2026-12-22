@@ -3936,6 +3936,8 @@
     },
     "sale": {
       "warehouseStopped": "This draft's warehouse, “{name}”, is stopped. Reactivate it on the warehouses page or choose another.",
+      "maybeRecorded": "Your earlier attempt may have been recorded before you changed this invoice. Check the invoice list first: pressing “Confirm the sale” again records a new invoice.",
+      "openList": "Open the invoice list",
       "stoppedOption": "{name} (stopped)",
       "title": "New sales invoice",
       "warehouse": "Warehouse",

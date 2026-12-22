@@ -21,28 +21,31 @@ export function* walk(n: ReactNode): Generator<El> {
 
 /** `element`: the form, wrapped in FreshForm or not. `effects`: run its effects too (off by default: most reach for the browser). */
 export function driveForm(element: ReactElement, { effects = false }: { effects?: boolean } = {}) {
-  // the exported form is <FreshForm><Body {...props} /></FreshForm>: Body is what holds the state
-  let el = element as El;
-  if ((el.type as FunctionComponent).toString().includes("FreshForm")) {
-    const wrapped = (el.type as (p: Props) => El)(el.props);
-    el = wrapped.props.children as El;
-  }
-  const Body = el.type as (p: Props) => ReactNode;
-  let props = el.props;
-  const slots: unknown[] = [];
+  // the exported form is a wrapper that draws <FreshForm><Body {...props} /></FreshForm>: Body is what holds the state. The wrapper may hold a
+  // state too: a new `key` on its FreshForm starts the Body over
+  const top = element as El;
+  const wrapped = (top.type as FunctionComponent).toString().includes("FreshForm");
+  let Body = top.type as (p: Props) => ReactNode;
+  let props = top.props;
+  let given = top.props;
+  let key: string | null = null;
+  const outer: unknown[] = [];
+  let slots: unknown[] = [];
   let at = 0;
   let rendering = false;
   let again = false; // a state set while rendering: React runs the body again before anything is shown
   const slot = <T,>(init: () => T): [T, (v: T) => void] => {
     const i = at++;
-    if (!(i in slots)) slots[i] = init();
-    return [slots[i] as T, (v) => { if (rendering && !Object.is(slots[i], v)) again = true; slots[i] = v; }];
+    const mine = slots;
+    if (!(i in mine)) mine[i] = init();
+    return [mine[i] as T, (v) => { if (rendering && !Object.is(mine[i], v)) again = true; mine[i] = v; }];
   };
   const hooks: Record<string, unknown> = {
     useState: (init: unknown) => {
       const [v, write] = slot(() => (typeof init === "function" ? (init as () => unknown)() : init));
       const i = at - 1;
-      return [v, (next: unknown) => write(typeof next === "function" ? (next as (p: unknown) => unknown)(slots[i]) : next)];
+      const mine = slots;
+      return [v, (next: unknown) => write(typeof next === "function" ? (next as (p: unknown) => unknown)(mine[i]) : next)];
     },
     useRef: (v: unknown) => slot(() => ({ current: v }))[0],
     useContext: (c: { _currentValue: unknown }) => c._currentValue,
@@ -61,11 +64,25 @@ export function driveForm(element: ReactElement, { effects = false }: { effects?
     for (const [i] of due) live.get(i)?.stop?.();
     for (const [i, q] of due) live.set(i, { deps: q.deps, stop: q.run() });
   };
+  const stop = () => { for (const l of live.values()) l.stop?.(); live.clear(); };
+  const wrap = () => {
+    const inner = slots;
+    slots = outer;
+    at = 0;
+    const fresh = (top.type as (p: Props) => El)(given);
+    slots = inner;
+    if (fresh.key !== key && key !== null) { stop(); slots = []; }
+    key = fresh.key;
+    const body = fresh.props.children as El;
+    Body = body.type as (p: Props) => ReactNode;
+    props = body.props;
+  };
   const render = (): El[] => {
     const before = internals.H;
     internals.H = hooks;
     rendering = true;
     try {
+      if (wrapped) wrap();
       for (let n = 0; n < 10; n++) {
         at = 0;
         again = false;
@@ -91,9 +108,9 @@ export function driveForm(element: ReactElement, { effects = false }: { effects?
       (field(label, n).onChange as (v: unknown) => void)(how === "value" ? value : { target: { value } });
     },
     /** what the page passes again: the shell's branch changed under the kept-alive form */
-    reprops(next: Props) { props = { ...props, ...next }; },
+    reprops(next: Props) { given = { ...given, ...next }; if (!wrapped) props = given; },
     /** the page is hidden or left: every effect's cleanup */
-    unmount() { for (const { stop } of live.values()) stop?.(); live.clear(); },
+    unmount: stop,
     async submit() {
       const form = render().find((e) => "onSubmit" in e.props);
       await (form!.props.onSubmit as (e: unknown) => unknown)({ preventDefault() {}, currentTarget: null });

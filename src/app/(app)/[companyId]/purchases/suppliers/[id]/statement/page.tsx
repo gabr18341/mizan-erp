@@ -17,7 +17,7 @@ import { day, money } from "@/features/purchases/components/format";
 import { purchasesService } from "@/features/purchases/service";
 import { withReturn } from "@/lib/nav/return-path";
 import { purchaseShell } from "../../../purchases-ctx";
-import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
+import { branchKeep, currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const pick = (v: string | string[] | undefined) => (typeof v === "string" && DAY.test(v) ? v : null);
@@ -60,7 +60,7 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
           </Actions></NoPrint>
         )} />
       <NoPrint>
-        <RangeFilter action={`/${companyId}/purchases/suppliers/${id}/statement`} from={from ?? ""} to={to ?? ""} keep={{}} labels={{ from: t("from"), to: t("to"), apply: t("apply") }} />
+        <RangeFilter action={`/${companyId}/purchases/suppliers/${id}/statement`} from={from ?? ""} to={to ?? ""} keep={branchKeep(currentBranchId(sp, shell.branches))} labels={{ from: t("from"), to: t("to"), apply: t("apply") }} />
       </NoPrint>
       <NoPrint>
         <StatementShare phone={supplier.phone} title={t("smsTitle", { name: supplier.name })} lines={last} phoneHref={phoneHref}

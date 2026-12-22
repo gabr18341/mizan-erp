@@ -12,7 +12,7 @@ const LINK_WORD = /كشف|رابط|تفاصيل|statement|link|details/i;
 /** …but never these: they say how or to whom to pay («رابط الدفع بنكك محمد أحمد»). */
 const PAY_WORD = /دفع|سداد|بنكك|\bpay|\bbank/i;
 /** «… اضغط على الرابط»: points at the link, whatever stands before it. */
-const PRESS = /(?:^|\s)(?:(?:اضغط|انقر|افتح)(?:\s+على)?(?:\s+هذا)?\s+(?:الرابط|هنا)(?:\s+(?:التالي|أدناه))?|(?:click|tap|press|open)(?:\s+on)?(?:\s+(?:the|this))?\s+(?:link|here)(?:\s+below)?)\s*$/i;
+const PRESS = /(^|[\s*_~`])(?:(?:اضغط|انقر|افتح)(?:\s+على)?(?:\s+هذا)?\s+(?:الرابط|هنا)(?:\s+(?:التالي|أدناه))?|(?:click|tap|press|open)(?:\s+on)?(?:\s+(?:the|this))?\s+(?:link|here)(?:\s+below)?)\s*$/i;
 /** Longer than this it is a sentence of the company's, not a label. */
 const LABEL_WORDS = 5;
 /** A label reaches back to the last punctuation, bracket, bold mark, line, placeholder or DIGIT (of any script): no figure is ever cut. */
@@ -33,12 +33,12 @@ export function withoutLink(template: string): string {
   return s.trim();
 }
 
-/** `before` without the label and colon at its end; as it is when it does not end in a colon. */
+/** `before` without the label and colon at its end; as it is when it ends neither in a colon nor in «اضغط الرابط». */
 function cutLabel(before: string): string {
   // «كشف حسابك: », «*كشف حسابك:* » and «*كشف حسابك*: », with any line breaks after
-  const end = /([*_~`]*)[ \t]*[:：]([*_~`]*)\s*$/.exec(before);
-  if (!end) return before;
-  const head = before.slice(0, end.index).replace(PRESS, "");
+  const end = /([*_~`]*)[ \t]*[:：]([*_~`]*)\s*$/.exec(before) ?? /([*_~`]*)()\s*$/.exec(before);
+  if (!end || (!/[:：]/.test(end[0]) && !PRESS.test(before.slice(0, end.index)))) return before;
+  const head = before.slice(0, end.index).replace(PRESS, (_, lead: string) => lead.trim());
   const marks = end[1] + end[2];
   const clause = LABEL.exec(head)?.[0] ?? "";
   const label = AND_LABEL.exec(clause)?.[0] ?? clause;

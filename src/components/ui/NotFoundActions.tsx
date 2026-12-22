@@ -14,8 +14,7 @@ import { Icon } from "./Icon";
 export function NotFoundActions({ pathLabel, home, back }: { pathLabel: string; home: string; back: string }) {
   const pathname = usePathname();
   const params = useParams<{ companyId?: string }>();
-  // branch-free: a 404 leaves the page whole (and this file stays free of the shared modules, see above)
-  const homeHref = params?.companyId ? `/${params.companyId}` : "/";
+  const homeHref = params?.companyId ? `/${params.companyId}` : "/"; // branch-free: a 404 leaves the page whole (and this file stays free of the shared modules, see above)
   return (
     <>
       {pathname ? (

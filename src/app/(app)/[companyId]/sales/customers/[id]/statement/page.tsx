@@ -18,7 +18,7 @@ import { getShell } from "../../../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
 import { phoneFix } from "@/features/sales/components/customer-links";
 import { withReturn } from "@/lib/nav/return-path";
-import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
+import { branchKeep, currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const pick = (v: string | string[] | undefined) => (typeof v === "string" && DAY.test(v) ? v : null);
@@ -42,7 +42,7 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
     <Stack gap="lg">
       <PageHeader title={t("title", { name: customer.name })}
         actions={res.ok ? <NoPrint><DownloadLink variant="button" href={`/api/sales/export/statement?company=${companyId}&customer=${id}${from ? `&from=${from}` : ""}${to ? `&to=${to}` : ""}`}>{tx("download")}</DownloadLink></NoPrint> : undefined} />
-      <RangeFilter action={`/${companyId}/sales/customers/${id}/statement`} from={from ?? ""} to={to ?? ""} keep={{}}
+      <RangeFilter action={`/${companyId}/sales/customers/${id}/statement`} from={from ?? ""} to={to ?? ""} keep={branchKeep(currentBranchId(sp, shell.branches))}
         labels={{ from: t("from"), to: t("to"), apply: t("apply") }} />
       {res.ok ? (
         <>

@@ -100,6 +100,9 @@ describe("a company's own text with no link to send (T007c)", () => {
     for (const t of ["للاطلاع على كشف حسابك اضغط الرابط: {link}", "للاطلاع على كشف حسابك اضغط على الرابط التالي:\n{link}", "للتفاصيل: {link}", "اضغط هنا: {link}", "For your statement click the link below: {link}", "Tap here: {link}"]) {
       expect(withoutLink(`عليك {total}.\n${t}`), t).toBe("عليك {total}.");
     }
+    // and with no colon
+    for (const t of ["للاطلاع على كشف حسابك اضغط الرابط {link}", "اضغط على الرابط\n{link}", "*اضغط الرابط* {link}", "Click here {link}"]) expect(withoutLink(`عليك {total}.\n${t}`), t).toBe("عليك {total}.");
+    expect(withoutLink("السداد نقداً في المحل اضغط الرابط {link}")).toBe("السداد نقداً في المحل");
     expect(withoutLink("السداد نقداً في المحل، اضغط الرابط: {link}")).toBe("السداد نقداً في المحل");
     expect(withoutLink("السداد نقداً في المحل اضغط الرابط: {link}")).toBe("السداد نقداً في المحل");
   });

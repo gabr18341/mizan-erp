@@ -196,7 +196,7 @@ export function AppShell({
               id="company-switcher"
               className="mz-field__input"
               value={company.id}
-              onChange={(e) => router.push(`/${e.target.value}`)}
+              onChange={(e) => router.push(`/${e.target.value}`)} // branch-free: another company has its own branches
             >
               {data.companies.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -255,7 +255,7 @@ export function AppShell({
             {renewal ? (
               // fix round 1: a suspended company is told to contact Mizan, with no pay link (m5); the link carries the way back (m11)
               <Banner tone={renewal.tone} action={renewal.key === "suspended" ? null : data.can.settings
-                ? <Link className="mz-btn" href={hrefWithBranch(`/${company.id}/settings/subscription${pathname.endsWith("/settings/subscription") ? "" : `?return=${encodeURIComponent(pathname)}`}`, scope.current)} data-testid="renewal-link">{t("billing.banner.action")}</Link>
+                ? <Link className="mz-btn" href={hrefWithBranch(`/${company.id}/settings/subscription${pathname.endsWith("/settings/subscription") ? "" : `?return=${encodeURIComponent(hrefWithBranch(pathname, scope.current))}`}`, scope.current)} data-testid="renewal-link">{t("billing.banner.action")}</Link>
                 : <span className="mz-meta">{t("billing.banner.askOwner")}</span>}>
                 <span data-testid="renewal-banner">{t(`billing.banner.${renewal.key}`, { days: renewal.days })}</span>
               </Banner>

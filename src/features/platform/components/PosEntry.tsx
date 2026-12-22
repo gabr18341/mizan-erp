@@ -173,7 +173,7 @@ export function PosEntry({ companyId, terminals, branches, canApprove, hasPosPin
       <Stack>
         <Text>{hasPosPin === false ? t("pinMissing") : t("pinHint")}</Text>
         <Actions>
-          <Button icon="lock" href={keepBranch(withReturn(`/${companyId}/settings/pos-pin`, `/${companyId}/pos`))}>{t("setPin")}</Button>
+          <Button icon="lock" href={keepBranch(withReturn(`/${companyId}/settings/pos-pin`, keepBranch(`/${companyId}/pos`)))}>{t("setPin")}</Button>
         </Actions>
       </Stack>
     </Card>

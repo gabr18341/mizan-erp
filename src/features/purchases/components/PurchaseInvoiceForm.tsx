@@ -64,7 +64,7 @@ const SHOWN = ["supplier_id", "warehouse_id", "supplier_invoice_no", "invoice_da
  * SDG, allocated by line value, q2) and a draft. «رحّل» saves and posts as ONE idempotent step (Review Focus 2: two presses, one invoice);
  * after it the new costs and the sale price suggestions are shown, editable for a holder of inventory.prices.manage (hidden otherwise).
  */
-function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers, warehouses, defaultWarehouseId, place, boxes, taxes, usdRate, today, can, draft, order, openOrders = [], initialSupplierId, back }: {
+function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers, warehouses, defaultWarehouseId, place, boxes, taxes, usdRate, today, can, draft, order, openOrders = [], initialSupplierId, back, onAnother }: {
   companyId: string; mode: "quick" | "full"; suppliers: SupplierRow[]; warehouses: WarehouseRef[]; boxes: CashBoxRef[]; taxes: SaleTax[];
   /** R42: where a NEW invoice is received (the shell's branch, else the main one); a draft or an order keeps its own */
   defaultWarehouseId: string;
@@ -80,6 +80,8 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   /** the open orders the full form may receive */
   openOrders?: { id: string; number: string; supplierId: string }[];
   initialSupplierId?: string; back?: string | null;
+  /** «فاتورة أخرى» after a post */
+  onAnother: () => void;
 }) {
   const created = useFormCreated();
   const t = useTranslations("purchases.invoice");
@@ -217,6 +219,12 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     };
   }
 
+  /** Something is paid but from no box: said for a draft too, which would be saved without the payment and reopen as all on credit. */
+  function boxError(): Record<string, string> | null {
+    if (payMode === "credit" || box || !warehouseId) return null;
+    return usableBoxes.length === 0 ? { payment: t("noBox", { currency }) } : { pay_box: at.chooseBox };
+  }
+
   /** The screen's own checks before anything is sent: a line without a price or a percent the column cannot hold says so on the line. */
   function localErrors(): PurchaseErrors | null {
     const out: PurchaseErrors = { ...NO_PURCHASE_ERRORS, fields: {}, lines: {} };
@@ -236,10 +244,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     const dueProblem = full ? dueDateProblem(due, invoiceDate, today) : null;
     if (dueProblem) out.fields.due_date = dueProblem === "before" ? t("field.dueBefore") : dueProblem === "tooFar" ? t("field.dueTooFar") : t("field.dueInvalid");
     extras.forEach((x) => { if (badNumber(x.amount)) out.fields.extras = t("field.extraAmount"); });
-    if (payMode !== "credit" && !box && warehouseId) {
-      if (usableBoxes.length === 0) out.fields.payment = t("noBox", { currency });
-      else out.fields.pay_box = at.chooseBox;
-    }
+    Object.assign(out.fields, boxError());
     return out.form || Object.keys(out.fields).length || Object.keys(out.lines).length ? out : null;
   }
 
@@ -285,6 +290,8 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   async function saveDraft() {
     if (busy.current) return;
     settlePayBox();
+    const noBox = boxError();
+    if (noBox) return setErrors({ ...NO_PURCHASE_ERRORS, fields: noBox });
     const body = invoiceBody();
     busy.current = true;
     setPending("draft");
@@ -319,7 +326,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
             names={new Map(lines.map((l) => [`${l.itemId}:${l.unitId}`, `${l.itemName} — ${l.units.find((u) => u.unitId === l.unitId)?.name ?? ""}`]))} />
         ) : null}
         <Actions>
-          <Button variant="primary" icon="plus" onClick={() => { setPosted(null); setWarehouseId(null); setPayBox(null); setRate(""); setInvoiceDate(""); setNotes(""); setLines([]); setExtras([]); setDraftId(""); setInvoiceNo(""); setPayAmount(""); setReference(""); setOrderId(""); setDue(AUTO_DUE); }}>
+          <Button variant="primary" icon="plus" onClick={onAnother}>
             {mode === "quick" ? t("another") : t("anotherFull")}
           </Button>
           <Button href={carryBranch(`/${companyId}/purchases/payables`, window.location.search)}>{t("toPayables")}</Button>
@@ -488,7 +495,15 @@ function initialLines(draft: PurchaseInvoiceDetail | null | undefined, order: Or
   return order ? orderLines(order) : [];
 }
 
-/** PurchaseInvoiceForm that opens empty on the next visit after a successful create (FreshForm, final fix wave 2). */
-export function PurchaseInvoiceForm(props: Parameters<typeof PurchaseInvoiceFormBody>[0]) {
-  return <FreshForm><PurchaseInvoiceFormBody {...props} /></FreshForm>;
+/**
+ * PurchaseInvoiceForm that opens empty on the next visit after a successful create (FreshForm, final fix wave 2). «فاتورة أخرى» is the same
+ * start: a new FreshForm, so nothing of the last invoice stays and leaving half-way no longer rebuilds the second; the draft or order is done.
+ */
+export function PurchaseInvoiceForm(props: Omit<Parameters<typeof PurchaseInvoiceFormBody>[0], "onAnother">) {
+  const [again, setAgain] = useState(0);
+  return (
+    <FreshForm key={again}>
+      <PurchaseInvoiceFormBody {...props} {...(again > 0 ? { draft: null, order: null } : {})} onAnother={() => setAgain((n) => n + 1)} />
+    </FreshForm>
+  );
 }

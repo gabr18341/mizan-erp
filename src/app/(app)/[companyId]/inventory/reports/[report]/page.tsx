@@ -51,10 +51,8 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
       </Alert>
     ) : null}
     <ReportScreenView kind={report} ctx={ctx} query={query} errors={errors} raw={raw} read={read} warehouses={warehouses ?? []} categories={categories ?? []}
-      // branch-free: searchOf keeps every parameter of this address, the branch too
-      nextHref={next ? `${path}?${searchOf(sp, { after: encodeAfter(next) })}` : null}
-      // branch-free: as above
-      firstHref={sp.after ? (searchOf(sp, {}, ["after"]) ? `${path}?${searchOf(sp, {}, ["after"])}` : path) : null}
+      nextHref={next ? `${path}?${searchOf(sp, { after: encodeAfter(next) })}` : null} // branch-free: searchOf keeps every parameter of this address, the branch too
+      firstHref={sp.after ? (searchOf(sp, {}, ["after"]) ? `${path}?${searchOf(sp, {}, ["after"])}` : path) : null} // branch-free: as above
       csvHref={`/api/inventory/reports/${report}?${searchOf(sp, { company: companyId, format: "csv" }, ["after"])}`}
       keepReturn={safeReturnPath(sp[RETURN_PARAM], companyId)} />
     </WithReturn>

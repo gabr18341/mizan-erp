@@ -2,15 +2,15 @@ import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { byDocumentBranch, documentPlace } from "@/lib/branch/document-default";
 import { keepSale, parseSale, stashKey } from "@/features/sales/components/sale-stash";
-import { driveForm } from "@/lib/__tests__/form-driver";
+import { driveForm, walk } from "@/lib/__tests__/form-driver";
 
-const act = vi.hoisted(() => ({ receipt: vi.fn(), payment: vi.fn(), advance: vi.fn(), expense: vi.fn(), openS: vi.fn(), openC: vi.fn(), order: vi.fn(), buy: vi.fn(), replace: vi.fn() }));
+const act = vi.hoisted(() => ({ receipt: vi.fn(), payment: vi.fn(), advance: vi.fn(), expense: vi.fn(), openS: vi.fn(), openC: vi.fn(), order: vi.fn(), buy: vi.fn(), buyDraft: vi.fn(), replace: vi.fn() }));
 vi.mock("next-intl", () => ({ useTranslations: () => Object.assign((k: string) => k, { has: () => true, raw: (k: string) => k }), useLocale: () => "ar" }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ refresh() {}, push() {}, replace: act.replace }) }));
 // the request itself: what the form sends is what the action gets
 vi.mock("@/lib/hooks/useActionForm", () => ({ useActionForm: (f: (i: unknown) => unknown) => ({ submit: f, pending: false, fields: {}, error: null, requestFailed: false, refusal: null, result: undefined }) }));
 vi.mock("@/features/sales/actions", () => ({ confirmSaleAction: act.order, postSaleDraftAction: vi.fn(), cancelSaleDraftAction: vi.fn(), saleRefsAction: vi.fn(), postReceiptAction: act.receipt, customerDebtsAction: async () => null, setCustomerOpeningAction: act.openC, undoCustomerOpeningAction: vi.fn(), uploadPaymentAttachmentAction: vi.fn() }));
-vi.mock("@/features/purchases/actions", () => ({ confirmPurchaseAction: act.buy, itemFlagsAction: vi.fn(), orderLinesAction: vi.fn(), savePurchaseDraftAction: vi.fn(), postPurchaseReturnAction: vi.fn(), itemBatchesAction: vi.fn(), postSupplierPaymentAction: act.payment, supplierDebtsAction: async () => null, setSupplierOpeningAction: act.openS, undoSupplierOpeningAction: vi.fn() }));
+vi.mock("@/features/purchases/actions", () => ({ confirmPurchaseAction: act.buy, itemFlagsAction: vi.fn(), orderLinesAction: vi.fn(), savePurchaseDraftAction: act.buyDraft, postPurchaseReturnAction: vi.fn(), itemBatchesAction: vi.fn(), postSupplierPaymentAction: act.payment, supplierDebtsAction: async () => null, setSupplierOpeningAction: act.openS, undoSupplierOpeningAction: vi.fn() }));
 vi.mock("@/features/hr/actions", () => ({ createAdvanceAction: act.advance }));
 vi.mock("@/features/accounting/actions", () => ({ postExpenseAction: act.expense, postVoucherAction: vi.fn(), saveJournalAction: vi.fn(), postJournalAction: vi.fn() }));
 vi.mock("@/features/sales/quote-actions", () => ({}));
@@ -302,7 +302,7 @@ describe("no box in the document's branch (round 2)", () => {
   });
 });
 
-describe("a posted sale is never offered back (T007c round 3)", () => {
+describe("a sale is recorded once and never offered back once posted (T007c rounds 3, 4)", () => {
   const warehouses = [{ id: "w-a", code: "A", name: "a", branchId: A }, { id: "w-b", code: "B", name: "b", branchId: B }];
   const customers = [{ id: "cash", code: "0", name: "نقدي", isCash: true, currency: "SDG", priceListId: null }] as never;
   const line = { key: "l1", itemId: "i", itemUnitId: "u", name: "سكر", unitName: "كيلو", qty: "2", price: "1500.00", code: "S", taxId: null, priceIssue: null };
@@ -330,16 +330,69 @@ describe("a posted sale is never offered back (T007c round 3)", () => {
       expect(texts(open(b)), b).toEqual([]);
     }
   });
-  it("a copy another visit left under a third branch goes with the post too, another member's and another company's stay", async () => {
+  it("its copy under a third branch goes with the post too; another sale, another member's and another company's stay", async () => {
     const f = open(A);
     type(f);
     f.elements();
-    const sale = { warehouseId: "w-a", customerId: "cash", draftId: null, lines: [line], payments: [], discount: "", notes: "" };
+    f.unmount(); // left: kept under A
+    const { saleId } = offered(A)!;
+    const sale = { saleId, requestId: null, warehouseId: "w-a", customerId: "cash", draftId: null, lines: [line], payments: [], discount: "", notes: "" };
     for (const [c, u] of [["c", "u"], ["c", "other"], ["c2", "u"]]) keepSale(sessionStorage, c, { userId: u, branch: "all" }, sale, Date.now());
+    keepSale(sessionStorage, "c", { userId: "u", branch: B }, { ...sale, saleId: "another" }, Date.now());
     act.order.mockResolvedValue({ ok: true, data: { id: "inv" }, warnings: [] });
     await f.submit();
     f.unmount();
-    expect([...kept.keys()].sort()).toEqual([stashKey("c", { userId: "other", branch: "all" }), stashKey("c2", { userId: "u", branch: "all" })].sort());
+    expect([...kept.keys()].sort()).toEqual([stashKey("c", { userId: "other", branch: "all" }), stashKey("c2", { userId: "u", branch: "all" }), stashKey("c", { userId: "u", branch: B })].sort());
+  });
+  const press = (f: ReturnType<typeof open>, label: string) => {
+    const alert = f.elements().find((e) => e.props.children === "stash.found")!;
+    ([...walk(alert.props.action as never)].find((e) => e.props.children === label)!.props.onClick as () => void)();
+  };
+  const sent = () => act.order.mock.calls.map(([i]) => i as { requestId: string; lines: unknown[]; payments: unknown[] });
+  it("the answer is lost, the page reloads: «أكمل ما كتبت» sends the same request again, so the server gives the first invoice back", async () => {
+    const f = open(A);
+    type(f);
+    act.order.mockResolvedValue(undefined);
+    await f.submit();
+    f.unmount(); // the reload: pagehide keeps it
+    const g = open(A);
+    press(g, "stash.resume");
+    act.order.mockResolvedValue({ ok: true, data: { id: "inv" }, warnings: [] });
+    await g.submit();
+    const [first, second] = sent();
+    expect(second).toEqual(first);
+    g.unmount();
+    for (const b of [A, B, "all"]) expect(offered(b), b).toBeNull();
+  });
+  it("changed after the resume it still sends that id: the server's «conflict» is said and nothing recorded; only the next press is a new sale", async () => {
+    const f = open(A);
+    type(f);
+    act.order.mockResolvedValue(undefined);
+    await f.submit();
+    f.unmount();
+    const g = open(A);
+    press(g, "stash.resume");
+    g.change("notes", "x");
+    act.order.mockResolvedValue({ ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ field: "request_id", code: "conflict" }] } });
+    await g.submit();
+    expect(g.elements().flatMap((e) => e.props.children)).toContain("maybeRecorded");
+    await g.submit();
+    const ids = sent().map((s) => s.requestId);
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[0]);
+  });
+  it("a sale left under A stays when a different one, opened for a customer under B, is posted", async () => {
+    const f = open(A);
+    type(f);
+    f.elements();
+    f.unmount();
+    const g = open(B);
+    type(g);
+    act.order.mockResolvedValue({ ok: true, data: { id: "inv" }, warnings: [] });
+    await g.submit();
+    g.unmount();
+    expect(offered(A)?.lines).toHaveLength(1);
+    expect(offered(B)).toBeNull();
   });
   it("a sale not posted is still kept and offered back, under the branch it was left in", async () => {
     const f = open(A);
@@ -400,6 +453,28 @@ describe("round 3: payments", () => {
     expect(act.buy).not.toHaveBeenCalled();
     expect(f.elements().find((e) => e.props.label === "box")!.props.error).toBe("chooseBox");
   });
+  it("purchase invoice: a draft is not saved without its typed payment, nor «paid» from no box; on credit it is", async () => {
+    const f = buy([box("a-sdg", A), box("a-usd", A, "USD")]);
+    const error = (g: typeof f, label: string) => g.elements().find((e) => e.props.label === label)?.props.error;
+    mode(f, "part");
+    f.change("payAmount", "500");
+    f.change("supplier", "d", "value");
+    button(f, "saveDraft")();
+    expect(act.buyDraft).not.toHaveBeenCalled();
+    expect(error(f, "box")).toBe("chooseBox");
+    const none = buy([box("b-sdg", B)]);
+    mode(none, "paid");
+    button(none, "saveDraft")();
+    expect(act.buyDraft).not.toHaveBeenCalled();
+    expect(none.elements().filter((e) => e.props.children === "noBox")).not.toHaveLength(0);
+    act.buyDraft.mockResolvedValue({ ok: false, code: "X" });
+    mode(none, "credit");
+    button(none, "saveDraft")();
+    expect(act.buyDraft).toHaveBeenCalledOnce();
+    f.change("box", "a-usd");
+    button(f, "saveDraft")();
+    expect(act.buyDraft.mock.calls[1][0].invoice.payments).toMatchObject([{ amount: "500", cashAccountId: "a-usd" }]);
+  });
   it("purchase invoice: another branch's warehouse clears the extra cost's box; «another» starts from the default, with no old rate, date or note", async () => {
     const f = buy([box("a-sdg", A), box("b-sdg", B)]);
     f.change("warehouse", "w-b");
@@ -407,9 +482,13 @@ describe("round 3: payments", () => {
     const header = () => f.elements().find((e) => "onDueAuto" in e.props)!.props;
     (header().onChange as (p: object) => void)({ rate: "2700", invoiceDate: "2026-12-01" });
     f.change("notes", "x");
+    mode(f, "paid");
     act.buy.mockResolvedValue({ ok: true, data: { draftId: "d1", post: { id: "1", number: "1" } }, warnings: [] });
     await f.submit();
     button(f, "anotherFull")();
+    // as a form just opened: nothing of the last invoice, its supplier, draft and way of paying included
+    expect(f.elements().find((e) => e.props.name === "pay-mode")!.props.value).toBe("credit");
+    expect([f.value("supplier"), f.elements().filter((e) => "rowError" in e.props).length]).toEqual(["", 0]);
     expect([f.value("warehouse"), f.value("notes"), header().rate, header().invoiceDate]).toEqual(["w-a", "", "", ""]);
     f.reprops({ defaultWarehouseId: "w-b" });
     expect(f.value("warehouse")).toBe("w-b");

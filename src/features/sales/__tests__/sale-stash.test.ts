@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dropSale, dropSales, keepSale, parseSale, STASH_MS, stashKey } from "../components/sale-stash";
+import { dropPosted, dropSale, dropSales, keepSale, parseSale, STASH_MS, stashKey } from "../components/sale-stash";
 
 // nav N1 re-review N6 / nav N3: the sale form's typed lines survive a trip to fix a prerequisite elsewhere; review N3 I-1: only for the
 // member (and branch) who typed them
@@ -13,6 +13,7 @@ function store() {
 const A = { userId: "user-a", branch: "b1" };
 const B = { userId: "user-b", branch: "b1" };
 const sale = {
+  saleId: "s1", requestId: null,
   warehouseId: "w1", customerId: "c1", draftId: null, discount: "5", notes: "",
   lines: [{ itemId: "i1", itemUnitId: "u1", name: "سكر", unitName: "كيلو", qty: "2", price: "1500.00", priceIssue: null }],
   payments: [{ method: "bank" as const, amount: "3000", auto: false, cashAccountId: "b1", reference: "TX1", attachmentPath: "co/user-a/receipt.jpg" }],
@@ -41,6 +42,23 @@ describe("the sale kept while the user fixes a prerequisite", () => {
     keepSale(s, "co", A, sale, 1000);
     expect(s.getItem(stashKey("co", A))).not.toContain("receipt.jpg");
     expect(parseSale(s.getItem(stashKey("co", A)), 1000, "user-a")?.payments[0].attachmentPath).toBeNull();
+  });
+  it("the request id its sends used comes back with it; a copy without a sale id is not offered", () => {
+    const s = store();
+    keepSale(s, "co", A, { ...sale, requestId: "r1" }, 1000);
+    expect(parseSale(s.getItem(stashKey("co", A)), 1000, "user-a")).toMatchObject({ saleId: "s1", requestId: "r1" });
+    expect(parseSale(JSON.stringify({ ...sale, saleId: undefined, userId: "user-a", at: 1000 }), 1000, "user-a")).toBeNull();
+  });
+  it("a posted sale drops its own copies under every branch, no other sale's; an emptied form drops only its own", () => {
+    const s = store();
+    keepSale(s, "co", A, sale, 1000);
+    keepSale(s, "co", { ...A, branch: "all" }, sale, 1000);
+    keepSale(s, "co", { ...A, branch: "b2" }, { ...sale, saleId: "s2" }, 1000);
+    dropPosted(s, "co", "user-a", "s1");
+    expect([...s.m.keys()]).toEqual([stashKey("co", { ...A, branch: "b2" })]);
+    keepSale(s, "co", { ...A, branch: "b2" }, { ...sale, saleId: "s3", lines: [] }, 2000);
+    dropSale(s, "co", { ...A, branch: "b2" }, "s3");
+    expect(s.m.size).toBe(1);
   });
   it("sign-out forgets every kept sale; opening another company forgets the others'", () => {
     const s = store();

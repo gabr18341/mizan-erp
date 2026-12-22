@@ -23,9 +23,9 @@ import { fetchLookup } from "@/features/inventory/components/lookup-client";
 import type { ActionResult } from "@/lib/actions/result";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { useActionForm } from "@/lib/hooks/useActionForm";
-import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import { isRequestConflict } from "@/lib/hooks/useRequestId";
 import type { DocumentPlace } from "@/lib/branch/document-default";
-import { usePlace } from "@/lib/hooks/usePlace";
+import { placeLabel, usePlace } from "@/lib/hooks/usePlace";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { LookupItem } from "@/types/inventory";
 import type { CashBoxRef, CustomerRow, CustomerType, PaymentMethod, SaleDraft, SalePriceList, SaleTax, WarehouseRef } from "@/types/sales";
@@ -41,7 +41,7 @@ import {
 import type { SaleLine, SalePayment, TaxRef, UsdTender } from "./sale-model";
 import { lineErrorsByKey, markRepriceFailed, repriceCodes, repriceLines } from "./sale-lines-model";
 import { NO_SALES_ERRORS, salesErrorsOf } from "./sales-errors";
-import { dropMine, dropSale, keepSale, parseSale, stashKey } from "./sale-stash";
+import { dropPosted, dropSale, keepSale, parseSale, stashKey } from "./sale-stash";
 import { thawStash } from "./sale-stash-drop";
 import type { SaleStash, StashScope } from "./sale-stash";
 import { FixBack } from "@/lib/nav/fix-scope";
@@ -121,7 +121,12 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   const router = useRouter();
   const form = useActionForm(confirmSaleAction);
   const created = useFormCreated();
-  const requestIds = useRequestId();
+  /**
+   * This sale's ids (sale-stash.ts), made on first use and kept through a leave, a reload and «أكمل ما كتبت». ONE request id whatever is
+   * edited: after a lost answer the server gives the first invoice back when nothing changed, and says «conflict» when something did,
+   * where a new id would record a second sale. A new one only once the server's answer has settled the old (settle, discardDraft).
+   */
+  const ids = useRef<{ saleId: string | null; requestId: string | null }>({ saleId: null, requestId: null });
   const inFlight = useRef(false);
   const [locked, setLocked] = useState(false);
   // every active customer the member sees, dollar customers too: their invoice is in dollars (A11, nav round N1); plus the ones added here
@@ -130,7 +135,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   // memoized: the pickers keep the same options while the sale's lines change (their folded search text stays cached)
   const cashLabel = t("cashCustomer");
   const customerChoices = useMemo(() => customerOptions(allCustomers, { cashLabel }), [allCustomers, cashLabel]);
-  const warehouseChoices = useMemo(() => warehouses.map((w) => ({ value: w.id, label: w.branchId === place.shell || !place.names[w.branchId] ? w.name : `${w.name} — ${place.names[w.branchId]}`, hint: w.code })), [warehouses, place]);
+  const warehouseChoices = useMemo(() => warehouses.map((w) => ({ value: w.id, label: placeLabel(place, w.name, w.branchId), hint: w.code })), [warehouses, place]);
   const [quickAdd, setQuickAdd] = useState(false);
   /**
    * a credit refusal: what the banner offers (nav round N1, review I1): «حصّل من العميل» only when he owes or is overdue (creditRefusal),
@@ -204,7 +209,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   const scopeBranch = stashScope?.branch ?? "all";
   /** the scope this form last kept its sale under */
   const keptUnder = useRef<StashScope | null>(null);
-  const onScreen = useRef<Omit<SaleStash, "at" | "userId"> | null>(null);
+  const onScreen = useRef<Omit<SaleStash, "at" | "userId" | "saleId" | "requestId"> | null>(null);
   // fetched in the background once the form is ready, so a refusal's dialog and links are there when needed (N1)
   useEffect(() => {
     const warm = () => { SaleLinesEditor.preload(); SaleApproval.preload(); CreditFix.preload(); CustomerSetupFix.preload(); };
@@ -223,12 +228,14 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     if (!scopeUser) return;
     thawStash(); // a form opened after a sign-out keeps again (the sign-out froze the stash: nav N3 re-review N-1)
     const scope = { userId: scopeUser, branch: scopeBranch };
+    const saleId = (ids.current.saleId ??= crypto.randomUUID());
     // the shell's branch changed under this form: the sale is still on screen here, so the copy just kept under the old branch goes
-    if (keptUnder.current && keptUnder.current.branch !== scopeBranch) dropSale(window.sessionStorage, companyId, keptUnder.current);
+    if (keptUnder.current && keptUnder.current.branch !== scopeBranch) dropSale(window.sessionStorage, companyId, keptUnder.current, saleId);
     keptUnder.current = scope;
     const keep = () => {
-      if (posted.current) dropMine(window.sessionStorage, companyId, scopeUser);
-      else if (onScreen.current) keepSale(window.sessionStorage, companyId, scope, onScreen.current, Date.now());
+      const id = ids.current.saleId ?? saleId; // a resumed sale brought its own
+      if (posted.current) dropPosted(window.sessionStorage, companyId, scopeUser, id);
+      else if (onScreen.current) keepSale(window.sessionStorage, companyId, scope, { ...onScreen.current, saleId: id, requestId: ids.current.requestId }, Date.now());
     };
     window.addEventListener("pagehide", keep);
     return () => {
@@ -295,6 +302,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   function resume(k: SaleStash) {
     if (stashScope) dropSale(window.sessionStorage, companyId, stashScope);
     setStashSeen(true);
+    ids.current = { saleId: k.saleId, requestId: k.requestId };
     edited();
     if (warehouses.some((w) => w.id === k.warehouseId)) setWarehouseId(k.warehouseId);
     if (allCustomers.some((c) => c.id === k.customerId)) setCustomerId(k.customerId);
@@ -393,10 +401,9 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   /** The answer of a save-and-post or of a post with approvals: success = the invoice page (with its warnings); else say why, keep the draft. */
   function settle(res: ActionResult<Saved> | undefined, sent: string[]): boolean {
     if (res?.ok) {
-      requestIds.reset();
       tokens.current = {};
       posted.current = true;
-      if (scopeUser) dropMine(window.sessionStorage, companyId, scopeUser);
+      if (scopeUser && ids.current.saleId) dropPosted(window.sessionStorage, companyId, scopeUser, ids.current.saleId);
       created(); // the invoice exists: «فاتورة جديدة» opens empty next time (its lines, payments and lock were kept: T7-F)
       const codes = [...new Set(res.warnings.map((w) => w.code).filter((c) => /^[A-Z_]{3,40}$/.test(c)))];
       router.push(carryBranch(`/${companyId}/sales/invoices/${res.data.id}?saved=1${codes.length ? `&warn=${codes.join(".")}` : ""}`, window.location.search));
@@ -417,11 +424,12 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     // cancelled elsewhere: the id goes, the form's content stays, the next press saves a new draft
     if (res.code === "DOCUMENT_NOT_DRAFT" && d.status === "cancelled") {
       setDraftId(null);
-      requestIds.reset();
+      ids.current.requestId = null;
     }
+    // an earlier send whose answer was lost did reach the server, and the sale was changed since: said before anything else is recorded
     if (isRequestConflict(res)) {
-      requestIds.reset();
-      setErrors({ ...NO_SALES_ERRORS, form: t("requestConflict") });
+      ids.current.requestId = null;
+      setErrors({ ...NO_SALES_ERRORS, form: t("maybeRecorded") });
       return false;
     }
     const mapped = salesErrorsOf(ts, te, res, { shown: SHOWN, itemName, currency });
@@ -516,7 +524,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     setLocked(true);
     tokens.current = {}; // a new save makes a new version of the draft: an earlier approval no longer fits it
     try {
-      const res = await form.submit({ ...body, requestId: requestIds.forAttempt(JSON.stringify(body)) });
+      const res = await form.submit({ ...body, requestId: (ids.current.requestId ??= crypto.randomUUID()) });
       if (settle(res, kept.map((x) => x.p.key))) return; // keep the button blocked while the page changes
     } catch {
       setErrors({ ...NO_SALES_ERRORS, form: te("network") });
@@ -568,7 +576,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     if (res?.ok) {
       setDraftId(null);
       setSavedSig(null);
-      requestIds.reset();
+      ids.current.requestId = null;
       setNotice(t("draftDiscarded"));
     } else if (res && (res.code === "VALIDATION_FAILED" || res.code === "DOCUMENT_NOT_DRAFT")) {
       // posted by an earlier press whose answer was lost (a posted invoice needs a reason), or cancelled already (review m-2)
@@ -632,7 +640,8 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       ) : null}
       {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
       {errors.form ? (
-        <Alert tone="error" action={elsewhere ? <Button variant="ghost" href={hrefWithBranch(`/${companyId}/sales/invoices/${elsewhere}`, scopeBranch === "all" ? null : scopeBranch)}>{t("openPosted")}</Button> : creditActions ?? <FixLink refusal={errors.refusal} />}>
+        <Alert tone="error" action={elsewhere ? <Button variant="ghost" href={hrefWithBranch(`/${companyId}/sales/invoices/${elsewhere}`, scopeBranch === "all" ? null : scopeBranch)}>{t("openPosted")}</Button>
+          : errors.form === t("maybeRecorded") ? <Button variant="ghost" href={hrefWithBranch(`/${companyId}/sales/invoices`, scopeBranch === "all" ? null : scopeBranch)}>{t("openList")}</Button> : creditActions ?? <FixLink refusal={errors.refusal} />}>
           {errors.form}
         </Alert>
       ) : null}

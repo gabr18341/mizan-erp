@@ -100,6 +100,9 @@ export function hrefWithBranch(href: string, branchId: string | null): string {
   return search ? `${path}?${search}` : path;
 }
 
+/** What a GET filter form keeps as hidden inputs: its submit replaces the whole query, the branch with it. */
+export const branchKeep = (branchId: string | null): Record<string, string> => (branchId ? { [BRANCH_PARAM]: branchId } : {});
+
 /** A link or move made in the browser after an action (a saved document's own page): it keeps the branch of the page it leaves (`search`). */
 export function carryBranch(href: string, search: string): string {
   return hrefWithBranch(href, branchParams(new URLSearchParams(search))[0] ?? null);
