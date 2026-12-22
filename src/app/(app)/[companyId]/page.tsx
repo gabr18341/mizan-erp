@@ -39,7 +39,7 @@ async function Dashboard({ params, searchParams }: { params: Promise<{ companyId
   const period = isTrendPeriod(sp.period) ? sp.period : "month";
   const readsSales = !!(c.salesPost || c.reports) && dash?.sales_today !== undefined;
   const trends = dash ? {
-    period, figures: readsSales || dash.profit_month !== undefined,
+    period, sales: readsSales, profit: dash.profit_month !== undefined,
     load: loadDashboardTrends(companyId, { dash, period, sales: readsSales, ...(branch ? { branchIds: [branch] } : {}) }),
   } : undefined;
   return <OwnerDashboard companyId={companyId} companyName={data.company.name} branch={branch} scope={branchScope(data, sp, `/${companyId}`)} data={dash} trends={trends} openBranches={data.branches.filter((b) => b.isActive).map((b) => b.id)} purchases={purchases} profileIncomplete={profileIncomplete}

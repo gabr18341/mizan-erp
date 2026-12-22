@@ -9,7 +9,7 @@ import { Text } from "@/components/ui/text";
 import { SkeletonGroup, SkeletonTrends } from "@/components/ui/Skeleton";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { DashboardTrends as Trends, OwnerDashboard, TrendChange, TrendCompared, TrendPeriod, TrendsBlock } from "@/types/sales";
-import { daysBetween } from "../trend-math";
+import { change, daysBetween, piastres } from "../trend-math";
 import { money } from "./format";
 
 const PERIODS: readonly TrendPeriod[] = ["today", "7d", "month"];
@@ -26,13 +26,13 @@ export async function DashboardTrends({ block, ...rest }: Shown & { block: Trend
   const keep = (href: string) => hrefWithBranch(href, rest.branch);
   return (
     <>
-      {block.figures || severalBranches(rest.data) ? (
+      {block.sales || block.profit || severalBranches(rest.data) ? (
         <PeriodLinks label={t("periodLabel")} note={t(`vs.${block.period}`)} options={PERIODS.map((p) => ({
           label: t(`period.${p}`), current: p === block.period, testId: `dash-period-${p}`,
           href: keep(p === "month" ? rest.base : `${rest.base}?period=${p}`),
         }))} />
       ) : null}
-      <Suspense fallback={<SkeletonGroup label={t("loading")}><SkeletonTrends /></SkeletonGroup>}>
+      <Suspense fallback={<SkeletonGroup label={t("loading")}><SkeletonTrends sales={block.sales} profit={block.profit} debts={owing(rest.data).map((r) => credit(r) > 0)} branches={severalBranches(rest.data)?.length ?? 0} /></SkeletonGroup>}>
         <TrendFigures load={block.load} {...rest} />
       </Suspense>
     </>
@@ -52,10 +52,13 @@ type Shown = {
 };
 
 const severalBranches = (data: OwnerDashboard) => (data.branch_sales && data.branch_sales.length > 1 ? data.branch_sales : null);
-/** What customers owe, per currency: the debts and, apart, what they paid ahead (the balance is the one less the other). */
-const owing = (data: OwnerDashboard) => (data.receivables ?? []).filter((r) => r.not_due + r.overdue > 0);
+type Owed = NonNullable<OwnerDashboard["receivables"]>[number];
+/** What customers have with us in a currency (paid ahead): the balance is their debts less it. */
+const credit = (r: Owed) => (piastres(r.not_due) + piastres(r.overdue) - piastres(r.balance)) / 100;
+/** The currencies with something to say: debts, or only what customers paid ahead (a balance below zero, as the card at the top says). */
+const owing = (data: OwnerDashboard) => (data.receivables ?? []).filter((r) => r.not_due > 0 || r.overdue > 0 || credit(r) > 0);
 /** Whether there is anything to draw: a member who reads none of it (a storekeeper) gets no empty heading. */
-export const hasTrends = (block: TrendsBlock, data: OwnerDashboard) => block.figures || !!severalBranches(data) || owing(data).length > 0;
+export const hasTrends = (block: TrendsBlock, data: OwnerDashboard) => block.sales || block.profit || !!severalBranches(data) || owing(data).length > 0;
 
 async function TrendFigures({ load, base, data, branch, links, openBranches }: Shown & { load: Trends | Promise<Trends> }) {
   const [trends, t, tr, locale] = await Promise.all([load, getTranslations("dashboard.trends"), getTranslations("sales.reports"), getLocale()]);
@@ -81,7 +84,7 @@ async function TrendFigures({ load, base, data, branch, links, openBranches }: S
 
   const sales = trends.sales;
   const points: TrendDatum[] = (sales?.points ?? []).map((p) => {
-    const diff = p.previous === null || p.previous === 0 ? null : Math.round(((p.current - p.previous) / Math.abs(p.previous)) * 1000) / 10;
+    const diff = p.previous === null ? null : change(p.current, p.previous).pct;
     return {
       tick: period === "month" ? String(Number(p.day.slice(8, 10))) : dayShort.format(at(p.day)),
       title: dayLong.format(at(p.day)),
@@ -138,7 +141,7 @@ async function TrendFigures({ load, base, data, branch, links, openBranches }: S
               link={links.salesReports ? { href: salesHref("day", sales.points[0].day, sales.points[sales.points.length - 1].day), label: t("detail") } : undefined}
               legend={[{ label: t(`seriesNow.${period}`), tone: "main" }, { label: t(`seriesPrev.${period}`), tone: "prev" }]}
               summary={best ? t("best", { day: dayLong.format(at(best.day)), amount: money(best.current) }) : undefined}
-              table={{ caption: t(`salesChart.${period}`), head: [t("dayCol"), t("amountCol")], rows: points.map((p) => [p.title, p.currentText]) }}>
+              table={{ caption: t(`salesChart.${period}`), head: [t("dayCol"), t(`seriesNow.${period}`), t(`seriesPrev.${period}`)], rows: points.map((p) => [p.title, p.currentText, p.previousText ?? t("noPct")]) }}>
               <TrendChart data={points} rtl={rtl} labels={{ first: t(`seriesNow.${period}`), second: t(`seriesPrev.${period}`), aria: t("salesAria") }} />
             </ChartCard>
           ) : null}
@@ -157,7 +160,7 @@ async function TrendFigures({ load, base, data, branch, links, openBranches }: S
             <ChartCard testId="chart-pl" title={t("pl")}
               link={links.incomeStatement ? { href: incomeHref(months[0].from, months[months.length - 1].to), label: t("plLink") } : undefined}
               legend={[{ label: t("revenue"), tone: "main" }, { label: t("expenseShort"), tone: "alt" }]}
-              table={{ caption: t("pl"), head: [t("monthCol"), `${t("revenue")} / ${t("expenseShort")}`], rows: pairs.map((p) => [p.title, `${p.firstText} / ${p.secondText}`]) }}>
+              table={{ caption: t("pl"), head: [t("monthCol"), t("revenue"), t("expenseShort")], rows: pairs.map((p) => [p.title, p.firstText, p.secondText]) }}>
               <PairChart data={pairs} rtl={rtl} labels={{ first: t("revenue"), second: t("expenseShort"), aria: t("plAria") }} />
             </ChartCard>
           ) : null}
@@ -166,12 +169,11 @@ async function TrendFigures({ load, base, data, branch, links, openBranches }: S
             <ChartCard testId="chart-debts" title={t("debts")} link={links.debts ? { href: keep(`${base}/sales/debts`), label: t("debtsLink") } : undefined}>
               {debts.map((r) => {
                 const m = (v: number) => money(v, r.currency);
-                const credit = Math.round((r.not_due + r.overdue - r.balance) * 100) / 100;
                 return (
                   <Fragment key={r.currency}>
                     <ChartFigure>{m(r.balance)}</ChartFigure>
                     {/* the balance is the debts less what customers have with us: said when there is any, or the parts would not add up to it */}
-                    <SplitBar note={credit > 0 ? t("credit", { amount: m(credit) }) : undefined} label={t("debtsAria", { notDue: m(r.not_due), overdue: m(r.overdue) })}
+                    <SplitBar note={credit(r) > 0 ? t("credit", { amount: m(credit(r)) }) : undefined} label={t("debtsAria", { notDue: m(r.not_due), overdue: m(r.overdue) })}
                       parts={[{ value: r.not_due, text: t("notDue", { amount: m(r.not_due) }) }, { value: r.overdue, text: t("overdue", { amount: m(r.overdue) }) }]} />
                   </Fragment>
                 );

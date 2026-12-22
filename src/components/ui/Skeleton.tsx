@@ -45,34 +45,51 @@ export function SkeletonKpis({ count = 3, spark = false }: { count?: number; spa
 }
 
 /** A chart card of the owner's dashboard (ChartCard's frame): its title and link, then a plot box or bar rows of the same height. */
-function SkeletonChart({ kind, wide = false }: { kind: "plot" | "bars" | "split"; wide?: boolean }) {
+function SkeletonChart({ kind, wide = false, rows = 5, link = true, children }: {
+  kind: "plot" | "bars" | "split"; wide?: boolean;
+  /** how many bars are coming, when it is known */
+  rows?: number;
+  /** the card has a way to its report (its head is then as high as the link) */
+  link?: boolean; children?: ReactNode;
+}) {
   return (
     <div className={`mz-chart mz-skel-chart${wide ? " mz-chart--wide" : ""}`}>
-      <span className="mz-chart__head"><Skeleton width="1/3" height="title" /><Skeleton width="1/4" /></span>
+      <span className={`mz-chart__head${link ? " mz-skel-chart__head" : ""}`}><Skeleton width="1/3" height="title" />{link ? <Skeleton width="1/4" /> : null}</span>
+      {kind === "plot" ? <span className="mz-skel-chart__legend"><Skeleton width="1/3" /></span> : null}
       {kind === "plot" ? <span className={`mz-skel-chart__plot${wide ? " mz-skel-chart__plot--tall" : ""}`} /> : null}
       {kind === "bars" ? (
         <span className="mz-skel-chart__bars">
-          {(["3/4", "2/3", "1/2", "1/3", "1/4"] as const).map((w) => (
-            <span key={w} className="mz-skel-chart__bar"><Skeleton width="1/3" /><Skeleton width={w} /></span>
+          {Array.from({ length: rows }, (_, i) => (["3/4", "2/3", "1/2", "1/3", "1/4"] as const)[Math.min(i, 4)]).map((w, i) => (
+            <span key={i} className="mz-skel-chart__bar"><Skeleton width="1/3" /><Skeleton width={w} /></span>
           ))}
         </span>
       ) : null}
-      {kind === "split" ? <span className="mz-skel-chart__split"><Skeleton height="figure" width="2/3" /><Skeleton height="title" /><Skeleton width="1/2" /></span> : null}
+      {children}
     </div>
   );
 }
 
-/** The compared figures and the charts under the period tabs: also what holds their place while they are read after the rest of the dashboard. */
-export function SkeletonTrends() {
+/**
+ * The compared figures and the charts under the period tabs: also what holds their place while they are read after the rest of the dashboard,
+ * when what this member gets is known: his reports, a debt per currency (true: with the line on what customers paid ahead) and the branches.
+ */
+export function SkeletonTrends({ sales = true, profit = true, debts = [false], branches = 2 }: { sales?: boolean; profit?: boolean; debts?: boolean[]; branches?: number }) {
+  const cards = (sales ? 1 : 0) + (profit ? 2 : 0);
   return (
     <>
-      <SkeletonKpis spark />
+      {cards ? <SkeletonKpis count={cards} spark /> : null}
       <div className="mz-dash-charts">
-        <SkeletonChart kind="plot" wide />
-        <SkeletonChart kind="bars" />
-        <SkeletonChart kind="plot" />
-        <SkeletonChart kind="split" />
-        <SkeletonChart kind="bars" />
+        {sales ? <SkeletonChart kind="plot" wide><span className="mz-skel-chart__legend"><Skeleton width="1/2" /></span></SkeletonChart> : null}
+        {sales ? <SkeletonChart kind="bars"><span className="mz-skel-chart__legend"><Skeleton width="1/2" /></span></SkeletonChart> : null}
+        {profit ? <SkeletonChart kind="plot" /> : null}
+        {debts.length ? (
+          <SkeletonChart kind="split">
+            {debts.map((note, i) => (
+              <span key={i} className="mz-skel-chart__split"><Skeleton height="figure" width="2/3" /><Skeleton height="title" /><span className="mz-skel-chart__legend"><Skeleton width="1/2" /></span><span className="mz-skel-chart__legend"><Skeleton width="1/2" /></span>{note ? <span className="mz-skel-chart__legend"><Skeleton width="1/2" /></span> : null}</span>
+            ))}
+          </SkeletonChart>
+        ) : null}
+        {branches ? <SkeletonChart kind="bars" rows={branches} link={false} /> : null}
       </div>
     </>
   );

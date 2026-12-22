@@ -861,7 +861,6 @@
       "detail": "Detailed report",
       "best": "Best day: {day} · {amount}",
       "dayCol": "Day",
-      "amountCol": "Sales",
       "categories": "Sales by category",
       "categoriesLink": "All categories",
       "categoriesNote": "Top categories in the period",

@@ -80,7 +80,7 @@ describe("a read that fails leaves the rest", () => {
 const base: OwnerDashboard = { as_of: "2026-12-21", branch_scoped: false, low_stock_count: 0, expiring_count: 0, alerts: [] };
 const A = "aaaaaaaa-0000-4000-8000-000000000001", B = "bbbbbbbb-0000-4000-8000-000000000002";
 async function draw(trends: Partial<Trends>, data: Partial<OwnerDashboard> = {}, branch: string | null = null) {
-  const block: TrendsBlock = { period: "month", figures: true, load: Promise.resolve({ period: "month", current: { from: "2026-12-01", to: "2026-12-21" }, previous: { from: "2026-11-01", to: "2026-11-21" }, ...trends }) };
+  const block: TrendsBlock = { period: "month", sales: true, profit: true, load: Promise.resolve({ period: "month", current: { from: "2026-12-01", to: "2026-12-21" }, previous: { from: "2026-11-01", to: "2026-11-21" }, ...trends }) };
   const stream = await renderToReadableStream(<DashboardTrends base="/c" block={block} data={{ ...base, ...data }} branch={branch} openBranches={[A]} links={{ salesReports: true, incomeStatement: true, debts: true }} />);
   await stream.allReady;
   return (await new Response(stream).text()).replaceAll("&amp;", "&").replaceAll("<!-- -->", "");
@@ -125,7 +125,7 @@ describe("what is drawn", () => {
     expect(html).toContain(ar.dashboard.trends.failed);
   });
   it("a member who reads nothing of it gets no heading; one who sees debts alone does", () => {
-    const block: TrendsBlock = { period: "month", figures: false, load: {} as Trends };
+    const block: TrendsBlock = { period: "month", sales: false, profit: false, load: {} as Trends };
     expect(hasTrends(block, base)).toBe(false);
     expect(hasTrends(block, { ...base, receivables: [{ currency: "USD", balance: 5, not_due: 0, overdue: 5, customers: 1 }] })).toBe(true);
   });

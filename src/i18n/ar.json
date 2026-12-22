@@ -861,7 +861,6 @@
       "detail": "التقرير التفصيلي",
       "best": "أعلى يوم: {day} · {amount}",
       "dayCol": "اليوم",
-      "amountCol": "المبيعات",
       "categories": "المبيعات حسب الفئة",
       "categoriesLink": "كل الفئات",
       "categoriesNote": "أعلى الفئات في الفترة",

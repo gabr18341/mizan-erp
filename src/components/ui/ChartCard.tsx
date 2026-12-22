@@ -11,8 +11,8 @@ export function ChartCard({ title, link, legend, summary, table, children, testI
   link?: { href: string; label: string };
   legend?: { label: string; tone: "main" | "prev" | "alt" }[];
   summary?: ReactNode;
-  /** [label, value] rows read by screen readers in place of the drawing */
-  table?: { caption: string; head: [string, string]; rows: [string, string][] };
+  /** the figures read by screen readers in place of the drawing: a row's name, then one value per line or bar of the chart */
+  table?: { caption: string; head: string[]; rows: string[][] };
   children: ReactNode;
   testId?: string;
   /** two columns wide from the desktop layout up */
@@ -35,8 +35,8 @@ export function ChartCard({ title, link, legend, summary, table, children, testI
         <div className="mz-chart__sr">
           <table>
             <caption>{table.caption}</caption>
-            <thead><tr><th scope="col">{table.head[0]}</th><th scope="col">{table.head[1]}</th></tr></thead>
-            <tbody>{table.rows.map(([a, b]) => <tr key={a}><th scope="row">{a}</th><td><bdi dir="ltr">{b}</bdi></td></tr>)}</tbody>
+            <thead><tr>{table.head.map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
+            <tbody>{table.rows.map(([name, ...values]) => <tr key={name}><th scope="row">{name}</th>{values.map((v, i) => <td key={table.head[i + 1]}><bdi>{v}</bdi></td>)}</tr>)}</tbody>
           </table>
         </div>
       ) : null}

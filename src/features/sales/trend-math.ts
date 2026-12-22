@@ -63,11 +63,17 @@ export function chartRanges(today: string, period: TrendPeriod): { days: string[
   return { days, previous: days.map((d) => addDays(d, -7)) };
 }
 
-/** Sums a day → amount map over a range. */
+/**
+ * An amount in whole piastres (the reports round to two decimals). Money is added and compared here only this way: whole numbers are exact up
+ * to 70 trillion pounds, while 100.10 + 200.20 - 300.30 in fractions is not zero, and a percentage of what is left is in the trillions.
+ */
+export const piastres = (v: number) => Math.round(v * 100);
+
+/** Sums a day → amount map over a range, exactly. */
 export function sumRange(byDay: ReadonlyMap<string, number>, r: DayRange): number {
   let s = 0;
-  for (const d of daysBetween(r.from, r.to)) s += byDay.get(d) ?? 0;
-  return s;
+  for (const d of daysBetween(r.from, r.to)) s += piastres(byDay.get(d) ?? 0);
+  return s / 100;
 }
 
 export type Change = TrendChange;
@@ -75,10 +81,13 @@ export type Change = TrendChange;
 /**
  * The change from `previous` to `current`; `higherIsBetter` false for expenses (the colour follows the meaning, not the direction). Against
  * an earlier figure of zero there is nothing to judge by: no percentage and no better or worse (a new company's first expense is no decline).
+ * A change that reads 0% is no change: the arrow and the words never say more than the figure beside them.
  */
 export function change(current: number, previous: number, higherIsBetter = true): Change {
-  const diff = current - previous;
-  const dir = Math.abs(diff) < 0.005 ? "flat" : diff > 0 ? "up" : "down";
-  const pct = previous === 0 ? null : Math.round((diff / Math.abs(previous)) * 1000) / 10;
+  const before = piastres(previous);
+  const diff = piastres(current) - before;
+  const pct = before === 0 ? null : Math.round((diff / Math.abs(before)) * 1000) / 10 || 0; // never -0
+  const sign = pct ?? diff;
+  const dir = sign === 0 ? "flat" : sign > 0 ? "up" : "down";
   return { pct, dir, good: dir === "flat" || pct === null ? null : (dir === "up") === higherIsBetter };
 }

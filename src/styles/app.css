@@ -1361,12 +1361,14 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
 .mz-skel-tabs { display: grid; grid-template-columns: repeat(3, 72px); gap: 2px; }
 .mz-skel-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .mz-skel-actions .mz-skel { width: 128px; }
-.mz-skel-chart { display: flex; flex-direction: column; gap: var(--space-3); }
+/* a card's parts take the heights of the real ones: the head its link's 44px, a line of the legend or the summary, a bar row 44px */
+.mz-skel-chart__head { min-height: 44px; align-items: center; }
+.mz-skel-chart__legend { display: flex; align-items: center; height: 21px; }
 .mz-skel-chart__plot { display: block; height: 200px; background: var(--ice); }
 .mz-skel-chart__plot--tall { height: 240px; }
-.mz-skel-chart__bars { display: flex; flex-direction: column; gap: var(--space-3); min-height: 200px; }
-.mz-skel-chart__bar { display: flex; flex-direction: column; gap: var(--space-1); }
-.mz-skel-chart__split { display: flex; flex-direction: column; justify-content: center; gap: var(--space-3); min-height: 200px; }
+.mz-skel-chart__bars { display: flex; flex-direction: column; }
+.mz-skel-chart__bar { display: flex; flex-direction: column; justify-content: center; gap: var(--space-1); height: 46px; }
+.mz-skel-chart__split { display: flex; flex-direction: column; gap: var(--space-2); }
 
 /* ---------- the side menu folds to its icons (feat/sidebar-collapse) ----------
    Desktop only (from 1024px): the button at the menu's head, or Ctrl+B / ⌘B, folds it to a 68px strip of the areas' icons and back.
@@ -1375,7 +1377,7 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
 @media (min-width: 1024px) {
   .mz-sidebar__head { align-items: center; }
   .mz-sidebar__fold {
-    position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0;
+    position: relative; flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0;
     border-radius: var(--radius-md); background: transparent; color: var(--graphite); cursor: pointer;
   }
   .mz-sidebar__fold:hover { background: var(--ice); color: var(--nile); }
@@ -1394,7 +1396,7 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
   .mz-app.is-folded { grid-template-columns: 68px minmax(0, 1fr); }
   .mz-app.is-folded .mz-sidebar { overflow-x: hidden; }
   .mz-app.is-folded .mz-sidebar__head { flex-direction: column; gap: var(--space-2); padding: var(--space-3) 0 var(--space-2); }
-  .mz-app.is-folded .mz-sidebar__brand { padding-block: var(--space-1); }
+  .mz-app.is-folded .mz-sidebar__brand { padding-block: var(--space-1); min-width: 44px; min-height: 44px; justify-content: center; }
   .mz-app.is-folded .mz-logo--side { width: 48px; height: auto; }
   .mz-app.is-folded .mz-sidebar__tagline { display: none; }
   /* the company, branch and rate leave the strip; the rate's dialog stays in the page (the stale-rate notice opens it) */
@@ -1416,5 +1418,11 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
   .mz-app { transition: grid-template-columns 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
   .mz-sidebar__tip { animation: mz-sidebar-tip 120ms ease-out; }
 }
-@media print { .mz-sidebar__tip { display: none; } }
+@media print {
+  .mz-sidebar__tip { display: none; }
+  /* the bars are backgrounds, which a browser leaves off paper unless told: without them a chart is its figures alone */
+  .mz-chart-bars__track, .mz-chart-bars__fill, .mz-chart-split__bar, .mz-chart-split__a, .mz-chart-split__b, .mz-dash-period__opt {
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+}
 @keyframes mz-sidebar-tip { from { opacity: 0; } to { opacity: 1; } }

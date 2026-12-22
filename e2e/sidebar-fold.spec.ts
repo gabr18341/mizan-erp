@@ -90,6 +90,11 @@ test.describe("the folded menu and the dashboard's charts (preview, no database)
     // the keyboard sees the name beside the icon too
     await side(page).getByRole("link", { name: "المبيعات", exact: true }).focus();
     await expect(page.locator(".mz-sidebar__tip")).toHaveText("المبيعات");
+    // together, and each a full target for a finger, the logo too
+    const [bell, fold, logo] = await Promise.all([side(page).getByRole("button", { name: /^التنبيهات/ }), page.getByRole("button", { name: "وسّع القائمة" }), side(page).locator(".mz-sidebar__brand")]
+      .map(async (l) => (await l.boundingBox())!));
+    for (const box of [bell, fold, logo]) expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    expect(fold.y - (bell.y + bell.height)).toBeLessThan(16);
     await page.reload();
     await expect(page.getByRole("button", { name: "وسّع القائمة" })).toBeVisible();
     expect(await width(page)).toBeLessThan(80);
@@ -132,6 +137,30 @@ test.describe("the folded menu and the dashboard's charts (preview, no database)
     expect((await opened).url()).toMatch(/\?group=day&from=2026-12-21&to=2026-12-21&branch=11111111-/);
   });
 
+  test("the shell's placeholder has the folded width when React inserts it, where the browser runs no script of it", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    for (const [kept, wide] of [["folded", false], ["open", true]] as const) {
+      await page.context().addCookies([{ name: "mz-menu", value: kept, url: new URL(test.info().project.use.baseURL!).origin }]);
+      await page.goto("/design/dashboard");
+      await hydrated(page.getByTestId("menu-fold"));
+      const place = page.locator('.mz-app[aria-busy="true"] > .mz-sidebar');
+      // a move by the router, asked again if it came before the router was ready
+      await expect(async () => {
+        await page.evaluate((to) => { (window as unknown as { next: { router: { push(h: string): void } } }).next.router.push(to); }, `${PREVIEW}?loading=shell`);
+        await expect(place).toBeVisible({ timeout: 3000 });
+      }).toPass({ timeout: 20_000 });
+      expect((await place.boundingBox())!.width > 200, kept).toBe(wide);
+    }
+  });
+
+  test("the bars are printed", async ({ page }) => {
+    await page.goto(PREVIEW);
+    await page.emulateMedia({ media: "print" });
+    for (const bar of [".mz-chart-bars__fill", ".mz-chart-split__a", ".mz-chart-split__b"]) {
+      expect(await page.locator(bar).first().evaluate((e) => getComputedStyle(e).getPropertyValue("print-color-adjust")), bar).toBe("exact");
+    }
+  });
+
   test("the rest of the dashboard is there before the trends, and nothing moves when they come", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.addInitScript(() => {
@@ -140,11 +169,24 @@ test.describe("the folded menu and the dashboard's charts (preview, no database)
       new PerformanceObserver((l) => { for (const e of l.getEntries() as unknown as { value: number }[]) w.__cls += e.value; }).observe({ type: "layout-shift", buffered: true });
     });
     await page.goto(`${PREVIEW}?case=late`, { waitUntil: "commit" });
+    // each card's place has its card's height, so the parts under it stay where they are
+    const heights = () => page.locator(".mz-chart").evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().height)));
+    await expect(page.locator(".mz-skel-group .mz-chart")).toHaveCount(5);
+    await expect(page.locator(".mz-skel-group .mz-chart").first()).toBeVisible();
+    const held = await heights();
     await expect(page.getByTestId("kpi-sales-today")).toContainText("742,000");
     await expect(page.getByTestId("dash-period-month")).toBeVisible();
     await expect(page.getByTestId("trend-sales")).toHaveCount(0);
     await expect(page.getByTestId("trend-sales")).toBeVisible({ timeout: 10_000 });
     await expect(page.locator(".recharts-surface")).toHaveCount(2, { timeout: 15_000 });
     expect(await page.evaluate(() => (window as unknown as { __cls: number }).__cls)).toBeLessThan(0.1);
+    (await heights()).forEach((h, i) => expect(Math.abs(h - held[i]), `card ${i}: ${held[i]} held, ${h} drawn`).toBeLessThanOrEqual(12));
+
+    // a member who reads the sales alone: no place is held for the profit he will not get
+    await page.goto(`${PREVIEW}?case=latefew`, { waitUntil: "commit" });
+    await expect(page.locator(".mz-skel-group .mz-chart")).toHaveCount(3);
+    await expect(page.locator(".mz-skel-group .mz-kpi")).toHaveCount(1);
+    await expect(page.getByTestId("trend-sales")).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(".mz-chart")).toHaveCount(3);
   });
 });

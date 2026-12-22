@@ -54,8 +54,8 @@ export type DashboardTrends = {
   /** a report this member reads did not answer (the network, a time limit, too many requests): its blocks are missing, and the page says so */
   failed?: boolean;
 };
-/** What the page gives the dashboard before the trends are read: the period, whether any figure follows it, and the read under way. */
-export type TrendsBlock = { period: TrendPeriod; figures: boolean; load: DashboardTrends | Promise<DashboardTrends> };
+/** What the page gives the dashboard before the trends are read: the period, the reports this member reads, and the read under way. */
+export type TrendsBlock = { period: TrendPeriod; sales: boolean; profit: boolean; load: DashboardTrends | Promise<DashboardTrends> };
 
 export type SummaryGroup = "day" | "branch" | "cashier" | "item" | "category" | "customer" | "payment_method";
 export type SalesSummary = {

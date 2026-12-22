@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, chartRanges, change, daysBetween, monthEnd, monthsBack, periodRanges, sumRange } from "../trend-math";
+import { piastres, addDays, chartRanges, change, daysBetween, monthEnd, monthsBack, periodRanges, sumRange } from "../trend-math";
 
 describe("dashboard trend dates", () => {
   it("moves across month and year ends", () => {
@@ -46,6 +46,27 @@ describe("the change and its meaning", () => {
     expect(change(-50, 0).good).toBeNull();
     expect(change(0, 0)).toEqual({ pct: null, dir: "flat", good: null });
     expect(change(100, 100)).toEqual({ pct: 0, dir: "flat", good: null });
+  });
+  it("days that net to zero are zero: nothing to compare with, not a rise in the trillions", () => {
+    const m = new Map([["2026-12-01", 100.1], ["2026-12-02", 200.2], ["2026-12-03", -300.3]]);
+    expect(100.1 + 200.2 - 300.3).not.toBe(0);
+    const was = sumRange(m, { from: "2026-12-01", to: "2026-12-03" });
+    expect(was).toBe(0);
+    expect(change(500, was)).toEqual({ pct: null, dir: "up", good: null });
+    expect(change(500, 100.1 + 200.2 - 300.3)).toEqual({ pct: null, dir: "up", good: null });
+    expect(sumRange(new Map([["2026-12-01", 0.1], ["2026-12-02", 0.2]]), { from: "2026-12-01", to: "2026-12-02" })).toBe(0.3);
+  });
+  it("one piastre before is a real amount, and very large ones stay exact", () => {
+    expect(change(100, 0.01)).toEqual({ pct: 999_900, dir: "up", good: true });
+    expect(change(0, 0.01)).toEqual({ pct: -100, dir: "down", good: false });
+    const big = new Map([["2026-12-01", 60_000_000_000_000.01], ["2026-12-02", -60_000_000_000_000]]);
+    expect(sumRange(big, { from: "2026-12-01", to: "2026-12-02" })).toBe(0.01);
+    expect(piastres(-1.15)).toBe(-115);
+  });
+  it("a change that reads 0% is flat, with no better or worse", () => {
+    expect(change(1_000_400, 1_000_000)).toEqual({ pct: 0, dir: "flat", good: null });
+    expect(Object.is(change(999_600, 1_000_000).pct, 0)).toBe(true);
+    expect(change(1_000_600, 1_000_000)).toEqual({ pct: 0.1, dir: "up", good: true });
   });
   it("a loss that shrinks is an improvement", () => {
     expect(change(-50, -100)).toEqual({ pct: 50, dir: "up", good: true });
