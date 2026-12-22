@@ -7,6 +7,7 @@ import { purchasesService } from "@/features/purchases/service";
 import { todayIso } from "@/lib/date/dates";
 import { salesService } from "@/features/sales/service";
 import { purchaseShell } from "../../purchases-ctx";
+import { currentBranchId } from "@/lib/branch/current-branch";
 
 export default function InvoicePage({ params, searchParams }: PageProps<"/[companyId]/purchases/invoices/[id]">) {
   return (
@@ -25,7 +26,7 @@ async function Invoice({ params, searchParams }: { params: Promise<{ companyId: 
     purchasesService.companyZone(companyId)]);
   if (!inv) notFound();
   const c = shell.can;
-  return <PurchaseInvoiceView companyId={companyId} inv={inv} boxes={boxes} saved={sp.saved === "1"} usdRate={usdRate} today={todayIso(zone)}
+  return <PurchaseInvoiceView companyId={companyId} branch={currentBranchId(sp, shell.branches)} inv={inv} boxes={boxes} saved={sp.saved === "1"} usdRate={usdRate} today={todayIso(zone)}
     can={{ post: !!c.purchaseInvoice, cancel: !!c.purchaseInvoice || (inv.status === "draft" && !!c.purchaseOrder), prices: c.pricesManage, items: c.itemsManage,
       returns: !!c.purchaseReturn, pay: !!c.purchasePayment }} />;
 }

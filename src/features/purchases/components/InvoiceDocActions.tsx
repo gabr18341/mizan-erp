@@ -10,7 +10,7 @@ import { ConfirmDialog } from "@/components/ui/dialogs";
 import { FixLink } from "@/components/ui/FixLink";
 import { Actions, Stack } from "@/components/ui/layout";
 import { isStaleActionError } from "@/lib/actions/stale-action";
-import { useRequestId } from "@/lib/hooks/useRequestId";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import type { ActionResult } from "@/lib/actions/result";
 import type { PriceSuggestion } from "@/types/purchases";
 import { cancelPurchaseAction, postPurchaseAction } from "../actions";
@@ -31,7 +31,7 @@ export function InvoiceDocActions({ companyId, invoiceId, status, supplierId, ca
   const te = useTranslations("errors");
   const c = useTranslations("common");
   const router = useRouter();
-  const ids = useRequestId();
+  const ids = useDocumentRequestId();
   const busy = useRef(false);
   const [pending, setPending] = useState<"post" | "cancel" | null>(null);
   const [error, setError] = useState<{ text: string; refusal: ActionResult<unknown> | null } | null>(null);
@@ -49,7 +49,7 @@ export function InvoiceDocActions({ companyId, invoiceId, status, supplierId, ca
     setPending("post");
     setError(null);
     let stale = false;
-    const res = await postPurchaseAction({ companyId, invoiceId, requestId: ids.forAttempt(invoiceId) }).catch((e: unknown) => { stale = isStaleActionError(e); return undefined; });
+    const res = await postPurchaseAction({ companyId, invoiceId, requestId: ids.get() }).catch((e: unknown) => { stale = isStaleActionError(e); return undefined; });
     busy.current = false;
     setPending(null);
     if (res?.ok) {

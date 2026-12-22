@@ -1,5 +1,9 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import { similarFields } from "@/lib/actions/similar";
+import type { SimilarField } from "@/lib/actions/similar";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -25,6 +29,8 @@ import type { SupplierDuplicate, SupplierExtraField, SupplierExtraForm } from ".
 import { day } from "./format";
 import { NO_PURCHASE_ERRORS, purchaseErrorsOf } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
+import { carryBranch } from "@/lib/branch/current-branch";
+import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 
 const SHOWN = ["name", "code", "phone", "address", "currency", "payment_terms_days", "notes", ...SUPPLIER_ID_FIELDS, ...SUPPLIER_BANK_FIELDS] as const;
 const ALL_EXTRA: readonly SupplierExtraField[] = [...SUPPLIER_ID_FIELDS, ...SUPPLIER_BANK_FIELDS];
@@ -57,6 +63,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
   bank?: SupplierBank | null; zone?: string;
 }) {
   const created = useFormCreated();
+  const keepBranch = useKeepBranch();
   const t = useTranslations("purchases.suppliers");
   const tp = useTranslations("purchases.errors");
   const te = useTranslations("errors");
@@ -76,7 +83,10 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
   const stored = storedSupplierExtra(supplier, bank ?? null);
   const [extra, setExtra] = useState<SupplierExtraForm>(stored);
   const [dups, setDups] = useState<SupplierDuplicate[]>([]);
+  /** a repeated press: a number another supplier holds, without his name */
+  const [similar, setSimilar] = useState<SimilarField[]>([]);
   const [made, setMade] = useState<string | null>(null);
+  const once = useCreateOnce();
   const [errors, setErrors] = useState<PurchaseErrors>(NO_PURCHASE_ERRORS);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -94,6 +104,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
     if (pending || !canManage || made) return;
     setNotice(null);
     setDups([]);
+    setSimilar([]);
     const fields: Record<string, string> = {};
     const days = parseTerms(terms);
     if (name.trim() === "") fields.name = t("field.name");
@@ -118,27 +129,30 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
       // M6: only the fields that changed (a key not sent stays: another tab's change is kept, an unchanged number is warned of nothing)
       ...Object.fromEntries(Object.entries(changed).map(([f, v]) => [INPUT_KEY[f as SupplierExtraField], v])),
     };
-    const res = await saveSupplierAction(body).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
+    const res = await saveSupplierAction(supplier ? body : once.send(body)).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
+    const named = !supplier && once.refused(res);
     if (res?.ok) {
-      const found = supplierDuplicates(res.warnings);
+      const found = supplierDuplicates(res.warnings), again = !supplier && replayed(res), like = similarFields(again, res.warnings);
       if (!supplier) created();
       // a duplicate number is said before leaving the page: the person decides whether the two are one supplier
-      if (found.length > 0) {
+      if (found.length + like.length > 0) {
         setPending(false);
         setDups(found);
-        setNotice(t("saved"));
+        setSimilar(like);
+        setNotice(again ? te("recorded.before") : t("saved"));
         if (!supplier) setMade(res.data.id);
         else router.refresh();
         return;
       }
-      if (back) { setNotice(t("savedReturning")); router.push(back); return; }
+      if (back) { setNotice(again ? te("recorded.before") : t("savedReturning")); router.push(back); return; }
       setPending(false);
-      if (!supplier) return router.push(`/${companyId}/purchases/suppliers/${res.data.id}?saved=1`);
+      if (!supplier) return router.push(carryBranch(`/${companyId}/purchases/suppliers/${res.data.id}?saved=${again ? "again" : "1"}`, window.location.search));
       setNotice(t("saved"));
       router.refresh();
       return;
     }
     setPending(false);
+    if (named) return;
     failed(res, stale);
   }
 
@@ -170,18 +184,20 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
 
   return (
     <Form onSubmit={submit} gap="lg">
-      {notice ? <Alert tone="success" action={made ? <Button variant="ghost" href={`/${companyId}/purchases/suppliers/${made}?saved=1`}>{t("openNew")}</Button>
+      {notice ? <Alert tone="success" action={made ? <Button variant="ghost" href={keepBranch(`/${companyId}/purchases/suppliers/${made}?saved=1`)}>{t("openNew")}</Button>
         : back && !pending ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : undefined}>{notice}</Alert> : null}
       {dups.length > 0 ? (
         <Alert tone="warning">
           <span data-testid="supplier-duplicates">{dups.map((d) => (
             <span key={`${d.field}:${d.supplierId}`}>
               {t(d.field === "tax_number" ? "dupTax" : "dupCr", { name: d.supplierName, code: d.supplierCode })}{" "}
-              <Link href={`/${companyId}/purchases/suppliers/${d.supplierId}`}>{t("dupOpen")}</Link>{" "}
+              <Link href={keepBranch(`/${companyId}/purchases/suppliers/${d.supplierId}`)}>{t("dupOpen")}</Link>{" "}
             </span>
           ))}</span>
         </Alert>
       ) : null}
+      {similar.length > 0 ? <Alert tone="warning">{similar.map((x) => t(x === "tax_number" ? "dupTaxSome" : "dupCrSome")).join(" ")}</Alert> : null}
+      <RecordedBefore answer={once.earlierOf()} open={(id) => `/${companyId}/purchases/suppliers/${id}`} />
       {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
       {supplier && !supplier.isActive ? (
         <Alert tone="warning" action={canManage ? <Button disabled={pending} onClick={() => void setActive(true)}>{t("reactivate")}</Button> : undefined}>{t("inactiveBanner")}</Alert>

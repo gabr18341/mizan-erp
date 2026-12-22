@@ -1,10 +1,14 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
+import { draftOf, nextVersion, recordedIn } from "@/lib/actions/recorded-read";
+import type { ActionResult } from "@/lib/actions/result";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import Decimal from "decimal.js";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Amount } from "@/components/ui/Amount";
 import { Banner } from "@/components/ui/Banner";
@@ -14,16 +18,17 @@ import { Field } from "@/components/ui/Field";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
+import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { parseAmountInput, roundMoney } from "@/lib/money";
 import type { AccountRow, JournalDetail, RateInfo } from "@/types/accounting";
 import type { BranchRow } from "@/types/platform";
 import { postJournalAction, saveJournalAction } from "../actions";
 import { accountOptions } from "./account-options";
-import { isRequestConflict, journalSignature, useRequestId } from "./request-id";
 import { fmt, today } from "./format";
 import { errorsByKey, sentKeys } from "./line-index";
 import { ENGINE_ONLY_KEYS } from "./system-keys";
+import { carryBranch } from "@/lib/branch/current-branch";
 
 type Line = { key: number; accountId: string; debit: string; credit: string; memo: string };
 type Branch = Pick<BranchRow, "id" | "nameAr" | "nameEn">;
@@ -42,6 +47,7 @@ function JournalEditorBody({
   rate,
   initial,
   defaultBranchId,
+  onAnother,
 }: {
   companyId: string;
   accounts: AccountRow[];
@@ -50,8 +56,10 @@ function JournalEditorBody({
   initial?: JournalDetail | null;
   /** R42: where a NEW entry's branch starts (documentBranchId: the shell's branch, else the main branch); a saved entry keeps its own */
   defaultBranchId?: string | null;
+  onAnother: () => void;
 }) {
   const t = useTranslations("accounting.journals");
+  const te = useTranslations("errors");
   const types = useTranslations("accounting.type");
   const ui = useUiMessages();
   const locale = useLocale();
@@ -73,11 +81,15 @@ function JournalEditorBody({
   );
 
   const [draftId, setDraftId] = useState<string | undefined>(initial?.id);
-  // T002D: one key per content for a NEW entry's save, kept across retries (a lost answer must not save it twice)
-  const requestId = useRequestId();
+  /** the version of that draft this form holds: a colleague's change after it is refused and said */
+  const version = useRef(initial?.updatedAt);
+  // T002D: one key for a NEW entry, whatever is edited (a lost answer must not save it twice)
+  const requestId = useDocumentRequestId();
   const created = useFormCreated();
   const [entryDate, setEntryDate] = useState(initial?.entryDate ?? today());
-  const [branchId, setBranchId] = useState(initial?.branchId ?? branches.find((b) => b.id === defaultBranchId)?.id ?? branches[0]?.id ?? "");
+  // a new entry follows the shell's branch (Next keeps this page alive) until something is typed: settled below; a saved one keeps its own
+  const branchOf = useSettledChoice(initial?.branchId ?? branches.find((b) => b.id === defaultBranchId)?.id ?? "");
+  const branchId = branchOf.value;
   const [description, setDescription] = useState(initial?.description ?? "");
   const [lines, setLines] = useState<Line[]>(() => {
     const src = initial?.lines.length
@@ -115,8 +127,7 @@ function JournalEditorBody({
 
   const readOnly = initial ? initial.status !== "draft" : false;
   const last = post.result ?? save.result;
-  // T002D: a request id already used for other content: the earlier attempt may have been saved -- check the list
-  const serverError = post.pending || save.pending ? null : isRequestConflict(last) ? t("requestConflict") : message(last);
+  const serverError = post.pending || save.pending || requestId.earlier ? null : message(last);
   const fields = fieldErrors(last);
 
   function update(key: number, patch: Partial<Line>) {
@@ -133,6 +144,9 @@ function JournalEditorBody({
     return f;
   };
 
+  // the account handlers are kept across renders, so the branch settles on the content itself, in the render the edit causes
+  if (branchOf.kept === null && (description !== "" || lines.some((l) => l.accountId || l.debit || l.credit || l.memo))) branchOf.settle();
+
   const isSent = (l: Line) => !!(l.accountId || l.debit || l.credit);
   // Which on-screen line each sent line is, frozen at submit (errors refer to the sent list).
   const [submittedKeys, setSubmittedKeys] = useState<number[]>([]);
@@ -142,11 +156,14 @@ function JournalEditorBody({
     const sent = lines
       .filter(isSent)
       .map((l) => ({ accountId: l.accountId, debit: l.debit, credit: l.credit, memo: l.memo.trim() || undefined }));
+    // asked for on every press: it also takes the last press's message away, so what this one is refused for is seen
+    const key = requestId.get();
     return {
       companyId,
       id: draftId,
+      version: draftId ? version.current : undefined,
       // only a new entry carries the key (a saved draft is updated by its id)
-      requestId: draftId ? undefined : requestId.forAttempt(journalSignature({ branchId, entryDate, lines: sent })),
+      requestId: draftId ? undefined : key,
       branchId,
       entryDate,
       description: description.trim() || undefined,
@@ -154,17 +171,27 @@ function JournalEditorBody({
     };
   }
 
+  /** An earlier press recorded something else. On «قيد جديد» the next press is an entry of its own; a saved entry's page shows it as it is now. */
+  function recordedBefore(res: ActionResult<unknown> | undefined): boolean {
+    version.current = nextVersion(res, draftId, version.current);
+    const was = recordedIn(res);
+    if (initial && was) router.refresh();
+    if ((initial && was?.status !== "colleague") || !requestId.refused(res)) return false;
+    setDraftId(draftOf(res)); // kept when a colleague changed it: the next press puts this content in its place
+    return true;
+  }
+
   async function onSave() {
     setNotice(null);
     const res = await save.submit(payload());
-    if (res && !res.ok && isRequestConflict(res)) requestId.reset();
+    if (recordedBefore(res)) return;
     if (res?.ok) {
-      const id = (res.data as { id: string }).id;
+      const { id, status } = res.data as { id: string; status?: string };
       requestId.reset();
       if (!initial) created(); // a draft saved from «قيد جديد»: the next «قيد جديد» opens empty, not on this draft (T7-F)
       setDraftId(id);
-      setNotice(t("draftSaved"));
-      if (!initial) router.replace(`/${companyId}/accounting/journals/${id}`);
+      if (status !== "posted") setNotice(t("draftSaved")); // else an earlier press posted it: its page says so
+      if (!initial) router.replace(carryBranch(`/${companyId}/accounting/journals/${id}`, window.location.search));
       else router.refresh();
     }
   }
@@ -176,12 +203,12 @@ function JournalEditorBody({
       requestId.reset();
       if (!initial) created(); // posted from «قيد جديد»: never the same lines again under a new key (T7-F)
       const data = res.data as { id: string; number: string };
-      router.push(`/${companyId}/accounting/journals/${data.id}?posted=${encodeURIComponent(data.number)}`);
+      router.push(carryBranch(`/${companyId}/accounting/journals/${data.id}?posted=${encodeURIComponent(data.number)}`, window.location.search));
       router.refresh();
     } else if (res && !res.ok) {
-      const d = (res.detail as { draftId?: string } | undefined)?.draftId;
+      const d = draftOf(res);
       if (d) setDraftId(d);
-      if (isRequestConflict(res)) requestId.reset();
+      recordedBefore(res);
     }
   }
 
@@ -194,13 +221,14 @@ function JournalEditorBody({
 
   return (
     <div className="mz-stack mz-stack--lg">
+      <RecordedBefore answer={requestId.earlier} onNew={onAnother} use={initial ? <Button variant="ghost" onClick={onAnother}>{te("recorded.theirs")}</Button> : undefined} list={`/${companyId}/accounting/journals`} open={(id) => `/${companyId}/accounting/journals/${id}`} />
       {serverError ? <Banner tone="error">{serverError}</Banner> : null}
       {notice ? <Banner tone="info">{notice}</Banner> : null}
       <Card>
         <div className="mz-filters">
           <Field label={t("date")} type="date" value={entryDate} onChange={(e) => setEntryDate(e.target.value)} required
             dir="ltr" disabled={readOnly} error={fields.entryDate} />
-          <SearchSelect label={t("branch")} messages={ui.select} value={branchId} onChange={setBranchId} required
+          <SearchSelect label={t("branch")} messages={ui.select} value={branchId} onChange={branchOf.choose} onSame={branchOf.choose} required
             disabled={readOnly} error={fields.branchId} options={branches.map((b) => ({ value: b.id, label: branchName(b) }))} />
           <Field label={t("description")} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500}
             disabled={readOnly} error={fields.description} />
@@ -308,6 +336,7 @@ function LineField({ id, short, first, error, children }: {
 }
 
 /** JournalEditor that opens empty on the next visit after a successful create (FreshForm, T007 T7-F). A saved draft being edited, or a refused save or post, keeps the entry as it is. */
-export function JournalEditor(props: Parameters<typeof JournalEditorBody>[0]) {
-  return <FreshForm><JournalEditorBody {...props} /></FreshForm>;
+export function JournalEditor(props: Omit<Parameters<typeof JournalEditorBody>[0], "onAnother">) {
+  const [again, setAgain] = useState(0);
+  return <FreshForm key={again}><JournalEditorBody {...props} onAnother={() => setAgain((n) => n + 1)} /></FreshForm>;
 }

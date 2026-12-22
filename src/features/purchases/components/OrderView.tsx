@@ -15,6 +15,7 @@ import { OrderActions } from "./OrderActions";
 import { day, money, qty } from "./format";
 import { PartyIdentityHint } from "@/components/PartyIdentityHint";
 import { hasPartyIdentity } from "@/types/party";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
 
 const DOCUMENT_PAGE_CSS = "size: A4 portrait; margin: 14mm;";
 
@@ -22,7 +23,9 @@ const DOCUMENT_PAGE_CSS = "size: A4 portrait; margin: 14mm;";
  * One purchase order: what was ordered and received, the note the supplier sees, the expected prices (cost: shown to this member only),
  * and the actions — send to the supplier, print, receive it on an invoice, change it while open, close it.
  */
-export async function OrderView({ companyId, order, saved, can, phoneHref }: {
+export async function OrderView({ companyId, branch, order, saved, can, phoneHref }: {
+  /** the shell's current branch, kept by the links (R42) */
+  branch: string | null;
   companyId: string; order: OrderDetail; saved: boolean; can: { write: boolean; invoice: boolean }; phoneHref: string | null;
 }) {
   const [t, ts] = await Promise.all([getTranslations("purchases.orders"), getTranslations("purchases.status")]);
@@ -35,9 +38,9 @@ export async function OrderView({ companyId, order, saved, can, phoneHref }: {
       {saved ? <Alert tone="success">{t("saved")}</Alert> : null}
       {order.closeReason ? <Alert tone="info">{t("closedBecause", { reason: order.closeReason })}</Alert> : null}
       {open && !order.supplierActive ? <Alert tone="warning" action={<FixLink fix={{ id: "supplier", recordId: order.supplierId }} />}>{t("supplierStopped")}</Alert> : null}
-      {open && !order.warehouseActive ? <Alert tone="warning" action={<FixLink fix={{ id: "warehouses" }} />}>{t("warehouseStopped")}</Alert> : null}
+      {open && !order.warehouseActive ? <Alert tone="warning" action={<FixLink fix={{ id: "warehouseStopped" }} />}>{t("warehouseStopped")}</Alert> : null}
       <FactGrid columns={3} items={[
-        { label: t("supplier"), icon: "user", value: <Link href={`/${companyId}/purchases/suppliers/${order.supplierId}`}><bdi>{order.supplierName}</bdi></Link>,
+        { label: t("supplier"), icon: "user", value: <Link href={hrefWithBranch(`/${companyId}/purchases/suppliers/${order.supplierId}`, branch)}><bdi>{order.supplierName}</bdi></Link>,
           hint: hasPartyIdentity(order.partyIdentity) ? <PartyIdentityHint identity={order.partyIdentity} /> : undefined },
         { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(order.orderDate)}</bdi> },
         { label: t("expected"), icon: "clock", value: order.expectedDate ? <bdi dir="ltr">{day(order.expectedDate)}</bdi> : "—" },
@@ -57,8 +60,8 @@ export async function OrderView({ companyId, order, saved, can, phoneHref }: {
       <NoPrint>
         <Stack>
           <Actions>
-            {open && can.invoice ? <Button variant="primary" icon="receipt" href={`/${companyId}/purchases/invoices/new?order=${order.id}`}>{t("receive")}</Button> : null}
-            {(order.status === "draft" || order.status === "sent") && can.write ? <Button icon="clipboard" href={`/${companyId}/purchases/orders/new?order=${order.id}`}>{t("edit")}</Button> : null}
+            {open && can.invoice ? <Button variant="primary" icon="receipt" href={hrefWithBranch(`/${companyId}/purchases/invoices/new?order=${order.id}`, branch)}>{t("receive")}</Button> : null}
+            {(order.status === "draft" || order.status === "sent") && can.write ? <Button icon="clipboard" href={hrefWithBranch(`/${companyId}/purchases/orders/new?order=${order.id}`, branch)}>{t("edit")}</Button> : null}
           </Actions>
           {can.write ? (
             <OrderActions companyId={companyId} orderId={order.id} number={order.number} status={order.status} supplierName={order.supplierName}

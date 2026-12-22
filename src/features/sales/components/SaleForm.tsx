@@ -1,5 +1,7 @@
 "use client";
 
+import { nextVersion, recordedIn, requestConflict } from "@/lib/actions/recorded-read";
+import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -23,7 +25,9 @@ import { fetchLookup } from "@/features/inventory/components/lookup-client";
 import type { ActionResult } from "@/lib/actions/result";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { useActionForm } from "@/lib/hooks/useActionForm";
-import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import type { DocumentPlace } from "@/lib/branch/document-default";
+import { useStartOver } from "@/lib/hooks/useStartOver";
+import { placeLabel, usePlace } from "@/lib/hooks/usePlace";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { LookupItem } from "@/types/inventory";
 import type { CashBoxRef, CustomerRow, CustomerType, PaymentMethod, SaleDraft, SalePriceList, SaleTax, WarehouseRef } from "@/types/sales";
@@ -39,13 +43,14 @@ import {
 import type { SaleLine, SalePayment, TaxRef, UsdTender } from "./sale-model";
 import { lineErrorsByKey, markRepriceFailed, repriceCodes, repriceLines } from "./sale-lines-model";
 import { NO_SALES_ERRORS, salesErrorsOf } from "./sales-errors";
-import { dropSale, keepSale, parseSale, stashKey } from "./sale-stash";
+import { dropPosted, dropSale, keepSale, parseSale, stashKey } from "./sale-stash";
 import { thawStash } from "./sale-stash-drop";
 import type { SaleStash, StashScope } from "./sale-stash";
 import { FixBack } from "@/lib/nav/fix-scope";
 import { lazyRetry } from "@/components/ui/lazy-retry";
 
 import type { SalesErrors } from "./sales-errors";
+import { carryBranch, hrefWithBranch } from "@/lib/branch/current-branch";
 
 const METHODS: PaymentMethod[] = ["cash", "bank", "credit", "cash_usd"];
 // «أضف عميلاً» opens rarely: its dialog is loaded on the first click, not with the form (review M12, bundle margin)
@@ -66,7 +71,7 @@ let seq = 0;
 const nextKey = () => `k${++seq}`;
 const noSubscribe = () => () => {};
 type Tokens = { discount_token?: string; credit_token?: string };
-type Saved = { id: string; number: string | null };
+type Saved = { id: string; number: string | null; replayed?: true };
 
 /**
  * The back-office sales invoice (PRD 04 §4): warehouse, customer, items (search or scan), an invoice discount, several payments (cash,
@@ -79,14 +84,18 @@ type Saved = { id: string; number: string | null };
  *   with the token (E4-I1); the server's codes are said on their field, line or payment (E4-I2); warnings go to the invoice page (I3).
  * A second press while the first is in flight is ignored, and the request id makes a retry find the same invoice: one sale, never two.
  */
-function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLists, usd: usdAtLoad, draft, initialWarehouseId, canCancelDraft, canManageCustomers = false, canCollect = false, canRates = false, canAccounts = false, initialCustomerId, stashScope = null, defaultCustomerType = "individual" }: {
+function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLists, usd: usdAtLoad, draft, stoppedWarehouse = null, initialWarehouseId, place, canCancelDraft, canManageCustomers = false, canCollect = false, canRates = false, canAccounts = false, initialCustomerId, stashScope = null, defaultCustomerType = "individual", onAnother }: {
   companyId: string; warehouses: WarehouseRef[]; customers: CustomerRow[]; boxes: CashBoxRef[]; taxes: SaleTax[]; priceLists: SalePriceList[];
   /** the dollar rate in force and the rounding step (null = no rate: the dollar method is not offered) */
   usd: UsdTender | null;
   /** a draft reopened from the list (I-2): the form continues it (its id is saved again) */
   draft?: SaleDraft | null;
+  /** the draft's warehouse when it is not among `warehouses` any more (stopped): named and refused here, never replaced silently */
+  stoppedWarehouse?: { id: string; name: string; branchId: string } | null;
   /** the warehouse a new invoice starts in (R42/O36: the current branch's sales warehouse; with «all branches» the main branch's) */
   initialWarehouseId: string;
+  /** the document's branch (R42) and the branches' names: the form starts on that branch's own, or on none and says so */
+  place: DocumentPlace;
   /** sales.invoice.cancel: may cancel the draft a refused sale left */
   canCancelDraft: boolean;
   /** sales.customers.manage: «أضف عميلاً» next to the customer, and «عدّل حد الائتمان» on a credit refusal (nav round N1) */
@@ -103,6 +112,8 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   initialCustomerId?: string | null;
   /** whose kept sale this form may keep and offer back (review N3 I-1): the signed-in member and the shell's branch; null = keep nothing */
   stashScope?: StashScope | null;
+  /** «ابدأ مستنداً جديداً» after a colleague posted this very sale */
+  onAnother: () => void;
 }) {
   const t = useTranslations("sales.sale");
   const tm = useTranslations("sales.methods");
@@ -110,10 +121,16 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   const tc = useTranslations("sales.customers");
   const te = useTranslations("errors");
   const ui = useUiMessages();
+  const at = usePlace(place);
   const router = useRouter();
   const form = useActionForm(confirmSaleAction);
   const created = useFormCreated();
-  const requestIds = useRequestId();
+  /**
+   * This sale's ids (sale-stash.ts), made on first use and kept through a leave, a reload and «أكمل ما كتبت». ONE request id whatever is
+   * edited: after a lost answer the server gives the first invoice back when nothing changed, and says «conflict» when something did,
+   * where a new id would record a second sale. A new one only once the server's answer has settled the old (settle, discardDraft).
+   */
+  const ids = useRef<{ saleId: string | null; requestId: string | null; maybe?: boolean }>({ saleId: null, requestId: null });
   const inFlight = useRef(false);
   const [locked, setLocked] = useState(false);
   // every active customer the member sees, dollar customers too: their invoice is in dollars (A11, nav round N1); plus the ones added here
@@ -122,8 +139,13 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   // memoized: the pickers keep the same options while the sale's lines change (their folded search text stays cached)
   const cashLabel = t("cashCustomer");
   const customerChoices = useMemo(() => customerOptions(allCustomers, { cashLabel }), [allCustomers, cashLabel]);
-  const warehouseChoices = useMemo(() => warehouses.map((w) => ({ value: w.id, label: w.name, hint: w.code })), [warehouses]);
+  const warehouseChoices = useMemo(() => warehouses.map((w) => ({ value: w.id, label: placeLabel(place, w.name, w.branchId), hint: w.code })), [warehouses, place]);
   const [quickAdd, setQuickAdd] = useState(false);
+  /** the draft whose cancel had no answer */
+  const cancelLost = useRef<string | null>(null);
+  /** the version of the draft this form holds (updated_at): a colleague's change after it is refused and said, never replaced unseen */
+  const version = useRef<string | undefined>(draft?.updatedAt);
+  const addOnce = useCreateOnce();
   /**
    * a credit refusal: what the banner offers (nav round N1, review I1): «حصّل من العميل» only when he owes or is overdue (creditRefusal),
    * «عدّل حد الائتمان» for holders, «ادفع الباقي الآن» when this sale alone is above the limit
@@ -134,9 +156,11 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   /** the quick-add's «أُضيف العميل…»: its own line, so a repricing notice does not replace it (review M5) */
   const [addedNotice, setAddedNotice] = useState<string | null>(null);
   const [needCustomer, setNeedCustomer] = useState(false);
-  const startWarehouse = draft && warehouses.some((w) => w.id === draft.warehouseId) ? draft.warehouseId : initialWarehouseId;
-  const [warehouseId, setWarehouseId] = useState(warehouses.some((w) => w.id === startWarehouse) ? startWarehouse : warehouses[0]?.id ?? "");
-  const branchId = warehouses.find((w) => w.id === warehouseId)?.branchId ?? null;
+  // null = not chosen yet: a new sale follows the shell's branch (Next keeps this page alive) until any edit (`edited`) or a choice
+  const [pickedWarehouse, setWarehouseId] = useState<string | null>(draft?.warehouseId ?? null);
+  const warehouseId = pickedWarehouse ?? initialWarehouseId;
+  const stopped = stoppedWarehouse?.id === warehouseId ? stoppedWarehouse : null;
+  const branchId = (stopped ?? warehouses.find((w) => w.id === warehouseId))?.branchId ?? null;
   const [customerId, setCustomerId] = useState(draft && allCustomers.some((c) => c.id === draft.customerId) ? draft.customerId
     : !draft && initialCustomerId && allCustomers.some((c) => c.id === initialCustomerId) ? initialCustomerId
     : allCustomers.find((c) => c.isCash)?.id ?? allCustomers[0]?.id ?? "");
@@ -149,6 +173,12 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   const [payments, setPayments] = useState<SalePayment[]>(() => (draft && draft.payments.length > 0
     ? draft.payments.map((p) => ({ ...p, key: nextKey(), auto: false }))
     : [{ key: nextKey(), method: "cash" as const, amount: "", auto: true, cashAccountId: boxesFor("cash", boxes, branchId, currency)[0]?.id ?? "", reference: "", attachmentPath: null }]));
+  // the warehouse followed the shell to another branch: the untouched payment takes that branch's box, as after a choice by hand
+  const [boxesOf, setBoxesOf] = useState(branchId);
+  if (boxesOf !== branchId) {
+    setBoxesOf(branchId);
+    setPayments((ps) => rebox(ps, boxes, branchId, currency));
+  }
   const [discount, setDiscount] = useState(draft && Number(draft.discount) > 0 ? draft.discount : "");
   const [notes, setNotes] = useState(draft?.notes ?? "");
   const [usd, setUsd] = useState<UsdTender | null>(usdAtLoad);
@@ -175,6 +205,10 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   const [markSaved, setMarkSaved] = useState(!!draft);
   /** the invoice another user posted from this draft (R1-I-1): linked, never shown as this user's sale */
   const [elsewhere, setElsewhere] = useState<string | null>(null);
+  /** …and it is this very sale (or could not be compared): every press is refused until he starts another */
+  const [theirs, setTheirs] = useState(false);
+  /** an earlier press may be an invoice already: said (what pressing does, the list) until he presses, whatever he edits meanwhile */
+  const [warned, setWarned] = useState(false);
   const [need, setNeed] = useState<SaleApprovalNeed | null>(null);
   /** a credit refusal's approval: the PIN dialog opens only when the user asks for it, so the banner's other ways stay reachable (N5) */
   const [creditNeed, setCreditNeed] = useState<SaleApprovalNeed | null>(null);
@@ -183,10 +217,13 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   const [uploadError, setUploadError] = useState<string | null>(null);
   // the round trip (nav N1 review N6, nav N3): what is on screen is kept when the user leaves the form (a fix link, the menu) and offered
   // back when he returns to a blank form; a posted sale keeps nothing
-  const posted = useRef(false);
+  /** the invoice this sale became */
+  const posted = useRef<string | null>(null);
   const scopeUser = stashScope?.userId ?? null;
   const scopeBranch = stashScope?.branch ?? "all";
-  const onScreen = useRef<Omit<SaleStash, "at" | "userId"> | null>(null);
+  /** the scope this form last kept its sale under */
+  const keptUnder = useRef<StashScope | null>(null);
+  const onScreen = useRef<Omit<SaleStash, "at" | "userId" | "saleId" | "requestId" | "maybe" | "version"> | null>(null);
   // fetched in the background once the form is ready, so a refusal's dialog and links are there when needed (N1)
   useEffect(() => {
     const warm = () => { SaleLinesEditor.preload(); SaleApproval.preload(); CreditFix.preload(); CustomerSetupFix.preload(); };
@@ -205,9 +242,14 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     if (!scopeUser) return;
     thawStash(); // a form opened after a sign-out keeps again (the sign-out froze the stash: nav N3 re-review N-1)
     const scope = { userId: scopeUser, branch: scopeBranch };
+    const saleId = (ids.current.saleId ??= crypto.randomUUID());
+    // the shell's branch changed under this form: the sale is still on screen here, so the copy just kept under the old branch goes
+    if (keptUnder.current && keptUnder.current.branch !== scopeBranch) dropSale(window.sessionStorage, companyId, keptUnder.current, saleId);
+    keptUnder.current = scope;
     const keep = () => {
-      if (posted.current) dropSale(window.sessionStorage, companyId, scope);
-      else if (onScreen.current) keepSale(window.sessionStorage, companyId, scope, onScreen.current, Date.now());
+      const id = ids.current.saleId ?? saleId; // a resumed sale brought its own
+      if (posted.current) dropPosted(window.sessionStorage, companyId, scopeUser, id, posted.current);
+      else if (onScreen.current) keepSale(window.sessionStorage, companyId, scope, { ...onScreen.current, saleId: id, requestId: ids.current.requestId, maybe: ids.current.maybe, version: version.current }, Date.now());
     };
     window.addEventListener("pagehide", keep);
     return () => {
@@ -241,7 +283,9 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   /** Any edit makes the server's last answer stale: its marks go (the draft stays, to be saved again). An edit of the lines also drops the
    *  server's total: the form computes again from what is on screen (a payment edit keeps it). */
   function edited(linesToo = true) {
-    setErrors(NO_SALES_ERRORS);
+    setWarehouseId((p) => p ?? warehouseId);
+    // «recorded as invoice N, press again for a new sale» stays: the next press does record one
+    setErrors((x) => (elsewhere ? { ...NO_SALES_ERRORS, form: x.form } : NO_SALES_ERRORS));
     setProblem(null);
     setCredit(null);
     setCreditNeed(null);
@@ -273,6 +317,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   function resume(k: SaleStash) {
     if (stashScope) dropSale(window.sessionStorage, companyId, stashScope);
     setStashSeen(true);
+    ids.current = { saleId: k.saleId, requestId: k.requestId, maybe: k.maybe };
     edited();
     if (warehouses.some((w) => w.id === k.warehouseId)) setWarehouseId(k.warehouseId);
     if (allCustomers.some((c) => c.id === k.customerId)) setCustomerId(k.customerId);
@@ -280,16 +325,18 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     if (k.payments.length > 0) setPayments(k.payments.map((p) => ({ ...p, key: nextKey() })));
     setDiscount(k.discount);
     setNotes(k.notes);
-    if (k.draftId) setDraftId(k.draftId);
+    version.current = k.version;
+    setDraftId(k.draftId); // none too: under another sale's draft its own request id would not count
+    if (k.maybe) setWarned(true);
   }
 
   /** «أضف عميلاً» (quick add): the new customer joins the list and is chosen for this invoice. */
-  function customerAdded(c: CustomerRow) {
+  function customerAdded(c: CustomerRow, known?: boolean) {
     const list = [...allCustomers.filter((x) => x.id !== c.id), c];
     setAdded((a) => [...a.filter((x) => x.id !== c.id), c]);
     setQuickAdd(false);
     chooseCustomer(c.id, list);
-    setAddedNotice(tc("quick.added", { name: c.name }));
+    setAddedNotice(tc(known ? "quick.chosen" : "quick.added", { name: c.name, doc: "invoice" }));
   }
 
   /** Every line priced again from `list`. A failure marks every line (submit is blocked) and offers to try again (review I-1). */
@@ -321,7 +368,8 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     edited();
     const nextBranch = warehouses.find((w) => w.id === id)?.branchId ?? null;
     setWarehouseId(id);
-    setLines([]); // branch prices and stock belong to the warehouse's branch
+    // branch prices and stock belong to the warehouse's branch; a draft moved off its stopped warehouse inside its branch keeps its lines
+    if (!stopped || nextBranch !== branchId) setLines([]);
     setPayments((ps) => rebox(ps, boxes, nextBranch, currency)); // a box of the old branch is refused (cash_account_branch)
   }
 
@@ -370,12 +418,12 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   /** The answer of a save-and-post or of a post with approvals: success = the invoice page (with its warnings); else say why, keep the draft. */
   function settle(res: ActionResult<Saved> | undefined, sent: string[]): boolean {
     if (res?.ok) {
-      requestIds.reset();
       tokens.current = {};
-      posted.current = true;
+      posted.current = res.data.id;
+      if (scopeUser && ids.current.saleId) dropPosted(window.sessionStorage, companyId, scopeUser, ids.current.saleId, res.data.id);
       created(); // the invoice exists: «فاتورة جديدة» opens empty next time (its lines, payments and lock were kept: T7-F)
       const codes = [...new Set(res.warnings.map((w) => w.code).filter((c) => /^[A-Z_]{3,40}$/.test(c)))];
-      router.push(`/${companyId}/sales/invoices/${res.data.id}?saved=1${codes.length ? `&warn=${codes.join(".")}` : ""}`);
+      router.push(carryBranch(`/${companyId}/sales/invoices/${res.data.id}?saved=${res.data.replayed ? "again" : "1"}${codes.length ? `&warn=${codes.join(".")}` : ""}`, window.location.search));
       return true;
     }
     if (!res) {
@@ -383,21 +431,41 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       return false;
     }
     const d = (res.detail ?? {}) as { draftId?: string; context?: SaleApprovalNeed["context"]; errors?: Parameters<typeof applyListPrices>[1];
-      status?: string; by?: string; id?: string };
+      status?: string; by?: string; id?: string; same?: boolean };
+    version.current = nextVersion(res, draftId, version.current);
+    const was = recordedIn(res);
+    if (was?.status === "colleague") {
+      // a colleague changed this draft since it was opened, or since a lost press left it: said with its link; the next press puts what is here in its place
+      setDraftId(was.id);
+      setElsewhere(was.id);
+      setErrors({ ...NO_SALES_ERRORS, form: te("recorded.colleague", { label: was.label ?? "none" }) });
+      return false;
+    }
     if (typeof d.draftId === "string") {
       setDraftId(d.draftId);
       if (res.code !== "DOCUMENT_NOT_DRAFT") setMarkSaved(true); // the refusal kept the sale as a draft: the screen as it stands is saved
     }
     // R1-I-1: the draft was posted by another user (or changed by one before this post): never a success, show which invoice
-    if (res.code === "DOCUMENT_NOT_DRAFT" && d.status === "posted" && typeof d.id === "string") setElsewhere(d.id);
+    if (res.code === "DOCUMENT_NOT_DRAFT" && d.status === "posted" && typeof d.id === "string") {
+      setElsewhere(d.id);
+      setTheirs(d.by === "other" && d.same !== false);
+    }
     // cancelled elsewhere: the id goes, the form's content stays, the next press saves a new draft
     if (res.code === "DOCUMENT_NOT_DRAFT" && d.status === "cancelled") {
       setDraftId(null);
-      requestIds.reset();
+      ids.current.requestId = null;
     }
-    if (isRequestConflict(res)) {
-      requestIds.reset();
-      setErrors({ ...NO_SALES_ERRORS, form: t("requestConflict") });
+    // the draft is an invoice of other content: what is here was not recorded, and the next press is a sale of its own. Another user's with THIS
+    // content is this sale: the ids stay, so that a second press is refused again and never records the same goods twice
+    if (res.code === "DOCUMENT_NOT_DRAFT" && d.status === "posted" && (d.by === "changed" || (d.by === "other" && d.same === false))) {
+      setDraftId(null);
+      ids.current = { ...ids.current, requestId: null, maybe: true };
+    }
+    // an earlier send whose answer was lost did reach the server, and the sale was changed since: said before anything else is recorded
+    if (requestConflict(res)) {
+      ids.current = { ...ids.current, requestId: null, maybe: true };
+      setErrors(NO_SALES_ERRORS);
+      setWarned(true);
       return false;
     }
     const mapped = salesErrorsOf(ts, te, res, { shown: SHOWN, itemName, currency });
@@ -464,6 +532,9 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     setBranchFix(false);
     setNotice(null);
     setElsewhere(null);
+    setTheirs(false);
+    setWarned(false);
+    if (!warehouses.some((w) => w.id === warehouseId)) return setErrors({ ...NO_SALES_ERRORS, fields: { warehouse_id: at.chooseWarehouse } });
     if (lines.length === 0) return setProblem(t("needLines"));
     if (Object.keys(figures.problems.line).length > 0) return setProblem(t("fixLines"));
     if (figures.problems.discount) return setProblem(ts(`discount.${figures.problems.discount}`));
@@ -478,7 +549,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     const kept = payments.map((p, i) => ({ p, amount: amounts[i] })).filter((x) => Number(x.amount) > 0);
     const body = {
       companyId, warehouseId, customerId: customerId || undefined, currency, notes: notes.trim() || undefined, discount: discount.trim() || undefined,
-      draftId: draftId ?? undefined, expectedTotal: total, ...(hasUsd && usd ? { usdRate: usd.rate } : {}),
+      draftId: draftId ?? undefined, version: draftId ? version.current : undefined, expectedTotal: total, ...(hasUsd && usd ? { usdRate: usd.rate } : {}),
       lines: lines.map((l) => ({ itemId: l.itemId, itemUnitId: l.itemUnitId, qty: l.qty, unitPrice: l.price ?? "" })),
       payments: kept.map(({ p, amount }) => ({
         method: p.method, amount,
@@ -491,7 +562,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     setLocked(true);
     tokens.current = {}; // a new save makes a new version of the draft: an earlier approval no longer fits it
     try {
-      const res = await form.submit({ ...body, requestId: requestIds.forAttempt(JSON.stringify(body)) });
+      const res = await form.submit({ ...body, requestId: (ids.current.requestId ??= crypto.randomUUID()) });
       if (settle(res, kept.map((x) => x.p.key))) return; // keep the button blocked while the page changes
     } catch {
       setErrors({ ...NO_SALES_ERRORS, form: te("network") });
@@ -540,16 +611,34 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   async function discardDraft() {
     if (!draftId) return;
     const res = await cancelSaleDraftAction({ companyId, invoiceId: draftId }).catch(() => undefined);
-    if (res?.ok) {
+    // his own cancel, whose answer was lost: done
+    const mine = cancelLost.current === draftId && !!res && !res.ok && res.code === "DOCUMENT_NOT_DRAFT";
+    cancelLost.current = !res || (!res.ok && res.code === "UNKNOWN") ? draftId : null;
+    if (res?.ok || mine) {
       setDraftId(null);
       setSavedSig(null);
-      requestIds.reset();
+      ids.current.requestId = null;
       setNotice(t("draftDiscarded"));
-    } else if (res && (res.code === "VALIDATION_FAILED" || res.code === "DOCUMENT_NOT_DRAFT")) {
-      // posted by an earlier press whose answer was lost (a posted invoice needs a reason), or cancelled already (review m-2)
+    } else if (res?.code === "DOCUMENT_NOT_DRAFT") {
+      // cancelled already (its only answer: sales_invoice_cancel): nothing of it stands, so nothing «may be recorded»
       setDraftId(null);
-      setErrors({ ...NO_SALES_ERRORS, form: t("draftPosted") });
+      ids.current.requestId = null;
+      setErrors({ ...NO_SALES_ERRORS, form: ts("code.draftCancelled") });
+    } else if (res?.code === "VALIDATION_FAILED") {
+      // posted by an earlier press whose answer was lost (a posted invoice needs a reason): said until he presses, whatever he edits
+      // The request id STAYS (T007c round 6): if its first send made that invoice, the next press is answered by it: «recorded before» for the
+      // same content, else «changed» with its number, and only the press after that is a new sale. A new id here would record at once.
+      setDraftId(null);
+      ids.current = { ...ids.current, maybe: true };
+      setErrors(NO_SALES_ERRORS);
+      setWarned(true);
     } else setErrors({ ...NO_SALES_ERRORS, form: res ? salesErrorsOf(ts, te, res, { currency }).form : te("network") });
+  }
+
+  /** A colleague recorded this sale: it is done, so the copy kept of it goes with the form. */
+  function startNew() {
+    posted.current = elsewhere;
+    onAnother();
   }
 
   const pending = form.pending || locked;
@@ -574,7 +663,8 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   );
 
   // a credit refusal (limit or overdue): collect from the customer, or raise his limit, and come back to this same draft (principle 2)
-  const back = draftId ? `/${companyId}/sales/new?draft=${draftId}` : customer && !customer.isCash ? `/${companyId}/sales/new?customer=${customer.id}` : `/${companyId}/sales/new`;
+  const back = hrefWithBranch(draftId ? `/${companyId}/sales/new?draft=${draftId}` : customer && !customer.isCash ? `/${companyId}/sales/new?customer=${customer.id}` : `/${companyId}/sales/new`,
+    scopeBranch === "all" ? null : scopeBranch);
   const creditActions = credit && customer && !customer.isCash ? (
     <CreditFix companyId={companyId} customerId={customer.id} back={back} credit={credit} canCollect={canCollect} canManageCustomers={canManageCustomers}
       onApproval={creditNeed && branchId ? () => setNeed(creditNeed) : undefined}
@@ -585,9 +675,11 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       } : undefined} />
   ) : undefined;
   // a dollar customer (review M8): the post needs today's dollar rate even for dollar-priced items, and cash or bank needs a dollar box
-  const usdBoxes = currency === "USD" ? boxes.filter((b) => b.currency === "USD" && (!branchId || b.branchId === branchId)) : [];
+  const usdBoxes = currency === "USD" ? boxes.filter((b) => b.currency === "USD" && b.branchId === branchId) : [];
   const usdNoRateNow = currency === "USD" && !usd;
-  const usdNoBox = currency === "USD" && usdBoxes.length === 0;
+  const usdNoBox = !!branchId && currency === "USD" && usdBoxes.length === 0;
+
+  const toPosted = <Button variant="ghost" href={hrefWithBranch(`/${companyId}/sales/invoices/${elsewhere}`, scopeBranch === "all" ? null : scopeBranch)}>{t("openPosted")}</Button>;
 
   return (
     // every fix link of this form comes back to this sale: its saved draft once a refusal left one, so its lines return (review N3 I-3)
@@ -605,8 +697,10 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
           : plan.problem === "noRate" && problem === t("usdProblem.noRate") ? <FixLink fix={{ id: "rate" }} /> : undefined}>{problem}</Alert>
       ) : null}
       {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
+      {warned ? <Alert tone="warning" action={<Button variant="ghost" href={`/${companyId}/sales/invoices`}>{t("openList")}</Button>}>{t("maybeRecorded")}</Alert> : null}{/* branch-free: he looks for one sale, whatever its branch */}
       {errors.form ? (
-        <Alert tone="error" action={elsewhere ? <Button variant="ghost" href={`/${companyId}/sales/invoices/${elsewhere}`}>{t("openPosted")}</Button> : creditActions ?? <FixLink refusal={errors.refusal} />}>
+        <Alert tone="error" action={elsewhere ? (theirs ? <>{toPosted}<Button type="button" variant="ghost" onClick={startNew}>{te("recorded.startNew")}</Button></> : toPosted)
+          : creditActions ?? <FixLink refusal={errors.refusal} />}>
           {errors.form}
         </Alert>
       ) : null}
@@ -620,6 +714,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
           {t("repriceFailed")}
         </Alert>
       ) : null}
+      {stopped ? <Alert tone="warning" action={<FixLink fix={{ id: "warehouseStopped" }} />}>{t("warehouseStopped", { name: stopped.name })}</Alert> : null}
       {draftId ? (
         <Alert tone="warning" action={canCancelDraft ? <Button type="button" variant="ghost" disabled={pending} onClick={() => void discardDraft()}>{t("discardDraft")}</Button> : undefined}>
           {t("draftKept")}
@@ -629,7 +724,8 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
         <Stack>
           <Row>
             <SearchSelect label={t("warehouse")} messages={ui.select} value={warehouseId} onChange={chooseWarehouse} error={errors.fields.warehouse_id}
-              options={warehouseChoices} />
+              placeholder={at.chooseWarehouse} hint={at.warehouseHint(warehouseId, warehouses)}
+              onSame={() => edited(false)} options={stopped ? [{ value: stopped.id, label: t("stoppedOption", { name: stopped.name }), disabled: true }, ...warehouseChoices] : warehouseChoices} />
             <SearchSelect label={t("customer")} messages={ui.select} value={customerId} onChange={(v) => { setAddedNotice(null); void chooseCustomer(v); }}
               error={errors.fields.customer_id} disabled={repricing} options={customerChoices} />
           </Row>
@@ -659,7 +755,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
           ) : null}
           <SaleLinesEditor fallback={linesReadOnly} companyId={companyId} lines={lines} onChange={editLines} currency={currency} priceListId={listId ?? null}
             usdRate={usd?.rate ?? null} taxes={taxMap} canOverridePrice={false} warehouseId={warehouseId} errors={lineErrorsByKey(lines, errors.lines)}
-            branchId={branchId} customerId={customerId} discount={discount} total={total} />
+            branchId={branchId} disabled={!warehouseId} customerId={customerId} discount={discount} total={total} />
           <Row>
             <TextInput label={t("discount")} hint={t("discountHint")} inputMode="decimal" dir="ltr" autoComplete="off" value={discount}
               onChange={(e) => { edited(); setDiscount(e.target.value); }}
@@ -695,10 +791,10 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
                     hint={p.method === "cash_usd" && usd && plan.usdValue ? t("usdValue", { value: money(plan.usdValue), rate: usd.rate.replace(/\.?0+$/, "") }) : undefined} />
                   {p.method !== "credit" ? (
                     <SearchSelect label={t("box")} messages={ui.select} value={p.cashAccountId} onChange={(v) => setPayment(p.key, { cashAccountId: v })}
-                      options={options.map((b) => ({ value: b.id, label: b.name }))} hint={options.length === 0 ? t("noBoxForMethod") : undefined} />
+                      options={options.map((b) => ({ value: b.id, label: b.name }))} hint={branchId && options.length === 0 ? t("noBoxForMethod") : undefined} />
                   ) : null}
                 </Row>
-                {p.method !== "credit" && options.length === 0 ? <FixLink fix={{ id: "cash" }} /> : null}
+                {branchId && p.method !== "credit" && options.length === 0 ? <FixLink fix={{ id: "cash" }} /> : null}
                 {p.method === "bank" ? (
                   <Row>
                     <TextInput label={t("reference")} dir="ltr" autoComplete="off" maxLength={120} value={p.reference}
@@ -732,12 +828,13 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
           onClose={() => setNeed(null)} />
       ) : null}
     </Form>
-    {canManageCustomers && quickAdd ? <CustomerQuickAdd companyId={companyId} open onClose={() => setQuickAdd(false)} onAdded={customerAdded} defaultType={defaultCustomerType} /> : null}
+    {canManageCustomers && quickAdd ? <CustomerQuickAdd companyId={companyId} once={addOnce} doc="invoice" open onClose={() => setQuickAdd(false)} onAdded={customerAdded} defaultType={defaultCustomerType} /> : null}
     </FixBack.Provider>
   );
 }
 
 /** SaleForm that opens empty on the next visit after a successful create (FreshForm, T007 T7-F). A refused or failed save keeps the sale on screen; a draft reopened by ?draft= is keyed by the page. */
-export function SaleForm(props: Parameters<typeof SaleFormBody>[0]) {
-  return <FreshForm><SaleFormBody {...props} /></FreshForm>;
+export function SaleForm(props: Omit<Parameters<typeof SaleFormBody>[0], "onAnother">) {
+  const [again, another] = useStartOver(!!props.draft);
+  return <FreshForm key={again}><SaleFormBody {...props} onAnother={another} /></FreshForm>;
 }

@@ -25,6 +25,7 @@ import type { TillLeftovers } from "@/pos/device-terminals";
 import type { TerminalRow } from "@/types/platform";
 import { approveTerminalAction, findTerminalAction, registerTerminalAction } from "../actions";
 import { deviceState, registerBlockedBy, registeredRow, terminalErrorKey, tillPath, withKnown } from "./terminal-model";
+import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 
 // The device's memory (local storage) read as one string: a stable snapshot for useSyncExternalStore; null while rendering on the server.
 const subscribe = (onChange: () => void) => {
@@ -52,6 +53,7 @@ export function PosEntry({ companyId, terminals, branches, canApprove, hasPosPin
   /** my_pin_status.has_pos_pin (nav round N4 item 7): true hides the «set your POS PIN» hint; null = unknown, the hint stays */
   hasPosPin?: boolean | null;
 }) {
+  const keepBranch = useKeepBranch();
   const t = useTranslations("posEntry");
   const te = useTranslations("settings.terminals.errors");
   const st = useTranslations("status.terminal");
@@ -171,7 +173,7 @@ export function PosEntry({ companyId, terminals, branches, canApprove, hasPosPin
       <Stack>
         <Text>{hasPosPin === false ? t("pinMissing") : t("pinHint")}</Text>
         <Actions>
-          <Button icon="lock" href={withReturn(`/${companyId}/settings/pos-pin`, `/${companyId}/pos`)}>{t("setPin")}</Button>
+          <Button icon="lock" href={keepBranch(withReturn(`/${companyId}/settings/pos-pin`, keepBranch(`/${companyId}/pos`)))}>{t("setPin")}</Button>
         </Actions>
       </Stack>
     </Card>

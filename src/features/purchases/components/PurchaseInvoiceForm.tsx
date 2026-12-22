@@ -1,5 +1,7 @@
 "use client";
 
+import { draftOf, nextVersion } from "@/lib/actions/recorded-read";
+import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -14,13 +16,17 @@ import { Form } from "@/components/ui/Form";
 import { ItemPicker } from "@/components/ui/ItemPicker";
 import { CellInput, RadioGroup, Select, TextInput } from "@/components/ui/inputs";
 import { Actions, Row, Stack } from "@/components/ui/layout";
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Heading, Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
-import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
+import { useStartOver } from "@/lib/hooks/useStartOver";
+import { usePlace } from "@/lib/hooks/usePlace";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { ActionResult } from "@/lib/actions/result";
+import type { DocumentPlace } from "@/lib/branch/document-default";
 import { parseUnits } from "@/lib/money/decimal-text";
 import type { LookupItem } from "@/types/inventory";
 import type { OrderDetail, PriceSuggestion, PurchaseInvoiceDetail, SupplierRow } from "@/types/purchases";
@@ -33,6 +39,7 @@ import type { PurchaseErrors } from "./purchase-errors";
 import { lazyRetry } from "@/components/ui/lazy-retry";
 import { useItemSearch } from "./use-item-search";
 import { money } from "./format";
+import { carryBranch, hrefWithBranch } from "@/lib/branch/current-branch";
 
 // fetched when first needed (the 200 KB budget of this route): the price suggestions after a post, the supplier dialog when opened
 const PriceSuggestions = lazyRetry(() => import("./PriceSuggestions").then((m) => m.PriceSuggestions));
@@ -61,8 +68,12 @@ const SHOWN = ["supplier_id", "warehouse_id", "supplier_invoice_no", "invoice_da
  * SDG, allocated by line value, q2) and a draft. «رحّل» saves and posts as ONE idempotent step (Review Focus 2: two presses, one invoice);
  * after it the new costs and the sale price suggestions are shown, editable for a holder of inventory.prices.manage (hidden otherwise).
  */
-function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers, warehouses, boxes, taxes, usdRate, today, can, draft, order, openOrders = [], initialSupplierId, back }: {
+function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers, warehouses, defaultWarehouseId, place, boxes, taxes, usdRate, today, can, draft, order, openOrders = [], initialSupplierId, back, onAnother }: {
   companyId: string; mode: "quick" | "full"; suppliers: SupplierRow[]; warehouses: WarehouseRef[]; boxes: CashBoxRef[]; taxes: SaleTax[];
+  /** R42: where a NEW invoice is received (the shell's branch, else the main one); a draft or an order keeps its own */
+  defaultWarehouseId: string;
+  /** the document's branch (R42) and the branches' names: the form starts on that branch's own, or on none and says so */
+  place: DocumentPlace;
   /** today's USD rate (a back-dated invoice is posted at the rate of its date, Review Focus 1) */
   usdRate: string | null; today: string;
   can: { manageSuppliers: boolean; prices: boolean; itemsManage: boolean; rateOverride: boolean; openInvoice: boolean };
@@ -73,6 +84,8 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   /** the open orders the full form may receive */
   openOrders?: { id: string; number: string; supplierId: string }[];
   initialSupplierId?: string; back?: string | null;
+  /** «فاتورة أخرى» after a post */
+  onAnother: () => void;
 }) {
   const created = useFormCreated();
   const t = useTranslations("purchases.invoice");
@@ -80,8 +93,16 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   const te = useTranslations("errors");
   const ts = useTranslations("purchases.suppliers");
   const ui = useUiMessages();
+  const at = usePlace(place);
   const router = useRouter();
-  const ids = useRequestId();
+  /**
+   * ONE request id for this invoice and one for its post, whatever is edited: after a lost answer the server finds what the earlier press
+   * saved, and the press ends in one invoice with what is on the screen, or in a refusal that names the invoice recorded. An id per
+   * content recorded a changed invoice twice (stock, the supplier's debt and the order's received quantity).
+   */
+  const doc = useDocumentRequestId();
+  const postId = useRef<string | null>(null);
+  const settled = () => { doc.reset(); postId.current = null; };
   const busy = useRef(false);
   const full = mode === "full";
 
@@ -89,7 +110,12 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   const [supplierId, setSupplierId] = useState(draft?.supplierId ?? order?.supplierId ?? (suppliers.some((s) => s.id === initialSupplierId) ? initialSupplierId! : ""));
   const supplier = suppliers.find((s) => s.id === supplierId) ?? null;
   const currency = supplier?.currency ?? draft?.currency ?? "SDG";
-  const [warehouseId, setWarehouseId] = useState(draft?.warehouseId ?? order?.warehouseId ?? warehouses.find((w) => w.isDefaultSales)?.id ?? warehouses[0]?.id ?? "");
+  // null = not chosen yet: it follows the default (Next keeps this page alive, so the shell's branch can change under an empty form); the
+  // first item, an extra cost or a payment box or amount settles it like a choice by hand (those boxes are of its branch)
+  const [pickedWarehouse, setWarehouseId] = useState<string | null>(draft?.warehouseId ?? order?.warehouseId ?? null);
+  const wanted = pickedWarehouse ?? defaultWarehouseId;
+  // a draft or order whose warehouse was stopped since: an empty field to choose in, not the first option shown while the old id is sent
+  const warehouseId = warehouses.some((w) => w.id === wanted) ? wanted : "";
   const branchId = warehouses.find((w) => w.id === warehouseId)?.branchId ?? null;
   const [invoiceNo, setInvoiceNo] = useState(draft?.supplierInvoiceNo ?? "");
   const [invoiceDate, setInvoiceDate] = useState(draft?.invoiceDate ?? "");
@@ -103,19 +129,40 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   const [extras, setExtras] = useState<Extra[]>(() => (draft?.extraCosts ?? []).map((x) => ({ key: nextKey(), description: x.description ?? "", amount: String(x.amount), paidBy: x.paidBy, cashAccountId: x.cashAccountId ?? "" })));
   const draftPaid = draft?.draftPayments ?? [];
   const [payMode, setPayMode] = useState<PayMode>(draftPaid.length > 0 ? "part" : mode === "quick" ? "paid" : "credit");
-  const [payBox, setPayBox] = useState(draftPaid[0]?.cash_account_id ?? "");
+  // null = not chosen yet: the first box that fits; settled when the amount is typed and at sending, as in the other money forms
+  const [payBox, setPayBox] = useState<string | null>(draftPaid[0]?.cash_account_id ?? null);
   const [payAmount, setPayAmount] = useState(draftPaid[0] ? String(draftPaid[0].amount) : "");
   const [reference, setReference] = useState(draftPaid[0]?.reference ?? "");
   const [errors, setErrors] = useState<PurchaseErrors>(NO_PURCHASE_ERRORS);
   const [pending, setPending] = useState<"post" | "draft" | null>(null);
   const [posted, setPosted] = useState<Posted | null>(null);
   const [draftId, setDraftId] = useState(draft?.id ?? "");
+  /** the version of that draft this form holds: a colleague's change after it is refused and said */
+  const version = useRef<string | undefined>(draft?.updatedAt);
   const [quickAdd, setQuickAdd] = useState(false);
+  const addOnce = useCreateOnce();
+  /** the supplier an earlier press of the quick add had recorded */
+  const [again, setAgain] = useState<string | null>(null);
   const [lost, setLost] = useState(false);
 
-  const usableBoxes = boxes.filter((b) => (!branchId || b.branchId === branchId) && b.currency === currency);
-  const sdgBoxes = boxes.filter((b) => (!branchId || b.branchId === branchId) && b.currency === "SDG");
-  const box = usableBoxes.find((b) => b.id === payBox) ?? usableBoxes[0] ?? null;
+  const usableBoxes = boxes.filter((b) => b.branchId === branchId && b.currency === currency);
+  const sdgBoxes = boxes.filter((b) => b.branchId === branchId && b.currency === "SDG");
+  const box = (payBox === null ? usableBoxes[0] : usableBoxes.find((b) => b.id === payBox)) ?? null;
+  const settlePayBox = () => setPayBox((p) => p ?? box?.id ?? null);
+  /** Another warehouse or supplier: a payment box that no longer fits goes; under a typed amount no other takes its place (the person chooses). */
+  function refit(nextBranch: string | null, nextCurrency: string) {
+    if (payBox !== null && !boxes.some((b) => b.id === payBox && b.branchId === nextBranch && b.currency === nextCurrency)) setPayBox(payMode === "part" && payAmount.trim() !== "" ? "" : null);
+    // an extra cost's box is of the old branch: back to «default» (the select showed that already while the old id was sent)
+    if (nextBranch !== branchId) setExtras((xs) => xs.map((x) => ({ ...x, cashAccountId: "" })));
+  }
+  function chooseWarehouse(id: string) {
+    refit(warehouses.find((w) => w.id === id)?.branchId ?? null, currency);
+    setWarehouseId(id);
+  }
+  function chooseSupplier(id: string, list = suppliers) {
+    refit(branchId, list.find((s) => s.id === id)?.currency ?? "SDG");
+    setSupplierId(id);
+  }
   const taxOf = (id: string) => taxes.find((x) => x.id === id) ?? null;
   const amountsOf = (l: Line) => {
     const tax = l.taxId ? taxOf(l.taxId) : null;
@@ -133,6 +180,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   // ------------------------------------------------------------------ items: search, barcode (Enter), the batch flag
   async function add(item: LookupItem) {
     edited();
+    setWarehouseId(warehouseId);
     const unit = item.units.find((u) => u.itemUnitId === item.matchedItemUnitId) ?? item.units.find((u) => Number(u.factor) === 1) ?? item.units[0];
     const same = lines.find((l) => l.itemId === item.id && l.unitId === unit?.unitId && !l.orderLineId);
     if (same) { patch(same.key, { qty: String(Number(typed(same.qty) || "0") + 1) }); return; }
@@ -154,7 +202,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     const res = await orderLinesAction({ companyId, orderId: id }).catch(() => null);
     if (!res?.ok) { setErrors({ ...NO_PURCHASE_ERRORS, form: t("orderLoadFailed") }); return; }
     setLines(orderLines(res.data));
-    setWarehouseId(res.data.warehouseId);
+    chooseWarehouse(res.data.warehouseId);
   }
 
   // ------------------------------------------------------------------ the payload
@@ -165,7 +213,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   }
   function invoiceBody() {
     return {
-      ...(draftId ? { id: draftId } : {}),
+      ...(draftId ? { id: draftId, version: version.current } : {}),
       warehouseId, supplierId,
       ...(invoiceNo.trim() ? { supplierInvoiceNo: invoiceNo.trim() } : {}),
       ...(invoiceDate ? { invoiceDate } : {}),
@@ -187,9 +235,16 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     };
   }
 
+  /** Something is paid but from no box: said for a draft too, which would be saved without the payment and reopen as all on credit. */
+  function boxError(): Record<string, string> | null {
+    if (payMode === "credit" || box || !warehouseId) return null;
+    return usableBoxes.length === 0 ? { payment: t("noBox", { currency }) } : { pay_box: at.chooseBox };
+  }
+
   /** The screen's own checks before anything is sent: a line without a price or a percent the column cannot hold says so on the line. */
   function localErrors(): PurchaseErrors | null {
     const out: PurchaseErrors = { ...NO_PURCHASE_ERRORS, fields: {}, lines: {} };
+    if (!warehouseId) out.fields.warehouse_id = at.chooseWarehouse;
     if (!supplierId) out.fields.supplier_id = t("field.supplier");
     if (lines.length === 0) out.form = t("field.noLines");
     lines.forEach((l, i) => {
@@ -205,15 +260,25 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     const dueProblem = full ? dueDateProblem(due, invoiceDate, today) : null;
     if (dueProblem) out.fields.due_date = dueProblem === "before" ? t("field.dueBefore") : dueProblem === "tooFar" ? t("field.dueTooFar") : t("field.dueInvalid");
     extras.forEach((x) => { if (badNumber(x.amount)) out.fields.extras = t("field.extraAmount"); });
-    if (payMode !== "credit" && !box) out.fields.payment = t("noBox", { currency });
+    Object.assign(out.fields, boxError());
     return out.form || Object.keys(out.fields).length || Object.keys(out.lines).length ? out : null;
   }
 
   function failed(res: ActionResult<unknown> | undefined | null, stale = false) {
     // the answer was lost (M-2): the invoice may be recorded already; the same press again is safe (same request id), but say where to look
-    if (!res) { setLost(true); return setErrors({ ...NO_PURCHASE_ERRORS, form: `${te(stale ? "staleVersion" : "network")} ${t("checkList")}` }); }
+    if (!res) { setLost(true); return setErrors({ ...NO_PURCHASE_ERRORS, form: stale ? `${te("staleVersion")} ${t("checkListStale")}` : `${te("network")} ${t("checkList")}` }); }
     setLost(false);
-    if (isRequestConflict(res)) ids.reset();
+    version.current = nextVersion(res, draftId, version.current);
+    if (doc.refused(res)) {
+      // an earlier press is an invoice already, with other content: this one was not recorded, and the next press is an invoice of its own. A
+      // draft a colleague changed stays this invoice: the next press puts what is on the screen in its place
+      const kept = draftOf(res);
+      if (!kept) settled();
+      setDraftId(kept ?? "");
+      return setErrors(NO_PURCHASE_ERRORS);
+    }
+    const draft = draftOf(res);
+    if (draft) setDraftId(draft);
     const names = new Map(lines.map((l) => [l.itemId, l.itemName]));
     setErrors(purchaseErrorsOf(tp, te, res, { currency, shown: SHOWN, itemName: (id) => names.get(id) }));
   }
@@ -221,23 +286,23 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy.current) return;
+    settlePayBox();
     const local = localErrors();
     if (local) return setErrors(local);
     const body = invoiceBody();
-    const sig = JSON.stringify(body);
     busy.current = true;
     setPending("post");
     let stale = false;
-    const res = await confirmPurchaseAction({ companyId, invoice: { ...body, requestId: ids.forAttempt(sig) }, postRequestId: ids.forAttempt(`${sig}#post`) })
+    const res = await confirmPurchaseAction({ companyId, invoice: { ...body, requestId: doc.get() }, postRequestId: (postId.current ??= crypto.randomUUID()) })
       .catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     busy.current = false;
     setPending(null);
     if (res?.ok) {
-      if (res.data.draftId) setDraftId(res.data.draftId);
+      if (res.data.draftId) { setDraftId(res.data.draftId); version.current = res.data.version; }
       if (res.data.failed) return failed(res.data.failed);
       created();
       const p = (res.data.post ?? {}) as { id?: string; number?: string; price_suggestions?: PriceSuggestion[]; replayed?: boolean };
-      ids.reset();
+      settled();
       setLost(false);
       setPosted({ id: String(p.id ?? res.data.draftId), number: String(p.number ?? ""), suggestions: Array.isArray(p.price_suggestions) ? p.price_suggestions : [],
         warnings: res.warnings.map((w) => purchaseWarning(tp, w)), replayed: p.replayed === true });
@@ -249,19 +314,23 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
 
   async function saveDraft() {
     if (busy.current) return;
+    settlePayBox();
+    const noBox = boxError();
+    if (noBox) return setErrors({ ...NO_PURCHASE_ERRORS, fields: noBox });
     const body = invoiceBody();
     busy.current = true;
     setPending("draft");
     let stale = false;
-    const res = await savePurchaseDraftAction({ companyId, invoice: { ...body, requestId: ids.forAttempt(`${JSON.stringify(body)}#draft`) } })
+    const res = await savePurchaseDraftAction({ companyId, invoice: { ...body, requestId: doc.get() } })
       .catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     busy.current = false;
     setPending(null);
     if (res?.ok) {
-      ids.reset();
+      settled();
       created();
-      const id = String((res.data as { id?: string } | null)?.id ?? "");
-      router.push(`/${companyId}/purchases/invoices/${id}?saved=1`);
+      const { id = "", status } = (res.data ?? {}) as { id?: string; status?: string };
+      // an earlier press posted it: its page says so itself, never «the draft was saved»
+      router.push(carryBranch(`/${companyId}/purchases/invoices/${id}${status === "posted" ? "" : "?saved=1"}`, window.location.search));
       return;
     }
     failed(res, stale);
@@ -272,7 +341,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     return (
       <Stack gap="lg">
         <Alert tone="success" action={<Actions>
-          {can.openInvoice ? <Button variant="ghost" href={`/${companyId}/purchases/invoices/${posted.id}`}>{t("openInvoice")}</Button> : null}
+          {can.openInvoice ? <Button variant="ghost" href={carryBranch(`/${companyId}/purchases/invoices/${posted.id}`, window.location.search)}>{t("openInvoice")}</Button> : null}
           {back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : null}
         </Actions>}>
           <span data-testid="purchase-posted">{posted.replayed ? t("postedAgain", { number: posted.number }) : t("posted", { number: posted.number })}</span>
@@ -283,12 +352,21 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
             names={new Map(lines.map((l) => [`${l.itemId}:${l.unitId}`, `${l.itemName} — ${l.units.find((u) => u.unitId === l.unitId)?.name ?? ""}`]))} />
         ) : null}
         <Actions>
-          <Button variant="primary" icon="plus" onClick={() => { setPosted(null); setLines([]); setExtras([]); setDraftId(""); setInvoiceNo(""); setPayAmount(""); setReference(""); setOrderId(""); setDue(AUTO_DUE); }}>
+          <Button variant="primary" icon="plus" onClick={onAnother}>
             {mode === "quick" ? t("another") : t("anotherFull")}
           </Button>
-          <Button href={`/${companyId}/purchases/payables`}>{t("toPayables")}</Button>
+          <Button href={carryBranch(`/${companyId}/purchases/payables`, window.location.search)}>{t("toPayables")}</Button>
         </Actions>
       </Stack>
+    );
+  }
+
+  // the draft of this address is done: after a post the page is read again under the panel above, and an old link opens here
+  if (draft && draft.status !== "draft") {
+    return (
+      <Alert tone="info" action={can.openInvoice ? <Button variant="ghost" href={hrefWithBranch(`/${companyId}/purchases/invoices/${draft.id}`, place.shell)}>{t("openInvoice")}</Button> : undefined}>
+        {draft.status === "posted" ? t("postedAgain", { number: draft.number ?? "" }) : tp("code.draftCancelled")}
+      </Alert>
     );
   }
 
@@ -301,9 +379,10 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     <>
     <Form onSubmit={submit} gap="lg">
       <LeaveGuard when={dirty} messages={ui.leave} />
+      <RecordedBefore answer={doc.earlier} onNew={onAnother} list={can.openInvoice ? `/${companyId}/purchases/invoices` : undefined} open={can.openInvoice ? (id) => `/${companyId}/purchases/invoices/${id}` : undefined} />
       {errors.form ? (
         <Alert tone="error" action={errors.refusal ? <FixLink fix={recordFix(errors.refusal, { supplierId })} refusal={recordFix(errors.refusal, { supplierId }) ? null : errors.refusal} />
-          : lost && can.openInvoice ? <Button variant="ghost" href={`/${companyId}/purchases/invoices`}>{t("openList")}</Button> : undefined}>
+          : lost && can.openInvoice ? <Button variant="ghost" href={`/${companyId}/purchases/invoices`}>{t("openList")}</Button> /* branch-free: he looks for one invoice, whatever its branch */ : undefined}>
           <span data-testid="purchase-error">{errors.form}</span>
         </Alert>
       ) : null}
@@ -312,14 +391,16 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
       <Card>
         <Stack>
           <SearchSelect label={t("supplier")} options={supplierOptions} messages={ui.select} value={supplierId} placeholder={t("supplierPick")}
-            onChange={(v) => { edited(); setSupplierId(v); if (!full) setOrderId(""); }} error={errors.fields.supplier_id} />
+            onChange={(v) => { edited(); chooseSupplier(v); if (!full) setOrderId(""); }} error={errors.fields.supplier_id} />
           {can.manageSuppliers
             ? <Button type="button" variant="ghost" icon="plus" onClick={() => setQuickAdd(true)}>{ts("quickTitle")}</Button>
             : <Text variant="meta">{ts("whoCanAdd")}</Text>}
+          {again && again === supplierId ? <Alert tone="success">{te("recorded.before")}</Alert> : null}
           {suppliers.length === 0 && !can.manageSuppliers ? <Alert tone="info">{ts("none")}</Alert> : null}
-          {warehouses.length > 1 || full ? (
-            <Select label={t("warehouse")} value={warehouseId} onChange={(e) => { edited(); setWarehouseId(e.target.value); }} error={errors.fields.warehouse_id}
-              options={warehouses.map((w) => ({ value: w.id, label: w.name }))} />
+          {warehouses.length > 1 || full || (warehouses.length > 0 && !warehouseId) ? (
+            <Select label={t("warehouse")} value={warehouseId} onChange={(e) => { edited(); chooseWarehouse(e.target.value); }} error={errors.fields.warehouse_id}
+              hint={at.warehouseHint(warehouseId, warehouses)}
+              options={[...(warehouseId ? [] : [{ value: "", label: at.chooseWarehouse }]), ...warehouses.map((w) => ({ value: w.id, label: at.label(w.name, w.branchId) }))]} />
           ) : null}
           {warehouses.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "warehouses" }} />}>{t("noWarehouse")}</Alert> : null}
           {full ? (
@@ -342,7 +423,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
         <Stack>
           <Heading>{t("items")}</Heading>
             <ItemPicker label={t("itemSearch")} query={finder.query} onQueryChange={finder.search} options={finder.options} loading={finder.looking}
-              loadingLabel={t("searching")} emptyLabel={t("noMatch")} countLabel={ui.pickerCount} hint={t("itemSearchHint")} onPick={finder.pick} onEnter={finder.enter} />
+              loadingLabel={t("searching")} emptyLabel={t("noMatch")} countLabel={ui.pickerCount} hint={t("itemSearchHint")} onPick={finder.pick} onEnter={finder.enter} disabled={!warehouseId} />
           {finder.note ? <Alert tone="warning">{finder.note}</Alert> : null}
           {lines.length === 0 ? <Text variant="meta">{t("noLinesYet")}</Text> : (
             <DataTable label={t("items")} rows={lines} rowKey={(l) => l.key} editable gridFrom="lg" rowError={lineError} errorSummary={ui.tableErrors}
@@ -375,7 +456,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
       </Card>
 
       {full ? (
-        <ExtrasCard extras={extras} onChange={(xs) => { edited(); setExtras(xs); }} boxes={sdgBoxes} newKey={nextKey} error={errors.fields.extras}
+        <ExtrasCard extras={extras} onChange={(xs) => { edited(); setWarehouseId(warehouseId); setExtras(xs); }} boxes={sdgBoxes} newKey={nextKey} error={errors.fields.extras}
           shares={extraCents > BigInt(0) ? lines.map((l, i) => ({ key: l.key, item: l.itemName, amount: centsText(shares[i] ?? BigInt(0)) })) : []} />
       ) : null}
 
@@ -385,10 +466,10 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
           <RadioGroup legend={t("payLegend")} name="pay-mode" value={payMode} onChange={(v) => { edited(); setPayMode(v as PayMode); }}
             options={[{ value: "paid", label: t("payPaid") }, { value: "credit", label: t("payCredit") }, ...(full ? [{ value: "part", label: t("payPart") }] : [])]} />
           {payMode !== "credit" ? (
-            usableBoxes.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "cash" }} />}>{t("noBox", { currency })}</Alert> : (
+            !warehouseId ? <Text variant="meta">{at.chooseWarehouse}</Text> : usableBoxes.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "cash" }} />}>{t("noBox", { currency })}</Alert> : (
               <Row>
-                <Select label={t("box")} value={box?.id ?? ""} onChange={(e) => setPayBox(e.target.value)} options={usableBoxes.map((b) => ({ value: b.id, label: b.name }))} />
-                {payMode === "part" ? <TextInput label={t("payAmount", { currency })} value={payAmount} onChange={(e) => setPayAmount(e.target.value)} inputMode="decimal" dir="ltr" error={errors.fields.payment} /> : null}
+                <Select label={t("box")} value={box?.id ?? ""} error={errors.fields.pay_box} onChange={(e) => { setWarehouseId(warehouseId); setPayBox(e.target.value); }} options={[...(box ? [] : [{ value: "", label: at.chooseBox }]), ...usableBoxes.map((b) => ({ value: b.id, label: b.name }))]} />
+                {payMode === "part" ? <TextInput label={t("payAmount", { currency })} value={payAmount} onChange={(e) => { setWarehouseId(warehouseId); settlePayBox(); setPayAmount(e.target.value); }} inputMode="decimal" dir="ltr" error={errors.fields.payment} /> : null}
                 {box?.kind === "bank" ? <TextInput label={t("reference")} value={reference} onChange={(e) => setReference(e.target.value)} maxLength={120} dir="ltr" /> : null}
               </Row>
             )
@@ -425,8 +506,8 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
       {/* final fix wave: the quick-add dialog holds a <form> of its own, so it is rendered after this form, never inside it: a nested
           <form> lost the «أضف واختره» submit (the dialog closed, the supplier was not chosen; e2e purchases.spec) */}
       {can.manageSuppliers && quickAdd ? (
-        <SupplierQuickAdd companyId={companyId} open={quickAdd} onClose={() => setQuickAdd(false)}
-          onAdded={(s) => { setSuppliers((xs) => [...xs, s]); setSupplierId(s.id); setQuickAdd(false); }} />
+        <SupplierQuickAdd companyId={companyId} once={addOnce} open={quickAdd} onClose={() => setQuickAdd(false)}
+          onAdded={(s, before) => { setAgain(before ? s.id : null); setSuppliers((xs) => [...xs, s]); chooseSupplier(s.id, [...suppliers, s]); setQuickAdd(false); }} />
       ) : null}
     </>
   );
@@ -451,7 +532,16 @@ function initialLines(draft: PurchaseInvoiceDetail | null | undefined, order: Or
   return order ? orderLines(order) : [];
 }
 
-/** PurchaseInvoiceForm that opens empty on the next visit after a successful create (FreshForm, final fix wave 2). */
-export function PurchaseInvoiceForm(props: Parameters<typeof PurchaseInvoiceFormBody>[0]) {
-  return <FreshForm><PurchaseInvoiceFormBody {...props} /></FreshForm>;
+/**
+ * PurchaseInvoiceForm that opens empty on the next visit after a successful create (FreshForm, final fix wave 2). «فاتورة أخرى» is the same
+ * start: a new FreshForm, so nothing of the last invoice stays and leaving half-way no longer rebuilds the second. An address that names a draft
+ * or an order is left for the plain one instead (the page keys the form on them): that order opened again later receives its rest.
+ */
+export function PurchaseInvoiceForm(props: Omit<Parameters<typeof PurchaseInvoiceFormBody>[0], "onAnother">) {
+  const [again, another] = useStartOver(!!(props.draft || props.order));
+  return (
+    <FreshForm key={again}>
+      <PurchaseInvoiceFormBody {...props} onAnother={another} />
+    </FreshForm>
+  );
 }

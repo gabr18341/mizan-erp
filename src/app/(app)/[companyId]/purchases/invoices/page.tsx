@@ -8,6 +8,9 @@ import { PageHeader } from "@/components/ui/text";
 import { InvoicesTable } from "@/features/purchases/components/PurchaseLists";
 import { purchasesService } from "@/features/purchases/service";
 import { purchaseShell } from "../purchases-ctx";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
+import { BranchNote } from "@/components/BranchNote";
+import { branchScope } from "@/lib/branch/list-scope";
 
 export default function InvoicesPage({ params, searchParams }: PageProps<"/[companyId]/purchases/invoices">) {
   return (
@@ -23,14 +26,17 @@ async function Invoices({ params, searchParams }: { params: Promise<{ companyId:
   if (refusal || !shell) return refusal;
   const t = await getTranslations("purchases.invoices");
   const tab = sp.tab === "drafts" ? "drafts" : "posted";
-  const rows = await purchasesService.invoices(companyId, tab === "drafts" ? { status: "draft" } : {});
+  const branch = currentBranchId(sp, shell.branches);
+  const rows = await purchasesService.invoices(companyId, { branchId: branch, ...(tab === "drafts" ? { status: "draft" } : {}) });
   const base = `/${companyId}/purchases/invoices`;
+  const scope = branchScope(shell, sp, base);
   return (
     <Stack gap="lg">
       <PageHeader title={t("title")} intro={t("intro")}
-        actions={shell.can.purchaseInvoice ? <Button variant="primary" icon="plus" href={`${base}/new`}>{t("new")}</Button> : undefined} />
-      <Tabs label={t("title")} active={tab} items={[{ id: "posted", label: t("posted"), href: base }, { id: "drafts", label: t("drafts"), href: `${base}?tab=drafts` }]} />
-      <InvoicesTable companyId={companyId} rows={rows} drafts={tab === "drafts"} />
+        actions={shell.can.purchaseInvoice ? <Button variant="primary" icon="plus" href={hrefWithBranch(`${base}/new`, branch)}>{t("new")}</Button> : undefined} />
+      <BranchNote scope={scope} />
+      <Tabs label={t("title")} active={tab} items={[{ id: "posted", label: t("posted"), href: hrefWithBranch(base, branch) }, { id: "drafts", label: t("drafts"), href: hrefWithBranch(`${base}?tab=drafts`, branch) }]} />
+      <InvoicesTable companyId={companyId} rows={rows} branch={branch} scope={scope} drafts={tab === "drafts"} />
     </Stack>
   );
 }

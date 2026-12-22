@@ -50,7 +50,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           canManage
           canPrices
           costVisible
-          costLabels={{ avgColumn: costT("avgColumn"), lastColumn: costT("lastColumn"), title: costT("title"), avg: costT.raw("avg") as string, last: costT.raw("last") as string, none: costT("none") }}
+          costLabels={{ avgColumn: costT("avgColumn"), lastColumn: costT("lastColumn"), title: costT("title"), avg: costT("avg"), last: costT("last"), none: costT("none") }}
           sdg={which === "usd" ? sampleSdg : undefined}
         />
       </div>

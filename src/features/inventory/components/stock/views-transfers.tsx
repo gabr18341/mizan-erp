@@ -6,7 +6,6 @@ import { DataTable } from "@/components/ui/DataTable";
 import { Link } from "@/components/ui/Link";
 import { Stack } from "@/components/ui/layout";
 import { Tabs } from "@/components/ui/Tabs";
-import { EmptyState } from "@/components/ui/states";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import { PageHeader, Text } from "@/components/ui/text";
 import type { DocNames, TransferRow } from "@/types/stock";
@@ -15,6 +14,7 @@ import { base, words } from "./views-common";
 import type { StockCtx } from "./views-common";
 import { STOCK_LIST_CAP, listIsCapped, statusTone } from "./stock-model";
 import { fmtDay, fmtIsoDate, warehouseLabel } from "./stock-format";
+import { BranchEmpty, BranchNote } from "@/components/BranchNote";
 
 // ====================================================================== transfers
 export async function TransferListView({ ctx, rows, names, tab }: { ctx: StockCtx; rows: TransferRow[]; names: DocNames; tab: "outgoing" | "incoming" | "all" }) {
@@ -23,9 +23,10 @@ export async function TransferListView({ ctx, rows, names, tab }: { ctx: StockCt
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("title")} intro={t("intro")}
         actions={ctx.can.transfer ? <Button variant="primary" href={base(ctx, "transfers/new")}>{t("new")}</Button> : undefined} />
+      <BranchNote scope={ctx.scope ?? null} />
       <Tabs label={t("tabs.label")} active={tab} items={(["outgoing", "incoming", "all"] as const).map((id) => ({ id, label: t(`tabs.${id}`), href: hrefWithBranch(`/${ctx.companyId}/inventory/transfers?tab=${id}`, ctx.branch) }))} />
       <Card>
-        {rows.length === 0 ? <EmptyState>{tc("empty")}</EmptyState> : (
+        {rows.length === 0 ? <BranchEmpty scope={ctx.scope}>{tc("empty")}</BranchEmpty> : (
           <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `transfer-${r.number}` })} columns={[
             { key: "number", header: t("columns.number"), kind: "name", cell: (r) => <Link href={base(ctx, `transfers/${r.id}`)}>{r.number}</Link> },
             { key: "from", header: t("columns.from"), cell: (r) => warehouseLabel(names, r.sourceWarehouseId, locale, tc("otherBranchWarehouse")) },

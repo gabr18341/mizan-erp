@@ -2,6 +2,7 @@ import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { createAnonClient } from "@/lib/supabase/anon";
 import { createServerClient } from "@/lib/supabase/server";
+import { madeSince, recordedAs, recordedUnder } from "@/lib/supabase/recorded";
 import { recoveryGate } from "@/lib/actions/auth-recovery";
 import { mapAuthError } from "@/lib/actions/auth-errors";
 import type { OtpType } from "@/lib/actions/auth-confirm";
@@ -56,6 +57,9 @@ function readFailed(what: string, error: { code?: string }): never {
 
 /** One function per platform RPC (TRD 03 §3), same name in camelCase. */
 export const platformRepo = {
+  recordedUnder,
+  madeSince,
+  recordedAs,
   /** Verified user id of the current session (JWT checked via getClaims), or null. */
   async currentUserId(): Promise<string | null> {
     const db = await createServerClient();
@@ -109,6 +113,20 @@ export const platformRepo = {
 
   onboardingCreateCompany: (payload: Json) =>
     call((db) => db.rpc("onboarding_create_company", { p_payload: payload })),
+
+  /** The details a company was made with (onboarding), as they are stored. */
+  async createdCompany(companyId: string, branchId: string): Promise<{ name: string; branchName: string; activityType: string; usdRate: number | null; taxEnabled: boolean } | null> {
+    const db = await createServerClient();
+    const [co, branch] = await Promise.all([
+      db.from("companies").select("name,activity_type,settings").eq("id", companyId).maybeSingle(),
+      db.from("branches").select("name_ar").eq("company_id", companyId).eq("id", branchId).maybeSingle(),
+    ]);
+    if (co.error) readFailed("created company", co.error);
+    if (branch.error) readFailed("created company branch", branch.error);
+    if (!co.data || !branch.data) return null;
+    const s = (co.data.settings ?? {}) as { onboarding_usd_rate?: number; tax_enabled?: boolean };
+    return { name: co.data.name, branchName: branch.data.name_ar, activityType: co.data.activity_type, usdRate: s.onboarding_usd_rate === undefined ? null : Number(s.onboarding_usd_rate), taxEnabled: s.tax_enabled === true };
+  },
 
   companyUpdateSettings: (companyId: string, settings: Json) =>
     call((db) =>
@@ -312,14 +330,8 @@ export const platformRepo = {
       }),
     ),
 
-  adminSubscriptionExtend: (companyId: string, months: number, paymentNote: string) =>
-    call((db) =>
-      db.rpc("admin_subscription_extend", {
-        p_company_id: companyId,
-        p_months: months,
-        p_payment_note: paymentNote,
-      }),
-    ),
+  adminSubscriptionExtend: (companyId: string, extension: Json) =>
+    call((db) => db.rpc("admin_subscription_extend_v2", { p_company_id: companyId, p_extension: extension })),
 
   adminCompanySuspend: (companyId: string, reason: string) =>
     call((db) =>
@@ -516,11 +528,13 @@ export const platformRepo = {
    * The normal warehouses of the branches the caller can see (RLS: can_access_branch), stopped ones included, for the warehouses screen.
    * The transit warehouse (kind 'transit', no branch) is not a warehouse a member manages or picks, so it is not read.
    */
-  async listWarehouses(companyId: string): Promise<WarehouseRow[]> {
+  async listWarehouses(companyId: string, branchId?: string | null): Promise<WarehouseRow[]> {
     const db = await createServerClient();
-    const { data, error } = await db.from("warehouses")
+    let q = db.from("warehouses")
       .select("id,branch_id,code,name_ar,name_en,is_default_sales,is_active")
-      .eq("company_id", companyId).eq("kind", "normal").order("code");
+      .eq("company_id", companyId).eq("kind", "normal");
+    if (branchId) q = q.eq("branch_id", branchId);
+    const { data, error } = await q.order("code");
     if (error) readFailed("warehouses", error);
     return (data ?? []).filter((w) => w.branch_id).map((w) => ({
       id: w.id, branchId: w.branch_id as string, code: w.code, nameAr: w.name_ar, nameEn: w.name_en,
@@ -546,6 +560,14 @@ export const platformRepo = {
       allBranches: m.all_branches,
       branchIds: (links.data ?? []).filter((l) => l.member_id === m.id).map((l) => l.branch_id),
     }));
+  },
+
+  /** The branches of one member or invite (none = every branch). */
+  async memberBranches(companyId: string, memberId: string): Promise<string[]> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("member_branches").select("branch_id").eq("company_id", companyId).eq("member_id", memberId);
+    if (error) readFailed("member_branches", error);
+    return (data ?? []).map((l) => l.branch_id);
   },
 
   async listTerminals(companyId: string): Promise<TerminalRow[]> {

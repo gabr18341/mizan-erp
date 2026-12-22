@@ -29,8 +29,8 @@ async function Invoice({ params, searchParams }: { params: Promise<{ companyId: 
   // the WhatsApp hint's «أضف رقم الهاتف» opens the customer's phone and comes back here (nav round N1)
   const here = hrefWithBranch(`/${companyId}/sales/invoices/${id}`, currentBranchId(sp, shell.branches));
   const canOpenCustomer = shell.can.customersView || !!shell.can.customersManage;
-  return <InvoiceView template={templates.invoice} companyId={companyId} inv={inv} saved={sp.saved === "1"} warnings={warnings} canReturn={shell.can.returnPost}
-    reviewHref={reviewId ? `/${companyId}/sales/pos-review/${reviewId}` : undefined}
+  return <InvoiceView branch={currentBranchId(sp, shell.branches)} template={templates.invoice} companyId={companyId} inv={inv} saved={sp.saved === "again" ? "again" : sp.saved === "1"} warnings={warnings} canReturn={shell.can.returnPost}
+    reviewHref={reviewId ? hrefWithBranch(`/${companyId}/sales/pos-review/${reviewId}`, currentBranchId(sp, shell.branches)) : undefined}
     phoneFix={phoneFix(companyId, { id: inv.customerId, isCash: inv.customerIsCash }, !!shell.can.customersManage, here)}
     customerHref={canOpenCustomer && !inv.customerIsCash ? customerHref(companyId, inv.customerId, { back: here }) : undefined} />;
 }

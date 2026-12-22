@@ -1,5 +1,7 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
@@ -46,6 +48,9 @@ export function HrSettingsForm({ companyId, settings, leaveTypes, departments, c
   const [overtime, setOvertime] = useState(String(settings?.overtimeRate ?? 1.5));
   const [grace, setGrace] = useState(String(settings?.lateRule.graceMinutes ?? 0));
   const [unit, setUnit] = useState<"minute" | "hour">(settings?.lateRule.unit ?? "minute");
+  const once = useCreateOnce();
+  /** the leave type or department just added was recorded by an earlier press */
+  const [again, setAgain] = useState(false);
   const [errors, setErrors] = useState<HrErrors>(NO_HR_ERRORS);
   const [saved, setSaved] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
@@ -82,11 +87,13 @@ export function HrSettingsForm({ companyId, settings, leaveTypes, departments, c
       const days = dialog.days.trim() === "" ? null : wholeNumber(dialog.days, 366);
       if (!dialog.name.trim()) return setDialogError({ text: t("invalid.name") });
       if (dialog.days.trim() !== "" && days === null) return setDialogError({ text: t("invalid.days") });
-      call = () => saveLeaveTypeAction({ companyId, ...(dialog.id ? { id: dialog.id } : {}), nameAr: dialog.name.trim(), annualDays: days, isActive: dialog.active,
-        ...(canPay ? { paid: dialog.paid } : {}) });
+      const input = { companyId, ...(dialog.id ? { id: dialog.id } : {}), nameAr: dialog.name.trim(), annualDays: days, isActive: dialog.active,
+        ...(canPay ? { paid: dialog.paid } : {}) };
+      call = () => saveLeaveTypeAction(dialog.id ? input : once.send(input, dialog.kind));
     } else if (dialog.kind === "dept") {
       if (!dialog.name.trim()) return setDialogError({ text: t("invalid.name") });
-      call = () => saveDepartmentAction({ companyId, ...(dialog.id ? { id: dialog.id } : {}), nameAr: dialog.name.trim(), isActive: dialog.active });
+      const input = { companyId, ...(dialog.id ? { id: dialog.id } : {}), nameAr: dialog.name.trim(), isActive: dialog.active };
+      call = () => saveDepartmentAction(dialog.id ? input : once.send(input, dialog.kind));
     } else {
       const r = amountText(dialog.rate, 4);
       if (r === null || (dialog.percent && Number(r) > 100)) return setDialogError({ text: t("invalid.rate") });
@@ -97,13 +104,17 @@ export function HrSettingsForm({ companyId, settings, leaveTypes, departments, c
     const res = await call().catch(() => undefined);
     busy.current = false;
     setPending(null);
-    if (res?.ok) { setDialog(null); router.refresh(); return; }
+    const named = !dialog.id && once.refused(res, dialog.kind);
+    if (named || res?.ok || !res) router.refresh();
+    if (named) return;
+    if (res?.ok) { setAgain(replayed(res)); setDialog(null); return; }
     setDialogError(res ? { text: hrErrorsOf(th, te, res).form, refusal: res } : { text: te("network") });
   }
-  const open = (d: Dialog) => { setDialogError({ text: null }); setDialog(d); };
+  const open = (d: Dialog) => { setAgain(false); setDialogError({ text: null }); setDialog(d); };
 
   return (
     <Stack gap="lg">
+      {again ? <Alert tone="success">{te("recorded.before")}</Alert> : null}
       <Alert tone="info">{t("appliesTo")}</Alert>
       <Card>
         <Form onSubmit={saveValues}>
@@ -172,6 +183,7 @@ export function HrSettingsForm({ companyId, settings, leaveTypes, departments, c
       <FormDialog open={dialog !== null} title={dialog?.kind === "leave" ? t("leaveTitle") : dialog?.kind === "dept" ? t("deptTitle") : t("componentTitle")}
         onClose={() => setDialog(null)} onSubmit={(e) => void saveDialog(e)} pending={pending === "dialog"} error={dialogError.text} refusal={dialogError.refusal}
         submitLabel={c("save")} cancelLabel={c("cancel")}>
+        {dialog && !dialog.id ? <RecordedBefore answer={once.earlierOf(dialog.kind)} /> : null}
         {dialog && dialog.kind !== "component" ? (
           <TextInput label={t("name")} value={dialog.name} maxLength={120} onChange={(e) => setDialog({ ...dialog, name: e.target.value })} data-testid="dialog-name" />
         ) : null}

@@ -189,9 +189,10 @@ test.describe("stock vouchers with the database", () => {
     // the route that gives the average refuses him, with no figure
     const probe = await store.request.get(`${w.url.replace(/\/[0-9a-f-]{36}$/, "")}/api/inventory/item-cost?company=${w.companyId}&item=${w.itemId}`);
     expect(probe.status()).toBe(403);
-    expect(await probe.text()).not.toMatch(/7350|avgCostBase":"/);
+    expect(await probe.text()).not.toMatch(/(?<![0-9a-f-])7,?350(?![0-9a-f-])|avgCostBase":"/);
     expect(await responses()).not.toMatch(COST_LEAK);
-    expect(await responses()).not.toMatch(/73,?502|7,?350/);
+    // a figure, not part of an id: a random uuid can start with 7350
+    expect(await responses()).not.toMatch(/(?<![0-9a-f-])(?:73,?502|7,?350)(?![0-9a-f-])/);
   });
 
   test("all branches shown (O36): a new receipt starts in the main branch's warehouse, though KH sorts first by code", async ({ page }) => {

@@ -18,10 +18,11 @@ import { Link } from "@/components/ui/Link";
 import type { PhoneFix } from "./customer-links";
 import { PartyIdentityHint } from "@/components/PartyIdentityHint";
 import { hasPartyIdentity } from "@/types/party";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
 
 /** One sales invoice after «اعتمد البيع»: figures, items, payments, and the WhatsApp / print / return actions. */
-export async function InvoiceView({ companyId, inv, saved, warnings = [], canReturn, reviewHref, phoneFix, customerHref, template }: {
-  companyId: string; inv: InvoiceDetail; saved: boolean;
+export async function InvoiceView({ companyId, branch, inv, saved, warnings = [], canReturn, reviewHref, phoneFix, customerHref, template }: { /** the shell's current branch, kept by the links (R42) */ branch: string | null;
+  companyId: string; inv: InvoiceDetail; /** just confirmed; "again": an earlier press had recorded it, this one recorded nothing */ saved: boolean | "again";
   /** the company's own WhatsApp text (whatsapp_template.invoice, nav round N4) */
   template?: string | null;
   /** the codes of the post's warnings (NEGATIVE_STOCK, PRICE_RATE_CHANGED…), carried from the form in the address (E4-I3) */
@@ -41,7 +42,7 @@ export async function InvoiceView({ companyId, inv, saved, warnings = [], canRet
     <Stack gap="lg">
       <PageHeader eyebrow={te("eyebrow")} title={t("title", { number: inv.number ?? "—" })}
         actions={<StatusBadge tone={inv.status === "posted" ? "posted" : inv.status === "cancelled" ? "cancelled" : "draft"}>{ts(inv.status)}</StatusBadge>} />
-      {saved ? <Alert tone="success">{t("saved")}</Alert> : null}
+      {saved === "again" ? <Alert tone="warning">{t("savedAgain", { number: inv.number ?? "" })}</Alert> : saved ? <Alert tone="success">{t("saved")}</Alert> : null}
       {reviewHref ? <Alert tone="warning" action={<Button href={reviewHref}>{t("openReview")}</Button>}>{t("review")}</Alert> : null}
       {saved ? [...new Set(warnings.map((w) => salesWarningMessage(terr, w)))].map((text) => <Alert key={text} tone="warning">{text}</Alert>) : null}
       <FactGrid columns={3} items={[
@@ -84,7 +85,7 @@ export async function InvoiceView({ companyId, inv, saved, warnings = [], canRet
       {/* a link already sent stops working (nav N4b item 9); a cancelled invoice's links too */}
       {inv.status !== "draft" && inv.number ? <Card><RevokeShareLink companyId={companyId} docType="sales_invoice" docId={inv.id} /></Card> : null}
       {inv.status === "posted" && canReturn ? (
-        <Actions><Button icon="swap" href={`/${companyId}/sales/invoices/${inv.id}/return`}>{t("return")}</Button></Actions>
+        <Actions><Button icon="swap" href={hrefWithBranch(`/${companyId}/sales/invoices/${inv.id}/return`, branch)}>{t("return")}</Button></Actions>
       ) : null}
     </Stack>
   );

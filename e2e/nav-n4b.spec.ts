@@ -142,7 +142,11 @@ test.describe("nav round N4b screens", () => {
     const w = await world(page);
     must(await w.owner.rpc("customer_upsert", { p_company_id: w.companyId, p_customer: { name: "عميل التدقيق", currency: "SDG" } }), "customer");
     await page.goto(`/${w.companyId}/settings`);
-    await page.getByRole("link", { name: /سجل التدقيق/ }).first().click();
+    // the hub's card and the menu's entry are two things: the server draws the first, the browser the second (PR #61: it showed its key)
+    await expect(page.getByRole("main").getByRole("link", { name: /سجل التدقيق/ })).toBeVisible();
+    const menu = page.getByRole("navigation", { name: "التنقل الرئيسي" });
+    await expect(menu).not.toContainText(/[a-z]+\.[a-z]+/i);
+    await menu.getByRole("link", { name: "سجل التدقيق", exact: true }).click();
     await expect(page.getByRole("heading", { name: "سجل التدقيق" })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByRole("table", { name: "سجل التدقيق" })).toBeVisible();
     await page.getByLabel("نوع السجل").selectOption("customers");

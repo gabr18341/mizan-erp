@@ -2,7 +2,7 @@
 // Amounts are JSON numbers from numeric columns (2 decimals; qty up to 6, unit_price 4); format them through their string form.
 
 export type Currency = "SDG" | "USD";
-export type SharedDocType = "sales_invoice" | "sales_return" | "customer_receipt" | "sales_quote" | "purchase_order";
+export type SharedDocType = "sales_invoice" | "sales_return" | "customer_receipt" | "sales_quote" | "purchase_order" | "customer_statement";
 export type SharedStatus = "posted" | "cancelled";
 
 export type SharedLine = {
@@ -125,4 +125,23 @@ export type SharedPayslip = {
   adjustments: { kind: "bonus" | "penalty" | "end_of_service" | "other"; amount: number }[];
 };
 
-export type SharedDocument = SharedInvoice | SharedReturn | SharedReceipt | SharedQuote | SharedPurchaseOrder | SharedPayslip;
+/**
+ * A customer's account statement (migration 20270122000005, T7-C): frozen when the link was made, nothing read live, so `as_of` is the
+ * day it is true for and the page says so. The customer is {name} alone (no tax number, phone or id); the lines carry the journal
+ * entry's number (what customer_statement returns), never an invoice or receipt id. `truncated`: more than 2000 lines, only the first
+ * are here. `branch_scoped`: always false since the statement is the whole account or nothing (only a member of every branch can make the link); a true one is refused by the page, never shown. The link lives 7 days.
+ */
+export type SharedStatement = {
+  type: "customer_statement";
+  company: SharedCompany;
+  branch: null;
+  customer: { name: string };
+  document: {
+    as_of: string; from: string; to: string; currency: Currency;
+    opening_balance: number; closing_balance: number; debit_total: number; credit_total: number;
+    truncated: boolean; branch_scoped: boolean;
+  };
+  lines: { date: string; source_type: string; number: string; debit: number; credit: number; balance: number }[];
+};
+
+export type SharedDocument = SharedInvoice | SharedReturn | SharedReceipt | SharedQuote | SharedPurchaseOrder | SharedPayslip | SharedStatement;

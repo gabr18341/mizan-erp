@@ -4,7 +4,7 @@ import { leaveByDocument } from "@/lib/actions/two-step";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, lazy, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { logoutAction } from "@/features/platform/actions";
 import { AudienceProvider } from "@/lib/hooks/useAudience";
@@ -23,9 +23,22 @@ import { Icon } from "./ui/Icon";
 import { PageTrail } from "./ui/PageTrail";
 import { SideMenu } from "./ui/SideMenu";
 import { TimedBanner } from "./ui/TimedBanner";
-import { searchWithBranch, shellBranch } from "@/lib/branch/current-branch";
+import { hrefWithBranch, shellBranch, switchBranch } from "@/lib/branch/current-branch";
 import { navAreas } from "@/lib/nav/sections";
 import { MENU_FOLD_COOKIE } from "@/lib/nav/menu-fold";
+import { Dialog } from "./ui/Dialog";
+import { AlertsBell, useAlertItems } from "@/features/alerts/components/AlertsBell";
+import { subscriptionDaysLeft } from "@/features/alerts/alerts-model";
+
+// the alerts bell's panel (T7-D): its code is fetched when the bell is first hovered, focused or opened, never with the page. A failed fetch
+// shows one line in the dialog (never the error page); the next page load tries again.
+const loadAlertsPanel = () =>
+  import("@/features/alerts/components/AlertsPanel").then((m) => ({ default: m.AlertsPanel }), () => ({ default: AlertsPanelFailed }));
+const AlertsPanel = lazy(loadAlertsPanel);
+function AlertsPanelFailed() {
+  const t = useTranslations("alerts");
+  return <p className="mz-meta">{t("loadFailed")}</p>;
+}
 
 /**
  * The side menu holds everything about where you are: the logo, the company and branch, today's dollar rate, the areas
@@ -72,10 +85,11 @@ export function AppShell({
   const scope = shellBranch(search, data);
   const branchId = scope.shown;
   const setBranchId = (id: string) => {
-    const next = searchWithBranch(search.toString(), id === "all" ? null : id);
+    const next = switchBranch(search.toString(), id === "all" ? null : id);
     router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false });
   };
   const { company } = data;
+  const home = hrefWithBranch(`/${company.id}`, scope.current);
   // the sales kept for a round trip belong to the company open in this tab: another company's are forgotten (review N3 I-1)
   useEffect(() => dropSales(window.sessionStorage, company.id), [company.id]);
   // the till's offline trust (nav N4b round 1, D3): a marker of another account than the one signed in here is stale
@@ -159,6 +173,17 @@ export function AppShell({
   };
   const hideTip = () => setTip(null);
 
+  // The alerts bell (T7-D): counts read after the page is idle (never awaited by a page), kept 10 minutes per company, user and branch;
+  // a failed read shows no count. The rate and the subscription come from what the shell already has.
+  const alerts = useAlertItems({
+    companyId: company.id, userId, branchId: scope.current, rateStale: rate?.stale === true, canRates,
+    subscriptionDaysLeft: subscriptionDaysLeft(data.renewal), canSettings: data.can.settings,
+  });
+  const [alertsOpen, setAlertsOpen] = useState(false);
+  const [alertsUsed, setAlertsUsed] = useState(false);
+  const openAlerts = () => { setAlertsUsed(true); setAlertsOpen(true); };
+  const warmAlerts = () => void loadAlertsPanel();
+
   // Only modules that exist and are enabled appear (D5); the hub pages read the same list.
   const areas = navAreas(data).map((a) => ({ ...a, label: t(a.label), sections: a.sections.map((s) => ({ ...s, label: t(s.label) })) }));
 
@@ -186,10 +211,11 @@ export function AppShell({
           >
             <Icon name="menu" />
           </button>
-          <Link href={`/${company.id}`} className="mz-brand-link">
+          <Link href={home} className="mz-brand-link">
             {logos.top}
           </Link>
           <span className="mz-mobilebar__spacer" />
+          <AlertsBell items={alerts} onOpen={openAlerts} onWarm={warmAlerts} />
           {/* a glance at today's rate; it is changed from the menu */}
           <span className="mz-mobilebar__rate">
             <span className="mz-rate__label">{t("rate.short")}</span>
@@ -201,10 +227,11 @@ export function AppShell({
         <aside id={menuId} className="mz-sidebar" aria-label={t("shell.menu")}
           onPointerOver={showTip} onPointerLeave={hideTip} onFocus={showTip} onBlur={hideTip} onScroll={hideTip}>
           <div className="mz-sidebar__head">
-            <Link href={`/${company.id}`} className="mz-sidebar__brand" onClick={closeMenu}>
+            <Link href={home} className="mz-sidebar__brand" onClick={closeMenu}>
               {logos.side}
               <span className="mz-sidebar__tagline">{t("brand.tagline")}</span>
             </Link>
+            <AlertsBell items={alerts} onOpen={openAlerts} onWarm={warmAlerts} side />
             <button ref={closeButton} type="button" className="mz-sidebar__close" aria-label={t("shell.closeMenu")} onClick={closeMenu}>
               <Icon name="close" />
             </button>
@@ -222,7 +249,7 @@ export function AppShell({
               id="company-switcher"
               className="mz-field__input"
               value={company.id}
-              onChange={(e) => router.push(`/${e.target.value}`)}
+              onChange={(e) => router.push(`/${e.target.value}`)} // branch-free: another company has its own branches
             >
               {data.companies.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -286,7 +313,7 @@ export function AppShell({
             {renewal ? (
               // fix round 1: a suspended company is told to contact Mizan, with no pay link (m5); the link carries the way back (m11)
               <Banner tone={renewal.tone} action={renewal.key === "suspended" ? null : data.can.settings
-                ? <Link className="mz-btn" href={`/${company.id}/settings/subscription${pathname.endsWith("/settings/subscription") ? "" : `?return=${encodeURIComponent(pathname)}`}`} data-testid="renewal-link">{t("billing.banner.action")}</Link>
+                ? <Link className="mz-btn" href={hrefWithBranch(`/${company.id}/settings/subscription${pathname.endsWith("/settings/subscription") ? "" : `?return=${encodeURIComponent(hrefWithBranch(pathname, scope.current))}`}`, scope.current)} data-testid="renewal-link">{t("billing.banner.action")}</Link>
                 : <span className="mz-meta">{t("billing.banner.askOwner")}</span>}>
                 <span data-testid="renewal-banner">{t(`billing.banner.${renewal.key}`, { days: renewal.days })}</span>
               </Banner>
@@ -329,6 +356,13 @@ export function AppShell({
             <FixScope.Provider value={fixScope}>{children}</FixScope.Provider>
           </div>
         </main>
+        {alertsUsed ? (
+          <Dialog open={alertsOpen} onClose={() => setAlertsOpen(false)} title={t("alerts.title")} closeLabel={t("alerts.close")}>
+            <Suspense fallback={null}>
+              <AlertsPanel items={alerts} onClose={() => setAlertsOpen(false)} onRate={() => setRateOpen(true)} />
+            </Suspense>
+          </Dialog>
+        ) : null}
       </div>
     </AudienceProvider>
   );

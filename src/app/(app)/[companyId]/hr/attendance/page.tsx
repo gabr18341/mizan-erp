@@ -6,8 +6,10 @@ import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { AttendanceToday } from "@/features/hr/components/AttendanceToday";
 import { hrService } from "@/features/hr/service";
-import { currentBranchId } from "@/lib/branch/current-branch";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import { hrShell } from "../hr-ctx";
+import { BranchEmpty, BranchNote } from "@/components/BranchNote";
+import { branchScope } from "@/lib/branch/list-scope";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -37,13 +39,15 @@ async function Attendance({ params, searchParams }: { params: Promise<{ companyI
   ]);
   const people = employees.filter((e) => e.hiredOn <= day && (e.endedOn === null || e.endedOn >= day))
     .map((e) => ({ id: e.id, code: e.code, name: e.fullName }));
+  const scope = branchScope(shell, sp, `/${companyId}/hr/attendance`);
   const ids = new Set(people.map((p) => p.id));
   return (
     <Stack gap="lg">
       <PageHeader title={t("title")} intro={t("intro")} />
-      <AttendanceToday key={day} companyId={companyId} day={day} today={today} people={people} stored={stored.filter((s) => ids.has(s.employeeId))}
-        leaveTypes={leaveTypes} importHref={`/${companyId}/hr/attendance/import`}
-        reportHref={`/${companyId}/hr/reports?tab=attendance`} />
+      <BranchNote scope={scope} />
+      <AttendanceToday empty={scope ? <BranchEmpty scope={scope}>{null}</BranchEmpty> : undefined} key={day} companyId={companyId} day={day} today={today} people={people} stored={stored.filter((s) => ids.has(s.employeeId))}
+        leaveTypes={leaveTypes} importHref={hrefWithBranch(`/${companyId}/hr/attendance/import`, branch)}
+        reportHref={hrefWithBranch(`/${companyId}/hr/reports?tab=attendance`, branch)} />
     </Stack>
   );
 }

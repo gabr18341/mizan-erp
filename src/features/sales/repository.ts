@@ -1,6 +1,7 @@
 import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@/lib/supabase/server";
+import { draftNow, recordedAs, recordedUnder } from "@/lib/supabase/recorded";
 import { todayIso } from "@/lib/date/dates";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
@@ -8,9 +9,10 @@ import type { Database, Json } from "@/types/database";
 import { signFailure } from "./attachment";
 import { isExpired } from "./quote-rules";
 import { defaultCustomerType } from "./customer-model";
+import { CUSTOMERS_EXPORT_CAP } from "./export";
 import { asciiDigits, identityTerm } from "@/lib/search/identity-term";
 import { partyShown } from "@/types/party";
-import type { AttachmentRef, CashBoxRef, CustomerDetail, CustomerType, CustomerOpening, ReceiptDetail, ReceiptListRow, ReturnDetail, ReturnListRow, CustomerListRow, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, QuoteDetail, QuoteRow, QuoteStatus, SaleApprover, SaleDraft, SalePriceList, SaleTax, ShareDocType, WarehouseRef } from "@/types/sales";
+import type { PostedSale, AttachmentRef, CashBoxRef, CustomerDetail, CustomerType, CustomerOpening, ReceiptDetail, ReceiptListRow, ReturnDetail, ReturnListRow, CustomerListRow, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, QuoteDetail, QuoteRow, QuoteStatus, SaleApprover, SaleDraft, SalePriceList, SaleTax, ShareDocType, WarehouseRef } from "@/types/sales";
 
 type Db = SupabaseClient<Database>;
 type Rpc = { data: Json | null; error: PostgrestError | null; status?: number };
@@ -186,7 +188,38 @@ function quoteRow(r: { id: string; number: string; quote_date: string; valid_unt
     expired: isExpired(r.valid_until, today) && (status === "draft" || status === "sent" || status === "accepted") };
 }
 
+/**
+ * The customers screen's query: its columns and its filters (every search word must match; active / stopped / all), ordered the cash
+ * customer first, then by name. The caller adds the last order key (id) and the window.
+ */
+function customerListQuery(db: Awaited<ReturnType<typeof createServerClient>>, companyId: string, opts: { q?: string; status?: "active" | "inactive" | "all"; branchId?: string | null }) {
+  const cols = "id,code,name,phone,currency,is_cash_customer,price_list_id,is_active,credit_limit,all_branches,customer_type,tax_number,commercial_registration,customer_branches(branch_id)" as const;
+  // with a branch: open to all of them, or one of his rows is that branch. `here` is an empty embed used only by the condition, so
+  // customer_branches still names every branch he is open to
+  let q = opts.branchId
+    ? db.from("customers").select(`${cols},here:customer_branches()`).eq("company_id", companyId).eq("here.branch_id", opts.branchId).or("all_branches.is.true,here.not.is.null")
+    : db.from("customers").select(cols).eq("company_id", companyId);
+  if (opts.status !== "all") q = q.eq("is_active", opts.status !== "inactive");
+  // every word must match (one or-filter per word: PostgREST ANDs them); M5: the tax number and the registration are searched too
+  for (const f of customerSearchFilters(opts.q ?? "")) q = q.or(f);
+  return q.order("is_cash_customer", { ascending: false }).order("name");
+}
+
+function customerListRow(c: {
+  id: string; code: string; name: string; phone: string | null; currency: string; is_cash_customer: boolean; price_list_id: string | null; is_active: boolean;
+  credit_limit: number | null; all_branches: boolean; customer_type: string; tax_number: string | null; commercial_registration: string | null; customer_branches: unknown;
+}): CustomerListRow {
+  const branchIds = ((c.customer_branches ?? []) as { branch_id: string }[]).map((b) => b.branch_id);
+  return { id: c.id, code: c.code, name: c.name, phone: c.phone, currency: c.currency as CustomerRow["currency"], isCash: c.is_cash_customer,
+    priceListId: c.price_list_id, isActive: c.is_active, creditLimit: c.credit_limit === null ? null : String(c.credit_limit),
+    allBranches: c.all_branches, branchIds, customerType: customerTypeOf(c.customer_type), taxNumber: c.tax_number,
+    commercialRegistration: c.commercial_registration };
+}
+
 export const salesRepo = {
+  recordedUnder,
+  recordedAs,
+  draftNow,
   async currentUserId(): Promise<string | null> {
     const db = await createServerClient();
     const { data, error } = await db.auth.getClaims();
@@ -294,23 +327,29 @@ export const salesRepo = {
   async customerList(companyId: string, opts: { q?: string; status?: "active" | "inactive" | "all"; branchId?: string | null; limit?: number } = {}): Promise<{ rows: CustomerListRow[]; more: boolean }> {
     const db = await createServerClient();
     const limit = opts.limit ?? 300;
-    let q = db.from("customers")
-      .select("id,code,name,phone,currency,is_cash_customer,price_list_id,is_active,credit_limit,all_branches,customer_type,tax_number,commercial_registration,customer_branches(branch_id)")
-      .eq("company_id", companyId);
-    if (opts.status !== "all") q = q.eq("is_active", opts.status !== "inactive");
-    // every word must match (one or-filter per word: PostgREST ANDs them); M5: the tax number and the registration are searched too
-    for (const f of customerSearchFilters(opts.q ?? "")) q = q.or(f);
-    const { data, error } = await q.order("is_cash_customer", { ascending: false }).order("name").order("id").limit(opts.branchId ? 2000 : limit + 1);
+    const { data, error } = await customerListQuery(db, companyId, opts).order("id").limit(limit + 1);
     if (error) readFailed("customers", error);
-    const all = (data ?? []).map((c) => {
-      const branchIds = ((c.customer_branches ?? []) as { branch_id: string }[]).map((b) => b.branch_id);
-      return { id: c.id, code: c.code, name: c.name, phone: c.phone, currency: c.currency as CustomerRow["currency"], isCash: c.is_cash_customer,
-        priceListId: c.price_list_id, isActive: c.is_active, creditLimit: c.credit_limit === null ? null : String(c.credit_limit),
-        allBranches: c.all_branches, branchIds, customerType: customerTypeOf(c.customer_type), taxNumber: c.tax_number,
-        commercialRegistration: c.commercial_registration } satisfies CustomerListRow;
-    });
-    const rows = opts.branchId ? all.filter((c) => c.allBranches || c.branchIds.includes(opts.branchId as string)) : all;
+    const rows = (data ?? []).map(customerListRow);
     return { rows: rows.slice(0, limit), more: rows.length > limit };
+  },
+
+  /**
+   * The customers screen's list, ALL of it (the Excel export, T007 Task 15): the same query, filters, order and branch rule as customerList,
+   * read in pages of 1000 (PostgREST's max_rows) up to CUSTOMERS_EXPORT_CAP rows. `cut` = there were more: a partial file is never silent.
+   */
+  async customerListAll(companyId: string, opts: { q?: string; status?: "active" | "inactive" | "all"; branchId?: string | null } = {}): Promise<{ rows: CustomerListRow[]; cut: boolean }> {
+    const db = await createServerClient();
+    const out: CustomerListRow[] = [];
+    let read = 0;
+    for (let from = 0; from <= CUSTOMERS_EXPORT_CAP; from += 1000) {
+      const { data, error } = await customerListQuery(db, companyId, opts).order("id").range(from, from + 999);
+      if (error) readFailed("customers", error);
+      const page = data ?? [];
+      read += page.length;
+      out.push(...page.map(customerListRow));
+      if (page.length < 1000) break;
+    }
+    return { rows: out.slice(0, CUSTOMERS_EXPORT_CAP), cut: read > CUSTOMERS_EXPORT_CAP };
   },
 
   /**
@@ -451,11 +490,30 @@ export const salesRepo = {
     return data ? { status: data.status, number: data.number, postedBy: data.posted_by } : null;
   },
 
+  /** What a posted invoice holds, to compare with the sale a form sends again under its draft id (T007c round 5). */
+  async postedSale(companyId: string, id: string): Promise<PostedSale | null> {
+    const db = await createServerClient();
+    const [inv, lines, pays] = await Promise.all([
+      db.from("sales_invoices").select("warehouse_id,customer_id,currency,invoice_discount,total,notes").eq("company_id", companyId).eq("id", id).maybeSingle(),
+      db.from("sales_invoice_lines").select("item_id,item_unit_id,qty,unit_price").eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
+      db.from("document_payments").select("method,currency,amount,cash_account_id,reference").eq("company_id", companyId).eq("document_type", "sales_invoice").eq("document_id", id).order("line_no"),
+    ]);
+    if (inv.error) readFailed("posted sale", inv.error);
+    if (lines.error) readFailed("posted sale lines", lines.error);
+    if (pays.error) readFailed("posted sale payments", pays.error);
+    const i = inv.data;
+    return i && {
+      warehouseId: i.warehouse_id, customerId: i.customer_id, currency: i.currency, discount: String(i.invoice_discount), total: String(i.total), notes: i.notes,
+      lines: (lines.data ?? []).map((l) => ({ itemId: l.item_id, itemUnitId: l.item_unit_id, qty: String(l.qty), unitPrice: String(l.unit_price) })),
+      payments: (pays.data ?? []).map((p) => ({ method: p.method, currency: p.currency, amount: String(p.amount), cashAccountId: p.cash_account_id, reference: p.reference })),
+    };
+  },
+
   /** A draft invoice to continue in the form (I-2): its header, lines (with what the form shows of each item) and its draft payments. */
   async draft(companyId: string, id: string): Promise<SaleDraft | null> {
     const db = await createServerClient();
     const [inv, lines] = await Promise.all([
-      db.from("sales_invoices").select("id,status,warehouse_id,customer_id,invoice_discount,notes,draft_payments,created_by")
+      db.from("sales_invoices").select("id,status,warehouse_id,customer_id,invoice_discount,notes,draft_payments,created_by,updated_at")
         .eq("company_id", companyId).eq("id", id).maybeSingle(),
       db.from("sales_invoice_lines").select("line_no,item_id,item_unit_id,qty,unit_price,tax_id,items(code,name_ar),item_units(units(name_ar))")
         .eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
@@ -466,7 +524,7 @@ export const salesRepo = {
     if (!d || d.status !== "draft") return null;
     const pays = Array.isArray(d.draft_payments) ? (d.draft_payments as Record<string, unknown>[]) : [];
     return {
-      id: d.id, createdBy: d.created_by, warehouseId: d.warehouse_id, customerId: d.customer_id, discount: String(d.invoice_discount ?? 0), notes: d.notes ?? "",
+      id: d.id, updatedAt: d.updated_at, createdBy: d.created_by, warehouseId: d.warehouse_id, customerId: d.customer_id, discount: String(d.invoice_discount ?? 0), notes: d.notes ?? "",
       lines: (lines.data ?? []).map((l) => {
         const item = l.items as { code: string; name_ar: string } | null;
         const unit = (l.item_units as { units: { name_ar: string } | null } | null)?.units;
@@ -526,7 +584,7 @@ export const salesRepo = {
     return (data ?? []).map((b) => ({ id: b.id, name: b.name, kind: b.kind as CashBoxRef["kind"], currency: b.currency as CashBoxRef["currency"], branchId: b.branch_id }));
   },
 
-  async invoices(companyId: string, opts: { status?: string; customerId?: string; limit?: number } = {}): Promise<InvoiceListRow[]> {
+  async invoices(companyId: string, opts: { status?: string; customerId?: string; branchId?: string | null; limit?: number } = {}): Promise<InvoiceListRow[]> {
     const db = await createServerClient();
     let q = db.from("sales_invoices")
       .select("id,number,invoice_date,status,customer_id,currency,total,origin,posted_at,created_at,created_by,customers(name)")
@@ -536,6 +594,7 @@ export const salesRepo = {
     q = opts.status ? q.eq("status", opts.status) : q.neq("status", "draft");
     q = drafts ? q.order("created_at", { ascending: false }) : q.order("posted_at", { ascending: false, nullsFirst: false });
     if (opts.customerId) q = q.eq("customer_id", opts.customerId);
+    if (opts.branchId) q = q.eq("branch_id", opts.branchId);
     const { data, error } = await q.limit(opts.limit ?? 100);
     if (error) readFailed("invoices", error);
     // a draft has no invoice date: its creation day in the COMPANY's zone (R1-m-5), and who made it (R1-I-1)
@@ -649,10 +708,11 @@ export const salesRepo = {
 
   // ------------------------------------------------------------ return and receipt documents (nav round N4 item 3)
   /** Posted and cancelled returns, newest first (RLS: sales_returns_select). */
-  async returns(companyId: string, opts: { customerId?: string; limit?: number } = {}): Promise<ReturnListRow[]> {
+  async returns(companyId: string, opts: { customerId?: string; branchId?: string | null; limit?: number } = {}): Promise<ReturnListRow[]> {
     const db = await createServerClient();
     let q = db.from("sales_returns").select("id,number,return_date,status,customer_id,currency,total,original_invoice_id,customers(name)").eq("company_id", companyId);
     if (opts.customerId) q = q.eq("customer_id", opts.customerId);
+    if (opts.branchId) q = q.eq("branch_id", opts.branchId);
     const { data, error } = await q.order("return_date", { ascending: false }).order("created_at", { ascending: false }).limit(opts.limit ?? 100);
     if (error) readFailed("returns", error);
     const invIds = [...new Set((data ?? []).map((r) => r.original_invoice_id).filter((x): x is string => !!x))];
@@ -685,12 +745,13 @@ export const salesRepo = {
       refunds: (pays.data ?? []).map((p) => ({ method: p.method as PaymentMethod, currency: p.currency as ReturnDetail["currency"], amount: String(p.amount) })) };
   },
 
-  /** Customer receipts (receipt vouchers with a customer party), newest first (RLS: vouchers_select). */
-  async receipts(companyId: string, opts: { customerId?: string; limit?: number } = {}): Promise<ReceiptListRow[]> {
+  /** Customer receipts (receipt vouchers with a customer party), newest first (RLS: vouchers_select). A receipt is of its cash box's branch, whatever invoices it settles. */
+  async receipts(companyId: string, opts: { customerId?: string; branchId?: string | null; limit?: number } = {}): Promise<ReceiptListRow[]> {
     const db = await createServerClient();
     let q = db.from("vouchers").select("id,number,voucher_date,status,party_id,currency,amount,cash_account_id")
       .eq("company_id", companyId).eq("type", "receipt").eq("party_type", "customer").in("status", ["posted", "cancelled"]);
     if (opts.customerId) q = q.eq("party_id", opts.customerId);
+    if (opts.branchId) q = q.eq("branch_id", opts.branchId);
     const { data, error } = await q.order("voucher_date", { ascending: false }).order("posted_at", { ascending: false, nullsFirst: false }).limit(opts.limit ?? 100);
     if (error) readFailed("receipts", error);
     const rows = data ?? [];

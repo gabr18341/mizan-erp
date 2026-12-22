@@ -1,6 +1,7 @@
 import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@/lib/supabase/server";
+import { recordedAs, recordedUnder } from "@/lib/supabase/recorded";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
@@ -60,7 +61,17 @@ export function afterFilter(c: ItemCursor): string {
 const ITEM_COLS = "id,code,name_ar,name_en,kind,category_id,base_unit_id,price_currency,track_batches,is_weighed,is_active,min_stock";
 
 /** One function per catalog RPC (TRD 03 §5) and per read, same name in camelCase. */
+/** Ids per read of a list of items: a page of the items screen (50) is one group; the Excel export reads pages of 500 in groups of 50. */
+const ITEM_IDS_PER_READ = 50;
+function idGroups(ids: string[]): string[][] {
+  const out: string[][] = [];
+  for (let i = 0; i < ids.length; i += ITEM_IDS_PER_READ) out.push(ids.slice(i, i + ITEM_IDS_PER_READ));
+  return out;
+}
+
 export const inventoryRepo = {
+  recordedUnder,
+  recordedAs,
   async currentUserId(): Promise<string | null> {
     const db = await createServerClient();
     const { data, error } = await db.auth.getClaims();
@@ -80,8 +91,8 @@ export const inventoryRepo = {
       p_company_id: companyId, p_branch_id: branchId, p_price_list_id: priceListId, p_item_unit_id: itemUnitId,
       p_price: price as number, // null deletes the branch price (the RPC accepts it; the generated type does not model nullable arguments)
     })),
-  barcodeGenerate: (companyId: string, itemUnitId: string) =>
-    call((db) => db.rpc("barcode_generate", { p_company_id: companyId, p_item_unit_id: itemUnitId })),
+  barcodeGenerate: (companyId: string, itemUnitId: string, requestId?: string) =>
+    call((db) => db.rpc("barcode_generate_v2", { p_company_id: companyId, p_item_unit_id: itemUnitId, p_request_id: requestId })),
   itemCategoryUpsert: (companyId: string, category: Json) =>
     call((db) => db.rpc("item_category_upsert", { p_company_id: companyId, p_category: category })),
   unitUpsert: (companyId: string, unit: Json) => call((db) => db.rpc("unit_upsert", { p_company_id: companyId, p_unit: unit })),
@@ -157,16 +168,20 @@ export const inventoryRepo = {
     // the default list's price of each item's base unit
     const basePrice = new Map<string, string>();
     if (ids.length && opts.defaultListId) {
-      const [units, prices] = await Promise.all([
-        db.from("item_units").select("id,item_id,unit_id").eq("company_id", companyId).in("item_id", ids),
-        db.from("item_prices").select("item_id,item_unit_id,price").eq("company_id", companyId).eq("price_list_id", opts.defaultListId).in("item_id", ids),
-      ]);
-      if (units.error) readFailed("item_units", units.error);
-      if (prices.error) readFailed("item_prices", prices.error);
+      // in groups of ITEM_IDS_PER_READ ids (a page of 50 is one group: unchanged), so a big page (the Excel export) keeps each address short
+      // and each read under PostgREST's 1000 rows
+      const groups = await Promise.all(idGroups(ids).map((group) => Promise.all([
+        db.from("item_units").select("id,item_id,unit_id").eq("company_id", companyId).in("item_id", group),
+        db.from("item_prices").select("item_id,item_unit_id,price").eq("company_id", companyId).eq("price_list_id", opts.defaultListId as string).in("item_id", group),
+      ])));
       const baseUnit = new Map(page.map((r) => [r.id, r.base_unit_id]));
       const baseItemUnit = new Map<string, string>();
-      for (const u of units.data ?? []) if (baseUnit.get(u.item_id) === u.unit_id) baseItemUnit.set(u.item_id, u.id);
-      for (const p of prices.data ?? []) if (baseItemUnit.get(p.item_id) === p.item_unit_id) basePrice.set(p.item_id, plain(p.price) ?? "0");
+      for (const [units, prices] of groups) {
+        if (units.error) readFailed("item_units", units.error);
+        if (prices.error) readFailed("item_prices", prices.error);
+        for (const u of units.data ?? []) if (baseUnit.get(u.item_id) === u.unit_id) baseItemUnit.set(u.item_id, u.id);
+        for (const p of prices.data ?? []) if (baseItemUnit.get(p.item_id) === p.item_unit_id) basePrice.set(p.item_id, plain(p.price) ?? "0");
+      }
     }
 
     const rows: Omit<ItemListRow, "onHand">[] = page.map((r) => ({
@@ -183,9 +198,11 @@ export const inventoryRepo = {
     const out = new Map<string, ItemCost>();
     if (itemIds.length === 0) return out;
     const db = await createServerClient();
-    const { data, error } = await db.from("item_costs").select("item_id,avg_cost_base,last_cost_base").eq("company_id", companyId).in("item_id", itemIds);
-    if (error) readFailed("item_costs", error);
-    for (const c of data ?? []) out.set(c.item_id, { avg: plain(c.avg_cost_base) ?? "0", last: plain(c.last_cost_base) });
+    const groups = await Promise.all(idGroups(itemIds).map((group) => db.from("item_costs").select("item_id,avg_cost_base,last_cost_base").eq("company_id", companyId).in("item_id", group)));
+    for (const { data, error } of groups) {
+      if (error) readFailed("item_costs", error);
+      for (const c of data ?? []) out.set(c.item_id, { avg: plain(c.avg_cost_base) ?? "0", last: plain(c.last_cost_base) });
+    }
     return out;
   },
 
@@ -383,6 +400,8 @@ async function allPages<T>(page: (from: number, to: number) => PromiseLike<{ dat
 const s = (v: unknown): string => (v === null || v === undefined ? "" : String(v));
 
 export const stockRepo = {
+  recordedUnder,
+  recordedAs,
   // ------------------------------------------------------------------ RPCs
   openingStockValidate: (companyId: string, rows: Json) => call((db) => db.rpc("opening_stock_validate", { p_company_id: companyId, p_rows: rows })),
   openingStockApply: (companyId: string, rows: Json) => call((db) => db.rpc("opening_stock_apply", { p_company_id: companyId, p_rows: rows })),
@@ -525,13 +544,14 @@ export const stockRepo = {
     return ok(raw.map((w) => ({ id: w.id, code: w.code, nameAr: w.name_ar, nameEn: w.name_en, branchId: w.branch_id, branchName: w.branch_name, branchNameEn: w.branch_name_en })));
   },
 
-  async transfers(companyId: string, opts: { sourceBranchIds?: string[]; destBranchIds?: string[]; status?: TransferStatus[]; limit: number }): Promise<TransferRow[]> {
+  async transfers(companyId: string, opts: { sourceBranchIds?: string[]; destBranchIds?: string[]; /** from it or to it (once when both) */ eitherBranchId?: string | null; status?: TransferStatus[]; limit: number }): Promise<TransferRow[]> {
     const db = await createServerClient();
     let q = db.from("stock_transfers").select("id,number,status,source_warehouse_id,dest_warehouse_id,source_branch_id,dest_branch_id,created_at,sent_at,received_at,cancelled_at,doc_date,receive_date")
       .eq("company_id", companyId);
     // m-k: the branch SET a member covers (or the one chosen in the shell); none = every transfer RLS shows
     if (opts.sourceBranchIds) q = q.in("source_branch_id", opts.sourceBranchIds);
     if (opts.destBranchIds) q = q.in("dest_branch_id", opts.destBranchIds);
+    if (opts.eitherBranchId) q = q.or(`source_branch_id.eq.${opts.eitherBranchId},dest_branch_id.eq.${opts.eitherBranchId}`);
     if (opts.status) q = q.in("status", opts.status);
     const { data, error } = await q.order("created_at", { ascending: false }).limit(opts.limit);
     if (error) readFailed("stock_transfers", error);
@@ -721,10 +741,13 @@ export const stockRepo = {
   },
 
   // ---------------------------------------------------------------- opening stock (RLS: inventory.opening AND inventory.cost.view, every branch)
-  async openings(companyId: string, limit: number): Promise<OpeningRow[]> {
+  /** With a branch: the documents that hold a warehouse of it (one may hold several branches). */
+  async openings(companyId: string, limit: number, branchId?: string | null): Promise<OpeningRow[]> {
     const db = await createServerClient();
-    const { data, error } = await db.from("stock_openings").select("id,status,entry_date,row_count,created_at,created_by,undone_at,undone_by,undone_reason,branch_ids")
-      .eq("company_id", companyId).order("created_at", { ascending: false }).limit(limit);
+    let q = db.from("stock_openings").select("id,status,entry_date,row_count,created_at,created_by,undone_at,undone_by,undone_reason,branch_ids")
+      .eq("company_id", companyId);
+    if (branchId) q = q.contains("branch_ids", [branchId]);
+    const { data, error } = await q.order("created_at", { ascending: false }).limit(limit);
     if (error) readFailed("stock_openings", error);
     return (data ?? []).map(openingRow);
   },

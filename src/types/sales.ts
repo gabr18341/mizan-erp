@@ -2,7 +2,7 @@
 export type Currency = "SDG" | "USD";
 export type PaymentMethod = "cash" | "bank" | "credit" | "cash_usd";
 /** The documents a share link (share_link_create / share_link_revoke) may name; quotes since migration 20270113000021. */
-export type ShareDocType = "sales_invoice" | "sales_return" | "customer_receipt" | "sales_quote" | "purchase_order";
+export type ShareDocType = "sales_invoice" | "sales_return" | "customer_receipt" | "sales_quote" | "purchase_order" | "customer_statement";
 
 /**
  * M7 (migration 20270121000007): what a document page shows of its party besides the name - his tax number and commercial registration as
@@ -110,6 +110,8 @@ export type CustomerStatement = {
 
 /** A draft invoice reopened in the sale form (review I-2): what the form needs to continue it; prices are the saved ones. */
 export type SaleDraft = {
+  /** its version, as the server wrote it */
+  updatedAt?: string;
   id: string; createdBy: string | null; warehouseId: string; customerId: string; discount: string; notes: string;
   lines: { itemId: string; itemUnitId: string; qty: string; price: string; taxId: string | null; code: string; name: string; unitName: string }[];
   payments: { method: PaymentMethod; amount: string; cashAccountId: string; reference: string; attachmentPath: string | null }[];
@@ -176,12 +178,21 @@ export type InvoiceDetail = InvoiceListRow & {
   payments: { lineNo: number; method: PaymentMethod; currency: Currency; amount: string; reference: string | null; hasAttachment: boolean }[];
 };
 
+/** What a posted invoice holds, as far as the sale form decides it (repository.postedSale). */
+export type PostedSale = {
+  warehouseId: string; customerId: string; currency: string; discount: string; total: string; notes: string | null;
+  lines: { itemId: string; itemUnitId: string; qty: string; unitPrice: string }[];
+  payments: { method: string; currency: string; amount: string; cashAccountId: string | null; reference: string | null }[];
+};
+
 /** What the sale form sends (one «اعتمد البيع»: save the draft and post it). */
 export type SaleInput = {
   companyId: string;
   requestId: string;
   /** the draft an earlier refused attempt left: saved again (replaced) instead of a new one, so a retry leaves no hidden draft (E4-I4) */
   draftId?: string;
+  /** the version of that draft the form holds */
+  version?: string;
   warehouseId: string;
   customerId?: string;
   /** the invoice's currency = the customer's (a dollar customer's invoice is USD, nav round N1); absent = SDG. The server checks it. */

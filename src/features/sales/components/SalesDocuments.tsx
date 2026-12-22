@@ -6,9 +6,9 @@ import { DataTable } from "@/components/ui/DataTable";
 import { FactGrid } from "@/components/ui/FactGrid";
 import { Link } from "@/components/ui/Link";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { EmptyState } from "@/components/ui/states";
 import { Stack } from "@/components/ui/layout";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { ReceiptDetail, ReceiptListRow, ReturnDetail, ReturnListRow } from "@/types/sales";
 import type { PhoneFix } from "./customer-links";
 import { day, money, qty } from "./format";
@@ -18,37 +18,45 @@ import { RevokeShareLink } from "./RevokeShareLink";
 import { ShareActions } from "./ShareActions";
 import { PartyIdentityHint } from "@/components/PartyIdentityHint";
 import { hasPartyIdentity } from "@/types/party";
+import { BranchEmpty } from "@/components/BranchNote";
+import type { BranchScope } from "@/lib/branch/list-scope";
 
 // The return and receipt documents and their lists (nav round N4 item 3, audit A12 / B6): view a posted document, print it A4 and send it on
 // WhatsApp (the server issues share links for both), and reach it from a list. Copies InvoiceView / InvoiceList.
 
 const badge = (status: string) => (status === "posted" ? "posted" : "cancelled") as "posted" | "cancelled";
 
-export async function ReturnList({ companyId, rows, canStart }: { companyId: string; rows: ReturnListRow[]; canStart: boolean }) {
+export async function ReturnList({ companyId, rows, canStart, branch, scope }: { branch: string | null; scope?: BranchScope | null; companyId: string; rows: ReturnListRow[]; canStart: boolean }) {
   const [t, ts] = await Promise.all([getTranslations("sales.returns"), getTranslations("sales.status")]);
   if (rows.length === 0) {
-    return <EmptyState action={canStart ? <Button variant="primary" icon="plus" href={`/${companyId}/sales/invoices`}>{t("new")}</Button> : undefined}>{t("empty")}</EmptyState>;
+    return <BranchEmpty scope={scope} action={canStart ? <Button variant="primary" icon="plus" href={hrefWithBranch(`/${companyId}/sales/invoices`, branch)}>{t("new")}</Button> : undefined}>{t("empty")}</BranchEmpty>;
   }
   return (
     <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `return-${r.number}` })} columns={[
-      { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={`/${companyId}/sales/returns/${r.id}`}><bdi dir="ltr">{r.number}</bdi></Link> },
+      { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={hrefWithBranch(`/${companyId}/sales/returns/${r.id}`, branch)}><bdi dir="ltr">{r.number}</bdi></Link> },
       { key: "date", header: t("date"), cell: (r) => <bdi dir="ltr">{day(r.date)}</bdi> },
       { key: "customer", header: t("customer"), cell: (r) => <bdi>{r.customerName}</bdi> },
-      { key: "invoice", header: t("invoice"), cell: (r) => (r.invoiceId && r.invoiceNumber ? <Link href={`/${companyId}/sales/invoices/${r.invoiceId}`}><bdi dir="ltr">{r.invoiceNumber}</bdi></Link> : "—") },
+      { key: "invoice", header: t("invoice"), cell: (r) => (r.invoiceId && r.invoiceNumber ? <Link href={hrefWithBranch(`/${companyId}/sales/invoices/${r.invoiceId}`, branch)}><bdi dir="ltr">{r.invoiceNumber}</bdi></Link> : "—") },
       { key: "total", header: t("total"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.total, r.currency)}</bdi> },
       { key: "status", header: t("status"), cell: (r) => <StatusBadge tone={badge(r.status)}>{ts(r.status)}</StatusBadge> },
     ]} />
   );
 }
 
-export async function ReceiptList({ companyId, rows, canCollect }: { companyId: string; rows: ReceiptListRow[]; canCollect: boolean }) {
+export async function ReceiptList({ companyId, rows, canCollect, branch, scope }: {
+  /** the list is narrowed to the shell's branch: its empty state says so (rule R42) */
+  scope?: BranchScope | null;
+  companyId: string; rows: ReceiptListRow[]; canCollect: boolean;
+  /** the shell's current branch: the empty list's «new» opens its form in it (R42) */
+  branch: string | null;
+}) {
   const [t, ts] = await Promise.all([getTranslations("sales.receipts"), getTranslations("sales.status")]);
   if (rows.length === 0) {
-    return <EmptyState action={canCollect ? <Button variant="primary" icon="plus" href={`/${companyId}/sales/collect`}>{t("new")}</Button> : undefined}>{t("empty")}</EmptyState>;
+    return <BranchEmpty scope={scope} action={canCollect ? <Button variant="primary" icon="plus" href={hrefWithBranch(`/${companyId}/sales/collect`, branch)}>{t("new")}</Button> : undefined}>{t("empty")}</BranchEmpty>;
   }
   return (
     <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `receipt-${r.number ?? r.id}` })} columns={[
-      { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={`/${companyId}/sales/receipts/${r.id}`}><bdi dir="ltr">{r.number ?? "—"}</bdi></Link> },
+      { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={hrefWithBranch(`/${companyId}/sales/receipts/${r.id}`, branch)}><bdi dir="ltr">{r.number ?? "—"}</bdi></Link> },
       { key: "date", header: t("date"), cell: (r) => <bdi dir="ltr">{day(r.date)}</bdi> },
       { key: "customer", header: t("customer"), cell: (r) => <bdi>{r.customerName}</bdi> },
       { key: "box", header: t("box"), cell: (r) => <bdi>{r.boxName}</bdi> },
@@ -58,7 +66,7 @@ export async function ReceiptList({ companyId, rows, canCollect }: { companyId: 
   );
 }
 
-export async function ReturnView({ companyId, doc, saved, customerHref, phoneFix, template }: {
+export async function ReturnView({ companyId, branch, doc, saved, customerHref, phoneFix, template }: { /** the shell's current branch, kept by the links (R42) */ branch: string | null;
   companyId: string; doc: ReturnDetail; saved: boolean; customerHref?: string; phoneFix?: PhoneFix; template?: string | null;
 }) {
   const [t, ts, tm, te] = await Promise.all([getTranslations("sales.returns"), getTranslations("sales.status"), getTranslations("sales.methods"), getTranslations("sales")]);
@@ -73,7 +81,7 @@ export async function ReturnView({ companyId, doc, saved, customerHref, phoneFix
         { label: t("customer"), icon: "user", value: customerHref ? <Link href={customerHref}><bdi>{doc.customerName}</bdi></Link> : <bdi>{doc.customerName}</bdi>,
           hint: hasPartyIdentity(doc.partyIdentity) ? <PartyIdentityHint identity={doc.partyIdentity} /> : undefined },
         { label: t("invoice"), icon: "receipt", value: doc.invoiceId && doc.invoiceNumber
-          ? <Link href={`/${companyId}/sales/invoices/${doc.invoiceId}`}><bdi dir="ltr">{doc.invoiceNumber}</bdi></Link> : "—" },
+          ? <Link href={hrefWithBranch(`/${companyId}/sales/invoices/${doc.invoiceId}`, branch)}><bdi dir="ltr">{doc.invoiceNumber}</bdi></Link> : "—" },
         { label: t("total"), icon: "receipt", value: <bdi dir="ltr" data-testid="return-total">{money(doc.total, cur)}</bdi> },
         { label: t("cashRefund"), icon: "cash", value: <bdi dir="ltr">{money(doc.cashRefund, cur)}</bdi> },
         { label: t("balanceCredit"), icon: "wallet", value: <bdi dir="ltr">{money(doc.balanceCredit, cur)}</bdi> },
@@ -110,7 +118,7 @@ export async function ReturnView({ companyId, doc, saved, customerHref, phoneFix
   );
 }
 
-export async function ReceiptView({ companyId, doc, saved, customerHref, phoneFix, template }: {
+export async function ReceiptView({ companyId, branch, doc, saved, customerHref, phoneFix, template }: { /** the shell's current branch, kept by the links (R42) */ branch: string | null;
   companyId: string; doc: ReceiptDetail; saved: boolean; customerHref?: string; phoneFix?: PhoneFix; template?: string | null;
 }) {
   const [t, ts, te] = await Promise.all([getTranslations("sales.receipts"), getTranslations("sales.status"), getTranslations("sales")]);
@@ -122,7 +130,7 @@ export async function ReceiptView({ companyId, doc, saved, customerHref, phoneFi
       : d.sourceType === "voucher" ? t("debt.voucher", { number: d.entryNumber ?? "—" })
       : d.entryNumber ? t("debt.entry", { number: d.entryNumber }) : t("debt.other");
   const settled = [
-    ...doc.invoices.map((a) => ({ key: `i:${a.invoiceId}`, name: <Link href={`/${companyId}/sales/invoices/${a.invoiceId}`}>{t("debt.invoice", { number: a.number ?? "—" })}</Link>,
+    ...doc.invoices.map((a) => ({ key: `i:${a.invoiceId}`, name: <Link href={hrefWithBranch(`/${companyId}/sales/invoices/${a.invoiceId}`, branch)}>{t("debt.invoice", { number: a.number ?? "—" })}</Link>,
       date: null as string | null, amount: money(a.amount, a.currency) })),
     ...doc.debits.map((d) => ({ key: `d:${d.debitId}`, name: <>{debitName(d)}</>, date: d.date, amount: money(d.amount, d.currency) })),
     // a cancelled receipt settles nothing now (review M6): its rows are what it HAD settled, and no part of it is on account

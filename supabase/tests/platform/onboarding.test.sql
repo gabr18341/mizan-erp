@@ -92,7 +92,7 @@ begin
   p := jsonb_build_object('request_id', v_req, 'name', 'شركة', 'branch_name', 'فرع');
   r1 := public.onboarding_create_company(p);
   r2 := public.onboarding_create_company(p);
-  return next is(r2, r1, 'same request_id => same company_id and branch_id');
+  return next is(r2, r1 || '{"replayed": true}', 'same request_id => same company_id and branch_id');
   return next is((select count(*)::int from public.company_members where user_id = v_u), 1, 'still one company');
   r3 := public.onboarding_create_company(p || jsonb_build_object('request_id', gen_random_uuid()));
   return next isnt(r3 ->> 'company_id', r1 ->> 'company_id', 'different request_id => second company');

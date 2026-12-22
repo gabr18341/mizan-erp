@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { notFound } from "next/navigation";
 import { getDictionary, hasLocale, localePath, locales } from "@/i18n/dictionaries";
 import { site } from "@/lib/site";
+import { fab } from "@/i18n/fab";
+import { WhatsAppFab } from "@/components/whatsapp-fab";
 import { fontVariables } from "../fonts";
 import "../globals.css";
 
@@ -65,7 +67,10 @@ export default async function RootLayout({ children, params }: LayoutProps<"/[la
       <head>
         <script dangerouslySetInnerHTML={{ __html: bootScript }} />
       </head>
-      <body>{children}</body>
+      <body>
+        {children}
+        <WhatsAppFab s={fab[lang]} number={site.whatsappNumber.replace(/\D/g, "")} text={x.waText} />
+      </body>
     </html>
   );
 }

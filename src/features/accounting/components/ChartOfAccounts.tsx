@@ -1,5 +1,8 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import type { CreateOnce } from "@/lib/hooks/useCreateOnce";
 import { Text } from "@/components/ui/text";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -40,9 +43,11 @@ export function ChartOfAccounts({
 }) {
   const t = useTranslations("accounting.accounts");
   const a = useTranslations("accounting");
+  const te = useTranslations("errors");
   const locale = useLocale();
   const [query, setQuery] = useState("");
   const [showInactive, setShowInactive] = useState(false);
+  const once = useCreateOnce();
   const [adding, setAdding] = useState<boolean>(!!initialAdd);
   // Each opening of the add dialog mounts a fresh one: parent, suggested code and form state start over (a saved 5519
   // must not stay in the code box of the next opening).
@@ -142,12 +147,13 @@ export function ChartOfAccounts({
         <>
           <AddAccountDialog
             key={`a-${addSeq}`}
+            once={once}
             companyId={companyId}
             accounts={accounts}
             open={adding}
             initialParentCode={addSeq === 0 ? initialAdd?.parentCode : undefined}
             onClose={() => setAdding(false)}
-            onSaved={() => { setAdding(false); setNotice(t("saved")); }}
+            onSaved={(again) => { setAdding(false); setNotice(again ? te("recorded.before") : t("saved")); }}
           />
           <RenameDialog key={`r-${renaming?.id ?? ""}`} companyId={companyId} account={renaming} onClose={() => setRenaming(null)}
             onSaved={() => { setRenaming(null); setNotice(t("saved")); }} />
@@ -162,6 +168,7 @@ export function ChartOfAccounts({
 function AddAccountDialog({
   companyId,
   accounts,
+  once,
   open,
   initialParentCode,
   onClose,
@@ -169,10 +176,11 @@ function AddAccountDialog({
 }: {
   companyId: string;
   accounts: AccountRow[];
+  once: CreateOnce;
   open: boolean;
   initialParentCode?: string;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (again: boolean) => void;
 }) {
   const t = useTranslations("accounting.accounts");
   const a = useTranslations("accounting");
@@ -216,7 +224,7 @@ function AddAccountDialog({
     e.preventDefault();
     if (!parent || !codeOk || full) return;
     const data = new FormData(e.currentTarget);
-    const res = await form.submit({
+    const res = await form.submit(once.send({
       companyId,
       parentId: parent.id,
       code: code.trim(),
@@ -225,10 +233,11 @@ function AddAccountDialog({
       isGroup,
       normalBalance: normal,
       type: parent.type,
-    });
+    }));
+    if (once.refused(res) || !res) router.refresh();
     if (res?.ok) {
       router.refresh();
-      onSaved();
+      onSaved(replayed(res));
     }
   }
 
@@ -237,7 +246,8 @@ function AddAccountDialog({
   return (
     <Dialog open={open} onClose={onClose} title={t("addTitle")} closeLabel={c("cancel")}>
       <form onSubmit={onSubmit} className="mz-stack" noValidate>
-        {form.error ? <Banner tone="error">{form.error}</Banner> : null}
+        <RecordedBefore answer={once.earlierOf()} />
+        {form.error && !once.earlierOf() ? <Banner tone="error">{form.error}</Banner> : null}
         <fieldset className="mz-field" style={{ border: 0, padding: 0, margin: 0 }}>
           <legend className="mz-field__label">{t("kind")}</legend>
           <div className="mz-seg">

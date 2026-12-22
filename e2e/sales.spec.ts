@@ -2,12 +2,13 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { clickHydrated } from "./hydration";
 import { pickOption, selectField } from "./search-select";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 
 // Sales against a real database (CI: local stack, E2E_REQUIRE_SUPABASE=1; elsewhere it names why it skips), T004 Task 9:
-// the owner's phone shows the three numbers first; a credit invoice lands in «الديون» and its WhatsApp reminder carries the link;
-// that link opened without a session shows the invoice and nothing else; a double click on «اعتمد البيع» makes one invoice.
+// the owner's phone shows the three numbers first; a credit invoice lands in «الديون» and its WhatsApp reminder carries the customer's statement link;
+// that link opened without a session shows the statement and nothing else; a double click on «اعتمد البيع» makes one invoice.
 const PASSWORD = "E2e-pass-" + Date.now();
 const stamp = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 const E2E_EMAIL = process.env.E2E_EMAIL ?? "e2e@mizan.test";
@@ -181,29 +182,29 @@ test.describe("sales", () => {
     expect(invoices).toHaveLength(1);
     expect(invoices[0].status).toBe("posted");
 
-    // «الديون»: the customer owes the invoice; the WhatsApp reminder opens wa.me/2499… with a message that holds the share link
+    // «الديون»: the customer owes the invoice; «ذكّر بالدين» opens wa.me/2499… with a message that holds his STATEMENT link (T7-C; the statement
+    // itself is statement-share.spec.ts)
     await page.goto(`/${w.companyId}/sales/debts`);
     const row = page.getByTestId(`debt-${w.customer.code}`);
     await expect(row).toContainText(w.customer.name);
     await expect(row).toContainText("10,000");
     await page.context().route("https://wa.me/**", (r) => r.fulfill({ body: "whatsapp" }));
-    const [popup] = await Promise.all([page.waitForEvent("popup"), row.getByRole("button", { name: "تذكير واتساب" }).click()]);
+    const [popup] = await Promise.all([page.waitForEvent("popup"), clickHydrated(row.getByRole("button", { name: "ذكّر بالدين" }))]);
     // the window opens inside the click (empty) and gets the wa.me address once the link is ready (E4-I8)
     await popup.waitForURL(/^https:\/\/wa\.me\//, { timeout: 20_000 });
     const wa = new URL(popup.url());
     expect(wa.host).toBe("wa.me");
     expect(wa.pathname).toMatch(/^\/2499\d{8}$/);
     const text = wa.searchParams.get("text") ?? "";
-    expect(text).toContain(invoices[0].number);
     const link = text.match(/https?:\/\/\S+\/share\/[A-Za-z0-9_-]+/)?.[0];
     expect(link, text).toBeTruthy();
 
-    // the link without a session: the invoice, read-only, and nothing of the app
+    // the link without a session: the statement, read-only, and nothing of the app
     const anon = await browser.newContext();
     const guest = await anon.newPage();
     await guest.goto(link!);
-    await expect(guest.getByRole("heading", { level: 1 })).toContainText(invoices[0].number);
-    await expect(guest.getByText("محمد أحمد")).toBeVisible();
+    await expect(guest.getByRole("heading", { level: 1 })).toContainText("كشف حساب حتى");
+    await expect(guest.getByText("محمد أحمد").first()).toBeVisible();
     await expect(guest.getByRole("navigation")).toHaveCount(0);
     await expect(guest.locator(`a[href*='${w.companyId}']`)).toHaveCount(0);
     await expect(guest.getByText("3,000")).toHaveCount(0); // no cost

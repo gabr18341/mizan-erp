@@ -6,16 +6,17 @@ import { DataTable } from "@/components/ui/DataTable";
 import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
 import { Restricted } from "@/components/ui/Restricted";
-import { EmptyState } from "@/components/ui/states";
 import { Tabs } from "@/components/ui/Tabs";
 import { PageHeader } from "@/components/ui/text";
 import { CsvDownload } from "@/features/purchases/components/CsvDownload";
 import { money, qty } from "@/features/purchases/components/format";
 import { purchasesService } from "@/features/purchases/service";
 import { RangeFilter } from "@/features/sales/components/RangeFilter";
-import { currentBranchId } from "@/lib/branch/current-branch";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import type { PurchasesSummaryGroup } from "@/types/purchases";
 import { purchaseShell } from "../purchases-ctx";
+import { BranchEmpty, BranchNote } from "@/components/BranchNote";
+import { branchScope } from "@/lib/branch/list-scope";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const pick = (v: string | string[] | undefined) => (typeof v === "string" && DAY.test(v) ? v : undefined);
@@ -47,12 +48,13 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
     tab === "aging" && agingAllowed ? purchasesService.apAging(companyId, { branchIds: range.branchIds }) : null,
   ]);
   const base = `/${companyId}/purchases/reports`;
+  const scope = branchScope(shell, sp, base);
   const query = `${range.from ? `&from=${range.from}` : ""}${range.to ? `&to=${range.to}` : ""}${branch ? `&branch=${branch}` : ""}`;
   let body;
   if (tab === "aging") {
     if (!agingAllowed) body = <Restricted title={t("group.aging")}>{t("agingWho")}</Restricted>;
     else if (!aging) body = <Alert tone="error">{t("failed")}</Alert>;
-    else if (aging.rows.length === 0) body = <EmptyState>{t("empty")}</EmptyState>;
+    else if (aging.rows.length === 0) body = <BranchEmpty scope={scope}>{t("empty")}</BranchEmpty>;
     else {
       const cols = ["name", "currency", "balance", "not_due", "d0_30", "d31_60", "d61_90", "d90_plus"] as const;
       body = (
@@ -69,7 +71,7 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
       );
     }
   } else if (!summary?.ok) body = <Alert tone="error">{t("failed")}</Alert>;
-  else if (summary.data.rows.length === 0) body = <EmptyState>{t("empty")}</EmptyState>;
+  else if (summary.data.rows.length === 0) body = <BranchEmpty scope={scope}>{t("empty")}</BranchEmpty>;
   else {
     const s = summary.data;
     const label = (r: (typeof s.rows)[number]) => (r.code ? `${r.label} (${r.code})` : r.label);
@@ -96,7 +98,8 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
         {tab !== "aging" ? <RangeFilter action={base} from={range.from ?? ""} to={range.to ?? ""} keep={{ group: tab, ...(branch ? { branch } : {}) }}
           labels={{ from: t("from"), to: t("to"), apply: t("apply") }} /> : null}
       </NoPrint>
-      <Tabs label={t("groupLabel")} active={tab} items={TABS.map((g) => ({ id: g, label: t(`group.${g}`), href: `${base}?group=${g}${query}` }))} />
+      <BranchNote scope={scope} />
+      <Tabs label={t("groupLabel")} active={tab} items={TABS.map((g) => ({ id: g, label: t(`group.${g}`), href: hrefWithBranch(`${base}?group=${g}${query}`, branch) }))} />
       {body}
     </Stack>
   );

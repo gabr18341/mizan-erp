@@ -1,8 +1,9 @@
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
-import { Stack } from "@/components/ui/layout";
+import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { Button } from "@/components/ui/Button";
+import { DownloadLink } from "@/components/ui/DownloadLink";
 import { PageHeader } from "@/components/ui/text";
 import { RangeFilter } from "@/features/sales/components/RangeFilter";
 import { REPORT_TABS, SalesReports } from "@/features/sales/components/SalesReports";
@@ -11,6 +12,8 @@ import type { SummaryGroup } from "@/types/sales";
 import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import { getShell } from "../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
+import { BranchNote } from "@/components/BranchNote";
+import { branchScope } from "@/lib/branch/list-scope";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const pick = (v: string | string[] | undefined) => (typeof v === "string" && DAY.test(v) ? v : undefined);
@@ -25,7 +28,7 @@ export default function SalesReportsPage({ params, searchParams }: PageProps<"/[
 
 async function Reports({ params, searchParams }: { params: Promise<{ companyId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [{ companyId }, sp] = await Promise.all([params, searchParams]);
-  const [t, shell] = await Promise.all([getTranslations("sales.reports"), getShell(companyId)]);
+  const [t, te, shell] = await Promise.all([getTranslations("sales.reports"), getTranslations("exports"), getShell(companyId)]);
   if (!shell?.can.salesPost && !shell?.can.reports) return <NoPermission />;
   const profitAllowed = Boolean(shell.can.reports && shell.can.costView);
   const group = REPORT_TABS.find((g) => g === sp.group) ?? "day";
@@ -36,13 +39,21 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
     group === "profit" && profitAllowed ? salesService.itemProfitability(companyId, range) : null,
   ]);
   const base = `/${companyId}/sales/reports`;
+  const scope = branchScope(shell, sp, base);
   const query = `${range.from ? `&from=${range.from}` : ""}${range.to ? `&to=${range.to}` : ""}${branch ? `&branch=${branch}` : ""}`;
   return (
     <Stack gap="lg">
       <PageHeader title={t("title")}
-        actions={shell.can.posUse || shell.can.posSyncResolve ? <Button icon="clock" href={hrefWithBranch(`/${companyId}/sales/pos-shifts`, branch)}>{t("shifts")}</Button> : undefined} />
+        actions={(
+          <Actions>
+            {shell.can.posUse || shell.can.posSyncResolve ? <Button icon="clock" href={hrefWithBranch(`/${companyId}/sales/pos-shifts`, branch)}>{t("shifts")}</Button> : null}
+            {/* the Excel (CSV) of the tab shown, with its period and branch; the profitability only for who the page shows it to */}
+            {group !== "profit" || profitAllowed ? <NoPrint><DownloadLink variant="button" href={`/api/sales/export/summary?company=${companyId}&group=${group}${query}`}>{te("download")}</DownloadLink></NoPrint> : null}
+          </Actions>
+        )} />
       <RangeFilter action={base} from={range.from ?? ""} to={range.to ?? ""} keep={{ group, ...(branch ? { branch } : {}) }} labels={{ from: t("from"), to: t("to"), apply: t("apply") }} />
-      <SalesReports base={base} active={group} query={query} profitAllowed={profitAllowed}
+      <BranchNote scope={scope} />
+      <SalesReports scope={scope} base={base} active={group} query={query} profitAllowed={profitAllowed}
         summary={summary?.ok ? summary.data : null} profit={profit?.ok ? profit.data : null} />
     </Stack>
   );

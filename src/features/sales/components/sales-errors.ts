@@ -77,7 +77,7 @@ function codeMessage(ts: ErrorsTranslator, te: ErrorsTranslator, result: Exclude
       return ts("DRAFT_NOT_OWN");
     case "DOCUMENT_NOT_DRAFT":
       // R1-I-1: another user posted or cancelled the draft, or saved it between this save and this post
-      if (d.by === "other" && d.status === "posted") return ts("code.postedByOther", { number: typeof d.number === "string" ? d.number : "" });
+      if (d.by === "other" && d.status === "posted") return ts(d.same === true ? "code.postedByOtherSame" : d.same === false ? "code.postedByOtherChanged" : "code.postedByOther", { number: typeof d.number === "string" ? d.number : "" });
       if (d.by === "changed") return ts("code.postedChanged", { number: typeof d.number === "string" ? d.number : "" });
       if (d.status === "cancelled") return ts("code.draftCancelled");
       return ts("code.notDraft");

@@ -1,10 +1,13 @@
 "use client";
 
+import { recordedIn } from "@/lib/actions/recorded-read";
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { Text } from "@/components/ui/text";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -14,26 +17,37 @@ import { SearchSelect } from "@/components/ui/SearchSelect";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
+import type { BranchScope } from "@/lib/branch/list-scope";
 import type { CashAccountRow } from "@/types/accounting";
 import type { BranchRow } from "@/types/platform";
 import { upsertCashAccountAction } from "../actions";
+import { andThen } from "@/lib/text/and-then";
 
 type Branch = Pick<BranchRow, "id" | "nameAr" | "nameEn" | "isActive">;
 
 /** Cash boxes and bank accounts (cash_account_upsert creates the linked leaf account under 111 / 112). */
-export function CashAccountsManager({ companyId, boxes, branches, canManage }: {
+export function CashAccountsManager({ companyId, boxes, branches, defaultBranchId, canManage, scope = null, empty }: {
   companyId: string; boxes: CashAccountRow[]; branches: Branch[]; canManage: boolean;
+  /** R42: the branch a new box starts in */
+  defaultBranchId: string | null;
+  /** the list is narrowed to the shell's branch (R42): a box saved in another says where it is; `empty` = its empty state */
+  scope?: BranchScope | null; empty?: ReactNode;
 }) {
   const t = useTranslations("accounting.cash");
   const a = useTranslations("accounting");
   const c = useTranslations("common");
+  const te = useTranslations("errors");
+  const tb = useTranslations("branchScope");
   const locale = useLocale();
   const ui = useUiMessages();
   const router = useRouter();
+  const once = useCreateOnce();
   const form = useActionForm(upsertCashAccountAction);
   const toggle = useActionForm(upsertCashAccountAction);
   const [editing, setEditing] = useState<CashAccountRow | "new" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** the branch of the new box `notice` tells of; judged as shown: the branch may change under it */
+  const [savedIn, setSavedIn] = useState<string | null>(null);
   const branchName = (id: string) => {
     const b = branches.find((x) => x.id === id);
     return b ? (locale === "en" && b.nameEn ? b.nameEn : b.nameAr) : "—";
@@ -43,7 +57,7 @@ export function CashAccountsManager({ companyId, boxes, branches, canManage }: {
     e.preventDefault();
     const d = new FormData(e.currentTarget);
     const current = editing === "new" ? null : editing;
-    const res = await form.submit({
+    const input = {
       companyId,
       id: current?.id,
       kind: (current?.kind ?? String(d.get("kind"))) as "cash" | "bank",
@@ -51,16 +65,20 @@ export function CashAccountsManager({ companyId, boxes, branches, canManage }: {
       currency: current ? undefined : (String(d.get("currency")) as "SDG" | "USD"),
       name: String(d.get("name") ?? ""),
       nameEn: String(d.get("nameEn") ?? "").trim() || undefined,
-    });
+    };
+    const res = await form.submit(current ? input : once.send(input));
+    if (!current && (once.refused(res) || !res)) router.refresh();
     if (res?.ok) {
       setEditing(null);
-      setNotice(t("saved"));
+      setNotice(replayed(res) ? te("recorded.before") : t("saved"));
+      setSavedIn(input.branchId ?? null);
       router.refresh();
     }
   }
 
   async function setActive(b: CashAccountRow, isActive: boolean) {
     setNotice(null);
+    setSavedIn(null);
     const res = await toggle.submit({ companyId, id: b.id, kind: b.kind, name: b.name, isActive });
     if (res?.ok) {
       setNotice(t("saved"));
@@ -72,7 +90,7 @@ export function CashAccountsManager({ companyId, boxes, branches, canManage }: {
 
   return (
     <div className="mz-stack mz-stack--lg">
-      {notice ? <Banner tone="info">{notice}</Banner> : null}
+      {notice ? <Banner tone="info">{scope && savedIn && savedIn !== scope.branchId ? andThen(notice, tb("elsewhere", { branch: branchName(savedIn) })) : notice}</Banner> : null}
       {toggle.error ? <Banner tone="error">{toggle.error}</Banner> : null}
       {canManage ? (
         <div className="mz-row">
@@ -81,7 +99,7 @@ export function CashAccountsManager({ companyId, boxes, branches, canManage }: {
       ) : null}
       <Card>
         {boxes.length === 0 ? (
-          <>{/* D9 (nav N3): who adds them, for a member who reads only */}<p className="mz-body">{t("empty")}</p>{canManage ? null : <Text variant="meta">{t("whoAdds")}</Text>}</>
+          <>{/* D9 (nav N3): who adds them, for a member who reads only */}{empty ?? <p className="mz-body">{t("empty")}</p>}{canManage ? null : <Text variant="meta">{t("whoAdds")}</Text>}</>
         ) : (
           <div className="mz-table-wrap">
             <table className="mz-table">
@@ -131,7 +149,8 @@ export function CashAccountsManager({ companyId, boxes, branches, canManage }: {
       {canManage ? (
         <Dialog open={editing !== null} onClose={() => setEditing(null)} title={current ? current.name : t("add")} closeLabel={c("cancel")}>
           <form key={current?.id ?? "new"} onSubmit={onSubmit} className="mz-stack">
-            {form.error ? <Banner tone="error">{form.error}</Banner> : null}
+            {current ? null : <RecordedBefore answer={once.earlierOf()} about={branches.find((b) => b.id === recordedIn(once.earlierOf() ?? undefined)?.of)?.nameAr} />}
+            {form.error && (current || !once.earlierOf()) ? <Banner tone="error">{form.error}</Banner> : null}
             {!current ? (
               <div className="mz-grid-2">
                 <Field as="select" label={t("kind")} name="kind" defaultValue="cash" error={form.fields.kind}>
@@ -143,7 +162,7 @@ export function CashAccountsManager({ companyId, boxes, branches, canManage }: {
                   <option value="USD">USD</option>
                 </Field>
                 <SearchSelect label={t("branch")} name="branch" required error={form.fields.branchId} messages={ui.select}
-                  defaultValue={branches.find((b) => b.isActive)?.id}
+                  defaultValue={defaultBranchId ?? undefined}
                   options={branches.filter((b) => b.isActive).map((b) => ({ value: b.id, label: locale === "en" && b.nameEn ? b.nameEn : b.nameAr }))} />
               </div>
             ) : null}

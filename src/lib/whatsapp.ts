@@ -57,12 +57,12 @@ export function whatsappLink(phone: string | null | undefined, text: string): st
   return n ? `https://wa.me/${n}${q}` : null;
 }
 
-export type TemplateVars = Partial<Record<"customer_name" | "number" | "total" | "link" | "date", string>>;
+export type TemplateVars = Partial<Record<"customer_name" | "number" | "total" | "link" | "date" | "overdue", string>>;
 
-const VARIABLE = /\{(customer_name|number|total|link|date)\}/g;
+const VARIABLE = /\{(customer_name|number|total|link|date|overdue)\}/g;
 
 /**
- * Fills {customer_name} {number} {total} {link} {date} in one pass (a value is never re-read, so a name that contains «{date}» stays as
+ * Fills {customer_name} {number} {total} {link} {date} {overdue} in one pass (a value is never re-read, so a name that contains «{date}» stays as
  * typed; every occurrence is filled); a missing value is empty, any other {x} stays.
  */
 export function renderTemplate(template: string, vars: TemplateVars): string {

@@ -1,6 +1,9 @@
 import "server-only";
+import { alreadyDone, nameKept, onDraft, recordedIn, savedVersion, saveOneDraft } from "@/lib/actions/recorded";
+import type { Stored } from "@/lib/actions/recorded";
 import Decimal from "decimal.js";
 import type { Json } from "@/types/database";
+import { csvText } from "@/lib/export/csv";
 import { fail, ok } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import type {
@@ -9,6 +12,8 @@ import type {
   RateInfo,
   ReportFilters,
   ReportKind,
+  StoredJournal,
+  StoredVoucher,
   VoucherRow,
 } from "@/types/accounting";
 import { accountingRepo } from "./repository";
@@ -48,9 +53,9 @@ const n = (v: string | undefined): number | undefined => (v === undefined || v =
 const idOf = (data: Json): string | undefined => (data as { id?: string } | null)?.id;
 
 /** Keeps the draft id on a failed post so the form can retry the same draft instead of creating another one. */
-function withDraft<T>(res: ActionResult<T>, draftId: string): ActionResult<T> {
+function withDraft<T>(res: ActionResult<T>, draftId: string, version: { version?: string }): ActionResult<T> {
   if (res.ok) return res;
-  const detail = res.detail && typeof res.detail === "object" ? { ...(res.detail as object), draftId } : { draftId };
+  const detail = res.detail && typeof res.detail === "object" ? { ...(res.detail as object), draftId, ...version } : { draftId, ...version };
   return fail(res.code, detail);
 }
 
@@ -90,17 +95,17 @@ export function makeAccountingService(repo: AccountingRepo) {
 
     // ---------------------------------------------------------------- reads
     listAccounts: (companyId: string): Promise<AccountRow[]> => repo.listAccounts(companyId),
-    listCashAccounts: (companyId: string) => repo.listCashAccounts(companyId),
+    listCashAccounts: (companyId: string, branchId?: string | null) => repo.listCashAccounts(companyId, branchId),
     listJournals: (companyId: string, limit = 100) => repo.listJournals(companyId, { limit }),
     getJournal: (companyId: string, id: string) => repo.getJournal(companyId, id),
-    listVouchers: (companyId: string, limit = 100) =>
-      repo.listVouchers(companyId, { limit, types: ["receipt", "payment", "transfer", "expense"] }),
+    listVouchers: (companyId: string, branchId?: string | null, limit = 100) =>
+      repo.listVouchers(companyId, { limit, branchId, types: ["receipt", "payment", "transfer", "expense"] }),
     /**
      * «آخر العمليات» of the merchant: posted and cancelled expenses only. A draft left by a failed post was never booked,
      * so it must not read «دفعت مصروف ...».
      */
-    recentExpenses: (companyId: string, limit = 10): Promise<VoucherRow[]> =>
-      repo.listVouchers(companyId, { limit, types: ["expense"], statuses: ["posted", "cancelled"] }),
+    recentExpenses: (companyId: string, branchId?: string | null, limit = 10): Promise<VoucherRow[]> =>
+      repo.listVouchers(companyId, { limit, branchId, types: ["expense"], statuses: ["posted", "cancelled"] }),
     listFiscalYears: (companyId: string) => repo.listFiscalYears(companyId),
     hasOpeningEntries: (companyId: string, from: string, to: string) => repo.hasOpeningEntries(companyId, from, to),
     listOpeningImportBatches: (companyId: string) => repo.listOpeningImportBatches(companyId),
@@ -166,8 +171,9 @@ export function makeAccountingService(repo: AccountingRepo) {
     },
 
     // ---------------------------------------------------------------- chart of accounts
-    createAccount: (i: CreateAccountInput): Res =>
-      repo.accountUpsert(i.companyId, {
+    createAccount: async (i: CreateAccountInput): Res =>
+      nameKept(await repo.accountUpsert(i.companyId, {
+        ...withRequest(i),
         parent_id: i.parentId,
         code: i.code,
         name_ar: i.nameAr,
@@ -175,7 +181,7 @@ export function makeAccountingService(repo: AccountingRepo) {
         type: i.type,
         is_group: i.isGroup,
         normal_balance: i.normalBalance,
-      }),
+      }), (id) => repo.recordedAs("accounts", i.companyId, id), i.code, { unique: true }),
     renameAccount: (i: RenameAccountInput): Res =>
       repo.accountUpsert(i.companyId, { id: i.id, name_ar: i.nameAr, name_en: i.nameEn ?? null }),
     deactivateAccount: (i: DeactivateAccountInput): Res => repo.accountDeactivate(i.companyId, i.accountId),
@@ -184,37 +190,25 @@ export function makeAccountingService(repo: AccountingRepo) {
     setExchangeRate: (i: SetExchangeRateInput): Res => repo.exchangeRateSet(i.companyId, i.currency, Number(i.rate)),
 
     // ---------------------------------------------------------------- journals
-    saveJournal: (i: JournalInput): Res =>
-      repo.journalSaveDraft(i.companyId, journalPayload(i)),
+    saveJournal: (i: JournalInput): Res => saveAndPost(journalDocument(repo, i), null),
 
     /**
-     * Saves the draft, then posts it. A failed post keeps the draft (its id is returned in detail.draftId). A replayed save
-     * (T002D: a retry after a lost answer) of an entry that is already posted returns that post; a replayed draft is posted.
+     * Saves the draft, then posts it. A failed post keeps the draft (its id is returned in detail.draftId). After a lost answer (T002D) the
+     * entry the first press saved is the one that is completed and posted; posted already, it is a success only with the same content.
      */
-    async postJournal(i: JournalInput): Res {
-      const saved = await repo.journalSaveDraft(i.companyId, journalPayload(i));
-      if (!saved.ok) return saved;
-      const id = idOf(saved.data)!;
-      const replay = saved.data as { status?: string; replayed?: boolean } | null;
-      if (replay?.replayed) {
-        if (replay.status === "posted") {
-          return ok({ id, number: await repo.journalNumber(i.companyId, id), status: "posted", replayed: true });
-        }
-        if (replay.status !== "draft") return fail("DOCUMENT_NOT_DRAFT", { status: replay.status });
-      }
-      return withDraft(await repo.journalPost(i.companyId, id), id);
-    },
+    postJournal: (i: JournalInput): Res => saveAndPost(journalDocument(repo, i), (id) => repo.journalPost(i.companyId, id)),
 
     reverseJournal: (i: ReverseJournalInput): Res => repo.journalReverse(i.companyId, i.entryId, i.reason),
 
     // ---------------------------------------------------------------- cash boxes and vouchers
-    upsertCashAccount: (i: CashAccountInput): Res =>
-      repo.cashAccountUpsert(i.companyId, {
+    upsertCashAccount: async (i: CashAccountInput): Res =>
+      nameKept(await repo.cashAccountUpsert(i.companyId, {
+        ...withRequest(i),
         ...(i.id ? { id: i.id } : { kind: i.kind, branch_id: i.branchId ?? null, currency: i.currency ?? "SDG" }),
         name: i.name,
         name_en: i.nameEn ?? null,
         ...(i.isActive === undefined ? {} : { is_active: i.isActive }),
-      }),
+      }), (id) => repo.recordedAs("cash_accounts", i.companyId, id), i.name),
 
     async postVoucher(i: VoucherInput): Res {
       return saveAndPostVoucher(repo, i.companyId, {
@@ -229,7 +223,7 @@ export function makeAccountingService(repo: AccountingRepo) {
         amount: Number(i.amount),
         reference: i.reference || null,
         notes: i.notes || null,
-      });
+      }, i.version);
     },
 
     /** «دفعت مصروف»: an expense voucher, saved and posted in one step. */
@@ -242,7 +236,7 @@ export function makeAccountingService(repo: AccountingRepo) {
         category_account_id: i.categoryAccountId,
         amount: Number(i.amount),
         notes: i.notes || null,
-      });
+      }, i.version);
     },
 
     cancelVoucher: (i: CancelVoucherInput): Res => repo.voucherCancel(i.companyId, i.voucherId, i.reason),
@@ -253,8 +247,9 @@ export function makeAccountingService(repo: AccountingRepo) {
     closeYear: (i: CloseYearInput): Res => repo.fiscalYearClose(i.companyId, i.yearId),
 
     // ---------------------------------------------------------------- taxes
-    upsertTax: (i: TaxInput): Res =>
-      repo.taxUpsert(i.companyId, {
+    upsertTax: async (i: TaxInput): Res =>
+      nameKept(await repo.taxUpsert(i.companyId, {
+        ...withRequest(i),
         ...(i.id ? { id: i.id } : {}),
         name_ar: i.nameAr,
         rate: Number(i.rate),
@@ -263,7 +258,7 @@ export function makeAccountingService(repo: AccountingRepo) {
         account_in: i.accountIn,
         ...(i.isActive === undefined ? {} : { is_active: i.isActive }),
         ...(i.kind === undefined ? {} : { kind: i.kind }),
-      }),
+      }), (id) => repo.recordedAs("taxes", i.companyId, id), i.nameAr),
     /** T7-A2: the one audited correction of a legacy 0% tax's kind (no amount changes). */
     correctTaxKind: (i: TaxKindCorrectInput): Res => repo.taxKindCorrect(i.companyId, i.taxId, i.kind, i.reason),
 
@@ -306,19 +301,70 @@ function openingRows(i: OpeningInput): Json {
   };
 }
 
-async function saveAndPostVoucher(repo: AccountingRepo, companyId: string, payload: Record<string, Json>): Res {
-  const saved = await repo.voucherSaveDraft(companyId, payload);
-  if (!saved.ok) return payload.id ? withDraft(saved, String(payload.id)) : saved;
-  const id = idOf(saved.data)!;
-  const replay = saved.data as { status?: string; replayed?: boolean } | null;
-  if (replay?.replayed) {
-    // A retry of an earlier save (its response was lost): the voucher may already be posted, or even cancelled since.
-    if (replay.status === "posted") {
-      return ok({ id, number: await repo.voucherNumber(companyId, id), status: "posted", replayed: true });
-    }
-    if (replay.status !== "draft") return fail("DOCUMENT_NOT_DRAFT", { status: replay.status });
-  }
-  return withDraft(await repo.voucherPost(companyId, id), id);
+/** The request id of a create; an edit is keyed by its id. */
+const withRequest = (i: { id?: string; requestId?: string }) => (i.requestId && !i.id ? { request_id: i.requestId } : {});
+
+type Document = Parameters<typeof saveOneDraft>[0];
+
+/** One document per form: its draft saved (saveOneDraft), then posted; `post` null = the draft alone. */
+async function saveAndPost(doc: Document, post: ((id: string) => Res) | null): Res {
+  const replay = (was: Stored) => ok({ id: was.id, number: was.number, status: "posted", replayed: true });
+  const one = await saveOneDraft(doc);
+  if ("refused" in one) return one.refused;
+  if ("posted" in one) return replay(one.posted);
+  if (!post) return ok(one.saved);
+  const id = idOf(one.saved)!;
+  const posted = await post(id);
+  if (posted.ok || posted.code !== "DOCUMENT_NOT_DRAFT") return withDraft(posted, id, savedVersion(one.saved));
+  // another press won the race, or another member posted or cancelled it
+  const done = await alreadyDone(id, doc.stored, posted);
+  return "posted" in done ? replay(done.posted) : recordedIn(done.refused) ? done.refused : withDraft(done.refused, id, savedVersion(one.saved));
+}
+
+const same = (a: unknown, b: string | null | undefined) => String(a ?? "").trim() === (b ?? "").trim();
+
+/** The voucher the form sends IS the stored one. The date counts when the form has one (an expense has none). */
+export function sameVoucher(p: Record<string, Json>, v: StoredVoucher): boolean {
+  return same(p.type, v.type) && Number(p.amount) === v.amount && same(p.cash_account_id, v.cashAccountId) && same(p.to_cash_account_id, v.toCashAccountId)
+    && same(p.counter_account_id ?? p.category_account_id, v.counterAccountId) && (p.voucher_date === undefined || same(p.voucher_date, v.voucherDate))
+    && same(p.reference, v.reference) && same(p.notes, v.notes);
+}
+
+/** The entry the form sends IS the stored one: its lines first, then only what the posting adds itself (rounding, between branches). */
+export function sameJournal(i: JournalInput, e: StoredJournal): boolean {
+  const sent = i.lines.map((l) => ({ ...l, d: n(l.debit) ?? 0, c: n(l.credit) ?? 0 }));
+  return same(i.branchId, e.branchId) && same(i.entryDate, e.entryDate) && same(i.description, e.description) && e.lines.length >= sent.length
+    && sent.every((l, k) => {
+      const s = e.lines[k];
+      return same(l.accountId, s.accountId) && l.d > 0 === s.debit && (l.d > 0 ? l.d : l.c) === s.amount && same(l.memo, s.memo) && same(l.branchId ?? i.branchId, s.branchId);
+    })
+    && e.lines.slice(sent.length).every((l) => l.engine);
+}
+
+function journalDocument(repo: AccountingRepo, i: JournalInput): Document {
+  return {
+    draftId: i.id, version: i.version,
+    save: (id, version) => repo.journalSaveDraft(i.companyId, { ...(journalPayload(i) as Record<string, Json>), ...onDraft(id, version) }),
+    byRequest: () => repo.recordedUnder("journal_entries", i.companyId, i.requestId ?? ""),
+    stored: async (id) => {
+      const e = await repo.storedJournal(i.companyId, id);
+      return e && { id, number: e.number, status: e.status, mine: e.mine, same: sameJournal(i, e) };
+    },
+    draft: (id) => repo.draftNow("journal_entries", i.companyId, id),
+  };
+}
+
+function saveAndPostVoucher(repo: AccountingRepo, companyId: string, payload: Record<string, Json>, version: string | undefined): Res {
+  return saveAndPost({
+    draftId: payload.id as string | undefined, version,
+    save: (id, v) => repo.voucherSaveDraft(companyId, { ...payload, ...onDraft(id, v) }),
+    byRequest: () => repo.recordedUnder("vouchers", companyId, String(payload.request_id ?? "")),
+    stored: async (id) => {
+      const v = await repo.storedVoucher(companyId, id);
+      return v && { id, number: v.number, status: v.status, mine: v.mine, same: sameVoucher(payload, v) };
+    },
+    draft: (id) => repo.draftNow("vouchers", companyId, id),
+  }, (id) => repo.voucherPost(companyId, id));
 }
 
 /** A report as a flat table for export: column keys (labels are the caller's) and rows of plain cells. */
@@ -379,17 +425,10 @@ export function reportTable(kind: ReportKind, data: unknown, locale: string, lab
 const num = (v: unknown): number | string => (typeof v === "number" ? v : v == null ? "" : String(v));
 
 /**
- * RFC 4180 CSV with a UTF-8 BOM so Excel opens Arabic text correctly. Text cells starting with = + - @ tab or carriage
- * return are prefixed with ' so a spreadsheet never reads them as a formula.
+ * RFC 4180 CSV with a UTF-8 BOM so Excel opens Arabic text correctly: the one builder of the app (src/lib/export/csv.ts, T007 Task 13).
+ * Text cells starting with = + - @ tab or carriage return are prefixed with ' so a spreadsheet never reads them as a formula.
  */
-export function toCsv(header: string[], rows: (string | number)[][]): string {
-  const cell = (v: string | number) => {
-    if (typeof v === "number") return String(v);
-    const s = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
-    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  return "\uFEFF" + [header, ...rows].map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
-}
+export const toCsv = (header: string[], rows: (string | number)[][]): string => csvText(header, rows);
 
 export type AccountingService = ReturnType<typeof makeAccountingService>;
 

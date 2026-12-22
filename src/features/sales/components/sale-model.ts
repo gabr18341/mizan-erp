@@ -264,7 +264,7 @@ export function boxesFor(method: PaymentMethod, boxes: CashBoxRef[], branchId: s
   if (method === "credit") return [];
   const kind = method === "bank" ? "bank" : "cash";
   const currency = method === "cash_usd" ? "USD" : invoiceCurrency;
-  return boxes.filter((b) => b.kind === kind && b.currency === currency && (!branchId || b.branchId === branchId));
+  return boxes.filter((b) => b.kind === kind && b.currency === currency && b.branchId === branchId);
 }
 
 /** The payments after the invoice moved to another branch: each takes the first box of its method there (a box of the old branch is refused). */

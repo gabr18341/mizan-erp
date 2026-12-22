@@ -30,6 +30,7 @@ import {
   sampleWriteOffReversed, storeCtx, storeWarehouses, W, sampleCountExpectation, sampleTransferDraftChanged, sampleWriteOffDraftChanged,
   sampleFractions, sampleDestinations, PREVIEW_TZ,
 } from "../../../stock-sample";
+import { branchScope } from "@/lib/branch/list-scope";
 
 /** Stock document previews with sample data (T003 9b), one per screen and state; see SCREENS for the names. */
 export default function StockPreview({ params, searchParams }: PageProps<"/design/inventory/stock/[screen]">) {
@@ -54,7 +55,7 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
   // ?stallMs=: the editors' re-read stall time, shorter than the shared 60 s, so the preview e2e can see it (M4-2)
   const stallMs = typeof sp.stallMs === "string" && /^\d{3,5}$/.test(sp.stallMs) ? Number(sp.stallMs) : undefined;
   const cost = await getTranslations("inventoryCost.opening");
-  const costLabels = { unitCost: cost("unitCost"), value: cost.raw("value") as string };
+  const costLabels = { unitCost: cost("unitCost"), value: cost("value") };
   // ?dated=1: a document with a past date (O32); ?error=date: the database's «future date» sentence on the date field
   const dated = sp.dated === "1";
   const te = await getTranslations("errors");
@@ -72,10 +73,11 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
   const base = as === "store" ? storeCtx : ownerCtx;
   // ?post=off: the owner switched inventory.voucher.post off for this member's role (effective permission), so no post button
   // the company day of this render, computed here on the server like the real pages do (stockCtx)
-  const ctx = { ...base, timezone: PREVIEW_TZ, today: todayIso(PREVIEW_TZ), branch: currentBranchId(sp, shell.branches) ?? base.branch, can: sp.post === "off" ? { ...base.can, voucherPost: false } : base.can };
+  const ctx = { ...base, scope: branchScope(shell, sp, `/design/inventory/stock/${screen}`, ["warehouse"]), timezone: PREVIEW_TZ, today: todayIso(PREVIEW_TZ), branch: currentBranchId(sp, shell.branches) ?? base.branch, documentBranch: currentBranchId(sp, shell.branches) ?? base.documentBranch, can: sp.post === "off" ? { ...base.can, voucherPost: false } : base.can };
+  const here = (r: { branchId: string }) => !ctx.scope || r.branchId === ctx.scope.branchId;
   const SCREENS: Record<string, () => Promise<React.ReactNode> | React.ReactNode> = {
     // ?many=1: a full first page (the cap), to show the «latest 100 only» note
-    transfers: () => TransferListView({ ctx, rows: sp.many === "1" ? Array.from({ length: 100 }, (_, i) => ({ ...sampleTransfers[i % sampleTransfers.length], id: `many-${i}`, number: `TRF-MAIN-${200 - i}` })) : sampleTransfers, names: sampleNames, tab: "all" }),
+    transfers: () => TransferListView({ ctx, rows: sp.many === "1" ? Array.from({ length: 100 }, (_, i) => ({ ...sampleTransfers[i % sampleTransfers.length], id: `many-${i}`, number: `TRF-MAIN-${200 - i}` })) : sampleTransfers.filter((r) => !ctx.scope || [r.sourceBranchId, r.destBranchId].includes(ctx.scope.branchId)), names: sampleNames, tab: "all" }),
     "transfer-new": () => TransferNewView({
       ctx, warehouses: as === "store" ? storeWarehouses : sampleWarehouses, destinations: as === "store" ? sampleDestinations : sampleWarehouses, defaultWarehouseId: as === "store" ? W.kh : W.main,
       initial: sp.error || dated ? { sourceWarehouseId: W.main, destWarehouseId: W.kh, staged: false, note: "", docDate: dated ? PAST_DAY : ctx.today, lines: linesOf(sampleTransferSent).map((l, i) => (i === 1 ? { ...l, qty: "40,5" } : i === 2 ? { ...l, qty: "60", batchId: "", trackBatches: true } : l)) } : undefined,
@@ -91,14 +93,14 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
       preview: { actions: { ...(sp.receiveDate === "past" ? { receiveDate: "2026-12-02" } : {}), ...(sp.refused === "period" ? { fail: { receive: closed } } : sp.refused === "count" ? { fail: { receive: countRefusal } } : sp.refused === "countToday" ? { fail: { receive: countToday } } : sp.refused === "beforeSend" ? { fail: { receive: beforeSend } } : {}), ...(sp.short ? { entries: { [sampleTransferSent.lines[0].id]: { text: "10", note: "" }, [sampleTransferSent.lines[1].id]: { text: "38", note: "كيسان ممزقان" }, [sampleTransferSent.lines[2].id]: { text: "", note: "" } }, tried: true, approval: sp.short === "approval" } : {}) } },
     }),
     "transfer-received": () => TransferDocView({ ctx, doc: sampleTransferReceived, names: sampleNames, warehouses: [], destinations: [], approvers: [] }),
-    counts: () => CountListView({ ctx, rows: sampleCounts, names: sampleNames, categories: sampleCategories, tab: "open" }),
+    counts: () => CountListView({ ctx, rows: sampleCounts.filter(here), names: sampleNames, categories: sampleCategories, tab: "open" }),
     "count-new": () => CountNewView({ ctx, warehouses: as === "store" ? storeWarehouses : sampleWarehouses, categories: sampleCategories, defaultWarehouseId: as === "store" ? W.kh : W.main,
       preview: sp.error ? { scope: "category", errors: { form: null, fields: { scope: "في النطاق صنف على جرد آخر مفتوح في هذا المخزن — اعتمد ذلك الجرد أو ألغِه، أو غيّر النطاق" }, lines: {}, rows: {} } } : undefined }),
     "count-sheet": () => CountDocView({ ctx: storeCtx, doc: sampleCountOpen, names: sampleNames, categories: sampleCategories,
       preview: sp.error ? { entries: { [`${sampleCountOpen.lines[4].itemId}:`]: "7,25" }, problems: true } : { entries: { [`${sampleCountOpen.lines[4].itemId}:`]: "7.250" }, slowSave: sp.slowSave === "1" } }),
     "count-review": () => CountDocView({ ctx, doc: sampleCountSubmitted, names: sampleNames, categories: sampleCategories, expectation: sampleCountExpectation }),
     "count-posted": () => CountDocView({ ctx, doc: sampleCountPosted, names: sampleNames, categories: sampleCategories }),
-    "write-offs": () => WriteOffListView({ ctx, rows: sampleAdjustments, names: sampleNames, tab: "all" }),
+    "write-offs": () => WriteOffListView({ ctx, rows: sampleAdjustments.filter(here), names: sampleNames, tab: "all" }),
     "write-off-new": () => WriteOffNewView({ ctx, warehouses: sampleWarehouses, defaultWarehouseId: W.main,
       initial: { warehouseId: W.main, reason: "expired", note: "", docDate: dated ? PAST_DAY : ctx.today, lines: toEditorLines(sampleWriteOffDraft.lines, sampleNames, "ar", sampleFractions, "expired") },
       preview: sp.error === "date" ? { errors: dateErrors } : undefined }),
@@ -107,7 +109,7 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
     "write-off-posted": () => WriteOffDocView({ ctx, doc: sampleWriteOffPosted, names: sampleNames, warehouses: [], approvers: sampleApprovers, preview: { replayed: sp.replayed === "1" } }),
     "write-off-reversed": () => WriteOffDocView({ ctx, doc: sampleWriteOffReversed, names: sampleNames, warehouses: [], approvers: [] }),
     reversal: () => WriteOffDocView({ ctx, doc: sampleReversal, names: sampleNames, warehouses: [], approvers: [] }),
-    opening: () => OpeningListView({ ctx, rows: sampleOpenings, warehouses: sampleWarehouses, cost: costLabels,
+    opening: () => OpeningListView({ ctx, rows: sampleOpenings, warehouses: sampleWarehouses, defaultWarehouseId: W.main, cost: costLabels,
       preview: sp.state === "errors" ? {
         rows: [
           { key: "a", warehouseCode: "MAIN", itemCode: "SUG1", unit: "كرتونة", qty: "10", unitCost: "26500", batchNo: "", expiryDate: "" },

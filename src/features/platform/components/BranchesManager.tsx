@@ -1,5 +1,7 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -24,11 +26,13 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
   const s = useTranslations("status.branch");
   const f = useTranslations("fields");
   const c = useTranslations("common");
+  const te = useTranslations("errors");
   const locale = useLocale();
   const router = useRouter();
+  const once = useCreateOnce();
   const form = useActionForm(upsertBranchAction);
   const [editing, setEditing] = useState<BranchRow | null>(null);
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState<"saved" | "again" | null>(null);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -36,8 +40,8 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
     // router.refresh() (the list kept the old values after «حُفظ الفرع»)
     const formEl = e.currentTarget;
     const data = new FormData(formEl);
-    setSaved(false);
-    const res = await form.submit({
+    setSaved(null);
+    const input = {
       companyId,
       id: editing?.id,
       code: String(data.get("code") ?? "").trim() || undefined,
@@ -48,9 +52,11 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
       isActive: editing ? data.get("isActive") === "on" : undefined,
       // nav round N4 item 4: blank = no limit (0: every discount needs an approval); on a new branch blank leaves it out
       maxDiscountPct: optional(data.get("maxDiscountPct"), !!editing),
-    });
+    };
+    const res = await form.submit(editing ? input : once.send(input));
+    if (!editing && (once.refused(res) || !res)) router.refresh();
     if (res?.ok) {
-      setSaved(true);
+      setSaved(replayed(res) ? "again" : "saved");
       setEditing(null);
       formEl.reset();
       router.refresh();
@@ -90,7 +96,7 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
                       <StatusBadge tone={b.isActive ? "posted" : "neutral"}>{b.isActive ? s("active") : s("inactive")}</StatusBadge>
                     </td>
                     <td>
-                      <Button variant="ghost" onClick={() => { setEditing(b); setSaved(false); }}>
+                      <Button variant="ghost" onClick={() => { setEditing(b); setSaved(null); }}>
                         {c("edit")}
                       </Button>
                     </td>
@@ -105,8 +111,9 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
       <Card>
         <form key={editing?.id ?? "new"} onSubmit={onSubmit} className="mz-stack">
           <h2 className="mz-h-feature">{editing ? t("editTitle") : t("newTitle")}</h2>
-          {form.error ? <Banner tone="error">{form.error}</Banner> : null}
-          {saved ? <Banner tone="info">{t("saved")}</Banner> : null}
+          {editing ? null : <RecordedBefore answer={once.earlierOf()} />}
+          {form.error && (editing || !once.earlierOf()) ? <Banner tone="error">{form.error}</Banner> : null}
+          {saved ? <Banner tone="info">{saved === "again" ? te("recorded.before") : t("saved")}</Banner> : null}
           <div className="mz-grid-2">
             <Field label={f("nameAr")} name="nameAr" required maxLength={120} defaultValue={editing?.nameAr} error={form.fields.nameAr} />
             <Field label={f("nameEn")} name="nameEn" maxLength={120} dir="ltr" defaultValue={editing?.nameEn ?? ""} error={form.fields.nameEn} />

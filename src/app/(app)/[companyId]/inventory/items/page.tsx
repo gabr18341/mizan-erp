@@ -2,7 +2,9 @@ import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { z } from "zod";
 import { NoPermission } from "@/components/NoPermission";
+import { DownloadLink } from "@/components/ui/DownloadLink";
 import { Eyebrow } from "@/components/ui/Eyebrow";
+import { Actions, NoPrint } from "@/components/ui/layout";
 import { ItemsList } from "@/features/inventory/components/ItemsList";
 import { inventoryService } from "@/features/inventory/service";
 import type { ItemCursor, ItemFilters } from "@/types/inventory";
@@ -42,8 +44,9 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   const filters: ItemFilters = { categoryId: category, kind, status };
 
   const costVisible = shell.can.costView;
-  const [t, categories, units, lists, costT, scope] = await Promise.all([
+  const [t, te, categories, units, lists, costT, scope] = await Promise.all([
     getTranslations("inventory.items"),
+    getTranslations("exports"),
     inventoryService.listCategories(companyId),
     inventoryService.listUnits(companyId),
     inventoryService.listPriceLists(companyId),
@@ -71,11 +74,13 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
         <Eyebrow>{t("eyebrow")}</Eyebrow>
         <h1 className="mz-h-page">{t("title")}</h1>
       </div>
+      {/* the Excel (CSV) of this list: the same filters and branch, every page of it (up to 20,000 items) */}
+      <NoPrint><Actions><DownloadLink variant="button" href={`/api/inventory/items/export?company=${companyId}${keep.size ? `&${keep}` : ""}`}>{te("download")}</DownloadLink></Actions></NoPrint>
       <ItemsList
         companyId={companyId}
         rows={page.rows}
         costVisible={page.costVisible}
-        costLabels={costT ? { avgColumn: costT("avgColumn"), lastColumn: costT("lastColumn"), title: costT("title"), avg: costT.raw("avg") as string, last: costT.raw("last") as string, none: costT("none") } : undefined}
+        costLabels={costT ? { avgColumn: costT("avgColumn"), lastColumn: costT("lastColumn"), title: costT("title"), avg: costT("avg"), last: costT("last"), none: costT("none") } : undefined}
         nextHref={page.next ? link({ after: JSON.stringify(page.next) }) : null}
         firstHref={after ? link() : null}
         filters={{ category: category ?? "", kind: kind ?? "", status }}
@@ -83,7 +88,7 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
         units={units}
         canManage={shell.can.itemsManage}
         branchId={shell.branches.find((b) => b.isActive)?.id}
-        baseHref={base}
+        baseHref={base} // branch-free: ItemsList adds the branch to it with the filters
         onHandScope={scope.scopeLabel}
         currentBranch={scope.branchId}
       />

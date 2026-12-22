@@ -1,5 +1,8 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import type { CreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -25,6 +28,7 @@ import type { BulkGuard } from "./bulk-guard";
 import { afterApply, bulkReviewHref, classifyBulk } from "./bulk-model";
 import { fmtNum, nameOf } from "./format";
 import { useIntentKey } from "./stock/doc-client";
+import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 
 const sessionStore = (): Storage | null => { try { return window.sessionStorage; } catch { return null; } };
 const GUARD_EVENT = "mizan-bulk-guard";
@@ -38,8 +42,10 @@ export function PriceListsManager({ companyId, lists, categories, canManage, pre
   preview?: { bulk?: { listId: string; categoryId?: string; percent: string; count: number; uncertain?: boolean } };
 }) {
   const t = useTranslations("inventory.priceLists");
+  const te = useTranslations("errors");
   const locale = useLocale();
   const router = useRouter();
+  const once = useCreateOnce();
   const toggle = useActionForm(savePriceListAction);
   const [editing, setEditing] = useState<PriceListRow | "new" | null>(null);
   const [bulkOpen, setBulkOpen] = useState(!!preview?.bulk);
@@ -107,8 +113,8 @@ export function PriceListsManager({ companyId, lists, categories, canManage, pre
       </Card>
       {canManage ? (
         <>
-          <ListDialog key={editing === null ? "closed" : editing === "new" ? "new" : editing.id} companyId={companyId} editing={editing}
-            onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setNotice(t("saved")); router.refresh(); }} />
+          <ListDialog once={once} key={editing === null ? "closed" : editing === "new" ? "new" : editing.id} companyId={companyId} editing={editing}
+            onClose={() => setEditing(null)} onSaved={(again) => { setEditing(null); setNotice(again ? te("recorded.before") : t("saved")); router.refresh(); }} />
           <BulkPriceDialog key={bulkOpen ? "open" : "shut"} companyId={companyId} lists={lists.filter((l) => l.isActive)} categories={categories} open={bulkOpen}
             initial={preview?.bulk} guard={guard} onLock={(id) => updateGuard((g) => lock(g, id))}
             onReviewed={(id) => { updateGuard((g) => release(g, id)); router.refresh(); }} onClose={() => setBulkOpen(false)} onDone={(n, listId) => { updateGuard((g) => release(g, listId)); setBulkOpen(false); setNotice(t("bulkDone", { count: n })); router.refresh(); }} />
@@ -118,9 +124,10 @@ export function PriceListsManager({ companyId, lists, categories, canManage, pre
   );
 }
 
-function ListDialog({ companyId, editing, onClose, onSaved }: { companyId: string; editing: PriceListRow | "new" | null; onClose: () => void; onSaved: () => void }) {
+function ListDialog({ companyId, once, editing, onClose, onSaved }: { companyId: string; once: CreateOnce; editing: PriceListRow | "new" | null; onClose: () => void; onSaved: (again: boolean) => void }) {
   const t = useTranslations("inventory.priceLists");
   const c = useTranslations("common");
+  const router = useRouter();
   const form = useActionForm(savePriceListAction);
   const list = editing && editing !== "new" ? editing : null;
   const [nameAr, setNameAr] = useState(list?.nameAr ?? "");
@@ -128,16 +135,19 @@ function ListDialog({ companyId, editing, onClose, onSaved }: { companyId: strin
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const res = await form.submit({
+    const input = {
       companyId, ...(list ? { id: list.id } : {}), nameAr,
       nameEn: list ? (nameEn.trim() === "" ? null : nameEn) : nameEn.trim() || undefined,
-    });
-    if (res?.ok) onSaved();
+    };
+    const res = await form.submit(list ? input : once.send(input));
+    if (!list && (once.refused(res) || !res)) router.refresh();
+    if (res?.ok) onSaved(replayed(res));
   }
   return (
     <Dialog open={editing !== null} onClose={onClose} title={list ? t("editTitle") : t("addTitle")} closeLabel={c("cancel")}>
       <form onSubmit={onSubmit} className="mz-stack" noValidate>
-        {form.error ? <Banner tone="error">{form.error}</Banner> : null}
+        {list ? null : <RecordedBefore answer={once.earlierOf()} />}
+        {form.error && (list || !once.earlierOf()) ? <Banner tone="error">{form.error}</Banner> : null}
         <Field label={t("nameAr")} value={nameAr} onChange={(e) => setNameAr(e.target.value)} required error={form.fields.nameAr} maxLength={120} />
         <Field label={t("nameEn")} value={nameEn} onChange={(e) => setNameEn(e.target.value)} dir="ltr" error={form.fields.nameEn} maxLength={120} />
         <div className="mz-row">
@@ -162,6 +172,7 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, guard, o
   guard: BulkGuard; onLock: (listId: string) => void; onReviewed: (listId: string) => void;
   onClose: () => void; onDone: (updated: number, listId: string) => void;
 }) {
+  const keepBranch = useKeepBranch();
   const t = useTranslations("inventory.priceLists");
   const c = useTranslations("common");
   const locale = useLocale();
@@ -226,7 +237,7 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, guard, o
           {locked ? (
             <Banner tone="warn">
               <span>{t(retry ? "bulkUncertainRetry" : "bulkUncertain")} </span>
-              <Link className="mz-link" href={bulkReviewHref(companyId, categoryId || undefined)}>{t("bulkReviewLink")}</Link>
+              <Link className="mz-link" href={keepBranch(bulkReviewHref(companyId, categoryId || undefined))}>{t("bulkReviewLink")}</Link>
             </Banner>
           ) : null}
           {locked && !retry ? <p className="mz-body">{t("bulkLocked")}</p> : null}

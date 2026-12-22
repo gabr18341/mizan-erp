@@ -26,6 +26,32 @@
     "label": "Language"
   },
   "errors": {
+    "recorded": {
+      "posted": "Your previous attempt was recorded as {label} with other content than what you see now, and what is on this page was not recorded. Check it first: pressing again records this page as a new document, in addition to it.",
+      "cancelled": "Your previous attempt was recorded {label, select, none {} other {as {label} }}and then cancelled, and what is on this page was not recorded. Press again to record it.",
+      "other": "Another user recorded this document as {label}, and what is on this page was not recorded. Check it first: pressing again records this page as a new document, in addition to it.",
+      "same": "Another user recorded this same document as {label}, so do not record it again. To record another document, press «Start a new document».",
+      "unknown": "This was already recorded, and nothing was recorded now. Check the list first, and if it is not there ask the owner or the accountant: pressing again records this page in addition to it.",
+      "before": "Already recorded, and not recorded again.",
+      "addition": "“{reason}” for {amount} was already recorded, and not recorded again.",
+      "found": "“{label}”{about, select, none {} other { ({about})}} was recorded a short while ago, and nothing was recorded now. It may be from your previous attempt, so check it first: pressing again records what is on this page in addition to it.",
+      "made": "Your previous attempt recorded “{label}”{about, select, none {} other { ({about})}} with what this page held then, and nothing was recorded now. To correct it, open it and edit it: pressing again adds a new record with what is on this page.",
+      "applied": "The file “{label}” was imported by your previous attempt, and the file shown now was not. Check the list first: pressing again adds what is in this file too.",
+      "extended": "This company’s subscription changed since this page was opened, and now ends on {label}. Nothing was extended now: press again if you want another extension.",
+      "requested": "Your previous request was sent as {label} with its first details, and what is on this page was not sent. Wait for its answer before sending another.",
+      "company": "Your company “{label}” was created by your previous attempt, with its first details. Open it and change what you need in the settings.",
+      "again": "This was already recorded as {number}, and nothing was recorded twice. If it is another document with the same content, enter it again.",
+      "theirs": "Show the change, and discard what I typed here",
+      "startNew": "Start a new document",
+      "open": "Open {label, select, none {what was recorded} other {{label}}}",
+      "list": "Open the list",
+      "rejected": "Your previous attempt was recorded {label, select, none {} other {as {label} }}and then rejected, and what is on this page was not recorded. Press again to send it anew.",
+      "taken": "“{label}”{about, select, none {} other { ({about})}} was already recorded, and nothing was recorded now. To correct it, open it and edit it: another one like it is not accepted, and pressing again does not add it unless you change what is on this page.",
+      "replaces": "Your previous attempt recorded “{label}”{about, select, none {} other { ({about})}}, and nothing was recorded now. Pressing again puts what is on this page in its place.",
+      "colleague": "Another user changed this draft{label, select, none {} other { number {label}}} after you opened or saved it, and nothing was recorded now. Open it to see the change: pressing again records what is on this page instead of it.",
+      "leftDraft": "Your previous attempt left a draft of the other type, not posted. Check it in the list, and cancel it if you do not need it.",
+      "openDraft": "Go to the draft"
+    },
     "NOT_AUTHENTICATED": "Sign in, then try again",
     "NOT_A_MEMBER": "You are not a member of this company — ask the owner for an invite",
     "INSUFFICIENT_PERMISSION": "You do not have permission for this — ask the owner",
@@ -1584,7 +1610,6 @@
       "SDG": "SDG",
       "USD": "USD"
     },
-    "requestConflict": "This expense may have been recorded by your previous attempt — check «Latest activity» before recording it again",
     "periodClosed": "This month is closed in the books, so no expense can be recorded now — the owner reopens it",
     "payrollHint": "For registered employees use the payroll run — do not record a salary twice.",
     "payrollLink": "Open payroll"
@@ -1679,6 +1704,10 @@
       "whoAdds": "Whoever has the chart of accounts permission (the owner or the accountant) adds accounts."
     },
     "journals": {
+      "whole": {
+        "company": "This page shows the entries of all branches.",
+        "mine": "This page shows the entries of all your branches."
+      },
       "title": "Journal entries",
       "new": "New entry",
       "editTitle": "Journal entry",
@@ -1721,8 +1750,7 @@
       "readOnly": "This entry is posted and cannot change; you can reverse it.",
       "automatic": "Automatic",
       "automaticHint": "Inter-branch line added by the system",
-      "counterparty": "Counterparty: {branch}",
-      "requestConflict": "This entry may already have been saved by your previous attempt — check the journals list before saving it again"
+      "counterparty": "Counterparty: {branch}"
     },
     "vouchers": {
       "title": "Vouchers",
@@ -2392,7 +2420,6 @@
       "emptyManage": "No warehouses yet — add your first one so it appears in transfers, counts and write-offs.",
       "emptyBranch": "No warehouses in this branch.",
       "emptyBranchManage": "No warehouses in this branch yet — add one so it appears in the branch's documents.",
-      "currentBranchNote": "This page shows the current branch only. Choose “All branches” in the branch switcher to see the rest.",
       "readOnly": "This page shows the warehouses for reference. Whoever has the settings permission (the owner) adds and edits them.",
       "duplicateCode": "This code is used by another warehouse in your company — choose a different code",
       "defaultWarning": "This is the branch's default warehouse for sales, so the tick cannot be removed here: to move the default, make another warehouse of the branch the default, and this one becomes an ordinary warehouse."
@@ -2558,7 +2585,8 @@
         "empty": "No documents yet.",
         "warningsUnavailable": "The same request was sent again, so the saved result came back: its warnings are not available this time (this is not \"no warnings\").",
         "noWarehouse": "There is no warehouse in your branches you can work on.",
-        "requestConflict": "The form changed since the previous attempt — check it and save again.",
+        "requestConflict": "Your previous attempt was saved {label, select, none {} other {as {label} }}with other content, and what is on this page was not saved. Check it in the list first: saving again makes another document.",
+        "stepConflict": "Your previous attempt was carried out with other content, and nothing was recorded now. Refresh the page to see what was recorded.",
         "retrySafe": "If the connection drops, press the same button again: it will not be recorded twice.",
         "problems": {
           "item": "Choose the item",
@@ -3063,6 +3091,13 @@
     }
   },
   "ui": {
+    "place": {
+      "noWarehouse": "{branch} has no warehouse. Choose one from the list.",
+      "noBox": "{branch} has no suitable cash box or bank. Choose one from the list.",
+      "chooseWarehouse": "Choose the warehouse",
+      "chooseBox": "Choose the cash box or bank",
+      "chooseBranch": "Choose the branch"
+    },
     "date": {
       "placeholder": "dd/mm/yyyy",
       "format": "Type the date as day/month/year, e.g. 31/12/2026",
@@ -3453,7 +3488,34 @@
     "customerTaxNumber": "Customer's tax number",
     "customerCommercialRegistration": "Customer's commercial registration",
     "supplierTaxNumber": "Supplier's tax number",
-    "supplierCommercialRegistration": "Supplier's commercial registration"
+    "supplierCommercialRegistration": "Supplier's commercial registration",
+    "statement": {
+      "title": "Account statement as of",
+      "print": "Print or save as PDF",
+      "frozen": "This is a fixed copy of your statement as of {date}, not a live balance. Anything you paid or bought after that day is not in it — ask the shop for the current balance.",
+      "truncated": "The statement is too long to show in full: only the first 2,000 lines appear. Ask the shop for the full statement.",
+      "customer": "Customer",
+      "asOf": "As of",
+      "period": "Period",
+      "linesLabel": "Account entries",
+      "date": "Date",
+      "reference": "Document",
+      "debit": "Debit",
+      "credit": "Credit",
+      "balance": "Balance",
+      "opening": "Opening balance",
+      "closing": "Closing balance",
+      "source": {
+        "sales_invoice": "Invoice",
+        "sales_return": "Return",
+        "voucher": "Voucher",
+        "opening": "Opening balance",
+        "other": "Entry",
+        "customer_opening": "Opening balance"
+      },
+      "issuedBy": "Issued with Mizan — accounting and point of sale",
+      "partialRefused": "This statement cannot be shown because it does not cover your whole account. Ask the shop for a new one."
+    }
   },
   "pos": {
     "title": "Point of sale",
@@ -3970,6 +4032,10 @@
       "cash_usd": "Cash in dollars"
     },
     "sale": {
+      "warehouseStopped": "This draft's warehouse, “{name}”, is stopped. Reactivate it on the warehouses page or choose another.",
+      "maybeRecorded": "This invoice may have been recorded by your earlier attempt. Check the invoice list first: pressing «Confirm the sale» again records a new invoice.",
+      "openList": "Open the invoice list",
+      "stoppedOption": "{name} (stopped)",
       "title": "New sales invoice",
       "warehouse": "Warehouse",
       "customer": "Customer",
@@ -4010,7 +4076,6 @@
       "needLines": "Add at least one item.",
       "creditNeedsCustomer": "A credit sale needs a named customer (not the cash customer).",
       "sumMismatch": "The payments do not add up to the total.",
-      "requestConflict": "The invoice changed after the previous attempt — press «Confirm the sale» again.",
       "discount": "Invoice discount (amount, optional)",
       "discountHint": "A discount above the branch limit needs the supervisor's approval.",
       "tax": "Tax",
@@ -4046,7 +4111,6 @@
       },
       "totalChanged": "The system computed another total when saving ({total}) because a tax or a price changed after the page was opened — we refreshed the taxes and prices; adjust the payments to this total and press «Confirm the sale» again.",
       "serverTotalNote": "The total is the system's; the page had computed {form}.",
-      "draftPosted": "This is no longer a draft (it was posted or cancelled) — check the invoice list.",
       "openPosted": "Open the invoice",
       "usdShort": "The dollars at today's rate do not cover what is left: paid {paid} of {total} — add dollars or another payment.",
       "amountDecimals": "Amounts take at most two decimals.",
@@ -4113,6 +4177,7 @@
       "attachment": "Receipt image attached",
       "return": "Return from this invoice",
       "saved": "The invoice is confirmed.",
+      "savedAgain": "Invoice {number} was already recorded; nothing was recorded twice. If this is another sale of the same items, record it from «New invoice».",
       "notFound": "We could not find this invoice.",
       "collected": "Collected since",
       "openUnknown": "You cannot see collections, so the open amount is not shown — ask the accountant.",
@@ -4133,11 +4198,19 @@
       "print": "Print A4",
       "preparing": "Preparing the link…",
       "failed": "The link could not be prepared now — try again shortly.",
+      "linkError": {
+        "NOT_FOUND": "The customer was not found, or you cannot see this account — reload the page and try again.",
+        "RATE_LIMITED": "You made many statement links in a short time. Wait {minutes, plural, one {# minute} other {# minutes}}, then try again.",
+        "VALIDATION_FAILED": "The customer for this statement could not be identified — reload the page and try again."
+      },
       "badPhone": "The customer's phone number cannot be used for WhatsApp — write it as a Sudanese number or with its country code in the customer's details, then try again.",
       "invoiceText": "Hello {customer_name}, your invoice {number} for {total}. Details: {link}",
-      "reminderText": "Hello {customer_name}, a reminder that {total} is due to us. Invoice {number}: {link}",
+      "reminderStatementText": "Hello {customer_name}, a reminder that {overdue} is overdue, out of your balance of {total} with us. Your statement: {link}",
+      "reminderBalanceText": "Hello {customer_name}, a reminder of your account balance with us: {total}. Your statement: {link}",
       "reminderNoLink": "Hello {customer_name}, a reminder that {total} is due to us. Thank you for your business.",
       "statementText": "Hello {customer_name}, your balance with us as of {date}: {total}.",
+      "statementLinkLine": "Your statement: {link}",
+      "statementRangeNote": "The link shows the last 90 days up to today. With a custom period the balance is sent as text only, with no link.",
       "langLabel": "Link language",
       "langAr": "Arabic",
       "langBoth": "Arabic and English",
@@ -4162,7 +4235,9 @@
         "failed": "Could not cancel the link. Try again."
       },
       "quoteText": "Hello {customer_name}, quote {number} for {total}. Details: {link}",
-      "purchaseOrderText": "Hello {customer_name}, purchase order {number}. Details: {link}"
+      "purchaseOrderText": "Hello {customer_name}, purchase order {number}. Details: {link}",
+      "noLinkNotice": "The account statement link can only be sent by someone who works across all branches. The balance will go as text, with no link.",
+      "linkLimitedNote": "The statement-link limit was reached for now, so this message is text with no link. Links come back in a few minutes."
     },
     "return": {
       "title": "Return from invoice {number}",
@@ -4191,7 +4266,7 @@
       "intro": "The amount pays the customer's oldest debt first, or the debts you choose, or stays on his account.",
       "customer": "Customer",
       "box": "Cash box or bank",
-      "amount": "Amount",
+      "amount": "Amount ({currency})",
       "reference": "Transaction number (optional)",
       "submit": "Record the payment",
       "done": "Payment {number} recorded.",
@@ -4238,6 +4313,13 @@
       "amountCents": "Enter the amount with at most 2 decimals."
     },
     "debts": {
+      "scopeAll": "all branches",
+      "scopeMine": "all your branches",
+      "branchNote": "These are the debts of {branch} only. A reminder states what the customer owes across {scope}.",
+      "wholeSettled": "Nothing is owed across {scope} together.",
+      "wholeUnknown": "The debt across {scope} could not be worked out. Choose {scope} in the branch list to send a reminder.",
+      "wholeOwes": "Owed across {scope}: {amount}",
+      "wholeOverdue": "Overdue: {amount}",
       "title": "Debts",
       "intro": "Who owes you, how much, and since when.",
       "customer": "Customer",
@@ -4251,13 +4333,15 @@
         "d90_plus": "Over 90"
       },
       "remind": "WhatsApp reminder",
+      "remindDebt": "Remind of the debt",
       "statement": "Statement",
       "collect": "Collect",
       "empty": "Nobody owes you right now.",
       "total": "Total",
       "credit": "has a credit of {amount}",
       "agingNote": "The columns count days past the due date.",
-      "truncated": "Only the first {count} debtors are shown — the rest are not in this list."
+      "truncated": "Only the first {count} debtors are shown — the rest are not in this list.",
+      "noLinkNotice": "The account statement link can only be sent by someone who works across all branches. The reminder will go as text, with no link."
     },
     "statement": {
       "title": "Statement of {name}",
@@ -4281,7 +4365,8 @@
         "other": "Entry",
         "customer_opening": "Opening balance"
       },
-      "truncated": "Only the first 2,000 lines are shown — narrow the period."
+      "truncated": "Only the first 2,000 lines are shown — narrow the period.",
+      "branchScoped": "Only what concerns your branches is shown, so the closing balance is not the customer's whole account."
     },
     "reports": {
       "title": "Sales reports",
@@ -4458,8 +4543,10 @@
         "approvalStale": "The approval is no longer valid (it expired or the invoice changed after it) — ask for it again",
         "notDraft": "The invoice's status changed — refresh the page",
         "postedByOther": "Posted by another user: this draft was posted by someone else as invoice {number} — check it; what is on this page was not recorded.",
-        "postedChanged": "Another user changed this draft before it was posted, so invoice {number} was posted with their content — check it.",
-        "draftCancelled": "Another user cancelled this draft. What is on the page stays: press «Confirm the sale» to save it as a new draft and post it.",
+        "postedByOtherSame": "Another user posted this same sale as invoice {number}, so do not post it again. To record another sale, press «Start a new document».",
+        "postedByOtherChanged": "Another user posted this draft as invoice {number}, and we did not find the same content in it as on this page; what is on this page was not recorded. Check invoice {number} first; if this is another sale, press «Confirm the sale» to record it as a new sale.",
+        "postedChanged": "Invoice {number} was recorded with other content than this page. What is on this page was not recorded. Check invoice {number}; if this is another sale, press «Confirm the sale» to record it.",
+        "draftCancelled": "This draft was cancelled. What is on the page stays: press «Confirm the sale» to save it as a new draft and post it.",
         "creditAlone": "This invoice alone is above the customer's credit limit: the limit is {limit} and its credit part {new_amount} — put at most {room} on credit and pay the rest now, raise the limit, or ask for approval"
       },
       "warning": {
@@ -4762,9 +4849,11 @@
       "quick": {
         "title": "New customer",
         "hint": "Name, phone, currency and type now; credit limit, branches and the other details later on the customer's page.",
-        "added": "«{name}» was added and chosen for this invoice.",
+        "added": "«{name}» was added and chosen for {doc, select, quote {this quote} other {this invoice}}.",
         "taxHint": "Optional.",
-        "continue": "Continue with this customer"
+        "continue": "Continue with this customer",
+        "useFound": "Use the recorded customer",
+        "chosen": "«{name}» was chosen for {doc, select, quote {this quote} other {this invoice}}."
       },
       "branchesNone": "Choose at least one branch, or keep «All branches»",
       "branchesMine": "All your branches",
@@ -4772,7 +4861,7 @@
       "stopConfirm": "Yes, stop the customer",
       "stopWarning": "Stopping the customer blocks sales to him until he is reactivated; his statement stays. Press «Yes, stop the customer» to confirm.",
       "balancesCut": "Balances were read for the first {count} debtors only, so later ones show «—» here — open a customer's statement to see his balance.",
-      "emptyBranch": "No customers are open to this branch yet. Choose «All branches» at the top to see the others.",
+      "emptyBranch": "No customers are open to {branch} yet. The customer may be in another branch.",
       "openingCredit": "A customer's opening balance is only what they owe (an amount above zero). What they paid in advance is recorded as a receipt on account.",
       "opening": {
         "title": "Opening balance",
@@ -4866,6 +4955,8 @@
         "intro": "The customer was saved. Check whether it is a customer you already have:",
         "taxNumber": "The same tax number is recorded for",
         "commercialRegistration": "The same commercial registration is recorded for",
+        "someTax": "The same tax number is recorded for another customer. Check whether it is the same one.",
+        "someCr": "The same commercial registration is recorded for another customer. Check whether it is the same one.",
         "others": "{count, plural, one {and one other customer} other {and # other customers}}."
       },
       "typeColumn": "Type"
@@ -5189,6 +5280,10 @@
       "who": "Whoever has the accounting settings permission (the owner or the accountant) turns taxes on."
     },
     "warehouses": {
+      "label": "Warehouses",
+      "who": "Whoever has the settings permission (the owner) adds and reactivates warehouses."
+    },
+    "warehouseStopped": {
       "label": "Warehouses",
       "who": "Whoever has the settings permission (the owner) adds and reactivates warehouses."
     },
@@ -5621,6 +5716,7 @@
       "quickTitle": "New supplier",
       "quickIntro": "Name, phone and currency are enough to buy now; the rest goes on his card later.",
       "quickSave": "Add and choose him",
+      "quickUse": "Use the recorded supplier",
       "legalTitle": "Legal details",
       "taxNumber": "Tax number",
       "taxNumberHint": "As on the supplier's tax invoices.",
@@ -5642,6 +5738,8 @@
       "bankPrivate": "Only members who manage or pay suppliers see the bank details, and every change is kept in the audit log with its old and new values.",
       "dupTax": "The same tax number is recorded for supplier {name} ({code}).",
       "dupCr": "The same commercial registration is recorded for supplier {name} ({code}).",
+      "dupTaxSome": "The same tax number is recorded for another supplier. Check whether it is the same one.",
+      "dupCrSome": "The same commercial registration is recorded for another supplier. Check whether it is the same one.",
       "dupOpen": "Open that supplier",
       "openNew": "Open the supplier's card"
     },
@@ -5796,7 +5894,8 @@
       "cancelDraftDetail": "The draft is cancelled and nothing is recorded.",
       "cancelReason": "Reason",
       "cancelConfirm": "Yes, cancel",
-      "checkList": "The invoice may be recorded: check the purchase invoices before pressing again.",
+      "checkList": "The invoice may be recorded. Press again: it will not be recorded twice.",
+      "checkListStale": "The invoice may be recorded: check the purchase invoices before entering it again.",
       "openList": "Open the purchase invoices"
     },
     "invoices": {
@@ -7182,5 +7281,50 @@
   "party": {
     "taxNumber": "Tax number",
     "commercialRegistration": "Commercial registration"
+  },
+  "alerts": {
+    "bell": "Alerts",
+    "bellWithCount": "Alerts: {count}",
+    "title": "Alerts",
+    "close": "Close",
+    "none": "No alerts right now",
+    "manyCount": "{count}+",
+    "kind": {
+      "low_stock": "Items below their minimum",
+      "expiry": "Batches expiring or expired",
+      "ar_overdue": "Overdue customer debts",
+      "ap_overdue": "Overdue supplier payables",
+      "rate_stale": "The dollar rate is old — update it",
+      "subscription_ending": "The subscription ends soon"
+    },
+    "daysLeft": "{days} days left",
+    "ended": "Ended",
+    "loadFailed": "Could not load the alerts — check the connection and reload the page."
+  },
+  "exports": {
+    "download": "Download Excel (CSV)",
+    "capped": "This file was cut at {count} rows. Narrow the filter (period, branch or category) and download it again.",
+    "truncated": "This file is incomplete: the report is larger than one read returns. Narrow the period or the branch and download it again.",
+    "currency": "Currency",
+    "code": "Code"
+  },
+  "branchScope": {
+    "note": "Only what concerns {branch} is shown here.",
+    "show": {
+      "company": "Show all branches",
+      "mine": "Show all your branches"
+    },
+    "search": {
+      "company": "Search all branches",
+      "mine": "Search all your branches"
+    },
+    "empty": "There is nothing here in {branch}. It may be in another branch.",
+    "emptyFiltered": "No result in {branch}. It may be in another branch.",
+    "balance": {
+      "company": "The balance column covers all branches, not {branch} alone.",
+      "mine": "The balance column covers all your branches, not {branch} alone."
+    },
+    "elsewhere": "Branch: {branch}, which this list does not cover.",
+    "landed": "This quote's draft is in {branch}, so it is not in this list."
   }
 }

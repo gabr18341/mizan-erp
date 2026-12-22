@@ -1,9 +1,12 @@
 import "server-only";
+import { endDay } from "@/lib/date/dates";
+import { nameKept, requestConflict, unlessMade } from "@/lib/actions/recorded";
+import type { Recorded } from "@/lib/actions/recorded";
 import type { Json } from "@/types/database";
 import type { OtpType } from "@/lib/actions/auth-confirm";
 import type { ActionResult } from "@/lib/actions/result";
 import type { AdminMemberMatch, ShellData, TerminalRow } from "@/types/platform";
-import { ok } from "@/lib/actions/result";
+import { fail, ok } from "@/lib/actions/result";
 import { adminProbe, landingPath } from "@/lib/actions/landing";
 import { renewalBanner, subscriptionState } from "@/features/billing/price-model";
 import { platformRepo } from "./repository";
@@ -42,6 +45,8 @@ type Res = Promise<ActionResult<Json>>;
  * No permission or business rules here; the RPCs authorize and validate. Inputs are already
  * zod-validated by the Action. The repository is injected for tests.
  */
+const sameSet = (a: string[], b: string[]) => new Set([...a, ...b]).size === new Set(a).size && new Set(a).size === new Set(b).size;
+
 export function makePlatformService(repo: PlatformRepo) {
   return {
     currentUserId: () => repo.currentUserId(),
@@ -109,7 +114,7 @@ export function makePlatformService(repo: PlatformRepo) {
     },
     /** Task 6: the logo's bytes for the till's offline copy. */
     companyLogo: (path: string) => repo.downloadCompanyLogo(path),
-    listWarehouses: (companyId: string) => repo.listWarehouses(companyId),
+    listWarehouses: (companyId: string, branchId?: string | null) => repo.listWarehouses(companyId, branchId),
     listMembers: (companyId: string) => repo.listMembers(companyId),
     listTerminals: (companyId: string) => repo.listTerminals(companyId),
     listPlans: () => repo.listPlans(),
@@ -117,8 +122,16 @@ export function makePlatformService(repo: PlatformRepo) {
 
     adminActivate: (i: AdminActivateInput): Res =>
       repo.adminSubscriptionActivate(i.companyId, i.planCode, i.months, i.paymentNote ?? ""),
-    adminExtend: (i: AdminExtendInput): Res =>
-      repo.adminSubscriptionExtend(i.companyId, i.months, i.paymentNote ?? ""),
+    /** One request id, one extension. `endsAt`: the end he saw; another end now (another admin's extension) is said, and nothing is added. */
+    async adminExtend(i: AdminExtendInput): Res {
+      const res = await repo.adminSubscriptionExtend(i.companyId, { months: i.months, payment_note: i.paymentNote ?? "", expected_ends_at: i.endsAt, ...(i.requestId ? { request_id: i.requestId } : {}) });
+      if (res.ok) return res;
+      const d = (res.detail ?? {}) as { errors?: { field?: string; code?: string; ends_at?: string | null }[]; kept?: { subscription_ends_at?: string } };
+      const moved = Array.isArray(d.errors) ? d.errors.find((x) => x.field === "expected_ends_at" && x.code === "changed") : undefined;
+      if (!moved && !requestConflict(res)) return res;
+      const now = moved ? moved.ends_at : d.kept?.subscription_ends_at;
+      return fail("DUPLICATE", { field: "ends_at", recorded: { id: i.companyId, label: now ? endDay(now) : "—", status: "extended" } satisfies Recorded });
+    },
     adminSuspend: (i: AdminSuspendInput): Res => repo.adminCompanySuspend(i.companyId, i.reason),
     adminClearPins: (i: AdminClearPinsInput): Res => repo.adminMemberClearPins(i.companyId, i.memberId, i.reason),
     adminFindMember: async (i: AdminFindMemberInput): Promise<ActionResult<AdminMemberMatch[]>> => {
@@ -126,24 +139,39 @@ export function makePlatformService(repo: PlatformRepo) {
       return r.ok ? ok(((r.data as { members?: AdminMemberMatch[] } | null)?.members) ?? []) : r;
     },
 
-    createCompany: (i: CreateCompanyInput): Res =>
-      repo.onboardingCreateCompany({
+    async createCompany(i: CreateCompanyInput): Res {
+      const res = await repo.onboardingCreateCompany({
         request_id: i.requestId,
         name: i.name,
         branch_name: i.branchName,
         activity_type: i.activityType,
         usd_rate: i.usdRate,
         tax_enabled: i.taxEnabled,
-      }),
+      });
+      // the RPC gives back the company this request made whatever is sent now: made by an earlier press with other details, it is named
+      if (!res.ok || (res.data as { replayed?: boolean } | null)?.replayed !== true) return res;
+      const { company_id: id, branch_id: branch } = (res.data ?? {}) as { company_id?: string; branch_id?: string };
+      const was = id && branch ? await repo.createdCompany(id, branch) : null;
+      // not read = not known to be the same: no answer, and the same press again is answered by the same request
+      if (!was) throw new Error("read failed: created company");
+      const same = (was.name === i.name && was.branchName === i.branchName && was.activityType === (i.activityType ?? was.activityType)
+        && was.usdRate === (i.usdRate ?? null) && was.taxEnabled === (i.taxEnabled ?? false));
+      return same ? res : fail("DUPLICATE", { field: "request_id", recorded: { id: id!, label: was.name, status: "company" } satisfies Recorded });
+    },
 
-    inviteMember: (i: InviteMemberInput): Res =>
-      repo.memberInvite(i.companyId, i.email, i.role, i.branchIds),
+    async inviteMember(i: InviteMemberInput): Res {
+      const was = i.earlier ? await repo.madeSince("company_members", i.companyId, i.earlier) : null;
+      // the invite of this address, role and branches is there and nobody saw its link: a new link of it is what the same press asked for
+      if (was?.of === i.role && i.earlier?.same && sameSet(await repo.memberBranches(i.companyId, was.id), i.branchIds)) return repo.memberInviteReissue(i.companyId, was.id);
+      return unlessMade(i.earlier, async () => was, () => repo.memberInvite(i.companyId, i.email, i.role, i.branchIds), (x) => x.label?.toLowerCase() === i.email.trim().toLowerCase());
+    },
 
     acceptInvite: (i: AcceptInviteInput): Res => repo.memberAcceptInvite(i.token),
 
-    upsertBranch: (i: UpsertBranchInput): Res =>
-      repo.branchUpsert(i.companyId, {
+    upsertBranch: async (i: UpsertBranchInput): Res =>
+      nameKept(await repo.branchUpsert(i.companyId, {
         id: i.id,
+        request_id: i.requestId,
         code: i.code,
         name_ar: i.nameAr,
         name_en: i.nameEn,
@@ -151,18 +179,20 @@ export function makePlatformService(repo: PlatformRepo) {
         phone: i.phone,
         is_active: i.isActive,
         max_discount_pct: i.maxDiscountPct === undefined ? undefined : i.maxDiscountPct === null ? null : Number(i.maxDiscountPct),
-      }),
+        // the RPC compares codes to the letter: KH and kh are two
+      }), (id) => repo.recordedAs("branches", i.companyId, id), i.code, { unique: true, itself: (was) => was.label === i.code }),
 
-    upsertWarehouse: (i: UpsertWarehouseInput): Res =>
-      repo.warehouseUpsert(i.companyId, {
+    upsertWarehouse: async (i: UpsertWarehouseInput): Res =>
+      nameKept(await repo.warehouseUpsert(i.companyId, {
         id: i.id,
+        request_id: i.requestId,
         branch_id: i.branchId,
         code: i.code,
         name_ar: i.nameAr,
         name_en: i.nameEn,
         is_default_sales: i.isDefaultSales,
         is_active: i.isActive,
-      }),
+      }), (id) => repo.recordedAs("warehouses", i.companyId, id), i.code, { unique: true, itself: (was) => was.label === i.code }),
 
     updateMember: (i: UpdateMemberInput): Res =>
       repo.memberUpdate(i.companyId, i.memberId, {

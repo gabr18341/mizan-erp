@@ -3,15 +3,18 @@ import { Alert } from "@/components/ui/Alert";
 import { DataTable } from "@/components/ui/DataTable";
 import { Restricted } from "@/components/ui/Restricted";
 import { Tabs } from "@/components/ui/Tabs";
-import { EmptyState } from "@/components/ui/states";
 import { Stack } from "@/components/ui/layout";
 import type { ItemProfitability, SalesSummary, SummaryGroup } from "@/types/sales";
 import { money, qty } from "./format";
+import { BranchEmpty } from "@/components/BranchNote";
+import type { BranchScope } from "@/lib/branch/list-scope";
 
 export const REPORT_TABS: (SummaryGroup | "profit")[] = ["day", "branch", "cashier", "item", "category", "customer", "payment_method", "profit"];
 
 /** Sales by day / branch / cashier / item / category / customer / payment method, and item profitability (PRD 07 §4). */
-export async function SalesReports({ base, active, query, summary, profit, profitAllowed }: {
+export async function SalesReports({ base, active, query, summary, profit, profitAllowed, scope }: {
+  /** the list is narrowed to the shell's branch: its empty state says so (rule R42) */
+  scope?: BranchScope | null;
   base: string; active: SummaryGroup | "profit"; query: string;
   summary: SalesSummary | null; profit: ItemProfitability | null; profitAllowed: boolean;
 }) {
@@ -21,7 +24,7 @@ export async function SalesReports({ base, active, query, summary, profit, profi
   if (active === "profit") {
     if (!profitAllowed) body = <Restricted title={t("group.profit")}>{t("profitRestricted")}</Restricted>;
     else if (!profit) body = <Alert tone="error">{t("failed")}</Alert>;
-    else if (profit.rows.length === 0) body = <EmptyState>{t("empty")}</EmptyState>;
+    else if (profit.rows.length === 0) body = <BranchEmpty scope={scope}>{t("empty")}</BranchEmpty>;
     else body = (
       <DataTable label={t("group.profit")} rows={profit.rows} rowKey={(r) => r.key} columns={[
         { key: "item", header: t("key"), kind: "name", cell: (r) => <bdi>{r.label} ({r.code})</bdi> },
@@ -34,7 +37,7 @@ export async function SalesReports({ base, active, query, summary, profit, profi
         margin: <bdi dir="ltr">{money(profit.totals.margin)}</bdi> }} />
     );
   } else if (!summary) body = <Alert tone="error">{t("failed")}</Alert>;
-  else if (summary.rows.length === 0) body = <EmptyState>{t("empty")}</EmptyState>;
+  else if (summary.rows.length === 0) body = <BranchEmpty scope={scope}>{t("empty")}</BranchEmpty>;
   else {
     const label = (r: SalesSummary["rows"][number]) =>
       active === "payment_method" ? tm(r.key) : active === "category" && r.key === "none" ? t("noCategory") : r.code ? `${r.label} (${r.code})` : r.label;

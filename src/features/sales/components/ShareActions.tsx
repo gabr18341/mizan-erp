@@ -15,7 +15,7 @@ import { PhoneHint } from "./PhoneHint";
 import type { PhoneFix } from "./customer-links";
 import type { ShareDocType } from "@/types/sales";
 
-const TEXT = { sales_invoice: "invoiceText", sales_return: "returnText", customer_receipt: "receiptText", sales_quote: "quoteText", purchase_order: "purchaseOrderText" } as const satisfies Record<ShareDocType, string>;
+const TEXT = { sales_invoice: "invoiceText", sales_return: "returnText", customer_receipt: "receiptText", sales_quote: "quoteText", purchase_order: "purchaseOrderText", customer_statement: "statementText" } as const satisfies Record<ShareDocType, string>;
 
 /**
  * «إرسال واتساب» for one document (PRD 04 §6): makes (or reuses) the document's public link, then opens wa.me with the customer's number

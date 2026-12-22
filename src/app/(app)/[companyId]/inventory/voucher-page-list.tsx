@@ -3,8 +3,9 @@ import { TAB_STATUS } from "@/features/inventory/components/stock/views-vouchers
 import { VoucherListView } from "@/features/inventory/components/stock/views-voucher-list";
 import { STOCK_LIST_CAP } from "@/features/inventory/components/stock/stock-model";
 import { stockService } from "@/features/inventory/service";
+import { voucherPath } from "@/features/inventory/components/stock/voucher-model";
 import type { VoucherDirection } from "@/types/voucher";
-import { stockCtx, tabOf } from "./stock-ctx";
+import { listCtx, stockCtx, tabOf } from "./stock-ctx";
 
 import { refused } from "./voucher-pages-common";
 import type { Sp } from "./voucher-pages-common";
@@ -22,5 +23,5 @@ export async function VoucherListPage({ companyId, sp, direction }: { companyId:
   const w = offered.length > 1 && asked && offered.some((x) => x.id === asked) ? asked : undefined;
   const res = await stockService.vouchers(companyId, { direction, status: TAB_STATUS[tab], branchId: loaded.ctx.branch ?? undefined, warehouseId: w, limit: STOCK_LIST_CAP });
   if (!res.ok) return refused(res);
-  return <VoucherListView ctx={loaded.ctx} direction={direction} list={res.data} tab={tab} warehouses={offered} warehouseId={w ?? ""} />;
+  return <VoucherListView ctx={listCtx(loaded, sp, voucherPath(direction))} direction={direction} list={res.data} tab={tab} warehouses={offered} warehouseId={w ?? ""} />;
 }

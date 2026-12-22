@@ -63,8 +63,8 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
       ) : null}
       <ItemForm companyId={companyId} detail={item} categories={categories} units={units} priceLists={priceLists} taxes={taxes}
         branches={shell.branches.filter((b) => b.isActive)} canManage={shell.can.itemsManage} canPrices={shell.can.pricesManage} costVisible={costVisible}
-        costLabels={costT ? { avgColumn: costT("avgColumn"), lastColumn: costT("lastColumn"), title: costT("title"), avg: costT.raw("avg") as string, last: costT.raw("last") as string, none: costT("none") } : undefined}
-        sdg={sdg} justSaved={sp.saved === "1"} />
+        costLabels={costT ? { avgColumn: costT("avgColumn"), lastColumn: costT("lastColumn"), title: costT("title"), avg: costT("avg"), last: costT("last"), none: costT("none") } : undefined}
+        sdg={sdg} justSaved={sp.saved === "again" ? "again" : sp.saved === "1"} />
     </div>
   );
 }

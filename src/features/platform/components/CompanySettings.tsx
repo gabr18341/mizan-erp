@@ -56,7 +56,7 @@ function Templates({ companyId, stored }: { companyId: string; stored: Partial<R
   const [done, setDone] = useState(false);
   const server = serverFields(form.result, "whatsapp_template");
   const sample = { customer_name: t("sample.customer"), number: "INV-000123", total: t("sample.total"), link: "https://mizan-erp-sd.com/share/…", date: t("sample.date") };
-  const appText: Record<TemplateKind, string> = { invoice: ts("invoiceText"), sales_return: ts("returnText"), customer_receipt: ts("receiptText"), statement: ts("statementText"), reminder: ts("reminderText") };
+  const appText: Record<TemplateKind, string> = { invoice: ts("invoiceText"), sales_return: ts("returnText"), customer_receipt: ts("receiptText"), statement: ts("statementText"), reminder: ts("reminderBalanceText") };
   const problems = Object.fromEntries(TEMPLATE_KINDS.map((k) => [k, templateProblem(values[k] ?? "", k)]));
   const blocked = Object.values(problems).some(Boolean);
 

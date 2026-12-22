@@ -1,9 +1,12 @@
 "use client";
 
+import { draftOf, nextVersion } from "@/lib/actions/recorded-read";
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
-import type { FormEvent } from "react";
+import { useMemo, useRef, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { Amount } from "@/components/ui/Amount";
 import { FixLink } from "@/components/ui/FixLink";
 import { Banner } from "@/components/ui/Banner";
@@ -13,13 +16,17 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import type { DocumentPlace } from "@/lib/branch/document-default";
+import type { BranchScope } from "@/lib/branch/list-scope";
 import { useActionForm } from "@/lib/hooks/useActionForm";
+import { usePlace } from "@/lib/hooks/usePlace";
+import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { AccountRow, CashAccountRow, VoucherRow, VoucherType } from "@/types/accounting";
 import { cancelVoucherAction, postVoucherAction } from "../actions";
 import { accountOptions } from "./account-options";
-import { attemptSignature, isRequestConflict, useRequestId } from "./request-id";
 import { fmt, fmtDate, today } from "./format";
+import { andThen } from "@/lib/text/and-then";
 
 const TONE = { draft: "draft", posted: "posted", cancelled: "cancelled" } as const;
 
@@ -27,21 +34,33 @@ const TONE = { draft: "draft", posted: "posted", cancelled: "cancelled" } as con
  * Vouchers (accountant): list with cancel, and a form for receipt / payment / transfer. Allocations to party documents
  * are not offered yet (no settleable document type exists before T004 / T005).
  */
-export function VouchersManager({ companyId, vouchers, boxes, accounts, canPost, initialOpen }: {
+export function VouchersManager({ companyId, vouchers, boxes, place, accounts, canPost, initialOpen, scope = null, empty }: {
   companyId: string;
   vouchers: VoucherRow[];
   boxes: CashAccountRow[];
+  /** the document's branch (R42) and the branches' names: the form starts on that branch's own, or on none and says so */
+  place: DocumentPlace;
   accounts: AccountRow[];
   canPost: boolean;
+  /** the list is narrowed to the shell's branch (R42): what was saved in another says where it is; `empty` = its empty state */
+  scope?: BranchScope | null;
+  empty?: ReactNode;
   /** Design preview only. */
   initialOpen?: boolean;
 }) {
   const t = useTranslations("accounting.vouchers");
   const a = useTranslations("accounting");
+  const te = useTranslations("errors");
+  const tb = useTranslations("branchScope");
   const locale = useLocale();
   const [open, setOpen] = useState(!!initialOpen);
+  /** counts the vouchers started over in the dialog (its key) */
+  const [dialog, setDialog] = useState(0);
   const [cancelling, setCancelling] = useState<VoucherRow | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** the branches of the voucher `notice` tells of; empty = nothing to say of them. Judged as shown: the branch may change under it */
+  const [savedIn, setSavedIn] = useState<string[]>([]);
+  const [left, setLeft] = useState<string | null>(null);
   const boxById = useMemo(() => new Map(boxes.map((b) => [b.id, b])), [boxes]);
   const accById = useMemo(() => new Map(accounts.map((x) => [x.id, x])), [accounts]);
 
@@ -53,16 +72,17 @@ export function VouchersManager({ companyId, vouchers, boxes, accounts, canPost,
 
   return (
     <div className="mz-stack mz-stack--lg">
-      {notice ? <Banner tone="info">{notice}</Banner> : null}
+      {notice ? <Banner tone="info">{scope && savedIn[0] && !savedIn.includes(scope.branchId) ? andThen(notice, tb("elsewhere", { branch: place.names[savedIn[0]] ?? "—" })) : notice}</Banner> : null}
+      {left ? <Banner tone="warn" action={<Button variant="ghost" href={`${scope && !vouchers.some((v) => v.id === left) ? scope.allHref : ""}#voucher-${left}`}>{te("recorded.openDraft")}</Button>}>{te("recorded.leftDraft")}</Banner> : null}
       {canPost ? (
         <div className="mz-row">
-          <Button variant="primary" onClick={() => { setNotice(null); setOpen(true); }} disabled={boxes.length === 0}>{t("new")}</Button>
+          <Button variant="primary" onClick={() => { setNotice(null); setLeft(null); setOpen(true); }} disabled={boxes.length === 0}>{t("new")}</Button>
           {boxes.length === 0 ? <><span className="mz-meta">{t("noBoxes")}</span><FixLink fix={{ id: "cash" }} /></> : null}
         </div>
       ) : null}
       <Card>
         {vouchers.length === 0 ? (
-          <p className="mz-body">{t("empty")}</p>
+          empty ?? <p className="mz-body">{t("empty")}</p>
         ) : (
           <div className="mz-table-wrap">
             <table className="mz-table">
@@ -80,7 +100,7 @@ export function VouchersManager({ companyId, vouchers, boxes, accounts, canPost,
               </thead>
               <tbody>
                 {vouchers.map((v) => (
-                  <tr key={v.id}>
+                  <tr key={v.id} id={`voucher-${v.id}`}>
                     <td><span className="mz-code">{v.number ?? "—"}</span></td>
                     <td><bdi dir="ltr">{fmtDate(v.voucherDate)}</bdi></td>
                     <td>{t(`types.${v.type}`)}</td>
@@ -106,30 +126,43 @@ export function VouchersManager({ companyId, vouchers, boxes, accounts, canPost,
         )}
       </Card>
       {canPost ? (
-        <VoucherDialog companyId={companyId} open={open} boxes={boxes} accounts={accounts} onClose={() => setOpen(false)}
-          onPosted={(number) => { setOpen(false); setNotice(t("posted", { number })); }} />
+        <VoucherDialog key={`v-${dialog}`} onAnother={() => setDialog((n) => n + 1)} companyId={companyId} open={open} boxes={boxes} place={place} accounts={accounts} onClose={() => setOpen(false)}
+          onPosted={(number, again, draft, branches) => {
+            setOpen(false); setLeft(draft);
+            setSavedIn(branches); setNotice(again ? te("recorded.again", { number }) : t("posted", { number }));
+          }} />
       ) : null}
       <CancelDialog key={`c-${cancelling?.id ?? ""}`} companyId={companyId} voucher={cancelling} onClose={() => setCancelling(null)}
-        onDone={() => { setCancelling(null); setNotice(t("cancelled")); }} />
+        onDone={() => { setCancelling(null); setLeft(null); setSavedIn([]); setNotice(t("cancelled")); }} />
     </div>
   );
 }
 
-function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: {
-  companyId: string; open: boolean; boxes: CashAccountRow[]; accounts: AccountRow[];
-  onClose: () => void; onPosted: (number: string) => void;
+function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPosted, onAnother }: {
+  companyId: string; open: boolean; boxes: CashAccountRow[]; place: DocumentPlace; accounts: AccountRow[];
+  onClose: () => void; /** `branches`: the paying box's, and a transfer's receiving one's */
+  onPosted: (number: string, again: boolean, left: string | null, branches: string[]) => void;
+  /** a new dialog: nothing of this voucher stays, its type is free again */
+  onAnother: () => void;
 }) {
   const t = useTranslations("accounting.vouchers");
   const c = useTranslations("common");
   const types = useTranslations("accounting.type");
   const ui = useUiMessages();
+  const at = usePlace(place);
+  const [boxMissing, setBoxMissing] = useState(false);
   const locale = useLocale();
   const router = useRouter();
   const form = useActionForm(postVoucherAction);
   const [type, setType] = useState<Exclude<VoucherType, "expense">>("receipt");
-  const [boxId, setBoxId] = useState(boxes.find((b) => b.isActive)?.id ?? "");
+  const boxOf = useSettledChoice(boxes.find((b) => b.isActive && b.branchId === place.branchId)?.id ?? "");
+  const boxId = boxOf.value;
   const [draftId, setDraftId] = useState<string | undefined>();
-  const requestId = useRequestId();
+  /** the version of that draft this form holds: a colleague's change after it is refused and said */
+  const version = useRef<string | undefined>(undefined);
+  const requestId = useDocumentRequestId();
+  /** the draft of another type a lost press left, until a post tells of it */
+  const left = useRef<string | null>(null);
   const active = boxes.filter((b) => b.isActive);
   const box = boxes.find((b) => b.id === boxId);
   // Counter accounts: posting accounts that are neither system accounts nor linked to a box (voucher_save_draft rule).
@@ -140,16 +173,19 @@ function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: 
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    boxOf.settle();
+    if (!boxId) return setBoxMissing(true);
     const d = new FormData(e.currentTarget);
     const voucherDate = String(d.get("date") ?? "") || undefined;
     const toCashAccountId = type === "transfer" ? toBox || undefined : undefined;
     const counterAccountId = type !== "transfer" ? String(d.get("counter") ?? "") || undefined : undefined;
     const amount = String(d.get("amount") ?? "");
-    const res = await form.submit({
+    const send = (id: string | undefined) => form.submit({
       companyId,
-      id: draftId,
-      // the same key for a retry of the same voucher (a lost response must not create it twice)
-      requestId: requestId.forAttempt(attemptSignature({ type, amount, ids: [boxId, toCashAccountId, counterAccountId], date: voucherDate })),
+      id,
+      version: id ? version.current : undefined,
+      // one id for the voucher on the screen, whatever is edited: a lost response must not create it twice
+      requestId: requestId.get(),
       type,
       voucherDate,
       cashAccountId: boxId,
@@ -159,22 +195,37 @@ function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: 
       reference: String(d.get("reference") ?? "").trim() || undefined,
       notes: String(d.get("notes") ?? "").trim() || undefined,
     });
+    let res = await send(draftId);
+    // the lost press left a draft of another type, which cannot change: this one is a voucher of its own, and the draft is said, never locked on
+    const drafted = res && !res.ok ? (res.detail as { left?: string } | undefined)?.left : undefined;
+    if (drafted) {
+      left.current = drafted;
+      requestId.reset();
+      res = await send(undefined);
+    }
     if (res?.ok) {
       setDraftId(undefined);
+      boxOf.reset();
       requestId.reset();
       router.refresh();
-      onPosted(String((res.data as { number?: string }).number ?? ""));
-    } else if (res && !res.ok) {
-      const id = (res.detail as { draftId?: string } | undefined)?.draftId;
-      if (id) setDraftId(id);
-      if (isRequestConflict(res)) requestId.reset();
+      const done = res.data as { number?: string; replayed?: boolean };
+      onPosted(String(done.number ?? ""), done.replayed === true, left.current, [boxId, ...(type === "transfer" ? [toBox] : [])].flatMap((id) => boxes.find((b) => b.id === id)?.branchId ?? []));
+      left.current = null;
+    } else if (res) {
+      const id = draftOf(res);
+      version.current = nextVersion(res, draftId, version.current);
+      if (requestId.refused(res)) { setDraftId(id); router.refresh(); }
+      else if (id) setDraftId(id);
     }
   }
 
+  // a colleague recorded this very voucher: closed, it is done with, and the next one starts free
+  const theirs = requestId.earlier !== null && (requestId.earlier.detail as { by?: string } | undefined)?.by === "same";
   return (
-    <Dialog open={open} onClose={onClose} title={t("new")} closeLabel={c("cancel")}>
+    <Dialog open={open} onClose={() => { boxOf.reset(); setBoxMissing(false); if (theirs) onAnother(); onClose(); }} title={t("new")} closeLabel={c("cancel")}>
       <form onSubmit={onSubmit} className="mz-stack" noValidate>
-        {form.error ? <Banner tone="error" action={<FixLink refusal={form.refusal} />}>{form.error}</Banner> : null}
+        <RecordedBefore answer={requestId.earlier} onNew={onAnother} />
+        {form.error && !requestId.earlier ? <Banner tone="error" action={<FixLink refusal={form.refusal} />}>{form.error}</Banner> : null}
         <fieldset className="mz-field" style={{ border: 0, padding: 0, margin: 0 }} disabled={!!draftId}>
           <legend className="mz-field__label">{t("type")}</legend>
           <div className="mz-seg">
@@ -187,18 +238,18 @@ function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: 
           </div>
         </fieldset>
         <div className="mz-grid-2">
-          <SearchSelect label={type === "transfer" ? t("fromBox") : t("box")} messages={ui.select} value={boxId} onChange={setBoxId}
-            required error={form.fields.cashAccountId}
-            options={active.map((b) => ({ value: b.id, label: `${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}` }))} />
+          <SearchSelect label={type === "transfer" ? t("fromBox") : t("box")} messages={ui.select} value={boxId} onChange={(v) => { setBoxMissing(false); boxOf.choose(v); }}
+            onSame={boxOf.choose} placeholder={at.chooseBox} hint={at.boxHint(boxId, active)} required error={boxMissing && !boxId ? at.chooseBox : form.fields.cashAccountId}
+            options={active.map((b) => ({ value: b.id, label: at.label(`${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}`, b.branchId) }))} />
           {type === "transfer" ? (
             // the destination stays when the new «from» box still allows it; otherwise it is emptied and must be chosen again
             <SearchSelect label={t("toBox")} name="to" required messages={ui.select} error={form.fields.toCashAccountId}
-              value={toBox} onChange={setToId} placeholder={t("toBoxChoose")} options={destinations.map((b) => ({ value: b.id, label: b.name }))} />
+              value={toBox} onChange={setToId} placeholder={t("toBoxChoose")} options={destinations.map((b) => ({ value: b.id, label: at.label(b.name, b.branchId) }))} />
           ) : (
             <SearchSelect label={t("counter")} name="counter" required hint={t("counterHint")} error={form.fields.counterAccountId}
               messages={ui.select} placeholder={t("counterChoose")} limit={400} options={accountOptions(counters, { locale, typeName: (k) => types(k) })} />
           )}
-          <Field label={`${t("amount")}${box ? ` (${box.currency})` : ""}`} name="amount" inputMode="decimal" dir="ltr" autoComplete="off"
+          <Field label={`${t("amount")}${box ? ` (${box.currency})` : ""}`} name="amount" onChange={boxOf.settle} inputMode="decimal" dir="ltr" autoComplete="off"
             required error={form.fields.amount} />
           <Field label={t("date")} name="date" type="date" dir="ltr" defaultValue={today()} error={form.fields.voucherDate} />
           <Field label={`${t("reference")} (${c("optional")})`} name="reference" maxLength={120} dir="ltr" error={form.fields.reference} />

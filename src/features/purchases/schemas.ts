@@ -31,6 +31,7 @@ const text = (max: number) => z.string().trim().max(max).optional().transform((s
 const nullableText = (max: number) => z.string().trim().max(max).nullable().optional().transform((s) => (s === undefined ? undefined : s ? s : null));
 
 export const supplierSchema = z.object({
+  requestId: z.uuid().optional(),
   companyId: z.uuid(),
   id: z.uuid().optional(),
   name: z.string().trim().min(1).max(200).optional(),
@@ -88,6 +89,8 @@ export const shortagesSchema = z.object({ companyId: z.uuid(), warehouseId: z.uu
 // ---------------------------------------------------------------- purchase invoices
 export const invoiceSchema = z.object({
   id: z.uuid().optional(),
+  /** the version of that draft the form holds */
+  version: z.string().max(40).optional(),
   requestId: z.uuid(),
   warehouseId: z.uuid(),
   supplierId: z.uuid(),
@@ -160,4 +163,3 @@ export const paymentAttachmentSchema = z.object({ companyId: z.uuid(), voucherId
 export const itemFlagsSchema = z.object({ companyId: z.uuid(), itemIds: z.array(z.uuid()).min(1).max(200) });
 export const orderReadSchema = z.object({ companyId: z.uuid(), orderId: z.uuid() });
 export const itemBatchesSchema = z.object({ companyId: z.uuid(), itemId: z.uuid(), warehouseId: z.uuid() });
-export const supplierFindSchema = z.object({ companyId: z.uuid(), name: z.string().trim().min(1).max(200), phone: z.string().trim().max(30).nullable() });

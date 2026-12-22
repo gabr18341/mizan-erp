@@ -8,6 +8,7 @@ import { getShell } from "./shell-data";
 import { loadDashboardTrends } from "./dashboard-trends";
 import { isTrendPeriod } from "@/features/sales/trend-math";
 import { RouteSkeleton } from "@/components/Loaders";
+import { branchScope } from "@/lib/branch/list-scope";
 
 export default function DashboardPage({ params, searchParams }: PageProps<"/[companyId]">) {
   return (
@@ -28,7 +29,7 @@ async function Dashboard({ params, searchParams }: { params: Promise<{ companyId
   const readsPurchases = c.costView && (!!c.purchaseInvoice || !!c.purchaseOrder);
   const [dash, purchases, profileIncomplete] = await Promise.all([
     salesService.dashboard(companyId, branch ? [branch] : undefined),
-    readsPurchases && !(c.salesCreate || c.salesPost) ? purchasesService.invoices(companyId, { status: "posted", limit: 10 }) : Promise.resolve(undefined),
+    readsPurchases && !(c.salesCreate || c.salesPost) ? purchasesService.invoices(companyId, { status: "posted", limit: 10, branchId: branch }) : Promise.resolve(undefined),
     // M3 «أكمل بيانات شركتك»: taxes on and no tax number on the invoices (a hint: false when it cannot be read)
     platformService.companyProfileNotice(companyId),
   ]);
@@ -39,8 +40,7 @@ async function Dashboard({ params, searchParams }: { params: Promise<{ companyId
     today: dash.as_of.slice(0, 10), period: isTrendPeriod(sp.period) ? sp.period : "month", ...(branch ? { branchIds: [branch] } : {}),
     sales: salesReports && dash.sales_today !== undefined, profit: dash.net_profit_month !== undefined,
   }) : undefined;
-  return <OwnerDashboard companyId={companyId} companyName={data.company.name} data={dash} purchases={purchases} profileIncomplete={profileIncomplete}
-    trends={trends} branch={branch}
+  return <OwnerDashboard companyId={companyId} companyName={data.company.name} branch={branch} scope={branchScope(data, sp, `/${companyId}`)} data={dash} trends={trends} purchases={purchases} profileIncomplete={profileIncomplete}
     can={{ sell: data.can.salesCreate && data.can.salesPost, collect: data.can.receiptPost, posReview: !!data.can.posSyncResolve,
       expense: data.can.expense, inventory: data.can.inventory, pos: !!data.can.posUse,
       salesReports: data.can.salesPost || data.can.reports, incomeStatement: !!c.reports,

@@ -78,6 +78,12 @@
     "security_definer": true
   },
   {
+    "name": "admin_subscription_extend_v2",
+    "args": "p_company_id uuid, p_extension jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "admin_subscription_request_approve",
     "args": "p_request_id uuid, p_note text",
     "returns": "jsonb",
@@ -114,6 +120,12 @@
     "security_definer": true
   },
   {
+    "name": "alerts_counts",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "approval_request",
     "args": "p_company_id uuid, p_approver_member_id uuid, p_pin text, p_permission text",
     "returns": "jsonb",
@@ -146,6 +158,12 @@
   {
     "name": "barcode_generate",
     "args": "p_company_id uuid, p_item_unit_id uuid",
+    "returns": "text",
+    "security_definer": true
+  },
+  {
+    "name": "barcode_generate_v2",
+    "args": "p_company_id uuid, p_item_unit_id uuid, p_request_id uuid",
     "returns": "text",
     "security_definer": true
   },

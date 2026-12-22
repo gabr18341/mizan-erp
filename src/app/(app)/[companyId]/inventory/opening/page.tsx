@@ -6,7 +6,7 @@ import { OpeningListView, OpeningRestrictedView } from "@/features/inventory/com
 import { OPENING_HISTORY_CAP } from "@/features/inventory/components/stock/stock-model";
 import { stockService } from "@/features/inventory/service";
 import { getShell } from "../../shell-data";
-import { stockCtx } from "../stock-ctx";
+import { defaultWarehouse, listCtx, stockCtx } from "../stock-ctx";
 import { RouteSkeleton } from "@/components/Loaders";
 
 export default function Page({ params, searchParams }: PageProps<"/[companyId]/inventory/opening">) {
@@ -22,7 +22,7 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
     return shell?.can.stockOpening ? <OpeningRestrictedView /> : <NoPermission />;
   }
   const [rows, warehouses, cost] = await Promise.all([
-    stockService.openings(companyId, OPENING_HISTORY_CAP), stockService.warehouses(companyId), getTranslations("inventoryCost.opening"),
+    stockService.openings(companyId, OPENING_HISTORY_CAP, loaded.ctx.branch), stockService.warehouses(companyId), getTranslations("inventoryCost.opening"),
   ]);
-  return <WithReturn companyId={companyId} sp={sp}><OpeningListView ctx={loaded.ctx} rows={rows} warehouses={warehouses} cost={{ unitCost: cost("unitCost"), value: cost.raw("value") as string }} /></WithReturn>;
+  return <WithReturn companyId={companyId} sp={sp}><OpeningListView ctx={listCtx(loaded, sp, "opening")} rows={rows} warehouses={warehouses} defaultWarehouseId={defaultWarehouse(warehouses, loaded.shell, loaded.ctx)} cost={{ unitCost: cost("unitCost"), value: cost("value") }} /></WithReturn>;
 }

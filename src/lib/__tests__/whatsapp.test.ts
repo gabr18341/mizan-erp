@@ -62,6 +62,10 @@ describe("renderTemplate", () => {
     expect(renderTemplate("{who} {link}", { link: "L" })).toBe("{who} L");
     expect(renderTemplate("a{customer_name}b", {})).toBe("ab");
   });
+  it("fills {overdue} (the debt reminder's amount past its date) and leaves it empty when there is none (T7-C)", () => {
+    expect(renderTemplate("متأخر {overdue} من {total}", { overdue: "12,000 ج.س", total: "30,000 ج.س" })).toBe("متأخر 12,000 ج.س من 30,000 ج.س");
+    expect(renderTemplate("a{overdue}b", {})).toBe("ab");
+  });
   it("does not expand a placeholder that a value brings in (one pass)", () => {
     expect(renderTemplate("{customer_name} {link}", { customer_name: "{link}", link: "L" })).toBe("{link} L");
   });

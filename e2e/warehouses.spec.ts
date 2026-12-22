@@ -48,7 +48,9 @@ test.describe("warehouses: list", () => {
     await page.goto(`${P}?branch=${KH}`);
     await expect(page.getByTestId("warehouse-KH")).toBeVisible();
     await expect(page.getByTestId("warehouse-MAIN")).toHaveCount(0);
-    await expect(page.getByText("تعرض الصفحة الفرع الحالي فقط")).toBeVisible();
+    // the page says it is narrowed, with the way to all of them
+    await expect(page.getByTestId("branch-note")).toHaveText("يُعرض هنا ما يخص فرع الخرطوم فقط.");
+    await expect(page.getByRole("link", { name: "اعرض كل الفروع" })).toHaveAttribute("href", P);
     await clickHydrated(page.getByRole("button", { name: "إضافة مخزن" }).first());
     // the searchable branch field shows the name of KH (فرع الخرطوم)
     await expect(selectField(page.getByRole("dialog"), "الفرع")).toHaveValue("فرع الخرطوم");

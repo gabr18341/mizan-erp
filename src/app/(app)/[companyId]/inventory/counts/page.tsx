@@ -3,7 +3,7 @@ import { NoPermission } from "@/components/NoPermission";
 import { CountListView } from "@/features/inventory/components/stock/views-counts";
 import { STOCK_LIST_CAP } from "@/features/inventory/components/stock/stock-model";
 import { inventoryService, stockService } from "@/features/inventory/service";
-import { stockCtx, tabOf } from "../stock-ctx";
+import { listCtx, stockCtx, tabOf } from "../stock-ctx";
 import { RouteSkeleton } from "@/components/Loaders";
 
 export default function Page({ params, searchParams }: PageProps<"/[companyId]/inventory/counts">) {
@@ -20,5 +20,5 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
     stockService.names(companyId, { itemIds: [], batchIds: [] }),
     inventoryService.listCategories(companyId),
   ]);
-  return <CountListView ctx={loaded.ctx} rows={rows} names={names} categories={categories} tab={tab} />;
+  return <CountListView ctx={listCtx(loaded, sp, "counts")} rows={rows} names={names} categories={categories} tab={tab} />;
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -18,7 +19,7 @@ import { Row, Stack } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { useActionForm } from "@/lib/hooks/useActionForm";
-import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import type { CashBoxRef, InvoiceDetail } from "@/types/sales";
 import { postReturnAction } from "../actions";
 import { day, money, qty as fmtQty } from "./format";
@@ -27,6 +28,7 @@ import { asksBatches, refundTotal, returnLine, soldFromBatch } from "./return-mo
 import type { ReturnEntry } from "./return-model";
 import { NO_SALES_ERRORS, salesErrorsOf } from "./sales-errors";
 import type { SalesErrors } from "./sales-errors";
+import { carryBranch } from "@/lib/branch/current-branch";
 
 type Method = "cash" | "bank" | "credit";
 const NO_ENTRY: ReturnEntry = { qty: "", batches: {} };
@@ -43,7 +45,7 @@ function ReturnFormBody({ companyId, inv, boxes }: { companyId: string; inv: Inv
   const router = useRouter();
   const form = useActionForm(postReturnAction);
   const created = useFormCreated();
-  const requestIds = useRequestId();
+  const requestIds = useDocumentRequestId();
   const busy = useRef(false);
   const ui = useUiMessages();
   const [sent, setSent] = useState(false);
@@ -76,7 +78,7 @@ function ReturnFormBody({ companyId, inv, boxes }: { companyId: string; inv: Inv
       refund: { method, amount: total, currency: inv.currency, ...(method !== "credit" && box ? { cashAccountId: box } : {}) },
     };
     busy.current = true;
-    const res = await form.submit({ ...body, requestId: requestIds.forAttempt(JSON.stringify(body)) });
+    const res = await form.submit({ ...body, requestId: requestIds.get() });
     busy.current = false;
     setSentLines(picked.map((p) => p.originalLineId));
     if (res?.ok) {
@@ -85,10 +87,10 @@ function ReturnFormBody({ companyId, inv, boxes }: { companyId: string; inv: Inv
       setSent(true); // the edits are saved: leaving to the invoice is not a loss
       // the return's own document (nav round N4 item 3, B6): print it and send it on WhatsApp
       const rid = (res.data as { id?: unknown } | null)?.id;
-      router.push(typeof rid === "string" ? `/${companyId}/sales/returns/${rid}?saved=1` : `/${companyId}/sales/invoices/${inv.id}`);
+      router.push(carryBranch(typeof rid === "string" ? `/${companyId}/sales/returns/${rid}?saved=1` : `/${companyId}/sales/invoices/${inv.id}`, window.location.search));
       return;
     }
-    if (isRequestConflict(res)) requestIds.reset();
+    if (requestIds.refused(res)) return;
     const mapped = res ? salesErrorsOf(ts, te, res, { currency: inv.currency, shown: ["payments"] }) : NO_SALES_ERRORS; // a failed request: form.error says why
     setErrors(mapped);
   }
@@ -104,6 +106,7 @@ function ReturnFormBody({ companyId, inv, boxes }: { companyId: string; inv: Inv
       <LeaveGuard when={picked.length > 0 && !form.pending && !sent} messages={ui.leave} />
       <Text>{t("intro")}</Text>
       {problem ? <Alert tone="error">{problem}</Alert> : null}
+      <RecordedBefore answer={requestIds.earlier} list={`/${companyId}/sales/returns`} open={(id) => `/${companyId}/sales/returns/${id}`} />
       {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
       {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
       <DataTable label={t("title", { number: inv.number ?? "" })} rows={inv.lines} rowKey={(l) => l.id} editable gridFrom="md"

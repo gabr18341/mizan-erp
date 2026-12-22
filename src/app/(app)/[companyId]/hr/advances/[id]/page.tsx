@@ -14,6 +14,7 @@ import { day, money } from "@/features/sales/components/format";
 import { AdvanceActions } from "@/features/hr/components/AdvanceActions";
 import { hrService } from "@/features/hr/service";
 import { hrShell } from "../../hr-ctx";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 
 export default function AdvancePage({ params, searchParams }: PageProps<"/[companyId]/hr/advances/[id]">) {
   return (
@@ -39,7 +40,7 @@ async function Advance({ params, searchParams }: { params: Promise<{ companyId: 
       {sp.done === "1" ? <Alert tone="success"><span data-testid="advance-done">{t("done", { number: a.number })}</span></Alert> : null}
       <Card>
         <DescriptionList items={[
-          { term: t("employee"), value: <Link href={`/${companyId}/hr/employees/${a.employeeId}`}><bdi>{a.employeeName}</bdi></Link> },
+          { term: t("employee"), value: <Link href={hrefWithBranch(`/${companyId}/hr/employees/${a.employeeId}`, currentBranchId(sp, shell.branches))}><bdi>{a.employeeName}</bdi></Link> },
           { term: t("date"), value: <bdi dir="ltr">{day(a.advanceDate)}</bdi> },
           { term: t("amount"), value: <bdi dir="ltr" data-testid="advance-total">{money(a.amount)}</bdi> },
           { term: t("source"), value: a.voucherId ? t("sourceVoucher") : t("sourceCorrection") },

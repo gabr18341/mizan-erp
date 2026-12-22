@@ -2,6 +2,7 @@ import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import Decimal from "decimal.js";
 import { createServerClient } from "@/lib/supabase/server";
+import { draftNow, recordedAs, recordedUnder } from "@/lib/supabase/recorded";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
@@ -19,7 +20,7 @@ import type {
   TaxRow,
   VoucherRow,
   VoucherStatus,
-  VoucherType,
+  VoucherType, StoredJournal, StoredVoucher,
 } from "@/types/accounting";
 import { toTaxKind } from "@/types/accounting";
 
@@ -56,6 +57,9 @@ const num = (v: number | string | null | undefined): string => (v === null || v 
 
 /** One function per accounting RPC (TRD 03 §4, §10-11) and per read, same name in camelCase. */
 export const accountingRepo = {
+  recordedUnder,
+  recordedAs,
+  draftNow,
   async currentUserId(): Promise<string | null> {
     const db = await createServerClient();
     const { data, error } = await db.auth.getClaims();
@@ -151,11 +155,12 @@ export const accountingRepo = {
     }));
   },
 
-  async listCashAccounts(companyId: string): Promise<CashAccountRow[]> {
+  /** The boxes the member can see; `branchId` only for the boxes' own page (a form's box may be of any of his branches). */
+  async listCashAccounts(companyId: string, branchId?: string | null): Promise<CashAccountRow[]> {
     const db = await createServerClient();
-    const { data, error } = await db.from("cash_accounts")
-      .select("id,account_id,branch_id,kind,name,currency,is_active,accounts(code)")
-      .eq("company_id", companyId).order("created_at");
+    let q = db.from("cash_accounts").select("id,account_id,branch_id,kind,name,currency,is_active,accounts(code)").eq("company_id", companyId);
+    if (branchId) q = q.eq("branch_id", branchId);
+    const { data, error } = await q.order("created_at");
     if (error) readFailed("cash_accounts", error);
     return (data ?? []).map((c) => ({
       id: c.id,
@@ -219,7 +224,7 @@ export const accountingRepo = {
   async getJournal(companyId: string, id: string): Promise<JournalDetail | null> {
     const db = await createServerClient();
     const { data: e, error } = await db.from("journal_entries")
-      .select("id,number,entry_date,status,source_type,description,branch_id,reversal_of,draft_lines")
+      .select("id,number,entry_date,status,source_type,description,branch_id,reversal_of,draft_lines,updated_at")
       .eq("company_id", companyId).eq("id", id).maybeSingle();
     if (error) readFailed("journal_entries", error);
     if (!e) return null;
@@ -258,6 +263,7 @@ export const accountingRepo = {
       description: e.description,
       branchId: e.branch_id,
       reversalOf: e.reversal_of,
+      updatedAt: e.updated_at,
       lines,
     };
   },
@@ -281,25 +287,42 @@ export const accountingRepo = {
     return (count ?? 0) > 0;
   },
 
-  /** The number of a journal entry (null while it is a draft or when it is not visible to the caller). */
-  async journalNumber(companyId: string, entryId: string): Promise<string | null> {
+  /** A manual entry as it is stored, to compare with what a form sends again after a lost answer. */
+  async storedJournal(companyId: string, entryId: string): Promise<StoredJournal | null> {
     const db = await createServerClient();
-    const { data, error } = await db.from("journal_entries").select("number").eq("company_id", companyId).eq("id", entryId).maybeSingle();
-    if (error) readFailed("journal_entries", error);
-    return data?.number ?? null;
+    const [me, entry, lines] = await Promise.all([
+      accountingRepo.currentUserId(),
+      db.from("journal_entries").select("status,number,posted_by,branch_id,entry_date,description").eq("company_id", companyId).eq("id", entryId).maybeSingle(),
+      db.from("journal_lines").select("account_id,debit,amount_currency,memo,branch_id,counterparty_branch_id").eq("company_id", companyId).eq("entry_id", entryId).order("line_no"),
+    ]);
+    if (entry.error) readFailed("journal_entries", entry.error);
+    if (lines.error) readFailed("journal_lines", lines.error);
+    if (!entry.data) return null;
+    const rounding = await db.from("accounts").select("id").eq("company_id", companyId).eq("system_key", "rounding");
+    if (rounding.error) readFailed("accounts", rounding.error);
+    const e = entry.data;
+    return {
+      status: e.status, number: e.number, mine: !!me && e.posted_by === me, branchId: e.branch_id, entryDate: e.entry_date, description: e.description,
+      lines: (lines.data ?? []).map((l) => ({ accountId: l.account_id, debit: Number(l.debit) > 0, amount: Number(l.amount_currency), memo: l.memo, branchId: l.branch_id,
+        engine: l.counterparty_branch_id !== null || (rounding.data ?? []).some((r) => r.id === l.account_id) })),
+    };
   },
 
-  /** The number of a voucher (null while it is a draft or when it is not visible to the caller). */
-  async voucherNumber(companyId: string, voucherId: string): Promise<string | null> {
+  /** A voucher as it is stored, for the same comparison. */
+  async storedVoucher(companyId: string, voucherId: string): Promise<StoredVoucher | null> {
     const db = await createServerClient();
-    const { data, error } = await db.from("vouchers").select("number").eq("company_id", companyId).eq("id", voucherId).maybeSingle();
+    const [me, { data: v, error }] = await Promise.all([
+      accountingRepo.currentUserId(),
+      db.from("vouchers").select("status,number,posted_by,type,voucher_date,cash_account_id,to_cash_account_id,counter_account_id,amount,reference,notes").eq("company_id", companyId).eq("id", voucherId).maybeSingle(),
+    ]);
     if (error) readFailed("vouchers", error);
-    return data?.number ?? null;
+    return v && { status: v.status, number: v.number, mine: !!me && v.posted_by === me, type: v.type, voucherDate: v.voucher_date, cashAccountId: v.cash_account_id,
+      toCashAccountId: v.to_cash_account_id, counterAccountId: v.counter_account_id, amount: Number(v.amount), reference: v.reference, notes: v.notes };
   },
 
   async listVouchers(
     companyId: string,
-    opts: { limit: number; types?: VoucherType[]; statuses?: VoucherStatus[] },
+    opts: { limit: number; types?: VoucherType[]; statuses?: VoucherStatus[]; branchId?: string | null },
   ): Promise<VoucherRow[]> {
     const db = await createServerClient();
     let q = db.from("vouchers")
@@ -307,6 +330,14 @@ export const accountingRepo = {
       .eq("company_id", companyId);
     if (opts.types?.length) q = q.in("type", opts.types);
     if (opts.statuses?.length) q = q.in("status", opts.statuses);
+    if (opts.branchId) {
+      // a transfer is of the paying box's branch (branch_id) and of the receiving one's: only a list with transfers asks for the boxes
+      const boxes = opts.types && !opts.types.includes("transfer") ? { data: [], error: null }
+        : await db.from("cash_accounts").select("id").eq("company_id", companyId).eq("branch_id", opts.branchId);
+      if (boxes.error) readFailed("cash_accounts", boxes.error);
+      const into = (boxes.data ?? []).map((b) => b.id);
+      q = into.length ? q.or(`branch_id.eq.${opts.branchId},to_cash_account_id.in.(${into.join(",")})`) : q.eq("branch_id", opts.branchId);
+    }
     const { data, error } = await q.order("created_at", { ascending: false }).limit(opts.limit);
     if (error) readFailed("vouchers", error);
     return (data ?? []).map((v) => ({

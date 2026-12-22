@@ -33,6 +33,8 @@ type Props = {
   value?: string;
   defaultValue?: string;
   onChange?: (value: string) => void;
+  /** The option already shown was picked again (no change): a field that follows a default takes it as the person's choice. */
+  onSame?: (value: string) => void;
   /** Adds a hidden input with this name, so the choice is sent with the form (server actions, FormData). */
   name?: string;
   required?: boolean;
@@ -94,7 +96,7 @@ const TAP_ONLY = 7;
  * useUiMessages().select.
  */
 export const SearchSelect = memo(function SearchSelect({
-  label, options, messages, value, defaultValue = "", onChange, name, required, placeholder, clearable, hint, error, disabled,
+  label, options, messages, value, defaultValue = "", onChange, onSame, name, required, placeholder, clearable, hint, error, disabled,
   labelHidden, limit = 80, compact, open: forcedOpen,
 }: Props) {
   const id = useId();
@@ -238,7 +240,7 @@ export const SearchSelect = memo(function SearchSelect({
   function choose(o: SelectOption) {
     if (o.disabled) return;
     if (value === undefined) setOwn(o.value);
-    if (o.value !== selected) onChange?.(o.value);
+    (o.value !== selected ? onChange : onSame)?.(o.value);
     close();
   }
   function clear() {
