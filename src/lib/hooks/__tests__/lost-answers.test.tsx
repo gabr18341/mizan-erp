@@ -3,14 +3,15 @@ import type { ReactElement } from "react";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { documentPlace } from "@/lib/branch/document-default";
 import { driveForm } from "@/lib/__tests__/form-driver";
+import { useCreateOnce } from "../useCreateOnce";
 
 // Every form that creates a record, pressed with a lost answer, edited and pressed again (idempotency PR, audit.md): the second press must
 // carry what lets the server find the first (one request id, or the names already sent), a refusal that names the earlier record must stay
 // on the screen through further edits, and only the press after it is a new record.
-const act = vi.hoisted(() => { const send = vi.fn(); return { send, refresh: vi.fn(), last: undefined as unknown }; });
+const act = vi.hoisted(() => { const send = vi.fn(); return { send, refresh: vi.fn(), added: vi.fn(), push: vi.fn(), last: undefined as unknown, said: [] as unknown[] }; });
 const all = vi.hoisted(() => (names: string[]) => Object.fromEntries(names.map((n) => [n, act.send])));
-vi.mock("next-intl", () => ({ useTranslations: () => Object.assign((k: string) => k, { has: () => true, raw: (k: string) => k }), useLocale: () => "ar" }));
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ refresh: act.refresh, push() {}, replace() {} }) }));
+vi.mock("next-intl", () => ({ useTranslations: () => Object.assign((k: string, v?: unknown) => { if (v) act.said.push([k, v]); return k; }, { has: () => true, raw: (k: string) => k }), useLocale: () => "ar" }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ refresh: act.refresh, push: act.push, replace() {} }) }));
 vi.mock("@/lib/hooks/useActionForm", () => ({ useActionForm: (f: (i: unknown) => unknown) => ({ submit: async (i: unknown) => (act.last = await f(i)), pending: false, fields: {}, error: null, requestFailed: false, refusal: null, result: act.last }) }));
 vi.mock("@/features/sales/actions", () => ({ ...all(["postReceiptAction", "postReturnAction", "setCustomerOpeningAction", "saveCustomerAction"]), customerDebtsAction: async () => null, undoCustomerOpeningAction: vi.fn(), deactivateCustomerAction: vi.fn() }));
 vi.mock("@/features/sales/quote-actions", () => ({ saveQuoteAction: (_c: string, i: unknown) => act.send(i) }));
@@ -18,10 +19,10 @@ vi.mock("@/features/purchases/actions", () => ({ ...all(["confirmPurchaseAction"
   itemFlagsAction: vi.fn(), orderLinesAction: vi.fn(), itemBatchesAction: vi.fn(), supplierDebtsAction: async () => null, undoSupplierOpeningAction: vi.fn(), findSupplierAction: async () => null, ...all(["applyPartyImportAction"]), validatePartyImportAction: async () => ({ ok: true, data: { valid: true, errors: [], rows: 1, openings: 0, warnings: [] } }), deactivateSupplierAction: vi.fn() }));
 vi.mock("@/features/hr/actions", () => ({ ...all(["createAdvanceAction", "saveEmployeeAction", "setSalaryAction", "setComponentAction", "saveLeaveTypeAction", "saveDepartmentAction", "adjustLineAction", "applyEmployeesImportAction"]),
   validateEmployeesImportAction: async () => ({ ok: true, data: { valid: true, errors: [] } }), importAttendanceAction: vi.fn(), savePayComponentAction: vi.fn(), saveHrSettingsAction: vi.fn(),
-  recalculateRunAction: vi.fn(), approveRunAction: vi.fn(), cancelRunAction: vi.fn(), correctRunAction: vi.fn(), payRunAction: vi.fn(), payslipTokenAction: vi.fn() }));
+  recalculateRunAction: vi.fn(), approveRunAction: vi.fn(), cancelRunAction: vi.fn(), correctRunAction: vi.fn(), createRunAction: act.send, payRunAction: vi.fn(), payslipTokenAction: vi.fn() }));
 vi.mock("@/features/accounting/actions", () => ({ ...all(["postExpenseAction", "postVoucherAction", "saveJournalAction", "postJournalAction", "upsertTaxAction", "upsertCashAccountAction", "createAccountAction"]), cancelVoucherAction: vi.fn(), renameAccountAction: vi.fn(), deactivateAccountAction: vi.fn() }));
 vi.mock("@/features/inventory/actions", () => ({ ...all(["applyOpeningAction", "saveUnitAction", "saveCategoryAction", "savePriceListAction", "saveVoucherReasonAction", "saveItemAction", "importItemsAction"]),
-  generateBarcodeAction: vi.fn(), setBranchPriceAction: vi.fn(), validateImportAction: async () => ({ ok: true, data: { valid: true, errors: [], rows: 1 } }), validateOpeningAction: async () => ({ ok: true, data: { valid: true, errors: [], rows: 1, items: 1 } }), bulkPriceAction: vi.fn() }));
+  generateBarcodeAction: act.send, saveTransferAction: act.send, setBranchPriceAction: vi.fn(), validateImportAction: async () => ({ ok: true, data: { valid: true, errors: [], rows: 1 } }), validateOpeningAction: async () => ({ ok: true, data: { valid: true, errors: [], rows: 1, items: 1 } }), bulkPriceAction: vi.fn() }));
 vi.mock("@/features/platform/actions", () => ({ ...all(["upsertBranchAction", "upsertWarehouseAction", "inviteMemberAction", "adminExtendAction", "createCompanyAction"]), adminActivateAction: vi.fn(), adminSuspendAction: vi.fn(), adminFindMemberAction: vi.fn(), adminClearPinsAction: vi.fn(), suspendMemberAction: vi.fn(), clearPosPinAction: vi.fn(), reissueInviteAction: vi.fn(), cancelInviteAction: vi.fn(),
   reactivateMemberAction: vi.fn(), clearPinAction: vi.fn(), updateMemberAction: vi.fn() }));
 vi.mock("@/features/billing/actions", () => ({ ...all(["submitSubscriptionRequestAction", "upsertPlanAction", "upsertPaymentMethodAction"]), uploadSubscriptionReceiptAction: vi.fn(), approveSubscriptionRequestAction: vi.fn(), rejectSubscriptionRequestAction: vi.fn(), setPlatformSettingsAction: vi.fn(), openSubscriptionReceiptAction: vi.fn() }));
@@ -45,6 +46,7 @@ import { EmployeeForm } from "@/features/hr/components/EmployeeForm";
 import { HrImport } from "@/features/hr/components/HrImport";
 import { HrSettingsForm } from "@/features/hr/components/HrSettingsForm";
 import { PayPanel } from "@/features/hr/components/PayPanel";
+import { RunCreate } from "@/features/hr/components/RunCreate";
 import { RunView } from "@/features/hr/components/RunView";
 import { CategoriesManager } from "@/features/inventory/components/CategoriesManager";
 import { ItemForm } from "@/features/inventory/components/ItemForm";
@@ -52,6 +54,7 @@ import { ItemsImport } from "@/features/inventory/components/ItemsImport";
 import { PriceListsManager } from "@/features/inventory/components/PriceListsManager";
 import { UnitsManager } from "@/features/inventory/components/UnitsManager";
 import { VoucherReasons } from "@/features/inventory/components/settings/VoucherReasons";
+import { TransferEditor } from "@/features/inventory/components/stock/TransferEditor";
 import { OpeningEntry } from "@/features/inventory/components/stock/OpeningEntry";
 import { AdminCompanies } from "@/features/platform/components/AdminCompanies";
 import { BranchesManager } from "@/features/platform/components/BranchesManager";
@@ -140,7 +143,7 @@ const said = (f: Driven) => f.elements().filter((e) => e.type === RecordedBefore
 /** What the action got: a request id wherever the form puts it, or the names sent before. */
 const sent = () => act.send.mock.calls.map(([i]) => i as { requestId?: string; postRequestId?: string; invoice?: { requestId: string }; earlier?: { names: string[] } });
 const ids = () => sent().map((i) => i.requestId ?? i.invoice?.requestId);
-beforeEach(() => { vi.clearAllMocks(); typed.clear(); act.last = undefined; });
+beforeEach(() => { vi.clearAllMocks(); act.send.mockReset(); typed.clear(); act.last = undefined; });
 
 describe("a document after a lost answer and an edit: the same request id, so the server can never record it twice", () => {
   const conflict = { ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ field: "request_id", code: "conflict" }], recorded: { id: "d1", label: "N-1", status: "posted" } } };
@@ -187,11 +190,15 @@ describe("a document after a lost answer and an edit: the same request id, so th
   });
 });
 
+// the dialogs a document form opens: the form holds what a lost answer left
+function HeldCustomer() { return <CustomerQuickAdd companyId="c" once={useCreateOnce()} customers={[{ id: "old", name: "علي" }, { id: "far", name: "عمر" }]} open onClose={() => {}} onAdded={act.added} defaultType="individual" />; }
+function HeldSupplier() { return <SupplierQuickAdd companyId="c" once={useCreateOnce()} suppliers={[{ id: "old", name: "مورد" }, { id: "far", name: "عمر" }]} open onClose={() => {}} onAdded={act.added} />; }
+/** The dialog as the form that holds it draws it now, opened anew. */
+const dialogOf = (held: Driven) => driveForm(held.elements().find((e) => "onAdded" in e.props)!);
+
 const creates: Record<string, Case & { first: string }> = {
   customer: { form: () => <CustomerForm companyId="c" customer={null} branches={names} priceLists={[]} canManage memberAllBranches back={null} focus={null} />, first: "علي", type: set("name", "علي"), edit: set("name", "علي أحمد") },
-  "customer from the sale": { form: () => <CustomerQuickAdd companyId="c" open onClose={() => {}} onAdded={() => {}} defaultType="individual" /> as ReactElement, first: "علي", type: set("name", "علي"), edit: set("name", "علي أحمد") },
   supplier: { form: () => <SupplierForm companyId="c" supplier={null} canManage /> as ReactElement, first: "مورد", type: set("name", "مورد"), edit: set("name", "مورد 2") },
-  "supplier from the invoice": { form: () => <SupplierQuickAdd companyId="c" open onClose={() => {}} onAdded={() => {}} />, first: "مورد", type: set("name", "مورد"), edit: set("name", "مورد 2") },
   employee: { form: () => <EmployeeForm companyId="c" employee={null} branches={[{ value: A, label: "أ" }]} departments={[]} members={[]} defaultBranchId={A} today="2026-12-22" canManage /> as ReactElement, first: "سارة", type: set("name", "سارة"), edit: set("name", "سارة علي") },
   tax: { form: () => <TaxesManager companyId="c" taxes={[]} accounts={[]} canManage /> as ReactElement, first: "ضريبة", type: () => { typed.set("name", "ضريبة"); }, edit: () => { typed.set("name", "ضريبة 2"); } },
   salary: { form: () => <PayPanel companyId="c" employeeId="e" hiredOn="2026-01-01" today="2026-12-22" salaries={[]} components={[]} catalog={[]} canWrite />, first: "2026-01-01",
@@ -318,10 +325,195 @@ describe("a setting or an item is added once too", () => {
   });
 });
 
+describe("what is held, and for whom", () => {
+  const made = (label = "n", status = "made") => ({ ok: false, code: "DUPLICATE", detail: { field: "earlier", recorded: { id: "x", label, status } } });
+  const done = (data: object) => ({ ok: true, data, warnings: [] });
+  const line = (id: string) => ({ id, employeeId: id, employeeCode: id, fullName: id, branchId: A, net: 0, paidAmount: 0, salaryBasic: 1, adjustments: 0, adjustmentRows: [] as { id: string; kind: string; amount: number; reason: string }[], absences: 0, advances: 0 });
+  const run = (lines: object[]) => ({ companyId: "c", run: { id: "r", number: "PR-1", month: "2026-12-01", kind: "regular", status: "draft", branchId: null, exchangeRate: null, lines } as never, branchNames: {}, boxes: [], place, can: { prepare: true, post: true }, openCorrection: null });
+  const adjust = (f: Driven, code: string) => (f.elements().find((e) => e.props["data-testid"] === `adjust-${code}`)!.props.onClick as () => void)();
+  const add = async (f: Driven, amount: string, reason: string) => { f.change("amount", amount); f.change("reason", reason); await f.submit(); await settle(); };
+
+  it.each([["customer", () => <HeldCustomer />, "علي"], ["supplier", () => <HeldSupplier />, "مورد"]] as const)("a %s added from a document, its dialog closed after a lost answer: found, chosen when nothing changed, named when it did", async (_what, form, first) => {
+    const held = driveForm(form());
+    const d = dialogOf(held);
+    d.change("name", first);
+    act.send.mockResolvedValue(undefined);
+    await d.submit();
+    const again = dialogOf(held);
+    again.change("name", first);
+    act.send.mockResolvedValue(done({ id: "x", code: "7", created: false, replayed: true }));
+    await again.submit();
+    expect(sent()[1].earlier).toMatchObject({ names: [first], same: true });
+    expect(act.added).toHaveBeenCalledWith(expect.objectContaining({ id: "x", code: "7", name: first }));
+    act.send.mockResolvedValue(undefined);
+    await again.submit(); // empty after a success: nothing is sent
+    again.change("name", first); await again.submit();
+    again.change("name", `${first} 2`);
+    act.send.mockResolvedValue(made());
+    await again.submit();
+    expect(sent().at(-1)!.earlier).toMatchObject({ names: [first], same: false, known: ["old", "x"] });
+    expect(said(dialogOf(held))).toEqual([made()]);
+  });
+
+  it("the sale's and the quote's «أضف عميلاً» keep it through a close", async () => {
+    const f = driveForm(<QuoteForm companyId="c" branches={names} customers={[{ id: "c1", code: "1", name: "c1", isCash: true, currency: "SDG", priceListId: null }] as never} taxes={[]} priceLists={[]} usdRate={null} initialBranchId={A} today="2026-12-22" canManageCustomers canOverridePrice={false} /> as ReactElement);
+    const open = () => { press("addCustomer")(f); return f.elements().find((e) => "onAdded" in e.props)!.props as never as Parameters<typeof CustomerQuickAdd>[0]; };
+    const one = open();
+    const d = driveForm(<CustomerQuickAdd {...one} />);
+    d.change("name", "علي");
+    act.send.mockResolvedValue(undefined);
+    await d.submit();
+    one.onClose();
+    const e = driveForm(<CustomerQuickAdd {...open()} />);
+    e.change("name", "علي");
+    await e.submit();
+    expect(sent()[1].earlier).toMatchObject({ names: ["علي"] });
+  });
+
+  it("a payslip: what one employee's addition left is not said to another; the additions shown are the run's as it was read last", async () => {
+    const f = driveForm(<RunView {...run([line("l1"), line("l2")])} />);
+    adjust(f, "l1");
+    act.send.mockResolvedValue(undefined);
+    await add(f, "5", "عيد");
+    act.send.mockResolvedValue(made("عيد"));
+    await add(f, "6", "عيد");
+    expect(said(f)).toEqual([made("عيد")]);
+    adjust(f, "l2");
+    expect(said(f)).toEqual([]);
+    adjust(f, "l1");
+    expect(said(f)).toEqual([made("عيد")]);
+    f.reprops(run([{ ...line("l1"), adjustmentRows: [{ id: "x", kind: "bonus", amount: 5, reason: "عيد" }] }, line("l2")]));
+    expect(f.elements().some((e) => e.props.children === "عيد")).toBe(true);
+  });
+  it("a payslip: a recorded addition, then an equal one whose press never arrived: the first is known, so the retry records the second", async () => {
+    const f = driveForm(<RunView {...run([{ ...line("l1"), adjustmentRows: [{ id: "old", kind: "bonus", amount: 1, reason: "عيد" }] }])} />);
+    adjust(f, "l1");
+    act.send.mockResolvedValue(done({ adjustment_id: "first" }));
+    await add(f, "5", "عيد");
+    adjust(f, "l1");
+    act.send.mockResolvedValue(undefined);
+    await add(f, "5", "عيد");
+    await add(f, "5", "عيد");
+    expect(sent()[2].earlier).toMatchObject({ names: ["عيد"], known: ["old", "first"] });
+  });
+  it("a salary and a component, a leave type and a department: each says its own", async () => {
+    const catalog = [{ id: "k1", nameAr: "k1", isActive: true, kind: "allowance", calc: "fixed", rate: 1 }, { id: "k2", nameAr: "k2", isActive: true, kind: "allowance", calc: "fixed", rate: 1 }];
+    const f = driveForm(<PayPanel companyId="c" employeeId="e" hiredOn="2026-01-01" today="2026-12-22" salaries={[]} components={[]} catalog={catalog as never} canWrite />);
+    press("addComponent")(f);
+    act.send.mockResolvedValue(made());
+    await f.submit(); await settle();
+    expect(said(f)).toEqual([made()]);
+    f.change("component", "k2");
+    expect(said(f)).toEqual([]);
+    press("set")(f);
+    expect(said(f)).toEqual([]);
+    const h = driveForm(<HrSettingsForm companyId="c" settings={null} leaveTypes={[]} departments={[]} components={null} canPay />);
+    press("addLeave")(h);
+    h.change("name", "n");
+    (h.elements().find((e) => e.props.title === "leaveTitle")!.props.onSubmit as (e: unknown) => void)({ preventDefault() {} }); await settle();
+    expect(said(h)).toEqual([made()]);
+    press("addDepartment")(h);
+    expect(said(h)).toEqual([]);
+  });
+  it("a generated barcode is asked for by its own unit: the carton's press says nothing of the piece's", async () => {
+    const unit = (id: string, factor: string) => ({ itemUnitId: `iu-${id}`, unitId: id, factor, isBase: factor === "1", barcodes: [] });
+    const f = driveForm(<ItemForm companyId="c" detail={{ id: "i", code: "S", nameAr: "s", nameEn: null, categoryId: null, kind: "stock", baseUnitId: "p", priceCurrency: "SDG", taxId: null, trackBatches: false, isWeighed: false, scaleCode: null, expiryAlertDays: null, minStock: null, isActive: true,
+      units: [unit("p", "1"), unit("k", "12")], prices: [], branchPrices: [] } as never} categories={[]} units={[{ id: "p", nameAr: "p", nameEn: null, isActive: true, allowsFractions: false }, { id: "k", nameAr: "k", nameEn: null, isActive: true, allowsFractions: false }] as never}
+      priceLists={[]} taxes={[]} branches={[]} canManage canPrices costVisible={false} costLabels={{} as never} justSaved={false} />);
+    const generate = async (n: number) => { (f.elements().filter((e) => e.props["data-testid"] === "generate-barcode" || (Array.isArray(e.props.children) ? e.props.children.includes("generate") : e.props.children === "generate")).filter((e) => "onClick" in e.props)[n].props.onClick as () => void)(); await settle(); };
+    act.send.mockResolvedValue(undefined);
+    await generate(0);
+    await generate(1);
+    expect((act.send.mock.calls[1][0] as { itemUnitId: string }).itemUnitId).toBe("iu-k");
+    expect(sent()[1].earlier).toBeUndefined();
+    await generate(0);
+    expect(sent()[2].earlier).toMatchObject({ names: ["iu-p"], same: true });
+  });
+  it("a payroll run: another month after a lost answer says the first, with its link", async () => {
+    const f = driveForm(<RunCreate companyId="c" month="2026-12" branches={[]} />);
+    act.send.mockResolvedValue(undefined);
+    await f.submit();
+    f.change("month", "2026-11");
+    act.send.mockResolvedValue(made("PR-1"));
+    await f.submit();
+    expect(sent()[1].earlier).toMatchObject({ names: ["2026-12"], same: false });
+    expect(said(f)).toEqual([made("PR-1")]);
+    expect(act.push).not.toHaveBeenCalled();
+  });
+});
+
+describe("a draft an earlier press left", () => {
+  it("changed by a colleague: said, the invoice keeps its ids, and the next press carries the draft's id", async () => {
+    const f = driveForm(documents["purchase invoice"].form());
+    act.send.mockResolvedValue(undefined);
+    await f.submit();
+    const refused = { ok: false, code: "DUPLICATE", detail: { field: "draft", draftId: "d1", recorded: { id: "d1", label: null, status: "colleague" } } };
+    act.send.mockResolvedValue(refused);
+    await f.submit();
+    expect(said(f)).toEqual([refused]);
+    await f.submit();
+    const s = sent() as { postRequestId?: string; invoice: { id?: string; requestId: string } }[];
+    expect(s[1].invoice).not.toHaveProperty("id");
+    expect(s[2]).toMatchObject({ postRequestId: s[0].postRequestId, invoice: { id: "d1", requestId: s[0].invoice.requestId } });
+  });
+  it("of another voucher type: this one is recorded under a new id by the same press, the type is not locked, and the draft is said with its link", async () => {
+    const m = driveForm(<VouchersManager companyId="c" vouchers={[]} boxes={[{ ...box, accountId: "x", code: "1", isActive: true } as never]} place={place} accounts={[]} canPost initialOpen />);
+    const d = driveForm(m.elements().find((e) => typeof e.type === "function" && e.type.name === "VoucherDialog")!);
+    typed.set("amount", "5").set("counter", "k").set("date", "2026-12-22");
+    act.send.mockResolvedValue(undefined);
+    await d.submit();
+    (d.elements().find((e) => e.props.type === "radio" && e.props.checked === false)!.props.onChange as () => void)();
+    act.send.mockResolvedValueOnce({ ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ field: "type", code: "immutable" }], left: "D" } }).mockResolvedValueOnce({ ok: false, code: "PERIOD_CLOSED" }).mockResolvedValue({ ok: true, data: { number: "PV-1" }, warnings: [] });
+    await d.submit();
+    expect(ids()[1]).toBe(ids()[0]);
+    expect(ids()[2]).not.toBe(ids()[0]);
+    expect(act.send.mock.calls[2][0]).toMatchObject({ type: "payment", id: undefined });
+    expect(d.elements().find((e) => e.type === "fieldset")!.props.disabled).toBe(false);
+    await d.submit();
+    expect(m.elements().map((e) => (e.props.action as { props?: { href?: string } } | undefined)?.props?.href)).toContain("#voucher-D");
+  });
+});
+
+describe("what the message says", () => {
+  const Said = (answer: object, props: object = {}) => {
+    const el = driveForm(<RecordedBefore answer={answer as never} {...props} />).elements()[0];
+    const all = driveForm(el).elements();
+    return { key: all.find((e) => e.props["data-testid"] === "recorded-before")!.props.children, href: (all[0].props.action as { props: { href: string } } | undefined)?.props.href };
+  };
+  const was = (status: string, label: string | null = null, more: object = {}) => ({ ok: false, code: "DUPLICATE", detail: { recorded: { id: "d", label, status }, ...more } });
+  it("the status before the number: a cancelled draft has none, and is not «recorded»", () => {
+    expect(Said(was("cancelled")).key).toBe("cancelled");
+    expect(Said(was("undone")).key).toBe("cancelled");
+    expect(Said(was("rejected")).key).toBe("rejected");
+    expect(Said(was("posted")).key).toBe("unknown");
+    expect(Said(was("posted", "N-1")).key).toBe("posted");
+    expect(Said(was("posted", "N-1", { by: "other" })).key).toBe("other");
+    for (const s of ["made", "taken", "replaces", "colleague"]) expect(Said(was(s, "n")).key).toBe(s);
+    expect(Said({ ok: true, data: { replayed: true }, warnings: [] }).key).toBe("before");
+  });
+  it("a hidden document gives the list, not a page he may not open; the expense gives the list under its form", () => {
+    expect(Said(was("hidden"), { list: "/c/list", open: () => "/c/doc" })).toEqual({ key: "unknown", href: "/c/list" });
+    const f = driveForm(documents.expense.form());
+    expect(f.elements().find((e) => e.type === RecordedBefore)!.props.list).toBe("#recent-expenses");
+  });
+  it("a transfer whose content changed after a lost answer names the one saved, and a cancelled one says so", async () => {
+    const f = driveForm(<TransferEditor companyId="c" today="2026-12-22" warehouses={[{ ...warehouses[0], nameAr: "w", nameEn: null }] as never} destinations={[]} fractions={{}} branchNames={{}} canSave
+      initial={{ sourceWarehouseId: "w", destWarehouseId: "v", staged: false, note: "", docDate: "2026-12-22", lines: [{ key: "1", itemId: "i", itemLabel: "سكر", unitId: "u", qty: "1", batchId: null, note: "" }] as never }} /> as ReactElement);
+    act.said.length = 0;
+    act.send.mockResolvedValue({ ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ field: "request_id", code: "conflict" }], recorded: { id: "t", label: "TR-7", status: "draft" } } });
+    await f.submit();
+    expect(act.said).toContainEqual(["requestConflict", { label: "TR-7" }]);
+    act.send.mockResolvedValue({ ok: false, code: "DUPLICATE", detail: { field: "request_id", recorded: { id: "t", label: "TR-7", status: "cancelled" } } });
+    await f.submit();
+    expect(act.said).toContainEqual(["recorded.cancelled", { label: "TR-7" }]);
+    expect(ids()[1]).not.toBe(ids()[0]);
+  });
+});
+
 describe("two more that the server answers by comparing", () => {
   it("an extension carries the end the admin saw; one already made is said, the page is read again, and the message stays", async () => {
     typed.set("months", "3");
-    const f = driveForm(<AdminCompanies companies={[{ id: "co", name: "n", status: "active", planCode: "basic", trialEndsAt: null, subscriptionEndsAt: "2027-01-01", maxBranches: 1, maxTerminals: 1, maxUsers: 1 }] as never} plans={[]} credits={[]} /> as ReactElement);
+    const f = driveForm(<AdminCompanies companies={[{ id: "co", name: "n", status: "active", planCode: "basic", trialEndsAt: null, subscriptionEndsAt: "2027-01-01", maxBranches: 1, maxTerminals: 1, maxUsers: 1 }, { id: "co2", name: "m", status: "active", planCode: "basic", trialEndsAt: null, subscriptionEndsAt: "2027-01-01", maxBranches: 1, maxTerminals: 1, maxUsers: 1 }] as never} plans={[]} credits={[]} /> as ReactElement);
     (f.elements().find((e) => e.props.children === "extend" && "onClick" in e.props)!.props.onClick as () => void)();
     const earlier = { ok: false, code: "DUPLICATE", detail: { field: "ends_at", recorded: { id: "co", label: "2027-04-01", status: "extended" } } };
     act.send.mockResolvedValue(earlier);
@@ -329,6 +521,9 @@ describe("two more that the server answers by comparing", () => {
     expect(act.send.mock.calls[0][0]).toMatchObject({ companyId: "co", months: 3, endsAt: "2027-01-01" });
     expect(said(f)).toEqual([earlier]);
     expect(act.refresh).toHaveBeenCalled();
+    // another company's form does not say it
+    (f.elements().filter((e) => e.props.children === "extend" && "onClick" in e.props)[1].props.onClick as () => void)();
+    expect(said(f)).toEqual([]);
   });
 
   it("a new company keeps one id for the visit, and an earlier one is named instead of being opened as this one", async () => {
@@ -348,18 +543,27 @@ describe("two more that the server answers by comparing", () => {
   });
 });
 
-describe("no form makes an id of its own per content again", () => {
-  it("a request id comes from the shared hook; the files that make another kind of id are these", async () => {
+describe("where a request id is made", () => {
+  it("only these files of src/features and src/lib/hooks make a random id, each this many times: another one, or one more, is looked at here first", async () => {
     const { readdirSync, readFileSync } = await import("node:fs");
-    const files = (readdirSync("src/features", { recursive: true }) as string[]).filter((x) => /components\/.*\.tsx?$/.test(x)).filter((x) => readFileSync(`src/features/${x}`, "utf8").includes("randomUUID")).sort();
-    expect(files).toEqual([
-      "accounting/components/opening-import.ts", // the import's own id, kept across its batches
-      "inventory/components/stock/CountSheet.tsx", // per counted lines: a count is set, not added, so a second save cannot double it
-      "inventory/components/stock/doc-client.tsx", // useIntentKey: one id per stock document
-      "platform/components/OnboardingWizard.tsx", // one id per visit
-      "platform/components/PosEntry.tsx", // the device
-      "purchases/components/PurchaseInvoiceForm.tsx", // the post's own id, one per invoice on the screen
-      "sales/components/SaleForm.tsx", "sales/components/sale-stash.ts", // one id per sale, kept through a reload
-    ]);
+    const code = (path: string) => readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\/|(^|[^:])\/\/.*$/gm, "$1");
+    const found: Record<string, number> = {};
+    for (const dir of ["src/features", "src/lib/hooks"]) for (const x of readdirSync(dir, { recursive: true }) as string[]) {
+      if (!/\.tsx?$/.test(x) || /__tests__|\.test\./.test(x)) continue;
+      const n = code(`${dir}/${x}`).match(/randomUUID|getRandomValues/g)?.length ?? 0;
+      if (n) found[`${dir}/${x}`.slice(4)] = n;
+    }
+    expect(found).toEqual({
+      "features/accounting/components/opening-import.ts": 1, // the import's own id, kept across its batches
+      "features/billing/repository.ts": 1, "features/platform/repository.ts": 1, "features/sales/repository.ts": 1, // the name of an uploaded file
+      "features/inventory/components/stock/CountSheet.tsx": 1, // per counted lines: a count is set, not added, so a second save cannot double it
+      "features/inventory/components/stock/doc-client.tsx": 1, // useIntentKey: one id per stock document
+      "features/platform/components/OnboardingWizard.tsx": 1, // one id per visit
+      "features/platform/components/PosEntry.tsx": 1, // the device
+      "features/purchases/components/PurchaseInvoiceForm.tsx": 1, // the post's own id, one per invoice on the screen
+      "features/sales/components/SaleForm.tsx": 2, // the sale on this screen, and its one request id
+      "features/sales/components/sale-stash.ts": 1, // the same sale, kept through a reload
+      "lib/hooks/useRequestId.ts": 1, // one id per document on the screen
+    });
   });
 });
