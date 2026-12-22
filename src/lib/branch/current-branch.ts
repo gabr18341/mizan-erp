@@ -81,8 +81,15 @@ export function withoutPlace(search: string): string {
   return q.toString();
 }
 
-/** The shell's switcher: another branch chosen ends the place a document gave the page. */
-export const switchBranch = (search: string, branchId: string | null): string => searchWithBranch(withoutPlace(search), branchId);
+/** The place in a list of documents («older»: `before`, with `before_id`): it is a row of the list it was read from. */
+const CURSOR = ["before", "before_id"];
+
+/** The shell's switcher: another branch chosen ends the place a document gave the page, and starts its list from the newest. */
+export function switchBranch(search: string, branchId: string | null): string {
+  const q = new URLSearchParams(withoutPlace(search));
+  if (q.has(CURSOR[0])) for (const k of CURSOR) q.delete(k);
+  return searchWithBranch(q.toString(), branchId);
+}
 
 /** The query string with `branch` set to `branchId` (or removed for null); every other parameter is kept as it was. */
 export function searchWithBranch(search: string, branchId: string | null): string {
