@@ -16,6 +16,7 @@ import { Actions, Stack } from "@/components/ui/layout";
 import { Heading, Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { Currency, SupplierOpening as Opening } from "@/types/purchases";
 import { setSupplierOpeningAction, undoSupplierOpeningAction } from "../actions";
@@ -47,18 +48,24 @@ export function SupplierOpening({ companyId, supplier, opening, canSet, isOwner,
   const ids = useRequestId();
   const busy = useRef(false);
   const [lines, setLines] = useState<Line[]>([empty()]);
-  const [picked, setBranchId] = useState<string | null>(null);
-  const branchId = picked ?? defaultBranchId ?? "";
+  const branchOf = useSettledChoice(defaultBranchId ?? "");
+  const branchId = branchOf.value;
   const [errors, setErrors] = useState<PurchaseErrors>(NO_PURCHASE_ERRORS);
   const [pending, setPending] = useState(false);
   const [undoOpen, setUndoOpen] = useState(false);
   const [reason, setReason] = useState("");
+  /** An edit of an opening line settles the branch it is entered in. */
+  function edit(key: Line["key"], patch: Partial<Line>) {
+    branchOf.settle();
+    setLines((ls) => ls.map((x) => (x.key === key ? { ...x, ...patch } : x)));
+  }
   const live = opening?.status === "posted" ? opening : null;
   const cur = supplier.currency;
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy.current) return;
+    branchOf.settle();
     const sent = lines.filter((l) => l.amount.trim() !== "");
     if (sent.length === 0) return setErrors({ ...NO_PURCHASE_ERRORS, form: t("noLines") });
     const body = { supplierId: supplier.id, ...(branches.length > 1 && branchId ? { branchId } : {}),
@@ -69,7 +76,7 @@ export function SupplierOpening({ companyId, supplier, opening, canSet, isOwner,
     const res = await setSupplierOpeningAction({ companyId, ...body, requestId: ids.forAttempt(JSON.stringify(body)) }).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     busy.current = false;
     setPending(false);
-    if (res?.ok) { ids.reset(); setLines([empty()]); router.refresh(); return; }
+    if (res?.ok) { ids.reset(); branchOf.release(); setLines([empty()]); router.refresh(); return; }
     if (isRequestConflict(res)) ids.reset();
     setErrors(res ? purchaseErrorsOf(tp, te, res, { currency: cur }) : { ...NO_PURCHASE_ERRORS, form: te(stale ? "staleVersion" : "network") });
   }
@@ -103,14 +110,14 @@ export function SupplierOpening({ companyId, supplier, opening, canSet, isOwner,
         ) : !canSet ? <Text variant="meta">{t("who")}</Text> : !supplier.isActive ? <Text variant="meta">{t("inactive")}</Text> : (
           <Form onSubmit={submit}>
             <Text variant="meta">{t("intro", { currency: cur })}</Text>
-            {branches.length > 1 ? <Select label={t("branch")} value={branchId} onChange={(e) => setBranchId(e.target.value)} options={branches.map((b) => ({ value: b.id, label: b.name }))} /> : null}
+            {branches.length > 1 ? <Select label={t("branch")} value={branchId} onChange={(e) => branchOf.choose(e.target.value)} options={branches.map((b) => ({ value: b.id, label: b.name }))} /> : null}
             <DataTable label={t("title")} rows={lines} rowKey={(l) => String(l.key)} editable gridFrom="md" rowError={(l) => errors.lines[lines.indexOf(l) + 1]} errorSummary={ui.tableErrors} columns={[
               { key: "amount", header: t("amount", { currency: cur }), kind: "num", size: "m", cell: (l) => <CellInput label={t("amount", { currency: cur })} value={l.amount} inputMode="decimal" dir="ltr"
-                onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, amount: e.target.value } : x)))} /> },
+                onChange={(e) => edit(l.key, { amount: e.target.value })} /> },
               { key: "due", header: t("due"), size: "date", cell: (l) => <CellInput label={t("due")} type="date" value={l.dueDate} dir="ltr"
-                onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, dueDate: e.target.value } : x)))} /> },
+                onChange={(e) => edit(l.key, { dueDate: e.target.value })} /> },
               { key: "ref", header: t("reference"), size: "m", cell: (l) => <CellInput label={t("reference")} value={l.reference} maxLength={60}
-                onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, reference: e.target.value } : x)))} /> },
+                onChange={(e) => edit(l.key, { reference: e.target.value })} /> },
             ]} />
             <Actions>
               <Button type="button" variant="ghost" icon="plus" onClick={() => setLines((ls) => [...ls, empty()])}>{t("addLine")}</Button>

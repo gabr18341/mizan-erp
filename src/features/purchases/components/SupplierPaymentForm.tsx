@@ -21,6 +21,7 @@ import { uploadPaymentAttachmentAction } from "@/features/sales/actions";
 import { ATTACHMENT_TYPES, attachmentProblem } from "@/features/sales/attachment";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { ByDocumentBranch } from "@/lib/branch/document-default";
 import type { Currency } from "@/types/purchases";
@@ -65,10 +66,10 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, initialSupplier,
   const cur = suppliers.find((s) => s.id === supplierId)?.currency ?? "SDG";
   const bankChange = suppliers.find((s) => s.id === supplierId)?.bankChange;
   const usable = boxes.filter((b) => b.currency === cur || b.currency === "SDG");
-  // until a box is chosen: the first usable box's branch (R42), and there the supplier's currency before pounds
-  const [pickedBox, setBoxId] = useState<string | null>(null);
+  // until a box is chosen or an amount typed: the first usable box's branch (R42), and there the supplier's currency before pounds
   const here = usable.filter((b) => b.branchId === usable[0].branchId);
-  const boxId = pickedBox ?? (here.find((b) => b.currency === cur) ?? here[0])?.id ?? "";
+  const boxOf = useSettledChoice((here.find((b) => b.currency === cur) ?? here[0])?.id ?? "");
+  const boxId = boxOf.value;
   const box = usable.find((b) => b.id === boxId) ?? null;
   const invoicesOnly = cur === "USD" && box?.currency === "SDG";
   const [items, setItems] = useState<{ supplier: string; list: ApItem[] | null | "loading" }>({ supplier: first, list: initialItems === undefined ? null : initialItems });
@@ -103,7 +104,8 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, initialSupplier,
     void load(id);
     const c = suppliers.find((s) => s.id === id)?.currency ?? "SDG";
     const next = boxes.filter((b) => b.currency === c || b.currency === "SDG");
-    if (!next.some((b) => b.id === pickedBox)) setBoxId(null);
+    // a box that does not fit his currency: under a typed amount no other takes its place, the person chooses one
+    if (!next.some((b) => b.id === boxOf.kept)) boxOf.refit(amount.trim() !== "" || discount.trim() !== "");
   }
   async function attach(file: File) {
     const problem = attachmentProblem(file);
@@ -133,8 +135,9 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, initialSupplier,
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busy.current) return;
+    if (busy.current || !boxId) return;
     edited();
+    boxOf.settle();
     if (!(Number(typed(amount)) > 0)) return setErrors({ ...NO_PURCHASE_ERRORS, fields: { amount: t("amountRequired") } });
     if (badNumber(discount)) return setErrors({ ...NO_PURCHASE_ERRORS, fields: { discount_earned: t("discountInvalid") } });
     if (invoicesOnly && Number(discountText) > 0) return setErrors({ ...NO_PURCHASE_ERRORS, form: t("discountNotHere") });
@@ -159,6 +162,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, initialSupplier,
       created();
       const d = res.data as { id?: string; number?: string } | null;
       setDone({ id: String(d?.id ?? ""), number: String(d?.number ?? "") });
+      boxOf.release();
       setAmount(""); setDiscount(""); setReference(""); setPicked([]); setUpload({ state: "none" });
       void load(supplierId);
       router.refresh();
@@ -205,16 +209,16 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, initialSupplier,
             ) : <><br />{t("bankNowNone")}</>}
           </Alert>
         ) : null}
-        <Select label={t("box")} value={boxId} onChange={(e) => { edited(); setBoxId(e.target.value); }} error={errors.fields.cash_account_id}
-          options={usable.map((b) => ({ value: b.id, label: `${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}` }))} />
+        <Select label={t("box")} value={boxId} onChange={(e) => { edited(); boxOf.choose(e.target.value); }} error={errors.fields.cash_account_id}
+          options={[...(boxId || usable.length === 0 ? [] : [{ value: "", label: t("boxChoose") }]), ...usable.map((b) => ({ value: b.id, label: `${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}` }))]} />
         {usable.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "cash" }} />}>{t("noBox")}</Alert> : null}
         <TextInput label={t("amount", { currency: box?.currency ?? cur })} inputMode="decimal" dir="ltr" autoComplete="off" value={amount}
-          onChange={(e) => { edited(); setAmount(e.target.value); }} error={errors.fields.amount} />
-        {expected ? <Button type="button" onClick={() => { setAmount(expected); edited(); }}>{t("useExpected", { amount: expected })}</Button> : null}
+          onChange={(e) => { edited(); boxOf.settle(); setAmount(e.target.value); }} error={errors.fields.amount} />
+        {expected ? <Button type="button" onClick={() => { boxOf.settle(); setAmount(expected); edited(); }}>{t("useExpected", { amount: expected })}</Button> : null}
         {invoicesOnly ? <Alert tone="info">{t("invoicesOnly")}</Alert> : (
           <>
             <TextInput label={t("discount", { currency: cur })} hint={t("discountHint")} inputMode="decimal" dir="ltr" autoComplete="off" value={discount}
-              onChange={(e) => { edited(); setDiscount(e.target.value); }} error={errors.fields.discount_earned} />
+              onChange={(e) => { edited(); boxOf.settle(); setDiscount(e.target.value); }} error={errors.fields.discount_earned} />
             <RadioGroup legend={t("modeLabel")} name="pay-mode" value={mode} onChange={(v) => { edited(); setMode(v as Mode); }}
               options={[{ value: "auto", label: t("modeAuto") }, { value: "pick", label: t("modePick") }, { value: "account", label: t("modeAccount") }]} />
           </>
@@ -228,7 +232,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, initialSupplier,
                 rowError={(d) => (picking ? (plan.problems[apItemKey(d)] === "exceeds" ? t("exceeds", { open: money(centsText(apItemCap(d)), d.currency) }) : plan.problems[apItemKey(d)] ? t("invalid") : undefined) : undefined)}
                 errorSummary={ui.tableErrors} columns={[
                   { key: "pick", header: t("pick"), kind: "actions", hidden: !picking, cell: (d) => <CellCheckbox label={t("pickDebt", { debt: debtName(d) })}
-                    checked={picked.some((p) => p.key === apItemKey(d))} onChange={(on) => { edited(); setPicked((ps) => (on ? [...ps, { key: apItemKey(d), amount: centsText(apItemCap(d)) }] : ps.filter((p) => p.key !== apItemKey(d)))); }} /> },
+                    checked={picked.some((p) => p.key === apItemKey(d))} onChange={(on) => { edited(); boxOf.settle(); setPicked((ps) => (on ? [...ps, { key: apItemKey(d), amount: centsText(apItemCap(d)) }] : ps.filter((p) => p.key !== apItemKey(d)))); }} /> },
                   { key: "debt", header: t("debtColumn"), kind: "name", cell: (d) => debtName(d) },
                   { key: "date", header: t("date"), cell: (d) => <bdi dir="ltr">{day(d.doc_date)}</bdi> },
                   { key: "due", header: t("due"), cell: (d) => (d.due_date ? <bdi dir="ltr">{day(d.due_date)}</bdi> : t("noDue")) },

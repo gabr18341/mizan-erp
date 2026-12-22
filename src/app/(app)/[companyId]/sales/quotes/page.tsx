@@ -45,7 +45,7 @@ async function Quotes({ params, searchParams }: { params: Promise<{ companyId: s
       <ReturnBanner companyId={companyId} searchParams={sp} />
       <Tabs label={t("quotes.tabsLabel")} active={status ?? "all"}
         items={[{ id: "all", label: t("quotes.all"), href: tab() }, ...TABS.map((s) => ({ id: s, label: t(`quotes.status.${s}`), href: tab(s) }))]} />
-      <QuoteList companyId={companyId} rows={rows} canCreate={canCreate} filtered={!!status} />
+      <QuoteList companyId={companyId} rows={rows} branch={branchId} canCreate={canCreate} filtered={!!status} />
       {before || next ? (
         <Pagination label={t("quotes.pages")} firstHref={before ? tab(status) : null} nextHref={next} firstLabel={t("quotes.newest")} nextLabel={t("quotes.older")} />
       ) : null}

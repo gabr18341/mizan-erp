@@ -31,7 +31,7 @@ async function Receipts({ params, searchParams }: { params: Promise<{ companyId:
       <PageHeader eyebrow={t("eyebrow")} title={t("receipts.title")} intro={t("receipts.intro")}
         actions={shell.can.receiptPost ? <Button variant="primary" icon="plus" href={hrefWithBranch(`/${companyId}/sales/collect`, currentBranchId(sp, shell.branches))}>{t("receipts.new")}</Button> : undefined} />
       <ReturnBanner companyId={companyId} searchParams={searchParams} />
-      <ReceiptList companyId={companyId} rows={rows} canCollect={shell.can.receiptPost} />
+      <ReceiptList companyId={companyId} rows={rows} branch={currentBranchId(sp, shell.branches)} canCollect={shell.can.receiptPost} />
     </Stack>
   );
 }

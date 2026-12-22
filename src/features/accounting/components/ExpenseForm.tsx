@@ -12,6 +12,7 @@ import { Field } from "@/components/ui/Field";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import type { ByDocumentBranch } from "@/lib/branch/document-default";
 import { useActionForm } from "@/lib/hooks/useActionForm";
+import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { AccountRow, CashAccountRow } from "@/types/accounting";
 import { postExpenseAction } from "../actions";
@@ -51,8 +52,8 @@ export function ExpenseForm({
   const [draftId, setDraftId] = useState<string | undefined>();
   const [formKey, setFormKey] = useState(0);
   const requestId = useRequestId();
-  const [pickedBox, setBoxId] = useState<string | null>(null);
-  const boxId = pickedBox ?? boxes[0]?.id ?? "";
+  const boxOf = useSettledChoice(boxes[0]?.id ?? "");
+  const boxId = boxOf.value;
   const [kindId, setKindId] = useState(kinds[0]?.id ?? "");
   const wages = payrollHint !== null && kinds.find((k) => k.id === kindId)?.code === "5214";
   // the amount is in the chosen box's currency: the label says which (a USD box takes dollars)
@@ -65,6 +66,7 @@ export function ExpenseForm({
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setSaved(false);
+    boxOf.settle();
     const data = new FormData(e.currentTarget);
     const amount = String(data.get("amount") ?? "");
     const categoryAccountId = String(data.get("kind") ?? "");
@@ -81,6 +83,7 @@ export function ExpenseForm({
     });
     if (res?.ok) {
       setSaved(true);
+      boxOf.release();
       setDraftId(undefined);
       requestId.reset();
       setFormKey((k) => k + 1);
@@ -107,6 +110,7 @@ export function ExpenseForm({
         <Field
           label={`${t("amount")} (${t(`currency.${currency}`)})`}
           name="amount"
+          onChange={boxOf.settle}
           inputMode="decimal"
           dir="ltr"
           autoComplete="off"
@@ -120,7 +124,7 @@ export function ExpenseForm({
             <span data-testid="expense-payroll-hint">{t("payrollHint")}</span>
           </Banner>
         ) : null}
-        <SearchSelect label={t("box")} name="box" required value={boxId} onChange={setBoxId} messages={ui.select} error={form.fields.cashAccountId}
+        <SearchSelect label={t("box")} name="box" required value={boxId} onChange={boxOf.choose} messages={ui.select} error={form.fields.cashAccountId}
           options={boxes.map((b) => ({ value: b.id, label: `${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}` }))} />
         <Field label={t("notes")} name="notes" maxLength={500} error={form.fields.notes} />
         <Button variant="primary" type="submit" block disabled={form.pending}>

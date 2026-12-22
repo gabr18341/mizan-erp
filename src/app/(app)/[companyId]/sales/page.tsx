@@ -45,7 +45,7 @@ async function Sales({ params, searchParams }: { params: Promise<{ companyId: st
           <NavCard key={p.key} href={p.href} icon={p.icon} title={tAll(p.label)} description={tAll(p.desc)} />
         ))}
       </NavCardGrid>
-      {can.salesCreate || can.salesPost ? <InvoiceList companyId={companyId} rows={recent} /> : null}
+      {can.salesCreate || can.salesPost ? <InvoiceList companyId={companyId} rows={recent} branch={currentBranchId(sp, shell.branches)} /> : null}
     </Stack>
   );
 }

@@ -13,6 +13,7 @@ import { errorMessage } from "@/lib/actions/error-message";
 import { REPORT_DEFS, checkChoices, encodeAfter, isInventoryReport, queryFromSearch, searchOf } from "@/lib/inventory/reports";
 import { getShell } from "../../../shell-data";
 import { reportCtx } from "../report-ctx";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
 
 export default function Page({ params, searchParams }: PageProps<"/[companyId]/inventory/reports/[report]">) {
   return <Suspense fallback={<ReportLoadingView />}><Body params={params} searchParams={searchParams} /></Suspense>;
@@ -45,7 +46,7 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   return (
     <WithReturn companyId={companyId} sp={sp}>
     {toOrders ? (
-      <Alert tone="info" action={<Button icon="clipboard" href={`/${companyId}/purchases/orders${typeof sp.warehouse === "string" ? `?shortages=${encodeURIComponent(sp.warehouse)}` : ""}`}>{toOrders("toOrders")}</Button>}>
+      <Alert tone="info" action={<Button icon="clipboard" href={hrefWithBranch(`/${companyId}/purchases/orders${typeof sp.warehouse === "string" ? `?shortages=${encodeURIComponent(sp.warehouse)}` : ""}`, ctx.branchId)}>{toOrders("toOrders")}</Button>}>
         {toOrders("fromReport")}
       </Alert>
     ) : null}

@@ -18,6 +18,7 @@ import { Actions, Row, Stack } from "@/components/ui/layout";
 import { Heading, SrOnly, Text } from "@/components/ui/text";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { Currency, CustomerOpening as Opening } from "@/types/sales";
 import { setCustomerOpeningAction, undoCustomerOpeningAction } from "../actions";
@@ -58,8 +59,8 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
   const requestIds = useRequestId();
   const busy = useRef(false);
   const [lines, setLines] = useState<OpeningLine[]>([{ ...EMPTY_OPENING_LINE }]);
-  const [picked, setBranchId] = useState<string | null>(null);
-  const branchId = picked ?? defaultBranchId ?? "";
+  const branchOf = useSettledChoice(defaultBranchId ?? "");
+  const branchId = branchOf.value;
   const [errors, setErrors] = useState<OpeningErrors>(NONE);
   const [done, setDone] = useState<string | null>(null);
   const [undoOpen, setUndoOpen] = useState(false);
@@ -71,12 +72,14 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
 
   function edit(i: number, patch: Partial<OpeningLine>) {
     setErrors(NONE);
+    branchOf.settle();
     setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy.current) return;
+    branchOf.settle();
     setDone(null);
     const sent = openingLines(lines);
     if (sent.length === 0) return setErrors({ form: t("noLines"), lines: {} });
@@ -91,6 +94,7 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
     busy.current = false;
     if (res?.ok) {
       requestIds.reset();
+      branchOf.release();
       setLines([{ ...EMPTY_OPENING_LINE }]);
       setErrors(NONE);
       setDone(t("saved"));
@@ -156,7 +160,7 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
               {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
               {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
               {branches.length > 1 ? (
-                <SearchSelect label={t("branch")} messages={ui.select} value={branchId} onChange={(v) => { setErrors(NONE); setBranchId(v); }}
+                <SearchSelect label={t("branch")} messages={ui.select} value={branchId} onChange={(v) => { setErrors(NONE); branchOf.choose(v); }}
                   options={branches.map((b) => ({ value: b.id, label: b.name }))} />
               ) : null}
               {lines.map((l, i) => (

@@ -60,7 +60,7 @@ export function OpeningEntry({ companyId, warehouseCodes, defaultWarehouseCode: 
   if (startedIn !== first) {
     setStartedIn(first);
     const r = rows[0];
-    if (rows.length === 1 && r.warehouseCode === startedIn && !r.itemCode && !r.unit && !r.qty && !r.unitCost) setRows([blank(first)]);
+    if (rows.length === 1 && r.warehouseCode === startedIn && !r.itemCode && !r.unit && !r.qty && !r.unitCost && !r.batchNo && !r.expiryDate) setRows([blank(first)]);
   }
   const locale = useLocale();
   // rows read from a file (R45) are shown, not edited: the person fixes the file and reads it again

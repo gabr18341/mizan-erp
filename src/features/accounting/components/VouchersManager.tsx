@@ -15,6 +15,7 @@ import { SearchSelect } from "@/components/ui/SearchSelect";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import type { ByDocumentBranch } from "@/lib/branch/document-default";
 import { useActionForm } from "@/lib/hooks/useActionForm";
+import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { AccountRow, CashAccountRow, VoucherRow, VoucherType } from "@/types/accounting";
 import { cancelVoucherAction, postVoucherAction } from "../actions";
@@ -129,8 +130,8 @@ function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: 
   const router = useRouter();
   const form = useActionForm(postVoucherAction);
   const [type, setType] = useState<Exclude<VoucherType, "expense">>("receipt");
-  const [pickedBox, setBoxId] = useState<string | null>(null);
-  const boxId = pickedBox ?? boxes.find((b) => b.isActive)?.id ?? "";
+  const boxOf = useSettledChoice(boxes.find((b) => b.isActive)?.id ?? "");
+  const boxId = boxOf.value;
   const [draftId, setDraftId] = useState<string | undefined>();
   const requestId = useRequestId();
   const active = boxes.filter((b) => b.isActive);
@@ -143,6 +144,7 @@ function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: 
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    boxOf.settle();
     const d = new FormData(e.currentTarget);
     const voucherDate = String(d.get("date") ?? "") || undefined;
     const toCashAccountId = type === "transfer" ? toBox || undefined : undefined;
@@ -164,6 +166,7 @@ function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: 
     });
     if (res?.ok) {
       setDraftId(undefined);
+      boxOf.release();
       requestId.reset();
       router.refresh();
       onPosted(String((res.data as { number?: string }).number ?? ""));
@@ -175,7 +178,7 @@ function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: 
   }
 
   return (
-    <Dialog open={open} onClose={onClose} title={t("new")} closeLabel={c("cancel")}>
+    <Dialog open={open} onClose={() => { boxOf.release(); onClose(); }} title={t("new")} closeLabel={c("cancel")}>
       <form onSubmit={onSubmit} className="mz-stack" noValidate>
         {form.error ? <Banner tone="error" action={<FixLink refusal={form.refusal} />}>{form.error}</Banner> : null}
         <fieldset className="mz-field" style={{ border: 0, padding: 0, margin: 0 }} disabled={!!draftId}>
@@ -190,7 +193,7 @@ function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: 
           </div>
         </fieldset>
         <div className="mz-grid-2">
-          <SearchSelect label={type === "transfer" ? t("fromBox") : t("box")} messages={ui.select} value={boxId} onChange={setBoxId}
+          <SearchSelect label={type === "transfer" ? t("fromBox") : t("box")} messages={ui.select} value={boxId} onChange={boxOf.choose}
             required error={form.fields.cashAccountId}
             options={active.map((b) => ({ value: b.id, label: `${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}` }))} />
           {type === "transfer" ? (
@@ -201,7 +204,7 @@ function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: 
             <SearchSelect label={t("counter")} name="counter" required hint={t("counterHint")} error={form.fields.counterAccountId}
               messages={ui.select} placeholder={t("counterChoose")} limit={400} options={accountOptions(counters, { locale, typeName: (k) => types(k) })} />
           )}
-          <Field label={`${t("amount")}${box ? ` (${box.currency})` : ""}`} name="amount" inputMode="decimal" dir="ltr" autoComplete="off"
+          <Field label={`${t("amount")}${box ? ` (${box.currency})` : ""}`} name="amount" onChange={boxOf.settle} inputMode="decimal" dir="ltr" autoComplete="off"
             required error={form.fields.amount} />
           <Field label={t("date")} name="date" type="date" dir="ltr" defaultValue={today()} error={form.fields.voucherDate} />
           <Field label={`${t("reference")} (${c("optional")})`} name="reference" maxLength={120} dir="ltr" error={form.fields.reference} />

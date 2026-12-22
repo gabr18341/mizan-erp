@@ -20,6 +20,7 @@ import { money } from "@/features/sales/components/format";
 import type { ByDocumentBranch } from "@/lib/branch/document-default";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { createAdvanceAction } from "../actions";
 import { addMonths, installmentSchedule, typed, wholeNumber } from "../hr-model";
@@ -50,8 +51,8 @@ function AdvanceFormBody({ companyId, employees, boxes, month, initialEmployee }
   const [count, setCount] = useState("1");
   const [each, setEach] = useState("");
   const [start, setStart] = useState(addMonths(month, 1));
-  const [pickedBox, setBoxId] = useState<string | null>(null);
-  const boxId = pickedBox ?? boxes[0]?.value ?? "";
+  const boxOf = useSettledChoice(boxes[0]?.value ?? "");
+  const boxId = boxOf.value;
   const [notes, setNotes] = useState("");
   const [errors, setErrors] = useState<HrErrors>(NO_HR_ERRORS);
   const [lost, setLost] = useState(false);
@@ -64,6 +65,7 @@ function AdvanceFormBody({ companyId, employees, boxes, month, initialEmployee }
     e.preventDefault();
     if (busy.current) return;
     edited();
+    boxOf.settle();
     if (!employeeId) return setErrors({ ...NO_HR_ERRORS, fields: { employee_id: t("employeeRequired") } });
     if (!preview.ok) return setErrors({ ...NO_HR_ERRORS, fields: { [preview.field]: t(`invalid.${preview.field}`) } });
     const body = {
@@ -96,7 +98,7 @@ function AdvanceFormBody({ companyId, employees, boxes, month, initialEmployee }
         {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}><span data-testid="hr-error">{errors.form}</span></Alert> : null}
         <SearchSelect label={t("employee")} options={employees} messages={ui.select} value={employeeId} onChange={(v) => { edited(); setEmployeeId(v); }}
           placeholder={t("pickEmployee")} error={errors.fields.employee_id} />
-        <TextInput label={t("amount")} inputMode="decimal" dir="ltr" autoComplete="off" value={amount} onChange={(e) => { edited(); setAmount(e.target.value); }}
+        <TextInput label={t("amount")} inputMode="decimal" dir="ltr" autoComplete="off" value={amount} onChange={(e) => { edited(); boxOf.settle(); setAmount(e.target.value); }}
           error={errors.fields.amount} data-testid="advance-amount" />
         <RadioGroup legend={t("how")} name="advance-mode" value={mode} onChange={(v) => { edited(); setMode(v as "count" | "amount"); }}
           options={[{ value: "count", label: t("byCount") }, { value: "amount", label: t("byAmount") }]} />
@@ -104,12 +106,12 @@ function AdvanceFormBody({ companyId, employees, boxes, month, initialEmployee }
           <TextInput label={t("installments")} hint={t("installmentsHint")} inputMode="numeric" dir="ltr" autoComplete="off" value={count}
             onChange={(e) => { edited(); setCount(e.target.value); }} error={errors.fields.installments} data-testid="advance-count" />
         ) : (
-          <TextInput label={t("installmentAmount")} inputMode="decimal" dir="ltr" autoComplete="off" value={each} onChange={(e) => { edited(); setEach(e.target.value); }}
+          <TextInput label={t("installmentAmount")} inputMode="decimal" dir="ltr" autoComplete="off" value={each} onChange={(e) => { edited(); boxOf.settle(); setEach(e.target.value); }}
             error={errors.fields.installment_amount} />
         )}
         <Select label={t("startMonth")} value={start} onChange={(e) => { edited(); setStart(e.target.value); }} error={errors.fields.start_month}
           options={months.map((m) => ({ value: m, label: m }))} />
-        <Select label={t("box")} hint={t("boxHint")} value={boxId} onChange={(e) => { edited(); setBoxId(e.target.value); }} error={errors.fields.cash_account_id} options={boxes} />
+        <Select label={t("box")} hint={t("boxHint")} value={boxId} onChange={(e) => { edited(); boxOf.choose(e.target.value); }} error={errors.fields.cash_account_id} options={boxes} />
         {boxes.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "cash" }} />}>{t("noBox")}</Alert> : null}
         <TextInput label={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} />
         <Stack>

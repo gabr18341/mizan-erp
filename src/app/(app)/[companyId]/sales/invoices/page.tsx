@@ -41,7 +41,7 @@ async function Invoices({ params, searchParams }: { params: Promise<{ companyId:
         <Tabs label={t("invoices.tabsLabel")} active={drafts ? "drafts" : "posted"}
           items={[{ id: "posted", label: t("invoices.posted"), href: base }, { id: "drafts", label: t("invoices.drafts"), href: `${base}?tab=drafts` }]} />
       ) : null}
-      <InvoiceList companyId={companyId} rows={rows} canSell={canSell}
+      <InvoiceList companyId={companyId} rows={rows} branch={currentBranchId(sp, shell.branches)} canSell={canSell}
         drafts={drafts ? { canContinue: shell.can.salesCreate && shell.can.salesPost, canCancel: shell.can.salesCancel, me } : undefined} />
     </Stack>
   );

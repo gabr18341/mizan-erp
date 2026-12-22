@@ -4129,7 +4129,7 @@
       },
       "quoteText": "Hello {customer_name}, quote {number} for {total}. Details: {link}",
       "purchaseOrderText": "Hello {customer_name}, purchase order {number}. Details: {link}",
-      "noLinkNotice": "The account statement link can only be sent by someone who works across all branches. The reminder will go as text, with no link.",
+      "noLinkNotice": "The account statement link can only be sent by someone who works across all branches. The balance will go as text, with no link.",
       "linkLimitedNote": "The statement-link limit was reached for now, so this message is text with no link. Links come back in a few minutes."
     },
     "return": {
@@ -4158,6 +4158,7 @@
       "title": "Collect from a customer",
       "intro": "The amount pays the customer's oldest debt first, or the debts you choose, or stays on his account.",
       "customer": "Customer",
+      "boxChoose": "Choose the cash box or bank",
       "box": "Cash box or bank",
       "amount": "Amount",
       "reference": "Transaction number (optional)",
@@ -5964,6 +5965,7 @@
       "intro": "The amount goes to the oldest debt first, or to the debts you choose, or stays as an advance on his account.",
       "supplier": "Supplier",
       "owedLabel": "{name} — we owe {amount}",
+      "boxChoose": "Choose the cash box or bank",
       "box": "From cash box or bank",
       "noBox": "There is no box in the supplier's currency or in pounds.",
       "amount": "Amount ({currency})",

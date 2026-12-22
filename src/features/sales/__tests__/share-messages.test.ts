@@ -62,32 +62,62 @@ describe("a company's own text with no link to send (T007c)", () => {
     expect(send(`عليك {total}. كشف حسابك: {link}. ${PAY}`)).toBe(`عليك 30,000.00 ج.س. ${PAY}`);
     expect(send(`عليك {total}، كشف حسابك: {link}، ${PAY}`)).toBe(`عليك 30,000.00 ج.س، ${PAY}`);
     expect(send(`عليك {total} (كشف حسابك: {link}) ${PAY}`)).toBe(`عليك 30,000.00 ج.س ${PAY}`);
-    expect(send(`كشف حسابك: {link} ${PAY}`)).toBe(PAY);
+    expect(withoutLink(`كشف حسابك: {link} ${PAY}`)).toBe(PAY);
     expect(send(`Your statement: {link}. You owe {total}`)).toBe("You owe 30,000.00 ج.س");
   });
 
   it("{link} on its own line: no empty line, and no label left on the line above", () => {
     expect(send(`عليك {total}\n{link}\n${PAY}`)).toBe(`عليك 30,000.00 ج.س\n${PAY}`);
     expect(send(`عليك {total}\nكشف حسابك:\n{link}\n${PAY}`)).toBe(`عليك 30,000.00 ج.س\n${PAY}`);
+    expect(send(`عليك {total}\nكشف حسابك:\n\n{link}\n${PAY}`)).toBe(`عليك 30,000.00 ج.س\n${PAY}`);
     expect(send(`عليك {total}\r\n\r\n- كشف حسابك: {link}\r\n\r\n${PAY}`)).toBe(`عليك 30,000.00 ج.س\n\n${PAY}`);
-    expect(send(`{link}\n${PAY}`)).toBe(PAY);
-    expect(send(`${PAY}\n\n{link}`)).toBe(PAY);
+    expect(withoutLink(`{link}\n${PAY}`)).toBe(PAY);
+    expect(withoutLink(`${PAY}\n\n{link}`)).toBe(PAY);
   });
 
   it("no {link} in the text: it goes as it is written", () => {
     expect(send(`عليك {total}.\n\n${PAY}`)).toBe(`عليك 30,000.00 ج.س.\n\n${PAY}`);
   });
 
-  it("what comes before the link without punctuation is never cut: a figure, an account number, a long sentence", () => {
-    expect(send("السداد على بنكك 1234567 وكشف حسابك: {link}")).toBe("السداد على بنكك 1234567");
-    expect(send("السداد على بنكك ١٢٣٤٥٦٧: {link}")).toBe("السداد على بنكك ١٢٣٤٥٦٧");
-    expect(send("السداد نقداً لدى محل النيل في السوق الكبير وكشف حسابك: {link}")).toBe("السداد نقداً لدى محل النيل في السوق الكبير وكشف حسابك");
-    expect(send("شكراً لك {link}")).toBe("شكراً لك");
+  it("WhatsApp's bold, italic and strike marks go with the label they hold, and stay on words that stay", () => {
+    for (const label of ["*كشف حسابك: {link}*", "*كشف حسابك:* {link}", "*كشف حسابك*: {link}", "_كشف حسابك:_\n{link}", "~*كشف حسابك:*~ {link}", "كشف حسابك: *{link}*"]) {
+      expect(withoutLink(`عليك {total}\n${label}`), label).toBe("عليك {total}");
+    }
+    expect(withoutLink("*عليك {total}* كشف حسابك: {link}")).toBe("*عليك {total}*");
+    expect(withoutLink("*للسداد نقداً:* {link}")).toBe("*للسداد نقداً*");
+  });
+
+  it("only a label that speaks of the statement or the link is cut: other words before the colon may say how to pay", () => {
+    expect(withoutLink("للسداد بنكك باسم محمد أحمد: {link}")).toBe("للسداد بنكك باسم محمد أحمد");
+    expect(withoutLink("السداد باسم محمد وكشف حسابك: {link}")).toBe("السداد باسم محمد");
+    expect(withoutLink("السداد نقداً لدى محل النيل في السوق الكبير وكشف حسابك: {link}")).toBe("السداد نقداً لدى محل النيل في السوق الكبير");
+    expect(withoutLink("Pay cash at the shop and your statement: {link}")).toBe("Pay cash at the shop");
+    expect(withoutLink("هذا كشف حساب محل النيل في السوق الكبير: {link}")).toBe("هذا كشف حساب محل النيل في السوق الكبير");
+    expect(withoutLink("شكراً لك {link}")).toBe("شكراً لك");
+  });
+
+  it("no digit of any script is ever removed", () => {
+    expect(withoutLink("السداد على بنكك رقم ۱۲۳۴۵۶۷: {link}")).toBe("السداد على بنكك رقم ۱۲۳۴۵۶۷");
+    const digits = (s: string) => s.match(/\p{N}/gu)?.join("") ?? "";
+    for (const n of ["1234567", "١٢٣٤٥٦٧", "۱۲۳۴۵۶۷", "१२३४५६७", "１２３４５６７", "①②"]) {
+      for (const text of [`بنكك ${n}: {link}`, `بنكك ${n} وكشف حسابك: {link}`, `*كشف حساب ${n}:*\n\n{link}`, `رابط ${n} statement: {link} ${n}`, `(link ${n}: {link})`, `${n}{link}${n}`, `كشف:\n{link}\n- ${n}`]) {
+        expect(digits(withoutLink(text)), text).toBe(digits(text));
+      }
+    }
   });
 
   it("every {link} goes; a value that looks like one stays as typed", () => {
-    expect(withoutLink("أ: {link}\nب {total}\nج: {link}")).toBe("ب {total}");
-    expect(send("عميلنا {customer_name}. كشف: {link}", { customer_name: "{link}" })).toBe("عميلنا {link}.");
+    expect(withoutLink("كشف: {link}\nب {total}\nالرابط: {link}")).toBe("ب {total}");
+    expect(send("عميلنا {customer_name} {total}. كشف: {link}", { customer_name: "{link}" })).toBe("عميلنا {link} 30,000.00 ج.س.");
+  });
+
+  it("a text that names no balance gets it on a line of its own: never a greeting alone", () => {
+    expect(send("مرحباً {customer_name}، كشف حسابك: {link}")).toBe("مرحباً محمد أحمد\n30,000.00 ج.س");
+  });
+
+  it("a text that is blank once filled is the app's: «{overdue}» with nothing overdue", () => {
+    expect(send("{overdue}\n{link}", { overdue: "" })).toBe(reminderMessage({ texts: arTexts, vars: { ...vars, overdue: "" }, link: null }));
+    expect(send("{overdue}\n{link}")).toBe("12,000.00 ج.س\n30,000.00 ج.س");
   });
 
   it("the app's text only when the company has none, or nothing but the link", () => {

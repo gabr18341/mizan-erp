@@ -7,17 +7,21 @@ import type { ActionResult } from "@/lib/actions/result";
 import { renderTemplate, withLinkPlaceholder, withTotalPlaceholder } from "@/lib/whatsapp";
 
 const LINK = "{link}";
-/** A label longer than this is a sentence of the company's (it may say how to pay): only its colon goes. */
+/** What introduces the link. Any other words before a colon may say how to pay («للسداد بنكك باسم …: {link}»): only the colon goes. */
+const LINK_WORD = /كشف|رابط|statement|link/i;
+/** Longer than this it is a sentence of the company's, not a label. */
 const LABEL_WORDS = 5;
-/** What a label may hold: up to the last punctuation, bracket, line, placeholder or DIGIT before it, so an amount or an account number is never cut. */
-const LABEL = /[^\n.!?؟…؛;:،,|–—\-()[\]{}«»"“”\d٠-٩]*$/;
+/** A label reaches back to the last punctuation, bracket, bold mark, line, placeholder or DIGIT (of any script): no figure is ever cut. */
+const LABEL = /[^\n.!?؟…؛;:،,|–—\-()[\]{}«»"“”*_~\p{N}]*$/u;
+/** «… وكشف حسابك»: what stands before the «and» is the company's own sentence. */
+const AND_LABEL = /(?:^|\s)(?:و(?=ال?(?:كشف|رابط)|كشف|رابط)|and\s).*$/i;
 const SOFT_END = /[ \t]*[،,;؛|–—•-]+$/;
 const PUNCT_START = /^[.!،,;؛|–—-]+[ \t]*/;
 
 /**
  * A company text that is sent without a link (T007c): `{link}` goes, with the label that introduces it («كشف حسابك: {link}», the label on
- * the line above too), the brackets that held it alone, the separator left hanging and the line left empty. Everything else stays word for
- * word: the text may hold the company's payment details. "" when nothing else was in it.
+ * a line above too), the brackets or WhatsApp marks (* _ ~) that held it alone, the separator left hanging and the line left empty.
+ * Everything else stays word for word: the text may hold the company's payment details. "" when nothing else was in it.
  */
 export function withoutLink(template: string): string {
   let s = template.replace(/\r\n?/g, "\n");
@@ -25,21 +29,37 @@ export function withoutLink(template: string): string {
   return s.trim();
 }
 
+/** `before` without the label and colon at its end; as it is when it does not end in a colon. */
+function cutLabel(before: string): string {
+  // «كشف حسابك: », «*كشف حسابك:* » and «*كشف حسابك*: », with any line breaks after
+  const end = /([*_~]*)[ \t]*[:：]([*_~]*)\s*$/.exec(before);
+  if (!end) return before;
+  const head = before.slice(0, end.index);
+  const marks = end[1] + end[2];
+  const clause = LABEL.exec(head)?.[0] ?? "";
+  const label = AND_LABEL.exec(clause)?.[0] ?? clause;
+  if (!LINK_WORD.test(label) || label.trim().split(/\s+/).length > LABEL_WORDS) return head + marks;
+  const rest = head.slice(0, head.length - label.length);
+  if (marks === "") return rest;
+  const open = [...marks].reverse().join("");
+  return rest.endsWith(open) ? rest.slice(0, rest.length - open.length) : rest.trimEnd() + marks;
+}
+
 function cutLink(before: string, after: string): string {
   const unwrap = () => {
-    while (/[([«"“][ \t]*$/.test(before) && /^[ \t]*[)\]»"”]/.test(after)) {
-      before = before.replace(/[([«"“][ \t]*$/, "");
-      after = after.replace(/^[ \t]*[)\]»"”]/, "");
+    for (;;) {
+      if (/[([«"“][ \t]*$/.test(before) && /^[ \t]*[)\]»"”]/.test(after)) {
+        before = before.replace(/[([«"“][ \t]*$/, "");
+        after = after.replace(/^[ \t]*[)\]»"”]/, "");
+      } else if (/[*_~]$/.test(before) && after[0] === before.at(-1)) {
+        before = before.slice(0, -1);
+        after = after.slice(1);
+      } else return;
     }
   };
   unwrap();
-  const colon = /[ \t]*[:：][ \t]*\n?[ \t]*$/.exec(before);
-  if (colon) {
-    before = before.slice(0, colon.index);
-    const label = LABEL.exec(before)?.[0] ?? "";
-    if (label.trim().split(/\s+/).length <= LABEL_WORDS) before = before.slice(0, before.length - label.length);
-    unwrap();
-  }
+  before = cutLabel(before);
+  unwrap();
   before = before.replace(/[ \t]+$/, "");
   after = after.replace(/^[ \t]+/, "");
   const lineStart = () => before === "" || before.endsWith("\n");
@@ -70,7 +90,12 @@ export function reminderMessage(o: {
   link: string | null;
 }): string {
   const vars = { customer_name: o.vars.customer_name, total: o.vars.total, overdue: o.vars.overdue.trim(), number: o.vars.number ?? "" };
-  if (!o.link) return renderTemplate(withoutLink(o.template ?? "") || o.texts.noLink, vars);
+  if (!o.link) {
+    // a text that says nothing without the link («{overdue}» with nothing overdue) is the app's; one that names no balance gets it, as the
+    // statement send does (the settings ask a reminder for {link}, not for {total})
+    const own = withoutLink(o.template ?? "");
+    return renderTemplate(own, vars).trim() === "" ? renderTemplate(o.texts.noLink, vars) : renderTemplate(withTotalPlaceholder(own), vars).trim();
+  }
   const base = o.template?.trim() ? o.template : vars.overdue !== "" ? o.texts.withOverdue : o.texts.balanceOnly;
   return renderTemplate(withLinkPlaceholder(base), { ...vars, link: o.link });
 }

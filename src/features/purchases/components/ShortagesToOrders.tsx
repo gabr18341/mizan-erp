@@ -11,6 +11,7 @@ import { Select } from "@/components/ui/inputs";
 import { Actions, Row, Stack } from "@/components/ui/layout";
 import { Link } from "@/components/ui/Link";
 import { Heading, Text } from "@/components/ui/text";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { ItemRef, ShortageResult } from "@/types/purchases";
 import type { WarehouseRef } from "@/types/sales";
 import { itemFlagsAction, ordersFromShortagesAction } from "../actions";
@@ -21,10 +22,12 @@ import { purchaseErrorsOf } from "./purchase-errors";
  * order per supplier (purchase_order_from_shortages). What is not ordered is said by name: items with no earlier supplier (order them by
  * hand) and items already on an open order (a second press orders nothing twice, carry 3).
  */
-export function ShortagesToOrders({ companyId, warehouses, defaultWarehouseId, initialWarehouse }: {
+export function ShortagesToOrders({ companyId, warehouses, defaultWarehouseId, branch, initialWarehouse }: {
   companyId: string; warehouses: WarehouseRef[];
   /** R42: the shell's branch's warehouse, else the main one's */
   defaultWarehouseId: string;
+  /** the shell's current branch, kept by «order by hand» */
+  branch: string | null;
   /** the warehouse a link names (the low-stock report's) */
   initialWarehouse?: string;
 }) {
@@ -77,7 +80,7 @@ export function ShortagesToOrders({ companyId, warehouses, defaultWarehouseId, i
               </Alert>
             ) : <Alert tone="info">{t("none")}</Alert>}
             {result.unassigned.length > 0 ? (
-              <Alert tone="warning" action={<Button variant="ghost" href={`/${companyId}/purchases/orders/new`}>{t("orderByHand")}</Button>}>
+              <Alert tone="warning" action={<Button variant="ghost" href={hrefWithBranch(`/${companyId}/purchases/orders/new`, branch)}>{t("orderByHand")}</Button>}>
                 {t("unassigned", { count: result.unassigned.length, items: result.unassigned.map(name).filter(Boolean).join("، ") })}
               </Alert>
             ) : null}

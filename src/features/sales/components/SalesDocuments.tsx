@@ -9,6 +9,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { EmptyState } from "@/components/ui/states";
 import { Stack } from "@/components/ui/layout";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { ReceiptDetail, ReceiptListRow, ReturnDetail, ReturnListRow } from "@/types/sales";
 import type { PhoneFix } from "./customer-links";
 import { day, money, qty } from "./format";
@@ -41,10 +42,14 @@ export async function ReturnList({ companyId, rows, canStart }: { companyId: str
   );
 }
 
-export async function ReceiptList({ companyId, rows, canCollect }: { companyId: string; rows: ReceiptListRow[]; canCollect: boolean }) {
+export async function ReceiptList({ companyId, rows, canCollect, branch }: {
+  companyId: string; rows: ReceiptListRow[]; canCollect: boolean;
+  /** the shell's current branch: the empty list's «new» opens its form in it (R42) */
+  branch: string | null;
+}) {
   const [t, ts] = await Promise.all([getTranslations("sales.receipts"), getTranslations("sales.status")]);
   if (rows.length === 0) {
-    return <EmptyState action={canCollect ? <Button variant="primary" icon="plus" href={`/${companyId}/sales/collect`}>{t("new")}</Button> : undefined}>{t("empty")}</EmptyState>;
+    return <EmptyState action={canCollect ? <Button variant="primary" icon="plus" href={hrefWithBranch(`/${companyId}/sales/collect`, branch)}>{t("new")}</Button> : undefined}>{t("empty")}</EmptyState>;
   }
   return (
     <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `receipt-${r.number ?? r.id}` })} columns={[

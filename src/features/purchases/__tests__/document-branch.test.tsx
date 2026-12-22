@@ -56,7 +56,7 @@ describe("a new purchase document starts in the shell's branch, else the main on
     const order = (o?: OrderDetail) => chosen(render(<OrderForm companyId="c1" suppliers={suppliers} warehouses={warehouses} defaultWarehouseId={at(null)} today="2026-12-22" canManageSuppliers={false} order={o} />));
     expect(order()).toEqual(["w-main"]);
     expect(order({ id: "o", warehouseId: "w-2", supplierId: "s1", lines: [] } as unknown as OrderDetail)).toEqual(["w-2"]);
-    const shortages = (initial?: string) => chosen(render(<ShortagesToOrders companyId="c1" warehouses={warehouses} defaultWarehouseId={at(null)} initialWarehouse={initial} />));
+    const shortages = (initial?: string) => chosen(render(<ShortagesToOrders companyId="c1" warehouses={warehouses} defaultWarehouseId={at(null)} branch={null} initialWarehouse={initial} />));
     expect(shortages()).toEqual(["w-main"]);
     expect(shortages("w-2")).toEqual(["w-2"]);
     expect(shortages("gone")).toEqual(["w-main"]);

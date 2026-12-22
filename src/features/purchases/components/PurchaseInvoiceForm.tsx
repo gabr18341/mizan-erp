@@ -92,7 +92,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   const supplier = suppliers.find((s) => s.id === supplierId) ?? null;
   const currency = supplier?.currency ?? draft?.currency ?? "SDG";
   // null = not chosen yet: it follows the default (Next keeps this page alive, so the shell's branch can change under an empty form); the
-  // first item, like a choice by hand, settles it
+  // first item, an extra cost or a payment box or amount settles it like a choice by hand (those boxes are of its branch)
   const [pickedWarehouse, setWarehouseId] = useState<string | null>(draft?.warehouseId ?? order?.warehouseId ?? null);
   const warehouseId = pickedWarehouse ?? defaultWarehouseId;
   const branchId = warehouses.find((w) => w.id === warehouseId)?.branchId ?? null;
@@ -381,7 +381,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
       </Card>
 
       {full ? (
-        <ExtrasCard extras={extras} onChange={(xs) => { edited(); setExtras(xs); }} boxes={sdgBoxes} newKey={nextKey} error={errors.fields.extras}
+        <ExtrasCard extras={extras} onChange={(xs) => { edited(); setWarehouseId(warehouseId); setExtras(xs); }} boxes={sdgBoxes} newKey={nextKey} error={errors.fields.extras}
           shares={extraCents > BigInt(0) ? lines.map((l, i) => ({ key: l.key, item: l.itemName, amount: centsText(shares[i] ?? BigInt(0)) })) : []} />
       ) : null}
 
@@ -393,8 +393,8 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
           {payMode !== "credit" ? (
             usableBoxes.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "cash" }} />}>{t("noBox", { currency })}</Alert> : (
               <Row>
-                <Select label={t("box")} value={box?.id ?? ""} onChange={(e) => setPayBox(e.target.value)} options={usableBoxes.map((b) => ({ value: b.id, label: b.name }))} />
-                {payMode === "part" ? <TextInput label={t("payAmount", { currency })} value={payAmount} onChange={(e) => setPayAmount(e.target.value)} inputMode="decimal" dir="ltr" error={errors.fields.payment} /> : null}
+                <Select label={t("box")} value={box?.id ?? ""} onChange={(e) => { setWarehouseId(warehouseId); setPayBox(e.target.value); }} options={usableBoxes.map((b) => ({ value: b.id, label: b.name }))} />
+                {payMode === "part" ? <TextInput label={t("payAmount", { currency })} value={payAmount} onChange={(e) => { setWarehouseId(warehouseId); setPayAmount(e.target.value); }} inputMode="decimal" dir="ltr" error={errors.fields.payment} /> : null}
                 {box?.kind === "bank" ? <TextInput label={t("reference")} value={reference} onChange={(e) => setReference(e.target.value)} maxLength={120} dir="ltr" /> : null}
               </Row>
             )
