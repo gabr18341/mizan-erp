@@ -28,17 +28,24 @@
   "errors": {
     "recorded": {
       "posted": "Your previous attempt was recorded as {label} with other content than what you see now, and what is on this page was not recorded. Check it first: pressing again records this page as a new document, in addition to it.",
-      "cancelled": "Your previous attempt was recorded as {label} and then cancelled, and what is on this page was not recorded. Press again to record it.",
+      "cancelled": "Your previous attempt was recorded {label, select, none {} other {as {label} }}and then cancelled, and what is on this page was not recorded. Press again to record it.",
       "other": "Another user recorded this document as {label}, and what is on this page was not recorded. Check it first: pressing again records this page as a new document, in addition to it.",
-      "unknown": "Your previous attempt arrived and was recorded, then the page changed, and what you see now was not recorded. Check the list first: pressing again records this page in addition to it.",
-      "made": "Your previous attempt was saved: “{label}”, and what is on this page was not saved. Check it first: pressing again adds another record.",
+      "unknown": "Your previous attempt arrived and was recorded, and nothing was recorded now. Check the list first, and if it is not there ask the owner or the accountant: pressing again records this page in addition to it.",
+      "made": "Your previous attempt was saved: “{label}”, and nothing was saved now. Check it first: pressing again adds another record.",
       "import": "The file “{label}” was imported by your previous attempt, and the file shown now was not. Check the list first: pressing again adds what is in this file too.",
       "extended": "This company’s subscription changed since this page was opened, and now ends on {label}. Nothing was extended now: press again if you want another extension.",
       "sent": "Your previous request was sent as {label} with its first details, and what is on this page was not sent. Wait for its answer before sending another.",
       "company": "Your company “{label}” was created by your previous attempt, with its first details. Open it and change what you need in the settings.",
       "again": "This was already recorded as {number}, and nothing was recorded twice. If it is another document with the same content, enter it again.",
-      "open": "Open {label}",
-      "list": "Open the list"
+      "open": "Open {label, select, none {what was recorded} other {{label}}}",
+      "list": "Open the list",
+      "rejected": "Your previous attempt was recorded {label, select, none {} other {as {label} }}and then rejected, and what is on this page was not recorded. Press again to send it anew.",
+      "taken": "Your previous attempt was saved: “{label}”, and nothing was saved now. Another record with the same name or code cannot be added: edit the saved one to change it.",
+      "replaces": "Your previous attempt was saved: “{label}”, and nothing was saved now. Pressing again puts what is on this page in place of what was saved.",
+      "colleague": "Another user changed the draft {label, select, none {} other {number {label} }}that your previous attempt saved, and nothing was recorded now. Open it to see the change: pressing again records what is on this page instead of it.",
+      "before": "This was already recorded: your previous attempt arrived, and nothing was saved twice.",
+      "leftDraft": "Your previous attempt left a draft of the other type, not posted. Check it in the list, and cancel it if you do not need it.",
+      "openDraft": "Go to the draft"
     },
     "NOT_AUTHENTICATED": "Sign in, then try again",
     "NOT_A_MEMBER": "You are not a member of this company — ask the owner for an invite",
@@ -4460,7 +4467,7 @@
         "notDraft": "The invoice's status changed — refresh the page",
         "postedByOther": "Posted by another user: this draft was posted by someone else as invoice {number} — check it; what is on this page was not recorded.",
         "postedChanged": "Invoice {number} was recorded with other content than this page. What is on this page was not recorded. Check invoice {number}; if this is another sale, press «Confirm the sale» to record it.",
-        "draftCancelled": "Another user cancelled this draft. What is on the page stays: press «Confirm the sale» to save it as a new draft and post it.",
+        "draftCancelled": "This draft was cancelled. What is on the page stays: press «Confirm the sale» to save it as a new draft and post it.",
         "creditAlone": "This invoice alone is above the customer's credit limit: the limit is {limit} and its credit part {new_amount} — put at most {room} on credit and pay the rest now, raise the limit, or ask for approval"
       },
       "warning": {

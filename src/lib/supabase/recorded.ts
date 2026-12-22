@@ -18,48 +18,66 @@ const BY_NAME = {
   taxes: ["name_ar", "name_ar"], warehouses: ["code", "code"], branches: ["code", "code"], departments: ["name_ar", "name_ar"],
   leave_types: ["name_ar", "name_ar"], stock_voucher_reasons: ["name_ar", "name_ar"], company_members: ["invited_email", "invited_email"],
   payroll_adjustments: ["reason", "reason"], employee_salary: ["effective_from", "effective_from"], employee_components: ["effective_from", "effective_from"],
-  item_barcodes: ["item_unit_id", "barcode"],
+  item_barcodes: ["item_unit_id", "barcode"], payroll_runs: ["month", "number"],
 } as const;
 export type RequestTable = keyof typeof BY_REQUEST;
 export type NamedTable = keyof typeof BY_NAME;
 /** Kept one per day: a save on a day that has one changes that row, so what was changed since is looked for, not what was created. */
 const BY_DAY: readonly NamedTable[] = ["employee_salary", "employee_components"];
-/** The server that answers is not the one whose clock wrote created_at; no person adds two records of one name in this time. */
-const CLOCK_SLACK_MS = 5_000;
+/**
+ * The first press may have reached the server much faster than this one (`agoMs` is measured in the browser, `created_at` is written on arrival).
+ * A record he made on purpose in this time is told apart by `known`, not by the clock.
+ */
+const SLACK_MS = 10 * 60_000;
+/** One value of a PostgREST list: the client quotes a value with a comma or a bracket and leaves a quote or a backslash inside it as it is. */
+const quoted = (v: string) => `"${v.replace(/[\\"]/g, "\\$&")}"`;
 
 type Row = Record<string, string | null>;
-type Query = { eq(c: string, v: string): Query; in(c: string, v: string[]): Query; gte(c: string, v: string): Query; order(c: string, o: { ascending: boolean }): Query; limit(n: number): PromiseLike<{ data: Row[] | null; error: { code?: string } | null }> };
+type Query = { eq(c: string, v: string): Query; filter(c: string, o: "in", v: string): Query; gte(c: string, v: string): Query; order(c: string, o: { ascending: boolean }): Query; limit(n: number): PromiseLike<{ data: Row[] | null; error: { code?: string } | null }> };
 
-async function first(table: string, columns: string[], filter: (q: Query) => Query): Promise<Row | null> {
+async function rows(table: string, columns: string[], filter: (q: Query) => Query, limit = 1): Promise<Row[]> {
   const db = await createServerClient();
   const q = db.from(table as "vouchers").select(columns.join(",")) as unknown as Query;
-  const { data, error } = await filter(q).limit(1);
+  const { data, error } = await filter(q).limit(limit);
   if (error) {
     console.error("read failed", { what: `recorded ${table}`, code: error.code });
     throw new Error(`read failed: recorded ${table}`);
   }
-  return data?.[0] ?? null;
+  return data ?? [];
+}
+async function currentUser(): Promise<string> {
+  const { data } = await (await createServerClient()).auth.getClaims();
+  if (!data?.claims.sub) throw new Error("no session");
+  return data.claims.sub;
 }
 
 /** The document a request id made, read with the member's own session (RLS, company scope): null = none, or not his to see. */
 export async function recordedUnder(table: RequestTable, companyId: string, requestId: string): Promise<Recorded | null> {
   const [column, label] = BY_REQUEST[table];
-  const row = await first(table, ["id", "status", ...(label ? [label] : [])], (q) => q.eq("company_id", companyId).eq(column, requestId));
-  return row && { id: row.id!, label: label ? row[label] : null, status: row.status! };
+  const [row] = await rows(table, ["id", "status", ...(label ? [label] : [])], (q) => q.eq("company_id", companyId).eq(column, requestId));
+  return row ? { id: row.id!, label: label ? row[label] : null, status: row.status! } : null;
 }
 
-/** The record this member created under one of these names since the first of the lost presses; `within`: of one employee, of one payroll line. */
-export async function madeSince(table: NamedTable, companyId: string, earlier: Earlier, within?: { column: "employee_id" | "line_id"; id: string }): Promise<Recorded | null> {
-  const db = await createServerClient();
-  const { data } = await db.auth.getClaims();
-  const me = data?.claims.sub;
-  if (!me) throw new Error("no session");
+/** A draft whose last change is someone else's (null = this member's own, or not his to see). */
+export async function changedByOther(table: "sales_invoices" | "purchase_invoices" | "vouchers" | "journal_entries", companyId: string, id: string): Promise<Recorded | null> {
+  const [me, [row]] = await Promise.all([currentUser(), rows(table, ["id", "number", "status", "updated_by"], (q) => q.eq("company_id", companyId).eq("id", id))]);
+  return row && row.updated_by !== null && row.updated_by !== me ? { id: row.id!, label: row.number, status: row.status! } : null;
+}
+
+/**
+ * The record this member created under one of these names since the first of the lost presses, leaving out those the form knew before it.
+ * `within`: of one employee, one payroll line, one direction.
+ */
+export async function madeSince(table: NamedTable, companyId: string, earlier: Earlier, within: Record<string, string> = {}): Promise<Recorded | null> {
+  const me = await currentUser();
   const [column, label] = BY_NAME[table];
-  const since = new Date(Date.now() - earlier.agoMs - CLOCK_SLACK_MS).toISOString();
+  const since = new Date(Date.now() - earlier.agoMs - SLACK_MS).toISOString();
   const did = BY_DAY.includes(table) ? "updated" : "created";
-  const row = await first(table, ["id", label], (q) => {
-    const mine = q.eq("company_id", companyId).eq(`${did}_by`, me).in(column, earlier.names).gte(`${did}_at`, since);
-    return (within ? mine.eq(within.column, within.id) : mine).order(`${did}_at`, { ascending: false });
-  });
-  return row && { id: row.id!, label: row[label], status: "made" };
+  const found = await rows(table, ["id", label, ...(table === "payroll_runs" ? ["status"] : [])], (q) => {
+    const mine = q.eq("company_id", companyId).eq(`${did}_by`, me).filter(column, "in", `(${earlier.names.map(quoted).join(",")})`).gte(`${did}_at`, since);
+    return Object.entries(within).reduce((x, [c, v]) => x.eq(c, v), mine).order(`${did}_at`, { ascending: false });
+  }, 100);
+  // a barcode is known by its digits: that is all its form is given; a row kept by day is changed again by a later press, so knowing it says nothing
+  const row = found.find((r) => r.status !== "cancelled" && (did === "updated" || !earlier.known?.some((k) => k === r.id || k === (table === "item_barcodes" ? r.barcode : undefined))));
+  return row ? { id: row.id!, label: row[label], status: "made" } : null;
 }

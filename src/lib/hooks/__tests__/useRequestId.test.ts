@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ value: null as unknown }));
-vi.mock("react", () => ({ useRef: <T>(v: T) => ({ current: v }), useState: () => [state.value, (v: unknown) => { state.value = v; }] }));
+vi.mock("react", () => ({ useRef: <T>(v: T) => ({ current: v }), useState: () => [state.value, (v: unknown) => { state.value = typeof v === "function" ? (v as (x: unknown) => unknown)(state.value ?? {}) : v; }] }));
 
 import { useCreateOnce } from "../useCreateOnce";
 import { isRequestConflict, useDocumentRequestId } from "../useRequestId";
@@ -35,39 +35,67 @@ describe("useDocumentRequestId: one id for the document on the screen", () => {
 });
 
 describe("useCreateOnce: a create whose RPC takes no request id", () => {
-  it("says nothing on a first press; after a lost answer, every name sent and how long ago the first was", () => {
+  const made = (id: string) => ({ ok: true as const, data: { id }, warnings: [] });
+  const send = (r: ReturnType<typeof useCreateOnce>, name: string, more: object = {}, where: Parameters<typeof r.send>[2] = {}) => (r.send(name, { name, ...more }, where) as { earlier?: Record<string, unknown> }).earlier;
+  it("says nothing on a first press; after a lost answer, every name sent, how long ago the first was, and whether anything changed", () => {
     const r = useCreateOnce();
-    expect(r.before(" علي ")).toBeUndefined();
+    expect(send(r, " علي ")).toBeUndefined();
     r.refused(undefined);
     vi.advanceTimersByTime(4000);
-    expect(r.before("علي أحمد")).toEqual({ names: ["علي"], agoMs: 4000 });
+    expect(send(r, " علي ")).toEqual({ names: ["علي"], name: "علي", agoMs: 4000, same: true, known: [] });
     r.refused(undefined);
-    vi.advanceTimersByTime(1000);
-    expect(r.before("علي")).toEqual({ names: ["علي", "علي أحمد"], agoMs: 5000 });
+    expect(send(r, "علي", { phone: "1" })).toMatchObject({ same: false });
+    r.refused(undefined);
+    // two contents are out: neither is «the one press sent again»
+    expect(send(r, " علي ")).toMatchObject({ names: ["علي"], same: false });
+    r.refused(undefined);
+    vi.advanceTimersByTime(30 * 3_600_000);
+    expect(send(r, "عمر")).toMatchObject({ agoMs: 4000 + 30 * 3_600_000 });
+  });
+  it("no answer from the database behind the server (UNKNOWN) is no answer", () => {
+    const r = useCreateOnce();
+    send(r, "a");
+    expect(r.refused({ ok: false, code: "UNKNOWN" })).toBe(false);
+    expect(send(r, "a")).toMatchObject({ names: ["a"], same: true });
+  });
+  it("what the page recorded itself, and its list as it was before the lost press, are known: not the record that press made", () => {
+    const r = useCreateOnce();
+    send(r, "عيد");
+    r.refused(made("first"));
+    send(r, "عيد", {}, { list: [{ id: "old" }] });
+    r.refused(undefined);
+    // read again since, the list holds the record the lost press made: that one must stay findable
+    expect(send(r, "عيد", {}, { list: [{ id: "old" }, { id: "made-by-the-lost-press" }] })).toMatchObject({ known: ["old", "first"] });
+  });
+  it.each([["629100", "629100"], [{ adjustment_id: "adj" }, "adj"], [{ member_id: "m" }, "m"]] as const)("a record is known by the id its answer gives it: %j", (data, id) => {
+    const r = useCreateOnce();
+    send(r, "n"); r.refused({ ok: true, data, warnings: [] });
+    send(r, "n"); r.refused(undefined);
+    expect(send(r, "n")).toMatchObject({ known: [id] });
   });
   it("a refusal for another reason forgets only its own press; a success or a named record forgets all", () => {
     const r = useCreateOnce();
-    r.before("a");
+    send(r, "a");
     r.refused(refused);
-    expect(r.before("b")).toBeUndefined();
+    expect(send(r, "b")).toBeUndefined();
     r.refused(undefined);
-    r.before("c");
+    send(r, "c");
     r.refused(refused);
-    expect(r.before("d")).toMatchObject({ names: ["b"] });
+    expect(send(r, "d")).toMatchObject({ names: ["b"] });
     r.refused(saved);
-    expect(r.before("e")).toBeUndefined();
+    expect(send(r, "e")).toBeUndefined();
     r.refused(undefined);
-    r.before("f");
+    send(r, "f");
     expect(r.refused({ ok: false, code: "DUPLICATE", detail: { field: "earlier", recorded: { id: "x", label: "e", status: "made" } } })).toBe(true);
-    expect(r.before("f")).toBeUndefined();
+    expect(send(r, "f")).toBeUndefined();
   });
   it("what is not known of one employee is kept while another is added to", () => {
     const r = useCreateOnce();
-    r.before("عيد", "line-1");
+    send(r, "عيد", {}, { scope: "line-1" });
     r.refused(undefined);
-    expect(r.before("عيد", "line-2")).toBeUndefined();
+    expect(send(r, "عيد", {}, { scope: "line-2" })).toBeUndefined();
     r.refused(saved);
-    expect(r.before("مكافأة", "line-1")).toMatchObject({ names: ["عيد"] });
+    expect(send(r, "مكافأة", {}, { scope: "line-1" })).toMatchObject({ names: ["عيد"] });
   });
 });
 

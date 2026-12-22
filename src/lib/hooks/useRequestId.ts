@@ -1,20 +1,19 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { recordedIn, requestConflict } from "@/lib/actions/recorded";
+import { draftOf, recordedIn, requestConflict } from "@/lib/actions/recorded";
 import type { ActionResult } from "@/lib/actions/result";
 
 /** True when a failed result is the server's "this request id was used for different content" answer. */
 export const isRequestConflict = requestConflict;
 
-export type Answer = ActionResult<unknown> | undefined;
+type Answer = ActionResult<unknown> | undefined;
 
 /**
  * What an earlier press of this form recorded, as the server's answer says it (RecordedBefore shows it). It stays through every edit, since
- * the next press records a new document: only that press, or a success, takes it away. Shared with useCreateOnce, which is a file of its own so
- * that a document form does not load it (the first-load budget).
+ * the next press records a new document: only that press, or a success, takes it away.
  */
-export function useEarlier() {
+function useEarlier() {
   const [earlier, setEarlier] = useState<Extract<ActionResult<unknown>, { ok: false }> | null>(null);
   /** true = the answer names (or suspects) an earlier record: said, and nothing was recorded by this press */
   const said = (res: Answer): boolean => {
@@ -40,7 +39,7 @@ export function useDocumentRequestId() {
     reset() { id.current = null; },
     refused(res: Answer): boolean {
       if (!said(res)) return false;
-      id.current = null;
+      if (!draftOf(res)) id.current = null; // a draft kept for the form (a colleague changed it): still this document
       return true;
     },
   };
