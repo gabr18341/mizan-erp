@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { beforeAll, describe, expect, it } from "vitest";
+import { build } from "esbuild";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import ar from "../ar.json";
 import en from "../en.json";
 import formatMessage from "../format-message";
@@ -77,6 +78,35 @@ describe("a value that is not there", () => {
     const message = compile("{a} / {b} / {c}");
     expect(formatMessage("k", message, { b: null, c: undefined }, options("en"))).toBe("{a} /  / ");
     expect(formatMessage("k", message, { a: 0, b: "", c: "x" }, options("en"))).toBe("0 /  / x");
+  });
+});
+
+describe("a count that is not there", () => {
+  const messages = { m: { rows: "{n, plural, =0 {no rows} one {# row} other {# rows}} for {who}" } };
+  it.each([["undefined", { n: undefined, who: "x" }], ["null", { n: null, who: "x" }], ["left out", { who: "x" }], ["no values at all", undefined]])("%s: a fault, never a figure", (_n, values) => {
+    const go = () => formatMessage("m.rows", json(compile(messages.m.rows)), values, options("en"));
+    expect(go).toThrow("No number for {n}");
+  });
+  it("what the user and the console get: the message's key, and an error that names the count", async () => {
+    // use-intl's own translator, over our formatter, put together as the build does
+    const production = (name: string) => nextIntl.resolve(name).replace("/development/", "/production/");
+    const out = await build({
+      stdin: { contents: `export { createTranslator } from ${JSON.stringify(production("use-intl/core"))};`, resolveDir: SRC }, bundle: true, write: false, format: "esm", platform: "node", logLevel: "silent",
+      banner: { js: 'import { createRequire } from "node:module"; const require = createRequire("/");' },
+      alias: { "use-intl/format-message/format-only": production("use-intl/format-message/format-only"), "use-intl/format-message": `${SRC}i18n/format-message.ts` },
+    });
+    const { createTranslator } = await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    const t = createTranslator({ locale: "en", namespace: "m", messages: { m: { rows: json(compile(messages.m.rows)), text: json(compile("Hi {who}")) } } });
+    expect([t("rows", { n: 3, who: "x" }), t("text")]).toEqual(["3 rows for x", "Hi {who}"]);
+    expect(said).not.toHaveBeenCalled();
+    expect([t("rows", { who: "x" }), t("rows", { n: undefined, who: "x" })]).toEqual(["m.rows", "m.rows"]);
+    expect(said.mock.calls.map(([e]) => String(e))).toEqual([expect.stringContaining("No number for {n}"), expect.stringContaining("No number for {n}")]);
+    said.mockRestore();
+  });
+  it("a count that is there still counts, zero and a number written as text too", () => {
+    const say = (n: unknown) => formatMessage("m.rows", json(compile(messages.m.rows)), { n, who: "x" }, options("en"));
+    expect([say(0), say("0"), say(1), say("2")]).toEqual(["no rows for x", "no rows for x", "1 row for x", "2 rows for x"]);
   });
 });
 
