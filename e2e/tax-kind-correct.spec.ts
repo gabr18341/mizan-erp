@@ -65,7 +65,8 @@ test("the owner corrects a legacy 0% tax to exempt once; the report follows, the
   } }), "sale draft") as { id: string };
   must(await owner.rpc("sales_invoice_post", { p_company_id: companyId, p_invoice_id: sale.id }), "sale post");
 
-  const today = new Date().toISOString().slice(0, 10);
+  // the company's day, not UTC's: from 22:00 UTC the invoice is dated tomorrow by UTC and a window to UTC's today leaves it out
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Khartoum" }).format(new Date());
   const window = { from: `${today.slice(0, 4)}-01-01`, to: today };
   type Rep = { supplies: { sales: { standard: number; exempt: number } }; totals: unknown };
   const before = must(await owner.rpc("report_tax", { p_company_id: companyId, p_filters: window }), "report before") as Rep;
