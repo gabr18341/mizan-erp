@@ -52,7 +52,7 @@ async function Employees({ params, searchParams }: { params: Promise<{ companyId
         <PageHeader title={t("title")} intro={t("intro")} actions={canManage ? (
           <Actions>
             <Button variant="primary" icon="plus" href={addHref} data-testid="employee-add">{t("add")}</Button>
-            <Button icon="upload" href={`${base}/import`}>{t("import")}</Button>
+            <Button icon="upload" href={hrefWithBranch(`${base}/import`, currentBranchId(sp, shell.branches))}>{t("import")}</Button>
           </Actions>
         ) : undefined} />
         <Card>

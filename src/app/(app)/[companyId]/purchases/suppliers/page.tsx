@@ -14,7 +14,7 @@ import { SuppliersTable } from "@/features/purchases/components/PurchaseLists";
 import { purchasesService } from "@/features/purchases/service";
 import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 import { purchaseShell } from "../purchases-ctx";
-import { currentBranchId } from "@/lib/branch/current-branch";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 
 export default function SuppliersPage({ params, searchParams }: PageProps<"/[companyId]/purchases/suppliers">) {
   return (
@@ -46,8 +46,8 @@ async function Suppliers({ params, searchParams }: { params: Promise<{ companyId
       <Stack gap="lg">
         <PageHeader title={t("title")} intro={t("intro")} actions={(
           <Actions>
-            {canManage ? <Button variant="primary" icon="plus" href={back ? `${base}/new?return=${encodeURIComponent(back)}` : `${base}/new`}>{t("add")}</Button> : null}
-            {canManage ? <Button icon="upload" href={`${base}/import`}>{t("import")}</Button> : null}
+            {canManage ? <Button variant="primary" icon="plus" href={hrefWithBranch(back ? `${base}/new?return=${encodeURIComponent(back)}` : `${base}/new`, currentBranchId(sp, shell.branches))}>{t("add")}</Button> : null}
+            {canManage ? <Button icon="upload" href={hrefWithBranch(`${base}/import`, currentBranchId(sp, shell.branches))}>{t("import")}</Button> : null}
             {/* the Excel (CSV) of this list: the same search and status; never bank data */}
             <NoPrint><DownloadLink variant="button" href={`/api/purchases/export/suppliers?company=${companyId}&q=${encodeURIComponent(q)}&status=${status}`}>{te("download")}</DownloadLink></NoPrint>
           </Actions>
@@ -63,7 +63,7 @@ async function Suppliers({ params, searchParams }: { params: Promise<{ companyId
           </Form>
         </Card>
         {rows.length === 0 ? (
-          <EmptyState action={canManage && !q ? <Button variant="primary" icon="plus" href={`${base}/new`}>{t("add")}</Button> : undefined}>
+          <EmptyState action={canManage && !q ? <Button variant="primary" icon="plus" href={hrefWithBranch(`${base}/new`, currentBranchId(sp, shell.branches))}>{t("add")}</Button> : undefined}>
             {q || status !== "active" ? t("emptySearch") : canManage ? t("empty") : `${t("empty")} ${t("whoCanAdd")}`}
           </EmptyState>
         ) : <SuppliersTable companyId={companyId} rows={rows} balances={balances} back={back} branch={currentBranchId(sp, shell.branches)} />}

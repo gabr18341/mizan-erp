@@ -232,6 +232,7 @@ export function OpeningEntry({ companyId, warehouseCodes, defaultWarehouseCode: 
           <Heading>{t("entryTitle")}</Heading>
           <Alert tone="info">{t("dateNote")}</Alert>
           <Text variant="meta">{t("capHint")}</Text>
+          {!first && at.warehouseHint("", warehouseCodes) ? <Alert tone="warning">{at.warehouseHint("", warehouseCodes)}</Alert> : null}
           <DataTable editable={!fromFile} gridFrom="xl" label={t("entryTitle")} rows={rows} rowKey={(r) => r.key} rowError={rowError} errorSummary={ui.tableErrors}
             rowState={(r) => (rowError(r, rows.indexOf(r)) ? "bad" : undefined)}
             columns={fromFile ? fileColumns : [

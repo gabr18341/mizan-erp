@@ -207,7 +207,7 @@ function JournalEditorBody({
         <div className="mz-filters">
           <Field label={t("date")} type="date" value={entryDate} onChange={(e) => setEntryDate(e.target.value)} required
             dir="ltr" disabled={readOnly} error={fields.entryDate} />
-          <SearchSelect label={t("branch")} messages={ui.select} value={branchId} onChange={branchOf.choose} required
+          <SearchSelect label={t("branch")} messages={ui.select} value={branchId} onChange={branchOf.choose} onSame={branchOf.choose} required
             disabled={readOnly} error={fields.branchId} options={branches.map((b) => ({ value: b.id, label: branchName(b) }))} />
           <Field label={t("description")} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500}
             disabled={readOnly} error={fields.description} />

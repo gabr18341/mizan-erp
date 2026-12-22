@@ -19,8 +19,8 @@ export function* walk(n: ReactNode): Generator<El> {
   if (typeof children !== "function") yield* walk(children);
 }
 
-/** `element`: the form, wrapped in FreshForm or not. */
-export function driveForm(element: ReactElement) {
+/** `element`: the form, wrapped in FreshForm or not. `effects`: run its effects too (off by default: most reach for the browser). */
+export function driveForm(element: ReactElement, { effects = false }: { effects?: boolean } = {}) {
   // the exported form is <FreshForm><Body {...props} /></FreshForm>: Body is what holds the state
   let el = element as El;
   if ((el.type as FunctionComponent).toString().includes("FreshForm")) {
@@ -49,7 +49,17 @@ export function driveForm(element: ReactElement) {
     useSyncExternalStore: (_s: unknown, get: () => unknown) => get(),
     useTransition: () => [false, (f: () => void) => f()],
     useMemo: (f: () => unknown) => f(), useCallback: (f: unknown) => f, useId: () => "id",
-    useEffect: () => {}, useLayoutEffect: () => {}, useDebugValue: () => {},
+    useEffect: (run: () => void | (() => void), deps?: unknown[]) => { const i = at; slot(() => null); if (effects) queued.set(i, { run, deps }); },
+    useLayoutEffect: () => {}, useDebugValue: () => {},
+  };
+  const queued = new Map<number, { run: () => void | (() => void); deps?: unknown[] }>();
+  const live = new Map<number, { deps?: unknown[]; stop: void | (() => void) }>();
+  /** As React does after a render: the cleanups of the effects whose deps changed, then those effects. */
+  const flush = () => {
+    const due = [...queued].filter(([i, q]) => { const was = live.get(i); return !was || !q.deps || !was.deps || q.deps.some((d, k) => !Object.is(d, was.deps![k])); });
+    queued.clear();
+    for (const [i] of due) live.get(i)?.stop?.();
+    for (const [i, q] of due) live.set(i, { deps: q.deps, stop: q.run() });
   };
   const render = (): El[] => {
     const before = internals.H;
@@ -60,7 +70,11 @@ export function driveForm(element: ReactElement) {
         at = 0;
         again = false;
         const out = Body(props);
-        if (!again) return [...walk(out)];
+        if (again) continue;
+        const shown = [...walk(out)];
+        rendering = false;
+        flush();
+        return shown;
       }
       throw new Error("the form sets its state on every render");
     } finally { rendering = false; internals.H = before; }
@@ -78,6 +92,8 @@ export function driveForm(element: ReactElement) {
     },
     /** what the page passes again: the shell's branch changed under the kept-alive form */
     reprops(next: Props) { props = { ...props, ...next }; },
+    /** the page is hidden or left: every effect's cleanup */
+    unmount() { for (const { stop } of live.values()) stop?.(); live.clear(); },
     async submit() {
       const form = render().find((e) => "onSubmit" in e.props);
       await (form!.props.onSubmit as (e: unknown) => unknown)({ preventDefault() {}, currentTarget: null });

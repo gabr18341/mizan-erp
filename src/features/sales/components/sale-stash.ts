@@ -44,6 +44,16 @@ export function dropSale(storage: Store, companyId: string, scope: StashScope): 
   }
 }
 
+/** Every branch's copy of this member's sale in this company: once it is posted none may be offered back (a second invoice). */
+export function dropMine(storage: Pick<Storage, "key" | "length" | "removeItem">, companyId: string, userId: string): void {
+  try {
+    const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter((k) => k?.startsWith(stashKey(companyId, { userId, branch: "" })));
+    for (const k of keys) storage.removeItem(k!);
+  } catch {
+    // nothing to drop
+  }
+}
+
 /** The kept sale, when it is this member's, recent and well formed; else null. */
 export function parseSale(raw: string | null, now: number, userId: string): SaleStash | null {
   if (!raw) return null;

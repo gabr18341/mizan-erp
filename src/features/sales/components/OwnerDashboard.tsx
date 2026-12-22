@@ -72,7 +72,7 @@ export async function OwnerDashboard({ companyId, companyName, branch = null, da
           {data.alerts.map((a) => (
             // the POS issues lead to the board that resolves them, for a member who may (fix wave 6 round 1, m5)
             <Alert key={a.code} tone="warning"
-              action={a.code === "sync_issues" && can?.posReview ? <Button href={`${base}/sales/pos-review`}>{t("openPosReview")}</Button>
+              action={a.code === "sync_issues" && can?.posReview ? <Button href={hrefWithBranch(`${base}/sales/pos-review`, branch)}>{t("openPosReview")}</Button>
                 // the stale rate opens the shell's rate dialog; the items below zero lead to their report (C17, C41: nav N3)
                 : a.code === "fx_stale" ? <FixLink fix={{ id: "rate" }} /> : a.code === "negative_stock" ? <FixLink fix={{ id: "negativeStock" }} /> : undefined}>
               {a.code === "subscription_ending" ? t("alert.subscription_ending", { date: day(a.ends_at) }) : t(`alert.${a.code}`, { count: a.count ?? 0 })}
@@ -88,10 +88,10 @@ export async function OwnerDashboard({ companyId, companyName, branch = null, da
           {can?.buy ? <Button icon="cart" href={hrefWithBranch(`${base}/purchases/new`, branch)}>{t("quickBuy")}</Button> : null}
           {can?.collect ?? true ? <Button icon="cash" href={hrefWithBranch(`${base}/sales/collect`, branch)}>{t("quickCollect")}</Button> : null}
           {/* the way into the till of this device (nav round N2) */}
-          {can?.pos ? <Button icon="terminal" href={`${base}/pos`}>{t("quickPos")}</Button> : null}
+          {can?.pos ? <Button icon="terminal" href={hrefWithBranch(`${base}/pos`, branch)}>{t("quickPos")}</Button> : null}
           {/* shown only to a member who may open them, as the side menu does (audit B4: a cashier was led to «no permission») */}
           {can?.expense ?? true ? <Button icon="wallet" href={hrefWithBranch(`${base}/expense`, branch)}>{t("quickExpense")}</Button> : null}
-          {can?.inventory ?? true ? <Button icon="box" href={`${base}/inventory`}>{t("quickStock")}</Button> : null}
+          {can?.inventory ?? true ? <Button icon="box" href={hrefWithBranch(`${base}/inventory`, branch)}>{t("quickStock")}</Button> : null}
         </Actions>
       </Stack>
 
@@ -128,7 +128,7 @@ export async function OwnerDashboard({ companyId, companyName, branch = null, da
           <Heading>{t("recentPurchases")}</Heading>
           {purchases.length === 0 ? <EmptyState>{t("recentEmpty")}</EmptyState> : (
             <DataTable label={t("recentPurchases")} rows={purchases} rowKey={(r) => r.id} columns={[
-              { key: "number", header: t("recentNumber"), kind: "name", cell: (r) => <Link href={`${base}/purchases/invoices/${r.id}`}><bdi dir="ltr">{r.number ?? ""}</bdi></Link> },
+              { key: "number", header: t("recentNumber"), kind: "name", cell: (r) => <Link href={hrefWithBranch(`${base}/purchases/invoices/${r.id}`, branch)}><bdi dir="ltr">{r.number ?? ""}</bdi></Link> },
               { key: "party", header: t("recentParty"), cell: (r) => <bdi>{r.supplierName}</bdi> },
               { key: "amount", header: t("recentAmount"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.total, r.currency)}</bdi> },
             ]} />

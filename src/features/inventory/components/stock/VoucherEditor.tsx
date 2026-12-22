@@ -21,7 +21,7 @@ import { Columns, Row, StickyBar, Stack } from "@/components/ui/layout";
 import { Heading, Text } from "@/components/ui/text";
 import { usePendingStall } from "@/components/ui/use-pending-stall";
 import type { DocumentPlace } from "@/lib/branch/document-default";
-import { hrefWithBranch } from "@/lib/branch/current-branch";
+import { carryBranch } from "@/lib/branch/current-branch";
 import type { VoucherDirection, VoucherReason } from "@/types/voucher";
 import type { WarehouseOption } from "@/types/stock";
 import { saveVoucherAction } from "../../actions";
@@ -117,7 +117,7 @@ function VoucherEditorBody({ companyId, today, direction, warehouses, reasons, f
       intent.reset();
       const d = res.data as { id: string; number: string };
       if (v.id) { own.saved(t("saved", { number: d.number })); startReread(() => router.refresh()); }
-      else { setCreated(true); formCreated(); startReread(() => router.push(carryReturn(hrefWithBranch(`/${companyId}/inventory/${voucherPath(direction)}/${d.id}`, wh?.branchId ?? null), window.location.search))); }
+      else { setCreated(true); formCreated(); startReread(() => router.push(carryReturn(carryBranch(`/${companyId}/inventory/${voucherPath(direction)}/${d.id}`, window.location.search), window.location.search))); }
     } finally {
       setPending(false);
     }
@@ -133,7 +133,7 @@ function VoucherEditorBody({ companyId, today, direction, warehouses, reasons, f
       <Card>
         <Stack>
           <Columns>
-            <SearchSelect label={tc("warehouse")} messages={ui.select} value={v.warehouseId} disabled={!canSave || busy} error={errors.fields.warehouse_id} placeholder={at.chooseWarehouse} hint={at.warehouseHint(v.warehouseId, warehouses)} onChange={(id) => setV((cur) => ({ ...cur, warehouseId: id }))}
+            <SearchSelect label={tc("warehouse")} messages={ui.select} onSame={() => setV((cur) => cur)} value={v.warehouseId} disabled={!canSave || busy} error={errors.fields.warehouse_id} placeholder={at.chooseWarehouse} hint={at.warehouseHint(v.warehouseId, warehouses)} onChange={(id) => setV((cur) => ({ ...cur, warehouseId: id }))}
               options={warehouses.map((w) => ({ value: w.id, label: `${nameOf(w, locale)} — ${branchNames[w.branchId] ?? ""}` }))} />
             <Select label={t("reason")} value={v.reasonId} disabled={!canSave || busy} error={errors.fields.reason_id} onChange={(e) => setV((cur) => ({ ...cur, reasonId: e.target.value }))}>
               {v.reasonId === "" ? <option value="">{t("chooseReason")}</option> : null}

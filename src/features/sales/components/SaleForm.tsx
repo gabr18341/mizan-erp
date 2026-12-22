@@ -41,7 +41,7 @@ import {
 import type { SaleLine, SalePayment, TaxRef, UsdTender } from "./sale-model";
 import { lineErrorsByKey, markRepriceFailed, repriceCodes, repriceLines } from "./sale-lines-model";
 import { NO_SALES_ERRORS, salesErrorsOf } from "./sales-errors";
-import { dropSale, keepSale, parseSale, stashKey } from "./sale-stash";
+import { dropMine, dropSale, keepSale, parseSale, stashKey } from "./sale-stash";
 import { thawStash } from "./sale-stash-drop";
 import type { SaleStash, StashScope } from "./sale-stash";
 import { FixBack } from "@/lib/nav/fix-scope";
@@ -82,12 +82,14 @@ type Saved = { id: string; number: string | null };
  *   with the token (E4-I1); the server's codes are said on their field, line or payment (E4-I2); warnings go to the invoice page (I3).
  * A second press while the first is in flight is ignored, and the request id makes a retry find the same invoice: one sale, never two.
  */
-function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLists, usd: usdAtLoad, draft, initialWarehouseId, place, canCancelDraft, canManageCustomers = false, canCollect = false, canRates = false, canAccounts = false, initialCustomerId, stashScope = null, defaultCustomerType = "individual" }: {
+function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLists, usd: usdAtLoad, draft, stoppedWarehouse = null, initialWarehouseId, place, canCancelDraft, canManageCustomers = false, canCollect = false, canRates = false, canAccounts = false, initialCustomerId, stashScope = null, defaultCustomerType = "individual" }: {
   companyId: string; warehouses: WarehouseRef[]; customers: CustomerRow[]; boxes: CashBoxRef[]; taxes: SaleTax[]; priceLists: SalePriceList[];
   /** the dollar rate in force and the rounding step (null = no rate: the dollar method is not offered) */
   usd: UsdTender | null;
   /** a draft reopened from the list (I-2): the form continues it (its id is saved again) */
   draft?: SaleDraft | null;
+  /** the draft's warehouse when it is not among `warehouses` any more (stopped): named and refused here, never replaced silently */
+  stoppedWarehouse?: { id: string; name: string; branchId: string } | null;
   /** the warehouse a new invoice starts in (R42/O36: the current branch's sales warehouse; with «all branches» the main branch's) */
   initialWarehouseId: string;
   /** the document's branch (R42) and the branches' names: the form starts on that branch's own, or on none and says so */
@@ -128,7 +130,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   // memoized: the pickers keep the same options while the sale's lines change (their folded search text stays cached)
   const cashLabel = t("cashCustomer");
   const customerChoices = useMemo(() => customerOptions(allCustomers, { cashLabel }), [allCustomers, cashLabel]);
-  const warehouseChoices = useMemo(() => warehouses.map((w) => ({ value: w.id, label: w.branchId === place.branchId || !place.names[w.branchId] ? w.name : `${w.name} — ${place.names[w.branchId]}`, hint: w.code })), [warehouses, place]);
+  const warehouseChoices = useMemo(() => warehouses.map((w) => ({ value: w.id, label: w.branchId === place.shell || !place.names[w.branchId] ? w.name : `${w.name} — ${place.names[w.branchId]}`, hint: w.code })), [warehouses, place]);
   const [quickAdd, setQuickAdd] = useState(false);
   /**
    * a credit refusal: what the banner offers (nav round N1, review I1): «حصّل من العميل» only when he owes or is overdue (creditRefusal),
@@ -141,9 +143,10 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   const [addedNotice, setAddedNotice] = useState<string | null>(null);
   const [needCustomer, setNeedCustomer] = useState(false);
   // null = not chosen yet: a new sale follows the shell's branch (Next keeps this page alive) until any edit (`edited`) or a choice
-  const [pickedWarehouse, setWarehouseId] = useState<string | null>(draft && warehouses.some((w) => w.id === draft.warehouseId) ? draft.warehouseId : null);
+  const [pickedWarehouse, setWarehouseId] = useState<string | null>(draft?.warehouseId ?? null);
   const warehouseId = pickedWarehouse ?? initialWarehouseId;
-  const branchId = warehouses.find((w) => w.id === warehouseId)?.branchId ?? null;
+  const stopped = stoppedWarehouse?.id === warehouseId ? stoppedWarehouse : null;
+  const branchId = (stopped ?? warehouses.find((w) => w.id === warehouseId))?.branchId ?? null;
   const [customerId, setCustomerId] = useState(draft && allCustomers.some((c) => c.id === draft.customerId) ? draft.customerId
     : !draft && initialCustomerId && allCustomers.some((c) => c.id === initialCustomerId) ? initialCustomerId
     : allCustomers.find((c) => c.isCash)?.id ?? allCustomers[0]?.id ?? "");
@@ -199,6 +202,8 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   const posted = useRef(false);
   const scopeUser = stashScope?.userId ?? null;
   const scopeBranch = stashScope?.branch ?? "all";
+  /** the scope this form last kept its sale under */
+  const keptUnder = useRef<StashScope | null>(null);
   const onScreen = useRef<Omit<SaleStash, "at" | "userId"> | null>(null);
   // fetched in the background once the form is ready, so a refusal's dialog and links are there when needed (N1)
   useEffect(() => {
@@ -218,8 +223,11 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     if (!scopeUser) return;
     thawStash(); // a form opened after a sign-out keeps again (the sign-out froze the stash: nav N3 re-review N-1)
     const scope = { userId: scopeUser, branch: scopeBranch };
+    // the shell's branch changed under this form: the sale is still on screen here, so the copy just kept under the old branch goes
+    if (keptUnder.current && keptUnder.current.branch !== scopeBranch) dropSale(window.sessionStorage, companyId, keptUnder.current);
+    keptUnder.current = scope;
     const keep = () => {
-      if (posted.current) dropSale(window.sessionStorage, companyId, scope);
+      if (posted.current) dropMine(window.sessionStorage, companyId, scopeUser);
       else if (onScreen.current) keepSale(window.sessionStorage, companyId, scope, onScreen.current, Date.now());
     };
     window.addEventListener("pagehide", keep);
@@ -335,7 +343,8 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     edited();
     const nextBranch = warehouses.find((w) => w.id === id)?.branchId ?? null;
     setWarehouseId(id);
-    setLines([]); // branch prices and stock belong to the warehouse's branch
+    // branch prices and stock belong to the warehouse's branch; a draft moved off its stopped warehouse inside its branch keeps its lines
+    if (!stopped || nextBranch !== branchId) setLines([]);
     setPayments((ps) => rebox(ps, boxes, nextBranch, currency)); // a box of the old branch is refused (cash_account_branch)
   }
 
@@ -387,6 +396,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       requestIds.reset();
       tokens.current = {};
       posted.current = true;
+      if (scopeUser) dropMine(window.sessionStorage, companyId, scopeUser);
       created(); // the invoice exists: «فاتورة جديدة» opens empty next time (its lines, payments and lock were kept: T7-F)
       const codes = [...new Set(res.warnings.map((w) => w.code).filter((c) => /^[A-Z_]{3,40}$/.test(c)))];
       router.push(carryBranch(`/${companyId}/sales/invoices/${res.data.id}?saved=1${codes.length ? `&warn=${codes.join(".")}` : ""}`, window.location.search));
@@ -478,7 +488,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     setBranchFix(false);
     setNotice(null);
     setElsewhere(null);
-    if (!warehouseId) return setErrors({ ...NO_SALES_ERRORS, fields: { warehouse_id: at.chooseWarehouse } });
+    if (!warehouses.some((w) => w.id === warehouseId)) return setErrors({ ...NO_SALES_ERRORS, fields: { warehouse_id: at.chooseWarehouse } });
     if (lines.length === 0) return setProblem(t("needLines"));
     if (Object.keys(figures.problems.line).length > 0) return setProblem(t("fixLines"));
     if (figures.problems.discount) return setProblem(ts(`discount.${figures.problems.discount}`));
@@ -622,7 +632,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       ) : null}
       {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
       {errors.form ? (
-        <Alert tone="error" action={elsewhere ? <Button variant="ghost" href={`/${companyId}/sales/invoices/${elsewhere}`}>{t("openPosted")}</Button> : creditActions ?? <FixLink refusal={errors.refusal} />}>
+        <Alert tone="error" action={elsewhere ? <Button variant="ghost" href={hrefWithBranch(`/${companyId}/sales/invoices/${elsewhere}`, scopeBranch === "all" ? null : scopeBranch)}>{t("openPosted")}</Button> : creditActions ?? <FixLink refusal={errors.refusal} />}>
           {errors.form}
         </Alert>
       ) : null}
@@ -636,6 +646,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
           {t("repriceFailed")}
         </Alert>
       ) : null}
+      {stopped ? <Alert tone="warning" action={<FixLink fix={{ id: "warehouses" }} />}>{t("warehouseStopped", { name: stopped.name })}</Alert> : null}
       {draftId ? (
         <Alert tone="warning" action={canCancelDraft ? <Button type="button" variant="ghost" disabled={pending} onClick={() => void discardDraft()}>{t("discardDraft")}</Button> : undefined}>
           {t("draftKept")}
@@ -646,7 +657,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
           <Row>
             <SearchSelect label={t("warehouse")} messages={ui.select} value={warehouseId} onChange={chooseWarehouse} error={errors.fields.warehouse_id}
               placeholder={at.chooseWarehouse} hint={at.warehouseHint(warehouseId, warehouses)}
-              options={warehouseChoices} />
+              onSame={() => edited(false)} options={stopped ? [{ value: stopped.id, label: t("stoppedOption", { name: stopped.name }), disabled: true }, ...warehouseChoices] : warehouseChoices} />
             <SearchSelect label={t("customer")} messages={ui.select} value={customerId} onChange={(v) => { setAddedNotice(null); void chooseCustomer(v); }}
               error={errors.fields.customer_id} disabled={repricing} options={customerChoices} />
           </Row>

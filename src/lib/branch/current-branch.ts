@@ -71,6 +71,19 @@ export function documentBranchId(current: string | null, branches: readonly { id
   return mainBranchId(branches);
 }
 
+/** `?at=<branch>`: the branch of the document a «new» form was opened from (an invoice's «سدّد»), which may not be the shell's. */
+export const AT_PARAM = "at";
+
+/** `search` without the place a document gave the page (`at`). */
+export function withoutPlace(search: string): string {
+  const q = new URLSearchParams(search);
+  q.delete(AT_PARAM);
+  return q.toString();
+}
+
+/** The shell's switcher: another branch chosen ends the place a document gave the page. */
+export const switchBranch = (search: string, branchId: string | null): string => searchWithBranch(withoutPlace(search), branchId);
+
 /** The query string with `branch` set to `branchId` (or removed for null); every other parameter is kept as it was. */
 export function searchWithBranch(search: string, branchId: string | null): string {
   const q = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);

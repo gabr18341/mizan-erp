@@ -8,6 +8,7 @@ import { ReturnView } from "@/features/sales/components/SalesDocuments";
 import { salesService } from "@/features/sales/service";
 import { canReadReturns } from "@/lib/nav/sections";
 import { getShell } from "../../../shell-data";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 
 export default function ReturnPage({ params, searchParams }: PageProps<"/[companyId]/sales/returns/[id]">) {
   return (
@@ -24,9 +25,9 @@ async function Return({ params, searchParams }: { params: Promise<{ companyId: s
   if (!z.uuid().safeParse(id).success) notFound();
   const [doc, templates] = await Promise.all([salesService.returnDoc(companyId, id), salesService.whatsappTemplates(companyId)]);
   if (!doc) notFound();
-  const here = `/${companyId}/sales/returns/${id}`;
+  const here = hrefWithBranch(`/${companyId}/sales/returns/${id}`, currentBranchId(sp, shell.branches));
   const canOpenCustomer = shell.can.customersView || !!shell.can.customersManage;
-  return <ReturnView companyId={companyId} doc={doc} saved={sp.saved === "1"} template={templates.sales_return}
+  return <ReturnView branch={currentBranchId(sp, shell.branches)} companyId={companyId} doc={doc} saved={sp.saved === "1"} template={templates.sales_return}
     phoneFix={phoneFix(companyId, { id: doc.customerId, isCash: doc.customerIsCash }, !!shell.can.customersManage, here)}
     customerHref={canOpenCustomer && !doc.customerIsCash ? customerHref(companyId, doc.customerId, { back: here }) : undefined} />;
 }

@@ -28,6 +28,8 @@ export async function DebtsList({ companyId, aging, phones, canCollect, canManag
 }) {
   const t = await getTranslations("sales.debts");
   const rows = aging.rows.filter((r) => r.balance > 0);
+  // `canLink` = the member covers every branch; another's «whole» is his own branches
+  const scope = t(canLink ? "scopeAll" : "scopeMine");
   const account = whole === undefined ? null : new Map((whole?.rows ?? []).map((r) => [r.customer_id, r]));
   /** what he owes in all; undefined = unknown (not read, or past the list's end): then no reminder is offered rather than a wrong figure */
   const owesOf = (r: ArAging["rows"][number]) => (account ? account.get(r.customer_id) ?? (whole && !whole.truncated ? { balance: 0, overdue: 0 } : undefined) : r);
@@ -47,7 +49,9 @@ export async function DebtsList({ companyId, aging, phones, canCollect, canManag
         { key: "overdue", header: t("overdue"), kind: "num", cell: (r) => (r.overdue > 0 ? <bdi dir="ltr">{money(r.overdue, r.currency)}</bdi> : "—") },
         { key: "actions", header: t("remind"), kind: "actions", cell: (r) => { const owes = owesOf(r); return (
           <Actions>
-            {!owes ? <Text variant="meta">{t("wholeUnknown")}</Text> : owes.balance <= 0 ? <Text variant="meta">{t("wholeSettled")}</Text> : <RemindButton template={reminderTemplate} companyId={companyId} customerId={r.customer_id} name={r.name} phone={phones.get(r.customer_id)?.phone ?? null} total={money(owes.balance, r.currency)} canLink={canLink} overdue={owes.overdue > 0 ? money(owes.overdue, r.currency) : ""}
+            {/* the figure the message will quote, seen before it is sent */}
+            {account && owes && owes.balance > 0 ? <Text variant="meta">{t("wholeOwes", { scope, amount: money(owes.balance, r.currency) })}{owes.overdue > 0 ? <>{" · "}{t("wholeOverdue", { amount: money(owes.overdue, r.currency) })}</> : null}</Text> : null}
+            {!owes ? <Text variant="meta">{t("wholeUnknown", { scope })}</Text> : owes.balance <= 0 ? <Text variant="meta">{t("wholeSettled", { scope })}</Text> : <RemindButton template={reminderTemplate} companyId={companyId} customerId={r.customer_id} name={r.name} phone={phones.get(r.customer_id)?.phone ?? null} total={money(owes.balance, r.currency)} canLink={canLink} overdue={owes.overdue > 0 ? money(owes.overdue, r.currency) : ""}
               phoneFix={phoneFix(companyId, { id: r.customer_id, isCash: phones.get(r.customer_id)?.isCash ?? false }, canManageCustomers, back)} />}
             <Button variant="ghost" href={hrefWithBranch(`/${companyId}/sales/customers/${r.customer_id}/statement`, branch)}>{t("statement")}</Button>
             {canCollect && (!owes || owes.balance > 0) ? <Button variant="ghost" href={hrefWithBranch(collectHref(companyId, r.customer_id, back), branch)}>{t("collect")}</Button> : null}

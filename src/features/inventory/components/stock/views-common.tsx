@@ -22,7 +22,7 @@ export type StockCtx = {
   timezone: string; today: string;
 };
 
-export const placeOf = (ctx: StockCtx): DocumentPlace => ({ branchId: ctx.documentBranch, names: ctx.branchNames });
+export const placeOf = (ctx: StockCtx): DocumentPlace => ({ branchId: ctx.documentBranch, shell: ctx.documentBranch, names: ctx.branchNames });
 export const base = (ctx: StockCtx, path: string) => hrefWithBranch(`/${ctx.companyId}/inventory/${path}`, ctx.branch);
 /** "warehouse — branch", or the warehouse alone when the branch is not one the member can see (its name is not readable). */
 export const withBranch = (warehouse: string, ctx: StockCtx, branchId: string) => (ctx.branchNames[branchId] ? `${warehouse} — ${ctx.branchNames[branchId]}` : warehouse);

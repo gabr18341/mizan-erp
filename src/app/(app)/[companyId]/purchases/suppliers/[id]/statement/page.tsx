@@ -17,6 +17,7 @@ import { day, money } from "@/features/purchases/components/format";
 import { purchasesService } from "@/features/purchases/service";
 import { withReturn } from "@/lib/nav/return-path";
 import { purchaseShell } from "../../../purchases-ctx";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const pick = (v: string | string[] | undefined) => (typeof v === "string" && DAY.test(v) ? v : null);
@@ -42,8 +43,8 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
   const [t, tp, te, tx, supplier, res] = await Promise.all([getTranslations("purchases.statement"), getTranslations("purchases.errors"), getTranslations("errors"), getTranslations("exports"),
     purchasesService.supplier(companyId, id), purchasesService.statement(companyId, id, from, to)]);
   if (!supplier) notFound();
-  const here = withReturn(`/${companyId}/purchases/suppliers/${id}/statement`, null, { ...(from ? { from } : {}), ...(to ? { to } : {}) });
-  const phoneHref = shell.can.suppliersManage ? withReturn(`/${companyId}/purchases/suppliers/${id}`, here, { focus: "phone" }) : null;
+  const here = hrefWithBranch(withReturn(`/${companyId}/purchases/suppliers/${id}/statement`, null, { ...(from ? { from } : {}), ...(to ? { to } : {}) }), currentBranchId(sp, shell.branches));
+  const phoneHref = shell.can.suppliersManage ? hrefWithBranch(withReturn(`/${companyId}/purchases/suppliers/${id}`, here, { focus: "phone" }), currentBranchId(sp, shell.branches)) : null;
   if (!res.ok) return <Alert tone="error">{purchaseMessage(tp, te, res)}</Alert>;
   const st = res.data;
   const cur = st.currency;

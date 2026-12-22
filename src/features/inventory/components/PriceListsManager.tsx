@@ -25,6 +25,7 @@ import type { BulkGuard } from "./bulk-guard";
 import { afterApply, bulkReviewHref, classifyBulk } from "./bulk-model";
 import { fmtNum, nameOf } from "./format";
 import { useIntentKey } from "./stock/doc-client";
+import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 
 const sessionStore = (): Storage | null => { try { return window.sessionStorage; } catch { return null; } };
 const GUARD_EVENT = "mizan-bulk-guard";
@@ -162,6 +163,7 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, guard, o
   guard: BulkGuard; onLock: (listId: string) => void; onReviewed: (listId: string) => void;
   onClose: () => void; onDone: (updated: number, listId: string) => void;
 }) {
+  const keepBranch = useKeepBranch();
   const t = useTranslations("inventory.priceLists");
   const c = useTranslations("common");
   const locale = useLocale();
@@ -226,7 +228,7 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, guard, o
           {locked ? (
             <Banner tone="warn">
               <span>{t(retry ? "bulkUncertainRetry" : "bulkUncertain")} </span>
-              <Link className="mz-link" href={bulkReviewHref(companyId, categoryId || undefined)}>{t("bulkReviewLink")}</Link>
+              <Link className="mz-link" href={keepBranch(bulkReviewHref(companyId, categoryId || undefined))}>{t("bulkReviewLink")}</Link>
             </Banner>
           ) : null}
           {locked && !retry ? <p className="mz-body">{t("bulkLocked")}</p> : null}

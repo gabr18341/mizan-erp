@@ -70,7 +70,9 @@ function CollectFormBody({ companyId, debtors, boxes, place, initialCustomer, in
   const [customerId, setCustomerId] = useState(first);
   const cur = debtors.find((d) => d.id === customerId)?.currency ?? "SDG";
   const usable = collectBoxes(boxes, cur);
-  const boxOf = useSettledChoice(usable.find((b) => b.branchId === place.branchId)?.id ?? "");
+  // the document branch's box, there the customer's currency before pounds (as a supplier payment)
+  const own = usable.filter((b) => b.branchId === place.branchId);
+  const boxOf = useSettledChoice((own.find((b) => b.currency === cur) ?? own[0])?.id ?? "");
   const box = boxOf.value;
   const boxCur = usable.find((b) => b.id === box)?.currency ?? cur;
   const invoicesOnly = cur === "USD" && boxCur === "SDG"; // S29
@@ -184,11 +186,11 @@ function CollectFormBody({ companyId, debtors, boxes, place, initialCustomer, in
         {errors.form && errors.form !== te("VALIDATION_FAILED") ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
         <SearchSelect label={t("customer")} messages={ui.select} value={customerId} onChange={chooseCustomer} error={errors.fields.customer_id}
           options={debtors.map((d) => ({ value: d.id, label: d.label, hint: d.code }))} />
-        <SearchSelect label={t("box")} messages={ui.select} value={box} placeholder={at.chooseBox} hint={at.boxHint(box, usable)} onChange={(v) => { edited(); boxOf.choose(v); }} error={errors.fields.cash_account_id}
+        <SearchSelect label={t("box")} messages={ui.select} value={box} onSame={boxOf.choose} placeholder={at.chooseBox} hint={at.boxHint(box, usable)} onChange={(v) => { edited(); boxOf.choose(v); }} error={errors.fields.cash_account_id}
           options={usable.map((b) => ({ value: b.id, label: at.label(`${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}`, b.branchId) }))} />
         {/* D7 (nav N3): no box in the customer's currency: the boxes page, back here after */}
         {usable.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "cash" }} />}>{t("noBox", { currency: cur })}</Alert> : null}
-        <TextInput label={t("amount")} inputMode="decimal" dir="ltr" autoComplete="off" value={amount} onChange={(e) => { edited(); boxOf.settle(); setAmount(e.target.value); }}
+        <TextInput label={t("amount", { currency: boxCur })} inputMode="decimal" dir="ltr" autoComplete="off" value={amount} onChange={(e) => { edited(); boxOf.settle(); setAmount(e.target.value); }}
           error={errors.fields.amount ?? form.fields.amount ?? (picking && plan.amount === "invalid" ? t("amountCents") : undefined)} />
         {expected ? <Button type="button" onClick={() => { boxOf.settle(); setAmount(expected); edited(); }}>{t("useExpected", { amount: expected })}</Button> : null}
         {invoicesOnly ? <Alert tone="info">{t("invoicesOnly")}</Alert> : (

@@ -1,15 +1,16 @@
 import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { byDocumentBranch, documentPlace } from "@/lib/branch/document-default";
+import { keepSale, parseSale, stashKey } from "@/features/sales/components/sale-stash";
 import { driveForm } from "@/lib/__tests__/form-driver";
 
-const act = vi.hoisted(() => ({ receipt: vi.fn(), payment: vi.fn(), advance: vi.fn(), expense: vi.fn(), openS: vi.fn(), openC: vi.fn(), order: vi.fn() }));
+const act = vi.hoisted(() => ({ receipt: vi.fn(), payment: vi.fn(), advance: vi.fn(), expense: vi.fn(), openS: vi.fn(), openC: vi.fn(), order: vi.fn(), buy: vi.fn(), replace: vi.fn() }));
 vi.mock("next-intl", () => ({ useTranslations: () => Object.assign((k: string) => k, { has: () => true, raw: (k: string) => k }), useLocale: () => "ar" }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {}, push() {} }) }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ refresh() {}, push() {}, replace: act.replace }) }));
 // the request itself: what the form sends is what the action gets
 vi.mock("@/lib/hooks/useActionForm", () => ({ useActionForm: (f: (i: unknown) => unknown) => ({ submit: f, pending: false, fields: {}, error: null, requestFailed: false, refusal: null, result: undefined }) }));
 vi.mock("@/features/sales/actions", () => ({ confirmSaleAction: act.order, postSaleDraftAction: vi.fn(), cancelSaleDraftAction: vi.fn(), saleRefsAction: vi.fn(), postReceiptAction: act.receipt, customerDebtsAction: async () => null, setCustomerOpeningAction: act.openC, undoCustomerOpeningAction: vi.fn(), uploadPaymentAttachmentAction: vi.fn() }));
-vi.mock("@/features/purchases/actions", () => ({ postSupplierPaymentAction: act.payment, supplierDebtsAction: async () => null, setSupplierOpeningAction: act.openS, undoSupplierOpeningAction: vi.fn() }));
+vi.mock("@/features/purchases/actions", () => ({ confirmPurchaseAction: act.buy, itemFlagsAction: vi.fn(), orderLinesAction: vi.fn(), savePurchaseDraftAction: vi.fn(), postPurchaseReturnAction: vi.fn(), itemBatchesAction: vi.fn(), postSupplierPaymentAction: act.payment, supplierDebtsAction: async () => null, setSupplierOpeningAction: act.openS, undoSupplierOpeningAction: vi.fn() }));
 vi.mock("@/features/hr/actions", () => ({ createAdvanceAction: act.advance }));
 vi.mock("@/features/accounting/actions", () => ({ postExpenseAction: act.expense, postVoucherAction: vi.fn(), saveJournalAction: vi.fn(), postJournalAction: vi.fn() }));
 vi.mock("@/features/sales/quote-actions", () => ({}));
@@ -43,8 +44,12 @@ const box = (id: string, branchId: string, currency: Box["currency"] = "SDG"): B
 const at = <T extends { branchId: string }>(rows: T[], shell: string | null) => byDocumentBranch(rows, (b) => b.branchId, branches, shell);
 const two = [box("a-sdg", A), box("b-usd", B, "USD"), box("b-sdg", B)];
 // a saved document's link keeps the branch of the address it leaves
-vi.stubGlobal("window", { location: { search: "" } });
-beforeEach(() => vi.clearAllMocks());
+const kept = new Map<string, string>();
+const sessionStorage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k),
+  key: (i: number) => [...kept.keys()][i] ?? null, get length() { return kept.size; } };
+const location = { search: "", pathname: "/c/purchases/payments/new" };
+vi.stubGlobal("window", { location, sessionStorage, addEventListener() {}, removeEventListener() {}, requestIdleCallback: () => 0, cancelIdleCallback() {} });
+beforeEach(() => { vi.clearAllMocks(); kept.clear(); location.search = ""; });
 
 describe("money forms: the box or branch follows the shell until an amount is typed, then nothing but a choice moves it", () => {
   const collect = (from = shown(two, A), debtors = [{ id: "c1", label: "c1", currency: "SDG" as const }]) => driveForm(<CollectForm companyId="c" debtors={debtors} {...from} />);
@@ -294,5 +299,142 @@ describe("no box in the document's branch (round 2)", () => {
     f.change("box", "a-sdg", "value");
     await f.submit();
     expect(act.receipt).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a posted sale is never offered back (T007c round 3)", () => {
+  const warehouses = [{ id: "w-a", code: "A", name: "a", branchId: A }, { id: "w-b", code: "B", name: "b", branchId: B }];
+  const customers = [{ id: "cash", code: "0", name: "نقدي", isCash: true, currency: "SDG", priceListId: null }] as never;
+  const line = { key: "l1", itemId: "i", itemUnitId: "u", name: "سكر", unitName: "كيلو", qty: "2", price: "1500.00", code: "S", taxId: null, priceIssue: null };
+  const on = (branch: string) => ({ stashScope: { userId: "u", branch }, initialWarehouseId: branch === B ? "w-b" : "w-a", place: place(branch === "all" ? null : branch) });
+  const open = (branch: string) => driveForm(<SaleForm companyId="c" warehouses={warehouses} customers={customers} boxes={[box("a-sdg", A), box("b-sdg", B)]} taxes={[]} priceLists={[]} usd={null}
+    canCancelDraft={false} {...on(branch)} />, { effects: true });
+  const type = (f: ReturnType<typeof open>) => (f.elements().find((e) => "lines" in e.props && "onChange" in e.props)!.props.onChange as (l: unknown[]) => void)([line]);
+  /** What «أكمل ما كتبت» would offer a blank sale opened under `branch`. */
+  const offered = (branch: string) => parseSale(sessionStorage.getItem(stashKey("c", { userId: "u", branch })), Date.now(), "u");
+  const texts = (f: ReturnType<typeof open>) => f.elements().map((e) => e.props.children).filter((c) => c === "stash.found");
+
+  it("typed under A, the shell switched to B, posted: neither A, B nor «all» offers it", async () => {
+    const f = open(A);
+    type(f);
+    f.elements();
+    f.reprops(on(B));
+    f.elements();
+    expect(offered(A)).toBeNull(); // it is on screen under B, not left behind
+    act.order.mockResolvedValue({ ok: true, data: { id: "inv" }, warnings: [] });
+    await f.submit();
+    expect(act.order).toHaveBeenCalledOnce();
+    f.unmount();
+    for (const b of [A, B, "all"]) {
+      expect(offered(b), b).toBeNull();
+      expect(texts(open(b)), b).toEqual([]);
+    }
+  });
+  it("a copy another visit left under a third branch goes with the post too, another member's and another company's stay", async () => {
+    const f = open(A);
+    type(f);
+    f.elements();
+    const sale = { warehouseId: "w-a", customerId: "cash", draftId: null, lines: [line], payments: [], discount: "", notes: "" };
+    for (const [c, u] of [["c", "u"], ["c", "other"], ["c2", "u"]]) keepSale(sessionStorage, c, { userId: u, branch: "all" }, sale, Date.now());
+    act.order.mockResolvedValue({ ok: true, data: { id: "inv" }, warnings: [] });
+    await f.submit();
+    f.unmount();
+    expect([...kept.keys()].sort()).toEqual([stashKey("c", { userId: "other", branch: "all" }), stashKey("c2", { userId: "u", branch: "all" })].sort());
+  });
+  it("a sale not posted is still kept and offered back, under the branch it was left in", async () => {
+    const f = open(A);
+    type(f);
+    f.elements();
+    act.order.mockResolvedValue({ ok: false, code: "PERIOD_CLOSED" });
+    await f.submit();
+    f.reprops(on(B));
+    f.elements();
+    f.unmount();
+    expect(offered(A)).toBeNull();
+    expect(offered(B)?.lines).toHaveLength(1);
+    expect(texts(open(B))).toEqual(["stash.found"]);
+  });
+  it("a draft whose warehouse was stopped: named, not moved to the shell's, not sent; inside its branch its lines stay", async () => {
+    const draft = { id: "d", createdBy: "u", warehouseId: "w-off", customerId: "cash", discount: "0", notes: "", lines: [line], payments: [] };
+    const f = driveForm(<SaleForm companyId="c" warehouses={warehouses} customers={customers} boxes={[box("a-sdg", A), box("b-sdg", B)]} taxes={[]} priceLists={[]} usd={null} canCancelDraft={false}
+      draft={draft} stoppedWarehouse={{ id: "w-off", name: "القديم", branchId: A }} {...on(B)} />);
+    expect([f.value("warehouse"), f.value("box")]).toEqual(["w-off", "a-sdg"]);
+    expect(f.elements().some((e) => e.props.children === "warehouseStopped")).toBe(true);
+    await f.submit();
+    expect(act.order).not.toHaveBeenCalled();
+    f.change("warehouse", "w-a", "value");
+    expect(f.elements().find((e) => "lines" in e.props)!.props.lines).toHaveLength(1);
+    f.change("warehouse", "w-b", "value");
+    expect(f.elements().find((e) => "lines" in e.props)!.props.lines).toHaveLength(0);
+  });
+});
+
+describe("round 3: payments", () => {
+  const suppliers = [{ id: "p", name: "p", code: "p", currency: "SDG", isActive: true, paymentTermsDays: null }, { id: "d", name: "d", code: "d", currency: "USD", isActive: true, paymentTermsDays: null }] as never;
+  const warehouses = [{ id: "w-a", code: "A", name: "a", branchId: A }, { id: "w-b", code: "B", name: "b", branchId: B }];
+  const lines = [{ id: "l", itemId: "i", itemCode: "S", itemName: "سكر", unitId: "u", unitName: "كيلو", factor: 1, qty: 2, unitCost: 10, discount: 0, taxId: null, batchNo: null, expiryDate: null, trackBatches: false, orderLineId: null }];
+  const draft = { id: "d1", warehouseId: "w-a", supplierId: "p", currency: "SDG", lines, draftPayments: [], extraCosts: [{ amount: 5, description: "نقل", paidBy: "cash", cashAccountId: "a-sdg" }] } as never;
+  const buy = (boxes: Box[], more: object = {}) => driveForm(<PurchaseInvoiceForm companyId="c" mode="full" suppliers={suppliers} warehouses={warehouses} defaultWarehouseId="w-a" place={place(A)} boxes={boxes} taxes={[]} usdRate="2600" today="2026-12-22"
+    can={{ manageSuppliers: false, prices: false, itemsManage: false, rateOverride: true, openInvoice: true }} draft={draft} {...more} />);
+  const mode = (f: ReturnType<typeof buy>, v: string) => (f.elements().find((e) => e.props.name === "pay-mode")!.props.onChange as (v: string) => void)(v);
+  const button = (f: ReturnType<typeof buy>, label: string) => f.elements().find((e) => e.props.children === label && "onClick" in e.props)!.props.onClick as () => void;
+
+  it("purchase invoice: a retry after a lost answer is the same request though a new box now sorts first", async () => {
+    const f = buy([box("a-sdg", A)]);
+    mode(f, "paid");
+    act.buy.mockResolvedValue(undefined);
+    await f.submit();
+    f.reprops({ boxes: [box("a-new", A), box("a-sdg", A)] });
+    await f.submit();
+    const sent = act.buy.mock.calls.map(([i]) => i as { postRequestId: string; invoice: { payments: { cashAccountId: string }[] } });
+    expect(sent.map((x) => x.invoice.payments[0].cashAccountId)).toEqual(["a-sdg", "a-sdg"]);
+    expect(sent[1].postRequestId).toBe(sent[0].postRequestId);
+  });
+  it("purchase invoice: a part amount never moves to a dollar box with a dollar supplier: the box is asked for", async () => {
+    const f = buy([box("a-sdg", A), box("a-usd", A, "USD")]);
+    mode(f, "part");
+    f.change("payAmount", "500");
+    f.change("supplier", "d", "value");
+    expect(f.value("box")).toBe("");
+    await f.submit();
+    expect(act.buy).not.toHaveBeenCalled();
+    expect(f.elements().find((e) => e.props.label === "box")!.props.error).toBe("chooseBox");
+  });
+  it("purchase invoice: another branch's warehouse clears the extra cost's box; «another» starts from the default, with no old rate, date or note", async () => {
+    const f = buy([box("a-sdg", A), box("b-sdg", B)]);
+    f.change("warehouse", "w-b");
+    expect((f.elements().find((e) => "extras" in e.props)!.props.extras as { cashAccountId: string }[])[0].cashAccountId).toBe("");
+    const header = () => f.elements().find((e) => "onDueAuto" in e.props)!.props;
+    (header().onChange as (p: object) => void)({ rate: "2700", invoiceDate: "2026-12-01" });
+    f.change("notes", "x");
+    act.buy.mockResolvedValue({ ok: true, data: { draftId: "d1", post: { id: "1", number: "1" } }, warnings: [] });
+    await f.submit();
+    button(f, "anotherFull")();
+    expect([f.value("warehouse"), f.value("notes"), header().rate, header().invoiceDate]).toEqual(["w-a", "", "", ""]);
+    f.reprops({ defaultWarehouseId: "w-b" });
+    expect(f.value("warehouse")).toBe("w-b");
+  });
+  it("collect: a dollar customer starts on the branch's dollar box, and the amount names the currency", () => {
+    const f = driveForm(<CollectForm companyId="c" debtors={[{ id: "d", label: "d", currency: "USD" }]} {...shown([box("a-sdg", A), box("a-usd", A, "USD"), box("b-usd", B, "USD")], A)} />);
+    expect(f.value("box")).toBe("a-usd");
+    f.change("box", "a-sdg", "value");
+    expect(f.elements().find((e) => e.props.label === "box")!.props.value).toBe("a-sdg");
+  });
+  it("supplier payment opened from an invoice of A while the shell shows B: A's box carries its branch; recorded, the page leaves the invoice's place", async () => {
+    location.search = `?supplier=s&at=${A}&branch=${B}`;
+    const f = driveForm(<SupplierPaymentForm companyId="c" suppliers={[{ id: "s", label: "s", currency: "SDG" }]} boxes={at(two, A)} place={{ ...place(A), shell: B }} />);
+    expect(f.value("box")).toBe("a-sdg");
+    const options = f.elements().find((e) => e.props.label === "box")!.props.options as { value: string; label: string }[];
+    expect(Object.fromEntries(options.map((o) => [o.value, o.label]))).toEqual({ "a-sdg": "a-sdg — A", "b-sdg": "b-sdg" });
+    f.change("amount", "5");
+    act.payment.mockResolvedValue({ ok: true, data: { id: "1", number: "1" }, warnings: [] });
+    await f.submit();
+    expect(act.replace).toHaveBeenCalledWith(`/c/purchases/payments/new?supplier=s&branch=${B}`, { scroll: false });
+  });
+  it("picking the option already shown settles the field like any choice", () => {
+    const f = driveForm(<CollectForm companyId="c" debtors={[{ id: "c1", label: "c1", currency: "SDG" }]} {...shown(two, A)} />);
+    (f.elements().find((e) => e.props.label === "box")!.props.onSame as (v: string) => void)("a-sdg");
+    f.reprops(shown(two, B));
+    expect(f.value("box")).toBe("a-sdg");
   });
 });

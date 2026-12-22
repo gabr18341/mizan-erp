@@ -20,7 +20,7 @@ import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Columns, Row, StickyBar, Stack } from "@/components/ui/layout";
 import { Heading } from "@/components/ui/text";
 import type { DocumentPlace } from "@/lib/branch/document-default";
-import { hrefWithBranch } from "@/lib/branch/current-branch";
+import { carryBranch } from "@/lib/branch/current-branch";
 import type { AdjustmentReason, WarehouseOption } from "@/types/stock";
 import { ADJUSTMENT_REASONS } from "@/types/stock";
 import { saveAdjustmentAction } from "../../actions";
@@ -116,7 +116,7 @@ function WriteOffEditorBody({ companyId, today, warehouses, fractions, branchNam
       intent.reset();
       const d = res.data as { id: string; number: string };
       if (v.id) { own.saved(t("saved", { number: d.number })); startReread(() => router.refresh()); }
-      else { setCreated(true); formCreated(); startReread(() => router.push(hrefWithBranch(`/${companyId}/inventory/write-offs/${d.id}`, wh?.branchId ?? null))); }
+      else { setCreated(true); formCreated(); startReread(() => router.push(carryBranch(`/${companyId}/inventory/write-offs/${d.id}`, window.location.search))); }
     } finally {
       setPending(false);
     }
@@ -131,7 +131,7 @@ function WriteOffEditorBody({ companyId, today, warehouses, fractions, branchNam
       <Card>
         <Stack>
           <Columns>
-            <SearchSelect label={tc("warehouse")} messages={ui.select} value={v.warehouseId} disabled={!canSave || busy} error={errors.fields.warehouse_id} placeholder={at.chooseWarehouse} hint={at.warehouseHint(v.warehouseId, warehouses)} onChange={(id) => setV((cur) => ({ ...cur, warehouseId: id }))}
+            <SearchSelect label={tc("warehouse")} messages={ui.select} onSame={() => setV((cur) => cur)} value={v.warehouseId} disabled={!canSave || busy} error={errors.fields.warehouse_id} placeholder={at.chooseWarehouse} hint={at.warehouseHint(v.warehouseId, warehouses)} onChange={(id) => setV((cur) => ({ ...cur, warehouseId: id }))}
               options={warehouses.map((w) => ({ value: w.id, label: `${nameOf(w, locale)} — ${branchNames[w.branchId] ?? ""}` }))} />
             <Select label={t("reason")} value={v.reason} disabled={!canSave || busy} error={errors.fields.reason} onChange={(e) => setV((cur) => ({ ...cur, reason: e.target.value as AdjustmentReason }))}
               options={ADJUSTMENT_REASONS.map((r) => ({ value: r, label: t(`reasons.${r}`) }))} />

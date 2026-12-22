@@ -32,6 +32,7 @@ import type { Quote } from "../proration";
 import { QuoteFacts } from "./QuoteFacts";
 import { RECEIPT_TYPES, receiptProblem } from "../receipt-file";
 import type { CreditMovement, RequestRow, SubscriptionOverview } from "../types";
+import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 
 const money = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const day = (iso: string | null) => (iso ? isoToDisplay(iso.slice(0, 10)) : "—");
@@ -45,6 +46,7 @@ type Upload = { state: "none" } | { state: "uploading" } | { state: "ready"; pat
  * the price; this page only shows it.
  */
 export function SubscriptionPanel({ companyId, data, today }: { companyId: string; data: SubscriptionOverview; today: string }) {
+  const keepBranch = useKeepBranch();
   const t = useTranslations("billing");
   const ui = useUiMessages();
   const router = useRouter();
@@ -132,7 +134,7 @@ export function SubscriptionPanel({ companyId, data, today }: { companyId: strin
     { key: "status", header: t("columns.status"), cell: (r) => <StatusBadge tone={TONE[r.status]}>{t(`status.${r.status}`)}</StatusBadge> },
     { key: "details", header: t("columns.details"), cell: (r) => (
       r.status === "rejected" && r.rejectReason ? <Text as="span">{t("rejectedBecause", { reason: r.rejectReason })}</Text>
-        : r.status === "approved" ? <Button href={`/${companyId}/settings/subscription/receipt/${r.id}`} icon="receipt">{t("receiptLink")}</Button>
+        : r.status === "approved" ? <Button href={keepBranch(`/${companyId}/settings/subscription/receipt/${r.id}`)} icon="receipt">{t("receiptLink")}</Button>
         : null) },
   ];
 

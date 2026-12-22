@@ -88,7 +88,7 @@ export async function QuoteView({ companyId, branch, quote: q, today, saved, can
       </Stack>
       {q.notes ? <Text><bdi>{q.notes}</bdi></Text> : null}
       {canChange && canEditLines(q.status) ? (
-        <Actions><Button href={`/${companyId}/sales/quotes/${q.id}/edit`}>{t("edit")}</Button></Actions>
+        <Actions><Button href={hrefWithBranch(`/${companyId}/sales/quotes/${q.id}/edit`, branch)}>{t("edit")}</Button></Actions>
       ) : null}
       {canChange ? (
         <Card>

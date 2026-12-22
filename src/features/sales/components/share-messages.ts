@@ -8,11 +8,15 @@ import { renderTemplate, withLinkPlaceholder, withTotalPlaceholder } from "@/lib
 
 const LINK = "{link}";
 /** What introduces the link. Any other words before a colon may say how to pay («للسداد بنكك باسم …: {link}»): only the colon goes. */
-const LINK_WORD = /كشف|رابط|statement|link/i;
+const LINK_WORD = /كشف|رابط|تفاصيل|statement|link|details/i;
+/** …but never these: they say how or to whom to pay («رابط الدفع بنكك محمد أحمد»). */
+const PAY_WORD = /دفع|سداد|بنكك|\bpay|\bbank/i;
+/** «… اضغط على الرابط»: points at the link, whatever stands before it. */
+const PRESS = /(?:^|\s)(?:(?:اضغط|انقر|افتح)(?:\s+على)?(?:\s+هذا)?\s+(?:الرابط|هنا)(?:\s+(?:التالي|أدناه))?|(?:click|tap|press|open)(?:\s+on)?(?:\s+(?:the|this))?\s+(?:link|here)(?:\s+below)?)\s*$/i;
 /** Longer than this it is a sentence of the company's, not a label. */
 const LABEL_WORDS = 5;
 /** A label reaches back to the last punctuation, bracket, bold mark, line, placeholder or DIGIT (of any script): no figure is ever cut. */
-const LABEL = /[^\n.!?؟…؛;:،,|–—\-()[\]{}«»"“”*_~\p{N}]*$/u;
+const LABEL = /[^\n.!?؟…؛;:،,|–—\-()[\]{}«»"“”*_~`\p{N}]*$/u;
 /** «… وكشف حسابك»: what stands before the «and» is the company's own sentence. */
 const AND_LABEL = /(?:^|\s)(?:و(?=ال?(?:كشف|رابط)|كشف|رابط)|and\s).*$/i;
 const SOFT_END = /[ \t]*[،,;؛|–—•-]+$/;
@@ -20,7 +24,7 @@ const PUNCT_START = /^[.!،,;؛|–—-]+[ \t]*/;
 
 /**
  * A company text that is sent without a link (T007c): `{link}` goes, with the label that introduces it («كشف حسابك: {link}», the label on
- * a line above too), the brackets or WhatsApp marks (* _ ~) that held it alone, the separator left hanging and the line left empty.
+ * a line above too), the brackets or WhatsApp marks (* _ ~ `) that held it alone, the separator left hanging and the line left empty.
  * Everything else stays word for word: the text may hold the company's payment details. "" when nothing else was in it.
  */
 export function withoutLink(template: string): string {
@@ -32,13 +36,13 @@ export function withoutLink(template: string): string {
 /** `before` without the label and colon at its end; as it is when it does not end in a colon. */
 function cutLabel(before: string): string {
   // «كشف حسابك: », «*كشف حسابك:* » and «*كشف حسابك*: », with any line breaks after
-  const end = /([*_~]*)[ \t]*[:：]([*_~]*)\s*$/.exec(before);
+  const end = /([*_~`]*)[ \t]*[:：]([*_~`]*)\s*$/.exec(before);
   if (!end) return before;
-  const head = before.slice(0, end.index);
+  const head = before.slice(0, end.index).replace(PRESS, "");
   const marks = end[1] + end[2];
   const clause = LABEL.exec(head)?.[0] ?? "";
   const label = AND_LABEL.exec(clause)?.[0] ?? clause;
-  if (!LINK_WORD.test(label) || label.trim().split(/\s+/).length > LABEL_WORDS) return head + marks;
+  if (label.trim() !== "" && (!LINK_WORD.test(label) || PAY_WORD.test(label) || label.trim().split(/\s+/).length > LABEL_WORDS)) return head + marks;
   const rest = head.slice(0, head.length - label.length);
   if (marks === "") return rest;
   const open = [...marks].reverse().join("");
@@ -51,7 +55,7 @@ function cutLink(before: string, after: string): string {
       if (/[([«"“][ \t]*$/.test(before) && /^[ \t]*[)\]»"”]/.test(after)) {
         before = before.replace(/[([«"“][ \t]*$/, "");
         after = after.replace(/^[ \t]*[)\]»"”]/, "");
-      } else if (/[*_~]$/.test(before) && after[0] === before.at(-1)) {
+      } else if (/[*_~`]$/.test(before) && after[0] === before.at(-1)) {
         before = before.slice(0, -1);
         after = after.slice(1);
       } else return;

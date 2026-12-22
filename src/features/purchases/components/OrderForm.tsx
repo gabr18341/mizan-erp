@@ -68,7 +68,9 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, def
   const [supplierId, setSupplierId] = useState(order?.supplierId ?? "");
   // null = not chosen yet: it follows the default until a choice or the first item (as in PurchaseInvoiceForm)
   const [pickedWarehouse, setWarehouseId] = useState<string | null>(order?.warehouseId ?? null);
-  const warehouseId = pickedWarehouse ?? defaultWarehouseId;
+  const wanted = pickedWarehouse ?? defaultWarehouseId;
+  // an order whose warehouse was stopped since: an empty field to choose in (as in PurchaseInvoiceForm)
+  const warehouseId = warehouses.some((w) => w.id === wanted) ? wanted : "";
   const [expected, setExpected] = useState(order?.expectedDate ?? "");
   const [notes, setNotes] = useState(order?.notes ?? "");
   const [lines, setLines] = useState<Line[]>(() => (order?.lines ?? []).map((l) => ({

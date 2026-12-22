@@ -23,7 +23,7 @@ import { Icon } from "./ui/Icon";
 import { PageTrail } from "./ui/PageTrail";
 import { SideMenu } from "./ui/SideMenu";
 import { TimedBanner } from "./ui/TimedBanner";
-import { searchWithBranch, shellBranch } from "@/lib/branch/current-branch";
+import { hrefWithBranch, shellBranch, switchBranch } from "@/lib/branch/current-branch";
 import { navAreas } from "@/lib/nav/sections";
 import { Dialog } from "./ui/Dialog";
 import { AlertsBell, useAlertItems } from "@/features/alerts/components/AlertsBell";
@@ -78,10 +78,11 @@ export function AppShell({
   const scope = shellBranch(search, data);
   const branchId = scope.shown;
   const setBranchId = (id: string) => {
-    const next = searchWithBranch(search.toString(), id === "all" ? null : id);
+    const next = switchBranch(search.toString(), id === "all" ? null : id);
     router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false });
   };
   const { company } = data;
+  const home = hrefWithBranch(`/${company.id}`, scope.current);
   // the sales kept for a round trip belong to the company open in this tab: another company's are forgotten (review N3 I-1)
   useEffect(() => dropSales(window.sessionStorage, company.id), [company.id]);
   // the till's offline trust (nav N4b round 1, D3): a marker of another account than the one signed in here is stale
@@ -163,7 +164,7 @@ export function AppShell({
           >
             <Icon name="menu" />
           </button>
-          <Link href={`/${company.id}`} className="mz-brand-link">
+          <Link href={home} className="mz-brand-link">
             {logos.top}
           </Link>
           <span className="mz-mobilebar__spacer" />
@@ -178,7 +179,7 @@ export function AppShell({
         {menuOpen ? <button type="button" className="mz-sidebar__scrim" tabIndex={-1} aria-hidden="true" onClick={closeMenu} /> : null}
         <aside id={menuId} className="mz-sidebar" aria-label={t("shell.menu")}>
           <div className="mz-sidebar__head">
-            <Link href={`/${company.id}`} className="mz-sidebar__brand" onClick={closeMenu}>
+            <Link href={home} className="mz-sidebar__brand" onClick={closeMenu}>
               {logos.side}
               <span className="mz-sidebar__tagline">{t("brand.tagline")}</span>
             </Link>
@@ -254,7 +255,7 @@ export function AppShell({
             {renewal ? (
               // fix round 1: a suspended company is told to contact Mizan, with no pay link (m5); the link carries the way back (m11)
               <Banner tone={renewal.tone} action={renewal.key === "suspended" ? null : data.can.settings
-                ? <Link className="mz-btn" href={`/${company.id}/settings/subscription${pathname.endsWith("/settings/subscription") ? "" : `?return=${encodeURIComponent(pathname)}`}`} data-testid="renewal-link">{t("billing.banner.action")}</Link>
+                ? <Link className="mz-btn" href={hrefWithBranch(`/${company.id}/settings/subscription${pathname.endsWith("/settings/subscription") ? "" : `?return=${encodeURIComponent(pathname)}`}`, scope.current)} data-testid="renewal-link">{t("billing.banner.action")}</Link>
                 : <span className="mz-meta">{t("billing.banner.askOwner")}</span>}>
                 <span data-testid="renewal-banner">{t(`billing.banner.${renewal.key}`, { days: renewal.days })}</span>
               </Banner>

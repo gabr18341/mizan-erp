@@ -1,5 +1,5 @@
 // Where a NEW document's branch, warehouse and cash box start (ruling R42, TRD 05), as one rule for every «جديد» form. Pure.
-import { activeBranchesByAge, currentBranchId, documentBranchId } from "./current-branch";
+import { activeBranchesByAge, AT_PARAM, currentBranchId, documentBranchId } from "./current-branch";
 
 export type BranchRef = { id: string; isActive: boolean; code?: string; createdAt?: string };
 type Sp = Record<string, string | string[] | undefined>;
@@ -7,16 +7,15 @@ type Sp = Record<string, string | string[] | undefined>;
 /**
  * The branch a new document belongs to until the person chooses (the shell's branch, with «all branches» the main one) and the names of the
  * branches. A form starts on a warehouse or box OF THIS BRANCH or on none: it never starts on another branch's, it says there is none
- * (T007c round 2; it handed over to the next branch, and only the name in the field told).
+ * (T007c round 2; it handed over to the next branch, and only the name in the field told). `shell`: the branch the person works in as the
+ * shell shows it (with «all branches» the main one): an option of any OTHER branch carries its branch's name, the document's own included
+ * when a payment or a run belongs to another branch than the shell's.
  */
-export type DocumentPlace = { branchId: string | null; names: Record<string, string> };
+export type DocumentPlace = { branchId: string | null; shell: string | null; names: Record<string, string> };
 
-export function documentPlace(branches: readonly (BranchRef & { nameAr: string; nameEn?: string | null })[], current: string | null, locale: string): DocumentPlace {
-  return { branchId: documentBranchId(current, branches), names: Object.fromEntries(branches.map((b) => [b.id, locale === "en" && b.nameEn ? b.nameEn : b.nameAr])) };
+export function documentPlace(branches: readonly (BranchRef & { nameAr: string; nameEn?: string | null })[], current: string | null, locale: string, shell: string | null = current): DocumentPlace {
+  return { branchId: documentBranchId(current, branches), shell: documentBranchId(shell, branches), names: Object.fromEntries(branches.map((b) => [b.id, locale === "en" && b.nameEn ? b.nameEn : b.nameAr])) };
 }
-
-/** `?at=<branch>`: the branch of the document a «new» form was opened from (an invoice's «سدّد»), which may not be the shell's. */
-export const AT_PARAM = "at";
 
 /** The branch a new form is opened for: the document's it came from, else the shell's; an unknown or stopped one is ignored. */
 export function startBranchId(sp: Sp, branches: readonly BranchRef[]): string | null {

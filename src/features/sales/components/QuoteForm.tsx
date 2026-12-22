@@ -271,7 +271,7 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
       <Card>
         <Stack>
           <Row>
-            <SearchSelect label={t("branch")} messages={ui.select} value={branchId} onChange={chooseBranch} error={errors.fields.branch_id} disabled={repricing}
+            <SearchSelect label={t("branch")} messages={ui.select} value={branchId} onChange={chooseBranch} onSame={branchOf.choose} error={errors.fields.branch_id} disabled={repricing}
               options={branches.map((b) => ({ value: b.id, label: b.name }))} />
             <SearchSelect label={t("customer")} messages={ui.select} value={customerId} onChange={(v) => { setAddedNotice(null); chooseCustomer(v); }}
               error={errors.fields.customer_id} disabled={repricing}

@@ -111,11 +111,11 @@ export function ItemsList({
         </div>
         {canManage ? (
           <>
-            <Button variant="primary" href={`/${companyId}/inventory/items/new`}>{t("add")}</Button>
-            <Button href={`/${companyId}/inventory/items/import`}>{t("import")}</Button>
+            <Button variant="primary" href={hrefWithBranch(`/${companyId}/inventory/items/new`, currentBranch)}>{t("add")}</Button>
+            <Button href={hrefWithBranch(`/${companyId}/inventory/items/import`, currentBranch)}>{t("import")}</Button>
           </>
         ) : null}
-        <Button href={`/${companyId}/inventory/labels`}>{t("labels")}</Button>
+        <Button href={hrefWithBranch(`/${companyId}/inventory/labels`, currentBranch)}>{t("labels")}</Button>
       </div>
 
       {searching ? (
@@ -152,7 +152,7 @@ export function ItemsList({
             {rows.length === 0 ? (
               <div className="mz-stack">
                 <p className="mz-body">{t("empty")}</p>
-                {canManage ? <div className="mz-row"><Button variant="primary" href={`/${companyId}/inventory/items/new`}>{t("add")}</Button><Button href={`/${companyId}/inventory/items/import`}>{t("import")}</Button></div> : null}
+                {canManage ? <div className="mz-row"><Button variant="primary" href={hrefWithBranch(`/${companyId}/inventory/items/new`, currentBranch)}>{t("add")}</Button><Button href={hrefWithBranch(`/${companyId}/inventory/items/import`, currentBranch)}>{t("import")}</Button></div> : null}
               </div>
             ) : (
               <div className="mz-table-wrap">

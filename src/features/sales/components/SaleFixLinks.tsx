@@ -29,7 +29,7 @@ export function CreditFix({ companyId, customerId, back, credit, canCollect, can
   const who = [credit.collect && !canCollect ? t("creditWhoCollect") : null, !canManageCustomers ? t("creditWhoLimit") : null].filter(Boolean).join(" ");
   return (
     <Actions>
-      {credit.collect && canCollect ? <Button variant="ghost" icon="cash" href={carryBranch(collectHref(companyId, customerId, back), back.split("?")[1] ?? "")}>{t("collectFrom")}</Button> : null}
+      {credit.collect && canCollect ? <Button variant="ghost" icon="cash" href={collectHref(companyId, customerId, back)}>{t("collectFrom")}</Button> : null}
       {(credit.alone || credit.payPart) && onPayPart ? <Button type="button" variant="ghost" icon="cash" onClick={onPayPart}>{t("payPartNow")}</Button> : null}
       {canManageCustomers ? <Button variant="ghost" icon="user" href={customerHref(companyId, customerId, { back, focus: "creditLimit" })}>{t("editCreditLimit")}</Button> : null}
       {onApproval ? <Button type="button" variant="ghost" icon="shield" onClick={onApproval}>{t("askApproval")}</Button> : null}
@@ -56,7 +56,7 @@ export function CustomerSetupFix({ companyId, customerId, back, need, canRates, 
   }
   if (need === "usdBox") {
     return (
-      <Alert tone="warning" action={canAccounts ? <Button variant="ghost" href={withReturn(`/${companyId}/accounting/cash`, back)}>{t("addUsdBox")}</Button> : undefined}>
+      <Alert tone="warning" action={canAccounts ? <Button variant="ghost" href={carryBranch(withReturn(`/${companyId}/accounting/cash`, back), back.split("?")[1] ?? "")}>{t("addUsdBox")}</Button> : undefined}>
         {t("usdCustomerNoBox")}{canAccounts ? "" : ` ${t("boxWho")}`}
       </Alert>
     );

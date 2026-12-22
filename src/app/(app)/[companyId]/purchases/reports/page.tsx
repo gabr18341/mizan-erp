@@ -13,7 +13,7 @@ import { CsvDownload } from "@/features/purchases/components/CsvDownload";
 import { money, qty } from "@/features/purchases/components/format";
 import { purchasesService } from "@/features/purchases/service";
 import { RangeFilter } from "@/features/sales/components/RangeFilter";
-import { currentBranchId } from "@/lib/branch/current-branch";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import type { PurchasesSummaryGroup } from "@/types/purchases";
 import { purchaseShell } from "../purchases-ctx";
 
@@ -96,7 +96,7 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
         {tab !== "aging" ? <RangeFilter action={base} from={range.from ?? ""} to={range.to ?? ""} keep={{ group: tab, ...(branch ? { branch } : {}) }}
           labels={{ from: t("from"), to: t("to"), apply: t("apply") }} /> : null}
       </NoPrint>
-      <Tabs label={t("groupLabel")} active={tab} items={TABS.map((g) => ({ id: g, label: t(`group.${g}`), href: `${base}?group=${g}${query}` }))} />
+      <Tabs label={t("groupLabel")} active={tab} items={TABS.map((g) => ({ id: g, label: t(`group.${g}`), href: hrefWithBranch(`${base}?group=${g}${query}`, branch) }))} />
       {body}
     </Stack>
   );

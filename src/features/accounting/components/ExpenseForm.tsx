@@ -131,7 +131,7 @@ export function ExpenseForm({
           </Banner>
         ) : null}
         <SearchSelect label={t("box")} name="box" required value={boxId} onChange={(v) => { setBoxMissing(false); boxOf.choose(v); }} messages={ui.select}
-          placeholder={at.chooseBox} hint={at.boxHint(boxId, boxes)} error={boxMissing && !boxId ? at.chooseBox : form.fields.cashAccountId}
+          onSame={boxOf.choose} placeholder={at.chooseBox} hint={at.boxHint(boxId, boxes)} error={boxMissing && !boxId ? at.chooseBox : form.fields.cashAccountId}
           options={boxes.map((b) => ({ value: b.id, label: at.label(`${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}`, b.branchId) }))} />
         <Field label={t("notes")} name="notes" maxLength={500} error={form.fields.notes} />
         <Button variant="primary" type="submit" block disabled={form.pending}>

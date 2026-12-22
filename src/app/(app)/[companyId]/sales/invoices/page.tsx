@@ -39,7 +39,7 @@ async function Invoices({ params, searchParams }: { params: Promise<{ companyId:
       <ReturnBanner companyId={companyId} searchParams={sp} />
       {shell.can.salesCreate ? (
         <Tabs label={t("invoices.tabsLabel")} active={drafts ? "drafts" : "posted"}
-          items={[{ id: "posted", label: t("invoices.posted"), href: base }, { id: "drafts", label: t("invoices.drafts"), href: `${base}?tab=drafts` }]} />
+          items={[{ id: "posted", label: t("invoices.posted"), href: hrefWithBranch(base, currentBranchId(sp, shell.branches)) }, { id: "drafts", label: t("invoices.drafts"), href: hrefWithBranch(`${base}?tab=drafts`, currentBranchId(sp, shell.branches)) }]} />
       ) : null}
       <InvoiceList companyId={companyId} rows={rows} branch={currentBranchId(sp, shell.branches)} canSell={canSell}
         drafts={drafts ? { canContinue: shell.can.salesCreate && shell.can.salesPost, canCancel: shell.can.salesCancel, me } : undefined} />

@@ -7,6 +7,7 @@ import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { defaultWarehouseId } from "@/features/inventory/components/stock/default-warehouse";
 import { SaleForm } from "@/features/sales/components/SaleForm";
+import { stockService } from "@/features/inventory/service";
 import { salesService } from "@/features/sales/service";
 import { currentBranchId } from "@/lib/branch/current-branch";
 import { documentPlace } from "@/lib/branch/document-default";
@@ -38,6 +39,8 @@ async function NewSale({ params, searchParams }: { params: Promise<{ companyId: 
   ]);
   // one's OWN draft is continued (R1-I-1), another user's only by a member who may cancel drafts (S7); else a blank form
   const draft = found && canContinueDraft(found, me, shell.can.salesCancel) ? found : null;
+  // the draft's warehouse stopped since: read by name, so the form says it instead of moving the sale to another one (T007c round 3)
+  const off = draft && !warehouses.some((w) => w.id === draft.warehouseId) ? (await stockService.warehousesWithInactive(companyId)).find((w) => w.id === draft.warehouseId) : undefined;
   const customerParam = typeof sp.customer === "string" && /^[0-9a-f-]{36}$/i.test(sp.customer) ? sp.customer : null;
   // R42/O36: the current branch's sales warehouse; with «all branches» the main branch's (the inventory documents' rule)
   const initial = defaultWarehouseId(warehouses, shell.branches, currentBranchId(sp, shell.branches));
@@ -50,7 +53,7 @@ async function NewSale({ params, searchParams }: { params: Promise<{ companyId: 
       {/* T7-F fix 1: the form is keyed on what the address names: ?customer=B after ?customer=A (a search-param-only navigation reuses the
           kept-alive page) starts over on B, never A's sale for B; an unsaved sale left behind is kept and offered back («أكمل ما كتبت») */}
       <SaleForm key={draft?.id ?? `new:${customerParam ?? ""}`} companyId={companyId} warehouses={warehouses} customers={customers} boxes={boxes} taxes={taxes} priceLists={priceLists}
-        usd={rate === null ? null : { rate, step }} draft={draft}
+        usd={rate === null ? null : { rate, step }} draft={draft} stoppedWarehouse={off ? { id: off.id, name: off.nameAr, branchId: off.branchId } : null}
         initialWarehouseId={initial} place={place} canCancelDraft={shell.can.salesCancel}
         canManageCustomers={!!shell.can.customersManage} canCollect={shell.can.receiptPost} canRates={shell.can.rates} canAccounts={shell.can.accounts}
         defaultCustomerType={customerType ?? undefined}

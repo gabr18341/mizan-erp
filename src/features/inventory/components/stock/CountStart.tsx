@@ -18,7 +18,7 @@ import { Row, Stack } from "@/components/ui/layout";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Text } from "@/components/ui/text";
 import type { DocumentPlace } from "@/lib/branch/document-default";
-import { hrefWithBranch } from "@/lib/branch/current-branch";
+import { carryBranch } from "@/lib/branch/current-branch";
 import { usePlace } from "@/lib/hooks/usePlace";
 import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
@@ -76,7 +76,7 @@ function CountStartBody({ companyId, warehouses, branchNames, categories, defaul
       }
       intent.reset();
       created(); // the count exists: «جرد جديد» opens on the default warehouse and scope next time (T7-F)
-      router.push(carryReturn(hrefWithBranch(`/${companyId}/inventory/counts/${(res.data as { id: string }).id}`, wh?.branchId ?? null), window.location.search));
+      router.push(carryReturn(carryBranch(`/${companyId}/inventory/counts/${(res.data as { id: string }).id}`, window.location.search), window.location.search));
     } finally {
       setPending(false);
     }
@@ -88,7 +88,7 @@ function CountStartBody({ companyId, warehouses, branchNames, categories, defaul
   return (
     <Card>
       <Form onSubmit={submit}>
-        <SearchSelect label={tc("warehouse")} messages={ui.select} value={warehouseId} onChange={whOf.choose} error={errors.fields.warehouse_id}
+        <SearchSelect label={tc("warehouse")} messages={ui.select} value={warehouseId} onChange={whOf.choose} onSame={whOf.choose} error={errors.fields.warehouse_id}
           placeholder={at.chooseWarehouse} hint={at.warehouseHint(warehouseId, warehouses)}
           options={warehouses.map((w) => ({ value: w.id, label: `${nameOf(w, locale)} — ${branchNames[w.branchId] ?? ""}` }))} />
         <RadioGroup legend={t("scope.label")} name="count-scope" value={scope} onChange={(v) => { whOf.settle(); setScope(v as Scope); }}

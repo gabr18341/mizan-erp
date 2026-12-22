@@ -18,9 +18,10 @@ import { Link } from "@/components/ui/Link";
 import type { PhoneFix } from "./customer-links";
 import { PartyIdentityHint } from "@/components/PartyIdentityHint";
 import { hasPartyIdentity } from "@/types/party";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
 
 /** One sales invoice after «اعتمد البيع»: figures, items, payments, and the WhatsApp / print / return actions. */
-export async function InvoiceView({ companyId, inv, saved, warnings = [], canReturn, reviewHref, phoneFix, customerHref, template }: {
+export async function InvoiceView({ companyId, branch, inv, saved, warnings = [], canReturn, reviewHref, phoneFix, customerHref, template }: { /** the shell's current branch, kept by the links (R42) */ branch: string | null;
   companyId: string; inv: InvoiceDetail; saved: boolean;
   /** the company's own WhatsApp text (whatsapp_template.invoice, nav round N4) */
   template?: string | null;
@@ -84,7 +85,7 @@ export async function InvoiceView({ companyId, inv, saved, warnings = [], canRet
       {/* a link already sent stops working (nav N4b item 9); a cancelled invoice's links too */}
       {inv.status !== "draft" && inv.number ? <Card><RevokeShareLink companyId={companyId} docType="sales_invoice" docId={inv.id} /></Card> : null}
       {inv.status === "posted" && canReturn ? (
-        <Actions><Button icon="swap" href={`/${companyId}/sales/invoices/${inv.id}/return`}>{t("return")}</Button></Actions>
+        <Actions><Button icon="swap" href={hrefWithBranch(`/${companyId}/sales/invoices/${inv.id}/return`, branch)}>{t("return")}</Button></Actions>
       ) : null}
     </Stack>
   );

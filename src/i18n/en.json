@@ -3935,6 +3935,8 @@
       "cash_usd": "Cash in dollars"
     },
     "sale": {
+      "warehouseStopped": "This draft's warehouse, “{name}”, is stopped. Reactivate it on the warehouses page or choose another.",
+      "stoppedOption": "{name} (stopped)",
       "title": "New sales invoice",
       "warehouse": "Warehouse",
       "customer": "Customer",
@@ -4166,7 +4168,7 @@
       "intro": "The amount pays the customer's oldest debt first, or the debts you choose, or stays on his account.",
       "customer": "Customer",
       "box": "Cash box or bank",
-      "amount": "Amount",
+      "amount": "Amount ({currency})",
       "reference": "Transaction number (optional)",
       "submit": "Record the payment",
       "done": "Payment {number} recorded.",
@@ -4213,9 +4215,13 @@
       "amountCents": "Enter the amount with at most 2 decimals."
     },
     "debts": {
-      "branchNote": "These are the debts of {branch} only. A reminder states what the customer owes across all branches.",
-      "wholeSettled": "He owes nothing across the branches together.",
-      "wholeUnknown": "What he owes across all branches could not be worked out. Choose “All branches” to remind him.",
+      "scopeAll": "all branches",
+      "scopeMine": "all your branches",
+      "branchNote": "These are the debts of {branch} only. A reminder states what the customer owes across {scope}.",
+      "wholeSettled": "Nothing is owed across {scope} together.",
+      "wholeUnknown": "The debt across {scope} could not be worked out. Choose {scope} in the branch list to send a reminder.",
+      "wholeOwes": "Owed across {scope}: {amount}",
+      "wholeOverdue": "Overdue: {amount}",
       "title": "Debts",
       "intro": "Who owes you, how much, and since when.",
       "customer": "Customer",

@@ -34,7 +34,7 @@ import type { BankChange } from "../supplier-identity-model";
 import { NO_PURCHASE_ERRORS, purchaseErrorsOf } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
 import { day, money } from "./format";
-import { carryBranch } from "@/lib/branch/current-branch";
+import { AT_PARAM, carryBranch, withoutPlace } from "@/lib/branch/current-branch";
 
 type Mode = "auto" | "pick" | "account";
 type Upload = { state: "none" } | { state: "uploading" } | { state: "ready"; path: string; name: string } | { state: "error"; message: string };
@@ -171,6 +171,8 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
       boxOf.release();
       setAmount(""); setDiscount(""); setReference(""); setPicked([]); setUpload({ state: "none" });
       void load(supplierId);
+      // the next payment on this page is no longer the invoice's («سدّد» of an invoice, ?at=): back to the shell's branch
+      if (new URLSearchParams(window.location.search).has(AT_PARAM)) router.replace(`${window.location.pathname}?${withoutPlace(window.location.search)}`, { scroll: false });
       router.refresh();
       return;
     }

@@ -10,7 +10,7 @@ import { PageHeader } from "@/components/ui/text";
 import { CustomersList } from "@/features/sales/components/CustomersList";
 import type { CustomerFilters } from "@/features/sales/components/CustomersList";
 import { salesService } from "@/features/sales/service";
-import { BRANCH_PARAM, currentBranchId } from "@/lib/branch/current-branch";
+import { BRANCH_PARAM, currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import { getShell } from "../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
 
@@ -48,9 +48,9 @@ async function Customers({ params, searchParams }: { params: Promise<{ companyId
       <PageHeader eyebrow={ts("eyebrow")} title={t("title")} intro={t("intro")}
         actions={(
           <Actions>
-            {canManage ? <Button variant="primary" icon="plus" href={`/${companyId}/sales/customers/new`}>{t("add")}</Button> : null}
+            {canManage ? <Button variant="primary" icon="plus" href={hrefWithBranch(`/${companyId}/sales/customers/new`, branchId)}>{t("add")}</Button> : null}
             {/* the customers import (T005 Task 11, carry 2) */}
-            {canManage ? <Button icon="upload" href={`/${companyId}/sales/customers/import`}>{t("import")}</Button> : null}
+            {canManage ? <Button icon="upload" href={hrefWithBranch(`/${companyId}/sales/customers/import`, branchId)}>{t("import")}</Button> : null}
             {/* the Excel (CSV) of this list: the same search, status and branch */}
             <NoPrint><DownloadLink variant="button" href={`/api/sales/export/customers?company=${companyId}&q=${encodeURIComponent(filters.q)}&status=${filters.status}${branchId ? `&branch=${branchId}` : ""}`}>{te("download")}</DownloadLink></NoPrint>
           </Actions>

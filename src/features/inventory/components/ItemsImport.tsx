@@ -21,6 +21,7 @@ import type { ImportRow } from "./import-columns";
 import { IMPORT_MAX_ROWS, buildTemplateCsv, fileLineOfRow, readImportFile, tableToRows } from "./import-parser";
 import type { TableProblem } from "./import-parser";
 import { fmtNum } from "./format";
+import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 
 type Loaded = { fileName: string; rows: ImportRow[]; lines: number[] };
 type Done = { items: number; categories: number; units: number; barcodes: number; prices: number };
@@ -36,6 +37,7 @@ const KEYS = new Set<string>(IMPORT_KEYS);
  * Nothing is split into chunks: the server accepts a whole file or none of it.
  */
 export function ItemsImport({ companyId, canManage, preview }: { companyId: string; canManage: boolean; preview?: ImportPreview }) {
+  const keepBranch = useKeepBranch();
   const t = useTranslations("inventory.import");
   const te = useTranslations("errors");
   const c = useTranslations("common");
@@ -146,7 +148,7 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
           <Banner tone="info">{t("done", { items: done.items })}</Banner>
           <p className="mz-body">{t("doneDetail", { categories: done.categories, units: done.units, barcodes: done.barcodes, prices: done.prices })}</p>
           <div className="mz-row">
-            <Button variant="primary" href={`/${companyId}/inventory/items`}>{t("toItems")}</Button>
+            <Button variant="primary" href={keepBranch(`/${companyId}/inventory/items`)}>{t("toItems")}</Button>
             <Button onClick={reset}>{t("another")}</Button>
           </div>
         </div>

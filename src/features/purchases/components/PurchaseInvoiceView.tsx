@@ -14,8 +14,7 @@ import { InvoiceDocActions } from "./InvoiceDocActions";
 import { day, money, qty } from "./format";
 import { PartyIdentityHint } from "@/components/PartyIdentityHint";
 import { hasPartyIdentity } from "@/types/party";
-import { AT_PARAM } from "@/lib/branch/document-default";
-import { hrefWithBranch } from "@/lib/branch/current-branch";
+import { AT_PARAM, hrefWithBranch } from "@/lib/branch/current-branch";
 
 /** One purchase invoice: its figures in its currency (and pounds), the items with their discount as a percent, the extra costs, the payments. */
 export async function PurchaseInvoiceView({ companyId, branch, inv, boxes, saved, can, usdRate, today }: {

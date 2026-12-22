@@ -183,7 +183,7 @@ function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPos
   }
 
   return (
-    <Dialog open={open} onClose={() => { boxOf.reset(); onClose(); }} title={t("new")} closeLabel={c("cancel")}>
+    <Dialog open={open} onClose={() => { boxOf.reset(); setBoxMissing(false); onClose(); }} title={t("new")} closeLabel={c("cancel")}>
       <form onSubmit={onSubmit} className="mz-stack" noValidate>
         {form.error ? <Banner tone="error" action={<FixLink refusal={form.refusal} />}>{form.error}</Banner> : null}
         <fieldset className="mz-field" style={{ border: 0, padding: 0, margin: 0 }} disabled={!!draftId}>
@@ -199,7 +199,7 @@ function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPos
         </fieldset>
         <div className="mz-grid-2">
           <SearchSelect label={type === "transfer" ? t("fromBox") : t("box")} messages={ui.select} value={boxId} onChange={(v) => { setBoxMissing(false); boxOf.choose(v); }}
-            placeholder={at.chooseBox} hint={at.boxHint(boxId, active)} required error={boxMissing && !boxId ? at.chooseBox : form.fields.cashAccountId}
+            onSame={boxOf.choose} placeholder={at.chooseBox} hint={at.boxHint(boxId, active)} required error={boxMissing && !boxId ? at.chooseBox : form.fields.cashAccountId}
             options={active.map((b) => ({ value: b.id, label: at.label(`${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}`, b.branchId) }))} />
           {type === "transfer" ? (
             // the destination stays when the new «from» box still allows it; otherwise it is emptied and must be chosen again

@@ -2,6 +2,7 @@ import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { Banner } from "@/components/ui/Banner";
 import { fmt } from "./format";
+import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 
 type W = { code: string; balance?: number | string; side?: "debit" | "credit" };
 
@@ -18,6 +19,7 @@ export function ReportWarnings({ companyId, warnings, only }: {
   warnings: W[] | undefined;
   only?: (keyof typeof KINDS)[];
 }) {
+  const keepBranch = useKeepBranch();
   const t = useTranslations("accounting");
   const shown = (warnings ?? []).filter((w): w is W & { code: keyof typeof KINDS } =>
     w.code in KINDS && (!only || only.includes(w.code as keyof typeof KINDS)));
@@ -28,7 +30,7 @@ export function ReportWarnings({ companyId, warnings, only }: {
         const k = KINDS[w.code];
         const amount = `SDG ${fmt(String(w.balance ?? 0).replace("-", ""))}`;
         return (
-          <Banner key={w.code} tone="warn" action={<Link className="mz-btn" href={`/${companyId}/${k.path}`}>{t(k.link)}</Link>}>
+          <Banner key={w.code} tone="warn" action={<Link className="mz-btn" href={keepBranch(`/${companyId}/${k.path}`)}>{t(k.link)}</Link>}>
             <span data-testid={k.testId}>{t(k.text, { amount, side: w.side ? t(`side.${w.side}`) : "" })}</span>
           </Banner>
         );

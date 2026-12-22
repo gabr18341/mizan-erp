@@ -12,6 +12,7 @@ import { salesService } from "@/features/sales/service";
 import { byDocumentBranch, documentPlace, startBranchId } from "@/lib/branch/document-default";
 import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 import { purchaseShell } from "../../purchases-ctx";
+import { currentBranchId } from "@/lib/branch/current-branch";
 
 export default function NewPaymentPage({ params, searchParams }: PageProps<"/[companyId]/purchases/payments/new">) {
   return (
@@ -54,7 +55,7 @@ async function NewPayment({ params, searchParams }: { params: Promise<{ companyI
   const items = first ? await purchasesService.supplierDebts(companyId, first) : null;
   // an invoice's «سدّد» opens it for the invoice's branch (?at=), which may not be the shell's
   const current = startBranchId(sp, shell.branches);
-  const place = documentPlace(shell.branches, current, await getLocale());
+  const place = documentPlace(shell.branches, current, await getLocale(), currentBranchId(sp, shell.branches));
   const scopedBoxes = byDocumentBranch(shell.allBranches ? boxes : boxes.filter((b) => shell.branches.some((x) => x.id === b.branchId)), (b) => b.branchId,
     shell.branches, current);
   return (

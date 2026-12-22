@@ -20,7 +20,7 @@ import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Columns, Row, StickyBar, Stack } from "@/components/ui/layout";
 import { Heading, Text } from "@/components/ui/text";
 import type { DocumentPlace } from "@/lib/branch/document-default";
-import { hrefWithBranch } from "@/lib/branch/current-branch";
+import { carryBranch } from "@/lib/branch/current-branch";
 import type { WarehouseOption } from "@/types/stock";
 import { saveTransferAction } from "../../actions";
 import { DocDateField, useDefaultDay } from "./DocDateField";
@@ -128,7 +128,7 @@ function TransferEditorBody({ companyId, today, warehouses, destinations, fracti
       intent.reset();
       const d = res.data as { id: string; number: string };
       if (v.id) { own.saved(t("saved", { number: d.number })); startReread(() => router.refresh()); }
-      else { setCreated(true); formCreated(); startReread(() => router.push(hrefWithBranch(`/${companyId}/inventory/transfers/${d.id}`, src?.branchId ?? null))); }
+      else { setCreated(true); formCreated(); startReread(() => router.push(carryBranch(`/${companyId}/inventory/transfers/${d.id}`, window.location.search))); }
     } finally {
       setPending(false);
     }
@@ -143,7 +143,7 @@ function TransferEditorBody({ companyId, today, warehouses, destinations, fracti
       <Card>
         <Stack>
           <Columns>
-            <SearchSelect label={tc("fromWarehouse")} messages={ui.select} value={v.sourceWarehouseId} disabled={!canSave || busy} error={errors.fields.source_warehouse_id} placeholder={at.chooseWarehouse} hint={at.warehouseHint(v.sourceWarehouseId, warehouses)}
+            <SearchSelect label={tc("fromWarehouse")} messages={ui.select} onSame={() => setV((cur) => cur)} value={v.sourceWarehouseId} disabled={!canSave || busy} error={errors.fields.source_warehouse_id} placeholder={at.chooseWarehouse} hint={at.warehouseHint(v.sourceWarehouseId, warehouses)}
               onChange={(id) => setV((cur) => ({ ...cur, sourceWarehouseId: id, destWarehouseId: cur.destWarehouseId === id ? "" : cur.destWarehouseId }))}
               options={warehouses.map(whOption)} />
             <SearchSelect label={tc("toWarehouse")} messages={ui.select} value={v.destWarehouseId} disabled={!canSave || busy} error={errors.fields.dest_warehouse_id}

@@ -31,7 +31,7 @@ async function Debts({ params, searchParams }: { params: Promise<{ companyId: st
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("debts.title")} intro={`${t("debts.intro")} ${t("debts.agingNote")}`}
         actions={aging ? <NoPrint><DownloadLink variant="button" href={`/api/sales/export/ar-aging?company=${companyId}${branch ? `&branch=${branch}` : ""}`}>{te("download")}</DownloadLink></NoPrint> : undefined} />
-      {branch ? <Alert tone="info">{t("debts.branchNote", { branch: branchName(shell.branches.find((b) => b.id === branch), locale) })}</Alert> : null}
+      {branch ? <Alert tone="info">{t("debts.branchNote", { branch: branchName(shell.branches.find((b) => b.id === branch), locale), scope: t(shell.allBranches ? "debts.scopeAll" : "debts.scopeMine") })}</Alert> : null}
       {aging ? (
         <DebtsList reminderTemplate={templates.reminder} companyId={companyId} aging={aging} whole={whole} phones={new Map(customers.map((c) => [c.id, c]))} canCollect={shell.can.receiptPost}
           canManageCustomers={!!shell.can.customersManage} canLink={shell.allBranches} branch={branch} back={hrefWithBranch(`/${companyId}/sales/debts`, branch)} />

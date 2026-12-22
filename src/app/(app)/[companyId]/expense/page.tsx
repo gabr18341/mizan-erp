@@ -7,7 +7,7 @@ import { RecentExpenses } from "@/features/accounting/components/RecentExpenses"
 import { merchantExpenseAccounts } from "@/features/accounting/components/expense-kinds";
 import { accountingService } from "@/features/accounting/service";
 import { hrService } from "@/features/hr/service";
-import { currentBranchId } from "@/lib/branch/current-branch";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import { byDocumentBranch, documentPlace } from "@/lib/branch/document-default";
 import { getShell } from "../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
@@ -42,7 +42,7 @@ async function Expense({ params, searchParams }: { params: Promise<{ companyId: 
         <p className="mz-body">{t("intro")}</p>
       </div>
       <ExpenseForm companyId={companyId} boxes={byDocumentBranch(boxes.filter((b) => b.isActive), (b) => b.branchId, shell.branches, current)} place={place} kinds={merchantExpenseAccounts(accounts)}
-        payrollHint={payroll ? { href: shell.can.hrPayrollView ? `/${companyId}/hr/payroll` : null } : null} />
+        payrollHint={payroll ? { href: shell.can.hrPayrollView ? hrefWithBranch(`/${companyId}/hr/payroll`, current) : null } : null} />
       <RecentExpenses items={recent} accounts={accounts} />
     </div>
   );

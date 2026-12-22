@@ -164,7 +164,7 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
               {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
               {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
               {branches.length > 1 ? (
-                <SearchSelect label={t("branch")} messages={ui.select} value={branchId} onChange={(v) => { setErrors(NONE); setBranchMissing(false); branchOf.choose(v); }}
+                <SearchSelect label={t("branch")} messages={ui.select} onSame={branchOf.choose} value={branchId} onChange={(v) => { setErrors(NONE); setBranchMissing(false); branchOf.choose(v); }}
                   placeholder={at.chooseBranch} error={branchMissing && !branchId ? at.chooseBranch : undefined}
                   options={branches.map((b) => ({ value: b.id, label: b.name }))} />
               ) : null}

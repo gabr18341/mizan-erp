@@ -63,7 +63,7 @@ export async function ReceiptList({ companyId, rows, canCollect, branch }: {
   );
 }
 
-export async function ReturnView({ companyId, doc, saved, customerHref, phoneFix, template }: {
+export async function ReturnView({ companyId, branch, doc, saved, customerHref, phoneFix, template }: { /** the shell's current branch, kept by the links (R42) */ branch: string | null;
   companyId: string; doc: ReturnDetail; saved: boolean; customerHref?: string; phoneFix?: PhoneFix; template?: string | null;
 }) {
   const [t, ts, tm, te] = await Promise.all([getTranslations("sales.returns"), getTranslations("sales.status"), getTranslations("sales.methods"), getTranslations("sales")]);
@@ -78,7 +78,7 @@ export async function ReturnView({ companyId, doc, saved, customerHref, phoneFix
         { label: t("customer"), icon: "user", value: customerHref ? <Link href={customerHref}><bdi>{doc.customerName}</bdi></Link> : <bdi>{doc.customerName}</bdi>,
           hint: hasPartyIdentity(doc.partyIdentity) ? <PartyIdentityHint identity={doc.partyIdentity} /> : undefined },
         { label: t("invoice"), icon: "receipt", value: doc.invoiceId && doc.invoiceNumber
-          ? <Link href={`/${companyId}/sales/invoices/${doc.invoiceId}`}><bdi dir="ltr">{doc.invoiceNumber}</bdi></Link> : "—" },
+          ? <Link href={hrefWithBranch(`/${companyId}/sales/invoices/${doc.invoiceId}`, branch)}><bdi dir="ltr">{doc.invoiceNumber}</bdi></Link> : "—" },
         { label: t("total"), icon: "receipt", value: <bdi dir="ltr" data-testid="return-total">{money(doc.total, cur)}</bdi> },
         { label: t("cashRefund"), icon: "cash", value: <bdi dir="ltr">{money(doc.cashRefund, cur)}</bdi> },
         { label: t("balanceCredit"), icon: "wallet", value: <bdi dir="ltr">{money(doc.balanceCredit, cur)}</bdi> },
@@ -115,7 +115,7 @@ export async function ReturnView({ companyId, doc, saved, customerHref, phoneFix
   );
 }
 
-export async function ReceiptView({ companyId, doc, saved, customerHref, phoneFix, template }: {
+export async function ReceiptView({ companyId, branch, doc, saved, customerHref, phoneFix, template }: { /** the shell's current branch, kept by the links (R42) */ branch: string | null;
   companyId: string; doc: ReceiptDetail; saved: boolean; customerHref?: string; phoneFix?: PhoneFix; template?: string | null;
 }) {
   const [t, ts, te] = await Promise.all([getTranslations("sales.receipts"), getTranslations("sales.status"), getTranslations("sales")]);
@@ -127,7 +127,7 @@ export async function ReceiptView({ companyId, doc, saved, customerHref, phoneFi
       : d.sourceType === "voucher" ? t("debt.voucher", { number: d.entryNumber ?? "—" })
       : d.entryNumber ? t("debt.entry", { number: d.entryNumber }) : t("debt.other");
   const settled = [
-    ...doc.invoices.map((a) => ({ key: `i:${a.invoiceId}`, name: <Link href={`/${companyId}/sales/invoices/${a.invoiceId}`}>{t("debt.invoice", { number: a.number ?? "—" })}</Link>,
+    ...doc.invoices.map((a) => ({ key: `i:${a.invoiceId}`, name: <Link href={hrefWithBranch(`/${companyId}/sales/invoices/${a.invoiceId}`, branch)}>{t("debt.invoice", { number: a.number ?? "—" })}</Link>,
       date: null as string | null, amount: money(a.amount, a.currency) })),
     ...doc.debits.map((d) => ({ key: `d:${d.debitId}`, name: <>{debitName(d)}</>, date: d.date, amount: money(d.amount, d.currency) })),
     // a cancelled receipt settles nothing now (review M6): its rows are what it HAD settled, and no part of it is on account

@@ -16,18 +16,19 @@ import { purchasesService } from "@/features/purchases/service";
 import { purchaseShell } from "../../purchases-ctx";
 import { PartyIdentityHint } from "@/components/PartyIdentityHint";
 import { hasPartyIdentity } from "@/types/party";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 
-export default function PaymentPage({ params }: PageProps<"/[companyId]/purchases/payments/[id]">) {
+export default function PaymentPage({ params, searchParams }: PageProps<"/[companyId]/purchases/payments/[id]">) {
   return (
     <Suspense fallback={<RouteSkeleton variant="detail" />}>
-      <Payment params={params} />
+      <Payment params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
 /** One supplier payment: amount, earned discount, the box, the receipt image and what it settled. */
-async function Payment({ params }: { params: Promise<{ companyId: string; id: string }> }) {
-  const { companyId, id } = await params;
+async function Payment({ params, searchParams }: { params: Promise<{ companyId: string; id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [{ companyId, id }, sp] = await Promise.all([params, searchParams]);
   const { shell, refusal } = await purchaseShell(companyId, (c) => !!c.purchasePayment);
   if (refusal || !shell) return refusal;
   if (!z.uuid().safeParse(id).success) notFound();
@@ -38,7 +39,7 @@ async function Payment({ params }: { params: Promise<{ companyId: string; id: st
       <PageHeader title={t("titleOf", { number: p.number ?? "" })}
         actions={<><StatusBadge tone={p.status === "posted" ? "posted" : "cancelled"}>{ts(p.status)}</StatusBadge><NoPrint><PrintAction label={t("print")} pageCss="size: A4 portrait; margin: 14mm;" /></NoPrint></>} />
       <FactGrid columns={3} items={[
-        { label: t("supplier"), icon: "user", value: <Link href={`/${companyId}/purchases/suppliers/${p.supplierId}`}><bdi>{p.supplierName}</bdi></Link>,
+        { label: t("supplier"), icon: "user", value: <Link href={hrefWithBranch(`/${companyId}/purchases/suppliers/${p.supplierId}`, currentBranchId(sp, shell.branches))}><bdi>{p.supplierName}</bdi></Link>,
           hint: hasPartyIdentity(p.partyIdentity) ? <PartyIdentityHint identity={p.partyIdentity} /> : undefined },
         { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(p.date)}</bdi> },
         { label: t("box"), icon: "bank", value: <bdi>{p.boxName}</bdi> },
@@ -52,7 +53,7 @@ async function Payment({ params }: { params: Promise<{ companyId: string; id: st
         {p.allocations.length === 0 ? <Text>{t("onAccount")}</Text> : (
           <DataTable label={t("settled")} rows={p.allocations} rowKey={(a) => `${a.documentType}:${a.documentId}`} columns={[
             { key: "doc", header: t("document"), kind: "name", cell: (a) => (a.documentType === "purchase_invoice"
-              ? <Link href={`/${companyId}/purchases/invoices/${a.documentId}`}><bdi dir="ltr">{a.number ?? ""}</bdi></Link> : t("opening")) },
+              ? <Link href={hrefWithBranch(`/${companyId}/purchases/invoices/${a.documentId}`, currentBranchId(sp, shell.branches))}><bdi dir="ltr">{a.number ?? ""}</bdi></Link> : t("opening")) },
             { key: "amount", header: t("amount"), kind: "num", cell: (a) => <bdi dir="ltr">{money(a.amount, p.currency)}</bdi> },
           ]} />
         )}

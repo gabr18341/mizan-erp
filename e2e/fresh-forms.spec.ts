@@ -185,7 +185,7 @@ test.describe("«new» forms open empty after a save (T007 Task 7, database)", (
 
     // 3. «تحصيل من عميل»: 1,000 from the credit customer; opened again, no old «سُجّل التحصيل» and no amount; a second receipt of 2,000
     await openHub(page, "المبيعات", "تحصيل من عميل");
-    const amount = () => shown(page.getByLabel("المبلغ", { exact: true }));
+    const amount = () => shown(page.getByLabel("المبلغ (SDG)", { exact: true }));
     await amount().fill("1000");
     await page.getByRole("button", { name: "سجّل التحصيل" }).click();
     await expect(shown(page.getByText(/سُجّل التحصيل/))).toBeVisible({ timeout: 20_000 });
@@ -411,12 +411,12 @@ test.describe("«new» forms open empty after a save (T007 Task 7, database)", (
     // 3. «تحصيل من عميل» with A chosen and an amount typed, left; B's «تحصيل» from «الديون» (/sales/collect?customer=B): B, no amount
     await openHub(page, "المبيعات", "تحصيل من عميل");
     await pickOption(selectField(page, "العميل"), A.code, new RegExp(A.name));
-    await shown(page.getByLabel("المبلغ", { exact: true })).fill("500");
+    await shown(page.getByLabel("المبلغ (SDG)", { exact: true })).fill("500");
     await openHub(page, "المبيعات", "الديون");
     await page.getByTestId(`debt-${B.code}`).getByRole("link", { name: "تحصيل" }).click();
     await expect(page).toHaveURL(new RegExp(`/sales/collect\\?.*customer=${B.id}`), { timeout: 20_000 });
     await expect(selectField(page, "العميل")).toHaveValue(new RegExp(B.name), { timeout: 20_000 });
-    await expect(shown(page.getByLabel("المبلغ", { exact: true }))).toHaveValue("");
+    await expect(shown(page.getByLabel("المبلغ (SDG)", { exact: true }))).toHaveValue("");
 
     // 4. a new quote left half-filled and opened again WITHOUT saving keeps its line (a draft in progress is never thrown away)
     await openHub(page, "المبيعات", "عروض الأسعار");

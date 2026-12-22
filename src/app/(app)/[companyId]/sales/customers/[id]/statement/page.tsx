@@ -18,6 +18,7 @@ import { getShell } from "../../../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
 import { phoneFix } from "@/features/sales/components/customer-links";
 import { withReturn } from "@/lib/nav/return-path";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const pick = (v: string | string[] | undefined) => (typeof v === "string" && DAY.test(v) ? v : null);
@@ -46,7 +47,7 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
       {res.ok ? (
         <>
           <StatementSend companyId={companyId} customerId={id} linked={!from && !to} canLink={shell.allBranches} template={templates.statement} phone={customer.phone} name={customer.name} total={money(String(res.data.closing_balance), customer.currency)} date={res.data.to}
-            phoneFix={phoneFix(companyId, customer, !!shell.can.customersManage, withReturn(`/${companyId}/sales/customers/${id}/statement`, null, { ...(from ? { from } : {}), ...(to ? { to } : {}) }))} />
+            phoneFix={phoneFix(companyId, customer, !!shell.can.customersManage, hrefWithBranch(withReturn(`/${companyId}/sales/customers/${id}/statement`, null, { ...(from ? { from } : {}), ...(to ? { to } : {}) }), currentBranchId(sp, shell.branches)))} />
           <StatementView st={res.data} />
           {shell.allBranches ? <Card><RevokeShareLink companyId={companyId} docType="customer_statement" docId={id} /></Card> : null}
         </>

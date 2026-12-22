@@ -45,7 +45,7 @@ async function Advances({ params, searchParams }: { params: Promise<{ companyId:
       <PageHeader title={t("title")} intro={t("intro")} actions={shell.can.hrAdvances ? (
         <Actions><Button variant="primary" icon="plus" href={hrefWithBranch(`${base}/new`, currentBranchId(sp, shell.branches))} data-testid="advance-new">{t("new")}</Button></Actions>
       ) : undefined} />
-      <Tabs label={t("statusLabel")} active={status} items={STATUS.map((s) => ({ id: s, label: t(`status.${s}`), href: `${base}?status=${s}` }))} />
+      <Tabs label={t("statusLabel")} active={status} items={STATUS.map((s) => ({ id: s, label: t(`status.${s}`), href: hrefWithBranch(`${base}?status=${s}`, currentBranchId(sp, shell.branches)) }))} />
       {!res.data ? <Alert tone="error">{t("failed")}</Alert> : rows.length === 0 ? <EmptyState>{t("empty")}</EmptyState> : (
         <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `advance-${r.number}` })} columns={[
           { key: "number", header: t("number"), rowHeader: true, cell: (r) => <Link href={hrefWithBranch(`${base}/${r.id}`, currentBranchId(sp, shell.branches))}><bdi dir="ltr">{r.number}</bdi></Link> },

@@ -96,6 +96,24 @@ describe("a company's own text with no link to send (T007c)", () => {
     expect(withoutLink("شكراً لك {link}")).toBe("شكراً لك");
   });
 
+  it("«اضغط الرابط» goes with the link, before or without a label; the words before it stay when they are no label", () => {
+    for (const t of ["للاطلاع على كشف حسابك اضغط الرابط: {link}", "للاطلاع على كشف حسابك اضغط على الرابط التالي:\n{link}", "للتفاصيل: {link}", "اضغط هنا: {link}", "For your statement click the link below: {link}", "Tap here: {link}"]) {
+      expect(withoutLink(`عليك {total}.\n${t}`), t).toBe("عليك {total}.");
+    }
+    expect(withoutLink("السداد نقداً في المحل، اضغط الرابط: {link}")).toBe("السداد نقداً في المحل");
+    expect(withoutLink("السداد نقداً في المحل اضغط الرابط: {link}")).toBe("السداد نقداً في المحل");
+  });
+
+  it("a label that speaks of paying is the company's own words, even with «الرابط» or «كشف» in it", () => {
+    expect(withoutLink("رابط الدفع بنكك محمد أحمد: {link}")).toBe("رابط الدفع بنكك محمد أحمد");
+    expect(withoutLink("كشف السداد باسم محمد: {link}")).toBe("كشف السداد باسم محمد");
+    expect(withoutLink("Payment link, bank of Khartoum link: {link}")).toBe("Payment link, bank of Khartoum link");
+  });
+
+  it("backticks around the link or its label go like the brackets", () => {
+    for (const t of ["`{link}`", "```{link}```", "كشف حسابك: `{link}`", "`كشف حسابك: {link}`", "`كشف حسابك:` {link}"]) expect(withoutLink(`عليك {total}\n${t}`), t).toBe("عليك {total}");
+  });
+
   it("no digit of any script is ever removed", () => {
     expect(withoutLink("السداد على بنكك رقم ۱۲۳۴۵۶۷: {link}")).toBe("السداد على بنكك رقم ۱۲۳۴۵۶۷");
     const digits = (s: string) => s.match(/\p{N}/gu)?.join("") ?? "";

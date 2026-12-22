@@ -39,7 +39,7 @@ async function Orders({ params, searchParams }: { params: Promise<{ companyId: s
       <PageHeader title={t("title")} intro={t("intro")}
         actions={shell.can.purchaseOrder ? <Button variant="primary" icon="plus" href={hrefWithBranch(`${base}/new`, current)}>{t("new")}</Button> : undefined} />
       {shell.can.purchaseOrder ? <ShortagesToOrders companyId={companyId} warehouses={scoped} defaultWarehouseId={defaultWarehouseId(scoped, shell.branches, current)} place={place} branch={current} initialWarehouse={typeof sp.shortages === "string" ? sp.shortages : undefined} /> : null}
-      <Tabs label={t("title")} active={tab} items={[{ id: "open", label: t("open"), href: base }, { id: "all", label: t("all"), href: `${base}?tab=all` }]} />
+      <Tabs label={t("title")} active={tab} items={[{ id: "open", label: t("open"), href: hrefWithBranch(base, current) }, { id: "all", label: t("all"), href: hrefWithBranch(`${base}?tab=all`, current) }]} />
       <OrdersTable companyId={companyId} rows={rows} branch={current} />
     </Stack>
   );

@@ -11,13 +11,14 @@ import { PageHeader } from "@/components/ui/text";
 import { RunCreate } from "@/features/hr/components/RunCreate";
 import { hrService } from "@/features/hr/service";
 import { hrShell } from "../hr-ctx";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 
 const tone = (s: string) => (s === "paid" ? "posted" : s === "approved" ? "posted" : s === "draft" ? "draft" : "cancelled");
 
-export default function PayrollPage({ params }: PageProps<"/[companyId]/hr/payroll">) {
+export default function PayrollPage({ params, searchParams }: PageProps<"/[companyId]/hr/payroll">) {
   return (
     <Suspense fallback={<RouteSkeleton variant="list" />}>
-      <Payroll params={params} />
+      <Payroll params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
@@ -26,8 +27,8 @@ export default function PayrollPage({ params }: PageProps<"/[companyId]/hr/payro
  * «الرواتب» (PRD 06 §6): the runs of the latest months and «أنشئ مسير الشهر». hr.payroll.view only (q9): the branch manager has no entry in
  * the menu, and a direct link shows who can (carry 3).
  */
-async function Payroll({ params }: { params: Promise<{ companyId: string }> }) {
-  const { companyId } = await params;
+async function Payroll({ params, searchParams }: { params: Promise<{ companyId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [{ companyId }, sp] = await Promise.all([params, searchParams]);
   const { shell, refusal } = await hrShell(companyId, (c) => !!c.hrPayrollView, "payroll");
   if (refusal || !shell) return refusal;
   const [t, runs, zone] = await Promise.all([getTranslations("hr.payroll"), hrService.runs(companyId), hrService.companyZone(companyId)]);
@@ -40,7 +41,7 @@ async function Payroll({ params }: { params: Promise<{ companyId: string }> }) {
       {shell.can.hrPayrollPrepare ? <RunCreate companyId={companyId} month={month} branches={shell.branches.filter((b) => b.isActive).map((b) => ({ value: b.id, label: b.nameAr }))} /> : null}
       {runs.length === 0 ? <EmptyState>{t("empty")}</EmptyState> : (
         <DataTable label={t("title")} rows={runs} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `run-${r.number}` })} columns={[
-          { key: "number", header: t("number"), rowHeader: true, cell: (r) => <Link href={`${base}/${r.id}`}><bdi dir="ltr">{r.number}</bdi></Link> },
+          { key: "number", header: t("number"), rowHeader: true, cell: (r) => <Link href={hrefWithBranch(`${base}/${r.id}`, currentBranchId(sp, shell.branches))}><bdi dir="ltr">{r.number}</bdi></Link> },
           { key: "month", header: t("month"), cell: (r) => <bdi dir="ltr">{r.month.slice(0, 7)}</bdi> },
           { key: "branch", header: t("branch"), cell: (r) => (r.branchId ? <bdi>{branch.get(r.branchId) ?? "—"}</bdi> : t("allBranches")) },
           { key: "kind", header: t("kind"), cell: (r) => t(`kindName.${r.kind}`) },

@@ -97,7 +97,9 @@ export function quoteErrorsOf(tq: ErrorsTranslator, ts: ErrorsTranslator, te: Er
 export function convertedInvoice(companyId: string, inv: QuoteDetail["invoice"], can: { salesCreate: boolean; salesPost: boolean }):
   { kind: "posted" | "draft"; href: string } | { kind: "cancelled"; href: null } | null {
   if (!inv) return null;
+  // branch-free: a model; QuoteView adds the branch to `href`
   if (inv.status === "posted") return { kind: "posted", href: `/${companyId}/sales/invoices/${inv.id}` };
+  // branch-free: as above
   if (inv.status === "draft") return { kind: "draft", href: afterConvertHref(companyId, inv.id, can) };
   return { kind: "cancelled", href: null };
 }
