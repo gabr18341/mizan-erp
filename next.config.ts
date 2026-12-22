@@ -10,6 +10,9 @@ if (designWarning) console.warn(designWarning);
 // Messages are compiled at build time, so no page ships the ICU parser (9 KB of every first load). The plugin then points
 // `use-intl/format-message` at the parser-less formatter; ours stands in front of it (src/i18n/format-message.ts says why).
 const FORMAT = "use-intl/format-message";
+// If a new next-intl breaks this, the way back is one line at the end of this file; the pages get 9 KB heavier, and CI's
+// step «Messages are compiled» (bundle-size) goes with it:
+//   export default createNextIntlPlugin("./src/i18n/request.ts")(nextConfig);
 function withMessages(config: NextConfig): NextConfig {
   const out = createNextIntlPlugin({
     requestConfig: "./src/i18n/request.ts",

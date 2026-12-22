@@ -130,6 +130,7 @@ describe(".github/workflows/ci.yml", () => {
   it("bundle-size job enforces the 200 KB merchant budget", () => {
     const runs = wf.jobs["bundle-size"].steps.map((s) => s.run ?? "").join("\n");
     expect(runs).toMatch(/check-bundle-size\.mjs --budget-kb 200/);
+    expect(runs).toMatch(/pnpm build[^]*check-compiled-messages\.mjs/);
   });
 
   // T005 Task 13b part D: path filters, e2e shards, one summary check
