@@ -177,20 +177,20 @@ export function makeInventoryService(repo: InventoryRepo) {
         is_active: i.isActive,
         units: i.units.map((u) => ({ unit_id: u.unitId, factor: Number(u.factor), barcodes: u.barcodes })),
         prices: i.prices?.map((p) => ({ price_list_id: p.priceListId, unit_id: p.unitId, price: Number(p.price) })),
-      }))),
+      })), { unique: true }),
 
     async generateBarcode(i: BarcodeInput): Res {
       // the barcode a press with a lost answer already gave this unit is the answer; never a second one
-      const made = i.earlier ? await repo.madeSince("item_barcodes", i.companyId, i.earlier) : null;
+      const made = i.earlier ? await repo.madeSince("item_barcodes", i.companyId, { ...i.earlier, names: [i.itemUnitId] }) : null;
       return made?.label ? ok(made.label) : repo.barcodeGenerate(i.companyId, i.itemUnitId);
     },
 
     saveCategory: (i: CategoryInput): Res =>
-      unlessMade(i.id ? undefined : i.earlier, (e) => repo.madeSince("item_categories", i.companyId, e), () => repo.itemCategoryUpsert(i.companyId, compact({ id: i.id, name_ar: i.nameAr, name_en: i.nameEn, parent_id: i.parentId, is_active: i.isActive }))),
+      unlessMade(i.id ? undefined : i.earlier, (e) => repo.madeSince("item_categories", i.companyId, e), () => repo.itemCategoryUpsert(i.companyId, compact({ id: i.id, name_ar: i.nameAr, name_en: i.nameEn, parent_id: i.parentId, is_active: i.isActive })), { unique: true }),
     saveUnit: (i: UnitInput): Res =>
-      unlessMade(i.id ? undefined : i.earlier, (e) => repo.madeSince("units", i.companyId, e), () => repo.unitUpsert(i.companyId, compact({ id: i.id, name_ar: i.nameAr, name_en: i.nameEn, is_active: i.isActive, allows_fractions: i.allowsFractions }))),
+      unlessMade(i.id ? undefined : i.earlier, (e) => repo.madeSince("units", i.companyId, e), () => repo.unitUpsert(i.companyId, compact({ id: i.id, name_ar: i.nameAr, name_en: i.nameEn, is_active: i.isActive, allows_fractions: i.allowsFractions })), { unique: true }),
     savePriceList: (i: PriceListInput): Res =>
-      unlessMade(i.id ? undefined : i.earlier, (e) => repo.madeSince("price_lists", i.companyId, e), () => repo.priceListUpsert(i.companyId, compact({ id: i.id, name_ar: i.nameAr, name_en: i.nameEn, is_default: i.isDefault, is_active: i.isActive }))),
+      unlessMade(i.id ? undefined : i.earlier, (e) => repo.madeSince("price_lists", i.companyId, e), () => repo.priceListUpsert(i.companyId, compact({ id: i.id, name_ar: i.nameAr, name_en: i.nameEn, is_default: i.isDefault, is_active: i.isActive })), { unique: true }),
 
     setBranchPrice: (i: BranchPriceInput): Res =>
       repo.branchPriceSet(i.companyId, i.branchId, i.priceListId, i.itemUnitId, i.price === null ? null : Number(i.price)),
@@ -429,7 +429,7 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
     postVoucher: async (i: VoucherPostInput): Res => doneIf(await repo.voucherPost(i.companyId, i.voucherId, i.requestId), i.voucherId, ["posted"]),
     cancelVoucher: async (i: VoucherCancelInput): Res => doneIf(await repo.voucherCancel(i.companyId, i.voucherId, i.reason ?? null), i.voucherId, ["cancelled"]),
     saveVoucherReason: (i: VoucherReasonInput): Res =>
-      unlessMade(i.id ? undefined : i.earlier, (e) => repo.madeSince("stock_voucher_reasons", i.companyId, e), () => repo.voucherReasonUpsert(i.companyId, compact({ id: i.id, direction: i.id ? undefined : i.direction, name_ar: i.nameAr, name_en: i.nameEn, account_id: i.accountId, is_active: i.isActive }))),
+      unlessMade(i.id ? undefined : i.earlier, (e) => repo.madeSince("stock_voucher_reasons", i.companyId, e, { direction: i.direction! }), () => repo.voucherReasonUpsert(i.companyId, compact({ id: i.id, direction: i.id ? undefined : i.direction, name_ar: i.nameAr, name_en: i.nameEn, account_id: i.accountId, is_active: i.isActive })), { unique: true }),
 
     // ---------------------------------------------------------------- opening stock
     validateOpening(i: OpeningValidateInput): Res {

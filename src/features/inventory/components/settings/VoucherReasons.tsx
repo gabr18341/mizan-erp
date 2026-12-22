@@ -75,6 +75,7 @@ export function VoucherReasons({ companyId, reasons, accounts, canManage, previe
           <Heading>{t("title")}</Heading>
           <Text>{t("intro")}</Text>
           {!canManage ? <Text variant="meta">{t("readOnly")}</Text> : null}
+          <RecordedBefore answer={once.again} />
           <LiveStatus>{status}</LiveStatus>
           <ErrorAlert error={rowError} refusal={row.offline ? null : row.refused} />
         </Stack>
@@ -112,15 +113,15 @@ export function VoucherReasons({ companyId, reasons, accounts, canManage, previe
         );
       })}
       {canManage ? (
-        <ReasonDialog once={once} key={editing === null ? "closed" : editing.kind === "new" ? `new-${editing.direction}` : editing.row.id} companyId={companyId} editing={editing} accounts={accounts} preview={preview}
+        <ReasonDialog once={once} reasons={reasons} key={editing === null ? "closed" : editing.kind === "new" ? `new-${editing.direction}` : editing.row.id} companyId={companyId} editing={editing} accounts={accounts} preview={preview}
           onClose={() => setEditing(null)} onSaved={() => { setEditing(null); dispatch({ type: "start" }); setStatus(t("saved")); router.refresh(); }} />
       ) : null}
     </Stack>
   );
 }
 
-function ReasonDialog({ companyId, once, editing, accounts, onClose, onSaved, preview }: {
-  companyId: string; once: CreateOnce; editing: Editing | null; accounts: ReasonAccountOption[]; onClose: () => void; onSaved: () => void; preview?: ReasonsPreview;
+function ReasonDialog({ companyId, once, reasons, editing, accounts, onClose, onSaved, preview }: {
+  companyId: string; once: CreateOnce; reasons: VoucherReason[]; editing: Editing | null; accounts: ReasonAccountOption[]; onClose: () => void; onSaved: () => void; preview?: ReasonsPreview;
 }) {
   const t = useTranslations("settings.inventory.reasons");
   const e = useTranslations("errors");
@@ -138,7 +139,8 @@ function ReasonDialog({ companyId, once, editing, accounts, onClose, onSaved, pr
   const [local, setLocal] = useState<Record<string, string>>({});
   const server = result ? fieldErrors(result) : form.fields;
   const fields: Record<string, string> = { ...server, ...local };
-  const error = !row && once.earlier ? null : result ? message(result) : form.error;
+  const earlier = editing?.kind === "new" ? once.earlierOf(editing.direction) : null;
+  const error = earlier ? null : result ? message(result) : form.error;
   // the stored account may be one the helpful filter leaves out (it became unusable): it stays selectable, so the form shows what is stored
   const options = row?.accountId && !accounts.some((a) => a.id === row.accountId)
     ? [{ id: row.accountId, code: row.accountCode ?? "", nameAr: row.accountNameAr ?? "", nameEn: row.accountNameEn ?? null }, ...accounts] : accounts;
@@ -157,7 +159,7 @@ function ReasonDialog({ companyId, once, editing, accounts, onClose, onSaved, pr
       if (Object.keys(changes).length === 0) { onClose(); return; }
       res = await form.submit({ companyId, id: row.id, ...changes });
     } else if (editing?.kind === "new") {
-      res = await form.submit({ companyId, earlier: once.before(nameAr), direction: editing.direction, nameAr: nameAr.trim(), ...(nameEn.trim() ? { nameEn: nameEn.trim() } : {}), ...(accountId ? { accountId } : {}) });
+      res = await form.submit(once.send(nameAr, { companyId, direction: editing.direction, nameAr: nameAr.trim(), ...(nameEn.trim() ? { nameEn: nameEn.trim() } : {}), ...(accountId ? { accountId } : {}) }, { scope: editing.direction, list: reasons }));
     }
     if (!row && (once.refused(res) || !res)) router.refresh();
     setResult(res);
@@ -166,7 +168,7 @@ function ReasonDialog({ companyId, once, editing, accounts, onClose, onSaved, pr
 
   return (
     <FormDialog open={editing !== null} title={row ? t("editTitle") : t(editing?.kind === "new" && editing.direction === "receipt" ? "addTitleReceipt" : "addTitleIssue")} onClose={onClose} onSubmit={onSubmit} pending={form.pending} error={error} refusal={result ?? form.refusal} submitLabel={c("save")} cancelLabel={c("cancel")}>
-      {row ? <Text variant="meta">{t("directionFixed")}</Text> : <RecordedBefore answer={once.earlier} />}
+      {row ? <Text variant="meta">{t("directionFixed")}</Text> : <RecordedBefore answer={earlier} />}
       <TextInput label={t("nameAr")} value={nameAr} onChange={(ev) => setNameAr(ev.target.value)} maxLength={80} required error={fields.nameAr} />
       <CodeInput label={t("nameEn")} value={nameEn} onChange={(ev) => setNameEn(ev.target.value)} maxLength={80} error={fields.nameEn} />
       <SearchSelect label={t("account")} hint={t("accountHint")} value={accountId} onChange={setAccountId} error={fields.accountId}

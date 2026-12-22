@@ -28,7 +28,8 @@ import { saveVoucherAction } from "../../actions";
 import { DocDateField, useDefaultDay } from "./DocDateField";
 import { DocLinesEditor } from "./DocLinesEditor";
 import type { EditorLine } from "./DocLinesEditor";
-import { isConflict, NO_ERRORS, previewSaved, useIntentKey } from "./doc-client";
+import { recordedIn } from "@/lib/actions/recorded";
+import { isConflict, NO_ERRORS, previewSaved, useIntentKey, useSavedBefore } from "./doc-client";
 import { docDatePayload, withoutDateError } from "./doc-date";
 import { useDateRefusal, useOwnSave, useReportDraft } from "./draft-scope-ctx";
 import type { LineProblem } from "./stock-model";
@@ -58,6 +59,7 @@ function VoucherEditorBody({ companyId, today, direction, warehouses, reasons, f
 }) {
   const t = useTranslations("inventory.stock.vouchers");
   const tc = useTranslations("inventory.stock.common");
+  const savedBefore = useSavedBefore();
   const ui = useUiMessages();
   const at = usePlace(place);
   const locale = useLocale();
@@ -107,6 +109,7 @@ function VoucherEditorBody({ companyId, today, direction, warehouses, reasons, f
       if (!res) { setErrors(voucherErrors(undefined, ctxOf())); return; }
       if (!res.ok) {
         if (isConflict(res)) intent.reset();
+        if (recordedIn(res)?.status === "cancelled") { setErrors({ ...NO_ERRORS, form: savedBefore(res) }); return; }
         const plan = voucherErrors(res, ctxOf());
         setErrors(plan);
         // a voucher posted or cancelled meanwhile: nothing to scold, the page is read again

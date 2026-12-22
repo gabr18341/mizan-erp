@@ -1,6 +1,5 @@
 "use client";
 
-import { recordedIn } from "@/lib/actions/recorded";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useLocale, useTranslations } from "next-intl";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
@@ -28,7 +27,7 @@ import { saveAdjustmentAction } from "../../actions";
 import { DocDateField, useDefaultDay } from "./DocDateField";
 import { DocLinesEditor } from "./DocLinesEditor";
 import type { EditorLine } from "./DocLinesEditor";
-import { isConflict, NO_ERRORS, previewSaved, useDocErrors, useIntentKey } from "./doc-client";
+import { isConflict, NO_ERRORS, previewSaved, useDocErrors, useIntentKey, useSavedBefore } from "./doc-client";
 import type { DocErrors } from "./doc-client";
 import { docDatePayload, withoutDateError } from "./doc-date";
 import { docSignature, linePayloads, writeOffHead } from "./stock-model";
@@ -56,6 +55,7 @@ function WriteOffEditorBody({ companyId, today, warehouses, fractions, branchNam
 }) {
   const t = useTranslations("inventory.stock.writeOffs");
   const tc = useTranslations("inventory.stock.common");
+  const savedBefore = useSavedBefore();
   const ui = useUiMessages();
   const at = usePlace(place);
   const locale = useLocale();
@@ -110,7 +110,7 @@ function WriteOffEditorBody({ companyId, today, warehouses, fractions, branchNam
       })).catch(() => undefined);
       if (!res) { setErrors(docErrors(undefined, true)); return; }
       if (!res.ok) {
-        if (isConflict(res)) { intent.reset(); setErrors({ ...NO_ERRORS, form: tc("requestConflict", { label: recordedIn(res)?.label ?? "none" }) }); return; }
+        if (isConflict(res)) { intent.reset(); setErrors({ ...NO_ERRORS, form: savedBefore(res) }); return; }
         setErrors(docErrors(res, false, { dateEditable: true, lineItem, today })); return;
       }
       setErrors(NO_ERRORS);

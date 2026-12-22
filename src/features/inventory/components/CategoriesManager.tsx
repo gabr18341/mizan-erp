@@ -45,6 +45,7 @@ export function CategoriesManager({ companyId, categories, canManage, preview }:
 
   return (
     <div className="mz-stack mz-stack--lg">
+      <RecordedBefore answer={once.again} />
       {notice ? <Banner tone="info">{notice}</Banner> : null}
       {toggle.error || preview?.error ? <Banner tone="error">{toggle.error ?? preview?.error}</Banner> : null}
       {canManage ? <div><Button variant="primary" onClick={() => { setNotice(null); setEditing({ mode: "add", parentId: null }); }}>{t("add")}</Button></div> : null}
@@ -97,10 +98,11 @@ function CategoryDialog({ companyId, once, categories, editing, onClose, onSaved
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const res = await form.submit({
-      companyId, ...(cat ? { id: cat.id } : { earlier: once.before(nameAr) }), nameAr, nameEn: cat ? (nameEn.trim() === "" ? null : nameEn) : nameEn.trim() || undefined,
+    const input = {
+      companyId, ...(cat ? { id: cat.id } : {}), nameAr, nameEn: cat ? (nameEn.trim() === "" ? null : nameEn) : nameEn.trim() || undefined,
       parentId: cat ? (parentId || null) : parentId || undefined,
-    });
+    };
+    const res = await form.submit(cat ? input : once.send(nameAr, input, { list: categories }));
     if (!cat && (once.refused(res) || !res)) router.refresh();
     if (res?.ok) onSaved();
   }
@@ -108,8 +110,8 @@ function CategoryDialog({ companyId, once, categories, editing, onClose, onSaved
   return (
     <Dialog open={editing !== null} onClose={onClose} title={cat ? t("editTitle") : t("addTitle")} closeLabel={c("cancel")}>
       <form onSubmit={onSubmit} className="mz-stack" noValidate>
-        {cat ? null : <RecordedBefore answer={once.earlier} />}
-        {form.error && (cat || !once.earlier) ? <Banner tone="error">{form.error}</Banner> : null}
+        {cat ? null : <RecordedBefore answer={once.earlierOf()} />}
+        {form.error && (cat || !once.earlierOf()) ? <Banner tone="error">{form.error}</Banner> : null}
         <Field label={t("nameAr")} value={nameAr} onChange={(e) => setNameAr(e.target.value)} required error={form.fields.nameAr} maxLength={120} />
         <Field label={t("nameEn")} value={nameEn} onChange={(e) => setNameEn(e.target.value)} dir="ltr" error={form.fields.nameEn} maxLength={120} />
         {/* a category cannot move under itself or one of its own sub-categories: those are left out */}

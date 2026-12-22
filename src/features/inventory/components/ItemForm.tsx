@@ -109,7 +109,7 @@ function ItemFormBody({
   }
   async function generate(key: string, itemUnitId: string) {
     setGenError(null);
-    const res = await gen.submit({ companyId, itemUnitId, earlier: genOnce.before(itemUnitId) });
+    const res = await gen.submit(genOnce.send(itemUnitId, { companyId, itemUnitId }, { scope: itemUnitId, list: (f.units.find((u) => u.key === key)?.barcodes ?? []).map((id) => ({ id })) }));
     genOnce.refused(res);
     if (res?.ok && typeof res.data === "string") {
       const code = res.data;
@@ -137,7 +137,8 @@ function ItemFormBody({
     if (unitFactorProblems(f).length > 0) { setFactorsBlocked(true); return; }
     if (fractional.size > 0) return;
     setFactorsBlocked(false);
-    const res = await form.submit({ ...buildItemInput(companyId, f, original), ...(editing ? {} : { earlier: once.before(f.code) }) });
+    const input = buildItemInput(companyId, f, original);
+    const res = await form.submit(editing ? input : once.send(f.code, input));
     if (!editing) once.refused(res);
     if (res?.ok) {
       const id = (res.data as { id?: string } | null)?.id;
@@ -168,8 +169,8 @@ function ItemFormBody({
     <>
     <form onSubmit={onSubmit} className="mz-stack mz-stack--lg" noValidate>
       {saved ? <Banner tone="info">{t("saved")}</Banner> : null}
-      {editing ? null : <RecordedBefore answer={once.earlier} open={(id) => `/${companyId}/inventory/items/${id}`} />}
-      {topError && (editing || !once.earlier) ? <Banner tone="error">{topError}</Banner> : null}
+      {editing ? null : <RecordedBefore answer={once.earlierOf()} open={(id) => `/${companyId}/inventory/items/${id}`} />}
+      {topError && (editing || !once.earlierOf()) ? <Banner tone="error">{topError}</Banner> : null}
       {!canManage ? <Banner tone="info">{t("readOnly")}</Banner> : null}
 
       <fieldset disabled={!canManage} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }} className="mz-stack mz-stack--lg">

@@ -70,6 +70,7 @@ export function PriceListsManager({ companyId, lists, categories, canManage, pre
 
   return (
     <div className="mz-stack mz-stack--lg">
+      <RecordedBefore answer={once.again} />
       {notice ? <Banner tone="info">{notice}</Banner> : null}
       {toggle.error ? <Banner tone="error">{toggle.error}</Banner> : null}
       {canManage ? (
@@ -112,7 +113,7 @@ export function PriceListsManager({ companyId, lists, categories, canManage, pre
       </Card>
       {canManage ? (
         <>
-          <ListDialog once={once} key={editing === null ? "closed" : editing === "new" ? "new" : editing.id} companyId={companyId} editing={editing}
+          <ListDialog once={once} lists={lists} key={editing === null ? "closed" : editing === "new" ? "new" : editing.id} companyId={companyId} editing={editing}
             onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setNotice(t("saved")); router.refresh(); }} />
           <BulkPriceDialog key={bulkOpen ? "open" : "shut"} companyId={companyId} lists={lists.filter((l) => l.isActive)} categories={categories} open={bulkOpen}
             initial={preview?.bulk} guard={guard} onLock={(id) => updateGuard((g) => lock(g, id))}
@@ -123,7 +124,7 @@ export function PriceListsManager({ companyId, lists, categories, canManage, pre
   );
 }
 
-function ListDialog({ companyId, once, editing, onClose, onSaved }: { companyId: string; once: CreateOnce; editing: PriceListRow | "new" | null; onClose: () => void; onSaved: () => void }) {
+function ListDialog({ companyId, once, lists, editing, onClose, onSaved }: { companyId: string; once: CreateOnce; lists: PriceListRow[]; editing: PriceListRow | "new" | null; onClose: () => void; onSaved: () => void }) {
   const t = useTranslations("inventory.priceLists");
   const c = useTranslations("common");
   const router = useRouter();
@@ -134,18 +135,19 @@ function ListDialog({ companyId, once, editing, onClose, onSaved }: { companyId:
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const res = await form.submit({
-      companyId, ...(list ? { id: list.id } : { earlier: once.before(nameAr) }), nameAr,
+    const input = {
+      companyId, ...(list ? { id: list.id } : {}), nameAr,
       nameEn: list ? (nameEn.trim() === "" ? null : nameEn) : nameEn.trim() || undefined,
-    });
+    };
+    const res = await form.submit(list ? input : once.send(nameAr, input, { list: lists }));
     if (!list && (once.refused(res) || !res)) router.refresh();
     if (res?.ok) onSaved();
   }
   return (
     <Dialog open={editing !== null} onClose={onClose} title={list ? t("editTitle") : t("addTitle")} closeLabel={c("cancel")}>
       <form onSubmit={onSubmit} className="mz-stack" noValidate>
-        {list ? null : <RecordedBefore answer={once.earlier} />}
-        {form.error && (list || !once.earlier) ? <Banner tone="error">{form.error}</Banner> : null}
+        {list ? null : <RecordedBefore answer={once.earlierOf()} />}
+        {form.error && (list || !once.earlierOf()) ? <Banner tone="error">{form.error}</Banner> : null}
         <Field label={t("nameAr")} value={nameAr} onChange={(e) => setNameAr(e.target.value)} required error={form.fields.nameAr} maxLength={120} />
         <Field label={t("nameEn")} value={nameEn} onChange={(e) => setNameEn(e.target.value)} dir="ltr" error={form.fields.nameEn} maxLength={120} />
         <div className="mz-row">
