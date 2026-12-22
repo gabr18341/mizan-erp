@@ -197,12 +197,12 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
     void reprice(listId, currency, id); // a branch may have its own prices
   }
 
-  function customerAdded(c: CustomerRow) {
+  function customerAdded(c: CustomerRow, known?: boolean) {
     const list = [...allCustomers.filter((x) => x.id !== c.id), c];
     setAdded((a) => [...a.filter((x) => x.id !== c.id), c]);
     setQuickAdd(false);
     chooseCustomer(c.id, list);
-    setAddedNotice(tc("quick.added", { name: c.name }));
+    setAddedNotice(tc(known ? "quick.chosen" : "quick.added", { name: c.name }));
   }
 
   async function submit(e: FormEvent<HTMLFormElement>) {

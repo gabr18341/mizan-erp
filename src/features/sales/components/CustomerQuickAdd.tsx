@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { recordedIn } from "@/lib/actions/recorded";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import type { CreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useTranslations } from "next-intl";
@@ -33,7 +34,7 @@ export function CustomerQuickAdd({ companyId, once, customers, open, onClose, on
   /** the form's: this dialog is made anew at each opening, what a lost answer left is not forgotten */
   companyId: string; once: CreateOnce;
   /** those the form lists: one of the same name there is not the one a lost press made */
-  customers: readonly { id: string; name: string }[]; open: boolean; onClose: () => void; onAdded: (c: CustomerRow) => void; defaultType?: CustomerType;
+  customers: readonly { id: string; name: string }[]; open: boolean; onClose: () => void; onAdded: (c: CustomerRow, known?: boolean) => void; defaultType?: CustomerType;
 }) {
   const t = useTranslations("sales.customers");
   const tc = useTranslations("sales.customers.errors");
@@ -48,6 +49,8 @@ export function CustomerQuickAdd({ companyId, once, customers, open, onClose, on
   const [added, setAdded] = useState<{ row: CustomerRow; dups: DuplicateIdentity[] } | null>(null);
   const [pending, setPending] = useState(false);
   const router = useRouter();
+  /** the customer that was named, as he is stored: taking him never carries what was typed here */
+  const found = recordedIn(once.earlierOf() ?? undefined)?.row as CustomerRow | undefined;
   const [errors, setErrors] = useState<CustomerErrors>({ form: null, fields: {} });
   const check = checkCustomerPhone(phone);
   const taxShown = legalFieldsShown(customerType, { taxNumber }).includes("taxNumber");
@@ -99,7 +102,7 @@ export function CustomerQuickAdd({ companyId, once, customers, open, onClose, on
     <Dialog open={open} onClose={onClose} title={t("quick.title")} closeLabel={c("cancel")} dismissible={!pending}>
       <Form onSubmit={(e) => void submit(e)}>
         <Text variant="meta">{t("quick.hint")}</Text>
-        <RecordedBefore answer={once.earlierOf()} />
+        <RecordedBefore answer={once.earlierOf()} use={found ? <Button type="button" onClick={() => { once.settle(); onAdded(found, true); }}>{t("quick.useFound")}</Button> : undefined} />
         {errors.form ? <Alert tone="error">{errors.form}</Alert> : null}
         <TextInput label={t("name")} value={name} onChange={(e) => setName(e.target.value)} maxLength={200} autoComplete="off" error={errors.fields.name} />
         <TextInput label={t("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" inputMode="tel" dir="ltr" autoComplete="off" maxLength={40}

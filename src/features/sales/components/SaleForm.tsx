@@ -324,12 +324,12 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   }
 
   /** «أضف عميلاً» (quick add): the new customer joins the list and is chosen for this invoice. */
-  function customerAdded(c: CustomerRow) {
+  function customerAdded(c: CustomerRow, known?: boolean) {
     const list = [...allCustomers.filter((x) => x.id !== c.id), c];
     setAdded((a) => [...a.filter((x) => x.id !== c.id), c]);
     setQuickAdd(false);
     chooseCustomer(c.id, list);
-    setAddedNotice(tc("quick.added", { name: c.name }));
+    setAddedNotice(tc(known ? "quick.chosen" : "quick.added", { name: c.name }));
   }
 
   /** Every line priced again from `list`. A failure marks every line (submit is blocked) and offers to try again (review I-1). */

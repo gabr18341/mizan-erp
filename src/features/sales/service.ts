@@ -1,7 +1,7 @@
 import "server-only";
 import { fail, ok } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
-import { colleagues, nameRecorded, recordedIn, unlessMade } from "@/lib/actions/recorded";
+import { colleagues, nameRecorded, recordedIn, unlessMade, withRow } from "@/lib/actions/recorded";
 import type { Earlier } from "@/lib/actions/recorded";
 import type { Json } from "@/types/database";
 import type { ArAging, AttachmentRef, CustomerStatement, ItemProfitability, OwnerDashboard, PostedSale, QuoteInput, QuoteStatus, SaleInput, SalesSummary, ShareDocType, SummaryGroup } from "@/types/sales";
@@ -257,12 +257,7 @@ export function makeSalesService(repo: SalesRepo) {
      * duplicate-number warnings (TAX_NUMBER_IN_USE / COMMERCIAL_REGISTRATION_IN_USE, the suppliers' shape) as the result's warnings.
      */
     saveCustomer: (companyId: string, { earlier, ...input }: CustomerInput & { earlier?: Earlier }) =>
-      unlessMade(input.id ? undefined : earlier, (e) => repo.madeSince("customers", companyId, e), () => repo.upsertCustomer(companyId, customerPayload(input)), {
-        again: async (was) => {
-          const c = await repo.customer(companyId, was.id);
-          return c ? ok({ id: c.id, code: c.code, created: false, replayed: true }) : fail("NOT_FOUND");
-        },
-      }) as Res<unknown> as Res<{ id: string; code: string; created: boolean }>,
+      unlessMade(input.id ? undefined : earlier, (e) => withRow(repo.madeSince("customers", companyId, e), (id) => repo.customer(companyId, id)), () => repo.upsertCustomer(companyId, customerPayload(input))) as Res<unknown> as Res<{ id: string; code: string; created: boolean }>,
     /** M5: the national ID of one customer (customer_national_id: sales.customers.manage, the customer visible); null = none or not readable. */
     customerNationalId: repo.customerNationalId,
     /** M5: the type a new customer starts with (the company's activity: wholesale = company). */

@@ -1,7 +1,7 @@
 import "server-only";
 import { fail, ok } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
-import { alreadyDone, nameRecorded, saveOneDraft, unlessMade } from "@/lib/actions/recorded";
+import { alreadyDone, nameRecorded, saveOneDraft, unlessMade, withRow } from "@/lib/actions/recorded";
 import type { Earlier, OneDraft, Stored } from "@/lib/actions/recorded";
 import type { Json } from "@/types/database";
 import type { ApAging, ApAgingRow, PriceSuggestion, PurchasesSummary, PurchasesSummaryGroup, StoredPurchase, SupplierStatement } from "@/types/purchases";
@@ -142,16 +142,10 @@ export const purchasesService = {
   companyZone: repo.companyZone,
   itemFlags: repo.itemFlags,
   itemBatches: repo.itemBatches,
-  findSupplier: repo.findSupplier,
 
   saveSupplier: (companyId: string, { earlier, ...i }: Omit<SupplierInput, "companyId">) =>
-    asRes<{ id: string; code: string; created: boolean; bank_changed?: boolean }>(unlessMade(i.id ? undefined : earlier, (e: Earlier) => repo.madeSince("suppliers", companyId, e),
-      () => repo.upsertSupplier(companyId, supplierPayload(i)), {
-      again: async (was) => {
-        const s = await repo.supplier(companyId, was.id);
-        return s ? ok({ id: s.id, code: s.code, created: false, replayed: true }) : fail("NOT_FOUND");
-      },
-    })),
+    asRes<{ id: string; code: string; created: boolean; bank_changed?: boolean }>(unlessMade(i.id ? undefined : earlier, (e: Earlier) => withRow(repo.madeSince("suppliers", companyId, e), (id) => repo.supplier(companyId, id)),
+      () => repo.upsertSupplier(companyId, supplierPayload(i)))),
   deactivateSupplier: repo.deactivateSupplier,
   setOpening: async (companyId: string, i: { requestId: string; supplierId: string; branchId?: string; lines: { amount: string; dueDate?: string; reference?: string }[] }) =>
     nameRecorded(await repo.openingSet(companyId, compact({

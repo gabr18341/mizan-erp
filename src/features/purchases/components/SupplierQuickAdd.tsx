@@ -1,16 +1,18 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { recordedIn } from "@/lib/actions/recorded";
+import { Button } from "@/components/ui/Button";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import type { CreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { FormEvent } from "react";
 import { FormDialog } from "@/components/ui/dialogs";
 import { Select, TextInput } from "@/components/ui/inputs";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import type { SupplierRow } from "@/types/purchases";
-import { findSupplierAction, saveSupplierAction } from "../actions";
+import { saveSupplierAction } from "../actions";
 import { NO_PURCHASE_ERRORS, purchaseErrorsOf } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
 
@@ -33,8 +35,9 @@ export function SupplierQuickAdd({ companyId, once, suppliers, open, onClose, on
   const [currency, setCurrency] = useState<"SDG" | "USD">("SDG");
   const [pending, setPending] = useState(false);
   const router = useRouter();
+  /** the supplier that was named, as he is stored */
+  const found = recordedIn(once.earlierOf() ?? undefined)?.row as SupplierRow | undefined;
   const [errors, setErrors] = useState<PurchaseErrors>(NO_PURCHASE_ERRORS);
-  const lost = useRef(false);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -43,22 +46,10 @@ export function SupplierQuickAdd({ companyId, once, suppliers, open, onClose, on
     if (phone.trim() !== "" && !/^[+0-9][0-9 ()+-]{3,29}$/.test(phone.trim())) return setErrors({ ...NO_PURCHASE_ERRORS, fields: { phone: t("field.phone") } });
     setPending(true);
     setErrors(NO_PURCHASE_ERRORS);
-    // the last press's answer was lost (M-5; supplier_upsert takes no request id): the supplier it made, if any, is chosen, not made twice
-    if (lost.current) {
-      const found = await findSupplierAction({ companyId, name: name.trim(), phone: phone.trim() || null }).catch(() => null);
-      if (found?.ok && found.data) {
-        lost.current = false;
-        setPending(false);
-        onAdded(found.data);
-        setName(""); setPhone(""); setCurrency("SDG");
-        return;
-      }
-    }
     let stale = false;
     const res = await saveSupplierAction(once.send(name, { companyId, name: name.trim(), phone: phone.trim() || null, currency }, { list: suppliers }))
       .catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     setPending(false);
-    lost.current = !res;
     const named = once.refused(res);
     if (res?.ok) {
       onAdded({ id: res.data.id, code: res.data.code, name: name.trim(), phone: phone.trim() || null, address: null, currency, paymentTermsDays: null, notes: null, isActive: true,
@@ -74,7 +65,7 @@ export function SupplierQuickAdd({ companyId, once, suppliers, open, onClose, on
   return (
     <FormDialog open={open} title={t("quickTitle")} description={t("quickIntro")} onClose={onClose} onSubmit={submit} pending={pending}
       error={errors.form} refusal={errors.refusal} submitLabel={t("quickSave")} cancelLabel={c("cancel")}>
-      <RecordedBefore answer={once.earlierOf()} />
+      <RecordedBefore answer={once.earlierOf()} use={found ? <Button type="button" onClick={() => { once.settle(); onAdded(found); }}>{t("quickUse")}</Button> : undefined} />
       <TextInput label={t("name")} value={name} onChange={(e) => setName(e.target.value)} maxLength={200} required autoComplete="off" error={errors.fields.name} />
       <TextInput label={t("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" inputMode="tel" dir="ltr" autoComplete="off" maxLength={30}
         hint={t("phoneHint")} error={errors.fields.phone} />

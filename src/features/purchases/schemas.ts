@@ -162,4 +162,3 @@ export const paymentAttachmentSchema = z.object({ companyId: z.uuid(), voucherId
 export const itemFlagsSchema = z.object({ companyId: z.uuid(), itemIds: z.array(z.uuid()).min(1).max(200) });
 export const orderReadSchema = z.object({ companyId: z.uuid(), orderId: z.uuid() });
 export const itemBatchesSchema = z.object({ companyId: z.uuid(), itemId: z.uuid(), warehouseId: z.uuid() });
-export const supplierFindSchema = z.object({ companyId: z.uuid(), name: z.string().trim().min(1).max(200), phone: z.string().trim().max(30).nullable() });

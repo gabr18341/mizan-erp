@@ -544,14 +544,6 @@ export const purchasesRepo = {
       .sort((a, b) => (a.expiry ?? "\uffff").localeCompare(b.expiry ?? "\uffff") || a.batchNo.localeCompare(b.batchNo));
   },
 
-  /** An active supplier of this exact name and phone (the quick add after a lost answer finds the one it made, M-5). */
-  async findSupplier(companyId: string, name: string, phone: string | null): Promise<SupplierRow | null> {
-    const db = await createServerClient();
-    let q = db.from("suppliers").select("*").eq("company_id", companyId).eq("name", name).eq("is_active", true);
-    q = phone ? q.eq("phone", phone) : q.is("phone", null);
-    const { data } = await q.order("created_at", { ascending: false }).limit(1).maybeSingle();
-    return data ? supplierRow(data) : null;
-  },
 
   /** Today in the company's zone (the server's date of a document without one). */
   async companyZone(companyId: string): Promise<string> {
