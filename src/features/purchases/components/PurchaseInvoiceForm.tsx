@@ -22,6 +22,7 @@ import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Heading, Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
+import { useStartOver } from "@/lib/hooks/useStartOver";
 import { usePlace } from "@/lib/hooks/usePlace";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { ActionResult } from "@/lib/actions/result";
@@ -373,7 +374,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     <>
     <Form onSubmit={submit} gap="lg">
       <LeaveGuard when={dirty} messages={ui.leave} />
-      <RecordedBefore answer={doc.earlier} list={can.openInvoice ? `/${companyId}/purchases/invoices` : undefined} open={can.openInvoice ? (id) => `/${companyId}/purchases/invoices/${id}` : undefined} />
+      <RecordedBefore answer={doc.earlier} onNew={onAnother} list={can.openInvoice ? `/${companyId}/purchases/invoices` : undefined} open={can.openInvoice ? (id) => `/${companyId}/purchases/invoices/${id}` : undefined} />
       {errors.form ? (
         <Alert tone="error" action={errors.refusal ? <FixLink fix={recordFix(errors.refusal, { supplierId })} refusal={recordFix(errors.refusal, { supplierId }) ? null : errors.refusal} />
           : lost && can.openInvoice ? <Button variant="ghost" href={carryBranch(`/${companyId}/purchases/invoices`, window.location.search)}>{t("openList")}</Button> : undefined}>
@@ -531,15 +532,7 @@ function initialLines(draft: PurchaseInvoiceDetail | null | undefined, order: Or
  * or an order is left for the plain one instead (the page keys the form on them): that order opened again later receives its rest.
  */
 export function PurchaseInvoiceForm(props: Omit<Parameters<typeof PurchaseInvoiceFormBody>[0], "onAnother">) {
-  const [again, setAgain] = useState(0);
-  const router = useRouter();
-  const another = () => {
-    if (!props.draft && !props.order) return setAgain((n) => n + 1);
-    const q = new URLSearchParams(window.location.search);
-    q.delete("draft");
-    q.delete("order");
-    router.replace([window.location.pathname, q.toString()].filter(Boolean).join("?"));
-  };
+  const [again, another] = useStartOver(!!(props.draft || props.order));
   return (
     <FreshForm key={again}>
       <PurchaseInvoiceFormBody {...props} onAnother={another} />

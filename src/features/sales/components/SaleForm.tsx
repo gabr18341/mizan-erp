@@ -27,6 +27,7 @@ import { isStaleActionError } from "@/lib/actions/stale-action";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { isRequestConflict } from "@/lib/hooks/useRequestId";
 import type { DocumentPlace } from "@/lib/branch/document-default";
+import { useStartOver } from "@/lib/hooks/useStartOver";
 import { placeLabel, usePlace } from "@/lib/hooks/usePlace";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { LookupItem } from "@/types/inventory";
@@ -84,7 +85,7 @@ type Saved = { id: string; number: string | null; replayed?: true };
  *   with the token (E4-I1); the server's codes are said on their field, line or payment (E4-I2); warnings go to the invoice page (I3).
  * A second press while the first is in flight is ignored, and the request id makes a retry find the same invoice: one sale, never two.
  */
-function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLists, usd: usdAtLoad, draft, stoppedWarehouse = null, initialWarehouseId, place, canCancelDraft, canManageCustomers = false, canCollect = false, canRates = false, canAccounts = false, initialCustomerId, stashScope = null, defaultCustomerType = "individual" }: {
+function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLists, usd: usdAtLoad, draft, stoppedWarehouse = null, initialWarehouseId, place, canCancelDraft, canManageCustomers = false, canCollect = false, canRates = false, canAccounts = false, initialCustomerId, stashScope = null, defaultCustomerType = "individual", onAnother }: {
   companyId: string; warehouses: WarehouseRef[]; customers: CustomerRow[]; boxes: CashBoxRef[]; taxes: SaleTax[]; priceLists: SalePriceList[];
   /** the dollar rate in force and the rounding step (null = no rate: the dollar method is not offered) */
   usd: UsdTender | null;
@@ -112,6 +113,8 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   initialCustomerId?: string | null;
   /** whose kept sale this form may keep and offer back (review N3 I-1): the signed-in member and the shell's branch; null = keep nothing */
   stashScope?: StashScope | null;
+  /** «ابدأ مستنداً جديداً» after a colleague posted this very sale */
+  onAnother: () => void;
 }) {
   const t = useTranslations("sales.sale");
   const tm = useTranslations("sales.methods");
@@ -201,6 +204,8 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   const [markSaved, setMarkSaved] = useState(!!draft);
   /** the invoice another user posted from this draft (R1-I-1): linked, never shown as this user's sale */
   const [elsewhere, setElsewhere] = useState<string | null>(null);
+  /** …and it is this very sale (or could not be compared): every press is refused until he starts another */
+  const [theirs, setTheirs] = useState(false);
   /** an earlier press may be an invoice already: said (what pressing does, the list) until he presses, whatever he edits meanwhile */
   const [warned, setWarned] = useState(false);
   const [need, setNeed] = useState<SaleApprovalNeed | null>(null);
@@ -438,7 +443,10 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       if (res.code !== "DOCUMENT_NOT_DRAFT") setMarkSaved(true); // the refusal kept the sale as a draft: the screen as it stands is saved
     }
     // R1-I-1: the draft was posted by another user (or changed by one before this post): never a success, show which invoice
-    if (res.code === "DOCUMENT_NOT_DRAFT" && d.status === "posted" && typeof d.id === "string") setElsewhere(d.id);
+    if (res.code === "DOCUMENT_NOT_DRAFT" && d.status === "posted" && typeof d.id === "string") {
+      setElsewhere(d.id);
+      setTheirs(d.by === "other" && d.same !== false);
+    }
     // cancelled elsewhere: the id goes, the form's content stays, the next press saves a new draft
     if (res.code === "DOCUMENT_NOT_DRAFT" && d.status === "cancelled") {
       setDraftId(null);
@@ -521,6 +529,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     setBranchFix(false);
     setNotice(null);
     setElsewhere(null);
+    setTheirs(false);
     setWarned(false);
     if (!warehouses.some((w) => w.id === warehouseId)) return setErrors({ ...NO_SALES_ERRORS, fields: { warehouse_id: at.chooseWarehouse } });
     if (lines.length === 0) return setProblem(t("needLines"));
@@ -623,6 +632,12 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     } else setErrors({ ...NO_SALES_ERRORS, form: res ? salesErrorsOf(ts, te, res, { currency }).form : te("network") });
   }
 
+  /** A colleague recorded this sale: it is done, so the copy kept of it goes with the form. */
+  function startNew() {
+    posted.current = elsewhere;
+    onAnother();
+  }
+
   const pending = form.pending || locked;
   // the sale as its draft holds it (a refusal saved it, or it was reopened): leaving then loses nothing, so a fix link of the refusal
   // («استلم مخزوناً»…) is not asked about (CI e2e fix-links:26); an edit after that is unsaved again
@@ -661,6 +676,8 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   const usdNoRateNow = currency === "USD" && !usd;
   const usdNoBox = !!branchId && currency === "USD" && usdBoxes.length === 0;
 
+  const toPosted = <Button variant="ghost" href={hrefWithBranch(`/${companyId}/sales/invoices/${elsewhere}`, scopeBranch === "all" ? null : scopeBranch)}>{t("openPosted")}</Button>;
+
   return (
     // every fix link of this form comes back to this sale: its saved draft once a refusal left one, so its lines return (review N3 I-3)
     <FixBack.Provider value={back}>
@@ -679,7 +696,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
       {warned ? <Alert tone="warning" action={<Button variant="ghost" href={hrefWithBranch(`/${companyId}/sales/invoices`, scopeBranch === "all" ? null : scopeBranch)}>{t("openList")}</Button>}>{t("maybeRecorded")}</Alert> : null}
       {errors.form ? (
-        <Alert tone="error" action={elsewhere ? <Button variant="ghost" href={hrefWithBranch(`/${companyId}/sales/invoices/${elsewhere}`, scopeBranch === "all" ? null : scopeBranch)}>{t("openPosted")}</Button>
+        <Alert tone="error" action={elsewhere ? (theirs ? <>{toPosted}<Button type="button" variant="ghost" onClick={startNew}>{te("recorded.startNew")}</Button></> : toPosted)
           : creditActions ?? <FixLink refusal={errors.refusal} />}>
           {errors.form}
         </Alert>
@@ -814,6 +831,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
 }
 
 /** SaleForm that opens empty on the next visit after a successful create (FreshForm, T007 T7-F). A refused or failed save keeps the sale on screen; a draft reopened by ?draft= is keyed by the page. */
-export function SaleForm(props: Parameters<typeof SaleFormBody>[0]) {
-  return <FreshForm><SaleFormBody {...props} /></FreshForm>;
+export function SaleForm(props: Omit<Parameters<typeof SaleFormBody>[0], "onAnother">) {
+  const [again, another] = useStartOver(!!props.draft);
+  return <FreshForm key={again}><SaleFormBody {...props} onAnother={another} /></FreshForm>;
 }

@@ -48,6 +48,8 @@ export function VouchersManager({ companyId, vouchers, boxes, place, accounts, c
   const te = useTranslations("errors");
   const locale = useLocale();
   const [open, setOpen] = useState(!!initialOpen);
+  /** counts the vouchers started over in the dialog (its key) */
+  const [dialog, setDialog] = useState(0);
   const [cancelling, setCancelling] = useState<VoucherRow | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [left, setLeft] = useState<string | null>(null);
@@ -116,7 +118,7 @@ export function VouchersManager({ companyId, vouchers, boxes, place, accounts, c
         )}
       </Card>
       {canPost ? (
-        <VoucherDialog companyId={companyId} open={open} boxes={boxes} place={place} accounts={accounts} onClose={() => setOpen(false)}
+        <VoucherDialog key={`v-${dialog}`} onAnother={() => setDialog((n) => n + 1)} companyId={companyId} open={open} boxes={boxes} place={place} accounts={accounts} onClose={() => setOpen(false)}
           onPosted={(number, again, draft) => { setOpen(false); setLeft(draft); setNotice(again ? te("recorded.again", { number }) : t("posted", { number })); }} />
       ) : null}
       <CancelDialog key={`c-${cancelling?.id ?? ""}`} companyId={companyId} voucher={cancelling} onClose={() => setCancelling(null)}
@@ -125,9 +127,11 @@ export function VouchersManager({ companyId, vouchers, boxes, place, accounts, c
   );
 }
 
-function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPosted }: {
+function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPosted, onAnother }: {
   companyId: string; open: boolean; boxes: CashAccountRow[]; place: DocumentPlace; accounts: AccountRow[];
   onClose: () => void; onPosted: (number: string, again: boolean, left: string | null) => void;
+  /** a new dialog: nothing of this voucher stays, its type is free again */
+  onAnother: () => void;
 }) {
   const t = useTranslations("accounting.vouchers");
   const c = useTranslations("common");
@@ -199,10 +203,12 @@ function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPos
     }
   }
 
+  // a colleague recorded this very voucher: closed, it is done with, and the next one starts free
+  const theirs = requestId.earlier !== null && (requestId.earlier.detail as { by?: string } | undefined)?.by === "same";
   return (
-    <Dialog open={open} onClose={() => { boxOf.reset(); setBoxMissing(false); onClose(); }} title={t("new")} closeLabel={c("cancel")}>
+    <Dialog open={open} onClose={() => { boxOf.reset(); setBoxMissing(false); if (theirs) onAnother(); onClose(); }} title={t("new")} closeLabel={c("cancel")}>
       <form onSubmit={onSubmit} className="mz-stack" noValidate>
-        <RecordedBefore answer={requestId.earlier} />
+        <RecordedBefore answer={requestId.earlier} onNew={onAnother} />
         {form.error && !requestId.earlier ? <Banner tone="error" action={<FixLink refusal={form.refusal} />}>{form.error}</Banner> : null}
         <fieldset className="mz-field" style={{ border: 0, padding: 0, margin: 0 }} disabled={!!draftId}>
           <legend className="mz-field__label">{t("type")}</legend>

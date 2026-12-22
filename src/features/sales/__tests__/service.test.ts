@@ -146,7 +146,7 @@ describe("a refused sale leaves ONE draft, and approvals post that draft (E4-I4,
       currentUserId: vi.fn().mockResolvedValue("seller"), postedSale: vi.fn().mockRejectedValue(new Error("read failed")),
       postInvoice: vi.fn().mockResolvedValue(fail("DOCUMENT_NOT_DRAFT", { status: "posted" })),
     }));
-    expect(await svc.confirmSale({ ...input, draftId: "d" })).toEqual(fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "other", id: "d", number: "INV-7", same: false }));
+    expect(await svc.confirmSale({ ...input, draftId: "d" })).toEqual(fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "other", id: "d", number: "INV-7" }));
     // an approved post sends no content: nothing is said of it
     expect(await svc.postSaleDraft("c", "d", {})).toEqual(fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "other", id: "d", number: "INV-7" }));
   });

@@ -8,10 +8,10 @@ import { useCreateOnce } from "../useCreateOnce";
 // Every form that creates a record, pressed with a lost answer, edited and pressed again (idempotency PR, audit.md): the second press must
 // carry what lets the server find the first (one request id, or the names already sent), a refusal that names the earlier record must stay
 // on the screen through further edits, and only the press after it is a new record.
-const act = vi.hoisted(() => { const send = vi.fn(); return { send, refresh: vi.fn(), added: vi.fn(), push: vi.fn(), last: undefined as unknown, said: [] as unknown[] }; });
+const act = vi.hoisted(() => { const send = vi.fn(); return { send, refresh: vi.fn(), added: vi.fn(), push: vi.fn(), replace: vi.fn(), last: undefined as unknown, said: [] as unknown[] }; });
 const all = vi.hoisted(() => (names: string[]) => Object.fromEntries(names.map((n) => [n, act.send])));
 vi.mock("next-intl", () => ({ useTranslations: () => Object.assign((k: string, v?: unknown) => { if (v) act.said.push([k, v]); return k; }, { has: () => true, raw: (k: string) => k }), useLocale: () => "ar" }));
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ refresh: act.refresh, push: act.push, replace() {} }) }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ refresh: act.refresh, push: act.push, replace: act.replace }) }));
 vi.mock("@/lib/hooks/useActionForm", () => ({ useActionForm: (f: (i: unknown) => unknown) => ({ submit: async (i: unknown) => (act.last = await f(i)), pending: false, fields: {}, error: null, requestFailed: false, refusal: null, result: act.last }) }));
 vi.mock("@/features/sales/actions", () => ({ ...all(["postReceiptAction", "postReturnAction", "setCustomerOpeningAction", "saveCustomerAction"]), customerDebtsAction: async () => null, undoCustomerOpeningAction: vi.fn(), deactivateCustomerAction: vi.fn() }));
 vi.mock("@/features/sales/quote-actions", () => ({ saveQuoteAction: (_c: string, i: unknown) => act.send(i) }));
@@ -459,6 +459,36 @@ describe("a draft an earlier press left", () => {
     const s = act.send.mock.calls.map(([i]) => (i as { invoice?: { id?: string } }).invoice ?? (i as { id?: string }));
     expect(s.map((x) => x.id)).toEqual([undefined, undefined, "d1", "d1"]);
   });
+  const theirs = { ok: false, code: "DOCUMENT_NOT_DRAFT", detail: { status: "posted", by: "same", draftId: "d1", recorded: { id: "d1", label: "N-7", status: "posted" } } };
+  const startNew = (f: ReturnType<typeof driveForm>) => (f.elements().find((e) => e.type === RecordedBefore)!.props.onNew as () => void)();
+  it.each(["purchase invoice", "expense", "journal"])("%s, posted by a colleague: «start a new document» clears the ids and the message, so the same content can be another document", async (what) => {
+    const c = documents[what], f = driveForm(c.form());
+    act.send.mockResolvedValue(theirs);
+    await type(f, c)(f);
+    startNew(f);
+    // this one receives an order: its address is left, and the page keys the form on it
+    if (what === "purchase invoice") return expect(act.replace).toHaveBeenCalledOnce();
+    expect(said(f)).toEqual([]);
+    await type(f, c)(f);
+    const s = act.send.mock.calls.map(([i]) => (i as { invoice?: object }).invoice ?? i) as { id?: string; requestId?: string }[];
+    expect(s[1].id).toBeUndefined();
+    expect(s[1].requestId).toEqual(expect.any(String));
+    expect(s[1].requestId).not.toBe(s[0].requestId);
+  });
+  it.each(["the button", "closing the dialog"])("voucher posted by a colleague, then %s: the type is free and the next is a voucher of its own", async (how) => {
+    const m = driveForm(<VouchersManager companyId="c" vouchers={[]} boxes={[{ ...box, accountId: "x", code: "1", isActive: true } as never]} place={place} accounts={[]} canPost initialOpen />);
+    const dialog = () => m.elements().find((e) => typeof e.type === "function" && e.type.name === "VoucherDialog")!;
+    const first = dialog(), d = driveForm(first);
+    typed.set("amount", "5").set("counter", "k").set("date", "2026-12-22");
+    act.send.mockResolvedValue(theirs);
+    await d.submit();
+    expect(d.elements().find((e) => e.type === "fieldset")!.props.disabled).toBe(true);
+    if (how === "the button") startNew(d);
+    else (d.elements()[0].props.onClose as () => void)();
+    // another key: React makes the dialog anew
+    expect(dialog().key).not.toBe(first.key);
+    expect(dialog().props.open).toBe(how === "the button");
+  });
   it("of another voucher type: this one is recorded under a new id by the same press, the type is not locked, and the draft is said with its link", async () => {
     const m = driveForm(<VouchersManager companyId="c" vouchers={[]} boxes={[{ ...box, accountId: "x", code: "1", isActive: true } as never]} place={place} accounts={[]} canPost initialOpen />);
     const d = driveForm(m.elements().find((e) => typeof e.type === "function" && e.type.name === "VoucherDialog")!);
@@ -541,6 +571,12 @@ describe("what the message says", () => {
     // an order or a transfer already sent is a document like any other, not a subscription request
     expect(Said(was("sent", "PO-1")).key).toBe("posted");
     for (const s of ["applied", "requested", "made", "taken", "replaces", "colleague"]) expect(Said(was(s, "n")).key).toBe(s);
+  });
+  it("only a colleague's same document offers a new one", () => {
+    const labels = (answer: object) => { const el = driveForm(<RecordedBefore answer={answer as never} open={() => "/c/doc"} onNew={() => {}} />).elements()[0];
+      const action = driveForm(el).elements()[0].props.action as ReactElement<{ children?: unknown }>; return JSON.stringify(action.props.children); };
+    expect(labels(was("posted", "N-1", { by: "same" }))).toContain("startNew");
+    for (const x of [was("posted", "N-1"), was("posted", "N-1", { by: "other" }), was("cancelled", "N-1")]) expect(labels(x)).not.toContain("startNew");
   });
   it("a hidden document gives the list, not a page he may not open; the expense gives the list under its form", () => {
     expect(Said(was("hidden"), { list: "/c/list", open: () => "/c/doc" })).toEqual({ key: "unknown", href: "/c/list" });

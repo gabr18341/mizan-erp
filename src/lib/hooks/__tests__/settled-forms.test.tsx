@@ -526,7 +526,8 @@ describe("a sale is recorded once and never offered back once posted (T007c roun
     act.order.mockImplementation(async (i: SaleInput) => { if (first) return svc.confirmSale(i); first = i; return { ok: false, code: "INSUFFICIENT_STOCK", detail: { draftId: "D" } }; });
     return made;
   };
-  const link = (f: ReturnType<typeof open>, text: string) => (f.elements().find((e) => e.props.children === text)?.props.action as { props: { href: string } } | undefined)?.props.href;
+  const link = (f: ReturnType<typeof open>, text: string) => [...walk(f.elements().find((e) => e.props.children === text)?.props.action as never)].find((e) => e.props.href)?.props.href;
+  const startNew = (f: ReturnType<typeof open>) => [...walk(f.elements().find((e) => String(e.props.children).startsWith("code.postedByOther"))?.props.action as never)].find((e) => e.props.children === "recorded.startNew")?.props.onClick as (() => void) | undefined;
   it("a colleague posted this very sale: every further press is refused with his invoice, and nothing is recorded twice", async () => {
     const made = colleaguePosts((p) => p);
     const f = open(A);
@@ -546,7 +547,7 @@ describe("a sale is recorded once and never offered back once posted (T007c roun
     await f.submit();
     expect(made).toEqual(["N1"]);
   });
-  it.each([["other content", (p: PostedSale) => ({ ...p, notes: "غيره" })], ["content that is not there to read", () => null], ["content whose read failed", () => new Error("read")]] as const)(
+  it.each([["other content", (p: PostedSale) => ({ ...p, notes: "غيره" })], ["content that is not there to read", () => null]] as const)(
     "a colleague posted the draft with %s: told, with his invoice, and the next press is a sale of its own", async (_what, kept) => {
       const made = colleaguePosts(kept);
       const f = open(A);
@@ -555,6 +556,7 @@ describe("a sale is recorded once and never offered back once posted (T007c roun
       await f.submit();
       f.change("notes", "x");
       expect(link(f, "code.postedByOtherChanged")).toContain("/sales/invoices/D");
+      expect(startNew(f)).toBeUndefined(); // the next press is already a sale of its own
       expect(made).toEqual([]);
       await f.submit();
       expect(made).toEqual(["N1"]);
@@ -562,6 +564,30 @@ describe("a sale is recorded once and never offered back once posted (T007c roun
       expect(all[2]).toMatchObject({ draftId: undefined, notes: "x" });
       expect(all[2].requestId).not.toBe(all[1].requestId);
     });
+  it("a colleague posted the draft and his content could not be read: that is not «different», so no press records the goods again", async () => {
+    const made = colleaguePosts(() => new Error("read"));
+    const f = open(A);
+    type(f);
+    for (let n = 0; n < 4; n++) await f.submit();
+    expect(link(f, "code.postedByOther")).toContain("/sales/invoices/D");
+    expect(made).toEqual([]);
+    expect(new Set((sent() as { requestId: string }[]).map((x) => x.requestId)).size).toBe(1);
+  });
+  it("«start a new document» after a colleague posted this very sale: an empty form, and the same goods sold again are a sale of their own", async () => {
+    const made = colleaguePosts((p) => p);
+    const f = open(A);
+    type(f);
+    await f.submit();
+    await f.submit();
+    startNew(f)!();
+    expect(f.value("notes")).toBe("");
+    type(f);
+    await f.submit();
+    expect(made).toEqual(["N1"]);
+    const all = sent() as { requestId: string; draftId?: string }[];
+    expect(all[2].draftId).toBeUndefined();
+    expect(all[2].requestId).not.toBe(all[1].requestId);
+  });
   it("posted by a colleague while the approval was asked: no content was sent to compare, so the ids stay for the next press to do it", async () => {
     const f = open(A);
     type(f);

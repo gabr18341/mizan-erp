@@ -71,6 +71,12 @@ export function ExpenseForm({
   if (boxes.length === 0) return <Banner tone="warn" action={<FixLink fix={{ id: "cash" }} />}>{t("noBox")}</Banner>;
   if (kinds.length === 0) return <Banner tone="warn" action={<FixLink fix={{ id: "accounts" }} />}>{t("noKinds")}</Banner>;
 
+  function blank() {
+    boxOf.reset();
+    setDraftId(undefined);
+    setFormKey((k) => k + 1);
+  }
+
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setSaved(null);
@@ -93,10 +99,8 @@ export function ExpenseForm({
     if (res?.ok) {
       const d = res.data as { number?: string; replayed?: boolean } | null;
       setSaved(d?.replayed ? te("recorded.again", { number: d.number ?? "" }) : t("saved"));
-      boxOf.reset();
-      setDraftId(undefined);
       requestId.reset();
-      setFormKey((k) => k + 1);
+      blank();
       router.refresh();
     } else if (res && !res.ok) {
       const d = draftOf(res);
@@ -108,7 +112,7 @@ export function ExpenseForm({
   return (
     <Card>
       <form key={formKey} onSubmit={onSubmit} onChange={() => { if (saved) setSaved(null); }} className="mz-stack" noValidate>
-        <RecordedBefore answer={requestId.earlier} list="#recent-expenses" />
+        <RecordedBefore answer={requestId.earlier} list="#recent-expenses" onNew={() => { requestId.startOver(); blank(); }} />
         {form.error && !requestId.earlier ? (
           <Banner tone="error" action={<FixLink refusal={form.refusal} />}>
             {/* this form has no date: the generic PERIOD_CLOSED text ("choose a date") would send the merchant nowhere */}

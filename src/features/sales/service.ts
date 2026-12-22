@@ -213,8 +213,9 @@ export function makeSalesService(repo: SalesRepo) {
         if (sale && !(was && sameSale(sale, was))) return fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "changed", id, number: state.number });
         return ok({ id, number: state.number, replayed: true });
       }
-      const his = sale && (await repo.postedSale(companyId, id).catch(() => null));
-      return fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "other", id, number: state.number, ...(sale ? { same: !!his && sameSale(sale, his) } : {}) });
+      // a read that failed says nothing of his content: no `same`, so the form keeps its ids and the next press asks again
+      const his = sale && (await repo.postedSale(companyId, id).catch(() => undefined));
+      return fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "other", id, number: state.number, ...(sale && his !== undefined ? { same: !!his && sameSale(sale, his) } : {}) });
     }
     if (state?.status === "cancelled") return fail("DOCUMENT_NOT_DRAFT", { status: "cancelled", by: "other" });
     return fail("DOCUMENT_NOT_DRAFT", { ...(detail as object | undefined), draftId: id });

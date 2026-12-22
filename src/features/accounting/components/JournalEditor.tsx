@@ -47,6 +47,7 @@ function JournalEditorBody({
   rate,
   initial,
   defaultBranchId,
+  onAnother,
 }: {
   companyId: string;
   accounts: AccountRow[];
@@ -55,6 +56,7 @@ function JournalEditorBody({
   initial?: JournalDetail | null;
   /** R42: where a NEW entry's branch starts (documentBranchId: the shell's branch, else the main branch); a saved entry keeps its own */
   defaultBranchId?: string | null;
+  onAnother: () => void;
 }) {
   const t = useTranslations("accounting.journals");
   const types = useTranslations("accounting.type");
@@ -215,7 +217,7 @@ function JournalEditorBody({
 
   return (
     <div className="mz-stack mz-stack--lg">
-      <RecordedBefore answer={requestId.earlier} list={`/${companyId}/accounting/journals`} open={(id) => `/${companyId}/accounting/journals/${id}`} />
+      <RecordedBefore answer={requestId.earlier} onNew={onAnother} list={`/${companyId}/accounting/journals`} open={(id) => `/${companyId}/accounting/journals/${id}`} />
       {serverError ? <Banner tone="error">{serverError}</Banner> : null}
       {notice ? <Banner tone="info">{notice}</Banner> : null}
       <Card>
@@ -330,6 +332,7 @@ function LineField({ id, short, first, error, children }: {
 }
 
 /** JournalEditor that opens empty on the next visit after a successful create (FreshForm, T007 T7-F). A saved draft being edited, or a refused save or post, keeps the entry as it is. */
-export function JournalEditor(props: Parameters<typeof JournalEditorBody>[0]) {
-  return <FreshForm><JournalEditorBody {...props} /></FreshForm>;
+export function JournalEditor(props: Omit<Parameters<typeof JournalEditorBody>[0], "onAnother">) {
+  const [again, setAgain] = useState(0);
+  return <FreshForm key={again}><JournalEditorBody {...props} onAnother={() => setAgain((n) => n + 1)} /></FreshForm>;
 }
