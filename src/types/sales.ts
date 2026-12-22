@@ -155,6 +155,13 @@ export type InvoiceDetail = InvoiceListRow & {
 };
 
 /** What the sale form sends (one «اعتمد البيع»: save the draft and post it). */
+/** What a posted invoice holds, as far as the sale form decides it (repository.postedSale). */
+export type PostedSale = {
+  warehouseId: string; customerId: string; currency: string; discount: string; total: string; notes: string | null;
+  lines: { itemId: string; itemUnitId: string; qty: string; unitPrice: string }[];
+  payments: { method: string; currency: string; amount: string; cashAccountId: string | null; reference: string | null }[];
+};
+
 export type SaleInput = {
   companyId: string;
   requestId: string;

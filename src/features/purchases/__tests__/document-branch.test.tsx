@@ -49,10 +49,16 @@ describe("a new purchase document starts in the shell's branch, else the main on
     expect(invoice({ mode: "quick", boxes: [box("x-2", B2), box("x-main", MAIN)] })).toEqual(["w-main", "x-main"]);
   });
   it("purchase invoice: a draft or a source order keeps its warehouse", () => {
-    const draft = { id: "d", warehouseId: "w-2", supplierId: "s1", currency: "SDG", lines: [], extraCosts: [], draftPayments: [] } as unknown as PurchaseInvoiceDetail;
+    const draft = { id: "d", status: "draft", warehouseId: "w-2", supplierId: "s1", currency: "SDG", lines: [], extraCosts: [], draftPayments: [] } as unknown as PurchaseInvoiceDetail;
     const order = { id: "o", number: "PO-1", warehouseId: "w-2", supplierId: "s1", lines: [] } as unknown as OrderDetail;
     expect(invoice({ draft })[0]).toBe("w-2");
     expect(invoice({ order })[0]).toBe("w-2");
+  });
+  it("purchase invoice: the link of a draft posted since is drawn on the server as a notice, no form", () => {
+    const html = render(<PurchaseInvoiceForm companyId="c1" mode="full" suppliers={suppliers} warehouses={warehouses} defaultWarehouseId="w-2" place={place(null)} boxes={[]} taxes={[]} usdRate={null} today="2026-12-22"
+      can={{ manageSuppliers: false, prices: false, itemsManage: false, rateOverride: false, openInvoice: true }} draft={{ id: "d", number: "P-9", status: "posted", lines: [], extraCosts: [], draftPayments: [] } as unknown as PurchaseInvoiceDetail} />);
+    expect(html).toContain("/c1/purchases/invoices/d");
+    expect(html).not.toContain("<form");
   });
   it("purchase order, and the orders made from shortages (a link's warehouse wins)", () => {
     const order = (o?: OrderDetail) => chosen(render(<OrderForm companyId="c1" suppliers={suppliers} warehouses={warehouses} defaultWarehouseId={at(null)} place={place(null)} today="2026-12-22" canManageSuppliers={false} order={o} />));

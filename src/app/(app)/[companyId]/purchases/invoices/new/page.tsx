@@ -38,7 +38,8 @@ async function NewInvoice({ params, searchParams }: { params: Promise<{ companyI
     draftId ? purchasesService.invoice(companyId, draftId) : null, orderId ? purchasesService.order(companyId, orderId) : null,
     purchasesService.orders(companyId, { open: true, limit: 200 }),
   ]);
-  if ((draftId && (!draft || draft.status !== "draft")) || (orderId && !order)) notFound();
+  // a draft posted meanwhile is said by the form: a 404 here replaced the success panel as soon as the page was read again after the post
+  if ((draftId && !draft) || (orderId && !order)) notFound();
   const scoped = shell.allBranches ? warehouses : warehouses.filter((w) => shell.branches.some((b) => b.id === w.branchId));
   const current = currentBranchId(sp, shell.branches);
   const place = documentPlace(shell.branches, current, await getLocale());

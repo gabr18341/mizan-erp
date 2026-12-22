@@ -11,6 +11,10 @@ const input = {
   payments: [{ method: "cash" as const, amount: "50" }],
 };
 
+/** `input` as its posted invoice holds it. */
+const onInvoice = { warehouseId: "w", customerId: "cash", currency: "SDG", discount: "0", total: "50.00", notes: null,
+  lines: [{ itemId: "i", itemUnitId: "u", qty: "2.000000", unitPrice: "25.0000" }], payments: [{ method: "cash", currency: "SDG", amount: "50.00", cashAccountId: "box", reference: null }] };
+
 function repo(over: Partial<SalesRepo>): SalesRepo {
   return { ...over } as SalesRepo;
 }
@@ -26,7 +30,7 @@ describe("confirmSale: one press or two make one invoice", () => {
   it("a replay that finds the invoice already posted is the same success, with no second post", async () => {
     const postInvoice = vi.fn();
     const svc = makeSalesService(repo({ saveInvoiceDraft: vi.fn().mockResolvedValue(ok({ id: "d", number: "INV-1", status: "posted" })), postInvoice }));
-    expect(await svc.confirmSale(input)).toEqual(ok({ id: "d", number: "INV-1" }));
+    expect(await svc.confirmSale(input)).toEqual(ok({ id: "d", number: "INV-1", replayed: true }));
     expect(postInvoice).not.toHaveBeenCalled();
   });
 
@@ -35,9 +39,9 @@ describe("confirmSale: one press or two make one invoice", () => {
       saveInvoiceDraft: vi.fn().mockResolvedValue(ok({ id: "d", number: null, status: "draft" })),
       postInvoice: vi.fn().mockResolvedValue(fail("DOCUMENT_NOT_DRAFT", { status: "posted" })),
       invoiceState: vi.fn().mockResolvedValue({ status: "posted", number: "INV-1", postedBy: "me" }),
-      currentUserId: vi.fn().mockResolvedValue("me"),
+      currentUserId: vi.fn().mockResolvedValue("me"), postedSale: vi.fn().mockResolvedValue(onInvoice),
     }));
-    expect(await svc.confirmSale(input)).toEqual(ok({ id: "d", number: "INV-1" }));
+    expect(await svc.confirmSale(input)).toEqual(ok({ id: "d", number: "INV-1", replayed: true }));
   });
 
   it("any other failure keeps the draft id for the form", async () => {
@@ -63,9 +67,37 @@ describe("a refused sale leaves ONE draft, and approvals post that draft (E4-I4,
     const svc = makeSalesService(repo({
       saveInvoiceDraft: vi.fn().mockResolvedValue(fail("DOCUMENT_NOT_DRAFT", { status: "posted" })),
       invoiceState: vi.fn().mockResolvedValue({ status: "posted", number: "INV-7", postedBy: "me" }),
-      currentUserId: vi.fn().mockResolvedValue("me"),
+      currentUserId: vi.fn().mockResolvedValue("me"), postedSale: vi.fn().mockResolvedValue(onInvoice),
     }));
-    expect(await svc.confirmSale({ ...input, draftId: "d" })).toEqual(ok({ id: "d", number: "INV-7" }));
+    expect(await svc.confirmSale({ ...input, draftId: "d" })).toEqual(ok({ id: "d", number: "INV-7", replayed: true }));
+  });
+
+  // T007c round 5: the answer of the post was lost, then the form changed: a green success on the old invoice let the new goods leave with none
+  it("the draft this user posted is his success only when it holds what the form sends; anything else is «changed», with the invoice's number", async () => {
+    const said = { ...input, draftId: "d", customerId: "C1", discount: "5", expectedTotal: "45", notes: "x",
+      payments: [{ method: "bank" as const, amount: "45", cashAccountId: "box", reference: "TX1" }] };
+    const was = { warehouseId: "w", customerId: "c1", currency: "SDG", discount: "5.00", total: "45.00", notes: "x", lines: onInvoice.lines,
+      payments: [{ method: "bank", currency: "SDG", amount: "45.00", cashAccountId: "box", reference: "TX1" }] };
+    const answer = async (sale: Parameters<ReturnType<typeof makeSalesService>["confirmSale"]>[0], posted: typeof was | null = was) => {
+      const postInvoice = vi.fn();
+      const r = await makeSalesService(repo({ saveInvoiceDraft: vi.fn().mockResolvedValue(fail("DOCUMENT_NOT_DRAFT", { status: "posted" })), postInvoice,
+        invoiceState: vi.fn().mockResolvedValue({ status: "posted", number: "INV-7", postedBy: "me" }), currentUserId: vi.fn().mockResolvedValue("me"), postedSale: vi.fn().mockResolvedValue(posted) })).confirmSale(sale);
+      expect(postInvoice).not.toHaveBeenCalled();
+      return r;
+    };
+    const line = said.lines[0], pay = said.payments[0];
+    expect(await answer(said)).toEqual(ok({ id: "d", number: "INV-7", replayed: true }));
+    // the receipt image does not outlive a reload: its absence is no other sale
+    expect((await answer({ ...said, payments: [{ ...pay, attachmentPath: "c/a.jpg" }] })).ok).toBe(true);
+    const changed = fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "changed", id: "d", number: "INV-7" });
+    for (const [what, sale] of Object.entries({
+      item: { ...said, lines: [{ ...line, itemId: "other" }] }, unit: { ...said, lines: [{ ...line, itemUnitId: "box" }] }, qty: { ...said, lines: [{ ...line, qty: "3" }] },
+      price: { ...said, lines: [{ ...line, unitPrice: "24" }] }, more: { ...said, lines: [line, line] }, total: { ...said, expectedTotal: "46" }, discount: { ...said, discount: undefined },
+      customer: { ...said, customerId: "c2" }, warehouse: { ...said, warehouseId: "w2" }, currency: { ...said, currency: "USD" as const }, notes: { ...said, notes: undefined },
+      method: { ...said, payments: [{ ...pay, method: "cash" as const }] }, amount: { ...said, payments: [{ ...pay, amount: "44" }] }, box: { ...said, payments: [{ ...pay, cashAccountId: "b2" }] },
+      reference: { ...said, payments: [{ ...pay, reference: "TX2" }] }, split: { ...said, payments: [pay, pay] },
+    })) expect(await answer(sale), what).toEqual(changed);
+    expect(await answer(said, null)).toEqual(changed); // not readable: never a success
   });
 
   // R1-I-1: two members on one draft

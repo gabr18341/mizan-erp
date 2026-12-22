@@ -22,7 +22,7 @@ import { hrefWithBranch } from "@/lib/branch/current-branch";
 
 /** One sales invoice after «اعتمد البيع»: figures, items, payments, and the WhatsApp / print / return actions. */
 export async function InvoiceView({ companyId, branch, inv, saved, warnings = [], canReturn, reviewHref, phoneFix, customerHref, template }: { /** the shell's current branch, kept by the links (R42) */ branch: string | null;
-  companyId: string; inv: InvoiceDetail; saved: boolean;
+  companyId: string; inv: InvoiceDetail; /** just confirmed; "again": an earlier press had recorded it, this one recorded nothing */ saved: boolean | "again";
   /** the company's own WhatsApp text (whatsapp_template.invoice, nav round N4) */
   template?: string | null;
   /** the codes of the post's warnings (NEGATIVE_STOCK, PRICE_RATE_CHANGED…), carried from the form in the address (E4-I3) */
@@ -42,7 +42,7 @@ export async function InvoiceView({ companyId, branch, inv, saved, warnings = []
     <Stack gap="lg">
       <PageHeader eyebrow={te("eyebrow")} title={t("title", { number: inv.number ?? "—" })}
         actions={<StatusBadge tone={inv.status === "posted" ? "posted" : inv.status === "cancelled" ? "cancelled" : "draft"}>{ts(inv.status)}</StatusBadge>} />
-      {saved ? <Alert tone="success">{t("saved")}</Alert> : null}
+      {saved === "again" ? <Alert tone="warning">{t("savedAgain", { number: inv.number ?? "" })}</Alert> : saved ? <Alert tone="success">{t("saved")}</Alert> : null}
       {reviewHref ? <Alert tone="warning" action={<Button href={reviewHref}>{t("openReview")}</Button>}>{t("review")}</Alert> : null}
       {saved ? [...new Set(warnings.map((w) => salesWarningMessage(terr, w)))].map((text) => <Alert key={text} tone="warning">{text}</Alert>) : null}
       <FactGrid columns={3} items={[

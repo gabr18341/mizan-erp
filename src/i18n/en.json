@@ -3936,7 +3936,7 @@
     },
     "sale": {
       "warehouseStopped": "This draft's warehouse, “{name}”, is stopped. Reactivate it on the warehouses page or choose another.",
-      "maybeRecorded": "Your earlier attempt may have been recorded before you changed this invoice. Check the invoice list first: pressing “Confirm the sale” again records a new invoice.",
+      "maybeRecorded": "This invoice may have been recorded by your earlier attempt. Check the invoice list first: pressing «Confirm the sale» again records a new invoice.",
       "openList": "Open the invoice list",
       "stoppedOption": "{name} (stopped)",
       "title": "New sales invoice",
@@ -4082,6 +4082,7 @@
       "attachment": "Receipt image attached",
       "return": "Return from this invoice",
       "saved": "The invoice is confirmed.",
+      "savedAgain": "Invoice {number} was already recorded; nothing was recorded twice. If this is another sale of the same items, record it from «New invoice».",
       "notFound": "We could not find this invoice.",
       "collected": "Collected since",
       "openUnknown": "You cannot see collections, so the open amount is not shown — ask the accountant.",
@@ -4447,7 +4448,7 @@
         "approvalStale": "The approval is no longer valid (it expired or the invoice changed after it) — ask for it again",
         "notDraft": "The invoice's status changed — refresh the page",
         "postedByOther": "Posted by another user: this draft was posted by someone else as invoice {number} — check it; what is on this page was not recorded.",
-        "postedChanged": "Another user changed this draft before it was posted, so invoice {number} was posted with their content — check it.",
+        "postedChanged": "The earlier sale was recorded as invoice {number}, with other content than this page. What is on this page was not recorded. Check invoice {number}; if this is another sale, press «Confirm the sale» to record it.",
         "draftCancelled": "Another user cancelled this draft. What is on the page stays: press «Confirm the sale» to save it as a new draft and post it.",
         "creditAlone": "This invoice alone is above the customer's credit limit: the limit is {limit} and its credit part {new_amount} — put at most {room} on credit and pay the rest now, raise the limit, or ask for approval"
       },

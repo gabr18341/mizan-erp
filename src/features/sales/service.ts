@@ -2,7 +2,7 @@ import "server-only";
 import { fail, ok } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Json } from "@/types/database";
-import type { ArAging, AttachmentRef, CustomerStatement, ItemProfitability, OwnerDashboard, QuoteInput, QuoteStatus, SaleInput, SalesSummary, ShareDocType, SummaryGroup } from "@/types/sales";
+import type { ArAging, AttachmentRef, CustomerStatement, ItemProfitability, OwnerDashboard, PostedSale, QuoteInput, QuoteStatus, SaleInput, SalesSummary, ShareDocType, SummaryGroup } from "@/types/sales";
 import { parseUnits } from "@/lib/money/decimal-text";
 import { salesRepo } from "./repository";
 import type { SalesRepo } from "./repository";
@@ -126,6 +126,8 @@ export function draftMismatch(i: SaleInput, doc: SavedDraft): { errors: Record<s
   return null;
 }
 
+/** `replayed`: that sale was recorded by an earlier press, nothing by this one. */
+type Sold = { id: string; number: string | null; replayed?: true };
 type SentPayment = { method: string; amount: number | string; currency: string };
 type PostedInvoice = {
   id: string; number: string | null; total?: number | string; lines?: { line_no: number; qty: number | string; unit_price: number | string }[];
@@ -151,6 +153,25 @@ export function sameContent(saved: SavedDraft, posted: PostedInvoice, sent?: Sen
   });
 }
 
+/**
+ * The sale the form sends IS the posted invoice: the same customer, warehouse, lines, discount, total, payments and notes. What only the
+ * server decides counts only when the form said it (no customer = the cash one, no box = the branch's own). The receipt image is left out:
+ * a form reopened after a reload no longer has it.
+ */
+export function sameSale(i: SaleInput, p: PostedSale): boolean {
+  const said = (a: string | undefined, b: string | null) => !a || a.toLowerCase() === b?.toLowerCase();
+  const text = (a?: string | null) => (a ?? "").trim();
+  return said(i.warehouseId, p.warehouseId) && said(i.customerId, p.customerId) && (i.currency ?? "SDG") === p.currency
+    && sameNumber(i.discount ?? "0", p.discount) && (i.expectedTotal === undefined || sameNumber(i.expectedTotal, p.total)) && text(i.notes) === text(p.notes)
+    && i.lines.length === p.lines.length && i.lines.every((l, n) => said(l.itemId, p.lines[n].itemId) && said(l.itemUnitId, p.lines[n].itemUnitId)
+      && sameNumber(l.qty, p.lines[n].qty) && sameNumber(l.unitPrice, p.lines[n].unitPrice))
+    && i.payments.length === p.payments.length && i.payments.every((x, n) => {
+      const y = p.payments[n];
+      return x.method === y.method && (x.method === "cash_usd" ? "USD" : i.currency ?? "SDG") === y.currency && sameNumber(x.amount, y.amount)
+        && said(x.cashAccountId, y.cashAccountId) && text(x.reference) === text(y.reference);
+    });
+}
+
 const agingFilters = (branchId: string | null, limit?: number) => ({ ...(branchId ? { branch_ids: [branchId] } : {}), ...(limit ? { limit } : {}) });
 
 export function makeSalesService(repo: SalesRepo) {
@@ -158,7 +179,8 @@ export function makeSalesService(repo: SalesRepo) {
    * Posts a draft. A post of an invoice that is already posted is the same success (another press won the race). Any other refusal keeps
    * the draft's id for the form (it saves that draft again on the next press: no second, hidden draft) and the context of an approval.
    */
-  async function postDraft(companyId: string, id: string, approval: Json | null, saveWarnings: Warning[] = [], saved?: SavedDraft, sent?: SentPayment[]): Res<{ id: string; number: string | null }> {
+  async function postDraft(companyId: string, id: string, approval: Json | null, saveWarnings: Warning[] = [], saved?: SavedDraft, sale?: SaleInput): Res<Sold> {
+    const sent = sale?.payments.map((p) => ({ method: p.method, amount: p.amount, currency: p.method === "cash_usd" ? "USD" : sale.currency ?? "SDG" }));
     const posted = await repo.postInvoice(companyId, id, approval);
     if (posted.ok) {
       const p = posted.data as PostedInvoice;
@@ -167,19 +189,25 @@ export function makeSalesService(repo: SalesRepo) {
       const seen = new Set(posted.warnings.map((w) => w.code));
       return ok({ id: p.id, number: p.number }, [...posted.warnings, ...saveWarnings.filter((w) => !seen.has(w.code))]);
     }
-    if (posted.code === "DOCUMENT_NOT_DRAFT") return notDraft(companyId, id, posted.detail);
+    if (posted.code === "DOCUMENT_NOT_DRAFT") return notDraft(companyId, id, posted.detail, sale);
     return fail(posted.code, { ...(posted.detail as object | undefined), draftId: id });
   }
 
   /**
    * The draft is no longer a draft (R1-I-1). Posted by THIS user (an earlier press whose answer was lost, or the other press of a double
-   * click): that sale is the success. Posted by someone else: never a success, the form names it and links to it. Cancelled: the draft id is
+   * click): that sale is the success, and `replayed` says nothing new was recorded. But only when it IS that sale: lines changed after the
+   * lost answer, or the next customer's sale typed over it, are not on the invoice (by "changed": the goods would leave with no invoice). An
+   * approved post (no `sale`) sends no content: it posts the draft as saved. Posted by someone else: never a success, the form names it and links to it. Cancelled: the draft id is
    * dropped (no draftId in the answer), so the next press saves the form's content as a new draft.
    */
-  async function notDraft(companyId: string, id: string, detail: unknown): Res<{ id: string; number: string | null }> {
+  async function notDraft(companyId: string, id: string, detail: unknown, sale?: SaleInput): Res<Sold> {
     const [state, me] = await Promise.all([repo.invoiceState(companyId, id), repo.currentUserId()]);
     if (state?.status === "posted") {
-      if (me && state.postedBy === me) return ok({ id, number: state.number });
+      if (me && state.postedBy === me) {
+        const was = sale ? await repo.postedSale(companyId, id) : null;
+        if (sale && !(was && sameSale(sale, was))) return fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "changed", id, number: state.number });
+        return ok({ id, number: state.number, replayed: true });
+      }
       return fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "other", id, number: state.number });
     }
     if (state?.status === "cancelled") return fail("DOCUMENT_NOT_DRAFT", { status: "cancelled", by: "other" });
@@ -263,7 +291,7 @@ export function makeSalesService(repo: SalesRepo) {
      * lost answer) find the same draft (the RPC replays it), and a post of an invoice that is already posted is the same success, not an
      * error: whatever the timing, one press or two make ONE invoice.
      */
-    async confirmSale(i: SaleInput): Res<{ id: string; number: string | null }> {
+    async confirmSale(i: SaleInput): Res<Sold> {
       const keep = (detail: object) => (i.draftId ? { ...detail, draftId: i.draftId } : detail);
       // a dollar payment was valued at the rate the form showed: the post uses the rate in force now (review C-1)
       if (i.usdRate !== undefined && i.payments.some((p) => p.method === "cash_usd")) {
@@ -274,22 +302,21 @@ export function makeSalesService(repo: SalesRepo) {
       const saved = await repo.saveInvoiceDraft(i.companyId, salePayload(i));
       if (!saved.ok) {
         // the draft is no longer a draft: posted by this user (a lost answer) = success; by another user, or cancelled = said so (R1-I-1)
-        if (i.draftId && saved.code === "DOCUMENT_NOT_DRAFT") return notDraft(i.companyId, i.draftId, saved.detail);
+        if (i.draftId && saved.code === "DOCUMENT_NOT_DRAFT") return notDraft(i.companyId, i.draftId, saved.detail, i);
         return i.draftId ? fail(saved.code, keep((saved.detail as object | undefined) ?? {})) : saved;
       }
       const doc = saved.data as SavedDraft;
-      if (doc.status === "posted") return ok({ id: doc.id, number: doc.number });
+      if (doc.status === "posted") return ok({ id: doc.id, number: doc.number, replayed: true }); // the same request again, the same content
       if (doc.status !== "draft") return fail("DOCUMENT_NOT_DRAFT", { status: doc.status, id: doc.id });
       // nothing is posted at a price or a total the user did not see (review I-1, I-3): checked for EVERY caller, the holders of
       // pos.price.override included (the server's own not_list_price check skips them)
       const mismatch = draftMismatch(i, doc);
       if (mismatch) return fail("VALIDATION_FAILED", { ...mismatch, draftId: doc.id });
-      return postDraft(i.companyId, doc.id, null, saved.warnings, doc,
-        i.payments.map((p) => ({ method: p.method, amount: p.amount, currency: p.method === "cash_usd" ? "USD" : i.currency ?? "SDG" })));
+      return postDraft(i.companyId, doc.id, null, saved.warnings, doc, i);
     },
 
     /** The draft posted again with the approvals its refusal asked for (no save in between: the tokens are bound to the draft's version). */
-    async postSaleDraft(companyId: string, invoiceId: string, approval: { discount_token?: string; credit_token?: string }, usdRate?: string): Res<{ id: string; number: string | null }> {
+    async postSaleDraft(companyId: string, invoiceId: string, approval: { discount_token?: string; credit_token?: string }, usdRate?: string): Res<Sold> {
       // the dollars were valued at the form's rate; minutes may pass while the PIN is asked (R1-m-1)
       if (usdRate !== undefined) {
         const rate = await repo.usdRate(companyId);

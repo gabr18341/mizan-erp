@@ -35,7 +35,7 @@ import type { PurchaseErrors } from "./purchase-errors";
 import { lazyRetry } from "@/components/ui/lazy-retry";
 import { useItemSearch } from "./use-item-search";
 import { money } from "./format";
-import { carryBranch } from "@/lib/branch/current-branch";
+import { carryBranch, hrefWithBranch } from "@/lib/branch/current-branch";
 
 // fetched when first needed (the 200 KB budget of this route): the price suggestions after a post, the supplier dialog when opened
 const PriceSuggestions = lazyRetry(() => import("./PriceSuggestions").then((m) => m.PriceSuggestions));
@@ -335,6 +335,15 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     );
   }
 
+  // the draft of this address is done: after a post the page is read again under the panel above, and an old link opens here
+  if (draft && draft.status !== "draft") {
+    return (
+      <Alert tone="info" action={can.openInvoice ? <Button variant="ghost" href={hrefWithBranch(`/${companyId}/purchases/invoices/${draft.id}`, place.shell)}>{t("openInvoice")}</Button> : undefined}>
+        {draft.status === "posted" ? t("postedAgain", { number: draft.number ?? "" }) : tp("code.draftCancelled")}
+      </Alert>
+    );
+  }
+
   const supplierOptions = suppliers.filter((s) => s.isActive || s.id === supplierId).map((s) => ({ value: s.id, label: s.name, hint: s.code }));
   const lineError = (l: Line) => errors.lines[lines.indexOf(l) + 1];
   const unitName = (l: Line) => l.units.find((u) => u.unitId === l.unitId)?.name ?? "";
@@ -497,13 +506,22 @@ function initialLines(draft: PurchaseInvoiceDetail | null | undefined, order: Or
 
 /**
  * PurchaseInvoiceForm that opens empty on the next visit after a successful create (FreshForm, final fix wave 2). «فاتورة أخرى» is the same
- * start: a new FreshForm, so nothing of the last invoice stays and leaving half-way no longer rebuilds the second; the draft or order is done.
+ * start: a new FreshForm, so nothing of the last invoice stays and leaving half-way no longer rebuilds the second. An address that names a draft
+ * or an order is left for the plain one instead (the page keys the form on them): that order opened again later receives its rest.
  */
 export function PurchaseInvoiceForm(props: Omit<Parameters<typeof PurchaseInvoiceFormBody>[0], "onAnother">) {
   const [again, setAgain] = useState(0);
+  const router = useRouter();
+  const another = () => {
+    if (!props.draft && !props.order) return setAgain((n) => n + 1);
+    const q = new URLSearchParams(window.location.search);
+    q.delete("draft");
+    q.delete("order");
+    router.replace([window.location.pathname, q.toString()].filter(Boolean).join("?"));
+  };
   return (
     <FreshForm key={again}>
-      <PurchaseInvoiceFormBody {...props} {...(again > 0 ? { draft: null, order: null } : {})} onAnother={() => setAgain((n) => n + 1)} />
+      <PurchaseInvoiceFormBody {...props} onAnother={another} />
     </FreshForm>
   );
 }

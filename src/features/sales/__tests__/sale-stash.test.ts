@@ -43,18 +43,18 @@ describe("the sale kept while the user fixes a prerequisite", () => {
     expect(s.getItem(stashKey("co", A))).not.toContain("receipt.jpg");
     expect(parseSale(s.getItem(stashKey("co", A)), 1000, "user-a")?.payments[0].attachmentPath).toBeNull();
   });
-  it("the request id its sends used comes back with it; a copy without a sale id is not offered", () => {
+  it("the request id its sends used comes back with it; a copy without a sale id (the version before) gets one, and was never sent", () => {
     const s = store();
     keepSale(s, "co", A, { ...sale, requestId: "r1" }, 1000);
     expect(parseSale(s.getItem(stashKey("co", A)), 1000, "user-a")).toMatchObject({ saleId: "s1", requestId: "r1" });
-    expect(parseSale(JSON.stringify({ ...sale, saleId: undefined, userId: "user-a", at: 1000 }), 1000, "user-a")).toBeNull();
+    expect(parseSale(JSON.stringify({ ...sale, saleId: undefined, requestId: undefined, userId: "user-a", at: 1000 }), 1000, "user-a")).toMatchObject({ saleId: expect.stringMatching(/^[0-9a-f-]{36}$/), requestId: null, maybe: false });
   });
   it("a posted sale drops its own copies under every branch, no other sale's; an emptied form drops only its own", () => {
     const s = store();
     keepSale(s, "co", A, sale, 1000);
     keepSale(s, "co", { ...A, branch: "all" }, sale, 1000);
     keepSale(s, "co", { ...A, branch: "b2" }, { ...sale, saleId: "s2" }, 1000);
-    dropPosted(s, "co", "user-a", "s1");
+    dropPosted(s, "co", "user-a", "s1", "inv");
     expect([...s.m.keys()]).toEqual([stashKey("co", { ...A, branch: "b2" })]);
     keepSale(s, "co", { ...A, branch: "b2" }, { ...sale, saleId: "s3", lines: [] }, 2000);
     dropSale(s, "co", { ...A, branch: "b2" }, "s3");

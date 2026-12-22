@@ -11,7 +11,7 @@ import { defaultCustomerType } from "./customer-model";
 import { CUSTOMERS_EXPORT_CAP } from "./export";
 import { asciiDigits, identityTerm } from "@/lib/search/identity-term";
 import { partyShown } from "@/types/party";
-import type { AttachmentRef, CashBoxRef, CustomerDetail, CustomerType, CustomerOpening, ReceiptDetail, ReceiptListRow, ReturnDetail, ReturnListRow, CustomerListRow, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, QuoteDetail, QuoteRow, QuoteStatus, SaleApprover, SaleDraft, SalePriceList, SaleTax, ShareDocType, WarehouseRef } from "@/types/sales";
+import type { PostedSale, AttachmentRef, CashBoxRef, CustomerDetail, CustomerType, CustomerOpening, ReceiptDetail, ReceiptListRow, ReturnDetail, ReturnListRow, CustomerListRow, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, QuoteDetail, QuoteRow, QuoteStatus, SaleApprover, SaleDraft, SalePriceList, SaleTax, ShareDocType, WarehouseRef } from "@/types/sales";
 
 type Db = SupabaseClient<Database>;
 type Rpc = { data: Json | null; error: PostgrestError | null; status?: number };
@@ -482,6 +482,25 @@ export const salesRepo = {
     const { data, error } = await db.from("sales_invoices").select("status,number,posted_by").eq("company_id", companyId).eq("id", id).maybeSingle();
     if (error) readFailed("invoice state", error);
     return data ? { status: data.status, number: data.number, postedBy: data.posted_by } : null;
+  },
+
+  /** What a posted invoice holds, to compare with the sale a form sends again under its draft id (T007c round 5). */
+  async postedSale(companyId: string, id: string): Promise<PostedSale | null> {
+    const db = await createServerClient();
+    const [inv, lines, pays] = await Promise.all([
+      db.from("sales_invoices").select("warehouse_id,customer_id,currency,invoice_discount,total,notes").eq("company_id", companyId).eq("id", id).maybeSingle(),
+      db.from("sales_invoice_lines").select("item_id,item_unit_id,qty,unit_price").eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
+      db.from("document_payments").select("method,currency,amount,cash_account_id,reference").eq("company_id", companyId).eq("document_type", "sales_invoice").eq("document_id", id).order("line_no"),
+    ]);
+    if (inv.error) readFailed("posted sale", inv.error);
+    if (lines.error) readFailed("posted sale lines", lines.error);
+    if (pays.error) readFailed("posted sale payments", pays.error);
+    const i = inv.data;
+    return i && {
+      warehouseId: i.warehouse_id, customerId: i.customer_id, currency: i.currency, discount: String(i.invoice_discount), total: String(i.total), notes: i.notes,
+      lines: (lines.data ?? []).map((l) => ({ itemId: l.item_id, itemUnitId: l.item_unit_id, qty: String(l.qty), unitPrice: String(l.unit_price) })),
+      payments: (pays.data ?? []).map((p) => ({ method: p.method, currency: p.currency, amount: String(p.amount), cashAccountId: p.cash_account_id, reference: p.reference })),
+    };
   },
 
   /** A draft invoice to continue in the form (I-2): its header, lines (with what the form shows of each item) and its draft payments. */

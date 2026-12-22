@@ -69,7 +69,7 @@ let seq = 0;
 const nextKey = () => `k${++seq}`;
 const noSubscribe = () => () => {};
 type Tokens = { discount_token?: string; credit_token?: string };
-type Saved = { id: string; number: string | null };
+type Saved = { id: string; number: string | null; replayed?: true };
 
 /**
  * The back-office sales invoice (PRD 04 §4): warehouse, customer, items (search or scan), an invoice discount, several payments (cash,
@@ -126,7 +126,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
    * edited: after a lost answer the server gives the first invoice back when nothing changed, and says «conflict» when something did,
    * where a new id would record a second sale. A new one only once the server's answer has settled the old (settle, discardDraft).
    */
-  const ids = useRef<{ saleId: string | null; requestId: string | null }>({ saleId: null, requestId: null });
+  const ids = useRef<{ saleId: string | null; requestId: string | null; maybe?: boolean }>({ saleId: null, requestId: null });
   const inFlight = useRef(false);
   const [locked, setLocked] = useState(false);
   // every active customer the member sees, dollar customers too: their invoice is in dollars (A11, nav round N1); plus the ones added here
@@ -204,12 +204,13 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   const [uploadError, setUploadError] = useState<string | null>(null);
   // the round trip (nav N1 review N6, nav N3): what is on screen is kept when the user leaves the form (a fix link, the menu) and offered
   // back when he returns to a blank form; a posted sale keeps nothing
-  const posted = useRef(false);
+  /** the invoice this sale became */
+  const posted = useRef<string | null>(null);
   const scopeUser = stashScope?.userId ?? null;
   const scopeBranch = stashScope?.branch ?? "all";
   /** the scope this form last kept its sale under */
   const keptUnder = useRef<StashScope | null>(null);
-  const onScreen = useRef<Omit<SaleStash, "at" | "userId" | "saleId" | "requestId"> | null>(null);
+  const onScreen = useRef<Omit<SaleStash, "at" | "userId" | "saleId" | "requestId" | "maybe"> | null>(null);
   // fetched in the background once the form is ready, so a refusal's dialog and links are there when needed (N1)
   useEffect(() => {
     const warm = () => { SaleLinesEditor.preload(); SaleApproval.preload(); CreditFix.preload(); CustomerSetupFix.preload(); };
@@ -234,8 +235,8 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     keptUnder.current = scope;
     const keep = () => {
       const id = ids.current.saleId ?? saleId; // a resumed sale brought its own
-      if (posted.current) dropPosted(window.sessionStorage, companyId, scopeUser, id);
-      else if (onScreen.current) keepSale(window.sessionStorage, companyId, scope, { ...onScreen.current, saleId: id, requestId: ids.current.requestId }, Date.now());
+      if (posted.current) dropPosted(window.sessionStorage, companyId, scopeUser, id, posted.current);
+      else if (onScreen.current) keepSale(window.sessionStorage, companyId, scope, { ...onScreen.current, saleId: id, requestId: ids.current.requestId, maybe: ids.current.maybe }, Date.now());
     };
     window.addEventListener("pagehide", keep);
     return () => {
@@ -302,7 +303,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   function resume(k: SaleStash) {
     if (stashScope) dropSale(window.sessionStorage, companyId, stashScope);
     setStashSeen(true);
-    ids.current = { saleId: k.saleId, requestId: k.requestId };
+    ids.current = { saleId: k.saleId, requestId: k.requestId, maybe: k.maybe };
     edited();
     if (warehouses.some((w) => w.id === k.warehouseId)) setWarehouseId(k.warehouseId);
     if (allCustomers.some((c) => c.id === k.customerId)) setCustomerId(k.customerId);
@@ -310,7 +311,8 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     if (k.payments.length > 0) setPayments(k.payments.map((p) => ({ ...p, key: nextKey() })));
     setDiscount(k.discount);
     setNotes(k.notes);
-    if (k.draftId) setDraftId(k.draftId);
+    setDraftId(k.draftId); // none too: under another sale's draft its own request id would not count
+    if (k.maybe) setErrors({ ...NO_SALES_ERRORS, form: t("maybeRecorded") });
   }
 
   /** «أضف عميلاً» (quick add): the new customer joins the list and is chosen for this invoice. */
@@ -402,11 +404,11 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   function settle(res: ActionResult<Saved> | undefined, sent: string[]): boolean {
     if (res?.ok) {
       tokens.current = {};
-      posted.current = true;
-      if (scopeUser && ids.current.saleId) dropPosted(window.sessionStorage, companyId, scopeUser, ids.current.saleId);
+      posted.current = res.data.id;
+      if (scopeUser && ids.current.saleId) dropPosted(window.sessionStorage, companyId, scopeUser, ids.current.saleId, res.data.id);
       created(); // the invoice exists: «فاتورة جديدة» opens empty next time (its lines, payments and lock were kept: T7-F)
       const codes = [...new Set(res.warnings.map((w) => w.code).filter((c) => /^[A-Z_]{3,40}$/.test(c)))];
-      router.push(carryBranch(`/${companyId}/sales/invoices/${res.data.id}?saved=1${codes.length ? `&warn=${codes.join(".")}` : ""}`, window.location.search));
+      router.push(carryBranch(`/${companyId}/sales/invoices/${res.data.id}?saved=${res.data.replayed ? "again" : "1"}${codes.length ? `&warn=${codes.join(".")}` : ""}`, window.location.search));
       return true;
     }
     if (!res) {
@@ -426,9 +428,14 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       setDraftId(null);
       ids.current.requestId = null;
     }
+    // the draft became an invoice with other content than the screen's: what is here was not recorded, and the next press is a sale of its own
+    if (res.code === "DOCUMENT_NOT_DRAFT" && d.by === "changed") {
+      setDraftId(null);
+      ids.current = { ...ids.current, requestId: null, maybe: true };
+    }
     // an earlier send whose answer was lost did reach the server, and the sale was changed since: said before anything else is recorded
     if (isRequestConflict(res)) {
-      ids.current.requestId = null;
+      ids.current = { ...ids.current, requestId: null, maybe: true };
       setErrors({ ...NO_SALES_ERRORS, form: t("maybeRecorded") });
       return false;
     }

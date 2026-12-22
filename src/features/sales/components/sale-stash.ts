@@ -10,6 +10,8 @@ export type SaleStash = {
   saleId: string;
   /** the request id its sends used (null = never sent): a resumed sale whose answer was lost asks the server for THAT invoice, not a second one */
   requestId: string | null;
+  /** an earlier send of it may be, or part of it is, on an invoice already (the server's «conflict» or «changed»): said again when it is resumed */
+  maybe?: boolean;
   at: number; userId: string; warehouseId: string; customerId: string; draftId: string | null;
   lines: Omit<SaleLine, "key">[]; payments: Omit<SalePayment, "key">[]; discount: string; notes: string;
 };
@@ -26,10 +28,11 @@ export const stashKey = (companyId: string, scope: StashScope) => `${PREFIX}${co
 
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-/** The sale kept under a key is this one (one that cannot be read is nobody's). */
-function holds(storage: Store, key: string, saleId: string): boolean {
+/** The sale kept under a key is this one, or stands on this draft (one that cannot be read is nobody's). */
+function holds(storage: Store, key: string, saleId: string, draftId?: string): boolean {
   try {
-    return (JSON.parse(storage.getItem(key) ?? "null") as SaleStash | null)?.saleId === saleId;
+    const s = JSON.parse(storage.getItem(key) ?? "null") as SaleStash | null;
+    return !!s && (s.saleId === saleId || (draftId !== undefined && s.draftId === draftId));
   } catch {
     return false;
   }
@@ -59,11 +62,14 @@ export function dropSale(storage: Store, companyId: string, scope: StashScope, s
   }
 }
 
-/** Every branch's copy of this sale: once it is posted none may be offered back (a second invoice). Another sale left unposted stays. */
-export function dropPosted(storage: Store & Pick<Storage, "key" | "length">, companyId: string, userId: string, saleId: string): void {
+/**
+ * Every branch's copy of this sale: once it is posted none may be offered back (a second invoice). A copy left on the way to a fix link has
+ * another sale id when the draft was reopened by its address: the invoice's id tells it. Another sale left unposted stays.
+ */
+export function dropPosted(storage: Store & Pick<Storage, "key" | "length">, companyId: string, userId: string, saleId: string, invoiceId: string): void {
   try {
     const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter((k) => k?.startsWith(stashKey(companyId, { userId, branch: "" })));
-    for (const k of keys) if (holds(storage, k!, saleId)) storage.removeItem(k!);
+    for (const k of keys) if (holds(storage, k!, saleId, invoiceId)) storage.removeItem(k!);
   } catch {
     // nothing to drop
   }
@@ -76,10 +82,11 @@ export function parseSale(raw: string | null, now: number, userId: string): Sale
     const s = JSON.parse(raw) as SaleStash;
     if (typeof s?.at !== "number" || now - s.at > STASH_MS || now < s.at - 60_000) return null;
     if (s.userId !== userId) return null;
-    if (typeof s.saleId !== "string" || typeof s.warehouseId !== "string" || typeof s.customerId !== "string" || !Array.isArray(s.lines) || !Array.isArray(s.payments)) return null;
+    if (typeof s.warehouseId !== "string" || typeof s.customerId !== "string" || !Array.isArray(s.lines) || !Array.isArray(s.payments)) return null;
     if (!s.lines.every((l) => l && typeof l.itemId === "string" && typeof l.itemUnitId === "string" && typeof l.qty === "string")) return null;
     if (!s.payments.every((p) => p && typeof p.method === "string" && typeof p.amount === "string")) return null;
-    return { ...s, requestId: typeof s.requestId === "string" ? s.requestId : null, discount: typeof s.discount === "string" ? s.discount : "", notes: typeof s.notes === "string" ? s.notes : "",
+    // a copy kept by the version before the sale ids (deployed under an open sale) is a sale like any other
+    return { ...s, saleId: typeof s.saleId === "string" ? s.saleId : crypto.randomUUID(), maybe: s.maybe === true, requestId: typeof s.requestId === "string" ? s.requestId : null, discount: typeof s.discount === "string" ? s.discount : "", notes: typeof s.notes === "string" ? s.notes : "",
       draftId: typeof s.draftId === "string" ? s.draftId : null, payments: s.payments.map((p) => ({ ...p, attachmentPath: null })) };
   } catch {
     return null;
