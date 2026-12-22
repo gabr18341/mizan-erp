@@ -52,10 +52,10 @@ const creates: [table: string, rpc: string, call: Call][] = [
 
 describe("a create whose RPC takes no request id is made once after a lost answer", () => {
   it.each(creates)("%s", async (table, rpc, call) => {
-    const repo = (found: object | null): Repo => ({ madeSince: vi.fn(async () => found), [rpc]: vi.fn(async () => ok({ id: "new" })) });
+    const repo = (found: object | null): Repo => ({ madeSince: vi.fn(async () => found), customer: vi.fn(async () => null), supplier: vi.fn(async () => null), [rpc]: vi.fn(async () => ok({ id: "new" })) });
     const was = { id: "x", label: "n", status: "made" };
     const r = repo(was);
-    expect(await call(r, { earlier })).toMatchObject({ ok: false, detail: { recorded: was } });
+    expect(await call(r, { earlier })).toMatchObject({ ok: false, detail: { recorded: { id: "x", label: "n" } } });
     expect(r.madeSince.mock.calls[0].slice(0, 3)).toEqual([table, "c", earlier]);
     expect(r[rpc]).not.toHaveBeenCalled();
     const none = repo(null);
@@ -69,7 +69,7 @@ describe("a create whose RPC takes no request id is made once after a lost answe
   it("a salary, a component and an addition to a payslip are looked for on that employee's only", async () => {
     const r: Repo = { madeSince: vi.fn(async () => null), salarySet: vi.fn(async () => ok(null)), componentSet: vi.fn(async () => ok(null)), lineAdjust: vi.fn(async () => ok(null)) };
     for (const [, rpc, call] of creates.filter(([, x]) => ["salarySet", "componentSet", "lineAdjust"].includes(x))) { expect(rpc in r).toBe(true); await call(r, { earlier }); }
-    expect(r.madeSince.mock.calls.map((x) => x[3])).toEqual([{ line_id: "l" }, { employee_id: "e" }, { employee_id: "e", component_id: "k" }]);
+    expect(r.madeSince.mock.calls.map((x) => x[3])).toEqual([{ line_id: "l" }, { employee_id: "e" }, { employee_id: "e" }]);
   });
   it("a barcode made by a press with a lost answer is given back, not a second one", async () => {
     const r: Repo = { madeSince: vi.fn(async () => ({ id: "b", label: "2000001", status: "made" })), barcodeGenerate: vi.fn() };
@@ -79,27 +79,12 @@ describe("a create whose RPC takes no request id is made once after a lost answe
     await make.inventory(r).generateBarcode({ ...c, itemUnitId: "carton", earlier: { names: ["piece"], agoMs: 1 } });
     expect(r.madeSince.mock.lastCall![2]).toMatchObject({ names: ["carton"] });
   });
-  it("pressed again unchanged: that record is the success; an addition to a payslip is named and he decides; a value kept by date or code is saved again", async () => {
-    const was = { id: "x", label: "n", status: "made" };
-    const answers = async (rpc: string) => {
-      const r: Repo = { madeSince: vi.fn(async () => was), customer: vi.fn(async () => ({ id: "x", code: "C7" })), supplier: vi.fn(async () => ({ id: "x", code: "S7" })), memberInviteReissue: vi.fn(async () => ok({ member_id: "x", invite_token: "t2" })), [rpc]: vi.fn(async () => ok({ id: "new" })) };
-      return [await creates.find((x) => x[1] === rpc)![2](r, { earlier: { ...earlier, name: "n", same: true } }), r[rpc].mock.calls.length];
-    };
-    for (const [, rpc] of creates) {
-      const [res, calls] = await answers(rpc);
-      if (rpc === "lineAdjust") expect(res, rpc).toMatchObject({ ok: false, detail: { recorded: { status: "made" } } });
-      else if (rpc === "salarySet" || rpc === "componentSet") expect(res, rpc).toEqual(ok({ id: "new" }));
-      else if (rpc === "memberInvite") expect(res, rpc).toEqual(ok({ member_id: "x", invite_token: "t2" }));
-      else expect(res, rpc).toMatchObject({ ok: true, data: { id: "x", replayed: true, ...(rpc === "upsertCustomer" ? { code: "C7" } : rpc === "upsertSupplier" ? { code: "S7" } : {}) } });
-      expect(calls, rpc).toBe(rpc === "salarySet" || rpc === "componentSet" ? 1 : 0);
-    }
-  });
-  it("a second payroll run after a lost answer and another month: the first is named; the same month and branch is that run", async () => {
-    const was = { id: "run", label: "PR-1", status: "made" };
+  it("a second payroll run after a lost answer and another month: the first is named, and so is the same month again", async () => {
+    const was = { id: "run", label: "PR-1", status: "made", about: "2026-12-01", of: null };
     Object.assign(hr, { madeSince: vi.fn(async () => was), runCreate: vi.fn() });
     expect(await hrService.createRun("c", "2026-11", null, { names: ["2026-12"], agoMs: 1 })).toMatchObject({ ok: false, detail: { recorded: was } });
     expect(hr.madeSince.mock.calls[0].slice(0, 4)).toEqual(["payroll_runs", "c", { names: ["2026-12-01"], agoMs: 1 }, { kind: "regular" }]);
-    expect(await hrService.createRun("c", "2026-12", null, { names: ["2026-12"], agoMs: 1, same: true })).toMatchObject({ ok: true, data: { id: "run" } });
+    expect(await hrService.createRun("c", "2026-12", null, { names: ["2026-12"], agoMs: 1, same: true })).toMatchObject({ ok: false, detail: { recorded: { id: "run", status: "taken" } } });
     expect(hr.runCreate).not.toHaveBeenCalled();
   });
   it("a plan and a payment method, in the admin's own list", async () => {
@@ -155,7 +140,7 @@ describe("a document changed after a lost answer is refused with the one recorde
     const svc = makeBillingService({ submit: vi.fn(async () => ok({ id: "x", number: "SR-1", replayed: true })), submitted: vi.fn(async () => was) } as never);
     expect(await svc.submit(i)).toMatchObject({ ok: true });
     for (const change of [{ planCode: "sharika" }, { period: "year" as const }, { extraUsers: 2 }, { transactionNo: "TX2" }, { amount: 60 }])
-      expect(await svc.submit({ ...i, ...change })).toMatchObject({ ok: false, detail: { recorded: { label: "SR-1", status: "sent" } } });
+      expect(await svc.submit({ ...i, ...change })).toMatchObject({ ok: false, detail: { recorded: { label: "SR-1", status: "requested" } } });
     const refusedOne = makeBillingService({ submit: vi.fn(async () => ok({ id: "x", number: "SR-1", replayed: true })), submitted: vi.fn(async () => ({ ...was, status: "rejected" })) } as never);
     expect(await refusedOne.submit(i)).toMatchObject({ ok: false, detail: { recorded: { label: "SR-1", status: "rejected" } } });
   });

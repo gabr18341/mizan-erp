@@ -16,11 +16,11 @@ vi.mock("@/lib/hooks/useActionForm", () => ({ useActionForm: (f: (i: unknown) =>
 vi.mock("@/features/sales/actions", () => ({ ...all(["postReceiptAction", "postReturnAction", "setCustomerOpeningAction", "saveCustomerAction"]), customerDebtsAction: async () => null, undoCustomerOpeningAction: vi.fn(), deactivateCustomerAction: vi.fn() }));
 vi.mock("@/features/sales/quote-actions", () => ({ saveQuoteAction: (_c: string, i: unknown) => act.send(i) }));
 vi.mock("@/features/purchases/actions", () => ({ ...all(["confirmPurchaseAction", "savePurchaseDraftAction", "postPurchaseReturnAction", "postSupplierPaymentAction", "setSupplierOpeningAction", "saveOrderAction", "saveSupplierAction"]),
-  itemFlagsAction: vi.fn(), orderLinesAction: vi.fn(), itemBatchesAction: vi.fn(), supplierDebtsAction: async () => null, undoSupplierOpeningAction: vi.fn(), findSupplierAction: async () => null, ...all(["applyPartyImportAction"]), validatePartyImportAction: async () => ({ ok: true, data: { valid: true, errors: [], rows: 1, openings: 0, warnings: [] } }), deactivateSupplierAction: vi.fn() }));
+  itemFlagsAction: vi.fn(), orderLinesAction: vi.fn(), itemBatchesAction: vi.fn(), supplierDebtsAction: async () => null, undoSupplierOpeningAction: vi.fn(), ...all(["applyPartyImportAction"]), validatePartyImportAction: async () => ({ ok: true, data: { valid: true, errors: [], rows: 1, openings: 0, warnings: [] } }), deactivateSupplierAction: vi.fn() }));
 vi.mock("@/features/hr/actions", () => ({ ...all(["createAdvanceAction", "saveEmployeeAction", "setSalaryAction", "setComponentAction", "saveLeaveTypeAction", "saveDepartmentAction", "adjustLineAction", "applyEmployeesImportAction"]),
   validateEmployeesImportAction: async () => ({ ok: true, data: { valid: true, errors: [] } }), importAttendanceAction: vi.fn(), savePayComponentAction: vi.fn(), saveHrSettingsAction: vi.fn(),
   recalculateRunAction: vi.fn(), approveRunAction: vi.fn(), cancelRunAction: vi.fn(), correctRunAction: vi.fn(), createRunAction: act.send, payRunAction: vi.fn(), payslipTokenAction: vi.fn() }));
-vi.mock("@/features/accounting/actions", () => ({ ...all(["postExpenseAction", "postVoucherAction", "saveJournalAction", "postJournalAction", "upsertTaxAction", "upsertCashAccountAction", "createAccountAction"]), cancelVoucherAction: vi.fn(), renameAccountAction: vi.fn(), deactivateAccountAction: vi.fn() }));
+vi.mock("@/features/accounting/actions", () => ({ ...all(["postExpenseAction", "postVoucherAction", "saveJournalAction", "postJournalAction", "upsertTaxAction", "upsertCashAccountAction", "createAccountAction"]), cancelVoucherAction: vi.fn(), reverseJournalAction: act.send, renameAccountAction: vi.fn(), deactivateAccountAction: vi.fn() }));
 vi.mock("@/features/inventory/actions", () => ({ ...all(["applyOpeningAction", "saveUnitAction", "saveCategoryAction", "savePriceListAction", "saveVoucherReasonAction", "saveItemAction", "importItemsAction"]),
   generateBarcodeAction: act.send, saveTransferAction: act.send, setBranchPriceAction: vi.fn(), validateImportAction: async () => ({ ok: true, data: { valid: true, errors: [], rows: 1 } }), validateOpeningAction: async () => ({ ok: true, data: { valid: true, errors: [], rows: 1, items: 1 } }), bulkPriceAction: vi.fn() }));
 vi.mock("@/features/platform/actions", () => ({ ...all(["upsertBranchAction", "upsertWarehouseAction", "inviteMemberAction", "adminExtendAction", "createCompanyAction"]), adminActivateAction: vi.fn(), adminSuspendAction: vi.fn(), adminFindMemberAction: vi.fn(), adminClearPinsAction: vi.fn(), suspendMemberAction: vi.fn(), clearPosPinAction: vi.fn(), reissueInviteAction: vi.fn(), cancelInviteAction: vi.fn(),
@@ -37,6 +37,7 @@ import { CashAccountsManager } from "@/features/accounting/components/CashAccoun
 import { ChartOfAccounts } from "@/features/accounting/components/ChartOfAccounts";
 import { ExpenseForm } from "@/features/accounting/components/ExpenseForm";
 import { JournalEditor } from "@/features/accounting/components/JournalEditor";
+import { ReverseJournal } from "@/features/accounting/components/ReverseJournal";
 import { TaxesManager } from "@/features/accounting/components/TaxesManager";
 import { VouchersManager } from "@/features/accounting/components/VouchersManager";
 import { AdminMethods, AdminPlans } from "@/features/billing/components/AdminBilling";
@@ -403,8 +404,6 @@ describe("what is held, and for whom", () => {
     act.send.mockResolvedValue(made());
     await f.submit(); await settle();
     expect(said(f)).toEqual([made()]);
-    f.change("component", "k2");
-    expect(said(f)).toEqual([]);
     press("set")(f);
     expect(said(f)).toEqual([]);
     const h = driveForm(<HrSettingsForm companyId="c" settings={null} leaveTypes={[]} departments={[]} components={null} canPay />);
@@ -474,6 +473,38 @@ describe("a draft an earlier press left", () => {
   });
 });
 
+describe("the journal form and the reversal", () => {
+  it("a colleague's draft was said; what the next press is refused for is shown, not hidden behind it", async () => {
+    const f = driveForm(documents.journal.form());
+    f.change("description", "إيجار");
+    act.send.mockResolvedValue(undefined);
+    await click("saveDraft")(f);
+    act.send.mockResolvedValue({ ok: false, code: "DUPLICATE", detail: { field: "draft", draftId: "D", recorded: { id: "D", label: null, status: "colleague" } } });
+    await click("saveDraft")(f);
+    expect(said(f)).toHaveLength(1);
+    act.send.mockResolvedValue({ ok: false, code: "PERIOD_CLOSED" });
+    await click("saveDraft")(f);
+    expect(act.send.mock.lastCall![0]).toMatchObject({ id: "D" });
+    expect(said(f)).toEqual([]);
+    expect(f.elements().filter((e) => e.props.tone === "error")).toHaveLength(1);
+  });
+  it("«اعكس القيد» opens its dialog, which is loaded apart, sends the reason and closes", async () => {
+    const page = driveForm(<ReverseJournal companyId="c" entryId="e" />);
+    const part = () => page.elements().find((e) => "onClose" in e.props);
+    expect(part()).toBeUndefined();
+    press("reverse")(page);
+    const loader = driveForm(part()!, { effects: true });
+    loader.elements();
+    await vi.waitFor(() => expect(loader.elements()).toHaveLength(1));
+    const dialog = driveForm(loader.elements()[0]);
+    typed.set("reason", "خطأ");
+    act.send.mockResolvedValue({ ok: true, data: {}, warnings: [] });
+    await dialog.submit(); await settle();
+    expect(act.send.mock.lastCall![0]).toEqual({ companyId: "c", entryId: "e", reason: "خطأ" });
+    expect(part()).toBeUndefined();
+  });
+});
+
 describe("what the message says", () => {
   const Said = (answer: object, props: object = {}) => {
     const el = driveForm(<RecordedBefore answer={answer as never} {...props} />).elements()[0];
@@ -488,8 +519,9 @@ describe("what the message says", () => {
     expect(Said(was("posted")).key).toBe("unknown");
     expect(Said(was("posted", "N-1")).key).toBe("posted");
     expect(Said(was("posted", "N-1", { by: "other" })).key).toBe("other");
-    for (const s of ["made", "taken", "replaces", "colleague"]) expect(Said(was(s, "n")).key).toBe(s);
-    expect(Said({ ok: true, data: { replayed: true }, warnings: [] }).key).toBe("before");
+    // an order or a transfer already sent is a document like any other, not a subscription request
+    expect(Said(was("sent", "PO-1")).key).toBe("posted");
+    for (const s of ["applied", "requested", "made", "taken", "replaces", "colleague"]) expect(Said(was(s, "n")).key).toBe(s);
   });
   it("a hidden document gives the list, not a page he may not open; the expense gives the list under its form", () => {
     expect(Said(was("hidden"), { list: "/c/list", open: () => "/c/doc" })).toEqual({ key: "unknown", href: "/c/list" });
@@ -544,14 +576,14 @@ describe("two more that the server answers by comparing", () => {
 });
 
 describe("where a request id is made", () => {
-  it("only these files of src/features and src/lib/hooks make a random id, each this many times: another one, or one more, is looked at here first", async () => {
+  it("only these files of src make a random id, each this many times: another one, or one more, is looked at here first", async () => {
     const { readdirSync, readFileSync } = await import("node:fs");
     const code = (path: string) => readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\/|(^|[^:])\/\/.*$/gm, "$1");
     const found: Record<string, number> = {};
-    for (const dir of ["src/features", "src/lib/hooks"]) for (const x of readdirSync(dir, { recursive: true }) as string[]) {
+    for (const x of readdirSync("src", { recursive: true }) as string[]) {
       if (!/\.tsx?$/.test(x) || /__tests__|\.test\./.test(x)) continue;
-      const n = code(`${dir}/${x}`).match(/randomUUID|getRandomValues/g)?.length ?? 0;
-      if (n) found[`${dir}/${x}`.slice(4)] = n;
+      const n = code(`src/${x}`).match(/randomUUID|getRandomValues/g)?.length ?? 0;
+      if (n) found[x] = n;
     }
     expect(found).toEqual({
       "features/accounting/components/opening-import.ts": 1, // the import's own id, kept across its batches
@@ -564,6 +596,7 @@ describe("where a request id is made", () => {
       "features/sales/components/SaleForm.tsx": 2, // the sale on this screen, and its one request id
       "features/sales/components/sale-stash.ts": 1, // the same sale, kept through a reload
       "lib/hooks/useRequestId.ts": 1, // one id per document on the screen
+      "pos/ids.ts": 1, "pos/local-repository.ts": 2, // the till's own document ids, and the mark of its item list
     });
   });
 });
