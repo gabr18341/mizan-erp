@@ -1,7 +1,17 @@
 # The POS service worker (/serwist/sw.js)
 
 The point of sale opens offline through a service worker, `src/sw.ts`, registered by `PosApp.tsx` at `/serwist/sw.js` with
-scope `/pos/`. It precaches every file of the build under `/_next/static/` and keeps the till page network-first (TRD 04 §1).
+scope `/pos/`. It precaches every file of the build under `/_next/static/` except the charts, and keeps the till page network-first
+(TRD 04 §1).
+
+## The charts are not in the precache
+
+The owner's dashboard draws its charts with Recharts, one script of about 132 KB gzipped. No till page uses it, so
+`build-sw.mjs` leaves it out: each till would otherwise download it again with every release that changes it. Its name changes with every
+build, so it is found by its content (`recharts-`, the prefix of the library's class names) and passed as `globIgnores`.
+The build fails when it finds no such script or more than one. None means the charts were removed or renamed their classes: then
+remove or change `CHART_MARK`. Several means the library was split, or was pulled into a file that a page loads: look at which
+files are named before changing the rule.
 
 ## What went wrong (11–13 Dec 2026)
 
@@ -51,7 +61,8 @@ written to `public/` after `next build`, inside `pnpm build`, is therefore serve
 `build-sw.mjs` fails the build (exit 1) if any of these is true:
 
 - `sw.js` is missing, empty, or still holds `self.__SW_MANIFEST` (the manifest was not injected).
-- The manifest leaves out any precacheable file of `.next/static`, or lists a file that is not there.
+- The manifest leaves out any precacheable file of `.next/static` other than the charts, or lists a file that is not there.
+- The charts are in the manifest, or the build does not hold exactly one chart script.
 - A precache URL is not a site-relative path.
 - `sw.js` contains `localhost`, `file://`, the build machine's project path or `/vercel/...`.
 - The source map has an absolute source path.

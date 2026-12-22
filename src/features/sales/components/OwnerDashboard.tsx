@@ -9,7 +9,8 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Actions, Stack } from "@/components/ui/layout";
 import { Heading, PageHeader } from "@/components/ui/text";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
-import type { OwnerDashboard as Data } from "@/types/sales";
+import type { OwnerDashboard as Data, TrendsBlock } from "@/types/sales";
+import { DashboardTrends, hasTrends } from "./DashboardTrends";
 import { day, money } from "./format";
 import { BranchEmpty, BranchNote } from "@/components/BranchNote";
 import type { BranchScope } from "@/lib/branch/list-scope";
@@ -19,9 +20,13 @@ import type { BranchScope } from "@/lib/branch/list-scope";
  * the month's profit, cash, payables and expiry, quick actions, alerts, sales by branch and the latest operations. A block the RPC left
  * out (the member may not read it) is not shown at all.
  */
-export async function OwnerDashboard({ companyId, companyName, branch = null, scope, data, can, purchases, profileIncomplete = false }: {
+export async function OwnerDashboard({ companyId, companyName, branch = null, scope, data, trends, openBranches, can, purchases, profileIncomplete = false }: {
   companyId: string; companyName: string; data: Data | null;
-  /** the shell's current branch: the quick actions open their forms in it (R42) */
+  /** the period's figures against the period before, and the charts (dashboard-trends.ts); absent = none drawn */
+  trends?: TrendsBlock;
+  /** the branches the shell can be narrowed to (active): a stopped one's sales have no report to open; absent = all */
+  openBranches?: readonly string[];
+  /** the shell's current branch: the quick actions open their forms in it, and every figure and chart its report (R42) */
   branch?: string | null;
   /** the dashboard is narrowed to that branch: it says so (R42) */
   scope?: BranchScope | null;
@@ -33,6 +38,8 @@ export async function OwnerDashboard({ companyId, companyName, branch = null, sc
   can?: { sell: boolean; collect: boolean; posReview?: boolean; /** nav round N2: the same flags as the side menu */ expense?: boolean; inventory?: boolean; pos?: boolean;
     /** round 1, minor 6: the KPI cards link only where the member may open the page (sales reports; inventory reports) */
     salesReports?: boolean;
+    /** the income statement (reports.profit.view): the profit and expense cards and the six months' chart link to it */
+    incomeStatement?: boolean;
     /** T005 Task 11: «اشتريت بضاعة» (purchases.invoice.post with the cost view) and «علينا للموردين» (the payables page) */
     buy?: boolean; payables?: boolean };
 }) {
@@ -85,6 +92,14 @@ export async function OwnerDashboard({ companyId, companyName, branch = null, sc
         </Stack>
       ) : null}
 
+      {trends && hasTrends(trends, data) ? (
+        <Stack>
+          <Heading>{t("trends.label")}</Heading>
+          <DashboardTrends base={base} block={trends} data={data} branch={branch} openBranches={openBranches}
+            links={{ salesReports: can?.salesReports ?? true, incomeStatement: can?.incomeStatement ?? false, debts: data.receivables !== undefined }} />
+        </Stack>
+      ) : null}
+
       <Stack>
         <Heading>{t("quickTitle")}</Heading>
         <Actions>
@@ -116,7 +131,8 @@ export async function OwnerDashboard({ companyId, companyName, branch = null, sc
           tone={data.expiring_count > 0 ? "warn" : undefined} hint={t("expiringHint", { count: data.expiring_count })} />
       </KpiGrid>
 
-      {data.branch_sales && data.branch_sales.length > 1 ? (
+      {/* with the trends the branches are a chart there; without them (no period read) the table stays */}
+      {!trends && data.branch_sales && data.branch_sales.length > 1 ? (
         <Stack>
           <Heading>{t("branchesTitle")}</Heading>
           <DataTable label={t("branchesTitle")} rows={data.branch_sales} rowKey={(b) => b.branch_id} columns={[

@@ -847,7 +847,8 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-dl__value { margin: 0; font-weight: 500; color: var(--ink); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 /* the figure follows the card's own width (a 1,250,000.00 stays on one line in a third of the page) */
 .mz-kpi { container-type: inline-size; }
-.mz-kpi__value { font-size: clamp(1.25rem, 13cqi, 2.25rem); white-space: nowrap; overflow-wrap: normal; }
+/* and never wider than the card: a figure of `--chars` characters (KpiCard), each at most 0.64em wide, takes the size that fits them */
+.mz-kpi__value { font-size: clamp(0.875rem, min(13cqi, 156cqi / var(--chars, 12)), 2.25rem); white-space: nowrap; overflow-wrap: normal; }
 
 /* ---------- App shell: side menu (desktop) and drawer (phone) ----------
    The menu holds the logo, the company and branch, the dollar rate, the areas and their sections, the language and sign-out.
@@ -1274,3 +1275,154 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 /* two-step verification (T005 Task 13b): the QR of a new authenticator on white, its key breakable on a phone */
 .mz-auth-totp__qr { background: var(--paper); padding: var(--space-2); width: 200px; height: 200px; }
 .mz-auth-totp__secret { word-break: break-all; font-family: var(--font-mono); }
+
+/* ---------- dashboard charts (feat/dashboard-charts) ----------
+   Plain by rule: light horizontal grid lines only, no 3D, at most three colours in one chart. The change's colour follows its meaning:
+   green an improvement, orange a decline (a rise in expenses is orange), always with its arrow and signed figure. */
+.mz-kpi__trend { display: inline-flex; align-items: center; gap: var(--space-1); font-size: 0.875rem; font-weight: 600; }
+.mz-kpi__trend--good { color: #1f7a4d; }
+.mz-kpi__trend--bad { color: var(--gold-ink); }
+.mz-kpi__trend--flat { color: var(--muted); }
+.mz-kpi__arrow { display: inline-block; inline-size: 12px; block-size: 12px; fill: currentColor; margin-inline-end: 2px; vertical-align: -1px; }
+.mz-kpi__vs { font-weight: 400; color: var(--muted); }
+.mz-kpi__spark { display: block; inline-size: 100%; block-size: 28px; margin-block-start: var(--space-1); stroke: var(--nile); stroke-width: 1.5; }
+[dir="rtl"] .mz-kpi__spark { transform: scaleX(-1); }
+
+.mz-dash-period { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--rule); background: var(--paper); }
+.mz-dash-period__opt { display: inline-flex; align-items: center; min-height: 44px; padding-inline: var(--space-4); color: var(--graphite);
+  text-decoration: none; font-size: 0.9375rem; }
+.mz-dash-period__opt[aria-current="page"] { background: var(--nile); color: var(--paper); }
+.mz-dash-period__opt:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.mz-dash-period__note { font-size: 0.875rem; color: var(--muted); }
+
+.mz-dash-charts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+@media (min-width: 900px) {
+  .mz-dash-charts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mz-chart--wide { grid-column: span 2; }
+}
+
+.mz-chart { margin: 0; padding: var(--space-4); background: var(--paper); border: 1px solid var(--rule); min-inline-size: 0;
+  display: flex; flex-direction: column; gap: var(--space-2); }
+.mz-chart__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
+.mz-chart__title { font-family: var(--font-display); font-size: 1rem; font-weight: 600; color: var(--nile); }
+.mz-chart__link { display: inline-flex; align-items: center; min-height: 44px; font-size: 0.875rem; color: var(--nile-link); }
+.mz-chart__link:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.mz-chart__legend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; padding: 0; list-style: none;
+  font-size: 0.8125rem; color: var(--muted); }
+.mz-chart__legend li { display: inline-flex; align-items: center; gap: var(--space-2); }
+.mz-chart__key { display: inline-block; inline-size: 16px; block-size: 0; border-block-start: 3px solid var(--nile); }
+.mz-chart__key--prev { border-block-start: 2px dashed #8fa3a5; }
+.mz-chart__key--alt { border-block-start-color: var(--gold); }
+.mz-chart__summary { margin: 0; font-size: 0.8125rem; color: var(--muted); }
+.mz-chart__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.mz-chart__plot { inline-size: 100%; cursor: pointer; }
+.mz-chart__plot--wait { background: var(--ice); cursor: default; }
+/* the drawing is laid out left to right by Recharts; the page's RTL would flip the anchors of its labels into the plot */
+.mz-chart__plot .recharts-surface { direction: ltr; }
+.mz-chart__plot .recharts-surface:focus { outline: none; }
+.mz-chart__plot .recharts-surface:focus-visible { outline: 2px solid var(--nile-link); outline-offset: 2px; }
+.mz-chart .mz-chart__s-main .recharts-curve.recharts-area-curve { stroke: var(--nile); }
+.mz-chart .mz-chart__s-main .recharts-area-area { fill: var(--nile); }
+.mz-chart .mz-chart__s-main .recharts-rectangle { fill: var(--nile); }
+.mz-chart .mz-chart__s-alt .recharts-rectangle { fill: var(--gold); }
+.mz-chart .mz-chart__plot .recharts-cartesian-axis-tick-value { font-family: var(--font-sans); }
+
+.mz-chart-tip { display: flex; flex-direction: column; gap: 2px; padding: var(--space-2) var(--space-3); background: var(--ink); color: var(--paper);
+  font-size: 0.75rem; line-height: 1.4; white-space: nowrap; }
+.mz-chart-tip__title { color: #c9d4d5; }
+.mz-chart-tip__value { font-size: 0.9375rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mz-chart-tip__good { color: #7fd6a4; }
+.mz-chart-tip__bad { color: #f3a96b; }
+
+.mz-chart-bars { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.mz-chart-bars__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label value" "track track";
+  align-items: center; gap: var(--space-1) var(--space-2); min-height: 44px; padding-block: var(--space-1); color: var(--ink); text-decoration: none;
+  font-size: 0.875rem; }
+.mz-chart-bars__row:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.mz-chart-bars__label { grid-area: label; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mz-chart-bars__track { grid-area: track; display: block; block-size: 10px; background: var(--ice); }
+.mz-chart-bars__fill { display: block; block-size: 100%; background: var(--nile); }
+.mz-chart-bars__value { grid-area: value; font-variant-numeric: tabular-nums; text-align: end; }
+
+.mz-chart-split { display: flex; flex-direction: column; gap: var(--space-2); }
+.mz-chart-split__bar { display: flex; block-size: 20px; background: var(--ice); }
+.mz-chart-split__a { display: block; background: var(--nile); }
+.mz-chart-split__b { display: block; background: var(--gold); }
+.mz-dash-figure { font-family: var(--font-display); font-size: 1.5rem; overflow-wrap: anywhere; font-weight: 600; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) { a.mz-chart-bars__row .mz-chart-bars__fill { transition: background-color 150ms ease-out; } }
+a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); }
+.mz-dash-periodbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
+
+/* ---------- the owner's dashboard while it loads (feat/dashboard-charts): the shape of the trends and charts ----------
+   Same frames as the real cards (mz-kpi, mz-chart, mz-dash-charts), and the same heights: the trend line 28px, the sales plot 240px,
+   the other plots 200px, so nothing moves when the data arrives. */
+.mz-skel--h-spark { height: 28px; opacity: 0.6; }
+.mz-skel-section { display: flex; flex-direction: column; gap: var(--space-3); }
+.mz-skel-tabs { display: grid; grid-template-columns: repeat(3, 72px); gap: 2px; }
+.mz-skel-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.mz-skel-actions .mz-skel { width: 128px; }
+/* a card's parts take the heights of the real ones: the head its link's 44px, a line of the legend or the summary, a bar row 44px */
+.mz-skel-chart__head { min-height: 44px; align-items: center; }
+.mz-skel-chart__legend { display: flex; align-items: center; height: 21px; }
+.mz-skel-chart__plot { display: block; height: 200px; background: var(--ice); }
+.mz-skel-chart__plot--tall { height: 240px; }
+.mz-skel-chart__bars { display: flex; flex-direction: column; }
+.mz-skel-chart__bar { display: flex; flex-direction: column; justify-content: center; gap: var(--space-1); height: 46px; }
+.mz-skel-chart__split { display: flex; flex-direction: column; gap: var(--space-2); }
+
+/* ---------- the side menu folds to its icons (feat/sidebar-collapse) ----------
+   Desktop only (from 1024px): the button at the menu's head, or Ctrl+B / ⌘B, folds it to a 68px strip of the areas' icons and back.
+   The phone's drawer is untouched (the button is hidden under 1024px). */
+.mz-sidebar__fold, .mz-sidebar__tip { display: none; }
+@media (min-width: 1024px) {
+  .mz-sidebar__head { align-items: center; }
+  .mz-sidebar__fold {
+    position: relative; flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0;
+    border-radius: var(--radius-md); background: transparent; color: var(--graphite); cursor: pointer;
+  }
+  .mz-sidebar__fold:hover { background: var(--ice); color: var(--nile); }
+  .mz-sidebar__fold:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+  /* the fold button's name and shortcut, and a folded icon's name: beside the menu, at the item's height (AppShell places it) */
+  .mz-sidebar__tip {
+    display: block; position: fixed; z-index: 60; transform: translateY(-50%); padding: 6px 10px; border-radius: var(--radius-md);
+    background: var(--ink); color: var(--paper); font-size: 13px; font-weight: 500; line-height: 1.4; white-space: nowrap; pointer-events: none;
+  }
+  .mz-sidebar__tip kbd {
+    margin-inline-start: var(--space-2); padding: 0 5px; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: var(--radius-sm);
+    font-family: var(--font-mono); font-size: 11px; color: rgba(255, 255, 255, 0.85);
+  }
+  .mz-sidebar__foot-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .mz-app.is-folded { grid-template-columns: 68px minmax(0, 1fr); }
+  .mz-app.is-folded .mz-sidebar { overflow-x: hidden; }
+  .mz-app.is-folded .mz-sidebar__head { flex-direction: column; gap: var(--space-2); padding: var(--space-3) 0 var(--space-2); }
+  .mz-app.is-folded .mz-sidebar__brand { padding-block: var(--space-1); min-width: 44px; min-height: 44px; justify-content: center; }
+  .mz-app.is-folded .mz-logo--side { width: 48px; height: auto; }
+  .mz-app.is-folded .mz-sidebar__tagline { display: none; }
+  /* the company, branch and rate leave the strip; the rate's dialog stays in the page (the stale-rate notice opens it) */
+  .mz-app.is-folded .mz-sidebar__context, .mz-app.is-folded .mz-sidebar__context .mz-rate { display: contents; }
+  .mz-app.is-folded .mz-sidebar__context > .mz-sidebar__label, .mz-app.is-folded .mz-sidebar__context > .mz-field__input,
+  .mz-app.is-folded .mz-sidebar__context .mz-rate > .mz-btn, .mz-app.is-folded .mz-sidebar__context .mz-rate > .mz-rate { display: none; }
+  .mz-app.is-folded .mz-menu { padding-inline: 10px; }
+  .mz-app.is-folded .mz-menu__link { justify-content: center; padding-inline: 0; }
+  .mz-app.is-folded .mz-menu__toggle, .mz-app.is-folded .mz-menu__sub { display: none; }
+  /* the words leave the eye, not the screen reader: they are the names of the icons' links and buttons */
+  .mz-app.is-folded .mz-menu__text, .mz-app.is-folded .mz-sidebar__foot-text {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  .mz-app.is-folded .mz-sidebar__foot { flex-direction: column; padding: var(--space-2) 10px; }
+  .mz-app.is-folded .mz-sidebar__foot .mz-btn { min-height: 44px; padding-inline: 0; border-color: transparent; background: transparent; }
+  .mz-app.is-folded .mz-sidebar__foot .mz-btn:hover { background: var(--ice); }
+}
+@media (min-width: 1024px) and (prefers-reduced-motion: no-preference) {
+  .mz-app { transition: grid-template-columns 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .mz-sidebar__tip { animation: mz-sidebar-tip 120ms ease-out; }
+}
+@media print {
+  .mz-sidebar__tip { display: none; }
+  /* the bars are backgrounds, which a browser leaves off paper unless told: without them a chart is its figures alone */
+  .mz-chart-bars__track, .mz-chart-bars__fill, .mz-chart-split__bar, .mz-chart-split__a, .mz-chart-split__b, .mz-dash-period__opt {
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+}
+@keyframes mz-sidebar-tip { from { opacity: 0; } to { opacity: 1; } }

@@ -65,4 +65,9 @@ export const ICON_PATHS = {
   undo: "M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11",
   star: "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z",
   cart: "M3 4h2.5l2.2 10.5h10.6L20.5 7H6.4M9.5 20.5a1.25 1.25 0 1 0 0-2.5 1.25 1.25 0 0 0 0 2.5zM17 20.5a1.25 1.25 0 1 0 0-2.5 1.25 1.25 0 0 0 0 2.5z",
+  // the side menu's fold (feat/sidebar-collapse): a panel with the menu's strip at the start; the chevron points the way the menu
+  // moves (drawn for English, where the menu is on the left: fold = toward it); flip them in RTL
+  panelFold: "M4 5h16v14H4zM9 5v14M16 9l-3 3 3 3",
+  panelUnfold: "M4 5h16v14H4zM9 5v14M13 9l3 3-3 3",
+  globe: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18",
 } as const;

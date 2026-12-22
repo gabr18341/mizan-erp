@@ -733,7 +733,10 @@
     "crumbNew": "New",
     "crumbReturn": "Return",
     "crumbStatement": "Statement",
-    "crumbReport": "Report"
+    "crumbReport": "Report",
+    "foldMenu": "Collapse menu",
+    "unfoldMenu": "Expand menu",
+    "foldShortcut": "Ctrl B"
   },
   "nav": {
     "home": "Home",
@@ -765,7 +768,7 @@
     "salesTodayHint": "{count, plural, =0 {No invoices yet} one {1 invoice} other {# invoices}} · after returns",
     "debts": "Owed to you by customers",
     "debtsHint": "{count, plural, =0 {Nobody owes you} one {1 customer} other {# customers}} · overdue {overdue}",
-    "debtsUsd": "of which in dollars {amount}",
+    "debtsUsd": "and {amount} in dollars",
     "lowStock": "Items running low",
     "lowStockHint": "Below their minimum — reorder",
     "lowStockNone": "Nothing below its minimum",
@@ -811,7 +814,77 @@
     "quickBuy": "I bought goods",
     "payablesDue": "Owed to suppliers within 7 days ({currency})",
     "payablesDueHint": "{count, plural, =0 {no suppliers} one {# supplier} other {# suppliers}} · overdue {overdue}",
-    "recentPurchases": "Latest purchases"
+    "recentPurchases": "Latest purchases",
+    "trends": {
+      "label": "How your business is doing",
+      "periodLabel": "Period",
+      "period": {
+        "today": "Today",
+        "7d": "7 days",
+        "month": "This month"
+      },
+      "vs": {
+        "today": "vs yesterday",
+        "7d": "vs the 7 days before",
+        "month": "vs the same days last month"
+      },
+      "vsShort": {
+        "today": "vs yesterday",
+        "7d": "vs last week",
+        "month": "vs last month"
+      },
+      "sales": {
+        "today": "Sales today",
+        "7d": "Sales, 7 days",
+        "month": "Sales this month"
+      },
+      "profit": "Net profit",
+      "expense": "Expenses and cost",
+      "noPct": "no comparison",
+      "sr": "{label}: {pct, select, none {no comparison, the period before is zero} other {{dir, select, up {up {pct}} down {down {pct}} other {unchanged}} {vs}}}{good, select, yes {, an improvement} no {, a decline} other {}}.",
+      "salesChart": {
+        "today": "Sales, last 7 days",
+        "7d": "Sales, last 7 days",
+        "month": "Daily sales"
+      },
+      "seriesNow": {
+        "today": "These days",
+        "7d": "These days",
+        "month": "This month"
+      },
+      "seriesPrev": {
+        "today": "The week before",
+        "7d": "The week before",
+        "month": "Last month"
+      },
+      "salesAria": "Sales day by day against the period before",
+      "detail": "Detailed report",
+      "best": "Best day: {day} · {amount}",
+      "dayCol": "Day",
+      "categories": "Sales by category",
+      "categoriesLink": "All categories",
+      "categoriesNote": "Top categories in the period",
+      "categoriesEmpty": "No sales in the period yet.",
+      "pl": "Revenue and expense",
+      "plLink": "Income statement",
+      "revenue": "Revenue",
+      "expenseShort": "Expense",
+      "plProfit": "Profit {amount}",
+      "plAria": "Revenue and expense over the last six months",
+      "monthCol": "Month",
+      "debts": "Customer debts",
+      "debtsLink": "Debts",
+      "notDue": "Not due {amount}",
+      "overdue": "Overdue {amount}",
+      "debtsAria": "Customer debts: not due {notDue}, overdue {overdue}",
+      "branchesMonth": "Branch sales this month",
+      "branchesToday": "Branch sales today",
+      "prevShorter": "{previous} days against {current} this month",
+      "credit": "The balance after taking off {amount} customers have with us",
+      "failed": "Some figures could not be read just now, so nothing is shown in their place. Open the page again in a minute.",
+      "loading": "Loading the trends",
+      "zeroBefore": "(nothing in the period before)"
+    }
   },
   "noPermission": {
     "title": "No permission",

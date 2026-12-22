@@ -27,7 +27,7 @@ const ids = new RegExp(`"branch_ids":\\["${B}"\\]`);
 type Asks = Record<string, RegExp>;
 /** The page → each read of its list (`table?` or `rpc/name `, the start of the request) and how the branch must be in it. `?x=y` = that tab. */
 const NARROWED: Record<string, Asks> = {
-  "": { "rpc/report_owner_dashboard ": ids },
+  "": { "rpc/report_owner_dashboard ": ids, "rpc/report_sales_summary ": ids, "rpc/report_income_statement ": ids },
   expense: { "vouchers?": eq },
   sales: { "sales_invoices?": eq, "sync_issues?": eq },
   "sales/invoices": { "sales_invoices?": eq }, "sales/invoices?tab=drafts": { "sales_invoices?": eq },
@@ -96,7 +96,7 @@ async function run(node: ReactNode | Promise<ReactNode>, seen: ReactElement[]): 
 }
 let asked: string[] = [];
 async function open(key: string, branch: string | null) {
-  const answer = { rows: [], totals: {}, alerts: [], branch_sales: [], low_stock_count: 0, expiring_count: 0, reasons: [], as_of: "2026-12-22" };
+  const answer = { rows: [], totals: {}, alerts: [], branch_sales: [], sales_today: 0, profit_month: {}, low_stock_count: 0, expiring_count: 0, reasons: [], as_of: "2026-12-22" };
   const d = restDouble({ companies: [{ id: C, timezone: "Africa/Khartoum" }], cash_accounts: [{ id: "boxA", company_id: C, branch_id: A, name: "a", kind: "cash", currency: "SDG", is_active: true }, { id: "boxB", company_id: C, branch_id: B, name: "b", kind: "cash", currency: "SDG", is_active: true }] }, () => answer);
   at.client = { from: (t: string) => d.client.from(t), rpc: (...a: Parameters<typeof d.client.rpc>) => d.client.rpc(...a), auth: { getClaims: async () => ({ data: { claims: { sub: "me" } }, error: null }) } };
   asked = d.urls;
