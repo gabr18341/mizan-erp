@@ -115,13 +115,12 @@ describe("nameRecorded, unlessMade", () => {
     }
     await expect(nameRecorded(standing, async () => { throw new Error("read"); })).rejects.toThrow();
   });
-  it("found after an UNCHANGED press: that record is its success, except where a wrong one costs more than a question, and where saving again is the same", async () => {
-    const was = { id: "c", label: "علي", status: "made" };
+  it("found after an UNCHANGED press: named all the same (a name and a time prove nothing), except where saving again is the same", async () => {
+    const was = { id: "c", label: "علي", status: "made", about: "0911" };
     const same = { names: ["علي"], name: "علي", agoMs: 1, same: true };
     const save = vi.fn(async () => ok({ id: "new" }));
-    expect(await unlessMade(same, async () => was, save)).toEqual(ok({ id: "c", replayed: true }));
-    expect(await unlessMade(same, async () => was, save, { again: async (w) => ok({ id: `${w.id}!` }) })).toEqual(ok({ id: "c!" }));
-    expect(await unlessMade(same, async () => was, save, { ask: true })).toMatchObject({ ok: false, detail: { recorded: was } });
+    expect(await unlessMade(same, async () => was, save)).toEqual(fail("DUPLICATE", { field: "earlier", recorded: was }));
+    expect(await unlessMade(same, async () => was, save, { unique: true })).toMatchObject({ ok: false, detail: { recorded: { status: "taken" } } });
     expect(save).not.toHaveBeenCalled();
     expect(await unlessMade(same, async () => { throw new Error("not asked"); }, save, { replaces: true })).toEqual(ok({ id: "new" }));
   });
@@ -132,6 +131,7 @@ describe("nameRecorded, unlessMade", () => {
     expect(await said("علي أحمد", { unique: true })).toBe("made");
     expect(await said("علي", { replaces: true })).toBe("replaces");
     expect(await said("عمر", { replaces: true })).toBe("made");
+    expect(await said("علي", { unique: true, itself: () => false })).toBe("made");
   });
   it("nothing is created when an earlier press made it, nor when that cannot be read", async () => {
     const save = vi.fn(async () => ok({ id: "new" }));

@@ -1,14 +1,20 @@
 // What an earlier press whose answer was lost left on the server, and what the form is told about it. The rule for every form that
 // creates a record: a lost answer never becomes a second record, and a changed form is never answered with the earlier record.
-import { fail, ok } from "./result";
+import { fail } from "./result";
 import type { ActionResult } from "./result";
 import type { Json } from "@/types/database";
 
 /** The record an earlier press made: its number (or name, for a record without one) and where it stands now. */
-export type Recorded = { id: string; label: string | null; status: string };
+export type Recorded = {
+  id: string; label: string | null; status: string;
+  /** what tells it from another of the same name, as it is stored (a phone, the item's name, an amount), and what it is of (a branch, a component, a parent, a role) */
+  about?: string | null; of?: string | null;
+  /** the whole record, where the form can take it (withRow) */
+  row?: object;
+};
 /**
  * What a create whose RPC takes no request id was sent with before an answer was lost: the names, how long ago the first was sent, the name on
- * the screen now; `same`: nothing was changed since; `known`: records of his the form knew before the first lost press, which that press did not make.
+ * the screen now; `same`: nothing was changed since (what is kept by date or code is then sent again); `known`: records of his the form knew before the first lost press, which that press did not make.
  */
 export type Earlier = { names: string[]; agoMs: number; name?: string; same?: boolean; known?: string[] };
 
@@ -55,29 +61,34 @@ export async function nameRecorded<T>(res: ActionResult<T>, read: () => Promise<
 }
 
 /** How a table keeps its records, for unlessMade. */
-export type Kept<T> = {
+export type Kept = {
   /** the database allows one record of a name (or code): another press under it adds nothing */
   unique?: boolean;
-  /** a save under a name that is there replaces it (a plan's code, a salary's date): an unchanged press may simply be sent again */
+  /** a save under a name that is there replaces it (a plan's code, a salary's date): an unchanged press is simply sent again */
   replaces?: boolean;
-  /** always named, never answered as recorded: a wrong «recorded» costs more than a question (an addition to a payslip) */
-  ask?: boolean;
-  /** the answer of an unchanged press, when its form needs more than the id */
-  again?: (was: Recorded) => Promise<ActionResult<T>>;
+  /** whether what was found stands where this press would go; absent = it has the name on the screen */
+  itself?: (was: Recorded) => boolean;
 };
+const sameName = (a?: string | null, b?: string | null) => (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
 
 /**
- * A create whose RPC takes no request id: after a lost answer, the record that press made is looked for first. Nothing changed since: that
- * record is this press's success. Changed: it is named, with what another press does (`made` adds one, `taken` cannot, `replaces`), and nothing
- * is created. A failed look-up throws (the press is «no answer» again): never a second record because the first could not be read.
+ * A create whose RPC takes no request id: after a lost answer, a record he made lately under a name he sent is looked for first. Its name and its
+ * time cannot prove that it is the lost press's: it is NAMED, with what another press does (`made` adds one, `taken` cannot, `replaces`), nothing
+ * is created, and he decides. Never answered as recorded. A failed look-up throws (the press is «no answer» again).
  */
-export async function unlessMade<T>(earlier: Earlier | undefined, read: (e: Earlier) => Promise<Recorded | null>, save: () => Promise<ActionResult<T>>, kept: Kept<T> = {}): Promise<ActionResult<T>> {
+export async function unlessMade<T>(earlier: Earlier | undefined, read: (e: Earlier) => Promise<Recorded | null>, save: () => Promise<ActionResult<T>>, kept: Kept = {}): Promise<ActionResult<T>> {
   if (!earlier || (earlier.same && kept.replaces)) return save();
   const was = await read(earlier);
   if (!was) return save();
-  if (earlier.same && !kept.ask) return kept.again ? kept.again(was) : ok({ id: was.id, replayed: true } as T);
-  const itself = (earlier.name ?? "").trim().toLowerCase() === (was.label ?? "").trim().toLowerCase();
+  const itself = kept.itself?.(was) ?? sameName(earlier.name, was.label);
   return fail("DUPLICATE", { field: "earlier", recorded: { ...was, status: itself && kept.replaces ? "replaces" : itself && kept.unique ? "taken" : "made" } satisfies Recorded });
+}
+
+/** The record found with its own row, for a dialog that offers to take it: his phone and currency, never what was typed. */
+export async function withRow(found: Promise<Recorded | null>, read: (id: string) => Promise<object | null>): Promise<Recorded | null> {
+  const was = await found;
+  const row = was && (await read(was.id));
+  return was && row ? { ...was, row } : was;
 }
 
 /** A document as it is stored: posted by the caller, and holding what the form sends? */

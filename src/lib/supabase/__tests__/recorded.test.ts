@@ -30,8 +30,8 @@ describe("what an earlier press left, read with the member's session", () => {
     await expect(recordedUnder("vouchers", "c", "r")).rejects.toThrow();
   });
   it("madeSince: only his own, of this company, under a name he sent, since the first of the lost presses", async () => {
-    db.row = { id: "k", name: "علي" };
-    expect(await madeSince("customers", "c", { names: ["علي", "علي أحمد"], agoMs: 5000 })).toEqual({ id: "k", label: "علي", status: "made" });
+    db.row = { id: "k", name: "علي", phone: "0911" };
+    expect(await madeSince("customers", "c", { names: ["علي", "علي أحمد"], agoMs: 5000 })).toEqual({ id: "k", label: "علي", status: "made", about: "0911" });
     expect(db.calls).toContainEqual(["eq", "company_id", "c"]);
     expect(db.calls).toContainEqual(["eq", "created_by", "me"]);
     expect(db.calls).toContainEqual(["filter", "name", "in", '("علي","علي أحمد")']);
@@ -40,10 +40,9 @@ describe("what an earlier press left, read with the member's session", () => {
     await expect(madeSince("customers", "c", { names: ["x"], agoMs: 0 })).rejects.toThrow();
   });
   it("a salary is kept by its date, so a change of one is found too, and only this employee's", async () => {
-    await madeSince("employee_salary", "c", { names: ["2026-12-01"], agoMs: 0 }, { employee_id: "e", component_id: "k" });
+    await madeSince("employee_salary", "c", { names: ["2026-12-01"], agoMs: 0 }, { employee_id: "e" });
     expect(db.calls).toContainEqual(["eq", "updated_by", "me"]);
     expect(db.calls).toContainEqual(["eq", "employee_id", "e"]);
-    expect(db.calls).toContainEqual(["eq", "component_id", "k"]);
   });
   // A1: the first press arrived in 1 s, the second took 20 s: agoMs is the browser's, created_at the arrival's
   it("a second press much slower on the line than the first still finds what the first made, and a day later too", async () => {
@@ -84,12 +83,12 @@ describe("what an earlier press left, read with the member's session", () => {
   it("every table and column asked for exists in the database types", async () => {
     const source = readFileSync("src/lib/supabase/recorded.ts", "utf8");
     const types = readFileSync("src/types/database.ts", "utf8");
-    const asked = [...source.matchAll(/(\w+): \["(\w+)", (?:"(\w+)"|null)\]/g)];
+    const asked = [...source.matchAll(/(\w+): \["(\w+)", (?:"(\w+)"|null)(?:, (?:"(\w+)"|null), (?:"(\w+)"|null))?\]/g)];
     expect(asked.length).toBeGreaterThan(30);
-    for (const [, table, a, b] of asked) {
+    for (const [, table, a, b, about, of] of asked) {
       const row = new RegExp(`"${table}": \\{\\s*Row: \\{([^}]*)\\}`).exec(types)?.[1] ?? "";
       const byRequest = /request_id$/.test(a);
-      for (const c of ["id", "company_id", a, b, ...(byRequest ? ["status"] : ["created_by", "created_at"])]) if (c) expect(row, `${table}.${c}`).toContain(`"${c}":`);
+      for (const c of ["id", "company_id", a, b, about, of, ...(byRequest ? ["status"] : ["created_by", "created_at"])]) if (c) expect(row, `${table}.${c}`).toContain(`"${c}":`);
     }
   });
 });

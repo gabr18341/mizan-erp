@@ -11,14 +11,14 @@ const BY_REQUEST = {
   stock_transfers: ["client_request_id", "number"], stock_adjustments: ["client_request_id", "number"], stock_counts: ["client_request_id", "number"],
   import_jobs: ["client_request_id", "file_name"],
 } as const;
-/** What the form names a record by, and the label it is shown by, per table whose RPC takes no request id. */
+/** Per table whose RPC takes no request id: what the form names a record by, its label, what tells it from another of that name, and what it is of. */
 const BY_NAME = {
-  customers: ["name", "name"], suppliers: ["name", "name"], employees: ["full_name", "full_name"], items: ["code", "code"], units: ["name_ar", "name_ar"],
-  item_categories: ["name_ar", "name_ar"], price_lists: ["name_ar", "name_ar"], accounts: ["code", "code"], cash_accounts: ["name", "name"],
-  taxes: ["name_ar", "name_ar"], warehouses: ["code", "code"], branches: ["code", "code"], departments: ["name_ar", "name_ar"],
-  leave_types: ["name_ar", "name_ar"], stock_voucher_reasons: ["name_ar", "name_ar"], company_members: ["invited_email", "invited_email"],
-  payroll_adjustments: ["reason", "reason"], employee_salary: ["effective_from", "effective_from"], employee_components: ["effective_from", "effective_from"],
-  item_barcodes: ["item_unit_id", "barcode"], payroll_runs: ["month", "number"],
+  customers: ["name", "name", "phone", null], suppliers: ["name", "name", "phone", null], employees: ["full_name", "full_name", "phone", null], items: ["code", "code", "name_ar", null],
+  units: ["name_ar", "name_ar", null, null], item_categories: ["name_ar", "name_ar", null, "parent_id"], price_lists: ["name_ar", "name_ar", null, null], accounts: ["code", "code", "name_ar", null],
+  cash_accounts: ["name", "name", null, "branch_id"], taxes: ["name_ar", "name_ar", null, null], warehouses: ["code", "code", "name_ar", null], branches: ["code", "code", "name_ar", null],
+  departments: ["name_ar", "name_ar", null, null], leave_types: ["name_ar", "name_ar", null, null], stock_voucher_reasons: ["name_ar", "name_ar", null, null],
+  company_members: ["invited_email", "invited_email", null, "role"], payroll_adjustments: ["reason", "reason", "amount", null], employee_salary: ["effective_from", "effective_from", "basic", null],
+  employee_components: ["effective_from", "effective_from", null, "component_id"], item_barcodes: ["item_unit_id", "barcode", null, null], payroll_runs: ["month", "number", "month", "branch_id"],
 } as const;
 export type RequestTable = keyof typeof BY_REQUEST;
 export type NamedTable = keyof typeof BY_NAME;
@@ -70,14 +70,14 @@ export async function changedByOther(table: "sales_invoices" | "purchase_invoice
  */
 export async function madeSince(table: NamedTable, companyId: string, earlier: Earlier, within: Record<string, string> = {}): Promise<Recorded | null> {
   const me = await currentUser();
-  const [column, label] = BY_NAME[table];
+  const [column, label, about, of] = BY_NAME[table];
   const since = new Date(Date.now() - earlier.agoMs - SLACK_MS).toISOString();
   const did = BY_DAY.includes(table) ? "updated" : "created";
-  const found = await rows(table, ["id", label, ...(table === "payroll_runs" ? ["status"] : [])], (q) => {
+  const found = await rows(table, [...new Set(["id", label, about, of, table === "payroll_runs" ? "status" : null])].filter((c) => c !== null), (q) => {
     const mine = q.eq("company_id", companyId).eq(`${did}_by`, me).filter(column, "in", `(${earlier.names.map(quoted).join(",")})`).gte(`${did}_at`, since);
     return Object.entries(within).reduce((x, [c, v]) => x.eq(c, v), mine).order(`${did}_at`, { ascending: false });
   }, 100);
   // a barcode is known by its digits: that is all its form is given; a row kept by day is changed again by a later press, so knowing it says nothing
   const row = found.find((r) => r.status !== "cancelled" && (did === "updated" || !earlier.known?.some((k) => k === r.id || k === (table === "item_barcodes" ? r.barcode : undefined))));
-  return row ? { id: row.id!, label: row[label], status: "made" } : null;
+  return row ? { id: row.id!, label: row[label], status: "made", ...(about ? { about: row[about] === null ? null : String(row[about]) } : {}), ...(of ? { of: row[of] } : {}) } : null;
 }

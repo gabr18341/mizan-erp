@@ -16,7 +16,8 @@ type Where = { scope?: string; list?: readonly Known[] };
 function madeId(data: unknown): string | undefined {
   if (typeof data === "string") return data;
   const d = (data ?? {}) as { id?: unknown; adjustment_id?: unknown; member_id?: unknown };
-  const id = d.id ?? d.adjustment_id ?? d.member_id;
+  // payroll_line_adjust gives the run's own id beside the addition's
+  const id = d.adjustment_id ?? d.member_id ?? d.id;
   return typeof id === "string" ? id : undefined;
 }
 
@@ -32,15 +33,13 @@ export function useCreateOnce() {
   /** what this page recorded itself since it was opened */
   const mine = useRef<string[]>([]);
   const [earlier, setEarlier] = useState<Record<string, ActionResult<unknown> | undefined>>({});
-  const [again, setAgain] = useState<ActionResult<unknown> | null>(null);
   return {
-    /** the last press was the earlier one again, and is answered as recorded: the list's page says so */
-    again,
     /** the earlier record a refusal named, of this scope alone */
     earlierOf: (scope = "") => earlier[scope] ?? null,
+    /** he took the record that was named */
+    settle: () => setEarlier({}),
     send<P extends object>(name: string, input: P, { scope = "", list = [] }: Where = {}): P & { earlier?: Earlier } {
       setEarlier((m) => ({ ...m, [scope]: undefined }));
-      setAgain(null);
       const was = sent.current.get(scope);
       const content = JSON.stringify(input);
       const n = name.trim();
@@ -58,7 +57,6 @@ export function useCreateOnce() {
       const { scope, was } = before.current;
       const named = recordedIn(res) !== null;
       if (named) setEarlier((m) => ({ ...m, [scope]: res }));
-      if (res.ok && (res.data as { replayed?: boolean } | null)?.replayed === true) setAgain(res);
       if (res.ok) mine.current.push(...[madeId(res.data)].filter((x) => x !== undefined));
       // recorded or named: settled. Refused for another reason: this press made nothing, what is not known of the presses before it stays
       sent.current.set(scope, res.ok || named ? undefined : was);
