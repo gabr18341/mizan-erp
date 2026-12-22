@@ -32,6 +32,12 @@ vi.mock("@/features/inventory/components/import-parser", async (real) => ({ ...(
 vi.mock("@/features/purchases/party-import-model", async (real) => ({ ...(await real<object>()), partyRows: (_k: string, t: string[][]) => ({ rows: [{ name: t[1][0] }], lines: [2], problems: [] }) }));
 vi.mock("@/features/hr/hr-import-model", async (real) => ({ ...(await real<object>()), hrRows: (_k: string, t: string[][]) => ({ rows: [{ full_name: t[1][0] }], lines: [2], problems: [] }) }));
 
+import { CashAccountsManager } from "@/features/accounting/components/CashAccountsManager";
+import { ChartOfAccounts } from "@/features/accounting/components/ChartOfAccounts";
+import { ExpenseForm } from "@/features/accounting/components/ExpenseForm";
+import { JournalEditor } from "@/features/accounting/components/JournalEditor";
+import { TaxesManager } from "@/features/accounting/components/TaxesManager";
+import { VouchersManager } from "@/features/accounting/components/VouchersManager";
 import { OrderForm } from "@/features/purchases/components/OrderForm";
 import { PartyImport } from "@/features/purchases/components/PartyImport";
 import { PurchaseInvoiceForm } from "@/features/purchases/components/PurchaseInvoiceForm";
@@ -71,6 +77,8 @@ const nothing = () => {};
 const documents: Record<string, Case> = {
   "customer collection": { form: () => <CollectForm companyId="c" debtors={[{ id: "c1", label: "c1", currency: "SDG" }]} boxes={[box]} place={place} />, type: set("amount", "500"), edit: set("amount", "600") },
   "supplier payment": { form: () => <SupplierPaymentForm companyId="c" suppliers={[{ id: "p", label: "p", currency: "SDG" }]} boxes={[box]} place={place} />, type: set("amount", "500"), edit: set("reference", "TX") },
+  expense: { form: () => <ExpenseForm companyId="c" boxes={[{ ...box, accountId: "x", code: "1", isActive: true } as never]} place={place} kinds={[{ id: "k", code: "5221", nameAr: "إيجار", nameEn: null }] as never} />,
+    type: () => { typed.set("amount", "5").set("kind", "k").set("box", "box"); }, edit: () => { typed.set("notes", "وقود"); } },
   "purchase invoice": { form: () => <PurchaseInvoiceForm companyId="c" mode="full" suppliers={suppliers} warehouses={warehouses} defaultWarehouseId="w" place={place} boxes={[box]} taxes={[]} usdRate={null} today="2026-12-22"
     can={{ manageSuppliers: false, prices: false, itemsManage: false, rateOverride: false, openInvoice: true }} order={{ id: "o", number: "PO-1", status: "sent", supplierId: "p", warehouseId: "w", lines: [{ ...lineL, receivedQty: 0 }] } as never} />, type: nothing, edit: set("notes", "x") },
   "purchase return": { form: () => <PurchaseReturnForm companyId="c" invoice={null} kind="price_credit" suppliers={suppliers} branches={names} warehouses={warehouses} defaultWarehouseId="w" place={place} defaultBranchId={A} taxes={[]} />,
@@ -84,6 +92,8 @@ const documents: Record<string, Case> = {
     type: set("qty سكر", "1"), edit: set("qty سكر", "2") },
   quote: { form: () => <QuoteForm companyId="c" branches={names} customers={[{ id: "c1", code: "1", name: "c1", isCash: true, currency: "SDG", priceListId: null }] as never} taxes={[]} priceLists={[]} usdRate={null} initialBranchId={A} today="2026-12-22" canManageCustomers={false} canOverridePrice={false} /> as ReactElement,
     type: (f) => (f.elements().find((e) => "lines" in e.props && "onChange" in e.props)!.props.onChange as (l: unknown[]) => void)([{ key: "k", itemId: "i", itemUnitId: "u", code: "S", name: "سكر", unitName: "كيلو", qty: "1", price: "10", taxId: null, priceIssue: null }]), edit: set("notes", "x") },
+  journal: { form: () => <JournalEditor companyId="c" accounts={[{ id: "a", code: "1", nameAr: "a", nameEn: null, isGroup: false, isActive: true, systemKey: null, currency: "SDG" }, { id: "b", code: "2", nameAr: "b", nameEn: null, isGroup: false, isActive: true, systemKey: null, currency: "SDG" }] as never} branches={[{ id: A, nameAr: "أ", nameEn: null }]} rate={null} defaultBranchId={A} />,
+    type: set("description", "إيجار"), edit: set("description", "إيجار ديسمبر"), press: click("saveDraft") },
 };
 
 // an import: the file is corrected and read again between the two presses
@@ -149,6 +159,7 @@ const creates: Record<string, Case & { first: string }> = {
   "customer from the sale": { form: () => <CustomerQuickAdd companyId="c" open onClose={() => {}} onAdded={() => {}} defaultType="individual" /> as ReactElement, first: "علي", type: set("name", "علي"), edit: set("name", "علي أحمد") },
   supplier: { form: () => <SupplierForm companyId="c" supplier={null} canManage /> as ReactElement, first: "مورد", type: set("name", "مورد"), edit: set("name", "مورد 2") },
   "supplier from the invoice": { form: () => <SupplierQuickAdd companyId="c" open onClose={() => {}} onAdded={() => {}} />, first: "مورد", type: set("name", "مورد"), edit: set("name", "مورد 2") },
+  tax: { form: () => <TaxesManager companyId="c" taxes={[]} accounts={[]} canManage /> as ReactElement, first: "ضريبة", type: () => { typed.set("name", "ضريبة"); }, edit: () => { typed.set("name", "ضريبة 2"); } },
 };
 
 describe("a create whose RPC takes no request id: after a lost answer the press says what was sent, and the server's «already made» stays on the screen", () => {
@@ -166,5 +177,67 @@ describe("a create whose RPC takes no request id: after a lost answer the press 
     expect(said(f)).toEqual([made]);
     await press(f);
     expect(sent()[2].earlier).toBeUndefined();
+  });
+});
+
+/** The settings screens that add from their own form: the same, whatever their fields are called. */
+const settings: Record<string, Case & { first: string }> = {
+  "cash box": { form: () => <CashAccountsManager companyId="c" boxes={[]} branches={[]} canManage defaultBranchId={A} />, first: "خزينة", type: () => { typed.set("name", "خزينة").set("kind", "cash").set("branch", A).set("currency", "SDG"); }, edit: () => { typed.set("name", "خزينة 2"); } },
+};
+describe("a setting or an item is added once too", () => {
+  const made = { ok: false, code: "DUPLICATE", detail: { field: "earlier", recorded: { id: "x", label: "n", status: "made" } } };
+  it.each(Object.entries(settings))("%s", async (_name, c) => {
+    const f = driveForm(c.form());
+    const press = type(f, c);
+    // the form whose dialog is opened first
+    act.send.mockResolvedValue(undefined);
+    if (_name === "cash box") await click("add")(f);
+    await press(f);
+    c.edit(f);
+    act.send.mockResolvedValue(made);
+    await press(f);
+    expect(sent()[1].earlier).toMatchObject({ names: [c.first] });
+    expect(said(f)).toEqual([made]);
+    // a list on the screen shows the earlier record at once; the item form has none, its message links to the item
+    if (_name !== "item") expect(act.refresh).toHaveBeenCalled();
+  });
+
+  // the dialogs that are made anew at each opening: closing one after a lost answer must not forget what it sent
+  type Dialog = { manager: () => ReactElement; dialog: string; add: (m: Driven) => void; fill: (d: Driven, v: string) => void };
+  const dialogs: Record<string, Dialog> = {
+    account: { manager: () => <ChartOfAccounts companyId="c" canManage accounts={[{ id: "g", code: "1", nameAr: "g", nameEn: null, isGroup: true, isActive: true, parentId: null, normalBalance: "debit", type: "asset" }] as never} />, dialog: "AddAccountDialog", add: press("add"),
+      fill: (d, v) => { d.change("parent", "g", "value"); d.change("code", v); } },
+  };
+  it.each(Object.entries(dialogs))("%s, its dialog closed and opened again", async (_name, c) => {
+    const m = driveForm(c.manager());
+    const open = () => driveForm(m.elements().find((e) => typeof e.type === "function" && e.type.name === c.dialog)!);
+    c.add(m);
+    const d = open();
+    c.fill(d, "11");
+    act.send.mockResolvedValue(undefined);
+    await d.submit();
+    expect(sent()[0].earlier).toBeUndefined();
+    const again = open();
+    c.fill(again, "12");
+    act.send.mockResolvedValue(made);
+    await again.submit();
+    expect(sent()[1].earlier).toMatchObject({ names: ["11"] });
+    expect(said(open())).toEqual([made]);
+  });
+
+  it("a cash voucher, in its dialog: one request id, whatever is edited", async () => {
+    const m = driveForm(<VouchersManager companyId="c" vouchers={[]} boxes={[{ ...box, accountId: "x", code: "1", isActive: true } as never]} place={place} accounts={[]} canPost initialOpen />);
+    const d = driveForm(m.elements().find((e) => typeof e.type === "function" && e.type.name === "VoucherDialog")!);
+    typed.set("amount", "5").set("counter", "k").set("date", "2026-12-22");
+    act.send.mockResolvedValue(undefined);
+    await d.submit();
+    typed.set("reference", "TX");
+    const conflict = { ok: false, code: "DOCUMENT_NOT_DRAFT", detail: { status: "posted", by: "changed", recorded: { id: "v", label: "RC-1", status: "posted" } } };
+    act.send.mockResolvedValue(conflict);
+    await d.submit();
+    expect(ids()[1]).toBe(ids()[0]);
+    expect(said(d)).toEqual([conflict]);
+    await d.submit();
+    expect(ids()[2]).not.toBe(ids()[0]);
   });
 });

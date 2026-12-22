@@ -29,6 +29,9 @@ const make = { inventory: (r: Repo) => inventory.makeInventoryService(r as never
 type Call = (r: Repo, more: object) => Promise<unknown>;
 const c = { companyId: "c" };
 const creates: [table: string, rpc: string, call: Call][] = [
+  ["accounts", "accountUpsert", (r, m) => make.accounting(r).createAccount({ ...c, code: "n", ...m } as never)],
+  ["cash_accounts", "cashAccountUpsert", (r, m) => make.accounting(r).upsertCashAccount({ ...c, name: "n", kind: "cash", ...m } as never)],
+  ["taxes", "taxUpsert", (r, m) => make.accounting(r).upsertTax({ ...c, nameAr: "n", rate: "0", ...m } as never)],
   ["customers", "upsertCustomer", (r, m) => make.sales(r).saveCustomer("c", { name: "n", ...m } as never)],
   ["suppliers", "upsertSupplier", (r, m) => { Object.assign(purchases, r); return purchasesService.saveSupplier("c", { name: "n", ...m } as never); }],
 ];

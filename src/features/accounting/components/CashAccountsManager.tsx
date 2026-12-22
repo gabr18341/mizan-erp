@@ -1,5 +1,7 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { Text } from "@/components/ui/text";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -32,6 +34,7 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
   const locale = useLocale();
   const ui = useUiMessages();
   const router = useRouter();
+  const once = useCreateOnce();
   const form = useActionForm(upsertCashAccountAction);
   const toggle = useActionForm(upsertCashAccountAction);
   const [editing, setEditing] = useState<CashAccountRow | "new" | null>(null);
@@ -48,12 +51,14 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
     const res = await form.submit({
       companyId,
       id: current?.id,
+      earlier: current ? undefined : once.before(String(d.get("name") ?? "")),
       kind: (current?.kind ?? String(d.get("kind"))) as "cash" | "bank",
       branchId: current ? undefined : String(d.get("branch") ?? ""),
       currency: current ? undefined : (String(d.get("currency")) as "SDG" | "USD"),
       name: String(d.get("name") ?? ""),
       nameEn: String(d.get("nameEn") ?? "").trim() || undefined,
     });
+    if (!current && (once.refused(res) || !res)) router.refresh();
     if (res?.ok) {
       setEditing(null);
       setNotice(t("saved"));
@@ -133,7 +138,8 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
       {canManage ? (
         <Dialog open={editing !== null} onClose={() => setEditing(null)} title={current ? current.name : t("add")} closeLabel={c("cancel")}>
           <form key={current?.id ?? "new"} onSubmit={onSubmit} className="mz-stack">
-            {form.error ? <Banner tone="error">{form.error}</Banner> : null}
+            {current ? null : <RecordedBefore answer={once.earlier} />}
+            {form.error && (current || !once.earlier) ? <Banner tone="error">{form.error}</Banner> : null}
             {!current ? (
               <div className="mz-grid-2">
                 <Field as="select" label={t("kind")} name="kind" defaultValue="cash" error={form.fields.kind}>

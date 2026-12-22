@@ -1529,7 +1529,6 @@
       "SDG": "SDG",
       "USD": "USD"
     },
-    "requestConflict": "This expense may have been recorded by your previous attempt — check «Latest activity» before recording it again",
     "periodClosed": "This month is closed in the books, so no expense can be recorded now — the owner reopens it",
     "payrollHint": "For registered employees use the payroll run — do not record a salary twice.",
     "payrollLink": "Open payroll"
@@ -1666,8 +1665,7 @@
       "readOnly": "This entry is posted and cannot change; you can reverse it.",
       "automatic": "Automatic",
       "automaticHint": "Inter-branch line added by the system",
-      "counterparty": "Counterparty: {branch}",
-      "requestConflict": "This entry may already have been saved by your previous attempt — check the journals list before saving it again"
+      "counterparty": "Counterparty: {branch}"
     },
     "vouchers": {
       "title": "Vouchers",

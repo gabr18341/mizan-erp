@@ -31,15 +31,26 @@ describe("accountingRepo", () => {
     });
   });
 
-  it("reads the number of one journal entry of the company (T002D)", async () => {
+  it("reads a stored entry of the company to compare a repeat with: its lines in order, those the posting adds marked", async () => {
     const calls: [string, ...unknown[]][] = [];
-    const b: Record<string, unknown> = {};
-    for (const m of ["select", "eq"]) b[m] = (...a: unknown[]) => { calls.push([m, ...a]); return b; };
-    b.maybeSingle = async () => ({ data: { number: "JV-MAIN-000003" }, error: null });
+    const rows: Record<string, unknown> = {
+      journal_entries: { status: "posted", number: "JV-MAIN-000003", posted_by: "me", branch_id: "b", entry_date: "2026-12-01", description: "x" },
+      journal_lines: [{ account_id: "a1", debit: 100, amount_currency: 100, memo: null, branch_id: "b", counterparty_branch_id: null }, { account_id: "r", debit: 0, amount_currency: 0.01, memo: null, branch_id: "b", counterparty_branch_id: null }],
+      accounts: [{ id: "r" }],
+    };
+    const table = (name: string) => {
+      const b: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "order"]) b[m] = (...a: unknown[]) => { calls.push([`${name}.${m}`, ...a]); return b; };
+      b.maybeSingle = async () => ({ data: rows[name], error: null });
+      b.then = (f: (r: unknown) => unknown) => Promise.resolve({ data: rows[name], error: null }).then(f);
+      return b;
+    };
     const server = await import("@/lib/supabase/server");
-    vi.spyOn(server, "createServerClient").mockResolvedValue({ from: (t: string) => { calls.push(["from", t]); return b; } } as never);
-    expect(await accountingRepo.journalNumber(C, "e1")).toBe("JV-MAIN-000003");
-    expect(calls).toEqual([["from", "journal_entries"], ["select", "number"], ["eq", "company_id", C], ["eq", "id", "e1"]]);
+    vi.spyOn(server, "createServerClient").mockResolvedValue({ from: table, auth: { getClaims: async () => ({ data: { claims: { sub: "me" } }, error: null }) } } as never);
+    expect(await accountingRepo.storedJournal(C, "e1")).toMatchObject({ status: "posted", number: "JV-MAIN-000003", mine: true, branchId: "b", entryDate: "2026-12-01",
+      lines: [{ accountId: "a1", debit: true, amount: 100, engine: false }, { accountId: "r", debit: false, amount: 0.01, engine: true }] });
+    for (const t of Object.keys(rows)) expect(calls).toContainEqual([`${t}.eq`, "company_id", C]);
+    expect(calls).toContainEqual(["journal_entries.eq", "id", "e1"]);
   });
 
   it("reads accounts with the control flag (T003 Task CA)", async () => {
@@ -87,15 +98,15 @@ describe("accountingRepo.listVouchers", () => {
   });
 });
 
-describe("accountingRepo.voucherNumber", () => {
-  it("reads the number of one voucher of the company", async () => {
+describe("accountingRepo.storedVoucher", () => {
+  it("reads one voucher of the company, and whether the reader posted it", async () => {
     const calls: [string, ...unknown[]][] = [];
     const b: Record<string, unknown> = {};
     for (const m of ["select", "eq"]) b[m] = (...a: unknown[]) => { calls.push([m, ...a]); return b; };
-    b.maybeSingle = async () => ({ data: { number: "EXP-MAIN-000007" }, error: null });
+    b.maybeSingle = async () => ({ data: { status: "posted", number: "EXP-MAIN-000007", posted_by: "other", type: "expense", amount: "5.0000" }, error: null });
     const server = await import("@/lib/supabase/server");
-    vi.spyOn(server, "createServerClient").mockResolvedValue({ from: () => b } as never);
-    expect(await accountingRepo.voucherNumber(C, "v1")).toBe("EXP-MAIN-000007");
+    vi.spyOn(server, "createServerClient").mockResolvedValue({ from: () => b, auth: { getClaims: async () => ({ data: { claims: { sub: "me" } }, error: null }) } } as never);
+    expect(await accountingRepo.storedVoucher(C, "v1")).toMatchObject({ number: "EXP-MAIN-000007", mine: false, amount: 5 });
     expect(calls).toContainEqual(["eq", "company_id", C]);
     expect(calls).toContainEqual(["eq", "id", "v1"]);
   });

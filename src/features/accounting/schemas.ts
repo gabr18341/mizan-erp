@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { earlierSchema } from "@/lib/actions/earlier-schema";
 import { parseAmountInput } from "@/lib/money";
 import { branchParams } from "@/lib/branch/current-branch";
 import { CORRECTABLE_TAX_KINDS, TAX_KINDS, taxKindRateAgree } from "@/types/accounting";
@@ -50,6 +51,7 @@ export const optionalAmount = (scale: number) =>
 // ------------------------------------------------------------------ chart of accounts
 
 export const createAccountSchema = z.object({
+  earlier: earlierSchema,
   companyId: z.uuid(),
   parentId: z.uuid(),
   code: z.string().trim().regex(/^[0-9]{1,20}$/),
@@ -110,6 +112,7 @@ export type ReverseJournalInput = z.infer<typeof reverseJournalSchema>;
 // ------------------------------------------------------------------ cash boxes and vouchers
 
 export const cashAccountSchema = z.object({
+  earlier: earlierSchema,
   companyId: z.uuid(),
   id: z.uuid().optional(),
   kind: z.enum(["cash", "bank"]),
@@ -171,6 +174,7 @@ export type CloseYearInput = z.infer<typeof closeYearSchema>;
 // ------------------------------------------------------------------ taxes
 
 export const taxSchema = z.object({
+  earlier: earlierSchema,
   companyId: z.uuid(),
   id: z.uuid().optional(),
   nameAr: text(120),

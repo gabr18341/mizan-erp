@@ -1,5 +1,7 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useLayoutEffect, useState } from "react";
@@ -18,7 +20,6 @@ import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { AccountRow, CashAccountRow } from "@/types/accounting";
 import { postExpenseAction } from "../actions";
 import { expenseLabel } from "./expense-kinds";
-import { attemptSignature, isRequestConflict, useRequestId } from "./request-id";
 
 /**
  * «دفعت مصروف» for the merchant: amount, type and cash box (both searchable; the account number and name find a type but are
@@ -44,18 +45,19 @@ export function ExpenseForm({
   payrollHint?: { href: string | null } | null;
 }) {
   const t = useTranslations("expense");
+  const te = useTranslations("errors");
   const ui = useUiMessages();
   const at = usePlace(place);
   const locale = useLocale();
   const router = useRouter();
   const form = useActionForm(postExpenseAction);
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
   // T7-F fix 1: «سُجّل المصروف» belongs to the expense just recorded: it goes when the page is hidden (Next keeps it alive; the
   // cleanup runs on hide, as in the preserving-ui-state guide) and on the first edit of the next one
-  useLayoutEffect(() => () => setSaved(false), []);
+  useLayoutEffect(() => () => setSaved(null), []);
   const [draftId, setDraftId] = useState<string | undefined>();
   const [formKey, setFormKey] = useState(0);
-  const requestId = useRequestId();
+  const requestId = useDocumentRequestId();
   const boxOf = useSettledChoice(boxes.find((b) => b.branchId === place.branchId)?.id ?? "");
   const [boxMissing, setBoxMissing] = useState(false);
   const boxId = boxOf.value;
@@ -70,7 +72,7 @@ export function ExpenseForm({
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setSaved(false);
+    setSaved(null);
     boxOf.settle();
     if (!boxId) return setBoxMissing(true);
     const data = new FormData(e.currentTarget);
@@ -80,15 +82,16 @@ export function ExpenseForm({
     const res = await form.submit({
       companyId,
       id: draftId,
-      // the same key for a retry of the same expense (a lost response must not record it twice)
-      requestId: requestId.forAttempt(attemptSignature({ amount, ids: [categoryAccountId, cashAccountId] })),
+      // one id for the expense on the screen, whatever is edited: a lost response must not record it twice
+      requestId: requestId.get(),
       amount,
       categoryAccountId,
       cashAccountId,
       notes: String(data.get("notes") ?? "").trim() || undefined,
     });
     if (res?.ok) {
-      setSaved(true);
+      const d = res.data as { number?: string; replayed?: boolean } | null;
+      setSaved(d?.replayed ? te("recorded.again", { number: d.number ?? "" }) : t("saved"));
       boxOf.reset();
       setDraftId(undefined);
       requestId.reset();
@@ -97,22 +100,23 @@ export function ExpenseForm({
     } else if (res && !res.ok) {
       const d = (res.detail as { draftId?: string } | undefined)?.draftId;
       if (d) setDraftId(d);
-      if (isRequestConflict(res)) requestId.reset();
+      if (requestId.refused(res)) setDraftId(undefined);
     }
   }
 
   return (
     <Card>
-      <form key={formKey} onSubmit={onSubmit} onChange={() => { if (saved) setSaved(false); }} className="mz-stack" noValidate>
-        {form.error ? (
+      <form key={formKey} onSubmit={onSubmit} onChange={() => { if (saved) setSaved(null); }} className="mz-stack" noValidate>
+        <RecordedBefore answer={requestId.earlier} />
+        {form.error && !requestId.earlier ? (
           <Banner tone="error" action={<FixLink refusal={form.refusal} />}>
             {/* this form has no date: the generic PERIOD_CLOSED text ("choose a date") would send the merchant nowhere */}
             {form.result && !form.result.ok && form.result.code === "PERIOD_CLOSED"
               ? t("periodClosed")
-              : isRequestConflict(form.result) ? t("requestConflict") : form.error}
+              : form.error}
           </Banner>
         ) : null}
-        {saved ? <Banner tone="info">{t("saved")}</Banner> : null}
+        {saved ? <Banner tone="info">{saved}</Banner> : null}
         <Field
           label={`${t("amount")} (${t(`currency.${currency}`)})`}
           name="amount"

@@ -1,5 +1,7 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -21,7 +23,6 @@ import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { AccountRow, CashAccountRow, VoucherRow, VoucherType } from "@/types/accounting";
 import { cancelVoucherAction, postVoucherAction } from "../actions";
 import { accountOptions } from "./account-options";
-import { attemptSignature, isRequestConflict, useRequestId } from "./request-id";
 import { fmt, fmtDate, today } from "./format";
 
 const TONE = { draft: "draft", posted: "posted", cancelled: "cancelled" } as const;
@@ -43,6 +44,7 @@ export function VouchersManager({ companyId, vouchers, boxes, place, accounts, c
 }) {
   const t = useTranslations("accounting.vouchers");
   const a = useTranslations("accounting");
+  const te = useTranslations("errors");
   const locale = useLocale();
   const [open, setOpen] = useState(!!initialOpen);
   const [cancelling, setCancelling] = useState<VoucherRow | null>(null);
@@ -112,7 +114,7 @@ export function VouchersManager({ companyId, vouchers, boxes, place, accounts, c
       </Card>
       {canPost ? (
         <VoucherDialog companyId={companyId} open={open} boxes={boxes} place={place} accounts={accounts} onClose={() => setOpen(false)}
-          onPosted={(number) => { setOpen(false); setNotice(t("posted", { number })); }} />
+          onPosted={(number, again) => { setOpen(false); setNotice(again ? te("recorded.again", { number }) : t("posted", { number })); }} />
       ) : null}
       <CancelDialog key={`c-${cancelling?.id ?? ""}`} companyId={companyId} voucher={cancelling} onClose={() => setCancelling(null)}
         onDone={() => { setCancelling(null); setNotice(t("cancelled")); }} />
@@ -122,7 +124,7 @@ export function VouchersManager({ companyId, vouchers, boxes, place, accounts, c
 
 function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPosted }: {
   companyId: string; open: boolean; boxes: CashAccountRow[]; place: DocumentPlace; accounts: AccountRow[];
-  onClose: () => void; onPosted: (number: string) => void;
+  onClose: () => void; onPosted: (number: string, again: boolean) => void;
 }) {
   const t = useTranslations("accounting.vouchers");
   const c = useTranslations("common");
@@ -137,7 +139,7 @@ function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPos
   const boxOf = useSettledChoice(boxes.find((b) => b.isActive && b.branchId === place.branchId)?.id ?? "");
   const boxId = boxOf.value;
   const [draftId, setDraftId] = useState<string | undefined>();
-  const requestId = useRequestId();
+  const requestId = useDocumentRequestId();
   const active = boxes.filter((b) => b.isActive);
   const box = boxes.find((b) => b.id === boxId);
   // Counter accounts: posting accounts that are neither system accounts nor linked to a box (voucher_save_draft rule).
@@ -158,8 +160,8 @@ function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPos
     const res = await form.submit({
       companyId,
       id: draftId,
-      // the same key for a retry of the same voucher (a lost response must not create it twice)
-      requestId: requestId.forAttempt(attemptSignature({ type, amount, ids: [boxId, toCashAccountId, counterAccountId], date: voucherDate })),
+      // one id for the voucher on the screen, whatever is edited: a lost response must not create it twice
+      requestId: requestId.get(),
       type,
       voucherDate,
       cashAccountId: boxId,
@@ -174,18 +176,20 @@ function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPos
       boxOf.reset();
       requestId.reset();
       router.refresh();
-      onPosted(String((res.data as { number?: string }).number ?? ""));
+      const done = res.data as { number?: string; replayed?: boolean };
+      onPosted(String(done.number ?? ""), done.replayed === true);
     } else if (res && !res.ok) {
       const id = (res.detail as { draftId?: string } | undefined)?.draftId;
       if (id) setDraftId(id);
-      if (isRequestConflict(res)) requestId.reset();
+      if (requestId.refused(res)) { setDraftId(undefined); router.refresh(); }
     }
   }
 
   return (
     <Dialog open={open} onClose={() => { boxOf.reset(); setBoxMissing(false); onClose(); }} title={t("new")} closeLabel={c("cancel")}>
       <form onSubmit={onSubmit} className="mz-stack" noValidate>
-        {form.error ? <Banner tone="error" action={<FixLink refusal={form.refusal} />}>{form.error}</Banner> : null}
+        <RecordedBefore answer={requestId.earlier} />
+        {form.error && !requestId.earlier ? <Banner tone="error" action={<FixLink refusal={form.refusal} />}>{form.error}</Banner> : null}
         <fieldset className="mz-field" style={{ border: 0, padding: 0, margin: 0 }} disabled={!!draftId}>
           <legend className="mz-field__label">{t("type")}</legend>
           <div className="mz-seg">
