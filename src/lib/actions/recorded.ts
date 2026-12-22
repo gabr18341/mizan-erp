@@ -148,6 +148,9 @@ export async function alreadyDone(id: string, stored: (id: string) => Promise<St
     return { refused: fail("DOCUMENT_NOT_DRAFT", { status, recorded: { id, label: null, status: ENDED.includes(status) ? status : "hidden" } satisfies Recorded }) };
   }
   if (was.status === "draft") return { refused: refusal(res, { draftId: id }) };
-  if (was.status === "posted" && was.mine && was.same) return { posted: was };
+  if (was.status === "posted" && was.same) {
+    // a colleague's with this very content IS this document: the form keeps its ids, so every further press is refused again
+    return was.mine ? { posted: was } : { refused: fail("DOCUMENT_NOT_DRAFT", { status: was.status, by: "same", draftId: id, recorded: { id, label: was.number, status: was.status } satisfies Recorded }) };
+  }
   return { refused: fail("DOCUMENT_NOT_DRAFT", { status: was.status, by: was.mine ? "changed" : "other", recorded: { id, label: was.number, status: was.status } satisfies Recorded }) };
 }

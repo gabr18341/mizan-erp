@@ -37,7 +37,7 @@ describe("confirmSale: one press or two make one invoice", () => {
     const five = { total: "125.00", lines: [{ ...onInvoice.lines[0], qty: "5.000000" }], payments: [{ ...onInvoice.payments[0], amount: "125.00" }] };
     expect(await answer(five).confirmSale(ten)).toEqual(fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "changed", id: "d", number: "INV-1" }));
     // a manager posted it, whatever it holds: never this user's success
-    for (const p of [{}, five]) expect(await answer(p, "manager").confirmSale(input)).toEqual(fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "other", id: "d", number: "INV-1" }));
+    for (const [p, same] of [[{}, true], [five, false]] as const) expect(await answer(p, "manager").confirmSale(input)).toEqual(fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "other", id: "d", number: "INV-1", same }));
     expect(postInvoice).not.toHaveBeenCalled();
   });
 
@@ -53,8 +53,8 @@ describe("confirmSale: one press or two make one invoice", () => {
     expect(saveInvoiceDraft.mock.invocationCallOrder[1]).toBeLessThan(postInvoice.mock.invocationCallOrder[0]);
     // posted by him before this save: named, not posted; another refusal keeps the draft for the form
     const refusedBy = async (second: unknown) => { const post = vi.fn(); const r = await makeSalesService(repo({ saveInvoiceDraft: vi.fn().mockResolvedValueOnce(ok(his)).mockResolvedValueOnce(second), postInvoice: post,
-      invoiceState: vi.fn().mockResolvedValue({ status: "posted", number: "INV-9", postedBy: "him" }), currentUserId: vi.fn().mockResolvedValue("me") })).confirmSale(sale); expect(post).not.toHaveBeenCalled(); return r; };
-    expect(await refusedBy(fail("DOCUMENT_NOT_DRAFT", { status: "posted" }))).toEqual(fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "other", id: "d", number: "INV-9" }));
+      invoiceState: vi.fn().mockResolvedValue({ status: "posted", number: "INV-9", postedBy: "him" }), currentUserId: vi.fn().mockResolvedValue("me"), postedSale: vi.fn().mockResolvedValue(null) })).confirmSale(sale); expect(post).not.toHaveBeenCalled(); return r; };
+    expect(await refusedBy(fail("DOCUMENT_NOT_DRAFT", { status: "posted" }))).toEqual(fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "other", id: "d", number: "INV-9", same: false }));
     expect(await refusedBy(fail("VALIDATION_FAILED", { errors: [] }))).toEqual(fail("VALIDATION_FAILED", { errors: [], draftId: "d" }));
     // changed between this save and this post, the same total: said, not taken for this sale
     const between = makeSalesService(repo({ saveInvoiceDraft: vi.fn().mockResolvedValue(ok(mine)), postInvoice: vi.fn().mockResolvedValue(ok({ ...mine, customer_id: "other", number: "INV-1" })) }));
@@ -143,9 +143,12 @@ describe("a refused sale leaves ONE draft, and approvals post that draft (E4-I4,
     const svc = makeSalesService(repo({
       saveInvoiceDraft: vi.fn().mockResolvedValue(fail("DOCUMENT_NOT_DRAFT", { status: "posted" })),
       invoiceState: vi.fn().mockResolvedValue({ status: "posted", number: "INV-7", postedBy: "manager" }),
-      currentUserId: vi.fn().mockResolvedValue("seller"),
+      currentUserId: vi.fn().mockResolvedValue("seller"), postedSale: vi.fn().mockRejectedValue(new Error("read failed")),
+      postInvoice: vi.fn().mockResolvedValue(fail("DOCUMENT_NOT_DRAFT", { status: "posted" })),
     }));
-    expect(await svc.confirmSale({ ...input, draftId: "d" })).toEqual(fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "other", id: "d", number: "INV-7" }));
+    expect(await svc.confirmSale({ ...input, draftId: "d" })).toEqual(fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "other", id: "d", number: "INV-7", same: false }));
+    // an approved post sends no content: nothing is said of it
+    expect(await svc.postSaleDraft("c", "d", {})).toEqual(fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "other", id: "d", number: "INV-7" }));
   });
 
   it("a draft cancelled elsewhere drops its id (the next press saves a new draft)", async () => {

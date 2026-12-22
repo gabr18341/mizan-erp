@@ -201,7 +201,8 @@ export function makeSalesService(repo: SalesRepo) {
    * The draft is no longer a draft (R1-I-1). Posted by THIS user (an earlier press whose answer was lost, or the other press of a double
    * click): that sale is the success, and `replayed` says nothing new was recorded. But only when it IS that sale: lines changed after the
    * lost answer, or the next customer's sale typed over it, are not on the invoice (by "changed": the goods would leave with no invoice). An
-   * approved post (no `sale`) sends no content: it posts the draft as saved. Posted by someone else: never a success, the form names it and links to it. Cancelled: the draft id is
+   * approved post (no `sale`) sends no content: it posts the draft as saved. Posted by someone else: never a success, the form names it and links to
+   * it; `same` says whether it is this very sale (then no further press may record it again), and is absent when no content was sent. Cancelled: the draft id is
    * dropped (no draftId in the answer), so the next press saves the form's content as a new draft.
    */
   async function notDraft(companyId: string, id: string, detail: unknown, sale?: SaleInput): Res<Sold> {
@@ -212,7 +213,8 @@ export function makeSalesService(repo: SalesRepo) {
         if (sale && !(was && sameSale(sale, was))) return fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "changed", id, number: state.number });
         return ok({ id, number: state.number, replayed: true });
       }
-      return fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "other", id, number: state.number });
+      const his = sale && (await repo.postedSale(companyId, id).catch(() => null));
+      return fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "other", id, number: state.number, ...(sale ? { same: !!his && sameSale(sale, his) } : {}) });
     }
     if (state?.status === "cancelled") return fail("DOCUMENT_NOT_DRAFT", { status: "cancelled", by: "other" });
     return fail("DOCUMENT_NOT_DRAFT", { ...(detail as object | undefined), draftId: id });

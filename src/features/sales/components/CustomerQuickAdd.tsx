@@ -30,9 +30,11 @@ import { DuplicateNotice } from "./DuplicateNotice";
  * number typed before the type is switched to individual stays shown and is sent until it is cleared (fix round 1, I3: never dropped unseen).
  * A tax number another customer holds is saved and said before the new customer is handed back («تابع»).
  */
-export function CustomerQuickAdd({ companyId, once, customers, open, onClose, onAdded, defaultType = "individual" }: {
+export function CustomerQuickAdd({ companyId, once, customers, doc, open, onClose, onAdded, defaultType = "individual" }: {
   /** the form's: this dialog is made anew at each opening, what a lost answer left is not forgotten */
   companyId: string; once: CreateOnce;
+  /** the document he is chosen for */
+  doc: "invoice" | "quote";
   /** those the form lists: one of the same name there is not the one a lost press made */
   customers: readonly { id: string; name: string }[]; open: boolean; onClose: () => void; onAdded: (c: CustomerRow, known?: boolean) => void; defaultType?: CustomerType;
 }) {
@@ -89,7 +91,7 @@ export function CustomerQuickAdd({ companyId, once, customers, open, onClose, on
   if (added) {
     return (
       <Dialog open={open} onClose={() => onAdded(added.row)} title={t("quick.title")} closeLabel={t("quick.continue")} tone="warning">
-        <Text>{t("quick.added", { name: added.row.name })}</Text>
+        <Text>{t("quick.added", { name: added.row.name, doc })}</Text>
         <DuplicateNotice companyId={companyId} duplicates={added.dups} links={false} />
         <Row>
           <Button variant="primary" onClick={() => onAdded(added.row)}>{t("quick.continue")}</Button>

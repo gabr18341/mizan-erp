@@ -65,6 +65,7 @@ vi.mock("@/lib/supabase/server", () => ({ createServerClient: async () => ({
     const kept = old ?? { ...row, id: `${r.table}-${rows.length + 1}`, company_id: a.p_company_id ?? null, created_at: now, created_by: "me", updated_at: now, updated_by: "me" };
     if (!old) rows.push(kept);
     if (name === "barcode_generate") return done(kept.barcode);
+    if (name === "member_invite") (net.tables.member_branches ??= []).push(...(a.p_branch_ids as string[]).map((b) => ({ company_id: a.p_company_id, member_id: kept.id, branch_id: b })));
     return done(name === "payroll_line_adjust" ? { id: "the-run", adjustment_id: kept.id } : name === "member_invite" ? { member_id: kept.id, invite_token: "first-link" } : { id: kept.id, code: "C" });
   },
   from: (t: string) => {
@@ -74,7 +75,7 @@ vi.mock("@/lib/supabase/server", () => ({ createServerClient: async () => ({
       filter: (c: string, _o: "in", v: string) => { const list = JSON.parse(`[${v.slice(1, -1)}]`) as unknown[]; rows = rows.filter((x) => list.includes(x[c])); return q; },
       gte: (c: string, v: string) => { rows = rows.filter((x) => String(x[c]) >= v); return q; },
       order: (c: string) => { rows.sort((a, b) => String(b[c]).localeCompare(String(a[c]))); return q; },
-      limit: async (n: number) => ({ data: rows.slice(0, n), error: null }), maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
+      then: (f: (r: object) => void) => f({ data: rows, error: null }), limit: async (n: number) => ({ data: rows.slice(0, n), error: null }), maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
     };
     return q;
   },
@@ -107,7 +108,7 @@ const C = id(1), A = id(2), B = id(3), E = id(4), L = id(5), K1 = id(6), K2 = id
 const place = documentPlace([{ id: A, code: "A", nameAr: "A", isActive: true, createdAt: "2026-12-01" }], null, "ar");
 vi.stubGlobal("window", { location: { search: "", pathname: "/c", origin: "" }, history: { replaceState() {} }, addEventListener() {}, removeEventListener() {} });
 const typed = new Map<string, string>();
-vi.stubGlobal("FormData", class { get(k: string) { return typed.get(k) ?? null; } getAll() { return []; } });
+vi.stubGlobal("FormData", class { get(k: string) { return typed.get(k) ?? null; } getAll(k: string) { return typed.get(`all:${k}`)?.split(",") ?? []; } });
 type Driven = ReturnType<typeof driveForm>;
 const wait = () => new Promise((r) => setTimeout(r, 5));
 const click = (label: string) => (f: Driven) => (f.elements().find((e) => (Array.isArray(e.props.children) ? e.props.children[0] : e.props.children) === label && "onClick" in e.props)!.props.onClick as () => void)();
@@ -116,7 +117,7 @@ const values = (o: Record<string, string>) => () => { for (const [k, v] of Objec
 /** The dialog a manager opens, made anew each time as React does; the manager holds the rest. */
 const inDialog = (name: string) => (m: Driven) => driveForm(m.elements().find((e) => (typeof e.type === "function" && e.type.name === name) || (name === "" && "onAdded" in e.props))!);
 const dialogTitled = (title: string) => function titled(f: Driven) { return ({ ...f, submit: async () => { (f.elements().find((e) => e.props.title === title)!.props.onSubmit as (e: unknown) => void)({ preventDefault() {} }); await wait(); } }); };
-function HeldCustomer() { return <CustomerQuickAdd companyId={C} once={useCreateOnce()} customers={[]} open onClose={() => {}} onAdded={net.added} defaultType="individual" />; }
+function HeldCustomer() { return <CustomerQuickAdd companyId={C} doc="invoice" once={useCreateOnce()} customers={[]} open onClose={() => {}} onAdded={net.added} defaultType="individual" />; }
 function HeldSupplier() { return <SupplierQuickAdd companyId={C} once={useCreateOnce()} suppliers={[]} open onClose={() => {}} onAdded={net.added} />; }
 
 type Case = {
@@ -234,6 +235,29 @@ describe("what is kept as an answer, because it cannot name a wrong record", () 
     typed.set("role", "accountant");
     await second.press("never");
     expect(recordedIn(await second.press("ok"))).toMatchObject({ status: "taken", of: "cashier" });
+  });
+  it("an older invite of the same address and role for another branch: named, its link never given; the same branches give it", async () => {
+    const c: Case = { form: () => <MembersManager companyId={C} companyName="c" currentUserId="u" members={[]} branches={[]} />, table: "company_members", type: values({ email: "a@example.com", role: "cashier", "all:branchIds": A }), older: { invited_email: "a@example.com", role: "cashier", status: "invited" }, has: {} };
+    for (const [branches, given] of [[[B], false], [[A, B], false], [[], false], [[A], true]] as const) {
+      older(c);
+      net.tables.member_branches = branches.map((b) => ({ company_id: C, member_id: "older", branch_id: b }));
+      const { press } = start(c);
+      await press("never");
+      const res = await press("ok");
+      if (given) expect(res).toMatchObject({ ok: true, data: { invite_token: "new-link" } });
+      else expect(recordedIn(res), branches.join()).toMatchObject({ id: "older", status: "taken" });
+    }
+  });
+  it.each([["branch", { code: "kh", name_ar: "كسلا" }], ["warehouse", { code: "w1", name_ar: "الفرعي" }]] as const)("a %s code is compared to the letter, as its RPC does: another case can be added", async (what, was) => {
+    const c = { ...cases[what], older: was };
+    const small = { ...c, type: what === "branch" ? values({ code: "kh", nameAr: "x" }) : field({ code: "w1", nameAr: "x" }) };
+    older(c);
+    const { d, press } = start(small);
+    await press("never");
+    c.type(d);
+    expect(recordedIn(await press("ok"))).toMatchObject({ status: "made" });
+    expect(await press("ok")).toMatchObject({ ok: true });
+    expect(net.tables[c.table]).toHaveLength(2);
   });
   it("a salary component changed to another after a lost answer: the first is named, and nothing is paid twice unseen", async () => {
     const { d, press, says } = start(cases["salary component"]);

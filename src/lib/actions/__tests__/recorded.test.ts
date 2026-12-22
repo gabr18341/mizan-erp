@@ -83,7 +83,10 @@ describe("saveOneDraft: whatever was lost and edited, one document with what is 
     const s = server();
     await press(s, "A");
     s.set({ status: "posted", by: "other" });
-    expect(await press(s, "A")).toEqual(named("other"));
+    const same = { refused: fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "same", draftId: "d", recorded: { id: "d", label: "N-1", status: "posted" } }) };
+    expect(await press(s, "A")).toEqual(same);
+    expect(await press(s, "A", "d")).toEqual(same);
+    expect(await press(s, "B", "d")).toEqual(named("other"));
     s.set({ status: "cancelled", by: "me" });
     expect(await press(s, "A")).toEqual(named("changed", "cancelled"));
   });

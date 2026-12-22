@@ -261,7 +261,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
 
   function failed(res: ActionResult<unknown> | undefined | null, stale = false) {
     // the answer was lost (M-2): the invoice may be recorded already; the same press again is safe (same request id), but say where to look
-    if (!res) { setLost(true); return setErrors({ ...NO_PURCHASE_ERRORS, form: `${te(stale ? "staleVersion" : "network")} ${t("checkList")}` }); }
+    if (!res) { setLost(true); return setErrors({ ...NO_PURCHASE_ERRORS, form: stale ? `${te("staleVersion")} ${t("checkListStale")}` : `${te("network")} ${t("checkList")}` }); }
     setLost(false);
     if (doc.refused(res)) {
       // an earlier press is an invoice already, with other content: this one was not recorded, and the next press is an invoice of its own. A

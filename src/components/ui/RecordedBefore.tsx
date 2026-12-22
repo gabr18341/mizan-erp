@@ -37,7 +37,7 @@ function Said({ answer, open, list, about, use }: { answer: Extract<ActionResult
   const was = recordedIn(answer);
   const label = was?.label ?? "none";
   const key = !was ? "unknown" : OWN.test(was.status) ? was.status : /^(cancelled|reversed|undone)$/.test(was.status) ? "cancelled"
-    : was.label === null ? "unknown" : (answer.detail as { by?: string }).by === "other" ? "other" : "posted";
+    : was.label === null ? "unknown" : /^(other|same)$/.exec((answer.detail as { by?: string }).by ?? "")?.[0] ?? "posted";
   // a hidden document has no page this member may open
   const href = was && open && was.status !== "hidden" ? open(was.id) : list;
   return (

@@ -329,7 +329,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     setAdded((a) => [...a.filter((x) => x.id !== c.id), c]);
     setQuickAdd(false);
     chooseCustomer(c.id, list);
-    setAddedNotice(tc(known ? "quick.chosen" : "quick.added", { name: c.name }));
+    setAddedNotice(tc(known ? "quick.chosen" : "quick.added", { name: c.name, doc: "invoice" }));
   }
 
   /** Every line priced again from `list`. A failure marks every line (submit is blocked) and offers to try again (review I-1). */
@@ -424,7 +424,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       return false;
     }
     const d = (res.detail ?? {}) as { draftId?: string; context?: SaleApprovalNeed["context"]; errors?: Parameters<typeof applyListPrices>[1];
-      status?: string; by?: string; id?: string };
+      status?: string; by?: string; id?: string; same?: boolean };
     const was = recordedIn(res);
     if (was?.status === "colleague") {
       // a lost press left this draft and a colleague changed it since: said with its link; the next press puts what is here in its place
@@ -444,8 +444,9 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       setDraftId(null);
       ids.current.requestId = null;
     }
-    // the draft is an invoice of other content, or another user's: what is here was not recorded, and the next press is a sale of its own
-    if (res.code === "DOCUMENT_NOT_DRAFT" && d.status === "posted" && (d.by === "changed" || d.by === "other")) {
+    // the draft is an invoice of other content: what is here was not recorded, and the next press is a sale of its own. Another user's with THIS
+    // content is this sale: the ids stay, so that a second press is refused again and never records the same goods twice
+    if (res.code === "DOCUMENT_NOT_DRAFT" && d.status === "posted" && (d.by === "changed" || (d.by === "other" && d.same === false))) {
       setDraftId(null);
       ids.current = { ...ids.current, requestId: null, maybe: true };
     }
@@ -807,7 +808,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
           onClose={() => setNeed(null)} />
       ) : null}
     </Form>
-    {canManageCustomers && quickAdd ? <CustomerQuickAdd companyId={companyId} once={addOnce} customers={allCustomers} open onClose={() => setQuickAdd(false)} onAdded={customerAdded} defaultType={defaultCustomerType} /> : null}
+    {canManageCustomers && quickAdd ? <CustomerQuickAdd companyId={companyId} once={addOnce} doc="invoice" customers={allCustomers} open onClose={() => setQuickAdd(false)} onAdded={customerAdded} defaultType={defaultCustomerType} /> : null}
     </FixBack.Provider>
   );
 }

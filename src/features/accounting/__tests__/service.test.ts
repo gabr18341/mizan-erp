@@ -155,7 +155,10 @@ describe("accountingService", () => {
       expect(await makeAccountingService(a).postExpense({ ...expense, amount: "7" })).toEqual(named("changed"));
       expect(a.voucherPost).not.toHaveBeenCalled();
       const replay = () => vi.fn(async () => ok({ id: D, status: "posted", replayed: true }));
-      expect(await makeAccountingService(repo(replay(), { mine: false })).postExpense(expense)).toEqual(named("other"));
+      const his = fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "same", draftId: D, recorded: { id: D, label: "EXP-MAIN-000001", status: "posted" } });
+      expect(await makeAccountingService(repo(replay(), { mine: false })).postExpense(expense)).toEqual(his);
+      expect(await makeAccountingService(repo(replay(), { mine: false, type: "receipt" })).postVoucher({ companyId: C, type: "receipt", cashAccountId: A1, counterAccountId: A2, amount: "5", requestId: R })).toEqual(his);
+      expect(await makeAccountingService(repo(replay(), { mine: false })).postExpense({ ...expense, notes: "وقود" })).toEqual(named("other"));
       // the RPC answers these as the same request: it does not compare them
       expect(await makeAccountingService(repo(replay())).postExpense({ ...expense, notes: "وقود" })).toEqual(named("changed"));
       const receipt = { companyId: C, type: "receipt" as const, cashAccountId: A1, counterAccountId: A2, amount: "5", reference: "TX2", requestId: R };
@@ -377,6 +380,10 @@ describe("accountingService.postJournal with a request id (T002D)", () => {
     // the rounding line the posting adds is not the user's
     expect((await post({}, { lines: [line(A1, true), line(A2, false), line("r", true, 0.01, { engine: true })] })).ok).toBe(true);
     expect(await post({ description: "إيجار" })).toEqual(refused);
+    // a colleague's: this very entry, or another
+    const his = await post({}, { mine: false });
+    expect(his).toEqual(fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "same", draftId: D, recorded: { id: D, label: "JV-MAIN-000007", status: "posted" } }));
+    expect(await post({ description: "إيجار" }, { mine: false })).toMatchObject({ ok: false, detail: { by: "other" } });
     // Bm5: the entry's branch and date, a line's branch
     expect(await post({ branchId: A2 })).toEqual(refused);
     expect(await post({ entryDate: "2026-01-02" })).toEqual(refused);

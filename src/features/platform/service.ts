@@ -45,6 +45,8 @@ type Res = Promise<ActionResult<Json>>;
  * No permission or business rules here; the RPCs authorize and validate. Inputs are already
  * zod-validated by the Action. The repository is injected for tests.
  */
+const sameSet = (a: string[], b: string[]) => new Set([...a, ...b]).size === new Set(a).size && new Set(a).size === new Set(b).size;
+
 export function makePlatformService(repo: PlatformRepo) {
   return {
     currentUserId: () => repo.currentUserId(),
@@ -158,8 +160,8 @@ export function makePlatformService(repo: PlatformRepo) {
 
     async inviteMember(i: InviteMemberInput): Res {
       const was = i.earlier ? await repo.madeSince("company_members", i.companyId, i.earlier) : null;
-      // the invite of this address and role is there and nobody saw its link: a new link of it is what the same press asked for
-      if (was?.of === i.role && i.earlier?.same) return repo.memberInviteReissue(i.companyId, was.id);
+      // the invite of this address, role and branches is there and nobody saw its link: a new link of it is what the same press asked for
+      if (was?.of === i.role && i.earlier?.same && sameSet(await repo.memberBranches(i.companyId, was.id), i.branchIds)) return repo.memberInviteReissue(i.companyId, was.id);
       return unlessMade(i.earlier, async () => was, () => repo.memberInvite(i.companyId, i.email, i.role, i.branchIds), { unique: true });
     },
 
@@ -175,7 +177,8 @@ export function makePlatformService(repo: PlatformRepo) {
         phone: i.phone,
         is_active: i.isActive,
         max_discount_pct: i.maxDiscountPct === undefined ? undefined : i.maxDiscountPct === null ? null : Number(i.maxDiscountPct),
-      }), { unique: true }),
+        // the RPC compares codes to the letter: KH and kh are two
+      }), { unique: true, itself: (was) => was.label === i.code }),
 
     upsertWarehouse: (i: UpsertWarehouseInput): Res =>
       unlessMade(i.id ? undefined : i.earlier, (e) => repo.madeSince("warehouses", i.companyId, e), () => repo.warehouseUpsert(i.companyId, {
@@ -186,7 +189,7 @@ export function makePlatformService(repo: PlatformRepo) {
         name_en: i.nameEn,
         is_default_sales: i.isDefaultSales,
         is_active: i.isActive,
-      }), { unique: true }),
+      }), { unique: true, itself: (was) => was.label === i.code }),
 
     updateMember: (i: UpdateMemberInput): Res =>
       repo.memberUpdate(i.companyId, i.memberId, {

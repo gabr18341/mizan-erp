@@ -565,6 +565,14 @@ export const platformRepo = {
     }));
   },
 
+  /** The branches of one member or invite (none = every branch). */
+  async memberBranches(companyId: string, memberId: string): Promise<string[]> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("member_branches").select("branch_id").eq("company_id", companyId).eq("member_id", memberId);
+    if (error) readFailed("member_branches", error);
+    return (data ?? []).map((l) => l.branch_id);
+  },
+
   async listTerminals(companyId: string): Promise<TerminalRow[]> {
     const db = await createServerClient();
     const { data, error } = await db.from("pos_terminals")

@@ -30,6 +30,7 @@
       "posted": "Your previous attempt was recorded as {label} with other content than what you see now, and what is on this page was not recorded. Check it first: pressing again records this page as a new document, in addition to it.",
       "cancelled": "Your previous attempt was recorded {label, select, none {} other {as {label} }}and then cancelled, and what is on this page was not recorded. Press again to record it.",
       "other": "Another user recorded this document as {label}, and what is on this page was not recorded. Check it first: pressing again records this page as a new document, in addition to it.",
+      "same": "Another user recorded this same document as {label}, so do not record it again. To record another document, reload the page and start again.",
       "unknown": "Your previous attempt arrived and was recorded, and nothing was recorded now. Check the list first, and if it is not there ask the owner or the accountant: pressing again records this page in addition to it.",
       "made": "“{label}”{about, select, none {} other { ({about})}} was recorded a short while ago, and nothing was recorded now. It may be from your previous attempt or another record, so check it first: pressing again adds a new record with what is on this page.",
       "applied": "The file “{label}” was imported by your previous attempt, and the file shown now was not. Check the list first: pressing again adds what is in this file too.",
@@ -4465,6 +4466,8 @@
         "approvalStale": "The approval is no longer valid (it expired or the invoice changed after it) — ask for it again",
         "notDraft": "The invoice's status changed — refresh the page",
         "postedByOther": "Posted by another user: this draft was posted by someone else as invoice {number} — check it; what is on this page was not recorded.",
+        "postedByOtherSame": "Another user posted this same sale as invoice {number}, so do not post it again. To record another sale, reload the page and start a new invoice.",
+        "postedByOtherChanged": "Another user posted this draft as invoice {number}, and we did not find the same content in it as on this page; what is on this page was not recorded. Check invoice {number} first; if this is another sale, press «Confirm the sale» to record it as a new sale.",
         "postedChanged": "Invoice {number} was recorded with other content than this page. What is on this page was not recorded. Check invoice {number}; if this is another sale, press «Confirm the sale» to record it.",
         "draftCancelled": "This draft was cancelled. What is on the page stays: press «Confirm the sale» to save it as a new draft and post it.",
         "creditAlone": "This invoice alone is above the customer's credit limit: the limit is {limit} and its credit part {new_amount} — put at most {room} on credit and pay the rest now, raise the limit, or ask for approval"
@@ -4769,11 +4772,11 @@
       "quick": {
         "title": "New customer",
         "hint": "Name, phone, currency and type now; credit limit, branches and the other details later on the customer's page.",
-        "added": "«{name}» was added and chosen for this invoice.",
+        "added": "«{name}» was added and chosen for {doc, select, quote {this quote} other {this invoice}}.",
         "taxHint": "Optional.",
         "continue": "Continue with this customer",
         "useFound": "Use the recorded customer",
-        "chosen": "«{name}» was chosen for this invoice."
+        "chosen": "«{name}» was chosen for {doc, select, quote {this quote} other {this invoice}}."
       },
       "branchesNone": "Choose at least one branch, or keep «All branches»",
       "branchesMine": "All your branches",
@@ -5807,6 +5810,7 @@
       "cancelReason": "Reason",
       "cancelConfirm": "Yes, cancel",
       "checkList": "The invoice may be recorded. Press again: it will not be recorded twice.",
+      "checkListStale": "The invoice may be recorded: check the purchase invoices before entering it again.",
       "openList": "Open the purchase invoices"
     },
     "invoices": {

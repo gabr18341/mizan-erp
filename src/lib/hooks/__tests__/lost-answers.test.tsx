@@ -192,7 +192,7 @@ describe("a document after a lost answer and an edit: the same request id, so th
 });
 
 // the dialogs a document form opens: the form holds what a lost answer left
-function HeldCustomer() { return <CustomerQuickAdd companyId="c" once={useCreateOnce()} customers={[{ id: "old", name: "علي" }, { id: "far", name: "عمر" }]} open onClose={() => {}} onAdded={act.added} defaultType="individual" />; }
+function HeldCustomer() { return <CustomerQuickAdd companyId="c" doc="invoice" once={useCreateOnce()} customers={[{ id: "old", name: "علي" }, { id: "far", name: "عمر" }]} open onClose={() => {}} onAdded={act.added} defaultType="individual" />; }
 function HeldSupplier() { return <SupplierQuickAdd companyId="c" once={useCreateOnce()} suppliers={[{ id: "old", name: "مورد" }, { id: "far", name: "عمر" }]} open onClose={() => {}} onAdded={act.added} />; }
 /** The dialog as the form that holds it draws it now, opened anew. */
 const dialogOf = (held: Driven) => driveForm(held.elements().find((e) => "onAdded" in e.props)!);
@@ -334,7 +334,7 @@ describe("what is held, and for whom", () => {
   const adjust = (f: Driven, code: string) => (f.elements().find((e) => e.props["data-testid"] === `adjust-${code}`)!.props.onClick as () => void)();
   const add = async (f: Driven, amount: string, reason: string) => { f.change("amount", amount); f.change("reason", reason); await f.submit(); await settle(); };
 
-  it.each([["customer", () => <HeldCustomer />, "علي"], ["supplier", () => <HeldSupplier />, "مورد"]] as const)("a %s added from a document, its dialog closed after a lost answer: found, chosen when nothing changed, named when it did", async (_what, form, first) => {
+  it.each([["customer", () => <HeldCustomer />, "علي"], ["supplier", () => <HeldSupplier />, "مورد"]] as const)("a %s added from a document, its dialog closed after a lost answer: what was sent is remembered, and what is named stays", async (_what, form, first) => {
     const held = driveForm(form());
     const d = dialogOf(held);
     d.change("name", first);
@@ -342,17 +342,10 @@ describe("what is held, and for whom", () => {
     await d.submit();
     const again = dialogOf(held);
     again.change("name", first);
-    act.send.mockResolvedValue(done({ id: "x", code: "7", created: false, replayed: true }));
-    await again.submit();
-    expect(sent()[1].earlier).toMatchObject({ names: [first], same: true });
-    expect(act.added).toHaveBeenCalledWith(expect.objectContaining({ id: "x", code: "7", name: first }));
-    act.send.mockResolvedValue(undefined);
-    await again.submit(); // empty after a success: nothing is sent
-    again.change("name", first); await again.submit();
-    again.change("name", `${first} 2`);
     act.send.mockResolvedValue(made());
     await again.submit();
-    expect(sent().at(-1)!.earlier).toMatchObject({ names: [first], same: false, known: ["old", "x"] });
+    expect(sent()[1].earlier).toMatchObject({ names: [first], known: ["old"] });
+    expect(act.added).not.toHaveBeenCalled();
     expect(said(dialogOf(held))).toEqual([made()]);
   });
 
@@ -455,6 +448,17 @@ describe("a draft an earlier press left", () => {
     expect(s[1].invoice).not.toHaveProperty("id");
     expect(s[2]).toMatchObject({ postRequestId: s[0].postRequestId, invoice: { id: "d1", requestId: s[0].invoice.requestId } });
   });
+  it.each(["purchase invoice", "expense", "journal"])("%s, posted by a colleague with this very content: the same document on every press, never a new one", async (what) => {
+    const c = documents[what], f = driveForm(c.form());
+    const press = type(f, c);
+    act.send.mockResolvedValue(undefined);
+    await press(f);
+    const refused = { ok: false, code: "DOCUMENT_NOT_DRAFT", detail: { status: "posted", by: "same", draftId: "d1", recorded: { id: "d1", label: "N-7", status: "posted" } } };
+    act.send.mockResolvedValue(refused);
+    for (let n = 0; n < 3; n++) { await press(f); expect(said(f)).toEqual([refused]); }
+    const s = act.send.mock.calls.map(([i]) => (i as { invoice?: { id?: string } }).invoice ?? (i as { id?: string }));
+    expect(s.map((x) => x.id)).toEqual([undefined, undefined, "d1", "d1"]);
+  });
   it("of another voucher type: this one is recorded under a new id by the same press, the type is not locked, and the draft is said with its link", async () => {
     const m = driveForm(<VouchersManager companyId="c" vouchers={[]} boxes={[{ ...box, accountId: "x", code: "1", isActive: true } as never]} place={place} accounts={[]} canPost initialOpen />);
     const d = driveForm(m.elements().find((e) => typeof e.type === "function" && e.type.name === "VoucherDialog")!);
@@ -470,6 +474,19 @@ describe("a draft an earlier press left", () => {
     expect(d.elements().find((e) => e.type === "fieldset")!.props.disabled).toBe(false);
     await d.submit();
     expect(m.elements().map((e) => (e.props.action as { props?: { href?: string } } | undefined)?.props?.href)).toContain("#voucher-D");
+  });
+});
+
+describe("a page older than the program", () => {
+  it("a purchase says reload and check the list before entering it again, never «press again»", async () => {
+    const f = driveForm(documents["purchase invoice"].form());
+    const text = () => f.elements().find((e) => e.props["data-testid"] === "purchase-error")!.props.children;
+    act.send.mockRejectedValueOnce(new Error("offline"));
+    await f.submit();
+    expect(text()).toBe("network checkList");
+    act.send.mockRejectedValueOnce(new Error('Server Action "x" was not found on the server.'));
+    await f.submit();
+    expect(text()).toBe("staleVersion checkListStale");
   });
 });
 
@@ -519,6 +536,8 @@ describe("what the message says", () => {
     expect(Said(was("posted")).key).toBe("unknown");
     expect(Said(was("posted", "N-1")).key).toBe("posted");
     expect(Said(was("posted", "N-1", { by: "other" })).key).toBe("other");
+    expect(Said(was("posted", "N-1", { by: "same" })).key).toBe("same");
+    expect(Said(was("posted", "N-1", { by: "changed" })).key).toBe("posted");
     // an order or a transfer already sent is a document like any other, not a subscription request
     expect(Said(was("sent", "PO-1")).key).toBe("posted");
     for (const s of ["applied", "requested", "made", "taken", "replaces", "colleague"]) expect(Said(was(s, "n")).key).toBe(s);

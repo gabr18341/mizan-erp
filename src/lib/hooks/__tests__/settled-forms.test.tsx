@@ -23,6 +23,9 @@ import { TransferEditor } from "@/features/inventory/components/stock/TransferEd
 import { VoucherEditor } from "@/features/inventory/components/stock/VoucherEditor";
 import { WriteOffEditor } from "@/features/inventory/components/stock/WriteOffEditor";
 import { QuoteForm } from "@/features/sales/components/QuoteForm";
+import { makeSalesService } from "@/features/sales/service";
+import type { PostedSale, SaleInput } from "@/types/sales";
+import { fail, ok } from "@/lib/actions/result";
 import { SaleForm } from "@/features/sales/components/SaleForm";
 import { AdvanceForm } from "@/features/hr/components/AdvanceForm";
 import { PurchaseInvoiceForm } from "@/features/purchases/components/PurchaseInvoiceForm";
@@ -498,20 +501,77 @@ describe("a sale is recorded once and never offered back once posted (T007c roun
     await f.submit();
     expect((sent() as { draftId?: string }[]).map((x) => x.draftId)).toEqual([undefined, "D"]);
   });
-  it("a draft another user posted: his invoice stays named while the seller edits, and the next press is a new sale, not the same refusal", async () => {
+  // the real service over one draft a colleague posts while this seller has it open; `kept` = what the invoice holds of what was sent first
+  const colleaguePosts = (kept: (p: PostedSale) => PostedSale | null | Error) => {
+    const made: string[] = [];
+    let first: SaleInput | null = null;
+    const repo = {
+      saveInvoiceDraft: async (_c: string, p: { id?: string }) => {
+        if (p.id === "D") return fail("DOCUMENT_NOT_DRAFT", { status: "posted" });
+        if (!first) return fail("UNKNOWN");
+        made.push(`N${made.length + 1}`);
+        return ok({ id: made.at(-1)!, number: null, status: "draft" });
+      },
+      postInvoice: async (_c: string, id: string) => ok({ id, number: `INV-${id}` }),
+      invoiceState: async () => ({ status: "posted", number: "INV-7", postedBy: "him" }), currentUserId: async () => "me", changedByOther: async () => null,
+      postedSale: async () => {
+        const p = first!;
+        const r = kept({ warehouseId: p.warehouseId, customerId: p.customerId!, currency: "SDG", discount: p.discount ?? "0", total: p.expectedTotal!, notes: p.notes ?? null,
+          lines: p.lines.map((l) => ({ itemId: l.itemId, itemUnitId: l.itemUnitId, qty: l.qty, unitPrice: l.unitPrice })), payments: p.payments.map((x) => ({ method: x.method, currency: "SDG", amount: x.amount, cashAccountId: x.cashAccountId ?? null, reference: null })) } as PostedSale);
+        if (r instanceof Error) throw r;
+        return r;
+      },
+    };
+    const svc = makeSalesService(repo as never);
+    act.order.mockImplementation(async (i: SaleInput) => { if (first) return svc.confirmSale(i); first = i; return { ok: false, code: "INSUFFICIENT_STOCK", detail: { draftId: "D" } }; });
+    return made;
+  };
+  const link = (f: ReturnType<typeof open>, text: string) => (f.elements().find((e) => e.props.children === text)?.props.action as { props: { href: string } } | undefined)?.props.href;
+  it("a colleague posted this very sale: every further press is refused with his invoice, and nothing is recorded twice", async () => {
+    const made = colleaguePosts((p) => p);
+    const f = open(A);
+    type(f);
+    for (let n = 0; n < 4; n++) {
+      await f.submit();
+      if (n) expect(link(f, "code.postedByOtherSame")).toContain("/sales/invoices/D");
+    }
+    expect(made).toEqual([]);
+    const all = sent() as { requestId: string; draftId?: string }[];
+    expect(all.map((x) => x.draftId)).toEqual([undefined, "D", "D", "D"]);
+    expect(new Set(all.map((x) => x.requestId)).size).toBe(1);
+    // typed over with the next customer's sale: told once, then recorded
+    f.change("notes", "بيع آخر");
+    await f.submit();
+    expect(link(f, "code.postedByOtherChanged")).toContain("/sales/invoices/D");
+    await f.submit();
+    expect(made).toEqual(["N1"]);
+  });
+  it.each([["other content", (p: PostedSale) => ({ ...p, notes: "غيره" })], ["content that is not there to read", () => null], ["content whose read failed", () => new Error("read")]] as const)(
+    "a colleague posted the draft with %s: told, with his invoice, and the next press is a sale of its own", async (_what, kept) => {
+      const made = colleaguePosts(kept);
+      const f = open(A);
+      type(f);
+      await f.submit();
+      await f.submit();
+      f.change("notes", "x");
+      expect(link(f, "code.postedByOtherChanged")).toContain("/sales/invoices/D");
+      expect(made).toEqual([]);
+      await f.submit();
+      expect(made).toEqual(["N1"]);
+      const all = sent() as { requestId: string; draftId?: string; notes?: string }[];
+      expect(all[2]).toMatchObject({ draftId: undefined, notes: "x" });
+      expect(all[2].requestId).not.toBe(all[1].requestId);
+    });
+  it("posted by a colleague while the approval was asked: no content was sent to compare, so the ids stay for the next press to do it", async () => {
     const f = open(A);
     type(f);
     act.order.mockResolvedValue({ ok: false, code: "INSUFFICIENT_STOCK", detail: { draftId: "D" } });
     await f.submit();
     act.order.mockResolvedValue({ ok: false, code: "DOCUMENT_NOT_DRAFT", detail: { status: "posted", by: "other", id: "D", number: "INV-7" } });
     await f.submit();
-    f.change("notes", "x");
-    const alert = f.elements().find((e) => e.props.children === "code.postedByOther")!;
-    expect((alert.props.action as { props: { href: string } }).props.href).toContain("/sales/invoices/D");
+    expect(link(f, "code.postedByOther")).toContain("/sales/invoices/D");
     await f.submit();
-    const all = sent() as { requestId: string; draftId?: string }[];
-    expect(all.map((x) => x.draftId)).toEqual([undefined, "D", undefined]);
-    expect(all[2].requestId).not.toBe(all[1].requestId);
+    expect((sent() as { draftId?: string }[])[2].draftId).toBe("D");
   });
   it("a sale that may be recorded already says so again when it is resumed after the conflict", async () => {
     const f = open(A);

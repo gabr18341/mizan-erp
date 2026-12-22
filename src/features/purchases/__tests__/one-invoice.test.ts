@@ -121,8 +121,11 @@ describe("a purchase invoice after a lost answer: one invoice with what was pres
     expect((await post({ ...invoice, id: "d1" })).ok).toBe(true);
     expect(db.rows).toHaveLength(1);
     expect(db.rows[0]).toMatchObject({ status: "posted", now: { supplier_id: "s" } });
+    // the other member's screen: the same content is this very invoice, on every press; other content is named, and the next press is his own
     db.me = "me2";
-    expect(await post({ ...invoice, id: "d1" })).toMatchObject({ ok: false, detail: { by: "other", recorded: { label: "PI-d1" } } });
+    for (let n = 0; n < 3; n++) expect(await post({ ...invoice, id: "d1" }, `p${n}`)).toEqual(fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "same", draftId: "d1", recorded: { id: "d1", label: "PI-d1", status: "posted" } }));
+    expect(await post({ ...edits.price, id: "d1" })).toMatchObject({ ok: false, detail: { by: "other", recorded: { label: "PI-d1" } } });
+    expect(db.rows).toHaveLength(1);
   });
   it("another member's save between this save and this post is said, not taken for this invoice", async () => {
     const real = repo.postInvoice.getMockImplementation()!;

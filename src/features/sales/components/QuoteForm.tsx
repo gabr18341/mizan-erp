@@ -202,7 +202,7 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
     setAdded((a) => [...a.filter((x) => x.id !== c.id), c]);
     setQuickAdd(false);
     chooseCustomer(c.id, list);
-    setAddedNotice(tc(known ? "quick.chosen" : "quick.added", { name: c.name }));
+    setAddedNotice(tc(known ? "quick.chosen" : "quick.added", { name: c.name, doc: "quote" }));
   }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -328,7 +328,7 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
       </Row>
     </Form>
     {/* outside the form: the dialog has a form of its own */}
-    {canManageCustomers && quickAdd ? <CustomerQuickAdd companyId={companyId} once={addOnce} customers={allCustomers} open onClose={() => setQuickAdd(false)} onAdded={customerAdded} defaultType={defaultCustomerType} /> : null}
+    {canManageCustomers && quickAdd ? <CustomerQuickAdd companyId={companyId} once={addOnce} doc="quote" customers={allCustomers} open onClose={() => setQuickAdd(false)} onAdded={customerAdded} defaultType={defaultCustomerType} /> : null}
     </>
   );
 }
