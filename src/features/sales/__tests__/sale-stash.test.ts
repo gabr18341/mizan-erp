@@ -43,7 +43,7 @@ describe("the sale kept while the user fixes a prerequisite", () => {
     expect(s.getItem(stashKey("co", A))).not.toContain("receipt.jpg");
     expect(parseSale(s.getItem(stashKey("co", A)), 1000, "user-a")?.payments[0].attachmentPath).toBeNull();
   });
-  it("the request id its sends used comes back with it; a copy without a sale id (the version before) gets one, and was never sent", () => {
+  it("the request id its sends used comes back with it; a copy without a sale id (the version before) gets a sale id and no request id", () => {
     const s = store();
     keepSale(s, "co", A, { ...sale, requestId: "r1" }, 1000);
     expect(parseSale(s.getItem(stashKey("co", A)), 1000, "user-a")).toMatchObject({ saleId: "s1", requestId: "r1" });

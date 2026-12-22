@@ -289,7 +289,7 @@ export function makeSalesService(repo: SalesRepo) {
     /**
      * «اعتمد البيع»: save the draft and post it, as ONE idempotent step. The request id makes a second press (a double click, a retry after a
      * lost answer) find the same draft (the RPC replays it), and a post of an invoice that is already posted is the same success, not an
-     * error: whatever the timing, one press or two make ONE invoice.
+     * error: whatever the timing, one press or two make ONE invoice. Never when that invoice holds another content (notDraft).
      */
     async confirmSale(i: SaleInput): Res<Sold> {
       const keep = (detail: object) => (i.draftId ? { ...detail, draftId: i.draftId } : detail);
@@ -306,7 +306,9 @@ export function makeSalesService(repo: SalesRepo) {
         return i.draftId ? fail(saved.code, keep((saved.detail as object | undefined) ?? {})) : saved;
       }
       const doc = saved.data as SavedDraft;
-      if (doc.status === "posted") return ok({ id: doc.id, number: doc.number, replayed: true }); // the same request again, the same content
+      // the request id found an invoice already posted. The server compared this content with the draft's FIRST one only (request_hash is not
+      // written again when the draft is replaced), and does not ask who posted it: both are checked here, as for a draft id
+      if (doc.status === "posted") return notDraft(i.companyId, doc.id, null, i);
       if (doc.status !== "draft") return fail("DOCUMENT_NOT_DRAFT", { status: doc.status, id: doc.id });
       // nothing is posted at a price or a total the user did not see (review I-1, I-3): checked for EVERY caller, the holders of
       // pos.price.override included (the server's own not_list_price check skips them)

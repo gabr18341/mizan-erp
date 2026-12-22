@@ -587,7 +587,10 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       setNotice(t("draftDiscarded"));
     } else if (res && (res.code === "VALIDATION_FAILED" || res.code === "DOCUMENT_NOT_DRAFT")) {
       // posted by an earlier press whose answer was lost (a posted invoice needs a reason), or cancelled already (review m-2)
+      // The request id STAYS (T007c round 6): if its first send made that invoice, the next press is answered by it: «recorded before» for the
+      // same content, else «changed» with its number, and only the press after that is a new sale. A new id here would record at once.
       setDraftId(null);
+      ids.current = { ...ids.current, maybe: true };
       setErrors({ ...NO_SALES_ERRORS, form: t("draftPosted") });
     } else setErrors({ ...NO_SALES_ERRORS, form: res ? salesErrorsOf(ts, te, res, { currency }).form : te("network") });
   }

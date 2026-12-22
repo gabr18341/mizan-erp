@@ -27,10 +27,17 @@ describe("confirmSale: one press or two make one invoice", () => {
     expect(postInvoice).toHaveBeenCalledTimes(1);
   });
 
-  it("a replay that finds the invoice already posted is the same success, with no second post", async () => {
+  it("a replay by request id that finds the invoice posted is the same success only for the same content posted by this user; never a second post", async () => {
     const postInvoice = vi.fn();
-    const svc = makeSalesService(repo({ saveInvoiceDraft: vi.fn().mockResolvedValue(ok({ id: "d", number: "INV-1", status: "posted" })), postInvoice }));
-    expect(await svc.confirmSale(input)).toEqual(ok({ id: "d", number: "INV-1", replayed: true }));
+    const answer = (posted: object, postedBy = "me") => makeSalesService(repo({ saveInvoiceDraft: vi.fn().mockResolvedValue(ok({ id: "d", number: "INV-1", status: "posted" })), postInvoice,
+      invoiceState: vi.fn().mockResolvedValue({ status: "posted", number: "INV-1", postedBy }), currentUserId: vi.fn().mockResolvedValue("me"), postedSale: vi.fn().mockResolvedValue({ ...onInvoice, ...posted }) }));
+    expect(await answer({}).confirmSale(input)).toEqual(ok({ id: "d", number: "INV-1", replayed: true }));
+    // T007c round 6: the draft was changed before it was posted (10 sent first and again now, the invoice holds 5): not this sale
+    const ten = { ...input, lines: [{ ...input.lines[0], qty: "10" }], payments: [{ method: "cash" as const, amount: "250" }] };
+    const five = { total: "125.00", lines: [{ ...onInvoice.lines[0], qty: "5.000000" }], payments: [{ ...onInvoice.payments[0], amount: "125.00" }] };
+    expect(await answer(five).confirmSale(ten)).toEqual(fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "changed", id: "d", number: "INV-1" }));
+    // a manager posted it, whatever it holds: never this user's success
+    for (const p of [{}, five]) expect(await answer(p, "manager").confirmSale(input)).toEqual(fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "other", id: "d", number: "INV-1" }));
     expect(postInvoice).not.toHaveBeenCalled();
   });
 

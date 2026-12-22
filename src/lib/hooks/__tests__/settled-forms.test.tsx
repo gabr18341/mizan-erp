@@ -4,12 +4,12 @@ import { byDocumentBranch, documentPlace } from "@/lib/branch/document-default";
 import { keepSale, parseSale, stashKey } from "@/features/sales/components/sale-stash";
 import { driveForm, walk } from "@/lib/__tests__/form-driver";
 
-const act = vi.hoisted(() => ({ receipt: vi.fn(), payment: vi.fn(), advance: vi.fn(), expense: vi.fn(), openS: vi.fn(), openC: vi.fn(), order: vi.fn(), buy: vi.fn(), buyDraft: vi.fn(), replace: vi.fn(), push: vi.fn() }));
+const act = vi.hoisted(() => ({ receipt: vi.fn(), payment: vi.fn(), advance: vi.fn(), expense: vi.fn(), openS: vi.fn(), openC: vi.fn(), order: vi.fn(), buy: vi.fn(), buyDraft: vi.fn(), replace: vi.fn(), push: vi.fn(), cancel: vi.fn() }));
 vi.mock("next-intl", () => ({ useTranslations: () => Object.assign((k: string) => k, { has: () => true, raw: (k: string) => k }), useLocale: () => "ar" }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ refresh() {}, push: act.push, replace: act.replace }) }));
 // the request itself: what the form sends is what the action gets
 vi.mock("@/lib/hooks/useActionForm", () => ({ useActionForm: (f: (i: unknown) => unknown) => ({ submit: f, pending: false, fields: {}, error: null, requestFailed: false, refusal: null, result: undefined }) }));
-vi.mock("@/features/sales/actions", () => ({ confirmSaleAction: act.order, postSaleDraftAction: vi.fn(), cancelSaleDraftAction: vi.fn(), saleRefsAction: vi.fn(), postReceiptAction: act.receipt, customerDebtsAction: async () => null, setCustomerOpeningAction: act.openC, undoCustomerOpeningAction: vi.fn(), uploadPaymentAttachmentAction: vi.fn() }));
+vi.mock("@/features/sales/actions", () => ({ confirmSaleAction: act.order, postSaleDraftAction: vi.fn(), cancelSaleDraftAction: act.cancel, saleRefsAction: vi.fn(), postReceiptAction: act.receipt, customerDebtsAction: async () => null, setCustomerOpeningAction: act.openC, undoCustomerOpeningAction: vi.fn(), uploadPaymentAttachmentAction: vi.fn() }));
 vi.mock("@/features/purchases/actions", () => ({ confirmPurchaseAction: act.buy, itemFlagsAction: vi.fn(), orderLinesAction: vi.fn(), savePurchaseDraftAction: act.buyDraft, postPurchaseReturnAction: vi.fn(), itemBatchesAction: vi.fn(), postSupplierPaymentAction: act.payment, supplierDebtsAction: async () => null, setSupplierOpeningAction: act.openS, undoSupplierOpeningAction: vi.fn() }));
 vi.mock("@/features/hr/actions", () => ({ createAdvanceAction: act.advance }));
 vi.mock("@/features/accounting/actions", () => ({ postExpenseAction: act.expense, postVoucherAction: vi.fn(), saveJournalAction: vi.fn(), postJournalAction: vi.fn() }));
@@ -426,6 +426,22 @@ describe("a sale is recorded once and never offered back once posted (T007c roun
     const all = act.order.mock.calls.map(([i]) => i as { requestId: string; draftId?: string });
     expect(all.map((x) => x.draftId)).toEqual([undefined, "D", undefined]);
     expect(all[2].requestId).not.toBe(all[1].requestId);
+  });
+  it("«ألغِ المسودة» refused because an earlier press posted it: the next press asks with the same request id, and leaving warns on the way back", async () => {
+    const f = open(A);
+    f.reprops({ canCancelDraft: true });
+    type(f);
+    act.order.mockResolvedValue({ ok: false, code: "INSUFFICIENT_STOCK", detail: { draftId: "D" } });
+    await f.submit();
+    act.cancel.mockResolvedValue({ ok: false, code: "VALIDATION_FAILED" });
+    const kept = f.elements().find((e) => e.props.children === "draftKept")!;
+    (kept.props.action as { props: { onClick: () => void } }).props.onClick();
+    await vi.waitFor(() => expect(f.elements().some((e) => e.props.children === "draftPosted")).toBe(true));
+    await f.submit();
+    const [first, next] = act.order.mock.calls.map(([i]) => i as { requestId: string; draftId?: string });
+    expect([next.draftId, next.requestId]).toEqual([undefined, first.requestId]);
+    f.unmount();
+    expect(offered(A)?.maybe).toBe(true);
   });
   it("a sale that may be recorded already says so again when it is resumed after the conflict", async () => {
     const f = open(A);
