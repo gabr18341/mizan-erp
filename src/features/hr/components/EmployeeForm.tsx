@@ -1,5 +1,7 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -63,6 +65,7 @@ function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = nul
   const [notes, setNotes] = useState(e?.notes ?? "");
   const [ending, setEnding] = useState(false);
   const [endOn, setEndOn] = useState(today);
+  const once = useCreateOnce();
   const [errors, setErrors] = useState<HrErrors>(NO_HR_ERRORS);
   const [pending, setPending] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -73,7 +76,7 @@ function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = nul
     if (!name.trim()) return setErrors({ ...NO_HR_ERRORS, fields: { full_name: t("nameRequired") } });
     if (dept === NEW_DEPT && !deptName.trim()) return setErrors({ ...NO_HR_ERRORS, fields: { department_name: t("deptRequired") } });
     const body = {
-      ...(e ? { id: e.id } : {}),
+      ...(e ? { id: e.id } : { earlier: once.before(name) }),
       fullName: name.trim(), phone: phone.trim() || null, branchId, jobTitle: job.trim() || null, memberId: memberId || null, payMethod: pay,
       hiredOn: hired, notes: notes.trim() || null,
       ...(dept === NEW_DEPT ? { departmentName: deptName.trim() } : { departmentId: dept || null }),
@@ -97,6 +100,7 @@ function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = nul
       router.refresh();
       return;
     }
+    if (!e && once.refused(res)) return;
     setErrors(res ? hrErrorsOf(th, te, res, ["full_name", "phone", "branch_id", "department_name", "member_id", "hired_on", "ended_on", "bank_account_display", "code"])
       : { ...NO_HR_ERRORS, form: stale ? te("staleVersion") : t("lost") });
   }
@@ -107,6 +111,7 @@ function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = nul
     <Card>
       <Form onSubmit={submit}>
         <LeaveGuard when={dirty && !pending} messages={ui.leave} />
+        <RecordedBefore answer={once.earlier} open={(id) => `/${companyId}/hr/employees/${id}`} />
         {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}><span data-testid="hr-error">{errors.form}</span></Alert> : null}
         {ended ? <Alert tone="info">{t("endedNotice", { date: e!.endedOn ?? "" })}</Alert> : null}
         <TextInput label={t("name")} value={name} onChange={(x) => edit(setName)(x.target.value)} maxLength={200} autoComplete="off" required error={errors.fields.full_name}

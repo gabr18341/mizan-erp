@@ -34,6 +34,12 @@ const creates: [table: string, rpc: string, call: Call][] = [
   ["taxes", "taxUpsert", (r, m) => make.accounting(r).upsertTax({ ...c, nameAr: "n", rate: "0", ...m } as never)],
   ["customers", "upsertCustomer", (r, m) => make.sales(r).saveCustomer("c", { name: "n", ...m } as never)],
   ["suppliers", "upsertSupplier", (r, m) => { Object.assign(purchases, r); return purchasesService.saveSupplier("c", { name: "n", ...m } as never); }],
+  ["employees", "employeeUpsert", (r, m) => { Object.assign(hr, r); return hrService.saveEmployee("c", { fullName: "n", ...m } as never); }],
+  ["departments", "departmentUpsert", (r, m) => { Object.assign(hr, r); return hrService.saveDepartment("c", { nameAr: "n", ...m }); }],
+  ["leave_types", "leaveTypeUpsert", (r, m) => { Object.assign(hr, r); return hrService.saveLeaveType("c", { nameAr: "n", ...m }); }],
+  ["payroll_adjustments", "lineAdjust", (r, m) => { Object.assign(hr, r); return hrService.adjustLine("c", "l", { kind: "bonus", amount: "5", reason: "n", ...m }); }],
+  ["employee_salary", "salarySet", (r, m) => { Object.assign(hr, r); return hrService.setSalary("c", "e", { effectiveFrom: "n", basic: "5", currency: "SDG", ...m }); }],
+  ["employee_components", "componentSet", (r, m) => { Object.assign(hr, r); return hrService.setComponent("c", "e", { componentId: "k", effectiveFrom: "n", ...m }); }],
 ];
 
 describe("a create whose RPC takes no request id is made once after a lost answer", () => {
@@ -52,6 +58,11 @@ describe("a create whose RPC takes no request id is made once after a lost answe
     expect(await call(first, {})).toMatchObject({ ok: true });
     expect(first.madeSince).not.toHaveBeenCalled();
   });
+  it("a salary, a component and an addition to a payslip are looked for on that employee's only", async () => {
+    const r: Repo = { madeSince: vi.fn(async () => null), salarySet: vi.fn(async () => ok(null)), componentSet: vi.fn(async () => ok(null)), lineAdjust: vi.fn(async () => ok(null)) };
+    for (const [, rpc, call] of creates.filter(([, x]) => ["salarySet", "componentSet", "lineAdjust"].includes(x))) { expect(rpc in r).toBe(true); await call(r, { earlier }); }
+    expect(r.madeSince.mock.calls.map((x) => x[3])).toEqual([{ column: "line_id", id: "l" }, { column: "employee_id", id: "e" }, { column: "employee_id", id: "e" }]);
+  });
 });
 
 const conflict = { ok: false as const, code: "VALIDATION_FAILED" as const, detail: { errors: [{ field: "request_id", code: "conflict" }] } };
@@ -65,6 +76,8 @@ const documents: [table: string, rpc: string, call: (r: Repo) => Promise<unknown
   ["purchase_orders", "saveOrder", (r) => { Object.assign(purchases, r); return purchasesService.saveOrder("c", { requestId: "r" } as never); }],
   ["supplier_openings", "openingSet", (r) => { Object.assign(purchases, r); return purchasesService.setOpening("c", { requestId: "r", supplierId: "s", lines: [] }); }],
   ["import_jobs", "importCustomersApply", (r) => { Object.assign(purchases, r); return purchasesService.importApply("c", "customers", [], "r"); }],
+  ["employee_advances", "advanceCreate", (r) => { Object.assign(hr, r); return hrService.createAdvance("c", { requestId: "r", amount: "5" } as never); }],
+  ["import_jobs", "importApply", (r) => { Object.assign(hr, r); return hrService.importApply("c", [], "r"); }],
 ];
 describe("a document changed after a lost answer is refused with the one recorded under its request id", () => {
   it.each(documents)("%s (%s)", async (table, rpc, call) => {

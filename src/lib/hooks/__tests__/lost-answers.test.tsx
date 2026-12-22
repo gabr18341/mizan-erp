@@ -38,6 +38,12 @@ import { ExpenseForm } from "@/features/accounting/components/ExpenseForm";
 import { JournalEditor } from "@/features/accounting/components/JournalEditor";
 import { TaxesManager } from "@/features/accounting/components/TaxesManager";
 import { VouchersManager } from "@/features/accounting/components/VouchersManager";
+import { AdvanceForm } from "@/features/hr/components/AdvanceForm";
+import { EmployeeForm } from "@/features/hr/components/EmployeeForm";
+import { HrImport } from "@/features/hr/components/HrImport";
+import { HrSettingsForm } from "@/features/hr/components/HrSettingsForm";
+import { PayPanel } from "@/features/hr/components/PayPanel";
+import { RunView } from "@/features/hr/components/RunView";
 import { OrderForm } from "@/features/purchases/components/OrderForm";
 import { PartyImport } from "@/features/purchases/components/PartyImport";
 import { PurchaseInvoiceForm } from "@/features/purchases/components/PurchaseInvoiceForm";
@@ -77,6 +83,7 @@ const nothing = () => {};
 const documents: Record<string, Case> = {
   "customer collection": { form: () => <CollectForm companyId="c" debtors={[{ id: "c1", label: "c1", currency: "SDG" }]} boxes={[box]} place={place} />, type: set("amount", "500"), edit: set("amount", "600") },
   "supplier payment": { form: () => <SupplierPaymentForm companyId="c" suppliers={[{ id: "p", label: "p", currency: "SDG" }]} boxes={[box]} place={place} />, type: set("amount", "500"), edit: set("reference", "TX") },
+  "employee advance": { form: () => <AdvanceForm companyId="c" employees={[{ value: "e", label: "e" }]} initialEmployee="e" boxes={[{ value: "box", label: "b", branchId: A }]} place={place} month="2026-12" />, type: set("amount", "500"), edit: set("amount", "600") },
   expense: { form: () => <ExpenseForm companyId="c" boxes={[{ ...box, accountId: "x", code: "1", isActive: true } as never]} place={place} kinds={[{ id: "k", code: "5221", nameAr: "إيجار", nameEn: null }] as never} />,
     type: () => { typed.set("amount", "5").set("kind", "k").set("box", "box"); }, edit: () => { typed.set("notes", "وقود"); } },
   "purchase invoice": { form: () => <PurchaseInvoiceForm companyId="c" mode="full" suppliers={suppliers} warehouses={warehouses} defaultWarehouseId="w" place={place} boxes={[box]} taxes={[]} usdRate={null} today="2026-12-22"
@@ -101,6 +108,7 @@ const file = (name: string) => (f: Driven) => { (f.elements().find((e) => "onFil
 const settle = () => new Promise((r) => setTimeout(r, 5));
 const importPress = (label: string) => async (f: Driven) => { await settle(); await click(label)(f); };
 documents["customers import"] = { form: () => <PartyImport companyId="c" kind="customers" listHref="/c/sales/customers" />, type: file("a.csv"), edit: file("b.csv"), press: importPress("apply.customers") };
+documents["employees import"] = { form: () => <HrImport companyId="c" kind="employees" listHref="/c/hr/employees" />, type: file("a.csv"), edit: file("b.csv"), press: importPress("apply.employees") };
 
 const type = (f: Driven, c: Case) => { c.type(f); return c.press ?? ((g: Driven) => g.submit()); };
 const said = (f: Driven) => f.elements().filter((e) => e.type === RecordedBefore).map((e) => e.props.answer).filter(Boolean);
@@ -159,7 +167,10 @@ const creates: Record<string, Case & { first: string }> = {
   "customer from the sale": { form: () => <CustomerQuickAdd companyId="c" open onClose={() => {}} onAdded={() => {}} defaultType="individual" /> as ReactElement, first: "علي", type: set("name", "علي"), edit: set("name", "علي أحمد") },
   supplier: { form: () => <SupplierForm companyId="c" supplier={null} canManage /> as ReactElement, first: "مورد", type: set("name", "مورد"), edit: set("name", "مورد 2") },
   "supplier from the invoice": { form: () => <SupplierQuickAdd companyId="c" open onClose={() => {}} onAdded={() => {}} />, first: "مورد", type: set("name", "مورد"), edit: set("name", "مورد 2") },
+  employee: { form: () => <EmployeeForm companyId="c" employee={null} branches={[{ value: A, label: "أ" }]} departments={[]} members={[]} defaultBranchId={A} today="2026-12-22" canManage /> as ReactElement, first: "سارة", type: set("name", "سارة"), edit: set("name", "سارة علي") },
   tax: { form: () => <TaxesManager companyId="c" taxes={[]} accounts={[]} canManage /> as ReactElement, first: "ضريبة", type: () => { typed.set("name", "ضريبة"); }, edit: () => { typed.set("name", "ضريبة 2"); } },
+  salary: { form: () => <PayPanel companyId="c" employeeId="e" hiredOn="2026-01-01" today="2026-12-22" salaries={[]} components={[]} catalog={[]} canWrite />, first: "2026-01-01",
+    type: (f) => { void click("set")(f); f.change("basic", "1000"); }, edit: set("from", "2026-02-01", "value") },
 };
 
 describe("a create whose RPC takes no request id: after a lost answer the press says what was sent, and the server's «already made» stays on the screen", () => {
@@ -239,5 +250,29 @@ describe("a setting or an item is added once too", () => {
     expect(said(d)).toEqual([conflict]);
     await d.submit();
     expect(ids()[2]).not.toBe(ids()[0]);
+  });
+
+  it("an addition to a payslip, a leave type and a department, a plan and a payment method", async () => {
+    const line = { id: "l1", employeeId: "e", employeeCode: "E1", fullName: "سارة", branchId: A, net: 0, paidAmount: 0, salaryBasic: 1, adjustments: 0, adjustmentRows: [], absences: 0, advances: 0 };
+    const run = driveForm(<RunView companyId="c" run={{ id: "r", number: "PR-1", month: "2026-12-01", kind: "regular", status: "draft", branchId: null, exchangeRate: null, lines: [line] } as never} branchNames={{}} boxes={[]} place={place} can={{ prepare: true, post: true }} openCorrection={null} />);
+    press("adjust")(run);
+    const cases: [Driven, (v: string) => void, () => Promise<unknown>][] = [[run, (v) => { run.change("amount", "5"); run.change("reason", v); }, async () => { await run.submit(); await settle(); }]];
+    for (const [button, label] of [["addLeave", "name"], ["addDepartment", "name"]] as const) {
+      const f = driveForm(<HrSettingsForm companyId="c" settings={null} leaveTypes={[]} departments={[]} components={null} canPay />);
+      press(button)(f);
+      const dialog = () => f.elements().find((e) => e.props.title === (button === "addLeave" ? "leaveTitle" : "deptTitle"))!;
+      cases.push([f, (v) => f.change(label, v), async () => { (dialog().props.onSubmit as (e: unknown) => void)({ preventDefault() {} }); await settle(); }]);
+    }
+    for (const [f, fill, submit] of cases) {
+      act.send.mockReset();
+      fill("n1");
+      act.send.mockResolvedValue(undefined);
+      await submit();
+      fill("n2");
+      act.send.mockResolvedValue(made);
+      await submit();
+      expect(sent().map((x) => x.earlier?.names)).toEqual([undefined, ["n1"]]);
+      expect(said(f)).toEqual([made]);
+    }
   });
 });

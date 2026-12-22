@@ -1,5 +1,7 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
@@ -35,6 +37,8 @@ export function PayPanel({ companyId, employeeId, salaries, components, catalog,
   const ui = useUiMessages();
   const router = useRouter();
   const busy = useRef(false);
+  /** the salary and the components are kept by date: another date after a lost answer is a second one */
+  const once = useCreateOnce();
   const [dialog, setDialog] = useState<"salary" | "component" | null>(null);
   const [from, setFrom] = useState(salaries.length ? today : hiredOn);
   const [basic, setBasic] = useState("");
@@ -54,10 +58,11 @@ export function PayPanel({ companyId, employeeId, salaries, components, catalog,
     busy.current = true;
     setPending(true);
     const res = dialog === "salary"
-      ? await setSalaryAction({ companyId, employeeId, effectiveFrom: from, basic: typed(basic), currency }).catch(() => undefined)
-      : await setComponentAction({ companyId, employeeId, componentId, effectiveFrom: from, ...(rate.trim() ? { rate: typed(rate) } : {}) }).catch(() => undefined);
+      ? await setSalaryAction({ companyId, employeeId, earlier: once.before(from, dialog ?? ""), effectiveFrom: from, basic: typed(basic), currency }).catch(() => undefined)
+      : await setComponentAction({ companyId, employeeId, earlier: once.before(from, dialog ?? ""), componentId, effectiveFrom: from, ...(rate.trim() ? { rate: typed(rate) } : {}) }).catch(() => undefined);
     busy.current = false;
     setPending(false);
+    if (once.refused(res) || !res) { router.refresh(); if (res) return; }
     if (res?.ok) { setDialog(null); setBasic(""); setRate(""); router.refresh(); return; }
     setError(res ? hrMessage(th, te, res) : te("network"));
   }
@@ -94,6 +99,7 @@ export function PayPanel({ companyId, employeeId, salaries, components, catalog,
       </Stack>
       <FormDialog open={dialog !== null} title={dialog === "salary" ? t("salaryTitle") : t("componentTitle")} onClose={() => setDialog(null)} onSubmit={(ev) => { ev.preventDefault(); void submit(); }}
         pending={pending} error={error} submitLabel={c("save")} cancelLabel={c("cancel")}>
+        <RecordedBefore answer={once.earlier} />
         <DateInput label={t("from")} value={from} onChange={setFrom} messages={ui.date} required min={hiredOn} hint={t("fromHint")} />
         {dialog === "salary" ? (
           <>
