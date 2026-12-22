@@ -21,6 +21,7 @@ import type { BranchScope } from "@/lib/branch/list-scope";
 import type { CashAccountRow } from "@/types/accounting";
 import type { BranchRow } from "@/types/platform";
 import { upsertCashAccountAction } from "../actions";
+import { andThen } from "@/lib/text/and-then";
 
 type Branch = Pick<BranchRow, "id" | "nameAr" | "nameEn" | "isActive">;
 
@@ -89,7 +90,7 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
 
   return (
     <div className="mz-stack mz-stack--lg">
-      {notice ? <Banner tone="info">{scope && savedIn && savedIn !== scope.branchId ? `${notice} ${tb("elsewhere", { branch: branchName(savedIn) })}` : notice}</Banner> : null}
+      {notice ? <Banner tone="info">{scope && savedIn && savedIn !== scope.branchId ? andThen(notice, tb("elsewhere", { branch: branchName(savedIn) })) : notice}</Banner> : null}
       {toggle.error ? <Banner tone="error">{toggle.error}</Banner> : null}
       {canManage ? (
         <div className="mz-row">

@@ -32,7 +32,7 @@ async function Supplier({ params, searchParams }: { params: Promise<{ companyId:
   const { shell, refusal } = await purchaseShell(companyId, () => true, false);
   if (refusal || !shell) return refusal;
   if (!z.uuid().safeParse(id).success) notFound();
-  const [t, te, supplier] = await Promise.all([getTranslations("purchases.suppliers"), getTranslations("errors"), purchasesService.supplier(companyId, id)]);
+  const [t, supplier] = await Promise.all([getTranslations("purchases.suppliers"), purchasesService.supplier(companyId, id)]);
   if (!supplier) notFound();
   const c = shell.can;
   const readsBank = !!c.suppliersManage || !!c.purchasePayment;

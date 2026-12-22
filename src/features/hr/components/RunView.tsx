@@ -25,7 +25,7 @@ import { adjustLineAction, approveRunAction, cancelRunAction, correctRunAction, 
 import { amountText, approveChanged, owedTotal, sumMoney, typed } from "../hr-model";
 import { hrErrorsOf } from "./hr-errors";
 import { PayslipShare } from "./PayslipShare";
-import { carryBranch } from "@/lib/branch/current-branch";
+import { carryBranch, hrefWithBranch } from "@/lib/branch/current-branch";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 
 type Notice = { tone: "success" | "error" | "warning" | "info"; text: string; refusal?: ActionResult<unknown>; recalc?: boolean; advances?: boolean };
@@ -163,7 +163,7 @@ export function RunView({ companyId, run, branchNames, boxes, place, can, openCo
     <Stack gap="lg">
       {notice ? (
         <Alert tone={notice.tone} action={notice.recalc && can.prepare ? <Button onClick={() => void recalc()} pending={pending === "recalc"}>{t("recalc")}</Button>
-          : notice.advances ? <Button variant="ghost" href={keepBranch(`/${companyId}/hr/advances`)}>{t("toAdvances")}</Button> : <FixLink refusal={notice.refusal} />}>
+          : notice.advances ? <Button variant="ghost" href={hrefWithBranch(`/${companyId}/hr/advances`, null)}>{t("toAdvances")}</Button> : <FixLink refusal={notice.refusal} />}>
           <span data-testid="run-notice">{notice.text}</span>
         </Alert>
       ) : null}

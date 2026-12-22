@@ -36,7 +36,7 @@ async function Employee({ params, searchParams }: { params: Promise<{ companyId:
   const { shell, refusal } = await hrShell(companyId, (c) => !!(c.hrView || c.hrEmployees), "employees");
   if (refusal || !shell) return refusal;
   if (!z.uuid().safeParse(id).success) notFound();
-  const [t, te, employee] = await Promise.all([getTranslations("hr.employee"), getTranslations("errors"), hrService.employee(companyId, id)]);
+  const [t, employee] = await Promise.all([getTranslations("hr.employee"), hrService.employee(companyId, id)]);
   if (!employee) notFound();
   const c = shell.can;
   const [data, pay, identity] = await Promise.all([

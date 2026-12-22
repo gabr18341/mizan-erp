@@ -38,7 +38,7 @@ export async function OrderView({ companyId, branch, order, saved, can, phoneHre
       {saved ? <Alert tone="success">{t("saved")}</Alert> : null}
       {order.closeReason ? <Alert tone="info">{t("closedBecause", { reason: order.closeReason })}</Alert> : null}
       {open && !order.supplierActive ? <Alert tone="warning" action={<FixLink fix={{ id: "supplier", recordId: order.supplierId }} />}>{t("supplierStopped")}</Alert> : null}
-      {open && !order.warehouseActive ? <Alert tone="warning" action={<FixLink fix={{ id: "warehouses" }} />}>{t("warehouseStopped")}</Alert> : null}
+      {open && !order.warehouseActive ? <Alert tone="warning" action={<FixLink fix={{ id: "warehouseStopped" }} />}>{t("warehouseStopped")}</Alert> : null}
       <FactGrid columns={3} items={[
         { label: t("supplier"), icon: "user", value: <Link href={hrefWithBranch(`/${companyId}/purchases/suppliers/${order.supplierId}`, branch)}><bdi>{order.supplierName}</bdi></Link>,
           hint: hasPartyIdentity(order.partyIdentity) ? <PartyIdentityHint identity={order.partyIdentity} /> : undefined },

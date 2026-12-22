@@ -5214,6 +5214,10 @@
       "label": "Warehouses",
       "who": "Whoever has the settings permission (the owner) adds and reactivates warehouses."
     },
+    "warehouseStopped": {
+      "label": "Warehouses",
+      "who": "Whoever has the settings permission (the owner) adds and reactivates warehouses."
+    },
     "reasons": {
       "label": "Voucher reasons",
       "who": "Whoever has the accounting settings permission (the owner or the accountant) adds reasons and links them to accounts."
