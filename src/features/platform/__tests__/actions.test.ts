@@ -10,6 +10,7 @@ const repo = vi.hoisted(() => ({
   // T005 Task 14: not a platform admin (the RPC's answer to anyone else)
   platformAdminProbe: vi.fn(async () => ({ ok: false as const, code: "INSUFFICIENT_PERMISSION" as const })),
   onboardingCreateCompany: vi.fn(),
+  createdCompany: vi.fn(async () => ({ name: "", branchName: "", activityType: "other", usdRate: null as number | null, taxEnabled: false })),
   memberSetPin: vi.fn(),
   memberClearPosPin: vi.fn(),
   terminalApprove: vi.fn(),
@@ -52,14 +53,15 @@ describe("platform actions", () => {
 
   it("calls the service and returns the unified result with a session", async () => {
     repo.currentUserId.mockResolvedValue("user-1");
+    repo.createdCompany.mockResolvedValue({ name: valid.name, branchName: valid.branchName, activityType: "other", usdRate: null, taxEnabled: false });
     repo.onboardingCreateCompany.mockResolvedValue({
       ok: true,
-      data: { company_id: ID },
+      data: { company_id: ID, branch_id: ID },
       warnings: [],
     });
     expect(await createCompanyAction(valid)).toEqual({
       ok: true,
-      data: { company_id: ID },
+      data: { company_id: ID, branch_id: ID },
       warnings: [],
     });
     expect(repo.onboardingCreateCompany).toHaveBeenCalledOnce();

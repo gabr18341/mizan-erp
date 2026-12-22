@@ -78,6 +78,7 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
 
   return (
     <Stack gap="lg">
+      <RecordedBefore answer={once.again} />
       <LiveStatus>{notice}</LiveStatus>
       <ErrorAlert error={rowError} refusal={row.offline ? null : row.refused} />
       {canAdd && defaultBranch && !emptyCompany ? <div><Button variant="primary" onClick={() => startAdd(defaultBranch)}>{t("add")}</Button></div> : null}
@@ -133,7 +134,7 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
         </Card>
       ))}
       {canManage ? (
-        <WarehouseDialog once={once}
+        <WarehouseDialog once={once} warehouses={warehouses}
           key={editing === null ? "closed" : editing.kind === "new" ? `new-${editing.branchId}` : editing.row.id}
           companyId={companyId} editing={editing} branches={activeBranches} branchName={branchName} preview={preview}
           onClose={() => setEditing(null)}
@@ -144,8 +145,8 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
   );
 }
 
-function WarehouseDialog({ companyId, once, editing, branches, branchName, onClose, onSaved, preview }: {
-  companyId: string; once: CreateOnce; editing: Editing | null; branches: BranchRef[]; branchName: (b: Pick<BranchRef, "nameAr" | "nameEn">) => string;
+function WarehouseDialog({ companyId, once, warehouses, editing, branches, branchName, onClose, onSaved, preview }: {
+  companyId: string; once: CreateOnce; warehouses: { id: string }[]; editing: Editing | null; branches: BranchRef[]; branchName: (b: Pick<BranchRef, "nameAr" | "nameEn">) => string;
   onClose: () => void; onSaved: () => void; preview?: WarehousesPreview;
 }) {
   const ui = useUiMessages();
@@ -165,7 +166,7 @@ function WarehouseDialog({ companyId, once, editing, branches, branchName, onClo
   const [result, setResult] = useState<ActionResult<unknown> | undefined>(editing ? preview?.dialogError : undefined);
   const [local, setLocal] = useState<Record<string, string>>({});
 
-  const made = !row && once.earlier !== null;
+  const made = !row && once.earlierOf() !== null;
   const duplicate = !made && isDuplicateCode(result);
   const server = result ? fieldErrors(result) : form.fields;
   const fields: Record<string, string> = { ...server, ...(duplicate ? { code: t("duplicateCode") } : {}), ...local };
@@ -188,7 +189,7 @@ function WarehouseDialog({ companyId, once, editing, branches, branchName, onClo
     if (row && changes && Object.keys(changes).length === 0) { onClose(); return; }
     const res = await form.submit(row
       ? { companyId, id: row.id, ...changes }
-      : { companyId, earlier: once.before(code), branchId, code: code.trim(), nameAr: nameAr.trim(), nameEn: nameEn.trim() || undefined, isDefaultSales, isActive });
+      : once.send(code, { companyId, branchId, code: code.trim(), nameAr: nameAr.trim(), nameEn: nameEn.trim() || undefined, isDefaultSales, isActive }, { list: warehouses }));
     if (!row && (once.refused(res) || !res)) router.refresh();
     setResult(res);
     if (res?.ok) onSaved();
@@ -197,7 +198,7 @@ function WarehouseDialog({ companyId, once, editing, branches, branchName, onClo
   return (
     <FormDialog open={editing !== null} title={row ? t("editTitle") : t("addTitle")} onClose={onClose} onSubmit={onSubmit}
       pending={form.pending} error={made ? null : error} submitLabel={c("save")} cancelLabel={c("cancel")}>
-      {row ? null : <RecordedBefore answer={once.earlier} />}
+      {row ? null : <RecordedBefore answer={once.earlierOf()} />}
       {row ? (
         <Text variant="meta">{t("branchFixed", { branch: branchName(branches.find((b) => b.id === row.branchId) ?? { nameAr: "—", nameEn: null }) })}</Text>
       ) : (

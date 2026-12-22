@@ -1,6 +1,7 @@
 "use client";
 
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { endDay } from "@/lib/date/dates";
 import { recordedIn } from "@/lib/actions/recorded";
 import type { ActionResult } from "@/lib/actions/result";
 import { useTranslations } from "next-intl";
@@ -21,7 +22,7 @@ import type { AdminCompanyRow, AdminMemberMatch, PlanRow } from "@/types/platfor
 import { adminActivateAction, adminClearPinsAction, adminExtendAction, adminFindMemberAction, adminSuspendAction } from "../actions";
 
 type Kind = "activate" | "extend" | "suspend" | "pins";
-const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "—");
+const day = (iso: string | null) => (iso ? endDay(iso) : "—");
 
 /** Platform team only. The RPCs check platform_admins; this page shows what they return and nothing financial. */
 export function AdminCompanies({ companies, plans, credits = [] }: {
@@ -39,6 +40,7 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
   /** the extension an earlier press made: said until the next press */
   const [extended, setExtended] = useState<ActionResult<unknown> | null>(null);
   const [open, setOpen] = useState<{ id: string; kind: Kind } | null>(null);
+  const ofThis = open?.kind === "extend" && recordedIn(extended ?? undefined)?.id === open.id ? extended : null;
   const [done, setDone] = useState(false);
   // fix round 1 (I1): a manual activation that would drop paid add-ons or paid days waits for this blocking confirmation
   const [confirm, setConfirm] = useState<{ input: { companyId: string; planCode: string; months: number; paymentNote?: string }; loss: ActivationLoss | null } | null>(null);
@@ -155,8 +157,8 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
         <Card>
           <form key={`${open.id}-${open.kind}`} onSubmit={onSubmit} className="mz-stack">
             <h2 className="mz-h-feature">{t(open.kind)}</h2>
-            <RecordedBefore answer={open.kind === "extend" ? extended : null} />
-            <ErrorAlert error={open.kind === "extend" && extended ? null : active.error} refusal={active.refusal} />
+            <RecordedBefore answer={ofThis} />
+            <ErrorAlert error={ofThis ? null : active.error} refusal={active.refusal} />
             {open.kind === "activate" ? (
               <Field label={t("plan")} as="select" name="planCode" required error={active.fields.planCode}>
                 {plans.map((p) => (

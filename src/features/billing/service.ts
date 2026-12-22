@@ -29,7 +29,8 @@ export function makeBillingService(repo: BillingRepo, send: typeof sendRequestEm
   async function made(e: Earlier, list: (o: Extract<Awaited<ReturnType<BillingRepo["adminOverview"]>>, { ok: true }>["data"]) => { id: string; label: string }[]): Promise<Recorded | null> {
     const o = await repo.adminOverview();
     if (!o.ok) throw new Error("read failed: billing overview");
-    const x = list(o.data).find((r) => e.names.includes(r.label));
+    // no date comes with them: one the admin's list held before the first lost press is not the one that press made
+    const x = list(o.data).find((r) => e.names.includes(r.label) && !e.known?.includes(r.id));
     return x ? { ...x, status: "made" } : null;
   }
   return {
@@ -49,6 +50,7 @@ export function makeBillingService(repo: BillingRepo, send: typeof sendRequestEm
       // a repeat after a lost answer: the RPC gives back the request this id made, whatever is sent now
       if (!res.ok || (res.data as { replayed?: boolean } | null)?.replayed !== true) return res;
       const was = await repo.submitted(i.companyId, i.requestId);
+      if (was?.status === "rejected") return fail("DUPLICATE", { field: "request_id", recorded: { id: was.id, label: was.number, status: "rejected" } satisfies Recorded });
       return was && !sameRequest(i, was) ? fail("DUPLICATE", { field: "request_id", recorded: { id: was.id, label: was.number, status: "sent" } satisfies Recorded }) : res;
     },
 
@@ -86,7 +88,7 @@ export function makeBillingService(repo: BillingRepo, send: typeof sendRequestEm
         code: p.code, name: p.name, name_en: p.nameEn ?? null, max_branches: p.maxBranches, max_users: p.maxUsers, max_terminals: p.maxTerminals,
         price_monthly: p.priceMonthly, price_yearly: p.priceYearly, extra_branch_monthly: p.extraBranchMonthly,
         extra_user_monthly: p.extraUserMonthly, currency: p.currency, is_active: p.isActive, sort: p.sort,
-      })),
+      }), { replaces: true }),
     methodUpsert: (m: MethodInput): Res =>
       unlessMade(m.id ? undefined : m.earlier, (e) => made(e, (o) => o.methods.map((x) => ({ id: x.id, label: x.nameAr }))), () => repo.methodUpsert({
         ...(m.id ? { id: m.id } : {}), name_ar: m.nameAr, name_en: m.nameEn ?? null, bank_name: m.bankName ?? null,

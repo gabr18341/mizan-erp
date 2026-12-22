@@ -97,13 +97,12 @@ export function MembersManager({
     const data = new FormData(form);
     const email = String(data.get("email"));
     setLink(null);
-    const res = await invite.submit({
+    const res = await invite.submit(once.send(email.toLowerCase(), {
       companyId,
-      earlier: once.before(email.toLowerCase()),
       email,
       role: String(data.get("role")),
       branchIds: data.getAll("branchIds").map(String),
-    });
+    }, { list: members }));
     if (once.refused(res) || !res) router.refresh();
     if (res?.ok) {
       const token = (res.data as { invite_token: string }).invite_token;
@@ -262,8 +261,8 @@ export function MembersManager({
       <Card>
         <form onSubmit={onInvite} className="mz-stack">
           <h2 className="mz-h-feature">{t("inviteTitle")}</h2>
-          <RecordedBefore answer={once.earlier} />
-          {invite.error && !once.earlier ? <Banner tone="error">{invite.error}</Banner> : null}
+          <RecordedBefore answer={once.earlierOf()} />
+          {invite.error && !once.earlierOf() ? <Banner tone="error">{invite.error}</Banner> : null}
           <div className="mz-grid-2">
             <Field label={f("email")} name="email" type="email" dir="ltr" required error={invite.fields.email} />
             <Field label={f("role")} as="select" name="role" defaultValue="cashier" error={invite.fields.role}>

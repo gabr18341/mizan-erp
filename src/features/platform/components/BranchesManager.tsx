@@ -40,10 +40,9 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
     const formEl = e.currentTarget;
     const data = new FormData(formEl);
     setSaved(false);
-    const res = await form.submit({
+    const input = {
       companyId,
       id: editing?.id,
-      earlier: editing ? undefined : once.before(String(data.get("code") ?? "")),
       code: String(data.get("code") ?? "").trim() || undefined,
       nameAr: String(data.get("nameAr")),
       nameEn: optional(data.get("nameEn"), !!editing),
@@ -52,7 +51,8 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
       isActive: editing ? data.get("isActive") === "on" : undefined,
       // nav round N4 item 4: blank = no limit (0: every discount needs an approval); on a new branch blank leaves it out
       maxDiscountPct: optional(data.get("maxDiscountPct"), !!editing),
-    });
+    };
+    const res = await form.submit(editing ? input : once.send(input.code ?? "", input, { list: branches }));
     if (!editing && (once.refused(res) || !res)) router.refresh();
     if (res?.ok) {
       setSaved(true);
@@ -110,8 +110,9 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
       <Card>
         <form key={editing?.id ?? "new"} onSubmit={onSubmit} className="mz-stack">
           <h2 className="mz-h-feature">{editing ? t("editTitle") : t("newTitle")}</h2>
-          {editing ? null : <RecordedBefore answer={once.earlier} />}
-          {form.error && (editing || !once.earlier) ? <Banner tone="error">{form.error}</Banner> : null}
+          {editing ? null : <RecordedBefore answer={once.earlierOf()} />}
+          {form.error && (editing || !once.earlierOf()) ? <Banner tone="error">{form.error}</Banner> : null}
+          <RecordedBefore answer={once.again} />
           {saved ? <Banner tone="info">{t("saved")}</Banner> : null}
           <div className="mz-grid-2">
             <Field label={f("nameAr")} name="nameAr" required maxLength={120} defaultValue={editing?.nameAr} error={form.fields.nameAr} />

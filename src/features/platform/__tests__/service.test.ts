@@ -67,6 +67,9 @@ describe("platformService", () => {
     // the answer was lost, the name was changed: the RPC gives back the first company; it is named, never opened as the one on the screen
     expect(await makePlatformService(repo).createCompany({ requestId: B, name: "Acme 2", branchName: "Main", usdRate: 2500 }))
       .toMatchObject({ ok: false, detail: { recorded: { id: C, label: "Acme", status: "company" } } });
+    // what was made could not be read: no answer, never «it is this one»
+    vi.mocked(repo.createdCompany).mockRejectedValueOnce(new Error("read failed"));
+    await expect(makePlatformService(repo).createCompany({ requestId: B, name: "Acme 2", branchName: "Main" })).rejects.toThrow();
   });
 
   it("passes the company id through to the RPC without deciding on it", async () => {

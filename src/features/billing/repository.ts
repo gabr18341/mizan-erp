@@ -69,7 +69,7 @@ const toCompanyCredit = (x: O): CompanyCredit => ({
   movements: arr(x.movements).map((m) => ({ amount: n(m.amount), reason: reasonOf(m.reason), createdAt: s(m.created_at), requestNumber: s(m.request_number) })),
 });
 
-export type Submitted = { id: string; number: string; planCode: string; period: string; extraBranches: number; extraUsers: number; paymentMethodId: string | null; transactionNo: string | null;
+export type Submitted = { id: string; number: string; status: string; planCode: string; period: string; extraBranches: number; extraUsers: number; paymentMethodId: string | null; transactionNo: string | null;
   transferDate: string | null; amount: number; receiptPath: string | null };
 
 export const billingRepo = {
@@ -107,12 +107,12 @@ export const billingRepo = {
   async submitted(companyId: string, requestId: string): Promise<Submitted | null> {
     const db = await createServerClient();
     const { data: r, error } = await db.from("subscription_requests")
-      .select("id,number,plan_code,period,extra_branches,extra_users,payment_method_id,transaction_no,transfer_date,amount_paid,receipt_path").eq("company_id", companyId).eq("request_id", requestId).maybeSingle();
+      .select("id,number,status,plan_code,period,extra_branches,extra_users,payment_method_id,transaction_no,transfer_date,amount_paid,receipt_path").eq("company_id", companyId).eq("request_id", requestId).maybeSingle();
     if (error) {
       console.error("read failed", { what: "subscription request", code: error.code });
       throw new Error("read failed: subscription request");
     }
-    return r && { id: r.id, number: r.number, planCode: r.plan_code, period: r.period, extraBranches: r.extra_branches, extraUsers: r.extra_users, paymentMethodId: r.payment_method_id,
+    return r && { id: r.id, number: r.number, status: r.status, planCode: r.plan_code, period: r.period, extraBranches: r.extra_branches, extraUsers: r.extra_users, paymentMethodId: r.payment_method_id,
       transactionNo: r.transaction_no, transferDate: r.transfer_date, amount: Number(r.amount_paid ?? 0), receiptPath: r.receipt_path };
   },
 
