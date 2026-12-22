@@ -347,3 +347,19 @@ describe("two more that the server answers by comparing", () => {
     expect(said(f)).toEqual([earlier]);
   });
 });
+
+describe("no form makes an id of its own per content again", () => {
+  it("a request id comes from the shared hook; the files that make another kind of id are these", async () => {
+    const { readdirSync, readFileSync } = await import("node:fs");
+    const files = (readdirSync("src/features", { recursive: true }) as string[]).filter((x) => /components\/.*\.tsx?$/.test(x)).filter((x) => readFileSync(`src/features/${x}`, "utf8").includes("randomUUID")).sort();
+    expect(files).toEqual([
+      "accounting/components/opening-import.ts", // the import's own id, kept across its batches
+      "inventory/components/stock/CountSheet.tsx", // per counted lines: a count is set, not added, so a second save cannot double it
+      "inventory/components/stock/doc-client.tsx", // useIntentKey: one id per stock document
+      "platform/components/OnboardingWizard.tsx", // one id per visit
+      "platform/components/PosEntry.tsx", // the device
+      "purchases/components/PurchaseInvoiceForm.tsx", // the post's own id, one per invoice on the screen
+      "sales/components/SaleForm.tsx", "sales/components/sale-stash.ts", // one id per sale, kept through a reload
+    ]);
+  });
+});
