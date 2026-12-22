@@ -155,11 +155,12 @@ export const accountingRepo = {
     }));
   },
 
-  async listCashAccounts(companyId: string): Promise<CashAccountRow[]> {
+  /** The boxes the member can see; `branchId` only for the boxes' own page (a form's box may be of any of his branches). */
+  async listCashAccounts(companyId: string, branchId?: string | null): Promise<CashAccountRow[]> {
     const db = await createServerClient();
-    const { data, error } = await db.from("cash_accounts")
-      .select("id,account_id,branch_id,kind,name,currency,is_active,accounts(code)")
-      .eq("company_id", companyId).order("created_at");
+    let q = db.from("cash_accounts").select("id,account_id,branch_id,kind,name,currency,is_active,accounts(code)").eq("company_id", companyId);
+    if (branchId) q = q.eq("branch_id", branchId);
+    const { data, error } = await q.order("created_at");
     if (error) readFailed("cash_accounts", error);
     return (data ?? []).map((c) => ({
       id: c.id,
@@ -321,7 +322,7 @@ export const accountingRepo = {
 
   async listVouchers(
     companyId: string,
-    opts: { limit: number; types?: VoucherType[]; statuses?: VoucherStatus[] },
+    opts: { limit: number; types?: VoucherType[]; statuses?: VoucherStatus[]; branchId?: string | null },
   ): Promise<VoucherRow[]> {
     const db = await createServerClient();
     let q = db.from("vouchers")
@@ -329,6 +330,14 @@ export const accountingRepo = {
       .eq("company_id", companyId);
     if (opts.types?.length) q = q.in("type", opts.types);
     if (opts.statuses?.length) q = q.in("status", opts.statuses);
+    if (opts.branchId) {
+      // a transfer is of the paying box's branch (branch_id) and of the receiving one's: only a list with transfers asks for the boxes
+      const boxes = opts.types && !opts.types.includes("transfer") ? { data: [], error: null }
+        : await db.from("cash_accounts").select("id").eq("company_id", companyId).eq("branch_id", opts.branchId);
+      if (boxes.error) readFailed("cash_accounts", boxes.error);
+      const into = (boxes.data ?? []).map((b) => b.id);
+      q = into.length ? q.or(`branch_id.eq.${opts.branchId},to_cash_account_id.in.(${into.join(",")})`) : q.eq("branch_id", opts.branchId);
+    }
     const { data, error } = await q.order("created_at", { ascending: false }).limit(opts.limit);
     if (error) readFailed("vouchers", error);
     return (data ?? []).map((v) => ({

@@ -5,6 +5,7 @@ import type { StockCtx } from "@/features/inventory/components/stock/views-commo
 import { inventoryService, stockService } from "@/features/inventory/service";
 import { defaultWarehouseId } from "@/features/inventory/components/stock/default-warehouse";
 import { currentBranchId, documentBranchId } from "@/lib/branch/current-branch";
+import { branchScope } from "@/lib/branch/list-scope";
 import type { ShellData } from "@/types/platform";
 import { canOpenStock } from "@/lib/nav/sections";
 import type { WarehouseOption } from "@/types/stock";
@@ -37,6 +38,10 @@ export async function stockCtx(companyId: string, sp: Sp, area: Area): Promise<{
     },
   };
 }
+
+/** The context of the list at inventory/`path`: it knows it is narrowed. A warehouse is of one branch, so the way to all of them drops it. */
+export const listCtx = ({ shell, ctx }: { shell: ShellData; ctx: StockCtx }, sp: Sp, path: string): StockCtx =>
+  ({ ...ctx, scope: branchScope(shell, sp, `/${ctx.companyId}/inventory/${path}`, ["warehouse"]) });
 
 /** A new document's warehouse (O36): the current branch's default sales warehouse; with all branches the main branch's. */
 export function defaultWarehouse(warehouses: WarehouseOption[], shell: ShellData, ctx: StockCtx): string {

@@ -3,7 +3,6 @@ import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
 import { Link } from "@/components/ui/Link";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { EmptyState } from "@/components/ui/states";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { InvoiceListRow } from "@/types/sales";
 import { Alert } from "@/components/ui/Alert";
@@ -11,11 +10,15 @@ import { Stack } from "@/components/ui/layout";
 import { DraftActions } from "./DraftActions";
 import { canContinueDraft } from "./draft-owner";
 import { day, money } from "./format";
+import { BranchEmpty } from "@/components/BranchNote";
+import type { BranchScope } from "@/lib/branch/list-scope";
 
-export async function InvoiceList({ companyId, rows, branch, drafts, canSell = false }: {
+export async function InvoiceList({ companyId, rows, branch, scope, drafts, canSell = false }: {
   companyId: string; rows: InvoiceListRow[];
   /** the shell's current branch: the empty list's «new» opens its form in it (R42) */
   branch: string | null;
+  /** the list is narrowed to the shell's branch: its empty state says so (rule R42) */
+  scope?: BranchScope | null;
   /** «فاتورة جديدة» in the empty state (nav N3, D5) */
   canSell?: boolean;
   /** the drafts tab (review I-2): each draft can be continued or cancelled */
@@ -24,9 +27,9 @@ export async function InvoiceList({ companyId, rows, branch, drafts, canSell = f
   const [t, ts] = await Promise.all([getTranslations("sales.invoices"), getTranslations("sales.status")]);
   if (rows.length === 0) {
     return (
-      <EmptyState action={canSell ? <Button variant="primary" icon="plus" href={hrefWithBranch(`/${companyId}/sales/new`, branch)}>{t("new")}</Button> : undefined}>
+      <BranchEmpty scope={scope} action={canSell ? <Button variant="primary" icon="plus" href={hrefWithBranch(`/${companyId}/sales/new`, branch)}>{t("new")}</Button> : undefined}>
         {drafts ? t("noDrafts") : t("empty")}
-      </EmptyState>
+      </BranchEmpty>
     );
   }
   if (drafts) {

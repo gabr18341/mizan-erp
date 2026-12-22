@@ -3,7 +3,6 @@ import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
 import { Link } from "@/components/ui/Link";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { EmptyState } from "@/components/ui/states";
 import { Stack } from "@/components/ui/layout";
 import { Pagination } from "@/components/ui/Pagination";
 import { Text } from "@/components/ui/text";
@@ -13,9 +12,13 @@ import { money } from "@/features/sales/components/format";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { IssuePerson } from "@/types/pos-review";
 import type { ShiftRow } from "../model";
+import { BranchEmpty } from "@/components/BranchNote";
+import type { BranchScope } from "@/lib/branch/list-scope";
 
 /** «ورديات نقطة البيع»: each shift's till, cashier, times, who closed it and its over / short; a row opens its Z (or X) report. */
-export async function ShiftList({ companyId, rows, people, branchId, branchNames, posHref, paging }: {
+export async function ShiftList({ companyId, rows, people, branchId, branchNames, posHref, paging, scope }: {
+  /** the list is narrowed to the shell's branch: its empty state says so (rule R42) */
+  scope?: BranchScope | null;
   companyId: string; rows: ShiftRow[]; people: Record<string, IssuePerson>;
   /** the shell's current branch (carried on the links); null = all the member's branches: a branch column is shown */
   branchId: string | null; branchNames: Record<string, string>;
@@ -26,7 +29,7 @@ export async function ShiftList({ companyId, rows, people, branchId, branchNames
 }) {
   const [t, roles] = await Promise.all([getTranslations("sales.posShifts"), getTranslations("roles")]);
   if (rows.length === 0 && !paging.firstHref) {
-    return <EmptyState action={posHref ? <Button variant="primary" icon="terminal" href={posHref}>{t("openPos")}</Button> : undefined}>{t("empty")}</EmptyState>;
+    return <BranchEmpty scope={scope} action={posHref ? <Button variant="primary" icon="terminal" href={posHref}>{t("openPos")}</Button> : undefined}>{t("empty")}</BranchEmpty>;
   }
   const who = (id: string | null) => personText(people, id, roles);
   return (

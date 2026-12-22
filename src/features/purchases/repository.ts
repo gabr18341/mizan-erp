@@ -210,11 +210,12 @@ export const purchasesRepo = {
   ordersFromShortages: (companyId: string, warehouseId: string) =>
     call((db) => db.rpc("purchase_order_from_shortages", { p_company_id: companyId, p_warehouse_id: warehouseId })),
 
-  async orders(companyId: string, opts: { open?: boolean; supplierId?: string; limit?: number } = {}): Promise<OrderRow[]> {
+  async orders(companyId: string, opts: { open?: boolean; supplierId?: string; branchId?: string | null; limit?: number } = {}): Promise<OrderRow[]> {
     const db = await createServerClient();
     let q = db.from("purchase_orders").select("id,number,status,source,supplier_id,order_date,expected_date,currency,warehouse_id,branch_id").eq("company_id", companyId);
     if (opts.open) q = q.in("status", ["draft", "sent", "partly_received"]);
     if (opts.supplierId) q = q.eq("supplier_id", opts.supplierId);
+    if (opts.branchId) q = q.eq("branch_id", opts.branchId);
     const { data, error } = await q.order("order_date", { ascending: false }).order("number", { ascending: false }).limit(opts.limit ?? 100);
     if (error) readFailed("purchase orders", error);
     const sup = await suppliersOf(db, companyId, uniq((data ?? []).map((o) => o.supplier_id)));
@@ -259,11 +260,12 @@ export const purchasesRepo = {
   cancelInvoice: (companyId: string, invoiceId: string, reason: string) =>
     call((db) => db.rpc("purchase_invoice_cancel", { p_company_id: companyId, p_invoice_id: invoiceId, p_reason: reason })),
 
-  async invoices(companyId: string, opts: { status?: "draft" | "posted" | "cancelled"; supplierId?: string; limit?: number } = {}): Promise<PurchaseInvoiceRow[]> {
+  async invoices(companyId: string, opts: { status?: "draft" | "posted" | "cancelled"; supplierId?: string; branchId?: string | null; limit?: number } = {}): Promise<PurchaseInvoiceRow[]> {
     const db = await createServerClient();
     let q = db.from("purchase_invoices").select("id,number,status,supplier_id,supplier_invoice_no,invoice_date,due_date,currency,total,balance_due,created_at").eq("company_id", companyId);
     q = opts.status ? q.eq("status", opts.status) : q.neq("status", "draft");
     if (opts.supplierId) q = q.eq("supplier_id", opts.supplierId);
+    if (opts.branchId) q = q.eq("branch_id", opts.branchId);
     const { data, error } = await q.order("created_at", { ascending: false }).limit(opts.limit ?? 100);
     if (error) readFailed("purchase invoices", error);
     const sup = await suppliersOf(db, companyId, uniq((data ?? []).map((i) => i.supplier_id)));
@@ -385,10 +387,11 @@ export const purchasesRepo = {
   postReturn: (companyId: string, payload: Json, requestId: string) =>
     call((db) => db.rpc("purchase_return_post", { p_company_id: companyId, p_return: payload, p_request_id: requestId })),
 
-  async returns(companyId: string, opts: { supplierId?: string; limit?: number } = {}): Promise<ReturnRow[]> {
+  async returns(companyId: string, opts: { supplierId?: string; branchId?: string | null; limit?: number } = {}): Promise<ReturnRow[]> {
     const db = await createServerClient();
     let q = db.from("purchase_returns").select("id,number,kind,supplier_id,original_invoice_id,return_date,currency,total").eq("company_id", companyId);
     if (opts.supplierId) q = q.eq("supplier_id", opts.supplierId);
+    if (opts.branchId) q = q.eq("branch_id", opts.branchId);
     const { data, error } = await q.order("created_at", { ascending: false }).limit(opts.limit ?? 100);
     if (error) readFailed("purchase returns", error);
     const rows = data ?? [];
@@ -444,11 +447,12 @@ export const purchasesRepo = {
   apAging: (companyId: string, filters: Json = {}) => call((db) => db.rpc("report_ap_aging", { p_company_id: companyId, p_filters: filters })),
   summary: (companyId: string, filters: Json = {}) => call((db) => db.rpc("report_purchases_summary", { p_company_id: companyId, p_filters: filters })),
 
-  async payments(companyId: string, opts: { supplierId?: string; limit?: number } = {}): Promise<SupplierPaymentRow[]> {
+  async payments(companyId: string, opts: { supplierId?: string; branchId?: string | null; limit?: number } = {}): Promise<SupplierPaymentRow[]> {
     const db = await createServerClient();
     let q = db.from("vouchers").select("id,number,status,party_id,voucher_date,currency,amount,discount_amount,reference,attachment_path")
       .eq("company_id", companyId).eq("type", "payment").eq("party_type", "supplier").neq("status", "draft");
     if (opts.supplierId) q = q.eq("party_id", opts.supplierId);
+    if (opts.branchId) q = q.eq("branch_id", opts.branchId); // the paying box's branch, whatever invoices it settles
     const { data, error } = await q.order("voucher_date", { ascending: false }).order("created_at", { ascending: false }).limit(opts.limit ?? 100);
     if (error) readFailed("supplier payments", error);
     const sup = await suppliersOf(db, companyId, uniq((data ?? []).map((v) => v.party_id)));

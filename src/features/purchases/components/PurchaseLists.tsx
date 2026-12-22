@@ -3,12 +3,13 @@ import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
 import { Link } from "@/components/ui/Link";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { EmptyState } from "@/components/ui/states";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import { withReturn } from "@/lib/nav/return-path";
 import type { ApAgingRow, OrderRow, PurchaseInvoiceRow, ReturnRow, SupplierPaymentRow, SupplierRow } from "@/types/purchases";
 import { postedDueDate } from "../purchase-model";
 import { day, money } from "./format";
+import { BranchEmpty } from "@/components/BranchNote";
+import type { BranchScope } from "@/lib/branch/list-scope";
 
 const tone = (s: string) => (s === "posted" || s === "received" ? "posted" : s === "cancelled" || s === "closed" ? "cancelled" : s === "draft" ? "draft" : "neutral");
 
@@ -34,9 +35,9 @@ export async function SuppliersTable({ companyId, rows, balances, back, branch }
   );
 }
 
-export async function InvoicesTable({ companyId, rows, branch, drafts = false }: { branch: string | null; companyId: string; rows: PurchaseInvoiceRow[]; drafts?: boolean }) {
+export async function InvoicesTable({ companyId, rows, branch, scope, drafts = false }: { branch: string | null; scope?: BranchScope | null; companyId: string; rows: PurchaseInvoiceRow[]; drafts?: boolean }) {
   const [t, ts] = await Promise.all([getTranslations("purchases.invoices"), getTranslations("purchases.status")]);
-  if (rows.length === 0) return <EmptyState>{drafts ? t("noDrafts") : t("empty")}</EmptyState>;
+  if (rows.length === 0) return <BranchEmpty scope={scope}>{drafts ? t("noDrafts") : t("empty")}</BranchEmpty>;
   return (
     <DataTable label={drafts ? t("drafts") : t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `pinv-${r.number ?? r.id}` })} columns={[
       { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={hrefWithBranch(`/${companyId}/purchases/invoices/${r.id}`, branch)}><bdi dir="ltr">{r.number ?? t("draft")}</bdi></Link> },
@@ -56,9 +57,9 @@ export async function InvoicesTable({ companyId, rows, branch, drafts = false }:
   );
 }
 
-export async function OrdersTable({ companyId, rows, branch }: { branch: string | null; companyId: string; rows: OrderRow[] }) {
+export async function OrdersTable({ companyId, rows, branch, scope }: { branch: string | null; scope?: BranchScope | null; companyId: string; rows: OrderRow[] }) {
   const [t, ts] = await Promise.all([getTranslations("purchases.orders"), getTranslations("purchases.status")]);
-  if (rows.length === 0) return <EmptyState>{t("empty")}</EmptyState>;
+  if (rows.length === 0) return <BranchEmpty scope={scope}>{t("empty")}</BranchEmpty>;
   return (
     <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `po-${r.number}` })} columns={[
       { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={hrefWithBranch(`/${companyId}/purchases/orders/${r.id}`, branch)}><bdi dir="ltr">{r.number}</bdi></Link> },
@@ -71,9 +72,9 @@ export async function OrdersTable({ companyId, rows, branch }: { branch: string 
   );
 }
 
-export async function ReturnsTable({ companyId, rows, branch }: { branch: string | null; companyId: string; rows: ReturnRow[] }) {
+export async function ReturnsTable({ companyId, rows, branch, scope }: { branch: string | null; scope?: BranchScope | null; companyId: string; rows: ReturnRow[] }) {
   const t = await getTranslations("purchases.returns");
-  if (rows.length === 0) return <EmptyState>{t("empty")}</EmptyState>;
+  if (rows.length === 0) return <BranchEmpty scope={scope}>{t("empty")}</BranchEmpty>;
   return (
     <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `pret-${r.number}` })} columns={[
       { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={hrefWithBranch(`/${companyId}/purchases/returns/${r.id}`, branch)}><bdi dir="ltr">{r.number}</bdi></Link> },
@@ -86,9 +87,9 @@ export async function ReturnsTable({ companyId, rows, branch }: { branch: string
   );
 }
 
-export async function PaymentsTable({ companyId, rows, branch }: { branch: string | null; companyId: string; rows: SupplierPaymentRow[] }) {
+export async function PaymentsTable({ companyId, rows, branch, scope }: { branch: string | null; scope?: BranchScope | null; companyId: string; rows: SupplierPaymentRow[] }) {
   const [t, ts] = await Promise.all([getTranslations("purchases.payments"), getTranslations("purchases.status")]);
-  if (rows.length === 0) return <EmptyState>{t("empty")}</EmptyState>;
+  if (rows.length === 0) return <BranchEmpty scope={scope}>{t("empty")}</BranchEmpty>;
   return (
     <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `spay-${r.number ?? r.id}` })} columns={[
       { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={hrefWithBranch(`/${companyId}/purchases/payments/${r.id}`, branch)}><bdi dir="ltr">{r.number ?? "—"}</bdi></Link> },
@@ -105,14 +106,16 @@ export async function PaymentsTable({ companyId, rows, branch }: { branch: strin
  * «علينا للموردين» (PRD 07 §5): who we owe, how much, how much is overdue or due within 7 days, with «سدّد» per supplier for a member who
  * pays (purchases.payment.post). Amounts in each supplier's currency, never summed across currencies.
  */
-export async function PayablesTable({ companyId, rows, canPay, back, branch }: {
+export async function PayablesTable({ companyId, rows, canPay, back, branch, scope }: {
+  /** the list is narrowed to the shell's branch: its empty state says so (rule R42) */
+  scope?: BranchScope | null;
   companyId: string; rows: ApAgingRow[]; canPay: boolean; back: string;
   /** the shell's current branch: «سدّد» opens the payment in it (R42) */
   branch: string | null;
 }) {
   const t = await getTranslations("purchases.payables");
   const owed = rows.filter((r) => r.balance > 0 || r.advance > 0);
-  if (owed.length === 0) return <EmptyState>{t("empty")}</EmptyState>;
+  if (owed.length === 0) return <BranchEmpty scope={scope}>{t("empty")}</BranchEmpty>;
   return (
     <DataTable label={t("title")} rows={owed} rowKey={(r) => r.supplier_id} rowAttrs={(r) => ({ "data-testid": `payable-${r.code}` })} columns={[
       { key: "name", header: t("supplier"), kind: "name", cell: (r) => <Link href={hrefWithBranch(`/${companyId}/purchases/suppliers/${r.supplier_id}`, branch)}><bdi>{r.name}</bdi></Link> },

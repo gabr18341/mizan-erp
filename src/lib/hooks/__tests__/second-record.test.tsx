@@ -194,6 +194,26 @@ beforeEach(() => { Object.assign(net, { mode: "ok", last: undefined, tables: {},
 /** «مسجّل من قبل»: on this page, on the record's own page it goes to, or by the form that opened the dialog. */
 const toldBefore = (m: Driven) => m.elements().some((e) => e.props.children === "recorded.before" || e.props.children === "recorded.addition" || e.type === SavedBefore) || net.push.mock.calls.some(([to]) => String(to).includes("saved=again")) || net.added.mock.lastCall?.[1] === true;
 
+// R42: the page lists the shell's branch only
+it("a box or a warehouse added to another branch than the one listed: the success says where it is", async () => {
+  const branches = [{ id: A, code: "A", nameAr: "أ", nameEn: null, isActive: true }, { id: B, code: "B", nameAr: "ب", nameEn: null, isActive: true }] as never;
+  const told = async (form: ReactElement, what: "cash box" | "warehouse") => {
+    const { m, press } = start({ ...cases[what], form: () => form });
+    await press("ok");
+    net.said.length = 0;
+    m.elements();
+    return net.said.filter((x) => (x as unknown[])[0] === "elsewhere");
+  };
+  const scope = (branchId: string) => ({ branchId, nameAr: "", nameEn: null, every: "company" as const, allHref: "/" });
+  const cash = (listed: string) => <CashAccountsManager companyId={C} boxes={[]} branches={branches} canManage defaultBranchId={A} scope={scope(listed)} />;
+  expect(await told(cash(A), "cash box")).toEqual([]);
+  expect(await told(cash(B), "cash box")).toEqual([["elsewhere", { branch: "أ" }]]);
+  const stores = (listed: string) => <WarehousesManager companyId={C} branches={branches} warehouses={[]} canManage current={listed} defaultBranch={A} />;
+  expect(await told(stores(A), "warehouse")).toEqual([]);
+  net.tables = {}; net.kept.clear();
+  expect(await told(stores(B), "warehouse")).toEqual([["elsewhere", { branch: "أ" }]]);
+});
+
 describe("the answer was lost and the record is there: the same press makes no second one, and is a success that says so", () => {
   it.each(Object.entries(cases))("%s", async (_what, c) => {
     const { m, press, says } = start(c);

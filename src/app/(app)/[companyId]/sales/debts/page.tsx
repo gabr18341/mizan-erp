@@ -10,6 +10,8 @@ import { salesService } from "@/features/sales/service";
 import { getShell } from "../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
 import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
+import { BranchNote } from "@/components/BranchNote";
+import { branchScope } from "@/lib/branch/list-scope";
 
 export default function DebtsPage({ params, searchParams }: PageProps<"/[companyId]/sales/debts">) {
   return (
@@ -27,13 +29,14 @@ async function Debts({ params, searchParams }: { params: Promise<{ companyId: st
   // part as the debt (he may have paid at another branch): it says the whole account, read beside it
   const branch = currentBranchId(sp, shell.branches);
   const [aging, whole, customers, templates] = await Promise.all([salesService.arAging(companyId, branch), branch ? salesService.arAging(companyId, null, 5000) : undefined, salesService.customers(companyId), salesService.whatsappTemplates(companyId)]);
+  const scope = branchScope(shell, sp, `/${companyId}/sales/debts`);
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("debts.title")} intro={`${t("debts.intro")} ${t("debts.agingNote")}`}
         actions={aging ? <NoPrint><DownloadLink variant="button" href={`/api/sales/export/ar-aging?company=${companyId}${branch ? `&branch=${branch}` : ""}`}>{te("download")}</DownloadLink></NoPrint> : undefined} />
-      {branch ? <Alert tone="info">{t("debts.branchNote", { branch: branchName(shell.branches.find((b) => b.id === branch), locale), scope: t(shell.allBranches ? "debts.scopeAll" : "debts.scopeMine") })}</Alert> : null}
+      {branch ? <BranchNote scope={scope}>{t("debts.branchNote", { branch: branchName(shell.branches.find((b) => b.id === branch), locale), scope: t(shell.allBranches ? "debts.scopeAll" : "debts.scopeMine") })}</BranchNote> : null}
       {aging ? (
-        <DebtsList reminderTemplate={templates.reminder} companyId={companyId} aging={aging} whole={whole} phones={new Map(customers.map((c) => [c.id, c]))} canCollect={shell.can.receiptPost}
+        <DebtsList scope={scope} reminderTemplate={templates.reminder} companyId={companyId} aging={aging} whole={whole} phones={new Map(customers.map((c) => [c.id, c]))} canCollect={shell.can.receiptPost}
           canManageCustomers={!!shell.can.customersManage} canLink={shell.allBranches} branch={branch} back={hrefWithBranch(`/${companyId}/sales/debts`, branch)} />
       ) : <Alert tone="error">{t("reports.failed")}</Alert>}
     </Stack>

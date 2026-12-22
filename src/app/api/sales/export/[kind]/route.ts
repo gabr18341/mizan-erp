@@ -1,10 +1,11 @@
 import type { NextRequest } from "next/server";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { arAgingTable, CUSTOMERS_EXPORT_CAP, customersTable, isSalesExport, profitTable, SALES_REPORT_GROUPS, statementTable, summaryTable } from "@/features/sales/export";
 import type { ExportTable } from "@/features/sales/export";
 import { platformService } from "@/features/platform/service";
 import { salesService } from "@/features/sales/service";
 import { currentBranchId } from "@/lib/branch/current-branch";
+import { branchScope } from "@/lib/branch/list-scope";
 import { csvFileName, csvResponse, csvText } from "@/lib/export/csv";
 import { companyToday, dayParam, exportGate, loose, refuse, refuseFields, refuseResult, UUID } from "@/lib/export/route";
 import type { SummaryGroup } from "@/types/sales";
@@ -85,6 +86,9 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/sales/ex
     table = customersTable(list.rows, balances, { customers: loose(tcu) });
     if (aging?.ok && aging.data.truncated) tail.push(tcu("balancesCut", { count: aging.data.rows.length }));
     if (list.cut) tail.push(te("capped", { count: CUSTOMERS_EXPORT_CAP }));
+    // the rows follow the branch, the balances are his whole account: the file says so, as the page
+    const scope = balances ? branchScope(shell, { branch: branch ?? undefined }, "") : null;
+    if (scope) tail.push((await getTranslations("branchScope"))(`balance.${scope.every}`, { branch: (await getLocale()) === "en" && scope.nameEn ? scope.nameEn : scope.nameAr }));
     name = "sales-customers";
   } else {
     const customerId = sp.get("customer") ?? "";

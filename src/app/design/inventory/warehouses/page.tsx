@@ -13,6 +13,8 @@ import { sampleRate } from "../../accounting-sample";
 import { sampleShell } from "../../sample";
 import { storeShell } from "../reports/preview-ctx";
 import { sampleWarehouseRows } from "../../warehouses-sample";
+import { BranchNote } from "@/components/BranchNote";
+import { branchScope } from "@/lib/branch/list-scope";
 
 type Sp = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
@@ -49,6 +51,7 @@ async function Body({ searchParams }: { searchParams: Promise<Sp> }) {
     <AppShell logos={shellLogos} data={shell} rate={sampleRate}>
       <Stack gap="lg">
         <PageHeader eyebrow={t("eyebrow")} title={t("title")} intro={t("intro")} />
+        <BranchNote scope={branchScope(shell, sp, "/design/inventory/warehouses")} />
         <WarehousesManager companyId={shell.company.id} branches={shell.branches} warehouses={warehouses} canManage={shell.can.settings}
           current={current} defaultBranch={documentBranchId(current, shell.branches)} preview={preview} />
       </Stack>

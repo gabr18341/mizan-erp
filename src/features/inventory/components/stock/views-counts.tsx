@@ -8,7 +8,6 @@ import type { TimelineStep } from "@/components/ui/DocumentHeader";
 import { Link } from "@/components/ui/Link";
 import { Stack } from "@/components/ui/layout";
 import { Tabs } from "@/components/ui/Tabs";
-import { EmptyState } from "@/components/ui/states";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { CategoryRow } from "@/types/inventory";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
@@ -21,6 +20,7 @@ import { base, placeOf, withBranch, covers, words, step } from "./views-common";
 import type { StockCtx } from "./views-common";
 import { STOCK_LIST_CAP, listIsCapped, qtyDecimalsFor, statusTone } from "./stock-model";
 import { fmtDay, fmtNum, itemLabel, nameOf, unitLabel, warehouseLabel, unbroken } from "./stock-format";
+import { BranchEmpty, BranchNote } from "@/components/BranchNote";
 
 // ====================================================================== counts
 export async function CountListView({ ctx, rows, names, categories, tab }: { ctx: StockCtx; rows: CountRow[]; names: DocNames; categories: CategoryRow[]; tab: "open" | "done" }) {
@@ -32,9 +32,10 @@ export async function CountListView({ ctx, rows, names, categories, tab }: { ctx
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("title")} intro={t("intro")}
         actions={ctx.can.count ? <Button variant="primary" href={base(ctx, "counts/new")}>{t("new")}</Button> : undefined} />
+      <BranchNote scope={ctx.scope ?? null} />
       <Tabs label={t("tabs.label")} active={tab} items={(["open", "done"] as const).map((id) => ({ id, label: t(`tabs.${id}`), href: hrefWithBranch(`/${ctx.companyId}/inventory/counts?tab=${id}`, ctx.branch) }))} />
       <Card>
-        {rows.length === 0 ? <EmptyState>{tc("empty")}</EmptyState> : (
+        {rows.length === 0 ? <BranchEmpty scope={ctx.scope}>{tc("empty")}</BranchEmpty> : (
           <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} columns={[
             { key: "number", header: t("columns.number"), kind: "name", cell: (r) => <Link href={base(ctx, `counts/${r.id}`)}>{r.number}</Link> },
             { key: "warehouse", header: t("columns.warehouse"), cell: (r) => warehouseLabel(names, r.warehouseId, locale) },

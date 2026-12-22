@@ -52,6 +52,38 @@ test.describe("current branch in the shell (R42)", () => {
   });
 });
 
+// The lists of documents follow the same branch, and say so (previews: the queries are proved in src/lib/branch/__tests__).
+test.describe("a list narrowed to the current branch says so", () => {
+  const note = (page: Page) => page.getByTestId("branch-note");
+  test("no branch: no line. A branch: its line, and the way to all of them keeps the page's other filters; the switcher does the same", async ({ page }) => {
+    await page.goto("/design/inventory/stock/transfers");
+    await expect(page.getByRole("link", { name: "TRF-MAIN-14" })).toBeVisible(); // the rows are there before they are counted
+    const all = await page.getByRole("main").getByRole("row").count();
+    await expect(note(page)).toHaveCount(0);
+    await page.goto(`/design/vouchers?form=0&branch=${B2}`);
+    await expect(note(page)).toHaveText("يُعرض هنا ما يخص فرع الخرطوم فقط.");
+    await page.getByRole("link", { name: "اعرض كل الفروع" }).click();
+    await expect(page).toHaveURL(/\/design\/vouchers\?form=0$/);
+    await expect(note(page)).toHaveCount(0);
+    await expect(page.locator("#branch-switcher")).toHaveValue("all");
+    await page.goto(`/design/inventory/stock/transfers?branch=${B2}`);
+    await expect(note(page)).toBeVisible();
+    await page.locator("#branch-switcher").selectOption("all");
+    await expect(note(page)).toHaveCount(0);
+    await expect(page.getByRole("main").getByRole("row")).toHaveCount(all);
+  });
+  test("nothing in the branch: the page names it and offers the search in all; a warehouse of the branch does not go along", async ({ page }) => {
+    await page.goto(`/design/inventory/stock/issue-vouchers?empty=1&tab=posted&warehouse=x&branch=${B2}`);
+    await expect(page.getByTestId("branch-empty")).toContainText("فرع الخرطوم");
+    await expect(page.getByRole("link", { name: "ابحث في كل الفروع" })).toHaveAttribute("href", "/design/inventory/stock/issue-vouchers?empty=1&tab=posted");
+  });
+  test("a member of one branch sees no such line, whatever the URL says", async ({ page }) => {
+    await page.goto(`/design/inventory/warehouses?as=store&branch=${B2}`);
+    await expect(page.getByTestId("warehouse-KH")).toBeVisible();
+    await expect(note(page)).toHaveCount(0);
+  });
+});
+
 // Ruling R44: a report narrowed by the shell's branch shows that branch in its own filter, so «اعرض» does not widen it again.
 test.describe("report filter follows the current branch (R44)", () => {
   test("no parameter: the filter says all branches; choosing a branch in the shell shows it in the filter; back to all", async ({ page }) => {

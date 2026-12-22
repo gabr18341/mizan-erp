@@ -5,6 +5,7 @@ import { errorMessage, fieldMessage } from "@/lib/actions/error-message";
 import type { ErrorsTranslator } from "@/lib/actions/error-message";
 import type { ActionResult } from "@/lib/actions/result";
 import { parseUnits } from "@/lib/money/decimal-text";
+import { AT_PARAM } from "@/lib/branch/current-branch";
 import type { Currency, CustomerRow, QuoteDetail, QuoteStatus } from "@/types/sales";
 import { NO_SALES_ERRORS, salesValues } from "./sales-errors";
 import type { SalesErrors } from "./sales-errors";
@@ -34,10 +35,10 @@ export function nextStatuses(status: QuoteStatus): ("sent" | "accepted" | "rejec
 
 /**
  * After «حوّله إلى فاتورة»: the sale form continues the new draft for a member whose form can post it (salesCreate and salesPost, the
- * form's own rule); anyone else finds it under «مسودات».
+ * form's own rule); anyone else finds it under «مسودات», which says where it is when the shell's branch is another than the quote's (`at`).
  */
-export function afterConvertHref(companyId: string, invoiceId: string, can: { salesCreate: boolean; salesPost: boolean }): string {
-  return can.salesCreate && can.salesPost ? `/${companyId}/sales/new?draft=${invoiceId}` : `/${companyId}/sales/invoices?tab=drafts`;
+export function afterConvertHref(companyId: string, invoiceId: string, can: { salesCreate: boolean; salesPost: boolean }, branchId?: string): string {
+  return can.salesCreate && can.salesPost ? `/${companyId}/sales/new?draft=${invoiceId}` : `/${companyId}/sales/invoices?tab=drafts${branchId ? `&${AT_PARAM}=${branchId}` : ""}`;
 }
 
 export type QuoteErrors = SalesErrors & {
@@ -94,11 +95,11 @@ export function quoteErrorsOf(tq: ErrorsTranslator, ts: ErrorsTranslator, te: Er
  * for a member whose form posts, else the drafts list: afterConvertHref); a cancelled draft nowhere: the quote stays converted for good
  * (quote_id is unique), so a new quote is written instead.
  */
-export function convertedInvoice(companyId: string, inv: QuoteDetail["invoice"], can: { salesCreate: boolean; salesPost: boolean }):
+export function convertedInvoice(companyId: string, inv: QuoteDetail["invoice"], can: { salesCreate: boolean; salesPost: boolean }, branchId?: string):
   { kind: "posted" | "draft"; href: string } | { kind: "cancelled"; href: null } | null {
   if (!inv) return null;
   if (inv.status === "posted") return { kind: "posted", href: `/${companyId}/sales/invoices/${inv.id}` }; // branch-free: a model; QuoteView adds the branch to `href`
-  if (inv.status === "draft") return { kind: "draft", href: afterConvertHref(companyId, inv.id, can) }; // branch-free: as above
+  if (inv.status === "draft") return { kind: "draft", href: afterConvertHref(companyId, inv.id, can, branchId) }; // branch-free: as above
   return { kind: "cancelled", href: null };
 }
 

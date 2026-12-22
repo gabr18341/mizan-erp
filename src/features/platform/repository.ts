@@ -528,11 +528,13 @@ export const platformRepo = {
    * The normal warehouses of the branches the caller can see (RLS: can_access_branch), stopped ones included, for the warehouses screen.
    * The transit warehouse (kind 'transit', no branch) is not a warehouse a member manages or picks, so it is not read.
    */
-  async listWarehouses(companyId: string): Promise<WarehouseRow[]> {
+  async listWarehouses(companyId: string, branchId?: string | null): Promise<WarehouseRow[]> {
     const db = await createServerClient();
-    const { data, error } = await db.from("warehouses")
+    let q = db.from("warehouses")
       .select("id,branch_id,code,name_ar,name_en,is_default_sales,is_active")
-      .eq("company_id", companyId).eq("kind", "normal").order("code");
+      .eq("company_id", companyId).eq("kind", "normal");
+    if (branchId) q = q.eq("branch_id", branchId);
+    const { data, error } = await q.order("code");
     if (error) readFailed("warehouses", error);
     return (data ?? []).filter((w) => w.branch_id).map((w) => ({
       id: w.id, branchId: w.branch_id as string, code: w.code, nameAr: w.name_ar, nameEn: w.name_en,

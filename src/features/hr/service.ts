@@ -2,7 +2,7 @@ import "server-only";
 import { nameKept, nameRecorded, unlessMade } from "@/lib/actions/recorded";
 import type { Earlier } from "@/lib/actions/recorded";
 import type { Json } from "@/types/database";
-import type { ReportResult } from "@/types/hr";
+import type { AdvanceRow, ReportResult } from "@/types/hr";
 import { hrRepo } from "./repository";
 import { identitySetResult } from "./identity-model";
 import type { AdvanceInput, EmployeeInput, IdentityInput } from "./schemas";
@@ -110,6 +110,19 @@ export const hrService = {
   correctRun: repo.runCorrect,
   payslipToken: repo.payslipToken,
 
+  /**
+   * The advances page's rows (report_advances). With a branch: those paid in it. The RPC names an employee only when his CURRENT branch is
+   * among the asked ones, so one who has moved since would lose his name with a branch chosen: his name is read as the member may read it.
+   */
+  async advances(companyId: string, opts: { status: AdvanceRow["status"]; branchId?: string | null }): Promise<{ data: { rows: AdvanceRow[] } | null }> {
+    const res = await hrService.report(companyId, "advances", { status: opts.status, ...(opts.branchId ? { branch_ids: [opts.branchId] } : {}) });
+    if (!res.data) return { data: null };
+    const rows = res.data.rows as unknown as AdvanceRow[];
+    const unnamed = opts.branchId ? [...new Set(rows.filter((r) => r.employee_name === null).map((r) => r.employee_id))] : [];
+    if (unnamed.length === 0) return { data: { rows } };
+    const names = await repo.employeeNames(companyId, unnamed);
+    return { data: { rows: rows.map((r) => ({ ...r, employee_name: r.employee_name ?? names.get(r.employee_id) ?? null })) } };
+  },
   /** A report's result, or null when the member may not read it (INSUFFICIENT_PERMISSION) or it failed; `code` says which. */
   async report(companyId: string, name: "payroll_summary" | "advances" | "attendance" | "leave_balances", filters: Record<string, Json | undefined>):
     Promise<{ data: ReportResult | null; code: string | null }> {

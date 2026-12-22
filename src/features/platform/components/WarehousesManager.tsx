@@ -45,6 +45,7 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
 }) {
   const t = useTranslations("inventory.warehouses");
   const te = useTranslations("errors");
+  const tb = useTranslations("branchScope");
   const locale = useLocale();
   const router = useRouter();
   const { message, network } = useErrorMessages();
@@ -52,6 +53,8 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
   const rowForm = useActionForm(upsertWarehouseAction);
   const [row, dispatch] = useReducer(rowRefusalReducer, preview?.rowError ? { refused: preview.rowError, offline: false } : NO_REFUSAL);
   const [notice, setNotice] = useState<string | null>(null);
+  /** the branch of the warehouse `notice` tells of; judged as shown: the branch may change under it */
+  const [savedIn, setSavedIn] = useState<BranchRef | null>(null);
   const [editing, setEditing] = useState<Editing | null>(() => {
     if (preview?.adding && defaultBranch) return { kind: "new", branchId: defaultBranch };
     const row = preview?.editing ? warehouses.find((w) => w.id === preview.editing) : undefined;
@@ -68,6 +71,7 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
 
   async function patch(w: WarehouseRow, body: { isActive?: boolean; isDefaultSales?: boolean }, done: string) {
     setNotice(null);
+    setSavedIn(null);
     dispatch({ type: "start" });
     const res = await rowForm.submit({ companyId, id: w.id, ...body });
     dispatch({ type: "done", result: res });
@@ -79,10 +83,9 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
 
   return (
     <Stack gap="lg">
-      <LiveStatus>{notice}</LiveStatus>
+      <LiveStatus>{notice && current && savedIn && savedIn.id !== current ? `${notice} ${tb("elsewhere", { branch: branchName(savedIn) })}` : notice}</LiveStatus>
       <ErrorAlert error={rowError} refusal={row.offline ? null : row.refused} />
       {canAdd && defaultBranch && !emptyCompany ? <div><Button variant="primary" onClick={() => startAdd(defaultBranch)}>{t("add")}</Button></div> : null}
-      {current ? <Text variant="meta">{t("currentBranchNote")}</Text> : null}
       {!canManage ? <Text variant="meta">{t("readOnly")}</Text> : null}
       {emptyCompany ? (
         <Card>
@@ -138,7 +141,10 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
           key={editing === null ? "closed" : editing.kind === "new" ? `new-${editing.branchId}` : editing.row.id}
           companyId={companyId} editing={editing} branches={activeBranches} branchName={branchName} preview={preview}
           onClose={() => setEditing(null)}
-          onSaved={(again) => { setEditing(null); dispatch({ type: "start" }); setNotice(again ? te("recorded.before") : t("saved")); router.refresh(); }}
+          onSaved={(again, branchId) => {
+            setEditing(null); dispatch({ type: "start" }); router.refresh();
+            setSavedIn(branches.find((b) => b.id === branchId) ?? null); setNotice(again ? te("recorded.before") : t("saved"));
+          }}
         />
       ) : null}
     </Stack>
@@ -147,7 +153,7 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
 
 function WarehouseDialog({ companyId, once, editing, branches, branchName, onClose, onSaved, preview }: {
   companyId: string; once: CreateOnce; editing: Editing | null; branches: BranchRef[]; branchName: (b: Pick<BranchRef, "nameAr" | "nameEn">) => string;
-  onClose: () => void; onSaved: (again: boolean) => void; preview?: WarehousesPreview;
+  onClose: () => void; onSaved: (again: boolean, branchId: string) => void; preview?: WarehousesPreview;
 }) {
   const ui = useUiMessages();
   const t = useTranslations("inventory.warehouses");
@@ -192,7 +198,7 @@ function WarehouseDialog({ companyId, once, editing, branches, branchName, onClo
       : once.send({ companyId, branchId, code: code.trim(), nameAr: nameAr.trim(), nameEn: nameEn.trim() || undefined, isDefaultSales, isActive }));
     if (!row && (once.refused(res) || !res)) router.refresh();
     setResult(res);
-    if (res?.ok) onSaved(replayed(res));
+    if (res?.ok) onSaved(replayed(res), row?.branchId ?? branchId);
   }
 
   return (

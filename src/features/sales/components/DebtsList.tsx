@@ -4,18 +4,21 @@ import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
 import { Actions } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
-import { EmptyState } from "@/components/ui/states";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { ArAging, CustomerRow } from "@/types/sales";
 import { money } from "./format";
 import { RemindButton } from "./RemindButton";
 import { collectHref, phoneFix } from "./customer-links";
+import { BranchEmpty } from "@/components/BranchNote";
+import type { BranchScope } from "@/lib/branch/list-scope";
 
 /** The aging buckets by days PAST DUE (report_ar_aging, wave 1): not yet due, then 1–30, 31–60, 61–90, over 90. */
 export const AGING_BUCKETS = ["not_due", "d0_30", "d31_60", "d61_90", "d90_plus"] as const;
 
 /** «الديون» for the shop owner (PRD 04 §7): who owes, how much, since when, and a WhatsApp reminder for each. */
-export async function DebtsList({ companyId, aging, phones, canCollect, canManageCustomers = false, canLink = false, back = null, branch, whole, reminderTemplate }: {
+export async function DebtsList({ companyId, aging, phones, canCollect, canManageCustomers = false, canLink = false, back = null, branch, whole, reminderTemplate, scope: narrowed }: {
+  /** the list is narrowed to the shell's branch: its empty state says so (rule R42) */
+  scope?: BranchScope | null;
   companyId: string; aging: ArAging; phones: Map<string, CustomerRow>; canCollect: boolean; reminderTemplate?: string | null;
   /** sales.customers.manage: a missing phone links to the customer's phone field, back to `back` (nav round N1) */
   canManageCustomers?: boolean; back?: string | null;
@@ -33,7 +36,7 @@ export async function DebtsList({ companyId, aging, phones, canCollect, canManag
   const account = whole === undefined ? null : new Map((whole?.rows ?? []).map((r) => [r.customer_id, r]));
   /** what he owes in all; undefined = unknown (not read, or past the list's end): then no reminder is offered rather than a wrong figure */
   const owesOf = (r: ArAging["rows"][number]) => (account ? account.get(r.customer_id) ?? (whole && !whole.truncated ? { balance: 0, overdue: 0 } : undefined) : r);
-  if (rows.length === 0) return <EmptyState>{t("empty")}</EmptyState>;
+  if (rows.length === 0) return <BranchEmpty scope={narrowed}>{t("empty")}</BranchEmpty>;
   return (
     <>
     {canLink ? null : <Alert tone="info">{t("noLinkNotice")}</Alert>}

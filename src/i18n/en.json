@@ -1635,6 +1635,10 @@
       "whoAdds": "Whoever has the chart of accounts permission (the owner or the accountant) adds accounts."
     },
     "journals": {
+      "whole": {
+        "company": "This page shows the entries of all branches.",
+        "mine": "This page shows the entries of all your branches."
+      },
       "title": "Journal entries",
       "new": "New entry",
       "editTitle": "Journal entry",
@@ -2347,7 +2351,6 @@
       "emptyManage": "No warehouses yet — add your first one so it appears in transfers, counts and write-offs.",
       "emptyBranch": "No warehouses in this branch.",
       "emptyBranchManage": "No warehouses in this branch yet — add one so it appears in the branch's documents.",
-      "currentBranchNote": "This page shows the current branch only. Choose “All branches” in the branch switcher to see the rest.",
       "readOnly": "This page shows the warehouses for reference. Whoever has the settings permission (the owner) adds and edits them.",
       "duplicateCode": "This code is used by another warehouse in your company — choose a different code",
       "defaultWarning": "This is the branch's default warehouse for sales, so the tick cannot be removed here: to move the default, make another warehouse of the branch the default, and this one becomes an ordinary warehouse."
@@ -4789,7 +4792,7 @@
       "stopConfirm": "Yes, stop the customer",
       "stopWarning": "Stopping the customer blocks sales to him until he is reactivated; his statement stays. Press «Yes, stop the customer» to confirm.",
       "balancesCut": "Balances were read for the first {count} debtors only, so later ones show «—» here — open a customer's statement to see his balance.",
-      "emptyBranch": "No customers are open to this branch yet. Choose «All branches» at the top to see the others.",
+      "emptyBranch": "No customers are open to {branch} yet. The customer may be in another branch.",
       "openingCredit": "A customer's opening balance is only what they owe (an amount above zero). What they paid in advance is recorded as a receipt on account.",
       "opening": {
         "title": "Opening balance",
@@ -7231,5 +7234,24 @@
     "truncated": "This file is incomplete: the report is larger than one read returns. Narrow the period or the branch and download it again.",
     "currency": "Currency",
     "code": "Code"
+  },
+  "branchScope": {
+    "note": "Only what concerns {branch} is shown here.",
+    "show": {
+      "company": "Show all branches",
+      "mine": "Show all your branches"
+    },
+    "search": {
+      "company": "Search all branches",
+      "mine": "Search all your branches"
+    },
+    "empty": "There is nothing here in {branch}. It may be in another branch.",
+    "emptyFiltered": "No result in {branch}. It may be in another branch.",
+    "balance": {
+      "company": "The balance column covers all branches, not {branch} alone.",
+      "mine": "The balance column covers all your branches, not {branch} alone."
+    },
+    "elsewhere": "Branch: {branch}, which this list does not cover.",
+    "landed": "This quote's draft is in {branch}, so it is not in this list."
   }
 }

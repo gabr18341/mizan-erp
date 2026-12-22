@@ -533,6 +533,45 @@ describe("a draft an earlier press left", () => {
   });
 });
 
+// R42: the list on the page follows the shell's branch, the form's box may be another branch's
+describe("saved in another branch than the one the list shows: the success says where it is", () => {
+  const Z = "zz", boxes = [{ ...box, accountId: "x", code: "1", isActive: true }, { ...box, id: "boxZ", branchId: Z, accountId: "y", code: "2", isActive: true }] as never;
+  const names = documentPlace([{ id: A, code: "A", nameAr: "A", isActive: true, createdAt: "2026-12-01" }, { id: Z, code: "Z", nameAr: "ز", isActive: true, createdAt: "2026-12-02" }], null, "ar");
+  const scope = (branchId: string) => ({ branchId, nameAr: branchId, nameEn: null, every: "company" as const, allHref: "/c/accounting/vouchers" });
+  const said = (f: ReturnType<typeof driveForm>) => { act.said.length = 0; f.elements(); return act.said.filter((x) => (x as unknown[])[0] === "elsewhere"); };
+  it.each([["the list's own", A, []], ["another", Z, [["elsewhere", { branch: "A" }]]]] as const)("an expense paid from a box of %s branch", async (_w, listBranch, told) => {
+    const f = driveForm(<ExpenseForm companyId="c" listBranch={listBranch} boxes={boxes} place={names} kinds={[{ id: "k", code: "5221", nameAr: "إيجار", nameEn: null }] as never} />);
+    typed.set("amount", "5").set("kind", "k").set("box", "box");
+    act.send.mockResolvedValue({ ok: true, data: { number: "EXP-1" }, warnings: [] });
+    await f.submit();
+    expect(said(f)).toEqual(told);
+  });
+  it("a voucher: told of the box's branch; a transfer INTO the list's branch is in the list, so nothing is said", async () => {
+    const run = async (transfer: boolean) => {
+      const m = driveForm(<VouchersManager companyId="c" vouchers={[]} boxes={boxes} place={names} accounts={[]} canPost initialOpen scope={scope(Z)} />);
+      const d = driveForm(m.elements().find((e) => typeof e.type === "function" && e.type.name === "VoucherDialog")!);
+      typed.set("amount", "5").set("counter", "k").set("date", "2026-12-22");
+      if (transfer) {
+        (d.elements().filter((e) => e.props.type === "radio").at(-1)!.props.onChange as () => void)();
+        d.change("toBox", "boxZ", "value");
+      }
+      act.send.mockResolvedValue({ ok: true, data: { number: "V-1" }, warnings: [] });
+      await d.submit();
+      return m;
+    };
+    expect(said(await run(false))).toEqual([["elsewhere", { branch: "A" }]]);
+    expect(said(await run(true))).toEqual([]);
+  });
+  it("a draft the lost press left, not in the narrowed list: its link opens the list of every branch", async () => {
+    const m = driveForm(<VouchersManager companyId="c" vouchers={[]} boxes={boxes} place={names} accounts={[]} canPost initialOpen scope={scope(Z)} />);
+    const d = driveForm(m.elements().find((e) => typeof e.type === "function" && e.type.name === "VoucherDialog")!);
+    typed.set("amount", "5").set("counter", "k").set("date", "2026-12-22");
+    act.send.mockResolvedValueOnce({ ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ field: "type", code: "immutable" }], left: "D" } }).mockResolvedValue({ ok: true, data: { number: "V-1" }, warnings: [] });
+    await d.submit();
+    expect(m.elements().map((e) => (e.props.action as { props?: { href?: string } } | undefined)?.props?.href)).toContain("/c/accounting/vouchers#voucher-D");
+  });
+});
+
 describe("the version of a draft goes with every save onto it, so a colleague's change is never replaced unseen", () => {
   const drafts = () => act.send.mock.calls.map(([i]) => { const x = ((i as { invoice?: object }).invoice ?? i) as { id?: string; version?: string }; return [x.id, x.version]; });
   const refusedWith = (code: string, more: object = {}) => ({ ok: false, code, detail: { draftId: "d1", ...more } });
