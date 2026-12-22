@@ -111,13 +111,15 @@ test.describe("alerts bell", () => {
     // a fresh tab (no 10-minute memory): the bell's read is held until the page has loaded
     const fresh = await (await browser.newContext({ storageState: await page.context().storageState() })).newPage();
     const held: Route[] = [];
-    await fresh.route("**/*", (route) => (isAction(route) ? void held.push(route) : route.fallback()));
+    let holding = true;
+    await fresh.route("**/*", (route) => (holding && isAction(route) ? void held.push(route) : route.fallback()));
     await fresh.goto(`/${w.companyId}`, { waitUntil: "load" });
     await expect(fresh.getByRole("heading", { name: "صباح الخير" })).toBeVisible();
     // the page is complete while the bell's read is still unanswered (it may not even have been sent yet: it waits for idle)
     await expect(fresh.getByRole("button", { name: "التنبيهات", exact: true })).toBeVisible();
     await expect.poll(() => held.length, { message: "the bell reads its counts once the page is idle", timeout: 15_000 }).toBeGreaterThan(0);
-    await fresh.unroute("**/*");
+    // release: stop holding first, then let the held requests go (unroute would hand them back as already handled)
+    holding = false;
     for (const r of held.splice(0)) await r.continue();
 
     await expect(bell(fresh, 2)).toBeVisible({ timeout: 15_000 });
