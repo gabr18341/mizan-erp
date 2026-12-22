@@ -2,7 +2,7 @@ import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import Decimal from "decimal.js";
 import { createServerClient } from "@/lib/supabase/server";
-import { changedByOther, madeSince, recordedUnder } from "@/lib/supabase/recorded";
+import { draftNow, recordedAs, recordedUnder } from "@/lib/supabase/recorded";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
@@ -58,8 +58,8 @@ const num = (v: number | string | null | undefined): string => (v === null || v 
 /** One function per accounting RPC (TRD 03 §4, §10-11) and per read, same name in camelCase. */
 export const accountingRepo = {
   recordedUnder,
-  madeSince,
-  changedByOther,
+  recordedAs,
+  draftNow,
   async currentUserId(): Promise<string | null> {
     const db = await createServerClient();
     const { data, error } = await db.auth.getClaims();
@@ -223,7 +223,7 @@ export const accountingRepo = {
   async getJournal(companyId: string, id: string): Promise<JournalDetail | null> {
     const db = await createServerClient();
     const { data: e, error } = await db.from("journal_entries")
-      .select("id,number,entry_date,status,source_type,description,branch_id,reversal_of,draft_lines")
+      .select("id,number,entry_date,status,source_type,description,branch_id,reversal_of,draft_lines,updated_at")
       .eq("company_id", companyId).eq("id", id).maybeSingle();
     if (error) readFailed("journal_entries", error);
     if (!e) return null;
@@ -262,6 +262,7 @@ export const accountingRepo = {
       description: e.description,
       branchId: e.branch_id,
       reversalOf: e.reversal_of,
+      updatedAt: e.updated_at,
       lines,
     };
   },

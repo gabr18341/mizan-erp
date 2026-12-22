@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { earlierSchema } from "@/lib/actions/earlier-schema";
 import { parseAmountInput } from "@/lib/money";
 import { branchParams } from "@/lib/branch/current-branch";
 import { CORRECTABLE_TAX_KINDS, TAX_KINDS, taxKindRateAgree } from "@/types/accounting";
@@ -51,7 +50,7 @@ export const optionalAmount = (scale: number) =>
 // ------------------------------------------------------------------ chart of accounts
 
 export const createAccountSchema = z.object({
-  earlier: earlierSchema,
+  requestId: z.uuid().optional(),
   companyId: z.uuid(),
   parentId: z.uuid(),
   code: z.string().trim().regex(/^[0-9]{1,20}$/),
@@ -97,6 +96,8 @@ export const journalLineSchema = z.object({
 export const journalSchema = z.object({
   companyId: z.uuid(),
   id: z.uuid().optional(),
+  /** the version of that draft the form holds */
+  version: z.string().max(40).optional(),
   branchId: z.uuid(),
   entryDate: date,
   description: optionalText(500),
@@ -112,7 +113,7 @@ export type ReverseJournalInput = z.infer<typeof reverseJournalSchema>;
 // ------------------------------------------------------------------ cash boxes and vouchers
 
 export const cashAccountSchema = z.object({
-  earlier: earlierSchema,
+  requestId: z.uuid().optional(),
   companyId: z.uuid(),
   id: z.uuid().optional(),
   kind: z.enum(["cash", "bank"]),
@@ -129,6 +130,8 @@ export const voucherSchema = z
     companyId: z.uuid(),
     /** A draft left by an earlier attempt whose posting failed: it is updated instead of creating another one. */
     id: z.uuid().optional(),
+    /** the version of that draft the form holds */
+    version: z.string().max(40).optional(),
     /** Idempotency key of this attempt (the form keeps it across retries of the same content): see voucher_save_draft. */
     requestId: z.uuid().optional(),
     type: z.enum(["receipt", "payment", "transfer"]),
@@ -149,6 +152,8 @@ export type VoucherInput = z.infer<typeof voucherSchema>;
 export const expenseSchema = z.object({
   companyId: z.uuid(),
   id: z.uuid().optional(),
+  /** the version of that draft the form holds */
+  version: z.string().max(40).optional(),
   requestId: z.uuid().optional(),
   cashAccountId: z.uuid(),
   categoryAccountId: z.uuid(),
@@ -174,7 +179,7 @@ export type CloseYearInput = z.infer<typeof closeYearSchema>;
 // ------------------------------------------------------------------ taxes
 
 export const taxSchema = z.object({
-  earlier: earlierSchema,
+  requestId: z.uuid().optional(),
   companyId: z.uuid(),
   id: z.uuid().optional(),
   nameAr: text(120),

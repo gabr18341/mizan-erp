@@ -20,8 +20,8 @@ import { makePlatformService } from "@/features/platform/service";
 import { purchasesService } from "@/features/purchases/service";
 import { makeSalesService } from "@/features/sales/service";
 
-// Every create whose RPC takes no request id: with `earlier` (a press whose answer was lost) the record it made is looked for in its own
-// table and named, and the RPC is not called; with none found, or on an edit, it is. Every RPC with one: a conflict names its document.
+// Every create that is no document sends its request id to the RPC; a conflict names the record the id made, read from its own table; the same press
+// again is a success. The two without one (an invite, a payroll run) are looked for by name. Every document: a conflict names it.
 const earlier = { names: ["n"], agoMs: 1 };
 type Repo = Record<string, ReturnType<typeof vi.fn>>;
 const make = { inventory: (r: Repo) => inventory.makeInventoryService(r as never), stock: (r: Repo) => inventory.makeStockService(r as never, r as never), accounting: (r: Repo) => makeAccountingService(r as never),
@@ -39,7 +39,6 @@ const creates: [table: string, rpc: string, call: Call][] = [
   ["taxes", "taxUpsert", (r, m) => make.accounting(r).upsertTax({ ...c, nameAr: "n", rate: "0", ...m } as never)],
   ["branches", "branchUpsert", (r, m) => make.platform(r).upsertBranch({ ...c, code: "n", nameAr: "n", ...m } as never)],
   ["warehouses", "warehouseUpsert", (r, m) => make.platform(r).upsertWarehouse({ ...c, code: "n", ...m } as never)],
-  ["company_members", "memberInvite", (r, m) => make.platform(r).inviteMember({ ...c, email: "n", role: "cashier", branchIds: [], ...m } as never)],
   ["customers", "upsertCustomer", (r, m) => make.sales(r).saveCustomer("c", { name: "n", ...m } as never)],
   ["suppliers", "upsertSupplier", (r, m) => { Object.assign(purchases, r); return purchasesService.saveSupplier("c", { name: "n", ...m } as never); }],
   ["employees", "employeeUpsert", (r, m) => { Object.assign(hr, r); return hrService.saveEmployee("c", { fullName: "n", ...m } as never); }],
@@ -50,55 +49,63 @@ const creates: [table: string, rpc: string, call: Call][] = [
   ["employee_components", "componentSet", (r, m) => { Object.assign(hr, r); return hrService.setComponent("c", "e", { componentId: "k", effectiveFrom: "n", ...m }); }],
 ];
 
-describe("a create whose RPC takes no request id is made once after a lost answer", () => {
+const Q = "11111111-1111-4111-8111-111111111111";
+const kept = { ok: false as const, code: "VALIDATION_FAILED" as const, detail: { errors: [{ field: "request_id", code: "conflict" }], kept: { id: "x" } } };
+describe("a create sends its request id, and is made once after a lost answer", () => {
   it.each(creates)("%s", async (table, rpc, call) => {
-    const repo = (found: object | null): Repo => ({ madeSince: vi.fn(async () => found), customer: vi.fn(async () => null), supplier: vi.fn(async () => null), [rpc]: vi.fn(async () => ok({ id: "new" })) });
     const was = { id: "x", label: "n", status: "made" };
-    const r = repo(was);
-    expect(await call(r, { earlier })).toMatchObject({ ok: false, detail: { recorded: { id: "x", label: "n" } } });
-    expect(r.madeSince.mock.calls[0].slice(0, 3)).toEqual([table, "c", earlier]);
-    expect(r[rpc]).not.toHaveBeenCalled();
-    const none = repo(null);
-    expect(await call(none, { earlier })).toMatchObject({ ok: true });
-    expect(none[rpc]).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify(none[rpc].mock.calls)).not.toContain("agoMs");
-    const first = repo(was);
-    expect(await call(first, {})).toMatchObject({ ok: true });
-    expect(first.madeSince).not.toHaveBeenCalled();
+    const repo = (answer: object): Repo => ({ recordedAs: vi.fn(async () => was), customer: vi.fn(async () => null), supplier: vi.fn(async () => null), [rpc]: vi.fn(async () => answer) });
+    const first = repo(ok({ id: "new" }));
+    expect(await call(first, { requestId: Q })).toMatchObject({ ok: true });
+    expect(first[rpc].mock.calls[0].at(-1)).toMatchObject({ request_id: Q });
+    // the same press again: the server's first answer, a success, and nothing else is asked
+    const again = repo(ok({ id: "x", replayed: true }));
+    expect(await call(again, { requestId: Q })).toMatchObject({ ok: true, data: { id: "x", replayed: true } });
+    expect(again.recordedAs).not.toHaveBeenCalled();
+    // changed since: the record the id made is named, from its own table
+    const changed = repo(kept);
+    expect(await call(changed, { requestId: Q })).toMatchObject({ ok: false, detail: { recorded: { id: "x", label: "n" } } });
+    expect(changed.recordedAs).toHaveBeenCalledWith(table, "c", "x");
+    expect(changed[rpc]).toHaveBeenCalledTimes(1);
+    // no id given (an edit): none is sent
+    const plain = repo(ok({ id: "x" }));
+    await call(plain, {});
+    expect(JSON.stringify(plain[rpc].mock.calls)).not.toContain("request_id");
   });
-  it("a salary, a component and an addition to a payslip are looked for on that employee's only", async () => {
-    const r: Repo = { madeSince: vi.fn(async () => null), salarySet: vi.fn(async () => ok(null)), componentSet: vi.fn(async () => ok(null)), lineAdjust: vi.fn(async () => ok(null)) };
-    for (const [, rpc, call] of creates.filter(([, x]) => ["salarySet", "componentSet", "lineAdjust"].includes(x))) { expect(rpc in r).toBe(true); await call(r, { earlier }); }
-    expect(r.madeSince.mock.calls.map((x) => x[3])).toEqual([{ line_id: "l" }, { employee_id: "e" }, { employee_id: "e" }]);
+  it("a barcode: the id goes with the unit", async () => {
+    const r: Repo = { barcodeGenerate: vi.fn(async () => ok("2000001")) };
+    expect(await make.inventory(r).generateBarcode({ ...c, itemUnitId: "u", requestId: Q })).toEqual(ok("2000001"));
+    expect(r.barcodeGenerate).toHaveBeenCalledWith("c", "u", Q);
   });
-  it("a barcode made by a press with a lost answer is given back, not a second one", async () => {
-    const r: Repo = { madeSince: vi.fn(async () => ({ id: "b", label: "2000001", status: "made" })), barcodeGenerate: vi.fn() };
-    expect(await make.inventory(r).generateBarcode({ ...c, itemUnitId: "u", earlier })).toEqual(ok("2000001"));
-    expect(r.barcodeGenerate).not.toHaveBeenCalled();
-    // C1: of this unit alone, whatever the form says it asked for before
-    await make.inventory(r).generateBarcode({ ...c, itemUnitId: "carton", earlier: { names: ["piece"], agoMs: 1 } });
-    expect(r.madeSince.mock.lastCall![2]).toMatchObject({ names: ["carton"] });
+  it("an invite after a lost answer: another address or role is named by the one made; found by name, never answered as this one", async () => {
+    const was = { id: "x", label: "n", status: "made", of: "accountant" };
+    const r: Repo = { madeSince: vi.fn(async () => was), memberInvite: vi.fn(async () => ok({ id: "new" })) };
+    const invite = (email: string, more: object = {}) => make.platform(r).inviteMember({ ...c, email, role: "cashier", branchIds: [], ...more } as never);
+    expect(await invite("N", { earlier })).toMatchObject({ ok: false, detail: { recorded: { id: "x", status: "taken" } } });
+    expect(await invite("m", { earlier })).toMatchObject({ ok: false, detail: { recorded: { id: "x", status: "found" } } });
+    expect(r.madeSince.mock.calls[0]).toEqual(["company_members", "c", earlier]);
+    expect(r.memberInvite).not.toHaveBeenCalled();
+    expect(await invite("n")).toMatchObject({ ok: true });
   });
   it("a second payroll run after a lost answer and another month: the first is named, and so is the same month again", async () => {
     const was = { id: "run", label: "PR-1", status: "made", about: "2026-12-01", of: null };
     Object.assign(hr, { madeSince: vi.fn(async () => was), runCreate: vi.fn() });
-    expect(await hrService.createRun("c", "2026-11", null, { names: ["2026-12"], agoMs: 1 })).toMatchObject({ ok: false, detail: { recorded: was } });
+    expect(await hrService.createRun("c", "2026-11", null, { names: ["2026-12"], agoMs: 1 })).toMatchObject({ ok: false, detail: { recorded: { ...was, status: "found" } } });
     expect(hr.madeSince.mock.calls[0].slice(0, 4)).toEqual(["payroll_runs", "c", { names: ["2026-12-01"], agoMs: 1 }, { kind: "regular" }]);
     expect(await hrService.createRun("c", "2026-12", null, { names: ["2026-12"], agoMs: 1, same: true })).toMatchObject({ ok: false, detail: { recorded: { id: "run", status: "taken" } } });
     expect(hr.runCreate).not.toHaveBeenCalled();
   });
-  it("a plan and a payment method, in the admin's own list", async () => {
-    const adminOverview = vi.fn(async () => ok({ plans: [{ code: "n" }], methods: [{ id: "m", nameAr: "n" }] }));
-    const planUpsert = vi.fn(async () => ok(null)), methodUpsert = vi.fn(async () => ok(null));
-    const svc = makeBillingService({ adminOverview, planUpsert, methodUpsert } as never);
-    expect(await svc.planUpsert({ code: "n2", earlier } as never)).toMatchObject({ ok: false, detail: { recorded: { label: "n" } } });
-    expect(await svc.methodUpsert({ nameAr: "n2", earlier } as never)).toMatchObject({ ok: false, detail: { recorded: { id: "m" } } });
-    expect([planUpsert, methodUpsert].every((f) => f.mock.calls.length === 0)).toBe(true);
-    await svc.planUpsert({ code: "n2" } as never);
-    expect(planUpsert).toHaveBeenCalledTimes(1);
-    // one the admin's list held before the lost press is not the one it made
-    await svc.methodUpsert({ nameAr: "n", earlier: { ...earlier, known: ["m"] } } as never);
-    expect(methodUpsert).toHaveBeenCalledTimes(1);
+  it("a plan and a payment method: named by what the conflict itself carries (their tables are read through the RPC alone)", async () => {
+    const conflict = (k: object) => vi.fn(async (_p: object) => ({ ...kept, detail: { ...kept.detail, kept: k } }));
+    const planUpsert = conflict({ code: "n", name: "x" }), methodUpsert = conflict({ id: "m", name_ar: "n" });
+    const svc = makeBillingService({ planUpsert, methodUpsert } as never);
+    expect(await svc.planUpsert({ code: "n2", requestId: Q } as never)).toMatchObject({ ok: false, detail: { recorded: { label: "n", status: "made" } } });
+    expect(await svc.planUpsert({ code: "n", requestId: Q } as never)).toMatchObject({ ok: false, detail: { recorded: { label: "n", status: "replaces" } } });
+    expect(await svc.methodUpsert({ nameAr: "n2", requestId: Q } as never)).toMatchObject({ ok: false, detail: { recorded: { id: "m", label: "n" } } });
+    for (const f of [planUpsert, methodUpsert]) expect(f.mock.calls[0][0]).toMatchObject({ request_id: Q });
+    // an edit is keyed by its id
+    await svc.methodUpsert({ id: "m", nameAr: "n", requestId: Q } as never);
+    expect(methodUpsert.mock.lastCall![0]).not.toHaveProperty("request_id");
   });
 });
 

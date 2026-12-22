@@ -11,7 +11,7 @@ const D = "55555555-5555-4555-8555-555555555555";
 
 function fakeRepo(over: Record<string, unknown> = {}) {
   return {
-    changedByOther: vi.fn(async () => null),
+    draftNow: vi.fn(async () => null),
     exchangeRateSet: vi.fn(async () => ok({ id: D })),
     journalSaveDraft: vi.fn(async () => ok({ id: D, status: "draft" })),
     journalPost: vi.fn(async () => ok({ id: D, number: "JV-MAIN-000001", status: "posted" })),

@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { earlierSchema } from "@/lib/actions/earlier-schema";
 import { parseAmountInput } from "@/lib/money";
 import { checkCustomerPhone, checkLegalText } from "./customer-model";
 import type { LegalTextField } from "./customer-model";
@@ -28,6 +27,8 @@ export const saleSchema = z.object({
   companyId: z.uuid(),
   requestId: z.uuid(),
   draftId: z.uuid().optional(),
+  /** the version of that draft the form holds (its updated_at, as the server wrote it) */
+  version: z.string().max(40).optional(),
   warehouseId: z.uuid(),
   customerId: z.uuid().optional(),
   currency: z.enum(["SDG", "USD"]).optional(),
@@ -138,7 +139,7 @@ const legalText = (field: LegalTextField) => z.string().max(1000).nullable().opt
   return c.value;
 });
 export const customerSchema = z.object({
-  earlier: earlierSchema,
+  requestId: z.uuid().optional(),
   companyId: z.uuid(),
   id: z.uuid().optional(),
   name: z.string().trim().min(1).max(200).optional(),

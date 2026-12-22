@@ -1,7 +1,7 @@
 "use client";
 
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
-import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -174,12 +174,13 @@ export function AdminPlans({ plans }: { plans: AdminPlan[] }) {
   const once = useCreateOnce();
   const save = useActionForm(upsertPlanAction);
   const [editing, setEditing] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  const te = useTranslations("errors");
+  const [saved, setSaved] = useState<string | null>(null);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
-    setSaved(false);
+    setSaved(null);
     const input = {
       code: String(fd.get("code") ?? ""), name: String(fd.get("name") ?? ""), nameEn: textOrNull(fd.get("nameEn")),
       maxBranches: numOf(fd.get("maxBranches")), maxUsers: numOrNull(fd.get("maxUsers")), maxTerminals: numOrNull(fd.get("maxTerminals")),
@@ -187,16 +188,16 @@ export function AdminPlans({ plans }: { plans: AdminPlan[] }) {
       extraBranchMonthly: numOrNull(fd.get("extraBranchMonthly")), extraUserMonthly: numOrNull(fd.get("extraUserMonthly")),
       currency: (fd.get("currency") === "SDG" ? "SDG" : "USD") as "SDG" | "USD", isActive: fd.get("isActive") === "on", sort: numOrNull(fd.get("sort")) ?? 0,
     };
-    const res = await save.submit(editing === "new" ? once.send(input.code, input, { list: plans.map((x) => ({ id: x.code })) }) : input);
+    const res = await save.submit(editing === "new" ? once.send(input) : input);
     if (editing === "new" && (once.refused(res) || !res)) router.refresh();
-    if (res?.ok) { setSaved(true); setEditing(null); router.refresh(); }
+    if (res?.ok) { setSaved(replayed(res) ? te("recorded.before") : t("saved")); setEditing(null); router.refresh(); }
   }
 
   const p = editing === "new" ? null : plans.find((x) => x.code === editing) ?? null;
   return (
     <Stack aria-labelledby="plans-title">
       <Heading id="plans-title">{t("plans")}</Heading>
-      {saved ? <Alert tone="success">{t("saved")}</Alert> : null}
+      {saved ? <Alert tone="success">{saved}</Alert> : null}
       <DataTable label={t("plans")} rows={plans} rowKey={(x) => x.code} rowState={(x) => (x.isActive ? undefined : "inactive")} columns={[
         { key: "name", header: t("planName"), kind: "name", cell: (x) => x.name + (x.isActive ? "" : ` (${t("inactive")})`) },
         { key: "limits", header: t("maxBranches"), kind: "num", cell: (x) => `${x.maxBranches} / ${x.maxUsers ?? "∞"}` },
@@ -250,12 +251,13 @@ export function AdminMethods({ methods }: { methods: AdminMethod[] }) {
   const once = useCreateOnce();
   const save = useActionForm(upsertPaymentMethodAction);
   const [editing, setEditing] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  const te = useTranslations("errors");
+  const [saved, setSaved] = useState<string | null>(null);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
-    setSaved(false);
+    setSaved(null);
     const input = {
       ...(editing && editing !== "new" ? { id: editing } : {}),
       nameAr: String(fd.get("nameAr") ?? ""), nameEn: textOrNull(fd.get("nameEn")), bankName: textOrNull(fd.get("bankName")),
@@ -263,16 +265,16 @@ export function AdminMethods({ methods }: { methods: AdminMethod[] }) {
       instructionsAr: textOrNull(fd.get("instructionsAr")), instructionsEn: textOrNull(fd.get("instructionsEn")),
       isActive: fd.get("isActive") === "on", sort: numOrNull(fd.get("sort")) ?? 0,
     };
-    const res = await save.submit(editing === "new" ? once.send(input.nameAr, input, { list: methods }) : input);
+    const res = await save.submit(editing === "new" ? once.send(input) : input);
     if (editing === "new" && (once.refused(res) || !res)) router.refresh();
-    if (res?.ok) { setSaved(true); setEditing(null); router.refresh(); }
+    if (res?.ok) { setSaved(replayed(res) ? te("recorded.before") : t("saved")); setEditing(null); router.refresh(); }
   }
 
   const m = editing === "new" ? null : methods.find((x) => x.id === editing) ?? null;
   return (
     <Stack aria-labelledby="methods-title">
       <Heading id="methods-title">{t("methods")}</Heading>
-      {saved ? <Alert tone="success">{t("saved")}</Alert> : null}
+      {saved ? <Alert tone="success">{saved}</Alert> : null}
       {methods.map((x) => (
         <Row key={x.id}>
           <Text as="span">{x.nameAr} · {x.bankName ?? "—"} · <bdi dir="ltr">{x.accountNumber ?? "—"}</bdi>{x.isActive ? "" : ` (${t("inactive")})`}</Text>

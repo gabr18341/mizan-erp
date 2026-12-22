@@ -1,6 +1,6 @@
 "use client";
 
-import { recordedIn } from "@/lib/actions/recorded";
+import { nextVersion, recordedIn, requestConflict } from "@/lib/actions/recorded-read";
 import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
@@ -25,7 +25,6 @@ import { fetchLookup } from "@/features/inventory/components/lookup-client";
 import type { ActionResult } from "@/lib/actions/result";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { useActionForm } from "@/lib/hooks/useActionForm";
-import { isRequestConflict } from "@/lib/hooks/useRequestId";
 import type { DocumentPlace } from "@/lib/branch/document-default";
 import { useStartOver } from "@/lib/hooks/useStartOver";
 import { placeLabel, usePlace } from "@/lib/hooks/usePlace";
@@ -144,6 +143,8 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   const [quickAdd, setQuickAdd] = useState(false);
   /** the draft whose cancel had no answer */
   const cancelLost = useRef<string | null>(null);
+  /** the version of the draft this form holds (updated_at): a colleague's change after it is refused and said, never replaced unseen */
+  const version = useRef<string | undefined>(draft?.updatedAt);
   const addOnce = useCreateOnce();
   /**
    * a credit refusal: what the banner offers (nav round N1, review I1): «حصّل من العميل» only when he owes or is overdue (creditRefusal),
@@ -222,7 +223,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   const scopeBranch = stashScope?.branch ?? "all";
   /** the scope this form last kept its sale under */
   const keptUnder = useRef<StashScope | null>(null);
-  const onScreen = useRef<Omit<SaleStash, "at" | "userId" | "saleId" | "requestId" | "maybe"> | null>(null);
+  const onScreen = useRef<Omit<SaleStash, "at" | "userId" | "saleId" | "requestId" | "maybe" | "version"> | null>(null);
   // fetched in the background once the form is ready, so a refusal's dialog and links are there when needed (N1)
   useEffect(() => {
     const warm = () => { SaleLinesEditor.preload(); SaleApproval.preload(); CreditFix.preload(); CustomerSetupFix.preload(); };
@@ -248,7 +249,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     const keep = () => {
       const id = ids.current.saleId ?? saleId; // a resumed sale brought its own
       if (posted.current) dropPosted(window.sessionStorage, companyId, scopeUser, id, posted.current);
-      else if (onScreen.current) keepSale(window.sessionStorage, companyId, scope, { ...onScreen.current, saleId: id, requestId: ids.current.requestId, maybe: ids.current.maybe }, Date.now());
+      else if (onScreen.current) keepSale(window.sessionStorage, companyId, scope, { ...onScreen.current, saleId: id, requestId: ids.current.requestId, maybe: ids.current.maybe, version: version.current }, Date.now());
     };
     window.addEventListener("pagehide", keep);
     return () => {
@@ -324,6 +325,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     if (k.payments.length > 0) setPayments(k.payments.map((p) => ({ ...p, key: nextKey() })));
     setDiscount(k.discount);
     setNotes(k.notes);
+    version.current = k.version;
     setDraftId(k.draftId); // none too: under another sale's draft its own request id would not count
     if (k.maybe) setWarned(true);
   }
@@ -430,9 +432,10 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     }
     const d = (res.detail ?? {}) as { draftId?: string; context?: SaleApprovalNeed["context"]; errors?: Parameters<typeof applyListPrices>[1];
       status?: string; by?: string; id?: string; same?: boolean };
+    version.current = nextVersion(res, draftId, version.current);
     const was = recordedIn(res);
     if (was?.status === "colleague") {
-      // a lost press left this draft and a colleague changed it since: said with its link; the next press puts what is here in its place
+      // a colleague changed this draft since it was opened, or since a lost press left it: said with its link; the next press puts what is here in its place
       setDraftId(was.id);
       setElsewhere(was.id);
       setErrors({ ...NO_SALES_ERRORS, form: te("recorded.colleague", { label: was.label ?? "none" }) });
@@ -459,7 +462,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       ids.current = { ...ids.current, requestId: null, maybe: true };
     }
     // an earlier send whose answer was lost did reach the server, and the sale was changed since: said before anything else is recorded
-    if (isRequestConflict(res)) {
+    if (requestConflict(res)) {
       ids.current = { ...ids.current, requestId: null, maybe: true };
       setErrors(NO_SALES_ERRORS);
       setWarned(true);
@@ -546,7 +549,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     const kept = payments.map((p, i) => ({ p, amount: amounts[i] })).filter((x) => Number(x.amount) > 0);
     const body = {
       companyId, warehouseId, customerId: customerId || undefined, currency, notes: notes.trim() || undefined, discount: discount.trim() || undefined,
-      draftId: draftId ?? undefined, expectedTotal: total, ...(hasUsd && usd ? { usdRate: usd.rate } : {}),
+      draftId: draftId ?? undefined, version: draftId ? version.current : undefined, expectedTotal: total, ...(hasUsd && usd ? { usdRate: usd.rate } : {}),
       lines: lines.map((l) => ({ itemId: l.itemId, itemUnitId: l.itemUnitId, qty: l.qty, unitPrice: l.price ?? "" })),
       payments: kept.map(({ p, amount }) => ({
         method: p.method, amount,

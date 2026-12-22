@@ -9,9 +9,9 @@ type Row = { id: string; request: string; first: string; now: Payload; status: s
 // the two RPCs as 20270121000002 writes them: the request id counts for a NEW draft only, request_hash is the first content's, a replay answers
 // the invoice as it is now, the post keeps its own request id
 const db = vi.hoisted(() => ({ rows: [] as Row[], me: "me", loseSave: false, losePost: false }));
-const contentOf = (p: Payload) => JSON.stringify({ ...p, id: undefined, request_id: undefined });
+const contentOf = (p: Payload) => JSON.stringify({ ...p, id: undefined, request_id: undefined, expected_updated_at: undefined });
 const answer = (r: Row, replayed = false) => ok({ id: r.id, status: r.status, number: r.number, lines: r.now.lines, ...(replayed ? { replayed } : {}) } as unknown as Json);
-const repo = vi.hoisted(() => ({ saveInvoiceDraft: vi.fn(), postInvoice: vi.fn(), recordedUnder: vi.fn(), storedInvoice: vi.fn(), currentUserId: vi.fn(), changedByOther: vi.fn() }));
+const repo = vi.hoisted(() => ({ saveInvoiceDraft: vi.fn(), postInvoice: vi.fn(), recordedUnder: vi.fn(), storedInvoice: vi.fn(), currentUserId: vi.fn(), draftNow: vi.fn() }));
 vi.mock("../repository", () => ({ purchasesRepo: repo }));
 import { purchasesService, samePurchase } from "../service";
 
@@ -22,6 +22,8 @@ beforeEach(() => {
     let r = p.id ? db.rows.find((x) => x.id === p.id) : db.rows.find((x) => x.request === p.request_id);
     if (p.id) {
       if (r!.status !== "draft") return fail("DOCUMENT_NOT_DRAFT", { status: r!.status });
+      const sees = (p as { expected_updated_at?: string }).expected_updated_at;
+      if (sees && sees !== `v-${r!.last}` && r!.last !== db.me) return fail("VALIDATION_FAILED", { errors: [{ field: "expected_updated_at", code: "changed", updated_at: `v-${r!.last}` }] });
       Object.assign(r!, { now: p, last: db.me });
     } else if (r) {
       return r.first === contentOf(p) ? answer(r, true) : fail("VALIDATION_FAILED", { errors: [{ field: "request_id", code: "conflict" }] });
@@ -38,7 +40,7 @@ beforeEach(() => {
     return answer(r);
   });
   repo.recordedUnder.mockImplementation(async (_t: string, _c: string, request: string) => { const r = db.rows.find((x) => x.request === request); return r ? { id: r.id, label: r.number, status: r.status } : null; });
-  repo.changedByOther.mockImplementation(async (_t: string, _c: string, id: string) => { const r = db.rows.find((x) => x.id === id)!; return r.last === db.me ? null : { id, label: null, status: r.status }; });
+  repo.draftNow.mockImplementation(async (_t: string, _c: string, id: string) => { const r = db.rows.find((x) => x.id === id)!; return { version: `v-${r.last}`, other: r.last !== db.me, number: r.number }; });
   repo.storedInvoice.mockImplementation(async (_c: string, id: string): Promise<StoredPurchase> => {
     const r = db.rows.find((x) => x.id === id)!;
     const p = r.now as unknown as { warehouse_id: string; supplier_id: string; notes?: string; lines: { item_id: string; unit_id: string; qty: number; unit_cost: number; order_line_id?: string }[]; payments: { method: string; amount: number; cash_account_id: string }[] };
@@ -116,9 +118,13 @@ describe("a purchase invoice after a lost answer: one invoice with what was pres
     await expect(post()).rejects.toThrow();
     db.loseSave = false;
     Object.assign(db.rows[0], { now: { ...db.rows[0].now, supplier_id: "his" }, last: "him" });
-    expect(await post()).toEqual(fail("DUPLICATE", { field: "draft", draftId: "d1", recorded: { id: "d1", label: null, status: "colleague" } }));
+    expect(await post()).toEqual(fail("DUPLICATE", { field: "draft", draftId: "d1", version: "v-him", recorded: { id: "d1", label: null, status: "colleague" } }));
     expect(db.rows[0]).toMatchObject({ status: "draft", now: { supplier_id: "his" } });
-    expect((await post({ ...invoice, id: "d1" })).ok).toBe(true);
+    // another colleague changed it between the refusal and the next press: refused again, with his version
+    Object.assign(db.rows[0], { now: { ...db.rows[0].now, supplier_id: "hers" }, last: "her" });
+    expect(await post({ ...invoice, id: "d1", version: "v-him" })).toMatchObject({ ok: false, detail: { version: "v-her", recorded: { status: "colleague" } } });
+    expect(db.rows[0]).toMatchObject({ status: "draft", now: { supplier_id: "hers" } });
+    expect((await post({ ...invoice, id: "d1", version: "v-her" })).ok).toBe(true);
     expect(db.rows).toHaveLength(1);
     expect(db.rows[0]).toMatchObject({ status: "posted", now: { supplier_id: "s" } });
     // the other member's screen: the same content is this very invoice, on every press; other content is named, and the next press is his own

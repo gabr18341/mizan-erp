@@ -1,7 +1,7 @@
 "use client";
 
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
-import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -175,7 +175,7 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
     setErrors(NO_ERRORS);
     setPending(true);
     let stale = false;
-    const res = await saveCustomerAction(customer ? { companyId, id: customer.id, ...changes } : once.send(after.name, { companyId, ...changes }))
+    const res = await saveCustomerAction(customer ? { companyId, id: customer.id, ...changes } : once.send({ companyId, ...changes }))
       .catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     const named = !customer && once.refused(res);
     if (res?.ok) {
@@ -184,15 +184,15 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
       setDups(found);
       // M5: a save another customer shares a number with is said before going anywhere: a new customer's page carries it, an edit stays
       if (back && found.length === 0) {
-        setNotice(t("savedReturning"));
+        setNotice(replayed(res) ? te("recorded.before") : t("savedReturning"));
         router.push(back);
         return;
       }
-      // a new customer: the button stays pending while the page changes (no request id: a second press on a slow line made a second
-      // customer; T7-F fix 1). FreshForm opens the form empty on the next visit.
+      // a new customer: the button stays pending while the page changes (a second press then is another customer: this
+      // one is settled; T7-F fix 1). FreshForm opens the form empty on the next visit.
       if (!customer) {
         return router.push(carryBranch(withReturn(`/${companyId}/sales/customers/${res.data.id}`, back,
-          { saved: "1", ...(found.length ? { dup: duplicatesParam(found) } : {}) }), window.location.search));
+          { saved: replayed(res) ? "again" : "1", ...(found.length ? { dup: duplicatesParam(found) } : {}) }), window.location.search));
       }
       setPending(false);
       setNotice(t("saved"));

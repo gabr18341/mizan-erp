@@ -1,7 +1,7 @@
 "use client";
 
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
-import { recordedIn } from "@/lib/actions/recorded";
+import { recordedIn } from "@/lib/actions/recorded-read";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";

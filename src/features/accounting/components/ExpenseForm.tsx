@@ -1,11 +1,11 @@
 "use client";
 
-import { draftOf } from "@/lib/actions/recorded";
+import { draftOf, nextVersion } from "@/lib/actions/recorded-read";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { FixLink } from "@/components/ui/FixLink";
 import { Banner } from "@/components/ui/Banner";
@@ -57,6 +57,8 @@ export function ExpenseForm({
   // cleanup runs on hide, as in the preserving-ui-state guide) and on the first edit of the next one
   useLayoutEffect(() => () => setSaved(null), []);
   const [draftId, setDraftId] = useState<string | undefined>();
+  /** the version of that draft this form holds: a colleague's change after it is refused and said */
+  const version = useRef<string | undefined>(undefined);
   const [formKey, setFormKey] = useState(0);
   const requestId = useDocumentRequestId();
   const boxOf = useSettledChoice(boxes.find((b) => b.branchId === place.branchId)?.id ?? "");
@@ -89,6 +91,7 @@ export function ExpenseForm({
     const res = await form.submit({
       companyId,
       id: draftId,
+      version: draftId ? version.current : undefined,
       // one id for the expense on the screen, whatever is edited: a lost response must not record it twice
       requestId: requestId.get(),
       amount,
@@ -104,6 +107,7 @@ export function ExpenseForm({
       router.refresh();
     } else if (res && !res.ok) {
       const d = draftOf(res);
+      version.current = nextVersion(res, draftId, version.current);
       if (requestId.refused(res)) { setDraftId(d); router.refresh(); } // the latest expenses under the form show it
       else if (d) setDraftId(d);
     }

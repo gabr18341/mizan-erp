@@ -1,7 +1,7 @@
 "use client";
 
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
-import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -86,7 +86,7 @@ function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = nul
     busy.current = true;
     setPending(true);
     let stale = false;
-    const res = await saveEmployeeAction(e ? { companyId, ...body } : once.send(name, { companyId, ...body })).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
+    const res = await saveEmployeeAction(e ? { companyId, ...body } : once.send({ companyId, ...body })).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     busy.current = false;
     setPending(false);
     setEnding(false);
@@ -97,7 +97,7 @@ function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = nul
       if (!e) created();
       const id = String((res.data as { id?: unknown } | null)?.id ?? e?.id ?? "");
       if (back) { router.push(back); return; }
-      router.push(carryBranch(`/${companyId}/hr/employees/${id}?saved=1`, window.location.search));
+      router.push(carryBranch(`/${companyId}/hr/employees/${id}?saved=${replayed(res) ? "again" : "1"}`, window.location.search));
       router.refresh();
       return;
     }

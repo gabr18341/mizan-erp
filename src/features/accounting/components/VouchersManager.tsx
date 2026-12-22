@@ -1,6 +1,6 @@
 "use client";
 
-import { draftOf } from "@/lib/actions/recorded";
+import { draftOf, nextVersion } from "@/lib/actions/recorded-read";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useLocale, useTranslations } from "next-intl";
@@ -146,6 +146,8 @@ function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPos
   const boxOf = useSettledChoice(boxes.find((b) => b.isActive && b.branchId === place.branchId)?.id ?? "");
   const boxId = boxOf.value;
   const [draftId, setDraftId] = useState<string | undefined>();
+  /** the version of that draft this form holds: a colleague's change after it is refused and said */
+  const version = useRef<string | undefined>(undefined);
   const requestId = useDocumentRequestId();
   /** the draft of another type a lost press left, until a post tells of it */
   const left = useRef<string | null>(null);
@@ -169,6 +171,7 @@ function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPos
     const send = (id: string | undefined) => form.submit({
       companyId,
       id,
+      version: id ? version.current : undefined,
       // one id for the voucher on the screen, whatever is edited: a lost response must not create it twice
       requestId: requestId.get(),
       type,
@@ -198,6 +201,7 @@ function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPos
       left.current = null;
     } else if (res) {
       const id = draftOf(res);
+      version.current = nextVersion(res, draftId, version.current);
       if (requestId.refused(res)) { setDraftId(id); router.refresh(); }
       else if (id) setDraftId(id);
     }

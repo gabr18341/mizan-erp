@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { earlierSchema } from "@/lib/actions/earlier-schema";
 import { parseAmountInput } from "@/lib/money";
 
 // Light UX-level validation of the purchase forms (T005 Task 11); the RPCs are the authority (TRD 08 §2). Amounts and quantities are typed
@@ -32,7 +31,7 @@ const text = (max: number) => z.string().trim().max(max).optional().transform((s
 const nullableText = (max: number) => z.string().trim().max(max).nullable().optional().transform((s) => (s === undefined ? undefined : s ? s : null));
 
 export const supplierSchema = z.object({
-  earlier: earlierSchema,
+  requestId: z.uuid().optional(),
   companyId: z.uuid(),
   id: z.uuid().optional(),
   name: z.string().trim().min(1).max(200).optional(),
@@ -90,6 +89,8 @@ export const shortagesSchema = z.object({ companyId: z.uuid(), warehouseId: z.uu
 // ---------------------------------------------------------------- purchase invoices
 export const invoiceSchema = z.object({
   id: z.uuid().optional(),
+  /** the version of that draft the form holds */
+  version: z.string().max(40).optional(),
   requestId: z.uuid(),
   warehouseId: z.uuid(),
   supplierId: z.uuid(),

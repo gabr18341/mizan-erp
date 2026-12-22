@@ -1,7 +1,7 @@
 import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@/lib/supabase/server";
-import { changedByOther, madeSince, recordedUnder } from "@/lib/supabase/recorded";
+import { draftNow, recordedAs, recordedUnder } from "@/lib/supabase/recorded";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
@@ -308,7 +308,7 @@ export const purchasesRepo = {
       warehouseName: wh.get(i.warehouse_id)?.name ?? "", orderId: i.order_id, orderNumber: (order.data as { number: string } | null)?.number ?? null,
       exchangeRate: i.exchange_rate === null ? null : n(i.exchange_rate), notes: i.notes, subtotal: n(i.subtotal), discountTotal: n(i.discount_total), taxTotal: n(i.tax_total),
       extraCostsTotal: n(i.extra_costs_total), paidAmount: n(i.paid_amount), totalBase: i.total_base === null ? null : n(i.total_base), cancelReason: i.cancel_reason,
-      createdBy: i.created_by, draftPayments: draftPays, returnedBase,
+      createdBy: i.created_by, updatedAt: i.updated_at, draftPayments: draftPays, returnedBase,
       lines: ls.map((l) => ({
         id: l.id, lineNo: l.line_no, itemId: l.item_id, itemCode: items.get(l.item_id)?.code ?? "", itemName: items.get(l.item_id)?.name ?? "", unitId: l.unit_id,
         unitName: units.get(l.unit_id)?.name ?? "", qty: n(l.qty), factor: n(l.factor), baseQty: n(l.base_qty), unitCost: n(l.unit_cost), discount: n(l.discount),
@@ -378,8 +378,8 @@ export const purchasesRepo = {
     };
   },
   recordedUnder,
-  madeSince,
-  changedByOther,
+  recordedAs,
+  draftNow,
 
   // ------------------------------------------------------------ returns and credit notes (20270120000005)
   postReturn: (companyId: string, payload: Json, requestId: string) =>

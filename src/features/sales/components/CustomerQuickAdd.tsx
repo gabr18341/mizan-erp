@@ -1,8 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { recordedIn } from "@/lib/actions/recorded";
+import { recordedIn } from "@/lib/actions/recorded-read";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { replayed } from "@/lib/hooks/useCreateOnce";
 import type { CreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
@@ -69,8 +70,8 @@ export function CustomerQuickAdd({ companyId, once, customers, doc, open, onClos
     setErrors({ form: null, fields: {} });
     setPending(true);
     let stale = false;
-    const res = await saveCustomerAction(once.send(name, { companyId, name: name.trim(), currency, customerType, ...(check.value ? { phone: check.value } : {}),
-      ...(tax.ok && tax.value ? { taxNumber: tax.value } : {}) }, { list: customers }))
+    const res = await saveCustomerAction(once.send({ companyId, name: name.trim(), currency, customerType, ...(check.value ? { phone: check.value } : {}),
+      ...(tax.ok && tax.value ? { taxNumber: tax.value } : {}) }))
       .catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     setPending(false);
     const named = once.refused(res);
@@ -79,7 +80,7 @@ export function CustomerQuickAdd({ companyId, once, customers, doc, open, onClos
       const dups = duplicateWarnings(res.warnings);
       setName(""); setPhone(""); setCurrency("SDG"); setCustomerType(defaultType); setTaxNumber("");
       if (dups.length) return setAdded({ row, dups });
-      onAdded(row);
+      onAdded(row, replayed(res));
       return;
     }
     // made by an earlier press, or by this one: the customers read again show him

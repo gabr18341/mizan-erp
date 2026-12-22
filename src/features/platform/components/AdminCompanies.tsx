@@ -2,7 +2,7 @@
 
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { endDay } from "@/lib/date/dates";
-import { recordedIn } from "@/lib/actions/recorded";
+import { recordedIn } from "@/lib/actions/recorded-read";
 import type { ActionResult } from "@/lib/actions/result";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -15,6 +15,7 @@ import { Card } from "@/components/ui/Card";
 import { Field } from "@/components/ui/Field";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { ConfirmDialog } from "@/components/ui/dialogs";
 import { activationLoss } from "@/features/billing/activation-loss";
 import type { ActivationLoss } from "@/features/billing/activation-loss";
@@ -37,11 +38,12 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
   const activate = useActionForm(adminActivateAction);
   const extend = useActionForm(adminExtendAction);
   const suspend = useActionForm(adminSuspendAction);
-  /** the extension an earlier press made: said until the next press */
-  const [extended, setExtended] = useState<ActionResult<unknown> | null>(null);
+  const te = useTranslations("errors");
+  /** one id per company's extension: a press repeated after a lost answer never adds months twice */
+  const once = useCreateOnce();
   const [open, setOpen] = useState<{ id: string; kind: Kind } | null>(null);
-  const ofThis = open?.kind === "extend" && recordedIn(extended ?? undefined)?.id === open.id ? extended : null;
-  const [done, setDone] = useState(false);
+  const ofThis = open?.kind === "extend" ? once.earlierOf(open.id) : null;
+  const [done, setDone] = useState<string | null>(null);
   // fix round 1 (I1): a manual activation that would drop paid add-ons or paid days waits for this blocking confirmation
   const [confirm, setConfirm] = useState<{ input: { companyId: string; planCode: string; months: number; paymentNote?: string }; loss: ActivationLoss | null } | null>(null);
   const active = open?.kind === "activate" ? activate : open?.kind === "extend" ? extend : suspend;
@@ -52,8 +54,7 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
     const data = new FormData(e.currentTarget);
     const months = Number(data.get("months"));
     const paymentNote = String(data.get("paymentNote") ?? "").trim() || undefined;
-    setDone(false);
-    setExtended(null);
+    setDone(null);
     if (open.kind === "activate") {
       const co = companies.find((x) => x.id === open.id);
       const plan = plans.find((p) => p.code === String(data.get("planCode")));
@@ -69,12 +70,12 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
       open.kind === "activate"
         ? await activate.submit({ companyId: open.id, planCode: String(data.get("planCode")), months, paymentNote })
         : open.kind === "extend"
-          ? await extend.submit({ companyId: open.id, months, paymentNote, endsAt: companies.find((x) => x.id === open.id)?.subscriptionEndsAt ?? null })
+          ? await extend.submit(once.send({ companyId: open.id, months, paymentNote, endsAt: companies.find((x) => x.id === open.id)?.subscriptionEndsAt ?? null }, open.id))
           : await suspend.submit({ companyId: open.id, reason: String(data.get("reason")) });
-    // its end moved since this page was read: the page read again carries the new one, so the next press is an extension of its own
-    if (recordedIn(res)) { setExtended(res ?? null); router.refresh(); }
+    // its end moved since this page was read (or no answer came): the page read again carries the end now, so the next press is an extension of its own
+    if (open.kind === "extend" && (once.refused(res, open.id) || !res)) router.refresh();
     if (res?.ok) {
-      setDone(true);
+      setDone(replayed(res) ? te("recorded.before") : t("done"));
       setOpen(null);
       router.refresh();
     }
@@ -82,7 +83,7 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
 
   return (
     <div className="mz-stack mz-stack--lg">
-      {done ? <Banner tone="info">{t("done")}</Banner> : null}
+      {done ? <Banner tone="info">{done}</Banner> : null}
       <Card>
         {companies.length === 0 ? (
           <p className="mz-body">{t("empty")}</p>
@@ -116,7 +117,7 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
                     <td>
                       <div className="mz-row">
                         {(["activate", "extend", "pins", "suspend"] as const).map((kind) => (
-                          <Button key={kind} variant={kind === "suspend" ? "danger" : "secondary"} onClick={() => { setOpen({ id: co.id, kind }); setDone(false); }}>
+                          <Button key={kind} variant={kind === "suspend" ? "danger" : "secondary"} onClick={() => { setOpen({ id: co.id, kind }); setDone(null); }}>
                             {t(kind)}
                           </Button>
                         ))}
@@ -136,7 +137,7 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
           notices={activate.error ? <ErrorAlert error={activate.error} refusal={activate.refusal} /> : null}
           onConfirm={async () => {
             const res = await activate.submit(confirm.input);
-            if (res?.ok) { setConfirm(null); setDone(true); setOpen(null); router.refresh(); }
+            if (res?.ok) { setConfirm(null); setDone(t("done")); setOpen(null); router.refresh(); }
           }}>
           {confirm.loss ? <p className="mz-body">{t("activateLoss", {
             branches: confirm.loss.branches,
@@ -152,7 +153,7 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
       ) : null}
 
       {open?.kind === "pins" ? (
-        <ClearPins key={open.id} companyId={open.id} onCancel={() => setOpen(null)} onDone={() => { setDone(true); setOpen(null); }} />
+        <ClearPins key={open.id} companyId={open.id} onCancel={() => setOpen(null)} onDone={() => { setDone(t("done")); setOpen(null); }} />
       ) : open ? (
         <Card>
           <form key={`${open.id}-${open.kind}`} onSubmit={onSubmit} className="mz-stack">

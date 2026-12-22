@@ -1,7 +1,7 @@
 "use client";
 
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
-import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -124,7 +124,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
       // M6: only the fields that changed (a key not sent stays: another tab's change is kept, an unchanged number is warned of nothing)
       ...Object.fromEntries(Object.entries(changed).map(([f, v]) => [INPUT_KEY[f as SupplierExtraField], v])),
     };
-    const res = await saveSupplierAction(supplier ? body : once.send(name, body)).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
+    const res = await saveSupplierAction(supplier ? body : once.send(body)).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     const named = !supplier && once.refused(res);
     if (res?.ok) {
       const found = supplierDuplicates(res.warnings);
@@ -140,7 +140,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
       }
       if (back) { setNotice(t("savedReturning")); router.push(back); return; }
       setPending(false);
-      if (!supplier) return router.push(carryBranch(`/${companyId}/purchases/suppliers/${res.data.id}?saved=1`, window.location.search));
+      if (!supplier) return router.push(carryBranch(`/${companyId}/purchases/suppliers/${res.data.id}?saved=${replayed(res) ? "again" : "1"}`, window.location.search));
       setNotice(t("saved"));
       router.refresh();
       return;

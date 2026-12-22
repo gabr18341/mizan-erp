@@ -1,11 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { draftOf, recordedIn, requestConflict } from "@/lib/actions/recorded";
+import { draftOf, recordedIn, requestConflict } from "@/lib/actions/recorded-read";
 import type { ActionResult } from "@/lib/actions/result";
-
-/** True when a failed result is the server's "this request id was used for different content" answer. */
-export const isRequestConflict = requestConflict;
 
 type Answer = ActionResult<unknown> | undefined;
 

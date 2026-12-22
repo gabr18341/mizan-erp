@@ -1,7 +1,7 @@
 import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@/lib/supabase/server";
-import { changedByOther, madeSince, recordedUnder } from "@/lib/supabase/recorded";
+import { draftNow, recordedAs, recordedUnder } from "@/lib/supabase/recorded";
 import { todayIso } from "@/lib/date/dates";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
@@ -215,8 +215,8 @@ function customerListRow(c: {
 
 export const salesRepo = {
   recordedUnder,
-  madeSince,
-  changedByOther,
+  recordedAs,
+  draftNow,
   async currentUserId(): Promise<string | null> {
     const db = await createServerClient();
     const { data, error } = await db.auth.getClaims();
@@ -511,7 +511,7 @@ export const salesRepo = {
   async draft(companyId: string, id: string): Promise<SaleDraft | null> {
     const db = await createServerClient();
     const [inv, lines] = await Promise.all([
-      db.from("sales_invoices").select("id,status,warehouse_id,customer_id,invoice_discount,notes,draft_payments,created_by")
+      db.from("sales_invoices").select("id,status,warehouse_id,customer_id,invoice_discount,notes,draft_payments,created_by,updated_at")
         .eq("company_id", companyId).eq("id", id).maybeSingle(),
       db.from("sales_invoice_lines").select("line_no,item_id,item_unit_id,qty,unit_price,tax_id,items(code,name_ar),item_units(units(name_ar))")
         .eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
@@ -522,7 +522,7 @@ export const salesRepo = {
     if (!d || d.status !== "draft") return null;
     const pays = Array.isArray(d.draft_payments) ? (d.draft_payments as Record<string, unknown>[]) : [];
     return {
-      id: d.id, createdBy: d.created_by, warehouseId: d.warehouse_id, customerId: d.customer_id, discount: String(d.invoice_discount ?? 0), notes: d.notes ?? "",
+      id: d.id, updatedAt: d.updated_at, createdBy: d.created_by, warehouseId: d.warehouse_id, customerId: d.customer_id, discount: String(d.invoice_discount ?? 0), notes: d.notes ?? "",
       lines: (lines.data ?? []).map((l) => {
         const item = l.items as { code: string; name_ar: string } | null;
         const unit = (l.item_units as { units: { name_ar: string } | null } | null)?.units;

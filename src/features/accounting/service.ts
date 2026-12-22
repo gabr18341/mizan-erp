@@ -1,5 +1,5 @@
 import "server-only";
-import { alreadyDone, recordedIn, saveOneDraft, unlessMade } from "@/lib/actions/recorded";
+import { alreadyDone, nameKept, onDraft, recordedIn, savedVersion, saveOneDraft } from "@/lib/actions/recorded";
 import type { Stored } from "@/lib/actions/recorded";
 import Decimal from "decimal.js";
 import type { Json } from "@/types/database";
@@ -53,9 +53,9 @@ const n = (v: string | undefined): number | undefined => (v === undefined || v =
 const idOf = (data: Json): string | undefined => (data as { id?: string } | null)?.id;
 
 /** Keeps the draft id on a failed post so the form can retry the same draft instead of creating another one. */
-function withDraft<T>(res: ActionResult<T>, draftId: string): ActionResult<T> {
+function withDraft<T>(res: ActionResult<T>, draftId: string, version: { version?: string }): ActionResult<T> {
   if (res.ok) return res;
-  const detail = res.detail && typeof res.detail === "object" ? { ...(res.detail as object), draftId } : { draftId };
+  const detail = res.detail && typeof res.detail === "object" ? { ...(res.detail as object), draftId, ...version } : { draftId, ...version };
   return fail(res.code, detail);
 }
 
@@ -171,8 +171,9 @@ export function makeAccountingService(repo: AccountingRepo) {
     },
 
     // ---------------------------------------------------------------- chart of accounts
-    createAccount: (i: CreateAccountInput): Res =>
-      unlessMade(i.earlier, (e) => repo.madeSince("accounts", i.companyId, e), () => repo.accountUpsert(i.companyId, {
+    createAccount: async (i: CreateAccountInput): Res =>
+      nameKept(await repo.accountUpsert(i.companyId, {
+        ...withRequest(i),
         parent_id: i.parentId,
         code: i.code,
         name_ar: i.nameAr,
@@ -180,7 +181,7 @@ export function makeAccountingService(repo: AccountingRepo) {
         type: i.type,
         is_group: i.isGroup,
         normal_balance: i.normalBalance,
-      }), { unique: true }),
+      }), (id) => repo.recordedAs("accounts", i.companyId, id), i.code, { unique: true }),
     renameAccount: (i: RenameAccountInput): Res =>
       repo.accountUpsert(i.companyId, { id: i.id, name_ar: i.nameAr, name_en: i.nameEn ?? null }),
     deactivateAccount: (i: DeactivateAccountInput): Res => repo.accountDeactivate(i.companyId, i.accountId),
@@ -200,13 +201,14 @@ export function makeAccountingService(repo: AccountingRepo) {
     reverseJournal: (i: ReverseJournalInput): Res => repo.journalReverse(i.companyId, i.entryId, i.reason),
 
     // ---------------------------------------------------------------- cash boxes and vouchers
-    upsertCashAccount: (i: CashAccountInput): Res =>
-      unlessMade(i.id ? undefined : i.earlier, (e) => repo.madeSince("cash_accounts", i.companyId, e), () => repo.cashAccountUpsert(i.companyId, {
+    upsertCashAccount: async (i: CashAccountInput): Res =>
+      nameKept(await repo.cashAccountUpsert(i.companyId, {
+        ...withRequest(i),
         ...(i.id ? { id: i.id } : { kind: i.kind, branch_id: i.branchId ?? null, currency: i.currency ?? "SDG" }),
         name: i.name,
         name_en: i.nameEn ?? null,
         ...(i.isActive === undefined ? {} : { is_active: i.isActive }),
-      })),
+      }), (id) => repo.recordedAs("cash_accounts", i.companyId, id), i.name),
 
     async postVoucher(i: VoucherInput): Res {
       return saveAndPostVoucher(repo, i.companyId, {
@@ -221,7 +223,7 @@ export function makeAccountingService(repo: AccountingRepo) {
         amount: Number(i.amount),
         reference: i.reference || null,
         notes: i.notes || null,
-      });
+      }, i.version);
     },
 
     /** «دفعت مصروف»: an expense voucher, saved and posted in one step. */
@@ -234,7 +236,7 @@ export function makeAccountingService(repo: AccountingRepo) {
         category_account_id: i.categoryAccountId,
         amount: Number(i.amount),
         notes: i.notes || null,
-      });
+      }, i.version);
     },
 
     cancelVoucher: (i: CancelVoucherInput): Res => repo.voucherCancel(i.companyId, i.voucherId, i.reason),
@@ -245,8 +247,9 @@ export function makeAccountingService(repo: AccountingRepo) {
     closeYear: (i: CloseYearInput): Res => repo.fiscalYearClose(i.companyId, i.yearId),
 
     // ---------------------------------------------------------------- taxes
-    upsertTax: (i: TaxInput): Res =>
-      unlessMade(i.id ? undefined : i.earlier, (e) => repo.madeSince("taxes", i.companyId, e), () => repo.taxUpsert(i.companyId, {
+    upsertTax: async (i: TaxInput): Res =>
+      nameKept(await repo.taxUpsert(i.companyId, {
+        ...withRequest(i),
         ...(i.id ? { id: i.id } : {}),
         name_ar: i.nameAr,
         rate: Number(i.rate),
@@ -255,7 +258,7 @@ export function makeAccountingService(repo: AccountingRepo) {
         account_in: i.accountIn,
         ...(i.isActive === undefined ? {} : { is_active: i.isActive }),
         ...(i.kind === undefined ? {} : { kind: i.kind }),
-      })),
+      }), (id) => repo.recordedAs("taxes", i.companyId, id), i.nameAr),
     /** T7-A2: the one audited correction of a legacy 0% tax's kind (no amount changes). */
     correctTaxKind: (i: TaxKindCorrectInput): Res => repo.taxKindCorrect(i.companyId, i.taxId, i.kind, i.reason),
 
@@ -298,6 +301,9 @@ function openingRows(i: OpeningInput): Json {
   };
 }
 
+/** The request id of a create; an edit is keyed by its id. */
+const withRequest = (i: { id?: string; requestId?: string }) => (i.requestId && !i.id ? { request_id: i.requestId } : {});
+
 type Document = Parameters<typeof saveOneDraft>[0];
 
 /** One document per form: its draft saved (saveOneDraft), then posted; `post` null = the draft alone. */
@@ -309,10 +315,10 @@ async function saveAndPost(doc: Document, post: ((id: string) => Res) | null): R
   if (!post) return ok(one.saved);
   const id = idOf(one.saved)!;
   const posted = await post(id);
-  if (posted.ok || posted.code !== "DOCUMENT_NOT_DRAFT") return withDraft(posted, id);
+  if (posted.ok || posted.code !== "DOCUMENT_NOT_DRAFT") return withDraft(posted, id, savedVersion(one.saved));
   // another press won the race, or another member posted or cancelled it
   const done = await alreadyDone(id, doc.stored, posted);
-  return "posted" in done ? replay(done.posted) : recordedIn(done.refused) ? done.refused : withDraft(done.refused, id);
+  return "posted" in done ? replay(done.posted) : recordedIn(done.refused) ? done.refused : withDraft(done.refused, id, savedVersion(one.saved));
 }
 
 const same = (a: unknown, b: string | null | undefined) => String(a ?? "").trim() === (b ?? "").trim();
@@ -337,27 +343,27 @@ export function sameJournal(i: JournalInput, e: StoredJournal): boolean {
 
 function journalDocument(repo: AccountingRepo, i: JournalInput): Document {
   return {
-    draftId: i.id,
-    save: (id) => repo.journalSaveDraft(i.companyId, { ...(journalPayload(i) as Record<string, Json>), ...(id ? { id } : {}) }),
+    draftId: i.id, version: i.version,
+    save: (id, version) => repo.journalSaveDraft(i.companyId, { ...(journalPayload(i) as Record<string, Json>), ...onDraft(id, version) }),
     byRequest: () => repo.recordedUnder("journal_entries", i.companyId, i.requestId ?? ""),
     stored: async (id) => {
       const e = await repo.storedJournal(i.companyId, id);
       return e && { id, number: e.number, status: e.status, mine: e.mine, same: sameJournal(i, e) };
     },
-    others: (id) => repo.changedByOther("journal_entries", i.companyId, id),
+    draft: (id) => repo.draftNow("journal_entries", i.companyId, id),
   };
 }
 
-function saveAndPostVoucher(repo: AccountingRepo, companyId: string, payload: Record<string, Json>): Res {
+function saveAndPostVoucher(repo: AccountingRepo, companyId: string, payload: Record<string, Json>, version: string | undefined): Res {
   return saveAndPost({
-    draftId: payload.id as string | undefined,
-    save: (id) => repo.voucherSaveDraft(companyId, { ...payload, ...(id ? { id } : {}) }),
+    draftId: payload.id as string | undefined, version,
+    save: (id, v) => repo.voucherSaveDraft(companyId, { ...payload, ...onDraft(id, v) }),
     byRequest: () => repo.recordedUnder("vouchers", companyId, String(payload.request_id ?? "")),
     stored: async (id) => {
       const v = await repo.storedVoucher(companyId, id);
       return v && { id, number: v.number, status: v.status, mine: v.mine, same: sameVoucher(payload, v) };
     },
-    others: (id) => repo.changedByOther("vouchers", companyId, id),
+    draft: (id) => repo.draftNow("vouchers", companyId, id),
   }, (id) => repo.voucherPost(companyId, id));
 }
 

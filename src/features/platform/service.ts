@@ -1,6 +1,6 @@
 import "server-only";
 import { endDay } from "@/lib/date/dates";
-import { unlessMade } from "@/lib/actions/recorded";
+import { nameKept, requestConflict, unlessMade } from "@/lib/actions/recorded";
 import type { Recorded } from "@/lib/actions/recorded";
 import type { Json } from "@/types/database";
 import type { OtpType } from "@/lib/actions/auth-confirm";
@@ -122,14 +122,15 @@ export function makePlatformService(repo: PlatformRepo) {
 
     adminActivate: (i: AdminActivateInput): Res =>
       repo.adminSubscriptionActivate(i.companyId, i.planCode, i.months, i.paymentNote ?? ""),
+    /** One request id, one extension. `endsAt`: the end he saw; another end now (another admin's extension) is said, and nothing is added. */
     async adminExtend(i: AdminExtendInput): Res {
-      const list = await repo.adminCompanies({ limit: 100 });
-      if (!list.ok) return list;
-      const co = list.data.find((x) => x.id === i.companyId);
-      if (!co) return fail("NOT_FOUND");
-      // extended since the page was read (this admin's own press with a lost answer, or another's): said with the new end, nothing added
-      if (co.subscriptionEndsAt !== i.endsAt) return fail("DUPLICATE", { field: "ends_at", recorded: { id: co.id, label: co.subscriptionEndsAt ? endDay(co.subscriptionEndsAt) : "—", status: "extended" } satisfies Recorded });
-      return repo.adminSubscriptionExtend(i.companyId, i.months, i.paymentNote ?? "");
+      const res = await repo.adminSubscriptionExtend(i.companyId, { months: i.months, payment_note: i.paymentNote ?? "", expected_ends_at: i.endsAt, ...(i.requestId ? { request_id: i.requestId } : {}) });
+      if (res.ok) return res;
+      const d = (res.detail ?? {}) as { errors?: { field?: string; code?: string; ends_at?: string | null }[]; kept?: { subscription_ends_at?: string } };
+      const moved = Array.isArray(d.errors) ? d.errors.find((x) => x.field === "expected_ends_at" && x.code === "changed") : undefined;
+      if (!moved && !requestConflict(res)) return res;
+      const now = moved ? moved.ends_at : d.kept?.subscription_ends_at;
+      return fail("DUPLICATE", { field: "ends_at", recorded: { id: i.companyId, label: now ? endDay(now) : "—", status: "extended" } satisfies Recorded });
     },
     adminSuspend: (i: AdminSuspendInput): Res => repo.adminCompanySuspend(i.companyId, i.reason),
     adminClearPins: (i: AdminClearPinsInput): Res => repo.adminMemberClearPins(i.companyId, i.memberId, i.reason),
@@ -147,8 +148,8 @@ export function makePlatformService(repo: PlatformRepo) {
         usd_rate: i.usdRate,
         tax_enabled: i.taxEnabled,
       });
-      if (!res.ok) return res;
       // the RPC gives back the company this request made whatever is sent now: made by an earlier press with other details, it is named
+      if (!res.ok || (res.data as { replayed?: boolean } | null)?.replayed !== true) return res;
       const { company_id: id, branch_id: branch } = (res.data ?? {}) as { company_id?: string; branch_id?: string };
       const was = id && branch ? await repo.createdCompany(id, branch) : null;
       // not read = not known to be the same: no answer, and the same press again is answered by the same request
@@ -162,14 +163,15 @@ export function makePlatformService(repo: PlatformRepo) {
       const was = i.earlier ? await repo.madeSince("company_members", i.companyId, i.earlier) : null;
       // the invite of this address, role and branches is there and nobody saw its link: a new link of it is what the same press asked for
       if (was?.of === i.role && i.earlier?.same && sameSet(await repo.memberBranches(i.companyId, was.id), i.branchIds)) return repo.memberInviteReissue(i.companyId, was.id);
-      return unlessMade(i.earlier, async () => was, () => repo.memberInvite(i.companyId, i.email, i.role, i.branchIds), { unique: true });
+      return unlessMade(i.earlier, async () => was, () => repo.memberInvite(i.companyId, i.email, i.role, i.branchIds), (x) => x.label?.toLowerCase() === i.email.trim().toLowerCase());
     },
 
     acceptInvite: (i: AcceptInviteInput): Res => repo.memberAcceptInvite(i.token),
 
-    upsertBranch: (i: UpsertBranchInput): Res =>
-      unlessMade(i.id ? undefined : i.earlier, (e) => repo.madeSince("branches", i.companyId, e), () => repo.branchUpsert(i.companyId, {
+    upsertBranch: async (i: UpsertBranchInput): Res =>
+      nameKept(await repo.branchUpsert(i.companyId, {
         id: i.id,
+        request_id: i.requestId,
         code: i.code,
         name_ar: i.nameAr,
         name_en: i.nameEn,
@@ -178,18 +180,19 @@ export function makePlatformService(repo: PlatformRepo) {
         is_active: i.isActive,
         max_discount_pct: i.maxDiscountPct === undefined ? undefined : i.maxDiscountPct === null ? null : Number(i.maxDiscountPct),
         // the RPC compares codes to the letter: KH and kh are two
-      }), { unique: true, itself: (was) => was.label === i.code }),
+      }), (id) => repo.recordedAs("branches", i.companyId, id), i.code, { unique: true, itself: (was) => was.label === i.code }),
 
-    upsertWarehouse: (i: UpsertWarehouseInput): Res =>
-      unlessMade(i.id ? undefined : i.earlier, (e) => repo.madeSince("warehouses", i.companyId, e), () => repo.warehouseUpsert(i.companyId, {
+    upsertWarehouse: async (i: UpsertWarehouseInput): Res =>
+      nameKept(await repo.warehouseUpsert(i.companyId, {
         id: i.id,
+        request_id: i.requestId,
         branch_id: i.branchId,
         code: i.code,
         name_ar: i.nameAr,
         name_en: i.nameEn,
         is_default_sales: i.isDefaultSales,
         is_active: i.isActive,
-      }), { unique: true, itself: (was) => was.label === i.code }),
+      }), (id) => repo.recordedAs("warehouses", i.companyId, id), i.code, { unique: true, itself: (was) => was.label === i.code }),
 
     updateMember: (i: UpdateMemberInput): Res =>
       repo.memberUpdate(i.companyId, i.memberId, {

@@ -2,8 +2,8 @@ import "server-only";
 import type { Json } from "@/types/database";
 import { fail } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
-import { unlessMade } from "@/lib/actions/recorded";
-import type { Earlier, Recorded } from "@/lib/actions/recorded";
+import { nameKept } from "@/lib/actions/recorded";
+import type { Recorded } from "@/lib/actions/recorded";
 import { billingRepo } from "./repository";
 import type { BillingRepo, Submitted } from "./repository";
 import { sendRequestEmail } from "./mailer";
@@ -20,19 +20,16 @@ const sameRequest = (i: SubmitRequestInput, r: Submitted) => i.planCode === r.pl
   && (i.paymentMethodId ?? null) === r.paymentMethodId && (i.transactionNo ?? "").trim() === (r.transactionNo ?? "") && (i.transferDate ?? null) === r.transferDate
   && (i.amount ?? 0) === r.amount && (i.receiptPath ?? null) === r.receiptPath;
 
+/** What the first press of a request id was answered, as a conflict carries it. */
+const kept = (r: ActionResult<Json>) => (r.ok ? undefined : ((r.detail as { kept?: { code?: string; name_ar?: string } } | undefined)?.kept));
+/** A plan is known by its code: the conflict that names it gives it as its id. */
+const planId = (r: ActionResult<Json>): ActionResult<Json> => { const k = kept(r); return !r.ok && k?.code ? { ...r, detail: { ...(r.detail as object), kept: { ...k, id: k.code } } } : r; };
+
 /**
  * Subscriptions service: camelCase inputs -> RPC payloads, and the e-mail after a new request. No permission or business rule here: the
  * RPCs authorize and validate. The repository and the mailer are injected for tests.
  */
 export function makeBillingService(repo: BillingRepo, send: typeof sendRequestEmail = sendRequestEmail) {
-  /** The plan or payment method a press with a lost answer made, in the admin's own list (these tables are read through the RPC alone). */
-  async function made(e: Earlier, list: (o: Extract<Awaited<ReturnType<BillingRepo["adminOverview"]>>, { ok: true }>["data"]) => { id: string; label: string }[]): Promise<Recorded | null> {
-    const o = await repo.adminOverview();
-    if (!o.ok) throw new Error("read failed: billing overview");
-    // no date comes with them: one the admin's list held before the first lost press is not the one that press made
-    const x = list(o.data).find((r) => e.names.includes(r.label) && !e.known?.includes(r.id));
-    return x ? { ...x, status: "made" } : null;
-  }
   return {
     overview: (companyId: string) => repo.overview(companyId),
     uploadReceipt: (companyId: string, file: File) => repo.uploadReceipt(companyId, file),
@@ -83,18 +80,21 @@ export function makeBillingService(repo: BillingRepo, send: typeof sendRequestEm
     adminRequests: (filters?: Parameters<BillingRepo["adminRequests"]>[0]) => repo.adminRequests(filters),
     approve: (i: ApproveInput): Res => repo.approve(i.requestId, i.note ?? null),
     reject: (i: RejectInput): Res => repo.reject(i.requestId, i.reason),
-    planUpsert: (p: PlanInput): Res =>
-      unlessMade(p.earlier, (e) => made(e, (o) => o.plans.map((x) => ({ id: x.code, label: x.code }))), () => repo.planUpsert({
+    // a plan or a payment method is read through the RPCs alone: a conflict's own answer names it
+    planUpsert: async (p: PlanInput): Res =>
+      nameKept(planId(await repo.planUpsert({
         code: p.code, name: p.name, name_en: p.nameEn ?? null, max_branches: p.maxBranches, max_users: p.maxUsers, max_terminals: p.maxTerminals,
         price_monthly: p.priceMonthly, price_yearly: p.priceYearly, extra_branch_monthly: p.extraBranchMonthly,
-        extra_user_monthly: p.extraUserMonthly, currency: p.currency, is_active: p.isActive, sort: p.sort,
-      }), { replaces: true }),
-    methodUpsert: (m: MethodInput): Res =>
-      unlessMade(m.id ? undefined : m.earlier, (e) => made(e, (o) => o.methods.map((x) => ({ id: x.id, label: x.nameAr }))), () => repo.methodUpsert({
-        ...(m.id ? { id: m.id } : {}), name_ar: m.nameAr, name_en: m.nameEn ?? null, bank_name: m.bankName ?? null,
+        extra_user_monthly: p.extraUserMonthly, currency: p.currency, is_active: p.isActive, sort: p.sort, ...(p.requestId ? { request_id: p.requestId } : {}),
+      })), async (code) => ({ id: code, label: code, status: "made" }), p.code, { replaces: true }),
+    async methodUpsert(m: MethodInput): Res {
+      const res = await repo.methodUpsert({
+        ...(m.id ? { id: m.id } : m.requestId ? { request_id: m.requestId } : {}), name_ar: m.nameAr, name_en: m.nameEn ?? null, bank_name: m.bankName ?? null,
         account_holder: m.accountHolder ?? null, account_number: m.accountNumber ?? null, instructions_ar: m.instructionsAr ?? null,
         instructions_en: m.instructionsEn ?? null, is_active: m.isActive, sort: m.sort,
-      })),
+      });
+      return nameKept(res, async (id) => ({ id, label: kept(res)?.name_ar ?? null, status: "made" }), m.nameAr);
+    },
     // stored as the digits wa.me opens (country code first), never as typed
     settingsSet: (s: SettingsInput): Res => repo.settingsSet({ whatsapp_number: s.whatsappNumber ? normalizePhone(s.whatsappNumber) : null }),
   };

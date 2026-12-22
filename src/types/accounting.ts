@@ -68,6 +68,8 @@ export type JournalLine = {
 
 export type JournalDetail = {
   id: string;
+  /** its version, as the server wrote it */
+  updatedAt?: string;
   number: string | null;
   entryDate: string;
   status: JournalStatus;

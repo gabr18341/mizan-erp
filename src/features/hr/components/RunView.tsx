@@ -1,7 +1,7 @@
 "use client";
 
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
-import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
@@ -147,11 +147,12 @@ export function RunView({ companyId, run, branchNames, boxes, place, can, openCo
     busy.current = true;
     setPending("adjust");
     const res = await adjustLineAction(remove ? { companyId, lineId: adjust.id, id: remove, remove: true }
-      : once.send(adj.reason, { companyId, lineId: adjust.id, kind: adj.kind, amount: typed(adj.amount), reason: adj.reason.trim() }, { scope: adjust.id, list: onLine })).catch(() => undefined);
+      : once.send({ companyId, lineId: adjust.id, kind: adj.kind, amount: typed(adj.amount), reason: adj.reason.trim() }, adjust.id)).catch(() => undefined);
     busy.current = false;
     setPending(null);
-    // the addition an earlier press made is on the line already: named, and the run read again shows it
-    if (!remove && (once.refused(res) || !res)) { router.refresh(); if (res) return; }
+    if (!remove && (once.refused(res, adjust.id) || !res)) { router.refresh(); if (res) return; }
+    // said: the addition is on the line once, and an equal second one is another press
+    if (replayed(res)) setNotice({ tone: "success", text: te("recorded.before") });
     if (res?.ok) { setAdjust(null); setAdj({ kind: "bonus", amount: "", reason: "", error: null }); router.refresh(); return; }
     setAdj((x) => ({ ...x, error: res ? hrErrorsOf(th, te, res).form : te("network") }));
   }

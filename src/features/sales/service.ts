@@ -1,8 +1,7 @@
 import "server-only";
 import { fail, ok } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
-import { colleagues, nameRecorded, recordedIn, unlessMade, withRow } from "@/lib/actions/recorded";
-import type { Earlier } from "@/lib/actions/recorded";
+import { changedVersion, colleagues, nameKept, nameRecorded, recordedIn, savedVersion, withRow } from "@/lib/actions/recorded";
 import type { Json } from "@/types/database";
 import type { ArAging, AttachmentRef, CustomerStatement, ItemProfitability, OwnerDashboard, PostedSale, QuoteInput, QuoteStatus, SaleInput, SalesSummary, ShareDocType, SummaryGroup } from "@/types/sales";
 import { parseUnits } from "@/lib/money/decimal-text";
@@ -25,7 +24,7 @@ export function salePayload(i: SaleInput): Json {
   // no tax_id and no price_list_id: absent = the item's tax (S22) and the customer's list (S21), as the server fills them
   return {
     request_id: i.requestId,
-    ...(i.draftId ? { id: i.draftId } : {}),
+    ...(i.draftId ? { id: i.draftId, ...(i.version ? { expected_updated_at: i.version } : {}) } : {}),
     warehouse_id: i.warehouseId,
     ...(i.customerId ? { customer_id: i.customerId } : {}),
     // the currency the form priced in (the customer's): a customer whose currency changed meanwhile is refused (currency/mismatch)
@@ -68,7 +67,7 @@ export function quotePayload(i: QuoteInput): Json {
 
 /** What the customers screen sends (schemas.customerSchema after parsing): absent = unchanged, null = cleared. */
 export type CustomerInput = {
-  id?: string; name?: string; code?: string | null; phone?: string | null; address?: string | null; notes?: string | null;
+  id?: string; requestId?: string; name?: string; code?: string | null; phone?: string | null; address?: string | null; notes?: string | null;
   currency?: "SDG" | "USD"; creditLimit?: string | null; paymentTermsDays?: number | null; priceListId?: string | null; branchIds?: string[]; isActive?: boolean;
   /** M5 (migration 20270121000005) */
   customerType?: "individual" | "company"; taxNumber?: string | null; commercialRegistration?: string | null; nationalId?: string | null;
@@ -80,6 +79,7 @@ export function customerPayload(i: CustomerInput): Json {
   const out: Record<string, Json> = {};
   const put = (k: string, v: Json | undefined) => { if (v !== undefined) out[k] = v; };
   put("id", i.id);
+  put("request_id", i.requestId);
   put("name", i.name);
   put("code", i.code);
   put("phone", i.phone);
@@ -194,7 +194,7 @@ export function makeSalesService(repo: SalesRepo) {
       return ok({ id: p.id, number: p.number }, [...posted.warnings, ...saveWarnings.filter((w) => !seen.has(w.code))]);
     }
     if (posted.code === "DOCUMENT_NOT_DRAFT") return notDraft(companyId, id, posted.detail, sale);
-    return fail(posted.code, { ...(posted.detail as object | undefined), draftId: id });
+    return fail(posted.code, { ...(posted.detail as object | undefined), draftId: id, ...savedVersion(saved) });
   }
 
   /**
@@ -259,8 +259,8 @@ export function makeSalesService(repo: SalesRepo) {
      * customer_upsert from the customers screen or the sale form's quick add (nav round N1): {id, code, created}; M5: + customer_type, and the
      * duplicate-number warnings (TAX_NUMBER_IN_USE / COMMERCIAL_REGISTRATION_IN_USE, the suppliers' shape) as the result's warnings.
      */
-    saveCustomer: (companyId: string, { earlier, ...input }: CustomerInput & { earlier?: Earlier }) =>
-      unlessMade(input.id ? undefined : earlier, (e) => withRow(repo.madeSince("customers", companyId, e), (id) => repo.customer(companyId, id)), () => repo.upsertCustomer(companyId, customerPayload(input))) as Res<unknown> as Res<{ id: string; code: string; created: boolean }>,
+    saveCustomer: async (companyId: string, input: CustomerInput) =>
+      nameKept(await repo.upsertCustomer(companyId, customerPayload(input)), (id) => withRow(repo.recordedAs("customers", companyId, id), (x) => repo.customer(companyId, x)), input.name) as Res<unknown> as Res<{ id: string; code: string; created: boolean; replayed?: boolean }>,
     /** M5: the national ID of one customer (customer_national_id: sales.customers.manage, the customer visible); null = none or not readable. */
     customerNationalId: repo.customerNationalId,
     /** M5: the type a new customer starts with (the company's activity: wholesale = company). */
@@ -299,7 +299,7 @@ export function makeSalesService(repo: SalesRepo) {
      * error: whatever the timing, one press or two make ONE invoice. Never when that invoice holds another content (notDraft).
      */
     async confirmSale(i: SaleInput): Res<Sold> {
-      const keep = (detail: object) => (i.draftId ? { ...detail, draftId: i.draftId } : detail);
+      const keep = (detail: object) => (i.draftId ? { ...detail, draftId: i.draftId, ...(i.version ? { version: i.version } : {}) } : detail);
       // a dollar payment was valued at the rate the form showed: the post uses the rate in force now (review C-1)
       if (i.usdRate !== undefined && i.payments.some((p) => p.method === "cash_usd")) {
         const rate = await repo.usdRate(i.companyId);
@@ -310,6 +310,9 @@ export function makeSalesService(repo: SalesRepo) {
       if (!saved.ok) {
         // the draft is no longer a draft: posted by this user (a lost answer) = success; by another user, or cancelled = said so (R1-I-1)
         if (i.draftId && saved.code === "DOCUMENT_NOT_DRAFT") return notDraft(i.companyId, i.draftId, saved.detail, i);
+        // a colleague changed it since the version this form holds: named, and the next press, with the version now, puts this content in its place
+        const changed = changedVersion(saved);
+        if (i.draftId && changed) return colleagues(i.draftId, changed);
         return i.draftId ? fail(saved.code, keep((saved.detail as object | undefined) ?? {})) : saved;
       }
       let doc = saved.data as SavedDraft;
@@ -321,16 +324,18 @@ export function makeSalesService(repo: SalesRepo) {
       // draft's lock, and that is posted. A colleague's change to it (another customer, a transport cost) is not wiped unseen: it is named
       // first, and the next press, which carries the draft's id, puts this content in its place
       if (doc.replayed && !i.draftId) {
-        const his = await repo.changedByOther("sales_invoices", i.companyId, doc.id);
-        if (his) return colleagues(his);
-        saved = await repo.saveInvoiceDraft(i.companyId, salePayload({ ...i, draftId: doc.id }));
-        if (!saved.ok) return saved.code === "DOCUMENT_NOT_DRAFT" ? notDraft(i.companyId, doc.id, saved.detail, i) : fail(saved.code, { ...((saved.detail as object | undefined) ?? {}), draftId: doc.id });
+        const now = await repo.draftNow("sales_invoices", i.companyId, doc.id);
+        if (now?.other) return colleagues(doc.id, now.version, now.number);
+        saved = await repo.saveInvoiceDraft(i.companyId, salePayload({ ...i, draftId: doc.id, version: now?.version }));
+        const changed = changedVersion(saved);
+        if (changed) return colleagues(doc.id, changed);
+        if (!saved.ok) return saved.code === "DOCUMENT_NOT_DRAFT" ? notDraft(i.companyId, doc.id, saved.detail, i) : fail(saved.code, { ...((saved.detail as object | undefined) ?? {}), draftId: doc.id, ...(now ? { version: now.version } : {}) });
         doc = saved.data as SavedDraft;
       }
       // nothing is posted at a price or a total the user did not see (review I-1, I-3): checked for EVERY caller, the holders of
       // pos.price.override included (the server's own not_list_price check skips them)
       const mismatch = draftMismatch(i, doc);
-      if (mismatch) return fail("VALIDATION_FAILED", { ...mismatch, draftId: doc.id });
+      if (mismatch) return fail("VALIDATION_FAILED", { ...mismatch, draftId: doc.id, ...savedVersion(doc) });
       return postDraft(i.companyId, doc.id, null, saved.warnings, doc, i);
     },
 

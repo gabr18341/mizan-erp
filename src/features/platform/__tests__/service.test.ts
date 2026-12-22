@@ -64,6 +64,10 @@ describe("platformService", () => {
       tax_enabled: undefined,
     });
     expect(res).toEqual({ ok: true, data: { company_id: C, branch_id: B }, warnings: [] });
+    // a company just made is not read again to know it
+    expect(repo.createdCompany).not.toHaveBeenCalled();
+    vi.mocked(repo.onboardingCreateCompany).mockResolvedValue({ ok: true, data: { company_id: C, branch_id: B, replayed: true }, warnings: [] });
+    expect(await makePlatformService(repo).createCompany({ requestId: B, name: "Acme", branchName: "Main", usdRate: 2500 })).toMatchObject({ ok: true });
     // the answer was lost, the name was changed: the RPC gives back the first company; it is named, never opened as the one on the screen
     expect(await makePlatformService(repo).createCompany({ requestId: B, name: "Acme 2", branchName: "Main", usdRate: 2500 }))
       .toMatchObject({ ok: false, detail: { recorded: { id: C, label: "Acme", status: "company" } } });

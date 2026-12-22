@@ -16,9 +16,9 @@ import { createRunAction } from "../actions";
 import { addMonths } from "../hr-model";
 import { hrErrorsOf } from "./hr-errors";
 import { carryBranch } from "@/lib/branch/current-branch";
-import { recordedIn } from "@/lib/actions/recorded";
+import { recordedIn } from "@/lib/actions/recorded-read";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
-import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import { useLostName } from "@/lib/hooks/useLostName";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 
 /**
@@ -35,8 +35,8 @@ export function RunCreate({ companyId, month, branches }: { companyId: string; m
   const [m, setM] = useState(month);
   const [branch, setBranch] = useState("");
   const [pending, setPending] = useState(false);
-  const once = useCreateOnce();
-  const named = recordedIn(once.earlierOf() ?? undefined);
+  const once = useLostName();
+  const named = recordedIn(once.earlier ?? undefined);
   const [error, setError] = useState<{ text: string; runId?: string; refusal?: ActionResult<unknown> } | null>(null);
   const months = Array.from({ length: 13 }, (_, k) => addMonths(month, -k));
 
@@ -59,7 +59,7 @@ export function RunCreate({ companyId, month, branches }: { companyId: string; m
   return (
     <Card>
       <Form onSubmit={submit}>
-        <RecordedBefore answer={once.earlierOf()} about={named ? `${(named.about ?? "").slice(0, 7)} — ${named.of ? branches.find((b) => b.value === named.of)?.label ?? "" : t("allBranches")}` : undefined} open={(id) => `/${companyId}/hr/payroll/${id}`} />
+        <RecordedBefore answer={once.earlier} about={named ? `${(named.about ?? "").slice(0, 7)} — ${named.of ? branches.find((b) => b.value === named.of)?.label ?? "" : t("allBranches")}` : undefined} open={(id) => `/${companyId}/hr/payroll/${id}`} />
         {error ? (
           <Alert tone="error" action={error.runId ? <Button variant="ghost" href={keepBranch(`/${companyId}/hr/payroll/${error.runId}`)}>{t("openExisting")}</Button> : <FixLink refusal={error.refusal} />}>
             <span data-testid="hr-error">{error.text}</span>

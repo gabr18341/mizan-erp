@@ -12,6 +12,8 @@ export type SaleStash = {
   requestId: string | null;
   /** an earlier send of it may be, or part of it is, on an invoice already (the server's «conflict» or «changed»): said again when it is resumed */
   maybe?: boolean;
+  /** the draft's version the form held (updated_at) */
+  version?: string;
   at: number; userId: string; warehouseId: string; customerId: string; draftId: string | null;
   lines: Omit<SaleLine, "key">[]; payments: Omit<SalePayment, "key">[]; discount: string; notes: string;
 };
@@ -86,7 +88,7 @@ export function parseSale(raw: string | null, now: number, userId: string): Sale
     if (!s.lines.every((l) => l && typeof l.itemId === "string" && typeof l.itemUnitId === "string" && typeof l.qty === "string")) return null;
     if (!s.payments.every((p) => p && typeof p.method === "string" && typeof p.amount === "string")) return null;
     // a copy kept by the version before the sale ids (deployed under an open sale) is a sale like any other
-    return { ...s, saleId: typeof s.saleId === "string" ? s.saleId : crypto.randomUUID(), maybe: s.maybe === true, requestId: typeof s.requestId === "string" ? s.requestId : null, discount: typeof s.discount === "string" ? s.discount : "", notes: typeof s.notes === "string" ? s.notes : "",
+    return { ...s, saleId: typeof s.saleId === "string" ? s.saleId : crypto.randomUUID(), maybe: s.maybe === true, version: typeof s.version === "string" ? s.version : undefined, requestId: typeof s.requestId === "string" ? s.requestId : null, discount: typeof s.discount === "string" ? s.discount : "", notes: typeof s.notes === "string" ? s.notes : "",
       draftId: typeof s.draftId === "string" ? s.draftId : null, payments: s.payments.map((p) => ({ ...p, attachmentPath: null })) };
   } catch {
     return null;

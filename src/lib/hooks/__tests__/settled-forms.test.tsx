@@ -430,6 +430,23 @@ describe("a sale is recorded once and never offered back once posted (T007c roun
     expect(all.map((x) => x.draftId)).toEqual([undefined, "D", undefined]);
     expect(all[2].requestId).not.toBe(all[1].requestId);
   });
+  it("the draft's version goes with every save onto it, is kept with the sale when the page is left, and a colleague's change is said with its link before anything of his is replaced", async () => {
+    const f = open(A);
+    type(f);
+    act.order.mockResolvedValue({ ok: false, code: "INSUFFICIENT_STOCK", detail: { draftId: "D", version: "v1" } });
+    await f.submit();
+    f.elements();
+    f.unmount();
+    expect(offered(A)).toMatchObject({ draftId: "D", version: "v1" });
+    const g = open(A);
+    press(g, "stash.resume");
+    act.order.mockResolvedValue({ ok: false, code: "DUPLICATE", detail: { field: "draft", draftId: "D", version: "v2", recorded: { id: "D", label: null, status: "colleague" } } });
+    await g.submit();
+    const alert = g.elements().find((e) => e.props.children === "recorded.colleague")!;
+    expect(JSON.stringify(alert.props.action)).toContain("/sales/invoices/D");
+    await g.submit();
+    expect(act.order.mock.calls.map(([i]) => { const x = i as { draftId?: string; version?: string }; return [x.draftId, x.version]; })).toEqual([[undefined, undefined], ["D", "v1"], ["D", "v2"]]);
+  });
   it("«ألغِ المسودة» refused because an earlier press posted it: the next press asks with the same request id, and leaving warns on the way back", async () => {
     const f = open(A);
     f.reprops({ canCancelDraft: true });
@@ -513,7 +530,7 @@ describe("a sale is recorded once and never offered back once posted (T007c roun
         return ok({ id: made.at(-1)!, number: null, status: "draft" });
       },
       postInvoice: async (_c: string, id: string) => ok({ id, number: `INV-${id}` }),
-      invoiceState: async () => ({ status: "posted", number: "INV-7", postedBy: "him" }), currentUserId: async () => "me", changedByOther: async () => null,
+      invoiceState: async () => ({ status: "posted", number: "INV-7", postedBy: "him" }), currentUserId: async () => "me", draftNow: async () => null,
       postedSale: async () => {
         const p = first!;
         const r = kept({ warehouseId: p.warehouseId, customerId: p.customerId!, currency: "SDG", discount: p.discount ?? "0", total: p.expectedTotal!, notes: p.notes ?? null,

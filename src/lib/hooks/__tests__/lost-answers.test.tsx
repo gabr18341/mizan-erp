@@ -6,7 +6,7 @@ import { driveForm } from "@/lib/__tests__/form-driver";
 import { useCreateOnce } from "../useCreateOnce";
 
 // Every form that creates a record, pressed with a lost answer, edited and pressed again (idempotency PR, audit.md): the second press must
-// carry what lets the server find the first (one request id, or the names already sent), a refusal that names the earlier record must stay
+// carry what lets the server find the first (one request id; an invite and a payroll run, the names already sent), a refusal that names the earlier record must stay
 // on the screen through further edits, and only the press after it is a new record.
 const act = vi.hoisted(() => { const send = vi.fn(); return { send, refresh: vi.fn(), added: vi.fn(), push: vi.fn(), replace: vi.fn(), last: undefined as unknown, said: [] as unknown[] }; });
 const all = vi.hoisted(() => (names: string[]) => Object.fromEntries(names.map((n) => [n, act.send])));
@@ -206,21 +206,33 @@ const creates: Record<string, Case & { first: string }> = {
     type: (f) => { void click("set")(f); f.change("basic", "1000"); }, edit: set("from", "2026-02-01", "value") },
 };
 
-describe("a create whose RPC takes no request id: after a lost answer the press says what was sent, and the server's «already made» stays on the screen", () => {
+/** «this id made something else», with the record it made */
+const other = (label = "n", status = "made") => ({ ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ field: "request_id", code: "conflict" }], recorded: { id: "x", label, status } } });
+const UUID = /^[0-9a-f-]{36}$/;
+/** two presses of one record, then (`third`) one of another */
+const oneId = (third = false) => {
+  const x = ids();
+  expect(x[0]).toMatch(UUID);
+  expect(x[1]).toBe(x[0]);
+  if (third) { expect(x[2]).toMatch(UUID); expect(x[2]).not.toBe(x[0]); }
+  for (const i of sent()) expect(i).not.toHaveProperty("earlier");
+};
+
+describe("a create: after a lost answer and an edit the press carries the same request id, the record named stays on the screen, and the press after it is another record", () => {
   it.each(Object.entries(creates))("%s", async (_name, c) => {
     const f = driveForm(c.form());
     const press = type(f, c);
     act.send.mockResolvedValue(undefined);
     await press(f);
-    expect(sent()[0].earlier).toBeUndefined();
     c.edit(f);
-    const made = { ok: false, code: "DUPLICATE", detail: { field: "earlier", recorded: { id: "x", label: c.first, status: "made" } } };
+    const made = other(c.first);
     act.send.mockResolvedValue(made);
     await press(f);
-    expect(sent()[1].earlier).toMatchObject({ names: [c.first] });
+    expect(said(f)).toEqual([made]);
+    c.type(f);
     expect(said(f)).toEqual([made]);
     await press(f);
-    expect(sent()[2].earlier).toBeUndefined();
+    oneId(true);
   });
 });
 
@@ -233,7 +245,7 @@ const settings: Record<string, Case & { first: string }> = {
     first: "S1", type: set("code", "S1"), edit: set("code", "S2") },
 };
 describe("a setting or an item is added once too", () => {
-  const made = { ok: false, code: "DUPLICATE", detail: { field: "earlier", recorded: { id: "x", label: "n", status: "made" } } };
+  const made = other();
   it.each(Object.entries(settings))("%s", async (_name, c) => {
     const f = driveForm(c.form());
     const press = type(f, c);
@@ -242,10 +254,13 @@ describe("a setting or an item is added once too", () => {
     if (_name === "cash box") await click("add")(f);
     await press(f);
     c.edit(f);
-    act.send.mockResolvedValue(made);
+    // an invite's RPC takes no id: it says the names sent
+    const answer = _name === "member invite" ? { ok: false, code: "DUPLICATE", detail: { field: "earlier", recorded: { id: "x", label: "n", status: "found" } } } : made;
+    act.send.mockResolvedValue(answer);
     await press(f);
-    expect(sent()[1].earlier).toMatchObject({ names: [c.first] });
-    expect(said(f)).toEqual([made]);
+    if (_name === "member invite") expect(sent().map((x) => x.earlier?.names)).toEqual([undefined, [c.first]]);
+    else oneId();
+    expect(said(f)).toEqual([answer]);
     // a list on the screen shows the earlier record at once; the item form has none, its message links to the item
     if (_name !== "item") expect(act.refresh).toHaveBeenCalled();
   });
@@ -271,13 +286,15 @@ describe("a setting or an item is added once too", () => {
     c.fill(d, "11");
     act.send.mockResolvedValue(undefined);
     await d.submit();
-    expect(sent()[0].earlier).toBeUndefined();
     const again = open();
     c.fill(again, "12");
     act.send.mockResolvedValue(made);
     await again.submit();
-    expect(sent()[1].earlier).toMatchObject({ names: ["11"] });
     expect(said(open())).toEqual([made]);
+    const third = open();
+    c.fill(third, "12");
+    await third.submit();
+    oneId(true);
   });
 
   it("a cash voucher, in its dialog: one request id, whatever is edited", async () => {
@@ -320,15 +337,16 @@ describe("a setting or an item is added once too", () => {
       fill("n2");
       act.send.mockResolvedValue(made);
       await submit();
-      expect(sent().map((x) => x.earlier?.names)).toEqual([undefined, ["n1"]]);
       expect(said(f)).toEqual([made]);
+      await submit();
+      oneId(true);
     }
   });
 });
 
 describe("what is held, and for whom", () => {
-  const made = (label = "n", status = "made") => ({ ok: false, code: "DUPLICATE", detail: { field: "earlier", recorded: { id: "x", label, status } } });
-  const done = (data: object) => ({ ok: true, data, warnings: [] });
+  const made = other;
+  const done = (data: unknown) => ({ ok: true, data, warnings: [] });
   const line = (id: string) => ({ id, employeeId: id, employeeCode: id, fullName: id, branchId: A, net: 0, paidAmount: 0, salaryBasic: 1, adjustments: 0, adjustmentRows: [] as { id: string; kind: string; amount: number; reason: string }[], absences: 0, advances: 0 });
   const run = (lines: object[]) => ({ companyId: "c", run: { id: "r", number: "PR-1", month: "2026-12-01", kind: "regular", status: "draft", branchId: null, exchangeRate: null, lines } as never, branchNames: {}, boxes: [], place, can: { prepare: true, post: true }, openCorrection: null });
   const adjust = (f: Driven, code: string) => (f.elements().find((e) => e.props["data-testid"] === `adjust-${code}`)!.props.onClick as () => void)();
@@ -344,7 +362,7 @@ describe("what is held, and for whom", () => {
     again.change("name", first);
     act.send.mockResolvedValue(made());
     await again.submit();
-    expect(sent()[1].earlier).toMatchObject({ names: [first], known: ["old"] });
+    oneId();
     expect(act.added).not.toHaveBeenCalled();
     expect(said(dialogOf(held))).toEqual([made()]);
   });
@@ -361,7 +379,7 @@ describe("what is held, and for whom", () => {
     const e = driveForm(<CustomerQuickAdd {...open()} />);
     e.change("name", "علي");
     await e.submit();
-    expect(sent()[1].earlier).toMatchObject({ names: ["علي"] });
+    oneId();
   });
 
   it("a payslip: what one employee's addition left is not said to another; the additions shown are the run's as it was read last", async () => {
@@ -379,7 +397,7 @@ describe("what is held, and for whom", () => {
     f.reprops(run([{ ...line("l1"), adjustmentRows: [{ id: "x", kind: "bonus", amount: 5, reason: "عيد" }] }, line("l2")]));
     expect(f.elements().some((e) => e.props.children === "عيد")).toBe(true);
   });
-  it("a payslip: a recorded addition, then an equal one whose press never arrived: the first is known, so the retry records the second", async () => {
+  it("a payslip: a recorded addition, then an equal one whose press never arrived: an id of its own, kept by the retry", async () => {
     const f = driveForm(<RunView {...run([{ ...line("l1"), adjustmentRows: [{ id: "old", kind: "bonus", amount: 1, reason: "عيد" }] }])} />);
     adjust(f, "l1");
     act.send.mockResolvedValue(done({ adjustment_id: "first" }));
@@ -388,7 +406,8 @@ describe("what is held, and for whom", () => {
     act.send.mockResolvedValue(undefined);
     await add(f, "5", "عيد");
     await add(f, "5", "عيد");
-    expect(sent()[2].earlier).toMatchObject({ names: ["عيد"], known: ["old", "first"] });
+    expect(ids()[1]).not.toBe(ids()[0]);
+    expect(ids()[2]).toBe(ids()[1]);
   });
   it("a salary and a component, a leave type and a department: each says its own", async () => {
     const catalog = [{ id: "k1", nameAr: "k1", isActive: true, kind: "allowance", calc: "fixed", rate: 1 }, { id: "k2", nameAr: "k2", isActive: true, kind: "allowance", calc: "fixed", rate: 1 }];
@@ -417,19 +436,26 @@ describe("what is held, and for whom", () => {
     await generate(0);
     await generate(1);
     expect((act.send.mock.calls[1][0] as { itemUnitId: string }).itemUnitId).toBe("iu-k");
-    expect(sent()[1].earlier).toBeUndefined();
+    expect(ids()[1]).not.toBe(ids()[0]);
     await generate(0);
-    expect(sent()[2].earlier).toMatchObject({ names: ["iu-p"], same: true });
+    expect(ids()[2]).toBe(ids()[0]);
+    act.send.mockResolvedValue(done("629100"));
+    await generate(0);
+    await generate(0);
+    expect(ids()[3]).toBe(ids()[0]);
+    expect(ids()[4]).not.toBe(ids()[0]);
+    await generate(1);
+    expect(ids()[5]).toBe(ids()[1]);
   });
   it("a payroll run: another month after a lost answer says the first, with its link", async () => {
     const f = driveForm(<RunCreate companyId="c" month="2026-12" branches={[]} />);
     act.send.mockResolvedValue(undefined);
     await f.submit();
     f.change("month", "2026-11");
-    act.send.mockResolvedValue(made("PR-1"));
+    act.send.mockResolvedValue(made("PR-1", "found"));
     await f.submit();
     expect(sent()[1].earlier).toMatchObject({ names: ["2026-12"], same: false });
-    expect(said(f)).toEqual([made("PR-1")]);
+    expect(said(f)).toEqual([made("PR-1", "found")]);
     expect(act.push).not.toHaveBeenCalled();
   });
 });
@@ -507,6 +533,52 @@ describe("a draft an earlier press left", () => {
   });
 });
 
+describe("the version of a draft goes with every save onto it, so a colleague's change is never replaced unseen", () => {
+  const drafts = () => act.send.mock.calls.map(([i]) => { const x = ((i as { invoice?: object }).invoice ?? i) as { id?: string; version?: string }; return [x.id, x.version]; });
+  const refusedWith = (code: string, more: object = {}) => ({ ok: false, code, detail: { draftId: "d1", ...more } });
+  const colleague = (version: string) => refusedWith("DUPLICATE", { field: "draft", version, recorded: { id: "d1", label: null, status: "colleague" } });
+  const voucher = () => {
+    const m = driveForm(<VouchersManager companyId="c" vouchers={[]} boxes={[{ ...box, accountId: "x", code: "1", isActive: true } as never]} place={place} accounts={[]} canPost initialOpen />);
+    typed.set("amount", "5").set("counter", "k").set("date", "2026-12-22");
+    const d = driveForm(m.elements().find((e) => typeof e.type === "function" && e.type.name === "VoucherDialog")!);
+    return [d, () => d.submit()] as const;
+  };
+  it.each(["purchase invoice", "expense", "journal", "voucher"])("%s: the version its first save made, kept through a refusal that says none, then the colleague's once he was named", async (what) => {
+    const c = documents[what];
+    const f = what === "voucher" ? null : driveForm(c.form());
+    // the journal keeps a draft its post left; its «save» goes by the request id until it is on the entry's own page
+    const [d, go] = f ? [f, () => { c.type(f); return (what === "journal" ? click("post") : type(f, c))(f); }] as const : voucher();
+    act.send.mockResolvedValue(refusedWith("PERIOD_CLOSED", { version: "v1" }));
+    await go();
+    act.send.mockResolvedValue({ ok: false, code: "PERIOD_CLOSED" });
+    await go();
+    act.send.mockResolvedValue(colleague("v-his"));
+    await go();
+    expect(said(d)).toHaveLength(1);
+    act.send.mockResolvedValue(colleague("v-hers"));
+    await go(); // changed once more before this press: said again
+    expect(said(d)).toHaveLength(1);
+    await go();
+    expect(drafts()).toEqual([[undefined, undefined], ["d1", "v1"], ["d1", "v1"], ["d1", "v-his"], ["d1", "v-hers"]]);
+  });
+  it("a journal entry opened from its page: the version it was opened with; «show the change» gives the page as it is now", async () => {
+    const base = documents.journal.form().props as Parameters<typeof JournalEditor>[0];
+    const initial = { id: "J", status: "draft", entryDate: "2026-12-22", branchId: A, description: "x", updatedAt: "v0", lines: [] } as never;
+    const page = driveForm(<JournalEditor {...base} initial={initial} />);
+    act.send.mockResolvedValue({ ok: false, code: "DUPLICATE", detail: { field: "draft", draftId: "J", version: "v9", recorded: { id: "J", label: null, status: "colleague" } } });
+    await click("saveDraft")(page);
+    expect(drafts()).toEqual([["J", "v0"]]);
+    expect(act.refresh).toHaveBeenCalled();
+    page.reprops({ initial: { ...(initial as object), description: "ما كتبه الزميل", updatedAt: "v9" } });
+    expect(page.value("description")).toBe("x");
+    const use = page.elements().find((e) => e.type === RecordedBefore)!.props.use as ReactElement<{ children: string; onClick: () => void }>;
+    expect(use.props.children).toBe("recorded.theirs");
+    use.props.onClick();
+    expect(page.value("description")).toBe("ما كتبه الزميل");
+    expect(said(page)).toEqual([]);
+  });
+});
+
 describe("a page older than the program", () => {
   it("a purchase says reload and check the list before entering it again, never «press again»", async () => {
     const f = driveForm(documents["purchase invoice"].form());
@@ -570,7 +642,7 @@ describe("what the message says", () => {
     expect(Said(was("posted", "N-1", { by: "changed" })).key).toBe("posted");
     // an order or a transfer already sent is a document like any other, not a subscription request
     expect(Said(was("sent", "PO-1")).key).toBe("posted");
-    for (const s of ["applied", "requested", "made", "taken", "replaces", "colleague"]) expect(Said(was(s, "n")).key).toBe(s);
+    for (const s of ["applied", "requested", "made", "found", "taken", "replaces", "colleague"]) expect(Said(was(s, "n")).key).toBe(s);
   });
   it("only a colleague's same document offers a new one", () => {
     const labels = (answer: object) => { const el = driveForm(<RecordedBefore answer={answer as never} open={() => "/c/doc"} onNew={() => {}} />).elements()[0];
@@ -650,6 +722,7 @@ describe("where a request id is made", () => {
       "features/purchases/components/PurchaseInvoiceForm.tsx": 1, // the post's own id, one per invoice on the screen
       "features/sales/components/SaleForm.tsx": 2, // the sale on this screen, and its one request id
       "features/sales/components/sale-stash.ts": 1, // the same sale, kept through a reload
+      "lib/hooks/useCreateOnce.ts": 1, // one id per record of a form that is no document, of each scope
       "lib/hooks/useRequestId.ts": 1, // one id per document on the screen
       "pos/ids.ts": 1, "pos/local-repository.ts": 2, // the till's own document ids, and the mark of its item list
     });

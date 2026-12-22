@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { recordedIn } from "@/lib/actions/recorded";
+import { recordedIn } from "@/lib/actions/recorded-read";
 import type { ActionResult } from "@/lib/actions/result";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 import { Banner } from "./Banner";
@@ -31,7 +31,7 @@ export function RecordedBefore({ answer, open, list, about, use, onNew }: {
 }
 
 /** These statuses have a sentence of their own; any other is a document's. */
-const OWN = /^(made|taken|replaces|company|extended|requested|rejected|colleague|applied)$/;
+const OWN = /^(made|found|taken|replaces|company|extended|requested|rejected|colleague|applied)$/;
 
 function Said({ answer, open, list, about, use, onNew }: Omit<Parameters<typeof RecordedBefore>[0], "answer"> & { answer: Extract<ActionResult<unknown>, { ok: false }> }) {
   const t = useTranslations("errors.recorded");

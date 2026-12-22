@@ -1,7 +1,7 @@
 "use client";
 
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
-import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import type { CreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
@@ -42,6 +42,7 @@ export function PriceListsManager({ companyId, lists, categories, canManage, pre
   preview?: { bulk?: { listId: string; categoryId?: string; percent: string; count: number; uncertain?: boolean } };
 }) {
   const t = useTranslations("inventory.priceLists");
+  const te = useTranslations("errors");
   const locale = useLocale();
   const router = useRouter();
   const once = useCreateOnce();
@@ -112,8 +113,8 @@ export function PriceListsManager({ companyId, lists, categories, canManage, pre
       </Card>
       {canManage ? (
         <>
-          <ListDialog once={once} lists={lists} key={editing === null ? "closed" : editing === "new" ? "new" : editing.id} companyId={companyId} editing={editing}
-            onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setNotice(t("saved")); router.refresh(); }} />
+          <ListDialog once={once} key={editing === null ? "closed" : editing === "new" ? "new" : editing.id} companyId={companyId} editing={editing}
+            onClose={() => setEditing(null)} onSaved={(again) => { setEditing(null); setNotice(again ? te("recorded.before") : t("saved")); router.refresh(); }} />
           <BulkPriceDialog key={bulkOpen ? "open" : "shut"} companyId={companyId} lists={lists.filter((l) => l.isActive)} categories={categories} open={bulkOpen}
             initial={preview?.bulk} guard={guard} onLock={(id) => updateGuard((g) => lock(g, id))}
             onReviewed={(id) => { updateGuard((g) => release(g, id)); router.refresh(); }} onClose={() => setBulkOpen(false)} onDone={(n, listId) => { updateGuard((g) => release(g, listId)); setBulkOpen(false); setNotice(t("bulkDone", { count: n })); router.refresh(); }} />
@@ -123,7 +124,7 @@ export function PriceListsManager({ companyId, lists, categories, canManage, pre
   );
 }
 
-function ListDialog({ companyId, once, lists, editing, onClose, onSaved }: { companyId: string; once: CreateOnce; lists: PriceListRow[]; editing: PriceListRow | "new" | null; onClose: () => void; onSaved: () => void }) {
+function ListDialog({ companyId, once, editing, onClose, onSaved }: { companyId: string; once: CreateOnce; editing: PriceListRow | "new" | null; onClose: () => void; onSaved: (again: boolean) => void }) {
   const t = useTranslations("inventory.priceLists");
   const c = useTranslations("common");
   const router = useRouter();
@@ -138,9 +139,9 @@ function ListDialog({ companyId, once, lists, editing, onClose, onSaved }: { com
       companyId, ...(list ? { id: list.id } : {}), nameAr,
       nameEn: list ? (nameEn.trim() === "" ? null : nameEn) : nameEn.trim() || undefined,
     };
-    const res = await form.submit(list ? input : once.send(nameAr, input, { list: lists }));
+    const res = await form.submit(list ? input : once.send(input));
     if (!list && (once.refused(res) || !res)) router.refresh();
-    if (res?.ok) onSaved();
+    if (res?.ok) onSaved(replayed(res));
   }
   return (
     <Dialog open={editing !== null} onClose={onClose} title={list ? t("editTitle") : t("addTitle")} closeLabel={c("cancel")}>

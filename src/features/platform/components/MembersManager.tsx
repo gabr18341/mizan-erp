@@ -1,8 +1,8 @@
 "use client";
 
-import { recordedIn } from "@/lib/actions/recorded";
+import { recordedIn } from "@/lib/actions/recorded-read";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
-import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import { useLostName } from "@/lib/hooks/useLostName";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -46,8 +46,8 @@ export function MembersManager({
   const c = useTranslations("common");
   const locale = useLocale();
   const router = useRouter();
-  const once = useCreateOnce();
-  const named = recordedIn(once.earlierOf() ?? undefined);
+  const once = useLostName();
+  const named = recordedIn(once.earlier ?? undefined);
   const invite = useActionForm(inviteMemberAction);
   const suspend = useActionForm(suspendMemberAction);
   const [link, setLink] = useState<{ email: string; url: string } | null>(null);
@@ -104,7 +104,7 @@ export function MembersManager({
       email,
       role: String(data.get("role")),
       branchIds: data.getAll("branchIds").map(String),
-    }, { list: members }));
+    }));
     if (once.refused(res) || !res) router.refresh();
     if (res?.ok) {
       const token = (res.data as { invite_token: string }).invite_token;
@@ -263,8 +263,8 @@ export function MembersManager({
       <Card>
         <form onSubmit={onInvite} className="mz-stack">
           <h2 className="mz-h-feature">{t("inviteTitle")}</h2>
-          <RecordedBefore answer={once.earlierOf()} about={named?.of ? r(named.of) : undefined} />
-          {invite.error && !once.earlierOf() ? <Banner tone="error">{invite.error}</Banner> : null}
+          <RecordedBefore answer={once.earlier} about={named?.of ? r(named.of) : undefined} />
+          {invite.error && !once.earlier ? <Banner tone="error">{invite.error}</Banner> : null}
           <div className="mz-grid-2">
             <Field label={f("email")} name="email" type="email" dir="ltr" required error={invite.fields.email} />
             <Field label={f("role")} as="select" name="role" defaultValue="cashier" error={invite.fields.role}>

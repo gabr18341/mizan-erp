@@ -70,6 +70,8 @@ export type PurchaseInvoiceLine = {
 export type ExtraCost = { lineNo: number; description: string | null; amount: number; paidBy: "cash" | "supplier"; cashAccountId: string | null; accountId: string };
 export type InvoicePayment = { lineNo: number; method: string; cashAccountId: string | null; currency: Currency; amount: number; reference: string | null };
 export type PurchaseInvoiceDetail = PurchaseInvoiceRow & {
+  /** its version, as the server wrote it */
+  updatedAt?: string;
   /** M7: the supplier's tax number and registration as the document shows them (snapshot first); supplierName is the snapshot's name too */
   partyIdentity?: DocPartyIdentity;
   branchId: string; warehouseId: string; warehouseName: string; orderId: string | null; orderNumber: string | null; exchangeRate: number | null; notes: string | null;

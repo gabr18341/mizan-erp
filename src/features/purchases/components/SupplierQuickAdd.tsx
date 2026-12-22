@@ -1,9 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { recordedIn } from "@/lib/actions/recorded";
+import { recordedIn } from "@/lib/actions/recorded-read";
 import { Button } from "@/components/ui/Button";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { replayed } from "@/lib/hooks/useCreateOnce";
 import type { CreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
@@ -24,7 +25,7 @@ export function SupplierQuickAdd({ companyId, once, suppliers, open, onClose, on
   /** the form's: this dialog is made anew at each opening, what a lost answer left is not forgotten */
   companyId: string; once: CreateOnce;
   /** those the form lists: one of the same name there is not the one a lost press made */
-  suppliers: readonly { id: string; name: string }[]; open: boolean; onClose: () => void; onAdded: (s: SupplierRow) => void;
+  suppliers: readonly { id: string; name: string }[]; open: boolean; onClose: () => void; /** `again`: he was recorded by an earlier press whose answer was lost */ onAdded: (s: SupplierRow, again?: boolean) => void;
 }) {
   const t = useTranslations("purchases.suppliers");
   const tp = useTranslations("purchases.errors");
@@ -47,13 +48,13 @@ export function SupplierQuickAdd({ companyId, once, suppliers, open, onClose, on
     setPending(true);
     setErrors(NO_PURCHASE_ERRORS);
     let stale = false;
-    const res = await saveSupplierAction(once.send(name, { companyId, name: name.trim(), phone: phone.trim() || null, currency }, { list: suppliers }))
+    const res = await saveSupplierAction(once.send({ companyId, name: name.trim(), phone: phone.trim() || null, currency }))
       .catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     setPending(false);
     const named = once.refused(res);
     if (res?.ok) {
       onAdded({ id: res.data.id, code: res.data.code, name: name.trim(), phone: phone.trim() || null, address: null, currency, paymentTermsDays: null, notes: null, isActive: true,
-        taxNumber: null, commercialRegistration: null, contactName: null, email: null });
+        taxNumber: null, commercialRegistration: null, contactName: null, email: null }, replayed(res));
       setName(""); setPhone(""); setCurrency("SDG");
       return;
     }
