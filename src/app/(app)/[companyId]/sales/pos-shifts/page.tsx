@@ -11,6 +11,8 @@ import { SHIFT_LIST_CAP } from "@/features/pos-shifts/model";
 import { posShiftsService } from "@/features/pos-shifts/service";
 import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import { getShell } from "../../shell-data";
+import { BranchNote } from "@/components/BranchNote";
+import { branchScope } from "@/lib/branch/list-scope";
 
 /** «ورديات نقطة البيع» (nav round N4 item 8, N4b): the POS shifts of the member's branches (RLS: pos.use or pos.sync.resolve), newest first. */
 export default function PosShiftsPage({ params, searchParams }: PageProps<"/[companyId]/sales/pos-shifts">) {
@@ -33,6 +35,7 @@ async function Shifts({ params, searchParams }: { params: Promise<{ companyId: s
   const [rows, people] = await Promise.all([posShiftsService.list(companyId, branchId, before), posShiftsService.people(companyId)]);
   const base = `/${companyId}/sales/pos-shifts`;
   const last = rows.at(-1);
+  const scope = branchScope(shell, sp, base);
   const paging = {
     here: hrefWithBranch(before ? `${base}?before=${encodeURIComponent(before.openedAt)}&before_id=${before.id}` : base, branchId),
     firstHref: before ? hrefWithBranch(base, branchId) : null,
@@ -48,7 +51,8 @@ async function Shifts({ params, searchParams }: { params: Promise<{ companyId: s
           {shell.can.posSyncResolve ? <Button href={hrefWithBranch(`/${companyId}/sales/pos-review`, branchId)}>{t("openReview")}</Button> : null}
         </Row>} />
       <ReturnBanner companyId={companyId} searchParams={sp} />
-      <ShiftList companyId={companyId} rows={rows} people={people} branchId={branchId} branchNames={branchNames} posHref={posHref} paging={paging} />
+      <BranchNote scope={scope} />
+      <ShiftList scope={scope} companyId={companyId} rows={rows} people={people} branchId={branchId} branchNames={branchNames} posHref={posHref} paging={paging} />
     </Stack>
   );
 }

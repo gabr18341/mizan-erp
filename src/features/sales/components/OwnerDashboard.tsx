@@ -6,22 +6,25 @@ import { DataTable } from "@/components/ui/DataTable";
 import { KpiCard, KpiGrid } from "@/components/ui/KpiCard";
 import { Link } from "@/components/ui/Link";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { EmptyState } from "@/components/ui/states";
 import { Actions, Stack } from "@/components/ui/layout";
 import { Heading, PageHeader } from "@/components/ui/text";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { OwnerDashboard as Data } from "@/types/sales";
 import { day, money } from "./format";
+import { BranchEmpty, BranchNote } from "@/components/BranchNote";
+import type { BranchScope } from "@/lib/branch/list-scope";
 
 /**
  * The owner's dashboard, phone first (PRD 07 §3): the three numbers first (sales today, what customers owe, items running low), then
  * the month's profit, cash, payables and expiry, quick actions, alerts, sales by branch and the latest operations. A block the RPC left
  * out (the member may not read it) is not shown at all.
  */
-export async function OwnerDashboard({ companyId, companyName, branch = null, data, can, purchases, profileIncomplete = false }: {
+export async function OwnerDashboard({ companyId, companyName, branch = null, scope, data, can, purchases, profileIncomplete = false }: {
   companyId: string; companyName: string; data: Data | null;
   /** the shell's current branch: the quick actions open their forms in it (R42) */
   branch?: string | null;
+  /** the dashboard is narrowed to that branch: it says so (R42) */
+  scope?: BranchScope | null;
   /** M3 «أكمل بيانات شركتك»: taxes are on and no tax number prints on the invoices; shown with the alerts, its fix the company details page */
   profileIncomplete?: boolean;
   /** T005 Task 11 (carry 7): a member who buys but does not sell gets no `recent` from the RPC; his latest purchase invoices instead */
@@ -50,6 +53,7 @@ export async function OwnerDashboard({ companyId, companyName, branch = null, da
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("greeting")} intro={<bdi>{companyName}</bdi>} />
+      <BranchNote scope={scope ?? null} />
 
       <KpiGrid label={t("kpiLabel")}>
         {data.sales_today !== undefined ? (
@@ -126,7 +130,7 @@ export async function OwnerDashboard({ companyId, companyName, branch = null, da
       {data.recent === undefined && purchases ? (
         <Stack>
           <Heading>{t("recentPurchases")}</Heading>
-          {purchases.length === 0 ? <EmptyState>{t("recentEmpty")}</EmptyState> : (
+          {purchases.length === 0 ? <BranchEmpty scope={scope}>{t("recentEmpty")}</BranchEmpty> : (
             <DataTable label={t("recentPurchases")} rows={purchases} rowKey={(r) => r.id} columns={[
               { key: "number", header: t("recentNumber"), kind: "name", cell: (r) => <Link href={hrefWithBranch(`${base}/purchases/invoices/${r.id}`, branch)}><bdi dir="ltr">{r.number ?? ""}</bdi></Link> },
               { key: "party", header: t("recentParty"), cell: (r) => <bdi>{r.supplierName}</bdi> },
@@ -139,7 +143,7 @@ export async function OwnerDashboard({ companyId, companyName, branch = null, da
       {data.recent !== undefined ? (
         <Stack>
           <Heading>{t("recentTitle")}</Heading>
-          {data.recent.length === 0 ? <EmptyState>{t("recentEmpty")}</EmptyState> : (
+          {data.recent.length === 0 ? <BranchEmpty scope={scope}>{t("recentEmpty")}</BranchEmpty> : (
             <DataTable label={t("recentTitle")} rows={data.recent} rowKey={(r) => `${r.kind}:${r.id}`} columns={[
               { key: "kind", header: t("recentKind"), kind: "name", cell: (r) => <StatusBadge tone="neutral">{t(`kind.${r.kind}`)}</StatusBadge> },
               { key: "number", header: t("recentNumber"), cell: (r) => <bdi dir="ltr">{r.number}</bdi> },

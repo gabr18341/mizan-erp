@@ -13,6 +13,8 @@ import { salesService } from "@/features/sales/service";
 import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import type { QuoteStatus } from "@/types/sales";
 import { getShell } from "../../shell-data";
+import { BranchNote } from "@/components/BranchNote";
+import { branchScope } from "@/lib/branch/list-scope";
 
 const TABS: QuoteStatus[] = ["draft", "sent", "accepted", "rejected", "converted"];
 
@@ -34,6 +36,7 @@ async function Quotes({ params, searchParams }: { params: Promise<{ companyId: s
   const branchId = currentBranchId(sp, shell.branches);
   const rows = await salesService.quotes(companyId, { status, branchId, before });
   const base = `/${companyId}/sales/quotes`;
+  const scope = branchScope(shell, sp, base);
   const tab = (s?: QuoteStatus) => hrefWithBranch(s ? `${base}?status=${s}` : base, branchId);
   const last = rows.length === 100 ? rows[rows.length - 1] : null;
   const next = last ? hrefWithBranch(`${base}?${new URLSearchParams({ ...(status ? { status } : {}), before: `${last.date}|${last.number}` })}`, branchId) : null;
@@ -43,9 +46,10 @@ async function Quotes({ params, searchParams }: { params: Promise<{ companyId: s
       <PageHeader eyebrow={t("eyebrow")} title={t("quotes.title")}
         actions={canCreate ? <Button variant="primary" icon="plus" href={hrefWithBranch(`${base}/new`, branchId)}>{t("quotes.new")}</Button> : undefined} />
       <ReturnBanner companyId={companyId} searchParams={sp} />
+      <BranchNote scope={scope} />
       <Tabs label={t("quotes.tabsLabel")} active={status ?? "all"}
         items={[{ id: "all", label: t("quotes.all"), href: tab() }, ...TABS.map((s) => ({ id: s, label: t(`quotes.status.${s}`), href: tab(s) }))]} />
-      <QuoteList companyId={companyId} rows={rows} branch={branchId} canCreate={canCreate} filtered={!!status} />
+      <QuoteList companyId={companyId} rows={rows} branch={branchId} scope={scope} canCreate={canCreate} filtered={!!status} />
       {before || next ? (
         <Pagination label={t("quotes.pages")} firstHref={before ? tab(status) : null} nextHref={next} firstLabel={t("quotes.newest")} nextLabel={t("quotes.older")} />
       ) : null}

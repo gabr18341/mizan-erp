@@ -41,7 +41,7 @@ export async function QuoteView({ companyId, branch, quote: q, today, saved, can
 }) {
   const [t, ts, tsales] = await Promise.all([getTranslations("sales.quotes.view"), getTranslations("sales.quotes.status"), getTranslations("sales")]);
   const cur = q.currency;
-  const inv = convertedInvoice(companyId, q.invoice, can);
+  const inv = convertedInvoice(companyId, q.invoice, can, q.branchId);
   // before converting: the lines whose quoted price the sale form's save would put back to the list price for this member
   const offList = canChange && canConvert(q.status) && !canOverridePrice ? offListLines(q.lines) : [];
   return (
@@ -92,7 +92,7 @@ export async function QuoteView({ companyId, branch, quote: q, today, saved, can
       ) : null}
       {canChange ? (
         <Card>
-          <QuoteActions companyId={companyId} id={q.id} status={q.status} expired={q.expired} today={today} canChange={canChange} can={can}
+          <QuoteActions companyId={companyId} id={q.id} branchId={q.branchId} status={q.status} expired={q.expired} today={today} canChange={canChange} can={can}
             customerId={q.customerId} lines={q.lines.map((l) => ({ lineNo: l.lineNo, itemId: l.itemId, name: l.name }))} />
         </Card>
       ) : null}

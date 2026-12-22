@@ -6,7 +6,6 @@ import { DataTable } from "@/components/ui/DataTable";
 import { FactGrid } from "@/components/ui/FactGrid";
 import { Link } from "@/components/ui/Link";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { EmptyState } from "@/components/ui/states";
 import { Stack } from "@/components/ui/layout";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
@@ -19,16 +18,18 @@ import { RevokeShareLink } from "./RevokeShareLink";
 import { ShareActions } from "./ShareActions";
 import { PartyIdentityHint } from "@/components/PartyIdentityHint";
 import { hasPartyIdentity } from "@/types/party";
+import { BranchEmpty } from "@/components/BranchNote";
+import type { BranchScope } from "@/lib/branch/list-scope";
 
 // The return and receipt documents and their lists (nav round N4 item 3, audit A12 / B6): view a posted document, print it A4 and send it on
 // WhatsApp (the server issues share links for both), and reach it from a list. Copies InvoiceView / InvoiceList.
 
 const badge = (status: string) => (status === "posted" ? "posted" : "cancelled") as "posted" | "cancelled";
 
-export async function ReturnList({ companyId, rows, canStart, branch }: { branch: string | null; companyId: string; rows: ReturnListRow[]; canStart: boolean }) {
+export async function ReturnList({ companyId, rows, canStart, branch, scope }: { branch: string | null; scope?: BranchScope | null; companyId: string; rows: ReturnListRow[]; canStart: boolean }) {
   const [t, ts] = await Promise.all([getTranslations("sales.returns"), getTranslations("sales.status")]);
   if (rows.length === 0) {
-    return <EmptyState action={canStart ? <Button variant="primary" icon="plus" href={hrefWithBranch(`/${companyId}/sales/invoices`, branch)}>{t("new")}</Button> : undefined}>{t("empty")}</EmptyState>;
+    return <BranchEmpty scope={scope} action={canStart ? <Button variant="primary" icon="plus" href={hrefWithBranch(`/${companyId}/sales/invoices`, branch)}>{t("new")}</Button> : undefined}>{t("empty")}</BranchEmpty>;
   }
   return (
     <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `return-${r.number}` })} columns={[
@@ -42,14 +43,16 @@ export async function ReturnList({ companyId, rows, canStart, branch }: { branch
   );
 }
 
-export async function ReceiptList({ companyId, rows, canCollect, branch }: {
+export async function ReceiptList({ companyId, rows, canCollect, branch, scope }: {
+  /** the list is narrowed to the shell's branch: its empty state says so (rule R42) */
+  scope?: BranchScope | null;
   companyId: string; rows: ReceiptListRow[]; canCollect: boolean;
   /** the shell's current branch: the empty list's «new» opens its form in it (R42) */
   branch: string | null;
 }) {
   const [t, ts] = await Promise.all([getTranslations("sales.receipts"), getTranslations("sales.status")]);
   if (rows.length === 0) {
-    return <EmptyState action={canCollect ? <Button variant="primary" icon="plus" href={hrefWithBranch(`/${companyId}/sales/collect`, branch)}>{t("new")}</Button> : undefined}>{t("empty")}</EmptyState>;
+    return <BranchEmpty scope={scope} action={canCollect ? <Button variant="primary" icon="plus" href={hrefWithBranch(`/${companyId}/sales/collect`, branch)}>{t("new")}</Button> : undefined}>{t("empty")}</BranchEmpty>;
   }
   return (
     <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `receipt-${r.number ?? r.id}` })} columns={[

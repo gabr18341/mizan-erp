@@ -20,7 +20,6 @@ import { salesRepo } from "../repository";
 
 const C = "22222222-2222-4222-8222-222222222222";
 const B1 = "11111111-1111-4111-8111-111111111111";
-const B2 = "33333333-3333-4333-8333-333333333333";
 const raw = (i: number, over: Row = {}): Row => ({
   id: `c${i}`, code: `C${i}`, name: `عميل ${i}`, phone: null, currency: "SDG", is_cash_customer: false, price_list_id: null, is_active: true, credit_limit: null,
   all_branches: true, customer_type: "individual", tax_number: null, commercial_registration: null, customer_branches: [], ...over,
@@ -30,12 +29,16 @@ const many = (n: number) => Array.from({ length: n }, (_, i) => raw(i));
 beforeEach(() => { db.rows = []; db.ranges = []; db.eqs = []; db.ors = []; db.selects = []; });
 
 describe("customerListAll", () => {
-  it("a member's branch: the customers open to every branch and those restricted to it, never another branch's", async () => {
-    db.rows = [raw(1), raw(2, { all_branches: false, customer_branches: [{ branch_id: B1 }] }), raw(3, { all_branches: false, customer_branches: [{ branch_id: B2 }] })];
+  // which customers it keeps is proved on the real URL: src/lib/branch/__tests__/branch-queries.test.ts
+  it("a branch is a condition of every page's query, so `cut` counts its customers alone; none chosen adds nothing", async () => {
+    db.rows = many(1500);
     const { rows, cut } = await salesRepo.customerListAll(C, { branchId: B1 });
-    expect(rows.map((r) => r.code)).toEqual(["C1", "C2"]);
-    expect(cut).toBe(false);
-    expect((await salesRepo.customerListAll(C, {})).rows).toHaveLength(3); // no branch chosen: whatever RLS lets the member read
+    expect([rows.length, cut]).toEqual([1500, false]);
+    expect(db.eqs.filter((e) => e[0] === "here.branch_id")).toEqual([["here.branch_id", B1], ["here.branch_id", B1]]);
+    expect(db.ors).toEqual(Array(2).fill("all_branches.is.true,here.not.is.null"));
+    db.eqs = []; db.ors = [];
+    await salesRepo.customerListAll(C, {});
+    expect([db.eqs.filter((e) => String(e[0]).startsWith("here")), db.ors]).toEqual([[], []]);
   });
   it("the page's filters: the company, active by default, every search word", async () => {
     await salesRepo.customerListAll(C, { q: "محمد أحمد", status: "inactive" });

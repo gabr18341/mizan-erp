@@ -13,6 +13,7 @@ const svc = vi.hoisted(() => ({
 vi.mock("@/features/sales/service", () => ({ salesService: svc }));
 vi.mock("@/features/platform/service", () => ({ platformService: { shellData: svc.shellData } }));
 vi.mock("next-intl/server", () => ({
+  getLocale: async () => "ar",
   getTranslations: async (ns?: string) => createTranslator({ locale: "ar", messages: ar, namespace: ns as never }),
 }));
 
@@ -232,6 +233,11 @@ describe("customers (the list)", () => {
     await get("customers", `company=${C}&branch=${B2}`);
     expect(svc.customerListAll).toHaveBeenLastCalledWith(C, { q: "", status: "active", branchId: null });
     expect((await get("customers", `company=${C}&status=gone`)).status).toBe(400);
+  });
+  it("narrowed to a branch, the file says its balances are of all his branches; whole, it adds nothing", async () => {
+    const last = async (qs: string) => lines(await body(await get("customers", `company=${C}${qs}`))).filter(Boolean).at(-1)!;
+    expect(await last(`&branch=${B1}`)).toContain(`عمود الرصيد يشمل كل الفروع، لا ${B1} وحده`);
+    expect(await last("")).not.toContain("عمود الرصيد");
   });
   it("a member who manages customers but may not view them gets the list without the balance column, and the aging is never read", async () => {
     svc.shellData.mockResolvedValue(shell({ can: { customersView: false, customersManage: true } }));

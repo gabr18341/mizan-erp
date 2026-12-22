@@ -13,6 +13,8 @@ import { salesService } from "@/features/sales/service";
 import { BRANCH_PARAM, currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import { getShell } from "../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
+import { BranchNote } from "@/components/BranchNote";
+import { branchScope } from "@/lib/branch/list-scope";
 
 export default function CustomersPage({ params, searchParams }: PageProps<"/[companyId]/sales/customers">) {
   return (
@@ -41,6 +43,7 @@ async function Customers({ params, searchParams }: { params: Promise<{ companyId
     // what each one owes: only for sales.customers.view (the aging RPC's own permission); the others see no figure
     shell.can.customersView ? salesService.arAging(companyId) : null,
   ]);
+  const scope = branchScope(shell, sp, `/${companyId}/sales/customers`);
   const back = safeReturnPath(sp[RETURN_PARAM], companyId);
   const balances = aging ? new Map(aging.rows.map((r) => [r.customer_id, r.balance])) : undefined;
   return (
@@ -57,8 +60,9 @@ async function Customers({ params, searchParams }: { params: Promise<{ companyId
         )} />
       {/* opened from «شاشة العملاء» to enter an opening balance (review N3 I-3): the way back, kept by the filters and the rows */}
       <ReturnBanner companyId={companyId} searchParams={sp} />
+      <BranchNote scope={scope} />
       <CustomersList companyId={companyId} back={back} rows={list.rows} more={list.more} filters={filters} balances={balances} canManage={canManage}
-        balancesCut={aging?.truncated ? aging.rows.length : undefined} branchScoped={!!branchId}
+        balancesCut={aging?.truncated ? aging.rows.length : undefined} scope={scope}
         keep={{ ...(branchId ? { [BRANCH_PARAM]: branchId } : {}), ...(back ? { [RETURN_PARAM]: back } : {}) }} />
     </Stack>
   );

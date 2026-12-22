@@ -5,16 +5,19 @@ import { Link } from "@/components/ui/Link";
 import { Pagination } from "@/components/ui/Pagination";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Stack } from "@/components/ui/layout";
-import { EmptyState } from "@/components/ui/states";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import { ISSUE_LIST_CAP } from "@/lib/pos/sync-issues";
 import type { IssuePerson, IssueRow, IssueTab } from "@/types/pos-review";
 import { fmtWhen } from "@/features/inventory/components/stock/stock-format";
 import { DeviceAmount } from "./DeviceAmount";
 import { codeText, outcomeKey, outcomeTone, personText } from "./review-messages";
+import { BranchEmpty } from "@/components/BranchNote";
+import type { BranchScope } from "@/lib/branch/list-scope";
 
 /** One view of the POS review board: each issue's time, till, cashier, uploader, document, amount and the server's reasons in words. */
-export async function IssueBoard({ companyId, rows, tab, people, branchId, branchNames, paging }: {
+export async function IssueBoard({ companyId, rows, tab, people, branchId, branchNames, paging, scope }: {
+  /** the list is narrowed to the shell's branch: its empty state says so (rule R42) */
+  scope?: BranchScope | null;
   companyId: string; rows: IssueRow[]; tab: IssueTab; people: Record<string, IssuePerson>;
   /** the shell's current branch, carried on the links; null = all the member's branches (a branch column is then shown) */
   branchId: string | null;
@@ -23,7 +26,7 @@ export async function IssueBoard({ companyId, rows, tab, people, branchId, branc
   paging?: { firstHref: string | null; nextHref: string | null };
 }) {
   const [t, tc, roles] = await Promise.all([getTranslations("sales.posReview"), getTranslations("pos.sync.codes"), getTranslations("roles")]);
-  if (rows.length === 0 && !paging?.firstHref) return <EmptyState>{t(`empty.${tab}`)}</EmptyState>;
+  if (rows.length === 0 && !paging?.firstHref) return <BranchEmpty scope={scope}>{t(`empty.${tab}`)}</BranchEmpty>;
   const docLabel = (r: IssueRow) => (r.number ? t("docNumber", { doc: t(`doc.${r.docType}`), number: r.number }) : t(`doc.${r.docType}`));
   return (
     <Stack>
