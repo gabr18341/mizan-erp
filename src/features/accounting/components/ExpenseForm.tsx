@@ -21,6 +21,7 @@ import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { AccountRow, CashAccountRow } from "@/types/accounting";
 import { postExpenseAction } from "../actions";
 import { expenseLabel } from "./expense-kinds";
+import { andThen } from "@/lib/text/and-then";
 
 /**
  * «دفعت مصروف» for the merchant: amount, type and cash box (both searchable; the account number and name find a type but are
@@ -131,7 +132,7 @@ export function ExpenseForm({
               : form.error}
           </Banner>
         ) : null}
-        {saved ? <Banner tone="info">{listBranch && savedIn && savedIn !== listBranch ? `${saved} ${tb("elsewhere", { branch: place.names[savedIn] ?? "—" })}` : saved}</Banner> : null}
+        {saved ? <Banner tone="info">{listBranch && savedIn && savedIn !== listBranch ? andThen(saved, tb("elsewhere", { branch: place.names[savedIn] ?? "—" })) : saved}</Banner> : null}
         <Field
           label={`${t("amount")} (${t(`currency.${currency}`)})`}
           name="amount"

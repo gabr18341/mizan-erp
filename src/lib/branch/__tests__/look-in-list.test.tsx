@@ -24,11 +24,11 @@ describe("«look in the list first» opens the list of every branch", () => {
     expect(hrefs(<RecordedBefore answer={hidden} list="/c/expense#recent-expenses" />)).toEqual(["/c/expense#recent-expenses"]);
     expect(hrefs(<RecordedBefore answer={answer({ id: "d", label: "Q-1", status: "posted" })} list="/c/sales/quotes" open={(id) => `/c/sales/quotes/${id}`} />)).toEqual([`/c/sales/quotes/d?branch=${B}`]);
   });
-  it("a fix that sends him to one document of a list: a colleague's draft, the receipt that settles an entry, the run that holds a day; the others keep the branch", () => {
+  it("a fix that sends him to one document of a list: a colleague's draft, the receipt that settles an entry, the run that holds a day, a stopped warehouse; the others (a missing warehouse too) keep the branch", () => {
     const go = (id: FixId) => hrefs(<FixScope.Provider value={{ companyId: "c", can: new Proxy({}, { get: () => true }), owner: true }}><FixAction fix={{ id }} /></FixScope.Provider>)[0];
-    for (const id of ["drafts", "receipts", "payroll"] as const) expect(go(id).replace(/return=[^&]*/, ""), id).not.toContain("branch");
+    for (const id of ["drafts", "receipts", "payroll", "warehouseStopped"] as const) expect(go(id).replace(/return=[^&]*/, ""), id).not.toContain("branch");
     expect(go("drafts")).toContain("return="); // and back to where he was, in his branch
     expect(decodeURIComponent(go("drafts"))).toContain(`return=/c/here?branch=${B}`);
-    for (const id of ["writeOffs", "stockIn", "cash"] as const) expect(go(id), id).toMatch(new RegExp(`[?&]branch=${B}$`));
+    for (const id of ["writeOffs", "stockIn", "cash", "warehouses"] as const) expect(go(id), id).toMatch(new RegExp(`[?&]branch=${B}$`));
   });
 });

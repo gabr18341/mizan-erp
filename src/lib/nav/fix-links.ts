@@ -23,6 +23,8 @@ export const FIXES = {
   accounts: { to: "accounting/accounts", can: "accounts" },
   taxes: { to: "accounting/taxes", can: "accountingSettings" },
   warehouses: { to: "inventory/warehouses", can: "settings" },
+  // he looks for one stopped warehouse, whose branch may be another; a missing one («warehouses») is added in the shell's branch
+  warehouseStopped: { to: "inventory/warehouses", can: "settings", whole: true },
   // a device of a stopped branch is reinstated once the branch is active again (nav N4a review M10)
   branches: { to: "settings/branches", can: "settings" },
   reasons: { to: "settings/inventory", can: "accountingSettings" },
@@ -106,7 +108,7 @@ export const BY_FIELD: Record<string, FixId> = {
   "reason_id/account_not_mapped": "reasons",
   "reason_id/account_invalid": "reasons",
   "reason_id/inactive": "reasons",
-  "warehouse_id/inactive": "warehouses",
+  "warehouse_id/inactive": "warehouseStopped",
   // a quote converts into the branch's default sales warehouse (sales_quote_to_invoice): none = the warehouses page, and back (Task 9)
   "warehouse_id/required": "warehouses",
   // a quote's customer stopped, closed to the quote's branch, or of another currency now; an item stopped since (Task 9 fix round 1).
@@ -115,8 +117,8 @@ export const BY_FIELD: Record<string, FixId> = {
   "customer_id/branch_not_allowed": "customer",
   "currency/mismatch": "customer",
   "item_id/inactive": "item",
-  "source_warehouse_id/inactive": "warehouses",
-  "dest_warehouse_id/inactive": "warehouses",
+  "source_warehouse_id/inactive": "warehouseStopped",
+  "dest_warehouse_id/inactive": "warehouseStopped",
   "payments/change_box_missing": "cash",
   "tax_id/item_tax_inactive": "taxes",
   "price_retail/no_price_list": "priceLists",

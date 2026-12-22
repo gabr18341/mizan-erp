@@ -26,6 +26,7 @@ import type { AccountRow, CashAccountRow, VoucherRow, VoucherType } from "@/type
 import { cancelVoucherAction, postVoucherAction } from "../actions";
 import { accountOptions } from "./account-options";
 import { fmt, fmtDate, today } from "./format";
+import { andThen } from "@/lib/text/and-then";
 
 const TONE = { draft: "draft", posted: "posted", cancelled: "cancelled" } as const;
 
@@ -71,7 +72,7 @@ export function VouchersManager({ companyId, vouchers, boxes, place, accounts, c
 
   return (
     <div className="mz-stack mz-stack--lg">
-      {notice ? <Banner tone="info">{scope && savedIn[0] && !savedIn.includes(scope.branchId) ? `${notice} ${tb("elsewhere", { branch: place.names[savedIn[0]] ?? "—" })}` : notice}</Banner> : null}
+      {notice ? <Banner tone="info">{scope && savedIn[0] && !savedIn.includes(scope.branchId) ? andThen(notice, tb("elsewhere", { branch: place.names[savedIn[0]] ?? "—" })) : notice}</Banner> : null}
       {left ? <Banner tone="warn" action={<Button variant="ghost" href={`${scope && !vouchers.some((v) => v.id === left) ? scope.allHref : ""}#voucher-${left}`}>{te("recorded.openDraft")}</Button>}>{te("recorded.leftDraft")}</Banner> : null}
       {canPost ? (
         <div className="mz-row">

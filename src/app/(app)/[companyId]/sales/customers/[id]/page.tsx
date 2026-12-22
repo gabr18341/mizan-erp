@@ -28,7 +28,7 @@ export default function CustomerPage({ params, searchParams }: PageProps<"/[comp
 
 async function Customer({ params, searchParams }: { params: Promise<{ companyId: string; id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [{ companyId, id }, sp] = await Promise.all([params, searchParams]);
-  const [t, te, ts, shell] = await Promise.all([getTranslations("sales.customers"), getTranslations("errors"), getTranslations("sales"), getShell(companyId)]);
+  const [t, ts, shell] = await Promise.all([getTranslations("sales.customers"), getTranslations("sales"), getShell(companyId)]);
   const canManage = !!shell?.can.customersManage;
   if (!shell || (!shell.can.customersView && !canManage)) return <NoPermission />;
   if (!z.uuid().safeParse(id).success) notFound();

@@ -14,6 +14,7 @@
     "gen:types": "supabase gen types typescript --local --schema public > src/types/database.ts.tmp && mv src/types/database.ts.tmp src/types/database.ts",
     "check:rpc-signatures": "tsx scripts/check-rpc-signatures.ts",
     "check:bundle-size": "node scripts/check-bundle-size.mjs",
+    "check:messages": "node scripts/check-compiled-messages.mjs",
     "check:sw": "node scripts/build-sw.mjs --check"
   },
   "dependencies": {

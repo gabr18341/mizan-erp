@@ -33,9 +33,9 @@ const LIST_C: [row: string, field: string | null, code: string, fix: FixId][] = 
   ["C38 the reason has no account", "reason_id", "account_not_mapped", "reasons"],
   ["C38 the reason's account is no longer valid", "reason_id", "account_invalid", "reasons"],
   ["C38 the reason is stopped", "reason_id", "inactive", "reasons"],
-  ["C39 the warehouse is stopped", "warehouse_id", "inactive", "warehouses"],
-  ["C39 a transfer's source warehouse is stopped", "source_warehouse_id", "inactive", "warehouses"],
-  ["C39 a transfer's destination warehouse is stopped", "dest_warehouse_id", "inactive", "warehouses"],
+  ["C39 the warehouse is stopped", "warehouse_id", "inactive", "warehouseStopped"],
+  ["C39 a transfer's source warehouse is stopped", "source_warehouse_id", "inactive", "warehouseStopped"],
+  ["C39 a transfer's destination warehouse is stopped", "dest_warehouse_id", "inactive", "warehouseStopped"],
   ["Task 9 a quote's branch has no default sales warehouse (convert)", "warehouse_id", "required", "warehouses"],
   ["Task 9 fix 1 a quote's customer is stopped (convert)", "customer_id", "inactive", "customer"],
   ["Task 9 fix 1 a quote's customer is closed to its branch (convert)", "customer_id", "branch_not_allowed", "customer"],
@@ -77,7 +77,7 @@ describe("the server refusals of list C map to the page that fixes them", () => 
   });
   it("the first field error with a fix wins; indexes of nested fields do not matter", () => {
     expect(fixOf(fail("VALIDATION_FAILED", { errors: [{ field: "amount", code: "invalid" }, { field: "exchange_rate", code: "missing" }] }))?.id).toBe("rate");
-    expect(fixOf(field("warehouse_id[0]", "inactive"))?.id).toBe("warehouses");
+    expect(fixOf(field("warehouse_id[0]", "inactive"))?.id).toBe("warehouseStopped");
   });
   it("nothing for a success, a refusal with no page to fix it, or a malformed detail", () => {
     expect(fixOf({ ok: true, data: null, warnings: [] })).toBeNull();
@@ -161,7 +161,7 @@ describe("the link: the page under the company, with the way back", () => {
   const APP = join(ROOT, "src/app/(app)/[companyId]");
   const PAGES: Partial<Record<FixId, string[]>> = {
     reopen: ["accounting/periods/page.tsx"], periods: ["accounting/periods/page.tsx"], cash: ["accounting/cash/page.tsx"],
-    accounts: ["accounting/accounts/page.tsx"], taxes: ["accounting/taxes/page.tsx"], warehouses: ["inventory/warehouses/page.tsx"],
+    accounts: ["accounting/accounts/page.tsx"], taxes: ["accounting/taxes/page.tsx"], warehouses: ["inventory/warehouses/page.tsx"], warehouseStopped: ["inventory/warehouses/page.tsx"],
     reasons: ["settings/inventory/page.tsx"], roles: ["settings/inventory/page.tsx"], priceLists: ["inventory/price-lists/page.tsx"],
     itemPrice: ["inventory/items/[id]/page.tsx"],
     // the new voucher and, after saving, its own page (VoucherEditor carries `return` there)

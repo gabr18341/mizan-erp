@@ -714,7 +714,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
           {t("repriceFailed")}
         </Alert>
       ) : null}
-      {stopped ? <Alert tone="warning" action={<FixLink fix={{ id: "warehouses" }} />}>{t("warehouseStopped", { name: stopped.name })}</Alert> : null}
+      {stopped ? <Alert tone="warning" action={<FixLink fix={{ id: "warehouseStopped" }} />}>{t("warehouseStopped", { name: stopped.name })}</Alert> : null}
       {draftId ? (
         <Alert tone="warning" action={canCancelDraft ? <Button type="button" variant="ghost" disabled={pending} onClick={() => void discardDraft()}>{t("discardDraft")}</Button> : undefined}>
           {t("draftKept")}

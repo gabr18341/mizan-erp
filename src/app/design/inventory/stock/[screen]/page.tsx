@@ -55,7 +55,7 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
   // ?stallMs=: the editors' re-read stall time, shorter than the shared 60 s, so the preview e2e can see it (M4-2)
   const stallMs = typeof sp.stallMs === "string" && /^\d{3,5}$/.test(sp.stallMs) ? Number(sp.stallMs) : undefined;
   const cost = await getTranslations("inventoryCost.opening");
-  const costLabels = { unitCost: cost("unitCost"), value: cost.raw("value") as string };
+  const costLabels = { unitCost: cost("unitCost"), value: cost("value") };
   // ?dated=1: a document with a past date (O32); ?error=date: the database's «future date» sentence on the date field
   const dated = sp.dated === "1";
   const te = await getTranslations("errors");

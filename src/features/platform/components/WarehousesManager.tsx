@@ -27,6 +27,7 @@ import type { ActionResult } from "@/lib/actions/result";
 import type { BranchRow, WarehouseRow } from "@/types/platform";
 import { upsertWarehouseAction } from "../actions";
 import { changedWarehouseFields, CODE_PATTERN, groupByBranch, isDuplicateCode } from "./warehouses-model";
+import { andThen } from "@/lib/text/and-then";
 
 type BranchRef = Pick<BranchRow, "id" | "code" | "nameAr" | "nameEn" | "isActive">;
 type Editing = { kind: "new"; branchId: string } | { kind: "edit"; row: WarehouseRow };
@@ -83,7 +84,7 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
 
   return (
     <Stack gap="lg">
-      <LiveStatus>{notice && current && savedIn && savedIn.id !== current ? `${notice} ${tb("elsewhere", { branch: branchName(savedIn) })}` : notice}</LiveStatus>
+      <LiveStatus>{notice && current && savedIn && savedIn.id !== current ? andThen(notice, tb("elsewhere", { branch: branchName(savedIn) })) : notice}</LiveStatus>
       <ErrorAlert error={rowError} refusal={row.offline ? null : row.refused} />
       {canAdd && defaultBranch && !emptyCompany ? <div><Button variant="primary" onClick={() => startAdd(defaultBranch)}>{t("add")}</Button></div> : null}
       {!canManage ? <Text variant="meta">{t("readOnly")}</Text> : null}
