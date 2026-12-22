@@ -544,13 +544,14 @@ export const stockRepo = {
     return ok(raw.map((w) => ({ id: w.id, code: w.code, nameAr: w.name_ar, nameEn: w.name_en, branchId: w.branch_id, branchName: w.branch_name, branchNameEn: w.branch_name_en })));
   },
 
-  async transfers(companyId: string, opts: { sourceBranchIds?: string[]; destBranchIds?: string[]; status?: TransferStatus[]; limit: number }): Promise<TransferRow[]> {
+  async transfers(companyId: string, opts: { sourceBranchIds?: string[]; destBranchIds?: string[]; /** from it or to it (once when both) */ eitherBranchId?: string | null; status?: TransferStatus[]; limit: number }): Promise<TransferRow[]> {
     const db = await createServerClient();
     let q = db.from("stock_transfers").select("id,number,status,source_warehouse_id,dest_warehouse_id,source_branch_id,dest_branch_id,created_at,sent_at,received_at,cancelled_at,doc_date,receive_date")
       .eq("company_id", companyId);
     // m-k: the branch SET a member covers (or the one chosen in the shell); none = every transfer RLS shows
     if (opts.sourceBranchIds) q = q.in("source_branch_id", opts.sourceBranchIds);
     if (opts.destBranchIds) q = q.in("dest_branch_id", opts.destBranchIds);
+    if (opts.eitherBranchId) q = q.or(`source_branch_id.eq.${opts.eitherBranchId},dest_branch_id.eq.${opts.eitherBranchId}`);
     if (opts.status) q = q.in("status", opts.status);
     const { data, error } = await q.order("created_at", { ascending: false }).limit(opts.limit);
     if (error) readFailed("stock_transfers", error);
@@ -740,10 +741,13 @@ export const stockRepo = {
   },
 
   // ---------------------------------------------------------------- opening stock (RLS: inventory.opening AND inventory.cost.view, every branch)
-  async openings(companyId: string, limit: number): Promise<OpeningRow[]> {
+  /** With a branch: the documents that hold a warehouse of it (one may hold several branches). */
+  async openings(companyId: string, limit: number, branchId?: string | null): Promise<OpeningRow[]> {
     const db = await createServerClient();
-    const { data, error } = await db.from("stock_openings").select("id,status,entry_date,row_count,created_at,created_by,undone_at,undone_by,undone_reason,branch_ids")
-      .eq("company_id", companyId).order("created_at", { ascending: false }).limit(limit);
+    let q = db.from("stock_openings").select("id,status,entry_date,row_count,created_at,created_by,undone_at,undone_by,undone_reason,branch_ids")
+      .eq("company_id", companyId);
+    if (branchId) q = q.contains("branch_ids", [branchId]);
+    const { data, error } = await q.order("created_at", { ascending: false }).limit(limit);
     if (error) readFailed("stock_openings", error);
     return (data ?? []).map(openingRow);
   },

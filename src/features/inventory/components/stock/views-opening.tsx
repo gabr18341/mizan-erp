@@ -7,7 +7,6 @@ import { DataTable } from "@/components/ui/DataTable";
 import { Link } from "@/components/ui/Link";
 import { Restricted } from "@/components/ui/Restricted";
 import { Stack } from "@/components/ui/layout";
-import { EmptyState } from "@/components/ui/states";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
 import type { OpeningRow, WarehouseOption } from "@/types/stock";
 import { OpeningEntry } from "./OpeningEntry";
@@ -17,6 +16,7 @@ import { base, placeOf, words } from "./views-common";
 import type { StockCtx } from "./views-common";
 import { OPENING_HISTORY_CAP, listIsCapped, statusTone } from "./stock-model";
 import { fmtIsoDate, fmtWhen, nameOf } from "./stock-format";
+import { BranchEmpty, BranchNote } from "@/components/BranchNote";
 
 // ====================================================================== opening stock
 export async function OpeningRestrictedView() {
@@ -36,7 +36,8 @@ export async function OpeningListView({ ctx, rows, warehouses, defaultWarehouseI
       <Card>
         <Stack>
           <Heading>{t("listTitle")}</Heading>
-          {rows.length === 0 ? <EmptyState>{tc("empty")}</EmptyState> : (
+          <BranchNote scope={ctx.scope ?? null} />
+          {rows.length === 0 ? <BranchEmpty scope={ctx.scope}>{tc("empty")}</BranchEmpty> : (
             <DataTable label={t("listTitle")} rows={rows} rowKey={(r) => r.id} columns={[
               { key: "date", header: t("columns.date"), kind: "name", cell: (r) => <Link href={base(ctx, `opening/${r.id}`)}>{fmtIsoDate(r.entryDate)}</Link> },
               { key: "rows", header: t("columns.rows"), kind: "num", cell: (r) => String(r.rowCount) },

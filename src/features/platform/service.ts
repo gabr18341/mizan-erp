@@ -114,7 +114,7 @@ export function makePlatformService(repo: PlatformRepo) {
     },
     /** Task 6: the logo's bytes for the till's offline copy. */
     companyLogo: (path: string) => repo.downloadCompanyLogo(path),
-    listWarehouses: (companyId: string) => repo.listWarehouses(companyId),
+    listWarehouses: (companyId: string, branchId?: string | null) => repo.listWarehouses(companyId, branchId),
     listMembers: (companyId: string) => repo.listMembers(companyId),
     listTerminals: (companyId: string) => repo.listTerminals(companyId),
     listPlans: () => repo.listPlans(),

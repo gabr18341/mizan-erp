@@ -8,7 +8,6 @@ import { Link } from "@/components/ui/Link";
 import { Stack } from "@/components/ui/layout";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Tabs } from "@/components/ui/Tabs";
-import { EmptyState } from "@/components/ui/states";
 import { PageHeader, Text } from "@/components/ui/text";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { WarehouseOption } from "@/types/stock";
@@ -22,6 +21,7 @@ import { voucherPath } from "./voucher-model";
 
 import { TONE, introOf } from "./views-vouchers-common";
 import type { VoucherTab } from "./views-vouchers-common";
+import { BranchEmpty, BranchNote } from "@/components/BranchNote";
 
 // ====================================================================== list
 export async function VoucherListView({ ctx, direction, list, tab, warehouses = [], warehouseId = "" }: {
@@ -33,13 +33,14 @@ export async function VoucherListView({ ctx, direction, list, tab, warehouses = 
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t(`${direction}.title`)} intro={intro}
         actions={ctx.can.voucher ? <Button variant="primary" href={base(ctx, `${path}/new`)}>{t(`${direction}.new`)}</Button> : undefined} />
+      <BranchNote scope={ctx.scope ?? null} />
       <Tabs label={t("tabs.label")} active={tab} items={(["drafts", "posted", "all"] as const).map((id) => ({ id, label: t(`tabs.${id}`), href: hrefWithBranch(`/${ctx.companyId}/inventory/${path}?tab=${id}${warehouseId ? `&warehouse=${warehouseId}` : ""}`, ctx.branch) }))} />
       {warehouses.length > 1 ? (
         <VoucherWarehouseFilter label={t("filter.warehouse")} allLabel={t("filter.allWarehouses")} companyId={ctx.companyId} path={path} tab={tab} branch={ctx.branch} value={warehouseId}
           options={warehouses.map((w) => ({ value: w.id, label: nameOf(w, locale) }))} />
       ) : null}
       <Card>
-        {list.rows.length === 0 ? <EmptyState>{tc("empty")}</EmptyState> : (
+        {list.rows.length === 0 ? <BranchEmpty scope={ctx.scope} filtered={!!warehouseId}>{tc("empty")}</BranchEmpty> : (
           <DataTable label={t(`${direction}.title`)} rows={list.rows} rowKey={(r) => r.id} columns={[
             { key: "number", header: t("columns.number"), kind: "name", cell: (r) => <Link href={base(ctx, `${path}/${r.id}`)}>{r.number}</Link>, cellTestId: (r) => `voucher-${r.number}` },
             // the document date first (a draft without one shows «—»: it takes the day it is posted); when it was made and posted stay beside it
