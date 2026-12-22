@@ -90,43 +90,6 @@ describe("a record of two branches shows in each, once", () => {
   });
 });
 
-describe("journals: the header's branch or a line's", () => {
-  const entry = (id: string, branch: string, lines: string[], over: Row = {}): Row => ({ id, branch_id: branch, status: "posted", source_type: "manual", entry_date: "2026-12-01", created_at: `2026-12-01T00:00:${id.slice(-2)}`, draft_lines: null, lines, ...over });
-  function book(entries: Row[]) {
-    given({
-      journal_entries: entries,
-      journal_lines: entries.flatMap((e) => (e.lines as string[]).map((b, i) => ({ entry_id: e.id, line_no: i + 1, branch_id: b, entry_date: e.entry_date, debit: 1, journal_entries: e }))),
-    });
-  }
-  const list = async (b: string | null, limit = 100) => ids(await accountingRepo.listJournals(C, { limit, branchId: b }));
-  it("an entry with lines in A and B shows in both, once; its lines need no inter-branch pair", async () => {
-    book([entry("e01", A, [A, A, B, B]), entry("e02", A, [A, A]), entry("e03", B, [B, B])]);
-    expect(await list(B)).toEqual(["e03", "e01"]);
-    expect(await list(A)).toEqual(["e02", "e01"]);
-  });
-  it("a draft: by its header or by a line not posted yet", async () => {
-    book([entry("e01", A, [], { status: "draft", draft_lines: [{ account_id: "x" }, { account_id: "y", branch_id: B }] }), entry("e02", A, [], { status: "draft", draft_lines: [{ account_id: "x" }] }), entry("e03", B, [], { status: "draft", draft_lines: [] })]);
-    expect(await list(B)).toEqual(["e03", "e01"]);
-  });
-  it("the latest are the latest of the branch, whatever the others hold and however long an entry is", async () => {
-    book([
-      entry("e01", A, [B, A], { entry_date: "2026-10-01" }),
-      ...Array.from({ length: 4 }, (_, i) => entry(`e1${i}`, A, [A], { entry_date: "2026-12-20" })),
-      // one entry of 1,000+ lines of B fills the first page of lines; the older ones are still found
-      entry("e20", B, Array.from({ length: 1000 }, () => B), { entry_date: "2026-12-10" }),
-      entry("e21", A, [B], { entry_date: "2026-11-01" }),
-    ]);
-    expect(await list(B, 2)).toEqual(["e20", "e21"]);
-    expect(await list(B, 3)).toEqual(["e20", "e21", "e01"]);
-  });
-  it("none chosen: one read of the entries, no branch in it", async () => {
-    book([entry("e01", A, [A]), entry("e02", B, [B])]);
-    expect(await list(null)).toHaveLength(2);
-    expect(urls).toHaveLength(2); // the entries, the sums of their lines
-    expect(urls[0].replace(/select=[^&]*/, "")).not.toMatch(/branch|or=/);
-  });
-});
-
 describe("advances: the RPC's own filter", () => {
   const row = (over: Row): Row => ({ id: "x", employee_id: "e1", employee_name: "علي", ...over });
   const rpc = vi.fn();
@@ -141,6 +104,13 @@ describe("advances: the RPC's own filter", () => {
     const res = await hrService.advances(C, { status: "active", branchId: B });
     expect(rpc).toHaveBeenCalledWith("report_advances", { p_company_id: C, p_filters: { status: "active", branch_ids: [B] } });
     expect(res.data!.rows.map((r) => r.employee_name)).toEqual(["علي", "حسن", null]); // e3 is not his to read
+  });
+  it("more unnamed than one address holds: read in parts, none left out", async () => {
+    const many = Array.from({ length: 450 }, (_, i) => `m${i}`);
+    answers(many.map((id) => row({ id, employee_id: id, employee_name: null })), many.map((id) => ({ id, full_name: `اسم ${id}` })));
+    const res = await hrService.advances(C, { status: "active", branchId: B });
+    expect(res.data!.rows.filter((r) => !r.employee_name)).toEqual([]);
+    expect(urls).toHaveLength(3);
   });
   it("none chosen: the call of before, and no other read", async () => {
     answers([row({ employee_name: null })], []);

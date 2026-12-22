@@ -1635,6 +1635,10 @@
       "whoAdds": "Whoever has the chart of accounts permission (the owner or the accountant) adds accounts."
     },
     "journals": {
+      "whole": {
+        "company": "This page shows the entries of all branches.",
+        "mine": "This page shows the entries of all your branches."
+      },
       "title": "Journal entries",
       "new": "New entry",
       "editTitle": "Journal entry",
@@ -7247,7 +7251,7 @@
       "company": "The balance column covers all branches, not {branch} alone.",
       "mine": "The balance column covers all your branches, not {branch} alone."
     },
-    "elsewhere": "It is in {branch}, so it is not in this list.",
+    "elsewhere": "Branch: {branch}, which this list does not cover.",
     "landed": "This quote's draft is in {branch}, so it is not in this list."
   }
 }

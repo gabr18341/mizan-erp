@@ -55,36 +55,6 @@ function readFailed(what: string, error: { code?: string }): never {
 
 const num = (v: number | string | null | undefined): string => (v === null || v === undefined ? "0" : String(v));
 
-/**
- * The latest entries whose header is another branch's but which have a line in `branchId` (a draft: a line typed for it), at most `limit`:
- * the latest `limit` of the branch are among them and its own. One filter on the entries would probe the lines of every entry of the
- * company; the branch's latest lines are read instead (journal_lines_branch_date_idx) until they cover `limit` entries, whole days only
- * (inside a day the entries' own order decides, not the lines'). The inter-branch pair is not enough: an entry that balances inside each
- * branch has none.
- */
-async function entriesTouching(db: Awaited<ReturnType<typeof createServerClient>>, companyId: string, branchId: string, limit: number): Promise<string[]> {
-  const typing = Promise.resolve(db.from("journal_entries").select("id").eq("company_id", companyId).eq("status", "draft").neq("branch_id", branchId)
-    .contains("draft_lines", JSON.stringify([{ branch_id: branchId }])).order("entry_date", { ascending: false }).order("created_at", { ascending: false }).limit(limit)); // read beside the lines
-  const seen = new Map<string, { id: string; date: string; at: string; own: boolean }>();
-  const PAGE = 1000;
-  for (let page = 0; page < 20; page++) {
-    const { data, error } = await db.from("journal_lines").select("entry_id,entry_date,journal_entries!inner(branch_id,created_at)").eq("company_id", companyId).eq("branch_id", branchId)
-      .order("entry_date", { ascending: false }).order("entry_id").order("line_no").range(page * PAGE, page * PAGE + PAGE - 1);
-    if (error) readFailed("journal_lines", error);
-    const rows = data ?? [];
-    for (const l of rows) {
-      const e = l.journal_entries as { branch_id: string; created_at: string };
-      seen.set(l.entry_id, { id: l.entry_id, date: l.entry_date, at: e.created_at, own: e.branch_id === branchId });
-    }
-    const last = rows.at(-1)?.entry_date;
-    if (rows.length < PAGE || [...seen.values()].filter((e) => e.date !== last).length >= limit) break;
-  }
-  const latest = [...seen.values()].sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : a.at < b.at ? 1 : a.at > b.at ? -1 : 0)).slice(0, limit);
-  const typed = await typing;
-  if (typed.error) readFailed("journal_entries", typed.error);
-  return [...latest.filter((e) => !e.own).map((e) => e.id), ...(typed.data ?? []).map((d) => d.id)];
-}
-
 /** One function per accounting RPC (TRD 03 §4, §10-11) and per read, same name in camelCase. */
 export const accountingRepo = {
   recordedUnder,
@@ -214,15 +184,12 @@ export const accountingRepo = {
     return data ? { rate: num(data.rate), effectiveAt: data.effective_at } : null;
   },
 
-  /** The latest entries. With a branch: those of its header, and those of another header with a line in it (shared by both branches). */
-  async listJournals(companyId: string, opts: { limit: number; status?: JournalStatus; branchId?: string | null }): Promise<JournalListRow[]> {
+  async listJournals(companyId: string, opts: { limit: number; status?: JournalStatus }): Promise<JournalListRow[]> {
     const db = await createServerClient();
-    const shared = opts.branchId ? await entriesTouching(db, companyId, opts.branchId, opts.limit) : [];
     let q = db.from("journal_entries")
       .select("id,number,entry_date,status,source_type,description,branch_id,created_at")
       .eq("company_id", companyId);
     if (opts.status) q = q.eq("status", opts.status);
-    if (opts.branchId) q = shared.length ? q.or(`branch_id.eq.${opts.branchId},id.in.(${shared.join(",")})`) : q.eq("branch_id", opts.branchId);
     const { data, error } = await q.order("entry_date", { ascending: false }).order("created_at", { ascending: false })
       .limit(opts.limit);
     if (error) readFailed("journal_entries", error);

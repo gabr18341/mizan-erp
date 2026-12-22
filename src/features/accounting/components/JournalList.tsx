@@ -6,18 +6,16 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import type { JournalListRow } from "@/types/accounting";
 import { fmt, fmtDate } from "./format";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
-import { BranchEmpty } from "@/components/BranchNote";
-import type { BranchScope } from "@/lib/branch/list-scope";
 
 const TONE = { draft: "draft", posted: "posted", reversed: "cancelled" } as const;
 
 /** Journal entries, newest first: manual and automatic (vouchers, opening, year close, reversals). */
-export function JournalList({ companyId, rows, branch, scope }: { branch: string | null; scope?: BranchScope | null; companyId: string; rows: JournalListRow[] }) {
+export function JournalList({ companyId, rows, branch }: { branch: string | null; companyId: string; rows: JournalListRow[] }) {
   const t = useTranslations("accounting");
   return (
     <Card>
       {rows.length === 0 ? (
-        <BranchEmpty scope={scope}>{t("journals.empty")}</BranchEmpty>
+        <p className="mz-body">{t("journals.empty")}</p>
       ) : (
         <div className="mz-table-wrap">
           <table className="mz-table">
