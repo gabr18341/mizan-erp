@@ -65,10 +65,9 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const d = new FormData(e.currentTarget);
-    const res = await form.submit({
+    const input = {
       companyId,
       id: current?.id,
-      earlier: current ? undefined : once.before(String(d.get("name") ?? "")),
       nameAr: String(d.get("name") ?? ""),
       // a locked rate is sent as 0 whatever the field held (the RPC refuses another rate for these kinds)
       rate: kindLocksRate(kind) ? "0" : String(d.get("rate") ?? ""),
@@ -77,7 +76,8 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
       accountOut: String(d.get("accountOut") ?? "") || null,
       accountIn: String(d.get("accountIn") ?? "") || null,
       isActive: current ? d.get("active") === "on" : undefined,
-    });
+    };
+    const res = await form.submit(current ? input : once.send(input.nameAr, input, { list: taxes }));
     if (!current && (once.refused(res) || !res)) router.refresh();
     if (res?.ok) {
       setEditing(null);
@@ -88,6 +88,7 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
 
   return (
     <div className="mz-stack mz-stack--lg">
+      <RecordedBefore answer={once.again} />
       {notice ? <Banner tone="info">{notice}</Banner> : null}
       {canManage ? (
         <div className="mz-row">
@@ -150,8 +151,8 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
       {canManage ? (
         <Dialog open={editing !== null} onClose={() => setEditing(null)} title={current ? t("edit") : t("add")} closeLabel={c("cancel")}>
           <form key={current?.id ?? "new"} onSubmit={onSubmit} className="mz-stack" noValidate>
-            {current ? null : <RecordedBefore answer={once.earlier} />}
-            {form.error && (current || !once.earlier) ? <Banner tone="error">{form.error}</Banner> : null}
+            {current ? null : <RecordedBefore answer={once.earlierOf()} />}
+            {form.error && (current || !once.earlierOf()) ? <Banner tone="error">{form.error}</Banner> : null}
             <Field label={t("name")} name="name" required maxLength={120} defaultValue={current?.nameAr} error={form.fields.nameAr} />
             <RadioGroup legend={t("kind")} name="kind" value={kind} onChange={(v) => setKind(v as TaxKind)}
               options={TAX_KINDS.map((k) => ({ value: k, label: t(`kinds.${k}`) }))} errors={[form.fields.kind]} />

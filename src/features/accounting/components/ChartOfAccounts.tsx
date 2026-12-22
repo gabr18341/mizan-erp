@@ -66,6 +66,7 @@ export function ChartOfAccounts({
 
   return (
     <div className="mz-stack mz-stack--lg">
+      <RecordedBefore answer={once.again} />
       {notice ? <Banner tone="info">{notice}</Banner> : null}
       <div className="mz-row">
         <div style={{ flex: "1 1 240px" }}>
@@ -223,9 +224,8 @@ function AddAccountDialog({
     e.preventDefault();
     if (!parent || !codeOk || full) return;
     const data = new FormData(e.currentTarget);
-    const res = await form.submit({
+    const res = await form.submit(once.send(code, {
       companyId,
-      earlier: once.before(code),
       parentId: parent.id,
       code: code.trim(),
       nameAr: String(data.get("nameAr") ?? ""),
@@ -233,7 +233,7 @@ function AddAccountDialog({
       isGroup,
       normalBalance: normal,
       type: parent.type,
-    });
+    }, { list: accounts }));
     if (once.refused(res) || !res) router.refresh();
     if (res?.ok) {
       router.refresh();
@@ -246,8 +246,8 @@ function AddAccountDialog({
   return (
     <Dialog open={open} onClose={onClose} title={t("addTitle")} closeLabel={c("cancel")}>
       <form onSubmit={onSubmit} className="mz-stack" noValidate>
-        <RecordedBefore answer={once.earlier} />
-        {form.error && !once.earlier ? <Banner tone="error">{form.error}</Banner> : null}
+        <RecordedBefore answer={once.earlierOf()} />
+        {form.error && !once.earlierOf() ? <Banner tone="error">{form.error}</Banner> : null}
         <fieldset className="mz-field" style={{ border: 0, padding: 0, margin: 0 }}>
           <legend className="mz-field__label">{t("kind")}</legend>
           <div className="mz-seg">

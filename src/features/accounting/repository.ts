@@ -2,7 +2,7 @@ import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import Decimal from "decimal.js";
 import { createServerClient } from "@/lib/supabase/server";
-import { madeSince, recordedUnder } from "@/lib/supabase/recorded";
+import { changedByOther, madeSince, recordedUnder } from "@/lib/supabase/recorded";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
@@ -59,6 +59,7 @@ const num = (v: number | string | null | undefined): string => (v === null || v 
 export const accountingRepo = {
   recordedUnder,
   madeSince,
+  changedByOther,
   async currentUserId(): Promise<string | null> {
     const db = await createServerClient();
     const { data, error } = await db.auth.getClaims();

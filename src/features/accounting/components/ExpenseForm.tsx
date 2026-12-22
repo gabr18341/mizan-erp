@@ -1,5 +1,6 @@
 "use client";
 
+import { draftOf } from "@/lib/actions/recorded";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useLocale, useTranslations } from "next-intl";
@@ -98,16 +99,16 @@ export function ExpenseForm({
       setFormKey((k) => k + 1);
       router.refresh();
     } else if (res && !res.ok) {
-      const d = (res.detail as { draftId?: string } | undefined)?.draftId;
-      if (d) setDraftId(d);
-      if (requestId.refused(res)) setDraftId(undefined);
+      const d = draftOf(res);
+      if (requestId.refused(res)) { setDraftId(d); router.refresh(); } // the latest expenses under the form show it
+      else if (d) setDraftId(d);
     }
   }
 
   return (
     <Card>
       <form key={formKey} onSubmit={onSubmit} onChange={() => { if (saved) setSaved(null); }} className="mz-stack" noValidate>
-        <RecordedBefore answer={requestId.earlier} />
+        <RecordedBefore answer={requestId.earlier} list="#recent-expenses" />
         {form.error && !requestId.earlier ? (
           <Banner tone="error" action={<FixLink refusal={form.refusal} />}>
             {/* this form has no date: the generic PERIOD_CLOSED text ("choose a date") would send the merchant nowhere */}

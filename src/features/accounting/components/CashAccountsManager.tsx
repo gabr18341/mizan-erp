@@ -48,16 +48,16 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
     e.preventDefault();
     const d = new FormData(e.currentTarget);
     const current = editing === "new" ? null : editing;
-    const res = await form.submit({
+    const input = {
       companyId,
       id: current?.id,
-      earlier: current ? undefined : once.before(String(d.get("name") ?? "")),
       kind: (current?.kind ?? String(d.get("kind"))) as "cash" | "bank",
       branchId: current ? undefined : String(d.get("branch") ?? ""),
       currency: current ? undefined : (String(d.get("currency")) as "SDG" | "USD"),
       name: String(d.get("name") ?? ""),
       nameEn: String(d.get("nameEn") ?? "").trim() || undefined,
-    });
+    };
+    const res = await form.submit(current ? input : once.send(input.name, input, { list: boxes }));
     if (!current && (once.refused(res) || !res)) router.refresh();
     if (res?.ok) {
       setEditing(null);
@@ -79,6 +79,7 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
 
   return (
     <div className="mz-stack mz-stack--lg">
+      <RecordedBefore answer={once.again} />
       {notice ? <Banner tone="info">{notice}</Banner> : null}
       {toggle.error ? <Banner tone="error">{toggle.error}</Banner> : null}
       {canManage ? (
@@ -138,8 +139,8 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
       {canManage ? (
         <Dialog open={editing !== null} onClose={() => setEditing(null)} title={current ? current.name : t("add")} closeLabel={c("cancel")}>
           <form key={current?.id ?? "new"} onSubmit={onSubmit} className="mz-stack">
-            {current ? null : <RecordedBefore answer={once.earlier} />}
-            {form.error && (current || !once.earlier) ? <Banner tone="error">{form.error}</Banner> : null}
+            {current ? null : <RecordedBefore answer={once.earlierOf()} />}
+            {form.error && (current || !once.earlierOf()) ? <Banner tone="error">{form.error}</Banner> : null}
             {!current ? (
               <div className="mz-grid-2">
                 <Field as="select" label={t("kind")} name="kind" defaultValue="cash" error={form.fields.kind}>

@@ -2,7 +2,7 @@
 
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
-import { recordedIn } from "@/lib/actions/recorded";
+import { draftOf, recordedIn } from "@/lib/actions/recorded";
 import type { ActionResult } from "@/lib/actions/result";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import Decimal from "decimal.js";
@@ -169,7 +169,7 @@ function JournalEditorBody({
       if (initial && recordedIn(res)) router.refresh();
       return false;
     }
-    setDraftId(undefined);
+    setDraftId(draftOf(res)); // kept when a colleague changed it: the next press puts this content in its place
     return true;
   }
 
@@ -198,7 +198,7 @@ function JournalEditorBody({
       router.push(carryBranch(`/${companyId}/accounting/journals/${data.id}?posted=${encodeURIComponent(data.number)}`, window.location.search));
       router.refresh();
     } else if (res && !res.ok) {
-      const d = (res.detail as { draftId?: string } | undefined)?.draftId;
+      const d = draftOf(res);
       if (d) setDraftId(d);
       recordedBefore(res);
     }

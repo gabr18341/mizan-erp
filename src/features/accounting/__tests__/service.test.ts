@@ -11,6 +11,7 @@ const D = "55555555-5555-4555-8555-555555555555";
 
 function fakeRepo(over: Record<string, unknown> = {}) {
   return {
+    changedByOther: vi.fn(async () => null),
     exchangeRateSet: vi.fn(async () => ok({ id: D })),
     journalSaveDraft: vi.fn(async () => ok({ id: D, status: "draft" })),
     journalPost: vi.fn(async () => ok({ id: D, number: "JV-MAIN-000001", status: "posted" })),
@@ -159,11 +160,29 @@ describe("accountingService", () => {
       expect(await makeAccountingService(repo(replay())).postExpense({ ...expense, notes: "وقود" })).toEqual(named("changed"));
       const receipt = { companyId: C, type: "receipt" as const, cashAccountId: A1, counterAccountId: A2, amount: "5", reference: "TX2", requestId: R };
       expect(await makeAccountingService(repo(replay(), { type: "receipt", reference: "TX1" })).postVoucher(receipt)).toEqual(named("changed"));
+      // Bm5: each box and the date
+      const same = { ...receipt, reference: undefined, voucherDate: "2026-12-22" };
+      const send = (over: object, was: object = {}) => makeAccountingService(repo(replay(), { type: "receipt", ...was })).postVoucher({ ...same, ...over } as never);
+      expect(await send({})).toMatchObject({ ok: true });
+      expect(await send({ cashAccountId: A2 })).toEqual(named("changed"));
+      expect(await send({ voucherDate: "2026-12-21" })).toEqual(named("changed"));
+      expect(await send({ counterAccountId: A1 })).toEqual(named("changed"));
+      const transfer = { type: "transfer", counterAccountId: undefined, toCashAccountId: A2 };
+      expect(await send(transfer, { type: "transfer", counterAccountId: null, toCashAccountId: A2 })).toMatchObject({ ok: true });
+      expect(await send(transfer, { type: "transfer", counterAccountId: null, toCashAccountId: D })).toEqual(named("changed"));
     });
     it("a draft the form holds that an earlier press posted: his success with the same content, else named", async () => {
       const repo = fakeRepo({ voucherSaveDraft: vi.fn(async () => fail("DOCUMENT_NOT_DRAFT", { status: "posted" })), storedVoucher: vi.fn(async () => stored()) });
       expect(await makeAccountingService(repo).postExpense({ ...expense, id: D })).toMatchObject({ ok: true, data: { number: "EXP-MAIN-000001", replayed: true } });
       expect(await makeAccountingService(repo).postExpense({ ...expense, id: D, amount: "7" })).toEqual(named("changed"));
+    });
+
+    it("B1: posted, and hidden from the member who posted it (a cost account): said as recorded with no number, for the entry and the voucher", async () => {
+      const hidden = fail("DOCUMENT_NOT_DRAFT", { status: "posted", recorded: { id: D, label: null, status: "hidden" } });
+      const replay = vi.fn(async () => ok({ id: D, status: "posted", replayed: true }));
+      const svc = makeAccountingService(fakeRepo({ voucherSaveDraft: replay, journalSaveDraft: replay, storedVoucher: vi.fn(async () => null), storedJournal: vi.fn(async () => null) }));
+      expect(await svc.postExpense(expense)).toEqual(hidden);
+      expect(await svc.postJournal({ companyId: C, branchId: A1, entryDate: "2026-12-22", requestId: R, lines: [{ accountId: A1, debit: "1" }, { accountId: A2, credit: "1" }] })).toEqual(hidden);
     });
 
     it("a request_id conflict whose document cannot be read is passed through for the form", async () => {
@@ -358,6 +377,10 @@ describe("accountingService.postJournal with a request id (T002D)", () => {
     // the rounding line the posting adds is not the user's
     expect((await post({}, { lines: [line(A1, true), line(A2, false), line("r", true, 0.01, { engine: true })] })).ok).toBe(true);
     expect(await post({ description: "إيجار" })).toEqual(refused);
+    // Bm5: the entry's branch and date, a line's branch
+    expect(await post({ branchId: A2 })).toEqual(refused);
+    expect(await post({ entryDate: "2026-01-02" })).toEqual(refused);
+    expect(await post({ lines: [{ ...input.lines[0], branchId: A2 }, input.lines[1]] })).toEqual(refused);
     expect(await post({ lines: [{ ...input.lines[0], memo: "x" }, input.lines[1]] })).toEqual(refused);
     expect(await post({ lines: [{ accountId: A1, debit: "90" }, { accountId: A2, credit: "90" }] })).toEqual(refused);
     expect(await post({}, { lines: [line(A1, true), line(A2, false), line(A1, true, 5), line(A2, false, 5)] })).toEqual(refused);

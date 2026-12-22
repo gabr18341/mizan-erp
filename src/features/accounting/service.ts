@@ -180,7 +180,7 @@ export function makeAccountingService(repo: AccountingRepo) {
         type: i.type,
         is_group: i.isGroup,
         normal_balance: i.normalBalance,
-      })),
+      }), { unique: true }),
     renameAccount: (i: RenameAccountInput): Res =>
       repo.accountUpsert(i.companyId, { id: i.id, name_ar: i.nameAr, name_en: i.nameEn ?? null }),
     deactivateAccount: (i: DeactivateAccountInput): Res => repo.accountDeactivate(i.companyId, i.accountId),
@@ -344,6 +344,7 @@ function journalDocument(repo: AccountingRepo, i: JournalInput): Document {
       const e = await repo.storedJournal(i.companyId, id);
       return e && { id, number: e.number, status: e.status, mine: e.mine, same: sameJournal(i, e) };
     },
+    others: (id) => repo.changedByOther("journal_entries", i.companyId, id),
   };
 }
 
@@ -356,6 +357,7 @@ function saveAndPostVoucher(repo: AccountingRepo, companyId: string, payload: Re
       const v = await repo.storedVoucher(companyId, id);
       return v && { id, number: v.number, status: v.status, mine: v.mine, same: sameVoucher(payload, v) };
     },
+    others: (id) => repo.changedByOther("vouchers", companyId, id),
   }, (id) => repo.voucherPost(companyId, id));
 }
 
