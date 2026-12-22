@@ -80,7 +80,12 @@ async function world(page: Page): Promise<World> {
 
 const HUB_TITLE = { "المبيعات": "المبيعات", "المخزون": "المخزون والأصناف", "الحسابات": "الحسابات" } as const;
 
-/** The side menu's area, then a card of its hub (the hub's own cards, once it is shown: a closing menu can still show its sublinks). */
+/**
+ * The side menu's area, then a card of its hub (the hub's own cards, once it is shown: a closing menu can still show its sublinks). It
+ * returns once the hub is gone: until the card's page commits, the hub is still shown, and the sales hub lists the recent invoices under the
+ * same links as «الفواتير». A click that took its link from the hub then waits for ever: Next hides the page it leaves without detaching it,
+ * and Playwright looks its locator up again only when the element is detached.
+ */
 async function openHub(page: Page, area: keyof typeof HUB_TITLE, card: string) {
   const menu = page.getByRole("button", { name: "افتح القائمة" });
   if (await menu.isVisible()) await menu.click();
@@ -93,6 +98,7 @@ async function openHub(page: Page, area: keyof typeof HUB_TITLE, card: string) {
   if (await leave.isVisible()) await leave.getByRole("button", { name: "غادر دون حفظ" }).click();
   await expect(hub).toBeVisible({ timeout: 20_000 });
   await page.getByRole("main").getByRole("navigation", { name: title, exact: true }).getByRole("link", { name: new RegExp(`^${card}`) }).first().click();
+  await expect(hub).toBeHidden({ timeout: 20_000 });
 }
 
 /** The list's «جديد» link (the page header's; an empty list shows the same link in its empty state). */
