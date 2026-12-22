@@ -134,7 +134,7 @@ export function TransferActions({ companyId, today, transfer, me, canSend, canRe
       })).catch(() => undefined);
       if (!res) return docErrors(undefined, true).form;
       if (!res.ok) {
-        if (isConflict(res)) { intent.reset(); return tc("requestConflict"); }
+        if (isConflict(res)) { intent.reset(); return tc("stepConflict"); }
         if (res.code === "APPROVAL_REQUIRED" && !token) { setApproval(true); return null; }
         const why = token ? approvalRefusal(res, "token") : null;
         if (why === "notAllowed" || why === "expired") return ta(`refusal.${why}`);

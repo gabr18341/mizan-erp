@@ -2501,7 +2501,8 @@
         "empty": "No documents yet.",
         "warningsUnavailable": "The same request was sent again, so the saved result came back: its warnings are not available this time (this is not \"no warnings\").",
         "noWarehouse": "There is no warehouse in your branches you can work on.",
-        "requestConflict": "The form changed since the previous attempt — check it and save again.",
+        "requestConflict": "Your previous attempt was saved {label, select, none {} other {as {label} }}with other content, and what is on this page was not saved. Check it in the list first: saving again makes another document.",
+        "stepConflict": "Your previous attempt was carried out with other content, and nothing was recorded now. Refresh the page to see what was recorded.",
         "retrySafe": "If the connection drops, press the same button again: it will not be recorded twice.",
         "problems": {
           "item": "Choose the item",

@@ -29,6 +29,11 @@ const make = { inventory: (r: Repo) => inventory.makeInventoryService(r as never
 type Call = (r: Repo, more: object) => Promise<unknown>;
 const c = { companyId: "c" };
 const creates: [table: string, rpc: string, call: Call][] = [
+  ["items", "itemUpsert", (r, m) => make.inventory(r).saveItem({ ...c, code: "n", nameAr: "n", units: [], ...m } as never)],
+  ["units", "unitUpsert", (r, m) => make.inventory(r).saveUnit({ ...c, nameAr: "n", ...m } as never)],
+  ["item_categories", "itemCategoryUpsert", (r, m) => make.inventory(r).saveCategory({ ...c, nameAr: "n", ...m } as never)],
+  ["price_lists", "priceListUpsert", (r, m) => make.inventory(r).savePriceList({ ...c, nameAr: "n", ...m } as never)],
+  ["stock_voucher_reasons", "voucherReasonUpsert", (r, m) => make.stock(r).saveVoucherReason({ ...c, direction: "issue", nameAr: "n", ...m } as never)],
   ["accounts", "accountUpsert", (r, m) => make.accounting(r).createAccount({ ...c, code: "n", ...m } as never)],
   ["cash_accounts", "cashAccountUpsert", (r, m) => make.accounting(r).upsertCashAccount({ ...c, name: "n", kind: "cash", ...m } as never)],
   ["taxes", "taxUpsert", (r, m) => make.accounting(r).upsertTax({ ...c, nameAr: "n", rate: "0", ...m } as never)],
@@ -63,6 +68,11 @@ describe("a create whose RPC takes no request id is made once after a lost answe
     for (const [, rpc, call] of creates.filter(([, x]) => ["salarySet", "componentSet", "lineAdjust"].includes(x))) { expect(rpc in r).toBe(true); await call(r, { earlier }); }
     expect(r.madeSince.mock.calls.map((x) => x[3])).toEqual([{ column: "line_id", id: "l" }, { column: "employee_id", id: "e" }, { column: "employee_id", id: "e" }]);
   });
+  it("a barcode made by a press with a lost answer is given back, not a second one", async () => {
+    const r: Repo = { madeSince: vi.fn(async () => ({ id: "b", label: "2000001", status: "made" })), barcodeGenerate: vi.fn() };
+    expect(await make.inventory(r).generateBarcode({ ...c, itemUnitId: "u", earlier })).toEqual(ok("2000001"));
+    expect(r.barcodeGenerate).not.toHaveBeenCalled();
+  });
 });
 
 const conflict = { ok: false as const, code: "VALIDATION_FAILED" as const, detail: { errors: [{ field: "request_id", code: "conflict" }] } };
@@ -78,6 +88,12 @@ const documents: [table: string, rpc: string, call: (r: Repo) => Promise<unknown
   ["import_jobs", "importCustomersApply", (r) => { Object.assign(purchases, r); return purchasesService.importApply("c", "customers", [], "r"); }],
   ["employee_advances", "advanceCreate", (r) => { Object.assign(hr, r); return hrService.createAdvance("c", { requestId: "r", amount: "5" } as never); }],
   ["import_jobs", "importApply", (r) => { Object.assign(hr, r); return hrService.importApply("c", [], "r"); }],
+  ["import_jobs", "importItemsApply", (r) => make.inventory(r).applyImport({ ...c, rows: [], requestId: "r" } as never)],
+  ["stock_openings", "openingStockApply", (r) => make.stock(r).applyOpening({ ...c, rows: [], requestId: "r" } as never)],
+  ["stock_transfers", "transferSaveDraft", (r) => make.stock(r).saveTransfer({ ...c, lines: [], requestId: "r" } as never)],
+  ["stock_adjustments", "adjustmentSaveDraft", (r) => make.stock(r).saveAdjustment({ ...c, lines: [], requestId: "r" } as never)],
+  ["stock_vouchers", "voucherSaveDraft", (r) => make.stock(r).saveVoucher({ ...c, lines: [], direction: "issue", requestId: "r" } as never)],
+  ["stock_counts", "countStart", (r) => make.stock(r).startCount({ ...c, warehouseId: "w", requestId: "r" } as never)],
 ];
 describe("a document changed after a lost answer is refused with the one recorded under its request id", () => {
   it.each(documents)("%s (%s)", async (table, rpc, call) => {

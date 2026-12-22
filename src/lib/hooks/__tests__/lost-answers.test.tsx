@@ -44,6 +44,13 @@ import { HrImport } from "@/features/hr/components/HrImport";
 import { HrSettingsForm } from "@/features/hr/components/HrSettingsForm";
 import { PayPanel } from "@/features/hr/components/PayPanel";
 import { RunView } from "@/features/hr/components/RunView";
+import { CategoriesManager } from "@/features/inventory/components/CategoriesManager";
+import { ItemForm } from "@/features/inventory/components/ItemForm";
+import { ItemsImport } from "@/features/inventory/components/ItemsImport";
+import { PriceListsManager } from "@/features/inventory/components/PriceListsManager";
+import { UnitsManager } from "@/features/inventory/components/UnitsManager";
+import { VoucherReasons } from "@/features/inventory/components/settings/VoucherReasons";
+import { OpeningEntry } from "@/features/inventory/components/stock/OpeningEntry";
 import { OrderForm } from "@/features/purchases/components/OrderForm";
 import { PartyImport } from "@/features/purchases/components/PartyImport";
 import { PurchaseInvoiceForm } from "@/features/purchases/components/PurchaseInvoiceForm";
@@ -101,6 +108,9 @@ const documents: Record<string, Case> = {
     type: (f) => (f.elements().find((e) => "lines" in e.props && "onChange" in e.props)!.props.onChange as (l: unknown[]) => void)([{ key: "k", itemId: "i", itemUnitId: "u", code: "S", name: "سكر", unitName: "كيلو", qty: "1", price: "10", taxId: null, priceIssue: null }]), edit: set("notes", "x") },
   journal: { form: () => <JournalEditor companyId="c" accounts={[{ id: "a", code: "1", nameAr: "a", nameEn: null, isGroup: false, isActive: true, systemKey: null, currency: "SDG" }, { id: "b", code: "2", nameAr: "b", nameEn: null, isGroup: false, isActive: true, systemKey: null, currency: "SDG" }] as never} branches={[{ id: A, nameAr: "أ", nameEn: null }]} rate={null} defaultBranchId={A} />,
     type: set("description", "إيجار"), edit: set("description", "إيجار ديسمبر"), press: click("saveDraft") },
+  "opening stock": { form: () => <OpeningEntry companyId="c" warehouseCodes={[{ code: "W", label: "w", branchId: A }]} defaultWarehouseCode="W" place={place} cost={{ unitCost: "c" } as never} preview={{ rows: [{ key: "1", warehouseCode: "W", itemCode: "S", unit: "كيلو", qty: "5", unitCost: "1", batchNo: "", expiryDate: "" }] }} />,
+    type: nothing, edit: (f) => labelled(f, f.elements().find((e) => typeof e.props.label === "string" && e.props.label.startsWith("qty") && "onChange" in e.props)!.props.label as string)("6"),
+    press: async (f) => { await click("validate")(f); await (f.elements().find((e) => "onConfirm" in e.props)!.props.onConfirm as () => unknown)(); await new Promise((r) => setTimeout(r)); } },
 };
 
 // an import: the file is corrected and read again between the two presses
@@ -109,6 +119,9 @@ const settle = () => new Promise((r) => setTimeout(r, 5));
 const importPress = (label: string) => async (f: Driven) => { await settle(); await click(label)(f); };
 documents["customers import"] = { form: () => <PartyImport companyId="c" kind="customers" listHref="/c/sales/customers" />, type: file("a.csv"), edit: file("b.csv"), press: importPress("apply.customers") };
 documents["employees import"] = { form: () => <HrImport companyId="c" kind="employees" listHref="/c/hr/employees" />, type: file("a.csv"), edit: file("b.csv"), press: importPress("apply.employees") };
+
+const nativeFile = (name: string) => (f: Driven) => { (f.elements().find((e) => e.props.type === "file")!.props.onChange as (x: unknown) => void)({ target: { files: [{ name }], value: "" } }); };
+documents["items import"] = { form: () => <ItemsImport companyId="c" canManage />, type: nativeFile("a.csv"), edit: nativeFile("b.csv"), press: importPress("apply") };
 
 const type = (f: Driven, c: Case) => { c.type(f); return c.press ?? ((g: Driven) => g.submit()); };
 const said = (f: Driven) => f.elements().filter((e) => e.type === RecordedBefore).map((e) => e.props.answer).filter(Boolean);
@@ -194,6 +207,8 @@ describe("a create whose RPC takes no request id: after a lost answer the press 
 /** The settings screens that add from their own form: the same, whatever their fields are called. */
 const settings: Record<string, Case & { first: string }> = {
   "cash box": { form: () => <CashAccountsManager companyId="c" boxes={[]} branches={[]} canManage defaultBranchId={A} />, first: "خزينة", type: () => { typed.set("name", "خزينة").set("kind", "cash").set("branch", A).set("currency", "SDG"); }, edit: () => { typed.set("name", "خزينة 2"); } },
+  item: { form: () => <ItemForm companyId="c" detail={null} categories={[]} units={[{ id: "u", nameAr: "u", nameEn: null, isActive: true, allowsFractions: false }] as never} priceLists={[]} taxes={[]} branches={[]} canManage canPrices costVisible={false} costLabels={{} as never} justSaved={false} />,
+    first: "S1", type: set("code", "S1"), edit: set("code", "S2") },
 };
 describe("a setting or an item is added once too", () => {
   const made = { ok: false, code: "DUPLICATE", detail: { field: "earlier", recorded: { id: "x", label: "n", status: "made" } } };
@@ -216,8 +231,13 @@ describe("a setting or an item is added once too", () => {
   // the dialogs that are made anew at each opening: closing one after a lost answer must not forget what it sent
   type Dialog = { manager: () => ReactElement; dialog: string; add: (m: Driven) => void; fill: (d: Driven, v: string) => void };
   const dialogs: Record<string, Dialog> = {
+    unit: { manager: () => <UnitsManager companyId="c" units={[]} canManage />, dialog: "UnitDialog", add: press("add"), fill: (d, v) => d.change("nameAr", v) },
+    category: { manager: () => <CategoriesManager companyId="c" categories={[]} canManage />, dialog: "CategoryDialog", add: press("add"), fill: (d, v) => d.change("nameAr", v) },
+    "price list": { manager: () => <PriceListsManager companyId="c" lists={[]} categories={[]} canManage />, dialog: "ListDialog", add: press("add"), fill: (d, v) => d.change("nameAr", v) },
     account: { manager: () => <ChartOfAccounts companyId="c" canManage accounts={[{ id: "g", code: "1", nameAr: "g", nameEn: null, isGroup: true, isActive: true, parentId: null, normalBalance: "debit", type: "asset" }] as never} />, dialog: "AddAccountDialog", add: press("add"),
       fill: (d, v) => { d.change("parent", "g", "value"); d.change("code", v); } },
+    "voucher reason": { manager: () => <VoucherReasons companyId="c" reasons={[]} accounts={[]} canManage />, dialog: "ReasonDialog",
+      add: (m) => (m.elements().find((e) => Array.isArray(e.props.children) && e.props.children[0] === "add")!.props.onClick as () => void)(), fill: (d, v) => d.change("nameAr", v) },
   };
   it.each(Object.entries(dialogs))("%s, its dialog closed and opened again", async (_name, c) => {
     const m = driveForm(c.manager());

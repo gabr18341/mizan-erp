@@ -1,5 +1,6 @@
 "use client";
 
+import { recordedIn } from "@/lib/actions/recorded";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useLocale, useTranslations } from "next-intl";
 import { carryReturn } from "@/lib/nav/carry-return";
@@ -71,7 +72,7 @@ function CountStartBody({ companyId, warehouses, branchNames, categories, defaul
       }).catch(() => undefined);
       if (!res) { setErrors(docErrors(undefined, true)); return; }
       if (!res.ok) {
-        if (isConflict(res)) { intent.reset(); setErrors({ ...NO_ERRORS, form: tc("requestConflict") }); return; }
+        if (isConflict(res)) { intent.reset(); setErrors({ ...NO_ERRORS, form: tc("requestConflict", { label: recordedIn(res)?.label ?? "none" }) }); return; }
         setErrors(docErrors(res)); return;
       }
       intent.reset();

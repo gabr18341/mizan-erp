@@ -1,5 +1,8 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
+import type { CreateOnce } from "@/lib/hooks/useCreateOnce";
 import { Text } from "@/components/ui/text";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -28,6 +31,7 @@ export function CategoriesManager({ companyId, categories, canManage, preview }:
   const t = useTranslations("inventory.categories");
   const locale = useLocale();
   const router = useRouter();
+  const once = useCreateOnce();
   const toggle = useActionForm(saveCategoryAction);
   const [editing, setEditing] = useState<Editing | null>(preview?.editing ?? null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -68,7 +72,7 @@ export function CategoriesManager({ companyId, categories, canManage, preview }:
         )}
       </Card>
       {canManage ? (
-        <CategoryDialog key={editing ? (editing.mode === "edit" ? editing.cat.id : `new-${editing.parentId ?? ""}`) : "closed"}
+        <CategoryDialog once={once} key={editing ? (editing.mode === "edit" ? editing.cat.id : `new-${editing.parentId ?? ""}`) : "closed"}
           companyId={companyId} categories={categories} editing={editing} onClose={() => setEditing(null)}
           onSaved={() => { setEditing(null); setNotice(t("saved")); router.refresh(); }} />
       ) : null}
@@ -76,13 +80,14 @@ export function CategoriesManager({ companyId, categories, canManage, preview }:
   );
 }
 
-function CategoryDialog({ companyId, categories, editing, onClose, onSaved }: {
-  companyId: string; categories: CategoryRow[]; editing: Editing | null; onClose: () => void; onSaved: () => void;
+function CategoryDialog({ companyId, once, categories, editing, onClose, onSaved }: {
+  companyId: string; once: CreateOnce; categories: CategoryRow[]; editing: Editing | null; onClose: () => void; onSaved: () => void;
 }) {
   const t = useTranslations("inventory.categories");
   const c = useTranslations("common");
   const ui = useUiMessages();
   const locale = useLocale();
+  const router = useRouter();
   const form = useActionForm(saveCategoryAction);
   const cat = editing?.mode === "edit" ? editing.cat : null;
   const [nameAr, setNameAr] = useState(cat?.nameAr ?? "");
@@ -93,16 +98,18 @@ function CategoryDialog({ companyId, categories, editing, onClose, onSaved }: {
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     const res = await form.submit({
-      companyId, ...(cat ? { id: cat.id } : {}), nameAr, nameEn: cat ? (nameEn.trim() === "" ? null : nameEn) : nameEn.trim() || undefined,
+      companyId, ...(cat ? { id: cat.id } : { earlier: once.before(nameAr) }), nameAr, nameEn: cat ? (nameEn.trim() === "" ? null : nameEn) : nameEn.trim() || undefined,
       parentId: cat ? (parentId || null) : parentId || undefined,
     });
+    if (!cat && (once.refused(res) || !res)) router.refresh();
     if (res?.ok) onSaved();
   }
 
   return (
     <Dialog open={editing !== null} onClose={onClose} title={cat ? t("editTitle") : t("addTitle")} closeLabel={c("cancel")}>
       <form onSubmit={onSubmit} className="mz-stack" noValidate>
-        {form.error ? <Banner tone="error">{form.error}</Banner> : null}
+        {cat ? null : <RecordedBefore answer={once.earlier} />}
+        {form.error && (cat || !once.earlier) ? <Banner tone="error">{form.error}</Banner> : null}
         <Field label={t("nameAr")} value={nameAr} onChange={(e) => setNameAr(e.target.value)} required error={form.fields.nameAr} maxLength={120} />
         <Field label={t("nameEn")} value={nameEn} onChange={(e) => setNameEn(e.target.value)} dir="ltr" error={form.fields.nameEn} maxLength={120} />
         {/* a category cannot move under itself or one of its own sub-categories: those are left out */}
