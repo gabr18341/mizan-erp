@@ -1,6 +1,7 @@
 import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@/lib/supabase/server";
+import { madeSince, recordedUnder } from "@/lib/supabase/recorded";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
@@ -9,7 +10,7 @@ import { SUPPLIERS_EXPORT_CAP } from "./export";
 import { partyShown } from "@/types/party";
 import type {
   Currency, ExtraCost, InvoicePayment, ItemRef, OrderDetail, OrderLine, OrderRow, OrderStatus, PurchaseInvoiceDetail, PurchaseInvoiceRow, ReturnDetail,
-  ReturnRow, SupplierBank, SupplierOpening, SupplierPaymentDetail, SupplierPaymentRow, SupplierRow, UnitRef,
+  ReturnRow, StoredPurchase, SupplierBank, SupplierOpening, SupplierPaymentDetail, SupplierPaymentRow, SupplierRow, UnitRef,
 } from "@/types/purchases";
 
 type Db = SupabaseClient<Database>;
@@ -320,6 +321,50 @@ export const purchasesRepo = {
       payments: (pays.data ?? []).map((p): InvoicePayment => ({ lineNo: p.line_no, method: p.method, cashAccountId: p.cash_account_id, currency: p.currency as Currency, amount: n(p.amount), reference: p.reference })),
     };
   },
+
+  /** An invoice as it is stored, to compare with what a form sends again after a lost answer. Every failed read throws: nothing is judged on half of it. */
+  async storedInvoice(companyId: string, id: string): Promise<StoredPurchase | null> {
+    const db = await createServerClient();
+    const [me, inv, lines, extras, pays, zone] = await Promise.all([
+      purchasesRepo.currentUserId(),
+      db.from("purchase_invoices").select("status,number,posted_by,posted_at,warehouse_id,supplier_id,supplier_invoice_no,invoice_date,due_date,exchange_rate,order_id,notes,currency")
+        .eq("company_id", companyId).eq("id", id).maybeSingle(),
+      db.from("purchase_invoice_lines").select("item_id,unit_id,qty,unit_cost,discount,tax_id,batch_no,expiry_date,order_line_id").eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
+      db.from("purchase_invoice_extra_costs").select("description,amount,paid_by,cash_account_id").eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
+      db.from("document_payments").select("method,amount,cash_account_id,reference").eq("company_id", companyId)
+        .eq("document_type", "purchase_invoice").eq("document_id", id).neq("method", "credit").order("line_no"),
+      purchasesRepo.companyZone(companyId),
+    ]);
+    for (const r of [inv, lines, extras, pays]) if (r.error) readFailed("stored purchase invoice", r.error);
+    const i = inv.data;
+    if (!i) return null;
+    const dayOf = (at: string) => new Date(at).toLocaleDateString("en-CA", { timeZone: zone });
+    const posted = i.posted_at ? dayOf(i.posted_at) : null;
+    const terms = await db.from("suppliers").select("payment_terms_days").eq("company_id", companyId).eq("id", i.supplier_id).maybeSingle();
+    if (terms.error) readFailed("supplier terms", terms.error);
+    const days = terms.data?.payment_terms_days ?? null;
+    let rate: number | null = null;
+    if (i.currency === "USD" && i.posted_at && i.invoice_date) {
+      // the rate of the date as the post reads it (private.sales_rate_at): the last one of that day or before, else the one in force at the post
+      const rates = await db.from("exchange_rates").select("rate,effective_at").eq("company_id", companyId).eq("currency", "USD").lte("effective_at", i.posted_at)
+        .order("effective_at", { ascending: false }).limit(1000);
+      if (rates.error) readFailed("rates", rates.error);
+      const at = (rates.data ?? []).find((r) => dayOf(r.effective_at) <= i.invoice_date!) ?? rates.data?.[0];
+      rate = at ? n(at.rate) : null;
+    }
+    const due = i.invoice_date && days !== null ? new Date(Date.parse(`${i.invoice_date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10) : null;
+    return {
+      status: i.status, number: i.number, mine: !!me && i.posted_by === me, warehouseId: i.warehouse_id, supplierId: i.supplier_id, supplierInvoiceNo: i.supplier_invoice_no,
+      invoiceDate: i.invoice_date, dueDate: i.due_date, exchangeRate: i.exchange_rate === null ? null : n(i.exchange_rate), orderId: i.order_id, notes: i.notes, currency: i.currency,
+      auto: { date: posted, dueDate: due, rate },
+      lines: (lines.data ?? []).map((l) => ({ itemId: l.item_id, unitId: l.unit_id, qty: n(l.qty), unitCost: n(l.unit_cost), discount: n(l.discount), taxId: l.tax_id, batchNo: l.batch_no,
+        expiryDate: l.expiry_date, orderLineId: l.order_line_id })),
+      extraCosts: (extras.data ?? []).map((x) => ({ description: x.description, amount: n(x.amount), paidBy: x.paid_by, cashAccountId: x.cash_account_id })),
+      payments: (pays.data ?? []).map((p) => ({ method: p.method, amount: n(p.amount), cashAccountId: p.cash_account_id, reference: p.reference })),
+    };
+  },
+  recordedUnder,
+  madeSince,
 
   // ------------------------------------------------------------ returns and credit notes (20270120000005)
   postReturn: (companyId: string, payload: Json, requestId: string) =>

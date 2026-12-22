@@ -1,5 +1,7 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -80,6 +82,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
   const [extra, setExtra] = useState<SupplierExtraForm>(stored);
   const [dups, setDups] = useState<SupplierDuplicate[]>([]);
   const [made, setMade] = useState<string | null>(null);
+  const once = useCreateOnce();
   const [errors, setErrors] = useState<PurchaseErrors>(NO_PURCHASE_ERRORS);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -114,7 +117,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
     let stale = false;
     const changed = supplierExtraPayload(extra, stored, extraFields);
     const body = {
-      companyId, ...(supplier ? { id: supplier.id } : {}), name: name.trim(), code: code.trim() || (supplier ? supplier.code : null),
+      companyId, ...(supplier ? { id: supplier.id } : { earlier: once.before(name) }), name: name.trim(), code: code.trim() || (supplier ? supplier.code : null),
       phone: phone.trim() || null, address: address.trim() || null, notes: notes.trim() || null, paymentTermsDays: days.ok ? days.value : null,
       // the currency of a supplier with entries is fixed (IN_USE has_entries): sent only when it changes
       ...(!supplier || supplier.currency !== currency ? { currency } : {}),
@@ -142,6 +145,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
       return;
     }
     setPending(false);
+    if (!supplier && once.refused(res)) return;
     failed(res, stale);
   }
 
@@ -185,6 +189,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
           ))}</span>
         </Alert>
       ) : null}
+      <RecordedBefore answer={once.earlier} open={(id) => `/${companyId}/purchases/suppliers/${id}`} />
       {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
       {supplier && !supplier.isActive ? (
         <Alert tone="warning" action={canManage ? <Button disabled={pending} onClick={() => void setActive(true)}>{t("reactivate")}</Button> : undefined}>{t("inactiveBanner")}</Alert>

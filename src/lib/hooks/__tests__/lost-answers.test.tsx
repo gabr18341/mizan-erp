@@ -32,6 +32,14 @@ vi.mock("@/features/inventory/components/import-parser", async (real) => ({ ...(
 vi.mock("@/features/purchases/party-import-model", async (real) => ({ ...(await real<object>()), partyRows: (_k: string, t: string[][]) => ({ rows: [{ name: t[1][0] }], lines: [2], problems: [] }) }));
 vi.mock("@/features/hr/hr-import-model", async (real) => ({ ...(await real<object>()), hrRows: (_k: string, t: string[][]) => ({ rows: [{ full_name: t[1][0] }], lines: [2], problems: [] }) }));
 
+import { OrderForm } from "@/features/purchases/components/OrderForm";
+import { PartyImport } from "@/features/purchases/components/PartyImport";
+import { PurchaseInvoiceForm } from "@/features/purchases/components/PurchaseInvoiceForm";
+import { ReturnForm as PurchaseReturnForm } from "@/features/purchases/components/ReturnForm";
+import { SupplierForm } from "@/features/purchases/components/SupplierForm";
+import { SupplierOpening } from "@/features/purchases/components/SupplierOpening";
+import { SupplierPaymentForm } from "@/features/purchases/components/SupplierPaymentForm";
+import { SupplierQuickAdd } from "@/features/purchases/components/SupplierQuickAdd";
 import { CollectForm } from "@/features/sales/components/CollectForm";
 import { CustomerForm } from "@/features/sales/components/CustomerForm";
 import { CustomerOpening } from "@/features/sales/components/CustomerOpening";
@@ -62,6 +70,15 @@ const nothing = () => {};
 
 const documents: Record<string, Case> = {
   "customer collection": { form: () => <CollectForm companyId="c" debtors={[{ id: "c1", label: "c1", currency: "SDG" }]} boxes={[box]} place={place} />, type: set("amount", "500"), edit: set("amount", "600") },
+  "supplier payment": { form: () => <SupplierPaymentForm companyId="c" suppliers={[{ id: "p", label: "p", currency: "SDG" }]} boxes={[box]} place={place} />, type: set("amount", "500"), edit: set("reference", "TX") },
+  "purchase invoice": { form: () => <PurchaseInvoiceForm companyId="c" mode="full" suppliers={suppliers} warehouses={warehouses} defaultWarehouseId="w" place={place} boxes={[box]} taxes={[]} usdRate={null} today="2026-12-22"
+    can={{ manageSuppliers: false, prices: false, itemsManage: false, rateOverride: false, openInvoice: true }} order={{ id: "o", number: "PO-1", status: "sent", supplierId: "p", warehouseId: "w", lines: [{ ...lineL, receivedQty: 0 }] } as never} />, type: nothing, edit: set("notes", "x") },
+  "purchase return": { form: () => <PurchaseReturnForm companyId="c" invoice={null} kind="price_credit" suppliers={suppliers} branches={names} warehouses={warehouses} defaultWarehouseId="w" place={place} defaultBranchId={A} taxes={[]} />,
+    type: (f) => { f.change("supplier", "p", "value"); f.change("amount", "50"); }, edit: set("amount", "60"),
+    press: async (f) => { await f.submit(); await (f.elements().find((e) => "onConfirm" in e.props)!.props.onConfirm as () => unknown)(); await new Promise((r) => setTimeout(r)); } },
+  "purchase order": { form: () => <OrderForm companyId="c" suppliers={suppliers} warehouses={warehouses} defaultWarehouseId="w" place={place} today="2026-12-22" canManageSuppliers={false} order={{ supplierId: "p", warehouseId: "w", expectedDate: null, notes: "", lines: [lineL] } as never} />,
+    type: nothing, edit: set("notes", "x"), press: async (f) => { await f.submit(); await new Promise((r) => setTimeout(r)); } },
+  "supplier opening": { form: () => <SupplierOpening companyId="c" supplier={{ id: "s", currency: "SDG", isActive: true }} opening={null} canSet isOwner branches={names} defaultBranchId={A} />, type: set("amount", "500"), edit: set("amount", "600") },
   "customer opening": { form: () => <CustomerOpening companyId="c" customer={{ id: "s", currency: "SDG", isCash: false, isActive: true, paymentTermsDays: null }} opening={null} canSet isOwner branches={names} defaultBranchId={A} />, type: set("amountN", "500"), edit: set("amountN", "600") },
   "sales return": { form: () => <ReturnForm companyId="c" boxes={[box]} inv={{ id: "inv", number: "INV-1", branchId: A, currency: "SDG", openAmount: "0", lines: [{ id: "l", lineNo: 1, itemName: "سكر", qty: "5", unitPrice: "10", lineTotal: "50", factor: "1", batches: [] }] } as never} />,
     type: set("qty سكر", "1"), edit: set("qty سكر", "2") },
@@ -69,6 +86,11 @@ const documents: Record<string, Case> = {
     type: (f) => (f.elements().find((e) => "lines" in e.props && "onChange" in e.props)!.props.onChange as (l: unknown[]) => void)([{ key: "k", itemId: "i", itemUnitId: "u", code: "S", name: "سكر", unitName: "كيلو", qty: "1", price: "10", taxId: null, priceIssue: null }]), edit: set("notes", "x") },
 };
 
+// an import: the file is corrected and read again between the two presses
+const file = (name: string) => (f: Driven) => { (f.elements().find((e) => "onFile" in e.props)!.props.onFile as (x: unknown) => void)({ name }); };
+const settle = () => new Promise((r) => setTimeout(r, 5));
+const importPress = (label: string) => async (f: Driven) => { await settle(); await click(label)(f); };
+documents["customers import"] = { form: () => <PartyImport companyId="c" kind="customers" listHref="/c/sales/customers" />, type: file("a.csv"), edit: file("b.csv"), press: importPress("apply.customers") };
 
 const type = (f: Driven, c: Case) => { c.type(f); return c.press ?? ((g: Driven) => g.submit()); };
 const said = (f: Driven) => f.elements().filter((e) => e.type === RecordedBefore).map((e) => e.props.answer).filter(Boolean);
@@ -99,11 +121,34 @@ describe("a document after a lost answer and an edit: the same request id, so th
     expect(ids()[2]).not.toBe(ids()[0]);
     expect(said(f)).toEqual([]);
   });
+
+  it("the purchase invoice keeps its post's id too, saves a draft under the same id, and after the refusal starts over with no draft", async () => {
+    const f = driveForm(documents["purchase invoice"].form());
+    act.send.mockResolvedValueOnce({ ok: true, data: { draftId: "d1", post: null, failed: { ok: false, code: "PERIOD_CLOSED" } }, warnings: [] });
+    await f.submit();
+    f.change("notes", "x");
+    act.send.mockResolvedValue(undefined);
+    await click("saveDraft")(f);
+    await f.submit();
+    const s = sent() as { postRequestId?: string; invoice: { id?: string; requestId: string } }[];
+    expect(new Set(s.map((x) => x.invoice.requestId)).size).toBe(1);
+    expect(s[2].postRequestId).toBe(s[0].postRequestId);
+    expect(s[2].invoice.id).toBe("d1");
+    act.send.mockResolvedValue({ ok: false, code: "DOCUMENT_NOT_DRAFT", detail: { status: "posted", by: "changed", recorded: { id: "d1", label: "PI-1", status: "posted" } } });
+    await f.submit();
+    await f.submit();
+    const next = sent()[4] as typeof s[0];
+    expect(next.invoice).not.toHaveProperty("id");
+    expect([next.invoice.requestId, next.postRequestId]).not.toContain(s[0].invoice.requestId);
+    expect(next.postRequestId).not.toBe(s[0].postRequestId);
+  });
 });
 
 const creates: Record<string, Case & { first: string }> = {
   customer: { form: () => <CustomerForm companyId="c" customer={null} branches={names} priceLists={[]} canManage memberAllBranches back={null} focus={null} />, first: "علي", type: set("name", "علي"), edit: set("name", "علي أحمد") },
   "customer from the sale": { form: () => <CustomerQuickAdd companyId="c" open onClose={() => {}} onAdded={() => {}} defaultType="individual" /> as ReactElement, first: "علي", type: set("name", "علي"), edit: set("name", "علي أحمد") },
+  supplier: { form: () => <SupplierForm companyId="c" supplier={null} canManage /> as ReactElement, first: "مورد", type: set("name", "مورد"), edit: set("name", "مورد 2") },
+  "supplier from the invoice": { form: () => <SupplierQuickAdd companyId="c" open onClose={() => {}} onAdded={() => {}} />, first: "مورد", type: set("name", "مورد"), edit: set("name", "مورد 2") },
 };
 
 describe("a create whose RPC takes no request id: after a lost answer the press says what was sent, and the server's «already made» stays on the screen", () => {

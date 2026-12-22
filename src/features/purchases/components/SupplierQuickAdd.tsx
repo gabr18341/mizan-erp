@@ -1,5 +1,8 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
@@ -26,6 +29,8 @@ export function SupplierQuickAdd({ companyId, open, onClose, onAdded }: {
   const [phone, setPhone] = useState("");
   const [currency, setCurrency] = useState<"SDG" | "USD">("SDG");
   const [pending, setPending] = useState(false);
+  const once = useCreateOnce();
+  const router = useRouter();
   const [errors, setErrors] = useState<PurchaseErrors>(NO_PURCHASE_ERRORS);
   const lost = useRef(false);
 
@@ -48,7 +53,7 @@ export function SupplierQuickAdd({ companyId, open, onClose, onAdded }: {
       }
     }
     let stale = false;
-    const res = await saveSupplierAction({ companyId, name: name.trim(), phone: phone.trim() || null, currency })
+    const res = await saveSupplierAction({ companyId, earlier: once.before(name), name: name.trim(), phone: phone.trim() || null, currency })
       .catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     setPending(false);
     lost.current = !res;
@@ -58,12 +63,15 @@ export function SupplierQuickAdd({ companyId, open, onClose, onAdded }: {
       setName(""); setPhone(""); setCurrency("SDG");
       return;
     }
+    // changed since the press that made him: named, and the suppliers read again show him
+    if (once.refused(res)) { router.refresh(); return; }
     setErrors(res ? purchaseErrorsOf(tp, te, res, { shown: ["name", "phone", "currency"] }) : { ...NO_PURCHASE_ERRORS, form: te(stale ? "staleVersion" : "network") });
   }
 
   return (
     <FormDialog open={open} title={t("quickTitle")} description={t("quickIntro")} onClose={onClose} onSubmit={submit} pending={pending}
       error={errors.form} refusal={errors.refusal} submitLabel={t("quickSave")} cancelLabel={c("cancel")}>
+      <RecordedBefore answer={once.earlier} />
       <TextInput label={t("name")} value={name} onChange={(e) => setName(e.target.value)} maxLength={200} required autoComplete="off" error={errors.fields.name} />
       <TextInput label={t("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" inputMode="tel" dir="ltr" autoComplete="off" maxLength={30}
         hint={t("phoneHint")} error={errors.fields.phone} />

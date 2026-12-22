@@ -1,5 +1,6 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { Alert } from "@/components/ui/Alert";
@@ -15,7 +16,7 @@ import { readImportFile } from "@/features/inventory/components/import-parser";
 import { checkImportFile } from "@/features/inventory/components/import-file";
 import { fieldMessage } from "@/lib/actions/error-message";
 import { isStaleActionError } from "@/lib/actions/stale-action";
-import { useRequestId } from "@/lib/hooks/useRequestId";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { ActionResult } from "@/lib/actions/result";
 import { applyPartyImportAction, validatePartyImportAction } from "../actions";
@@ -38,7 +39,8 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
   const tp = useTranslations("purchases.errors");
   const ui = useUiMessages();
   const lang: "ar" | "en" = useLocale() === "en" ? "en" : "ar";
-  const ids = useRequestId();
+  /** one id until an answer settles it, whatever file is read meanwhile: a corrected file after a lost answer must not add everyone again */
+  const ids = useDocumentRequestId();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
   const [validation, setValidation] = useState<Validation | null>(null);
@@ -47,7 +49,7 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
   const [done, setDone] = useState<{ count: number; openings: number } | null>(null);
   const header = (key: string) => PARTY_COLUMNS[kind].find(([k]) => k === key)?.[lang === "ar" ? 1 : 2] ?? key;
 
-  function reset() { setLoaded(null); setProblems([]); setValidation(null); setError(null); setDone(null); ids.reset(); }
+  function reset() { setLoaded(null); setProblems([]); setValidation(null); setError(null); setDone(null); }
   function problemText(p: PartyProblem): string {
     switch (p.code) {
       case "empty_file": return t("problem.empty");
@@ -99,7 +101,7 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
     setBusy("apply");
     setError(null);
     let stale = false;
-    const res = await applyPartyImportAction({ companyId, kind, rows: loaded.rows, fileName: loaded.fileName, requestId: ids.forAttempt(JSON.stringify(loaded.rows)) })
+    const res = await applyPartyImportAction({ companyId, kind, rows: loaded.rows, fileName: loaded.fileName, requestId: ids.get() })
       .catch((e: unknown) => { stale = isStaleActionError(e); return undefined; });
     setBusy(null);
     if (res?.ok) {
@@ -108,6 +110,7 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
       ids.reset();
       return;
     }
+    if (ids.refused(res)) return;
     // a row refused at apply (M-6): marked on its row as at validation, the file must be corrected first
     const rows = res ? applyRowErrors(res) : [];
     if (rows.length && validation) {
@@ -152,6 +155,7 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
             statusTestId="import-file-name" disabled={busy !== null} onFile={(f) => void onFile(f)} statusText={loaded ? loaded.fileName : ""} />
           {busy === "read" || busy === "check" ? <Text variant="meta">{t("checking")}</Text> : null}
           {problems.length ? <Alert tone="error"><List>{problems.map((p, i) => <ListItem key={i}>{p}</ListItem>)}</List></Alert> : null}
+          <RecordedBefore answer={ids.earlier} list={listHref} />
           {error ? <Alert tone="error"><span data-testid="import-error">{error}</span></Alert> : null}
         </Stack>
       </Card>

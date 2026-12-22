@@ -14,11 +14,12 @@ import { Form } from "@/components/ui/Form";
 import { ItemPicker } from "@/components/ui/ItemPicker";
 import { CellInput, RadioGroup, Select, TextInput } from "@/components/ui/inputs";
 import { Actions, Row, Stack } from "@/components/ui/layout";
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Heading, Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
-import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { usePlace } from "@/lib/hooks/usePlace";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { ActionResult } from "@/lib/actions/result";
@@ -91,7 +92,14 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   const ui = useUiMessages();
   const at = usePlace(place);
   const router = useRouter();
-  const ids = useRequestId();
+  /**
+   * ONE request id for this invoice and one for its post, whatever is edited: after a lost answer the server finds what the earlier press
+   * saved, and the press ends in one invoice with what is on the screen, or in a refusal that names the invoice recorded. An id per
+   * content recorded a changed invoice twice (stock, the supplier's debt and the order's received quantity).
+   */
+  const doc = useDocumentRequestId();
+  const postId = useRef<string | null>(null);
+  const settled = () => { doc.reset(); postId.current = null; };
   const busy = useRef(false);
   const full = mode === "full";
 
@@ -252,7 +260,14 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     // the answer was lost (M-2): the invoice may be recorded already; the same press again is safe (same request id), but say where to look
     if (!res) { setLost(true); return setErrors({ ...NO_PURCHASE_ERRORS, form: `${te(stale ? "staleVersion" : "network")} ${t("checkList")}` }); }
     setLost(false);
-    if (isRequestConflict(res)) ids.reset();
+    if (doc.refused(res)) {
+      // an earlier press is an invoice already, with other content: this one was not recorded, and the next press is an invoice of its own
+      settled();
+      setDraftId("");
+      return setErrors(NO_PURCHASE_ERRORS);
+    }
+    const draftOf = (res.ok ? undefined : (res.detail as { draftId?: unknown } | undefined))?.draftId;
+    if (typeof draftOf === "string") setDraftId(draftOf);
     const names = new Map(lines.map((l) => [l.itemId, l.itemName]));
     setErrors(purchaseErrorsOf(tp, te, res, { currency, shown: SHOWN, itemName: (id) => names.get(id) }));
   }
@@ -264,11 +279,10 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     const local = localErrors();
     if (local) return setErrors(local);
     const body = invoiceBody();
-    const sig = JSON.stringify(body);
     busy.current = true;
     setPending("post");
     let stale = false;
-    const res = await confirmPurchaseAction({ companyId, invoice: { ...body, requestId: ids.forAttempt(sig) }, postRequestId: ids.forAttempt(`${sig}#post`) })
+    const res = await confirmPurchaseAction({ companyId, invoice: { ...body, requestId: doc.get() }, postRequestId: (postId.current ??= crypto.randomUUID()) })
       .catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     busy.current = false;
     setPending(null);
@@ -277,7 +291,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
       if (res.data.failed) return failed(res.data.failed);
       created();
       const p = (res.data.post ?? {}) as { id?: string; number?: string; price_suggestions?: PriceSuggestion[]; replayed?: boolean };
-      ids.reset();
+      settled();
       setLost(false);
       setPosted({ id: String(p.id ?? res.data.draftId), number: String(p.number ?? ""), suggestions: Array.isArray(p.price_suggestions) ? p.price_suggestions : [],
         warnings: res.warnings.map((w) => purchaseWarning(tp, w)), replayed: p.replayed === true });
@@ -296,15 +310,16 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     busy.current = true;
     setPending("draft");
     let stale = false;
-    const res = await savePurchaseDraftAction({ companyId, invoice: { ...body, requestId: ids.forAttempt(`${JSON.stringify(body)}#draft`) } })
+    const res = await savePurchaseDraftAction({ companyId, invoice: { ...body, requestId: doc.get() } })
       .catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     busy.current = false;
     setPending(null);
     if (res?.ok) {
-      ids.reset();
+      settled();
       created();
-      const id = String((res.data as { id?: string } | null)?.id ?? "");
-      router.push(carryBranch(`/${companyId}/purchases/invoices/${id}?saved=1`, window.location.search));
+      const { id = "", status } = (res.data ?? {}) as { id?: string; status?: string };
+      // an earlier press posted it: its page says so itself, never «the draft was saved»
+      router.push(carryBranch(`/${companyId}/purchases/invoices/${id}${status === "posted" ? "" : "?saved=1"}`, window.location.search));
       return;
     }
     failed(res, stale);
@@ -353,6 +368,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     <>
     <Form onSubmit={submit} gap="lg">
       <LeaveGuard when={dirty} messages={ui.leave} />
+      <RecordedBefore answer={doc.earlier} list={can.openInvoice ? `/${companyId}/purchases/invoices` : undefined} open={can.openInvoice ? (id) => `/${companyId}/purchases/invoices/${id}` : undefined} />
       {errors.form ? (
         <Alert tone="error" action={errors.refusal ? <FixLink fix={recordFix(errors.refusal, { supplierId })} refusal={recordFix(errors.refusal, { supplierId }) ? null : errors.refusal} />
           : lost && can.openInvoice ? <Button variant="ghost" href={carryBranch(`/${companyId}/purchases/invoices`, window.location.search)}>{t("openList")}</Button> : undefined}>

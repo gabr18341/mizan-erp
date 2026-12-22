@@ -15,10 +15,11 @@ import { Form } from "@/components/ui/Form";
 import { ItemPicker } from "@/components/ui/ItemPicker";
 import { CellInput, RadioGroup, Select, TextInput } from "@/components/ui/inputs";
 import { Actions, Stack } from "@/components/ui/layout";
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Heading, Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
-import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { usePlace } from "@/lib/hooks/usePlace";
 import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
@@ -65,7 +66,7 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
   const ui = useUiMessages();
   const at = usePlace(place);
   const router = useRouter();
-  const ids = useRequestId();
+  const ids = useDocumentRequestId();
   const busy = useRef(false);
   const [kind, setKind] = useState<Kind>(initialKind);
   const [qtys, setQtys] = useState<Record<string, string>>({});
@@ -149,7 +150,7 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
     busy.current = true;
     setPending(true);
     let stale = false;
-    const res = await postPurchaseReturnAction({ companyId, ...b, requestId: ids.forAttempt(JSON.stringify(b)) }).catch((e: unknown) => { stale = isStaleActionError(e); return undefined; });
+    const res = await postPurchaseReturnAction({ companyId, ...b, requestId: ids.get() }).catch((e: unknown) => { stale = isStaleActionError(e); return undefined; });
     busy.current = false;
     setConfirm(false);
     if (res?.ok) {
@@ -159,7 +160,7 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
       return;
     }
     setPending(false);
-    if (isRequestConflict(res)) ids.reset();
+    if (ids.refused(res)) return;
     const names = new Map([...(invoice?.lines ?? []).map((l) => [l.itemId, l.itemName] as const), ...free.map((l) => [l.itemId, l.itemName] as const)]);
     const mapped = res ? purchaseErrorsOf(tp, te, res, { currency: cur, shown: ["amount", "supplier_id", "branch_id", "warehouse_id", "return_date"], itemName: (id) => names.get(id) })
       : { ...NO_PURCHASE_ERRORS, form: te(stale ? "staleVersion" : "network") };
@@ -179,6 +180,7 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
   const fix = recordFix(errors.refusal, { supplierId });
   return (
     <Form onSubmit={ask} gap="lg">
+      <RecordedBefore answer={ids.earlier} list={`/${companyId}/purchases/returns`} open={(id) => `/${companyId}/purchases/returns/${id}`} />
       {errors.form ? <Alert tone="error" action={<FixLink fix={fix} refusal={fix ? null : errors.refusal} />}><span data-testid="purchase-error">{errors.form}</span></Alert> : null}
       <Card>
         <Stack>

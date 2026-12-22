@@ -30,6 +30,7 @@ type Call = (r: Repo, more: object) => Promise<unknown>;
 const c = { companyId: "c" };
 const creates: [table: string, rpc: string, call: Call][] = [
   ["customers", "upsertCustomer", (r, m) => make.sales(r).saveCustomer("c", { name: "n", ...m } as never)],
+  ["suppliers", "upsertSupplier", (r, m) => { Object.assign(purchases, r); return purchasesService.saveSupplier("c", { name: "n", ...m } as never); }],
 ];
 
 describe("a create whose RPC takes no request id is made once after a lost answer", () => {
@@ -56,6 +57,11 @@ const documents: [table: string, rpc: string, call: (r: Repo) => Promise<unknown
   ["sales_returns", "postReturn", (r) => make.sales(r).postReturn("c", { request_id: "r" })],
   ["sales_quotes", "saveQuote", (r) => make.sales(r).saveQuote("c", { requestId: "r", lines: [] } as never)],
   ["customer_openings", "openingSet", (r) => make.sales(r).setOpening("c", { requestId: "r", customerId: "k", lines: [] })],
+  ["vouchers", "postPayment", (r) => { Object.assign(purchases, r); return purchasesService.postPayment("c", { requestId: "r", amount: "5" } as never); }],
+  ["purchase_returns", "postReturn", (r) => { Object.assign(purchases, r); return purchasesService.postReturn("c", "r", { kind: "goods", lines: [] } as never); }],
+  ["purchase_orders", "saveOrder", (r) => { Object.assign(purchases, r); return purchasesService.saveOrder("c", { requestId: "r" } as never); }],
+  ["supplier_openings", "openingSet", (r) => { Object.assign(purchases, r); return purchasesService.setOpening("c", { requestId: "r", supplierId: "s", lines: [] }); }],
+  ["import_jobs", "importCustomersApply", (r) => { Object.assign(purchases, r); return purchasesService.importApply("c", "customers", [], "r"); }],
 ];
 describe("a document changed after a lost answer is refused with the one recorded under its request id", () => {
   it.each(documents)("%s (%s)", async (table, rpc, call) => {
