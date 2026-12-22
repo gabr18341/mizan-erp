@@ -2488,7 +2488,7 @@ begin
       ('admin_plan_upsert', 'public.plans', jsonb_build_object('code', 'conc_rq', 'name', 'خ', 'max_branches', 1, 'price_monthly', 1)),
       ('admin_payment_method_upsert', 'private.payment_methods', jsonb_build_object('name_ar', 'ط'))) x(fn, tbl, p);
   insert into public.zz_rq (owner, fn, tbl, call) values (v_o, 'barcode_generate_v2', 'public.item_barcodes', format('public.barcode_generate_v2(%L, %L, ''%%R'')', c, iu)),
-    (v_o, 'admin_subscription_extend_v2', 'public.subscription_events', format('public.admin_subscription_extend_v2(%L, 1, null, ''%%R'')', c));
+    (v_o, 'admin_subscription_extend_v2', 'public.subscription_events', format('public.admin_subscription_extend_v2(%L, ''{"months": 1, "request_id": "%%R"}''::jsonb)', c));
 end $$;
 SQL
 RQN=$("${P[@]}" -c "select count(*) from public.zz_rq")

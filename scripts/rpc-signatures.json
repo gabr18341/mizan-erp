@@ -79,7 +79,7 @@
   },
   {
     "name": "admin_subscription_extend_v2",
-    "args": "p_company_id uuid, p_months integer, p_payment_note text, p_request_id uuid",
+    "args": "p_company_id uuid, p_extension jsonb",
     "returns": "jsonb",
     "security_definer": true
   },

@@ -18,11 +18,14 @@
 --   F. Rows are never removed: a few hundred bytes per record made by hand, gone with their company (on delete cascade). A row removed by age
 --      would let a page left open longer than that record twice.
 --   G. Two functions have no payload to carry the id and nothing that stops two at once: admin_subscription_extend ADDS months, barcode_generate
---      gave one unit two barcodes. No signature changes (the rule of scripts/check-rpc-signatures.ts: a change is a `_v2`): each gets a `_v2` with
---      a last parameter p_request_id that claims, calls the old one, unchanged, and keeps its answer. NOT needed, because two at once are stopped
+--      gave one unit two barcodes. No signature changes (the rule of scripts/check-rpc-signatures.ts: a change is a `_v2`): each gets a `_v2`
+--      that claims, calls the old one, unchanged, and keeps its answer: barcode_generate_v2(company, item unit, request id) and
+--      admin_subscription_extend_v2(company, {months, payment_note, request_id, expected_ends_at}). NOT needed, because two at once are stopped
 --      already: member_invite (the company's row locked, one open invite per address) and payroll_run_create (an advisory lock, one live run per
 --      month and branch).
 --   H. An addition to a payslip removed since is answered with "gone": true; a barcode removed since is generated anew under the same id.
+--   I. expected_ends_at (optional, null = it had none): the end of the subscription the admin saw. Another end now: VALIDATION_FAILED
+--      {field: expected_ends_at, code: changed, ends_at}, nothing added. The app compared it before the call, where two admins could pass.
 --
 -- New: private.create_requests, private.create_claim, private.create_keep, public.admin_subscription_extend_v2, public.barcode_generate_v2
 -- (scripts/rpc-signatures.json 189 -> 191). The bodies are the latest ones, with nothing changed outside the marks /*rq>*/ ... /*<rq*/ (scripts/__tests__/request-id-bodies.test.mjs).
@@ -117,13 +120,15 @@ begin
 end $$;
 revoke execute on function private.create_claim(uuid, text, jsonb, text, jsonb), private.create_keep(jsonb, jsonb, text[]) from public, anon, authenticated;
 
--- ================================================================ public.admin_subscription_extend_v2 (G): one id, one extension
-create function public.admin_subscription_extend_v2(p_company_id uuid, p_months int, p_payment_note text, p_request_id uuid default null)
+-- ================================================================ public.admin_subscription_extend_v2 (G, I): one id, one extension
+create function public.admin_subscription_extend_v2(p_company_id uuid, p_extension jsonb)
 returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
 declare
+  v_errors jsonb;
   v_rq jsonb;
+  v_ends timestamptz;
 begin
   -- who may: the checks of admin_subscription_extend, before a repeat is answered
   if auth.uid() is null then
@@ -135,10 +140,39 @@ begin
   if coalesce(auth.jwt() ->> 'aal', '') <> 'aal2' then
     raise exception using errcode = 'P0001', message = 'MFA_REQUIRED';
   end if;
-  v_rq := private.create_claim(null, 'admin_subscription_extend', jsonb_build_object('company_id', p_company_id, 'months', p_months,
-                                                                                     'payment_note', p_payment_note, 'request_id', p_request_id));
+  if p_extension is null or jsonb_typeof(p_extension) <> 'object' then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'extension', 'code', 'invalid')))::text;
+  end if;
+  select jsonb_agg(jsonb_build_object('field', k, 'code', 'unknown') order by k collate "C") into v_errors
+    from jsonb_object_keys(p_extension) k where k not in ('months', 'payment_note', 'request_id', 'expected_ends_at');
+  if v_errors is null and coalesce(p_extension ->> 'months', '') !~ '^[0-9]{1,3}$' then
+    v_errors := jsonb_build_array(jsonb_build_object('field', 'months', 'code', 'invalid'));
+  end if;
+  if v_errors is null and p_extension ? 'expected_ends_at' then
+    begin
+      v_ends := (p_extension ->> 'expected_ends_at')::timestamptz;
+    exception when others then
+      v_errors := jsonb_build_array(jsonb_build_object('field', 'expected_ends_at', 'code', 'invalid'));
+    end;
+  end if;
+  if v_errors is not null then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_errors)::text;
+  end if;
+
+  -- what he saw is no part of what he asks: the page read again after a lost answer shows the end that press made
+  v_rq := private.create_claim(null, 'admin_subscription_extend', (p_extension - 'expected_ends_at') || jsonb_build_object('company_id', p_company_id));
   if v_rq ? 'response' then return v_rq -> 'response'; end if;
-  return private.create_keep(v_rq, public.admin_subscription_extend(p_company_id, p_months, p_payment_note));
+  if p_extension ? 'expected_ends_at' then
+    -- the lock admin_subscription_extend takes next: two admins at once are compared one after the other
+    perform 1 from public.companies c where c.id = p_company_id and c.subscription_ends_at is not distinct from v_ends for no key update;
+    if not found and exists (select 1 from public.companies c where c.id = p_company_id) then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+        detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'expected_ends_at', 'code', 'changed',
+                   'ends_at', (select c.subscription_ends_at from public.companies c where c.id = p_company_id))))::text;
+    end if;
+  end if;
+  return private.create_keep(v_rq, public.admin_subscription_extend(p_company_id, (p_extension ->> 'months')::int, p_extension ->> 'payment_note'));
 end $$;
 
 -- ================================================================ public.barcode_generate_v2 (G, H): one id, one barcode
@@ -159,8 +193,8 @@ begin
   return private.create_keep(v_rq, to_jsonb(public.barcode_generate(p_company_id, p_item_unit_id))) #>> '{}';
 end $$;
 
-revoke execute on function public.admin_subscription_extend_v2(uuid, int, text, uuid), public.barcode_generate_v2(uuid, uuid, uuid) from public, anon;
-grant execute on function public.admin_subscription_extend_v2(uuid, int, text, uuid), public.barcode_generate_v2(uuid, uuid, uuid) to authenticated;
+revoke execute on function public.admin_subscription_extend_v2(uuid, jsonb), public.barcode_generate_v2(uuid, uuid, uuid) from public, anon;
+grant execute on function public.admin_subscription_extend_v2(uuid, jsonb), public.barcode_generate_v2(uuid, uuid, uuid) to authenticated;
 
 -- ================================================================ public.customer_upsert (body of 20270121000005_sales_customer_identity.sql + the marked lines)
 create or replace function public.customer_upsert(p_company_id uuid, p_customer jsonb)

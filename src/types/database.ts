@@ -3743,7 +3743,7 @@ isOneToOne: false
 { Args: { "p_company_id": string,"p_months": number,"p_payment_note": string }; Returns: Json
                            },
 "admin_subscription_extend_v2":
-{ Args: { "p_company_id": string,"p_months": number,"p_payment_note": string,"p_request_id"?: string }; Returns: Json
+{ Args: { "p_company_id": string,"p_extension": Json }; Returns: Json
                            },
 "admin_subscription_request_approve":
 { Args: { "p_note": string,"p_request_id": string }; Returns: Json

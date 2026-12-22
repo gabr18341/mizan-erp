@@ -79,7 +79,7 @@ begin
   if p_fn = 'barcode_generate_v2' then
     return format('public.barcode_generate_v2(%L::uuid, %L::uuid, %s)', c, case when bad then gen_random_uuid()::text when b then w ->> 'iu2' else w ->> 'iu' end, q);
   elsif p_fn = 'admin_subscription_extend_v2' then
-    return format('public.admin_subscription_extend_v2(%L::uuid, %s, %L, %s)', c, case when bad then 99 when b then 2 else 1 end, 'n', q);
+    return format('public.admin_subscription_extend_v2(%L::uuid, %L::jsonb)', c, jsonb_build_object('months', case when bad then 99 when b then 2 else 1 end, 'payment_note', 'n', 'request_id', p_req));
   end if;
   p := case p_fn
     when 'customer_upsert' then jsonb_build_object('name', 'عميل ' || x, 'branch_ids', jsonb_build_array(w ->> 'main'), 'phone', case when bad then 'x' else '0912345678' end)
@@ -211,7 +211,7 @@ begin
       insert into public.platform_admins (user_id) values (o);
     end if;
     -- a bad id, where it is text
-    if f.fn not in ('barcode_generate_v2', 'admin_subscription_extend_v2') then
+    if f.fn <> 'barcode_generate_v2' then
       r := tests.rqi_as(o, replace(tests.rqi_call(w, f.fn, 'a', q), q::text, 'not-a-uuid'));
       return next is(r #> '{error,detail,errors}', '[{"field": "request_id", "code": "invalid"}]'::jsonb, f.fn || ': a request id that is no uuid is refused');
     end if;
@@ -297,6 +297,17 @@ begin
   r := tests.rqi_as(o, tests.rqi_call(w, 'admin_subscription_extend_v2', 'a', gen_random_uuid()));
   return next is((select subscription_ends_at from public.companies where id = c), v_end + interval '1 month', 'a new id extends again');
   return next is((select count(*) from public.subscription_events where company_id = c and event = 'extended'), 2::bigint, 'two extensions, two events');
+  -- the end he saw: under the same id the repeat is still the repeat; a new press on an old page is told, and adds nothing
+  r := tests.rqi_as(o, format('public.admin_subscription_extend_v2(%L, %L::jsonb)', c, jsonb_build_object('months', 1, 'payment_note', 'n', 'request_id', q, 'expected_ends_at', null)));
+  return next is(r -> 'replayed', 'true'::jsonb, 'the end he saw is no part of the request');
+  select subscription_ends_at into v_end from public.companies where id = c;
+  r := tests.rqi_as(o, format('public.admin_subscription_extend_v2(%L, %L::jsonb)', c, jsonb_build_object('months', 1, 'request_id', gen_random_uuid(), 'expected_ends_at', v_end - interval '1 month')));
+  return next is(r #> '{error,detail,errors}', jsonb_build_array(jsonb_build_object('field', 'expected_ends_at', 'code', 'changed', 'ends_at', v_end)), 'extended since the page was read: refused with the end now');
+  r := tests.rqi_as(o, format('public.admin_subscription_extend_v2(%L, %L::jsonb)', c, jsonb_build_object('months', 1, 'expected_ends_at', v_end)));
+  return next is((r ->> 'subscription_ends_at')::timestamptz, v_end + interval '1 month', 'the end he saw is the end now: extended');
+  return next is(tests.rqi_as(o, format('public.admin_subscription_extend_v2(%L, %L::jsonb)', c, '{"months": 1.5}')) #> '{error,detail,errors}', '[{"field": "months", "code": "invalid"}]'::jsonb, 'months: a whole number');
+  return next is(tests.rqi_as(o, format('public.admin_subscription_extend_v2(%L, %L::jsonb)', c, '{"months": 1, "x": 1}')) #> '{error,detail,errors}', '[{"field": "x", "code": "unknown"}]'::jsonb, 'an unknown key');
+  return next is(tests.rqi_as(o, format('public.admin_subscription_extend_v2(%L, %L::jsonb)', gen_random_uuid(), '{"months": 1, "expected_ends_at": null}')) #>> '{error,code}', 'NOT_FOUND', 'no such company');
   perform tests.as_user(o); -- a session with the password alone
   return next is(tests.rqi_err('select ' || tests.rqi_call(w, 'admin_subscription_extend_v2', 'a', q)) ->> 'code', 'MFA_REQUIRED', 'the repeat asks for two-step too');
   perform tests.as_postgres();
@@ -363,8 +374,8 @@ begin
       and not has_function_privilege(v_role, 'private.draft_unchanged(jsonb, timestamptz, uuid)', 'execute'), v_role || ' cannot call the helpers');
   end loop;
   return next ok((select relrowsecurity from pg_class where oid = 'private.create_requests'::regclass), 'row level security is on');
-  return next ok(not has_function_privilege('anon', 'public.barcode_generate_v2(uuid, uuid, uuid)', 'execute') and not has_function_privilege('anon', 'public.admin_subscription_extend_v2(uuid, int, text, uuid)', 'execute')
-    and has_function_privilege('authenticated', 'public.barcode_generate_v2(uuid, uuid, uuid)', 'execute') and has_function_privilege('authenticated', 'public.admin_subscription_extend_v2(uuid, int, text, uuid)', 'execute'), 'the two _v2 have the grants of the old ones');
+  return next ok(not has_function_privilege('anon', 'public.barcode_generate_v2(uuid, uuid, uuid)', 'execute') and not has_function_privilege('anon', 'public.admin_subscription_extend_v2(uuid, jsonb)', 'execute')
+    and has_function_privilege('authenticated', 'public.barcode_generate_v2(uuid, uuid, uuid)', 'execute') and has_function_privilege('authenticated', 'public.admin_subscription_extend_v2(uuid, jsonb)', 'execute'), 'the two _v2 have the grants of the old ones');
   a := tests.rqi_as(u, format('public.onboarding_create_company(%L::jsonb)', jsonb_build_object('request_id', q, 'name', 'x', 'branch_name', 'y')));
   r := tests.rqi_as(u, format('public.onboarding_create_company(%L::jsonb)', jsonb_build_object('request_id', q, 'name', 'other', 'branch_name', 'y')));
   return next ok(not a ? 'replayed' and r = a || '{"replayed": true}', 'onboarding: a company given back says so');
