@@ -30,7 +30,8 @@ function CloseGlyph() {
 /**
  * Floating WhatsApp button on every page. Without JavaScript it is a plain link to the sales chat.
  * With it, the button opens a small chat panel (greeting, an invoice preview, quick questions that
- * pre-fill a message), its square ring fills with the page's scroll, and a preview card peeks out
+ * pre-fill a message), by itself the first time it appears in a visit. Its main link is there from the
+ * first moment, before the greeting plays. The button's square ring fills with the page's scroll, and a preview card peeks out
  * and fills message by message while the visitor scrolls through the WhatsApp section.
  * Reduced motion: no scroll motion and no peek; the panel opens and closes at once.
  */
@@ -66,22 +67,35 @@ export function WhatsAppFab({ s, number, text }: { s: FabStrings; number: string
     let isOpen = false;
     let played = reduce;
     let openTl: gsap.core.Timeline | null = null;
+    let arrive: ScrollTrigger | null = null;
+    let leave = () => {};
+
+    /* the panel opens by itself once in a visit, when the button appears; whoever closes it is not asked again.
+       On a phone it would cover the hero's scale while that plays, so there it waits for it (or for the reader to scroll past). */
+    let waiting: gsap.core.Tween | null = null;
+    const seen = () => { try { const was = sessionStorage.getItem("wf-auto"); sessionStorage.setItem("wf-auto", "1"); return !!was; } catch { return true; } };
+    const autoOpen = () => {
+      waiting?.kill();
+      if (isOpen || (arrive && arrive.scroll() < arrive.start)) return;
+      const scale = document.querySelector("[data-weighing]")?.getBoundingClientRect();
+      if (scale && scale.bottom > 0 && scale.top < innerHeight) waiting = gsap.delayedCall(0.2, autoOpen);
+      else if (!seen()) openPanel(false);
+    };
 
     const ctx = gsap.context(() => {
       if (!reduce) msgs.forEach((m) => (m.hidden = true));
 
       /* ===== the button arrives after the first half screen ===== */
-      const show = () => gsap.to(btn, { autoAlpha: 1, scale: 1, y: 0, duration: 0.6, ease: "back.out(1.7)", overwrite: true });
+      const show = () => { gsap.to(btn, { autoAlpha: 1, scale: 1, y: 0, duration: 0.6, ease: "back.out(1.7)", overwrite: true }); waiting = gsap.delayedCall(0, autoOpen); };
       const hide = () => !isOpen && gsap.to(btn, { autoAlpha: 0, scale: 0.4, y: 24, duration: 0.3, ease: "power2.in", overwrite: true });
-      if (reduce || ScrollTrigger.maxScroll(window) < 240) gsap.set(btn, { autoAlpha: 1 });
-      else {
+      const half = () => Math.min(innerHeight * 0.5, ScrollTrigger.maxScroll(window) * 0.3);
+      if (reduce || ScrollTrigger.maxScroll(window) < 240) {
+        gsap.set(btn, { autoAlpha: 1 });
+        ScrollTrigger.create({ start: half, end: "max", once: true, onEnter: () => { waiting = gsap.delayedCall(0, autoOpen); } });
+      } else {
         gsap.set(btn, { autoAlpha: 0, scale: 0.4, y: 24 });
-        ScrollTrigger.create({
-          start: () => Math.min(innerHeight * 0.5, ScrollTrigger.maxScroll(window) * 0.3),
-          end: "max",
-          onEnter: show,
-          onLeaveBack: hide,
-        });
+        arrive = ScrollTrigger.create({ start: half, end: "max", onEnter: show, onLeaveBack: hide });
+        leave = hide;
       }
       if (reduce) return;
 
@@ -126,25 +140,25 @@ export function WhatsAppFab({ s, number, text }: { s: FabStrings; number: string
       });
     };
 
-    const openPanel = () => {
+    const openPanel = (takeFocus: boolean) => {
       if (isOpen) return;
       isOpen = true;
+      seen(); // opened by hand: not again by itself
       panel.hidden = false;
       btn.setAttribute("aria-expanded", "true");
       btn.setAttribute("aria-label", s.close);
       root.classList.add("wf-open");
       root.classList.remove("wf-unread");
-      closeBtn.focus({ preventScroll: true });
+      if (takeFocus) closeBtn.focus({ preventScroll: true });
       if (reduce) return;
       openTl?.kill();
       const tl = gsap.timeline({ defaults: { ease: "power3.out" } });
-      tl.fromTo(panel, { clipPath: shut, y: 18 }, { clipPath: "inset(0% 0% 0% 0%)", y: 0, duration: 0.6, ease: "expo.out" })
-        .from(qa(".wf-head > *"), { y: 10, autoAlpha: 0, stagger: 0.06, duration: 0.35 }, "-=0.35");
+      tl.fromTo(panel, { clipPath: shut, y: 18 }, { clipPath: "inset(0% 0% 0% 0%)", y: 0, duration: 0.45, ease: "expo.out" })
+        .from(qa(".wf-head > *"), { y: 10, autoAlpha: 0, stagger: 0.06, duration: 0.35 }, "-=0.3");
       if (!played) { chat(tl); played = true; }
       // then glide the chat down so the quick questions come into view, as a messenger does
       const body = q(".wf-body");
       tl.to(body, { scrollTop: () => body.scrollHeight - body.clientHeight, duration: 0.7, ease: "power2.inOut" }, "+=0.15");
-      tl.from(qa(".wf-q li, .wf-foot > *"), { y: 14, autoAlpha: 0, stagger: 0.06, duration: 0.35, clearProps: "transform,opacity,visibility" }, "<");
       openTl = tl;
     };
 
@@ -155,6 +169,7 @@ export function WhatsAppFab({ s, number, text }: { s: FabStrings; number: string
       btn.setAttribute("aria-label", s.open);
       root.classList.remove("wf-open");
       if (focusButton) btn.focus({ preventScroll: true });
+      if (arrive && arrive.scroll() < arrive.start) leave(); // scrolled back to the top while it was open
       if (reduce) { panel.hidden = true; return; }
       openTl?.progress(1).kill();
       typing.hidden = true;
@@ -165,15 +180,23 @@ export function WhatsAppFab({ s, number, text }: { s: FabStrings; number: string
     on(btn, "click", (e: MouseEvent) => {
       e.preventDefault();
       if (isOpen) closePanel(true);
-      else openPanel();
+      else openPanel(true);
     });
-    on(peek, "click", openPanel);
+    on(peek, "click", () => openPanel(true));
     on(closeBtn, "click", () => closePanel(true));
     on(document, "keydown", (e: KeyboardEvent) => { if (e.key === "Escape" && isOpen) closePanel(true); });
-    on(document, "pointerdown", (e: PointerEvent) => { if (isOpen && !root.contains(e.target as Node)) closePanel(false); });
+    // a tap or a click outside closes it; a finger that scrolls the page does not (the browser cancels that pointer)
+    let down: { x: number; y: number } | null = null;
+    on(document, "pointerdown", (e: PointerEvent) => { down = isOpen && !root.contains(e.target as Node) ? { x: e.clientX, y: e.clientY } : null; });
+    on(document, "pointercancel", () => { down = null; });
+    on(document, "pointerup", (e: PointerEvent) => {
+      if (isOpen && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 10) closePanel(false);
+      down = null;
+    });
 
     return () => {
       ac.abort();
+      waiting?.kill();
       openTl?.kill();
       ctx.revert();
     };

@@ -205,8 +205,27 @@ export function LandingEffects({ s }: { s: EffectStrings }) {
           .to(heroWords, { yPercent: 0, duration: 1.1, stagger: 0.07, ease: "expo.out" }, "-=.35")
           .to(".hero .fade", { opacity: 1, y: 0, duration: 0.9, stagger: 0.1 }, "-=.7");
       }
-      intro
-        .to(cl[0], { y: 0, opacity: 1, duration: 0.55, ease: "bounce.out" }, late ? 0.2 : "-=1")
+      // Where the scale stands under the text (phones, globals.css 900px) the weights wait until both pans can be seen:
+      // the opening is over, they are on the screen, and the WhatsApp panel is not in front of them. Beside the text it is part
+      // of the opening.
+      const stacked = matchMedia("(max-width:900px)").matches;
+      const weigh = stacked ? gsap.timeline({ paused: true, defaults: { ease: "power3.out" } }) : intro;
+      if (stacked) {
+        const scale = $(".scale")!;
+        let tick = 0;
+        scale.dataset.weighing = ""; // the WhatsApp panel does not open by itself over it until it has settled
+        const wait = () => {
+          if (tick++ % 6 || intro.isActive()) return;
+          const r = scale.getBoundingClientRect(), chat = $(".wf-open .wf-panel");
+          const floor = chat ? chat.getBoundingClientRect().top : innerHeight * 0.94;
+          if (r.top + r.height * 0.1 < 0 || r.top + r.height * 0.66 > floor) return;
+          gsap.ticker.remove(wait);
+          weigh.play();
+        };
+        addTicker(wait);
+      }
+      weigh
+        .to(cl[0], { y: 0, opacity: 1, duration: 0.55, ease: "bounce.out" }, stacked ? 0 : late ? 0.2 : "-=1")
         .to(st, { a: -22, duration: 0.35, onUpdate: setBeam }, "<.3")
         .to(cr[0], { y: 0, opacity: 1, duration: 0.55, ease: "bounce.out" }, "<.1")
         .to(st, { a: 0, duration: 0.9, ease: "elastic.out(1,.35)", onUpdate: setBeam }, "<.3")
@@ -215,10 +234,11 @@ export function LandingEffects({ s }: { s: EffectStrings }) {
         .to(cl[1], { y: 0, opacity: 1, duration: 0.55, ease: "bounce.out" }, "<.1")
         .to(st, { a: 0, duration: 1.2, ease: "elastic.out(1,.3)", onUpdate: setBeam }, "<.3")
         .to("#ok", { opacity: 1, duration: 0.4 }, "-=.8")
-        .fromTo("#ok", { scale: 0.4, svgOrigin: "280 58" }, { scale: 1, duration: 0.8, ease: "back.out(2.5)" }, "<");
+        .fromTo("#ok", { scale: 0.4, svgOrigin: "280 58" }, { scale: 1, duration: 0.8, ease: "back.out(2.5)" }, "<")
+        .call(() => { delete $(".scale")!.dataset.weighing; }, [], "-=0.4");
 
       // idle sway following the pointer
-      intro.eventCallback("onComplete", () => {
+      weigh.eventCallback("onComplete", () => {
         const sway = gsap.quickTo(st, "a", { duration: 1.2, ease: "power3", onUpdate: setBeam });
         on(window, "pointermove", (e: PointerEvent) => sway((e.clientX / innerWidth - 0.5) * 6), { passive: true });
       });
