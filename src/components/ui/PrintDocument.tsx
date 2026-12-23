@@ -5,9 +5,10 @@ import type { PrintCompany } from "@/lib/print/company";
  * Unified printing: one printed document for every paper a business hands over (sales and purchase invoices, quotes, returns, orders,
  * receipt and payment vouchers, stock vouchers, journal entries, payslips, statements). Five areas, the same on every document:
  *  1. the letterhead: the logo when the company uploaded one (nothing in its place otherwise), the legal name, the English name, the tax
- *     number and the commercial registration, the contact line and the issuing branch; beside it the document's title, number, dates and
- *     status;
- *  2. the start of the document: the parties (customer, supplier, employee, warehouse) in boxes;
+ *     number and the commercial registration and the contact line; facing it the document's title, its number under it and its status;
+ *  2. two facing boxes (the owner's layout, 2026-12-23), labels in one column and values in another: the document's data (`data`: its number,
+ *     dates, currency, references, branch, status) and whom or what it concerns (`party`: customer, supplier, employee, warehouse). A
+ *     document with no party has one box across the page, its rows in two columns. A value that is not there has no row;
  *  3. the body (children): a PrintTable of lines (its head repeats on every page), PrintFacts, PrintAmount;
  *  4. the end of the document: the totals, the amount in words, notes and terms; it never splits across two pages, nor parts from the signatures; what follows from the
  *     totals (`after`: the payments) comes under it, with the signatures;
@@ -18,16 +19,17 @@ import type { PrintCompany } from "@/lib/print/company";
  * `screen` shows it on screen too (the public share page, inside PaperFrame); without it the document exists on paper only and the page's
  * own screen (wrapped in NoPrint) is what the user sees; PrintAction with scope "document" prints it alone. Every text arrives translated.
  */
-export type PrintLabels = { taxNumber: string; commercialRegistration: string };
+export type PrintLabels = { taxNumber: string; commercialRegistration: string; number: string; branch: string; status: string; phone: string; address: string };
 export type PrintTerm = { term: ReactNode; value: ReactNode; testId?: string };
-export type PrintParty = { label: ReactNode; name: ReactNode; lines?: ReactNode[] };
+/** One of the two facing boxes of the head: its heading and its rows. */
+export type PrintBox = { title: ReactNode; rows: PrintTerm[] };
 export type PrintTotal = { term: ReactNode; value: ReactNode; grand?: boolean; testId?: string };
 export type PrintStatus = { label: ReactNode; tone?: "ok" | "draft" | "void" };
 /** One step of the document's life: what, by whom, when (a stock document's TimelineStep). */
 export type PrintStep = { key: string; label: string; who?: string; when?: string };
 
 export function PrintDocument({
-  company, logo, labels, title, number, meta = [], status, notice, parties = [], children, totals = [], words = [], notes = [], after,
+  company, logo, labels, title, number, numberTerm, data, party, status, notice, children, totals = [], words = [], notes = [], after,
   trail = [], signatures = [], footer, screen = false, testId,
 }: {
   company: PrintCompany;
@@ -36,12 +38,15 @@ export function PrintDocument({
   labels: PrintLabels;
   title: ReactNode;
   number?: ReactNode;
-  /** the date, due date, reference... beside the title */
-  meta?: PrintTerm[];
+  /** what the number is called in the first box («الرقم» by default); null = the box does not repeat it (a statement's day is a row already) */
+  numberTerm?: ReactNode | null;
+  /** the first box: the date, due date, reference... The number stands before them, the issuing branch and the status after them. */
+  data: PrintBox;
+  /** the second box: the customer, the supplier, the employee, the warehouse; none = the first box takes the whole width */
+  party?: PrintBox | null;
   status?: PrintStatus;
   /** a notice under the letterhead (a cancelled or expired document says so on paper too) */
   notice?: ReactNode;
-  parties?: PrintParty[];
   /** the body; a function when it is a table of lines that may run over pages: it is given the document's close, for the table's `close` */
   children?: ReactNode | ((close: ReactNode) => ReactNode);
   totals?: PrintTotal[];
@@ -61,6 +66,12 @@ export function PrintDocument({
 }) {
   const Title = screen ? "h1" : "p";
   const hasEnd = totals.length > 0 || words.length > 0 || notes.length > 0;
+  const rows: PrintTerm[] = [
+    ...(number && numberTerm !== null ? [{ term: numberTerm ?? labels.number, value: <bdi dir="ltr">{number}</bdi> }] : []),
+    ...data.rows,
+    ...(company.branch.length > 0 ? [{ term: labels.branch, value: <Parts parts={company.branch} /> }] : []),
+    ...(status ? [{ term: labels.status, value: status.label }] : []),
+  ];
   const mark = status && status.tone && status.tone !== "ok" ? status.label : null;
   // who did what, the signatures and the footer
   const signed = (
@@ -108,22 +119,11 @@ export function PrintDocument({
         <Letterhead company={company} logo={logo} labels={labels} />
         <div className="mz-pd__doc">
           <Title className="mz-pd__title">{title}{number ? <> <bdi dir="ltr" className="mz-pd__number">{number}</bdi></> : null}</Title>
-          {meta.length > 0 ? <Terms items={meta} className="mz-pd__meta" /> : null}
           {status ? <span className={`mz-pd__status mz-pd__status--${status.tone ?? "ok"}`}>{status.label}</span> : null}
         </div>
       </header>
       {notice ? <div className="mz-pd__notice">{notice}</div> : null}
-      {parties.length > 0 ? (
-        <div className="mz-pd__parties">
-          {parties.map((p, i) => (
-            <section key={i} className="mz-pd__party">
-              <p className="mz-pd__label">{p.label}</p>
-              <p className="mz-pd__party-name">{p.name}</p>
-              {(p.lines ?? []).map((l, j) => <p key={j}>{l}</p>)}
-            </section>
-          ))}
-        </div>
-      ) : null}
+      <Boxes data={{ title: data.title, rows }} party={party} />
       {typeof children === "function" ? <div className="mz-pd__body">{children(close)}</div> : <>{children ? <div className="mz-pd__body">{children}</div> : null}{close}</>}
       {after ? <div className="mz-pd__close"><div className="mz-pd__body">{after}</div>{signed}</div> : null}
     </article>
@@ -148,10 +148,29 @@ function Letterhead({ company, logo, labels, compact = false }: { company: Print
             {company.commercialRegistration ? <span><bdi>{labels.commercialRegistration}</bdi>: <bdi dir="ltr">{company.commercialRegistration}</bdi></span> : null}
           </p>
         ) : null}
-        {compact ? null : [company.contact, company.branch].map((parts, i) => (parts.length > 0 ? (
-          <p key={i} className="mz-pd__contact">{parts.map((part, j) => <bdi key={j}>{part}</bdi>)}</p>
-        ) : null))}
+        {!compact && company.contact.length > 0 ? <p className="mz-pd__contact"><Parts parts={company.contact} /></p> : null}
       </div>
+    </div>
+  );
+}
+
+/** The parts of one line, spaced apart (never a sign that would hang at the end of a line that wraps). */
+function Parts({ parts }: { parts: string[] }) {
+  return <span className="mz-pd__parts">{parts.map((part, i) => <bdi key={i}>{part}</bdi>)}</span>;
+}
+
+/** The two facing boxes of the head; one across the page, its rows in two columns, when there is nothing for the second. */
+function Boxes({ data, party }: { data: PrintBox; party?: PrintBox | null }) {
+  const boxes = [data, party].filter((b): b is PrintBox => !!b && b.rows.length > 0);
+  if (boxes.length === 0) return null;
+  return (
+    <div className={`mz-pd__boxes${boxes.length === 1 ? " mz-pd__boxes--one" : ""}`}>
+      {boxes.map((b, i) => (
+        <section key={i} className="mz-pd__box">
+          <p className="mz-pd__box-title">{b.title}</p>
+          <Terms items={b.rows} className="mz-pd__rows" />
+        </section>
+      ))}
     </div>
   );
 }
@@ -173,10 +192,13 @@ function Terms({ items, className }: { items: PrintTerm[]; className: string }) 
  * The print header of a report or a statement (A4 landscape): the letterhead on one line (no contact lines), the report's title and its
  * scope (period, branch, when printed: reportScope of components/print-scope). Shown on paper only; the page's own table prints under it
  * (PrintAction scope "report"). Put it LAST in the page's Stack: the print styles draw it first, and the screen's own heading stays the first
- * text of the page in the document.
+ * text of the page in the document. A statement (`party`) is a document of one customer or supplier: its scope and its party stand in the two
+ * facing boxes of PrintDocument; any other report keeps one compact line, its table needs the room.
  */
-export function PrintReportHeader({ company, logo, labels, title, scope = [] }: {
+export function PrintReportHeader({ company, logo, labels, title, scope = [], scopeTitle, party }: {
   company: PrintCompany; logo?: string | null; labels: PrintLabels; title: ReactNode; scope?: PrintTerm[];
+  /** a statement's boxes: the heading of its data, and whose account it is */
+  scopeTitle?: ReactNode; party?: PrintBox;
 }) {
   return (
     <div className="mz-pd-report">
@@ -184,7 +206,7 @@ export function PrintReportHeader({ company, logo, labels, title, scope = [] }: 
         <Letterhead company={company} logo={logo} labels={labels} compact />
         <div className="mz-pd__doc"><h1 className="mz-pd__title">{title}</h1></div>
       </div>
-      {scope.length > 0 ? <Terms items={scope} className="mz-pd-report__scope" /> : null}
+      {party ? <Boxes data={{ title: scopeTitle, rows: scope }} party={party} /> : scope.length > 0 ? <Terms items={scope} className="mz-pd-report__scope" /> : null}
     </div>
   );
 }

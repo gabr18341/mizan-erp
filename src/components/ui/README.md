@@ -155,14 +155,15 @@ Plural and count sentences: ICU `plural` in the i18n messages (Arabic has zero/o
   «صفحة x من y» in the bottom margin, through `usePrintScope`; removed when the page is hidden or unmounted, so nothing leaks into another
   page's printout. `running` stands before the page number on every sheet: the document's number, and its status when it is not in force. It
   prints inside the tap when nothing is loading, else waits for the logo and the fonts, 3 seconds at most.
-- Unified printing (`PrintDocument.tsx`), every printed document and report: `PrintDocument { company, logo, labels, title, number?, meta?,
-  status?, notice?, parties?, children, totals?, words?, notes?, after?, trail?, signatures?, footer?, screen? }` — the letterhead (logo when
-  uploaded, legal name, English name, tax no. / CR, address · phone · e-mail, branch), the document title and number, its facts, the
-  parties, the body (a `PrintTable`), the totals with the amount in words (`amountWords`), notes, what follows from the totals (`after`: the
+- Unified printing (`PrintDocument.tsx`), every printed document and report: `PrintDocument { company, logo, labels, title, number?, numberTerm?,
+  data, party?, status?, notice?, children, totals?, words?, notes?, after?, trail?, signatures?, footer?, screen? }` — the letterhead (logo when
+  uploaded, legal name, English name, tax no. / CR, address, phone, e-mail) facing the title with its number under it and the status, then two
+  facing boxes `{ title, rows }`: `data` (the document's own: the number is added before its rows, the issuing branch and the status after) and
+  `party` (whom or what it concerns: `partyRows(role, {name, …}, labels)`; none = one box across the page), the body (a `PrintTable`), the totals with the amount in words (`amountWords`), notes, what follows from the totals (`after`: the
   payments), who did what (`trail`), signature lines and the footer. A `status` of tone `void` or `draft` is drawn across every sheet. Paper
   only by default (pair it with `NoPrint` around the screen and `PrintAction scope="document"`); `screen` shows it on screen too (the share
   pages in a `PaperFrame`). A body that is a table of lines is a function, `{(close) => <PrintTable close={close} … />}`: the totals and
-  signatures then stand in one unbreakable group with the last two lines. `PrintReportHeader { company, logo, labels, title, scope? }` heads a
+  signatures then stand in one unbreakable group with the last two lines. `PrintReportHeader { company, logo, labels, title, scope?, scopeTitle?, party? }` heads a
   report on paper: put it LAST in the page's `Stack` (the print styles draw it first) with `scope={await reportScope({ shell, branchIds, from,
   to, … })}` (components/print-scope), which always names the branch. `PrintTable { label, columns {key, header, num?, hidden?, cell}, rows,
   rowKey, numbered?, foot?, close?, rowTestId?, empty? }` repeats its head on every page and never splits a row; `PrintFacts`, `PrintAmount

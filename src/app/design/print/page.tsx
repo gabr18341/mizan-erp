@@ -49,7 +49,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       </PaperFrame>
     );
   }
-  const letterhead = await letterheadFrom(company, logo, { branch: sampleBranch });
+  // as the pages do: the purchase papers name their issuing branch, the others say it in their own rows
+  const letterhead = await letterheadFrom(company, logo, { branch: /^(po|purchase|supplier)/.test(doc) ? sampleBranch : null });
   return (
     <AppShell logos={shellLogos} data={sampleShell}>
       <Stack gap="lg">

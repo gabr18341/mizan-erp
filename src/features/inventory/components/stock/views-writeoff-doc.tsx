@@ -14,7 +14,7 @@ import { WriteOffActions } from "./WriteOffActions";
 import { DraftSavedNotice, DraftScope } from "./DraftScope";
 import type { WriteOffEditor } from "./WriteOffEditor";
 import { WriteOffEditorLazy } from "./DraftEditorsLazy";
-import { base, withBranch, covers, printItem, printBatch, printRunning, printTone, printTrail, words, step, toEditorLines } from "./views-common";
+import { base, warehouseRows, withBranch, covers, printItem, printBatch, printRunning, printTone, printTrail, words, step, toEditorLines } from "./views-common";
 import type { StockCtx } from "./views-common";
 import { statusTone } from "./stock-model";
 import { initialDocDate } from "./doc-date";
@@ -92,20 +92,18 @@ export async function WriteOffDocView({ ctx, doc, names, warehouses, approvers, 
         {...letterhead}
         title={doc.kind === "reversal" ? t("kind.reversal") : tp("kind.writeOff")}
         number={doc.number}
-        meta={[
+        data={{ title: tp("box.stockVoucher"), rows: [
           { term: tc("docDate"), value: <bdi dir="ltr">{fmtIsoDate(doc.docDate) || tc("docDateUnset")}</bdi> },
           ...(doc.postedAt ? [{ term: t("facts.posted"), value: <bdi dir="ltr">{fmtDay(doc.postedAt)}</bdi> }] : []),
-        ]}
+          { term: t("facts.reason"), value: doc.kind === "reversal" ? t("kind.reversal") : t(`reasons.${doc.reason}`) },
+        ] }}
+        party={{ title: tp("box.warehouse"), rows: warehouseRows(t("facts.warehouse"), warehouse, ctx, doc.branchId, letterhead.labels.branch) }}
         status={{ label: t(`status.${doc.status}`), tone: printTone(doc.status) }}
         notice={[
           doc.reversesId ? t("reversalOf", { number: doc.reversesNumber ?? "" }) : null,
           doc.reversedById ? t("reversedBy", { number: doc.reversedByNumber ?? "" }) : null,
           doc.cancelReason ? `${t("facts.cancelReason")}: ${doc.cancelReason}` : null,
         ].filter(Boolean).join(" · ") || null}
-        parties={[
-          { label: t("facts.warehouse"), name: <bdi>{withBranch(warehouse, ctx, doc.branchId)}</bdi> },
-          { label: t("facts.reason"), name: doc.kind === "reversal" ? t("kind.reversal") : t(`reasons.${doc.reason}`) },
-        ]}
         notes={doc.note ? [{ label: tp("notes"), value: <bdi>{doc.note}</bdi> }] : []}
         trail={printTrail(timeline, names, ctx, who)}
         signatures={[tp("sign.preparedBy"), tp("sign.storekeeper"), tp("sign.approvedBy")]}

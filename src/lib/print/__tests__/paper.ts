@@ -67,23 +67,25 @@ export async function draw(page: ReactNode | Promise<ReactNode>): Promise<{ html
 export const route = (Page: unknown, params: Row, query: Record<string, string> = {}) =>
   draw((Page as (p: unknown) => ReactNode)({ params: Promise.resolve(params), searchParams: Promise.resolve(query) }));
 
-export const text = (h: string) => h.replace(/<style.*?<\/style>/g, "").replace(/<\/(?:p|div|h2)>/g, " ").replace(/<[^>]+>/g, "").replaceAll("&amp;", "&").replaceAll("&quot;", '"').replaceAll("&#x27;", "'")
+export const text = (h: string) => h.replace(/<style.*?<\/style>/g, "").replace(/<\/(?:p|div|h2)>|<\/bdi>(?=<bdi>)/g, " ").replace(/<[^>]+>/g, "").replaceAll("&amp;", "&").replaceAll("&quot;", '"').replaceAll("&#x27;", "'")
   .replaceAll("&lt;", "<").replaceAll("&gt;", ">").replace(/[\u2066-\u2069]/g, "").replaceAll("\u00a0", " ").replace(/\s+/g, " ").trim();
 const all = (h: string, re: RegExp) => [...h.matchAll(re)].map((m) => m[1]);
 const terms = (h: string, cls: string) => all(h, new RegExp(`<dl class="${cls}">(.*?)</dl>`, "g")).flatMap((dl) => [...dl.matchAll(/<dt>(.*?)<\/dt><dd[^>]*>(.*?)<\/dd>/g)].map((m) => [text(m[1]), text(m[2])] as [string, string]));
 const letterhead = (h: string) => {
   const co = /<div class="mz-pd__co-text">(.*?)<\/div>/.exec(h)?.[1] ?? "";
-  return all(co, /<p[^>]*>(.*?)<\/p>/g).flatMap((p) => (/<span|<\/bdi><bdi/.test(p) ? all(p, /<(?:span[^>]*|bdi)>(.*?)<\/(?:span|bdi)>(?=<span|<bdi|$)/g) : [p])).map(text);
+  return all(co, /<p[^>]*>(.*?)<\/p>/g).flatMap((p) => (p.includes("mz-pd__parts") ? all(p, /<bdi>(.*?)<\/bdi>/g) : /<span/.test(p) ? all(p, /<span[^>]*>(.*?)<\/span>(?=<span|$)/g) : [p])).map(text);
 };
+/** The facing boxes of the head, in their order: [heading, "label: value", ...]; the label and the value are of one row of the page. */
+const boxes = (h: string) => all(h, /<section class="mz-pd__box">(.*?)<\/section>/g).map((b) => [text(/mz-pd__box-title">(.*?)<\/p>/.exec(b)?.[1] ?? ""),
+  ...[...b.matchAll(/<div class="mz-pd__rows-row"><dt>(.*?)<\/dt><dd[^>]*>(.*?)<\/dd><\/div>/g)].map((m) => `${text(m[1])}: ${text(m[2])}`)]);
 export type Paper = ReturnType<typeof read>;
 function read(h: string) {
   const tables = Object.fromEntries([...h.matchAll(/<table class="mz-pd-table" aria-label="([^"]*)">(.*?)<\/table>/g)].map((m) => [text(m[1]),
     [...m[2].matchAll(/<tr([^>]*)>(.*?)<\/tr>/g)].filter((r) => !r[1].includes("__close")).map((r) => [...r[2].matchAll(/<t([hd])[^>]*>(.*?)<\/t\1>/g)].map((c) => text(c[2])).join(" | "))]));
   return {
-    company: letterhead(h), title: text(/mz-pd__title">(.*?)<\/(?:p|h1)>/.exec(h)?.[1] ?? ""), meta: Object.fromEntries(terms(h, "mz-pd__meta")),
+    company: letterhead(h), title: text(/mz-pd__title">(.*?)<\/(?:p|h1)>/.exec(h)?.[1] ?? ""), boxes: boxes(h),
     status: text(/<span class="mz-pd__status[^>]*>(.*?)<\/span>/.exec(h)?.[1] ?? "") || null, mark: text(/<div class="mz-pd__mark"[^>]*>(.*?)<\/div>/.exec(h)?.[1] ?? "") || null,
     notice: text(/<div class="mz-pd__notice">(.*?)<\/div>/.exec(h)?.[1] ?? "") || null,
-    parties: all(h, /<section class="mz-pd__party">(.*?)<\/section>/g).map((s) => all(s, /<p[^>]*>(.*?)<\/p>/g).map(text).join(" | ")),
     amount: text(/<span class="mz-pd-amount__value"[^>]*>(.*?)<\/span>/.exec(h)?.[1] ?? "") || null,
     facts: Object.fromEntries(terms(h, "mz-pd-facts")), tables, totals: Object.fromEntries(terms(h, "mz-pd__totals")),
     words: all(h, /<p class="mz-pd__words">(.*?)<\/p>/g).map(text).concat(all(h, /<span class="mz-pd-amount__words">(.*?)<\/span>/g).map(text)),
@@ -101,6 +103,6 @@ export function paperOf({ html, errors }: { html: string; errors: string[] }): P
 export function reportOf({ html, errors }: { html: string; errors: string[] }) {
   if (errors.length > 0) throw new Error(`the page stopped: ${errors.join("; ")}`);
   const head = /<div class="mz-pd-report">.*$/.exec(html)?.[0] ?? "";
-  return { company: letterhead(head), title: text(/mz-pd__title">(.*?)<\/h1>/.exec(head)?.[1] ?? ""), scope: Object.fromEntries(terms(head, "mz-pd-report__scope")),
+  return { company: letterhead(head), title: text(/mz-pd__title">(.*?)<\/h1>/.exec(head)?.[1] ?? ""), scope: Object.fromEntries(terms(head, "mz-pd-report__scope")), boxes: boxes(head),
     rows: [...html.matchAll(/<table class="mz-table[^>]*>(.*?)<\/table>/g)].map((m) => [...m[1].matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map((r) => [...r[1].matchAll(/<t([hd])[^>]*>(.*?)<\/t\1>/g)].map((c) => text(c[2])).join(" | "))) };
 }

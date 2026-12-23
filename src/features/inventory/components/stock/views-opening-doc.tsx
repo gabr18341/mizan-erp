@@ -58,7 +58,7 @@ export async function OpeningDocView({ ctx, doc, names, preview, letterhead }: {
       <PrintDocument
         {...letterhead}
         title={tp("kind.opening")}
-        meta={[{ term: t("facts.date"), value: <bdi dir="ltr">{fmtIsoDate(doc.entryDate)}</bdi> }, { term: t("facts.rows"), value: <bdi dir="ltr">{String(doc.rowCount)}</bdi> }]}
+        data={{ title: tp("box.opening"), rows: [{ term: t("facts.date"), value: <bdi dir="ltr">{fmtIsoDate(doc.entryDate)}</bdi> }, { term: t("facts.rows"), value: <bdi dir="ltr">{String(doc.rowCount)}</bdi> }] }}
         status={{ label: t(`status.${doc.status}`), tone: printTone(doc.status) }}
         notice={doc.undoneReason ? `${t("facts.undoReason")}: ${doc.undoneReason}` : null}
         trail={printTrail(timeline, names, ctx, who)}

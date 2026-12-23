@@ -1,5 +1,6 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
+import { partyRows } from "@/components/print-letterhead";
 import type { Letterhead } from "@/components/print-letterhead";
 import { reportScope } from "@/components/print-scope";
 import { PrintAction } from "@/components/ui/PrintAction";
@@ -30,13 +31,14 @@ async function Statement({ letterhead, variant }: { letterhead: Letterhead; vari
   const [t, ts] = await Promise.all([getTranslations("printDoc"), getTranslations("sales.statement")]);
   const c = statement.customer;
   const lined = variant({ lines: statement.rows }).lines.map((r, i) => ({ ...r, line_no: i + 1 }));
-  const scope = await reportScope({ shell: sampleShell, from: statement.from, to: statement.to,
-    extra: [{ term: t("party"), value: <><bdi>{c.name}</bdi> · <bdi dir="ltr">{c.code}</bdi></> }, { term: t("currency"), value: <bdi dir="ltr">{paperCurrency("SDG", (await getLocale()) === "en")}</bdi> }] });
+  const scope = await reportScope({ shell: sampleShell, from: statement.from, to: statement.to, period: true,
+    extra: [{ term: t("currency"), value: <bdi dir="ltr">{paperCurrency("SDG", (await getLocale()) === "en")}</bdi> }] });
   return (
     <Stack>
       <Row noPrint><PrintAction label={t("print")} paper="a4" running={c.name} /></Row>
       <StatementView st={{ ...statement, rows: lined }} />
-      <PrintReportHeader {...letterhead} title={ts("title", { name: c.name })} scope={scope} />
+      <PrintReportHeader {...letterhead} title={ts("title", { name: c.name })} scope={scope} scopeTitle={t("box.statement")}
+        party={{ title: t("box.customer"), rows: partyRows(t("customer"), { ...c, phone: "0912 000 111" }, { ...letterhead.labels, code: t("code") }) }} />
     </Stack>
   );
 }

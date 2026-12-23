@@ -9,6 +9,7 @@ import { PrintAction } from "@/components/ui/PrintAction";
 import { PrintDocument, PrintTable } from "@/components/ui/PrintDocument";
 import type { PrintColumn } from "@/components/ui/PrintDocument";
 import { PageHeader } from "@/components/ui/text";
+import { paperCurrency } from "@/lib/print/money";
 import { letterheadFrom } from "@/components/print-letterhead";
 import type { SharedStatement } from "@/types/share";
 import { statementViewModel } from "./shared-statement";
@@ -20,10 +21,13 @@ import type { StatementRow } from "./shared-statement";
  * number, no phone, no id. The sheet is the unified print document (PrintDocument): on A4 and on a phone.
  */
 export async function SharedStatementView({ doc, both = false }: { doc: SharedStatement; both?: boolean }) {
-  const [tHere, locale] = await Promise.all([getTranslations("share.statement"), getLocale()]);
+  const [tHere, locale, tpHere] = await Promise.all([getTranslations("share.statement"), getLocale(), getTranslations("printDoc")]);
   const tAr = createTranslator({ locale: "ar", messages: arMessages, namespace: "share.statement" });
   const tEn = createTranslator({ locale: "en", messages: enMessages, namespace: "share.statement" });
   const t = (both ? (k: Parameters<typeof tAr>[0], v?: Record<string, string | number>) => `${tAr(k, v)} · ${tEn(k, v)}` : tHere) as typeof tHere;
+  const tpAr = createTranslator({ locale: "ar", messages: arMessages, namespace: "printDoc" });
+  const tpEn = createTranslator({ locale: "en", messages: enMessages, namespace: "printDoc" });
+  const tp = (both ? (k: Parameters<typeof tpAr>[0]) => `${tpAr(k)} · ${tpEn(k)}` : tpHere) as typeof tpHere;
   const m = statementViewModel(doc, locale === "en" && !both);
   // M3: the company's legal name (else its name), tax number, commercial registration and contact, when set
   const letterhead = await letterheadFrom(doc.company, null, { both });
@@ -60,13 +64,15 @@ export async function SharedStatementView({ doc, both = false }: { doc: SharedSt
         {...letterhead}
         title={t("title")}
         number={m.asOf}
-        meta={[
+        numberTerm={null} // the day it is true for, the first row
+        data={{ title: tp("box.statement"), rows: [
           { term: t("asOf"), value: <bdi dir="ltr">{m.asOf}</bdi> },
           { term: t("period"), value: <bdi dir="ltr">{m.from} — {m.to}</bdi> },
-        ]}
+          { term: tp("currency"), value: <bdi dir="ltr">{paperCurrency(doc.document.currency, locale === "en" && !both)}</bdi> },
+        ] }}
+        party={{ title: tp("box.customer"), rows: [{ term: t("customer"), value: <bdi>{m.customer}</bdi> }] }}
         // a copy as of a day, never read as the live balance (Review Focus 2); cut at 2000 lines, it says so before any figure
         notice={<>{t("frozen", { date: m.asOf })}{m.truncated ? <><br />{t("truncated")}</> : null}</>}
-        parties={[{ label: t("customer"), name: <bdi>{m.customer}</bdi> }]}
         footer={t("issuedBy")}
       >
         {(close) => <PrintTable close={close} label={t("linesLabel")} columns={columns} rows={lines} rowKey={(r) => r.key} foot={{

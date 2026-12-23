@@ -19,7 +19,7 @@ import type { VoucherEditor } from "./VoucherEditor";
 import { VoucherEditorLazy } from "./DraftEditorsLazy";
 import { initialDocDate } from "./doc-date";
 import { fmtDay, fmtIsoDate, fmtNum, unbroken } from "./stock-format";
-import { base, covers, printRunning, printTone, printTrail, step, withBranch, words } from "./views-common";
+import { base, covers, printRunning, printTone, printTrail, step, warehouseRows, withBranch, words } from "./views-common";
 import type { StockCtx } from "./views-common";
 import { batchLabel, toVoucherEditorLines } from "./voucher-lines";
 import { voucherPath } from "./voucher-model";
@@ -103,16 +103,14 @@ export async function VoucherDocView({ ctx, doc, names, warehouses, reasons, ave
         {...letterhead}
         title={tp(dir === "issue" ? "kind.issueVoucher" : "kind.receiptVoucher")}
         number={doc.number}
-        meta={[
+        data={{ title: tp("box.stockVoucher"), rows: [
           { term: t("facts.docDate"), value: <bdi dir="ltr">{fmtIsoDate(doc.docDate) || t("facts.docDateUnset")}</bdi> },
           ...(doc.postedAt ? [{ term: t("facts.posted"), value: <bdi dir="ltr">{fmtDay(doc.postedAt)}</bdi> }] : []),
-        ]}
+          { term: t("facts.reason"), value: <bdi>{reason}</bdi> },
+        ] }}
+        party={{ title: tp("box.warehouse"), rows: warehouseRows(t("facts.warehouse"), doc.warehouseNameAr, ctx, doc.branchId, letterhead.labels.branch) }}
         status={{ label: t(`status.${doc.status}`), tone: printTone(doc.status) }}
         notice={doc.status === "cancelled" ? `${t("status.cancelled")}${doc.cancelReason ? ` — ${t("facts.cancelReason")}: ${doc.cancelReason}` : ""}` : null}
-        parties={[
-          { label: t("facts.warehouse"), name: <bdi>{warehouse}</bdi> },
-          { label: t("facts.reason"), name: <bdi>{reason}</bdi> },
-        ]}
         totals={doc.costVisible && posted && doc.totalCost ? [{ term: t("facts.totalCost"), value: <bdi dir="ltr">{pm(doc.totalCost)}</bdi>, grand: true }] : []}
         notes={doc.note ? [{ label: tp("notes"), value: <bdi>{doc.note}</bdi> }] : []}
         trail={printTrail(timeline, names, ctx, who)}

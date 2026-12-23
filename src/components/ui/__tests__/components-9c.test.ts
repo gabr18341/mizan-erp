@@ -42,7 +42,7 @@ describe("DateFilter: a date of a report's GET form", () => {
 
 describe("report print", () => {
   const company = printCompany({ name: "النيل", legal_name: "شركة النيل المحدودة", tax_number: "300", city: "الخرطوم", phone: "0912" }, { en: false });
-  const labels = { taxNumber: "الرقم الضريبي", commercialRegistration: "السجل التجاري" };
+  const labels = { taxNumber: "الرقم الضريبي", commercialRegistration: "السجل التجاري", number: "الرقم", branch: "الفرع", status: "الحالة", phone: "الهاتف", address: "العنوان" };
   it("a report's print header is on paper only and carries the letterhead, the title and the scope", () => {
     const out = html(h(PrintReportHeader, { company, labels, title: "ميزان المراجعة", scope: [{ term: "الفترة", value: "نوفمبر" }] }));
     expect(out).toMatch(/^<div class="mz-pd-report"/);
@@ -52,11 +52,11 @@ describe("report print", () => {
     expect(out).not.toContain("<img");
   });
   it("a document prints on paper only unless `screen`; the logo shows only when there is one; the tax number is labelled", () => {
-    const paper = html(h(PrintDocument, { company, labels, title: "أمر شراء", number: "PO-1" }));
+    const paper = html(h(PrintDocument, { data: { title: "بيانات", rows: [] }, company, labels, title: "أمر شراء", number: "PO-1" }));
     expect(paper).toMatch(/^<article class="mz-pd mz-pd--paper"/);
     expect(paper).not.toContain("<img");
     expect(paper).toContain('data-testid="print-tax-number"');
-    const screen = html(h(PrintDocument, { company, labels, title: "فاتورة", number: "INV-1", screen: true, logo: "data:image/png;base64,AA==" }));
+    const screen = html(h(PrintDocument, { data: { title: "بيانات", rows: [] }, company, labels, title: "فاتورة", number: "INV-1", screen: true, logo: "data:image/png;base64,AA==" }));
     expect(screen).toMatch(/^<article class="mz-pd mz-pd--screen"/);
     expect(screen).toContain('<img class="mz-pd__logo"');
     expect(screen).toMatch(/<h1[^>]*>فاتورة/);
@@ -70,15 +70,15 @@ describe("report print", () => {
     expect(out).toMatch(/<td[^>]*>1<\/td>/);
   });
   it("a document that is not in force says so across the sheet; one in force has no mark", () => {
-    const doc = (tone: "ok" | "draft" | "void") => html(h(PrintDocument, { company, labels, title: "فاتورة", number: "INV-1", status: { label: "ملغاة", tone } }));
+    const doc = (tone: "ok" | "draft" | "void") => html(h(PrintDocument, { data: { title: "بيانات", rows: [] }, company, labels, title: "فاتورة", number: "INV-1", status: { label: "ملغاة", tone } }));
     expect(doc("void")).toContain('<div class="mz-pd__mark" aria-hidden="true"><span style="font-size:84pt">ملغاة</span></div>');
     expect(doc("draft")).toContain("mz-pd__mark");
     expect(doc("ok")).not.toContain("mz-pd__mark");
-    expect(html(h(PrintDocument, { company, labels, title: "فاتورة" }))).not.toContain("mz-pd__mark");
+    expect(html(h(PrintDocument, { data: { title: "بيانات", rows: [] }, company, labels, title: "فاتورة" }))).not.toContain("mz-pd__mark");
   });
   it("the totals and signatures stand in one group with the last two lines, after the closing row, and are written once", () => {
     const rows = ["a", "b", "c"].map((id) => ({ id }));
-    const out = html(h(PrintDocument, { company, labels, title: "قيد", totals: [{ term: "المجموع", value: "645" }], signatures: ["أعدّه"], footer: "ميزان" },
+    const out = html(h(PrintDocument, { data: { title: "بيانات", rows: [] }, company, labels, title: "قيد", totals: [{ term: "المجموع", value: "645" }], signatures: ["أعدّه"], footer: "ميزان" },
       (close: ReactNode) => h(PrintTable<{ id: string }>, { label: "l", rows, rowKey: (r: { id: string }) => r.id, numbered: true, foot: { x: "ختام" }, close,
         columns: [{ key: "x", header: "س", cell: (r: { id: string }) => r.id }] })));
     const [lines, tail] = out.split('<tbody class="mz-pd-table__tail">');

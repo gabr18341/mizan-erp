@@ -17,7 +17,8 @@ const share = async (doc: unknown, query: Record<string, string> = {}) => { db.r
 
 const company = { name: "الاسم التجاري", legal_name: "شركة البائع", name_en: "Seller Co", tax_number: "TAX-SELLER", commercial_registration: "CR-SELLER", address: "شارع 1", city: "بحري", country: "السودان", phone: "0911 1", email: "seller@x.test" };
 const branch = { name_ar: "فرع السوق", name_en: "Market", address: "السوق", phone: "0922 2" };
-const LETTERHEAD = ["شركة البائع", "Seller Co", "الرقم الضريبي: TAX-SELLER", "السجل التجاري: CR-SELLER", "شارع 1، بحري، السودان", "0911 1", "seller@x.test", "فرع السوق", "السوق", "0922 2"];
+const LETTERHEAD = ["شركة البائع", "Seller Co", "الرقم الضريبي: TAX-SELLER", "السجل التجاري: CR-SELLER", "شارع 1، بحري، السودان", "0911 1", "seller@x.test"];
+const BRANCH = "الفرع: فرع السوق السوق 0922 2";
 const lines = [
   { line_no: 1, item_name_ar: "أسمنت", item_name_en: "Cement", unit_name_ar: "كيس", unit_name_en: "bag", qty: 3, unit_price: 111.5, discount: 21.25, tax_amount: 31.75, line_total: 345 },
   { line_no: 2, item_name_ar: "حديد", item_name_en: null, unit_name_ar: "طن", unit_name_en: null, qty: 1.5, unit_price: 2222, discount: 0, tax_amount: 41, line_total: 3374.01 },
@@ -36,8 +37,10 @@ describe("a sales invoice", () => {
   it("holds every stored figure, date, name and number in its own place", async () => {
     expect(await share(invoice())).toEqual({
       company: LETTERHEAD, title: "فاتورة مبيعات INV-1", status: null, mark: null, notice: null, amount: null, facts: {},
-      meta: { "التاريخ": "01/12/2026", "تاريخ الاستحقاق": "31/12/2026", "العملة": "ج.س" },
-      parties: ["العميل | المشتري | الرقم الضريبي للعميل: TAX-BUYER | السجل التجاري للعميل: CR-BUYER"],
+      boxes: [
+        ["بيانات الفاتورة", "الرقم: INV-1", "التاريخ: 01/12/2026", "تاريخ الاستحقاق: 31/12/2026", "العملة: ج.س", BRANCH],
+        ["بيانات العميل", "العميل: المشتري", "الرقم الضريبي للعميل: TAX-BUYER", "السجل التجاري للعميل: CR-BUYER"],
+      ],
       tables: { "أصناف المستند": LINES, "الدفعات": ["طريقة الدفع | المبلغ", "نقداً | 1,000 ج.س", "نقداً بالدولار | 0.50 $"] },
       // 5,001 - 602 + 703 = 5,102; 1,104 at the sale + 1,093 since + 2,905 still owed = 5,102 (3,998 was the credit part at the sale)
       totals: { "المجموع": "5,001 ج.س", "الخصم": "602 ج.س", "الضريبة": "703 ج.س", "الإجمالي": "5,102 ج.س", "المدفوع": "1,104 ج.س", "الباقي المردود": "6 ج.س", "حُصّل بعد البيع": "1,093 ج.س", "المتبقي على العميل": "2,905 ج.س" },
@@ -53,23 +56,31 @@ describe("a sales invoice", () => {
   it("in English: the code of the currency, English item names, the same figures; in both languages: each label twice, the Arabic form", async () => {
     at.locale = "en";
     const p = await share(invoice({ currency: "USD" }));
-    expect(p.meta).toMatchObject({ Currency: "USD" });
+    expect(p.boxes).toEqual([["Invoice details", "Number: INV-1", "Date: 01/12/2026", "Due date: 31/12/2026", "Currency: USD", "Branch: Market السوق 0922 2"],
+      ["Customer details", "Customer: المشتري", "Customer's tax number: TAX-BUYER", "Customer's commercial registration: CR-BUYER"]]);
     expect(p.totals).toMatchObject({ Subtotal: "5,001.00 USD", Total: "5,102.00 USD" });
     expect(p.words).toEqual(["Amount in words: Five thousand one hundred two US dollars only"]);
     expect(p.tables[Object.keys(p.tables)[0]][1]).toContain("Cement — bag");
     at.locale = "ar";
     const both = await share(invoice(), { lang: "both" });
     expect(both.totals).toMatchObject({ "الإجمالي · Total": "5,102 ج.س" });
+    expect(both.boxes[0].slice(0, 2)).toEqual(["بيانات الفاتورة · Invoice details", "الرقم · Number: INV-1"]);
     expect(both.words).toHaveLength(2);
   });
+});
+
+it("no customer named: one box across the page, never an empty one", async () => {
+  const p = await share({ ...invoice(), customer: null });
+  expect(p.boxes).toHaveLength(1);
 });
 
 describe("a quote goes to the customer by print too", () => {
   it("every figure; a draft and a sent one have no mark", async () => {
     for (const status of ["draft", "sent", "accepted"]) {
       expect(await share(quote({ status }))).toEqual({
-        company: LETTERHEAD, title: "عرض سعر QT-1", status: null, mark: null, notice: null, amount: null, facts: {}, meta: { "التاريخ": "02/12/2026", "صالح حتى": "16/12/2026", "العملة": "ج.س" },
-        parties: ["العميل | المشتري"], tables: { "أصناف المستند": LINES }, totals: { "المجموع": "5,001 ج.س", "الخصم": "602 ج.س", "الضريبة": "703 ج.س", "الإجمالي": "5,102 ج.س" },
+        company: LETTERHEAD, title: "عرض سعر QT-1", status: null, mark: null, notice: null, amount: null, facts: {}, 
+        boxes: [["بيانات عرض السعر", "الرقم: QT-1", "التاريخ: 02/12/2026", "صالح حتى: 16/12/2026", "العملة: ج.س", BRANCH], ["بيانات العميل", "العميل: المشتري"]],
+        tables: { "أصناف المستند": LINES }, totals: { "المجموع": "5,001 ج.س", "الخصم": "602 ج.س", "الضريبة": "703 ج.س", "الإجمالي": "5,102 ج.س" },
         words: ["المبلغ كتابةً: فقط خمسة آلاف ومائة جنيه سوداني وجنيهان لا غير"], notes: ["ملاحظات ملاحظة العرض"], trail: [], signs: [],
       });
     }
@@ -89,7 +100,8 @@ describe("a quote goes to the customer by print too", () => {
 it("a sales return: the original invoice, the refund and the credit apart", async () => {
   expect(await share({ type: "sales_return", company, branch, customer: { name: "المشتري" }, lines, payments: [{ method: "cash", currency: "SDG", amount: 808, change_amount: 0 }],
     document: { number: "SR-1", date: "2026-12-03", status: "posted", original_number: "INV-77", currency: "SDG", subtotal: 5001, discount_total: 602, tax_total: 703, total: 5102, cash_refund: 808, balance_credit: 4294, notes: null } })).toMatchObject({
-    title: "مرتجع مبيعات SR-1", meta: { "التاريخ": "03/12/2026", "عن الفاتورة": "INV-77", "العملة": "ج.س" }, mark: null, parties: ["العميل | المشتري"], signs: ["المستلم", "المحاسب"],
+    title: "مرتجع مبيعات SR-1", mark: null,
+    boxes: [["بيانات المرتجع", "الرقم: SR-1", "التاريخ: 03/12/2026", "عن الفاتورة: INV-77", "العملة: ج.س", BRANCH], ["بيانات العميل", "العميل: المشتري"]], signs: ["المستلم", "المحاسب"],
     totals: { "المجموع": "5,001 ج.س", "الخصم": "602 ج.س", "الضريبة": "703 ج.س", "الإجمالي": "5,102 ج.س", "رُدّ نقداً": "808 ج.س", "خُصم من حساب العميل": "4,294 ج.س" },
   });
 });
@@ -100,7 +112,7 @@ const receipt = (over = {}, more = {}) => ({ type: "customer_receipt", company, 
 it("a receipt: the amount, what it settled one by one, what is left on the account", async () => {
   const p = await share(receipt());
   expect(p).toMatchObject({ title: "سند قبض RV-1", amount: "900 ج.س", words: ["المبلغ كتابةً: فقط تسعمائة جنيه سوداني لا غير"], mark: null, totals: {}, signs: ["أمين الصندوق", "الدافع"],
-    meta: { "التاريخ": "04/12/2026", "العملة": "ج.س" }, parties: ["العميل | المشتري", "طريقة الدفع | تحويل بنكي | المرجع: TRX-3"] });
+    boxes: [["بيانات السند", "الرقم: RV-1", "التاريخ: 04/12/2026", "العملة: ج.س", BRANCH], ["بيانات العميل", "العميل: المشتري", "طريقة الدفع: تحويل بنكي", "المرجع: TRX-3"]] });
   const [settled, debts] = Object.values(p.tables);
   expect(settled[1]).toBe("INV-5 | 611 ج.س");
   expect(debts[1]).toMatch(/OB-9 \| 04\/10\/2026 \| 212 ج\.س$/);
@@ -114,8 +126,7 @@ const order = (status: string) => ({ type: "purchase_order", company, branch, su
 it("a purchase order: no price at all; a draft keeps its mark, a sent one has none", async () => {
   const p = await share(order("sent"));
   expect(p).toMatchObject({ company: LETTERHEAD, title: "أمر شراء PO-1", mark: null, totals: {}, words: [], notes: ["ملاحظات على دفعتين", "الأسعار في فاتورتك؛ هذا الأمر يذكر الأصناف والكميات فقط."] });
-  expect(Object.values(p.meta)).toEqual(expect.arrayContaining(["05/12/2026", "20/12/2026"]));
-  expect(p.parties[0]).toContain("المورد");
+  expect(p.boxes).toEqual([["بيانات أمر الشراء", "الرقم: PO-1", "التاريخ: 05/12/2026", "التسليم المتوقع: 20/12/2026", BRANCH], ["بيانات المورد", "المورد: المورد"]]);
   expect(Object.values(p.tables)[0][1]).toMatch(/أسمنت.*40/);
   expect((await share(order("draft"))).mark).toBe("مسودة");
   expect((await share(order("cancelled"))).mark).toBeTruthy();
@@ -128,7 +139,7 @@ it("a payslip: each addition and deduction with its sign, the net, what was paid
   const p = await share(slip());
   expect(p.totals).toEqual({ "الصافي": "6,148 ج.س", "المصروف": "4,000 ج.س", "الباقي لك": "2,148 ج.س" });
   expect(p.words).toEqual(["المبلغ كتابةً: فقط ستة آلاف ومائة وثمانية وأربعون جنيهاً سودانياً لا غير"]);
-  expect(p.parties).toEqual([expect.stringMatching(/سارة.*E-7/)]);
+  expect(p.boxes).toEqual([["بيانات القسيمة", "الشهر: 2026-12", "المسير: PR-1", BRANCH], ["بيانات الموظف", "الموظف: سارة", "الرقم: E-7"]]);
   expect(Object.values(p.facts)).toEqual(expect.arrayContaining(["29", "1", "44", "5"]));
   const [rows, parts] = Object.values(p.tables);
   expect(rows.slice(1).map((r) => r.split(" | ")[1])).toEqual(["+6,000 ج.س", "+153 ج.س", "+814 ج.س", "+46 ج.س", "−201 ج.س", "−32 ج.س", "−125 ج.س", "−507 ج.س", "6,148 ج.س"]);
@@ -143,7 +154,7 @@ const statement = (over = {}) => ({ type: "customer_statement", company, branch:
 it("a statement: a frozen copy that says its day, the running balance, the totals under their columns", async () => {
   const p = await share(statement());
   expect(p.notice).toContain("21/12/2026");
-  expect(Object.values(p.meta)).toEqual(expect.arrayContaining(["21/12/2026", "01/10/2026 — 20/12/2026"]));
+  expect(p.boxes).toEqual([["بيانات الكشف", "كما في: 21/12/2026", "الفترة: 01/10/2026 — 20/12/2026", "العملة: ج.س"], ["بيانات العميل", "العميل: المشتري"]]);
   const rows = Object.values(p.tables)[0];
   expect(rows.find((r) => r.includes("JV-1"))).toMatch(/^05\/11\/2026 .*\| 903 ج\.س \| .*\| 1,004 ج\.س$/);
   expect(rows.find((r) => r.includes("JV-2"))).toMatch(/^06\/11\/2026 .*\| 302 ج\.س \| 702 ج\.س$/);

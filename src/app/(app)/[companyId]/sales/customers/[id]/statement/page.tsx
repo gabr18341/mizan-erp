@@ -1,3 +1,4 @@
+import { partyRows } from "@/components/print-letterhead";
 import { getLocale, getTranslations } from "next-intl/server";
 import { paperCurrency } from "@/lib/print/money";
 import { notFound } from "next/navigation";
@@ -44,8 +45,8 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
   const [customer, res, templates, letterhead] = await Promise.all([salesService.customer(companyId, id), salesService.statement(companyId, id, from, to), salesService.whatsappTemplates(companyId), companyLetterhead(companyId)]);
   if (!customer) notFound();
   // the statement covers every branch he works on, whatever branch the shell shows (branch_scoped: not the whole account)
-  const printed = res.ok ? await reportScope({ shell: { allBranches: !res.data.branch_scoped, branches: shell.branches }, from: res.data.from, to: res.data.to,
-    extra: [{ term: tPrint("party"), value: <><bdi>{res.data.customer.name}</bdi> · <bdi dir="ltr">{res.data.customer.code}</bdi></> }, { term: tPrint("currency"), value: <bdi dir="ltr">{paperCurrency(res.data.currency, locale === "en")}</bdi> }], part: res.data.truncated }) : [];
+  const printed = res.ok ? await reportScope({ shell: { allBranches: !res.data.branch_scoped, branches: shell.branches }, from: res.data.from, to: res.data.to, period: true,
+    extra: [{ term: tPrint("currency"), value: <bdi dir="ltr">{paperCurrency(res.data.currency, locale === "en")}</bdi> }], part: res.data.truncated }) : [];
   return (
     <Stack gap="lg">
       <PageHeader noPrint title={t("title", { name: customer.name })}
@@ -58,7 +59,8 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
             phoneFix={phoneFix(companyId, customer, !!shell.can.customersManage, hrefWithBranch(withReturn(`/${companyId}/sales/customers/${id}/statement`, null, { ...(from ? { from } : {}), ...(to ? { to } : {}) }), currentBranchId(sp, shell.branches)))} /></NoPrint>
           <StatementView st={res.data} />
           {shell.allBranches ? <NoPrint><Card><RevokeShareLink companyId={companyId} docType="customer_statement" docId={id} /></Card></NoPrint> : null}
-          <PrintReportHeader {...letterhead} title={t("title", { name: customer.name })} scope={printed} />
+          <PrintReportHeader {...letterhead} title={t("title", { name: customer.name })} scope={printed} scopeTitle={tPrint("box.statement")}
+            party={{ title: tPrint("box.customer"), rows: partyRows(tPrint("customer"), { ...customer, code: res.data.customer.code, name: res.data.customer.name }, { ...letterhead.labels, code: tPrint("code") }) }} />
         </>
       ) : <Alert tone="error">{errorMessage(te, res)}</Alert>}
     </Stack>

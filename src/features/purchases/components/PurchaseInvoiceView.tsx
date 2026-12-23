@@ -7,7 +7,7 @@ import { Link } from "@/components/ui/Link";
 import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
 import { PrintDocument, PrintHeading, PrintTable } from "@/components/ui/PrintDocument";
-import { amountWords, partyLines } from "@/components/print-letterhead";
+import { amountWords, partyRows } from "@/components/print-letterhead";
 import type { Letterhead } from "@/components/print-letterhead";
 import { moneyOn, paperCurrency } from "@/lib/print/money";
 import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
@@ -124,20 +124,18 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, open, saved,
         {...letterhead}
         title={tp("kind.purchaseInvoice")}
         number={inv.number ?? undefined}
-        meta={[
+        data={{ title: tp("box.invoice"), rows: [
           { term: t("invoiceDate"), value: <bdi dir="ltr">{day(inv.invoiceDate ?? inv.createdAt)}</bdi> },
           ...(due.date ? [{ term: t("dueDate"), value: <><bdi dir="ltr">{day(due.date)}</bdi>{due.auto ? ` (${t("dueAutoTag")})` : ""}</> }] : []),
           ...(inv.supplierInvoiceNo ? [{ term: t("supplierInvoiceNo"), value: <bdi dir="ltr">{inv.supplierInvoiceNo}</bdi> }] : []),
           ...(inv.orderNumber ? [{ term: t("order"), value: <bdi dir="ltr">{inv.orderNumber}</bdi> }] : []),
           { term: tp("currency"), value: <bdi dir="ltr">{paperCurrency(cur, en)}</bdi> },
           ...(cur === "USD" && inv.exchangeRate ? [{ term: t("rateUsed"), value: <bdi dir="ltr">{String(inv.exchangeRate)}</bdi> }] : []),
-        ]}
+          { term: t("warehouse"), value: <bdi>{inv.warehouseName}</bdi> },
+        ] }}
+        party={{ title: tp("box.supplier"), rows: partyRows(t("supplier"), { ...inv.partyIdentity, name: inv.supplierName }, letterhead.labels) }}
         status={{ label: ts(inv.status), tone: inv.status === "posted" ? "ok" : inv.status === "draft" ? "draft" : "void" }}
         notice={inv.status === "cancelled" ? t("cancelledNotice", { reason: inv.cancelReason ?? "" }) : null}
-        parties={[
-          { label: t("supplier"), name: <bdi>{inv.supplierName}</bdi>, lines: partyLines(inv.partyIdentity, letterhead.labels) },
-          { label: t("warehouse"), name: <bdi>{inv.warehouseName}</bdi> },
-        ]}
         totals={[
           { term: t("subtotal"), value: <bdi dir="ltr">{pm(inv.subtotal, cur)}</bdi> },
           ...(inv.discountTotal ? [{ term: t("discountTotal"), value: <bdi dir="ltr">{pm(inv.discountTotal, cur)}</bdi> }] : []),

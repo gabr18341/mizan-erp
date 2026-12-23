@@ -66,7 +66,8 @@ describe("the buyer's identity on the receipt and the A4 invoice", () => {
       expect(html).toContain('<tr><td>العميل</td><td class="n">شركة النيل</td></tr><tr><td>الرقم الضريبي</td><td class="n"><bdi>300-111</bdi></td></tr>'
         + '<tr><td>السجل التجاري</td><td class="n"><bdi>CR-77</bdi></td></tr>');
     }
-    expect(a4(d)).toContain("<p>العميل: شركة النيل</p><p>الرقم الضريبي: <bdi>300-111</bdi></p><p>السجل التجاري: <bdi>CR-77</bdi></p>");
+    expect(a4(d)).toContain("<section><h3>العميل</h3><dl><dt>العميل</dt><dd><bdi>شركة النيل</bdi></dd><dt>الرقم الضريبي</dt><dd><bdi>300-111</bdi></dd><dt>السجل التجاري</dt><dd><bdi>CR-77</bdi></dd></dl></section>");
+    expect(a4(d)).toMatch(/<section><h3>فاتورة<\/h3><dl><dt>التاريخ<\/dt><dd><bdi>[^<]+<\/bdi><\/dd><dt>الكاشير<\/dt><dd><bdi>كاشير<\/bdi><\/dd><\/dl><\/section>/);
   });
 
   it("prints only what is set", async () => {

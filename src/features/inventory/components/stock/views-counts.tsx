@@ -19,7 +19,7 @@ import { CountSheet } from "./CountSheet";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import type { SheetLine } from "./CountSheet";
 import { CountStart } from "./CountStart";
-import { base, placeOf, withBranch, covers, printItem, printBatch, printRunning, printTone, printTrail, words, step } from "./views-common";
+import { base, placeOf, warehouseRows, withBranch, covers, printItem, printBatch, printRunning, printTone, printTrail, words, step } from "./views-common";
 import type { StockCtx } from "./views-common";
 import { STOCK_LIST_CAP, listIsCapped, qtyDecimalsFor, statusTone } from "./stock-model";
 import { fmtDay, fmtNum, itemLabel, nameOf, unitLabel, warehouseLabel, unbroken } from "./stock-format";
@@ -91,7 +91,6 @@ export async function CountDocView({ ctx, doc, names, categories, expectation, p
   const diffOf = (l: CountDetail["lines"][number]) => (doc.status === "posted" ? l.diffQty : exp.get(l.id)?.diffQty ?? null);
   // a figure with its unit, kept left-to-right so "-2" never reads "2-" (minor 22)
   const qtyOf = (v: string | null, itemId: string) => (v === null ? "—" : <bdi dir="ltr">{`${fmtNum(v)} ${unit(itemId)}`}</bdi>);
-  const warehouse = withBranch(warehouseLabel(names, doc.warehouseId, locale), ctx, doc.branchId);
   return (
     <Stack gap="lg">
       <NoPrint>
@@ -133,16 +132,14 @@ export async function CountDocView({ ctx, doc, names, categories, expectation, p
         {...letterhead}
         title={tp("kind.count")}
         number={doc.number}
-        meta={[
+        data={{ title: tp("box.count"), rows: [
           { term: t("steps.started"), value: <bdi dir="ltr">{fmtDay(doc.startedAt)}</bdi> },
           ...(doc.postedAt ? [{ term: t("steps.posted"), value: <bdi dir="ltr">{fmtDay(doc.postedAt)}</bdi> }] : []),
-        ]}
+          { term: t("facts.scope"), value: scope },
+        ] }}
+        party={{ title: tp("box.warehouse"), rows: warehouseRows(tc("warehouse"), warehouseLabel(names, doc.warehouseId, locale), ctx, doc.branchId, letterhead.labels.branch) }}
         status={{ label: t(`status.${doc.status}`), tone: printTone(doc.status) }}
         notice={doc.status === "cancelled" ? `${t("status.cancelled")}${doc.cancelReason ? ` — ${t("facts.cancelReason")}: ${doc.cancelReason}` : ""}` : null}
-        parties={[
-          { label: tc("warehouse"), name: <bdi>{warehouse}</bdi> },
-          { label: t("facts.scope"), name: scope },
-        ]}
         notes={doc.note ? [{ label: tc("docNote"), value: <bdi>{doc.note}</bdi> }] : []}
         trail={printTrail(timeline, names, ctx, who)}
         signatures={[tp("sign.counter"), tp("sign.storekeeper"), tp("sign.approvedBy")]}

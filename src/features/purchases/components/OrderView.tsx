@@ -9,7 +9,7 @@ import { Link } from "@/components/ui/Link";
 import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
 import { PrintDocument, PrintTable } from "@/components/ui/PrintDocument";
-import { partyLines } from "@/components/print-letterhead";
+import { partyRows } from "@/components/print-letterhead";
 import type { Letterhead } from "@/components/print-letterhead";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
@@ -82,16 +82,15 @@ export async function OrderView({ companyId, branch, order, saved, can, phoneHre
         {...letterhead}
         title={tp("kind.purchaseOrder")}
         number={order.number}
-        meta={[
+        data={{ title: tp("box.purchaseOrder"), rows: [
           { term: t("date"), value: <bdi dir="ltr">{day(order.orderDate)}</bdi> },
           ...(order.expectedDate ? [{ term: t("expected"), value: <bdi dir="ltr">{day(order.expectedDate)}</bdi> }] : []),
-        ]}
+          { term: t("warehouse"), value: <bdi>{order.warehouseName}</bdi> },
+        ] }}
+        // the phone is the supplier's of today, the one the order is sent to
+        party={{ title: tp("box.supplier"), rows: partyRows(t("supplier"), { ...order.partyIdentity, name: order.supplierName, phone: order.supplierPhone }, letterhead.labels) }}
         status={{ label: ts(order.status), tone: order.status === "draft" ? "draft" : stopped ? "void" : "ok" }}
         notice={order.closeReason ? t("closedBecause", { reason: order.closeReason }) : null}
-        parties={[
-          { label: t("supplier"), name: <bdi>{order.supplierName}</bdi>, lines: partyLines(order.partyIdentity, letterhead.labels) },
-          { label: t("warehouse"), name: <bdi>{order.warehouseName}</bdi> },
-        ]}
         notes={order.notes ? [{ label: t("notes"), value: <bdi>{order.notes}</bdi> }] : []}
         signatures={[tp("sign.preparedBy"), tp("sign.approvedBy"), tp("sign.supplier")]}
         footer={letterhead.footer}

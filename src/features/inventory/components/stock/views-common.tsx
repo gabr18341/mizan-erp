@@ -27,6 +27,10 @@ export const placeOf = (ctx: StockCtx): DocumentPlace => ({ branchId: ctx.docume
 export const base = (ctx: StockCtx, path: string) => hrefWithBranch(`/${ctx.companyId}/inventory/${path}`, ctx.branch);
 /** "warehouse — branch", or the warehouse alone when the branch is not one the member can see (its name is not readable). */
 export const withBranch = (warehouse: string, ctx: StockCtx, branchId: string) => (ctx.branchNames[branchId] ? `${warehouse} — ${ctx.branchNames[branchId]}` : warehouse);
+/** A stock paper's warehouse and its branch, as rows of its box (no branch the member does not see). */
+export const warehouseRows = (term: string, warehouse: string, ctx: StockCtx, branchId: string, branchTerm: string) => [
+  { term, value: <bdi>{warehouse}</bdi> }, ...(ctx.branchNames[branchId] ? [{ term: branchTerm, value: <bdi>{ctx.branchNames[branchId]}</bdi> }] : []),
+];
 export const covers = (ctx: StockCtx, branchId: string) => ctx.accessible === "all" || ctx.accessible.has(branchId);
 
 export async function words() {

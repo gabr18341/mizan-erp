@@ -3,7 +3,7 @@ import { createTranslator } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
 import arMessages from "@/i18n/ar.json";
 import enMessages from "@/i18n/en.json";
-import type { PrintLabels } from "@/components/ui/PrintDocument";
+import type { PrintLabels, PrintTerm } from "@/components/ui/PrintDocument";
 import { printCompany } from "@/lib/print/company";
 import type { BranchSource, CompanyIdentitySource, PrintCompany } from "@/lib/print/company";
 import { amountInWords } from "@/lib/print/amount-words";
@@ -22,26 +22,34 @@ export async function letterheadFrom(source: CompanyIdentitySource, logo: string
   const both = opts.both ?? false;
   const tAr = createTranslator({ locale: "ar", messages: arMessages, namespace: "printDoc" });
   const tEn = createTranslator({ locale: "en", messages: enMessages, namespace: "printDoc" });
-  const label = (k: "taxNumber" | "commercialRegistration" | "printedBy") => (both ? `${tAr(k)} · ${tEn(k)}` : t(k));
+  const label = (k: "taxNumber" | "commercialRegistration" | "printedBy" | "number" | "branch" | "statusLabel" | "phone" | "address") => (both ? `${tAr(k)} · ${tEn(k)}` : t(k));
   return {
     company: printCompany(source, { en: locale === "en", both, branch: opts.branch }),
     logo,
-    labels: { taxNumber: label("taxNumber"), commercialRegistration: label("commercialRegistration") },
+    labels: {
+      taxNumber: label("taxNumber"), commercialRegistration: label("commercialRegistration"), number: label("number"), branch: label("branch"), status: label("statusLabel"),
+      phone: label("phone"), address: label("address"),
+    },
     footer: label("printedBy"),
   };
 }
 
 /**
- * A party's tax number and commercial registration as lines of its box on a printed document (M7: the document's snapshot first, as the
- * repositories' partyShown gives them), labelled like the letterhead's. None when neither is set.
+ * The rows of a customer's or supplier's box: his name under what he is (`role`), then his code, tax number, commercial registration, phone and
+ * address, each only when the page has it (M7: name, tax number and registration are the document's snapshot first, as the repositories'
+ * partyShown gives them). A value that is not set has no row.
  */
-export function partyLines(identity: { taxNumber?: string | null; commercialRegistration?: string | null } | null | undefined, labels: PrintLabels): ReactNode[] {
-  const lines: ReactNode[] = [];
-  const tax = identity?.taxNumber?.trim();
-  const cr = identity?.commercialRegistration?.trim();
-  if (tax) lines.push(<>{labels.taxNumber}: <bdi dir="ltr">{tax}</bdi></>);
-  if (cr) lines.push(<>{labels.commercialRegistration}: <bdi dir="ltr">{cr}</bdi></>);
-  return lines;
+export function partyRows(role: ReactNode, party: {
+  name: string; code?: string | null; taxNumber?: string | null; commercialRegistration?: string | null; phone?: string | null; address?: string | null;
+}, labels: PrintLabels & { code?: string }): PrintTerm[] {
+  const row = (term: ReactNode, v: string | null | undefined, ltr = true): PrintTerm[] => {
+    const value = v?.trim();
+    return value ? [{ term, value: ltr ? <bdi dir="ltr">{value}</bdi> : <bdi>{value}</bdi> }] : [];
+  };
+  return [
+    ...row(role, party.name, false), ...row(labels.code, party.code), ...row(labels.taxNumber, party.taxNumber), ...row(labels.commercialRegistration, party.commercialRegistration),
+    ...row(labels.phone, party.phone), ...row(labels.address, party.address, false),
+  ];
 }
 
 /** The amount in words under the totals, in the page's language (`both`: Arabic, then English); nothing when it cannot be written. */

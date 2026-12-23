@@ -94,16 +94,16 @@ export async function TransferDocView({ ctx, doc, names, warehouses, destination
         {...letterhead}
         title={tp("kind.transfer")}
         number={doc.number}
-        meta={[
+        data={{ title: tp("box.stockVoucher"), rows: [
           { term: t("facts.sendDate"), value: <bdi dir="ltr">{fmtIsoDate(doc.docDate) || t("facts.sendDateUnset")}</bdi> },
           ...(doc.receiveDate ? [{ term: t("facts.receiveDate"), value: <bdi dir="ltr">{fmtIsoDate(doc.receiveDate)}</bdi> }] : []),
-        ]}
+        ] }}
+        party={{ title: tp("box.warehouses"), rows: [
+          { term: t("facts.from"), value: <bdi>{withBranch(from, ctx, doc.sourceBranchId)}</bdi> },
+          { term: t("facts.to"), value: <bdi>{withBranch(to, ctx, doc.destBranchId)}</bdi> },
+        ] }}
         status={{ label: t(`status.${doc.status}`), tone: printTone(doc.status) }}
         notice={doc.status === "cancelled" ? `${t("status.cancelled")}${doc.cancelReason ? ` — ${t("facts.cancelReason")}: ${doc.cancelReason}` : ""}` : null}
-        parties={[
-          { label: t("facts.from"), name: <bdi>{withBranch(from, ctx, doc.sourceBranchId)}</bdi> },
-          { label: t("facts.to"), name: <bdi>{withBranch(to, ctx, doc.destBranchId)}</bdi> },
-        ]}
         notes={doc.note ? [{ label: tc("docNote"), value: <bdi>{doc.note}</bdi> }] : []}
         trail={printTrail(timeline, names, ctx, who)}
         signatures={[`${tp("sign.sourceStorekeeper")} — ${from}`, tp("sign.deliverer"), tp("sign.receiver")]}

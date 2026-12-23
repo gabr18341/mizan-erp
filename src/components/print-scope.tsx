@@ -10,9 +10,11 @@ type Branches = readonly { id: string; nameAr: string; nameEn?: string | null }[
  * was printed. The dates are the ANSWER's (`from`, `to`, `asOf` as the report returned them), so a report opened without dates still says
  * which days it covers. `part`: the answer was cut or goes on on another page, so this paper does not hold every line.
  */
-export async function reportScope({ shell, branchIds = [], from, to, asOf, extra = [], part = false }: {
+export async function reportScope({ shell, branchIds = [], from, to, asOf, extra = [], part = false, period = false }: {
   shell: { allBranches: boolean; branches: Branches }; branchIds?: readonly string[];
   from?: string | null; to?: string | null; asOf?: string | null; extra?: PrintTerm[]; part?: boolean;
+  /** a statement: its two days as one row of its box */
+  period?: boolean;
 }): Promise<PrintTerm[]> {
   const [t, locale] = await Promise.all([getTranslations("printDoc"), getLocale()]);
   const name = (b: Branches[number]) => (locale === "en" && b.nameEn ? b.nameEn : b.nameAr);
@@ -24,8 +26,9 @@ export async function reportScope({ shell, branchIds = [], from, to, asOf, extra
   return [
     { term: t("branch"), value: <bdi>{branch}</bdi>, testId: "print-branch" },
     ...(asOf ? [{ term: t("asOf"), value: <bdi dir="ltr">{day(asOf)}</bdi> }] : []),
-    ...(from ? [{ term: t("from"), value: <bdi dir="ltr">{day(from)}</bdi> }] : []),
-    ...(to ? [{ term: t("to"), value: <bdi dir="ltr">{day(to)}</bdi> }] : []),
+    ...(period && from && to ? [{ term: t("period"), value: <bdi dir="ltr">{day(from)} — {day(to)}</bdi> }] : []),
+    ...(from && !(period && to) ? [{ term: t("from"), value: <bdi dir="ltr">{day(from)}</bdi> }] : []),
+    ...(to && !(period && from) ? [{ term: t("to"), value: <bdi dir="ltr">{day(to)}</bdi> }] : []),
     ...extra,
     ...(part ? [{ term: t("part"), value: t("partValue"), testId: "print-part" }] : []),
     { term: t("printedAt"), value: <bdi dir="ltr">{dayTime(new Date())}</bdi> },

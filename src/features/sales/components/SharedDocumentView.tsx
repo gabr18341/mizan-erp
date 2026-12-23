@@ -8,8 +8,8 @@ import { Text } from "@/components/ui/text";
 import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
 import { PrintAmount, PrintDocument, PrintHeading, PrintTable } from "@/components/ui/PrintDocument";
-import type { PrintColumn, PrintParty, PrintStatus, PrintTerm, PrintTotal } from "@/components/ui/PrintDocument";
-import { amountWords, letterheadFrom } from "@/components/print-letterhead";
+import type { PrintBox, PrintColumn, PrintStatus, PrintTerm, PrintTotal } from "@/components/ui/PrintDocument";
+import { amountWords, letterheadFrom, partyRows } from "@/components/print-letterhead";
 import { moneyOn, paperCurrency } from "@/lib/print/money";
 import type { PaperMoney } from "@/lib/print/money";
 import type { Currency, SharedDocument, SharedLine, SharedPayslip, SharedPurchaseOrder, SharedStatement } from "@/types/share";
@@ -77,17 +77,14 @@ export async function SharedDocumentView({ doc: shared, both = false }: { doc: S
 
   // M7: the buyer's tax number and registration as the document was issued, when sent and set (T7-A3b: a sales invoice only, any customer type)
   const buyer = partySnapshot(doc.customer);
-  const parties: PrintParty[] = doc.customer ? [{
-    label: t("customer"),
-    name: <bdi>{doc.customer.name}</bdi>,
-    lines: [
-      ...(buyer?.taxNumber ? [<>{t("customerTaxNumber")}: <bdi dir="ltr">{buyer.taxNumber}</bdi></>] : []),
-      ...(buyer?.commercialRegistration ? [<>{t("customerCommercialRegistration")}: <bdi dir="ltr">{buyer.commercialRegistration}</bdi></>] : []),
-    ],
-  }] : [];
+  const party: PrintBox = { title: tp("box.customer"), rows: doc.customer ? partyRows(t("customer"), { ...buyer, name: doc.customer.name },
+    { ...letterhead.labels, taxNumber: t("customerTaxNumber"), commercialRegistration: t("customerCommercialRegistration") }) : [] };
+  // how he paid, beside who he is
   if (doc.type === "customer_receipt") {
-    parties.push({ label: t("method"), name: t(`methods.${doc.document.method}`), lines: doc.document.reference ? [<>{t("reference")}: <bdi>{doc.document.reference}</bdi></>] : [] });
+    party.rows.push({ term: t("method"), value: t(`methods.${doc.document.method}`) });
+    if (doc.document.reference) party.rows.push({ term: t("reference"), value: <bdi>{doc.document.reference}</bdi> });
   }
+  const box = { sales_invoice: "box.invoice", sales_quote: "box.quote", sales_return: "box.salesReturn", customer_receipt: "box.receipt" } as const;
 
   const notice = cancelled ? <>{t("cancelled")} — {t("cancelledNotice")}</> : expired ? <>{t("expired")} — {t("expiredNotice")}</> : rejected ? tp("rejectedNotice") : null;
   const total = doc.type === "customer_receipt" ? doc.document.amount : doc.document.total;
@@ -107,10 +104,10 @@ export async function SharedDocumentView({ doc: shared, both = false }: { doc: S
         {...letterhead}
         title={t(`kind.${doc.type}`)}
         number={d.number}
-        meta={meta}
+        data={{ title: tp(box[doc.type]), rows: meta }}
+        party={party}
         status={status}
         notice={notice}
-        parties={parties}
         totals={doc.type === "customer_receipt" ? [] : totals(doc, t, pm)}
         words={words}
         notes={notes}

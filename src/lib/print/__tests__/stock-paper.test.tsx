@@ -64,11 +64,13 @@ describe("the whole paper, field by field", () => {
     expect(await paper(TransferPage)).toEqual({
       company: ["الشركة اليوم", "الرقم الضريبي: TAX-NOW"],
       title: "إذن تحويل مخزني TRF-9",
-      meta: {"تاريخ الإرسال": "03/12/2026", "تاريخ الاستلام": "05/12/2026"},
+      boxes: [
+        ["بيانات الإذن", "الرقم: TRF-9", "تاريخ الإرسال: 03/12/2026", "تاريخ الاستلام: 05/12/2026", "الحالة: مُستلم"],
+        ["بيانات المخزنين", "من: المخزن الكبير — الفرع الرئيسي", "إلى: مخزن الخرطوم — فرع الخرطوم"],
+      ],
       status: "مُستلم",
       mark: null,
       notice: null,
-      parties: ["من | المخزن الكبير — الفرع الرئيسي", "إلى | مخزن الخرطوم — فرع الخرطوم"],
       amount: null,
       facts: {},
       tables: {"السطور": ["# | الصنف | التشغيلة | الوحدة | المرسل | المستلم | ملاحظة", "1 | أسمنت CEM | B‑6 · 03/02/2028 | كيس | 40 | 38 | بعناية — كيسان ممزقان"]},
@@ -83,11 +85,13 @@ describe("the whole paper, field by field", () => {
     expect(await paper(CountPage)).toEqual({
       company: ["الشركة اليوم", "الرقم الضريبي: TAX-NOW"],
       title: "محضر جرد CNT-9",
-      meta: {"بدأ": "01/12/2026", "اعتُمد": "03/12/2026"},
+      boxes: [
+        ["بيانات الجرد", "الرقم: CNT-9", "بدأ: 01/12/2026", "اعتُمد: 03/12/2026", "النطاق: كل أصناف المخزن", "الحالة: معتمد"],
+        ["بيانات المخزن", "المخزن: المخزن الكبير", "الفرع: الفرع الرئيسي"],
+      ],
       status: "معتمد",
       mark: null,
       notice: null,
-      parties: ["المخزن | المخزن الكبير — الفرع الرئيسي", "النطاق | كل أصناف المخزن"],
       amount: null,
       facts: {},
       tables: {"السطور": ["# | الصنف | التشغيلة | الوحدة | الدفتري عند البدء | المعدود | حركات بعد البدء | الفرق", "1 | أسمنت CEM | B‑6 · 03/02/2028 | كيس | 245 | 236 | -2 | -7", "2 | حديد REB | — | طن | 9.5 | لم يُعدّ | 0 | —"]},
@@ -102,11 +106,13 @@ describe("the whole paper, field by field", () => {
     expect(await paper(WriteOffPage)).toEqual({
       company: ["الشركة اليوم", "الرقم الضريبي: TAX-NOW"],
       title: "إذن إتلاف ADJ-9",
-      meta: {"تاريخ المستند": "07/12/2026", "تاريخ التنفيذ": "08/12/2026"},
+      boxes: [
+        ["بيانات الإذن", "الرقم: ADJ-9", "تاريخ المستند: 07/12/2026", "تاريخ التنفيذ: 08/12/2026", "السبب: تالف", "الحالة: منفّذ"],
+        ["بيانات المخزن", "المخزن: المخزن الكبير", "الفرع: الفرع الرئيسي"],
+      ],
       status: "منفّذ",
       mark: null,
       notice: null,
-      parties: ["المخزن | المخزن الكبير — الفرع الرئيسي", "السبب | تالف"],
       amount: null,
       facts: {},
       tables: {"السطور": ["# | الصنف | الوحدة | الكمية | السبب | ملاحظة", "1 | حديد REB | طن | 1.25 | منتهي الصلاحية | تسرّب"]},
@@ -121,11 +127,12 @@ describe("the whole paper, field by field", () => {
     expect(await paper(OpeningPage)).toEqual({
       company: ["الشركة اليوم", "الرقم الضريبي: TAX-NOW"],
       title: "المخزون الافتتاحي",
-      meta: {"تاريخ القيد": "01/01/2026", "عدد السطور": "2"},
+      boxes: [
+        ["بيانات المخزون الافتتاحي", "تاريخ القيد: 01/01/2026", "عدد السطور: 2", "الحالة: مطبّق"],
+      ],
       status: "مطبّق",
       mark: null,
       notice: null,
-      parties: [],
       amount: null,
       facts: {},
       tables: {"الكميات (بالوحدة الأساسية)": ["# | الصنف | المخزن | التشغيلة | الوحدة | الكمية", "1 | أسمنت CEM | المخزن الكبير | B‑6 · 03/02/2028 | كيس | 240", "2 | حديد REB | مخزن الخرطوم | — | طن | 3.5"]},
@@ -140,11 +147,13 @@ describe("the whole paper, field by field", () => {
     expect(await paper(ReceiptPage)).toEqual({
       company: ["الشركة اليوم", "الرقم الضريبي: TAX-NOW"],
       title: "إذن استلام مخزني VCH-9",
-      meta: {"تاريخ الإذن": "07/12/2026", "تاريخ الترحيل": "08/12/2026"},
+      boxes: [
+        ["بيانات الإذن", "الرقم: VCH-9", "تاريخ الإذن: 07/12/2026", "تاريخ الترحيل: 08/12/2026", "السبب: عينات", "الحالة: مرحَّل"],
+        ["بيانات المخزن", "المخزن: المخزن الكبير", "الفرع: الفرع الرئيسي"],
+      ],
       status: "مرحَّل",
       mark: null,
       notice: null,
-      parties: ["المخزن | المخزن الكبير — الفرع الرئيسي", "السبب | عينات"],
       amount: null,
       facts: {},
       tables: {"السطور": ["# | الصنف | الوحدة | الكمية | التشغيلة | تكلفة الوحدة | تكلفة السطر", "1 | أسمنت CEM | كيس | 12 | B‑6 · تنتهي 03/02/2028 | 41.15 | 493.80 ج.س"]},
@@ -173,7 +182,7 @@ describe("what a member may not know is nowhere on his paper", () => {
   });
   it.each(["receipt", "issue"] as const)("the view itself, given a %s voucher that still carries its costs: none of them on the paper", async (direction) => {
     const doc = { ...sampleVoucher(direction, "posted", true), costVisible: false };
-    const letterhead = { company: { title: "x", nameEn: null, taxNumber: null, commercialRegistration: null, contact: [], branch: [] }, logo: null, labels: { taxNumber: "", commercialRegistration: "" }, footer: "" };
+    const letterhead = { company: { title: "x", nameEn: null, taxNumber: null, commercialRegistration: null, contact: [], branch: [] }, logo: null, labels: { taxNumber: "", commercialRegistration: "", number: "", branch: "", status: "", phone: "", address: "" }, footer: "" };
     const p = paperOf(await draw(VoucherDocView({ ctx: ownerCtx, doc, names: sampleNames, warehouses: [], reasons: [], averages: null, letterhead })));
     expect(p.totals).toEqual({});
     expect(JSON.stringify(p)).not.toMatch(/76,200|31,800|44,400|2,650/);

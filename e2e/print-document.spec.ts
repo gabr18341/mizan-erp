@@ -54,7 +54,7 @@ test("sixty lines: A4, the head at the top of each page, the totals and signatur
 test("no sheet is blank, at the lengths that had one and around them", async ({ page }) => {
   test.setTimeout(240_000);
   const around = (n: number) => [n - 1, n, n + 1];
-  const lengths = { "purchase-invoice": [27, 51, 75].flatMap(around), journal: around(51), payroll: [32, 45, 58, 71].flatMap(around), count: [300] };
+  const lengths = { "purchase-invoice": [4, 28, 52, 75].flatMap(around), journal: [20, 51].flatMap(around), payroll: [10, 31, 45, 58, 71].flatMap(around), count: [15, 16, 41, 42, 300] };
   for (const [name, all] of Object.entries(lengths)) {
     let before = 0;
     for (const n of all) {
@@ -126,6 +126,33 @@ test("a logo that never answers does not hold the print; with nothing to wait fo
   await expect(page.locator("html")).toHaveClass(/mz-print-doc/);
   await button.click();
   await expect.poll(printed, { timeout: 8_000 }).toBe(1);
+});
+
+test("the head: two facing boxes of one size on paper, one across the page when there is no party, one column on a phone", async ({ page }) => {
+  const boxes = () => page.locator(".mz-pd__box").evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); }));
+  await page.setViewportSize({ width: 688, height: 900 }); // an A4 page without its margins
+  for (const [name, facing] of [["invoice", 2], ["quote", 2], ["payslip", 2], ["statement", 2], ["purchase-invoice", 2], ["supplier-payment", 2], ["transfer", 2], ["journal", 2], ["payroll", 2], ["customer-statement", 2], ["opening", 1]] as const) {
+    await paper(page, doc(name, "&long=1"));
+    const b = await boxes();
+    expect(b.length, name).toBe(facing);
+    if (facing === 2) {
+      expect([b[0][1], b[0][2], b[0][3]], `${name}: beside each other, as wide and as high`).toEqual([b[1][1], b[1][2], b[1][3]]);
+      expect(b[0][0], `${name}: the document's data at the start, the right in Arabic`).toBeGreaterThan(b[1][0]);
+    } else expect(b[0][2], name).toBeGreaterThan(600);
+    // the labels stand in one column and the values in another; nothing leaves its box
+    const [x, out] = await page.locator(".mz-pd__box").first().evaluate((el) => [new Set([...el.querySelectorAll("dt")].map((t) => Math.round(t.getBoundingClientRect().right))).size, el.scrollWidth - el.clientWidth]);
+    expect(x, name).toBe(facing === 2 ? 1 : 2);
+    expect(out, name).toBeLessThanOrEqual(0);
+  }
+  await page.emulateMedia({ media: "screen" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(doc("invoice", "&long=1"));
+  const b = await boxes();
+  expect(b[1][1], "the customer under the invoice's data").toBeGreaterThan(b[0][1] + b[0][3] - 1);
+  // printed from the phone: two again
+  await page.emulateMedia({ media: "print" });
+  const p = await boxes();
+  expect(p[0][1]).toBe(p[1][1]);
 });
 
 test("the shared documents fit a phone's width", async ({ page }) => {

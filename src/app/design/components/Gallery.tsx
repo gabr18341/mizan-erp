@@ -332,7 +332,7 @@ export function Gallery() {
             <Row><Button type="submit" variant="primary">اعرض</Button><PrintAction label="اطبع" /></Row>
           </Form>
           <PrintReportHeader company={printCompany({ name: "النيل للتجارة", tax_number: "300123456700003", city: "الخرطوم" }, { en: false })}
-            labels={{ taxNumber: "الرقم الضريبي", commercialRegistration: "السجل التجاري" }} title="رأس الطباعة: يظهر على الورق فقط"
+            labels={{ taxNumber: "الرقم الضريبي", commercialRegistration: "السجل التجاري", number: "الرقم", branch: "الفرع", status: "الحالة", phone: "الهاتف", address: "العنوان" }} title="رأس الطباعة: يظهر على الورق فقط"
             scope={[{ term: "الفترة", value: "01/11/2026 – 30/11/2026" }]} />
           <DateInput label="تاريخ بأب متأخر" value={lateDate} onChange={(v) => { setTimeout(() => setLateDate(v), 1000); }} messages={ui.date}
             hint={`القيمة عند الأب: ${lateDate || "—"}`} />

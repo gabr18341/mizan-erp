@@ -31,7 +31,7 @@ beforeEach(() => {
   const account = { id: ACCOUNT, code: "1111", name_ar: "الخزينة", name_en: null, type: "asset", is_group: false, parent_id: null, currency: null, normal_balance: "debit", system_key: null, is_control: false, is_active: true };
   db.tables = {
     companies: [{ id: C, name: "الشركة", legal_name: "الشركة المحدودة", name_en: "The Co", tax_number: "TAX-NOW", commercial_registration: "CR-NOW", address: "شارع 9", city: null, country: null, phone: null, email: null, logo_path: null, timezone: "Africa/Khartoum", settings: {} }],
-    accounts: [account], cash_accounts: [], customers: [{ id: D, code: "C-3", name: "العميل", currency: "SDG", phone: null }], suppliers: [{ id: D, code: "S-3", name: "المورد", currency: "SDG", phone: null, is_active: true }],
+    accounts: [account], cash_accounts: [], customers: [{ id: D, code: "C-3", name: "العميل", currency: "SDG", phone: "0922", tax_number: "TAX-C", commercial_registration: "CR-C", address: "بحري" }], suppliers: [{ id: D, code: "S-3", name: "المورد", currency: "SDG", phone: "0933", tax_number: "TAX-S", commercial_registration: null, address: null, is_active: true }],
     warehouses: [{ id: "w1", code: "W1", name_ar: "المخزن الكبير", name_en: null, branch_id: B1, is_active: true }], item_categories: [],
   };
   const row = { account_id: ACCOUNT, parent_id: null, code: "1111", name_ar: "الخزينة", name_en: null, type: "asset", is_group: false, level: 4, system_key: null, opening: 11, debit: 102, credit: 33, balance: 80, closing_debit: 80, closing_credit: 0 };
@@ -92,14 +92,20 @@ describe("every report: its header, its days and each figure under its column", 
       ["المورد | علينا | لم يستحق | متأخر حتى 30 يوماً | 31–60 يوماً | 61–90 يوماً | أكثر من 90 يوماً", "المورد | 150.50 $ | 10.00 $ | 20.25 $ | 30.00 $ | 40.00 $ | 50.25 $"]],
     ["the payrolls", () => page(HrReports, { tab: "payroll" }), "تقارير الموارد البشرية — ملخص الرواتب", {"الفرع": "كل الفروع (الشركة كلها)", "من": "01/09/2026", "إلى": "30/09/2026", "التجميع حسب": "الفرع"},
       ["الفرع | الموظفون | الأساسي | الغياب | التأخير | الإضافي | البدلات | الاستقطاعات | التعديلات | السلف | الصافي | المصروف | الباقي | حصة صاحب العمل", "الفرع الرئيسي | 3 | 101 ج.س | 2 ج.س | 3 ج.س | 4 ج.س | 5 ج.س | 6 ج.س | 7 ج.س | 8 ج.س | 98 ج.س | 60 ج.س | 38 ج.س | 12 ج.س", "الإجمالي | 4 | 201 ج.س | 22 ج.س | 23 ج.س | 24 ج.س | 25 ج.س | 26 ج.س | 27 ج.س | 28 ج.س | 178 ج.س | 160 ج.س | 18 ج.س | 32 ج.س"]],
-    ["a customer's statement", () => page(CustomerStatement), "كشف حساب العميل", {"الفرع": "كل الفروع (الشركة كلها)", "من": "01/10/2026", "إلى": "30/10/2026", "الحساب": "العميل · C-3", "العملة": "ج.س"},
-      ["التاريخ | المستند | البيان | عليه | له | الرصيد", " | رصيد أول المدة |  |  |  | 101 ج.س", "05/10/2026 | فاتورة JV-1 | فاتورة INV-1 | 903 ج.س |  | 1,004 ج.س", " | الرصيد الختامي |  | 903 ج.س | 302 ج.س | 702 ج.س"]],
-    ["a supplier's statement", () => page(SupplierStatement), "كشف حساب المورد", {"الفرع": "كل الفروع (الشركة كلها)", "من": "01/11/2026", "إلى": "30/11/2026", "الحساب": "المورد · S-3", "العملة": "$"},
-      ["التاريخ | البيان | له | سُدّد / أُرجع | الرصيد", "05/11/2026 | فاتورة PI-1 · JV-2 | 905.50 $ |  | 1,010.00 $"]],
     ["the value of the stock", () => route(StockReport, { companyId: C, report: "valuation" }), "تقييم المخزون بالتكلفة", {"الفرع": "كل الفروع (الشركة كلها)"},
       ["الصنف | الكمية | متوسط التكلفة | القيمة", "أسمنت CEM | 294 | SDG1,104.1667 | SDG324,625.00", "4 أصناف |  |  | SDG928,025.00"]],
   ])("%s", async (_n, draw, title, scope, rows) => {
-    expect(await printed(draw())).toEqual({ company: HEAD, title, scope, rows: [rows] });
+    expect(await printed(draw())).toEqual({ company: HEAD, title, scope, boxes: [], rows: [rows] });
+  });
+  it("a statement is a document of one party: its data and his in two facing boxes", async () => {
+    const at = expect.stringMatching(/^تاريخ الطباعة: \d\d\/\d\d\/\d{4} \d\d:\d\d$/);
+    expect(reportOf(await page(CustomerStatement))).toEqual({ company: HEAD, title: "كشف حساب العميل", scope: {},
+      boxes: [["بيانات الكشف", "الفرع: كل الفروع (الشركة كلها)", "الفترة: 01/10/2026 — 30/10/2026", "العملة: ج.س", at],
+        ["بيانات العميل", "العميل: العميل", "الرمز: C-3", "الهاتف: 0922"]],
+      rows: [["التاريخ | المستند | البيان | عليه | له | الرصيد", " | رصيد أول المدة |  |  |  | 101 ج.س", "05/10/2026 | فاتورة JV-1 | فاتورة INV-1 | 903 ج.س |  | 1,004 ج.س", " | الرصيد الختامي |  | 903 ج.س | 302 ج.س | 702 ج.س"]] });
+    expect(reportOf(await page(SupplierStatement))).toEqual({ company: HEAD, title: "كشف حساب المورد", scope: {},
+      boxes: [["بيانات الكشف", "الفرع: كل الفروع (الشركة كلها)", "الفترة: 01/11/2026 — 30/11/2026", "العملة: $", at], ["بيانات المورد", "المورد: المورد", "الرمز: S-3", "الرقم الضريبي: TAX-S", "الهاتف: 0933"]],
+      rows: [["التاريخ | البيان | له | سُدّد / أُرجع | الرصيد", "05/11/2026 | فاتورة PI-1 · JV-2 | 905.50 $ |  | 1,010.00 $"]] });
   });
   it("the ledger of one account", async () => {
     const p = await printed(accounting("general-ledger", { account: ACCOUNT }));
@@ -135,7 +141,7 @@ describe("a report says what is not on it", () => {
       Object.assign(db.rpc[rpc] as object, { branch_scoped: true, truncated: true });
       const r = await page(Page);
       expect(text(r.html)).toContain(words);
-      expect(reportOf(r).scope).toMatchObject({ "الفرع": "كل فروع المستخدم، لا الشركة كلها", "تنبيه": "ليست كل سطور التقرير على هذه الورقة" });
+      expect(reportOf(r).boxes[0]).toEqual(expect.arrayContaining(["الفرع: كل فروع المستخدم، لا الشركة كلها", "تنبيه: ليست كل سطور التقرير على هذه الورقة"]));
     });
 });
 

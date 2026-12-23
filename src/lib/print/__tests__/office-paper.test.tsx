@@ -66,13 +66,15 @@ const first = (table: string) => db.tables[table][0];
 describe("the whole paper, field by field", () => {
   it("a purchase invoice", async () => {
     expect(await paper(InvoicePage)).toEqual({
-      company: ["الشركة اليوم", "الرقم الضريبي: TAX-NOW", "السجل التجاري: CR-NOW", "شارع 9", "الفرع الرئيسي"],
+      company: ["الشركة اليوم", "الرقم الضريبي: TAX-NOW", "السجل التجاري: CR-NOW", "شارع 9"],
       title: "فاتورة مشتريات PI-9",
-      meta: {"تاريخ الفاتورة": "01/12/2026", "تاريخ الاستحقاق": "31/12/2026", "رقم فاتورة المورد": "SUP-77", "أمر الشراء": "PO-9", "العملة": "ج.س"},
+      boxes: [
+        ["بيانات الفاتورة", "الرقم: PI-9", "تاريخ الفاتورة: 01/12/2026", "تاريخ الاستحقاق: 31/12/2026", "رقم فاتورة المورد: SUP-77", "أمر الشراء: PO-9", "العملة: ج.س", "المخزن المستلم: المخزن الكبير", "الفرع: الفرع الرئيسي", "الحالة: معتمدة"],
+        ["بيانات المورد", "المورد: المورد يوم الإصدار", "الرقم الضريبي: SUP-THEN", "السجل التجاري: SCR-THEN"],
+      ],
       status: "معتمدة",
       mark: null,
       notice: null,
-      parties: ["المورد | المورد يوم الإصدار | الرقم الضريبي: SUP-THEN | السجل التجاري: SCR-THEN", "المخزن المستلم | المخزن الكبير"],
       amount: null,
       facts: {},
       tables: {"الأصناف": ["# | الصنف | الكمية | سعر الشراء (ج.س) | الخصم % | الضريبة | الإجمالي", "1 | أسمنت | 3 كيس | 111.50 ج.س | 5% | 31 ج.س | 344 ج.س", "2 | حديد · تشغيلة B-6 · تنتهي 03/02/2028 | 1.5 طن | 2,222 ج.س | — | 42 ج.س | 3,375.01 ج.س"], "مصاريف النقل والتخليص": ["البيان | من دفعها | المبلغ (جنيه)", "نقل | دفعناها من صندوق · الخزينة | 106 ج.س", "تخليص | تُضاف على المورد | 208 ج.س"], "الدفع": ["الصندوق أو البنك | رقم العملية | المدفوع (ج.س)", "بنك الخرطوم | TRX-1 | 1,304 ج.س"]},
@@ -85,13 +87,15 @@ describe("the whole paper, field by field", () => {
   });
   it("a purchase return", async () => {
     expect(await paper(ReturnPage)).toEqual({
-      company: ["الشركة اليوم", "الرقم الضريبي: TAX-NOW", "السجل التجاري: CR-NOW", "شارع 9", "الفرع الرئيسي"],
+      company: ["الشركة اليوم", "الرقم الضريبي: TAX-NOW", "السجل التجاري: CR-NOW", "شارع 9"],
       title: "مرتجع مشتريات PR-9",
-      meta: {"التاريخ": "10/12/2026", "الفاتورة": "PI-9", "رقم إشعار المورد": "CN-3", "العملة": "ج.س"},
+      boxes: [
+        ["بيانات المرتجع", "الرقم: PR-9", "التاريخ: 10/12/2026", "الفاتورة: PI-9", "رقم إشعار المورد: CN-3", "العملة: ج.س", "المخزن: المخزن الكبير", "الفرع: الفرع الرئيسي", "الحالة: مسجّل"],
+        ["بيانات المورد", "المورد: المورد يوم الإصدار", "الرقم الضريبي: SUP-THEN", "السجل التجاري: SCR-THEN"],
+      ],
       status: "مسجّل",
       mark: null,
       notice: null,
-      parties: ["المورد | المورد يوم الإصدار | الرقم الضريبي: SUP-THEN | السجل التجاري: SCR-THEN", "المخزن | المخزن الكبير"],
       amount: null,
       facts: {},
       tables: {"الأصناف": ["# | الصنف | الكمية المرتجعة | السعر | الضريبة | القيمة", "1 | حديد · التشغيلة B-6 | 2 طن | 451 ج.س | 52 ج.س | 954 ج.س"]},
@@ -104,15 +108,17 @@ describe("the whole paper, field by field", () => {
   });
   it("a supplier payment", async () => {
     expect(await paper(PaymentPage)).toEqual({
-      company: ["الشركة يوم الإصدار", "الرقم الضريبي: TAX-THEN", "السجل التجاري: CR-THEN", "الفرع الرئيسي"],
+      company: ["الشركة يوم الإصدار", "الرقم الضريبي: TAX-THEN", "السجل التجاري: CR-THEN"],
       title: "سند صرف PAY-9",
-      meta: {"التاريخ": "12/12/2026"},
+      boxes: [
+        ["بيانات السند", "الرقم: PAY-9", "التاريخ: 12/12/2026", "رقم العملية: TRX-5", "الفرع: الفرع الرئيسي", "الحالة: معتمدة"],
+        ["بيانات المستفيد", "المورد: المورد يوم الإصدار", "الرقم الضريبي: SUP-THEN", "السجل التجاري: SCR-THEN", "الصندوق أو البنك: بنك الخرطوم"],
+      ],
       status: "معتمدة",
       mark: null,
       notice: null,
-      parties: ["المورد | المورد يوم الإصدار | الرقم الضريبي: SUP-THEN | السجل التجاري: SCR-THEN"],
       amount: "1,501 ج.س",
-      facts: {"من": "بنك الخرطوم", "رقم العملية": "TRX-5", "خصم مكتسب": "26 ج.س"},
+      facts: {"خصم مكتسب": "26 ج.س"},
       tables: {"ما سدّده": ["# | المستند | المبلغ", "1 | PI-9 | 1,203 ج.س", "2 | رصيد افتتاحي | 324 ج.س"]},
       totals: {},
       words: ["المبلغ كتابةً: فقط ألف وخمسمائة جنيه سوداني وجنيه واحد لا غير"],
@@ -123,13 +129,15 @@ describe("the whole paper, field by field", () => {
   });
   it("a purchase order (no price)", async () => {
     expect(await paper(OrderPage)).toEqual({
-      company: ["الشركة يوم الإصدار", "الرقم الضريبي: TAX-THEN", "السجل التجاري: CR-THEN", "الفرع الرئيسي"],
+      company: ["الشركة يوم الإصدار", "الرقم الضريبي: TAX-THEN", "السجل التجاري: CR-THEN"],
       title: "أمر شراء PO-9",
-      meta: {"التاريخ": "05/12/2026", "التسليم المتوقع": "20/12/2026"},
+      boxes: [
+        ["بيانات أمر الشراء", "الرقم: PO-9", "التاريخ: 05/12/2026", "التسليم المتوقع: 20/12/2026", "المخزن المستلم: المخزن الكبير", "الفرع: الفرع الرئيسي", "الحالة: أُرسل"],
+        ["بيانات المورد", "المورد: المورد يوم الإصدار", "الرقم الضريبي: SUP-THEN", "السجل التجاري: SCR-THEN", "الهاتف: 0911"],
+      ],
       status: "أُرسل",
       mark: null,
       notice: null,
-      parties: ["المورد | المورد يوم الإصدار | الرقم الضريبي: SUP-THEN | السجل التجاري: SCR-THEN", "المخزن المستلم | المخزن الكبير"],
       amount: null,
       facts: {},
       tables: {"الأصناف": ["# | الصنف | الكمية | المستلم", "1 | أسمنت | 41 كيس | 7"]},
@@ -144,17 +152,19 @@ describe("the whole paper, field by field", () => {
     expect(await paper(RunPage)).toEqual({
       company: ["الشركة يوم الإصدار", "الرقم الضريبي: TAX-THEN", "السجل التجاري: CR-THEN"],
       title: "مسير رواتب RUN-9",
-      meta: {"الشهر": "2026-12", "الفرع": "كل الفروع", "النوع": "مسير الشهر", "العملة": "ج.س"},
+      boxes: [
+        ["بيانات المسير", "الرقم: RUN-9", "الفرع: كل الفروع", "العملة: ج.س", "الحالة: معتمد"],
+        ["وصف المسير", "الشهر: 2026-12", "النوع: مسير الشهر", "السبب: سبب المسير"],
+      ],
       status: "معتمد",
       mark: null,
       notice: null,
-      parties: [],
       amount: null,
       facts: {},
       tables: {"سطور المسير": ["# | الموظف | الفرع | أيام العمل | الأساسي | إضافي وبدلات | غياب وتأخير واستقطاعات | تعديلات | أقساط السلف | الصافي | المصروف", "1 | سارة (E-1) | الفرع الرئيسي | 29 | 6,001 ج.س | 965 ج.س | 357 ج.س | 46 ج.س | 505 ج.س | 6,150 ج.س | 6,150 ج.س", "2 | عمر (E-2) | فرع الخرطوم | 29 | 4,002 ج.س | 106 ج.س | 89 ج.س | 7 ج.س | 106 ج.س | 3,920 ج.س | 1,000 ج.س", " | الإجمالي |  |  | 10,003 ج.س | 1,071 ج.س | 446 ج.س | 53 ج.س | 611 ج.س | 10,070 ج.س | 7,150 ج.س"]},
       totals: {},
       words: [],
-      notes: ["السبب سبب المسير"],
+      notes: [],
       trail: ["معتمد 28/12/2026 12:00"],
       signs: ["أعدّه", "المحاسب", "اعتمده"],
     });
@@ -163,17 +173,19 @@ describe("the whole paper, field by field", () => {
     expect(await paper(JournalPage)).toEqual({
       company: ["الشركة اليوم", "الرقم الضريبي: TAX-NOW", "السجل التجاري: CR-NOW", "شارع 9"],
       title: "قيد يومية JV-9",
-      meta: {"التاريخ": "09/12/2026", "الفرع": "الفرع الرئيسي", "العملة": "ج.س", "المصدر": "يدوي"},
+      boxes: [
+        ["بيانات القيد", "الرقم: JV-9", "التاريخ: 09/12/2026", "الفرع: الفرع الرئيسي", "العملة: ج.س", "الحالة: مرحّل"],
+        ["وصف القيد", "المصدر: يدوي", "البيان: إيجار ديسمبر"],
+      ],
       status: "مرحّل",
       mark: null,
       notice: null,
-      parties: [],
       amount: null,
       facts: {},
       tables: {"قيد يومية": ["# | الحساب | ملاحظة السطر | مدين | دائن", "1 | 5221 الإيجارات | إيجار | 645.50 | ", "2 | 1121 البنك |  |  | 645.50", " | المجموع |  | 645.50 | 645.50"]},
       totals: {},
       words: [],
-      notes: ["البيان إيجار ديسمبر"],
+      notes: [],
       trail: [],
       signs: ["أعدّه", "راجعه", "اعتمده"],
     });
@@ -189,6 +201,31 @@ describe("the seller and the party: as the document kept them", () => {
   });
   it("a purchase invoice, a return and a journal keep no seller: the company of today (accepted by the owner, 2026-12-23)", async () => {
     for (const Page of [InvoicePage, ReturnPage, JournalPage]) expect((await paper(Page)).company[0]).toBe("الشركة اليوم");
+  });
+});
+
+describe("the two boxes of the head", () => {
+  it("an entry with nothing but its source has one box, across the page: no row stands alone", async () => {
+    first("journal_entries").description = null;
+    const r = await open(JournalPage);
+    expect(paperOf(r).boxes).toEqual([["بيانات القيد", "الرقم: JV-9", "التاريخ: 09/12/2026", "الفرع: الفرع الرئيسي", "العملة: ج.س", "المصدر: يدوي", "الحالة: مرحّل"]]);
+    expect(r.html).toContain("mz-pd__boxes--one");
+  });
+  it("a value that is not set has no row, and never a dash", async () => {
+    Object.assign(first("purchase_invoices"), { party_snapshot: { v: 1, name: "المورد", tax_number: null, commercial_registration: " " }, due_date: null, supplier_invoice_no: null, order_id: null });
+    Object.assign(first("suppliers"), { payment_terms_days: null });
+    const p = await paper(InvoicePage);
+    expect(p.boxes[1]).toEqual(["بيانات المورد", "المورد: المورد"]);
+    expect(p.boxes[0].join()).not.toMatch(/—|SUP-77|أمر الشراء/);
+  });
+  it("a payment in dollars gives its rate; one with no reference has no such row", async () => {
+    Object.assign(first("vouchers"), { currency: "USD", exchange_rate: 3456, reference: null });
+    expect((await paper(PaymentPage)).boxes[0]).toEqual(["بيانات السند", "الرقم: PAY-9", "التاريخ: 12/12/2026", "سعر الصرف: 3456", "الفرع: الفرع الرئيسي", "الحالة: معتمدة"]);
+  });
+  it("a correction names the run it corrects beside what it is", async () => {
+    Object.assign(first("payroll_runs"), { kind: "correction", corrects_run_id: "r0" });
+    db.tables.payroll_runs.push({ id: "r0", number: "RUN-7" });
+    expect((await paper(RunPage)).boxes[1]).toEqual(["وصف المسير", "الشهر: 2026-12", expect.stringMatching(/^النوع: /), expect.stringMatching(/: RUN-7$/), "السبب: سبب المسير"]);
   });
 });
 
@@ -232,7 +269,7 @@ describe("what is still owed to the supplier (C1)", () => {
     step(100.5);
     const p = await paper(InvoicePage);
     expect(p.totals).toMatchObject({ "الإجمالي": "1,000.00 $", "سُدّد أو خُصم بعد التسجيل": "899.50 $", "باقٍ للمورد الآن": "100.50 $" });
-    expect(p.meta["العملة"]).toBe("$");
+    expect(p.boxes[0]).toEqual(expect.arrayContaining(["العملة: $", "سعر الصرف: 3500"]));
   });
   it("a member who may not know it, or does not cover every branch: no such line, and the screen says who sees it", async () => {
     for (const answer of [{ branch_scoped: true, rows: [] }, new Error("INSUFFICIENT_PERMISSION")]) {
@@ -257,7 +294,7 @@ describe("a part of a document is not signed as the whole (C2)", () => {
     limited([B1]);
     db.tables.payroll_lines = db.tables.payroll_lines.filter((l) => l.branch_id === B1); // what RLS leaves him
     const p = await paper(RunPage);
-    expect(p.meta["الفرع"]).toBe("الفرع الرئيسي");
+    expect(p.boxes[0][2]).toBe("الفرع: الفرع الرئيسي");
     expect(p.tables["سطور المسير"].at(-1)).toMatch(/^ \| إجمالي هذه السطور \| .* \| 6,150 ج\.س \| 6,150 ج\.س$/);
     expect(p.notes[0]).toBe("تنبيه هذا إجمالي الفرع الرئيسي وحده، لا إجمالي المسير: قد يضم المسير سطوراً لفروع أخرى ليست على هذه الورقة.");
     expect(p.signs).toEqual([]);
@@ -268,11 +305,11 @@ describe("a part of a document is not signed as the whole (C2)", () => {
     db.tables.payroll_lines = db.tables.payroll_lines.filter((l) => l.branch_id === B1);
     const p = await paper(RunPage);
     expect(p.signs).toHaveLength(3);
-    expect(p.notes).toEqual(["السبب سبب المسير"]);
+    expect(p.notes).toEqual([]);
   });
   it("an entry between branches, printed by a member of one: a part, not signed; by a member of both: whole", async () => {
     db.tables.journal_lines[1] = { ...db.tables.journal_lines[1], counterparty_branch_id: B2 };
-    expect(await paper(JournalPage)).toMatchObject({ signs: ["أعدّه", "راجعه", "اعتمده"], notes: ["البيان إيجار ديسمبر"] });
+    expect(await paper(JournalPage)).toMatchObject({ signs: ["أعدّه", "راجعه", "اعتمده"], notes: [] });
     limited([B1]);
     const p = await paper(JournalPage);
     expect(p.signs).toEqual([]);

@@ -5,9 +5,9 @@ import enMessages from "@/i18n/en.json";
 import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
 import { PrintDocument, PrintTable } from "@/components/ui/PrintDocument";
-import type { PrintParty, PrintStatus, PrintTerm } from "@/components/ui/PrintDocument";
+import type { PrintStatus, PrintTerm } from "@/components/ui/PrintDocument";
 import { Text } from "@/components/ui/text";
-import { letterheadFrom } from "@/components/print-letterhead";
+import { letterheadFrom, partyRows } from "@/components/print-letterhead";
 import type { SharedPurchaseOrder } from "@/types/share";
 import { partySnapshot } from "@/types/party";
 
@@ -43,14 +43,8 @@ export async function SharedOrderView({ doc, both = false }: { doc: SharedPurcha
   if (d.expected_date) meta.push({ term: t("expectedDate"), value: <bdi dir="ltr">{date(d.expected_date)}</bdi> });
   // M7: the supplier's tax number and registration, when sent and set (since T7-A3 the server sends the supplier's name only: nothing shows)
   const supplier = partySnapshot(doc.supplier);
-  const parties: PrintParty[] = doc.supplier ? [{
-    label: t("supplier"),
-    name: <bdi>{doc.supplier.name}</bdi>,
-    lines: [
-      ...(supplier?.taxNumber ? [<>{t("supplierTaxNumber")}: <bdi dir="ltr">{supplier.taxNumber}</bdi></>] : []),
-      ...(supplier?.commercialRegistration ? [<>{t("supplierCommercialRegistration")}: <bdi dir="ltr">{supplier.commercialRegistration}</bdi></>] : []),
-    ],
-  }] : [];
+  const party = doc.supplier ? { title: tp("box.supplier"), rows: partyRows(t("supplier"), { ...supplier, name: doc.supplier.name },
+    { ...letterhead.labels, taxNumber: t("supplierTaxNumber"), commercialRegistration: t("supplierCommercialRegistration") }) } : null;
   const stopped = d.status === "closed" || d.status === "cancelled";
   const status: PrintStatus | undefined = d.status === "closed" || d.status === "cancelled" ? { label: t(`orderStatus.${d.status}`), tone: "void" }
     : d.status === "draft" ? { label: tp("status.draft"), tone: "draft" } : undefined;
@@ -63,10 +57,10 @@ export async function SharedOrderView({ doc, both = false }: { doc: SharedPurcha
         {...letterhead}
         title={t("kind.purchase_order")}
         number={d.number}
-        meta={meta}
+        data={{ title: tp("box.purchaseOrder"), rows: meta }}
+        party={party}
         status={status}
         notice={stopped ? <>{t(`orderStatus.${d.status}`)} — {t("orderStoppedNotice")}</> : null}
-        parties={parties}
         notes={[
           ...(d.notes ? [{ label: t("notes"), value: <bdi>{d.notes}</bdi> }] : []),
           { label: "", value: <Text variant="meta">{t("orderPriceNote")}</Text> },

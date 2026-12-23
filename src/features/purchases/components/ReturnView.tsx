@@ -7,7 +7,7 @@ import { Link } from "@/components/ui/Link";
 import { NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
 import { PrintDocument, PrintTable } from "@/components/ui/PrintDocument";
-import { amountWords, partyLines } from "@/components/print-letterhead";
+import { amountWords, partyRows } from "@/components/print-letterhead";
 import type { Letterhead } from "@/components/print-letterhead";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
@@ -72,17 +72,15 @@ export async function ReturnView({ companyId, branch, doc, saved, letterhead }: 
         {...letterhead}
         title={doc.kind === "goods" ? tp("kind.purchaseReturn") : t("kindName.price_credit")}
         number={doc.number}
-        meta={[
+        data={{ title: tp("box.salesReturn"), rows: [
           { term: t("date"), value: <bdi dir="ltr">{day(doc.returnDate)}</bdi> },
           ...(doc.originalInvoiceId ? [{ term: t("invoice"), value: doc.originalNumber ? <bdi dir="ltr">{doc.originalNumber}</bdi> : tp("hiddenNumber") }] : []),
           ...(doc.supplierRef ? [{ term: t("supplierRef"), value: <bdi dir="ltr">{doc.supplierRef}</bdi> }] : []),
           { term: tp("currency"), value: <bdi dir="ltr">{paperCurrency(cur, en)}</bdi> },
-        ]}
+          ...(doc.warehouseName ? [{ term: t("warehouse"), value: <bdi>{doc.warehouseName}</bdi> }] : []),
+        ] }}
+        party={{ title: tp("box.supplier"), rows: partyRows(t("supplier"), { ...doc.partyIdentity, name: doc.supplierName }, letterhead.labels) }}
         status={{ label: t("posted"), tone: "ok" }}
-        parties={[
-          { label: t("supplier"), name: <bdi>{doc.supplierName}</bdi>, lines: partyLines(doc.partyIdentity, letterhead.labels) },
-          ...(doc.warehouseName ? [{ label: t("warehouse"), name: <bdi>{doc.warehouseName}</bdi> }] : []),
-        ]}
         totals={[
           ...(doc.subtotal !== doc.total ? [{ term: ti("subtotal"), value: <bdi dir="ltr">{pm(doc.subtotal, cur)}</bdi> }] : []),
           ...(doc.discountTotal ? [{ term: ti("discountTotal"), value: <bdi dir="ltr">{pm(doc.discountTotal, cur)}</bdi> }] : []),

@@ -41,19 +41,22 @@ export async function RunPrint({ run, branchNames, letterhead, only }: {
       {...letterhead}
       title={tp("kind.payrollRun")}
       number={run.number}
-      meta={[
-        { term: t("month"), value: <bdi dir="ltr">{run.month.slice(0, 7)}</bdi> },
+      data={{ title: tp("box.payrollRun"), rows: [
         { term: t("branch"), value: run.branchId ? <bdi>{branchNames[run.branchId] ?? "—"}</bdi> : only !== null ? <bdi>{only}</bdi> : t("allBranches") },
-        { term: t("kind"), value: t(`kindName.${run.kind}`) },
         { term: tp("currency"), value: <bdi dir="ltr">{paperCurrency("SDG", en)}</bdi> },
         ...(run.exchangeRate ? [{ term: tp("rate"), value: <bdi dir="ltr">{String(run.exchangeRate)}</bdi> }] : []),
+      ] }}
+      // a run has no party: what it is, facing its data
+      party={{ title: tp("box.describesRun"), rows: [
+        { term: t("month"), value: <bdi dir="ltr">{run.month.slice(0, 7)}</bdi> },
+        { term: t("kind"), value: t(`kindName.${run.kind}`) },
         ...(run.correctsRunId ? [{ term: t("corrects"), value: run.correctsRunNumber ? <bdi dir="ltr">{run.correctsRunNumber}</bdi> : tp("hiddenNumber") }] : []),
-      ]}
+        ...(run.reason ? [{ term: t("reason"), value: <bdi>{run.reason}</bdi> }] : []),
+      ] }}
       status={{ label: t(`status.${run.status}`), tone: run.status === "draft" ? "draft" : run.status === "cancelled" ? "void" : "ok" }}
       notice={run.status === "cancelled" ? <>{t("status.cancelled")}{run.cancelReason ? <> — {t("cancelReason")}: <bdi>{run.cancelReason}</bdi></> : null}</> : null}
       notes={[
         ...(only !== null ? [{ label: tp("part"), value: <strong data-testid="run-part">{tp("runPart", { branches: only })}</strong> }] : []),
-        ...(run.reason ? [{ label: t("reason"), value: <bdi>{run.reason}</bdi> }] : []),
       ]}
       trail={run.approvedAt ? [{ key: "approved", label: t("status.approved"), when: dayTime(new Date(run.approvedAt)) }] : []}
       // a part of the run is no document of its own: nobody signs it

@@ -35,6 +35,8 @@ export function JournalView({ entry, accounts, branches = [], letterhead }: {
   // an entry between branches: a line faces a branch this member does not see, so that branch's own lines did not reach him
   const part = entry.lines.some((l) => l.counterpartyBranchId && !branches.some((b) => b.id === l.counterpartyBranchId));
   const sourceKey = `sourceTypes.${entry.sourceType}`;
+  // an entry has no party: what describes it faces its data; a single row would stand alone in its box, so it joins the data
+  const about = [...(t.has(sourceKey) ? [{ term: t("source"), value: t(sourceKey) }] : []), ...(entry.description ? [{ term: t("description"), value: <bdi>{entry.description}</bdi> }] : [])];
   return (
     <>
     <NoPrint>
@@ -89,14 +91,15 @@ export function JournalView({ entry, accounts, branches = [], letterhead }: {
       {...letterhead}
       title={tp("kind.journal")}
       number={entry.number ?? undefined}
-      meta={[
+      data={{ title: tp("box.journal"), rows: [
         { term: t("date"), value: <bdi dir="ltr">{fmtDate(entry.entryDate)}</bdi> },
         { term: t("branch"), value: <bdi>{branchName(entry.branchId)}</bdi> },
         { term: tp("currency"), value: <bdi dir="ltr">{paperCurrency("SDG", locale === "en")}</bdi> },
-        ...(t.has(sourceKey) ? [{ term: t("source"), value: t(sourceKey) }] : []),
-      ]}
+        ...(about.length < 2 ? about : []),
+      ] }}
+      party={about.length < 2 ? null : { title: tp("box.describes"), rows: about }}
       status={{ label: ta(`status.${entry.status}`), tone: entry.status === "posted" ? "ok" : entry.status === "draft" ? "draft" : "void" }}
-      notes={[...(part ? [{ label: tp("part"), value: <strong data-testid="journal-part">{tp("journalPart")}</strong> }] : []), ...(entry.description ? [{ label: t("description"), value: <bdi>{entry.description}</bdi> }] : [])]}
+      notes={[...(part ? [{ label: tp("part"), value: <strong data-testid="journal-part">{tp("journalPart")}</strong> }] : [])]}
       signatures={part ? [] : [tp("sign.preparedBy"), tp("sign.reviewedBy"), tp("sign.approvedBy")]}
       footer={letterhead.footer}
     >

@@ -40,13 +40,13 @@ export async function SharedPayslipView({ doc, both = false }: { doc: SharedPays
         {...letterhead}
         title={t("title")}
         number={d.month}
-        meta={[{ term: t("number"), value: <bdi dir="ltr">{d.number}</bdi> }]}
+        numberTerm={tp("month")}
+        data={{ title: tp("box.payslip"), rows: [{ term: t("number"), value: <bdi dir="ltr">{d.number}</bdi> }] }}
+        party={{ title: tp("box.employee"), rows: [
+          { term: t("employee"), value: <bdi data-testid="slip-employee">{doc.employee.name}</bdi> },
+          { term: t("code"), value: <bdi dir="ltr">{doc.employee.code}</bdi> },
+        ] }}
         notice={d.kind === "correction" ? t("correction", { month: d.month }) : null}
-        parties={[{
-          label: t("employee"),
-          name: <bdi data-testid="slip-employee">{doc.employee.name}</bdi>,
-          lines: [<>{t("code")}: <bdi dir="ltr">{doc.employee.code}</bdi></>],
-        }]}
         totals={[
           { term: t("net"), value: <bdi dir="ltr">{money(slip.net)}</bdi>, grand: true },
           { term: t("paid"), value: <bdi dir="ltr" data-testid="slip-paid">{money(d.paid_amount)}</bdi> },
