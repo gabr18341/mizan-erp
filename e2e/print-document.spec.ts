@@ -282,3 +282,14 @@ test("a long address of the customer wraps inside his box, on the link and in th
     }
   }
 });
+
+for (const locale of ["ar", "en"]) {
+  test(`T009: the note beside a purchase order's weight and volume is no larger than the figures (${locale})`, async ({ page, context, baseURL }) => {
+    await context.addCookies([{ name: "mizan_locale", value: locale, url: baseURL! }]);
+    await paper(page, doc("po"));
+    const note = page.locator(".mz-pd__note");
+    await expect(note).toHaveText(locale === "ar" ? "(بلا الأصناف التي لم يُسجَّل لها)" : "(without the items that have none on file)"); // the volume: one item has none
+    const [small, figure] = await note.evaluate((el) => [el, el.closest("dd")!].map((e) => parseFloat(getComputedStyle(e).fontSize)));
+    expect(small).toBeLessThan(figure);
+  });
+}
