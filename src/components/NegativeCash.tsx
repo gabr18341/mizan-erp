@@ -17,7 +17,8 @@ type Draft = { id: string; version?: string };
  * The warning before a payment takes a cash box or a bank account below zero, for a form that posts one. `ask(action)` is the action with
  * the question in it: refused for the balance, nothing was recorded, the dialog shows the figures, and his yes sends the same press again with
  * them (asked once more when another payment came in between). «ارجع» gives the refusal to the form, which says that nothing was recorded.
- * `onto`: where the input keeps the draft that the first press saved. The form is busy while he is asked. Place `dialog` outside the <form>.
+ * `onto`: where the input keeps the draft that the first press saved. The form is busy while he is asked. Place `dialog` beside the <form> and beside
+ * any dialog that holds it, never inside: closing a dialog (Escape, Android's back) is told to every dialog it stands in, which would close too.
  */
 export function useNegativeCash() {
   const [asked, setAsked] = useState<{ accounts: NegativeCash[]; again: boolean; answer: (yes: boolean) => void } | null>(null);

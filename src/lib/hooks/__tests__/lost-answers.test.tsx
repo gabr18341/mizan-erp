@@ -510,7 +510,7 @@ describe("a draft an earlier press left", () => {
     await d.submit();
     expect(d.elements().find((e) => e.type === "fieldset")!.props.disabled).toBe(true);
     if (how === "the button") startNew(d);
-    else (d.elements()[0].props.onClose as () => void)();
+    else (d.elements().find((e) => "onClose" in e.props)!.props.onClose as () => void)();
     // another key: React makes the dialog anew
     expect(dialog().key).not.toBe(first.key);
     expect(dialog().props.open).toBe(how === "the button");

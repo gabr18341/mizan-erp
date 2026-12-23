@@ -14,7 +14,7 @@ release order (CI, apply, merge, deploy, smoke) is `docs/ops/production-deploy.m
 
 | # | apply file | md5 of the migration | what it does |
 |---|---|---|---|
-| 01 | `01_20270122000009_cash_checked_post.sql` | `a638d8274604442e3b5ade2ed5d86677` | new RPC `cash_checked_post` |
+| 01 | `01_20270122000009_cash_checked_post.sql` | `7e2d3dd08d77ff7854f0005973167d8f` | new RPC `cash_checked_post` |
 | 02 | `02_20270122000010_journal_list.sql` | `2df34314c7389038226389159499e1e4` | new RPC `journal_list` |
 | 03 | `03_20270122000011_income_ranges.sql` | `badc6c01d307c55e3c83fb591bde31b6` | new RPC `report_income_ranges`, and one row in `private.rate_limit_rules` (30 a minute for one person) |
 | 04 | `04_20270122000012_share_customer_contact.sql` | `90df67fdd9dca58b805a5a2ae31f5348` | `public_document_view(text)` redefined: the customer's phone and address on an invoice and a quote |
@@ -102,7 +102,7 @@ applies whole or not at all, and refuses a second Run, an altered or cut text, a
        --out /path/outside/the/repo/t008-apply --label T008
    ```
    Expect exactly 5 lines with the md5 of the table above.
-2. **Run them** (owner, Supabase → SQL editor, production project), each WHOLE and in its own Run (about 16, 11, 6, 24 and 27 KB): `Success. No rows returned`.
+2. **Run them** (owner, Supabase → SQL editor, production project), each WHOLE and in its own Run (about 17, 11, 6, 24 and 27 KB): `Success. No rows returned`.
 3. §3. If an RPC answers PGRST202 run `notify pgrst, 'reload schema';` (harmless).
 
 Done on the local harness with these very files: file 02 first refused, an altered text refused, all five applied in order, a second Run
@@ -133,7 +133,7 @@ select 'F3 policies+triggers', count(*), md5(string_agg(x, E'\n' order by x coll
    join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
    where not t.tgisinternal and n.nspname in ('public', 'private')) s
 order by 1;
--- F1 functions          322   bdc6581c8848fe780d529d06ed14ea37
+-- F1 functions          322   8c450f22acdf634be4493af49273b81f
 -- F2 columns            1669  07718f1baba0e09733c38e1a34247353   (unchanged)
 -- F3 policies+triggers  351   99016cb11703dee55943302cf3e8f7f3   (unchanged)
 
@@ -142,7 +142,7 @@ select proname, md5(prosrc), prosecdef, has_function_privilege('authenticated', 
        has_function_privilege('anon', oid, 'EXECUTE') as anon
   from pg_proc
  where proname in ('cash_checked_post', 'journal_list', 'report_income_ranges', 'public_document_view', 'document_view', 'document_view_build') order by 1;
--- cash_checked_post     b222a9d6844282f53b261ec048e43154  t  t  f
+-- cash_checked_post     a19f99d94da61dcc560c28ce31ee6098  t  t  f
 -- document_view         47f848f2144635e9366cbde2862e944d  t  t  f
 -- document_view_build   3d7b119b18b73a119938ddbff93faaf9  t  f  f
 -- journal_list          0a9c2382966eb17a7d66e1553a8b6d31  t  t  f
@@ -160,7 +160,7 @@ financial report, for four members and six filters, are the same before and afte
 ## 4. Smoke test after the deploy (owner, production, the test merchant account, never a real company)
 
 1. «دفعت مصروف» with an amount larger than the box: «الرصيد لا يكفي» with the balance, the amount and what is left. «ارجع»: nothing is recorded.
-   Again, «سجّل رغم ذلك»: recorded once; the audit log has «تأكيد دفع برصيد تحت الصفر» with the user's name.
+   Press Escape instead: the same, and on a new voucher what was typed stays. Again, «سجّل رغم ذلك»: recorded once; the audit log has «تأكيد دفع برصيد تحت الصفر» with the user's name.
 2. An expense the box holds: recorded with no question.
 3. The journals list with one branch chosen in the shell shows that branch's entries; with every branch, all of them.
 4. The owner's dashboard: the months and the two periods are drawn, and equal the income statement of the same dates.
@@ -169,6 +169,12 @@ financial report, for four members and six filters, are the same before and afte
 ## 5. Known limits and rollback
 
 - **It warns, it does not control.** The functions inside `cash_checked_post` can still be called by themselves, and then nothing is asked.
+- **It counts the money that is in.** The balance is that of the company's today, as on the cash screen, or of the document's own date when it is
+  later: a receipt dated ahead does not cover a payment of today, and a payment already posted for a later day is not taken off today's.
+- **The audit row of a confirmed one holds the balances.** They are its purpose. A member with `audit.view` reads them even when the owner took
+  `inventory.cost.view` away from him and the question itself hides them; by default every role with `audit.view` has both.
+- **The dashboard's months share one limit of 15 s.** They are read in one call, one after another, where each had its own limit before. If a very
+  large company passes it, the months and both comparisons are missing together and the page says so; nothing else of the page is touched.
 - **Not asked at all:** the till (a shift is uploaded after the fact), and the cancel of a posted sale invoice, which has no screen.
 - **No rollback by migration** (`docs/ops/rollback.md`). The app can be rolled back in Vercel to the previous build at any time: it works on
   the new database (§0 step 5), without the warning. To stop showing the phone and address, a new reviewed migration takes them out

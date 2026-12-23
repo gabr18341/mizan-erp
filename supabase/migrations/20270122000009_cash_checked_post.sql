@@ -10,8 +10,11 @@
 --      for another payer sees what that payer took. A balance below zero is refused, unless confirmed, with VALIDATION_FAILED and one error per
 --      account: {field: 'cash_account_id', code: 'balance_negative', cash_account_id, name, kind, currency, balance_before, amount, balance_after}.
 --      The refusal undoes the posting whole: the request id is not used up, the draft and an approval's token are as they were.
---   C. The balance is the ledger's of that account now, every date in it: a document dated earlier is judged by what is left after it today.
---      An account already below zero is warned of again at each payment.
+--   C. The balance is the ledger's of that account on the company's today or on the entry's own date, whichever is later: the lines dated up to
+--      that day, today as report_cash_movement takes it (the company's time zone). Money dated ahead has not come in and does not cover a payment
+--      of today; a payment dated ahead counts what is in by its day; one dated back is judged by today's balance. So for an entry of today or
+--      earlier `balance_before` is what the cash screen shows. A payment already posted for a later day is not counted either: it was judged on
+--      its own day when it was posted. An account already below zero is warned of again at each payment.
 --   D. options {confirm_negative_cash: true, accounts: [{cash_account_id, balance_after}]} = the accounts that were shown and the figure under
 --      each. It covers an account only when what is left is not lower than what was shown: another payment in between asks again. The repeat of a
 --      call that was posted already (its request id) answers `replayed` and is not judged again.
@@ -20,6 +23,8 @@
 --      his confirmation needs none.
 --   F. A confirmed one leaves an audit row per account: action `negative_cash_confirmed` on the journal entry, so that who may not read a payroll
 --      or a cost entry does not read its amount here either (audit_log_list). A payment that is not confirmed leaves nothing.
+--      ACCEPTED: the row keeps its balances, they are its purpose. A member with audit.view reads them there even when E hides them from him; it
+--      takes an owner who took inventory.cost.view away from him: every default role with audit.view has it.
 --   G. WARN AND ALLOW IS NOT A CONTROL. The functions inside can still be called by themselves, and then nothing is asked: so does the app in
 --      production until the new one is out, and one rolled back; neither is ever refused by this file.
 --   H. Locks: an advisory lock per account, taken last, in the order of its key, by nothing but this function: who holds one waits for nothing
@@ -58,6 +63,7 @@ declare
   v_out jsonb := '[]'::jsonb;     -- [{key, id, account_id, amount}] of the accounts money left
   v_shown boolean;
   v_audit jsonb := '[]'::jsonb;
+  v_day date;                     -- C: the day the balance is read for
   r record;
 begin
   perform private.authorize(p_company_id, null);
@@ -157,6 +163,9 @@ begin
     perform pg_advisory_xact_lock(r.key);
   end loop;
 
+  select greatest((now() at time zone c.timezone)::date, e.entry_date) into v_day
+    from public.companies c join public.journal_entries e on e.company_id = c.id and e.id = v_entry where c.id = p_company_id;
+
   -- ---------------------------------------------------------------- what is left in each: a new statement for each, after every lock
   for r in select c.id, c.account_id, c.branch_id, c.name, c.kind, c.currency, (e ->> 'amount')::numeric as amount
              from jsonb_array_elements(v_out) e join public.cash_accounts c on c.company_id = p_company_id and c.id = (e ->> 'id')::uuid
@@ -166,10 +175,10 @@ begin
     begin
       select coalesce(sum(case when r.currency = 'SDG' then l.debit - l.credit when l.debit > 0 then l.amount_currency else - l.amount_currency end), 0)
         into v_after
-        from public.journal_lines l where l.company_id = p_company_id and l.account_id = r.account_id;
+        from public.journal_lines l where l.company_id = p_company_id and l.account_id = r.account_id and l.entry_date <= v_day;
       continue when v_after >= 0;
       v_shown := private.has_permission(p_company_id, 'reports.profit.view') and private.can_access_branch(p_company_id, r.branch_id)
-                 and not private.report_scope_restricted(p_company_id, array[r.branch_id], null, 'infinity'::date, array[r.account_id], null, false);
+                 and not private.report_scope_restricted(p_company_id, array[r.branch_id], null, v_day, array[r.account_id], null, false);
       if exists (select 1 from jsonb_array_elements(v_ok) o
                   where o ->> 'cash_account_id' = r.id::text and (not v_shown or (o ->> 'balance_after')::numeric <= v_after)) then
         v_audit := v_audit || jsonb_build_object('action', p_action, 'cash_account_id', r.id, 'cash_account_name', r.name, 'currency', r.currency,

@@ -8,6 +8,8 @@
 --   ccp_07 money that comes in is not asked; an earlier date is judged by what is left now; an entry over two boxes names both
 --   ccp_08 the functions inside are as they were: called by themselves they post below zero
 --   ccp_09 the audit row of a payroll payment is not for who may not read that payment
+--   ccp_10 the day: money dated ahead does not cover today; a payment dated ahead counts what is in by then; one dated back, today's balance
+--   ccp_11 an approval passes through, of a sale and of a return: the question does not use it up, and the yes posts with the same one
 -- Two at once: scripts/db-concurrency.sh. ccp_02b, 04 and 09 (payroll, advances) are in cash_negative_hr.
 -- Helpers: helpers.test.sql (ccp_*), sales (sinv_*), sales_returns (sret_*), accounting (jv_*, rp_*).
 
@@ -231,4 +233,65 @@ begin
   return next is((select jsonb_agg(to_jsonb(l) - 'id' - 'entry_id' - 'created_at' order by l.line_no) from public.journal_lines l where l.entry_id = (w ->> 'journal_entry_id')::uuid),
                  (select jsonb_agg(to_jsonb(l) - 'id' - 'entry_id' - 'created_at' order by l.line_no) from public.journal_lines l where l.entry_id = (v ->> 'journal_entry_id')::uuid),
                  'ccp_08: ... and the same lines');
+end $$;
+
+create or replace function tests.test_ccp_10_the_day()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.sinv_new('ccp10@x.test'); c uuid := (r ->> 'company')::uuid; td date := tests.jv_today(); v jsonb; d uuid; y uuid;
+begin
+  -- the last days of a year: the next one is opened, for the entries dated ahead
+  insert into public.fiscal_years (company_id, start_date, end_date)
+    select c, max(end_date) + 1, (max(end_date) + interval '1 year')::date from public.fiscal_years where company_id = c having max(end_date) < td + 3 returning id into y;
+  insert into public.fiscal_periods (company_id, fiscal_year_id, start_date, end_date)
+    select c, y, (f.start_date + make_interval(months => n))::date, (f.start_date + make_interval(months => n + 1))::date - 1
+      from public.fiscal_years f, generate_series(0, 11) n where f.id = y;
+  -- 1,000 comes in in 3 days
+  perform tests.set_claims((r ->> 'user')::uuid);
+  perform private.post_journal(c, tests.tr_k(r, 'main'), td + 3, 'test', gen_random_uuid(), 'x', jsonb_build_array(
+    jsonb_build_object('account_id', tests.rp_acc(c, '1111'), 'debit', 1000, 'currency', 'SDG'), jsonb_build_object('account_id', tests.rp_acc(c, '3111'), 'credit', 1000, 'currency', 'SDG')));
+  perform tests.as_postgres();
+  d := tests.ccp_draft(r, 'box', 50);
+  v := tests.ccp(r, 'user', 'voucher_post', jsonb_build_object('voucher_id', d));
+  return next is(tests.ccp_figs(v), '[0, 50, -50]'::jsonb, 'ccp_10: money that comes in 3 days does not cover a payment of today: asked, with today''s figures');
+  v := tests.ccp(r, 'user', 'voucher_post', jsonb_build_object('voucher_id', tests.ccp_draft(r, 'box', 40, jsonb_build_object('voucher_date', td + 2))));
+  return next is(tests.ccp_figs(v), '[0, 40, -40]'::jsonb, 'ccp_10: dated in 2 days, before the money is in: asked');
+  v := tests.ccp(r, 'user', 'voucher_post', jsonb_build_object('voucher_id', tests.ccp_draft(r, 'box', 40, jsonb_build_object('voucher_date', td + 3))));
+  return next is(v ->> 'status', 'posted', 'ccp_10: dated in 3 days, when it is in: not asked');
+  -- today's money, and the cash screen
+  perform tests.ccp_fund(r, 'box', 30);
+  v := tests.ccp(r, 'user', 'voucher_post', jsonb_build_object('voucher_id', d));
+  return next is(tests.ccp_figs(v), '[30, 50, -20]'::jsonb, 'ccp_10: 30 came in today: 30, 50, -20');
+  perform tests.as_user((r ->> 'user')::uuid);
+  return next is((select (x ->> 'closing')::numeric from jsonb_array_elements(public.report_cash_movement(c, '{}'::jsonb) -> 'rows') x where x ->> 'cash_account_id' = r ->> 'box'),
+    30::numeric, 'ccp_10: ... and the cash report of today says 30');
+  perform tests.as_postgres();
+  d := tests.ccp_draft(r, 'box', 31, jsonb_build_object('voucher_date', greatest(td - 5, date_trunc('year', td)::date)));
+  return next is(tests.ccp_figs(tests.ccp(r, 'user', 'voucher_post', jsonb_build_object('voucher_id', d))), '[30, 31, -1]'::jsonb, 'ccp_10: dated back, before the 30 came: judged by what is in today');
+end $$;
+
+create or replace function tests.test_ccp_11_approvals()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.sinv_new('ccp11@x.test'); a uuid := tests.tr_k(r, 'a'); v jsonb; w jsonb; tok jsonb; args jsonb; k record;
+begin
+  update public.branches set settings = settings || '{"max_discount_pct": 10}'::jsonb where id = (r ->> 'main')::uuid;
+  perform tests.sinv_price(r, 'a', 25);
+  perform tests.sinv_role(r, 'sales.discount.approve', false);
+  perform tests.sinv_role(r, 'sales.return.approve', false);
+  -- a sale of 44 with a discount of 12%, paid with 0.02 dollars (53): 9 pounds back out of an empty box; a return without an invoice, 25 in cash
+  for k in select * from (values
+      ('sales_invoice_post', 'sales.discount.approve', jsonb_build_object('invoice_id', tests.sinv_draft(r, 'mgr_u',
+        tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 2, 25, '{"discount":6}'::jsonb)), jsonb_build_array(tests.sinv_p('cash_usd', 0.02)))))),
+      ('sales_return_post', 'sales.return.approve', jsonb_build_object('return', jsonb_build_object('request_id', gen_random_uuid(), 'warehouse_id', r ->> 'w',
+        'lines', jsonb_build_array(tests.sinv_l(a, 1, 25)), 'payments', jsonb_build_array(tests.sinv_p('cash', 25, jsonb_build_object('cash_account_id', r ->> 'box'))))))) z(act, perm, args) loop
+    v := tests.ccp(r, 'mgr_u', k.act, k.args);
+    return next is(v ->> 'code', 'APPROVAL_REQUIRED', 'ccp_11: ' || k.act || ': asks for an approval first, as by itself');
+    tok := jsonb_build_object('token', tests.sinv_tokc(r, 'mgr_u', 'owner_m', '1111', k.perm, v #> '{detail,context}'));
+    args := k.args || jsonb_build_object('approval', tok);
+    v := tests.ccp(r, 'mgr_u', k.act, args);
+    return next is(v #>> '{detail,errors,0,code}', 'balance_negative', 'ccp_11: ' || k.act || ': approved: then the question of the box');
+    w := tests.ccp(r, 'mgr_u', k.act, args, tests.ccp_yes(v));
+    return next ok(w ->> 'number' is not null and not w ? 'code', 'ccp_11: ' || k.act || ': yes, with the same approval: posted');
+  end loop;
 end $$;

@@ -3,6 +3,7 @@
 // sales mapping, kept apart from it (fix round 1, M-10): the sales one pulls the sale form's model into every purchase page.
 import { errorMessage, fieldMessage } from "@/lib/actions/error-message";
 import type { ErrorsTranslator } from "@/lib/actions/error-message";
+import { negativeCash } from "@/lib/actions/negative-cash";
 import type { ActionResult } from "@/lib/actions/result";
 import type { Currency } from "@/types/purchases";
 import { money, qty } from "./format";
@@ -93,7 +94,8 @@ export function purchaseErrorsOf(tp: ErrorsTranslator, te: ErrorsTranslator, res
     else if (opts.shown?.includes(e.field)) add(out.fields, e.field, text);
     else banner.push(text);
   }
-  out.form = banner.length > 0 ? [...new Set(banner)].join(" · ") : te("VALIDATION_FAILED");
+  // he was asked whether the box may go below zero, and went back: nothing was recorded, and what he can do
+  out.form = negativeCash(result) ? errorMessage(te, result) : banner.length > 0 ? [...new Set(banner)].join(" · ") : te("VALIDATION_FAILED");
   return out;
 }
 

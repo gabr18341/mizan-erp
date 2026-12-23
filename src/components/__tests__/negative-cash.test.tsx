@@ -3,21 +3,22 @@ import { createTranslator } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ar from "@/i18n/ar.json";
-import { driveForm } from "@/lib/__tests__/form-driver";
+import { errorMessage } from "@/lib/actions/error-message";
+import { driveForm, walk } from "@/lib/__tests__/form-driver";
 import { documentPlace } from "@/lib/branch/document-default";
 
 // The warning before a cash box or a bank account goes below zero, in every form that posts such a payment: asked with the figures, a yes sends
-// the same press again with them, onto the draft the first one saved; «ارجع» sends nothing and the form says why.
-const act = vi.hoisted(() => ({ send: vi.fn(), last: undefined as unknown }));
+// the same press again with them, onto the draft the first one saved; «ارجع» sends nothing and the form says that nothing was recorded.
+const act = vi.hoisted(() => ({ send: vi.fn(), last: undefined as unknown, first: undefined as unknown }));
 const all = vi.hoisted(() => (...names: string[]) => Object.fromEntries(names.map((n) => [n, act.send])));
 vi.mock("next-intl", async (real) => ({ ...(await real<object>()), useTranslations: (ns?: string) => createTranslator({ locale: "ar", messages: ar, namespace: ns as never }), useLocale: () => "ar" }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ refresh() {}, push() {}, replace() {} }) }));
-vi.mock("@/lib/hooks/useActionForm", () => ({ useActionForm: (f: (i: unknown) => unknown) => ({ submit: async (i: unknown) => (act.last = await f(i)), pending: false, fields: {}, error: null, requestFailed: false, refusal: null, result: act.last }) }));
+vi.mock("@/lib/hooks/useActionForm", () => ({ useActionForm: (f: (i: unknown) => unknown) => ({ submit: async (i: unknown) => (act.last = await f(i)), pending: false, fields: {}, error: errorMessage(createTranslator({ locale: "ar", messages: ar, namespace: "errors" }) as never, act.last as never), requestFailed: false, refusal: null, result: act.last }) }));
 vi.mock("@/features/accounting/actions", () => ({ ...all("postExpenseAction", "postVoucherAction", "cancelVoucherAction", "postJournalAction", "reverseJournalAction"), saveJournalAction: vi.fn() }));
 vi.mock("@/features/hr/actions", () => ({ ...all("createAdvanceAction", "payRunAction"), adjustLineAction: vi.fn(), approveRunAction: vi.fn(), cancelRunAction: vi.fn(), correctRunAction: vi.fn(), recalculateRunAction: vi.fn(), payslipTokenAction: vi.fn() }));
 vi.mock("@/features/purchases/actions", () => ({ ...all("confirmPurchaseAction", "postPurchaseAction", "postSupplierPaymentAction"), savePurchaseDraftAction: vi.fn(), cancelPurchaseAction: vi.fn(), itemFlagsAction: vi.fn(), orderLinesAction: vi.fn(),
   supplierDebtsAction: async () => null, setSalePriceAction: vi.fn(), saveSupplierAction: vi.fn() }));
-vi.mock("@/features/sales/actions", () => ({ ...all("confirmSaleAction", "postReturnAction"), postSaleDraftAction: vi.fn(), cancelSaleDraftAction: vi.fn(), saleRefsAction: vi.fn(), uploadPaymentAttachmentAction: vi.fn(), saveCustomerAction: vi.fn() }));
+vi.mock("@/features/sales/actions", () => ({ ...all("postSaleDraftAction", "postReturnAction"), confirmSaleAction: async (i: unknown) => act.first ?? act.send(i), cancelSaleDraftAction: vi.fn(), saleRefsAction: vi.fn(), uploadPaymentAttachmentAction: vi.fn(), saveCustomerAction: vi.fn() }));
 
 import { ExpenseForm } from "@/features/accounting/components/ExpenseForm";
 import { JournalEditor } from "@/features/accounting/components/JournalEditor";
@@ -54,6 +55,11 @@ const inside = (el: ReactElement, prop: string) => { const m = driveForm(el); re
 const payrollLine = { id: "l", employeeId: "e", employeeCode: "E1", fullName: "و", branchId: A, net: 100, paidAmount: 0, adjustmentRows: [], salaryBasic: 100, daysServed: 30, basic: 100, overtime: 0, allowances: 0, absence: 0, late: 0, deductions: 0, adjustments: 0, advances: 0, phone: null };
 const invLine = { id: "l", itemId: "i", itemCode: "S", itemName: "سكر", unitId: "u", unitName: "كيلو", factor: 1, qty: 2, unitCost: 10, discount: 0, taxId: null, batchNo: null, expiryDate: null, trackBatches: false, orderLineId: null };
 
+const sale = () => { const f = driveForm(<SaleForm companyId="c" warehouses={warehouses} customers={[{ id: "cash", code: "0", name: "نقدي", isCash: true, currency: "SDG", priceListId: null }] as never} boxes={[box]} taxes={[]} priceLists={[]} usd={null} initialWarehouseId="w" place={place} canCancelDraft={false} />);
+      (f.elements().find((e) => "lines" in e.props && "onChange" in e.props)!.props.onChange as (l: unknown[]) => void)([{ key: "k", itemId: "i", itemUnitId: "u", code: "S", name: "سكر", unitName: "كيلو", qty: "1", price: "10", taxId: null, priceIssue: null }]);
+  return f;
+};
+
 /** Each form: the way to its press, and where its input keeps the draft the first press saved (none: it saves no draft). */
 const forms: Record<string, { open: () => Driven; press: (f: Driven) => unknown; draft?: (i: never) => unknown }> = {
   expense: { open: () => { typed.set("amount", "5").set("kind", "k").set("box", "box"); return driveForm(<ExpenseForm companyId="c" boxes={[accountBox]} place={place} kinds={[{ id: "k", code: "5221", nameAr: "إيجار", nameEn: null }] as never} />); },
@@ -75,16 +81,18 @@ const forms: Record<string, { open: () => Driven; press: (f: Driven) => unknown;
   "a purchase draft": { open: () => driveForm(<InvoiceDocActions companyId="c" invoiceId="i" status="draft" supplierId="p" canPost canCancel canPrices={false} canItems={false} names={[]} usdRate={null} />), press: (f) => byText(f, ar.purchases.invoice.post)() },
   "a sales return": { open: () => { const f = driveForm(<ReturnForm companyId="c" boxes={[box]} inv={{ id: "inv", number: "INV-1", branchId: A, currency: "SDG", openAmount: "0", lines: [{ id: "l", lineNo: 1, itemName: "سكر", qty: "5", unitPrice: "10", lineTotal: "50", factor: "1", batches: [] }] } as never} />);
       (f.elements().find((e) => typeof e.props.label === "string" && e.props.label.includes("سكر"))!.props.onChange as (e: unknown) => void)({ target: { value: "1" } }); return f; }, press: submit },
-  "a sale paid in dollars": { open: () => { const f = driveForm(<SaleForm companyId="c" warehouses={warehouses} customers={[{ id: "cash", code: "0", name: "نقدي", isCash: true, currency: "SDG", priceListId: null }] as never} boxes={[box]} taxes={[]} priceLists={[]} usd={null} initialWarehouseId="w" place={place} canCancelDraft={false} />);
-      (f.elements().find((e) => "lines" in e.props && "onChange" in e.props)!.props.onChange as (l: unknown[]) => void)([{ key: "k", itemId: "i", itemUnitId: "u", code: "S", name: "سكر", unitName: "كيلو", qty: "1", price: "10", taxId: null, priceIssue: null }]); return f; },
+  "a sale paid in dollars": { open: () => sale(),
     press: submit, draft: (i: { draftId: string; version: string }) => [i.draftId, i.version] },
+  // refused for the discount first; the manager's PIN gives a token and the same draft is posted with it
+  "a sale after the manager's PIN": { open: () => { act.first = { ok: false, code: "APPROVAL_REQUIRED", detail: { reason: "discount", draftId: "d1", version: "v1", context: { type: "sales_invoice", id: "d1", reason: "discount:12:44:1" } } }; return sale(); },
+    press: async (f) => { await f.submit(); return (f.elements().find((e) => "onToken" in e.props)!.props.onToken as (t: string) => Promise<string | null>)("token-of-the-manager"); } },
 };
 
 const refused = (after: number, more: object = {}) => ({ ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ field: "cash_account_id", code: "balance_negative", cash_account_id: BOX, name: "الخزينة", kind: "cash", currency: "SDG", balance_before: after + 500, amount: 500, balance_after: after }], ...more } });
 const asked = (f: Driven) => f.elements().find((e) => "onAnswer" in e.props)?.props as { accounts: { figures: unknown }[]; again: boolean; onAnswer: (yes: boolean) => void } | undefined;
 const sent = () => act.send.mock.calls.map(([i]) => i as { cashConfirm?: unknown; requestId?: string; postRequestId?: string; invoice?: { requestId: string } });
 const id = (i: ReturnType<typeof sent>[number]) => i.requestId ?? i.invoice?.requestId;
-beforeEach(() => { act.send.mockReset(); act.last = undefined; typed.clear(); });
+beforeEach(() => { act.send.mockReset(); act.last = undefined; act.first = undefined; typed.clear(); });
 
 describe.each(Object.entries(forms))("%s", (name, c) => {
   /** «احفظ ورحّل» of a purchase answers ok, with the draft and why its posting was refused */
@@ -98,6 +106,8 @@ describe.each(Object.entries(forms))("%s", (name, c) => {
     expect(sent()).toHaveLength(1);
     expect(sent()[0].cashConfirm).toBeUndefined();
     expect(asked(f)).toMatchObject({ again: false, accounts: [{ cashAccountId: BOX, figures: { before: 470, amount: 500, after: -30 } }] });
+    // Escape closes a dialog and tells every dialog it stands in: the question stands in none
+    for (const e of f.elements()) if ("onClose" in e.props) expect([...walk(e.props.children as never)].filter((x) => "onAnswer" in x.props), "the question inside a dialog").toEqual([]);
     asked(f)!.onAnswer(true);
     await tick();
     expect(sent()[1].cashConfirm).toEqual([{ cashAccountId: BOX, balanceAfter: -30 }]);
@@ -111,15 +121,19 @@ describe.each(Object.entries(forms))("%s", (name, c) => {
     expect(asked(f)).toBeUndefined();
   });
 
-  it("«ارجع»: nothing more is sent, and the question is asked anew at the next press", async () => {
+  it("«ارجع»: nothing more is sent, the form says so, and the question is asked anew at the next press", async () => {
     const f = c.open();
     act.send.mockResolvedValue(answer(-30));
-    void c.press(f);
+    const back = c.press(f);
     await tick();
     asked(f)!.onAnswer(false);
+    const said = await back;
     await tick();
     expect(sent()).toHaveLength(1);
     expect(asked(f)).toBeUndefined();
+    // that nothing was recorded, and that he can press again and confirm: on the form, or in the PIN's dialog, which shows what its press answers
+    const shown = [said, ...f.elements().flatMap((e) => Object.values(e.props).flat())];
+    expect(shown).toContain(ar.errors.form.cash_account_id.balance_negative);
     void c.press(f);
     await tick();
     expect(sent()).toHaveLength(2);
