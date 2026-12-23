@@ -12,6 +12,9 @@ import { defaultCustomerType } from "./customer-model";
 import { CUSTOMERS_EXPORT_CAP } from "./export";
 import { asciiDigits, identityTerm } from "@/lib/search/identity-term";
 import { partyShown } from "@/types/party";
+import { onAccountPart } from "@/lib/money/on-account";
+import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
+import type { PrintSource, SharedLine } from "@/types/share";
 import type { PostedSale, AttachmentRef, CashBoxRef, CustomerDetail, CustomerType, CustomerOpening, ReceiptDetail, ReceiptListRow, ReturnDetail, ReturnListRow, CustomerListRow, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, QuoteDetail, QuoteRow, QuoteStatus, SaleApprover, SaleDraft, SalePriceList, SaleTax, ShareDocType, WarehouseRef } from "@/types/sales";
 
 type Db = SupabaseClient<Database>;
@@ -215,6 +218,39 @@ function customerListRow(c: {
     allBranches: c.all_branches, branchIds, customerType: customerTypeOf(c.customer_type), taxNumber: c.tax_number,
     commercialRegistration: c.commercial_registration };
 }
+
+// ---------------------------------------------------------------- the documents printed inside the app (PrintSource)
+type NameRow = { name_ar: string; name_en: string | null } | null;
+type PaperLineRow = {
+  line_no: number; qty: number; unit_price: number; discount: number; header_discount: number; tax_amount: number; line_total: number; items: unknown; item_units: unknown;
+};
+const PAPER_LINE = "line_no,qty,unit_price,discount,header_discount,tax_amount,line_total,items(name_ar,name_en),item_units(units(name_ar,name_en))" as const;
+
+/** One line as public_document_view gives it: the item and its unit in both languages, the line's own discount and its share of the document's. */
+function paperLine(l: PaperLineRow): SharedLine {
+  const item = l.items as NameRow;
+  const unit = (l.item_units as { units: NameRow } | null)?.units ?? null;
+  if (!item || !unit) readFailed("printed line names", {}); // a line without its item is a wrong paper
+  const discount = (parseUnits(String(l.discount), 2) ?? BigInt(0)) + (parseUnits(String(l.header_discount), 2) ?? BigInt(0));
+  return { line_no: l.line_no, item_name_ar: item.name_ar, item_name_en: item.name_en, unit_name_ar: unit.name_ar, unit_name_en: unit.name_en,
+    qty: l.qty, unit_price: l.unit_price, discount: Number(unitsToFixed(discount, 2)), tax_amount: l.tax_amount, line_total: l.line_total };
+}
+
+async function paperBranch(db: Db, companyId: string, id: string) {
+  const { data, error } = await db.from("branches").select("name_ar,name_en,address,phone").eq("company_id", companyId).eq("id", id).maybeSingle();
+  if (error) readFailed("printed branch", error);
+  return data;
+}
+
+async function paperPayments(db: Db, companyId: string, type: "sales_invoice" | "sales_return", id: string) {
+  const { data, error } = await db.from("document_payments").select("method,currency,amount,change_amount")
+    .eq("company_id", companyId).eq("document_type", type).eq("document_id", id).order("line_no");
+  if (error) readFailed("printed payments", error);
+  return (data ?? []).map((p) => ({ method: p.method as PaymentMethod, currency: p.currency as InvoiceDetail["currency"], amount: p.amount, change_amount: p.change_amount }));
+}
+
+/** «—» where the member may not read a value: never an empty place that reads as «none». */
+const UNREAD = "—";
 
 export const salesRepo = {
   recordedUnder,
@@ -791,6 +827,146 @@ export const salesRepo = {
         return { debitId: a.document_id, sourceType: d?.sourceType ?? null, date: d?.date ?? null, entryNumber: d?.entryNumber ?? null, reference: d?.reference ?? null,
           currency: a.currency as ReceiptDetail["currency"], amount: String(a.amount), ratePay: String(a.rate_pay) };
       }) };
+  },
+
+  // ------------------------------------------------------------ printed inside the app: the rows public_document_view reads, under the
+  // member's RLS. null = no such document for him (or a draft, which has no paper). Every read throws when it fails.
+  /** `open` is the member's view of what is still owed (sales_invoice_open): the service decides whether it is the whole figure. */
+  async invoicePaper(companyId: string, id: string): Promise<(PrintSource & { customerId: string; balanceDue: number; open: string | null; status: string }) | null> {
+    const db = await createServerClient();
+    const { data: i, error } = await db.from("sales_invoices")
+      .select("id,number,invoice_date,due_date,status,branch_id,customer_id,currency,subtotal,discount_total,tax_total,total,paid_amount,balance_due,change_amount,notes,party_snapshot,seller_snapshot,customers(name,tax_number,commercial_registration)")
+      .eq("company_id", companyId).eq("id", id).maybeSingle();
+    if (error) readFailed("printed invoice", error);
+    if (!i || i.status === "draft") return null;
+    const [lines, payments, branch, open] = await Promise.all([
+      db.from("sales_invoice_lines").select(PAPER_LINE).eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
+      paperPayments(db, companyId, "sales_invoice", id), paperBranch(db, companyId, i.branch_id), openAmounts(db, companyId, [i.id]),
+    ]);
+    if (lines.error) readFailed("printed invoice lines", lines.error);
+    const buyer = partyShown(i.party_snapshot, i.customers as LiveCustomer);
+    return {
+      customerId: i.customer_id, balanceDue: i.balance_due, open: open.get(i.id)?.open ?? null, status: i.status, seller: i.seller_snapshot, partial: buyer.name === "",
+      doc: {
+        type: "sales_invoice", branch, customer: { name: buyer.name || UNREAD, tax_number: buyer.taxNumber, commercial_registration: buyer.commercialRegistration },
+        document: { number: i.number ?? UNREAD, date: i.invoice_date ?? "", due_date: i.due_date, status: i.status as "posted" | "cancelled", currency: i.currency as InvoiceDetail["currency"],
+          subtotal: i.subtotal, discount_total: i.discount_total, tax_total: i.tax_total, total: i.total, paid_amount: i.paid_amount, balance_due: i.balance_due,
+          open_amount: null, change_amount: i.change_amount, notes: i.notes },
+        lines: (lines.data ?? []).map(paperLine), payments,
+      },
+    };
+  },
+
+  async returnPaper(companyId: string, id: string): Promise<PrintSource | null> {
+    const db = await createServerClient();
+    const { data: r, error } = await db.from("sales_returns")
+      .select("id,number,return_date,status,branch_id,original_invoice_id,currency,subtotal,discount_total,tax_total,total,cash_refund,balance_credit,notes,party_snapshot,seller_snapshot,customers(name)")
+      .eq("company_id", companyId).eq("id", id).maybeSingle();
+    if (error) readFailed("printed return", error);
+    if (!r) return null;
+    const [lines, payments, branch, numbers] = await Promise.all([
+      db.from("sales_return_lines").select(PAPER_LINE).eq("company_id", companyId).eq("return_id", id).order("line_no"),
+      paperPayments(db, companyId, "sales_return", id), paperBranch(db, companyId, r.branch_id),
+      invoiceNumbers(db, companyId, r.original_invoice_id ? [r.original_invoice_id] : []),
+    ]);
+    if (lines.error) readFailed("printed return lines", lines.error);
+    const buyer = partyShown(r.party_snapshot, r.customers as { name: string } | null);
+    const original = r.original_invoice_id ? numbers.get(r.original_invoice_id) ?? UNREAD : null;
+    return {
+      seller: r.seller_snapshot, partial: buyer.name === "" || original === UNREAD,
+      doc: {
+        type: "sales_return", branch, customer: { name: buyer.name || UNREAD },
+        document: { number: r.number, date: r.return_date, status: r.status as "posted" | "cancelled", original_number: original, currency: r.currency as ReturnDetail["currency"],
+          subtotal: r.subtotal, discount_total: r.discount_total, tax_total: r.tax_total, total: r.total, cash_refund: r.cash_refund, balance_credit: r.balance_credit, notes: r.notes },
+        lines: (lines.data ?? []).map(paperLine), payments,
+      },
+    };
+  },
+
+  /** A quote of any status (printing changes none); `expired` is judged in the company's zone. */
+  async quotePaper(companyId: string, id: string): Promise<PrintSource | null> {
+    const db = await createServerClient();
+    const { data: q, error } = await db.from("sales_quotes")
+      .select("id,number,quote_date,valid_until,status,branch_id,currency,subtotal,discount_total,tax_total,total,notes,party_snapshot,seller_snapshot,customers(name)")
+      .eq("company_id", companyId).eq("id", id).maybeSingle();
+    if (error) readFailed("printed quote", error);
+    if (!q) return null;
+    const [lines, branch, today] = await Promise.all([
+      db.from("sales_quote_lines").select(PAPER_LINE).eq("company_id", companyId).eq("quote_id", id).order("line_no"),
+      paperBranch(db, companyId, q.branch_id), salesRepo.companyToday(companyId),
+    ]);
+    if (lines.error) readFailed("printed quote lines", lines.error);
+    const buyer = partyShown(q.party_snapshot, q.customers as { name: string } | null);
+    return {
+      seller: q.seller_snapshot, partial: buyer.name === "",
+      doc: {
+        type: "sales_quote", branch, customer: { name: buyer.name || UNREAD },
+        document: { number: q.number, date: q.quote_date, valid_until: q.valid_until, expired: isExpired(q.valid_until, today), status: q.status as QuoteStatus,
+          currency: q.currency as QuoteRow["currency"], subtotal: q.subtotal, discount_total: q.discount_total, tax_total: q.tax_total, total: q.total, notes: q.notes },
+        lines: (lines.data ?? []).map(paperLine),
+      },
+    };
+  },
+
+  /** A receipt: what it settled, oldest first as the share link lists it, and what is left on the account. */
+  async receiptPaper(companyId: string, id: string): Promise<PrintSource | null> {
+    const db = await createServerClient();
+    const { data: v, error } = await db.from("vouchers")
+      .select("id,number,voucher_date,status,type,party_type,party_id,branch_id,currency,amount,cash_account_id,reference,party_snapshot,seller_snapshot")
+      .eq("company_id", companyId).eq("id", id).maybeSingle();
+    if (error) readFailed("printed receipt", error);
+    if (!v || v.type !== "receipt" || v.party_type !== "customer" || !v.party_id || v.status === "draft") return null;
+    const [box, names, branch, al] = await Promise.all([
+      db.from("cash_accounts").select("kind").eq("company_id", companyId).eq("id", v.cash_account_id).maybeSingle(),
+      customerNames(db, companyId, [v.party_id]), paperBranch(db, companyId, v.branch_id),
+      db.from("voucher_allocations").select("document_type,document_id,currency,amount,rate_pay").eq("company_id", companyId).eq("voucher_id", id),
+    ]);
+    if (box.error || !box.data) readFailed("printed receipt's box", box.error ?? {});
+    if (al.error) readFailed("printed receipt allocations", al.error);
+    const of = (type: string) => (al.data ?? []).filter((a) => a.document_type === type);
+    const settled = of("sales_invoice"), debts = of("customer_debit");
+    const ids = (rows: { document_id: string }[]) => rows.map((a) => a.document_id);
+    const [invoices, debits] = await Promise.all([
+      settled.length ? db.from("sales_invoices").select("id,number,due_date,invoice_date,posted_at").eq("company_id", companyId).in("id", ids(settled)) : { data: [], error: null },
+      debts.length ? db.from("journal_lines").select("id,line_no,entry_date,journal_entries(source_type,source_id)").eq("company_id", companyId).in("id", ids(debts)) : { data: [], error: null },
+    ]);
+    if (invoices.error) readFailed("printed receipt's invoices", invoices.error);
+    if (debits.error) readFailed("printed receipt's debts", debits.error);
+    const lines = (debits.data ?? []).map((l) => ({ ...l, entry: l.journal_entries as { source_type: string; source_id: string | null } | null }));
+    const openings = lines.flatMap((l) => (l.entry?.source_type === "customer_opening" && l.entry.source_id ? [l.entry.source_id] : []));
+    const refs = openings.length
+      ? await db.from("customer_opening_lines").select("opening_id,line_no,reference").eq("company_id", companyId).in("opening_id", [...new Set(openings)]) : { data: [], error: null };
+    if (refs.error) readFailed("printed receipt's openings", refs.error);
+
+    let partial = false;
+    const order = (a: (string | number)[], b: (string | number)[]) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1; return 0; };
+    const LAST = "\uffff"; // nulls last; and what cannot be read after the rest
+    const allocations = settled.map((a) => {
+      const i = (invoices.data ?? []).find((x) => x.id === a.document_id);
+      if (!i) partial = true;
+      return { sort: [i?.due_date ?? LAST, i?.invoice_date ?? LAST, i?.posted_at ?? LAST, i?.number ?? LAST], row: { number: i?.number ?? UNREAD, currency: a.currency as ReceiptDetail["currency"], amount: a.amount } };
+    }).sort((a, b) => order(a.sort, b.sort)).map((a) => a.row);
+    const debit_allocations = debts.map((a) => {
+      const l = lines.find((x) => x.id === a.document_id);
+      const opening = l?.entry?.source_type === "customer_opening";
+      const line = opening ? (refs.data ?? []).find((r) => r.opening_id === l?.entry?.source_id && r.line_no === l?.line_no) : null;
+      if (!l?.entry || (opening && !line)) partial = true;
+      return { sort: [l?.entry_date ?? LAST, l?.line_no ?? 0, a.document_id], row: { kind: opening ? "opening_balance" as const : "earlier_debt" as const, date: l?.entry_date ?? null,
+        reference: line?.reference ?? null, currency: a.currency as ReceiptDetail["currency"], amount: a.amount } };
+    }).sort((a, b) => order(a.sort, b.sort)).map((a) => a.row);
+    const paid = (rows: typeof settled) => rows.map((a) => ({ currency: a.currency as ReceiptDetail["currency"], amount: String(a.amount), ratePay: String(a.rate_pay) }));
+    const rest = onAccountPart({ amount: String(v.amount), currency: v.currency as ReceiptDetail["currency"], invoices: paid(settled), debits: paid(debts) });
+    if (rest === null) readFailed("printed receipt's rest", {});
+    const payer = partyShown(v.party_snapshot, names.get(v.party_id));
+    return {
+      seller: v.seller_snapshot, partial: partial || payer.name === "",
+      doc: {
+        type: "customer_receipt", branch, customer: { name: payer.name || UNREAD },
+        document: { number: v.number ?? UNREAD, date: v.voucher_date, status: v.status as "posted" | "cancelled", currency: v.currency as ReceiptDetail["currency"], amount: v.amount,
+          method: box.data.kind as "cash" | "bank", reference: v.reference },
+        lines: [], allocations, debit_allocations, on_account: Number(rest),
+      },
+    };
   },
 
   /**

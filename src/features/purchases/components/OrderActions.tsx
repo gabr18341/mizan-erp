@@ -10,7 +10,9 @@ import { Actions, Stack } from "@/components/ui/layout";
 import { Link } from "@/components/ui/Link";
 import { Text } from "@/components/ui/text";
 import { shareTokenAction } from "@/features/sales/actions";
+import { PrintInApp } from "@/features/sales/components/PrintInApp";
 import { openPending } from "@/features/sales/components/wa-window";
+import { printHref } from "@/lib/print/in-app";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { phoneState, whatsappLink } from "@/lib/whatsapp";
@@ -20,8 +22,8 @@ import { purchaseMessage } from "./purchase-errors";
 
 /**
  * A purchase order's actions (PRD 05 §3, P25): «أرسل للمورد على واتساب» makes the order's public link (no price on it, 20270120000003 G)
- * and opens WhatsApp with the supplier's number and a ready message; a draft then becomes «sent». «صفحة المورد» opens the same page to
- * print (A4 or the phone). A supplier without a usable phone: «أضف الهاتف» on his card and back here. «أغلق» / «ألغِ» with a reason.
+ * and opens WhatsApp with the supplier's number and a ready message; a draft then becomes «sent». «صفحة المورد» prints the supplier's
+ * copy with the company's logo from its page inside the app: it makes no link. A supplier without a usable phone: «أضف الهاتف» on his card and back here. «أغلق» / «ألغِ» with a reason.
  */
 export function OrderActions({ companyId, orderId, number, status, supplierName, phone, phoneHref, canWrite }: {
   companyId: string; orderId: string; number: string; status: OrderStatus; supplierName: string; phone: string | null;
@@ -35,7 +37,7 @@ export function OrderActions({ companyId, orderId, number, status, supplierName,
   const router = useRouter();
   const ids = useDocumentRequestId();
   const busy = useRef(false);
-  const [pending, setPending] = useState<"send" | "print" | "close" | null>(null);
+  const [pending, setPending] = useState<"send" | "close" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fallback, setFallback] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
@@ -47,20 +49,20 @@ export function OrderActions({ companyId, orderId, number, status, supplierName,
     const res = await shareTokenAction({ companyId, docType: "purchase_order", docId: orderId }).catch((e: unknown) => { if (isStaleActionError(e)) setError(te("staleVersion")); return null; });
     return res?.ok ? `${window.location.origin}/share/${res.data.token}` : null;
   }
-  async function share(kind: "send" | "print") {
-    if (pending || (kind === "send" && state !== "ok")) return;
+  async function send() {
+    if (pending || state !== "ok") return;
     setError(null);
     setFallback(null);
     const win = openPending();
-    setPending(kind);
+    setPending("send");
     try {
       const url = await link();
       if (!url) { win.close(); setError((e) => e ?? t("shareFailed")); return; }
-      const target = kind === "print" ? url : whatsappLink(phone, t("shareText", { supplier_name: supplierName, number, link: url }));
+      const target = whatsappLink(phone, t("shareText", { supplier_name: supplierName, number, link: url }));
       if (!target) { win.close(); setError(t("badPhone")); return; }
       if (!win.go(target)) setFallback(target);
       // the order went to the supplier: a draft is now «sent» (the save is idempotent by its request id)
-      if (kind === "send" && status === "draft") {
+      if (status === "draft") {
         const saved = await saveOrderAction({ companyId, id: orderId, status: "sent", requestId: ids.get() }).catch(() => undefined);
         // the message went; the order still reads «مسودة» when its save failed (M-4): said, with the reason when there is one
         if (!saved?.ok) setError(`${t("markSentFailed")}${saved ? ` ${purchaseMessage(tp, te, saved) ?? ""}` : ""}`);
@@ -91,8 +93,8 @@ export function OrderActions({ companyId, orderId, number, status, supplierName,
         </Alert>
       ) : null}
       <Actions>
-        <Button variant="primary" icon="message" pending={pending === "send"} disabled={state !== "ok" || pending !== null} onClick={() => void share("send")}>{t("send")}</Button>
-        <Button icon="print" disabled={pending !== null} onClick={() => void share("print")}>{t("supplierPage")}</Button>
+        <Button variant="primary" icon="message" pending={pending === "send"} disabled={state !== "ok" || pending !== null} onClick={() => void send()}>{t("send")}</Button>
+        <PrintInApp href={printHref(companyId, "purchase_order", orderId)} label={t("supplierPage")} icon="print" disabled={pending !== null} />
         {canWrite && open ? <Button variant="danger" disabled={pending !== null} onClick={() => setConfirm(true)}>{status === "draft" ? t("cancelDraft") : t("close")}</Button> : null}
       </Actions>
       <Text variant="meta">{t("shareNote")}</Text>

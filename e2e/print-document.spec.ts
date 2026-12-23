@@ -184,3 +184,42 @@ test("the shared documents fit a phone's width", async ({ page }) => {
     expect(close!.x + close!.width, name).toBeLessThanOrEqual(391);
   }
 });
+
+// Printed inside the app (/[companyId]/print), a document is the sheet of its share link with the company's logo on it
+test.describe("the in-app paper and the share link's", () => {
+  for (const name of ["invoice", "quote", "return", "receipt", "po-share", "payslip"]) {
+    test(`${name}: the logo is on the first alone; without one the two sheets are equal, word for word and place for place`, async ({ page }) => {
+      const places = () => page.locator(".mz-pd").evaluate((el) => Array.from(el.querySelectorAll("*")).map((n) => { const r = n.getBoundingClientRect(); return [n.tagName, n.children.length ? "" : n.textContent, Math.round(r.width), Math.round(r.height)].join("|"); }));
+      await page.setViewportSize({ width: 688, height: 1000 }); // the width of an A4 sheet inside its margins
+      await paper(page, doc(name, "&app=1"));
+      await expect(page.locator(".mz-pd__logo")).toBeVisible();
+      await expect(page.getByRole("button", { name: "اطبع أو احفظ PDF" })).toBeHidden();
+      await expect(page.getByRole("navigation", { name: /القائمة/ })).toHaveCount(0);
+      const rule = await pageRule(page);
+      const st = pdfStats(await page.pdf({ preferCSSPageSize: true }));
+      await paper(page, doc(name, "&app=1&logo=0"));
+      await expect(page.locator(".mz-pd__logo")).toHaveCount(0);
+      const bare = await places();
+      await paper(page, doc(name));
+      await expect(page.locator(".mz-pd__logo")).toHaveCount(0);
+      expect(bare).toEqual(await places());
+      expect(rule).toBe(await pageRule(page)); // A4, the number and the status beside the page number
+      expect(st.pages).toBe(pdfStats(await page.pdf({ preferCSSPageSize: true })).pages);
+    });
+  }
+  test("sixty lines and a logo: no blank sheet; printed from a phone too", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await paper(page, doc("invoice", "&app=1&lines=60"));
+    const st = pdfStats(await page.pdf({ preferCSSPageSize: true }));
+    expect(st.pages).toBe(3);
+    expect(Math.min(...st.sheets.slice(0, st.pages))).toBeGreaterThan(100);
+  });
+  test("a logo whose file is gone does not hold the print", async ({ page }) => {
+    await page.addInitScript(() => { (window as unknown as { printed: number }).printed = 0; window.print = () => { (window as unknown as { printed: number }).printed++; }; });
+    await page.route("**/design/no-such-logo.png", () => { /* never answered */ });
+    await page.goto(doc("invoice", "&app=1&logo=broken"), { waitUntil: "domcontentloaded" });
+    await expect(page.locator("html")).toHaveClass(/mz-print-report/);
+    await page.getByRole("button", { name: "اطبع أو احفظ PDF" }).click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { printed: number }).printed), { timeout: 8_000 }).toBe(1);
+  });
+});

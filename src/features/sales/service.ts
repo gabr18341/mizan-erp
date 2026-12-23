@@ -4,6 +4,7 @@ import type { ActionResult, Warning } from "@/lib/actions/result";
 import { changedVersion, colleagues, nameKept, nameRecorded, recordedIn, savedVersion, withRow } from "@/lib/actions/recorded";
 import type { Json } from "@/types/database";
 import type { ArAging, AttachmentRef, CustomerStatement, ItemProfitability, OwnerDashboard, PostedSale, QuoteInput, QuoteStatus, SaleInput, SalesSummary, ShareDocType, SummaryGroup } from "@/types/sales";
+import type { PrintSource } from "@/types/share";
 import { parseUnits } from "@/lib/money/decimal-text";
 import { salesRepo } from "./repository";
 import type { SalesRepo } from "./repository";
@@ -427,6 +428,31 @@ export function makeSalesService(repo: SalesRepo) {
       const res = await repo.quoteToInvoice(companyId, id);
       if (!res.ok) return res;
       return typeof res.data === "string" ? ok({ invoiceId: res.data }) : fail("UNKNOWN");
+    },
+
+    // ---------------------------------------------------------- printed inside the app (no link is made)
+    returnPaper: repo.returnPaper,
+    quotePaper: repo.quotePaper,
+    receiptPaper: repo.receiptPaper,
+    /**
+     * The printed invoice with what is still owed on it: the WHOLE figure, as its share link says it, or none. sales_invoice_open counts only the
+     * receipts the member can read, so it is whole for a member of every branch, and for anyone when it is zero. Another member's figure
+     * comes from the customer's aging, whose `open` counts the receipts of every branch; an invoice it does not list (settled by receipts
+     * or covered by credits: it does not say which) has no figure here, and the paper says «—».
+     */
+    async invoicePaper(companyId: string, id: string, allBranches: boolean): Promise<PrintSource | null> {
+      const src = await repo.invoicePaper(companyId, id);
+      if (!src || src.doc.type !== "sales_invoice") return null;
+      const { customerId, balanceDue, open, status, doc, seller, partial } = src;
+      let owed: number | null = null;
+      if (status !== "posted" || balanceDue === 0 || (open !== null && Number(open) === 0)) owed = 0;
+      else if (open !== null && allBranches) owed = Number(open);
+      else {
+        const res = await repo.arAging(companyId, { customer_id: customerId }).catch(() => null);
+        const rows = res?.ok ? (res.data as unknown as ArAging | null)?.rows : undefined;
+        owed = rows?.flatMap((r) => r.items ?? []).find((x) => x.kind === "invoice" && x.invoice_id === id)?.open ?? null;
+      }
+      return { seller, partial: partial || owed === null, doc: { ...doc, document: { ...doc.document, open_amount: owed } } };
     },
 
     /** The live share token of a document (the client puts it into /share/<token> on its own origin). */

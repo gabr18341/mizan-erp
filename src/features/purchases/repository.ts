@@ -8,6 +8,7 @@ import type { Database, Json } from "@/types/database";
 import { identityTerm } from "@/lib/search/identity-term";
 import { SUPPLIERS_EXPORT_CAP } from "./export";
 import { partyShown } from "@/types/party";
+import type { PrintSource } from "@/types/share";
 import type {
   Currency, ExtraCost, InvoicePayment, ItemRef, OrderDetail, OrderLine, OrderRow, OrderStatus, PurchaseInvoiceDetail, PurchaseInvoiceRow, ReturnDetail,
   ReturnRow, StoredPurchase, SupplierBank, SupplierOpening, SupplierPaymentDetail, SupplierPaymentRow, SupplierRow, UnitRef,
@@ -250,6 +251,40 @@ export const purchasesRepo = {
         unitName: units.get(l.unit_id)?.name ?? "", qty: n(l.qty), factor: n(l.factor), unitCost: l.unit_cost === null ? null : n(l.unit_cost), receivedQty: n(l.received_qty),
         note: l.note, trackBatches: items.get(l.item_id)?.trackBatches ?? false,
       })),
+    };
+  },
+
+  /** The supplier's copy of an order, printed inside the app: what its share link holds (no price, nothing received), under the member's RLS. */
+  async orderPaper(companyId: string, id: string): Promise<PrintSource | null> {
+    const db = await createServerClient();
+    const { data: o, error } = await db.from("purchase_orders").select("number,order_date,expected_date,status,notes,branch_id,supplier_id,party_snapshot,seller_snapshot")
+      .eq("company_id", companyId).eq("id", id).maybeSingle();
+    if (error) readFailed("printed order", error);
+    if (!o) return null;
+    const lines = await db.from("purchase_order_lines").select("line_no,item_id,unit_id,qty").eq("company_id", companyId).eq("order_id", id).order("line_no");
+    if (lines.error) readFailed("printed order lines", lines.error);
+    const ls = lines.data ?? [];
+    const [items, units, branch, sup] = await Promise.all([
+      db.from("items").select("id,name_ar,name_en").eq("company_id", companyId).in("id", uniq(ls.map((l) => l.item_id))),
+      db.from("units").select("id,name_ar,name_en").eq("company_id", companyId).in("id", uniq(ls.map((l) => l.unit_id))),
+      db.from("branches").select("name_ar,name_en,address,phone").eq("company_id", companyId).eq("id", o.branch_id).maybeSingle(),
+      suppliersOf(db, companyId, [o.supplier_id]),
+    ]);
+    if (items.error) readFailed("printed order items", items.error);
+    if (units.error) readFailed("printed order units", units.error);
+    if (branch.error) readFailed("printed order branch", branch.error);
+    const supplier = partyShown(o.party_snapshot, sup.get(o.supplier_id)).name;
+    return {
+      seller: o.seller_snapshot, partial: supplier === "",
+      doc: {
+        type: "purchase_order", branch: branch.data, supplier: { name: supplier || "—" },
+        document: { number: o.number, date: o.order_date, expected_date: o.expected_date, status: o.status as OrderStatus, notes: o.notes },
+        lines: ls.map((l) => {
+          const item = items.data.find((x) => x.id === l.item_id), unit = units.data.find((x) => x.id === l.unit_id);
+          if (!item || !unit) readFailed("printed order names", {});
+          return { line_no: l.line_no, item_name_ar: item.name_ar, item_name_en: item.name_en, unit_name_ar: unit.name_ar, unit_name_en: unit.name_en, qty: l.qty };
+        }),
+      },
     };
   },
 

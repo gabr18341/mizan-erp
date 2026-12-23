@@ -9,6 +9,7 @@ import type {
   AdvanceDetail, AttendanceDay, ComponentAmount, Department, EmployeeComponent, EmployeeIdentity, EmployeeRow, HrSettings, Installment, LeaveType,
   PayComponent, PayrollLine, RunDetail, RunRow, SalaryRow,
 } from "@/types/hr";
+import type { PrintSource, SharedPayslip } from "@/types/share";
 
 type Db = SupabaseClient<Database>;
 type Rpc = { data: Json | null; error: PostgrestError | null; status?: number };
@@ -221,6 +222,44 @@ export const hrRepo = {
       ...runRow(r), sellerSnapshot: r.seller_snapshot, lines: out, correctsRunNumber: (corrected.data as { number?: string } | null)?.number ?? null,
       corrections: (corrections.data ?? []).map((c) => ({ id: c.id, number: c.number, status: c.status as RunRow["status"] })),
     };
+  },
+  /**
+   * One payslip printed inside the app: what its share link holds (no bank account, no id, no employer contribution, no reason of an addition)
+   * from an approved or paid run, under the member's RLS (hr.payroll.view at the line's branch). `runId` = the way back to the run.
+   */
+  async payslipPaper(companyId: string, lineId: string): Promise<(PrintSource & { runId: string }) | null> {
+    const db = await createServerClient();
+    const { data: l, error } = await db.from("payroll_lines")
+      .select("run_id,employee_id,branch_id,salary_currency,salary_basic,days_served,absent_days,late_minutes,overtime_hours,basic,absence,late,overtime,allowances,deductions,adjustments,advances,net,paid_amount,components")
+      .eq("company_id", companyId).eq("id", lineId).maybeSingle();
+    if (error) readFailed("printed payslip", error);
+    if (!l) return null;
+    const [run, emp, branch, adjs] = await Promise.all([
+      db.from("payroll_runs").select("number,month,kind,status,seller_snapshot").eq("company_id", companyId).eq("id", l.run_id).maybeSingle(),
+      db.from("employees").select("full_name,code").eq("company_id", companyId).eq("id", l.employee_id).maybeSingle(),
+      db.from("branches").select("name_ar,name_en,address,phone").eq("company_id", companyId).eq("id", l.branch_id).maybeSingle(),
+      db.from("payroll_adjustments").select("kind,amount").eq("company_id", companyId).eq("line_id", lineId).order("created_at").order("id"),
+    ]);
+    if (run.error) readFailed("printed payslip run", run.error);
+    if (branch.error) readFailed("printed payslip branch", branch.error);
+    if (adjs.error) readFailed("printed payslip adjustments", adjs.error);
+    const r = run.data;
+    if (!r || (r.status !== "approved" && r.status !== "paid")) return null; // a draft or cancelled run has no payslip
+    if (emp.error || !emp.data) readFailed("printed payslip employee", emp.error ?? {});
+    const parts = ((l.components ?? []) as unknown as ComponentAmount[]).filter((c) => c.kind === "allowance" || c.kind === "deduction")
+      .sort((a, b) => (a.kind !== b.kind ? (a.kind === "allowance" ? -1 : 1) : a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
+    const doc: Omit<SharedPayslip, "company"> = {
+      type: "payslip", branch: branch.data, employee: { name: emp.data.full_name, code: emp.data.code },
+      document: {
+        number: r.number, month: r.month.slice(0, 7), kind: r.kind as SharedPayslip["document"]["kind"], status: r.status, currency: "SDG",
+        salary_currency: l.salary_currency as "SDG" | "USD", salary_basic: l.salary_basic, days_served: l.days_served, absent_days: l.absent_days, late_minutes: l.late_minutes,
+        overtime_hours: l.overtime_hours, basic: l.basic, absence: l.absence, late: l.late, overtime: l.overtime, allowances: l.allowances, deductions: l.deductions,
+        adjustments: l.adjustments, advances: l.advances, net: l.net, paid_amount: l.paid_amount,
+      },
+      lines: parts.map((c) => ({ kind: c.kind, code: c.code, name_ar: c.name_ar, amount: n(c.amount) })) as SharedPayslip["lines"],
+      adjustments: (adjs.data ?? []).map((a) => ({ kind: a.kind, amount: a.amount })) as SharedPayslip["adjustments"],
+    };
+    return { runId: l.run_id, seller: r.seller_snapshot, partial: false, doc };
   },
   /** Does the company pay anyone through a payroll (the «دفعت مصروف» hint for 5214)? What the caller can read under RLS. */
   async hasPayroll(companyId: string): Promise<boolean> {

@@ -18,7 +18,9 @@ import { ZPrint } from "./ZPrint";
  * out, cash refunds, expected, counted), over / short, the cash of documents that arrived after the close (late_cash) and who closed it.
  * Printed on the receipt printer (80 mm) or A4. A supervisor may close an open shift here (O41).
  */
-export async function ShiftZView({ companyId, z, terminal, cashier, closedBy, canClose }: {
+export async function ShiftZView({ companyId, z, terminal, cashier, closedBy, canClose, logoPath }: {
+  /** the company's logo, for the printed report */
+  logoPath: string | null;
   companyId: string; z: ShiftZ; terminal: string | null; cashier: string; closedBy: string | null; canClose: boolean;
 }) {
   const [t, tm, te] = await Promise.all([getTranslations("sales.posShifts"), getTranslations("sales.methods"), getTranslations("sales")]);
@@ -64,7 +66,7 @@ export async function ShiftZView({ companyId, z, terminal, cashier, closedBy, ca
           { key: "term", header: t("z.item"), kind: "name", cell: (r) => r.term },
           { key: "value", header: t("z.value"), kind: "num", cell: (r) => <bdi dir="ltr">{r.value}</bdi> },
         ]} />
-        <ZPrint title={title} subtitle={subtitle} rows={rows} />
+        <ZPrint companyId={companyId} logoPath={logoPath} title={title} subtitle={subtitle} rows={rows} />
       </Stack>
       {open ? (
         <Card>

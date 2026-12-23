@@ -15,7 +15,8 @@ import { reportDocs } from "./report-docs";
 
 /**
  * Unified printing, every printed document on sample data (design preview mode). `?doc=` picks the document: the share-link documents
- * (invoice, quote, return, receipt, po-share, payslip) as the public page shows them, and the in-app documents inside the shell (their
+ * (invoice, quote, return, receipt, po-share, payslip) as the public page shows them, `?app=1` the same ones as /[companyId]/print prints them inside
+ * the app, with the logo, and the in-app documents inside the shell (their
  * PrintDocument is on paper only: print preview or `emulateMedia print` shows it). `?logo=0` prints without a logo, `?bare=1` a company with
  * its name only, `?lang=both` the share page in Arabic and English. `?logo=tall|wide|broken`, `?lines=60`, `?status=draft|cancelled` and
  * `?long=1` show what a real company sends to the printer.
@@ -40,11 +41,15 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const variant = <T extends object>(d: T) => variantOf(d, { lines: Number(sp.lines) || undefined, status: typeof sp.status === "string" ? sp.status : undefined, long: sp.long === "1" });
   const shared = sampleShared[doc];
   if (shared) {
+    const own = variant(sp.bare === "1" ? { ...shared, company: { name: sampleBareCompany.name } } as typeof shared : shared);
+    if (sp.app === "1") {
+      return <AppShell logos={shellLogos} data={sampleShell}><Stack gap="lg"><Index /><SharedDocumentView doc={own} both={sp.lang === "both"} logo={logo} /></Stack></AppShell>;
+    }
     return (
       <PaperFrame>
         <Stack gap="lg">
           <Index />
-          <SharedDocumentView doc={variant(sp.bare === "1" ? { ...shared, company: { name: sampleBareCompany.name } } as typeof shared : shared)} both={sp.lang === "both"} />
+          <SharedDocumentView doc={own} both={sp.lang === "both"} />
         </Stack>
       </PaperFrame>
     );

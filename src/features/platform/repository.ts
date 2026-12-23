@@ -202,6 +202,14 @@ export const platformRepo = {
     return { company: company as CompanyIdentitySource, logo };
   },
 
+  /** Where the company's logo is (the Z of the shifts page downloads it when it prints); null = none, or not readable now: it prints without. */
+  async logoPath(companyId: string): Promise<string | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("companies").select("logo_path").eq("id", companyId).maybeSingle();
+    if (error) console.error("read failed", { what: "logo path", code: error.code });
+    return data?.logo_path ?? null;
+  },
+
   /**
    * Task 6: stores a logo file as <company>/logo/<new uuid>.<ext> in company-logos with the member's session (the insert policy checks
    * settings.manage). upsert:false: every upload is a new object (no update policy; the old one stays). Returns the path.

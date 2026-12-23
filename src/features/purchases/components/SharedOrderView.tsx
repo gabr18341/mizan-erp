@@ -22,11 +22,11 @@ const date = (v: string) => {
 };
 
 /**
- * A purchase order behind a share link (PRD 05 §3, P25; migration 20270120000003 G): what to send and when, no price of any kind (the
+ * A purchase order behind a share link, or the supplier's copy printed inside the app with the company's `logo` (PRD 05 §3, P25; migration 20270120000003 G): what to send and when, no price of any kind (the
  * supplier prices it on his invoice; the server never returns a cost here). Printable on A4 and on a phone. A closed or cancelled order
  * says so first: the supplier learns the rest is no longer expected.
  */
-export async function SharedOrderView({ doc, both = false }: { doc: SharedPurchaseOrder; both?: boolean }) {
+export async function SharedOrderView({ doc, both = false, logo = null }: { doc: SharedPurchaseOrder; both?: boolean; logo?: string | null }) {
   const [tHere, tpHere, locale] = await Promise.all([getTranslations("share"), getTranslations("printDoc"), getLocale()]);
   const tAr = createTranslator({ locale: "ar", messages: arMessages, namespace: "share" });
   const tEn = createTranslator({ locale: "en", messages: enMessages, namespace: "share" });
@@ -38,7 +38,7 @@ export async function SharedOrderView({ doc, both = false }: { doc: SharedPurcha
   const d = doc.document;
   const name = (ar: string, eng: string | null) => (both && eng && eng !== ar ? `${ar} / ${eng}` : en && eng ? eng : ar);
   // M3 / T7-A1: the buyer (this company) as the order was issued, and the branch that orders
-  const letterhead = await letterheadFrom(doc.company, null, { branch: doc.branch, both });
+  const letterhead = await letterheadFrom(doc.company, logo, { branch: doc.branch, both });
   const meta: PrintTerm[] = [{ term: t("date"), value: <bdi dir="ltr">{date(d.date)}</bdi> }];
   if (d.expected_date) meta.push({ term: t("expectedDate"), value: <bdi dir="ltr">{date(d.expected_date)}</bdi> });
   // M7: the supplier's tax number and registration, when sent and set (since T7-A3 the server sends the supplier's name only: nothing shows)

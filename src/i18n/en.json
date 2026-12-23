@@ -7292,6 +7292,8 @@
     "commercialRegistration": "Commercial registration"
   },
   "printDoc": {
+    "partial": "Your permissions or branches do not cover part of this paper: it shows «—» there. Ask the owner to print it in full.",
+    "backToDocument": "Back to the document",
     "printedAt": "Printed on",
     "period": "Period",
     "branch": "Branch",
