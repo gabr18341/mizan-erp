@@ -1,0 +1,173 @@
+# Applying the T008 migrations to production (batch 9)
+
+Owner/controller runbook for the four migrations of branch `t008/cash-journals-months`: the warning before a payment takes a cash box or a
+bank account below zero, the journals list by branch, the income statement's months in one read, and the customer's phone and address on a
+shared invoice and quote. It is modelled on `docs/ops/apply-t007c-request-id.md`. Nothing here is run by CI. Every check is read-only. The
+release order (CI, apply, merge, deploy, smoke) is `docs/ops/production-deploy.md`. **Applying is the owner's decision, at release time.**
+
+| batch | files | production before | production after |
+|---|---|---|---|
+| 9 (T008) | `20270122000009` to `20270122000012` (4 files) | `20270122000008` (101 ledger rows) | `20270122000012` (105 ledger rows) |
+
+**Ledger counts.** The repository holds 100 migration files up to `20270122000008` and 104 up to `20270122000012`. Production has one old row,
+`20261215174432`, with no file in the repository: **101 before, 105 after**. Anything else in P1 is a stop.
+
+| # | apply file | md5 of the migration | what it does |
+|---|---|---|---|
+| 01 | `01_20270122000009_cash_checked_post.sql` | `a638d8274604442e3b5ade2ed5d86677` | new RPC `cash_checked_post` |
+| 02 | `02_20270122000010_journal_list.sql` | `2df34314c7389038226389159499e1e4` | new RPC `journal_list` |
+| 03 | `03_20270122000011_income_ranges.sql` | `badc6c01d307c55e3c83fb591bde31b6` | new RPC `report_income_ranges`, and one row in `private.rate_limit_rules` (30 a minute for one person) |
+| 04 | `04_20270122000012_share_customer_contact.sql` | `90df67fdd9dca58b805a5a2ae31f5348` | `public_document_view(text)` redefined: the customer's phone and address on an invoice and a quote |
+
+The batch adds **3 public RPCs** (`scripts/rpc-signatures.json`: 191 → 194) and gives **one** existing function a new body, with the same
+signature and grants. **No table, column, policy, trigger, permission, error code or backfill; no existing business row is written.**
+
+## 0. Order, and when
+
+1. CI fully green on the final commit (db, db-upgrade, types-drift, rpc-signatures, e2e, bundle-size).
+2. §1 on production; P2 must give the expected md5.
+3. Apply the 4 files **in order, one Run per file** (§2), then §3.
+4. **Apply all four BEFORE the Vercel deploy, never after.** On the database as it is now the new app would find three functions missing: every
+   payment, posted sale, sale return, journal and payroll payment of its screens fails and records nothing, the journals list fails, and the
+   dashboard says that its months could not be read. The till does not use them and goes on.
+5. **The other way round is safe:** the build now in production works on the full batch. Of the 317 functions only
+   `public_document_view` changes, and its share page reads the customer's keys by name, so it does not show the two new ones. It posts
+   payments through the old functions, which ask nothing: **the warning starts with the deploy**, and a page opened before it does not warn
+   until it is reloaded.
+6. **File 04 discloses from the moment it is applied.** Whoever holds a live link to an invoice or a quote can read the customer's phone and
+   address in the answer of the API, older links too, and sees them on the page after the deploy. This is the owner's decision of 2026-12-23.
+7. Supabase advisors (security and performance) after the apply, then the smoke test of §4.
+
+**Locks.** Catalog rows only, and one insert into `private.rate_limit_rules`; no lock on a business table. Each file took under 10 ms on the
+local harness and sets `lock_timeout = '5s'`. A quiet window is not needed; still take a dump first (`docs/ops/backup-restore.md` §1).
+
+## 1. Before the apply (read-only)
+
+Stop on any answer that differs from the one written after `--`.
+
+```sql
+-- P1 ledger
+select count(*), max(version) from supabase_migrations.schema_migrations;                          -- 101, '20270122000008'
+
+-- P2 THE REDEFINITION PRE-CHECK. A different md5: STOP. Another migration or a dashboard edit changed the function and file 04 would undo it.
+select md5(prosrc), prosecdef, proconfig from pg_proc where oid = 'public.public_document_view(text)'::regprocedure;
+-- 335112540cb64f66762c725f0179dae7, true, {search_path="",statement_timeout=5s}
+
+-- P3 no name collisions
+select proname from pg_proc where proname in ('cash_checked_post', 'journal_list', 'report_income_ranges');   -- 0 rows
+select * from private.rate_limit_rules where scope = 'rpc:report_income_ranges';                    -- 0 rows
+
+-- P4 the functions cash_checked_post calls, with their arguments
+select p.oid::regprocedure::text from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('voucher_post',
+  'voucher_cancel', 'supplier_payment_post', 'advance_create', 'payroll_run_pay', 'purchase_invoice_post', 'sales_invoice_post',
+  'sales_return_post', 'journal_post', 'journal_reverse') order by 1;
+-- advance_create(uuid,jsonb)
+-- journal_post(uuid,uuid)
+-- journal_reverse(uuid,uuid,text)
+-- payroll_run_pay(uuid,uuid,uuid,uuid[])
+-- purchase_invoice_post(uuid,uuid,uuid)
+-- sales_invoice_post(uuid,uuid,jsonb)
+-- sales_return_post(uuid,jsonb,jsonb)
+-- supplier_payment_post(uuid,jsonb)
+-- voucher_cancel(uuid,uuid,text)
+-- voucher_post(uuid,uuid)
+
+-- P5 baseline to compare after
+select proname from pg_proc
+ where pronamespace = 'public'::regnamespace and has_function_privilege('anon', oid, 'EXECUTE');    -- only public_document_view
+```
+
+**P6 schema fingerprint (controller).** Run the query of §3 A2 now. The local reference at `20270122000008` (equal to the «after» values of
+`apply-t007c-request-id.md` §3):
+
+| part | count | fingerprint |
+|---|---|---|
+| F1 functions | 317 | `64b6c394a3c842dca7f98c56d1556e31` |
+| F2 columns | 1669 | `07718f1baba0e09733c38e1a34247353` |
+| F3 policies+triggers | 351 | `99016cb11703dee55943302cf3e8f7f3` |
+
+Different: do not apply until the difference is found.
+
+## 2. The apply (self-checking apply files)
+
+Each apply file is one `do` block: the migration's text byte for byte, the guards, `execute`, and the ledger row, in one transaction. It
+applies whole or not at all, and refuses a second Run, an altered or cut text, and a wrong order (messages: `apply-t007b-migrations.md` §2).
+
+1. **Build the files** (controller, at the commit being applied, outside the repo; no one glob names these four, so they are copied first):
+   ```
+   mkdir -p /path/outside/the/repo/t008
+   cp supabase/migrations/20270122000009_*.sql supabase/migrations/2027012200001[0-2]_*.sql /path/outside/the/repo/t008/
+   node scripts/ops/build-apply-files.mjs --glob '/path/outside/the/repo/t008/*.sql' --prev 20270122000008 \
+       --out /path/outside/the/repo/t008-apply --label T008
+   ```
+   Expect exactly 4 lines with the md5 of the table above.
+2. **Run them** (owner, Supabase → SQL editor, production project), each WHOLE and in its own Run (about 16, 11, 6 and 24 KB): `Success. No rows returned`.
+3. §3. If an RPC answers PGRST202 run `notify pgrst, 'reload schema';` (harmless).
+
+Done on the local harness with these very files: file 02 first refused, an altered text refused, all four applied in order, a second Run
+refused, and the schema `pg_dump` and the fingerprint equal to a database migrated normally.
+
+## 3. After the apply (read-only)
+
+```sql
+-- A1 ledger
+select count(*), max(version) from supabase_migrations.schema_migrations;                          -- 105, '20270122000012'
+
+-- A2 schema fingerprint (controller; the same query as P6)
+select 'F1 functions' as part, count(*) as n, md5(string_agg(x, E'\n' order by x collate "C")) as fingerprint from (
+  select n.nspname || '.' || p.proname || '/' || p.pronargs || ' ' || md5(p.prosrc) || ' ' || p.prosecdef || ' '
+         || coalesce(array_to_string(p.proconfig, ','), '') as x
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname in ('public', 'private')
+     and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')) s
+union all
+select 'F2 columns', count(*), md5(string_agg(x, E'\n' order by x collate "C")) from (
+  select c.table_schema || '.' || c.table_name || '.' || c.column_name || ' ' || c.data_type || ' ' || c.is_nullable as x
+    from information_schema.columns c where c.table_schema in ('public', 'private')) s
+union all
+select 'F3 policies+triggers', count(*), md5(string_agg(x, E'\n' order by x collate "C")) from (
+  select 'policy ' || schemaname || '.' || tablename || '.' || policyname || ' ' || cmd as x from pg_policies where schemaname in ('public', 'private')
+  union all
+  select 'trigger ' || n.nspname || '.' || c.relname || '.' || t.tgname || ' ' || t.tgenabled::text from pg_trigger t
+   join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
+   where not t.tgisinternal and n.nspname in ('public', 'private')) s
+order by 1;
+-- F1 functions          320   edbaeecdd8b3c738b4d8db8f6174383f
+-- F2 columns            1669  07718f1baba0e09733c38e1a34247353   (unchanged)
+-- F3 policies+triggers  351   99016cb11703dee55943302cf3e8f7f3   (unchanged)
+
+-- A3 the four functions
+select proname, md5(prosrc), prosecdef, has_function_privilege('authenticated', oid, 'EXECUTE') as auth,
+       has_function_privilege('anon', oid, 'EXECUTE') as anon
+  from pg_proc where pronamespace = 'public'::regnamespace
+   and proname in ('cash_checked_post', 'journal_list', 'report_income_ranges', 'public_document_view') order by 1;
+-- cash_checked_post     b222a9d6844282f53b261ec048e43154  t  t  f
+-- journal_list          0a9c2382966eb17a7d66e1553a8b6d31  t  t  f
+-- public_document_view  7dda3eb259667c18186c11e32ce7f1ee  t  f  t
+-- report_income_ranges  88c0c68641fc55e1676f26912460e197  t  t  f
+
+-- A4 the allowance
+select max_hits, window_seconds from private.rate_limit_rules where scope = 'rpc:report_income_ranges';   -- 30, 60
+-- A5 = P5 (only public_document_view)
+```
+
+**No posted figure changes.** On the local harness, 60,002 entries and 273,004 lines: every row of both tables and the answer of every
+financial report, for four members and six filters, are the same before and after the four files.
+
+## 4. Smoke test after the deploy (owner, production, the test merchant account, never a real company)
+
+1. «دفعت مصروف» with an amount larger than the box: «الرصيد لا يكفي» with the balance, the amount and what is left. «ارجع»: nothing is recorded.
+   Again, «سجّل رغم ذلك»: recorded once; the audit log has «تأكيد دفع برصيد تحت الصفر» with the user's name.
+2. An expense the box holds: recorded with no question.
+3. The journals list with one branch chosen in the shell shows that branch's entries; with every branch, all of them.
+4. The owner's dashboard: the months and the two periods are drawn, and equal the income statement of the same dates.
+5. Share an invoice of a customer who has a phone and an address: the link shows both. A return's and a receipt's link shows neither.
+
+## 5. Known limits and rollback
+
+- **It warns, it does not control.** The functions inside `cash_checked_post` can still be called by themselves, and then nothing is asked.
+- **Not asked at all:** the till (a shift is uploaded after the fact), and the cancel of a posted sale invoice, which has no screen.
+- **No rollback by migration** (`docs/ops/rollback.md`). The app can be rolled back in Vercel to the previous build at any time: it works on
+  the new database (§0 step 5), without the warning. To stop showing the phone and address, a new reviewed migration restores the body of
+  `20270122000005`; rolling the app back hides them on the page and not in the API's answer.
+- The apply files are built for this commit only: a migration changed afterwards is refused by its md5; build them again.
