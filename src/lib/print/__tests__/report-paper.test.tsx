@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/supabase/server", async () => (await import("./paper")).mocks.supabase);
@@ -116,6 +117,25 @@ describe("every report: its header, its days and each figure under its column", 
   it("a warning's amount is written as the amounts of the page are, so the paper gives it the paper's form", async () => {
     expect((await accounting("trial-balance")).html).toMatch(/data-testid="opening-warning">[^<]*<bdi class="mz-amount" dir="ltr"><span class="mz-amount__cur" data-cur="SDG">SDG<\/span>250\.00<\/bdi>/);
   });
+});
+
+/** «فواتير / مدفوعات»: two amounts beside a pair of words. Each is a run of its own and the slash stands outside both, so they follow the words. */
+const pairOf = (html: string, label: string) => {
+  const cell = html.slice(html.indexOf(label)); // from the label on
+  return /<span class="mz-pair"><bdi dir="ltr">([^<]*)<\/bdi> \/ <bdi dir="ltr">([^<]*)<\/bdi><\/span>/.exec(cell)?.slice(1) ?? null;
+};
+it("the supplier's statement: the invoices' amount first and the payments' second, as the words beside them, in both languages", async () => {
+  expect(pairOf((await page(SupplierStatement)).html, "فواتير / مدفوعات")).toEqual(["905.50 $", "305.00 $"]);
+  at.locale = "en";
+  expect(pairOf((await page(SupplierStatement)).html, "Invoices / payments")).toEqual(["905.50 USD", "305.00 USD"]);
+});
+it("nowhere in the app do two values joined by a slash share one left-to-right run", () => {
+  const files = readdirSync("src", { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx") && !f.includes("__tests__"));
+  const found = files.flatMap((f) => readFileSync(`src/${f}`, "utf8").split("\n").flatMap((l, i) => {
+    const run = [...l.matchAll(/dir="ltr"[^>]*>(.*?)<\/(?:bdi|span|td|dd)>/g)].map((m) => m[1]).concat(/kind: "num".*?cell: (.*)/.exec(l)?.[1] ?? []);
+    return run.some((r) => /\} \/ \$?\{/.test(r)) ? [`${f}:${i + 1}`] : [];
+  }));
+  expect(found).toEqual([]);
 });
 
 describe("a report says what is not on it", () => {

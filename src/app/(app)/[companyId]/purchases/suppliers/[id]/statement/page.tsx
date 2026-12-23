@@ -7,6 +7,7 @@ import { RouteSkeleton } from "@/components/Loaders";
 import { Alert } from "@/components/ui/Alert";
 import { DataTable } from "@/components/ui/DataTable";
 import { DownloadLink } from "@/components/ui/DownloadLink";
+import { Pair } from "@/components/ui/Pair";
 import { FactGrid } from "@/components/ui/FactGrid";
 import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
@@ -79,7 +80,7 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
       {st.branch_scoped ? <Alert tone="info">{t("branchScoped")}</Alert> : null}
       <FactGrid columns={3} items={[
         { label: t("opening"), icon: "layers", value: <bdi dir="ltr">{money(st.opening_balance, cur)}</bdi> },
-        { label: t("movements"), icon: "swap", value: <bdi dir="ltr">{`${money(st.totals.credit, cur)} / ${money(st.totals.debit, cur)}`}</bdi>, hint: t("movementsHint") },
+        { label: t("movements"), icon: "swap", value: <Pair first={money(st.totals.credit, cur)} second={money(st.totals.debit, cur)} />, hint: t("movementsHint") },
         { label: t("closing"), icon: "wallet", value: <bdi dir="ltr" data-testid="statement-closing">{money(st.closing_balance, cur)}</bdi>, tone: st.closing_balance > 0 ? "warn" : "good" },
       ]} />
       {st.rows.length === 0 ? <Text>{t("empty")}</Text> : (

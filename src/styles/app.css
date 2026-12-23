@@ -1424,6 +1424,10 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
 }
 @keyframes mz-sidebar-tip { from { opacity: 0; } to { opacity: 1; } }
 
+/* Pair: two values in the order of their two words, in a numeric (left-to-right) cell too */
+.mz-pair { unicode-bidi: isolate; }
+[dir="rtl"] .mz-pair { direction: rtl; }
+
 /* ---- unified printing: PrintDocument / PrintReportHeader / PrintTable (one look for every printed document) ----
    Black on white, the Nile colour only on the title, the letterhead rule and the lines' head rules: clear on a mono printer, little ink.
    A paper-only document (.mz-pd--paper) is not on screen; .mz-pd--screen is the public share page's sheet. */

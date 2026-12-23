@@ -285,7 +285,8 @@ describe("what is still owed to the supplier (C1)", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     db.tables.purchase_return_lines = [];
     const known = await paper(InvoicePage);
-    for (const answer of [new Error("RATE_LIMITED"), new Error("boom"), null]) {
+    // refused, failed, empty, and a call that throws (the connection is gone)
+    for (const answer of [new Error("RATE_LIMITED"), new Error("boom"), null, () => { throw new Error("fetch failed"); }]) {
       db.rpc.report_ap_aging = answer; db.asked = [];
       const r = await open(InvoicePage);
       const p = paperOf(r);
@@ -412,7 +413,13 @@ describe("a read that fails stops the page (I1)", () => {
     ["purchase order", OrderPage, ["companies", "purchase_orders", "purchase_order_lines", "items", "units", "suppliers", "warehouses"]],
     ["payroll run", RunPage, ["companies", "payroll_runs#1", "payroll_runs#2", "payroll_runs#3", "payroll_lines", "employees", "payroll_adjustments"]],
     ["journal entry", JournalPage, ["companies", "journal_entries", "journal_lines", "accounts"]],
+    // the entry it reverses, then the payroll run that one approved: both say whether its lines can be of several branches
+    ["reversal of a payroll entry", JournalPage, ["journal_entries#1", "journal_entries#2", "payroll_runs"]],
   ] as const)("%s: each of its reads", async (_n, Page, names) => {
+    if (_n.startsWith("reversal")) {
+      Object.assign(first("journal_entries"), { source_type: "reversal", source_id: "orig", reversal_of: "orig" });
+      db.tables.journal_entries.push({ id: "orig", source_type: "payroll_run", source_id: D });
+    }
     first("payroll_runs").corrects_run_id = D; // so the corrected run is read too
     vi.spyOn(console, "error").mockImplementation(() => {});
     for (const name of names) {

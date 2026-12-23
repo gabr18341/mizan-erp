@@ -26,6 +26,7 @@ import { Actions, Columns, FilterBar, Row, Stack } from "@/components/ui/layout"
 import { PrintReportHeader } from "@/components/ui/PrintDocument";
 import { printCompany } from "@/lib/print/company";
 import { Link } from "@/components/ui/Link";
+import { Pair } from "@/components/ui/Pair";
 import { Chip, DescriptionList, List, ListItem } from "@/components/ui/List";
 import { Pagination } from "@/components/ui/Pagination";
 import { EmptyState, LiveStatus, LoadingState } from "@/components/ui/states";
@@ -221,7 +222,8 @@ export function Gallery() {
           <Heading>القوائم والشجرة</Heading>
           <List><ListItem>سطر أول</ListItem><ListItem>سطر ثانٍ</ListItem></List>
           <List variant="chips"><Chip removeLabel="احذف 6221111111117" onRemove={() => {}}><bdi dir="ltr">6221111111117</bdi></Chip></List>
-          <DescriptionList items={[{ term: "متوسط التكلفة", value: <Amount value="1180.5" currency="SDG" /> }, { term: "آخر تكلفة", value: "—" }]} />
+          <DescriptionList items={[{ term: "متوسط التكلفة", value: <Amount value="1180.5" currency="SDG" /> }, { term: "آخر تكلفة", value: "—" },
+            { term: "فواتير / مدفوعات", value: <Pair first="23,400 ج.س" second="5,850 ج.س" /> }, { term: "في خانة رقمية", value: <Text variant="num" as="span"><Pair first="3" second="10" /></Text> }]} />
           <Tree rows={[
             { id: "a", depth: 0, label: "مواد غذائية", actions: <Actions><Button variant="ghost">عدّل</Button></Actions> },
             { id: "b", depth: 1, label: "سكر وحلويات" },

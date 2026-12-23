@@ -155,6 +155,23 @@ test("the head: two facing boxes of one size on paper, one across the page when 
   expect(p[0][1]).toBe(p[1][1]);
 });
 
+test("two values beside a pair of words are read in the order of the words, in Arabic and in English, in a numeric cell too", async ({ page, context, baseURL }) => {
+  for (const [locale, dir] of [["ar", "rtl"], ["en", "ltr"]] as const) {
+    await context.addCookies([{ name: "mizan_locale", value: locale, url: baseURL! }]);
+    await page.goto("/design/components");
+    await expect(page.locator("html")).toHaveAttribute("dir", dir);
+    const pairs = page.locator(".mz-pair");
+    await expect(pairs).toHaveCount(2);
+    for (const media of ["screen", "print"] as const) {
+      await page.emulateMedia({ media });
+      for (const xs of await pairs.evaluateAll((els) => els.map((el) => [...el.querySelectorAll("bdi")].map((b) => b.getBoundingClientRect().left)))) {
+        expect(xs[0] > xs[1], `${locale}, ${media}: the first value stands ${dir === "rtl" ? "right" : "left"} of the second`).toBe(dir === "rtl");
+      }
+    }
+    await page.emulateMedia({ media: null });
+  }
+});
+
 test("the shared documents fit a phone's width", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   for (const name of ["invoice", "quote", "receipt", "statement", "po-share", "payslip"]) {

@@ -149,6 +149,8 @@ Plural and count sentences: ICU `plural` in the i18n messages (Arabic has zero/o
   the typed text is shown while it is there (`shown = typed ? typed.text : isoToDisplay(value)`), so a parent that applies `onChange`
   later (a transition, a URL-driven filter) does not bring the old date back meanwhile; a different value from the parent still
   replaces the typed text. Gallery: «تاريخ بأب متأخر». Default behaviour otherwise unchanged.
+- `Pair { first, second }`: two values beside a pair of words («فواتير / مدفوعات»), read in the order of the words in both languages. Never join two
+  values with a slash inside one `dir="ltr"` run or a numeric cell: in Arabic each then stands under the other's word (a test looks for it).
 - `PrintAction { label, paper?: "a4" | "a4-landscape", scope?: "report" | "document", running? }` (client): the one print button. While the
   page is shown it puts `mz-print-report` (scope report, the default: the page itself prints) or `mz-print-doc` (scope document: only the
   page's `PrintDocument` prints, the screen is hidden) on `<html>` and one `@page` rule (`PAPER_CSS[paper]`, A4 landscape by default) with
