@@ -138,6 +138,22 @@ describe("it never stands in the way", () => {
     expect(Object.keys(await t.thumbs.get([path(c, 2)]))).toHaveLength(1);
     expect(t.timers).toEqual([]);
   });
+  it("a clock set back does not silence the retries: a pause longer than the longest is over, and the timer asks whatever the clock says", async () => {
+    const c = uuid(), db = await three(c);
+    const fetchThumbs = vi.fn<FetchThumbs>(async () => { throw new Error("offline"); });
+    const t = held(c, db, fetchThumbs);
+    await t.thumbs.refresh();
+    t.pass(-10 * 60_000); // ten minutes back: within the longest pause, so a contact still waits
+    await t.thumbs.refresh();
+    expect(fetchThumbs).toHaveBeenCalledTimes(1);
+    const early = t.timers.shift()!; // it rings while the clock says not yet
+    early.fn();
+    await t.thumbs.refresh();
+    expect(fetchThumbs).toHaveBeenCalledTimes(2);
+    t.pass(-24 * 60 * 60_000); // a day back: the next contact asks
+    await t.thumbs.refresh();
+    expect(fetchThumbs).toHaveBeenCalledTimes(3);
+  });
   it("a till that is closed asks for nothing by itself", async () => {
     const c = uuid(), db = await three(c);
     const t = held(c, db, async () => { throw new Error("offline"); });
@@ -147,6 +163,12 @@ describe("it never stands in the way", () => {
     expect(t.timers).toEqual([]);
   });
   const many = async (c: string, n: number, from = 0) => device(c, Array.from({ length: n }, (_, i) => ({ ...item(i + from), thumb_path: path(c, i + from) })));
+  it("a dead line with sixty pictures wanted: the round ends with its first request", async () => {
+    const c = uuid(), db = await many(c, 60);
+    const fetchThumbs = vi.fn<FetchThumbs>(async (p) => p.map((x) => ({ path: x, failed: true })));
+    await held(c, db, fetchThumbs).thumbs.refresh();
+    expect(fetchThumbs.mock.calls.map(([p]) => p.length)).toEqual([20]);
+  });
   it("a device that refuses to keep them downloads one request and stops there, at every later round too", async () => {
     const c = uuid(), db = await many(c, 60);
     const fetchThumbs = vi.fn<FetchThumbs>(async (p) => answer(p));
@@ -206,6 +228,18 @@ describe("it never stands in the way", () => {
     await t.retry();
     expect(t.status().syncing).toBe(false);
     t.stop();
+  });
+  it("a till that is closed takes its pictures' retry with it", async () => {
+    const set = vi.spyOn(globalThis, "setTimeout"), cleared = vi.spyOn(globalThis, "clearTimeout");
+    try {
+      const t = till(uuid(), async () => { throw new Error("offline"); });
+      const mine = () => set.mock.calls.flatMap(([f, ms], i) => (ms === 60_000 && String(f).includes("refresh") ? [set.mock.results[i].value] : []));
+      await t.start();
+      await vi.waitFor(() => expect(mine()).toHaveLength(1), 4000);
+      expect(cleared).not.toHaveBeenCalledWith(mine()[0]);
+      t.stop();
+      expect(cleared).toHaveBeenCalledWith(mine()[0]);
+    } finally { set.mockRestore(); cleared.mockRestore(); }
   });
   it("a connection that saves data asks for none", async () => {
     const fetchThumbs = vi.fn(async (p: string[]) => answer(p));
