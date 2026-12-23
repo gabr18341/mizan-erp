@@ -156,4 +156,6 @@ export type PurchasesSummary = {
 };
 
 /** One row of the shortages (report_low_stock) the «حوّل النقص إلى أمر» screen shows. */
-export type ShortageResult = { orders: { id: string; number: string; supplier_id: string; lines: number }[]; unassigned: string[]; on_order: string[] };
+export type ShortageResult = { orders: { id: string; number: string; supplier_id: string; lines: number }[]; unassigned: string[]; on_order: string[];
+  /** T009: short items that are not bought (named only when there are some) */
+  not_purchasable?: string[] };

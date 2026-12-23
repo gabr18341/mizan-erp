@@ -9,8 +9,9 @@ import { recordedIn, requestConflict } from "@/lib/actions/recorded-read";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { PickerOption } from "@/components/ui/ItemPicker";
 import { Warnings } from "@/components/ui/Restricted";
-import type { LookupItem } from "@/types/inventory";
+import type { LookupItem, LookupResult, LookupUse } from "@/types/inventory";
 import type { ItemStock } from "@/types/stock";
+import { optionPicture } from "../ItemThumb";
 import { fetchLookup } from "../lookup-client";
 import { docErrorsOf } from "./doc-errors";
 import type { DocErrorOpts, DocErrors } from "./doc-errors";
@@ -49,9 +50,10 @@ export function DocWarnings({ data, warnings }: { data: unknown; warnings: Warni
 
 /**
  * Debounced item search for ItemPicker (item_lookup through /api/inventory/lookup, scoped to the document's branch). `listId` = the price
- * list the prices come from (the sale form passes the customer's list, S21); absent = the company's default list.
+ * list the prices come from (the sale form passes the customer's list, S21); absent = the company's default list. `use` (T009): a sale is not offered what
+ * is not for sale; an item left out though its very code or barcode was given is `notOffered`, for the screen to say why it is not there.
  */
-export function useItemSearch(companyId: string, branchId: string | null, listId?: string) {
+export function useItemSearch(companyId: string, branchId: string | null, listId?: string, use?: LookupUse) {
   const [query, setQueryState] = useState("");
   // every keystroke (or scanner burst) moves this on: a code's lookup clears the box only if nothing was typed since its Enter (I-6)
   const typed = useRef(0);
@@ -59,6 +61,7 @@ export function useItemSearch(companyId: string, branchId: string | null, listId
   // Enter lookups run at once but hand their items over in the order the codes were entered
   const queue = useRef<Promise<void>>(Promise.resolve());
   const [items, setItems] = useState<LookupItem[]>([]);
+  const [out, setOut] = useState<{ q: string; item: NonNullable<LookupResult["notOffered"]> } | null>(null);
   const [loading, setLoading] = useState(false);
   const locale = useLocale();
   // results priced from another list are never offered (review I-1): a new list clears them until its own answer comes
@@ -70,38 +73,40 @@ export function useItemSearch(companyId: string, branchId: string | null, listId
     const ctl = new AbortController();
     const timer = setTimeout(() => {
       setLoading(true);
-      fetchLookup(companyId, q, { branchId, listId, signal: ctl.signal })
-        .then((r) => setItems(r.ok ? r.data.items : []))
+      fetchLookup(companyId, q, { branchId, listId, use, signal: ctl.signal })
+        .then((r) => { setItems(r.ok ? r.data.items : []); setOut(r.ok && r.data.notOffered ? { q, item: r.data.notOffered } : null); })
         // a failed search shows nothing rather than the last answer (priced from another list, review I-1); a cancel keeps it
         .catch((e: unknown) => { if ((e as { name?: string } | null)?.name !== "AbortError") setItems([]); })
         .finally(() => setLoading(false));
     }, 250);
     return () => { clearTimeout(timer); ctl.abort(); };
-  }, [query, companyId, branchId, listId]);
+  }, [query, companyId, branchId, listId, use]);
   const visible = query.trim() && branchId ? items : [];
-  const options: PickerOption[] = visible.map((i) => ({ id: i.id, primary: locale === "en" && i.nameEn ? i.nameEn : i.nameAr, secondary: i.code, meta: i.units.find((u) => u.factor === "1")?.nameAr }));
+  const options: PickerOption[] = visible.map((i) => ({ id: i.id, primary: locale === "en" && i.nameEn ? i.nameEn : i.nameAr, secondary: i.code, meta: i.units.find((u) => u.factor === "1")?.nameAr,
+    ...(i.description ? { note: i.description } : {}), picture: optionPicture(companyId, visible, i.thumbPath) }));
   /** The exact item for a scanned code (Enter before the list arrived). */
   async function exact(code: string): Promise<LookupItem | null> {
     if (!branchId) return null;
-    const r = await fetchLookup(companyId, code, { branchId, listId }).catch(() => null);
+    const r = await fetchLookup(companyId, code, { branchId, listId, use }).catch(() => null);
     if (!r?.ok) return null;
+    if (r.data.notOffered) setOut({ q: code, item: r.data.notOffered });
     return r.data.items.find((i) => i.match === "barcode" || i.match === "code") ?? (r.data.items.length === 1 ? r.data.items[0] : null);
   }
   /**
-   * A typed or scanned code confirmed with Enter: looked up now; `use` gets the item (or null) after every earlier Enter's item, so two
+   * A typed or scanned code confirmed with Enter: looked up now; `take` gets the item (or null) after every earlier Enter's item, so two
    * fast scans are added in scan order. The box is cleared then only if nothing was typed since this Enter: a second code typed meanwhile
    * stays, to be looked up on its own Enter (I-6). An unknown code is never cleared: it stays in the box with the picker's "no item"
    * feedback, so a mistyped or unknown barcode does not vanish silently (M5-1).
    */
-  function enter(code: string, use: (item: LookupItem | null) => void) {
+  function enter(code: string, take: (item: LookupItem | null) => void) {
     const at = typed.current;
     const found = exact(code);
     queue.current = queue.current.then(() => found).then((item) => {
       if (item && typed.current === at) setQueryState("");
-      use(item);
+      take(item);
     }).catch(() => undefined);
   }
-  return { query, setQuery, items: visible, options, loading, exact, enter, byId: (id: string) => items.find((i) => i.id === id) ?? null };
+  return { query, setQuery, notOffered: out && out.q === query.trim() ? out.item : null, items: visible, options, loading, exact, enter, byId: (id: string) => items.find((i) => i.id === id) ?? null };
 }
 
 /** An item's batches (with quantities) in one warehouse: GET /api/inventory/item-stock. Null when it cannot be read. */

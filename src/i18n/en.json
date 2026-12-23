@@ -4277,7 +4277,11 @@
         "resume": "Continue it",
         "discard": "Start over"
       },
-      "askApproval": "Ask a supervisor to approve"
+      "askApproval": "Ask a supervisor to approve",
+      "unitOf": "Unit of {item}",
+      "belowMinLine": "“{item}” ({unit}): net {net}, lowest sale price {min}",
+      "belowMinNote": "— selling for less than the lowest price needs a manager’s approval when the invoice is posted.",
+      "belowMinQuote": "— the quote is saved; its invoice will need a manager’s approval at this price."
     },
     "invoices": {
       "title": "Sales invoices",
@@ -4684,7 +4688,10 @@
         "postedByOtherChanged": "Another user posted this draft as invoice {number}, and we did not find the same content in it as on this page; what is on this page was not recorded. Check invoice {number} first; if this is another sale, press «Confirm the sale» to record it as a new sale.",
         "postedChanged": "Invoice {number} was recorded with other content than this page. What is on this page was not recorded. Check invoice {number}; if this is another sale, press «Confirm the sale» to record it.",
         "draftCancelled": "This draft was cancelled. What is on the page stays: press «Confirm the sale» to save it as a new draft and post it.",
-        "creditAlone": "This invoice alone is above the customer's credit limit: the limit is {limit} and its credit part {new_amount} — put at most {room} on credit and pay the rest now, raise the limit, or ask for approval"
+        "creditAlone": "This invoice alone is above the customer's credit limit: the limit is {limit} and its credit part {new_amount} — put at most {room} on credit and pay the rest now, raise the limit, or ask for approval",
+        "minPriceLine": "“{item}” sells for {net} and its lowest sale price is {min}",
+        "minPriceItem": "Line {line}",
+        "minPriceApproval": "{lines} — selling for less than the lowest price needs a manager’s approval."
       },
       "warning": {
         "NEGATIVE_STOCK": "Some items' stock went below zero with this sale — check the stock",
@@ -4692,13 +4699,15 @@
         "RATE_STALE": "The dollar rate used is older than 24 hours — update it",
         "CUSTOMER_LIST_INACTIVE": "The customer's price list is stopped, so the invoice was priced from the default list",
         "RATE_MISSING": "There is no dollar rate for today",
-        "other": "The document was posted with a notice — check it"
+        "other": "The document was posted with a notice — check it",
+        "BELOW_MIN_PRICE": "It has an item below its lowest sale price — an invoice at this price is posted only with a manager’s approval, which is recorded"
       }
     },
     "approval": {
       "discountTitle": "Discount approval",
       "creditTitle": "Credit sale approval",
-      "none": "No one else in this branch may approve — ask the owner."
+      "none": "No one else in this branch may approve — ask the owner.",
+      "minPriceTitle": "Approval to sell below the lowest price"
     },
     "posReview": {
       "title": "POS review",
@@ -6180,17 +6189,18 @@
     },
     "shortages": {
       "title": "Turn shortages into orders",
-      "intro": "Every item below its minimum in the warehouse goes to the last supplier you bought it from, one draft order per supplier.",
+      "intro": "Every item below its minimum in the warehouse goes to its preferred supplier, or to the last one you bought it from when it has none, one draft order per supplier.",
       "warehouse": "Warehouse",
       "run": "Make the orders",
       "working": "Working…",
       "made": "{count, plural, one {# order was made:} other {# orders were made:}}",
       "none": "No short item needs a new order.",
-      "unassigned": "{count, plural, one {# item has} other {# items have}} no earlier supplier ({items}): order them by hand.",
+      "unassigned": "{count, plural, one {# item has} other {# items have}} no preferred or earlier supplier ({items}): order them by hand.",
       "onOrder": "{count, plural, one {# item is} other {# items are}} already on an open order ({items}): not ordered twice.",
       "orderByHand": "Order by hand",
       "toOrders": "Turn shortages into purchase orders",
-      "fromReport": "These items are below their minimum. You can order them from their suppliers with ready orders."
+      "fromReport": "These items are below their minimum. You can order them from their suppliers with ready orders.",
+      "notPurchasable": "{count, plural, one {One short item is not bought, so it was not ordered: {items}} other {{count} short items are not bought, so they were not ordered: {items}}}"
     },
     "returns": {
       "title": "Returns and credit notes",

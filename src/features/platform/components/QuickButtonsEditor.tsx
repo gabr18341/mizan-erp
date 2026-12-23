@@ -41,7 +41,7 @@ export function QuickButtonsEditor({ companyId, branches, buttons, canRead }: {
   const [list, setList] = useState<Edit[]>((buttons[branches[0]?.id ?? ""] ?? []).map(toEdit));
   const [done, setDone] = useState(false);
   const [errors, setErrors] = useState<{ form: string | null; lines: Record<number, string> }>({ form: null, lines: {} });
-  const search = useItemSearch(companyId, branchId || null);
+  const search = useItemSearch(companyId, branchId || null, undefined, "sale");
 
   if (!canRead) return <Card><Stack><Heading>{t("title")}</Heading><Text variant="meta">{t("cannotRead")}</Text></Stack></Card>;
   if (branches.length === 0) return null;

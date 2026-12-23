@@ -1,6 +1,7 @@
 import type { LookupItem } from "@/types/inventory";
 import { unitPrice } from "./sale-model";
-import type { InvoicePricing, SaleLine } from "./sale-model";
+import type { InvoicePricing, SaleLine, SaleUnit } from "./sale-model";
+import { startUnit } from "@/lib/inventory/start-unit";
 
 // The line logic of the sale line editor (SaleLinesEditor), pure: the unit a picked item comes in, its price, the reprice after the price
 // list or the currency changed, and a line's problem key. Moved out of SaleForm (Task 7) so the quote screen uses the same rules.
@@ -13,12 +14,30 @@ type Unit = LookupItem["units"][number];
 /** The price a lookup unit carries, as unitPrice reads it (null = the list has none). */
 const priceOf = (unit: Unit | undefined) => (unit?.price ? { amount: unit.price.amount, currency: unit.price.currency, native: unit.price.native } : null);
 
-/** A picked or scanned item: the unit the scan matched, else the base unit (factor 1), else the first; null = the item has no unit. */
+/** A unit as a line shows it: its price, and its lowest price converted the same way (a floor that cannot be converted now is left to the server). */
+function saleUnit(u: Unit, pricing: InvoicePricing): SaleUnit {
+  const min = u.minPrice ? unitPrice(u.minPrice, pricing).price : null;
+  return { itemUnitId: u.itemUnitId, name: u.nameAr, ...unitPrice(priceOf(u), pricing), ...(min !== null ? { min } : {}) };
+}
+/** What a line keeps of its item's units: the lowest price of its own, and the choice when there is one. */
+function unitsOf(item: LookupItem, itemUnitId: string, pricing: InvoicePricing): Pick<SaleLine, "min" | "units"> {
+  const all = item.units.map((u) => saleUnit(u, pricing));
+  const min = all.find((u) => u.itemUnitId === itemUnitId)?.min;
+  return { ...(min !== undefined ? { min } : {}), ...(all.length > 1 ? { units: all } : {}) };
+}
+
+/** A picked or scanned item in the unit its line starts in (startUnit: the scan's, else the item's sale unit, else the base unit); null = it has no unit. */
 export function pickedLine(item: LookupItem, pricing: InvoicePricing): Omit<SaleLine, "key" | "qty"> | null {
-  const unit = item.units.find((u) => u.itemUnitId === item.matchedItemUnitId) ?? item.units.find((u) => u.factor === "1") ?? item.units[0];
+  const unit = startUnit(item, "sale");
   if (!unit) return null;
   const p = unitPrice(priceOf(unit), pricing);
-  return { itemId: item.id, itemUnitId: unit.itemUnitId, name: item.nameAr, unitName: unit.nameAr, code: item.code, taxId: item.taxId ?? null, ...p };
+  return { itemId: item.id, itemUnitId: unit.itemUnitId, name: item.nameAr, unitName: unit.nameAr, code: item.code, taxId: item.taxId ?? null, ...p, ...unitsOf(item, unit.itemUnitId, pricing) };
+}
+
+/** The line in another of its units: that unit's price, and its lowest one. */
+export function changeUnit(l: SaleLine, itemUnitId: string): SaleLine {
+  const u = l.units?.find((x) => x.itemUnitId === itemUnitId);
+  return u ? { ...l, itemUnitId, unitName: u.name, price: u.price, priceIssue: u.priceIssue, min: u.min ?? null } : l;
 }
 
 /** The item codes to look up again when the lines are priced from another list (each once). */
@@ -32,7 +51,7 @@ export const repriceCodes = (lines: SaleLine[]): string[] => [...new Set(lines.m
 export function repriceLines(lines: SaleLine[], found: Map<string, LookupItem>, pricing: InvoicePricing): { changed: number; apply: (ls: SaleLine[]) => SaleLine[] } {
   const priced = (l: SaleLine) => unitPrice(priceOf(found.get(l.itemId)?.units.find((u) => u.itemUnitId === l.itemUnitId)), pricing);
   const changed = lines.filter((l) => { const p = priced(l); return p.price !== l.price || p.priceIssue !== (l.priceIssue ?? null); }).length;
-  return { changed, apply: (ls) => ls.map((l) => (found.has(l.itemId) ? { ...l, ...priced(l) } : l)) };
+  return { changed, apply: (ls) => ls.map((l) => { const item = found.get(l.itemId); return item ? { ...l, ...priced(l), min: undefined, ...unitsOf(item, l.itemUnitId, pricing) } : l; }) };
 }
 
 /** A failed reprice: every line is marked, so the sale is not sent until the prices are read again (review I-1). */

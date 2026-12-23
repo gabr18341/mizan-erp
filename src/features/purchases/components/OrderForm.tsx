@@ -24,6 +24,7 @@ import { isStaleActionError } from "@/lib/actions/stale-action";
 import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { usePlace } from "@/lib/hooks/usePlace";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
+import { startUnit } from "@/lib/inventory/start-unit";
 import type { LookupItem } from "@/types/inventory";
 import type { OrderDetail, SupplierRow } from "@/types/purchases";
 import type { WarehouseRef } from "@/types/sales";
@@ -93,13 +94,13 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, def
   function add(item: LookupItem) {
     edited();
     setWarehouseId(warehouseId);
-    const unit = item.units.find((u) => u.itemUnitId === item.matchedItemUnitId) ?? item.units.find((u) => Number(u.factor) === 1) ?? item.units[0];
+    const unit = startUnit(item, "purchase");
     const same = lines.find((l) => l.itemId === item.id && l.unitId === unit?.unitId);
     if (same) return patch(same.key, { qty: String(Number(typed(same.qty) || "0") + 1) });
     setLines((ls) => [...ls, { key: nextKey(), itemId: item.id, itemCode: item.code, itemName: item.nameAr, units: item.units.map((u) => ({ unitId: u.unitId, name: u.nameAr })),
       unitId: unit?.unitId ?? "", qty: "1", unitCost: "" }]);
   }
-  const finder = useItemSearch(companyId, branchId, add, { notFound: (code) => ti("notFound", { code }), failed: ti("lookupFailed") });
+  const finder = useItemSearch(companyId, branchId, add, { notFound: (code) => ti("notFound", { code }), failed: ti("lookupFailed") }, "purchase");
 
   async function save(status: "draft" | "sent") {
     if (busy.current) return;

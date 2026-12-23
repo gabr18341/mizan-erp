@@ -67,9 +67,15 @@ function codeMessage(ts: ErrorsTranslator, te: ErrorsTranslator, result: Exclude
       if (name && d.available !== undefined && d.requested !== undefined) return ts("code.stock", { ...salesValues(d, cur), item: name });
       break;
     }
-    case "APPROVAL_REQUIRED":
-      if (d.reason === "discount" && d.effective_pct !== undefined) return ts("code.discountApproval", { effective_pct: qty(String(d.effective_pct)), max_discount_pct: qty(String(d.max_discount_pct ?? 0)) });
+    case "APPROVAL_REQUIRED": {
+      // T009: the lines under their item's lowest price, alone or beside a discount over the branch's limit: one approval, both said
+      const low = (Array.isArray(d.min_price_lines) ? d.min_price_lines as { line: number; item_id: string; min_price: number | string; net_price: number | string }[] : [])
+        .map((x) => ts("code.minPriceLine", { item: opts.itemName?.(x.item_id) ?? ts("code.minPriceItem", { line: x.line }), net: money(String(x.net_price), cur), min: money(String(x.min_price), cur) }));
+      const minText = low.length > 0 ? ts("code.minPriceApproval", { lines: low.join(" · ") }) : "";
+      if (d.reason === "min_price" && minText) return minText;
+      if (d.reason === "discount" && d.effective_pct !== undefined) return ts("code.discountApproval", { effective_pct: qty(String(d.effective_pct)), max_discount_pct: qty(String(d.max_discount_pct ?? 0)) }) + (minText ? ` ${minText}` : "");
       break;
+    }
     case "INVALID_APPROVER":
       if (d.reason !== "approver_branch") return ts("code.approvalStale");
       break;

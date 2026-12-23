@@ -15,7 +15,12 @@ export type SaleLine = {
   code?: string; taxId?: string | null;
   /** why there is no price: the list has none, or a dollar-priced item and no dollar rate today */
   priceIssue?: "noPrice" | "noRate" | "repriceFailed" | null;
+  /** T009: the lowest sale price of the line's unit in the document's currency (absent: the item has none, or a line opened from a draft: the server knows) */
+  min?: string | null;
+  /** T009: the item's units, when it has several and was picked here: the line may change to another */
+  units?: SaleUnit[];
 };
+export type SaleUnit = { itemUnitId: string; name: string; price: string | null; priceIssue: "noPrice" | "noRate" | null; min?: string | null };
 export type SalePayment = { key: string; method: PaymentMethod; amount: string; auto: boolean; cashAccountId: string; reference: string; attachmentPath: string | null };
 /** A tax as the form needs it: percent rate as text ("15", "12.5"), inclusive or not, active or stopped. */
 export type TaxRef = { rate: string; inclusive: boolean; active: boolean };

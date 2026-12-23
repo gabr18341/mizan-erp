@@ -25,6 +25,7 @@ const detail = (more?: ItemOptional): ItemDetail => ({
   expiryAlertDays: 30, minStock: null, isActive: true, prices: [], branchPrices: [], more,
   units: [{ itemUnitId: "u", unitId: U, factor: "1", barcodes: [] }, { itemUnitId: "k", unitId: K, factor: "12", barcodes: [] }],
 });
+const tr = Object.assign((k: string) => k, { has: () => true });
 const NEW = ["saleUnitId", "purchaseUnitId", "isSellable", "isPurchasable", "minSalePrice", "reorderQty", "preferredSupplierId", "description", "brand", "hsCode", "weightKg", "volumeM3"] as const;
 const sent = (o: object) => Object.fromEntries(NEW.filter((k) => k in o).map((k) => [k, (o as Record<string, unknown>)[k]]));
 
@@ -63,7 +64,7 @@ describe("import and export carry every field but the image", () => {
   const row = (more?: ItemOptional): ItemListRow => ({ id: ID, code: "A", nameAr: "أ", nameEn: null, kind: "stock", categoryId: null, baseUnitId: U, priceCurrency: "SDG", trackBatches: false, isWeighed: false, isActive: true,
     minStock: null, basePrice: "1", onHand: "0", more });
   const ctx = { locale: "ar", categories: [], units: [{ id: U, nameAr: "حبة", nameEn: "Piece" }, { id: K, nameAr: "كرتونة", nameEn: "Carton" }], suppliers: [{ id: S, code: "S00001" }], costView: false,
-    words: { items: (k: string) => k, cost: (k: string) => k, exports: (k: string) => k } };
+    words: { items: tr, cost: tr, exports: tr } };
   it("the import knows the twelve columns in both languages and every sample row fills the header", () => {
     expect(IMPORT_KEYS.slice(14)).toEqual(NEW_KEYS);
     for (const lang of [0, 1]) {

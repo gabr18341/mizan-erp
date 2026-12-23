@@ -481,7 +481,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     if (fieldErrs.some((x) => x.field === "customer_id" && x.code === "branch_not_allowed")) setBranchFix(true);
     // the server's «credit needs a named customer» (payments/credit_cash_customer): the same «أضف عميلاً» as the form's own check (M11)
     if (fieldErrs.some((x) => x.field === "payments" && x.code === "credit_cash_customer")) setNeedCustomer(true);
-    if (res.code === "APPROVAL_REQUIRED" && d.context?.type === "sales_invoice") setNeed({ kind: "discount", context: d.context, why: mapped.form ?? "" });
+    if (res.code === "APPROVAL_REQUIRED" && d.context?.type === "sales_invoice") setNeed({ kind: "discount", minPrice: Array.isArray((d as { min_price_lines?: unknown }).min_price_lines), context: d.context, why: mapped.form ?? "" });
     // a credit refusal: collect, raise the limit, pay part now, or «اطلب موافقة مشرف» (the dialog then opens: nav N1 re-review N5)
     if (res.code === "CREDIT_LIMIT_EXCEEDED" && d.context?.type === "sales_invoice") setCreditNeed({ kind: "credit", context: d.context, why: mapped.form ?? "" });
     // a price the list no longer has (the dollar rate moved, the list changed): take the server's list price and let the user look again
