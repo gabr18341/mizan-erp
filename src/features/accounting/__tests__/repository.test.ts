@@ -96,6 +96,20 @@ describe("accountingRepo.listVouchers", () => {
     expect(calls).toContainEqual(["in", "type", ["expense"]]);
     expect(calls).toContainEqual(["in", "status", ["posted", "cancelled"]]);
   });
+  it("T009: the words are looked for in the number, the name, the reference and the notes, beside the branch; characters of the filter are not passed", async () => {
+    const calls: [string, ...unknown[]][] = [];
+    const b: Record<string, unknown> = {};
+    for (const m of ["select", "eq", "in", "or", "order", "limit"]) b[m] = (...a: unknown[]) => { calls.push([m, ...a]); return b; };
+    b.then = (okf: (r: unknown) => unknown) => Promise.resolve({ data: [{ id: "bx", amount: 5, counterparty_name: "بدر الدين", party_type: null }], error: null }).then(okf);
+    const server = await import("@/lib/supabase/server");
+    vi.spyOn(server, "createServerClient").mockResolvedValue({ from: () => b } as never);
+    const rows = await accountingRepo.listVouchers(C, { limit: 10, branchId: "br", q: ' بدر,(الدين)%"' });
+    expect(calls.filter(([m]) => m === "or").map(([, f]) => f)).toEqual(["branch_id.eq.br,to_cash_account_id.in.(bx)", "بدر  الدين"].map((w, i) => (i === 0 ? w : ["number", "counterparty_name", "reference", "notes"].map((c) => `${c}.ilike.%${w}%`).join(","))));
+    expect(rows[0]).toMatchObject({ counterpartyName: "بدر الدين", hasParty: false });
+    calls.length = 0;
+    await accountingRepo.listVouchers(C, { limit: 10, q: " %, " });
+    expect(calls.some(([m]) => m === "or")).toBe(false);
+  });
 });
 
 describe("accountingRepo.storedVoucher", () => {

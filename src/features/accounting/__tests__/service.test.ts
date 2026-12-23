@@ -92,6 +92,16 @@ describe("accountingService", () => {
     });
   });
 
+  it("the name of who was paid or who paid (T009) goes with a receipt, a payment and an expense, never with a transfer", async () => {
+    const repo = fakeRepo(), svc = makeAccountingService(repo), sent = () => vi.mocked(repo.voucherSaveDraft).mock.lastCall![1];
+    await svc.postVoucher({ companyId: C, type: "payment", cashAccountId: A1, counterAccountId: A2, amount: "5", counterpartyName: "بدر الدين" });
+    expect(sent()).toMatchObject({ type: "payment", counterparty_name: "بدر الدين" });
+    await svc.postExpense({ companyId: C, cashAccountId: A1, categoryAccountId: A2, amount: "5", counterpartyName: "سائق" });
+    expect(sent()).toMatchObject({ type: "expense", counterparty_name: "سائق" });
+    await svc.postVoucher({ companyId: C, type: "transfer", cashAccountId: A1, toCashAccountId: A2, amount: "5", counterpartyName: "بدر الدين" });
+    expect(sent()).not.toHaveProperty("counterparty_name");
+  });
+
   describe("request id (idempotent save and post)", () => {
     const R = "66666666-6666-4666-8666-666666666666";
     const stored = (over: object = {}) => ({ status: "posted", number: "EXP-MAIN-000001", mine: true, type: "expense", voucherDate: "2026-12-22", cashAccountId: A1, toCashAccountId: null, counterAccountId: A2,
