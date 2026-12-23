@@ -160,6 +160,7 @@ test.describe("full cycle: purchases and payroll against the written figures (T0
     await expect(page.getByTestId("extra-shares")).toContainText("26,000");
     await page.getByRole("radio", { name: "آجل (على حساب المورد)" }).check();
     await page.getByRole("button", { name: "رحّل الفاتورة" }).click();
+    await recordAnyway(page); // the freight leaves the pound box, which is empty
     await expect(page.getByTestId("purchase-posted")).toBeVisible({ timeout: 20_000 });
     await page.getByRole("link", { name: "افتح الفاتورة" }).click();
     // total 10 x 10 = 100 USD; A's unit cost 10 x 2,600 + 26,000 / 10 = 28,600 (purchase_invoice_post; fcp_01)

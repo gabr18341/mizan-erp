@@ -171,6 +171,7 @@ test.describe("purchases", () => {
     await expect(page.getByTestId("extra-shares")).toContainText("26,000");
     await page.getByRole("radio", { name: "آجل (على حساب المورد)" }).check();
     await page.getByRole("button", { name: "رحّل الفاتورة" }).click();
+    await recordAnyway(page); // the transport leaves the main box, which does not hold it
     await expect(page.getByTestId("purchase-posted")).toBeVisible({ timeout: 20_000 });
     await page.getByRole("link", { name: "افتح الفاتورة" }).click();
     await expect(page.getByTestId("pinv-total")).toContainText("100");
