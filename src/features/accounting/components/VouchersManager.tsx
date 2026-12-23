@@ -224,6 +224,7 @@ function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPos
   // a colleague recorded this very voucher: closed, it is done with, and the next one starts free
   const theirs = requestId.earlier !== null && (requestId.earlier.detail as { by?: string } | undefined)?.by === "same";
   return (
+    <>
     <Dialog open={open} onClose={() => { boxOf.reset(); setBoxMissing(false); if (theirs) onAnother(); onClose(); }} title={t("new")} closeLabel={c("cancel")}>
       <form onSubmit={onSubmit} className="mz-stack" noValidate>
         <RecordedBefore answer={requestId.earlier} onNew={onAnother} />
@@ -261,8 +262,9 @@ function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPos
           <Button variant="primary" type="submit" disabled={form.pending}>{t("post")}</Button>
         </div>
       </form>
-      {cash.dialog}
     </Dialog>
+    {cash.dialog}
+    </>
   );
 }
 
@@ -286,6 +288,7 @@ function CancelDialog({ companyId, voucher, onClose, onDone }: {
   }
 
   return (
+    <>
     <Dialog open={!!voucher} onClose={onClose} title={`${t("cancel")} ${voucher?.number ?? ""}`} closeLabel={c("back")}>
       <form onSubmit={onSubmit} className="mz-stack">
         {form.error ? <Banner tone="error" action={<FixLink refusal={form.refusal} />}>{form.error}</Banner> : null}
@@ -294,7 +297,8 @@ function CancelDialog({ companyId, voucher, onClose, onDone }: {
           <Button variant="danger" type="submit" disabled={form.pending}>{t("cancel")}</Button>
         </div>
       </form>
-      {cash.dialog}
     </Dialog>
+    {cash.dialog}
+    </>
   );
 }

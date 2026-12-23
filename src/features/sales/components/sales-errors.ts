@@ -4,6 +4,7 @@
 // never a raw code. The success warnings (I3) are said the same way.
 import { errorMessage, fieldMessage } from "@/lib/actions/error-message";
 import type { ErrorsTranslator } from "@/lib/actions/error-message";
+import { negativeCash } from "@/lib/actions/negative-cash";
 import type { ActionResult } from "@/lib/actions/result";
 import type { Currency } from "@/types/sales";
 import { money, qty } from "./format";
@@ -104,7 +105,8 @@ export function salesErrorsOf(ts: ErrorsTranslator, te: ErrorsTranslator, result
     else if (opts.shown?.includes(e.field)) add(out.fields, e.field, text);
     else banner.push(text);
   }
-  out.form = banner.length > 0 ? [...new Set(banner)].join(" · ") : te("VALIDATION_FAILED");
+  // he was asked whether the box may go below zero, and went back: nothing was recorded, and what he can do
+  out.form = negativeCash(result) ? errorMessage(te, result) : banner.length > 0 ? [...new Set(banner)].join(" · ") : te("VALIDATION_FAILED");
   return out;
 }
 
