@@ -25,6 +25,10 @@ alter table public.sales_quotes add column customer_po_number text
     char_length(customer_po_number) between 1 and 60 and customer_po_number !~ '^[[:space:]\u00a0]|[[:space:]\u00a0]$'
     and customer_po_number !~ '[\u0001-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]'));
 comment on column public.sales_quotes.customer_po_number is 'T009: the number of the customer''s own purchase order (optional). Printed on the paper and its link, and searched.';
+-- F. The lists' search by it (part of the number, any case) reads only the documents that have one: under row level security a pattern cannot use an index of
+--    its own (ilike is not leakproof), so the rows are narrowed first by «has one», which can. Newest first, as the lists are.
+create index sales_invoices_customer_po_idx on public.sales_invoices (company_id, posted_at desc nulls last) where customer_po_number is not null;
+create index sales_quotes_customer_po_idx on public.sales_quotes (company_id, quote_date desc) where customer_po_number is not null;
 
 -- ================================================================ public.sales_invoice_save_draft (latest earlier body: 20270123000014_sales_item_rules.sql)
 create or replace function public.sales_invoice_save_draft(p_company_id uuid, p_invoice jsonb)
