@@ -660,8 +660,8 @@ test.describe("point of sale", () => {
     };
     const thumb = await put(rice.id, Buffer.from(await draw(96), "base64"));
     must(await w.owner.rpc("item_upsert", { p_company_id: w.companyId, p_item: { id: rice.id, image_path: await put(rice.id, Buffer.from(await draw(300), "base64")), thumb_path: thumb } }), "rice");
-    const broken = await put(bread.id, Buffer.from("this is not a picture"));
-    must(await w.owner.rpc("item_upsert", { p_company_id: w.companyId, p_item: { id: bread.id, image_path: broken, thumb_path: broken, min_sale_price: 2600 } }), "bread"); // its price is 2,500
+    const noPicture = Buffer.from("this is not a picture"), broken = await put(bread.id, noPicture);
+    must(await w.owner.rpc("item_upsert", { p_company_id: w.companyId, p_item: { id: bread.id, image_path: await put(bread.id, noPicture), thumb_path: broken, min_sale_price: 2600 } }), "bread"); // its price is 2,500
 
     const c = await cashier(page, browser, w);
     await startSelling(c.page, w);

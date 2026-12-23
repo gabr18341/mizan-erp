@@ -72,7 +72,7 @@ const drawing = (page: Page, colour: string) => page.evaluate((c) => {
 }, colour);
 /** Types a code in the page's item search and takes it with Enter, as a scanner does. */
 async function scanItem(page: Page, code: string) {
-  const picker = page.getByRole("combobox", { name: "ابحث عن صنف أو امسح الباركود" });
+  const picker = page.getByRole("combobox", { name: /^(ابحث عن صنف أو امسح الباركود|أضف صنفاً \(الاسم أو الكود أو الباركود\))$/ });
   await picker.fill(code);
   await picker.press("Enter");
 }
@@ -182,7 +182,7 @@ test.describe("item fields (T009)", () => {
     await scanItem(page, off.code);
     await expect(page.getByText(/صنف لا يُشترى.*غير قابل للشراء/).filter({ visible: true }).first()).toBeVisible({ timeout: 20_000 });
 
-    const order = await w.rpc("purchase_order_save", { p_order: { warehouse_id: it.wh, supplier_id: supplier.id, order_date: new Date().toISOString().slice(0, 10), currency: "SDG",
+    const order = await w.rpc("purchase_order_save", { p_order: { warehouse_id: it.wh, supplier_id: supplier.id, order_date: new Date().toISOString().slice(0, 10),
       lines: [{ item_id: it.id, unit_id: it.carton, qty: 2 }, { item_id: plain.id, unit_id: plain.piece, qty: 1 }] } });
     const paper = page.locator("article.mz-pd");
     const load = async () => (await paper.locator("dt").evaluateAll((dts) => dts.map((d) => `${d.textContent?.trim()}: ${d.nextElementSibling?.textContent?.trim()}`))).filter((r) => /^(الوزن|الحجم)/.test(r));
