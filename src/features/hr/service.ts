@@ -16,6 +16,8 @@ export function employeePayload(i: Omit<EmployeeInput, "companyId">): Json {
     id: i.id, request_id: i.requestId, code: i.code, full_name: i.fullName, phone: i.phone, branch_id: i.branchId, department_id: i.departmentName ? undefined : i.departmentId,
     department_name: i.departmentName, job_title: i.jobTitle, member_id: i.memberId, pay_method: i.payMethod, bank_account_display: i.bankAccount,
     hired_on: i.hiredOn, ended_on: i.endedOn, notes: i.notes,
+    ...(i.contact ? { email: i.contact.email, address: i.contact.address,
+      emergency_contact: { name: i.contact.emergencyName ?? null, relation: i.contact.emergencyRelation ?? null, phone: i.contact.emergencyPhone ?? null } } : {}),
   });
 }
 
@@ -50,6 +52,7 @@ const repo = hrRepo;
 export const hrService = {
   currentUserId: repo.currentUserId,
   employees: repo.employees,
+  contact: repo.contact,
   employee: repo.employee,
   departments: repo.departments,
   leaveTypes: repo.leaveTypes,

@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/ui/text";
 import { EmployeeForm } from "@/features/hr/components/EmployeeForm";
 import { currentBranchId, documentBranchId } from "@/lib/branch/current-branch";
 import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
+import { NO_CONTACT } from "@/types/hr";
 import { hrShell } from "../../hr-ctx";
 import { employeeFormData } from "../employee-data";
 
@@ -26,7 +27,7 @@ async function NewEmployee({ params, searchParams }: { params: Promise<{ company
   return (
     <Stack gap="lg">
       <PageHeader title={t("newTitle")} intro={t("newIntro")} />
-      <EmployeeForm companyId={companyId} employee={null} {...data} defaultBranchId={documentBranchId(currentBranchId(sp, shell.branches), shell.branches)} canManage back={safeReturnPath(sp[RETURN_PARAM], companyId)} />
+      <EmployeeForm companyId={companyId} employee={null} {...data} defaultBranchId={documentBranchId(currentBranchId(sp, shell.branches), shell.branches)} canManage contact={NO_CONTACT} back={safeReturnPath(sp[RETURN_PARAM], companyId)} />
     </Stack>
   );
 }

@@ -43,6 +43,8 @@ export const employeeSchema = z.object({
   hiredOn: date.optional(),
   endedOn: date.nullable().optional(),
   notes: nullableText(1000),
+  // T009: his contact data, sent together by the form of a member who manages employees
+  contact: z.object({ email: nullableText(254), address: nullableText(500), emergencyName: nullableText(200), emergencyRelation: nullableText(60), emergencyPhone: nullableText(30) }).optional(),
 });
 export type EmployeeInput = z.output<typeof employeeSchema>;
 

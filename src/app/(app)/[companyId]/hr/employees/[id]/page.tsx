@@ -39,10 +39,12 @@ async function Employee({ params, searchParams }: { params: Promise<{ companyId:
   const [t, employee] = await Promise.all([getTranslations("hr.employee"), hrService.employee(companyId, id)]);
   if (!employee) notFound();
   const c = shell.can;
-  const [data, pay, identity] = await Promise.all([
+  const [data, pay, identity, contact] = await Promise.all([
     employeeFormData(companyId, shell, { departmentId: employee.departmentId, memberId: employee.memberId }),
     c.hrPayrollView ? Promise.all([hrService.salaries(companyId, id), hrService.employeeComponents(companyId, id), hrService.payComponents(companyId)]) : null,
     c.hrEmployees ? hrService.identity(companyId, id) : undefined,
+    // T009: the owner, HR and the accountants read them; a branch manager does not (RLS answers him with nothing)
+    c.hrView || c.hrEmployees || c.hrPayrollView ? hrService.contact(companyId, id) : null,
   ]);
   // the bank account is shown to hr.employees.manage only (carry 3; the column's own privacy is a follow-up)
   const shown = c.hrEmployees ? employee : { ...employee, bankAccount: null };
@@ -55,7 +57,7 @@ async function Employee({ params, searchParams }: { params: Promise<{ companyId:
         ) : undefined} />
         {sp.saved === "1" ? <Alert tone="success">{t("saved")}</Alert> : null}
         {sp.saved === "again" ? <SavedBefore /> : null}
-        <EmployeeForm companyId={companyId} employee={shown} {...data} canManage={!!c.hrEmployees} back={back} />
+        <EmployeeForm companyId={companyId} employee={shown} {...data} canManage={!!c.hrEmployees} back={back} contact={contact} />
         {identity !== undefined ? (
           <IdentityPanelLazy companyId={companyId} employeeId={id} identity={identity} hiredOn={employee.hiredOn} today={data.today} />
         ) : null}

@@ -14,6 +14,9 @@ export const HR_COLUMNS: Record<HrImportKind, readonly (readonly [key: string, a
     ["id_type", "نوع الوثيقة", "Document type"], ["id_number", "رقم الوثيقة", "Document number"], ["id_expiry", "انتهاء الوثيقة", "Document expiry"],
     ["nationality", "الجنسية", "Nationality"], ["date_of_birth", "تاريخ الميلاد", "Date of birth"], ["gender", "الجنس", "Gender"],
     ["social_insurance_no", "رقم التأمين الاجتماعي", "Social insurance number"],
+    // his contact data (T009): optional
+    ["email", "البريد الإلكتروني", "Email"], ["address", "العنوان", "Address"], ["emergency_name", "جهة الطوارئ", "Emergency contact"],
+    ["emergency_relation", "صلة القرابة", "Emergency relation"], ["emergency_phone", "هاتف الطوارئ", "Emergency phone"],
   ],
   attendance: [
     ["employee_code", "رقم الموظف", "Employee code"], ["day", "اليوم", "Day"], ["status", "الحالة", "Status"], ["leave_type_code", "نوع الإجازة", "Leave type"],
@@ -105,8 +108,8 @@ export function hrTemplate(kind: HrImportKind, lang: "ar" | "en"): string {
   const head = HR_COLUMNS[kind].map(([, ar, en]) => (lang === "ar" ? ar : en));
   const sample: Record<HrImportKind, string[][]> = {
     employees: [
-      ["أحمد علي", "", "0912345678", "", "المبيعات", "بائع", "2026-01-01", "cash", "", "300000", "SDG", "الرقم الوطني", "11223344556", "", "سوداني", "1990-05-14", "ذكر", ""],
-      ["سارة محمد", "", "0923456789", "", "", "محاسبة", "01/03/2026", "bank", "BNK-1234", "450000", "SDG", "جواز سفر", "P01234567", "31/12/2030", "سودانية", "15/08/1995", "أنثى", "SI-2041"],
+      ["أحمد علي", "", "0912345678", "", "المبيعات", "بائع", "2026-01-01", "cash", "", "300000", "SDG", "الرقم الوطني", "11223344556", "", "سوداني", "1990-05-14", "ذكر", "", "ahmed@example.com", "أم درمان، الثورة", "علي حسن", "الأب", "0912000001"],
+      ["سارة محمد", "", "0923456789", "", "", "محاسبة", "01/03/2026", "bank", "BNK-1234", "450000", "SDG", "جواز سفر", "P01234567", "31/12/2030", "سودانية", "15/08/1995", "أنثى", "SI-2041", "", "", "", "", ""],
     ],
     attendance: [["E00001", "2026-12-14", "absent", "", "", "", ""], ["E00002", "2026-12-14", "present", "", "20", "", "زحمة"]],
   };

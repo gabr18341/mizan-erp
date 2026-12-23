@@ -7,8 +7,9 @@ import { madeSince, recordedAs, recordedUnder } from "@/lib/supabase/recorded";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
+import { NO_CONTACT } from "@/types/hr";
 import type {
-  AdvanceDetail, AttendanceDay, ComponentAmount, Department, EmployeeComponent, EmployeeIdentity, EmployeeRow, HrSettings, Installment, LeaveType,
+  AdvanceDetail, AttendanceDay, ComponentAmount, Department, EmployeeComponent, EmployeeContact, EmployeeIdentity, EmployeeRow, HrSettings, Installment, LeaveType,
   PayComponent, PayrollLine, RunDetail, RunRow, SalaryRow,
 } from "@/types/hr";
 
@@ -90,6 +91,14 @@ export const hrRepo = {
     const { data, error } = await db.from("employees").select("*").eq("company_id", companyId).eq("id", id).maybeSingle();
     if (error) readFailed("employee", error);
     return data ? employeeRow(data) : null;
+  },
+  /** His contact data (T009); all empty when he has none. Asked for only by a member who reads them: RLS answers the others with no row. */
+  async contact(companyId: string, employeeId: string): Promise<EmployeeContact> {
+    const db = await createServerClient();
+    const { data: c, error } = await db.from("employee_contact").select("email,address,emergency_name,emergency_relation,emergency_phone")
+      .eq("company_id", companyId).eq("employee_id", employeeId).maybeSingle();
+    if (error) readFailed("employee contact", error);
+    return c ? { email: c.email, address: c.address, emergencyName: c.emergency_name, emergencyRelation: c.emergency_relation, emergencyPhone: c.emergency_phone } : NO_CONTACT;
   },
   async departments(companyId: string): Promise<Department[]> {
     const db = await createServerClient();

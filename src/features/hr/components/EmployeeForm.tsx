@@ -18,10 +18,11 @@ import { RadioGroup, Textarea, TextInput } from "@/components/ui/inputs";
 import { Actions, Stack } from "@/components/ui/layout";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { SearchSelect } from "@/components/ui/SearchSelect";
-import { Text } from "@/components/ui/text";
+import { Heading, Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
-import type { EmployeeRow } from "@/types/hr";
+import { NO_CONTACT } from "@/types/hr";
+import type { EmployeeContact, EmployeeRow } from "@/types/hr";
 import { saveEmployeeAction } from "../actions";
 import { NO_HR_ERRORS, hrErrorsOf } from "./hr-errors";
 import type { HrErrors } from "./hr-errors";
@@ -36,8 +37,10 @@ const NEW_DEPT = "__new__";
  * the hire date and, to end his service, the last day. Saved by employee_upsert with every field of the form (an edit sends them all; the
  * RPC keeps what is unchanged). A lost answer is said: a new employee may have been saved, so the list is checked before trying again.
  */
-function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = null, departments, members, canManage, back, today }: {
+function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = null, departments, members, canManage, back, today, contact }: {
   companyId: string; branches: Opt[]; departments: Opt[]; members: Opt[]; canManage: boolean; back?: string | null; today: string;
+  /** T009: his contact data as the member reads them; null = this member does not (a branch manager): no field, nothing sent */
+  contact: EmployeeContact | null;
 } & (
   // R42: the branch a NEW employee starts in (his pay is booked there); a saved one keeps his own
   { employee: null; defaultBranchId: string | null } | { employee: EmployeeRow; defaultBranchId?: undefined }
@@ -63,6 +66,7 @@ function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = nul
   const [bank, setBank] = useState(e?.bankAccount ?? "");
   const [hired, setHired] = useState(e?.hiredOn ?? today);
   const [notes, setNotes] = useState(e?.notes ?? "");
+  const [reach, setReach] = useState(contact ?? NO_CONTACT);
   const [ending, setEnding] = useState(false);
   const [endOn, setEndOn] = useState(today);
   const once = useCreateOnce();
@@ -81,6 +85,7 @@ function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = nul
       hiredOn: hired, notes: notes.trim() || null,
       ...(dept === NEW_DEPT ? { departmentName: deptName.trim() } : { departmentId: dept || null }),
       ...(canManage ? { bankAccount: pay === "bank" ? bank.trim() || null : null } : {}),
+      ...(canManage && contact ? { contact: Object.fromEntries(Object.entries(reach).map(([k, v]) => [k, v?.trim() || null])) } : {}),
       ...extra,
     };
     busy.current = true;
@@ -102,12 +107,17 @@ function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = nul
       return;
     }
     if (named) return;
-    setErrors(res ? hrErrorsOf(th, te, res, ["full_name", "phone", "branch_id", "department_name", "member_id", "hired_on", "ended_on", "bank_account_display", "code"])
+    setErrors(res ? hrErrorsOf(th, te, res, ["full_name", "phone", "branch_id", "department_name", "member_id", "hired_on", "ended_on", "bank_account_display", "code",
+      "email", "address", "emergency_contact.name", "emergency_contact.relation", "emergency_contact.phone"])
       : { ...NO_HR_ERRORS, form: stale ? te("staleVersion") : t("lost") });
   }
   function submit(ev: FormEvent<HTMLFormElement>) { ev.preventDefault(); void save(); }
 
   const ended = e?.status === "ended";
+  const reachField = (key: keyof EmployeeContact, field: string, maxLength: number, more: { hint?: string; inputMode?: "email" | "tel" } = {}) => (
+    <TextInput label={t(`contact.${key}`)} value={reach[key] ?? ""} onChange={(x) => edit(setReach)({ ...reach, [key]: x.target.value })} maxLength={maxLength} autoComplete="off"
+      dir={more.inputMode ? "ltr" : undefined} error={errors.fields[field]} disabled={!canManage} data-testid={`employee-${key}`} {...more} />
+  );
   return (
     <Card>
       <Form onSubmit={submit}>
@@ -133,6 +143,17 @@ function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = nul
             error={errors.fields.bank_account_display} />
         ) : null}
         <DateInput label={t("hiredOn")} value={hired} onChange={edit(setHired)} messages={ui.date} required error={errors.fields.hired_on} disabled={!canManage} />
+        {contact ? (
+          <>
+            <Heading>{t("contact.title")}</Heading>
+            <Text variant="meta">{t("contact.who")}</Text>
+            {reachField("email", "email", 254, { inputMode: "email" })}
+            {reachField("address", "address", 500)}
+            {reachField("emergencyName", "emergency_contact.name", 200, { hint: t("contact.emergencyHint") })}
+            {reachField("emergencyRelation", "emergency_contact.relation", 60)}
+            {reachField("emergencyPhone", "emergency_contact.phone", 30, { inputMode: "tel" })}
+          </>
+        ) : null}
         <Textarea label={t("notes")} value={notes} onChange={(x) => edit(setNotes)(x.target.value)} maxLength={1000} disabled={!canManage} />
         {canManage ? (
           <Actions>
