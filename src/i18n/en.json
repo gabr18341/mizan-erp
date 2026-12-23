@@ -367,13 +367,20 @@
           "inactive": "The base unit is inactive"
         },
         "category": {
-          "inactive": "The category is inactive — choose another"
+          "inactive": "The category is inactive — choose another",
+          "not_found": "No category of this name — correct it in the file, or add the category first"
         },
         "price_retail": {
           "no_price_list": "There is no retail price list — create it first"
         },
         "price_wholesale": {
           "no_price_list": "There is no wholesale price list — create it first"
+        },
+        "country": {
+          "invalid": "No country of this name — write its name or its two-letter code (like China or CN)"
+        },
+        "supplier_kind": {
+          "invalid": "Write local or imported"
         }
       },
       "scope": {
@@ -6619,6 +6626,20 @@
       "iban": {
         "invalid": "Not a valid IBAN.",
         "checksum": "The check digits don't match: a character of the IBAN is mistyped."
+      },
+      "supplier_kind": {
+        "invalid": "Choose local or imported."
+      },
+      "country": {
+        "invalid": "Choose the country from the list."
+      },
+      "category_id": {
+        "invalid": "This category is stopped or not found — choose another.",
+        "not_found": "This category is stopped or not found — choose another.",
+        "inactive": "This category is stopped or not found — choose another."
+      },
+      "credit_limit": {
+        "invalid": "Write a positive amount with at most 2 decimals."
       }
     }
   },
