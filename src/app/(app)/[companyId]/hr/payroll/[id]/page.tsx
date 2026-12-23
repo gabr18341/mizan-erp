@@ -38,6 +38,8 @@ async function Run({ params, searchParams }: { params: Promise<{ companyId: stri
   const letterhead = await companyLetterhead(companyId, { seller: run.sellerSnapshot });
   const names = new Map(shell.branches.map((b) => [b.id, b.nameAr]));
   const inScope = (branchId: string) => shell.allBranches || shell.branches.some((b) => b.id === branchId);
+  // a run of every branch, opened by a member of some: his lines are of these branches alone, on the screen and on paper
+  const only = run.branchId || shell.allBranches ? null : shell.branches.map((b) => b.nameAr).join("، ");
   const open = run.corrections.find((x) => x.status === "draft") ?? null;
   const tone = run.status === "draft" ? "draft" : run.status === "cancelled" ? "cancelled" : "posted";
   const branchNames = Object.fromEntries(names);
@@ -51,7 +53,7 @@ async function Run({ params, searchParams }: { params: Promise<{ companyId: stri
         actions={<PrintAction label={tp("print")} paper="a4-landscape" scope="document" running={run.status === "draft" || run.status === "cancelled" ? `${t(`status.${run.status}`)} · ${run.number}` : run.number} />} />
       <DescriptionList items={[
         { term: t("month"), value: <bdi dir="ltr">{run.month.slice(0, 7)}</bdi> },
-        { term: t("branch"), value: run.branchId ? <bdi>{names.get(run.branchId) ?? "—"}</bdi> : t("allBranches") },
+        { term: t("branch"), value: run.branchId ? <bdi>{names.get(run.branchId) ?? "—"}</bdi> : only !== null ? <bdi data-testid="run-branches">{only}</bdi> : t("allBranches") },
         { term: t("kind"), value: t(`kindName.${run.kind}`) },
         ...(run.correctsRunId ? [{ term: t("corrects"), value: <Link href={hrefWithBranch(`/${companyId}/hr/payroll/${run.correctsRunId}`, currentBranchId(sp, shell.branches))}><bdi dir="ltr">{run.correctsRunNumber ?? "—"}</bdi></Link> }] : []),
         ...(run.reason ? [{ term: t("reason"), value: <bdi>{run.reason}</bdi> }] : []),
@@ -64,7 +66,7 @@ async function Run({ params, searchParams }: { params: Promise<{ companyId: stri
         can={{ prepare: !!shell.can.hrPayrollPrepare, post: !!shell.can.hrPayrollPost }} />
     </Stack>
       </NoPrint>
-      <RunPrint run={run} branchNames={branchNames} letterhead={letterhead} only={run.branchId || shell.allBranches ? null : shell.branches.map((b) => b.nameAr).join("، ")} />
+      <RunPrint run={run} branchNames={branchNames} letterhead={letterhead} only={only} />
     </Stack>
   );
 }

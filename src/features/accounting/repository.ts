@@ -224,7 +224,7 @@ export const accountingRepo = {
   async getJournal(companyId: string, id: string): Promise<JournalDetail | null> {
     const db = await createServerClient();
     const { data: e, error } = await db.from("journal_entries")
-      .select("id,number,entry_date,status,source_type,description,branch_id,reversal_of,draft_lines,updated_at")
+      .select("id,number,entry_date,status,source_type,source_id,description,branch_id,reversal_of,draft_lines,updated_at")
       .eq("company_id", companyId).eq("id", id).maybeSingle();
     if (error) readFailed("journal_entries", error);
     if (!e) return null;
@@ -254,6 +254,19 @@ export const accountingRepo = {
         memo: l.memo,
       }));
     }
+    // which branches its lines can have (journal-branches.ts): a reversal's as its original's, a payroll run's as the run's
+    let origin = { type: e.source_type, source: e.source_id };
+    if (e.reversal_of) {
+      const o = await db.from("journal_entries").select("source_type,source_id").eq("company_id", companyId).eq("id", e.reversal_of).maybeSingle();
+      if (o.error) readFailed("journal_entries", o.error);
+      origin = { type: o.data?.source_type ?? "", source: o.data?.source_id ?? "" };
+    }
+    let runBranchId: string | null = null;
+    if (origin.type === "payroll_run") {
+      const run = await db.from("payroll_runs").select("branch_id").eq("company_id", companyId).eq("id", origin.source).maybeSingle();
+      if (run.error) readFailed("payroll_runs", run.error);
+      runBranchId = run.data?.branch_id ?? null;
+    }
     return {
       id: e.id,
       number: e.number,
@@ -263,6 +276,8 @@ export const accountingRepo = {
       description: e.description,
       branchId: e.branch_id,
       reversalOf: e.reversal_of,
+      reversedType: e.reversal_of ? origin.type || null : null,
+      runBranchId,
       updatedAt: e.updated_at,
       lines,
     };

@@ -4,7 +4,7 @@ import type { ActionResult } from "@/lib/actions/result";
 import { alreadyDone, nameKept, nameRecorded, onDraft, savedVersion, saveOneDraft, withRow } from "@/lib/actions/recorded";
 import type { OneDraft, Stored } from "@/lib/actions/recorded";
 import type { Json } from "@/types/database";
-import type { ApAging, ApAgingRow, PriceSuggestion, PurchasesSummary, PurchasesSummaryGroup, StoredPurchase, SupplierStatement } from "@/types/purchases";
+import type { ApAging, InvoiceOpen, ApAgingRow, PriceSuggestion, PurchasesSummary, PurchasesSummaryGroup, StoredPurchase, SupplierStatement } from "@/types/purchases";
 import { apItemCap, centsText, percentToFraction } from "./purchase-model";
 import type { ApItem } from "./purchase-model";
 import { purchasesRepo } from "./repository";
@@ -240,21 +240,22 @@ export const purchasesService = {
    * What is still owed on a posted purchase invoice NOW, in its currency: the invoice's `owed` in the supplier's open items (report_ap_aging,
    * private.supplier_open_items), the one rule of the payables aging, the payment form and the supplier's statement: what the post left on
    * his account, less the posted payments that name it, less the debits on account (returns, advances) applied to his oldest debt first.
-   * Never `balanceDue`, which the post froze. null = it cannot be said to this member: he may not read what suppliers are owed, or does not
-   * cover every branch (another branch's payment would be missing from it). A failed read stops the page.
+   * Never `balanceDue`, which the post froze. Three answers: `known`; `none` = there is nothing to say (not posted: not asked at all) or this
+   * member may not be told (no right to what suppliers are owed, or not every branch: another branch's payment would be missing from it);
+   * `unknown` = the read failed or was refused for now (the reports are limited to 30 calls a minute, shared with the payables screen and the
+   * payment form): the page stands and says so, never a figure.
    */
-  async invoiceOpen(companyId: string, inv: { id: string; status: string; supplierId: string; currency: string; balanceDue: number }): Promise<string | null> {
-    if (inv.status !== "posted") return null;
-    const res = await repo.apAging(companyId, { supplier_id: inv.supplierId });
-    if (!res.ok) {
-      if (res.code === "INSUFFICIENT_PERMISSION") return null;
-      throw new Error("read failed: supplier open items");
-    }
-    const aging = res.data as unknown as ApAging;
-    if (aging.branch_scoped !== false) return null;
+  async invoiceOpen(companyId: string, inv: { id: string; status: string; supplierId: string }): Promise<InvoiceOpen> {
+    if (inv.status !== "posted") return { state: "none" };
+    let res: ActionResult<unknown>;
+    try { res = await repo.apAging(companyId, { supplier_id: inv.supplierId }); } catch { return { state: "unknown" }; }
+    if (!res.ok) return { state: res.code === "INSUFFICIENT_PERMISSION" ? "none" : "unknown" };
+    const aging = res.data as ApAging | null;
+    if (!aging || !Array.isArray(aging.rows)) return { state: "unknown" };
+    if (aging.branch_scoped !== false) return { state: "none" };
     // an invoice with nothing left is not among the items (and a supplier owed nothing has no row)
-    const item = aging.rows?.[0]?.items?.find((x) => x.kind === "invoice" && x.invoice_id === inv.id);
-    return item ? centsText(apItemCap(item)) : "0.00";
+    const item = aging.rows[0]?.items?.find((x) => x.kind === "invoice" && x.invoice_id === inv.id);
+    return { state: "known", open: item ? centsText(apItemCap(item)) : "0.00" };
   },
   /** One supplier's open debts (the payment form): his row of the aging, with its items. */
   async supplierDebts(companyId: string, supplierId: string): Promise<ActionResult<{ row: ApAgingRow | null; items: ApItem[] }>> {

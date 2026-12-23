@@ -77,6 +77,10 @@ export type JournalDetail = {
   description: string | null;
   branchId: string;
   reversalOf: string | null;
+  /** a reversal: the kind of the entry it reverses (its lines are the same); null = not readable */
+  reversedType?: string | null;
+  /** the approval entry of a payroll run of one branch: that branch; null = a run of every branch, or not readable */
+  runBranchId?: string | null;
   lines: JournalLine[];
 };
 

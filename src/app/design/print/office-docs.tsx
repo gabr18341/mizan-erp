@@ -27,10 +27,10 @@ export const officeDocs: Record<string, (letterhead: Letterhead, variant: Varian
   // these three get their print button from their page, so the preview adds it (the same paper and scope as the page)
   "supplier-payment": (letterhead, variant) => <><Row noPrint><PrintAction label="اطبع" paper="a4" scope="document" /></Row><PaymentPrint payment={variant(sampleSupplierPayment)} letterhead={letterhead} /></>,
   "purchase-invoice": (letterhead, variant) => (
-    <PurchaseInvoiceView companyId={companyId} branch={null} inv={{ ...variant(samplePurchaseInvoice), boxNames }} open="989350.00" saved={false} usdRate={null} today="2026-12-21" can={none}
+    <PurchaseInvoiceView companyId={companyId} branch={null} inv={{ ...variant(samplePurchaseInvoice), boxNames }} owed={{ state: "known", open: "989350.00" }} saved={false} usdRate={null} today="2026-12-21" can={none}
       letterhead={letterhead} />
   ),
-  journal: (letterhead, variant) => <><Row noPrint><PrintAction label="اطبع" paper="a4" scope="document" /></Row><JournalView entry={variant(sampleJournal)} accounts={sampleAccounts} branches={sampleShell.branches} letterhead={letterhead} /></>,
+  journal: (letterhead, variant) => <><Row noPrint><PrintAction label="اطبع" paper="a4" scope="document" /></Row><JournalView entry={variant(sampleJournal)} accounts={sampleAccounts} branches={sampleShell.branches} allBranches letterhead={letterhead} /></>,
   payroll: (letterhead, variant) => <><Row noPrint><PrintAction label="اطبع" paper="a4-landscape" scope="document" /></Row><RunPrint run={variant(samplePayrollRun)} branchNames={branchNames} letterhead={letterhead} only={null} /></>,
   // the same run printed by a member of one branch
   "payroll-part": (letterhead, variant) => <><Row noPrint><PrintAction label="اطبع" paper="a4-landscape" scope="document" /></Row><RunPrint run={{ ...variant(samplePayrollRun), lines: samplePayrollRun.lines.slice(0, 1) }} branchNames={branchNames} letterhead={letterhead} only={sampleShell.branches[0].nameAr} /></>,

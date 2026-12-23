@@ -70,7 +70,7 @@ async function Journal({ params, searchParams }: {
       ) : (
         <>
           <NoPrint><p className="mz-body">{t("journals.readOnly")}</p></NoPrint>
-          <JournalView entry={entry} accounts={accounts} branches={shell.branches} letterhead={letterhead} />
+          <JournalView entry={entry} accounts={accounts} branches={shell.branches} allBranches={shell.allBranches} letterhead={letterhead} />
         </>
       )}
     </div>

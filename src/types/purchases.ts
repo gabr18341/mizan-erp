@@ -55,6 +55,9 @@ export type OrderDetail = OrderRow & {
   sellerSnapshot?: unknown;
   notes: string | null; closeReason: string | null; supplierPhone: string | null; supplierActive: boolean; warehouseName: string; warehouseActive: boolean; lines: OrderLine[] };
 
+/** What is still owed on a purchase invoice now (purchasesService.invoiceOpen), in its currency. */
+export type InvoiceOpen = { state: "known"; open: string } | { state: "none" } | { state: "unknown" };
+
 export type InvoiceStatus = "draft" | "posted" | "cancelled";
 /** `balanceDue` is frozen at the post (what went on the supplier's account that day): never what is still owed (purchasesService.invoiceOpen). */
 export type PurchaseInvoiceRow = {

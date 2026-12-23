@@ -269,7 +269,9 @@ describe("what is still owed to the supplier (C1)", () => {
     step(100.5);
     const p = await paper(InvoicePage);
     expect(p.totals).toMatchObject({ "الإجمالي": "1,000.00 $", "سُدّد أو خُصم بعد التسجيل": "899.50 $", "باقٍ للمورد الآن": "100.50 $" });
-    expect(p.boxes[0]).toEqual(expect.arrayContaining(["العملة: $", "سعر الصرف: 3500"]));
+    expect(p.boxes[0]).toEqual(["بيانات الفاتورة", "الرقم: PI-9", "تاريخ الفاتورة: 01/12/2026", "تاريخ الاستحقاق: 31/12/2026", "رقم فاتورة المورد: SUP-77", "أمر الشراء: PO-9", "العملة: $",
+      "سعر الصرف: 3500", "المخزن المستلم: المخزن الكبير", "الفرع: الفرع الرئيسي", "الحالة: معتمدة"]);
+    expect(p.totals["الإجمالي بالجنيه"]).toBe("3,500,000 ج.س");
   });
   it("a member who may not know it, or does not cover every branch: no such line, and the screen says who sees it", async () => {
     for (const answer of [{ branch_scoped: true, rows: [] }, new Error("INSUFFICIENT_PERMISSION")]) {
@@ -278,6 +280,39 @@ describe("what is still owed to the supplier (C1)", () => {
       expect(Object.keys(paperOf(r).totals)).toEqual(["المجموع", "الإجمالي", "مصاريف النقل والتخليص"]);
       expect(text(r.html)).toContain("يظهر لمن يطّلع على مستحقات الموردين في كل الفروع.");
     }
+  });
+  it("the read failed or was refused for now: the invoice opens and prints, and says so in place of the figure", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    db.tables.purchase_return_lines = [];
+    const known = await paper(InvoicePage);
+    for (const answer of [new Error("RATE_LIMITED"), new Error("boom"), null]) {
+      db.rpc.report_ap_aging = answer; db.asked = [];
+      const r = await open(InvoicePage);
+      const p = paperOf(r);
+      expect(p.totals["باقٍ للمورد الآن"]).toBe("تعذّر حساب المتبقي الآن");
+      expect(p.totals).not.toHaveProperty("سُدّد أو خُصم بعد التسجيل");
+      expect({ ...p, totals: 0 }, "the rest of the paper stands").toEqual({ ...known, totals: 0 });
+      expect(text(/data-testid="pinv-owed">(.*?)<\/span>/.exec(r.html)![1])).toBe("تعذّر حساب المتبقي الآن");
+      expect(text(r.html)).toContain("حدّث الصفحة بعد دقيقة.");
+      expect(r.html).toContain("/purchases/payments/new?supplier=s1");
+      expect(db.asked, "asked once in one opening").toHaveLength(1);
+    }
+  });
+  it("a return set against an older debt: a line says where it went, only when this invoice did not fall by it", async () => {
+    const LINE = "المرتجع يُخصم من أقدم دين للمورد أولاً.";
+    const says = async () => { const r = await open(InvoicePage); return [paperOf(r).notes.join().includes(LINE), text(r.html.replace(/<article class="mz-pd .*<\/article>/, "")).includes(LINE)]; };
+    first("purchase_invoice_lines").line_total = 600; // 3 bags; 2 came back: 400
+    step(1000);
+    expect(await says()).toEqual([true, true]);
+    step(700); // something was taken off, less than the goods
+    expect(await says()).toEqual([true, true]);
+    step(600);
+    expect(await says(), "taken off this one").toEqual([false, false]);
+    step(null);
+    expect(await says(), "nothing is left").toEqual([false, false]);
+    db.tables.purchase_return_lines = [];
+    step(1000);
+    expect(await says(), "no return").toEqual([false, false]);
   });
   it("a draft or a cancelled invoice owes nothing yet: no such line, and nothing is asked", async () => {
     for (const status of ["draft", "cancelled"]) {
@@ -299,6 +334,12 @@ describe("a part of a document is not signed as the whole (C2)", () => {
     expect(p.notes[0]).toBe("تنبيه هذا إجمالي الفرع الرئيسي وحده، لا إجمالي المسير: قد يضم المسير سطوراً لفروع أخرى ليست على هذه الورقة.");
     expect(p.signs).toEqual([]);
   });
+  it("the run's screen names his branches too, not every branch", async () => {
+    limited([B1]);
+    expect((await open(RunPage)).html).toMatch(/data-testid="run-branches">الفرع الرئيسي</);
+    at.shell = { ...sampleShell, can };
+    expect((await open(RunPage)).html).not.toContain("run-branches");
+  });
   it("a run of his own branch is whole: signed", async () => {
     limited([B1]);
     first("payroll_runs").branch_id = B1;
@@ -307,13 +348,51 @@ describe("a part of a document is not signed as the whole (C2)", () => {
     expect(p.signs).toHaveLength(3);
     expect(p.notes).toEqual([]);
   });
+  // a run approved for three branches: each branch balances by itself and no line names another
+  const B3 = "aaaaaaaa-0000-4000-8000-0000000000b3";
+  const three = (source_type: string) => {
+    Object.assign(first("journal_entries"), { source_type, source_id: "src", description: null });
+    db.tables.journal_lines = [[B1, 450000.75], [B2, 200000], [B3, 300000]].flatMap(([branch_id, v], i) => [
+      { entry_id: D, account_id: "a1", branch_id, counterparty_branch_id: null, debit: v, credit: 0, currency: "SDG", memo: null, line_no: i * 2 + 1 },
+      { entry_id: D, account_id: "a2", branch_id, counterparty_branch_id: null, debit: 0, credit: v, currency: "SDG", memo: null, line_no: i * 2 + 2 }]);
+  };
+  const reads3 = (ids: string[], all = false) => {
+    at.shell = { ...sampleShell, can, allBranches: all, branches: [...sampleShell.branches, { ...sampleShell.branches[1], id: B3, nameAr: "فرع مدني" }].filter((b) => ids.includes(b.id)) };
+    db.tables.journal_lines = db.tables.journal_lines.filter((l) => ids.includes(l.branch_id as string)); // what RLS leaves him
+  };
+  it.each(["payroll_run", "manual", "opening", "opening_stock", "year_close"])("%s with lines of three branches: one, two of three, all", async (kind) => {
+    for (const [ids, all, total] of [[[B1], false, "450,000.75"], [[B1, B2], false, "650,000.75"], [[B1, B2, B3], true, "950,000.75"]] as const) {
+      three(kind);
+      reads3([...ids], all);
+      const r = await open(JournalPage);
+      const p = paperOf(r);
+      const last = p.tables["قيد يومية"].at(-1);
+      expect(last).toBe(` | ${all ? "المجموع" : "إجمالي هذه السطور"} |  | ${total} | ${total}`);
+      expect(p.signs).toHaveLength(all ? 3 : 0);
+      expect(p.notes).toEqual(all ? [] : ["تنبيه هذا إجمالي سطور فروعك وحدها: قد يضم القيد سطوراً لفروع أخرى ليست هنا."]);
+      expect(r.html.includes("journal-part-screen"), "the screen says it too").toBe(!all);
+      expect((r.html.match(/إجمالي هذه السطور/g) ?? []).length).toBe(all ? 0 : 2);
+    }
+  });
+  it("an entry that can only be of his own branch has no notice: a sales invoice, a payroll run of his branch, and the reversal of either", async () => {
+    limited([B1]);
+    db.tables.payroll_runs = [{ id: "src", branch_id: B1 }];
+    db.tables.journal_entries.push({ id: "orig", source_type: "payroll_run", source_id: "src" });
+    for (const over of [{ source_type: "sales_invoice", source_id: "i", reversal_of: null }, { source_type: "payroll_run", source_id: "src", reversal_of: null }, { source_type: "reversal", source_id: "orig", reversal_of: "orig" }]) {
+      Object.assign(first("journal_entries"), over);
+      expect(await paper(JournalPage), over.source_type).toMatchObject({ signs: ["أعدّه", "راجعه", "اعتمده"], notes: [] });
+    }
+    Object.assign(db.tables.journal_entries[1], { source_type: "manual" });
+    expect((await paper(JournalPage)).signs, "the reversal of a manual entry may be of several").toEqual([]);
+  });
   it("an entry between branches, printed by a member of one: a part, not signed; by a member of both: whole", async () => {
+    first("journal_entries").source_type = "voucher";
     db.tables.journal_lines[1] = { ...db.tables.journal_lines[1], counterparty_branch_id: B2 };
     expect(await paper(JournalPage)).toMatchObject({ signs: ["أعدّه", "راجعه", "اعتمده"], notes: [] });
     limited([B1]);
     const p = await paper(JournalPage);
     expect(p.signs).toEqual([]);
-    expect(p.notes[0]).toBe("تنبيه هذه الورقة جزء من القيد: سطور الفرع الآخر ليست عليها.");
+    expect(p.notes[0]).toBe("تنبيه هذه السطور جزء من القيد: سطور الفرع الآخر ليست هنا.");
     expect(p.tables["قيد يومية"].at(-1)).toContain("إجمالي هذه السطور");
   });
 });
@@ -327,7 +406,7 @@ it("a payment of an invoice whose number the member cannot read says so, and nev
 
 describe("a read that fails stops the page (I1)", () => {
   it.each([
-    ["purchase invoice", InvoicePage, ["companies", "purchase_invoices", "purchase_invoice_lines", "purchase_invoice_extra_costs", "document_payments", "items", "units", "suppliers", "warehouses", "purchase_orders", "purchase_return_lines", "cash_accounts", "report_ap_aging"]],
+    ["purchase invoice", InvoicePage, ["companies", "purchase_invoices", "purchase_invoice_lines", "purchase_invoice_extra_costs", "document_payments", "items", "units", "suppliers", "warehouses", "purchase_orders", "purchase_return_lines", "cash_accounts"]],
     ["purchase return", ReturnPage, ["companies", "purchase_returns", "purchase_return_lines", "items", "units", "suppliers", "warehouses", "purchase_invoices", "batches"]],
     ["supplier payment", PaymentPage, ["companies", "vouchers", "voucher_allocations", "suppliers", "cash_accounts", "purchase_invoices"]],
     ["purchase order", OrderPage, ["companies", "purchase_orders", "purchase_order_lines", "items", "units", "suppliers", "warehouses"]],

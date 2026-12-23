@@ -5901,7 +5901,10 @@
       "supplierExtras": "Costs added to the supplier",
       "settledSince": "Paid or set off since",
       "owedNow": "Left for the supplier now",
-      "owedUnknown": "Shown to members who see what suppliers are owed in every branch."
+      "owedUnknown": "Shown to members who see what suppliers are owed in every branch.",
+      "owedFailed": "The rest cannot be worked out now",
+      "owedFailedHint": "Refresh the page in a minute.",
+      "returnElsewhere": "A return is set against the supplier's oldest debt first."
     },
     "invoices": {
       "title": "Purchase invoices",
@@ -7348,7 +7351,7 @@
     "hiddenNumber": "A document whose number is not shown to who printed this",
     "partTotal": "Total of these lines",
     "runPart": "This is the total of {branches} alone, not of the run: the run may hold lines of other branches that are not on this paper.",
-    "journalPart": "This paper is a part of the entry: the lines of the other branch are not on it.",
+    "journalPart": "These lines are a part of the entry: the lines of the other branch are not here.",
     "number": "Number",
     "statusLabel": "Status",
     "phone": "Phone",
@@ -7379,7 +7382,8 @@
       "describes": "About the entry",
       "describesRun": "About the run"
     },
-    "customer": "Customer"
+    "customer": "Customer",
+    "journalMaybe": "This is the total of your branches' lines alone: the entry may hold lines of other branches that are not here."
   },
   "alerts": {
     "bell": "Alerts",

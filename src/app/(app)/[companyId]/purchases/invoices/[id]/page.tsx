@@ -26,9 +26,9 @@ async function Invoice({ params, searchParams }: { params: Promise<{ companyId: 
   const [inv, usdRate, zone] = await Promise.all([purchasesService.invoice(companyId, id), salesService.usdRate(companyId),
     purchasesService.companyZone(companyId)]);
   if (!inv) notFound();
-  const [letterhead, open] = await Promise.all([companyLetterhead(companyId, { branch: issuingBranch(shell.branches, inv.branchId) }), purchasesService.invoiceOpen(companyId, inv)]);
+  const [letterhead, owed] = await Promise.all([companyLetterhead(companyId, { branch: issuingBranch(shell.branches, inv.branchId) }), purchasesService.invoiceOpen(companyId, inv)]);
   const c = shell.can;
-  return <PurchaseInvoiceView companyId={companyId} branch={currentBranchId(sp, shell.branches)} inv={inv} open={open} saved={sp.saved === "1"} usdRate={usdRate} today={todayIso(zone)} letterhead={letterhead}
+  return <PurchaseInvoiceView companyId={companyId} branch={currentBranchId(sp, shell.branches)} inv={inv} owed={owed} saved={sp.saved === "1"} usdRate={usdRate} today={todayIso(zone)} letterhead={letterhead}
     can={{ post: !!c.purchaseInvoice, cancel: !!c.purchaseInvoice || (inv.status === "draft" && !!c.purchaseOrder), prices: c.pricesManage, items: c.itemsManage,
       returns: !!c.purchaseReturn, pay: !!c.purchasePayment }} />;
 }

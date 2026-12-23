@@ -13,7 +13,7 @@ import { moneyOn, paperCurrency } from "@/lib/print/money";
 import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
-import type { PurchaseInvoiceDetail } from "@/types/purchases";
+import type { InvoiceOpen, PurchaseInvoiceDetail } from "@/types/purchases";
 import { fractionToPercent, invoiceDueShown } from "../purchase-model";
 import { InvoiceDocActions } from "./InvoiceDocActions";
 import { day, money, qty } from "./format";
@@ -22,11 +22,11 @@ import { hasPartyIdentity } from "@/types/party";
 import { AT_PARAM, hrefWithBranch } from "@/lib/branch/current-branch";
 
 /** One purchase invoice: its figures in its currency (and pounds), the items with their discount as a percent, the extra costs, the payments. */
-export async function PurchaseInvoiceView({ companyId, branch, inv, open, saved, can, usdRate, today, letterhead }: {
+export async function PurchaseInvoiceView({ companyId, branch, inv, owed, saved, can, usdRate, today, letterhead }: {
   /** the shell's current branch, kept by the links (R42) */
   branch: string | null;
-  /** what is still owed on it now (purchasesService.invoiceOpen); null = not known to this member, or not posted */
-  open: string | null;
+  /** what is still owed on it now (purchasesService.invoiceOpen) */
+  owed: InvoiceOpen;
   companyId: string; inv: PurchaseInvoiceDetail; saved: boolean; usdRate: string | null;
   /** today in the company's zone: an automatic draft without a date is due from the day of its post (with or without terms) */
   today: string;
@@ -40,9 +40,13 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, open, saved,
   const cur = inv.currency;
   const box = (id: string | null) => (id ? inv.boxNames[id] : undefined) ?? "—";
   const posted = inv.status === "posted";
+  const open = owed.state === "known" ? owed.open : null;
   // paid, returned or set off since the post: what the post left on the supplier's account less what is still open
   const cents = (v: number | string) => parseUnits(String(v), 2) ?? BigInt(0);
   const settled = open === null ? BigInt(0) : cents(inv.balanceDue) - cents(open);
+  // goods went back, and the rest of this invoice did not fall by all their worth: the return went to an older debt (the app's rule)
+  const returned = inv.lines.reduce((s, l) => s + (l.baseQty > 0 ? Math.round((l.lineTotal * 100 * (inv.returnedBase[l.id] ?? 0)) / l.baseQty) : 0), 0);
+  const returnElsewhere = open !== null && cents(open) > BigInt(0) && returned > 0 && settled + BigInt(inv.lines.length) < BigInt(returned);
   const discounted = inv.lines.some((l) => l.discount > 0);
   const taxed = inv.lines.some((l) => l.taxAmount !== 0);
   const due = invoiceDueShown(inv, inv.supplierTermsDays, today);
@@ -68,8 +72,8 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, open, saved,
         { label: t("supplierInvoiceNo"), icon: "receipt", value: inv.supplierInvoiceNo ? <bdi dir="ltr">{inv.supplierInvoiceNo}</bdi> : "—" },
         { label: t("warehouse"), icon: "warehouse", value: <bdi>{inv.warehouseName}</bdi> },
         { label: t("total"), icon: "wallet", value: <bdi dir="ltr" data-testid="pinv-total">{money(inv.total, cur)}</bdi> },
-        { label: t("owed"), icon: "bank", value: open === null ? <span data-testid="pinv-owed">—</span> : <bdi dir="ltr" data-testid="pinv-owed">{money(open, cur)}</bdi>,
-          tone: Number(open) > 0 ? "warn" : undefined, hint: posted && open === null ? t("owedUnknown") : undefined },
+        { label: t("owed"), icon: "bank", value: owed.state === "unknown" ? <span data-testid="pinv-owed">{t("owedFailed")}</span> : open === null ? <span data-testid="pinv-owed">—</span> : <bdi dir="ltr" data-testid="pinv-owed">{money(open, cur)}</bdi>,
+          tone: Number(open) > 0 ? "warn" : undefined, hint: owed.state === "unknown" ? t("owedFailedHint") : posted && open === null ? t("owedUnknown") : returnElsewhere ? t("returnElsewhere") : undefined },
         ...(cur === "USD" && inv.exchangeRate ? [{ label: t("rateUsed"), icon: "swap" as const, value: <bdi dir="ltr">{String(inv.exchangeRate)}</bdi>,
           hint: inv.totalBase !== null ? money(inv.totalBase, "SDG") : undefined }] : []),
         ...(inv.orderId ? [{ label: t("order"), icon: "clipboard" as const, value: <Link href={hrefWithBranch(`/${companyId}/purchases/orders/${inv.orderId}`, branch)}><bdi dir="ltr">{inv.orderNumber ?? ""}</bdi></Link> }] : []),
@@ -147,12 +151,16 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, open, saved,
           ...(inv.supplierExtraAmount ? [{ term: t("supplierExtras"), value: <bdi dir="ltr">{pm(inv.supplierExtraAmount, cur)}</bdi> }] : []),
           ...(settled > BigInt(0) ? [{ term: t("settledSince"), value: <bdi dir="ltr">{pm(unitsToFixed(settled, 2), cur)}</bdi>, testId: "print-settled" }] : []),
           // the figure the payables aging and the supplier's statement give; without it the paper says what was paid at the post and no more
-          ...(open !== null ? [{ term: t("owedNow"), value: <bdi dir="ltr">{pm(open, cur)}</bdi>, testId: "print-owed" }] : []),
+          ...(open !== null ? [{ term: t("owedNow"), value: <bdi dir="ltr">{pm(open, cur)}</bdi>, testId: "print-owed" }]
+            : owed.state === "unknown" ? [{ term: t("owedNow"), value: t("owedFailed"), testId: "print-owed" }] : []),
           // the extra costs are in pounds and outside the invoice's total (they enter the cost of its items)
           ...(inv.extraCostsTotal ? [{ term: t("extras"), value: <bdi dir="ltr">{pm(inv.extraCostsTotal, "SDG")}</bdi> }] : []),
         ]}
         words={words}
-        notes={inv.notes ? [{ label: t("notes"), value: <bdi>{inv.notes}</bdi> }] : []}
+        notes={[
+          ...(inv.notes ? [{ label: t("notes"), value: <bdi>{inv.notes}</bdi> }] : []),
+          ...(returnElsewhere ? [{ label: tp("notes"), value: t("returnElsewhere") }] : []),
+        ]}
         after={inv.extraCosts.length + inv.payments.length === 0 ? null : (
           <>
             {inv.extraCosts.length > 0 ? (

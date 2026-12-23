@@ -1,19 +1,23 @@
 import Decimal from "decimal.js";
 import { useLocale, useTranslations } from "next-intl";
 import { Amount } from "@/components/ui/Amount";
+import { Banner } from "@/components/ui/Banner";
 import { Card } from "@/components/ui/Card";
 import { NoPrint } from "@/components/ui/layout";
 import { paperCurrency } from "@/lib/print/money";
 import { PrintDocument, PrintTable } from "@/components/ui/PrintDocument";
 import type { Letterhead } from "@/components/print-letterhead";
 import type { AccountRow, JournalDetail } from "@/types/accounting";
+import { entryCover } from "../journal-branches";
 import { fmt, fmtDate } from "./format";
 
 /** A posted or reversed entry: read only (posted documents never change). Printed (unified printing) as a signed journal voucher. */
-export function JournalView({ entry, accounts, branches = [], letterhead }: {
+export function JournalView({ entry, accounts, branches = [], allBranches, letterhead }: {
   entry: JournalDetail;
   accounts: AccountRow[];
   branches?: { id: string; nameAr: string; nameEn: string | null }[];
+  /** the member works on every branch: every line reached him */
+  allBranches: boolean;
   /** unified printing: the company's letterhead (identity and logo) on the printed entry */
   letterhead: Letterhead;
 }) {
@@ -32,14 +36,17 @@ export function JournalView({ entry, accounts, branches = [], letterhead }: {
     const a = byId.get(id);
     return a ? (locale === "en" && a.nameEn ? a.nameEn : a.nameAr) : "";
   };
-  // an entry between branches: a line faces a branch this member does not see, so that branch's own lines did not reach him
-  const part = entry.lines.some((l) => l.counterpartyBranchId && !branches.some((b) => b.id === l.counterpartyBranchId));
+  // his lines may be a part of the entry that balances by itself: it is the whole only when that is known
+  const cover = entryCover(entry, { allBranches, branches });
+  const part = cover !== "whole";
+  const partNote = cover === "part" ? tp("journalPart") : tp("journalMaybe");
   const sourceKey = `sourceTypes.${entry.sourceType}`;
   // an entry has no party: what describes it faces its data; a single row would stand alone in its box, so it joins the data
   const about = [...(t.has(sourceKey) ? [{ term: t("source"), value: t(sourceKey) }] : []), ...(entry.description ? [{ term: t("description"), value: <bdi>{entry.description}</bdi> }] : [])];
   return (
     <>
     <NoPrint>
+    {part ? <Banner tone="info"><span data-testid="journal-part-screen">{partNote}</span></Banner> : null}
     <Card>
       <div className="mz-table-wrap">
         <table className="mz-table">
@@ -77,7 +84,7 @@ export function JournalView({ entry, accounts, branches = [], letterhead }: {
           </tbody>
           <tfoot>
             <tr>
-              <td>{t("totals")}</td>
+              <td>{part ? tp("partTotal") : t("totals")}</td>
               <td className="mz-hide-sm" />
               <td className="mz-num"><Amount value={fmt(sum("debit"))} /></td>
               <td className="mz-num"><Amount value={fmt(sum("credit"))} /></td>
@@ -99,7 +106,7 @@ export function JournalView({ entry, accounts, branches = [], letterhead }: {
       ] }}
       party={about.length < 2 ? null : { title: tp("box.describes"), rows: about }}
       status={{ label: ta(`status.${entry.status}`), tone: entry.status === "posted" ? "ok" : entry.status === "draft" ? "draft" : "void" }}
-      notes={[...(part ? [{ label: tp("part"), value: <strong data-testid="journal-part">{tp("journalPart")}</strong> }] : [])]}
+      notes={[...(part ? [{ label: tp("part"), value: <strong data-testid="journal-part">{partNote}</strong> }] : [])]}
       signatures={part ? [] : [tp("sign.preparedBy"), tp("sign.reviewedBy"), tp("sign.approvedBy")]}
       footer={letterhead.footer}
     >
