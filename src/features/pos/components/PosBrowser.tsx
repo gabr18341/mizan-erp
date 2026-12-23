@@ -11,6 +11,8 @@ import { Text } from "@/components/ui/text";
 import { cartQtyByUnit, categoryChips, displayName, filterCards, outOfStock, searchCards } from "@/pos/catalog";
 import type { CatalogCard, CatalogFilter, CatalogIndex, QuickButtonRow } from "@/pos/catalog";
 import { money, qty as fmtQty } from "@/pos/print/receipt-core";
+import type { ThumbStore } from "@/pos/item-thumbs";
+import { useThumbs } from "./use-thumbs";
 import type { Dec, LocalItem, ServerCategory, ServerUnit } from "@/pos/types";
 
 /** What the till holds for the browser (read from IndexedDB whenever a bootstrap or delta changed it). */
@@ -38,7 +40,7 @@ export function unitName(units: ServerUnit[], unitId: string, locale: string): s
  * filter chips and the cards. A card adds one of its unit (onAdd); a card of an item with several units offers the others (onUnits).
  * `index` is the catalogue prepared once per load (catalogIndex: sorted, search keys computed).
  */
-export function PosBrowser({ search, data, index, quick, prices, lines, query, filter, onFilter, onAdd, onUnits, grid, setup }: {
+export function PosBrowser({ search, data, index, quick, prices, lines, query, filter, onFilter, onAdd, onUnits, grid, setup, thumbs = null }: {
   search: ReactNode;
   data: PosCatalogData;
   index: CatalogIndex;
@@ -51,6 +53,8 @@ export function PosBrowser({ search, data, index, quick, prices, lines, query, f
   onAdd: (card: CatalogCard, via: "keyboard" | "mouse" | "touch") => void;
   onUnits: (item: LocalItem) => void;
   grid: Ref<PosGridHandle>;
+  /** T009: the device's own copies of the items' pictures */
+  thumbs?: ThumbStore | null;
   /**
    * Where the items and the quick buttons are set up (review M4): links for a cashier who may do it there, null = the sentence only
    * (the page itself checks the right again).
@@ -87,6 +91,10 @@ export function PosBrowser({ search, data, index, quick, prices, lines, query, f
   const inCart = useMemo(() => cartQtyByUnit(lines), [cartKey]);
   const byKey = useMemo(() => new Map(visible.map((c) => [c.key, c])), [visible]);
 
+  // T009: the cards have a place for a picture only in a company that has pictures at all
+  const pictures = useMemo(() => index.sorted.some((i) => i.thumb_path), [index]);
+  const urls = useThumbs(pictures ? thumbs : null, useMemo(() => visible.flatMap((c) => c.item.thumb_path ?? []), [visible]));
+
   const views: PosCardView[] = useMemo(() => visible.map((c) => {
     const name = c.label ?? displayName(c.item, locale);
     const unit = c.item.units.find((u) => u.id === c.unitId);
@@ -96,6 +104,7 @@ export function PosBrowser({ search, data, index, quick, prices, lines, query, f
     return {
       key: c.key,
       name,
+      picture: pictures ? { src: (c.item.thumb_path && urls[c.item.thumb_path]) || null } : null,
       code: c.item.code,
       price: price === undefined || price === null ? null : money(price),
       unit: isBase ? null : unitName(data.units, unit?.unit_id ?? "", locale),
@@ -107,7 +116,7 @@ export function PosBrowser({ search, data, index, quick, prices, lines, query, f
       inCart: q ? { value: fmtQty(q), label: t("browser.inCart", { qty: fmtQty(q) }) } : null,
       units: c.item.units.length > 1 ? { label: t("browser.units", { name: displayName(c.item, locale) }) } : null,
     };
-  }), [visible, prices, inCart, empty, data.units, locale, t]);
+  }), [visible, prices, inCart, empty, data.units, locale, t, pictures, urls]);
 
   const filterName = chipItems.find((c) => c.id === effectiveId)?.label ?? "";
   const emptyView = data.items.length === 0 ? (

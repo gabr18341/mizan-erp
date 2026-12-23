@@ -717,6 +717,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
           onAdd={(card, via) => void onCard(card, via)}
           onUnits={(item) => { setUnitsItem(item); setOpen("units"); }}
           grid={gridRef}
+          thumbs={terminal.thumbs}
         />
       </PosSellArea>
     </Stack>

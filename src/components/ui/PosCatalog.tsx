@@ -3,6 +3,7 @@
 import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MutableRefObject, ReactNode, Ref } from "react";
 import { Icon } from "./Icon";
+import { Thumb } from "./Thumb";
 
 // The till's product browser (feat/pos-manual-entry): filter chips and a grid of product cards a cashier taps, clicks or reaches with
 // the arrow keys, for a shop with no barcode scanner. Texts come in as props (i18n); the rules (which cards, prices) live in src/pos.
@@ -58,6 +59,8 @@ export type PosCardView = {
   key: string;
   name: string;
   code: string;
+  /** T009: the item's small picture: src null = a placeholder; null = this company's cards have none */
+  picture?: { src: string | null } | null;
   /** the price as the till formats it; null = the device holds none (the line will ask for one) */
   price: string | null;
   /** the unit when it is not the base unit (a carton) */
@@ -77,6 +80,7 @@ type Via = "keyboard" | "mouse" | "touch";
 
 const sameView = (a: PosCardView, b: PosCardView) =>
   a.key === b.key && a.name === b.name && a.code === b.code && a.price === b.price && (a.unit ?? null) === (b.unit ?? null)
+  && !!a.picture === !!b.picture && a.picture?.src === b.picture?.src
   && (a.stockHint ?? null) === (b.stockHint ?? null) && a.inCart?.value === b.inCart?.value && a.inCart?.label === b.inCart?.label
   && a.units?.label === b.units?.label && (a.marks ?? []).map((m) => m.text).join("|") === (b.marks ?? []).map((m) => m.text).join("|");
 
@@ -107,6 +111,7 @@ const PosCard = memo(function PosCard({ view: c, index, tabbable, priceMissing, 
         onFocus={() => onFocusAt(index)}
         onClick={(e) => onAdd(c.key, e.detail === 0 ? "keyboard" : pointer.current)}
       >
+        {c.picture ? <span className="mz-pos-card__pic"><Thumb src={c.picture.src} size="md" testId="pos-card-picture" /></span> : null}
         <span className="mz-pos-card__name">{c.name}</span>
         <span className="mz-pos-card__meta">
           <span className="mz-pos-card__code" dir="ltr">{c.code}</span>

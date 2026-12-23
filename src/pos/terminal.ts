@@ -31,10 +31,14 @@ import { rememberTillSession, TILL_SESSION_KEY, tillSessionIs } from "@/lib/pos/
 import { createSyncLock } from "./sync-lock";
 import type { SyncLock } from "./sync-lock";
 import { createSyncWorker } from "./sync-worker";
+import { createThumbs } from "./item-thumbs";
+import type { FetchThumbs, ThumbStore } from "./item-thumbs";
 import { syncLogo } from "./logo-cache";
 import type { PosBootstrap, PosCommon, PosDelta } from "./types";
 
 const REBOOTSTRAP_MS = 7 * 86_400_000;
+/** no more item pictures once the browser says this share of the site's storage is used (T009) */
+const STORAGE_SHARE = 0.8;
 /** another tab held the upload lock: try again after this */
 const BUSY_RETRY_MS = 5_000;
 
@@ -119,6 +123,8 @@ export type TerminalDeps = {
    * bootstrap and after each delta; never blocks them. Absent = the logo is not kept (tests).
    */
   fetchLogo?: ((path: string) => Promise<Blob>) | null;
+  /** T009: downloads the items' small pictures (item-thumbs.ts), in the background after a bootstrap and each delta. Absent = none are kept. */
+  fetchThumbs?: FetchThumbs | null;
 };
 
 async function defaultFetch(url: string): Promise<ActionResult<unknown>> {
@@ -126,7 +132,7 @@ async function defaultFetch(url: string): Promise<ActionResult<unknown>> {
   return (await r.json()) as ActionResult<unknown>;
 }
 
-export function createTerminal({ companyId, terminalId, send, win = window, fetchJson = defaultFetch, now = () => new Date(), locks, storage, session, fetchLogo }: TerminalDeps) {
+export function createTerminal({ companyId, terminalId, send, win = window, fetchJson = defaultFetch, now = () => new Date(), locks, storage, session, fetchLogo, fetchThumbs }: TerminalDeps) {
   const marker = session === undefined ? (() => { try { return win.localStorage ?? null; } catch { return null; } })() : session;
   const db: PosDb = openPosDb(companyId);
   let status: TerminalStatus = {
@@ -249,6 +255,7 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
   async function block(code: string, partial = false) {
     await setBlocked(db, code, now().toISOString(), WIPE_CODES.has(code), partial);
     set({ blocked: code, readOnlyPartial: partial || undefined });
+    if (WIPE_CODES.has(code)) void thumbs?.clear(); // after the block is set: a round still running writes nothing more
     changed();
   }
 
@@ -297,6 +304,19 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
     logoRun = logoRun.then(() => syncLogo(db, path, fetchLogo));
   }
 
+  /** T009: the items' small pictures. Never awaited by a start, a delta, an upload or a sale; not on a connection that saves data. */
+  let stopped = false;
+  type NavigatorExtra = Navigator & { connection?: { saveData?: boolean }; storage?: { estimate?: () => Promise<{ usage?: number; quota?: number }> } };
+  const nav = win.navigator as NavigatorExtra;
+  const thumbs = fetchThumbs ? createThumbs({
+    companyId, db, fetchThumbs,
+    mayLoad: () => (stopped || !win.navigator.onLine || !owned || !!status.blocked || nav.connection?.saveData ? "no" : status.syncing ? "later" : "now"),
+    roomLeft: async () => {
+      const e = await nav.storage?.estimate?.().catch(() => undefined);
+      return !e?.quota || (e.usage ?? 0) / e.quota < STORAGE_SHARE;
+    },
+  }) : null;
+
   /** true = saved; else the error code */
   async function bootstrap(): Promise<true | string> {
     const r = await fetchJson(`/api/pos/bootstrap${q()}`);
@@ -312,6 +332,7 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
     await learnShift(data.open_shift, data.server_time);
     await unblock("bootstrap");
     changed();
+    void thumbs?.refresh();
     return true;
   }
 
@@ -331,6 +352,7 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
         await learnShift(d.open_shift, d.server_time);
         await unblock("read");
         changed();
+        void thumbs?.refresh();
       } else if (BLOCK_CODES.has(r.code)) {
         await block(r.code);
       } else {
@@ -457,6 +479,8 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
 
   return {
     db,
+    /** T009: the pictures the device keeps; null = none are kept */
+    thumbs: thumbs as ThumbStore | null,
     status: () => status,
     subscribe(cb: (s: TerminalStatus) => void): () => void {
       listeners.add(cb);
@@ -472,6 +496,7 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
       const claim = await claimTerminal(db, terminalId);
       if (!claim.ok) return set({ phase: "failed", error: "TERMINAL_SWITCH_PENDING", switchRefused: { terminal: claim.owner, unsent: claim.unsent } });
       owned = true;
+      stopped = false;
       // fix round 1 (I1): documents a first-T005 till marked rejected for SUBSCRIPTION_READ_ONLY (held, never an issue) go back in the queue
       await releaseHeldRejects(db);
       if (claim.reset) {
@@ -550,6 +575,7 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
     dismissShiftClosed: () => set({ shiftClosedRemotely: undefined }),
 
     stop() {
+      stopped = true;
       win.removeEventListener("online", onOnline);
       win.removeEventListener("offline", onOffline);
       win.removeEventListener("storage", onStorage);

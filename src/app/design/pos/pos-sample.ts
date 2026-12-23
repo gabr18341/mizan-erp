@@ -61,8 +61,17 @@ function manyItems(n: number): ServerItem[] {
   });
 }
 
-export function sampleBootstrap(big = false): PosBootstrap {
-  const items = [...Object.values(ITEMS), ...(big ? manyItems(600) : [])];
+/** ?fields=1 (T009): pictures for some items, a lowest price on the rice, the oil sold by the carton, the soap not for sale, and a supervisor whose POS PIN is 4321 */
+const picture = (i: ServerItem) => `${SAMPLE.company}/items/${i.id}/${i.id}.png`;
+const withFields = (items: ServerItem[]): ServerItem[] => items.map((i) =>
+  i === ITEMS.rice ? { ...i, min_sale_price: 4300, thumb_path: picture(i) } : i === ITEMS.oil ? { ...i, sale_unit_id: SAMPLE.carton, thumb_path: picture(i) }
+    : i === ITEMS.tea || i === ITEMS.sugar ? { ...i, thumb_path: picture(i) } : i === ITEMS.soap ? { ...i, is_sellable: false } : i);
+/** a sample PIN (4321) of a person who does not exist: only this preview's own database ever holds it */
+const SUPERVISOR_PIN = "$2b$04$3OAZfaijgDp.HDkPuwHD/OmQSof7iBqYCy/RPYbDHZswEYtrSbCVC";
+
+export function sampleBootstrap(big = false, fields = false): PosBootstrap {
+  const all = [...Object.values(ITEMS), ...(big ? manyItems(600) : [])];
+  const items = fields ? withFields(all) : all;
   return {
     terminal: { id: SAMPLE.terminal, code: "SOUQ1", name: "كاشير 1", branch_id: SAMPLE.branch, last_number: 41 },
     company: { id: SAMPLE.company, name: "بقالة النيل", base_currency: "SDG", timezone: "Africa/Khartoum", logo_path: null, settings: { price_rounding_step: 50 } },
@@ -81,7 +90,7 @@ export function sampleBootstrap(big = false): PosBootstrap {
     price_lists: [{ id: SAMPLE.list, name_ar: "أسعار المحل", name_en: null, is_default: true }],
     users: [
       { member_id: SAMPLE.cashier, user_id: SAMPLE.cashierUser, name: "آمنة عثمان", role: "cashier", permissions: ["pos.use", "pos.price.override"] },
-      { member_id: SAMPLE.manager, user_id: "design-manager", name: "حسن إبراهيم", role: "branch_manager",
+      { member_id: SAMPLE.manager, user_id: "design-manager", name: "حسن إبراهيم", role: "branch_manager", ...(fields ? { pos_pin_hash: SUPERVISOR_PIN } : {}),
         permissions: ["pos.use", "pos.price.override", "pos.sync.resolve", "sales.discount.approve", "sales.credit.override"] },
     ],
     quick_buttons: [
