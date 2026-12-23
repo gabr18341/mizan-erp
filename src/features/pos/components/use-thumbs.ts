@@ -1,24 +1,22 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ThumbStore } from "@/pos/item-thumbs";
+import { createThumbView } from "@/pos/thumb-view";
 
-/**
- * T009: the pictures the device has for the cards on screen, by path. Read after the cards are drawn (they show their placeholder until then) and again when
- * a round brought new ones; the ones already read are kept, so a search never makes a picture blink.
- */
-export function useThumbs(store: ThumbStore | null, paths: string[]): Record<string, string> {
-  const [urls, setUrls] = useState<Record<string, string>>({});
-  const [round, setRound] = useState(0);
-  useEffect(() => store?.subscribe(() => setRound((n) => n + 1)), [store]);
-  const key = paths.join("|");
+const NONE: Readonly<Record<string, string>> = {};
+
+/** T009: the pictures the device has for the cards on screen, by path. Read after the cards are drawn: they show their placeholder until then (thumb-view.ts). */
+export function useThumbs(store: ThumbStore | null, paths: string[]): Readonly<Record<string, string>> {
+  const [urls, setUrls] = useState(NONE);
+  const view = useRef<ReturnType<typeof createThumbView> | null>(null);
   useEffect(() => {
-    if (!store || key === "") return;
-    let live = true;
-    void store.get(key.split("|")).then((got) => {
-      if (live) setUrls((x) => (Object.keys(got).every((p) => x[p] === got[p]) ? x : { ...x, ...got }));
-    });
-    return () => { live = false; };
-  }, [store, key, round]);
+    if (!store) return;
+    const v = createThumbView(store, setUrls);
+    view.current = v;
+    return () => { v.stop(); view.current = null; };
+  }, [store]);
+  const key = paths.join("|");
+  useEffect(() => { view.current?.show(key === "" ? [] : key.split("|")); }, [store, key]);
   return urls;
 }

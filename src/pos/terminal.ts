@@ -576,6 +576,7 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
 
     stop() {
       stopped = true;
+      thumbs?.stop();
       win.removeEventListener("online", onOnline);
       win.removeEventListener("offline", onOffline);
       win.removeEventListener("storage", onStorage);

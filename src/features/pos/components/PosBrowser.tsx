@@ -104,7 +104,7 @@ export function PosBrowser({ search, data, index, quick, prices, lines, query, f
     return {
       key: c.key,
       name,
-      picture: pictures ? { src: (c.item.thumb_path && urls[c.item.thumb_path]) || null } : null,
+      picture: pictures ? { path: c.item.thumb_path ?? null } : null,
       code: c.item.code,
       price: price === undefined || price === null ? null : money(price),
       unit: isBase ? null : unitName(data.units, unit?.unit_id ?? "", locale),
@@ -116,7 +116,7 @@ export function PosBrowser({ search, data, index, quick, prices, lines, query, f
       inCart: q ? { value: fmtQty(q), label: t("browser.inCart", { qty: fmtQty(q) }) } : null,
       units: c.item.units.length > 1 ? { label: t("browser.units", { name: displayName(c.item, locale) }) } : null,
     };
-  }), [visible, prices, inCart, empty, data.units, locale, t, pictures, urls]);
+  }), [visible, prices, inCart, empty, data.units, locale, t, pictures]);
 
   const filterName = chipItems.find((c) => c.id === effectiveId)?.label ?? "";
   const emptyView = data.items.length === 0 ? (
@@ -148,6 +148,7 @@ export function PosBrowser({ search, data, index, quick, prices, lines, query, f
       <PosProductGrid
         label={t("browser.label")}
         cards={views}
+        pictures={urls}
         priceMissing={t("browser.noPrice")}
         empty={emptyView}
         handle={grid}

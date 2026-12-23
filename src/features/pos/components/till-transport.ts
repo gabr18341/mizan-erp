@@ -2,6 +2,7 @@
 // the upload action, which refuses a request without it (any document) or under another session. One function, tested, so the wiring
 // cannot silently drop the argument again.
 import type { ActionResult } from "@/lib/actions/result";
+import type { ThumbAnswer } from "@/lib/inventory/item-image";
 import type { FetchThumbs } from "@/pos/item-thumbs";
 import type { SyncBatch, SyncResponse } from "@/pos/protocol";
 
@@ -33,7 +34,7 @@ export function tillLogo(companyId: string, action: LogoAction) {
 export function tillThumbs(companyId: string): FetchThumbs {
   return async (paths) => {
     const r = await fetch("/api/pos/item-thumbs", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", cache: "no-store", priority: "low", body: JSON.stringify({ company: companyId, paths }) } as RequestInit);
-    const b = (await r.json()) as { ok: boolean; code?: string; data?: { path: string; base64: string }[] };
+    const b = (await r.json()) as { ok: boolean; code?: string; data?: ThumbAnswer[] };
     if (!b.ok || !b.data) throw new Error(b.code ?? "UNKNOWN");
     return b.data;
   };
