@@ -254,6 +254,7 @@ declare
     'subscription_requests', 'company_credit_movements',
     'employee_identity',   -- M4 (20270121000004)
     'party_categories', 'employee_contact',   -- T009 (20270123000001, 20270123000004)
+    'document_attachments',   -- T009 (20270123000023)
     'supplier_bank'];      -- M6 (20270121000006)
   v_privs text[] := array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'];
 begin
