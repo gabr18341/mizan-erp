@@ -2474,7 +2474,8 @@
         "remove": "Remove the image",
         "removeQuestion": "The image goes from the item and from the tills. Remove it?",
         "removeConfirm": "Yes, remove it",
-        "keep": "Keep it"
+        "keep": "Keep it",
+        "again": "Send it again"
       },
       "baseAmountsNote": "The lowest sale price, the reorder quantity, the weight or the volume is still written for one {unit} — write it for the new unit or clear it before saving."
     },

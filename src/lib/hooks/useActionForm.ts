@@ -7,8 +7,8 @@ import { useActionMutation } from "./useActionMutation";
 import { useErrorMessages } from "./useErrorMessages";
 
 /** useActionMutation plus the human error text and per-field messages every form needs. */
-export function useActionForm<I, T>(action: (input: I) => Promise<ActionResult<T>>) {
-  const mutation = useActionMutation(action);
+export function useActionForm<I, T>(action: (input: I) => Promise<ActionResult<T>>, options: { failOffline?: boolean } = {}) {
+  const mutation = useActionMutation(action, options);
   const { message, fieldErrors, network } = useErrorMessages();
   const te = useTranslations("errors");
 
