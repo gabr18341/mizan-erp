@@ -105,6 +105,29 @@ applies whole or not at all, and refuses a second Run, an altered or cut text, a
 2. **Run them** (owner, Supabase → SQL editor, production project), each WHOLE and in its own Run (about 17, 11, 6, 24 and 27 KB): `Success. No rows returned`.
 3. §3. If an RPC answers PGRST202 run `notify pgrst, 'reload schema';` (harmless).
 
+**If it stops between two files** (an error, a closed window, another day), do not repeat §1: P1, P2, P3 and P6 rightly differ once a file is in.
+A file that failed left nothing of itself. Read where it stands:
+
+```sql
+select count(*), max(version) from supabase_migrations.schema_migrations;
+```
+
+Find that `max(version)` in this table and check the rest of its row: P2 is the md5 of `public_document_view`, P3 the functions found and the
+rows of `rate_limit_rules`, P6 the count and fingerprint of F1.
+
+| applied so far | P1 | P2 | P3 | P6, F1 functions | go on with |
+|---|---|---|---|---|---|
+| none | 101, `20270122000008` | `335112540cb64f66762c725f0179dae7` | none; 0 rows | 317 `64b6c394a3c842dca7f98c56d1556e31` | 01 |
+| 01 | 102, `20270122000009` | the same | `cash_checked_post`; 0 rows | 318 `c580f86dd959837b4fa69652ccbc20d6` | 02 |
+| 01, 02 | 103, `20270122000010` | the same | + `journal_list`; 0 rows | 319 `a8b09b6f0f3bbd7c88c6a2dae7c03228` | 03 |
+| 01 to 03 | 104, `20270122000011` | the same | + `report_income_ranges`; 1 row | 320 `7f3ba9289ab2f8d66ea91b670ebea623` | 04 |
+| 01 to 04 | 105, `20270122000012` | `7dda3eb259667c18186c11e32ce7f1ee` | the same three; 1 row | 320 `a19df28fd9514d6fcf31f2108289433f` | 05 |
+| all five | 106, `20270122000013` | `925af757d0f0817d1f43b2c9db6b4e45` | + `document_view`, `document_view_build`; 1 row | 322 `8c450f22acdf634be4493af49273b81f` | §3 |
+
+P4, P5 and P6's F2 and F3 are the same in every row, as written in §1. **The whole row agrees: it is only half applied, run the next file. Any
+part of it does not: something else changed the database. Stop and find it, run nothing.** The app now in production works on every row of the
+table; the new app waits for the last one (§0 step 4).
+
 Done on the local harness with these very files: file 02 first refused, an altered text refused, all five applied in order, a second Run
 refused, and the schema `pg_dump` and the fingerprint equal to a database migrated normally.
 
