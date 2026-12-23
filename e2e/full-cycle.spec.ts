@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { recordAnyway } from "./negative-cash-dialog";
 import { clickHydrated, hydrated } from "./hydration";
 import { pickOption, selectField } from "./search-select";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
@@ -187,6 +188,7 @@ test.describe("full cycle: purchases and payroll against the written figures (T0
     await page.getByLabel(/^المبلغ/).fill("75");
     await page.getByLabel(/^خصم مكتسب/).fill("5");
     await page.getByRole("button", { name: "سدّد", exact: true }).click();
+    await recordAnyway(page); // 75 dollars out of an empty dollar box: the finding T008 answers
     await expect(page.getByTestId("payment-done")).toContainText("سُجّل السداد", { timeout: 20_000 });
 
     // ---------------------------------------------------------------- purchases 4 (fcp_04): his statement closes at 0
@@ -228,6 +230,7 @@ test.describe("full cycle: purchases and payroll against the written figures (T0
       await page.getByRole("radio", { name: "دفعت المبلغ كله" }).check();
       await expect(page.getByLabel("الصندوق أو البنك")).toHaveValue(/.+/);
       await page.getByRole("button", { name: "رحّل الفاتورة" }).click();
+      await recordAnyway(page); // paid from the dollar box, below zero already
       await expect(page.getByTestId("purchase-posted")).toBeVisible({ timeout: 20_000 });
       if (qty === "12") {
         await openArea(page, "المشتريات", "أوامر الشراء");
@@ -247,6 +250,7 @@ test.describe("full cycle: purchases and payroll against the written figures (T0
     // 90,000 / 3 = 30,000 an installment (advance_create)
     await expect(page.getByRole("table", { name: "جدول الأقساط" }).getByText("30,000").first()).toBeVisible();
     await page.getByTestId("advance-submit").click();
+    await recordAnyway(page); // the pound box is empty
     await expect(page.getByTestId("advance-done")).toBeVisible({ timeout: 20_000 });
 
     // ---------------------------------------------------------------- payroll 2 (fcy_02): E2 absent on the 1st and the 2nd of the month
@@ -292,6 +296,7 @@ test.describe("full cycle: purchases and payroll against the written figures (T0
       await dialog.getByRole("radio", { name: "موظفون أختارهم" }).check();
       await dialog.getByRole("checkbox", { name: name }).check();
       await dialog.getByRole("button", { name: /^اصرف/ }).click();
+      await recordAnyway(page);
       // «صُرف {amount} بالسند {number}.»: wait for this payment's own voucher (the first payment's notice is still there until the second lands)
       const voucherOf = async () => ((await page.getByTestId("run-notice").innerText().catch(() => "")).match(/PAY-[A-Za-z0-9-]*\d/)?.[0] ?? "");
       await expect.poll(async () => { const v = await voucherOf(); return v !== "" && !vouchers.includes(v); }, { message: `${name}'s pay voucher`, timeout: 20_000 }).toBe(true);

@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { useNegativeCash } from "@/components/NegativeCash";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -89,6 +90,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
   const [expected, setExpected] = useState<string | null>(null);
   const [done, setDone] = useState<{ id: string; number: string; again: boolean } | null>(null);
   const [pending, setPending] = useState(false);
+  const cash = useNegativeCash();
 
   const debts = items.supplier === supplierId && Array.isArray(items.list) ? oldestFirst(items.list) : [];
   const picking = mode === "pick" && !invoicesOnly;
@@ -161,7 +163,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
     busy.current = true;
     setPending(true);
     let stale = false;
-    const res = await postSupplierPaymentAction({ companyId, ...body, requestId: ids.get() }).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
+    const res = await cash.ask(postSupplierPaymentAction)({ companyId, ...body, requestId: ids.get() }).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     busy.current = false;
     setPending(false);
     if (res?.ok) {
@@ -265,6 +267,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
           <Button variant="primary" type="submit" block pending={pending} pendingLabel={t("posting")} disabled={!supplierId || usable.length === 0 || upload.state === "uploading"}>{t("submit")}</Button>
         </Actions>
       </Form>
+      {cash.dialog}
     </Card>
   );
 }

@@ -1,4 +1,6 @@
 import "server-only";
+import { checkedPost } from "@/lib/actions/negative-cash";
+import type { CashConfirm } from "@/lib/actions/negative-cash";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@/lib/supabase/server";
 import { madeSince, recordedAs, recordedUnder } from "@/lib/supabase/recorded";
@@ -251,7 +253,8 @@ export const hrRepo = {
   attendanceImport: (companyId: string, body: Json) => call((db) => db.rpc("attendance_import", { p_company_id: companyId, p_rows: body })),
 
   // ------------------------------------------------------------ advances
-  advanceCreate: (companyId: string, p: Json) => call((db) => db.rpc("advance_create", { p_company_id: companyId, p_advance: p })),
+  // paid from a box: through cash_checked_post, which asks before the box goes below zero
+  advanceCreate: (companyId: string, p: Json, confirm?: CashConfirm) => call((db) => db.rpc("cash_checked_post", checkedPost(companyId, "advance_create", { advance: p }, confirm))),
   installmentPostpone: (companyId: string, installmentId: string, reason: string) =>
     call((db) => db.rpc("advance_installment_postpone", { p_company_id: companyId, p_installment_id: installmentId, p_reason: reason })),
   advanceCancel: (companyId: string, advanceId: string, reason: string) => call((db) => db.rpc("advance_cancel", { p_company_id: companyId, p_advance_id: advanceId, p_reason: reason })),
@@ -263,8 +266,8 @@ export const hrRepo = {
   runRecalculate: (companyId: string, runId: string) => call((db) => db.rpc("payroll_run_recalculate", { p_company_id: companyId, p_run_id: runId })),
   lineAdjust: (companyId: string, lineId: string, p: Json) => call((db) => db.rpc("payroll_line_adjust", { p_company_id: companyId, p_line_id: lineId, p_adjustment: p })),
   runApprove: (companyId: string, runId: string) => call((db) => db.rpc("payroll_run_approve", { p_company_id: companyId, p_run_id: runId })),
-  runPay: (companyId: string, runId: string, boxId: string, employeeIds: string[] | null) =>
-    call((db) => db.rpc("payroll_run_pay", { p_company_id: companyId, p_run_id: runId, p_cash_account_id: boxId, ...(employeeIds ? { p_employee_ids: employeeIds } : {}) })),
+  runPay: (companyId: string, runId: string, boxId: string, employeeIds: string[] | null, confirm?: CashConfirm) =>
+    call((db) => db.rpc("cash_checked_post", checkedPost(companyId, "payroll_run_pay", { run_id: runId, cash_account_id: boxId, employee_ids: employeeIds ?? undefined }, confirm))),
   runCancel: (companyId: string, runId: string, reason: string) => call((db) => db.rpc("payroll_run_cancel", { p_company_id: companyId, p_run_id: runId, p_reason: reason })),
   runCorrect: (companyId: string, runId: string, reason: string) => call((db) => db.rpc("payroll_run_correct", { p_company_id: companyId, p_run_id: runId, p_reason: reason })),
   /** The payslip's public link (share_link_create 'payslip': 7 days, 20270120000009 B). */

@@ -4,6 +4,8 @@ import Decimal from "decimal.js";
 import { createServerClient } from "@/lib/supabase/server";
 import { draftNow, recordedAs, recordedUnder } from "@/lib/supabase/recorded";
 import { fail, ok, toActionError } from "@/lib/actions/result";
+import { checkedPost } from "@/lib/actions/negative-cash";
+import type { CashConfirm } from "@/lib/actions/negative-cash";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
 import type {
@@ -75,18 +77,19 @@ export const accountingRepo = {
     call((db) => db.rpc("exchange_rate_set", { p_company_id: companyId, p_currency: currency, p_rate: rate })),
   journalSaveDraft: (companyId: string, entry: Json) =>
     call((db) => db.rpc("journal_save_draft", { p_company_id: companyId, p_entry: entry })),
-  journalPost: (companyId: string, entryId: string) =>
-    call((db) => db.rpc("journal_post", { p_company_id: companyId, p_entry_id: entryId })),
-  journalReverse: (companyId: string, entryId: string, reason: string) =>
-    call((db) => db.rpc("journal_reverse", { p_company_id: companyId, p_entry_id: entryId, p_reason: reason })),
+  // what may take a cash box or a bank account below zero goes through cash_checked_post: the function named, as it is, and the question
+  journalPost: (companyId: string, entryId: string, confirm?: CashConfirm) =>
+    call((db) => db.rpc("cash_checked_post", checkedPost(companyId, "journal_post", { entry_id: entryId }, confirm))),
+  journalReverse: (companyId: string, entryId: string, reason: string, confirm?: CashConfirm) =>
+    call((db) => db.rpc("cash_checked_post", checkedPost(companyId, "journal_reverse", { entry_id: entryId, reason }, confirm))),
   cashAccountUpsert: (companyId: string, cashAccount: Json) =>
     call((db) => db.rpc("cash_account_upsert", { p_company_id: companyId, p_cash_account: cashAccount })),
   voucherSaveDraft: (companyId: string, voucher: Json) =>
     call((db) => db.rpc("voucher_save_draft", { p_company_id: companyId, p_voucher: voucher })),
-  voucherPost: (companyId: string, voucherId: string) =>
-    call((db) => db.rpc("voucher_post", { p_company_id: companyId, p_voucher_id: voucherId })),
-  voucherCancel: (companyId: string, voucherId: string, reason: string) =>
-    call((db) => db.rpc("voucher_cancel", { p_company_id: companyId, p_voucher_id: voucherId, p_reason: reason })),
+  voucherPost: (companyId: string, voucherId: string, confirm?: CashConfirm) =>
+    call((db) => db.rpc("cash_checked_post", checkedPost(companyId, "voucher_post", { voucher_id: voucherId }, confirm))),
+  voucherCancel: (companyId: string, voucherId: string, reason: string, confirm?: CashConfirm) =>
+    call((db) => db.rpc("cash_checked_post", checkedPost(companyId, "voucher_cancel", { voucher_id: voucherId, reason }, confirm))),
   fiscalPeriodClose: (companyId: string, periodId: string) =>
     call((db) => db.rpc("fiscal_period_close", { p_company_id: companyId, p_period_id: periodId })),
   fiscalPeriodReopen: (companyId: string, periodId: string, reason: string) =>

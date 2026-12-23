@@ -186,6 +186,12 @@
     "security_definer": true
   },
   {
+    "name": "cash_checked_post",
+    "args": "p_company_id uuid, p_action text, p_args jsonb, p_options jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "company_profile_update",
     "args": "p_company_id uuid, p_profile jsonb",
     "returns": "jsonb",

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cashConfirmSchema } from "@/lib/actions/cash-confirm-schema";
 import { earlierSchema } from "@/lib/actions/earlier-schema";
 import { parseAmountInput } from "@/lib/money";
 
@@ -80,6 +81,7 @@ export const attendanceImportSchema = z.object({ ...company, rows: z.array(z.rec
 export const advanceSchema = z.object({
   ...company, requestId: z.uuid(), employeeId: z.uuid(), amount: decimalText(2), installments: z.number().int().min(1).max(60).optional(),
   installmentAmount: decimalText(2).optional(), startMonth: month, cashAccountId: z.uuid(), notes: z.string().trim().max(500).optional(),
+  cashConfirm: cashConfirmSchema,
 });
 export type AdvanceInput = z.output<typeof advanceSchema>;
 export const postponeSchema = z.object({ ...company, installmentId: z.uuid(), reason });
@@ -93,7 +95,7 @@ export const lineAdjustSchema = z.object({
   ...company, lineId: z.uuid(), id: z.uuid().optional(), remove: z.boolean().optional(),
   kind: z.enum(["bonus", "penalty", "end_of_service", "other"]).optional(), amount: decimalText(2, { signed: true }).optional(), reason: reason.optional(),
 });
-export const runPaySchema = runIdSchema.extend({ cashAccountId: z.uuid(), employeeIds: z.array(z.uuid()).min(1).max(5000).nullable() });
+export const runPaySchema = runIdSchema.extend({ cashAccountId: z.uuid(), employeeIds: z.array(z.uuid()).min(1).max(5000).nullable(), cashConfirm: cashConfirmSchema });
 export const payslipSchema = z.object({ ...company, lineId: z.uuid() });
 
 export const settingsSchema = z.object({

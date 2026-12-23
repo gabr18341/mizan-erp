@@ -3796,6 +3796,9 @@ isOneToOne: false
 "cash_account_upsert":
 { Args: { "p_cash_account": Json,"p_company_id": string }; Returns: Json
                            },
+"cash_checked_post":
+{ Args: { "p_action": string,"p_args": Json,"p_company_id": string,"p_options"?: Json }; Returns: Json
+                           },
 "company_profile_update":
 { Args: { "p_company_id": string,"p_profile": Json }; Returns: Json
                            },

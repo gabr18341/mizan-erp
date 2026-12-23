@@ -17,7 +17,7 @@ describe("accountingRepo", () => {
     });
     const res = await accountingRepo.voucherPost(C, "v");
     expect(res).toMatchObject({ ok: true, warnings: [{ code: "RATE_STALE" }] });
-    expect(db.rpc).toHaveBeenCalledWith("voucher_post", { p_company_id: C, p_voucher_id: "v" });
+    expect(db.rpc).toHaveBeenCalledWith("cash_checked_post", { p_company_id: C, p_action: "voucher_post", p_args: { voucher_id: "v" }, p_options: {} });
   });
 
   it("maps P0001 codes and their JSON details", async () => {
@@ -114,7 +114,7 @@ describe("accountingRepo.storedVoucher", () => {
 
 describe("accountingRepo.listJournals", () => {
   it("one call of journal_list, with the branch when one is chosen; the totals are the RPC's, a draft has none", async () => {
-    const rpc = vi.fn(async (..._a: unknown[]) => ({ error: null, data: { has_more: false, rows: [
+    const rpc = vi.fn<(...a: unknown[]) => Promise<unknown>>(async () => ({ error: null, data: { has_more: false, rows: [
       { id: "e1", number: "JV-1", entry_date: "2026-11-01", status: "posted", source_type: "manual", description: null, branch_id: "b", created_at: "x", total: 1000000.1 },
       { id: "e2", number: null, entry_date: "2026-11-02", status: "draft", source_type: "manual", description: "d", branch_id: "b", created_at: "x", total: null },
     ] } }));

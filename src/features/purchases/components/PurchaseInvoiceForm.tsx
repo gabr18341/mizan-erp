@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { useNegativeCash } from "@/components/NegativeCash";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -88,6 +89,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   onAnother: () => void;
 }) {
   const created = useFormCreated();
+  const cash = useNegativeCash();
   const t = useTranslations("purchases.invoice");
   const tp = useTranslations("purchases.errors");
   const te = useTranslations("errors");
@@ -293,7 +295,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     busy.current = true;
     setPending("post");
     let stale = false;
-    const res = await confirmPurchaseAction({ companyId, invoice: { ...body, requestId: doc.get() }, postRequestId: (postId.current ??= crypto.randomUUID()) })
+    const res = await cash.ask(confirmPurchaseAction, (i, d) => ({ ...i, invoice: { ...i.invoice, id: d.id, version: d.version } }))({ companyId, invoice: { ...body, requestId: doc.get() }, postRequestId: (postId.current ??= crypto.randomUUID()) })
       .catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     busy.current = false;
     setPending(null);
@@ -503,6 +505,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
       </Actions>
 
     </Form>
+      {cash.dialog}
       {/* final fix wave: the quick-add dialog holds a <form> of its own, so it is rendered after this form, never inside it: a nested
           <form> lost the «أضف واختره» submit (the dialog closed, the supplier was not chosen; e2e purchases.spec) */}
       {can.manageSuppliers && quickAdd ? (

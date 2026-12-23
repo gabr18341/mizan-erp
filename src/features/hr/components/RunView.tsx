@@ -5,6 +5,7 @@ import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { useNegativeCash } from "@/components/NegativeCash";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
@@ -64,6 +65,7 @@ export function RunView({ companyId, run, branchNames, boxes, place, can, openCo
   const onLine = (run.lines.find((l) => l.id === adjust?.id) ?? adjust)?.adjustmentRows ?? [];
   const [confirm, setConfirm] = useState<"approve" | "cancel" | "correct" | null>(null);
   const [reason, setReason] = useState("");
+  const cash = useNegativeCash();
   const [paying, setPaying] = useState(false);
   const [pickedBox, setBox] = useState<string | null>(null);
   const box = pickedBox ?? boxes.find((b) => b.branchId === place.branchId)?.value ?? "";
@@ -127,7 +129,7 @@ export function RunView({ companyId, run, branchNames, boxes, place, can, openCo
     if (!box) return setBoxMissing(true);
     if (who === "pick" && picked.length === 0) return setNotice({ tone: "error", text: t("pickSomeone") });
     setPaying(false);
-    const done = await step("pay", () => payRunAction({ companyId, runId: run.id, cashAccountId: box, employeeIds: who === "all" ? null : picked }), (r) => {
+    const done = await step("pay", () => cash.ask(payRunAction)({ companyId, runId: run.id, cashAccountId: box, employeeIds: who === "all" ? null : picked }), (r) => {
       const d = (r.data ?? {}) as { amount?: number; offset?: number; voucher_number?: string | null; employees?: number };
       if (!d.voucher_number) return { tone: "info", text: t("paidNoCash", { count: d.employees ?? 0 }) };
       return { tone: "success", text: Number(d.offset ?? 0) > 0 ? t("paidNetted", { amount: money(d.amount ?? 0), offset: money(d.offset ?? 0), number: d.voucher_number })
@@ -161,6 +163,7 @@ export function RunView({ companyId, run, branchNames, boxes, place, can, openCo
   const num = (v: number) => <bdi dir="ltr">{money(v)}</bdi>;
   return (
     <Stack gap="lg">
+      {cash.dialog}
       {notice ? (
         <Alert tone={notice.tone} action={notice.recalc && can.prepare ? <Button onClick={() => void recalc()} pending={pending === "recalc"}>{t("recalc")}</Button>
           : notice.advances ? <Button variant="ghost" href={hrefWithBranch(`/${companyId}/hr/advances`, null)}>{t("toAdvances")}</Button> : <FixLink refusal={notice.refusal} />}>

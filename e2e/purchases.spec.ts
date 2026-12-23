@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
+import { recordAnyway } from "./negative-cash-dialog";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 
 // Purchases (T005 Task 11) against a real database (CI: local stack, E2E_REQUIRE_SUPABASE=1; elsewhere it names why it skips). The user's
@@ -189,6 +190,7 @@ test.describe("purchases", () => {
     await page.getByLabel(/صورة الإيصال/).setInputFiles({ name: "bankak.png", mimeType: "image/png", buffer: PNG });
     await expect(page.getByTestId("payment-image")).toContainText("bankak.png", { timeout: 20_000 });
     await page.getByRole("button", { name: "سدّد", exact: true }).click();
+    await recordAnyway(page); // the box is empty
     await expect(page.getByTestId("payment-done")).toContainText("سُجّل السداد", { timeout: 20_000 });
     await page.getByRole("link", { name: "افتح سند الصرف" }).click();
     await expect(page.getByTestId("payment-amount")).toContainText("30,000");

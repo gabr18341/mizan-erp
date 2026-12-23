@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { FixLink } from "@/components/ui/FixLink";
+import { useNegativeCash } from "@/components/NegativeCash";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -43,7 +44,8 @@ function ReturnFormBody({ companyId, inv, boxes }: { companyId: string; inv: Inv
   const ts = useTranslations("sales.errors");
   const te = useTranslations("errors");
   const router = useRouter();
-  const form = useActionForm(postReturnAction);
+  const cash = useNegativeCash();
+  const form = useActionForm(cash.ask(postReturnAction));
   const created = useFormCreated();
   const requestIds = useDocumentRequestId();
   const busy = useRef(false);
@@ -102,6 +104,7 @@ function ReturnFormBody({ companyId, inv, boxes }: { companyId: string; inv: Inv
   };
 
   return (
+    <>
     <Form onSubmit={submit} gap="lg">
       <LeaveGuard when={picked.length > 0 && !form.pending && !sent} messages={ui.leave} />
       <Text>{t("intro")}</Text>
@@ -147,6 +150,8 @@ function ReturnFormBody({ companyId, inv, boxes }: { companyId: string; inv: Inv
       </Card>
       <Button variant="primary" type="submit" block pending={form.pending}>{t("submit")}</Button>
     </Form>
+    {cash.dialog}
+    </>
   );
 }
 

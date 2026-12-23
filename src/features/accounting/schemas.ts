@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cashConfirmSchema } from "@/lib/actions/cash-confirm-schema";
 import { parseAmountInput } from "@/lib/money";
 import { branchParams } from "@/lib/branch/current-branch";
 import { CORRECTABLE_TAX_KINDS, TAX_KINDS, taxKindRateAgree } from "@/types/accounting";
@@ -104,10 +105,11 @@ export const journalSchema = z.object({
   lines: z.array(journalLineSchema).max(1000),
   /** T002D: idempotency key of a NEW manual entry's save (ignored by the RPC together with id). */
   requestId: z.uuid().optional(),
+  cashConfirm: cashConfirmSchema,
 });
 export type JournalInput = z.infer<typeof journalSchema>;
 
-export const reverseJournalSchema = z.object({ companyId: z.uuid(), entryId: z.uuid(), reason: text(400) });
+export const reverseJournalSchema = z.object({ companyId: z.uuid(), entryId: z.uuid(), reason: text(400), cashConfirm: cashConfirmSchema });
 export type ReverseJournalInput = z.infer<typeof reverseJournalSchema>;
 
 // ------------------------------------------------------------------ cash boxes and vouchers
@@ -142,6 +144,7 @@ export const voucherSchema = z
     amount: decimalText(4),
     reference: optionalText(120),
     notes: optionalText(500),
+    cashConfirm: cashConfirmSchema,
   })
   .refine((v) => (v.type === "transfer" ? !!v.toCashAccountId : !!v.counterAccountId), {
     path: ["counterAccountId"],
@@ -159,10 +162,11 @@ export const expenseSchema = z.object({
   categoryAccountId: z.uuid(),
   amount: decimalText(4),
   notes: optionalText(500),
+  cashConfirm: cashConfirmSchema,
 });
 export type ExpenseInput = z.infer<typeof expenseSchema>;
 
-export const cancelVoucherSchema = z.object({ companyId: z.uuid(), voucherId: z.uuid(), reason: text(400) });
+export const cancelVoucherSchema = z.object({ companyId: z.uuid(), voucherId: z.uuid(), reason: text(400), cashConfirm: cashConfirmSchema });
 export type CancelVoucherInput = z.infer<typeof cancelVoucherSchema>;
 
 // ------------------------------------------------------------------ periods

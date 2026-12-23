@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { useNegativeCash } from "@/components/NegativeCash";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/text";
@@ -39,6 +40,7 @@ export function InvoiceDocActions({ companyId, invoiceId, status, supplierId, ca
   const [reason, setReason] = useState("");
   const [suggestions, setSuggestions] = useState<PriceSuggestion[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
+  const cash = useNegativeCash();
 
   function failed(res: ActionResult<unknown> | undefined, stale: boolean) {
     setError(res ? { text: purchaseErrorsOf(tp, te, res).form ?? te("UNKNOWN"), refusal: res } : { text: te(stale ? "staleVersion" : "network"), refusal: null });
@@ -49,7 +51,7 @@ export function InvoiceDocActions({ companyId, invoiceId, status, supplierId, ca
     setPending("post");
     setError(null);
     let stale = false;
-    const res = await postPurchaseAction({ companyId, invoiceId, requestId: ids.get() }).catch((e: unknown) => { stale = isStaleActionError(e); return undefined; });
+    const res = await cash.ask(postPurchaseAction)({ companyId, invoiceId, requestId: ids.get() }).catch((e: unknown) => { stale = isStaleActionError(e); return undefined; });
     busy.current = false;
     setPending(null);
     if (res?.ok) {
@@ -79,6 +81,7 @@ export function InvoiceDocActions({ companyId, invoiceId, status, supplierId, ca
   const fix = recordFix(error?.refusal, { supplierId });
   return (
     <Stack>
+      {cash.dialog}
       {error ? <Alert tone="error" action={<FixLink fix={fix} refusal={fix ? null : error.refusal} />}><span data-testid="purchase-error">{error.text}</span></Alert> : null}
       {warnings.map((w, i) => <Alert key={i} tone="warning">{w}</Alert>)}
       {canPrices && suggestions.length > 0 ? <PriceSuggestions companyId={companyId} suggestions={suggestions} canEdit={canItems} names={new Map(names)} usdRate={usdRate} /> : null}

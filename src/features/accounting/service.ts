@@ -6,6 +6,7 @@ import type { Json } from "@/types/database";
 import { csvText } from "@/lib/export/csv";
 import { fail, ok } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
+import type { CashConfirm } from "@/lib/actions/negative-cash";
 import type {
   AccountRow,
   IncomeRange,
@@ -201,9 +202,9 @@ export function makeAccountingService(repo: AccountingRepo) {
      * Saves the draft, then posts it. A failed post keeps the draft (its id is returned in detail.draftId). After a lost answer (T002D) the
      * entry the first press saved is the one that is completed and posted; posted already, it is a success only with the same content.
      */
-    postJournal: (i: JournalInput): Res => saveAndPost(journalDocument(repo, i), (id) => repo.journalPost(i.companyId, id)),
+    postJournal: (i: JournalInput): Res => saveAndPost(journalDocument(repo, i), (id) => repo.journalPost(i.companyId, id, i.cashConfirm)),
 
-    reverseJournal: (i: ReverseJournalInput): Res => repo.journalReverse(i.companyId, i.entryId, i.reason),
+    reverseJournal: (i: ReverseJournalInput): Res => repo.journalReverse(i.companyId, i.entryId, i.reason, i.cashConfirm),
 
     // ---------------------------------------------------------------- cash boxes and vouchers
     upsertCashAccount: async (i: CashAccountInput): Res =>
@@ -228,7 +229,7 @@ export function makeAccountingService(repo: AccountingRepo) {
         amount: Number(i.amount),
         reference: i.reference || null,
         notes: i.notes || null,
-      }, i.version);
+      }, i.version, i.cashConfirm);
     },
 
     /** «دفعت مصروف»: an expense voucher, saved and posted in one step. */
@@ -241,10 +242,10 @@ export function makeAccountingService(repo: AccountingRepo) {
         category_account_id: i.categoryAccountId,
         amount: Number(i.amount),
         notes: i.notes || null,
-      }, i.version);
+      }, i.version, i.cashConfirm);
     },
 
-    cancelVoucher: (i: CancelVoucherInput): Res => repo.voucherCancel(i.companyId, i.voucherId, i.reason),
+    cancelVoucher: (i: CancelVoucherInput): Res => repo.voucherCancel(i.companyId, i.voucherId, i.reason, i.cashConfirm),
 
     // ---------------------------------------------------------------- periods
     closePeriod: (i: ClosePeriodInput): Res => repo.fiscalPeriodClose(i.companyId, i.periodId),
@@ -359,7 +360,7 @@ function journalDocument(repo: AccountingRepo, i: JournalInput): Document {
   };
 }
 
-function saveAndPostVoucher(repo: AccountingRepo, companyId: string, payload: Record<string, Json>, version: string | undefined): Res {
+function saveAndPostVoucher(repo: AccountingRepo, companyId: string, payload: Record<string, Json>, version: string | undefined, confirm: CashConfirm | undefined): Res {
   return saveAndPost({
     draftId: payload.id as string | undefined, version,
     save: (id, v) => repo.voucherSaveDraft(companyId, { ...payload, ...onDraft(id, v) }),
@@ -369,7 +370,7 @@ function saveAndPostVoucher(repo: AccountingRepo, companyId: string, payload: Re
       return v && { id, number: v.number, status: v.status, mine: v.mine, same: sameVoucher(payload, v) };
     },
     draft: (id) => repo.draftNow("vouchers", companyId, id),
-  }, (id) => repo.voucherPost(companyId, id));
+  }, (id) => repo.voucherPost(companyId, id, confirm));
 }
 
 /** A report as a flat table for export: column keys (labels are the caller's) and rows of plain cells. */
