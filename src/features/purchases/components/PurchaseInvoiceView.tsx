@@ -1,4 +1,4 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
@@ -9,9 +9,10 @@ import { PrintAction } from "@/components/ui/PrintAction";
 import { PrintDocument, PrintHeading, PrintTable } from "@/components/ui/PrintDocument";
 import { amountWords, partyLines } from "@/components/print-letterhead";
 import type { Letterhead } from "@/components/print-letterhead";
+import { moneyOn, paperCurrency } from "@/lib/print/money";
+import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
-import type { CashBoxRef } from "@/types/sales";
 import type { PurchaseInvoiceDetail } from "@/types/purchases";
 import { fractionToPercent, invoiceDueShown } from "../purchase-model";
 import { InvoiceDocActions } from "./InvoiceDocActions";
@@ -21,19 +22,27 @@ import { hasPartyIdentity } from "@/types/party";
 import { AT_PARAM, hrefWithBranch } from "@/lib/branch/current-branch";
 
 /** One purchase invoice: its figures in its currency (and pounds), the items with their discount as a percent, the extra costs, the payments. */
-export async function PurchaseInvoiceView({ companyId, branch, inv, boxes, saved, can, usdRate, today, letterhead }: {
+export async function PurchaseInvoiceView({ companyId, branch, inv, open, saved, can, usdRate, today, letterhead }: {
   /** the shell's current branch, kept by the links (R42) */
   branch: string | null;
-  companyId: string; inv: PurchaseInvoiceDetail; boxes: CashBoxRef[]; saved: boolean; usdRate: string | null;
+  /** what is still owed on it now (purchasesService.invoiceOpen); null = not known to this member, or not posted */
+  open: string | null;
+  companyId: string; inv: PurchaseInvoiceDetail; saved: boolean; usdRate: string | null;
   /** today in the company's zone: an automatic draft without a date is due from the day of its post (with or without terms) */
   today: string;
   can: { post: boolean; cancel: boolean; prices: boolean; items: boolean; returns: boolean; pay: boolean };
   /** unified printing: the company's letterhead (identity and logo) on the printed invoice */
   letterhead: Letterhead;
 }) {
-  const [t, ts, tp] = await Promise.all([getTranslations("purchases.invoice"), getTranslations("purchases.status"), getTranslations("printDoc")]);
+  const [t, ts, tp, locale] = await Promise.all([getTranslations("purchases.invoice"), getTranslations("purchases.status"), getTranslations("printDoc"), getLocale()]);
+  const en = locale === "en";
+  const pm = moneyOn(en);
   const cur = inv.currency;
-  const box = (id: string | null) => boxes.find((b) => b.id === id)?.name ?? "—";
+  const box = (id: string | null) => (id ? inv.boxNames[id] : undefined) ?? "—";
+  const posted = inv.status === "posted";
+  // paid, returned or set off since the post: what the post left on the supplier's account less what is still open
+  const cents = (v: number | string) => parseUnits(String(v), 2) ?? BigInt(0);
+  const settled = open === null ? BigInt(0) : cents(inv.balanceDue) - cents(open);
   const discounted = inv.lines.some((l) => l.discount > 0);
   const taxed = inv.lines.some((l) => l.taxAmount !== 0);
   const due = invoiceDueShown(inv, inv.supplierTermsDays, today);
@@ -59,7 +68,8 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, boxes, saved
         { label: t("supplierInvoiceNo"), icon: "receipt", value: inv.supplierInvoiceNo ? <bdi dir="ltr">{inv.supplierInvoiceNo}</bdi> : "—" },
         { label: t("warehouse"), icon: "warehouse", value: <bdi>{inv.warehouseName}</bdi> },
         { label: t("total"), icon: "wallet", value: <bdi dir="ltr" data-testid="pinv-total">{money(inv.total, cur)}</bdi> },
-        { label: t("owed"), icon: "bank", value: <bdi dir="ltr" data-testid="pinv-owed">{money(inv.balanceDue, cur)}</bdi>, tone: inv.balanceDue > 0 ? "warn" : undefined },
+        { label: t("owed"), icon: "bank", value: open === null ? <span data-testid="pinv-owed">—</span> : <bdi dir="ltr" data-testid="pinv-owed">{money(open, cur)}</bdi>,
+          tone: Number(open) > 0 ? "warn" : undefined, hint: posted && open === null ? t("owedUnknown") : undefined },
         ...(cur === "USD" && inv.exchangeRate ? [{ label: t("rateUsed"), icon: "swap" as const, value: <bdi dir="ltr">{String(inv.exchangeRate)}</bdi>,
           hint: inv.totalBase !== null ? money(inv.totalBase, "SDG") : undefined }] : []),
         ...(inv.orderId ? [{ label: t("order"), icon: "clipboard" as const, value: <Link href={hrefWithBranch(`/${companyId}/purchases/orders/${inv.orderId}`, branch)}><bdi dir="ltr">{inv.orderNumber ?? ""}</bdi></Link> }] : []),
@@ -102,7 +112,7 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, boxes, saved
         {inv.status === "posted" && can.returns ? <Button icon="swap" href={hrefWithBranch(`/${companyId}/purchases/returns/new?invoice=${inv.id}`, branch)}>{t("returnGoods")}</Button> : null}
         {inv.status === "posted" && can.returns ? <Button icon="percent" href={hrefWithBranch(`/${companyId}/purchases/returns/new?invoice=${inv.id}&kind=price_credit`, branch)}>{t("creditNote")}</Button> : null}
         {/* paid from a box of the invoice's own branch; the shell stays where the person is */}
-        {inv.status === "posted" && can.pay && inv.balanceDue > 0 ? <Button icon="cash" href={hrefWithBranch(`/${companyId}/purchases/payments/new?supplier=${inv.supplierId}&${AT_PARAM}=${inv.branchId}`, branch)}>{t("pay")}</Button> : null}
+        {inv.status === "posted" && can.pay && Number(open ?? inv.balanceDue) > 0 ? <Button icon="cash" href={hrefWithBranch(`/${companyId}/purchases/payments/new?supplier=${inv.supplierId}&${AT_PARAM}=${inv.branchId}`, branch)}>{t("pay")}</Button> : null}
       </Actions>
       <InvoiceDocActions companyId={companyId} invoiceId={inv.id} status={inv.status} supplierId={inv.supplierId} canPost={can.post} canCancel={can.cancel}
         canPrices={can.prices} canItems={can.items} names={inv.lines.map((l) => [`${l.itemId}:${l.unitId}`, `${l.itemName} — ${l.unitName}`])} usdRate={usdRate} />
@@ -119,7 +129,7 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, boxes, saved
           ...(due.date ? [{ term: t("dueDate"), value: <><bdi dir="ltr">{day(due.date)}</bdi>{due.auto ? ` (${t("dueAutoTag")})` : ""}</> }] : []),
           ...(inv.supplierInvoiceNo ? [{ term: t("supplierInvoiceNo"), value: <bdi dir="ltr">{inv.supplierInvoiceNo}</bdi> }] : []),
           ...(inv.orderNumber ? [{ term: t("order"), value: <bdi dir="ltr">{inv.orderNumber}</bdi> }] : []),
-          { term: tp("currency"), value: <bdi dir="ltr">{cur}</bdi> },
+          { term: tp("currency"), value: <bdi dir="ltr">{paperCurrency(cur, en)}</bdi> },
           ...(cur === "USD" && inv.exchangeRate ? [{ term: t("rateUsed"), value: <bdi dir="ltr">{String(inv.exchangeRate)}</bdi> }] : []),
         ]}
         status={{ label: ts(inv.status), tone: inv.status === "posted" ? "ok" : inv.status === "draft" ? "draft" : "void" }}
@@ -129,16 +139,19 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, boxes, saved
           { label: t("warehouse"), name: <bdi>{inv.warehouseName}</bdi> },
         ]}
         totals={[
-          { term: t("subtotal"), value: <bdi dir="ltr">{money(inv.subtotal, cur)}</bdi> },
-          ...(inv.discountTotal ? [{ term: t("discountTotal"), value: <bdi dir="ltr">{money(inv.discountTotal, cur)}</bdi> }] : []),
-          ...(inv.taxTotal ? [{ term: t("taxTotal"), value: <bdi dir="ltr">{money(inv.taxTotal, cur)}</bdi> }] : []),
-          { term: t("total"), value: <bdi dir="ltr">{money(inv.total, cur)}</bdi>, grand: true },
+          { term: t("subtotal"), value: <bdi dir="ltr">{pm(inv.subtotal, cur)}</bdi> },
+          ...(inv.discountTotal ? [{ term: t("discountTotal"), value: <bdi dir="ltr">{pm(inv.discountTotal, cur)}</bdi> }] : []),
+          ...(inv.taxTotal ? [{ term: t("taxTotal"), value: <bdi dir="ltr">{pm(inv.taxTotal, cur)}</bdi> }] : []),
+          { term: t("total"), value: <bdi dir="ltr">{pm(inv.total, cur)}</bdi>, grand: true },
           // a dollar invoice: what the books recorded it at
-          ...(cur === "USD" && inv.totalBase !== null ? [{ term: tp("totalInSdg"), value: <bdi dir="ltr">{money(inv.totalBase, "SDG")}</bdi> }] : []),
-          ...(inv.paidAmount ? [{ term: t("payAmount", { currency: cur }), value: <bdi dir="ltr">{money(inv.paidAmount, cur)}</bdi> }] : []),
-          ...(inv.status === "posted" ? [{ term: t("owed"), value: <bdi dir="ltr">{money(inv.balanceDue, cur)}</bdi> }] : []),
+          ...(cur === "USD" && inv.totalBase !== null ? [{ term: tp("totalInSdg"), value: <bdi dir="ltr">{pm(inv.totalBase, "SDG")}</bdi> }] : []),
+          ...(inv.paidAmount ? [{ term: posted ? t("paidAtPost") : t("paid"), value: <bdi dir="ltr">{pm(inv.paidAmount, cur)}</bdi>, testId: "print-paid" }] : []),
+          ...(inv.supplierExtraAmount ? [{ term: t("supplierExtras"), value: <bdi dir="ltr">{pm(inv.supplierExtraAmount, cur)}</bdi> }] : []),
+          ...(settled > BigInt(0) ? [{ term: t("settledSince"), value: <bdi dir="ltr">{pm(unitsToFixed(settled, 2), cur)}</bdi>, testId: "print-settled" }] : []),
+          // the figure the payables aging and the supplier's statement give; without it the paper says what was paid at the post and no more
+          ...(open !== null ? [{ term: t("owedNow"), value: <bdi dir="ltr">{pm(open, cur)}</bdi>, testId: "print-owed" }] : []),
           // the extra costs are in pounds and outside the invoice's total (they enter the cost of its items)
-          ...(inv.extraCostsTotal ? [{ term: t("extras"), value: <bdi dir="ltr">{money(inv.extraCostsTotal, "SDG")}</bdi> }] : []),
+          ...(inv.extraCostsTotal ? [{ term: t("extras"), value: <bdi dir="ltr">{pm(inv.extraCostsTotal, "SDG")}</bdi> }] : []),
         ]}
         words={words}
         notes={inv.notes ? [{ label: t("notes"), value: <bdi>{inv.notes}</bdi> }] : []}
@@ -150,7 +163,7 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, boxes, saved
                 <PrintTable label={t("extras")} rows={inv.extraCosts} rowKey={(x) => String(x.lineNo)} columns={[
                   { key: "d", header: t("extraDescription"), cell: (x) => (x.description ? <bdi>{x.description}</bdi> : "—") },
                   { key: "p", header: t("extraPaidBy"), cell: (x) => (x.paidBy === "cash" ? <>{t("extraCash")} · <bdi>{box(x.cashAccountId)}</bdi></> : t("extraSupplier")) },
-                  { key: "a", header: t("extraAmount"), num: true, cell: (x) => <bdi dir="ltr">{money(x.amount, "SDG")}</bdi> },
+                  { key: "a", header: t("extraAmount"), num: true, cell: (x) => <bdi dir="ltr">{pm(x.amount, "SDG")}</bdi> },
                 ]} />
               </>
             ) : null}
@@ -160,7 +173,7 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, boxes, saved
                 <PrintTable label={t("payment")} rows={inv.payments} rowKey={(p) => String(p.lineNo)} columns={[
                   { key: "box", header: t("box"), cell: (p) => <bdi>{box(p.cashAccountId)}</bdi> },
                   { key: "ref", header: t("reference"), hidden: inv.payments.every((p) => !p.reference), cell: (p) => (p.reference ? <bdi dir="ltr">{p.reference}</bdi> : "—") },
-                  { key: "amount", header: t("payAmount", { currency: cur }), num: true, cell: (p) => <bdi dir="ltr">{money(p.amount, p.currency)}</bdi> },
+                  { key: "amount", header: t("payAmount", { currency: paperCurrency(cur, en) }), num: true, cell: (p) => <bdi dir="ltr">{pm(p.amount, p.currency)}</bdi> },
                 ]} />
               </>
             ) : null}
@@ -173,10 +186,10 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, boxes, saved
           <PrintTable close={close} label={t("items")} rows={inv.lines} rowKey={(l) => l.id} numbered columns={[
             { key: "item", header: t("item"), cell: (l) => <><bdi>{l.itemName}</bdi>{l.batchNo ? <> · {t("batchLine", { batch: l.batchNo, expiry: day(l.expiryDate) })}</> : null}</> },
             { key: "qty", header: t("qty"), num: true, cell: (l) => <bdi dir="ltr">{`${qty(l.qty)} ${l.unitName}`}</bdi> },
-            { key: "price", header: t("price", { currency: cur }), num: true, cell: (l) => <bdi dir="ltr">{money(l.unitCost, cur)}</bdi> },
+            { key: "price", header: t("price", { currency: paperCurrency(cur, en) }), num: true, cell: (l) => <bdi dir="ltr">{pm(l.unitCost, cur)}</bdi> },
             { key: "discount", header: t("discount"), num: true, hidden: !discounted, cell: (l) => (l.discount > 0 ? <bdi dir="ltr">{`${fractionToPercent(l.discount)}%`}</bdi> : "—") },
-            { key: "tax", header: t("tax"), num: true, hidden: !taxed, cell: (l) => <bdi dir="ltr">{money(l.taxAmount, cur)}</bdi> },
-            { key: "total", header: t("lineTotal"), num: true, cell: (l) => <bdi dir="ltr">{money(l.lineTotal, cur)}</bdi> },
+            { key: "tax", header: t("tax"), num: true, hidden: !taxed, cell: (l) => <bdi dir="ltr">{pm(l.taxAmount, cur)}</bdi> },
+            { key: "total", header: t("lineTotal"), num: true, cell: (l) => <bdi dir="ltr">{pm(l.lineTotal, cur)}</bdi> },
           ]} />
         )}
       </PrintDocument>

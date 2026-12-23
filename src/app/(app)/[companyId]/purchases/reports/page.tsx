@@ -1,4 +1,4 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { RouteSkeleton } from "@/components/Loaders";
 import { Alert } from "@/components/ui/Alert";
@@ -11,7 +11,8 @@ import { Restricted } from "@/components/ui/Restricted";
 import { Tabs } from "@/components/ui/Tabs";
 import { PageHeader } from "@/components/ui/text";
 import { CsvDownload } from "@/features/purchases/components/CsvDownload";
-import { money, qty } from "@/features/purchases/components/format";
+import { moneyOn } from "@/lib/print/money";
+import { qty } from "@/features/purchases/components/format";
 import { purchasesService } from "@/features/purchases/service";
 import { RangeFilter } from "@/features/sales/components/RangeFilter";
 import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
@@ -42,6 +43,7 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   const { shell, refusal } = await purchaseShell(companyId, () => true);
   if (refusal || !shell) return refusal;
   const t = await getTranslations("purchases.reports");
+  const money = moneyOn((await getLocale()) === "en"); // the page's table is the printed one
   const tab = TABS.find((x) => x === sp.group) ?? "day";
   const branch = currentBranchId(sp, shell.branches);
   const range = { from: pick(sp.from), to: pick(sp.to), branchIds: branch ? [branch] : undefined };

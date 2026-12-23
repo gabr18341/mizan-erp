@@ -1,7 +1,7 @@
 // The public statement page (T7-C, share type customer_statement), pure: what public_document_view returns for a statement link, as the page
 // shows it. It carries nothing the link does not: the customer is his name alone, a line is its date, its kind, its journal number and
 // three amounts. Amounts are JSON numbers of numeric columns, formatted through their string form (no float arithmetic).
-import { formatMoneyText } from "@/lib/money/decimal-text";
+import { moneyOn } from "@/lib/print/money";
 import type { SharedStatement } from "@/types/share";
 
 /** The kinds of line the page names (the in-app statement's): any other source_type is «قيد». */
@@ -37,9 +37,10 @@ export type StatementViewModel = {
   rows: StatementRow[];
 };
 
-export function statementViewModel(doc: SharedStatement): StatementViewModel {
+/** `en`: an English page (the currency's code; the Arabic form otherwise, also on a page in both languages). */
+export function statementViewModel(doc: SharedStatement, en = false): StatementViewModel {
   const d = doc.document;
-  const money = (v: number) => formatMoneyText(String(v), d.currency, { audience: "merchant" });
+  const money = (v: number) => moneyOn(en)(v, d.currency);
   return {
     customer: doc.customer.name,
     asOf: statementDay(d.as_of),

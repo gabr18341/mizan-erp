@@ -64,7 +64,7 @@ async function Run({ params, searchParams }: { params: Promise<{ companyId: stri
         can={{ prepare: !!shell.can.hrPayrollPrepare, post: !!shell.can.hrPayrollPost }} />
     </Stack>
       </NoPrint>
-      <RunPrint run={run} branchNames={branchNames} letterhead={letterhead} />
+      <RunPrint run={run} branchNames={branchNames} letterhead={letterhead} only={run.branchId || shell.allBranches ? null : shell.branches.map((b) => b.nameAr).join("، ")} />
     </Stack>
   );
 }

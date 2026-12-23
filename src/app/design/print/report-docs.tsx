@@ -1,9 +1,10 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import type { Letterhead } from "@/components/print-letterhead";
 import { reportScope } from "@/components/print-scope";
 import { PrintAction } from "@/components/ui/PrintAction";
 import { PrintReportHeader } from "@/components/ui/PrintDocument";
+import { paperCurrency } from "@/lib/print/money";
 import { Row, Stack } from "@/components/ui/layout";
 import { SalesReports } from "@/features/sales/components/SalesReports";
 import { StatementView } from "@/features/sales/components/StatementView";
@@ -21,8 +22,8 @@ const statement: CustomerStatement = {
   totals: { debit: 1900950, credit: 550000 }, closing_balance: 1400950, truncated: false, branch_scoped: false,
 };
 const summary: SalesSummary = {
-  from: "2026-12-01", to: "2026-12-21", group_by: "day", truncated: false, totals: { invoices: 214, sales: 18250000, returns: 10925, net: 18239075 },
-  rows: Array.from({ length: 21 }, (_, i) => ({ key: `2026-12-${String(i + 1).padStart(2, "0")}`, label: `2026-12-${String(i + 1).padStart(2, "0")}`, invoices: 10, sales: 869047.62, returns: 0, net: 869047.62 })),
+  from: "2026-12-01", to: "2026-12-21", group_by: "day", truncated: false, totals: { invoices: 210, sales: 18270000, returns: 10925, net: 18259075 },
+  rows: Array.from({ length: 21 }, (_, i) => ({ key: `2026-12-${String(i + 1).padStart(2, "0")}`, label: `2026-12-${String(i + 1).padStart(2, "0")}`, invoices: 10, sales: 870000, returns: i === 20 ? 10925 : 0, net: i === 20 ? 859075 : 870000 })),
 };
 
 async function Statement({ letterhead, variant }: { letterhead: Letterhead; variant: Variant }) {
@@ -30,7 +31,7 @@ async function Statement({ letterhead, variant }: { letterhead: Letterhead; vari
   const c = statement.customer;
   const lined = variant({ lines: statement.rows }).lines.map((r, i) => ({ ...r, line_no: i + 1 }));
   const scope = await reportScope({ shell: sampleShell, from: statement.from, to: statement.to,
-    extra: [{ term: t("party"), value: <><bdi>{c.name}</bdi> · <bdi dir="ltr">{c.code}</bdi></> }, { term: t("currency"), value: <bdi dir="ltr">SDG</bdi> }] });
+    extra: [{ term: t("party"), value: <><bdi>{c.name}</bdi> · <bdi dir="ltr">{c.code}</bdi></> }, { term: t("currency"), value: <bdi dir="ltr">{paperCurrency("SDG", (await getLocale()) === "en")}</bdi> }] });
   return (
     <Stack>
       <Row noPrint><PrintAction label={t("print")} paper="a4" running={c.name} /></Row>

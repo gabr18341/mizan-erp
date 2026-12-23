@@ -3,6 +3,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { Amount } from "@/components/ui/Amount";
 import { Card } from "@/components/ui/Card";
 import { NoPrint } from "@/components/ui/layout";
+import { paperCurrency } from "@/lib/print/money";
 import { PrintDocument, PrintTable } from "@/components/ui/PrintDocument";
 import type { Letterhead } from "@/components/print-letterhead";
 import type { AccountRow, JournalDetail } from "@/types/accounting";
@@ -31,6 +32,8 @@ export function JournalView({ entry, accounts, branches = [], letterhead }: {
     const a = byId.get(id);
     return a ? (locale === "en" && a.nameEn ? a.nameEn : a.nameAr) : "";
   };
+  // an entry between branches: a line faces a branch this member does not see, so that branch's own lines did not reach him
+  const part = entry.lines.some((l) => l.counterpartyBranchId && !branches.some((b) => b.id === l.counterpartyBranchId));
   const sourceKey = `sourceTypes.${entry.sourceType}`;
   return (
     <>
@@ -89,16 +92,17 @@ export function JournalView({ entry, accounts, branches = [], letterhead }: {
       meta={[
         { term: t("date"), value: <bdi dir="ltr">{fmtDate(entry.entryDate)}</bdi> },
         { term: t("branch"), value: <bdi>{branchName(entry.branchId)}</bdi> },
+        { term: tp("currency"), value: <bdi dir="ltr">{paperCurrency("SDG", locale === "en")}</bdi> },
         ...(t.has(sourceKey) ? [{ term: t("source"), value: t(sourceKey) }] : []),
       ]}
       status={{ label: ta(`status.${entry.status}`), tone: entry.status === "posted" ? "ok" : entry.status === "draft" ? "draft" : "void" }}
-      notes={entry.description ? [{ label: t("description"), value: <bdi>{entry.description}</bdi> }] : []}
-      signatures={[tp("sign.preparedBy"), tp("sign.reviewedBy"), tp("sign.approvedBy")]}
+      notes={[...(part ? [{ label: tp("part"), value: <strong data-testid="journal-part">{tp("journalPart")}</strong> }] : []), ...(entry.description ? [{ label: t("description"), value: <bdi>{entry.description}</bdi> }] : [])]}
+      signatures={part ? [] : [tp("sign.preparedBy"), tp("sign.reviewedBy"), tp("sign.approvedBy")]}
       footer={letterhead.footer}
     >
       {(close) => (
         <PrintTable close={close} label={t("editTitle")} rows={entry.lines.map((l, i) => ({ ...l, i }))} rowKey={(l) => String(l.i)} numbered
-          foot={{ account: t("totals"), debit: <bdi dir="ltr">{fmt(sum("debit"))}</bdi>, credit: <bdi dir="ltr">{fmt(sum("credit"))}</bdi> }}
+          foot={{ account: part ? tp("partTotal") : t("totals"), debit: <bdi dir="ltr">{fmt(sum("debit"))}</bdi>, credit: <bdi dir="ltr">{fmt(sum("credit"))}</bdi> }}
           columns={[
             { key: "account", header: t("account"), cell: (l) => <><bdi dir="ltr">{byId.get(l.accountId)?.code ?? ""}</bdi> <bdi>{accountName(l.accountId)}</bdi>
               {l.counterpartyBranchId ? <> · {t("counterparty", { branch: branchName(l.counterpartyBranchId) })}</> : null}</> },

@@ -37,7 +37,7 @@ const customer = { name: "مؤسسة الأمل للمقاولات", tax_number:
 
 const invoice: SharedInvoice = {
   type: "sales_invoice", company, branch: sampleBranch, customer,
-  document: { number: "INV-2026-00412", date: "2026-12-21", due_date: "2027-01-20", status: "posted", currency: "SDG", subtotal: 1693000, discount_total: 20000,
+  document: { number: "INV-2026-00412", date: "2026-12-21", due_date: "2027-01-20", status: "posted", currency: "SDG", subtotal: 1673000, discount_total: 20000,
     tax_total: 247950, total: 1900950, paid_amount: 500000, balance_due: 1400950, open_amount: 1400950, change_amount: 0,
     notes: "التسليم في موقع العميل خلال 3 أيام عمل." },
   lines, payments: [{ method: "bank", currency: "SDG", amount: 500000, change_amount: 0 }],
@@ -79,7 +79,7 @@ const payslip: SharedPayslip = {
 
 /** A dollar invoice paid partly in pounds, and a statement (frozen copy). */
 const usdInvoice: SharedInvoice = {
-  ...invoice, document: { ...invoice.document, number: "INV-2026-00415", currency: "USD", subtotal: 1200, discount_total: 0, tax_total: 0, total: 1200.5, paid_amount: 200, balance_due: 1000.5,
+  ...invoice, document: { ...invoice.document, number: "INV-2026-00415", currency: "USD", subtotal: 1200.5, discount_total: 0, tax_total: 0, total: 1200.5, paid_amount: 200, balance_due: 1000.5,
     open_amount: 700.5, notes: null },
   lines: [{ ...lines[0], qty: 3, unit_price: 400.1667, tax_amount: 0, line_total: 1200.5 }],
   payments: [{ method: "cash", currency: "SDG", amount: 420000, change_amount: 0 }, { method: "cash_usd", currency: "USD", amount: 80, change_amount: 0 }],

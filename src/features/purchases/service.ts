@@ -5,7 +5,7 @@ import { alreadyDone, nameKept, nameRecorded, onDraft, savedVersion, saveOneDraf
 import type { OneDraft, Stored } from "@/lib/actions/recorded";
 import type { Json } from "@/types/database";
 import type { ApAging, ApAgingRow, PriceSuggestion, PurchasesSummary, PurchasesSummaryGroup, StoredPurchase, SupplierStatement } from "@/types/purchases";
-import { percentToFraction } from "./purchase-model";
+import { apItemCap, centsText, percentToFraction } from "./purchase-model";
 import type { ApItem } from "./purchase-model";
 import { purchasesRepo } from "./repository";
 import type { OrderInput, PaymentInput, PurchaseInvoiceInput, ReturnInput, SupplierInput } from "./schemas";
@@ -235,6 +235,26 @@ export const purchasesService = {
   /** The same read with its refusal kept (the Excel export answers 403 or 429 as the RPC did). */
   async apAgingResult(companyId: string, filters: { branchIds?: string[] } = {}): Promise<ActionResult<ApAging>> {
     return (await repo.apAging(companyId, compact({ branch_ids: filters.branchIds?.length ? filters.branchIds : undefined }))) as unknown as ActionResult<ApAging>;
+  },
+  /**
+   * What is still owed on a posted purchase invoice NOW, in its currency: the invoice's `owed` in the supplier's open items (report_ap_aging,
+   * private.supplier_open_items), the one rule of the payables aging, the payment form and the supplier's statement: what the post left on
+   * his account, less the posted payments that name it, less the debits on account (returns, advances) applied to his oldest debt first.
+   * Never `balanceDue`, which the post froze. null = it cannot be said to this member: he may not read what suppliers are owed, or does not
+   * cover every branch (another branch's payment would be missing from it). A failed read stops the page.
+   */
+  async invoiceOpen(companyId: string, inv: { id: string; status: string; supplierId: string; currency: string; balanceDue: number }): Promise<string | null> {
+    if (inv.status !== "posted") return null;
+    const res = await repo.apAging(companyId, { supplier_id: inv.supplierId });
+    if (!res.ok) {
+      if (res.code === "INSUFFICIENT_PERMISSION") return null;
+      throw new Error("read failed: supplier open items");
+    }
+    const aging = res.data as unknown as ApAging;
+    if (aging.branch_scoped !== false) return null;
+    // an invoice with nothing left is not among the items (and a supplier owed nothing has no row)
+    const item = aging.rows?.[0]?.items?.find((x) => x.kind === "invoice" && x.invoice_id === inv.id);
+    return item ? centsText(apItemCap(item)) : "0.00";
   },
   /** One supplier's open debts (the payment form): his row of the aging, with its items. */
   async supplierDebts(companyId: string, supplierId: string): Promise<ActionResult<{ row: ApAgingRow | null; items: ApItem[] }>> {

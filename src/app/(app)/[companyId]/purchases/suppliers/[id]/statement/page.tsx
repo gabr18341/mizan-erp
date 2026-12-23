@@ -1,4 +1,4 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { z } from "zod";
@@ -16,7 +16,8 @@ import { PageHeader, Text } from "@/components/ui/text";
 import { RangeFilter } from "@/features/sales/components/RangeFilter";
 import { StatementShare } from "@/features/purchases/components/StatementShare";
 import { purchaseMessage } from "@/features/purchases/components/purchase-errors";
-import { day, money } from "@/features/purchases/components/format";
+import { day, money as appMoney } from "@/features/purchases/components/format";
+import { moneyOn, paperCurrency } from "@/lib/print/money";
 import { purchasesService } from "@/features/purchases/service";
 import { withReturn } from "@/lib/nav/return-path";
 import { purchaseShell } from "../../../purchases-ctx";
@@ -51,11 +52,13 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
   if (!res.ok) return <Alert tone="error">{purchaseMessage(tp, te, res)}</Alert>;
   const st = res.data;
   const cur = st.currency;
+  const en = (await getLocale()) === "en";
+  const money = moneyOn(en); // the page's table is the printed one
   const what = (r: { description: string | null; source_type: string }) => r.description ?? (t.has(`source.${r.source_type}`) ? t(`source.${r.source_type}`) : t("source.other"));
-  const last = st.rows.slice(-5).map((r) => t("smsLine", { date: day(r.entry_date), what: what(r), balance: money(r.balance, cur) }));
+  const last = st.rows.slice(-5).map((r) => t("smsLine", { date: day(r.entry_date), what: what(r), balance: appMoney(r.balance, cur) }));
   // the statement covers every branch he works on, whatever branch the shell shows (branch_scoped: not the whole account)
   const printed = await reportScope({ shell: { allBranches: !st.branch_scoped, branches: shell.branches }, from: st.from, to: st.to,
-    extra: [{ term: tPrint("party"), value: <><bdi>{st.supplier.name}</bdi> · <bdi dir="ltr">{st.supplier.code}</bdi></> }, { term: tPrint("currency"), value: <bdi dir="ltr">{cur}</bdi> }], part: st.truncated });
+    extra: [{ term: tPrint("party"), value: <><bdi>{st.supplier.name}</bdi> · <bdi dir="ltr">{st.supplier.code}</bdi></> }, { term: tPrint("currency"), value: <bdi dir="ltr">{paperCurrency(cur, en)}</bdi> }], part: st.truncated });
   return (
     <Stack gap="lg">
       <PageHeader noPrint title={t("title", { name: supplier.name })} intro={st.from && st.to ? t("range", { from: day(st.from), to: day(st.to) }) : undefined}
@@ -70,7 +73,7 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
       </NoPrint>
       <NoPrint>
         <StatementShare phone={supplier.phone} title={t("smsTitle", { name: supplier.name })} lines={last} phoneHref={phoneHref}
-          balance={t("smsBalance", { amount: money(st.closing_balance, cur), date: day(st.to ?? "") })} />
+          balance={t("smsBalance", { amount: appMoney(st.closing_balance, cur), date: day(st.to ?? "") })} />
       </NoPrint>
       {st.branch_scoped ? <Alert tone="info">{t("branchScoped")}</Alert> : null}
       <FactGrid columns={3} items={[

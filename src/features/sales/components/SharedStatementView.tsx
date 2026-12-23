@@ -1,6 +1,6 @@
 import { createTranslator } from "next-intl";
 import type { ReactNode } from "react";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import arMessages from "@/i18n/ar.json";
 import enMessages from "@/i18n/en.json";
 import { Alert } from "@/components/ui/Alert";
@@ -20,11 +20,11 @@ import type { StatementRow } from "./shared-statement";
  * number, no phone, no id. The sheet is the unified print document (PrintDocument): on A4 and on a phone.
  */
 export async function SharedStatementView({ doc, both = false }: { doc: SharedStatement; both?: boolean }) {
-  const tHere = await getTranslations("share.statement");
+  const [tHere, locale] = await Promise.all([getTranslations("share.statement"), getLocale()]);
   const tAr = createTranslator({ locale: "ar", messages: arMessages, namespace: "share.statement" });
   const tEn = createTranslator({ locale: "en", messages: enMessages, namespace: "share.statement" });
   const t = (both ? (k: Parameters<typeof tAr>[0], v?: Record<string, string | number>) => `${tAr(k, v)} · ${tEn(k, v)}` : tHere) as typeof tHere;
-  const m = statementViewModel(doc);
+  const m = statementViewModel(doc, locale === "en" && !both);
   // M3: the company's legal name (else its name), tax number, commercial registration and contact, when set
   const letterhead = await letterheadFrom(doc.company, null, { both });
 

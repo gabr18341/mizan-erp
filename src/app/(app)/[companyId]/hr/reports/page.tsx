@@ -1,4 +1,4 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import type { ReactNode } from "react";
 import { RouteSkeleton } from "@/components/Loaders";
@@ -11,7 +11,8 @@ import { reportScope } from "@/components/print-scope";
 import { Tabs } from "@/components/ui/Tabs";
 import { PageHeader } from "@/components/ui/text";
 import { CsvDownload } from "@/features/purchases/components/CsvDownload";
-import { money, qty } from "@/features/sales/components/format";
+import { moneyOn } from "@/lib/print/money";
+import { qty } from "@/features/sales/components/format";
 import { hrService } from "@/features/hr/service";
 import { RangeFilter } from "@/features/sales/components/RangeFilter";
 import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
@@ -52,6 +53,7 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   const { shell, refusal } = await hrShell(companyId, (c) => TABS.some((x) => allowedTab(c, x)), "reports");
   if (refusal || !shell) return refusal;
   const [t, tPrint] = await Promise.all([getTranslations("hr.reports"), getTranslations("printDoc")]);
+  const money = moneyOn((await getLocale()) === "en"); // the page's table is the printed one
   const tabs = TABS.filter((x) => allowedTab(shell.can, x));
   const tab = tabs.find((x) => x === sp.tab) ?? tabs[0];
   const group = GROUPS.find((g) => g === sp.group) ?? "branch";

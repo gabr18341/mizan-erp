@@ -193,6 +193,8 @@ export const hrRepo = {
       r.corrects_run_id ? db.from("payroll_runs").select("number").eq("company_id", companyId).eq("id", r.corrects_run_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
     ]);
     if (lines.error) readFailed("payroll lines", lines.error);
+    if (corrections.error) readFailed("payroll corrections", corrections.error);
+    if (corrected.error) readFailed("payroll corrected run", corrected.error);
     const lineIds = (lines.data ?? []).map((l) => l.id);
     const empIds = [...new Set((lines.data ?? []).map((l) => l.employee_id))];
     const [emps, adjs] = await Promise.all([

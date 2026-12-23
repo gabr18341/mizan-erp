@@ -21,10 +21,11 @@ export type PrintCompany = {
   nameEn: string | null;
   taxNumber: string | null;
   commercialRegistration: string | null;
-  /** the company's address (with its city and country), phone and email on one line; null when none is set */
-  contact: string | null;
-  /** the issuing branch and its address and phone on one line; null when the document names no branch */
-  branch: string | null;
+  /** the company's address (with its city and country), phone and email: the parts of one line, spaced apart by the paper, never joined by a sign
+   *  that would hang at the end of a line that wraps; empty when none is set */
+  contact: string[];
+  /** the issuing branch, its address and phone, the same way; empty when the document names no branch */
+  branch: string[];
 };
 
 /** «+249 91 234 5678» inside an Arabic line keeps its order (the groups of a number with spaces would turn round) and stays on one line. */
@@ -48,8 +49,8 @@ export function printCompany(company: CompanyIdentitySource, opts: { en: boolean
     nameEn: nameEn && nameEn !== title ? nameEn : null,
     taxNumber: text(company.tax_number),
     commercialRegistration: text(company.commercial_registration),
-    contact: contact.length > 0 ? contact.join(" · ") : null,
-    branch: branch.length > 0 ? branch.join(" · ") : null,
+    contact,
+    branch,
   };
 }
 

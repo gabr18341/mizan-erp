@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { Eyebrow } from "@/components/ui/Eyebrow";
 import { PrintReportHeader } from "@/components/ui/PrintDocument";
+import { paperCurrency } from "@/lib/print/money";
 import { reportScope } from "@/components/print-scope";
 import { ReportError, ReportView } from "@/features/accounting/components/ReportView";
 import { ReportFilters } from "@/features/accounting/components/ReportFilters";
@@ -71,7 +72,7 @@ async function Report({ params, searchParams }: {
   // names them. A ledger longer than one page says that this paper is a part of it.
   const answer = (res?.ok ? res.data : null) as { from?: string; to?: string; as_of?: string } | null;
   const printed = await reportScope({ shell, branchIds: filters.branchIds, asOf: answer ? answer.as_of : filters.asOf, from: answer ? answer.from : filters.from, to: answer ? answer.to : filters.to,
-    extra: [...(filters.level ? [{ term: t("reports.level"), value: <bdi dir="ltr">{filters.level}</bdi> }] : []), { term: tPrint("currency"), value: <bdi dir="ltr">SDG</bdi> }],
+    extra: [...(filters.level ? [{ term: t("reports.level"), value: <bdi dir="ltr">{filters.level}</bdi> }] : []), { term: tPrint("currency"), value: <bdi dir="ltr">{paperCurrency("SDG", locale === "en")}</bdi> }],
     part: nextHref !== null || typeof sp.after_date === "string" });
   // R44: keyed on the branch filter, so a branch chosen in the shell (?branch=) is what the form shows and «اعرض» keeps
   return (

@@ -15,6 +15,19 @@ describe("amountInWords (Arabic)", () => {
     ["99", "تسعة وتسعون جنيهاً سودانياً"],
     ["100", "مائة جنيه سوداني"],
     ["200", "مائتا جنيه سوداني"],
+    // one and two never stand before the noun they count
+    ["101", "مائة جنيه سوداني وجنيه واحد"],
+    ["102", "مائة جنيه سوداني وجنيهان"],
+    ["202", "مائتا جنيه سوداني وجنيهان"],
+    ["1001", "ألف جنيه سوداني وجنيه واحد"],
+    ["1002.02", "ألف جنيه سوداني وجنيهان وقرشان"],
+    ["1101", "ألف ومائة جنيه سوداني وجنيه واحد"],
+    ["100001", "مائة ألف جنيه سوداني وجنيه واحد"],
+    ["101000", "مائة ألف وألف جنيه سوداني"],
+    ["102000", "مائة ألف وألفا جنيه سوداني"],
+    ["202500", "مائتا ألف وألفان وخمسمائة جنيه سوداني"],
+    ["101101", "مائة ألف وألف ومائة جنيه سوداني وجنيه واحد"],
+    ["102000000", "مائة مليون ومليونا جنيه سوداني"],
     ["205", "مائتان وخمسة جنيهات سودانية"],
     ["1000", "ألف جنيه سوداني"],
     ["2000", "ألفا جنيه سوداني"],
@@ -37,6 +50,7 @@ describe("amountInWords (Arabic)", () => {
     expect(amountInWords(v, "SDG", "ar")).toBe(`فقط ${words} لا غير`);
   });
   it("names the dollar and the cent", () => {
+    expect(amountInWords("301", "USD", "ar")).toBe("فقط ثلاثمائة دولار أمريكي ودولار واحد لا غير");
     expect(amountInWords("250.05", "USD", "ar")).toBe("فقط مائتان وخمسون دولاراً أمريكياً وخمسة سنتات لا غير");
   });
   it("says a negative amount is negative, and refuses what is not an amount or is too large", () => {
@@ -62,7 +76,7 @@ describe("amountInWords (English)", () => {
 describe("printCompany", () => {
   it("is the name alone for a company with nothing else set (an older server)", () => {
     const c = printCompany({ name: "بقالة النيل" }, { en: false });
-    expect(c).toEqual({ title: "بقالة النيل", nameEn: null, taxNumber: null, commercialRegistration: null, contact: null, branch: null });
+    expect(c).toEqual({ title: "بقالة النيل", nameEn: null, taxNumber: null, commercialRegistration: null, contact: [], branch: [] });
   });
   it("prints the legal name, the English name, the numbers, the contact and the branch", () => {
     const c = printCompany({
@@ -70,9 +84,9 @@ describe("printCompany", () => {
       address: "شارع الجمهورية", city: "الخرطوم", country: null, phone: "0912", email: " ",
     }, { en: false, branch: { name_ar: "فرع السوق", name_en: "Souq branch", address: null, phone: "0913" } });
     expect(c).toEqual({ title: "شركة النيل للتجارة", nameEn: "Nile Trading", taxNumber: "300123", commercialRegistration: "1010",
-      contact: "شارع الجمهورية، الخرطوم · \u20660912\u2069", branch: "فرع السوق · \u20660913\u2069" });
+      contact: ["شارع الجمهورية، الخرطوم", "\u20660912\u2069"], branch: ["فرع السوق", "\u20660913\u2069"] });
     expect(printCompany({ name: "x", city: "Khartoum", country: "Sudan" }, { en: true, branch: { name_ar: "فرع", name_en: "Branch" } }))
-      .toMatchObject({ contact: "Khartoum, Sudan", branch: "Branch" });
+      .toMatchObject({ contact: ["Khartoum, Sudan"], branch: ["Branch"] });
   });
   it("drops an English name equal to the title", () => {
     expect(printCompany({ name: "Nile", name_en: "Nile" }, { en: true }).nameEn).toBeNull();

@@ -1,4 +1,5 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
+import { paperCurrency } from "@/lib/print/money";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
@@ -37,14 +38,14 @@ export default function StatementPage({ params, searchParams }: PageProps<"/[com
 
 async function Statement({ params, searchParams }: { params: Promise<{ companyId: string; id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [{ companyId, id }, sp] = await Promise.all([params, searchParams]);
-  const [t, te, tx, tPrint, shell] = await Promise.all([getTranslations("sales.statement"), getTranslations("errors"), getTranslations("exports"), getTranslations("printDoc"), getShell(companyId)]);
+  const [t, te, tx, tPrint, locale, shell] = await Promise.all([getTranslations("sales.statement"), getTranslations("errors"), getTranslations("exports"), getTranslations("printDoc"), getLocale(), getShell(companyId)]);
   if (!shell?.can.customersView) return <NoPermission />;
   const [from, to] = [pick(sp.from), pick(sp.to)];
   const [customer, res, templates, letterhead] = await Promise.all([salesService.customer(companyId, id), salesService.statement(companyId, id, from, to), salesService.whatsappTemplates(companyId), companyLetterhead(companyId)]);
   if (!customer) notFound();
   // the statement covers every branch he works on, whatever branch the shell shows (branch_scoped: not the whole account)
   const printed = res.ok ? await reportScope({ shell: { allBranches: !res.data.branch_scoped, branches: shell.branches }, from: res.data.from, to: res.data.to,
-    extra: [{ term: tPrint("party"), value: <><bdi>{res.data.customer.name}</bdi> · <bdi dir="ltr">{res.data.customer.code}</bdi></> }, { term: tPrint("currency"), value: <bdi dir="ltr">{res.data.currency}</bdi> }], part: res.data.truncated }) : [];
+    extra: [{ term: tPrint("party"), value: <><bdi>{res.data.customer.name}</bdi> · <bdi dir="ltr">{res.data.customer.code}</bdi></> }, { term: tPrint("currency"), value: <bdi dir="ltr">{paperCurrency(res.data.currency, locale === "en")}</bdi> }], part: res.data.truncated }) : [];
   return (
     <Stack gap="lg">
       <PageHeader noPrint title={t("title", { name: customer.name })}

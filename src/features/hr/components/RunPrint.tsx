@@ -1,8 +1,8 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { PrintDocument, PrintTable } from "@/components/ui/PrintDocument";
 import type { PrintColumn } from "@/components/ui/PrintDocument";
 import type { Letterhead } from "@/components/print-letterhead";
-import { money } from "@/features/sales/components/format";
+import { moneyOn, paperCurrency } from "@/lib/print/money";
 import type { PayrollLine, RunDetail } from "@/types/hr";
 import { dayTime } from "@/lib/date/dates";
 import { sumMoney } from "../hr-model";
@@ -12,8 +12,14 @@ import { sumMoney } from "../hr-model";
  * the columns the run's screen shows (RunView), the totals in the closing row, and the signatures of who prepared, checked and approved it.
  * Paper only: the page prints it alone (PrintAction scope "document").
  */
-export async function RunPrint({ run, branchNames, letterhead }: { run: RunDetail; branchNames: Record<string, string>; letterhead: Letterhead }) {
-  const [t, tr, tp] = await Promise.all([getTranslations("hr.payroll"), getTranslations("hr.run"), getTranslations("printDoc")]);
+export async function RunPrint({ run, branchNames, letterhead, only }: {
+  run: RunDetail; branchNames: Record<string, string>; letterhead: Letterhead;
+  /** the names of the branches this member covers, when the run is of every branch and he does not cover them all: his lines are a part of it */
+  only: string | null;
+}) {
+  const [t, tr, tp, locale] = await Promise.all([getTranslations("hr.payroll"), getTranslations("hr.run"), getTranslations("printDoc"), getLocale()]);
+  const en = locale === "en";
+  const money = moneyOn(en);
   const correction = run.kind === "correction";
   const done = run.status === "approved" || run.status === "paid";
   const total = (pick: (l: PayrollLine) => (number | string)[]) => <bdi dir="ltr">{money(sumMoney(run.lines.flatMap(pick)))}</bdi>;
@@ -37,22 +43,26 @@ export async function RunPrint({ run, branchNames, letterhead }: { run: RunDetai
       number={run.number}
       meta={[
         { term: t("month"), value: <bdi dir="ltr">{run.month.slice(0, 7)}</bdi> },
-        { term: t("branch"), value: run.branchId ? <bdi>{branchNames[run.branchId] ?? "—"}</bdi> : t("allBranches") },
+        { term: t("branch"), value: run.branchId ? <bdi>{branchNames[run.branchId] ?? "—"}</bdi> : only !== null ? <bdi>{only}</bdi> : t("allBranches") },
         { term: t("kind"), value: t(`kindName.${run.kind}`) },
-        { term: tp("currency"), value: <bdi dir="ltr">SDG</bdi> },
+        { term: tp("currency"), value: <bdi dir="ltr">{paperCurrency("SDG", en)}</bdi> },
         ...(run.exchangeRate ? [{ term: tp("rate"), value: <bdi dir="ltr">{String(run.exchangeRate)}</bdi> }] : []),
-        ...(run.correctsRunNumber ? [{ term: t("corrects"), value: <bdi dir="ltr">{run.correctsRunNumber}</bdi> }] : []),
+        ...(run.correctsRunId ? [{ term: t("corrects"), value: run.correctsRunNumber ? <bdi dir="ltr">{run.correctsRunNumber}</bdi> : tp("hiddenNumber") }] : []),
       ]}
       status={{ label: t(`status.${run.status}`), tone: run.status === "draft" ? "draft" : run.status === "cancelled" ? "void" : "ok" }}
       notice={run.status === "cancelled" ? <>{t("status.cancelled")}{run.cancelReason ? <> — {t("cancelReason")}: <bdi>{run.cancelReason}</bdi></> : null}</> : null}
-      notes={run.reason ? [{ label: t("reason"), value: <bdi>{run.reason}</bdi> }] : []}
+      notes={[
+        ...(only !== null ? [{ label: tp("part"), value: <strong data-testid="run-part">{tp("runPart", { branches: only })}</strong> }] : []),
+        ...(run.reason ? [{ label: t("reason"), value: <bdi>{run.reason}</bdi> }] : []),
+      ]}
       trail={run.approvedAt ? [{ key: "approved", label: t("status.approved"), when: dayTime(new Date(run.approvedAt)) }] : []}
-      signatures={[tp("sign.preparedBy"), tp("sign.accountant"), tp("sign.approvedBy")]}
+      // a part of the run is no document of its own: nobody signs it
+      signatures={only !== null ? [] : [tp("sign.preparedBy"), tp("sign.accountant"), tp("sign.approvedBy")]}
       footer={letterhead.footer}
     >
       {(close) => (
         <PrintTable close={close} label={tr("lines")} rows={run.lines} rowKey={(l) => l.id} numbered columns={columns} foot={{
-          name: tr("total"),
+          name: only !== null ? tp("partTotal") : tr("total"),
           basic: total((l) => [l.basic]),
           plus: total((l) => [l.overtime, l.allowances]),
           minus: total((l) => [l.absence, l.late, l.deductions]),

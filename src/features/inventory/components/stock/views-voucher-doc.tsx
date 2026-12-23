@@ -7,6 +7,7 @@ import { DocumentHeader } from "@/components/ui/DocumentHeader";
 import type { TimelineStep } from "@/components/ui/DocumentHeader";
 import { NoPrint, Row, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
+import { moneyOn } from "@/lib/print/money";
 import { PrintDocument, PrintTable } from "@/components/ui/PrintDocument";
 import type { Letterhead } from "@/components/print-letterhead";
 import { Heading, Text } from "@/components/ui/text";
@@ -36,6 +37,7 @@ export async function VoucherDocView({ ctx, doc, names, warehouses, reasons, ave
 }) {
   const [t, { locale, tc, who }, tcost, tp] = await Promise.all([getTranslations("inventory.stock.vouchers"), words(), doc.costVisible ? getTranslations("inventoryCost.vouchers") : Promise.resolve(null), getTranslations("printDoc")]);
   const dir = doc.direction;
+  const pm = moneyOn(locale === "en");
   const costLabels = await costWords(doc.costVisible && dir === "receipt");
   const path = voucherPath(dir);
   const warehouse = withBranch(doc.warehouseNameAr, ctx, doc.branchId);
@@ -111,7 +113,7 @@ export async function VoucherDocView({ ctx, doc, names, warehouses, reasons, ave
           { label: t("facts.warehouse"), name: <bdi>{warehouse}</bdi> },
           { label: t("facts.reason"), name: <bdi>{reason}</bdi> },
         ]}
-        totals={doc.costVisible && posted && doc.totalCost ? [{ term: t("facts.totalCost"), value: <bdi dir="ltr">{fmtNum(doc.totalCost)} SDG</bdi>, grand: true }] : []}
+        totals={doc.costVisible && posted && doc.totalCost ? [{ term: t("facts.totalCost"), value: <bdi dir="ltr">{pm(doc.totalCost)}</bdi>, grand: true }] : []}
         notes={doc.note ? [{ label: tp("notes"), value: <bdi>{doc.note}</bdi> }] : []}
         trail={printTrail(timeline, names, ctx, who)}
         signatures={dir === "issue" ? [tp("sign.storekeeper"), tp("sign.receiver")] : [tp("sign.deliverer"), tp("sign.storekeeper")]}
@@ -127,7 +129,7 @@ export async function VoucherDocView({ ctx, doc, names, warehouses, reasons, ave
               return shown.length === 0 ? "—" : shown.map((x) => unbroken(x)).join("، ");
             } },
             { key: "cost", header: tcost?.("unitCost") ?? "", num: true, hidden: !showCost, cell: (l) => (l.unitCost ? <bdi dir="ltr">{fmtNum(l.unitCost)}</bdi> : l.costKnown === false ? tcost?.("costMissing") : tcost?.("costAverageUsed")) },
-            { key: "amount", header: tcost?.("lineCost") ?? "", num: true, hidden: !(doc.costVisible && posted), cell: (l) => (l.costAmount ? <bdi dir="ltr">{fmtNum(l.costAmount)}</bdi> : "—") },
+            { key: "amount", header: tcost?.("lineCost") ?? "", num: true, hidden: !(doc.costVisible && posted), cell: (l) => (l.costAmount ? <bdi dir="ltr">{pm(l.costAmount)}</bdi> : "—") },
             { key: "note", header: tc("note"), hidden: doc.lines.every((l) => !l.note), cell: (l) => (l.note ? <bdi>{l.note}</bdi> : "—") },
           ]} />
         )}

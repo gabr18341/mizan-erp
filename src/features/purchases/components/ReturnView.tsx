@@ -1,4 +1,5 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
+import { moneyOn, paperCurrency } from "@/lib/print/money";
 import { Alert } from "@/components/ui/Alert";
 import { DataTable } from "@/components/ui/DataTable";
 import { FactGrid } from "@/components/ui/FactGrid";
@@ -28,7 +29,9 @@ export async function ReturnView({ companyId, branch, doc, saved, letterhead }: 
   /** unified printing: the company's letterhead (identity and logo) on the printed return */
   letterhead: Letterhead;
 }) {
-  const [t, ti, tp] = await Promise.all([getTranslations("purchases.returns"), getTranslations("purchases.invoice"), getTranslations("printDoc")]);
+  const [t, ti, tp, locale] = await Promise.all([getTranslations("purchases.returns"), getTranslations("purchases.invoice"), getTranslations("printDoc"), getLocale()]);
+  const en = locale === "en";
+  const pm = moneyOn(en);
   const cur = doc.currency;
   const words = await amountWords(doc.total, cur);
   const shown = doc.lines.map((l) => ({ ...l, shown: returnLineShown({ qty: l.qty, unit_cost: l.unitCost, line_total: l.lineTotal, tax_amount: l.taxAmount }) }));
@@ -71,9 +74,9 @@ export async function ReturnView({ companyId, branch, doc, saved, letterhead }: 
         number={doc.number}
         meta={[
           { term: t("date"), value: <bdi dir="ltr">{day(doc.returnDate)}</bdi> },
-          ...(doc.originalNumber ? [{ term: t("invoice"), value: <bdi dir="ltr">{doc.originalNumber}</bdi> }] : []),
+          ...(doc.originalInvoiceId ? [{ term: t("invoice"), value: doc.originalNumber ? <bdi dir="ltr">{doc.originalNumber}</bdi> : tp("hiddenNumber") }] : []),
           ...(doc.supplierRef ? [{ term: t("supplierRef"), value: <bdi dir="ltr">{doc.supplierRef}</bdi> }] : []),
-          { term: tp("currency"), value: <bdi dir="ltr">{cur}</bdi> },
+          { term: tp("currency"), value: <bdi dir="ltr">{paperCurrency(cur, en)}</bdi> },
         ]}
         status={{ label: t("posted"), tone: "ok" }}
         parties={[
@@ -81,10 +84,10 @@ export async function ReturnView({ companyId, branch, doc, saved, letterhead }: 
           ...(doc.warehouseName ? [{ label: t("warehouse"), name: <bdi>{doc.warehouseName}</bdi> }] : []),
         ]}
         totals={[
-          ...(doc.subtotal !== doc.total ? [{ term: ti("subtotal"), value: <bdi dir="ltr">{money(doc.subtotal, cur)}</bdi> }] : []),
-          ...(doc.discountTotal ? [{ term: ti("discountTotal"), value: <bdi dir="ltr">{money(doc.discountTotal, cur)}</bdi> }] : []),
-          ...(doc.taxTotal ? [{ term: t("tax"), value: <bdi dir="ltr">{money(doc.taxTotal, cur)}</bdi> }] : []),
-          { term: t("total"), value: <bdi dir="ltr">{money(doc.total, cur)}</bdi>, grand: true },
+          ...(doc.subtotal !== doc.total ? [{ term: ti("subtotal"), value: <bdi dir="ltr">{pm(doc.subtotal, cur)}</bdi> }] : []),
+          ...(doc.discountTotal ? [{ term: ti("discountTotal"), value: <bdi dir="ltr">{pm(doc.discountTotal, cur)}</bdi> }] : []),
+          ...(doc.taxTotal ? [{ term: t("tax"), value: <bdi dir="ltr">{pm(doc.taxTotal, cur)}</bdi> }] : []),
+          { term: t("total"), value: <bdi dir="ltr">{pm(doc.total, cur)}</bdi>, grand: true },
         ]}
         words={words}
         notes={[
@@ -98,9 +101,9 @@ export async function ReturnView({ companyId, branch, doc, saved, letterhead }: 
           <PrintTable close={close} label={t("lines")} rows={shown} rowKey={(l) => String(l.lineNo)} numbered columns={[
             { key: "item", header: t("item"), cell: (l) => <><bdi>{l.itemName}</bdi>{l.batchNo ? <> · {t("batch", { batch: l.batchNo })}</> : null}</> },
             { key: "qty", header: t("qty"), num: true, cell: (l) => <bdi dir="ltr">{`${qty(l.qty)} ${l.unitName}`}</bdi> },
-            { key: "price", header: t("price"), num: true, cell: (l) => <bdi dir="ltr">{money(l.unitCost, cur)}</bdi> },
-            { key: "tax", header: t("tax"), num: true, hidden: shown.every((l) => !l.taxAmount), cell: (l) => <bdi dir="ltr">{money(l.taxAmount, cur)}</bdi> },
-            { key: "amount", header: t("lineAmount"), num: true, cell: (l) => <bdi dir="ltr">{money(l.shown.amount, cur)}</bdi> },
+            { key: "price", header: t("price"), num: true, cell: (l) => <bdi dir="ltr">{pm(l.unitCost, cur)}</bdi> },
+            { key: "tax", header: t("tax"), num: true, hidden: shown.every((l) => !l.taxAmount), cell: (l) => <bdi dir="ltr">{pm(l.taxAmount, cur)}</bdi> },
+            { key: "amount", header: t("lineAmount"), num: true, cell: (l) => <bdi dir="ltr">{pm(l.shown.amount, cur)}</bdi> },
           ]} />
         ) : <>{t("creditOnly")}{close}</>)}
       </PrintDocument>

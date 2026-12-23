@@ -13,7 +13,7 @@ describe("the seller's lines on a printed or shared document", () => {
   it("an older server ({name} only) or empty fields: the name alone, nothing under it — the page as before", () => {
     for (const company of [{ name: "بقالة الأمل" }, { name: "بقالة الأمل", legal_name: null, tax_number: " ", name_en: null, phone: "" }]) {
       const l = printCompany(company, { en: false, both: false });
-      expect(l).toEqual({ title: "بقالة الأمل", nameEn: null, taxNumber: null, commercialRegistration: null, contact: null, branch: null });
+      expect(l).toEqual({ title: "بقالة الأمل", nameEn: null, taxNumber: null, commercialRegistration: null, contact: [], branch: [] });
       expect(printCompany(company, { en: true, both: false }).title).toBe("بقالة الأمل");
     }
   });
@@ -21,14 +21,14 @@ describe("the seller's lines on a printed or shared document", () => {
     const l = printCompany(FULL, { en: false, both: false });
     expect(l).toEqual({
       title: "شركة الأمل للتجارة", nameEn: "Al Amal Trading", taxNumber: "300123456700003", commercialRegistration: "CR-998",
-      contact: "شارع المك نمر، الخرطوم، السودان · \u2066+249\u00a0155\u00a0000\u00a0111\u2069 · info@amal.example", branch: null,
+      contact: ["شارع المك نمر، الخرطوم، السودان", "\u2066+249\u00a0155\u00a0000\u00a0111\u2069", "info@amal.example"], branch: [],
     });
   });
   it("every language keeps the registered legal name as the title and adds the English name under it when set (as the A4 print)", () => {
     // an English-only page: the legal name is still the title (a tax invoice names its registered seller); the English name is the extra line
     expect(printCompany(FULL, { en: true, both: false })).toEqual({
       title: "شركة الأمل للتجارة", nameEn: "Al Amal Trading", taxNumber: "300123456700003", commercialRegistration: "CR-998",
-      contact: "شارع المك نمر, الخرطوم, السودان · \u2066+249\u00a0155\u00a0000\u00a0111\u2069 · info@amal.example", branch: null,
+      contact: ["شارع المك نمر, الخرطوم, السودان", "\u2066+249\u00a0155\u00a0000\u00a0111\u2069", "info@amal.example"], branch: [],
     });
     expect(printCompany(FULL, { en: false, both: true })).toMatchObject({ title: "شركة الأمل للتجارة", nameEn: "Al Amal Trading" });
     expect(printCompany(FULL, { en: true, both: true })).toMatchObject({ title: "شركة الأمل للتجارة", nameEn: "Al Amal Trading" });
@@ -44,7 +44,7 @@ describe("the seller's lines on a printed or shared document", () => {
   });
   it("only what is set is shown", () => {
     const l = printCompany({ name: "x", tax_number: "300" }, { en: false, both: false });
-    expect(l).toEqual({ title: "x", nameEn: null, taxNumber: "300", commercialRegistration: null, contact: null, branch: null });
-    expect(printCompany({ name: "x", phone: "0912" }, { en: false, both: false }).contact).toBe("\u20660912\u2069");
+    expect(l).toEqual({ title: "x", nameEn: null, taxNumber: "300", commercialRegistration: null, contact: [], branch: [] });
+    expect(printCompany({ name: "x", phone: "0912" }, { en: false, both: false }).contact).toEqual(["\u20660912\u2069"]);
   });
 });

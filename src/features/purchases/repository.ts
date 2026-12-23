@@ -292,13 +292,18 @@ export const purchasesRepo = {
     if (pays.error) readFailed("purchase invoice payments", pays.error);
     const i = inv.data;
     const ls = lines.data ?? [];
-    const [items, units, sup, wh, order, returned] = await Promise.all([
+    const boxIds = uniq([...(extras.data ?? []), ...(pays.data ?? [])].map((x) => x.cash_account_id));
+    const [items, units, sup, wh, order, returned, boxes] = await Promise.all([
       itemsOf(db, companyId, uniq(ls.map((l) => l.item_id))), unitsOf(db, companyId, uniq(ls.map((l) => l.unit_id))),
       suppliersOf(db, companyId, [i.supplier_id]), warehousesOf(db, companyId, [i.warehouse_id]),
-      i.order_id ? db.from("purchase_orders").select("number").eq("company_id", companyId).eq("id", i.order_id).maybeSingle() : Promise.resolve({ data: null }),
+      i.order_id ? db.from("purchase_orders").select("number").eq("company_id", companyId).eq("id", i.order_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
       i.status === "posted" ? db.from("purchase_return_lines").select("original_line_id,base_qty").eq("company_id", companyId).in("original_line_id", ls.map((l) => l.id))
-        : Promise.resolve({ data: [] as { original_line_id: string | null; base_qty: number }[] }),
+        : Promise.resolve({ data: [] as { original_line_id: string | null; base_qty: number }[], error: null }),
+      boxIds.length ? db.from("cash_accounts").select("id,name").eq("company_id", companyId).in("id", boxIds) : Promise.resolve({ data: [], error: null }),
     ]);
+    if (order.error) readFailed("purchase invoice order", order.error);
+    if (returned.error) readFailed("purchase invoice returns", returned.error);
+    if (boxes.error) readFailed("purchase invoice boxes", boxes.error);
     const returnedBase: Record<string, number> = {};
     for (const r of (returned.data ?? []) as { original_line_id: string | null; base_qty: number }[]) {
       if (r.original_line_id) returnedBase[r.original_line_id] = (returnedBase[r.original_line_id] ?? 0) + n(r.base_qty);
@@ -311,8 +316,8 @@ export const purchasesRepo = {
       total: n(i.total), balanceDue: n(i.balance_due), createdAt: i.created_at, branchId: i.branch_id, warehouseId: i.warehouse_id,
       warehouseName: wh.get(i.warehouse_id)?.name ?? "", orderId: i.order_id, orderNumber: (order.data as { number: string } | null)?.number ?? null,
       exchangeRate: i.exchange_rate === null ? null : n(i.exchange_rate), notes: i.notes, subtotal: n(i.subtotal), discountTotal: n(i.discount_total), taxTotal: n(i.tax_total),
-      extraCostsTotal: n(i.extra_costs_total), paidAmount: n(i.paid_amount), totalBase: i.total_base === null ? null : n(i.total_base), cancelReason: i.cancel_reason,
-      createdBy: i.created_by, updatedAt: i.updated_at, draftPayments: draftPays, returnedBase,
+      extraCostsTotal: n(i.extra_costs_total), supplierExtraAmount: n(i.supplier_extra_amount), paidAmount: n(i.paid_amount), totalBase: i.total_base === null ? null : n(i.total_base), cancelReason: i.cancel_reason,
+      createdBy: i.created_by, updatedAt: i.updated_at, draftPayments: draftPays, returnedBase, boxNames: Object.fromEntries((boxes.data ?? []).map((b) => [b.id, b.name])),
       lines: ls.map((l) => ({
         id: l.id, lineNo: l.line_no, itemId: l.item_id, itemCode: items.get(l.item_id)?.code ?? "", itemName: items.get(l.item_id)?.name ?? "", unitId: l.unit_id,
         unitName: units.get(l.unit_id)?.name ?? "", qty: n(l.qty), factor: n(l.factor), baseQty: n(l.base_qty), unitCost: n(l.unit_cost), discount: n(l.discount),
@@ -426,14 +431,16 @@ export const purchasesRepo = {
     const [items, units, sup, wh, inv, batches] = await Promise.all([
       itemsOf(db, companyId, uniq(ls.map((l) => l.item_id))), unitsOf(db, companyId, uniq(ls.map((l) => l.unit_id))),
       suppliersOf(db, companyId, [r.data.supplier_id]), warehousesOf(db, companyId, uniq([r.data.warehouse_id])),
-      r.data.original_invoice_id ? db.from("purchase_invoices").select("number").eq("company_id", companyId).eq("id", r.data.original_invoice_id).maybeSingle() : Promise.resolve({ data: null }),
+      r.data.original_invoice_id ? db.from("purchase_invoices").select("number").eq("company_id", companyId).eq("id", r.data.original_invoice_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
       (async () => {
         const ids = uniq(ls.map((l) => l.batch_id));
         if (ids.length === 0) return new Map<string, string>();
-        const { data: d } = await db.from("batches").select("id,batch_no").eq("company_id", companyId).in("id", ids);
+        const { data: d, error } = await db.from("batches").select("id,batch_no").eq("company_id", companyId).in("id", ids);
+        if (error) readFailed("purchase return batches", error);
         return new Map((d ?? []).map((b) => [b.id, b.batch_no]));
       })(),
     ]);
+    if (inv.error) readFailed("purchase return invoice", inv.error);
     const d = r.data;
     return {
       id: d.id, number: d.number, kind: d.kind as ReturnRow["kind"], supplierId: d.supplier_id, ...docSupplier(d.party_snapshot, sup.get(d.supplier_id)),
@@ -478,8 +485,10 @@ export const purchasesRepo = {
     if (allocs.error) readFailed("supplier payment allocations", allocs.error); // printed: without them the payment would read as an advance
     const rows = (allocs.data ?? []) as { document_type: string; document_id: string; amount: number }[];
     const invIds = rows.filter((a) => a.document_type === "purchase_invoice").map((a) => a.document_id);
-    const nums = invIds.length ? (await db.from("purchase_invoices").select("id,number").eq("company_id", companyId).in("id", invIds)).data ?? [] : [];
-    const numOf = new Map(nums.map((x) => [x.id, x.number]));
+    const nums = invIds.length ? await db.from("purchase_invoices").select("id,number").eq("company_id", companyId).in("id", invIds) : { data: [], error: null };
+    if (nums.error) readFailed("supplier payment invoices", nums.error);
+    if (box.error) readFailed("supplier payment box", box.error);
+    const numOf = new Map((nums.data ?? []).map((x) => [x.id, x.number]));
     return {
       id: v.id, number: v.number, status: v.status, supplierId: v.party_id ?? "", ...docSupplier(v.party_snapshot, v.party_id ? sup.get(v.party_id) : null), date: v.voucher_date,
       currency: v.currency as Currency, amount: n(v.amount), discount: n(v.discount_amount), reference: v.reference, hasAttachment: !!v.attachment_path,

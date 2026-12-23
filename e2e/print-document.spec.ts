@@ -50,12 +50,43 @@ test("sixty lines: A4, the head at the top of each page, the totals and signatur
   await expect(page.locator(".mz-pd-table__tail .mz-pd__sign")).toBeVisible();
 });
 
+// the app's space under a page once took a sheet of its own wherever the last line of a document ended near the foot of one
+test("no sheet is blank, at the lengths that had one and around them", async ({ page }) => {
+  test.setTimeout(240_000);
+  const around = (n: number) => [n - 1, n, n + 1];
+  const lengths = { "purchase-invoice": [27, 51, 75].flatMap(around), journal: around(51), payroll: [32, 45, 58, 71].flatMap(around), count: [300] };
+  for (const [name, all] of Object.entries(lengths)) {
+    let before = 0;
+    for (const n of all) {
+      await paper(page, doc(name, `&lines=${n}`));
+      const st = pdfStats(await page.pdf({ preferCSSPageSize: true }));
+      expect(st.sheets.length, `${name}, ${n} lines: a stream of text for each sheet`).toBeGreaterThanOrEqual(st.pages);
+      expect(Math.min(...st.sheets.slice(0, st.pages)), `${name}, ${n} lines: ${st.pages} sheets, one with its number alone`).toBeGreaterThan(100);
+      expect(st.pages, `${name}, ${n} lines`).toBeGreaterThanOrEqual(before);
+      before = st.pages;
+    }
+  }
+});
+
 test("the trial balance keeps its opening balances on paper, and its total is on the last sheet alone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 }); // printed from a phone too
   await paper(page, "/design/trial-balance");
   await expect(page.getByRole("columnheader", { name: "أول المدة" }).first()).toBeVisible();
   expect(await page.locator("tfoot").first().evaluate((el) => getComputedStyle(el).display), "a table-footer-group is drawn again on each page").toBe("table-row-group");
   await expect(page.getByTestId("print-branch")).toBeVisible();
+  // a full landscape sheet (210 mm less the margins and the head of the table) holds thirty accounts or more
+  const row = await page.locator(".mz-table tbody tr").first().evaluate((el) => el.getBoundingClientRect().height);
+  expect(Math.floor((178 * 96) / 25.4 / row) - 1).toBeGreaterThanOrEqual(30);
+  // the paper's one form of the currency, after the amount, on the amounts the screen writes «SDG 250,000.00»
+  const cur = page.getByTestId("opening-warning").locator(".mz-amount__cur");
+  expect(await cur.evaluate((el) => [getComputedStyle(el, "::after").content, getComputedStyle(el).fontSize, getComputedStyle(el).order])).toEqual(['"ج.س"', "0px", "1"]);
+});
+
+test("a quote is printed to be sent: no mark on a draft; a rejected one says so on the sheet", async ({ page }) => {
+  await paper(page, doc("quote", "&status=draft"));
+  await expect(page.locator(".mz-pd__mark")).toHaveCount(0);
+  await paper(page, doc("quote", "&status=rejected"));
+  await expect(page.locator(".mz-pd__mark")).toHaveText("مرفوض");
 });
 
 test("a report's totals stand under their columns", async ({ page }) => {
@@ -77,9 +108,8 @@ test("a dollar invoice paid partly in pounds: each payment names its own currenc
   await paper(page, doc("invoice-usd"));
   const paid = page.getByRole("table", { name: "الدفعات", exact: true }).locator("tbody tr");
   await expect(paid.nth(0)).toContainText("420,000");
-  await expect(paid.nth(0)).toContainText("SDG");
-  await expect(paid.nth(1)).toContainText("80.00");
-  await expect(paid.nth(1)).toContainText("USD");
+  await expect(paid.nth(0)).toContainText("ج.س");
+  await expect(paid.nth(1)).toContainText("80.00 $");
 });
 
 test("a logo that never answers does not hold the print; with nothing to wait for it opens inside the tap", async ({ page }) => {

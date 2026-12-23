@@ -148,8 +148,9 @@ function Letterhead({ company, logo, labels, compact = false }: { company: Print
             {company.commercialRegistration ? <span><bdi>{labels.commercialRegistration}</bdi>: <bdi dir="ltr">{company.commercialRegistration}</bdi></span> : null}
           </p>
         ) : null}
-        {!compact && company.contact ? <p className="mz-pd__contact"><bdi>{company.contact}</bdi></p> : null}
-        {!compact && company.branch ? <p className="mz-pd__contact"><bdi>{company.branch}</bdi></p> : null}
+        {compact ? null : [company.contact, company.branch].map((parts, i) => (parts.length > 0 ? (
+          <p key={i} className="mz-pd__contact">{parts.map((part, j) => <bdi key={j}>{part}</bdi>)}</p>
+        ) : null))}
       </div>
     </div>
   );

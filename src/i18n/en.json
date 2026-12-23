@@ -1932,7 +1932,7 @@
       "undoneAnotherRemains": "Another unfinished import of {year} still blocks new opening balances: press «Undo the opening balances» once more to undo it.",
       "controlSuppliers": "The suppliers' account (or another controlled payable) does not take its opening balance here, and the suppliers' opening screen is not there yet (it comes with purchases). Remove its line now and enter the rest; its balance is entered on that screen once it is available."
     },
-    "openingWarning": "The opening balances account (3214) is not zero: {amount} {side} — review the opening balances",
+    "openingWarning": "The opening balances account (3214) is not zero: <amount></amount> {side} — review the opening balances",
     "openingWarningLink": "Opening balances",
     "rateStale": "The dollar rate used is older than 24 hours",
     "reports": {
@@ -2056,7 +2056,7 @@
         "pairsLegend": "Positive = owed to it by the other branch; negative = it owes the other branch"
       }
     },
-    "interbranchWarning": "The inter-branch account (1155) is not zero for the company: {amount} {side} — review the branch reconciliation",
+    "interbranchWarning": "The inter-branch account (1155) is not zero for the company: <amount></amount> {side} — review the branch reconciliation",
     "interbranchWarningLink": "Branch reconciliation",
     "mappings": {
       "title": "Account mapping",
@@ -5895,7 +5895,13 @@
       "cancelConfirm": "Yes, cancel",
       "checkList": "The invoice may be recorded. Press again: it will not be recorded twice.",
       "checkListStale": "The invoice may be recorded: check the purchase invoices before entering it again.",
-      "openList": "Open the purchase invoices"
+      "openList": "Open the purchase invoices",
+      "paidAtPost": "Paid when recorded",
+      "paid": "Paid",
+      "supplierExtras": "Costs added to the supplier",
+      "settledSince": "Paid or set off since",
+      "owedNow": "Left for the supplier now",
+      "owedUnknown": "Shown to members who see what suppliers are owed in every branch."
     },
     "invoices": {
       "title": "Purchase invoices",
@@ -6178,7 +6184,8 @@
       "settled": "What it settled",
       "onAccount": "An advance on the supplier's account.",
       "document": "Document",
-      "opening": "Opening balance"
+      "opening": "Opening balance",
+      "invoiceHidden": "Purchase invoice (its number is not shown to you)"
     },
     "payables": {
       "title": "Owed to suppliers",
@@ -7319,7 +7326,8 @@
     "notes": "Notes",
     "reason": "Reason",
     "status": {
-      "draft": "Draft"
+      "draft": "Draft",
+      "rejected": "Rejected"
     },
     "sign": {
       "sourceStorekeeper": "Source storekeeper",
@@ -7336,7 +7344,12 @@
       "employee": "Employee",
       "supplier": "Supplier",
       "counter": "Counted by"
-    }
+    },
+    "rejectedNotice": "This quote was rejected; it is not in force.",
+    "hiddenNumber": "A document whose number is not shown to who printed this",
+    "partTotal": "Total of these lines",
+    "runPart": "This is the total of {branches} alone, not of the run: the run may hold lines of other branches that are not on this paper.",
+    "journalPart": "This paper is a part of the entry: the lines of the other branch are not on it."
   },
   "alerts": {
     "bell": "Alerts",

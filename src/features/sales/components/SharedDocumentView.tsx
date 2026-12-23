@@ -4,14 +4,14 @@ import { getLocale, getTranslations } from "next-intl/server";
 import arMessages from "@/i18n/ar.json";
 import enMessages from "@/i18n/en.json";
 import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
-import { Amount } from "@/components/ui/Amount";
 import { Text } from "@/components/ui/text";
 import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
 import { PrintAmount, PrintDocument, PrintHeading, PrintTable } from "@/components/ui/PrintDocument";
 import type { PrintColumn, PrintParty, PrintStatus, PrintTerm, PrintTotal } from "@/components/ui/PrintDocument";
 import { amountWords, letterheadFrom } from "@/components/print-letterhead";
-import { formatMoney } from "@/lib/money";
+import { moneyOn, paperCurrency } from "@/lib/print/money";
+import type { PaperMoney } from "@/lib/print/money";
 import type { Currency, SharedDocument, SharedLine, SharedPayslip, SharedPurchaseOrder, SharedStatement } from "@/types/share";
 import { SharedOrderView } from "@/features/purchases/components/SharedOrderView";
 import { SharedPayslipView } from "@/features/hr/components/SharedPayslipView";
@@ -19,7 +19,8 @@ import { SharedStatementView } from "./SharedStatementView";
 import { partySnapshot } from "@/types/party";
 
 // JSON numbers of numeric columns, formatted through their string form (no float arithmetic anywhere on this page)
-const money = (v: number, currency: Currency) => formatMoney(String(v), currency, { audience: "merchant" }).split(" ")[0];
+// a line's figure carries no currency: the document says it in its head and on every total
+const money = (v: number, currency: Currency) => moneyOn(true)(v, currency).split(" ")[0];
 const qty = (v: number) => {
   const [int, frac = ""] = String(v).split(".");
   const f = frac.replace(/0+$/, "");
@@ -49,6 +50,7 @@ export async function SharedDocumentView({ doc: shared, both = false }: { doc: S
   const tAr = createTranslator({ locale: "ar", messages: arMessages, namespace: "share" });
   const tEn = createTranslator({ locale: "en", messages: enMessages, namespace: "share" });
   const en = locale === "en";
+  const pm = moneyOn(en && !both);
   // «عربي + English» (?lang=both): every label in both languages, item names too when the item has an English name
   const t = (both ? (k: Parameters<typeof tAr>[0]) => `${tAr(k)} · ${tEn(k)}` : tHere) as T;
   const tpAr = createTranslator({ locale: "ar", messages: arMessages, namespace: "printDoc" });
@@ -57,9 +59,11 @@ export async function SharedDocumentView({ doc: shared, both = false }: { doc: S
   const d = doc.document;
   const cur = d.currency;
   const cancelled = d.status === "cancelled";
-  const expired = doc.type === "sales_quote" && doc.document.expired;
-  // a quote opened by its link before it was sent
-  const draft = doc.type === "sales_quote" && doc.document.status === "draft";
+  // a quote runs out only while it could still be accepted (the quotes list's rule, sales/repository.ts quoteRow): a rejected one is rejected,
+  // a converted one is an invoice now. A draft has no mark: a quote binds no account and printing it is a way of sending it (owner's rule)
+  const quote = doc.type === "sales_quote" ? doc.document : null;
+  const expired = quote !== null && quote.expired && (quote.status === "draft" || quote.status === "sent" || quote.status === "accepted");
+  const rejected = quote?.status === "rejected";
   // M3 / T7-A1: the seller as the document was issued, and the issuing branch
   const letterhead = await letterheadFrom(doc.company, null, { branch: doc.branch, both });
 
@@ -69,7 +73,7 @@ export async function SharedDocumentView({ doc: shared, both = false }: { doc: S
   if (doc.type === "sales_quote" && doc.document.valid_until) meta.push({ term: t("validUntil"), value: <bdi dir="ltr">{date(doc.document.valid_until)}</bdi> });
   if (doc.type === "sales_return" && doc.document.original_number) meta.push({ term: t("originalInvoice"), value: <bdi dir="ltr">{doc.document.original_number}</bdi> });
   // the figures of the lines carry no code, so the document says its currency once here (and on every total)
-  meta.push({ term: tp("currency"), value: <bdi dir="ltr">{cur}</bdi> });
+  meta.push({ term: tp("currency"), value: <bdi dir="ltr">{paperCurrency(cur, en && !both)}</bdi> });
 
   // M7: the buyer's tax number and registration as the document was issued, when sent and set (T7-A3b: a sales invoice only, any customer type)
   const buyer = partySnapshot(doc.customer);
@@ -85,11 +89,11 @@ export async function SharedDocumentView({ doc: shared, both = false }: { doc: S
     parties.push({ label: t("method"), name: t(`methods.${doc.document.method}`), lines: doc.document.reference ? [<>{t("reference")}: <bdi>{doc.document.reference}</bdi></>] : [] });
   }
 
-  const notice = cancelled ? <>{t("cancelled")} — {t("cancelledNotice")}</> : expired ? <>{t("expired")} — {t("expiredNotice")}</> : null;
+  const notice = cancelled ? <>{t("cancelled")} — {t("cancelledNotice")}</> : expired ? <>{t("expired")} — {t("expiredNotice")}</> : rejected ? tp("rejectedNotice") : null;
   const total = doc.type === "customer_receipt" ? doc.document.amount : doc.document.total;
   const words = await amountWords(total, cur, { both });
   const status: PrintStatus | undefined = cancelled ? { label: t("cancelled"), tone: "void" } : expired ? { label: t("expired"), tone: "void" }
-    : draft ? { label: tp("status.draft"), tone: "draft" } : undefined;
+    : rejected ? { label: tp("status.rejected"), tone: "void" } : undefined;
   const notes = "notes" in d && d.notes ? [{ label: t("notes"), value: <bdi>{d.notes}</bdi> }] : [];
   const signatures = doc.type === "sales_invoice" ? [tp("sign.receiver"), tp("sign.seller")]
     : doc.type === "sales_return" ? [tp("sign.receiver"), tp("sign.accountant")]
@@ -107,7 +111,7 @@ export async function SharedDocumentView({ doc: shared, both = false }: { doc: S
         status={status}
         notice={notice}
         parties={parties}
-        totals={doc.type === "customer_receipt" ? [] : totals(doc, t)}
+        totals={doc.type === "customer_receipt" ? [] : totals(doc, t, pm)}
         words={words}
         notes={notes}
         signatures={signatures}
@@ -123,24 +127,24 @@ export async function SharedDocumentView({ doc: shared, both = false }: { doc: S
               columns={[
                 { key: "method", header: t("method"), cell: (p) => t(`methods.${p.method}`) },
                 // a pound invoice may be paid in dollars: each payment names its own currency
-                { key: "amount", header: t("amount"), num: true, cell: (p) => <Amount value={money(p.amount, p.currency)} currency={p.currency} /> },
+                { key: "amount", header: t("amount"), num: true, cell: (p) => <bdi dir="ltr">{pm(p.amount, p.currency)}</bdi> },
               ]}
             />
           </>
         ) : null}
       >
-        {(close) => (doc.type === "customer_receipt" ? <><ReceiptBody doc={doc} t={t} />{close}</> : <Lines lines={doc.lines} currency={cur} en={en} both={both} t={t} close={close} />)}
+        {(close) => (doc.type === "customer_receipt" ? <><ReceiptBody doc={doc} t={t} pm={pm} />{close}</> : <Lines lines={doc.lines} currency={cur} en={en} both={both} t={t} close={close} />)}
       </PrintDocument>
     </Stack>
   );
 }
 
 /** A receipt's body: the amount in its box, then what it settled (invoices, earlier debts) and what is left on the account. */
-function ReceiptBody({ doc, t }: { doc: Extract<SharedDocument, { type: "customer_receipt" }>; t: T }) {
+function ReceiptBody({ doc, t, pm }: { doc: Extract<SharedDocument, { type: "customer_receipt" }>; t: T; pm: PaperMoney }) {
   const cur = doc.document.currency;
   return (
     <>
-      <PrintAmount value={<Amount value={money(doc.document.amount, cur)} currency={cur} large />} />
+      <PrintAmount value={<bdi dir="ltr">{pm(doc.document.amount, cur)}</bdi>} />
       {doc.allocations.length > 0 ? (
         <>
           <PrintHeading>{t("allocationsLabel")}</PrintHeading>
@@ -150,7 +154,7 @@ function ReceiptBody({ doc, t }: { doc: Extract<SharedDocument, { type: "custome
             rowKey={(a) => a.number}
             columns={[
               { key: "number", header: t("invoice"), cell: (a) => <bdi dir="ltr">{a.number}</bdi> },
-              { key: "amount", header: t("amount"), num: true, cell: (a) => <Amount value={money(a.amount, a.currency)} currency={a.currency} /> },
+              { key: "amount", header: t("amount"), num: true, cell: (a) => <bdi dir="ltr">{pm(a.amount, a.currency)}</bdi> },
             ]}
           />
         </>
@@ -166,13 +170,13 @@ function ReceiptBody({ doc, t }: { doc: Extract<SharedDocument, { type: "custome
             columns={[
               { key: "kind", header: t("debt"), cell: (a) => <>{t(`debtKind.${a.kind}`)}{a.reference ? <> · <bdi>{a.reference}</bdi></> : null}</> },
               { key: "date", header: t("date"), cell: (a) => <bdi dir="ltr">{date(a.date)}</bdi> },
-              { key: "amount", header: t("amount"), num: true, cell: (a) => <Amount value={money(a.amount, a.currency)} currency={a.currency} /> },
+              { key: "amount", header: t("amount"), num: true, cell: (a) => <bdi dir="ltr">{pm(a.amount, a.currency)}</bdi> },
             ]}
           />
         </>
       ) : null}
       {onAccountOf(doc) !== null && Number(onAccountOf(doc)) > 0 ? (
-        <Text>{t("onAccountLeft")}: <Amount value={money(Number(onAccountOf(doc)), cur)} currency={cur} /></Text>
+        <Text>{t("onAccountLeft")}: <bdi dir="ltr">{pm(Number(onAccountOf(doc)), cur)}</bdi></Text>
       ) : doc.allocations.length === 0 && (doc.debit_allocations?.length ?? 0) === 0 && onAccountOf(doc) === null ? (
         // an older server sends neither: what the receipt settled is not known here
         <Text variant="meta">{t("onAccount")}</Text>
@@ -203,20 +207,20 @@ function onAccountOf(doc: Extract<SharedDocument, { type: "customer_receipt" }>)
   return typeof doc.on_account === "number" ? doc.on_account : null;
 }
 
-function totals(doc: Exclude<SharedDocument, { type: "customer_receipt" } | SharedPurchaseOrder | SharedPayslip | SharedStatement>, t: T) {
+function totals(doc: Exclude<SharedDocument, { type: "customer_receipt" } | SharedPurchaseOrder | SharedPayslip | SharedStatement>, t: T, pm: PaperMoney) {
   const d = doc.document;
   const cur = d.currency;
-  const row = (term: string, v: number, grand = false): PrintTotal => ({ term, value: <Amount value={money(v, cur)} currency={cur} />, grand });
+  const row = (term: string, v: number, grand = false): PrintTotal => ({ term, value: <bdi dir="ltr">{pm(v, cur)}</bdi>, grand });
   const items: PrintTotal[] = [row(t("subtotal"), d.subtotal)];
   if (Number(d.discount_total) !== 0) items.push(row(t("discount"), d.discount_total));
   if (Number(d.tax_total) !== 0) items.push(row(t("tax"), d.tax_total));
   items.push(row(t("total"), d.total, true));
   if (doc.type === "sales_invoice") {
     items.push(row(t("paid"), doc.document.paid_amount));
-    if (Number(doc.document.change_amount) !== 0) items.push({ term: t("change"), value: <Amount value={money(doc.document.change_amount, "SDG")} currency="SDG" /> });
+    if (Number(doc.document.change_amount) !== 0) items.push({ term: t("change"), value: <bdi dir="ltr">{pm(doc.document.change_amount, "SDG")}</bdi> });
     // collected after the sale = the credit part minus what is still owed, so paid + collected + remaining add up to the total (review m-3)
     const collected = (parseUnits(String(doc.document.balance_due), 2) ?? BigInt(0)) - (parseUnits(String(doc.document.open_amount), 2) ?? BigInt(0));
-    if (doc.document.status !== "cancelled" && collected > BigInt(0)) items.push({ term: t("collected"), value: <Amount value={formatMoney(unitsToFixed(collected, 2), cur, { audience: "merchant" }).split(" ")[0]} currency={cur} /> });
+    if (doc.document.status !== "cancelled" && collected > BigInt(0)) items.push({ term: t("collected"), value: <bdi dir="ltr">{pm(unitsToFixed(collected, 2), cur)}</bdi> });
     // what is still owed now (wave 1: balance_due minus the receipts), never the credit part frozen at the sale (E4-C2)
     items.push(row(t("balanceDue"), doc.document.open_amount));
   } else if (doc.type === "sales_return") {

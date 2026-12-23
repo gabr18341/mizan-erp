@@ -1,5 +1,5 @@
 import { createTranslator } from "next-intl";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import arMessages from "@/i18n/ar.json";
 import enMessages from "@/i18n/en.json";
 import { Actions, NoPrint, Stack } from "@/components/ui/layout";
@@ -7,11 +7,9 @@ import { PrintAction } from "@/components/ui/PrintAction";
 import { PrintDocument, PrintFacts, PrintHeading, PrintTable } from "@/components/ui/PrintDocument";
 import { Text } from "@/components/ui/text";
 import { amountWords, letterheadFrom } from "@/components/print-letterhead";
-import { formatMoneyText } from "@/lib/money/decimal-text";
+import { moneyOn } from "@/lib/print/money";
 import type { SharedPayslip } from "@/types/share";
 import { slipRows } from "../hr-model";
-
-const money = (v: number | string) => formatMoneyText(String(v), "SDG", { audience: "merchant" });
 
 /**
  * A payslip behind a share link (H10, carry 5; migration 20270120000009 D): the employee's own pay for the month and nothing else - no
@@ -20,7 +18,8 @@ const money = (v: number | string) => formatMoneyText(String(v), "SDG", { audien
  * A4 and on a phone.
  */
 export async function SharedPayslipView({ doc, both = false }: { doc: SharedPayslip; both?: boolean }) {
-  const [tHere, tpHere] = await Promise.all([getTranslations("share.payslip"), getTranslations("printDoc")]);
+  const [tHere, tpHere, locale] = await Promise.all([getTranslations("share.payslip"), getTranslations("printDoc"), getLocale()]);
+  const money = moneyOn(locale === "en" && !both);
   const tAr = createTranslator({ locale: "ar", messages: arMessages, namespace: "share.payslip" });
   const tEn = createTranslator({ locale: "en", messages: enMessages, namespace: "share.payslip" });
   const t = (both ? (k: Parameters<typeof tAr>[0], v?: Record<string, string | number>) => `${tAr(k, v)} · ${tEn(k, v)}` : tHere) as typeof tHere;
@@ -65,7 +64,7 @@ export async function SharedPayslipView({ doc, both = false }: { doc: SharedPays
             ...(d.late_minutes > 0 ? [{ term: t("lateMinutes"), value: <bdi dir="ltr">{d.late_minutes}</bdi> }] : []),
             ...(Number(d.overtime_hours) > 0 ? [{ term: t("overtimeHours"), value: <bdi dir="ltr">{d.overtime_hours}</bdi> }] : []),
           ] : []),
-          ...(d.salary_currency === "USD" ? [{ term: t("usdSalary"), value: <bdi dir="ltr">{d.salary_basic} USD</bdi> }] : []),
+          ...(d.salary_currency === "USD" ? [{ term: t("usdSalary"), value: <bdi dir="ltr">{money(d.salary_basic, "USD")}</bdi> }] : []),
         ]} />
         <PrintTable label={t("linesLabel")} rows={slip.rows} rowKey={(r) => r.key} rowTestId={(r) => `slip-${r.key}`} columns={[
           { key: "what", header: t("item"), cell: (r) => t(`row.${r.key}`) },

@@ -80,7 +80,7 @@ for (const [n, kind] of [["50", "write-offs"], ["51", "balances"]] as const) {
     await page.emulateMedia({ media: "print" });
     // the printed head (unified printing, PrintReportHeader): the company's letterhead, the report's title and its scope with the printed-at time
     await expect(page.getByText("شركة النيل للتجارة المحدودة", { exact: true }).filter({ visible: true })).toBeVisible();
-    await expect(page.getByText(TITLE[kind], { exact: true }).filter({ visible: true }).first()).toBeVisible();
+    await expect(h1(TITLE[kind])(page).filter({ visible: true })).toBeVisible();
     await expect(page.getByText("تاريخ الطباعة", { exact: true }).filter({ visible: true })).toBeVisible();
     await expect(page.getByRole("table").first()).toBeVisible();
     await expect(page.getByRole("button", { name: "اعرض" })).toBeHidden();

@@ -14,7 +14,7 @@ const AR_TENS = ["", "", "عشرون", "ثلاثون", "أربعون", "خمسو
 const AR_HUNDREDS = ["", "مائة", "مائتان", "ثلاثمائة", "أربعمائة", "خمسمائة", "ستمائة", "سبعمائة", "ثمانمائة", "تسعمائة"];
 
 /** A counted noun: alone or after a hundred or a thousand (`one`), the dual, after 3-10, after 11-99. */
-type Noun = { one: string; two: string; few: string; many: string };
+type Noun = { one: string; two: string; few: string; many: string; /** the noun without its nationality, once the sentence has said it */ bare?: [string, string] };
 const AR_SCALES: Noun[] = [
   { one: "ألف", two: "ألفان", few: "آلاف", many: "ألفاً" },
   { one: "مليون", two: "مليونان", few: "ملايين", many: "مليوناً" },
@@ -23,11 +23,11 @@ const AR_SCALES: Noun[] = [
 ];
 const AR_CURRENCY: Record<WordsCurrency, { major: Noun; minor: Noun }> = {
   SDG: {
-    major: { one: "جنيه سوداني", two: "جنيهان سودانيان", few: "جنيهات سودانية", many: "جنيهاً سودانياً" },
+    major: { one: "جنيه سوداني", two: "جنيهان سودانيان", few: "جنيهات سودانية", many: "جنيهاً سودانياً", bare: ["جنيه", "جنيهان"] },
     minor: { one: "قرش", two: "قرشان", few: "قروش", many: "قرشاً" },
   },
   USD: {
-    major: { one: "دولار أمريكي", two: "دولاران أمريكيان", few: "دولارات أمريكية", many: "دولاراً أمريكياً" },
+    major: { one: "دولار أمريكي", two: "دولاران أمريكيان", few: "دولارات أمريكية", many: "دولاراً أمريكياً", bare: ["دولار", "دولاران"] },
     minor: { one: "سنت", two: "سنتان", few: "سنتات", many: "سنتاً" },
   },
 };
@@ -76,6 +76,12 @@ function arCount(n: bigint, noun: Noun): string {
   if (n === BigInt(0)) return `صفر ${noun.one}`;
   if (n === BigInt(1)) return `${noun.one} واحد`;
   if (n === BigInt(2)) return noun.two;
+  // one and two are never read before what they count: 101 is «مائة جنيه سوداني وجنيه واحد», 1002 «ألف جنيه سوداني وجنيهان»
+  const rest = n % BigInt(100);
+  if (rest === BigInt(1) || rest === BigInt(2)) {
+    const [one, two] = noun.bare ?? [noun.one, noun.two];
+    return `${arCount(n - rest, noun)} و${rest === BigInt(1) ? `${one} واحد` : two}`;
+  }
   const groups = groupsOf(n);
   const last = groups.findIndex((g) => g !== 0); // the group read last: the noun follows it
   const parts: string[] = [];
@@ -86,6 +92,8 @@ function arCount(n: bigint, noun: Noun): string {
     const s = AR_SCALES[i - 1];
     if (g === 1) parts.push(s.one);
     else if (g === 2) parts.push(s.two);
+    // the same rule for a scale: 101,000 is «مائة ألف وألف», 202,000 «مائتا ألف وألفان»
+    else if (g % 100 === 1 || g % 100 === 2) parts.push(`${beforeNoun(arBelow1000(g - (g % 100)))} ${s.one}`, g % 100 === 1 ? s.one : s.two);
     // «أحد عشر ألفاً وخمسمائة جنيه», but «أحد عشر ألف جنيه»: the ending goes when the noun itself comes next
     else parts.push(`${beforeNoun(arBelow1000(g))} ${i === last && g % 100 >= 11 ? s.one : form(g, s)}`);
   }

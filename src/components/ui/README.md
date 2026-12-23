@@ -168,6 +168,9 @@ Plural and count sentences: ICU `plural` in the i18n messages (Arabic has zero/o
   rowKey, numbered?, foot?, close?, rowTestId?, empty? }` repeats its head on every page and never splits a row; `PrintFacts`, `PrintAmount
   { value, words? }` (vouchers), `PrintHeading`. Pages get the identity with `companyLetterhead(companyId, { seller?, branch? })`
   (src/app/(app)/[companyId]/print-letterhead.ts → `Letterhead`, spread it into the component); `seller` = the document's `seller_snapshot`.
+  Money on paper is `moneyOn(en)` / `paperCurrency` (lib/print/money): «1,250 ج.س» and «80.00 $» in Arabic, «1,250 SDG» and «80.00 USD» in
+  English; an `Amount` inside a printed report takes the same form from the print styles. A paper that holds a part of a document (a payroll run
+  of every branch printed by a member of one) says so beside its total and has no signature lines.
   A page never adds up a total for the paper that the database keeps. Black on white for mono printers; the Nile colour only on the title, the
   letterhead rule and the table head rules. Preview: `/design/print?doc=` (`&lines=60`, `&status=cancelled`, `&logo=wide`, `&long=1`).
 - Report screens: `Form action={path}` (a GET form), `FilterBar` of shared inputs with `defaultValue` + `name`, `HiddenInput` for the
