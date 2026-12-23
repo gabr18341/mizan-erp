@@ -112,33 +112,23 @@ describe("accountingRepo.storedVoucher", () => {
   });
 });
 
-describe("accountingRepo.listJournals (final review I2)", () => {
-  it("sums the lines of the listed entries over every page (PostgREST max_rows = 1000)", async () => {
-    const ranges: [number, number][] = [];
-    const entries = [
-      { id: "e1", number: "JV-1", entry_date: "2026-11-01", status: "posted", source_type: "manual", description: null, branch_id: "b", created_at: "x" },
-      { id: "e2", number: "JV-2", entry_date: "2026-11-02", status: "posted", source_type: "manual", description: null, branch_id: "b", created_at: "x" },
-    ];
-    // page 1: 1000 lines of e1 (0.01 each = 10.00); page 2: 3 lines (e1 0.01, e2 5 + 2.5)
-    const page1 = Array.from({ length: 1000 }, () => ({ entry_id: "e1", debit: "0.01" }));
-    const page2 = [{ entry_id: "e1", debit: "0.01" }, { entry_id: "e2", debit: "5" }, { entry_id: "e2", debit: "2.5" }];
-    const builder = (table: string) => {
-      const b: Record<string, unknown> = {};
-      let range: [number, number] | null = null;
-      for (const m of ["select", "eq", "in", "order", "limit"]) b[m] = () => b;
-      b.range = (from: number, to: number) => { range = [from, to]; ranges.push(range); return b; };
-      b.then = (okf: (r: unknown) => unknown) => {
-        if (table === "journal_entries") return Promise.resolve({ data: entries, error: null }).then(okf);
-        const r = range as [number, number] | null;
-        const data = r?.[0] === 0 ? page1 : r?.[0] === 1000 ? page2 : [];
-        return Promise.resolve({ data, error: null }).then(okf);
-      };
-      return b;
-    };
+describe("accountingRepo.listJournals", () => {
+  it("one call of journal_list, with the branch when one is chosen; the totals are the RPC's, a draft has none", async () => {
+    const rpc = vi.fn(async (..._a: unknown[]) => ({ error: null, data: { has_more: false, rows: [
+      { id: "e1", number: "JV-1", entry_date: "2026-11-01", status: "posted", source_type: "manual", description: null, branch_id: "b", created_at: "x", total: 1000000.1 },
+      { id: "e2", number: null, entry_date: "2026-11-02", status: "draft", source_type: "manual", description: "d", branch_id: "b", created_at: "x", total: null },
+    ] } }));
     const server = await import("@/lib/supabase/server");
-    vi.spyOn(server, "createServerClient").mockResolvedValue({ from: builder } as never);
-    const rows = await accountingRepo.listJournals(C, { limit: 100 });
-    expect(rows.map((r) => r.total)).toEqual(["10.01", "7.50"]);
-    expect(ranges).toEqual([[0, 999], [1000, 1999]]);
+    vi.spyOn(server, "createServerClient").mockResolvedValue({ rpc } as never);
+    const rows = await accountingRepo.listJournals(C, { limit: 100, branchId: "b" });
+    expect(rows.map((r) => [r.id, r.status, r.total])).toEqual([["e1", "posted", "1000000.10"], ["e2", "draft", null]]);
+    await accountingRepo.listJournals(C, { limit: 100, branchId: null });
+    expect(rpc.mock.calls).toEqual([["journal_list", { p_company_id: C, p_filters: { limit: 100, branch_id: "b" } }], ["journal_list", { p_company_id: C, p_filters: { limit: 100 } }]]);
+  });
+  it("a list that could not be read is an error, never an empty list", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const server = await import("@/lib/supabase/server");
+    vi.spyOn(server, "createServerClient").mockResolvedValue({ rpc: async () => ({ data: null, error: { code: "P0001", message: "NOT_FOUND" } }) } as never);
+    await expect(accountingRepo.listJournals(C, { limit: 100 })).rejects.toThrow("journal_list");
   });
 });

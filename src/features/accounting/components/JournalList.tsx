@@ -1,5 +1,6 @@
 import { useTranslations } from "next-intl";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { Amount } from "@/components/ui/Amount";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -10,8 +11,9 @@ import { hrefWithBranch } from "@/lib/branch/current-branch";
 const TONE = { draft: "draft", posted: "posted", reversed: "cancelled" } as const;
 
 /** Journal entries, newest first: manual and automatic (vouchers, opening, year close, reversals). */
-export function JournalList({ companyId, rows, branch }: { branch: string | null; companyId: string; rows: JournalListRow[] }) {
+export function JournalList({ companyId, rows, branch, empty }: { branch: string | null; companyId: string; rows: JournalListRow[]; /** instead of the page's own words, when the list is one branch's */ empty?: ReactNode }) {
   const t = useTranslations("accounting");
+  if (rows.length === 0 && empty) return <Card>{empty}</Card>;
   return (
     <Card>
       {rows.length === 0 ? (

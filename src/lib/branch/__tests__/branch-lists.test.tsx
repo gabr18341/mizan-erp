@@ -45,6 +45,7 @@ const NARROWED: Record<string, Asks> = {
   "purchases/reports": { "rpc/report_purchases_summary ": ids }, "purchases/reports?group=aging": { "rpc/report_ap_aging ": ids },
   "accounting/vouchers": { "vouchers?": new RegExp(`or=\\(branch_id\\.eq\\.${B},to_cash_account_id\\.in\\.\\(boxB\\)\\)`) },
   "accounting/cash": { "cash_accounts?": eq },
+  "accounting/journals": { "rpc/journal_list ": new RegExp(`"branch_id":"${B}"`) },
   "inventory/transfers": { "stock_transfers?": new RegExp(`source_branch_id=in\\.\\(${B}\\)`) },
   "inventory/transfers?tab=incoming": { "stock_transfers?": new RegExp(`dest_branch_id=in\\.\\(${B}\\)`) },
   "inventory/transfers?tab=all": { "stock_transfers?": new RegExp(`or=\\(source_branch_id\\.eq\\.${B},dest_branch_id\\.eq\\.${B}\\)`) },
@@ -66,7 +67,6 @@ const REPORTS = ["accounting/reports", "accounting/reports/[report]", "inventory
 const WHOLE: Record<string, string[]> = {
   "company-wide data": ["purchases/suppliers", "inventory/items", "inventory/categories", "inventory/units", "inventory/price-lists", "inventory/labels", "accounting/accounts", "accounting/taxes",
     "accounting/periods", "accounting/mappings", "accounting/opening", "hr/settings"],
-  "says «entries of all branches»: finding one branch's needs an RPC": ["accounting/journals"],
   "cards only": ["accounting", "inventory", "hr"],
   "finds this device's till": ["pos"],
   "one account, whole": ["sales/customers/[id]/statement", "purchases/suppliers/[id]/statement"],
@@ -139,8 +139,4 @@ describe("a page that says it is narrowed asks for its branch", () => {
     await open("", B);
     expect(asked.filter((u) => u.startsWith("purchase_invoices?"))).toEqual([expect.stringMatching(eq)]);
   });
-});
-it("journals are of every branch, and the page says so: nothing narrowed, no line of a branch", async () => {
-  expect(await open("accounting/journals", B)).toBe(false);
-  expect(asked.filter((u) => u.includes(B))).toEqual([]);
 });

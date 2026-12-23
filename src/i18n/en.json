@@ -1708,10 +1708,6 @@
       "whoAdds": "Whoever has the chart of accounts permission (the owner or the accountant) adds accounts."
     },
     "journals": {
-      "whole": {
-        "company": "This page shows the entries of all branches.",
-        "mine": "This page shows the entries of all your branches."
-      },
       "title": "Journal entries",
       "new": "New entry",
       "editTitle": "Journal entry",

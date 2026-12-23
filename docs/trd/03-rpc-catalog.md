@@ -97,6 +97,8 @@
 | `account_upsert`, `account_deactivate` | `accounting.accounts.manage` |
 | `account_mapping_set` | `accounting.accounts.manage`؛ المفاتيح `ar` و`ap` و`inventory` للمالك وحده (O7) |
 | `journal_save_draft`, `journal_post`, `journal_reverse` | `accounting.journal.post` |
+| `journal_list(p_company_id uuid, p_filters jsonb default '{}') returns jsonb` (T008، migration 20270122000010) — قراءة، STABLE | `accounting.journal.post` أو `reports.profit.view`، ضمن نطاق الفرع |
+| `cash_checked_post(p_company_id uuid, p_action text, p_args jsonb, p_options jsonb default '{}') returns jsonb` (T008، migration 20270122000009) — ترحيل مع تحذير الرصيد السالب | إذن الدالة التي يستدعيها، بلا تغيير |
 | `voucher_save_draft`, `voucher_post`, `voucher_cancel` | `cash.vouchers.post` (نوع expense ⇒ `cash.expense.post` متاح للمالك ومدير الفرع) |
 | `fiscal_period_close`, `fiscal_period_reopen` | `accounting.period.close` / owner |
 | `fiscal_year_close` | `accounting.period.close` |

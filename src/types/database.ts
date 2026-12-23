@@ -3889,6 +3889,9 @@ isOneToOne: false
 "item_upsert":
 { Args: { "p_company_id": string,"p_item": Json }; Returns: Json
                            },
+"journal_list":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
 "journal_post":
 { Args: { "p_company_id": string,"p_entry_id": string }; Returns: Json
                            },
@@ -4069,11 +4072,11 @@ isOneToOne: false
 "report_goods_in_transit":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
-"report_income_statement":
-{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
-                           },
 "report_income_ranges":
 { Args: { "p_company_id": string,"p_filters": Json }; Returns: Json
+                           },
+"report_income_statement":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_interbranch":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json

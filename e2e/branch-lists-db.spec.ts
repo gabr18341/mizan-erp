@@ -204,15 +204,23 @@ test.describe("the lists follow the shell's branch (database)", () => {
     await follows(page, "purchases/payables", [w.purchases.kh.supplier], [w.purchases.main.supplier], (p, code) => p.getByTestId(`payable-${code}`).filter({ visible: true }));
   });
 
-  test("journals are of every branch, and the page says so", async ({ page }) => {
-    await page.goto(`/${w.companyId}/accounting/journals`);
+  test("journals: of the branch, and an entry of another branch with a line on it", async ({ page }) => {
     const rows = page.getByRole("main").getByRole("row").filter({ visible: true });
+    const expenses = rows.filter({ hasText: "مصروف" }), between = rows.filter({ hasText: "تحويل بين الصناديق" });
+    await page.goto(`/${w.companyId}/accounting/journals`);
     await expect(rows.nth(1)).toBeVisible();
-    const all = await rows.count();
-    await expect(page.getByTestId("journals-whole")).toHaveCount(0);
-    await page.goto(`/${w.companyId}/accounting/journals?branch=${w.kh}`);
-    await expect(page.getByTestId("journals-whole")).toHaveText("تعرض هذه الصفحة قيود كل الفروع.");
-    await expect(rows).toHaveCount(all);
+    await expect(note(page)).toHaveCount(0);
+    await expect(expenses).toHaveCount(2);
+    await expect(between).toHaveCount(1);
+    for (const [branch, name, code] of [[w.kh, "فرع الخرطوم", "JV-KH-"], [w.main, "الفرع الرئيسي", "JV-MAIN-"]]) {
+      await page.goto(`/${w.companyId}/accounting/journals?branch=${branch}`);
+      await expect(note(page)).toContainText(name);
+      await expect(expenses).toHaveCount(1);
+      await expect(expenses).toContainText(code);
+      // the transfer's entry is the main branch's, with a line on each
+      await expect(between).toHaveCount(1);
+      await expect(between).toContainText("JV-MAIN-");
+    }
   });
 
   test("sales invoices: the switcher changes the open list; the other branch's invoice opens by its link, and back is the list as it was", async ({ page }) => {

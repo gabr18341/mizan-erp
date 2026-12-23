@@ -97,7 +97,7 @@ export function makeAccountingService(repo: AccountingRepo) {
     // ---------------------------------------------------------------- reads
     listAccounts: (companyId: string): Promise<AccountRow[]> => repo.listAccounts(companyId),
     listCashAccounts: (companyId: string, branchId?: string | null) => repo.listCashAccounts(companyId, branchId),
-    listJournals: (companyId: string, limit = 100) => repo.listJournals(companyId, { limit }),
+    listJournals: (companyId: string, branchId?: string | null, limit = 100) => repo.listJournals(companyId, { limit, branchId }),
     getJournal: (companyId: string, id: string) => repo.getJournal(companyId, id),
     listVouchers: (companyId: string, branchId?: string | null, limit = 100) =>
       repo.listVouchers(companyId, { limit, branchId, types: ["receipt", "payment", "transfer", "expense"] }),
