@@ -151,3 +151,35 @@ begin
   end loop;
   return next is(tests.t9a(r, 'cash_u', 'report_ap_aging', '{"supplier_kind":"local"}') ->> 'code', 'INSUFFICIENT_PERMISSION', 'a filter opens the report to nobody');
 end $$;
+
+-- ------------------------------------------------------------------ 10 the filters on returns: another customer's or supplier's return is not taken off
+create or replace function tests.test_t9a_10_filters_on_returns()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.dvw_new('t9a10@x.test'); c uuid := tests.tr_k(r, 'company'); g uuid := tests.t9a_cat(r, 'customer', 'جملة'); gs uuid := tests.t9a_cat(r, 'supplier', 'خدمات');
+  a uuid; b uuid; s1 uuid := tests.tr_k(r, 's1'); s3 uuid; w jsonb; k text; f text; val jsonb;
+begin
+  a := (tests.t9a(r, 'user', 'customer_upsert', jsonb_build_object('name', 'أ', 'credit_limit', 1000000, 'category_id', g)) ->> 'id')::uuid;
+  b := (tests.t9a(r, 'user', 'customer_upsert', jsonb_build_object('name', 'ب', 'credit_limit', 1000000)) ->> 'id')::uuid;
+  perform tests.sbi_sell(r, a); perform tests.ssn_return(r, tests.sbi_sell(r, a));   -- 200 sold, 100 returned
+  perform tests.ssn_return(r, tests.sbi_sell(r, b));                                  -- another customer's: 100 sold, 100 returned
+  foreach k in array array['customer', 'day', 'branch', 'cashier', 'item'] loop
+    w := tests.t9a(r, 'user', 'report_sales_summary', jsonb_build_object('group_by', k, 'customer_category_id', g));
+    return next is(array[jsonb_array_length(w -> 'rows')::numeric, (w #>> '{rows,0,sales}')::numeric, (w #>> '{rows,0,returns}')::numeric, (w #>> '{rows,0,net}')::numeric], array[1, 200, 100, 100]::numeric[],
+                   'sales by ' || k || ', one category of customers: its own return alone in the rows');
+    return next is(array[(w #>> '{totals,sales}')::numeric, (w #>> '{totals,returns}')::numeric, (w #>> '{totals,net}')::numeric], array[200, 100, 100]::numeric[], '... and in the totals');
+  end loop;
+
+  s3 := (tests.t9a(r, 'user', 'supplier_upsert', '{"name":"مورد كسلا","supplier_kind":"local"}') ->> 'id')::uuid;
+  perform tests.t9a(r, 'user', 'supplier_upsert', jsonb_build_object('id', s1, 'supplier_kind', 'imported', 'country', 'CN', 'category_id', gs));
+  perform tests.prt_post(r, 'user', jsonb_build_object('kind', 'price_credit', 'invoice_id', tests.t9a_buy(r, s1, 100), 'amount', 10));
+  perform tests.prt_post(r, 'user', jsonb_build_object('kind', 'price_credit', 'invoice_id', tests.t9a_buy(r, s3, 70), 'amount', 25));
+  perform tests.as_postgres();
+  for f, val in select * from (values ('supplier_kind', '"imported"'::jsonb), ('country', '"CN"'), ('category_id', to_jsonb(gs))) t(x, y) loop
+    foreach k in array array['supplier', 'day'] loop
+      w := tests.t9a(r, 'user', 'report_purchases_summary', jsonb_build_object('group_by', k, f, val));
+      return next is(array[jsonb_array_length(w -> 'rows')::numeric, (w #>> '{rows,0,returns}')::numeric, (w #>> '{rows,0,net}')::numeric], array[1, 10, 90]::numeric[], 'purchases by ' || k || ', by ' || f || ': that supplier''s return alone in the rows');
+      return next is(array[(w #>> '{totals,returns}')::numeric, (w #>> '{totals,net}')::numeric], array[10, 90]::numeric[], '... and in the totals');
+    end loop;
+  end loop;
+end $$;
