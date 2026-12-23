@@ -161,6 +161,10 @@ describe("the logo of a printed letterhead", () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(done).toHaveBeenCalled();
       expect(await paper).toEqual({ company: { name: "شركة" }, logo: null });
+      // the logo of a document printed inside the app, which brings its own seller
+      const alone = platformRepo.printLogo(C);
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(await alone).toBeNull();
     } finally { vi.useRealTimers(); }
   });
   it("an answer in time is used, and leaves no timer behind; a refusal or a broken connection prints without", async () => {
@@ -168,6 +172,7 @@ describe("the logo of a printed letterhead", () => {
     try {
       storage.createSignedUrl.mockResolvedValue({ data: { signedUrl: "https://x.test/signed" }, error: null });
       expect((await platformRepo.printLetterhead(C)).logo).toBe("https://x.test/signed");
+      expect(await platformRepo.printLogo(C)).toBe("https://x.test/signed");
       storage.createSignedUrl.mockResolvedValue({ data: null, error: { message: "no" } });
       expect((await platformRepo.printLetterhead(C)).logo).toBeNull();
       storage.createSignedUrl.mockRejectedValue(new Error("reset"));

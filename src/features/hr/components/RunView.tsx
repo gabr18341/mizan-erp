@@ -205,7 +205,7 @@ export function RunView({ companyId, run, branchNames, boxes, place, can, openCo
         { key: "paid", header: t("paidCol"), kind: "num", hidden: !done, cell: (l) => num(l.paidAmount) },
         { key: "act", header: t("actions"), kind: "actions", cell: (l) => (draft && can.prepare
           ? <Button onClick={() => { setAdj({ kind: correction ? "other" : "bonus", amount: "", reason: "", error: null }); setAdjust(l); }} data-testid={`adjust-${l.employeeCode}`}>{t("adjust")}</Button>
-          : done ? <PayslipShare companyId={companyId} lineId={l.id} name={l.fullName} month={month} phone={l.phone}
+          : done ? <PayslipShare companyId={companyId} runId={run.id} lineId={l.id} name={l.fullName} month={month} phone={l.phone}
               phoneHref={keepBranch(withReturn(`/${companyId}/hr/employees/${l.employeeId}`, here))} /> : "") },
       ]} footer={{ name: t("total"), adj: <bdi dir="ltr">{money(sumMoney(run.lines.map((l) => l.adjustments)))}</bdi>,
         net: <bdi dir="ltr" data-testid="run-net">{money(sumMoney(run.lines.map((l) => l.net)))}</bdi> }} />

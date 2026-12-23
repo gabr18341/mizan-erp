@@ -259,3 +259,26 @@ test("the shell's open alerts panel does not lie over the paper", async ({ page 
   await expect(page.locator("dialog[open]")).toBeHidden();
   await expect(page.locator(".mz-pd")).toBeVisible();
 });
+
+test("a long address of the customer wraps inside his box, on the link and in the app, on A4 and on a phone", async ({ page }) => {
+  for (const width of [688, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    for (const name of ["invoice", "quote"]) {
+      for (const where of ["", "&app=1"]) {
+        for (const media of ["print", "screen"] as const) {
+          await page.emulateMedia({ media: "screen" });
+          await page.goto(doc(name, `&long=1${where}`));
+          const value = page.locator(".mz-pd__rows dd").filter({ hasText: "مربعمربع" });
+          await expect(value).toBeVisible();
+          await page.emulateMedia({ media });
+          const fit = await value.evaluate((dd) => {
+            const box = dd.closest(".mz-pd__box")!.getBoundingClientRect(), text = dd.querySelector("bdi")!.getBoundingClientRect(), line = parseFloat(getComputedStyle(dd).lineHeight);
+            return { inside: text.left >= box.left - 0.5 && text.right <= box.right + 0.5 && text.bottom <= box.bottom + 0.5, lines: Math.round(text.height / line), page: document.documentElement.scrollWidth <= window.innerWidth };
+          });
+          expect(fit, `${name}${where} ${width} ${media}`).toMatchObject({ inside: true, page: true });
+          expect(fit.lines).toBeGreaterThan(2);
+        }
+      }
+    }
+  }
+});

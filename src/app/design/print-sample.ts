@@ -34,16 +34,17 @@ const lines = [
 ];
 const company = { ...sampleCompany } as SharedInvoice["company"];
 const customer = { name: "مؤسسة الأمل للمقاولات", tax_number: "310998877600003", commercial_registration: null };
+const contact = { phone: "+249 91 876 5432", address: "الخرطوم بحري، المنطقة الصناعية" };
 
 const invoice: SharedInvoice = {
-  type: "sales_invoice", company, branch: sampleBranch, customer,
+  type: "sales_invoice", company, branch: sampleBranch, customer: { ...customer, ...contact },
   document: { number: "INV-2026-00412", date: "2026-12-21", due_date: "2027-01-20", status: "posted", currency: "SDG", subtotal: 1673000, discount_total: 20000,
     tax_total: 247950, total: 1900950, paid_amount: 500000, balance_due: 1400950, open_amount: 1400950, change_amount: 0,
     notes: "التسليم في موقع العميل خلال 3 أيام عمل." },
   lines, payments: [{ method: "bank", currency: "SDG", amount: 500000, change_amount: 0 }],
 };
 const quote: SharedQuote = {
-  type: "sales_quote", company: { name: "بقالة الأمل" }, branch: null, customer: { name: "أحمد عبد الله" },
+  type: "sales_quote", company: { name: "بقالة الأمل" }, branch: null, customer: { name: "أحمد عبد الله", ...contact },
   document: { number: "QT-2026-00031", date: "2026-12-01", valid_until: "2026-12-15", expired: true, status: "sent", currency: "SDG",
     subtotal: 105400, discount_total: 0, tax_total: 0, total: 105400, notes: null },
   lines: [
@@ -125,7 +126,7 @@ export function variantOf<T extends object>(doc: T, o: { lines?: number; status?
   if (o.long) {
     const name = "شركة الأمل المتحدة للتجارة والمقاولات والاستيراد والتصدير ومواد البناء والخدمات اللوجستية المحدودة، فرع أم درمان الصناعية الجديدة";
     const notes = "يُسلَّم في موقع العميل على ثلاث دفعات، ويوقّع أمين المخزن على كل دفعة عند استلامها. ".repeat(12).slice(0, 400).trim();
-    d = d.document ? { ...d, document: { ...d.document, notes }, ...(d.customer ? { customer: { ...d.customer, name } } : {}) } : { ...d, notes, ...(d.supplierName ? { supplierName: name } : {}) };
+    d = d.document ? { ...d, document: { ...d.document, notes }, ...(d.customer ? { customer: { ...d.customer, name, ...("address" in d.customer ? { address: `${name}، ${"مربع".repeat(40)}` } : {}) } } : {}) } : { ...d, notes, ...(d.supplierName ? { supplierName: name } : {}) };
   }
   return d;
 }

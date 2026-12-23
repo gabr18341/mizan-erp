@@ -35,8 +35,8 @@ const date = (v: string) => {
  * One document, read-only and printable (PRD 04 §6), on the unified print document (PrintDocument, shown on screen as the sheet itself):
  * the seller as the document was issued, the customer, the lines, the totals and the amount in words. Server-rendered: only the print
  * button runs in the browser. Two pages draw it, so their papers are one paper: the public share link (what public_document_view returns
- * and nothing else: no id, no cost and, by the owner's decision, no logo) and the print page inside the app (/[companyId]/print), which
- * hands it the company's `logo`.
+ * and nothing else: no id, no cost and, by the owner's decision, no logo) and the print page inside the app (/[companyId]/print:
+ * document_view, the same answer for a signed-in member), which hands it the company's `logo`.
  */
 export async function SharedDocumentView({ doc: shared, both = false, logo = null }: {
   doc: SharedDocument; both?: boolean;
@@ -153,8 +153,8 @@ function ReceiptBody({ doc, t, pm }: { doc: Extract<SharedDocument, { type: "cus
           <PrintHeading>{t("allocationsLabel")}</PrintHeading>
           <PrintTable
             label={t("allocationsLabel")}
-            rows={doc.allocations.map((a, i) => ({ ...a, key: String(i) }))}
-            rowKey={(a) => a.key}
+            rows={doc.allocations}
+            rowKey={(a) => a.number}
             columns={[
               { key: "number", header: t("invoice"), cell: (a) => <bdi dir="ltr">{a.number}</bdi> },
               { key: "amount", header: t("amount"), num: true, cell: (a) => <bdi dir="ltr">{pm(a.amount, a.currency)}</bdi> },
@@ -172,7 +172,7 @@ function ReceiptBody({ doc, t, pm }: { doc: Extract<SharedDocument, { type: "cus
             rowKey={(a) => a.key}
             columns={[
               { key: "kind", header: t("debt"), cell: (a) => <>{t(`debtKind.${a.kind}`)}{a.reference ? <> · <bdi>{a.reference}</bdi></> : null}</> },
-              { key: "date", header: t("date"), cell: (a) => <bdi dir="ltr">{a.date ? date(a.date) : "—"}</bdi> },
+              { key: "date", header: t("date"), cell: (a) => <bdi dir="ltr">{date(a.date)}</bdi> },
               { key: "amount", header: t("amount"), num: true, cell: (a) => <bdi dir="ltr">{pm(a.amount, a.currency)}</bdi> },
             ]}
           />
@@ -222,13 +222,10 @@ function totals(doc: Exclude<SharedDocument, { type: "customer_receipt" } | Shar
     items.push(row(t("paid"), doc.document.paid_amount));
     if (Number(doc.document.change_amount) !== 0) items.push({ term: t("change"), value: <bdi dir="ltr">{pm(doc.document.change_amount, "SDG")}</bdi> });
     // collected after the sale = the credit part minus what is still owed, so paid + collected + remaining add up to the total (review m-3)
-    const open = doc.document.open_amount;
-    // inside the app, a member who may not read what is still owed: «—», and no guess at what was collected
-    if (open === null) return [...items, { term: t("balanceDue"), value: "—" }];
-    const collected = (parseUnits(String(doc.document.balance_due), 2) ?? BigInt(0)) - (parseUnits(String(open), 2) ?? BigInt(0));
+    const collected = (parseUnits(String(doc.document.balance_due), 2) ?? BigInt(0)) - (parseUnits(String(doc.document.open_amount), 2) ?? BigInt(0));
     if (doc.document.status !== "cancelled" && collected > BigInt(0)) items.push({ term: t("collected"), value: <bdi dir="ltr">{pm(unitsToFixed(collected, 2), cur)}</bdi> });
     // what is still owed now (wave 1: balance_due minus the receipts), never the credit part frozen at the sale (E4-C2)
-    items.push(row(t("balanceDue"), open));
+    items.push(row(t("balanceDue"), doc.document.open_amount));
   } else if (doc.type === "sales_return") {
     if (Number(doc.document.cash_refund) !== 0) items.push(row(t("cashRefund"), doc.document.cash_refund));
     if (Number(doc.document.balance_credit) !== 0) items.push(row(t("balanceCredit"), doc.document.balance_credit));

@@ -54,9 +54,7 @@ export type SharedInvoice = Common & {
   document: {
     number: string; date: string; due_date: string | null; status: SharedStatus; currency: Currency;
     subtotal: number; discount_total: number; tax_total: number; total: number;
-    paid_amount: number; balance_due: number; change_amount: number; notes: string | null;
-    /** what is still owed; the share link always has it, null = the member who prints it inside the app may not read it (PrintSource.partial) */
-    open_amount: number | null;
+    paid_amount: number; balance_due: number; open_amount: number; change_amount: number; notes: string | null;
   };
   lines: SharedLine[];
   payments: SharedPayment[];
@@ -79,7 +77,7 @@ export type SharedReceipt = Common & {
   lines: [];
   allocations: { number: string; currency: Currency; amount: number }[];
   /** the earlier debts it settled by name (migration 20270113000015): an opening balance or another earlier debt; absent from an older server */
-  debit_allocations?: { kind: "opening_balance" | "earlier_debt"; /** null = as open_amount: not readable by the member who prints */ date: string | null; reference: string | null; currency: Currency; amount: number }[];
+  debit_allocations?: { kind: "opening_balance" | "earlier_debt"; date: string; reference: string | null; currency: Currency; amount: number }[];
   /** the part left on the customer's account, in the receipt's currency */
   on_account?: number | null;
 };
@@ -149,17 +147,3 @@ export type SharedStatement = {
 };
 
 export type SharedDocument = SharedInvoice | SharedReturn | SharedReceipt | SharedQuote | SharedPurchaseOrder | SharedPayslip | SharedStatement;
-
-type Bare<T> = T extends unknown ? Omit<T, "company"> : never;
-
-/**
- * A document printed INSIDE the app (/[companyId]/print/...): the same shape its share link answers, read from the document's own rows under
- * the member's session (RLS), so no link is made. The page adds the seller: `seller` is the document's seller_snapshot, null = the company
- * as it is now (a draft quote or order), the rule of public_document_view.
- */
-export type PrintSource = {
-  doc: Bare<Exclude<SharedDocument, SharedStatement>>;
-  seller: unknown;
-  /** something on it is not readable by this member (another branch's receipt, a permission): the paper has «—» there and the page says so */
-  partial: boolean;
-};

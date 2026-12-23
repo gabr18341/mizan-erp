@@ -9,3 +9,6 @@ export const isInAppPaper = (v: string): v is InAppPaper => (IN_APP_PAPERS as re
 /** The page that prints one document; `both` = in Arabic and English. A payslip's id is its line in the payroll run. */
 export const printHref = (companyId: string, paper: InAppPaper, id: string, both = false): string =>
   `/${companyId}/print/${paper}/${id}${both ? "?lang=both" : ""}`;
+
+/** A payslip's print page, with the run it was opened from: the paper names no id, so the way back travels in the address. */
+export const payslipPrintHref = (companyId: string, lineId: string, runId: string): string => `${printHref(companyId, "payslip", lineId)}?run=${runId}`;

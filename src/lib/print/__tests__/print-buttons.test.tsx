@@ -31,7 +31,7 @@ const SCREENS: [string, ReactElement, string, string][] = [
   ["return", <ShareActions key="3" {...share} docType="sales_return" />, "اطبع A4", `/${C}/print/sales_return/d1?branch=b1`],
   ["receipt", <ShareActions key="4" {...share} docType="customer_receipt" />, "اطبع A4", `/${C}/print/customer_receipt/d1?branch=b1`],
   ["order", <OrderActions key="5" companyId={C} orderId="d1" number="PO-1" status="draft" supplierName="م" phone="0912345678" phoneHref={null} canWrite />, "صفحة المورد للطباعة", `/${C}/print/purchase_order/d1?branch=b1`],
-  ["payslip", <PayslipShare key="6" companyId={C} lineId="d1" name="س" month="2026-12" phone="0912345678" phoneHref="/x" />, "اطبع", `/${C}/print/payslip/d1?branch=b1`],
+  ["payslip", <PayslipShare key="6" companyId={C} runId="r1" lineId="d1" name="س" month="2026-12" phone="0912345678" phoneHref="/x" />, "اطبع", `/${C}/print/payslip/d1?run=r1&branch=b1`],
 ];
 
 const opened: { href: string }[] = [];

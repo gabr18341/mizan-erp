@@ -1,3 +1,4 @@
+import type { InAppPaper } from "@/lib/print/in-app";
 import "server-only";
 import { endDay } from "@/lib/date/dates";
 import { nameKept, requestConflict, unlessMade } from "@/lib/actions/recorded";
@@ -88,6 +89,9 @@ export function makePlatformService(repo: PlatformRepo) {
     companySettings: (companyId: string) => repo.companySettings(companyId),
     /** Unified printing: the company's letterhead (identity + signed logo) for a printed document or report. */
     printLetterhead: (companyId: string) => repo.printLetterhead(companyId),
+    printLogo: (companyId: string) => repo.printLogo(companyId),
+    /** A document's paper for a signed-in member (document_view), printed inside the app; null = none for him. */
+    documentView: (companyId: string, type: InAppPaper, id: string) => repo.documentView(companyId, type, id),
     logoPath: (companyId: string) => repo.logoPath(companyId),
     quickButtons: (companyId: string) => repo.quickButtons(companyId),
     setQuickButtons: (i: QuickButtonsInput): Res => repo.quickButtonsSet(i.companyId, i.branchId,

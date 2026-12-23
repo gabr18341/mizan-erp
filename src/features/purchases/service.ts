@@ -134,7 +134,6 @@ export const purchasesService = {
   supplierBanks: repo.supplierBanks,
   orders: repo.orders,
   order: repo.order,
-  orderPaper: repo.orderPaper,
   invoices: repo.invoices,
   invoice: repo.invoice,
   returns: repo.returns,

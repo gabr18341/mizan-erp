@@ -9,7 +9,7 @@ import { Text } from "@/components/ui/text";
 import { openPending } from "@/features/sales/components/wa-window";
 import { phoneState, whatsappLink } from "@/lib/whatsapp";
 import { PrintInApp } from "@/features/sales/components/PrintInApp";
-import { printHref } from "@/lib/print/in-app";
+import { payslipPrintHref } from "@/lib/print/in-app";
 import { payslipTokenAction } from "../actions";
 
 /**
@@ -18,8 +18,8 @@ import { payslipTokenAction } from "../actions";
  * company's logo from its page inside the app: no link is made. Without a usable phone: «أضف الهاتف»
  * on his card, and back here.
  */
-export function PayslipShare({ companyId, lineId, name, month, phone, phoneHref }: {
-  companyId: string; lineId: string; name: string; month: string; phone: string | null; phoneHref: string;
+export function PayslipShare({ companyId, runId, lineId, name, month, phone, phoneHref }: {
+  companyId: string; runId: string; lineId: string; name: string; month: string; phone: string | null; phoneHref: string;
 }) {
   const t = useTranslations("hr.payslip");
   const [pending, setPending] = useState(false);
@@ -50,7 +50,7 @@ export function PayslipShare({ companyId, lineId, name, month, phone, phoneHref 
       {state === "ok" ? (
         <Button icon="message" pending={pending} disabled={pending} onClick={() => void send()} data-testid={`slip-send-${lineId}`}>{t("send")}</Button>
       ) : <Button variant="ghost" href={phoneHref}>{t("addPhone")}</Button>}
-      <PrintInApp href={printHref(companyId, "payslip", lineId)} label={t("print")} icon="print" disabled={pending} testId={`slip-print-${lineId}`} />
+      <PrintInApp href={payslipPrintHref(companyId, lineId, runId)} label={t("print")} icon="print" disabled={pending} testId={`slip-print-${lineId}`} />
       {message ? <Text variant="meta">{message}</Text> : null}
       {fallback ? <Link href={fallback}>{t("open")}</Link> : null}
     </Row>

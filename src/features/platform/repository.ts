@@ -23,6 +23,7 @@ import type {
   WarehouseRow,
   QuickButton,
 } from "@/types/platform";
+import type { InAppPaper } from "@/lib/print/in-app";
 import type { SharedDocument } from "@/types/share";
 import { LOGO_BUCKET, logoExtension, logoUploadFailure } from "./logo";
 import type { CompanyIdentitySource } from "@/lib/print/company";
@@ -58,6 +59,17 @@ function readFailed(what: string, error: { code?: string }): never {
 
 /** A paper waits this long for its logo's link: storage that does not answer never holds a document back. */
 const LOGO_SIGN_MS = 2500;
+
+/** A logo as a signed link for a printed paper (1 hour); null when there is none, storage refuses it, or does not answer in time. */
+async function signedLogo(db: Awaited<ReturnType<typeof createServerClient>>, path: string | null): Promise<string | null> {
+  if (!path) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((r) => { timer = setTimeout(() => r(null), LOGO_SIGN_MS); });
+  const signed = await Promise.race([db.storage.from(LOGO_BUCKET).createSignedUrl(path, 3600).catch(() => null), late]);
+  clearTimeout(timer);
+  if (!signed?.data) console.error("sign failed", { what: "print logo" });
+  return signed?.data?.signedUrl ?? null;
+}
 
 /** One function per platform RPC (TRD 03 §3), same name in camelCase. */
 export const platformRepo = {
@@ -196,16 +208,12 @@ export const platformRepo = {
       .select("name,legal_name,name_en,tax_number,commercial_registration,address,city,country,phone,email,logo_path").eq("id", companyId).maybeSingle();
     if (error) readFailed("print letterhead", error);
     const { logo_path: path, ...company } = data ?? { name: "", logo_path: null };
-    let logo: string | null = null;
-    if (path) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const late = new Promise<null>((r) => { timer = setTimeout(() => r(null), LOGO_SIGN_MS); });
-      const signed = await Promise.race([db.storage.from(LOGO_BUCKET).createSignedUrl(path, 3600).catch(() => null), late]);
-      clearTimeout(timer);
-      if (!signed?.data) console.error("sign failed", { what: "print logo" });
-      logo = signed?.data?.signedUrl ?? null;
-    }
-    return { company: company as CompanyIdentitySource, logo };
+    return { company: company as CompanyIdentitySource, logo: await signedLogo(db, path) };
+  },
+
+  /** The logo alone, for a paper whose seller comes with the document (document_view); null as in printLetterhead, also when its row is unread. */
+  async printLogo(companyId: string): Promise<string | null> {
+    return signedLogo(await createServerClient(), await platformRepo.logoPath(companyId));
   },
 
   /** Where the company's logo is (the Z of the shifts page downloads it when it prints); null = none, or not readable now: it prints without. */
@@ -670,6 +678,19 @@ export const platformRepo = {
       return fail(mapped.code, mapped.detail);
     }
     return ok(data as unknown as SharedDocument);
+  },
+
+  /**
+   * The same document for a signed-in member (document_view: whoever may make its link; no link is made), to print inside the app. null = no
+   * paper for him: absent, not his (alike), or a draft that has none. Any other failure throws: a paper never comes out of a failed read.
+   */
+  async documentView(companyId: string, type: InAppPaper, id: string): Promise<SharedDocument | null> {
+    const db = await createServerClient();
+    const { data, error, status } = await db.rpc("document_view", { p_company_id: companyId, p_doc_type: type, p_doc_id: id });
+    if (!error) return data as unknown as SharedDocument;
+    const { code } = toActionError({ ...error, status });
+    if (code === "NOT_FOUND" || code === "NOT_A_MEMBER" || code === "VALIDATION_FAILED") return null;
+    return readFailed("printed document", error);
   },
 };
 

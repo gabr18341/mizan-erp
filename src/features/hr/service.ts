@@ -62,7 +62,6 @@ export const hrService = {
   advance: repo.advance,
   runs: repo.runs,
   run: repo.run,
-  payslipPaper: repo.payslipPaper,
   hasPayroll: repo.hasPayroll,
   companyZone: repo.companyZone,
 
