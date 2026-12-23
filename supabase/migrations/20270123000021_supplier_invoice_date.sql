@@ -373,7 +373,11 @@ begin
           elsif not v_item.is_active then
             v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'item_id', 'code', 'inactive');
             v_itemf := false;
-/*T9-B>*/          elsif not v_item.is_purchasable then
+/*T9-B>*/          elsif not v_item.is_purchasable
+                -- the goods of an order sent to this supplier before the item was marked are still received
+                and not exists (select 1 from public.purchase_order_lines l join public.purchase_orders o on o.company_id = l.company_id and o.id = l.order_id
+                                 where l.company_id = p_company_id and l.id = case when v_line ->> 'order_line_id' ~* c_uuid then (v_line ->> 'order_line_id')::uuid end and l.item_id = v_item.id
+                                   and v_supf and o.supplier_id = v_sup.id and o.status in ('sent', 'partly_received')) then
             v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'item_id', 'code', 'not_purchasable');
             v_itemf := false;/*<T9-B*/
           end if;
@@ -872,7 +876,7 @@ begin
     if not exists (select 1 from public.purchase_invoice_lines l where l.company_id = p_company_id and l.invoice_id = v_doc.id) then
       v_errors := v_errors || jsonb_build_object('field', 'lines', 'code', 'required');
     end if;
-    for r in select l.*, i.is_active as item_active,/*T9-B>*/ i.is_purchasable,/*<T9-B*/ i.track_batches, t.is_active as tax_active,
+    for r in select l.*, i.is_active as item_active,/*T9-B>*/ i.is_purchasable, ol.item_id as ol_item,/*<T9-B*/ i.track_batches, t.is_active as tax_active,
                     ol.id as ol_id, o.supplier_id as ol_supplier, o.status as ol_status
                from public.purchase_invoice_lines l
                join public.items i on i.company_id = l.company_id and i.id = l.item_id
@@ -891,7 +895,8 @@ begin
       if not r.item_active then
         v_errors := v_errors || jsonb_build_object('line', r.line_no, 'field', 'item_id', 'code', 'inactive');
       end if;
-/*T9-B>*/      if not r.is_purchasable then
+/*T9-B>*/      -- as in the draft: free, or of an order that is not (or no longer) awaited from this supplier
+      if not r.is_purchasable and not coalesce(r.ol_item = r.item_id and r.ol_supplier = v_doc.supplier_id and r.ol_status in ('sent', 'partly_received'), false) then
         v_errors := v_errors || jsonb_build_object('line', r.line_no, 'field', 'item_id', 'code', 'not_purchasable');
       end if;/*<T9-B*/
       if r.tax_id is not null and not r.tax_active then
