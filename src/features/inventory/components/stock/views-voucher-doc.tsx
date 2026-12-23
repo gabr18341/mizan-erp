@@ -18,7 +18,7 @@ import type { VoucherEditor } from "./VoucherEditor";
 import { VoucherEditorLazy } from "./DraftEditorsLazy";
 import { initialDocDate } from "./doc-date";
 import { fmtDay, fmtIsoDate, fmtNum, unbroken } from "./stock-format";
-import { base, covers, printTone, step, withBranch, words } from "./views-common";
+import { base, covers, printRunning, printTone, printTrail, step, withBranch, words } from "./views-common";
 import type { StockCtx } from "./views-common";
 import { batchLabel, toVoucherEditorLines } from "./voucher-lines";
 import { voucherPath } from "./voucher-model";
@@ -79,7 +79,7 @@ export async function VoucherDocView({ ctx, doc, names, warehouses, reasons, ave
           ...(doc.costVisible && posted && doc.totalCost ? [{ term: t("facts.totalCost"), value: <bdi dir="ltr">{fmtNum(doc.totalCost)}</bdi> }] : []),
         ]}
         timeline={timeline} timelineLabel={tc("timeline")} links={[{ label: t(`${dir}.title`), href: base(ctx, path) }]} />
-      <Row><PrintAction label={t("print")} paper="a4" scope="document" /></Row>
+      <Row><PrintAction label={t("print")} paper="a4" scope="document" running={printRunning(doc.status, t(`status.${doc.status}`), doc.number)} /></Row>
       {editing ? (
         <>
           {/* keyed on the stored update time: a read that brings another save starts the editor from it */}
@@ -106,28 +106,31 @@ export async function VoucherDocView({ ctx, doc, names, warehouses, reasons, ave
           ...(doc.postedAt ? [{ term: t("facts.posted"), value: <bdi dir="ltr">{fmtDay(doc.postedAt)}</bdi> }] : []),
         ]}
         status={{ label: t(`status.${doc.status}`), tone: printTone(doc.status) }}
-        notice={doc.cancelReason ? `${t("facts.cancelReason")}: ${doc.cancelReason}` : null}
+        notice={doc.status === "cancelled" ? `${t("status.cancelled")}${doc.cancelReason ? ` — ${t("facts.cancelReason")}: ${doc.cancelReason}` : ""}` : null}
         parties={[
           { label: t("facts.warehouse"), name: <bdi>{warehouse}</bdi> },
           { label: t("facts.reason"), name: <bdi>{reason}</bdi> },
         ]}
-        totals={doc.costVisible && posted && doc.totalCost ? [{ term: t("facts.totalCost"), value: <bdi dir="ltr">{fmtNum(doc.totalCost)}</bdi>, grand: true }] : []}
+        totals={doc.costVisible && posted && doc.totalCost ? [{ term: t("facts.totalCost"), value: <bdi dir="ltr">{fmtNum(doc.totalCost)} SDG</bdi>, grand: true }] : []}
         notes={doc.note ? [{ label: tp("notes"), value: <bdi>{doc.note}</bdi> }] : []}
+        trail={printTrail(timeline, names, ctx, who)}
         signatures={dir === "issue" ? [tp("sign.storekeeper"), tp("sign.receiver")] : [tp("sign.deliverer"), tp("sign.storekeeper")]}
         footer={letterhead.footer}
       >
-        <PrintTable label={tc("lines")} rows={doc.lines} rowKey={(l) => l.lineId} numbered columns={[
-          { key: "item", header: tc("item"), cell: (l) => <><bdi>{l.itemNameAr}</bdi> <bdi dir="ltr">{unbroken(l.itemCode)}</bdi></> },
-          { key: "unit", header: tc("unit"), cell: (l) => <bdi>{l.unitNameAr}</bdi> },
-          { key: "qty", header: tc("qty"), num: true, cell: (l) => <bdi dir="ltr">{fmtNum(l.qty)}</bdi> },
-          { key: "batch", header: tc("batch"), hidden: doc.lines.every((l) => l.batches.length === 0 && !l.batchNo), cell: (l) => {
-            const shown = l.batches.length > 0 ? l.batches.map((b) => batchLabel(b, (d) => t("expiresOn", { date: d }))) : l.batchNo ? [batchLabel({ batchNo: l.batchNo, expiryDate: l.expiryDate }, (d) => t("expiresOn", { date: d }))] : [];
-            return shown.length === 0 ? "—" : shown.map((x) => unbroken(x)).join("، ");
-          } },
-          { key: "cost", header: tcost?.("unitCost") ?? "", num: true, hidden: !showCost, cell: (l) => (l.unitCost ? <bdi dir="ltr">{fmtNum(l.unitCost)}</bdi> : l.costKnown === false ? tcost?.("costMissing") : tcost?.("costAverageUsed")) },
-          { key: "amount", header: tcost?.("lineCost") ?? "", num: true, hidden: !(doc.costVisible && posted), cell: (l) => (l.costAmount ? <bdi dir="ltr">{fmtNum(l.costAmount)}</bdi> : "—") },
-          { key: "note", header: tc("note"), hidden: doc.lines.every((l) => !l.note), cell: (l) => (l.note ? <bdi>{l.note}</bdi> : "—") },
-        ]} />
+        {(close) => (
+          <PrintTable close={close} label={tc("lines")} rows={doc.lines} rowKey={(l) => l.lineId} numbered columns={[
+            { key: "item", header: tc("item"), cell: (l) => <><bdi>{l.itemNameAr}</bdi> <bdi dir="ltr">{unbroken(l.itemCode)}</bdi></> },
+            { key: "unit", header: tc("unit"), cell: (l) => <bdi>{l.unitNameAr}</bdi> },
+            { key: "qty", header: tc("qty"), num: true, cell: (l) => <bdi dir="ltr">{fmtNum(l.qty)}</bdi> },
+            { key: "batch", header: tc("batch"), hidden: doc.lines.every((l) => l.batches.length === 0 && !l.batchNo), cell: (l) => {
+              const shown = l.batches.length > 0 ? l.batches.map((b) => batchLabel(b, (d) => t("expiresOn", { date: d }))) : l.batchNo ? [batchLabel({ batchNo: l.batchNo, expiryDate: l.expiryDate }, (d) => t("expiresOn", { date: d }))] : [];
+              return shown.length === 0 ? "—" : shown.map((x) => unbroken(x)).join("، ");
+            } },
+            { key: "cost", header: tcost?.("unitCost") ?? "", num: true, hidden: !showCost, cell: (l) => (l.unitCost ? <bdi dir="ltr">{fmtNum(l.unitCost)}</bdi> : l.costKnown === false ? tcost?.("costMissing") : tcost?.("costAverageUsed")) },
+            { key: "amount", header: tcost?.("lineCost") ?? "", num: true, hidden: !(doc.costVisible && posted), cell: (l) => (l.costAmount ? <bdi dir="ltr">{fmtNum(l.costAmount)}</bdi> : "—") },
+            { key: "note", header: tc("note"), hidden: doc.lines.every((l) => !l.note), cell: (l) => (l.note ? <bdi>{l.note}</bdi> : "—") },
+          ]} />
+        )}
       </PrintDocument>
     </Stack>
     </DraftScope>

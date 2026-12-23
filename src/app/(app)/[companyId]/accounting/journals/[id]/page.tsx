@@ -59,7 +59,7 @@ async function Journal({ params, searchParams }: {
           </div>
         </div>
         <div className="mz-row">
-          {entry.status !== "draft" ? <PrintAction label={tp("print")} paper="a4" scope="document" /> : null}
+          {entry.status !== "draft" ? <PrintAction label={tp("print")} paper="a4" scope="document" running={[entry.status === "posted" ? null : t(`status.${entry.status}`), entry.number].filter(Boolean).join(" · ")} /> : null}
           {entry.status === "posted" && entry.sourceType === "manual" ? <ReverseJournal companyId={companyId} entryId={entry.id} /> : null}
         </div>
       </div>

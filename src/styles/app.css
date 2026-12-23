@@ -1456,6 +1456,7 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
 .mz-pd__label { color: #444; font-size: 8.5pt; font-weight: 600; }
 .mz-pd__party-name { font-weight: 700; font-size: 10.5pt; }
 .mz-pd__body { display: flex; flex-direction: column; gap: 3mm; }
+.mz-pd__close { display: flex; flex-direction: column; gap: 4mm; }
 .mz-pd__heading { font-weight: 700; font-size: 10pt; margin-block-start: 2mm; break-after: avoid; }
 .mz-pd-table-wrap { overflow-x: auto; }
 .mz-pd-table { width: 100%; border-collapse: collapse; font-size: 9.5pt; }
@@ -1464,8 +1465,11 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
 .mz-pd-table td { padding: 1.4mm 2mm; border-block-end: 1px solid #bbb; vertical-align: top; }
 .mz-pd-table tr { break-inside: avoid; }
 .mz-pd-table .mz-pd-table__num { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mz-pd-table bdi[dir="ltr"] { white-space: nowrap; }
 .mz-pd-table .mz-pd-table__no { width: 7mm; color: #444; }
 .mz-pd-table__foot td { font-weight: 700; border-block: 2px solid #000; }
+/* the document's close as the last row of its lines: no cell look; on a phone it keeps the width of the screen while the lines scroll sideways */
+.mz-pd-table .mz-pd-table__close > td { border: 0; padding: 4mm 0 0; }
 .mz-pd__end { display: grid; grid-template-columns: minmax(0, 1fr) minmax(60mm, 72mm); gap: 8mm; align-items: start; break-inside: avoid; }
 .mz-pd__aside { display: flex; flex-direction: column; gap: 2.5mm; font-size: 9pt; }
 .mz-pd__words { border: 1px dashed #777; padding: 2mm 3mm; }
@@ -1477,6 +1481,10 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
 .mz-pd__total--grand dt { color: #000; }
 .mz-pd__sign { display: grid; grid-template-columns: repeat(auto-fit, minmax(40mm, 1fr)); gap: 8mm; margin-block-start: 8mm; break-inside: avoid; }
 .mz-pd__sign-line { border-block-start: 1px solid #000; padding-block-start: 1.5mm; text-align: center; font-size: 8.5pt; color: #333; }
+/* who did what and when, above the signature lines */
+.mz-pd__trail { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5mm 6mm; font-size: 8.5pt; color: #333; break-inside: avoid; }
+/* the status of a document that is not in force, across every sheet (a fixed box repeats on each printed page); outlined, so the figures under it stay readable */
+.mz-pd__mark { display: none; }
 .mz-pd__foot { border-block-start: 1px solid #999; padding-block-start: 2mm; font-size: 7.5pt; color: #444; }
 .mz-pd-facts { margin: 0; display: grid; grid-template-columns: minmax(30mm, auto) 1fr; border-block-start: 1px solid #bbb; }
 .mz-pd-facts-row { display: contents; }
@@ -1498,12 +1506,40 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
 /* the share page on a phone: one column */
 @media screen and (max-width: 640px) {
   .mz-pd--screen .mz-pd__head, .mz-pd--screen .mz-pd__end { grid-template-columns: 1fr; }
+  .mz-pd--screen .mz-pd-table__close .mz-pd__close { position: sticky; inset-inline-start: 0; width: min(100%, calc(100vw - 2 * var(--space-4))); }
   .mz-pd--screen .mz-pd__doc { align-items: flex-start; text-align: start; min-width: 0; }
 }
 @media print {
-  .mz-pd--paper { display: flex; }
-  .mz-pd-report { display: block; }
+  .mz-pd--paper, .mz-pd--screen { display: block; }
+  /* blocks, not flex: the close stays whole, and in a table of lines it stands in one group with the last two of them (PrintTable) */
+  .mz-pd > :not(:first-child), .mz-pd__close > :not(:first-child) { margin-block-start: 4mm; }
+  .mz-pd > .mz-pd__head { margin-block-start: 0; }
+  .mz-pd__close { display: block; break-inside: avoid; }
+  .mz-pd__close > .mz-pd__sign { margin-block-start: 12mm; }
+  .mz-pd__body { display: block; }
+  .mz-pd__body > :not(:first-child) { margin-block-start: 3mm; }
+  /* last in the page, first on the paper (PrintReportHeader) */
+  .mz-pd-table__tail { break-inside: avoid; }
+  .mz-pd-report { display: block; order: -1; }
   .mz-pd-table-wrap { overflow: visible; }
+  .mz-pd__mark { position: fixed; inset: 0; z-index: 1; display: grid; place-items: center; pointer-events: none; }
+  .mz-pd__mark span { transform: rotate(-30deg); font-family: var(--font-display); font-weight: 700; line-height: 1.2; white-space: nowrap;
+    color: transparent; -webkit-text-stroke: 1.5px #999; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  /* the head repeats on every page; the closing totals belong to the end of the table alone, never to the foot of page 1 */
+  html.mz-print-report .mz-table .mz-table__foot { display: table-row-group; }
+  /* the totals stay under their columns: the phone's card rules outrank the ones above and stacked them, without a word, at the edge */
+  html.mz-print-report .mz-table .mz-table__foot .mz-table__total { display: table-row; padding: 0; }
+  html.mz-print-report .mz-table .mz-table__foot .mz-table__total th, html.mz-print-report .mz-table .mz-table__foot .mz-table__total td {
+    display: table-cell; padding: 1.2mm 2mm; border-block-start: 1px solid #000; }
+  html.mz-print-report .mz-table thead { display: table-header-group; }
+  html.mz-print-report .mz-table bdi[dir="ltr"] { white-space: nowrap; }
+  html.mz-print-report .mz-table tr { break-inside: avoid; }
+  html.mz-print-report .mz-table th, html.mz-print-report .mz-table td { padding: 1.2mm 2mm; border-color: #999; }
+  /* a column left out on a narrow SCREEN is never left out of the paper: A4 landscape is narrower than the desktop breakpoint, and the trial
+     balance printed without its opening balances */
+  html.mz-print-report .mz-table .mz-hide-sm { display: table-cell; }
+  /* the ways to another tab or page mean nothing on paper; the sentence they stand in stays */
+  html.mz-print-report .mz-tabs, html.mz-print-report .mz-banner .mz-btn, html.mz-print-report .mz-banner .mz-link { display: none; }
   .mz-pd__title, .mz-pd__head, .mz-pd-table th { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
 /* the print scopes of unified printing: the shell's back link and banners are never on paper; with a document scope the page's own

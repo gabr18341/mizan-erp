@@ -34,12 +34,14 @@ export async function OrderView({ companyId, branch, order, saved, can, phoneHre
   const [t, ts, tp] = await Promise.all([getTranslations("purchases.orders"), getTranslations("purchases.status"), getTranslations("printDoc")]);
   const open = order.status === "draft" || order.status === "sent" || order.status === "partly_received";
   const tone = order.status === "received" ? "posted" : order.status === "closed" || order.status === "cancelled" ? "cancelled" : order.status === "draft" ? "draft" : "neutral";
+  const stopped = order.status === "closed" || order.status === "cancelled";
+  const running = stopped || order.status === "draft" ? `${ts(order.status)} · ${order.number}` : order.number;
   return (
     <>
       <NoPrint>
         <Stack gap="lg">
           <PageHeader eyebrow={t("eyebrow")} title={t("titleOf", { number: order.number })}
-            actions={<><StatusBadge tone={tone}>{ts(order.status)}</StatusBadge><PrintAction label={t("print")} paper="a4" scope="document" /></>} />
+            actions={<><StatusBadge tone={tone}>{ts(order.status)}</StatusBadge><PrintAction label={t("print")} paper="a4" scope="document" running={running} /></>} />
           {saved ? <Alert tone="success">{t("saved")}</Alert> : null}
           {order.closeReason ? <Alert tone="info">{t("closedBecause", { reason: order.closeReason })}</Alert> : null}
           {open && !order.supplierActive ? <Alert tone="warning" action={<FixLink fix={{ id: "supplier", recordId: order.supplierId }} />}>{t("supplierStopped")}</Alert> : null}
@@ -74,7 +76,8 @@ export async function OrderView({ companyId, branch, order, saved, can, phoneHre
           </Stack>
         </Stack>
       </NoPrint>
-      {/* unified printing: the order as the supplier receives it on paper */}
+      {/* unified printing: the order as the supplier receives it on paper. The expected price is never on it: «السعر المتوقع لك وحدك: لا يظهر
+          للمورد» (priceNote), the rule of the share page too */}
       <PrintDocument
         {...letterhead}
         title={tp("kind.purchaseOrder")}
@@ -83,7 +86,7 @@ export async function OrderView({ companyId, branch, order, saved, can, phoneHre
           { term: t("date"), value: <bdi dir="ltr">{day(order.orderDate)}</bdi> },
           ...(order.expectedDate ? [{ term: t("expected"), value: <bdi dir="ltr">{day(order.expectedDate)}</bdi> }] : []),
         ]}
-        status={{ label: ts(order.status), tone: order.status === "draft" ? "draft" : order.status === "closed" || order.status === "cancelled" ? "void" : "ok" }}
+        status={{ label: ts(order.status), tone: order.status === "draft" ? "draft" : stopped ? "void" : "ok" }}
         notice={order.closeReason ? t("closedBecause", { reason: order.closeReason }) : null}
         parties={[
           { label: t("supplier"), name: <bdi>{order.supplierName}</bdi>, lines: partyLines(order.partyIdentity, letterhead.labels) },
@@ -93,13 +96,13 @@ export async function OrderView({ companyId, branch, order, saved, can, phoneHre
         signatures={[tp("sign.preparedBy"), tp("sign.approvedBy"), tp("sign.supplier")]}
         footer={letterhead.footer}
       >
-        <PrintTable label={t("items")} rows={order.lines} rowKey={(l) => l.id} numbered columns={[
-          { key: "item", header: t("item"), cell: (l) => <bdi>{l.itemName}</bdi> },
-          { key: "qty", header: t("qty"), num: true, cell: (l) => <bdi dir="ltr">{`${qty(l.qty)} ${l.unitName}`}</bdi> },
-          { key: "received", header: t("received"), num: true, hidden: !order.lines.some((l) => Number(l.receivedQty) !== 0), cell: (l) => <bdi dir="ltr">{qty(l.receivedQty)}</bdi> },
-          { key: "price", header: t("expectedPrice"), num: true, hidden: order.lines.every((l) => l.unitCost === null),
-            cell: (l) => (l.unitCost === null ? "—" : <bdi dir="ltr">{money(l.unitCost, order.currency)}</bdi>) },
-        ]} />
+        {(close) => (
+          <PrintTable close={close} label={t("items")} rows={order.lines} rowKey={(l) => l.id} numbered columns={[
+            { key: "item", header: t("item"), cell: (l) => <bdi>{l.itemName}</bdi> },
+            { key: "qty", header: t("qty"), num: true, cell: (l) => <bdi dir="ltr">{`${qty(l.qty)} ${l.unitName}`}</bdi> },
+            { key: "received", header: t("received"), num: true, hidden: !order.lines.some((l) => Number(l.receivedQty) !== 0), cell: (l) => <bdi dir="ltr">{qty(l.receivedQty)}</bdi> },
+          ]} />
+        )}
       </PrintDocument>
     </>
   );

@@ -172,7 +172,7 @@ function StatementTable({ kind, rows, totals }: { kind: string; rows: StatementR
             ))}
           </tbody>
           {tb ? (
-            <tfoot>
+            <tfoot className="mz-table__foot">
               <tr>
                 <td colSpan={2}>{t("totals.total")}</td>
                 <td className="mz-hide-sm" />
@@ -268,7 +268,7 @@ function Ledger({ data, nextHref, branches }: { data: LedgerReport; nextHref: st
                 </tr>
               ))}
             </tbody>
-            <tfoot>
+            <tfoot className="mz-table__foot">
               <tr>
                 <td colSpan={3 + extra}>{t("totals.total")}</td>
                 <Num v={data.totals.debit} />
@@ -326,7 +326,7 @@ function Cash({ data }: { data: CashReport }) {
               </tr>
             ))}
           </tbody>
-          <tfoot>
+          <tfoot className="mz-table__foot">
             <tr>
               <td colSpan={2}>{t("totals.total")}</td>
               <td className="mz-hide-sm" />

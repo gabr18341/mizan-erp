@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup as html } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { DateInput } from "../DateInput";
@@ -11,7 +11,7 @@ vi.mock("@/lib/hooks/useUiMessages", () => ({
   useUiMessages: () => ({ date: { placeholder: "يوم/شهر/سنة", format: "f", notReal: "n", required: "r", pick: "اختر", before: (d: string) => d, after: (d: string) => d } }),
 }));
 import { DateFilter } from "../DateFilter";
-import { PAPER_CSS, PRINT_DOCUMENT_CLASS, PRINT_REPORT_CLASS, PrintAction, REPORT_PAGE_CSS } from "../PrintAction";
+import { PAPER_CSS, PRINT_DOCUMENT_CLASS, PRINT_REPORT_CLASS, PrintAction } from "../PrintAction";
 
 const h = createElement as unknown as (type: unknown, props?: unknown, ...children: unknown[]) => ReactElement;
 const DM = { placeholder: "يوم/شهر/سنة", format: "f", notReal: "n", required: "r", pick: "p", before: (d: string) => d, after: (d: string) => d };
@@ -69,6 +69,29 @@ describe("report print", () => {
     expect(out).not.toContain("مخفي");
     expect(out).toMatch(/<td[^>]*>1<\/td>/);
   });
+  it("a document that is not in force says so across the sheet; one in force has no mark", () => {
+    const doc = (tone: "ok" | "draft" | "void") => html(h(PrintDocument, { company, labels, title: "فاتورة", number: "INV-1", status: { label: "ملغاة", tone } }));
+    expect(doc("void")).toContain('<div class="mz-pd__mark" aria-hidden="true"><span style="font-size:84pt">ملغاة</span></div>');
+    expect(doc("draft")).toContain("mz-pd__mark");
+    expect(doc("ok")).not.toContain("mz-pd__mark");
+    expect(html(h(PrintDocument, { company, labels, title: "فاتورة" }))).not.toContain("mz-pd__mark");
+  });
+  it("the totals and signatures stand in one group with the last two lines, after the closing row, and are written once", () => {
+    const rows = ["a", "b", "c"].map((id) => ({ id }));
+    const out = html(h(PrintDocument, { company, labels, title: "قيد", totals: [{ term: "المجموع", value: "645" }], signatures: ["أعدّه"], footer: "ميزان" },
+      (close: ReactNode) => h(PrintTable<{ id: string }>, { label: "l", rows, rowKey: (r: { id: string }) => r.id, numbered: true, foot: { x: "ختام" }, close,
+        columns: [{ key: "x", header: "س", cell: (r: { id: string }) => r.id }] })));
+    const [lines, tail] = out.split('<tbody class="mz-pd-table__tail">');
+    expect(lines).toContain('<td class="mz-pd-table__no">1</td><td>a</td>');
+    expect(lines).not.toContain("<td>b</td>");
+    expect(tail).toMatch(/>2<\/td><td>b<\/td>.*>3<\/td><td>c<\/td>.*ختام.*mz-pd-table__close.*المجموع.*أعدّه.*ميزان/);
+    expect(out.split("المجموع")).toHaveLength(2);
+    expect(out).not.toContain("<tfoot"); // a tfoot is drawn again at the foot of every sheet: the total of the whole under a part of the lines
+  });
+  it("what a sheet says beside its page number cannot leave its CSS string", () => {
+    expect(pageNumberCss("ar", "ملغاة · INV-7")).toContain('content: "\u2068ملغاة · INV-7\u2069 · صفحة " counter(page)');
+    expect(pageNumberCss("ar", 'x"; } body { display: none } \\ </style>\n')).toMatch(/^@bottom-center \{ content: "\u2068x ; \} body \{ display: none \} {3,}\/style *\u2069 · صفحة " counter/);
+  });
   it("page numbers follow the page's language", () => {
     expect(pageNumberCss("ar")).toContain('"صفحة " counter(page) " من " counter(pages)');
     expect(pageNumberCss("en")).toContain('"Page " counter(page) " of " counter(pages)');
@@ -76,7 +99,7 @@ describe("report print", () => {
   it("PrintAction is one button; the scope is A4 landscape on <html> only while mounted (the effect runs in the browser)", () => {
     expect(html(h(PrintAction, { label: "اطبع" }))).toMatch(/^<button[^>]*type="button"[^>]*>اطبع<\/button>$/);
     expect(PRINT_REPORT_CLASS).toBe("mz-print-report");
-    expect(REPORT_PAGE_CSS).toContain("A4 landscape");
+    expect(PAPER_CSS["a4-landscape"]).toContain("A4 landscape");
     expect(PAPER_CSS.a4).toContain("A4 portrait");
     expect(PRINT_DOCUMENT_CLASS).toBe("mz-print-doc");
   });

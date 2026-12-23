@@ -114,7 +114,6 @@ export async function ReportScreenView({ kind, ctx, query, errors, raw = {}, rea
   const printedAt = fmtWhen(new Date().toISOString()) ?? "";
   return (
     <Stack gap="lg">
-      <PrintReportHeader {...letterhead} title={title} scope={[...printScope(t, tp("period"), ctx, query, read, warehouses, categories), { term: tp("printedAt"), value: <bdi dir="ltr">{printedAt}</bdi> }]} />
       <PageHeader eyebrow={t("title")} title={title} intro={t(`kinds.${kind}.desc`)} noPrint />
       <Filters keepReturn={keepReturn} kind={kind} ctx={ctx} query={query} errors={errors} raw={raw} warehouses={warehouses} categories={categories} csvHref={csvHref} t={t}
         csvEnabled={read?.status === "ok"} />
@@ -124,6 +123,7 @@ export async function ReportScreenView({ kind, ctx, query, errors, raw = {}, rea
         : read.status === "error" ? <Alert tone="error">{read.message}</Alert>
         : read.status === "ok" ? <Body view={read.view} ctx={ctx} t={t} tc={tc} item={read.item} /> : null}
       {read?.status === "ok" && REPORT_DEFS[kind].paged ? <Row noPrint><Pagination label={t("states.pages")} firstHref={firstHref} nextHref={nextHref} firstLabel={t("states.first")} nextLabel={t("states.next")} /></Row> : null}
+      <PrintReportHeader {...letterhead} title={title} scope={[...printScope(t, tp("period"), ctx, query, read, warehouses, categories), ...(nextHref || firstHref ? [{ term: tp("part"), value: tp("partValue") }] : []), { term: tp("printedAt"), value: <bdi dir="ltr">{printedAt}</bdi> }]} />
     </Stack>
   );
 }

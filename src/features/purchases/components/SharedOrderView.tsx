@@ -5,7 +5,7 @@ import enMessages from "@/i18n/en.json";
 import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
 import { PrintDocument, PrintTable } from "@/components/ui/PrintDocument";
-import type { PrintParty, PrintTerm } from "@/components/ui/PrintDocument";
+import type { PrintParty, PrintStatus, PrintTerm } from "@/components/ui/PrintDocument";
 import { Text } from "@/components/ui/text";
 import { letterheadFrom } from "@/components/print-letterhead";
 import type { SharedPurchaseOrder } from "@/types/share";
@@ -27,10 +27,13 @@ const date = (v: string) => {
  * says so first: the supplier learns the rest is no longer expected.
  */
 export async function SharedOrderView({ doc, both = false }: { doc: SharedPurchaseOrder; both?: boolean }) {
-  const [tHere, tp, locale] = await Promise.all([getTranslations("share"), getTranslations("printDoc"), getLocale()]);
+  const [tHere, tpHere, locale] = await Promise.all([getTranslations("share"), getTranslations("printDoc"), getLocale()]);
   const tAr = createTranslator({ locale: "ar", messages: arMessages, namespace: "share" });
   const tEn = createTranslator({ locale: "en", messages: enMessages, namespace: "share" });
   const t = (both ? (k: Parameters<typeof tAr>[0]) => `${tAr(k)} · ${tEn(k)}` : tHere) as typeof tHere;
+  const tpAr = createTranslator({ locale: "ar", messages: arMessages, namespace: "printDoc" });
+  const tpEn = createTranslator({ locale: "en", messages: enMessages, namespace: "printDoc" });
+  const tp = (both ? (k: Parameters<typeof tpAr>[0]) => `${tpAr(k)} · ${tpEn(k)}` : tpHere) as typeof tpHere;
   const en = locale === "en";
   const d = doc.document;
   const name = (ar: string, eng: string | null) => (both && eng && eng !== ar ? `${ar} / ${eng}` : en && eng ? eng : ar);
@@ -49,17 +52,19 @@ export async function SharedOrderView({ doc, both = false }: { doc: SharedPurcha
     ],
   }] : [];
   const stopped = d.status === "closed" || d.status === "cancelled";
+  const status: PrintStatus | undefined = d.status === "closed" || d.status === "cancelled" ? { label: t(`orderStatus.${d.status}`), tone: "void" }
+    : d.status === "draft" ? { label: tp("status.draft"), tone: "draft" } : undefined;
 
   return (
     <Stack gap="lg">
-      <NoPrint><Actions><PrintAction label={t("print")} paper="a4" /></Actions></NoPrint>
+      <NoPrint><Actions><PrintAction label={t("print")} paper="a4" running={status ? `${status.label} · ${d.number}` : d.number} /></Actions></NoPrint>
       <PrintDocument
         screen
         {...letterhead}
         title={t("kind.purchase_order")}
         number={d.number}
         meta={meta}
-        status={stopped ? { label: t(`orderStatus.${d.status}`), tone: "void" } : undefined}
+        status={status}
         notice={stopped ? <>{t(`orderStatus.${d.status}`)} — {t("orderStoppedNotice")}</> : null}
         parties={parties}
         notes={[
@@ -69,10 +74,12 @@ export async function SharedOrderView({ doc, both = false }: { doc: SharedPurcha
         signatures={[tp("sign.preparedBy"), tp("sign.approvedBy"), tp("sign.supplier")]}
         footer={t("issuedBy")}
       >
-        <PrintTable label={t("linesLabel")} rows={doc.lines} rowKey={(l) => String(l.line_no)} numbered columns={[
-          { key: "item", header: t("item"), cell: (l) => <bdi>{name(l.item_name_ar, l.item_name_en)} — {name(l.unit_name_ar, l.unit_name_en)}</bdi> },
-          { key: "qty", header: t("qty"), num: true, cell: (l) => <bdi dir="ltr" data-testid={`shared-qty-${l.line_no}`}>{qty(l.qty)}</bdi> },
-        ]} />
+        {(close) => (
+          <PrintTable close={close} label={t("linesLabel")} rows={doc.lines} rowKey={(l) => String(l.line_no)} numbered columns={[
+            { key: "item", header: t("item"), cell: (l) => <bdi>{name(l.item_name_ar, l.item_name_en)} — {name(l.unit_name_ar, l.unit_name_en)}</bdi> },
+            { key: "qty", header: t("qty"), num: true, cell: (l) => <bdi dir="ltr" data-testid={`shared-qty-${l.line_no}`}>{qty(l.qty)}</bdi> },
+          ]} />
+        )}
       </PrintDocument>
     </Stack>
   );

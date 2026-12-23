@@ -33,13 +33,14 @@ export const samplePurchaseInvoice: PurchaseInvoiceDetail = {
 export const samplePurchaseReturn: ReturnDetail = {
   id: "pr1", number: "PR-2026-00014", kind: "goods", ...SUPPLIER, originalInvoiceId: "pi1", originalNumber: "PI-2026-00118", returnDate: "2026-12-20",
   currency: "SDG", total: 93150, partyIdentity: IDENTITY, supplierRef: "CN-3391", notes: "أكياس ممزقة عند الاستلام.", warehouseName: "المخزن الرئيسي",
-  taxTotal: 12150, inventoryAmount: 81000, cogsAmount: 0,
+  branchId: sampleBranchIds.main, subtotal: 81000, discountTotal: 0, taxTotal: 12150, inventoryAmount: 81000, cogsAmount: 0,
   lines: [{ lineNo: 1, itemName: "أسمنت بورتلاندي 50 كجم", unitName: "كيس", qty: 10, unitCost: 8100, taxAmount: 12150, lineTotal: 93150, batchNo: null }],
 };
 
 export const sampleSupplierPayment: SupplierPaymentDetail = {
   id: "sp1", number: "SP-2026-00042", status: "posted", ...SUPPLIER, date: "2026-12-21", currency: "SDG", amount: 1994350, discount: 0, reference: "TRX-55871",
   hasAttachment: false, partyIdentity: IDENTITY, boxName: sampleCashAccounts[1].name, notes: "تسوية فاتورة ديسمبر بعد المرتجع.", exchangeRate: null,
+  branchId: sampleBranchIds.main, cancelReason: null,
   allocations: [
     { documentType: "purchase_invoice", documentId: "pi1", number: "PI-2026-00118", amount: 1994350 },
   ],

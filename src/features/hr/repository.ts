@@ -200,6 +200,8 @@ export const hrRepo = {
       lineIds.length ? db.from("payroll_adjustments").select("id,line_id,kind,amount,reason,created_at").eq("company_id", companyId).in("line_id", lineIds).order("created_at")
         : Promise.resolve({ data: [], error: null }),
     ]);
+    if (emps.error) readFailed("payroll employees", emps.error); // printed: a run without its names, or its additions, would be a wrong paper
+    if (adjs.error) readFailed("payroll adjustments", adjs.error);
     const byEmp = new Map((emps.data ?? []).map((e) => [e.id, e]));
     const out: PayrollLine[] = (lines.data ?? []).map((l) => {
       const e = byEmp.get(l.employee_id);
@@ -214,7 +216,7 @@ export const hrRepo = {
       };
     }).sort((a, b) => (a.employeeCode < b.employeeCode ? -1 : a.employeeCode > b.employeeCode ? 1 : 0));
     return {
-      ...runRow(r), lines: out, correctsRunNumber: (corrected.data as { number?: string } | null)?.number ?? null,
+      ...runRow(r), sellerSnapshot: r.seller_snapshot, lines: out, correctsRunNumber: (corrected.data as { number?: string } | null)?.number ?? null,
       corrections: (corrections.data ?? []).map((c) => ({ id: c.id, number: c.number, status: c.status as RunRow["status"] })),
     };
   },

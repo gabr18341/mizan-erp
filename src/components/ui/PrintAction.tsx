@@ -9,8 +9,6 @@ export const PAPER_CSS: Record<Paper, string> = {
   a4: "size: A4 portrait; margin: 14mm 14mm 16mm;",
   "a4-landscape": "size: A4 landscape; margin: 12mm 12mm 14mm;",
 };
-/** The page rule of a printed report: A4 landscape with a margin (a wide table fits). */
-export const REPORT_PAGE_CSS = PAPER_CSS["a4-landscape"];
 export const PRINT_REPORT_CLASS = "mz-print-report";
 /** A page whose printed document (PrintDocument) prints alone: the page's own screen is not printed. */
 export const PRINT_DOCUMENT_CLASS = "mz-print-doc";
@@ -21,21 +19,22 @@ export const PRINT_DOCUMENT_CLASS = "mz-print-doc";
  * hidden) or unmounted, so nothing leaks into the next page's printout (I4-1).
  *  - scope "report" (default): the page itself prints (a report, a statement, a share page), the shell hidden;
  *  - scope "document": only the page's PrintDocument prints (an in-app document whose screen is not paper).
- * `pageCss` is the older form (a raw @page body), kept for the pages that still pass one; `paper` names the sheet.
+ * `paper` names the sheet. `running` = what every sheet says beside its page number: the document's number, and its status when it is not in
+ * force («ملغاة · INV-7»), so a loose page 3 names its document.
  * Before printing it waits for the logo and the fonts, so the first printout is never without them.
  */
-export function PrintAction({ label, paper = "a4-landscape", scope = "report", pageCss }: {
-  label: string; paper?: Paper; scope?: "report" | "document"; pageCss?: string;
+export function PrintAction({ label, paper = "a4-landscape", scope = "report", running }: {
+  label: string; paper?: Paper; scope?: "report" | "document"; running?: string;
 }) {
-  const page = pageCss ?? PAPER_CSS[paper];
-  usePrintScope(scope === "document" ? PRINT_DOCUMENT_CLASS : PRINT_REPORT_CLASS, page, { pageNumbers: true });
-  return <Button onClick={() => void printWhenReady()}>{label}</Button>;
+  usePrintScope(scope === "document" ? PRINT_DOCUMENT_CLASS : PRINT_REPORT_CLASS, PAPER_CSS[paper], { pageNumbers: true, running });
+  return <Button onClick={printWhenReady}>{label}</Button>;
 }
 
-async function printWhenReady() {
-  const images = Array.from(document.querySelectorAll<HTMLImageElement>(".mz-pd__logo"));
-  const ready = Promise.all([...images.map((i) => (i.complete ? undefined : i.decode().catch(() => undefined))), document.fonts?.ready]);
+function printWhenReady() {
+  const waiting = Array.from(document.querySelectorAll<HTMLImageElement>(".mz-pd__logo")).filter((i) => !i.complete);
+  // nothing to wait for: print inside the tap itself (Safari on a phone may refuse a print that comes later)
+  if (waiting.length === 0 && document.fonts?.status !== "loading") return window.print();
+  const ready = Promise.all([...waiting.map((i) => i.decode().catch(() => undefined)), document.fonts?.ready]);
   // a logo that never loads does not hold the print back
-  await Promise.race([ready, new Promise((r) => setTimeout(r, 3000))]);
-  window.print();
+  void Promise.race([ready, new Promise((r) => setTimeout(r, 3000))]).then(() => window.print());
 }

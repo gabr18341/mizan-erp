@@ -8,6 +8,17 @@ export function todayIso(timeZone: string, now: Date = new Date()): string {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
+/** The company's zone wherever a moment is shown to every member alike (a stock document's steps, the time a report was printed). */
+export const COMPANY_TZ = "Africa/Khartoum";
+
+/** "03/12/2026 10:15" in the company's zone. */
+export function dayTime(at: Date): string {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
+    timeZone: COMPANY_TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(at).map((x) => [x.type, x.value]));
+  return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}`;
+}
+
 const isRealDate = (y: number, m: number, d: number) => {
   const dt = new Date(Date.UTC(y, m - 1, d));
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;

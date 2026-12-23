@@ -13,10 +13,10 @@ import type { Letterhead } from "@/components/print-letterhead";
 import { Heading, Text } from "@/components/ui/text";
 import type { DocNames, OpeningDetail } from "@/types/stock";
 import { OpeningUndo } from "./OpeningUndo";
-import { base, printItem, printTone, words, step } from "./views-common";
+import { base, printItem, printBatch, printRunning, printTone, printTrail, words, step } from "./views-common";
 import type { StockCtx } from "./views-common";
 import { statusTone } from "./stock-model";
-import { fmtIsoDate, fmtNum, itemLabel, unbroken, unitLabel, warehouseLabel } from "./stock-format";
+import { fmtIsoDate, fmtNum, itemLabel, unitLabel, warehouseLabel } from "./stock-format";
 
 export async function OpeningDocView({ ctx, doc, names, preview, letterhead }: {
   ctx: StockCtx; doc: OpeningDetail; names: DocNames; preview?: Parameters<typeof OpeningUndo>[0]["preview"];
@@ -40,7 +40,7 @@ export async function OpeningDocView({ ctx, doc, names, preview, letterhead }: {
           ...(doc.undoneReason ? [{ term: t("facts.undoReason"), value: doc.undoneReason }] : []),
         ]}
         timeline={timeline} timelineLabel={tc("timeline")} links={[{ label: t("title"), href: base(ctx, "opening") }]} actions={actions} />
-      <Row><PrintAction label={tp("print")} paper="a4" scope="document" /></Row>
+      <Row><PrintAction label={tp("print")} paper="a4" scope="document" running={printRunning(doc.status, t(`status.${doc.status}`), t("title"))} /></Row>
       <Card>
         <Stack>
           <Heading>{t("moves")}</Heading>
@@ -61,16 +61,19 @@ export async function OpeningDocView({ ctx, doc, names, preview, letterhead }: {
         meta={[{ term: t("facts.date"), value: <bdi dir="ltr">{fmtIsoDate(doc.entryDate)}</bdi> }, { term: t("facts.rows"), value: <bdi dir="ltr">{String(doc.rowCount)}</bdi> }]}
         status={{ label: t(`status.${doc.status}`), tone: printTone(doc.status) }}
         notice={doc.undoneReason ? `${t("facts.undoReason")}: ${doc.undoneReason}` : null}
+        trail={printTrail(timeline, names, ctx, who)}
         signatures={[tp("sign.preparedBy"), tp("sign.storekeeper"), tp("sign.approvedBy")]}
         footer={letterhead.footer}
       >
-        <PrintTable label={t("moves")} rows={doc.moves} rowKey={(m) => m.id} numbered columns={[
-          { key: "item", header: tc("item"), cell: (m) => printItem(names, m.itemId, locale) },
-          { key: "wh", header: tc("warehouse"), cell: (m) => <bdi>{warehouseLabel(names, m.warehouseId, locale)}</bdi> },
-          { key: "batch", header: tc("batch"), hidden: doc.moves.every((m) => !m.batchId), cell: (m) => (m.batchId ? <bdi>{unbroken(names.batches[m.batchId]?.batchNo ?? "—")}</bdi> : "—") },
-          { key: "unit", header: tc("unit"), cell: (m) => <bdi>{unitLabel(names, names.items[m.itemId]?.baseUnitId, locale)}</bdi> },
-          { key: "qty", header: tc("qty"), num: true, cell: (m) => <bdi dir="ltr">{fmtNum(m.qty)}</bdi> },
-        ]} />
+        {(close) => (
+          <PrintTable close={close} label={t("moves")} rows={doc.moves} rowKey={(m) => m.id} numbered columns={[
+            { key: "item", header: tc("item"), cell: (m) => printItem(names, m.itemId, locale) },
+            { key: "wh", header: tc("warehouse"), cell: (m) => <bdi>{warehouseLabel(names, m.warehouseId, locale)}</bdi> },
+            { key: "batch", header: tc("batch"), hidden: doc.moves.every((m) => !m.batchId), cell: (m) => printBatch(names, m.batchId) },
+            { key: "unit", header: tc("unit"), cell: (m) => <bdi>{unitLabel(names, names.items[m.itemId]?.baseUnitId, locale)}</bdi> },
+            { key: "qty", header: tc("qty"), num: true, cell: (m) => <bdi dir="ltr">{fmtNum(m.qty)}</bdi> },
+          ]} />
+        )}
       </PrintDocument>
     </Stack>
   );

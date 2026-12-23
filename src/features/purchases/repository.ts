@@ -244,7 +244,7 @@ export const purchasesRepo = {
       id: o.data.id, number: o.data.number, status: o.data.status as OrderStatus, source: o.data.source as OrderRow["source"], supplierId: o.data.supplier_id,
       ...docSupplier(o.data.party_snapshot, s), supplierPhone: s?.phone ?? null, supplierActive: s?.isActive ?? true, orderDate: o.data.order_date, expectedDate: o.data.expected_date,
       currency: o.data.currency as Currency, warehouseId: o.data.warehouse_id, branchId: o.data.branch_id, warehouseName: wh.get(o.data.warehouse_id)?.name ?? "",
-      warehouseActive: wh.get(o.data.warehouse_id)?.isActive ?? true, notes: o.data.notes, closeReason: o.data.close_reason,
+      warehouseActive: wh.get(o.data.warehouse_id)?.isActive ?? true, notes: o.data.notes, closeReason: o.data.close_reason, sellerSnapshot: o.data.seller_snapshot,
       lines: ls.map((l): OrderLine => ({
         id: l.id, lineNo: l.line_no, itemId: l.item_id, itemCode: items.get(l.item_id)?.code ?? "", itemName: items.get(l.item_id)?.name ?? "", unitId: l.unit_id,
         unitName: units.get(l.unit_id)?.name ?? "", qty: n(l.qty), factor: n(l.factor), unitCost: l.unit_cost === null ? null : n(l.unit_cost), receivedQty: n(l.received_qty),
@@ -288,6 +288,8 @@ export const purchasesRepo = {
     if (inv.error) readFailed("purchase invoice", inv.error);
     if (!inv.data) return null;
     if (lines.error) readFailed("purchase invoice lines", lines.error);
+    if (extras.error) readFailed("purchase invoice extra costs", extras.error); // printed: a cost or a payment left out would be a wrong paper
+    if (pays.error) readFailed("purchase invoice payments", pays.error);
     const i = inv.data;
     const ls = lines.data ?? [];
     const [items, units, sup, wh, order, returned] = await Promise.all([
@@ -418,6 +420,7 @@ export const purchasesRepo = {
       db.from("purchase_return_lines").select("*").eq("company_id", companyId).eq("return_id", id).order("line_no"),
     ]);
     if (r.error) readFailed("purchase return", r.error);
+    if (lines.error) readFailed("purchase return lines", lines.error); // printed: a return without its lines would read as a credit note
     if (!r.data) return null;
     const ls = lines.data ?? [];
     const [items, units, sup, wh, inv, batches] = await Promise.all([
@@ -436,7 +439,7 @@ export const purchasesRepo = {
       id: d.id, number: d.number, kind: d.kind as ReturnRow["kind"], supplierId: d.supplier_id, ...docSupplier(d.party_snapshot, sup.get(d.supplier_id)),
       originalInvoiceId: d.original_invoice_id, originalNumber: (inv.data as { number: string | null } | null)?.number ?? null, returnDate: d.return_date,
       currency: d.currency as Currency, total: n(d.total), supplierRef: d.supplier_ref, notes: d.notes, warehouseName: d.warehouse_id ? wh.get(d.warehouse_id)?.name ?? null : null,
-      taxTotal: n(d.tax_total), inventoryAmount: n(d.inventory_amount), cogsAmount: n(d.cogs_amount),
+      branchId: d.branch_id, subtotal: n(d.subtotal), discountTotal: n(d.discount_total), taxTotal: n(d.tax_total), inventoryAmount: n(d.inventory_amount), cogsAmount: n(d.cogs_amount),
       lines: ls.map((l) => ({ lineNo: l.line_no, itemName: items.get(l.item_id)?.name ?? "", unitName: units.get(l.unit_id)?.name ?? "", qty: n(l.qty), unitCost: n(l.unit_cost),
         taxAmount: n(l.tax_amount), lineTotal: n(l.line_total), batchNo: l.batch_id ? batches.get(l.batch_id) ?? null : null })),
     };
@@ -472,6 +475,7 @@ export const purchasesRepo = {
       db.from("cash_accounts").select("name").eq("company_id", companyId).eq("id", v.cash_account_id).maybeSingle(),
       db.from("voucher_allocations").select("document_type,document_id,amount").eq("company_id", companyId).eq("voucher_id", id),
     ]);
+    if (allocs.error) readFailed("supplier payment allocations", allocs.error); // printed: without them the payment would read as an advance
     const rows = (allocs.data ?? []) as { document_type: string; document_id: string; amount: number }[];
     const invIds = rows.filter((a) => a.document_type === "purchase_invoice").map((a) => a.document_id);
     const nums = invIds.length ? (await db.from("purchase_invoices").select("id,number").eq("company_id", companyId).in("id", invIds)).data ?? [] : [];
@@ -479,7 +483,7 @@ export const purchasesRepo = {
     return {
       id: v.id, number: v.number, status: v.status, supplierId: v.party_id ?? "", ...docSupplier(v.party_snapshot, v.party_id ? sup.get(v.party_id) : null), date: v.voucher_date,
       currency: v.currency as Currency, amount: n(v.amount), discount: n(v.discount_amount), reference: v.reference, hasAttachment: !!v.attachment_path,
-      boxName: box.data?.name ?? "", notes: v.notes, exchangeRate: v.exchange_rate === null ? null : n(v.exchange_rate),
+      boxName: box.data?.name ?? "", notes: v.notes, exchangeRate: v.exchange_rate === null ? null : n(v.exchange_rate), branchId: v.branch_id, cancelReason: v.cancel_reason, sellerSnapshot: v.seller_snapshot,
       allocations: rows.map((a) => ({ documentType: a.document_type, documentId: a.document_id, number: numOf.get(a.document_id) ?? null, amount: n(a.amount) })),
     };
   },

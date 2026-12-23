@@ -19,7 +19,7 @@ import { CountSheet } from "./CountSheet";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import type { SheetLine } from "./CountSheet";
 import { CountStart } from "./CountStart";
-import { base, placeOf, withBranch, covers, printItem, printTone, words, step } from "./views-common";
+import { base, placeOf, withBranch, covers, printItem, printBatch, printRunning, printTone, printTrail, words, step } from "./views-common";
 import type { StockCtx } from "./views-common";
 import { STOCK_LIST_CAP, listIsCapped, qtyDecimalsFor, statusTone } from "./stock-model";
 import { fmtDay, fmtNum, itemLabel, nameOf, unitLabel, warehouseLabel, unbroken } from "./stock-format";
@@ -104,7 +104,7 @@ export async function CountDocView({ ctx, doc, names, categories, expectation, p
           ...(doc.cancelReason ? [{ term: t("facts.cancelReason"), value: doc.cancelReason }] : []),
         ]}
         timeline={timeline} timelineLabel={tc("timeline")} links={[{ label: t("title"), href: base(ctx, "counts") }]} />
-      <Row><PrintAction label={tp("print")} paper="a4" scope="document" /></Row>
+      <Row><PrintAction label={tp("print")} paper="a4" scope="document" running={printRunning(doc.status, t(`status.${doc.status}`), doc.number)} /></Row>
       <CountSheet companyId={ctx.companyId} fractions={ctx.fractions} lines={sheet} expected={expectation ? Object.fromEntries(expectation.map((e) => [e.lineId, e.diffQty])) : undefined} canCount={ctx.can.count && covers(ctx, doc.branchId)} canPost={ctx.can.countPost && covers(ctx, doc.branchId)} preview={preview}
         count={{ id: doc.id, number: doc.number, status: doc.status, branchId: doc.branchId, warehouseId: doc.warehouseId }} />
       {review ? (
@@ -138,24 +138,27 @@ export async function CountDocView({ ctx, doc, names, categories, expectation, p
           ...(doc.postedAt ? [{ term: t("steps.posted"), value: <bdi dir="ltr">{fmtDay(doc.postedAt)}</bdi> }] : []),
         ]}
         status={{ label: t(`status.${doc.status}`), tone: printTone(doc.status) }}
-        notice={doc.cancelReason ? `${t("facts.cancelReason")}: ${doc.cancelReason}` : null}
+        notice={doc.status === "cancelled" ? `${t("status.cancelled")}${doc.cancelReason ? ` — ${t("facts.cancelReason")}: ${doc.cancelReason}` : ""}` : null}
         parties={[
           { label: tc("warehouse"), name: <bdi>{warehouse}</bdi> },
           { label: t("facts.scope"), name: scope },
         ]}
         notes={doc.note ? [{ label: tc("docNote"), value: <bdi>{doc.note}</bdi> }] : []}
+        trail={printTrail(timeline, names, ctx, who)}
         signatures={[tp("sign.counter"), tp("sign.storekeeper"), tp("sign.approvedBy")]}
         footer={letterhead.footer}
       >
-        <PrintTable label={tc("lines")} rows={doc.lines} rowKey={(l) => l.id} numbered columns={[
-          { key: "item", header: tc("item"), cell: (l) => printItem(names, l.itemId, locale) },
-          { key: "batch", header: tc("batch"), hidden: doc.lines.every((l) => !l.batchId), cell: (l) => (l.batchId ? <bdi>{unbroken(names.batches[l.batchId]?.batchNo ?? "—")}</bdi> : "—") },
-          { key: "unit", header: tc("unit"), cell: (l) => <bdi>{unit(l.itemId)}</bdi> },
-          { key: "book", header: t("bookAtStart"), num: true, hidden: !review, cell: (l) => (l.bookQty == null ? "—" : <bdi dir="ltr">{fmtNum(l.bookQty)}</bdi>) },
-          { key: "counted", header: t("counted"), num: true, cell: (l) => (l.countedQty !== null ? <bdi dir="ltr">{fmtNum(l.countedQty)}</bdi> : review ? t("notCounted") : "") },
-          { key: "after", header: t("movesAfter"), num: true, hidden: doc.status !== "posted", cell: (l) => (l.movesAfterQty === null ? "—" : <bdi dir="ltr">{fmtNum(l.movesAfterQty)}</bdi>) },
-          { key: "diff", header: doc.status === "posted" ? t("diff") : t("diffToPost"), num: true, hidden: !review, cell: (l) => { const d = diffOf(l); return d === null ? "—" : <bdi dir="ltr">{fmtNum(d)}</bdi>; } },
-        ]} />
+        {(close) => (
+          <PrintTable close={close} label={tc("lines")} rows={doc.lines} rowKey={(l) => l.id} numbered columns={[
+            { key: "item", header: tc("item"), cell: (l) => printItem(names, l.itemId, locale) },
+            { key: "batch", header: tc("batch"), hidden: doc.lines.every((l) => !l.batchId), cell: (l) => printBatch(names, l.batchId) },
+            { key: "unit", header: tc("unit"), cell: (l) => <bdi>{unit(l.itemId)}</bdi> },
+            { key: "book", header: t("bookAtStart"), num: true, hidden: !review, cell: (l) => (l.bookQty == null ? "—" : <bdi dir="ltr">{fmtNum(l.bookQty)}</bdi>) },
+            { key: "counted", header: t("counted"), num: true, cell: (l) => (l.countedQty !== null ? <bdi dir="ltr">{fmtNum(l.countedQty)}</bdi> : review ? t("notCounted") : "") },
+            { key: "after", header: t("movesAfter"), num: true, hidden: doc.status !== "posted", cell: (l) => (l.movesAfterQty === null ? "—" : <bdi dir="ltr">{fmtNum(l.movesAfterQty)}</bdi>) },
+            { key: "diff", header: doc.status === "posted" ? t("diff") : t("diffToPost"), num: true, hidden: !review, cell: (l) => { const d = diffOf(l); return d === null ? "—" : <bdi dir="ltr">{fmtNum(d)}</bdi>; } },
+          ]} />
+        )}
       </PrintDocument>
     </Stack>
   );

@@ -4,6 +4,7 @@ import type { PrintColumn } from "@/components/ui/PrintDocument";
 import type { Letterhead } from "@/components/print-letterhead";
 import { money } from "@/features/sales/components/format";
 import type { PayrollLine, RunDetail } from "@/types/hr";
+import { dayTime } from "@/lib/date/dates";
 import { sumMoney } from "../hr-model";
 
 /**
@@ -38,24 +39,29 @@ export async function RunPrint({ run, branchNames, letterhead }: { run: RunDetai
         { term: t("month"), value: <bdi dir="ltr">{run.month.slice(0, 7)}</bdi> },
         { term: t("branch"), value: run.branchId ? <bdi>{branchNames[run.branchId] ?? "—"}</bdi> : t("allBranches") },
         { term: t("kind"), value: t(`kindName.${run.kind}`) },
+        { term: tp("currency"), value: <bdi dir="ltr">SDG</bdi> },
+        ...(run.exchangeRate ? [{ term: tp("rate"), value: <bdi dir="ltr">{String(run.exchangeRate)}</bdi> }] : []),
         ...(run.correctsRunNumber ? [{ term: t("corrects"), value: <bdi dir="ltr">{run.correctsRunNumber}</bdi> }] : []),
       ]}
       status={{ label: t(`status.${run.status}`), tone: run.status === "draft" ? "draft" : run.status === "cancelled" ? "void" : "ok" }}
-      notice={run.cancelReason ? <>{t("cancelReason")}: <bdi>{run.cancelReason}</bdi></> : null}
+      notice={run.status === "cancelled" ? <>{t("status.cancelled")}{run.cancelReason ? <> — {t("cancelReason")}: <bdi>{run.cancelReason}</bdi></> : null}</> : null}
       notes={run.reason ? [{ label: t("reason"), value: <bdi>{run.reason}</bdi> }] : []}
+      trail={run.approvedAt ? [{ key: "approved", label: t("status.approved"), when: dayTime(new Date(run.approvedAt)) }] : []}
       signatures={[tp("sign.preparedBy"), tp("sign.accountant"), tp("sign.approvedBy")]}
       footer={letterhead.footer}
     >
-      <PrintTable label={tr("lines")} rows={run.lines} rowKey={(l) => l.id} numbered columns={columns} foot={{
-        name: tr("total"),
-        basic: total((l) => [l.basic]),
-        plus: total((l) => [l.overtime, l.allowances]),
-        minus: total((l) => [l.absence, l.late, l.deductions]),
-        adj: total((l) => [l.adjustments]),
-        adv: total((l) => [l.advances]),
-        net: total((l) => [l.net]),
-        paid: total((l) => [l.paidAmount]),
-      }} />
+      {(close) => (
+        <PrintTable close={close} label={tr("lines")} rows={run.lines} rowKey={(l) => l.id} numbered columns={columns} foot={{
+          name: tr("total"),
+          basic: total((l) => [l.basic]),
+          plus: total((l) => [l.overtime, l.allowances]),
+          minus: total((l) => [l.absence, l.late, l.deductions]),
+          adj: total((l) => [l.adjustments]),
+          adv: total((l) => [l.advances]),
+          net: total((l) => [l.net]),
+          paid: total((l) => [l.paidAmount]),
+        }} />
+      )}
     </PrintDocument>
   );
 }

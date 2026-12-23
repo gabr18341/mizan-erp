@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { Alert } from "@/components/ui/Alert";
+import { NoPrint } from "@/components/ui/layout";
 import { Button } from "@/components/ui/Button";
 import { ReportLoadingView, ReportScreenView } from "@/features/inventory/components/reports/views-reports";
 import type { ReportRead } from "@/features/inventory/components/reports/views-reports";
@@ -48,9 +49,9 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   return (
     <WithReturn companyId={companyId} sp={sp}>
     {toOrders ? (
-      <Alert tone="info" action={<Button icon="clipboard" href={hrefWithBranch(`/${companyId}/purchases/orders${typeof sp.warehouse === "string" ? `?shortages=${encodeURIComponent(sp.warehouse)}` : ""}`, ctx.branchId)}>{toOrders("toOrders")}</Button>}>
+      <NoPrint><Alert tone="info" action={<Button icon="clipboard" href={hrefWithBranch(`/${companyId}/purchases/orders${typeof sp.warehouse === "string" ? `?shortages=${encodeURIComponent(sp.warehouse)}` : ""}`, ctx.branchId)}>{toOrders("toOrders")}</Button>}>
         {toOrders("fromReport")}
-      </Alert>
+      </Alert></NoPrint>
     ) : null}
     <ReportScreenView kind={report} ctx={ctx} query={query} errors={errors} raw={raw} read={read} warehouses={warehouses ?? []} categories={categories ?? []}
       nextHref={next ? `${path}?${searchOf(sp, { after: encodeAfter(next) })}` : null} // branch-free: searchOf keeps every parameter of this address, the branch too

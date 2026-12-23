@@ -9,6 +9,9 @@ import { DownloadLink } from "@/components/ui/DownloadLink";
 import { FactGrid } from "@/components/ui/FactGrid";
 import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
+import { PrintReportHeader } from "@/components/ui/PrintDocument";
+import { reportScope } from "@/components/print-scope";
+import { companyLetterhead } from "../../../../print-letterhead";
 import { PageHeader, Text } from "@/components/ui/text";
 import { RangeFilter } from "@/features/sales/components/RangeFilter";
 import { StatementShare } from "@/features/purchases/components/StatementShare";
@@ -40,8 +43,8 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
   if (refusal || !shell) return refusal;
   if (!z.uuid().safeParse(id).success) notFound();
   const [from, to] = [pick(sp.from), pick(sp.to)];
-  const [t, tp, te, tx, supplier, res] = await Promise.all([getTranslations("purchases.statement"), getTranslations("purchases.errors"), getTranslations("errors"), getTranslations("exports"),
-    purchasesService.supplier(companyId, id), purchasesService.statement(companyId, id, from, to)]);
+  const [t, tp, te, tx, tPrint, supplier, res, letterhead] = await Promise.all([getTranslations("purchases.statement"), getTranslations("purchases.errors"), getTranslations("errors"), getTranslations("exports"),
+    getTranslations("printDoc"), purchasesService.supplier(companyId, id), purchasesService.statement(companyId, id, from, to), companyLetterhead(companyId)]);
   if (!supplier) notFound();
   const here = hrefWithBranch(withReturn(`/${companyId}/purchases/suppliers/${id}/statement`, null, { ...(from ? { from } : {}), ...(to ? { to } : {}) }), currentBranchId(sp, shell.branches));
   const phoneHref = shell.can.suppliersManage ? hrefWithBranch(withReturn(`/${companyId}/purchases/suppliers/${id}`, here, { focus: "phone" }), currentBranchId(sp, shell.branches)) : null;
@@ -50,14 +53,17 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
   const cur = st.currency;
   const what = (r: { description: string | null; source_type: string }) => r.description ?? (t.has(`source.${r.source_type}`) ? t(`source.${r.source_type}`) : t("source.other"));
   const last = st.rows.slice(-5).map((r) => t("smsLine", { date: day(r.entry_date), what: what(r), balance: money(r.balance, cur) }));
+  // the statement covers every branch he works on, whatever branch the shell shows (branch_scoped: not the whole account)
+  const printed = await reportScope({ shell: { allBranches: !st.branch_scoped, branches: shell.branches }, from: st.from, to: st.to,
+    extra: [{ term: tPrint("party"), value: <><bdi>{st.supplier.name}</bdi> · <bdi dir="ltr">{st.supplier.code}</bdi></> }, { term: tPrint("currency"), value: <bdi dir="ltr">{cur}</bdi> }], part: st.truncated });
   return (
     <Stack gap="lg">
-      <PageHeader title={t("title", { name: supplier.name })} intro={st.from && st.to ? t("range", { from: day(st.from), to: day(st.to) }) : undefined}
+      <PageHeader noPrint title={t("title", { name: supplier.name })} intro={st.from && st.to ? t("range", { from: day(st.from), to: day(st.to) }) : undefined}
         actions={(
-          <NoPrint><Actions>
+          <Actions>
             <DownloadLink variant="button" href={`/api/purchases/export/supplier-statement?company=${companyId}&supplier=${id}${from ? `&from=${from}` : ""}${to ? `&to=${to}` : ""}`}>{tx("download")}</DownloadLink>
-            <PrintAction label={t("print")} pageCss="size: A4 portrait; margin: 12mm;" />
-          </Actions></NoPrint>
+            <PrintAction label={t("print")} paper="a4" running={supplier.name} />
+          </Actions>
         )} />
       <NoPrint>
         <RangeFilter action={`/${companyId}/purchases/suppliers/${id}/statement`} from={from ?? ""} to={to ?? ""} keep={branchKeep(currentBranchId(sp, shell.branches))} labels={{ from: t("from"), to: t("to"), apply: t("apply") }} />
@@ -82,6 +88,7 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
         ]} />
       )}
       {st.truncated ? <Alert tone="info">{t("truncated")}</Alert> : null}
+      <PrintReportHeader {...letterhead} title={t("title", { name: supplier.name })} scope={printed} />
     </Stack>
   );
 }

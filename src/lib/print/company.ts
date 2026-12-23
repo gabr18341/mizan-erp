@@ -27,6 +27,9 @@ export type PrintCompany = {
   branch: string | null;
 };
 
+/** «+249 91 234 5678» inside an Arabic line keeps its order (the groups of a number with spaces would turn round) and stays on one line. */
+const phoneText = (v: unknown): string | null => { const p = text(v); return p === null ? null : `\u2066${p.replace(/ /g, "\u00a0")}\u2069`; };
+
 const text = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
 
 /** The letterhead of a document from the company's identity (and the branch that issued it, when known). */
@@ -35,11 +38,11 @@ export function printCompany(company: CompanyIdentitySource, opts: { en: boolean
   const nameEn = text(company.name_en);
   const arabicList = !opts.en || opts.both;
   const place = [text(company.address), text(company.city), text(company.country)].filter((x): x is string => x !== null);
-  const contact = [place.length > 0 ? place.join(arabicList ? "، " : ", ") : null, text(company.phone), text(company.email)]
+  const contact = [place.length > 0 ? place.join(arabicList ? "، " : ", ") : null, phoneText(company.phone), text(company.email)]
     .filter((x): x is string => x !== null);
   const b = opts.branch;
   const branchName = b ? (opts.en && text(b.name_en) ? text(b.name_en) : text(b.name_ar)) : null;
-  const branch = b ? [branchName, text(b.address), text(b.phone)].filter((x): x is string => x !== null) : [];
+  const branch = b ? [branchName, text(b.address), phoneText(b.phone)].filter((x): x is string => x !== null) : [];
   return {
     title,
     nameEn: nameEn && nameEn !== title ? nameEn : null,
@@ -50,7 +53,8 @@ export function printCompany(company: CompanyIdentitySource, opts: { en: boolean
   };
 }
 
-/** true when the letterhead shows anything under the name. */
-export function hasIdentityLines(c: Pick<PrintCompany, "nameEn" | "taxNumber" | "commercialRegistration" | "contact">): boolean {
-  return !!(c.nameEn || c.taxNumber || c.commercialRegistration || c.contact);
+/** The seller a document keeps (seller_snapshot), or null when it has none or it is not one: the company as it is now is printed then. */
+export function sellerSnapshot(v: unknown): CompanyIdentitySource | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  return text((v as Record<string, unknown>).name) === null ? null : (v as CompanyIdentitySource);
 }

@@ -149,21 +149,27 @@ Plural and count sentences: ICU `plural` in the i18n messages (Arabic has zero/o
   the typed text is shown while it is there (`shown = typed ? typed.text : isoToDisplay(value)`), so a parent that applies `onChange`
   later (a transition, a URL-driven filter) does not bring the old date back meanwhile; a different value from the parent still
   replaces the typed text. Gallery: «تاريخ بأب متأخر». Default behaviour otherwise unchanged.
-- `PrintAction { label, paper?: "a4" | "a4-landscape", scope?: "report" | "document", pageCss? }` (client): the one print button. While the
+- `PrintAction { label, paper?: "a4" | "a4-landscape", scope?: "report" | "document", running? }` (client): the one print button. While the
   page is shown it puts `mz-print-report` (scope report, the default: the page itself prints) or `mz-print-doc` (scope document: only the
   page's `PrintDocument` prints, the screen is hidden) on `<html>` and one `@page` rule (`PAPER_CSS[paper]`, A4 landscape by default) with
   «صفحة x من y» in the bottom margin, through `usePrintScope`; removed when the page is hidden or unmounted, so nothing leaks into another
-  page's printout. It waits for the logo and the fonts before `window.print()`. `pageCss` is legacy (the statement pages until #52 lands).
+  page's printout. `running` stands before the page number on every sheet: the document's number, and its status when it is not in force. It
+  prints inside the tap when nothing is loading, else waits for the logo and the fonts, 3 seconds at most.
 - Unified printing (`PrintDocument.tsx`), every printed document and report: `PrintDocument { company, logo, labels, title, number?, meta?,
-  status?, notice?, parties?, children, totals?, words?, notes?, aside?, signatures?, footer?, screen? }` — the letterhead (logo when
+  status?, notice?, parties?, children, totals?, words?, notes?, after?, trail?, signatures?, footer?, screen? }` — the letterhead (logo when
   uploaded, legal name, English name, tax no. / CR, address · phone · e-mail, branch), the document title and number, its facts, the
-  parties, the body (a `PrintTable`), the totals with the amount in words, notes, signature lines and the footer. Paper only by default
-  (pair it with `NoPrint` around the screen and `PrintAction scope="document"`); `screen` shows it on screen too (the share pages in a
-  `PaperFrame`). `PrintReportHeader { company, logo, labels, title, scope? }` heads a report on paper. `PrintTable { label, columns
-  {key, header, num?, hidden?, cell}, rows, rowKey, numbered?, foot?, rowTestId?, empty? }` repeats its head on every page and never
-  splits a row; `PrintFacts`, `PrintAmount { value, words? }` (vouchers), `PrintHeading`. Pages get the identity with
-  `companyLetterhead(companyId)` (src/app/(app)/[companyId]/print-letterhead.ts → `Letterhead`, spread it into the component). Black on
-  white for mono printers; the Nile colour only on the title, the letterhead rule and the table head rules. Preview: `/design/print?doc=`.
+  parties, the body (a `PrintTable`), the totals with the amount in words (`amountWords`), notes, what follows from the totals (`after`: the
+  payments), who did what (`trail`), signature lines and the footer. A `status` of tone `void` or `draft` is drawn across every sheet. Paper
+  only by default (pair it with `NoPrint` around the screen and `PrintAction scope="document"`); `screen` shows it on screen too (the share
+  pages in a `PaperFrame`). A body that is a table of lines is a function, `{(close) => <PrintTable close={close} … />}`: the totals and
+  signatures then stand in one unbreakable group with the last two lines. `PrintReportHeader { company, logo, labels, title, scope? }` heads a
+  report on paper: put it LAST in the page's `Stack` (the print styles draw it first) with `scope={await reportScope({ shell, branchIds, from,
+  to, … })}` (components/print-scope), which always names the branch. `PrintTable { label, columns {key, header, num?, hidden?, cell}, rows,
+  rowKey, numbered?, foot?, close?, rowTestId?, empty? }` repeats its head on every page and never splits a row; `PrintFacts`, `PrintAmount
+  { value, words? }` (vouchers), `PrintHeading`. Pages get the identity with `companyLetterhead(companyId, { seller?, branch? })`
+  (src/app/(app)/[companyId]/print-letterhead.ts → `Letterhead`, spread it into the component); `seller` = the document's `seller_snapshot`.
+  A page never adds up a total for the paper that the database keeps. Black on white for mono printers; the Nile colour only on the title, the
+  letterhead rule and the table head rules. Preview: `/design/print?doc=` (`&lines=60`, `&status=cancelled`, `&logo=wide`, `&long=1`).
 - Report screens: `Form action={path}` (a GET form), `FilterBar` of shared inputs with `defaultValue` + `name`, `HiddenInput` for the
   shell's `?branch=`, `DataTable footer` for the server's totals, `Pagination` for `after`, `DownloadLink` for the CSV route,
   `Restricted` for the cost-only report, `EmptyState` / `LoadingState`, `Alert` for the cap («تظهر أول N سطر»).

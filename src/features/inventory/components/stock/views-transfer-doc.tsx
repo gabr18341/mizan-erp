@@ -14,7 +14,7 @@ import { TransferActions } from "./TransferActions";
 import { DraftSavedNotice, DraftScope } from "./DraftScope";
 import type { TransferEditor } from "./TransferEditor";
 import { TransferEditorLazy } from "./DraftEditorsLazy";
-import { base, withBranch, covers, printItem, printTone, words, step, toEditorLines } from "./views-common";
+import { base, withBranch, covers, printItem, printBatch, printRunning, printTone, printTrail, words, step, toEditorLines } from "./views-common";
 import type { StockCtx } from "./views-common";
 import { qtyDecimalsFor, statusTone } from "./stock-model";
 import { initialDocDate } from "./doc-date";
@@ -66,7 +66,7 @@ export async function TransferDocView({ ctx, doc, names, warehouses, destination
     <Stack gap="lg">
       <DocumentHeader eyebrow={t("eyebrow")} title={doc.number} status={{ tone: statusTone("transfer", doc.status), label: t(`status.${doc.status}`) }}
         meta={meta} timeline={timeline} timelineLabel={tc("timeline")} links={[{ label: t("title"), href: base(ctx, "transfers") }]} />
-      <Row><PrintAction label={tp("print")} paper="a4" scope="document" /></Row>
+      <Row><PrintAction label={tp("print")} paper="a4" scope="document" running={printRunning(doc.status, t(`status.${doc.status}`), doc.number)} /></Row>
       {editing ? (
         <>
           {/* keyed on the stored version: a read after a save here or elsewhere starts the editor from what the server holds (I-A) */}
@@ -99,23 +99,26 @@ export async function TransferDocView({ ctx, doc, names, warehouses, destination
           ...(doc.receiveDate ? [{ term: t("facts.receiveDate"), value: <bdi dir="ltr">{fmtIsoDate(doc.receiveDate)}</bdi> }] : []),
         ]}
         status={{ label: t(`status.${doc.status}`), tone: printTone(doc.status) }}
-        notice={doc.cancelReason ? `${t("facts.cancelReason")}: ${doc.cancelReason}` : null}
+        notice={doc.status === "cancelled" ? `${t("status.cancelled")}${doc.cancelReason ? ` — ${t("facts.cancelReason")}: ${doc.cancelReason}` : ""}` : null}
         parties={[
           { label: t("facts.from"), name: <bdi>{withBranch(from, ctx, doc.sourceBranchId)}</bdi> },
           { label: t("facts.to"), name: <bdi>{withBranch(to, ctx, doc.destBranchId)}</bdi> },
         ]}
         notes={doc.note ? [{ label: tc("docNote"), value: <bdi>{doc.note}</bdi> }] : []}
+        trail={printTrail(timeline, names, ctx, who)}
         signatures={[`${tp("sign.sourceStorekeeper")} — ${from}`, tp("sign.deliverer"), tp("sign.receiver")]}
         footer={letterhead.footer}
       >
-        <PrintTable label={tc("lines")} rows={doc.lines} rowKey={(l) => l.id} numbered columns={[
-          { key: "item", header: tc("item"), cell: (l) => printItem(names, l.itemId, locale) },
-          { key: "batch", header: tc("batch"), hidden: doc.lines.every((l) => !l.batchId), cell: (l) => (l.batchId ? <bdi>{unbroken(batchOf(l.batchId))}</bdi> : "—") },
-          { key: "unit", header: tc("unit"), cell: (l) => <bdi>{unitOf(l)}</bdi> },
-          { key: "sent", header: t("sentQty"), num: true, cell: (l) => <bdi dir="ltr">{fmtNum(l.qty)}</bdi> },
-          { key: "received", header: t("receivedQty"), num: true, hidden: doc.status !== "received", cell: (l) => <bdi dir="ltr">{fmtNum(l.qtyReceived)}</bdi> },
-          { key: "note", header: tc("note"), hidden: doc.lines.every((l) => !l.note && !l.receiveNote), cell: (l) => [l.note, l.receiveNote].filter(Boolean).join(" — ") || "—" },
-        ]} />
+        {(close) => (
+          <PrintTable close={close} label={tc("lines")} rows={doc.lines} rowKey={(l) => l.id} numbered columns={[
+            { key: "item", header: tc("item"), cell: (l) => printItem(names, l.itemId, locale) },
+            { key: "batch", header: tc("batch"), hidden: doc.lines.every((l) => !l.batchId), cell: (l) => printBatch(names, l.batchId) },
+            { key: "unit", header: tc("unit"), cell: (l) => <bdi>{unitOf(l)}</bdi> },
+            { key: "sent", header: t("sentQty"), num: true, cell: (l) => <bdi dir="ltr">{fmtNum(l.qty)}</bdi> },
+            { key: "received", header: t("receivedQty"), num: true, hidden: doc.status !== "received", cell: (l) => <bdi dir="ltr">{fmtNum(l.qtyReceived)}</bdi> },
+            { key: "note", header: tc("note"), hidden: doc.lines.every((l) => !l.note && !l.receiveNote), cell: (l) => [l.note, l.receiveNote].filter(Boolean).join(" — ") || "—" },
+          ]} />
+        )}
       </PrintDocument>
     </Stack>
     </DraftScope>

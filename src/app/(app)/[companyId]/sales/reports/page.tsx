@@ -4,6 +4,10 @@ import { NoPermission } from "@/components/NoPermission";
 import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { Button } from "@/components/ui/Button";
 import { DownloadLink } from "@/components/ui/DownloadLink";
+import { PrintAction } from "@/components/ui/PrintAction";
+import { PrintReportHeader } from "@/components/ui/PrintDocument";
+import { reportScope } from "@/components/print-scope";
+import { companyLetterhead } from "../../print-letterhead";
 import { PageHeader } from "@/components/ui/text";
 import { RangeFilter } from "@/features/sales/components/RangeFilter";
 import { REPORT_TABS, SalesReports } from "@/features/sales/components/SalesReports";
@@ -28,33 +32,38 @@ export default function SalesReportsPage({ params, searchParams }: PageProps<"/[
 
 async function Reports({ params, searchParams }: { params: Promise<{ companyId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [{ companyId }, sp] = await Promise.all([params, searchParams]);
-  const [t, te, shell] = await Promise.all([getTranslations("sales.reports"), getTranslations("exports"), getShell(companyId)]);
+  const [t, te, tPrint, shell] = await Promise.all([getTranslations("sales.reports"), getTranslations("exports"), getTranslations("printDoc"), getShell(companyId)]);
   if (!shell?.can.salesPost && !shell?.can.reports) return <NoPermission />;
   const profitAllowed = Boolean(shell.can.reports && shell.can.costView);
   const group = REPORT_TABS.find((g) => g === sp.group) ?? "day";
   const branch = currentBranchId(sp, shell.branches); // R42: the shell's current branch narrows the report; none = the member's scope
   const range = { from: pick(sp.from), to: pick(sp.to), ...(branch ? { branchIds: [branch] } : {}) };
-  const [summary, profit] = await Promise.all([
+  const [summary, profit, letterhead] = await Promise.all([
     group === "profit" ? null : salesService.salesSummary(companyId, group as SummaryGroup, range),
     group === "profit" && profitAllowed ? salesService.itemProfitability(companyId, range) : null,
+    companyLetterhead(companyId),
   ]);
   const base = `/${companyId}/sales/reports`;
   const scope = branchScope(shell, sp, base);
   const query = `${range.from ? `&from=${range.from}` : ""}${range.to ? `&to=${range.to}` : ""}${branch ? `&branch=${branch}` : ""}`;
+  const answer = summary?.ok ? summary.data : profit?.ok ? profit.data : null;
+  const printed = await reportScope({ shell, branchIds: range.branchIds, from: answer?.from ?? range.from, to: answer?.to ?? range.to, part: !!answer?.truncated });
   return (
     <Stack gap="lg">
-      <PageHeader title={t("title")}
+      <PageHeader noPrint title={t("title")}
         actions={(
           <Actions>
             {shell.can.posUse || shell.can.posSyncResolve ? <Button icon="clock" href={hrefWithBranch(`/${companyId}/sales/pos-shifts`, branch)}>{t("shifts")}</Button> : null}
             {/* the Excel (CSV) of the tab shown, with its period and branch; the profitability only for who the page shows it to */}
-            {group !== "profit" || profitAllowed ? <NoPrint><DownloadLink variant="button" href={`/api/sales/export/summary?company=${companyId}&group=${group}${query}`}>{te("download")}</DownloadLink></NoPrint> : null}
+            {group !== "profit" || profitAllowed ? <DownloadLink variant="button" href={`/api/sales/export/summary?company=${companyId}&group=${group}${query}`}>{te("download")}</DownloadLink> : null}
+            {answer ? <PrintAction label={tPrint("print")} /> : null}
           </Actions>
         )} />
-      <RangeFilter action={base} from={range.from ?? ""} to={range.to ?? ""} keep={{ group, ...(branch ? { branch } : {}) }} labels={{ from: t("from"), to: t("to"), apply: t("apply") }} />
-      <BranchNote scope={scope} />
+      <NoPrint><RangeFilter action={base} from={range.from ?? ""} to={range.to ?? ""} keep={{ group, ...(branch ? { branch } : {}) }} labels={{ from: t("from"), to: t("to"), apply: t("apply") }} /></NoPrint>
+      <NoPrint><BranchNote scope={scope} /></NoPrint>
       <SalesReports scope={scope} base={base} active={group} query={query} profitAllowed={profitAllowed}
         summary={summary?.ok ? summary.data : null} profit={profit?.ok ? profit.data : null} />
+      <PrintReportHeader {...letterhead} title={`${t("title")} — ${t(`group.${group}`)}`} scope={printed} />
     </Stack>
   );
 }

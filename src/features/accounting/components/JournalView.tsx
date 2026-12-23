@@ -96,15 +96,17 @@ export function JournalView({ entry, accounts, branches = [], letterhead }: {
       signatures={[tp("sign.preparedBy"), tp("sign.reviewedBy"), tp("sign.approvedBy")]}
       footer={letterhead.footer}
     >
-      <PrintTable label={t("editTitle")} rows={entry.lines.map((l, i) => ({ ...l, i }))} rowKey={(l) => String(l.i)} numbered
-        foot={{ account: t("totals"), debit: <bdi dir="ltr">{fmt(sum("debit"))}</bdi>, credit: <bdi dir="ltr">{fmt(sum("credit"))}</bdi> }}
-        columns={[
-          { key: "account", header: t("account"), cell: (l) => <><bdi dir="ltr">{byId.get(l.accountId)?.code ?? ""}</bdi> <bdi>{accountName(l.accountId)}</bdi>
-            {l.counterpartyBranchId ? <> · {t("counterparty", { branch: branchName(l.counterpartyBranchId) })}</> : null}</> },
-          { key: "memo", header: t("memo"), cell: (l) => (l.memo ? <bdi>{l.memo}</bdi> : "") },
-          { key: "debit", header: t("debit"), num: true, cell: (l) => (Number(l.debit) ? <bdi dir="ltr">{fmt(l.debit)}</bdi> : "") },
-          { key: "credit", header: t("credit"), num: true, cell: (l) => (Number(l.credit) ? <bdi dir="ltr">{fmt(l.credit)}</bdi> : "") },
-        ]} />
+      {(close) => (
+        <PrintTable close={close} label={t("editTitle")} rows={entry.lines.map((l, i) => ({ ...l, i }))} rowKey={(l) => String(l.i)} numbered
+          foot={{ account: t("totals"), debit: <bdi dir="ltr">{fmt(sum("debit"))}</bdi>, credit: <bdi dir="ltr">{fmt(sum("credit"))}</bdi> }}
+          columns={[
+            { key: "account", header: t("account"), cell: (l) => <><bdi dir="ltr">{byId.get(l.accountId)?.code ?? ""}</bdi> <bdi>{accountName(l.accountId)}</bdi>
+              {l.counterpartyBranchId ? <> · {t("counterparty", { branch: branchName(l.counterpartyBranchId) })}</> : null}</> },
+            { key: "memo", header: t("memo"), cell: (l) => (l.memo ? <bdi>{l.memo}</bdi> : "") },
+            { key: "debit", header: t("debit"), num: true, cell: (l) => (Number(l.debit) ? <bdi dir="ltr">{fmt(l.debit)}</bdi> : "") },
+            { key: "credit", header: t("credit"), num: true, cell: (l) => (Number(l.credit) ? <bdi dir="ltr">{fmt(l.credit)}</bdi> : "") },
+          ]} />
+      )}
     </PrintDocument>
     </>
   );

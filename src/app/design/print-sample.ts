@@ -1,7 +1,7 @@
 // Fabricated sample data for the unified-print design preview (/design/print) only. Never read from or written to the database.
 import type { CompanyIdentitySource } from "@/lib/print/company";
 import type { OrderDetail } from "@/types/purchases";
-import type { SharedDocument, SharedInvoice, SharedPayslip, SharedPurchaseOrder, SharedQuote, SharedReceipt, SharedReturn } from "@/types/share";
+import type { SharedDocument, SharedInvoice, SharedPayslip, SharedPurchaseOrder, SharedQuote, SharedReceipt, SharedReturn, SharedStatement } from "@/types/share";
 
 /** A company with its full legal identity (M3) and one with its name only. */
 export const sampleCompany: CompanyIdentitySource = {
@@ -11,10 +11,20 @@ export const sampleCompany: CompanyIdentitySource = {
 export const sampleBareCompany: CompanyIdentitySource = { name: "بقالة الأمل" };
 export const sampleBranch = { name_ar: "فرع السوق العربي", name_en: "Souq Al-Arabi branch", address: "السوق العربي، الخرطوم", phone: "0912 345 678" };
 
+const svg = (w: number, h: number, body: string) =>
+  `data:image/svg+xml;base64,${Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${body}</svg>`).toString("base64")}`;
+
 /** A small square logo as a data URL (the company's upload is a signed URL of a PNG / JPEG / WebP). */
 export const sampleLogo = `data:image/svg+xml;base64,${Buffer.from(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><rect width="120" height="120" fill="#0f3d3e"/><path d="M20 84h80M60 22v62M32 44h56M32 44l-10 24h20zM88 44l-10 24h20z" stroke="#fff" stroke-width="6" fill="none"/><circle cx="60" cy="22" r="6" fill="#c6601f"/></svg>',
 ).toString("base64")}`;
+
+/** The logos a merchant uploads: tall, wide, and one whose file is gone (the paper prints without it, and never waits for it). */
+export const sampleLogos: Record<string, string> = {
+  tall: svg(40, 160, '<rect width="40" height="160" fill="#0f3d3e"/><circle cx="20" cy="30" r="12" fill="#c6601f"/>'),
+  wide: svg(480, 60, '<rect width="480" height="60" fill="#0f3d3e"/><circle cx="40" cy="30" r="16" fill="#c6601f"/>'),
+  broken: "/design/no-such-logo.png",
+};
 
 const lines = [
   { line_no: 1, item_name_ar: "أسمنت بورتلاندي 50 كجم", item_name_en: "Portland cement 50 kg", unit_name_ar: "كيس", unit_name_en: "bag", qty: 40, unit_price: 9500, discount: 0, tax_amount: 57000, line_total: 437000 },
@@ -67,7 +77,24 @@ const payslip: SharedPayslip = {
   adjustments: [],
 };
 
-export const sampleShared: Record<string, SharedDocument> = { invoice, quote, return: salesReturn, receipt, "po-share": order, payslip };
+/** A dollar invoice paid partly in pounds, and a statement (frozen copy). */
+const usdInvoice: SharedInvoice = {
+  ...invoice, document: { ...invoice.document, number: "INV-2026-00415", currency: "USD", subtotal: 1200, discount_total: 0, tax_total: 0, total: 1200.5, paid_amount: 200, balance_due: 1000.5,
+    open_amount: 700.5, notes: null },
+  lines: [{ ...lines[0], qty: 3, unit_price: 400.1667, tax_amount: 0, line_total: 1200.5 }],
+  payments: [{ method: "cash", currency: "SDG", amount: 420000, change_amount: 0 }, { method: "cash_usd", currency: "USD", amount: 80, change_amount: 0 }],
+};
+const statement: SharedStatement = {
+  type: "customer_statement", company, branch: null, customer: { name: customer.name },
+  document: { as_of: "2026-12-21", from: "2026-10-01", to: "2026-12-21", currency: "SDG", opening_balance: 50000, closing_balance: 1400950, debit_total: 1900950, credit_total: 550000,
+    truncated: false, branch_scoped: false },
+  lines: [
+    { date: "2026-12-21", source_type: "sales_invoice", number: "JV-MAIN-000228", debit: 1900950, credit: 0, balance: 1950950 },
+    { date: "2026-12-21", source_type: "voucher", number: "JV-MAIN-000229", debit: 0, credit: 550000, balance: 1400950 },
+  ],
+};
+
+export const sampleShared: Record<string, SharedDocument> = { "invoice-usd": usdInvoice, statement, invoice, quote, return: salesReturn, receipt, "po-share": order, payslip };
 
 export const sampleOrder: OrderDetail = {
   id: "o1", number: "PO-2026-00057", status: "sent", source: "manual", supplierId: "s1", supplierName: "مصنع البشير للأسمنت", orderDate: "2026-12-21",
@@ -79,3 +106,26 @@ export const sampleOrder: OrderDetail = {
     { id: "l2", lineNo: 2, itemId: "i2", itemCode: "REB12", itemName: "حديد تسليح 12 مم", unitId: "u2", unitName: "طن", qty: 2, factor: 1, unitCost: 610000, receivedQty: 0, note: null, trackBatches: false },
   ],
 };
+
+type Lined = { lines: object[] };
+/**
+ * The same document as it may arrive: `lines` = that many lines (the sample's, repeated and renumbered; its totals are left as they are, a
+ * page never adds them), `status` = draft / cancelled, `long` = the longest names and notes the forms take.
+ */
+export function variantOf<T extends object>(doc: T, o: { lines?: number; status?: string; long?: boolean }): T {
+  let d = doc as T & Partial<Lined> & { document?: Record<string, unknown>; notes?: unknown; status?: unknown; customer?: object | null; supplierName?: string };
+  if (o.lines && Array.isArray(d.lines) && d.lines.length > 0) {
+    const from = d.lines as Record<string, unknown>[];
+    d = { ...d, lines: Array.from({ length: o.lines }, (_, i) => ({ ...from[i % from.length], id: `v${i}`, lineId: `v${i}`, line_no: i + 1, lineNo: i + 1 })) };
+  }
+  if (o.status) {
+    const status = { status: o.status, expired: false, open_amount: o.status === "cancelled" ? 0 : d.document?.open_amount, cancelReason: o.status === "cancelled" ? "سُجّلت مرتين" : null };
+    d = d.document ? { ...d, document: { ...d.document, ...status } } : { ...d, ...status, number: o.status === "draft" && "supplierInvoiceNo" in d ? null : (d as { number?: string }).number };
+  }
+  if (o.long) {
+    const name = "شركة الأمل المتحدة للتجارة والمقاولات والاستيراد والتصدير ومواد البناء والخدمات اللوجستية المحدودة، فرع أم درمان الصناعية الجديدة";
+    const notes = "يُسلَّم في موقع العميل على ثلاث دفعات، ويوقّع أمين المخزن على كل دفعة عند استلامها. ".repeat(12).slice(0, 400).trim();
+    d = d.document ? { ...d, document: { ...d.document, notes }, ...(d.customer ? { customer: { ...d.customer, name } } : {}) } : { ...d, notes, ...(d.supplierName ? { supplierName: name } : {}) };
+  }
+  return d;
+}

@@ -32,9 +32,10 @@ async function Run({ params, searchParams }: { params: Promise<{ companyId: stri
   const { shell, refusal } = await hrShell(companyId, (c) => !!c.hrPayrollView, "payroll");
   if (refusal || !shell) return refusal;
   if (!z.uuid().safeParse(id).success) notFound();
-  const [t, tp, run, boxes, letterhead] = await Promise.all([getTranslations("hr.payroll"), getTranslations("printDoc"), hrService.run(companyId, id),
-    salesService.cashBoxes(companyId), companyLetterhead(companyId)]);
+  const [t, tp, run, boxes] = await Promise.all([getTranslations("hr.payroll"), getTranslations("printDoc"), hrService.run(companyId, id),
+    salesService.cashBoxes(companyId)]);
   if (!run) notFound();
+  const letterhead = await companyLetterhead(companyId, { seller: run.sellerSnapshot });
   const names = new Map(shell.branches.map((b) => [b.id, b.nameAr]));
   const inScope = (branchId: string) => shell.allBranches || shell.branches.some((b) => b.id === branchId);
   const open = run.corrections.find((x) => x.status === "draft") ?? null;
@@ -47,7 +48,7 @@ async function Run({ params, searchParams }: { params: Promise<{ companyId: stri
       <NoPrint>
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={<bdi dir="ltr">{run.number}</bdi>} intro={<StatusBadge tone={tone}>{t(`status.${run.status}`)}</StatusBadge>}
-        actions={<PrintAction label={tp("print")} paper="a4-landscape" scope="document" />} />
+        actions={<PrintAction label={tp("print")} paper="a4-landscape" scope="document" running={run.status === "draft" || run.status === "cancelled" ? `${t(`status.${run.status}`)} · ${run.number}` : run.number} />} />
       <DescriptionList items={[
         { term: t("month"), value: <bdi dir="ltr">{run.month.slice(0, 7)}</bdi> },
         { term: t("branch"), value: run.branchId ? <bdi>{names.get(run.branchId) ?? "—"}</bdi> : t("allBranches") },

@@ -9,9 +9,12 @@ import type { PrintCompany } from "@/lib/print/company";
  *     status;
  *  2. the start of the document: the parties (customer, supplier, employee, warehouse) in boxes;
  *  3. the body (children): a PrintTable of lines (its head repeats on every page), PrintFacts, PrintAmount;
- *  4. the end of the document: the totals, the amount in words, notes and terms; it never splits across two pages;
- *  5. the signature lines and the closing line («printed by Mizan on …»); the page number («page 1 of 3») is drawn in the page margin by
+ *  4. the end of the document: the totals, the amount in words, notes and terms; it never splits across two pages, nor parts from the signatures; what follows from the
+ *     totals (`after`: the payments) comes under it, with the signatures;
+ *  5. who did what and when (`trail`), the signature lines and the closing line («printed by Mizan on …»); the page number («page 1 of 3») is drawn in the page margin by
  *     the @page rule of PrintAction.
+ * A document that is not in force (status tone "void" or "draft") says so on EVERY page: its status word is drawn large and light across
+ * each sheet (a fixed box repeats on every printed page), so page 3 of a cancelled invoice cannot pass as a valid one.
  * `screen` shows it on screen too (the public share page, inside PaperFrame); without it the document exists on paper only and the page's
  * own screen (wrapped in NoPrint) is what the user sees; PrintAction with scope "document" prints it alone. Every text arrives translated.
  */
@@ -20,10 +23,12 @@ export type PrintTerm = { term: ReactNode; value: ReactNode; testId?: string };
 export type PrintParty = { label: ReactNode; name: ReactNode; lines?: ReactNode[] };
 export type PrintTotal = { term: ReactNode; value: ReactNode; grand?: boolean; testId?: string };
 export type PrintStatus = { label: ReactNode; tone?: "ok" | "draft" | "void" };
+/** One step of the document's life: what, by whom, when (a stock document's TimelineStep). */
+export type PrintStep = { key: string; label: string; who?: string; when?: string };
 
 export function PrintDocument({
-  company, logo, labels, title, number, meta = [], status, notice, parties = [], children, totals = [], words, notes = [], aside,
-  signatures = [], footer, screen = false, testId,
+  company, logo, labels, title, number, meta = [], status, notice, parties = [], children, totals = [], words = [], notes = [], after,
+  trail = [], signatures = [], footer, screen = false, testId,
 }: {
   company: PrintCompany;
   /** the company's logo (a signed URL or a data URL); null or absent = the name alone */
@@ -37,14 +42,17 @@ export function PrintDocument({
   /** a notice under the letterhead (a cancelled or expired document says so on paper too) */
   notice?: ReactNode;
   parties?: PrintParty[];
-  children?: ReactNode;
+  /** the body; a function when it is a table of lines that may run over pages: it is given the document's close, for the table's `close` */
+  children?: ReactNode | ((close: ReactNode) => ReactNode);
   totals?: PrintTotal[];
-  /** the amount in words, with its label */
-  words?: { label: ReactNode; value: ReactNode } | null;
+  /** the amount in words, with its label (two on a page in both languages) */
+  words?: { label: ReactNode; value: ReactNode }[];
   /** notes, terms, the reason of a return... each with its heading */
   notes?: { label: ReactNode; value: ReactNode }[];
-  /** anything else beside the totals (a QR) */
-  aside?: ReactNode;
+  /** what follows from the totals (the payments), under them */
+  after?: ReactNode;
+  /** who created, sent, approved or cancelled it, and when */
+  trail?: PrintStep[];
   /** the signature lines, by role («المستلم», «المحاسب»...) */
   signatures?: ReactNode[];
   footer?: ReactNode;
@@ -52,9 +60,50 @@ export function PrintDocument({
   testId?: string;
 }) {
   const Title = screen ? "h1" : "p";
-  const hasEnd = totals.length > 0 || !!words || notes.length > 0 || !!aside;
+  const hasEnd = totals.length > 0 || words.length > 0 || notes.length > 0;
+  const mark = status && status.tone && status.tone !== "ok" ? status.label : null;
+  // who did what, the signatures and the footer
+  const signed = (
+    <>
+      {trail.length > 0 ? (
+        <ul className="mz-pd__trail">
+          {trail.map((s) => <li key={s.key}>{s.label}{s.who ? <>: <bdi>{s.who}</bdi></> : null}{s.when ? <> <bdi dir="ltr">{s.when}</bdi></> : null}</li>)}
+        </ul>
+      ) : null}
+      {signatures.length > 0 ? (
+        <div className="mz-pd__sign">{signatures.map((s, i) => <p key={i} className="mz-pd__sign-line">{s}</p>)}</div>
+      ) : null}
+      {footer ? <footer className="mz-pd__foot">{footer}</footer> : null}
+    </>
+  );
+  // the close is one block: the totals and the signatures never part. With payments under the totals it is two: the totals with the last
+  // lines, then the payments with the signatures (one block of all of it could leave page 1 with nothing under the head)
+  const close = (
+    <div className="mz-pd__close">
+      {hasEnd ? (
+        <div className="mz-pd__end">
+          <div className="mz-pd__aside">
+            {words.map((w, i) => <p key={i} className="mz-pd__words"><span className="mz-pd__label">{w.label}</span> {w.value}</p>)}
+            {notes.map((n, i) => <div key={i} className="mz-pd__note">{n.label ? <p className="mz-pd__label">{n.label}</p> : null}<div>{n.value}</div></div>)}
+          </div>
+          {totals.length > 0 ? (
+            <dl className="mz-pd__totals">
+              {totals.map((r, i) => (
+                <div key={i} className={`mz-pd__total${r.grand ? " mz-pd__total--grand" : ""}`}>
+                  <dt>{r.term}</dt>
+                  <dd data-testid={r.testId}>{r.value}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
+        </div>
+      ) : null}
+      {after ? null : signed}
+    </div>
+  );
   return (
     <article className={`mz-pd ${screen ? "mz-pd--screen" : "mz-pd--paper"}`} data-testid={testId}>
+      {mark ? <div className="mz-pd__mark" aria-hidden="true"><span style={{ fontSize: `${markSize(mark)}pt` }}>{mark}</span></div> : null}
       <header className="mz-pd__head">
         <Letterhead company={company} logo={logo} labels={labels} />
         <div className="mz-pd__doc">
@@ -75,33 +124,14 @@ export function PrintDocument({
           ))}
         </div>
       ) : null}
-      {children ? <div className="mz-pd__body">{children}</div> : null}
-      {hasEnd ? (
-        <div className="mz-pd__end">
-          <div className="mz-pd__aside">
-            {words ? <p className="mz-pd__words"><span className="mz-pd__label">{words.label}</span> {words.value}</p> : null}
-            {notes.map((n, i) => <div key={i} className="mz-pd__note">{n.label ? <p className="mz-pd__label">{n.label}</p> : null}<div>{n.value}</div></div>)}
-            {aside}
-          </div>
-          {totals.length > 0 ? (
-            <dl className="mz-pd__totals">
-              {totals.map((r, i) => (
-                <div key={i} className={`mz-pd__total${r.grand ? " mz-pd__total--grand" : ""}`}>
-                  <dt>{r.term}</dt>
-                  <dd data-testid={r.testId}>{r.value}</dd>
-                </div>
-              ))}
-            </dl>
-          ) : null}
-        </div>
-      ) : null}
-      {signatures.length > 0 ? (
-        <div className="mz-pd__sign">{signatures.map((s, i) => <p key={i} className="mz-pd__sign-line">{s}</p>)}</div>
-      ) : null}
-      {footer ? <footer className="mz-pd__foot">{footer}</footer> : null}
+      {typeof children === "function" ? <div className="mz-pd__body">{children(close)}</div> : <>{children ? <div className="mz-pd__body">{children}</div> : null}{close}</>}
+      {after ? <div className="mz-pd__close"><div className="mz-pd__body">{after}</div>{signed}</div> : null}
     </article>
   );
 }
+
+/** The status word fits the sheet corner to corner, «منتهي الصلاحية» as «ملغاة». */
+const markSize = (mark: ReactNode) => Math.min(84, Math.floor(800 / (typeof mark === "string" ? mark.length : 16)));
 
 function Letterhead({ company, logo, labels, compact = false }: { company: PrintCompany; logo?: string | null; labels: PrintLabels; compact?: boolean }) {
   return (
@@ -114,8 +144,8 @@ function Letterhead({ company, logo, labels, compact = false }: { company: Print
         {company.nameEn ? <p className="mz-pd__name-en"><bdi dir="ltr">{company.nameEn}</bdi></p> : null}
         {company.taxNumber || company.commercialRegistration ? (
           <p className="mz-pd__ids">
-            {company.taxNumber ? <span data-testid="print-tax-number">{labels.taxNumber}: <bdi dir="ltr">{company.taxNumber}</bdi></span> : null}
-            {company.commercialRegistration ? <span>{labels.commercialRegistration}: <bdi dir="ltr">{company.commercialRegistration}</bdi></span> : null}
+            {company.taxNumber ? <span data-testid="print-tax-number"><bdi>{labels.taxNumber}</bdi>: <bdi dir="ltr">{company.taxNumber}</bdi></span> : null}
+            {company.commercialRegistration ? <span><bdi>{labels.commercialRegistration}</bdi>: <bdi dir="ltr">{company.commercialRegistration}</bdi></span> : null}
           </p>
         ) : null}
         {!compact && company.contact ? <p className="mz-pd__contact"><bdi>{company.contact}</bdi></p> : null}
@@ -140,7 +170,9 @@ function Terms({ items, className }: { items: PrintTerm[]; className: string }) 
 
 /**
  * The print header of a report or a statement (A4 landscape): the letterhead on one line (no contact lines), the report's title and its
- * scope (period, branch, currency, when printed). Shown on paper only; the page's own table prints under it (PrintAction scope "report").
+ * scope (period, branch, when printed: reportScope of components/print-scope). Shown on paper only; the page's own table prints under it
+ * (PrintAction scope "report"). Put it LAST in the page's Stack: the print styles draw it first, and the screen's own heading stays the first
+ * text of the page in the document.
  */
 export function PrintReportHeader({ company, logo, labels, title, scope = [] }: {
   company: PrintCompany; logo?: string | null; labels: PrintLabels; title: ReactNode; scope?: PrintTerm[];
@@ -149,7 +181,7 @@ export function PrintReportHeader({ company, logo, labels, title, scope = [] }: 
     <div className="mz-pd-report">
       <div className="mz-pd__head mz-pd__head--compact">
         <Letterhead company={company} logo={logo} labels={labels} compact />
-        <div className="mz-pd__doc"><p className="mz-pd__title">{title}</p></div>
+        <div className="mz-pd__doc"><h1 className="mz-pd__title">{title}</h1></div>
       </div>
       {scope.length > 0 ? <Terms items={scope} className="mz-pd-report__scope" /> : null}
     </div>
@@ -160,14 +192,30 @@ export type PrintColumn<T> = { key: string; header: ReactNode; num?: boolean; hi
 
 /**
  * The lines of a printed document: a plain table whose head repeats at the top of every page and whose rows never split. `numbered` adds
- * the line number; `foot` fills the closing row by column key (a statement's totals).
+ * the line number; `foot` fills the closing row by column key (a statement's totals). `close` = what must never stand on a page of its own
+ * (PrintDocument gives it: totals, signatures): it is the table's last row, in one group with the last two lines, and a group is never split.
+ * Asking the browser not to break BETWEEN the table and what follows is not enough: Chrome keeps that promise on the first page only.
  */
-export function PrintTable<T>({ label, columns, rows, rowKey, rowTestId, numbered = false, foot, empty }: {
+export function PrintTable<T>({ label, columns, rows, rowKey, rowTestId, numbered = false, foot, empty, close }: {
   label: string; columns: PrintColumn<T>[]; rows: T[]; rowKey: (row: T) => string; rowTestId?: (row: T) => string; numbered?: boolean;
-  foot?: Partial<Record<string, ReactNode>>; empty?: ReactNode;
+  foot?: Partial<Record<string, ReactNode>>; empty?: ReactNode; close?: ReactNode;
 }) {
   const cols = columns.filter((c) => !c.hidden);
   const span = cols.length + (numbered ? 1 : 0);
+  const row = (r: T, i: number) => (
+    <tr key={rowKey(r)} data-testid={rowTestId?.(r)}>
+      {numbered ? <td className="mz-pd-table__no">{i + 1}</td> : null}
+      {cols.map((c) => <td key={c.key} className={c.num ? "mz-pd-table__num" : undefined}>{c.cell(r, i)}</td>)}
+    </tr>
+  );
+  const none = rows.length === 0 && empty ? <tr><td colSpan={span}>{empty}</td></tr> : null;
+  const footRow = foot ? (
+    <tr className="mz-pd-table__foot">
+      {numbered ? <td /> : null}
+      {cols.map((c) => <td key={c.key} className={c.num ? "mz-pd-table__num" : undefined}>{foot[c.key] ?? null}</td>)}
+    </tr>
+  ) : null;
+  const tail = close ? Math.max(rows.length - 2, 0) : rows.length;
   return (
     <div className="mz-pd-table-wrap">
       <table className="mz-pd-table" aria-label={label}>
@@ -178,21 +226,16 @@ export function PrintTable<T>({ label, columns, rows, rowKey, rowTestId, numbere
           </tr>
         </thead>
         <tbody>
-          {rows.length === 0 && empty ? <tr><td colSpan={span}>{empty}</td></tr> : null}
-          {rows.map((r, i) => (
-            <tr key={rowKey(r)} data-testid={rowTestId?.(r)}>
-              {numbered ? <td className="mz-pd-table__no">{i + 1}</td> : null}
-              {cols.map((c) => <td key={c.key} className={c.num ? "mz-pd-table__num" : undefined}>{c.cell(r, i)}</td>)}
-            </tr>
-          ))}
+          {none}
+          {rows.slice(0, tail).map(row)}
+          {close ? null : footRow}
         </tbody>
-        {foot ? (
-          <tfoot className="mz-pd-table__foot">
-            <tr>
-              {numbered ? <td /> : null}
-              {cols.map((c) => <td key={c.key} className={c.num ? "mz-pd-table__num" : undefined}>{foot[c.key] ?? null}</td>)}
-            </tr>
-          </tfoot>
+        {close ? (
+          <tbody className="mz-pd-table__tail">
+            {rows.slice(tail).map((r, i) => row(r, tail + i))}
+            {footRow}
+            <tr className="mz-pd-table__close"><td colSpan={span}>{close}</td></tr>
+          </tbody>
         ) : null}
       </table>
     </div>

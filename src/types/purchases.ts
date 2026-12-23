@@ -51,6 +51,8 @@ export type OrderLine = {
 export type OrderDetail = OrderRow & {
   /** M7: the supplier's tax number and registration as the order shows them (snapshot first); supplierName is the snapshot's name too */
   partyIdentity?: DocPartyIdentity;
+  /** the company as the order was issued (T7-A1), null for a draft: what its paper and its share link show */
+  sellerSnapshot?: unknown;
   notes: string | null; closeReason: string | null; supplierPhone: string | null; supplierActive: boolean; warehouseName: string; warehouseActive: boolean; lines: OrderLine[] };
 
 export type InvoiceStatus = "draft" | "posted" | "cancelled";
@@ -105,6 +107,7 @@ export type ReturnLine = { lineNo: number; itemName: string; unitName: string; q
 export type ReturnDetail = ReturnRow & {
   /** M7: the supplier's tax number and registration as the return shows them (snapshot first); supplierName is the snapshot's name too */
   partyIdentity?: DocPartyIdentity;
+  branchId: string; subtotal: number; discountTotal: number;
   supplierRef: string | null; notes: string | null; warehouseName: string | null; taxTotal: number; inventoryAmount: number; cogsAmount: number; lines: ReturnLine[] };
 
 export type SupplierPaymentRow = {
@@ -114,6 +117,9 @@ export type SupplierPaymentRow = {
 export type SupplierPaymentDetail = SupplierPaymentRow & {
   /** M7: the supplier's tax number and registration as the document shows them (snapshot first); supplierName is the snapshot's name too */
   partyIdentity?: DocPartyIdentity;
+  /** the company as the voucher was issued (T7-A1): what its paper shows */
+  sellerSnapshot?: unknown;
+  branchId: string; cancelReason: string | null;
   boxName: string; notes: string | null; exchangeRate: number | null;
   allocations: { documentType: string; documentId: string; number: string | null; amount: number }[];
 };

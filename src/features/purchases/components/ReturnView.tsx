@@ -6,7 +6,7 @@ import { Link } from "@/components/ui/Link";
 import { NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
 import { PrintDocument, PrintTable } from "@/components/ui/PrintDocument";
-import { partyLines } from "@/components/print-letterhead";
+import { amountWords, partyLines } from "@/components/print-letterhead";
 import type { Letterhead } from "@/components/print-letterhead";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
@@ -28,15 +28,16 @@ export async function ReturnView({ companyId, branch, doc, saved, letterhead }: 
   /** unified printing: the company's letterhead (identity and logo) on the printed return */
   letterhead: Letterhead;
 }) {
-  const [t, tp] = await Promise.all([getTranslations("purchases.returns"), getTranslations("printDoc")]);
+  const [t, ti, tp] = await Promise.all([getTranslations("purchases.returns"), getTranslations("purchases.invoice"), getTranslations("printDoc")]);
   const cur = doc.currency;
+  const words = await amountWords(doc.total, cur);
   const shown = doc.lines.map((l) => ({ ...l, shown: returnLineShown({ qty: l.qty, unit_cost: l.unitCost, line_total: l.lineTotal, tax_amount: l.taxAmount }) }));
   return (
     <Stack gap="lg">
       <NoPrint>
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("titleOf", { kind: t(`kindName.${doc.kind}`), number: doc.number })}
-        actions={<><StatusBadge tone="posted">{t("posted")}</StatusBadge><PrintAction label={t("print")} paper="a4" scope="document" /></>} />
+        actions={<><StatusBadge tone="posted">{t("posted")}</StatusBadge><PrintAction label={t("print")} paper="a4" scope="document" running={doc.number} /></>} />
       {saved ? <Alert tone="success"><span data-testid="return-saved">{t("saved", { number: doc.number })}</span></Alert> : null}
       <FactGrid columns={3} items={[
         { label: t("supplier"), icon: "user", value: <Link href={hrefWithBranch(`/${companyId}/purchases/suppliers/${doc.supplierId}`, branch)}><bdi>{doc.supplierName}</bdi></Link>,
@@ -72,6 +73,7 @@ export async function ReturnView({ companyId, branch, doc, saved, letterhead }: 
           { term: t("date"), value: <bdi dir="ltr">{day(doc.returnDate)}</bdi> },
           ...(doc.originalNumber ? [{ term: t("invoice"), value: <bdi dir="ltr">{doc.originalNumber}</bdi> }] : []),
           ...(doc.supplierRef ? [{ term: t("supplierRef"), value: <bdi dir="ltr">{doc.supplierRef}</bdi> }] : []),
+          { term: tp("currency"), value: <bdi dir="ltr">{cur}</bdi> },
         ]}
         status={{ label: t("posted"), tone: "ok" }}
         parties={[
@@ -79,9 +81,12 @@ export async function ReturnView({ companyId, branch, doc, saved, letterhead }: 
           ...(doc.warehouseName ? [{ label: t("warehouse"), name: <bdi>{doc.warehouseName}</bdi> }] : []),
         ]}
         totals={[
+          ...(doc.subtotal !== doc.total ? [{ term: ti("subtotal"), value: <bdi dir="ltr">{money(doc.subtotal, cur)}</bdi> }] : []),
+          ...(doc.discountTotal ? [{ term: ti("discountTotal"), value: <bdi dir="ltr">{money(doc.discountTotal, cur)}</bdi> }] : []),
           ...(doc.taxTotal ? [{ term: t("tax"), value: <bdi dir="ltr">{money(doc.taxTotal, cur)}</bdi> }] : []),
           { term: t("total"), value: <bdi dir="ltr">{money(doc.total, cur)}</bdi>, grand: true },
         ]}
+        words={words}
         notes={[
           ...(doc.notes ? [{ label: tp("reason"), value: <bdi>{doc.notes}</bdi> }] : []),
           ...(shown.some((l) => l.shown.netted) ? [{ label: tp("notes"), value: t("nettedNote") }] : []),
@@ -89,14 +94,15 @@ export async function ReturnView({ companyId, branch, doc, saved, letterhead }: 
         signatures={[tp("sign.deliverer"), tp("sign.supplier")]}
         footer={letterhead.footer}
       >
-        {doc.lines.length > 0 ? (
-          <PrintTable label={t("lines")} rows={shown} rowKey={(l) => String(l.lineNo)} numbered columns={[
+        {(close) => (doc.lines.length > 0 ? (
+          <PrintTable close={close} label={t("lines")} rows={shown} rowKey={(l) => String(l.lineNo)} numbered columns={[
             { key: "item", header: t("item"), cell: (l) => <><bdi>{l.itemName}</bdi>{l.batchNo ? <> · {t("batch", { batch: l.batchNo })}</> : null}</> },
             { key: "qty", header: t("qty"), num: true, cell: (l) => <bdi dir="ltr">{`${qty(l.qty)} ${l.unitName}`}</bdi> },
             { key: "price", header: t("price"), num: true, cell: (l) => <bdi dir="ltr">{money(l.unitCost, cur)}</bdi> },
+            { key: "tax", header: t("tax"), num: true, hidden: shown.every((l) => !l.taxAmount), cell: (l) => <bdi dir="ltr">{money(l.taxAmount, cur)}</bdi> },
             { key: "amount", header: t("lineAmount"), num: true, cell: (l) => <bdi dir="ltr">{money(l.shown.amount, cur)}</bdi> },
           ]} />
-        ) : t("creditOnly")}
+        ) : <>{t("creditOnly")}{close}</>)}
       </PrintDocument>
     </Stack>
   );

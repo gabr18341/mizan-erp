@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { Eyebrow } from "@/components/ui/Eyebrow";
 import { PrintReportHeader } from "@/components/ui/PrintDocument";
-import type { PrintTerm } from "@/components/ui/PrintDocument";
+import { reportScope } from "@/components/print-scope";
 import { ReportError, ReportView } from "@/features/accounting/components/ReportView";
 import { ReportFilters } from "@/features/accounting/components/ReportFilters";
 import { isWholeCompany } from "@/features/accounting/components/report-scope";
@@ -46,9 +46,10 @@ async function Report({ params, searchParams }: {
   if (!shell?.can.reports) return <NoPermission />;
   const filters = filtersFromSearch(sp);
   const needsAccount = report === "general-ledger" && !filters.accountId;
-  const [t, te, locale, accounts, res, letterhead] = await Promise.all([
+  const [t, te, tPrint, locale, accounts, res, letterhead] = await Promise.all([
     getTranslations("accounting"),
     getTranslations("errors"),
+    getTranslations("printDoc"),
     getLocale(),
     report === "general-ledger" ? accountingService.listAccounts(companyId) : Promise.resolve([]),
     needsAccount ? Promise.resolve(null) : accountingService.report(report, companyId, filters),
@@ -66,20 +67,16 @@ async function Report({ params, searchParams }: {
       })}`;
     }
   }
-  // unified printing: what the printed report covers (its period or date, branch, level), under the letterhead
-  const branchShown = filters.branchIds?.length ? branchNames.filter((b) => filters.branchIds!.includes(b.id)).map((b) => b.name).join(locale === "en" ? ", " : "، ") : "";
-  const scope: PrintTerm[] = [
-    ...(filters.asOf ? [{ term: t("reports.asOf"), value: <bdi dir="ltr">{filters.asOf}</bdi> }] : []),
-    ...(filters.from ? [{ term: t("reports.from"), value: <bdi dir="ltr">{filters.from}</bdi> }] : []),
-    ...(filters.to ? [{ term: t("reports.to"), value: <bdi dir="ltr">{filters.to}</bdi> }] : []),
-    { term: t("reports.branch"), value: branchShown ? <bdi>{branchShown}</bdi> : t("reports.allBranches") },
-    ...(filters.level ? [{ term: t("reports.level"), value: <bdi dir="ltr">{filters.level}</bdi> }] : []),
-  ];
+  // unified printing: what the printed report covers, under the letterhead; the days are the answer's own, so a report opened without dates still
+  // names them. A ledger longer than one page says that this paper is a part of it.
+  const answer = (res?.ok ? res.data : null) as { from?: string; to?: string; as_of?: string } | null;
+  const printed = await reportScope({ shell, branchIds: filters.branchIds, asOf: answer ? answer.as_of : filters.asOf, from: answer ? answer.from : filters.from, to: answer ? answer.to : filters.to,
+    extra: [...(filters.level ? [{ term: t("reports.level"), value: <bdi dir="ltr">{filters.level}</bdi> }] : []), { term: tPrint("currency"), value: <bdi dir="ltr">SDG</bdi> }],
+    part: nextHref !== null || typeof sp.after_date === "string" });
   // R44: keyed on the branch filter, so a branch chosen in the shell (?branch=) is what the form shows and «اعرض» keeps
   return (
     <div className="mz-stack mz-stack--lg">
-      <PrintReportHeader {...letterhead} title={t(`reports.kinds.${report}`)} scope={scope} />
-      <div>
+      <div className="mz-no-print">
         <Eyebrow>{t("reports.title")}</Eyebrow>
         <h1 className="mz-h-page">{t(`reports.kinds.${report}`)}</h1>
         <p className="mz-meta">{t("reports.inSdg")}</p>
@@ -92,6 +89,7 @@ async function Report({ params, searchParams }: {
         <ReportView kind={report} data={res.data} companyId={companyId} nextHref={nextHref} branches={branchNames}
           wholeCompany={wholeCompany} />
       ) : null}
+      <PrintReportHeader {...letterhead} title={t(`reports.kinds.${report}`)} scope={printed} />
     </div>
   );
 }

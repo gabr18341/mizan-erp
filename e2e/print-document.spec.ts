@@ -1,0 +1,112 @@
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { pdfStats } from "./pdf-stats";
+
+// Unified printing (PR #54) on the design previews, no database: what stands on the paper of an accountant. The PDFs are Chrome's own.
+const doc = (name: string, more = "") => `/design/print?doc=${name}${more}`;
+const paper = async (page: Page, url: string) => {
+  await page.goto(url);
+  await expect(page.locator("html")).toHaveClass(/mz-print-(report|doc)/);
+  await page.evaluate(() => document.fonts.ready);
+  await page.emulateMedia({ media: "print" });
+};
+const pageRule = (page: Page) => page.evaluate(() => document.getElementById("mz-print-scope-page")?.textContent ?? "");
+
+test.describe("a document that is not in force cannot pass as a valid one", () => {
+  for (const [name, status, word] of [["invoice", "cancelled", "ملغى"], ["purchase-invoice", "draft", "مسودة"], ["supplier-payment", "cancelled", "ملغاة"], ["transfer", "cancelled", "ملغى"]] as const) {
+    test(`${name}, ${status}: the word is drawn on every sheet`, async ({ page }) => {
+      await paper(page, doc(name, `&status=${status}&lines=60`));
+      const mark = page.locator(".mz-pd__mark");
+      await expect(mark).toBeVisible();
+      await expect(mark).toHaveText(word);
+      // a fixed box is what Chrome repeats on each printed page
+      expect(await mark.evaluate((el) => getComputedStyle(el).position)).toBe("fixed");
+    });
+  }
+  test("the share page's own number line names the status and the document; a valid one has no mark", async ({ page }) => {
+    await paper(page, doc("invoice", "&status=cancelled"));
+    expect(await pageRule(page)).toContain("ملغى · INV-2026-00412");
+    await paper(page, doc("invoice"));
+    await expect(page.locator(".mz-pd__mark")).toHaveCount(0);
+    expect(await pageRule(page)).toContain("INV-2026-00412");
+  });
+});
+
+test("sixty lines: A4, the head at the top of each page, the totals and signatures with the last lines", async ({ page }) => {
+  await paper(page, doc("invoice", "&lines=60"));
+  const st = pdfStats(await page.pdf({ preferCSSPageSize: true }));
+  expect(st.pages).toBe(3);
+  for (const [w, h] of st.sizes) { expect(Math.abs(w - 595.28)).toBeLessThan(2); expect(Math.abs(h - 841.89)).toBeLessThan(2); }
+  const table = page.locator(".mz-pd-table").first();
+  expect(await table.locator("thead").first().evaluate((el) => getComputedStyle(el).display)).toBe("table-header-group");
+  const tail = page.locator(".mz-pd-table__tail").first();
+  expect(await tail.evaluate((el) => getComputedStyle(el).breakInside)).toBe("avoid");
+  await expect(tail.locator(".mz-pd__totals")).toBeVisible();
+  await expect(tail.locator(".mz-pd-table__no").last()).toHaveText("60");
+  // an invoice's signatures stand with its payments; an entry has none, so they stand with its last lines
+  await expect(page.locator(".mz-pd__close").last().getByRole("table", { name: "الدفعات", exact: true })).toBeVisible();
+  await expect(page.locator(".mz-pd__close").last().locator(".mz-pd__sign")).toBeVisible();
+  await paper(page, doc("journal", "&lines=60"));
+  await expect(page.locator(".mz-pd-table__tail .mz-pd__sign")).toBeVisible();
+});
+
+test("the trial balance keeps its opening balances on paper, and its total is on the last sheet alone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 }); // printed from a phone too
+  await paper(page, "/design/trial-balance");
+  await expect(page.getByRole("columnheader", { name: "أول المدة" }).first()).toBeVisible();
+  expect(await page.locator("tfoot").first().evaluate((el) => getComputedStyle(el).display), "a table-footer-group is drawn again on each page").toBe("table-row-group");
+  await expect(page.getByTestId("print-branch")).toBeVisible();
+});
+
+test("a report's totals stand under their columns", async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 900 }); // narrower than the card breakpoint, as an A4 page is
+  await paper(page, doc("sales-report"));
+  const x = (sel: string) => page.locator(sel).evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().left)));
+  expect(await x("table.mz-table tfoot tr > *")).toEqual(await x("table.mz-table thead tr > *"));
+});
+
+test("the paper of a purchase order never holds the expected price", async ({ page }) => {
+  await paper(page, doc("po"));
+  const sheet = page.locator(".mz-pd--paper");
+  await expect(sheet).toBeVisible();
+  await expect(sheet).not.toContainText("السعر المتوقع");
+  await expect(sheet).not.toContainText("8,100");
+});
+
+test("a dollar invoice paid partly in pounds: each payment names its own currency", async ({ page }) => {
+  await paper(page, doc("invoice-usd"));
+  const paid = page.getByRole("table", { name: "الدفعات", exact: true }).locator("tbody tr");
+  await expect(paid.nth(0)).toContainText("420,000");
+  await expect(paid.nth(0)).toContainText("SDG");
+  await expect(paid.nth(1)).toContainText("80.00");
+  await expect(paid.nth(1)).toContainText("USD");
+});
+
+test("a logo that never answers does not hold the print; with nothing to wait for it opens inside the tap", async ({ page }) => {
+  await page.addInitScript(() => { (window as unknown as { printed: number }).printed = 0; window.print = () => { (window as unknown as { printed: number }).printed++; }; });
+  const printed = () => page.evaluate(() => (window as unknown as { printed: number }).printed);
+  const button = page.getByRole("button", { name: "اطبع" });
+  await page.goto(doc("po"));
+  await expect(page.locator("html")).toHaveClass(/mz-print-doc/);
+  await page.evaluate(() => document.fonts.ready);
+  expect(await button.evaluate((el) => { (el as HTMLButtonElement).click(); return (window as unknown as { printed: number }).printed; }), "in the same task as the tap").toBe(1);
+
+  await page.route("**/design/no-such-logo.png", () => { /* never answered */ });
+  await page.goto(doc("po", "&logo=broken"), { waitUntil: "domcontentloaded" });
+  await expect(page.locator("html")).toHaveClass(/mz-print-doc/);
+  await button.click();
+  await expect.poll(printed, { timeout: 8_000 }).toBe(1);
+});
+
+test("the shared documents fit a phone's width", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const name of ["invoice", "quote", "receipt", "statement", "po-share", "payslip"]) {
+    await page.goto(doc(name));
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `${name} scrolls sideways`).toBeLessThanOrEqual(391);
+    // the totals and signatures are read without scrolling the lines sideways
+    const close = await page.locator(".mz-pd__close").last().boundingBox();
+    expect(close!.x, name).toBeGreaterThanOrEqual(0);
+    expect(close!.x + close!.width, name).toBeLessThanOrEqual(391);
+  }
+});

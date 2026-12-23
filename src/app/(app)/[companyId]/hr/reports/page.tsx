@@ -7,7 +7,7 @@ import { DataTable } from "@/components/ui/DataTable";
 import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
 import { PrintReportHeader } from "@/components/ui/PrintDocument";
-import type { PrintTerm } from "@/components/ui/PrintDocument";
+import { reportScope } from "@/components/print-scope";
 import { Tabs } from "@/components/ui/Tabs";
 import { PageHeader } from "@/components/ui/text";
 import { CsvDownload } from "@/features/purchases/components/CsvDownload";
@@ -51,7 +51,7 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   const [{ companyId }, sp] = await Promise.all([params, searchParams]);
   const { shell, refusal } = await hrShell(companyId, (c) => TABS.some((x) => allowedTab(c, x)), "reports");
   if (refusal || !shell) return refusal;
-  const t = await getTranslations("hr.reports");
+  const [t, tPrint] = await Promise.all([getTranslations("hr.reports"), getTranslations("printDoc")]);
   const tabs = TABS.filter((x) => allowedTab(shell.can, x));
   const tab = tabs.find((x) => x === sp.tab) ?? tabs[0];
   const group = GROUPS.find((g) => g === sp.group) ?? "branch";
@@ -97,14 +97,13 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
     const v = c.value(r);
     return c.num ? <bdi dir="ltr">{typeof v === "number" ? (c.money ? money(v) : qty(v)) : v}</bdi> : <bdi>{v}</bdi>;
   };
-  // unified printing: what the printed report covers (its period, grouping and branch), under the letterhead
-  const ranged = tab === "payroll" || tab === "attendance";
-  const printed: PrintTerm[] = [
-    ...(ranged && range.from ? [{ term: t("from"), value: <bdi dir="ltr">{range.from}</bdi> }] : []),
-    ...(ranged && range.to ? [{ term: t("to"), value: <bdi dir="ltr">{range.to}</bdi> }] : []),
-    ...(tab === "payroll" ? [{ term: t("groupLabel"), value: t(`group.${group}`) }] : []),
-    ...(branch ? [{ term: t("col.branch"), value: <bdi>{branchName.get(branch) ?? ""}</bdi> }] : []),
-  ];
+  // unified printing: what the printed report covers, under the letterhead; the days are the answer's own (none on the advances: today's balance)
+  const answer = res.data as { from?: string; to?: string; year?: number } | undefined;
+  const printed = await reportScope({ shell, branchIds, from: answer?.from ?? range.from, to: answer?.to ?? range.to,
+    extra: [
+      ...(tab === "leave" && (answer?.year ?? year) ? [{ term: tPrint("year"), value: <bdi dir="ltr">{answer?.year ?? year}</bdi> }] : []),
+      ...(tab === "payroll" ? [{ term: t("groupLabel"), value: t(`group.${group}`) }] : []),
+    ], part: !!res.data?.truncated });
   const base = `/${companyId}/hr/reports`;
   const keep = { tab, ...(tab === "payroll" ? { group } : {}), ...(branch ? { branch } : {}) };
   const query = (extra: Record<string, string>) => `${base}?${new URLSearchParams({ ...keep, ...(range.from ? { from: range.from } : {}), ...(range.to ? { to: range.to } : {}), ...extra })}`;
@@ -125,9 +124,8 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   }
   return (
     <Stack gap="lg">
-      <PrintReportHeader {...letterhead} title={`${t("title")} — ${t(`tab.${tab}`)}`} scope={printed} />
-      <PageHeader title={t("title")} intro={t("intro")} actions={<NoPrint><Actions><PrintAction label={t("print")} /></Actions></NoPrint>} />
-      <BranchNote scope={scope} />
+      <PageHeader noPrint title={t("title")} intro={t("intro")} actions={<Actions><PrintAction label={t("print")} /></Actions>} />
+      <NoPrint><BranchNote scope={scope} /></NoPrint>
       <Tabs label={t("tabsLabel")} active={tab} items={tabs.map((x) => ({ id: x, label: t(`tab.${x}`), href: hrefWithBranch(`${base}?tab=${x}`, branch) }))} />
       <NoPrint>
         {tab === "payroll" || tab === "attendance" ? <RangeFilter action={base} from={range.from ?? ""} to={range.to ?? ""} keep={keep}
@@ -135,6 +133,7 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
         {tab === "payroll" ? <Tabs label={t("groupLabel")} active={group} items={GROUPS.map((g) => ({ id: g, label: t(`group.${g}`), href: query({ group: g }) }))} /> : null}
       </NoPrint>
       {body}
+      <PrintReportHeader {...letterhead} title={`${t("title")} — ${t(`tab.${tab}`)}`} scope={printed} />
     </Stack>
   );
 }

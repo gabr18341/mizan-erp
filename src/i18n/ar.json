@@ -3368,12 +3368,7 @@
       "lossesShort": "نقص",
       "net": "صافي"
     },
-    "window": "من {from} إلى {to}",
-    "print": {
-      "title": "{report} — {company}",
-      "printedAt": "طُبع في {when}",
-      "scope": "النطاق: {scope}"
-    }
+    "window": "من {from} إلى {to}"
   },
   "share": {
     "metaTitle": "مستند مُشارَك",
@@ -7290,6 +7285,19 @@
   "printDoc": {
     "printedAt": "تاريخ الطباعة",
     "period": "الفترة",
+    "branch": "الفرع",
+    "allBranches": "كل الفروع (الشركة كلها)",
+    "myBranches": "كل فروع المستخدم، لا الشركة كلها",
+    "asOf": "كما في",
+    "from": "من",
+    "to": "إلى",
+    "rate": "سعر الصرف",
+    "year": "السنة",
+    "part": "تنبيه",
+    "partValue": "ليست كل سطور التقرير على هذه الورقة",
+    "currency": "العملة",
+    "party": "الحساب",
+    "totalInSdg": "الإجمالي بالجنيه",
     "print": "اطبع",
     "kind": {
       "purchaseOrder": "أمر شراء",
@@ -7303,9 +7311,7 @@
       "writeOff": "إذن إتلاف",
       "opening": "رصيد أول المدة",
       "journal": "قيد يومية",
-      "payrollRun": "مسير رواتب",
-      "subscriptionReceipt": "إيصال اشتراك",
-      "shiftZ": "تقرير إغلاق الوردية (Z)"
+      "payrollRun": "مسير رواتب"
     },
     "taxNumber": "الرقم الضريبي",
     "commercialRegistration": "السجل التجاري",
@@ -7314,16 +7320,13 @@
     "notes": "ملاحظات",
     "reason": "السبب",
     "status": {
-      "draft": "مسودة",
-      "posted": "مُعتمد",
-      "cancelled": "ملغى"
+      "draft": "مسودة"
     },
     "sign": {
       "sourceStorekeeper": "أمين مخزن المصدر",
       "receiver": "المستلم",
       "deliverer": "المسلِّم",
       "accountant": "المحاسب",
-      "manager": "المدير",
       "storekeeper": "أمين المخزن",
       "seller": "البائع",
       "payer": "الدافع",
@@ -7333,8 +7336,7 @@
       "approvedBy": "اعتمده",
       "employee": "الموظف",
       "supplier": "المورد",
-      "counter": "القائم بالجرد",
-      "stamp": "الختم"
+      "counter": "القائم بالجرد"
     }
   },
   "alerts": {

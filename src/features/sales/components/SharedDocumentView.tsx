@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { createTranslator } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
 import arMessages from "@/i18n/ar.json";
@@ -8,9 +9,8 @@ import { Text } from "@/components/ui/text";
 import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
 import { PrintAmount, PrintDocument, PrintHeading, PrintTable } from "@/components/ui/PrintDocument";
-import type { PrintColumn, PrintParty, PrintTerm, PrintTotal } from "@/components/ui/PrintDocument";
-import { letterheadFrom } from "@/components/print-letterhead";
-import { amountInWords } from "@/lib/print/amount-words";
+import type { PrintColumn, PrintParty, PrintStatus, PrintTerm, PrintTotal } from "@/components/ui/PrintDocument";
+import { amountWords, letterheadFrom } from "@/components/print-letterhead";
 import { formatMoney } from "@/lib/money";
 import type { Currency, SharedDocument, SharedLine, SharedPayslip, SharedPurchaseOrder, SharedStatement } from "@/types/share";
 import { SharedOrderView } from "@/features/purchases/components/SharedOrderView";
@@ -44,17 +44,22 @@ export async function SharedDocumentView({ doc: shared, both = false }: { doc: S
   // a payslip goes to one employee: his pay only (T005 Task 12, carry 5)
   if (shared.type === "payslip") return <SharedPayslipView doc={shared} both={both} />;
   const doc = shared;
-  const [tHere, tp, locale] = await Promise.all([getTranslations("share"), getTranslations("printDoc"), getLocale()]);
+  const [tHere, tpHere, locale] = await Promise.all([getTranslations("share"), getTranslations("printDoc"), getLocale()]);
   // the request loads only its own language's messages, so the two catalogs are read directly here
   const tAr = createTranslator({ locale: "ar", messages: arMessages, namespace: "share" });
   const tEn = createTranslator({ locale: "en", messages: enMessages, namespace: "share" });
   const en = locale === "en";
   // «عربي + English» (?lang=both): every label in both languages, item names too when the item has an English name
   const t = (both ? (k: Parameters<typeof tAr>[0]) => `${tAr(k)} · ${tEn(k)}` : tHere) as T;
+  const tpAr = createTranslator({ locale: "ar", messages: arMessages, namespace: "printDoc" });
+  const tpEn = createTranslator({ locale: "en", messages: enMessages, namespace: "printDoc" });
+  const tp = (both ? (k: Parameters<typeof tpAr>[0]) => `${tpAr(k)} · ${tpEn(k)}` : tpHere) as typeof tpHere;
   const d = doc.document;
   const cur = d.currency;
   const cancelled = d.status === "cancelled";
   const expired = doc.type === "sales_quote" && doc.document.expired;
+  // a quote opened by its link before it was sent
+  const draft = doc.type === "sales_quote" && doc.document.status === "draft";
   // M3 / T7-A1: the seller as the document was issued, and the issuing branch
   const letterhead = await letterheadFrom(doc.company, null, { branch: doc.branch, both });
 
@@ -63,6 +68,8 @@ export async function SharedDocumentView({ doc: shared, both = false }: { doc: S
   // a quote: until when its prices hold (the company's calendar, judged on the server: Review Focus 1)
   if (doc.type === "sales_quote" && doc.document.valid_until) meta.push({ term: t("validUntil"), value: <bdi dir="ltr">{date(doc.document.valid_until)}</bdi> });
   if (doc.type === "sales_return" && doc.document.original_number) meta.push({ term: t("originalInvoice"), value: <bdi dir="ltr">{doc.document.original_number}</bdi> });
+  // the figures of the lines carry no code, so the document says its currency once here (and on every total)
+  meta.push({ term: tp("currency"), value: <bdi dir="ltr">{cur}</bdi> });
 
   // M7: the buyer's tax number and registration as the document was issued, when sent and set (T7-A3b: a sales invoice only, any customer type)
   const buyer = partySnapshot(doc.customer);
@@ -80,7 +87,9 @@ export async function SharedDocumentView({ doc: shared, both = false }: { doc: S
 
   const notice = cancelled ? <>{t("cancelled")} — {t("cancelledNotice")}</> : expired ? <>{t("expired")} — {t("expiredNotice")}</> : null;
   const total = doc.type === "customer_receipt" ? doc.document.amount : doc.document.total;
-  const words = amountInWords(String(total), cur, both || !en ? "ar" : "en");
+  const words = await amountWords(total, cur, { both });
+  const status: PrintStatus | undefined = cancelled ? { label: t("cancelled"), tone: "void" } : expired ? { label: t("expired"), tone: "void" }
+    : draft ? { label: tp("status.draft"), tone: "draft" } : undefined;
   const notes = "notes" in d && d.notes ? [{ label: t("notes"), value: <bdi>{d.notes}</bdi> }] : [];
   const signatures = doc.type === "sales_invoice" ? [tp("sign.receiver"), tp("sign.seller")]
     : doc.type === "sales_return" ? [tp("sign.receiver"), tp("sign.accountant")]
@@ -88,25 +97,23 @@ export async function SharedDocumentView({ doc: shared, both = false }: { doc: S
 
   return (
     <Stack gap="lg">
-      <NoPrint><Actions><PrintAction label={t("print")} paper="a4" /></Actions></NoPrint>
+      <NoPrint><Actions><PrintAction label={t("print")} paper="a4" running={status ? `${status.label} · ${d.number}` : d.number} /></Actions></NoPrint>
       <PrintDocument
         screen
         {...letterhead}
         title={t(`kind.${doc.type}`)}
         number={d.number}
         meta={meta}
-        status={cancelled ? { label: t("cancelled"), tone: "void" } : expired ? { label: t("expired"), tone: "void" } : undefined}
+        status={status}
         notice={notice}
         parties={parties}
         totals={doc.type === "customer_receipt" ? [] : totals(doc, t)}
-        words={words ? { label: tp("inWords"), value: words } : null}
+        words={words}
         notes={notes}
         signatures={signatures}
         footer={t("issuedBy")}
-      >
-        {doc.type === "customer_receipt" ? <ReceiptBody doc={doc} t={t} /> : <Lines lines={doc.lines} currency={cur} en={en} both={both} t={t} />}
-        {/* a quote has no payments */}
-        {(doc.type === "sales_invoice" || doc.type === "sales_return") && doc.payments.length > 0 ? (
+        // a quote has no payments
+        after={(doc.type === "sales_invoice" || doc.type === "sales_return") && doc.payments.length > 0 ? (
           <>
             <PrintHeading>{t("paymentsLabel")}</PrintHeading>
             <PrintTable
@@ -115,11 +122,14 @@ export async function SharedDocumentView({ doc: shared, both = false }: { doc: S
               rowKey={(p) => String(p.n)}
               columns={[
                 { key: "method", header: t("method"), cell: (p) => t(`methods.${p.method}`) },
-                { key: "amount", header: t("amount"), num: true, cell: (p) => <bdi dir="ltr">{money(p.amount, p.currency)}</bdi> },
+                // a pound invoice may be paid in dollars: each payment names its own currency
+                { key: "amount", header: t("amount"), num: true, cell: (p) => <Amount value={money(p.amount, p.currency)} currency={p.currency} /> },
               ]}
             />
           </>
         ) : null}
+      >
+        {(close) => (doc.type === "customer_receipt" ? <><ReceiptBody doc={doc} t={t} />{close}</> : <Lines lines={doc.lines} currency={cur} en={en} both={both} t={t} close={close} />)}
       </PrintDocument>
     </Stack>
   );
@@ -140,7 +150,7 @@ function ReceiptBody({ doc, t }: { doc: Extract<SharedDocument, { type: "custome
             rowKey={(a) => a.number}
             columns={[
               { key: "number", header: t("invoice"), cell: (a) => <bdi dir="ltr">{a.number}</bdi> },
-              { key: "amount", header: t("amount"), num: true, cell: (a) => <bdi dir="ltr">{money(a.amount, a.currency)}</bdi> },
+              { key: "amount", header: t("amount"), num: true, cell: (a) => <Amount value={money(a.amount, a.currency)} currency={a.currency} /> },
             ]}
           />
         </>
@@ -156,7 +166,7 @@ function ReceiptBody({ doc, t }: { doc: Extract<SharedDocument, { type: "custome
             columns={[
               { key: "kind", header: t("debt"), cell: (a) => <>{t(`debtKind.${a.kind}`)}{a.reference ? <> · <bdi>{a.reference}</bdi></> : null}</> },
               { key: "date", header: t("date"), cell: (a) => <bdi dir="ltr">{date(a.date)}</bdi> },
-              { key: "amount", header: t("amount"), num: true, cell: (a) => <bdi dir="ltr">{money(a.amount, a.currency)}</bdi> },
+              { key: "amount", header: t("amount"), num: true, cell: (a) => <Amount value={money(a.amount, a.currency)} currency={a.currency} /> },
             ]}
           />
         </>
@@ -173,8 +183,7 @@ function ReceiptBody({ doc, t }: { doc: Extract<SharedDocument, { type: "custome
 
 type T = Awaited<ReturnType<typeof getTranslations<"share">>>;
 
-
-function Lines({ lines, currency, en, both, t }: { lines: SharedLine[]; currency: Currency; en: boolean; both: boolean; t: T }) {
+function Lines({ lines, currency, en, both, t, close }: { lines: SharedLine[]; currency: Currency; en: boolean; both: boolean; t: T; close: ReactNode }) {
   const name = (ar: string, eng: string | null | undefined) => (both && eng && eng !== ar ? `${ar} / ${eng}` : en && eng ? eng : ar);
   const anyDiscount = lines.some((l) => Number(l.discount) !== 0);
   const anyTax = lines.some((l) => Number(l.tax_amount) !== 0);
@@ -186,7 +195,7 @@ function Lines({ lines, currency, en, both, t }: { lines: SharedLine[]; currency
     { key: "tax", header: t("tax"), num: true, hidden: !anyTax, cell: (l) => <bdi dir="ltr">{money(l.tax_amount, currency)}</bdi> },
     { key: "total", header: t("lineTotal"), num: true, cell: (l) => <bdi dir="ltr">{money(l.line_total, currency)}</bdi> },
   ];
-  return <PrintTable label={t("linesLabel")} rows={lines} rowKey={(l) => String(l.line_no)} columns={columns} numbered />;
+  return <PrintTable label={t("linesLabel")} rows={lines} rowKey={(l) => String(l.line_no)} columns={columns} numbered close={close} />;
 }
 
 /** The receipt's part left on the account; null when the server did not say (an older answer). */

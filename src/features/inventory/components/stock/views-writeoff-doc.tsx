@@ -14,7 +14,7 @@ import { WriteOffActions } from "./WriteOffActions";
 import { DraftSavedNotice, DraftScope } from "./DraftScope";
 import type { WriteOffEditor } from "./WriteOffEditor";
 import { WriteOffEditorLazy } from "./DraftEditorsLazy";
-import { base, withBranch, covers, printItem, printTone, words, step, toEditorLines } from "./views-common";
+import { base, withBranch, covers, printItem, printBatch, printRunning, printTone, printTrail, words, step, toEditorLines } from "./views-common";
 import type { StockCtx } from "./views-common";
 import { statusTone } from "./stock-model";
 import { initialDocDate } from "./doc-date";
@@ -69,7 +69,7 @@ export async function WriteOffDocView({ ctx, doc, names, warehouses, approvers, 
           ...(doc.cancelReason ? [{ term: t("facts.cancelReason"), value: doc.cancelReason }] : []),
         ]}
         timeline={timeline} timelineLabel={tc("timeline")} links={links} />
-      <Row><PrintAction label={tp("print")} paper="a4" scope="document" /></Row>
+      <Row><PrintAction label={tp("print")} paper="a4" scope="document" running={printRunning(doc.status, t(`status.${doc.status}`), doc.number)} /></Row>
       {editing ? (
         <>
           {/* keyed on the stored version: a read at a new version starts the editor from it (I-A, the «version changed» path) */}
@@ -107,17 +107,20 @@ export async function WriteOffDocView({ ctx, doc, names, warehouses, approvers, 
           { label: t("facts.reason"), name: doc.kind === "reversal" ? t("kind.reversal") : t(`reasons.${doc.reason}`) },
         ]}
         notes={doc.note ? [{ label: tp("notes"), value: <bdi>{doc.note}</bdi> }] : []}
+        trail={printTrail(timeline, names, ctx, who)}
         signatures={[tp("sign.preparedBy"), tp("sign.storekeeper"), tp("sign.approvedBy")]}
         footer={letterhead.footer}
       >
-        <PrintTable label={tc("lines")} rows={doc.lines} rowKey={(l) => l.id} numbered columns={[
-          { key: "item", header: tc("item"), cell: (l) => printItem(names, l.itemId, locale) },
-          { key: "batch", header: tc("batch"), hidden: doc.lines.every((l) => !l.batchId), cell: (l) => (l.batchId ? <bdi>{unbroken(names.batches[l.batchId]?.batchNo ?? "—")}</bdi> : "—") },
-          { key: "unit", header: tc("unit"), cell: (l) => <bdi>{unitOf(l.unitId)}</bdi> },
-          { key: "qty", header: tc("qty"), num: true, cell: (l) => <bdi dir="ltr">{fmtNum(l.qty)}</bdi> },
-          { key: "reason", header: t("reason"), cell: (l) => t(`reasons.${l.reason}`) },
-          { key: "note", header: tc("note"), hidden: doc.lines.every((l) => !l.note), cell: (l) => (l.note ? <bdi>{l.note}</bdi> : "—") },
-        ]} />
+        {(close) => (
+          <PrintTable close={close} label={tc("lines")} rows={doc.lines} rowKey={(l) => l.id} numbered columns={[
+            { key: "item", header: tc("item"), cell: (l) => printItem(names, l.itemId, locale) },
+            { key: "batch", header: tc("batch"), hidden: doc.lines.every((l) => !l.batchId), cell: (l) => printBatch(names, l.batchId) },
+            { key: "unit", header: tc("unit"), cell: (l) => <bdi>{unitOf(l.unitId)}</bdi> },
+            { key: "qty", header: tc("qty"), num: true, cell: (l) => <bdi dir="ltr">{fmtNum(l.qty)}</bdi> },
+            { key: "reason", header: t("reason"), cell: (l) => t(`reasons.${l.reason}`) },
+            { key: "note", header: tc("note"), hidden: doc.lines.every((l) => !l.note), cell: (l) => (l.note ? <bdi>{l.note}</bdi> : "—") },
+          ]} />
+        )}
       </PrintDocument>
     </Stack>
     </DraftScope>

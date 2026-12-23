@@ -6,6 +6,8 @@ import enMessages from "@/i18n/en.json";
 import type { PrintLabels } from "@/components/ui/PrintDocument";
 import { printCompany } from "@/lib/print/company";
 import type { BranchSource, CompanyIdentitySource, PrintCompany } from "@/lib/print/company";
+import { amountInWords } from "@/lib/print/amount-words";
+import type { WordsCurrency } from "@/lib/print/amount-words";
 
 /** What every printed document of a company shares (unified printing): spread into PrintDocument or PrintReportHeader. */
 export type Letterhead = { company: PrintCompany; logo: string | null; labels: PrintLabels; footer: string };
@@ -40,4 +42,13 @@ export function partyLines(identity: { taxNumber?: string | null; commercialRegi
   if (tax) lines.push(<>{labels.taxNumber}: <bdi dir="ltr">{tax}</bdi></>);
   if (cr) lines.push(<>{labels.commercialRegistration}: <bdi dir="ltr">{cr}</bdi></>);
   return lines;
+}
+
+/** The amount in words under the totals, in the page's language (`both`: Arabic, then English); nothing when it cannot be written. */
+export async function amountWords(amount: number | string, currency: WordsCurrency, opts: { both?: boolean } = {}): Promise<{ label: string; value: string }[]> {
+  const langs = opts.both ? (["ar", "en"] as const) : [(await getLocale()) === "en" ? ("en" as const) : ("ar" as const)];
+  return langs.flatMap((lang) => {
+    const value = amountInWords(String(amount), currency, lang);
+    return value ? [{ label: createTranslator({ locale: lang, messages: lang === "ar" ? arMessages : enMessages, namespace: "printDoc" })("inWords"), value }] : [];
+  });
 }

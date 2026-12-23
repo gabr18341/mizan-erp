@@ -15,7 +15,7 @@ import { PaymentPrint } from "@/features/purchases/components/PaymentPrint";
 import { day, money } from "@/features/purchases/components/format";
 import { purchasesService } from "@/features/purchases/service";
 import { purchaseShell } from "../../purchases-ctx";
-import { companyLetterhead } from "../../../print-letterhead";
+import { companyLetterhead, issuingBranch } from "../../../print-letterhead";
 import { PartyIdentityHint } from "@/components/PartyIdentityHint";
 import { hasPartyIdentity } from "@/types/party";
 import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
@@ -34,15 +34,16 @@ async function Payment({ params, searchParams }: { params: Promise<{ companyId: 
   const { shell, refusal } = await purchaseShell(companyId, (c) => !!c.purchasePayment);
   if (refusal || !shell) return refusal;
   if (!z.uuid().safeParse(id).success) notFound();
-  const [t, ts, p, letterhead] = await Promise.all([getTranslations("purchases.payments"), getTranslations("purchases.status"),
-    purchasesService.payment(companyId, id), companyLetterhead(companyId)]);
+  const [t, ts, p] = await Promise.all([getTranslations("purchases.payments"), getTranslations("purchases.status"),
+    purchasesService.payment(companyId, id)]);
   if (!p) notFound();
+  const letterhead = await companyLetterhead(companyId, { seller: p.sellerSnapshot, branch: issuingBranch(shell.branches, p.branchId) });
   return (
     <Stack gap="lg">
       <NoPrint>
     <Stack gap="lg">
       <PageHeader title={t("titleOf", { number: p.number ?? "" })}
-        actions={<><StatusBadge tone={p.status === "posted" ? "posted" : "cancelled"}>{ts(p.status)}</StatusBadge><PrintAction label={t("print")} paper="a4" scope="document" /></>} />
+        actions={<><StatusBadge tone={p.status === "posted" ? "posted" : "cancelled"}>{ts(p.status)}</StatusBadge><PrintAction label={t("print")} paper="a4" scope="document" running={[p.status === "posted" ? null : ts(p.status), p.number].filter(Boolean).join(" · ")} /></>} />
       <FactGrid columns={3} items={[
         { label: t("supplier"), icon: "user", value: <Link href={hrefWithBranch(`/${companyId}/purchases/suppliers/${p.supplierId}`, currentBranchId(sp, shell.branches))}><bdi>{p.supplierName}</bdi></Link>,
           hint: hasPartyIdentity(p.partyIdentity) ? <PartyIdentityHint identity={p.partyIdentity} /> : undefined },

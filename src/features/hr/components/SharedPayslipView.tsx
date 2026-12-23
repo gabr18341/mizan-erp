@@ -1,13 +1,12 @@
 import { createTranslator } from "next-intl";
-import { getLocale, getTranslations } from "next-intl/server";
+import { getTranslations } from "next-intl/server";
 import arMessages from "@/i18n/ar.json";
 import enMessages from "@/i18n/en.json";
 import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
 import { PrintDocument, PrintFacts, PrintHeading, PrintTable } from "@/components/ui/PrintDocument";
 import { Text } from "@/components/ui/text";
-import { letterheadFrom } from "@/components/print-letterhead";
-import { amountInWords } from "@/lib/print/amount-words";
+import { amountWords, letterheadFrom } from "@/components/print-letterhead";
 import { formatMoneyText } from "@/lib/money/decimal-text";
 import type { SharedPayslip } from "@/types/share";
 import { slipRows } from "../hr-model";
@@ -21,20 +20,22 @@ const money = (v: number | string) => formatMoneyText(String(v), "SDG", { audien
  * A4 and on a phone.
  */
 export async function SharedPayslipView({ doc, both = false }: { doc: SharedPayslip; both?: boolean }) {
-  const [tHere, tp, locale] = await Promise.all([getTranslations("share.payslip"), getTranslations("printDoc"), getLocale()]);
+  const [tHere, tpHere] = await Promise.all([getTranslations("share.payslip"), getTranslations("printDoc")]);
   const tAr = createTranslator({ locale: "ar", messages: arMessages, namespace: "share.payslip" });
   const tEn = createTranslator({ locale: "en", messages: enMessages, namespace: "share.payslip" });
   const t = (both ? (k: Parameters<typeof tAr>[0], v?: Record<string, string | number>) => `${tAr(k, v)} · ${tEn(k, v)}` : tHere) as typeof tHere;
-  const en = locale === "en";
+  const tpAr = createTranslator({ locale: "ar", messages: arMessages, namespace: "printDoc" });
+  const tpEn = createTranslator({ locale: "en", messages: enMessages, namespace: "printDoc" });
+  const tp = (both ? (k: Parameters<typeof tpAr>[0]) => `${tpAr(k)} · ${tpEn(k)}` : tpHere) as typeof tpHere;
   const d = doc.document;
   const slip = slipRows(d);
   // M3: the employer's legal identity, and the branch
   const letterhead = await letterheadFrom(doc.company, null, { branch: doc.branch, both });
   const owed = Number(slip.owed) > 0;
-  const words = amountInWords(String(slip.net), "SDG", both || !en ? "ar" : "en");
+  const words = await amountWords(slip.net, "SDG", { both });
   return (
     <Stack gap="lg">
-      <NoPrint><Actions><PrintAction label={t("print")} paper="a4" /></Actions></NoPrint>
+      <NoPrint><Actions><PrintAction label={t("print")} paper="a4" running={d.number} /></Actions></NoPrint>
       <PrintDocument
         screen
         {...letterhead}
@@ -52,7 +53,7 @@ export async function SharedPayslipView({ doc, both = false }: { doc: SharedPays
           { term: t("paid"), value: <bdi dir="ltr" data-testid="slip-paid">{money(d.paid_amount)}</bdi> },
           ...(owed ? [{ term: t("owed"), value: <bdi dir="ltr">{money(slip.owed)}</bdi> }] : []),
         ]}
-        words={words ? { label: tp("inWords"), value: words } : null}
+        words={words}
         notes={[{ label: "", value: <Text variant="meta">{t("privacy")}</Text> }]}
         signatures={[tp("sign.employee"), tp("sign.accountant")]}
         footer={t("issuedBy")}
