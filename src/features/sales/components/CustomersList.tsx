@@ -7,11 +7,14 @@ import { Form } from "@/components/ui/Form";
 import { HiddenInput, Select, TextInput } from "@/components/ui/inputs";
 import { Alert } from "@/components/ui/Alert";
 import { Link } from "@/components/ui/Link";
+import { Tag } from "@/components/ui/Tag";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FilterBar, Stack } from "@/components/ui/layout";
-import { EmptyState } from "@/components/ui/states";
 import type { CustomerListRow } from "@/types/sales";
 import { money } from "./format";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
+import { BalanceScope, BranchEmpty } from "@/components/BranchNote";
+import type { BranchScope } from "@/lib/branch/list-scope";
 
 export type CustomerFilters = { q: string; status: "active" | "inactive" | "all" };
 
@@ -20,7 +23,7 @@ export type CustomerFilters = { q: string; status: "active" | "inactive" | "all"
  * balance column exists only when the page read the balances (sales.customers.view, report_ar_aging): a reader without it sees no figure.
  * «أضف عميلاً» in the header and in the empty state for a member who may add; the others are told who can.
  */
-export async function CustomersList({ companyId, rows, more, filters, keep, balances, balancesCut, branchScoped = false, canManage, back = null }: {
+export async function CustomersList({ companyId, rows, more, filters, keep, balances, balancesCut, scope, canManage, back = null }: {
   companyId: string; rows: CustomerListRow[]; more: boolean; filters: CustomerFilters;
   /** query values kept by the filter form (the shell's branch) */
   keep: Record<string, string>;
@@ -28,15 +31,15 @@ export async function CustomersList({ companyId, rows, more, filters, keep, bala
   balances?: Map<string, number>;
   /** the aging read stopped at this many debtors (report_ar_aging's limit): said, so «—» is not read as "owes nothing" (review M3) */
   balancesCut?: number;
-  /** the list is filtered to the shell's current branch (its empty state says so, review M4) */
-  branchScoped?: boolean;
+  /** the list is narrowed to the shell's branch: its empty state says so (rule R42) */
+  scope?: BranchScope | null;
   canManage: boolean;
   /** the way back of a page opened by a fix link: each customer's page keeps it (nav N3) */
   back?: string | null;
 }) {
   const t = await getTranslations("sales.customers");
   const base = `/${companyId}/sales/customers`;
-  const addButton = canManage ? <Button variant="primary" icon="plus" href={`${base}/new`}>{t("add")}</Button> : null;
+  const addButton = canManage ? <Button variant="primary" icon="plus" href={hrefWithBranch(`${base}/new`, keep.branch ?? null)}>{t("add")}</Button> : null;
   const searching = filters.q !== "" || filters.status !== "active";
   const named = rows.filter((r) => !r.isCash);
   return (
@@ -53,14 +56,15 @@ export async function CustomersList({ companyId, rows, more, filters, keep, bala
         </Form>
       </Card>
       {named.length === 0 && !searching ? (
-        <EmptyState action={addButton}>{branchScoped ? t("emptyBranch") : t("empty")}{canManage ? "" : ` ${t("whoAdds")}`}</EmptyState>
+        <BranchEmpty scope={scope} narrowed={(branch) => t("emptyBranch", { branch })} action={addButton}>{t("empty")}{canManage ? "" : ` ${t("whoAdds")}`}</BranchEmpty>
       ) : null}
       {balancesCut ? <Alert tone="info">{t("balancesCut", { count: balancesCut })}</Alert> : null}
-      {rows.length === 0 && searching ? <EmptyState>{t("emptySearch")}</EmptyState> : null}
+      {rows.length === 0 && searching ? <BranchEmpty scope={scope} filtered>{t("emptySearch")}</BranchEmpty> : null}
+      {balances && rows.length > 0 ? <BalanceScope scope={scope} /> : null}
       {rows.length > 0 ? (
         <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `customer-${r.code}` })}
           rowState={(r) => (r.isActive ? undefined : "inactive")} columns={[
-            { key: "name", header: t("name"), kind: "name", cell: (r) => <Link href={withReturn(`${base}/${r.id}`, back)}><bdi>{r.isCash ? `${r.name} · ${t("cash")}` : r.name}</bdi></Link> },
+            { key: "name", header: t("name"), kind: "name", cell: (r) => <><Link href={hrefWithBranch(withReturn(`${base}/${r.id}`, back), keep.branch ?? null)}><bdi>{r.isCash ? `${r.name} · ${t("cash")}` : r.name}</bdi></Link>{scope && r.allBranches && !r.isCash ? <> <Tag>{t("branchesAll")}</Tag></> : null}</> },
             { key: "code", header: t("code"), cell: (r) => <bdi dir="ltr">{r.code}</bdi> },
             { key: "phone", header: t("phone"), cell: (r) => (r.phone ? <bdi dir="ltr">{r.phone}</bdi> : "—") },
             // M5: the type and the tax number (the registration is searched, and shown on the customer's page)

@@ -5,6 +5,7 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { recordedIn, requestConflict } from "@/lib/actions/recorded-read";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { PickerOption } from "@/components/ui/ItemPicker";
 import { Warnings } from "@/components/ui/Restricted";
@@ -12,7 +13,7 @@ import type { LookupItem } from "@/types/inventory";
 import type { ItemStock } from "@/types/stock";
 import { fetchLookup } from "../lookup-client";
 import { docErrorsOf } from "./doc-errors";
-import type { DocErrorOpts, DocErrors, FieldErr } from "./doc-errors";
+import type { DocErrorOpts, DocErrors } from "./doc-errors";
 
 export { NO_ERRORS, valuesOf } from "./doc-errors";
 export type { DocErrors } from "./doc-errors";
@@ -23,9 +24,18 @@ export function useDocErrors() {
   return (result: ActionResult<unknown> | undefined | null, network?: boolean, opts?: DocErrorOpts): DocErrors => docErrorsOf(te, result, network, opts);
 }
 
-/** True when the failure is the server's "this request id was used for different content". */
-export const isConflict = (r: ActionResult<unknown> | undefined) =>
-  !!r && !r.ok && r.code === "VALIDATION_FAILED" && ((r.detail as { errors?: FieldErr[] } | undefined)?.errors ?? []).some((e) => e.field === "request_id" && e.code === "conflict");
+/** True when the failure settles the request id: it was used for different content, or for a document cancelled since (named). */
+export const isConflict = (r: ActionResult<unknown> | undefined) => requestConflict(r) || recordedIn(r) !== null;
+
+/** What an earlier save of this form made, said in the form: its number, and that it was cancelled if it was. */
+export function useSavedBefore() {
+  const tc = useTranslations("inventory.stock.common");
+  const te = useTranslations("errors");
+  return (r: ActionResult<unknown>): string => {
+    const label = recordedIn(r)?.label ?? "none";
+    return requestConflict(r) && recordedIn(r)?.status !== "cancelled" ? tc("requestConflict", { label }) : te("recorded.cancelled", { label });
+  };
+}
 
 /** The warnings of an RPC result. A replayed answer (`replayed: true`, warnings stored as null) shows "not available", never "none". */
 export function DocWarnings({ data, warnings }: { data: unknown; warnings: Warning[] | undefined }) {

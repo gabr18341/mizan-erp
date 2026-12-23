@@ -33,7 +33,7 @@ export function InviteAccept({ token }: { token: string }) {
           const res = await form.submit({ token });
           if (res?.ok) {
             setDone(true);
-            router.replace(`/${(res.data as { company_id: string }).company_id}`);
+            router.replace(`/${(res.data as { company_id: string }).company_id}`); // branch-free: a company just joined
           }
         }}
       >

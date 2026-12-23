@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { getTranslations } from "next-intl/server";
 import { inventoryService, reportService, stockService } from "@/features/inventory/service";
 import { platformService } from "@/features/platform/service";
+import { csvResponse } from "@/lib/export/csv";
 import { currentBranchId } from "@/lib/branch/current-branch";
 import { REPORT_DEFS, checkChoices, csvFileName, isInventoryReport, queryFromSearch, toCsv, toTable } from "@/lib/inventory/reports";
 import type { CsvWords } from "@/lib/inventory/reports";
@@ -68,7 +69,5 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/inventor
   const rows = [...table.rows, ...table.totals];
   if (res.capped) rows.push([t("states.csvCapped")]);
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: COMPANY_TZ }).format(new Date());
-  return new Response(toCsv(header, rows), {
-    headers: { ...PRIVATE, "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${csvFileName(report, today)}"` },
-  });
+  return csvResponse(toCsv(header, rows), csvFileName(report, today));
 }

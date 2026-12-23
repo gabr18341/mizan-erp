@@ -91,7 +91,7 @@ export async function revokeShareAction(input: z.input<typeof shareSchema>) {
 }
 
 export async function debtReminderAction(input: z.input<typeof reminderSchema>) {
-  return run(reminderSchema, input, (d) => salesService.reminder(d.companyId, d.customerId));
+  return run(reminderSchema, input, (d) => salesService.reminder(d.companyId, d.customerId, d.withLink ?? true));
 }
 
 const uploadSchema = z.object({

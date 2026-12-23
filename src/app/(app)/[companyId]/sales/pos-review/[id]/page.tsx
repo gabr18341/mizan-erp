@@ -39,7 +39,7 @@ async function Issue({ params, searchParams }: { params: Promise<{ companyId: st
   const branchName = branch ? (locale === "en" && branch.nameEn ? branch.nameEn : branch.nameAr) : "—";
   const tab = issue.status !== "open" ? "?tab=done" : issue.kind === "review" ? "?tab=review" : "";
   const boardHref = hrefWithBranch(`/${companyId}/sales/pos-review${tab}`, currentBranchId(sp, shell.branches));
-  return <IssueView companyId={companyId} issue={issue} names={names} people={people} branchName={branchName} allowed={allowed}
+  return <IssueView branch={currentBranchId(sp, shell.branches)} companyId={companyId} issue={issue} names={names} people={people} branchName={branchName} allowed={allowed}
     holders={holders} retryRefs={retryRefs} boardHref={boardHref}
     canOpenInvoice={shell.can.salesCreate || shell.can.salesPost || shell.can.customersView} canViewCost={shell.can.costView} />;
 }

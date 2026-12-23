@@ -27,6 +27,8 @@ export const saleSchema = z.object({
   companyId: z.uuid(),
   requestId: z.uuid(),
   draftId: z.uuid().optional(),
+  /** the version of that draft the form holds (its updated_at, as the server wrote it) */
+  version: z.string().max(40).optional(),
   warehouseId: z.uuid(),
   customerId: z.uuid().optional(),
   currency: z.enum(["SDG", "USD"]).optional(),
@@ -110,11 +112,11 @@ export const attachmentOpenSchema = z.object({
 
 export const shareSchema = z.object({
   companyId: z.uuid(),
-  docType: z.enum(["sales_invoice", "sales_return", "customer_receipt", "sales_quote", "purchase_order"]),
+  docType: z.enum(["sales_invoice", "sales_return", "customer_receipt", "sales_quote", "purchase_order", "customer_statement"]),
   docId: z.uuid(),
 });
 
-export const reminderSchema = z.object({ companyId: z.uuid(), customerId: z.uuid() });
+export const reminderSchema = z.object({ companyId: z.uuid(), customerId: z.uuid(), /** false: a member who does not cover every branch (the server gives him no statement link) */ withLink: z.boolean().optional() });
 
 export const reportRangeSchema = z.object({ from: date.optional(), to: date.optional() });
 
@@ -137,6 +139,7 @@ const legalText = (field: LegalTextField) => z.string().max(1000).nullable().opt
   return c.value;
 });
 export const customerSchema = z.object({
+  requestId: z.uuid().optional(),
   companyId: z.uuid(),
   id: z.uuid().optional(),
   name: z.string().trim().min(1).max(200).optional(),

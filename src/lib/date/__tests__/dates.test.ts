@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dateProblem, displayToIso, isoToDisplay, maskDateInput, todayIso } from "../dates";
+import { dateProblem, displayToIso, endDay, isoToDisplay, maskDateInput, todayIso } from "../dates";
 
 describe("todayIso: the company's calendar day, not the UTC day", () => {
   const T = "Africa/Khartoum"; // UTC+2
@@ -108,4 +108,8 @@ describe("dateProblem: checked on blur and on submit, never on the first keystro
   ] as const)("%j %j -> %s", (text, opts, problem) => {
     expect(dateProblem(text, opts)).toBe(problem);
   });
+});
+
+describe("endDay: the day a subscription ends in Khartoum", () => {
+  it("is not the UTC day", () => { expect([endDay("2027-01-22T21:59:00Z"), endDay("2027-01-22T22:30:00+00:00")]).toEqual(["2027-01-22", "2027-01-23"]); });
 });

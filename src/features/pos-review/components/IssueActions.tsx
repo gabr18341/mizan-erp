@@ -26,6 +26,7 @@ import type { LookupItem } from "@/types/inventory";
 import type { BatchOption } from "@/types/stock";
 import { resolveIssueAction } from "../actions";
 import { codeText, isNotOpen, resolveMessage, retryWarningCodes } from "./review-messages";
+import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 
 /** One line of a rejected invoice as the retry form starts it (the device's item, unit and batch, with their names). */
 export type RetryLine = {
@@ -60,6 +61,7 @@ export function IssueActions(props: {
   canViewCost: boolean;
 }) {
   const { open, companyId, issueId, docType, kind, branchId, allowed } = props;
+  const keepBranch = useKeepBranch();
   const t = useTranslations("sales.posReview");
   const te = useTranslations("errors");
   const tc = useTranslations("pos.sync.codes");
@@ -169,9 +171,9 @@ export function IssueActions(props: {
             <>
               <Alert tone="success">{outcome.number ? t("act.retriedInvoice", { number: outcome.number }) : t("act.retried")}</Alert>
               {outcome.warnings.length > 0 ? <Alert tone="warning">{t("act.retryWarnings", { list: outcome.warnings.map((c) => codeText(tc, c, true)).join(" ") })}</Alert> : null}
-              {outcome.invoiceId && props.canOpenInvoice ? <Link tap href={`/${companyId}/sales/invoices/${outcome.invoiceId}`}>{t("detail.openInvoice", { number: outcome.number ?? "" })}</Link> : null}
+              {outcome.invoiceId && props.canOpenInvoice ? <Link tap href={keepBranch(`/${companyId}/sales/invoices/${outcome.invoiceId}`)}>{t("detail.openInvoice", { number: outcome.number ?? "" })}</Link> : null}
               {outcome.reviewId ? (
-                <Alert tone="warning" action={<Button href={`/${companyId}/sales/pos-review/${outcome.reviewId}`}>{t("act.openReview")}</Button>}>{t("act.retriedReview")}</Alert>
+                <Alert tone="warning" action={<Button href={keepBranch(`/${companyId}/sales/pos-review/${outcome.reviewId}`)}>{t("act.openReview")}</Button>}>{t("act.retriedReview")}</Alert>
               ) : null}
             </>
           ) : <Alert tone="success">{outcome.kind === "closed" ? t("act.closed") : t("act.discarded")}</Alert>}

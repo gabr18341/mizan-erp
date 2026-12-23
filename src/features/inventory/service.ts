@@ -6,6 +6,7 @@ import { todayIso } from "@/lib/date/dates";
 const DEFAULT_COMPANY_TZ = "Africa/Khartoum";
 import { parseQuantity } from "@/lib/money/numerals";
 import type { ActionResult } from "@/lib/actions/result";
+import { nameKept, nameRecorded } from "@/lib/actions/recorded";
 import { scaleLabelRejected } from "@/lib/inventory/ean13";
 import { subtreeIds } from "@/lib/inventory/category-tree";
 import type { Json } from "@/types/database";
@@ -101,7 +102,7 @@ export function makeInventoryService(repo: InventoryRepo) {
       companyId: string,
       filters: ItemFilters,
       after: ItemCursor | null,
-      opts: { costVisible: boolean; defaultListId?: string | null; branchId?: string | null },
+      opts: { costVisible: boolean; defaultListId?: string | null; branchId?: string | null; pageSize?: number },
     ): Promise<ItemsPage> {
       // T007 Task 6: the warehouse scope (the shell's branch, as the reports) starts at once; the quantities of the page's stock items
       // (a service has no balance) and the cost are read beside the page's price reads, not after them
@@ -109,7 +110,7 @@ export function makeInventoryService(repo: InventoryRepo) {
       scope.catch(() => undefined);
       const categoryIds = filters.categoryId ? subtreeIds(await repo.listCategories(companyId), filters.categoryId) : undefined;
       const { rows: listed, next, extra } = await repo.listItems(companyId, {
-        filters, categoryIds, after, limit: ITEMS_PAGE_SIZE, defaultListId: opts.defaultListId,
+        filters, categoryIds, after, limit: opts.pageSize ?? ITEMS_PAGE_SIZE, defaultListId: opts.defaultListId,
         alongside: (page) => Promise.all([
           scope.then((sc) => repo.onHand(companyId, page.filter((r) => r.kind !== "service").map((r) => r.id), sc)),
           opts.costVisible ? repo.itemCosts(companyId, page.map((r) => r.id)) : Promise.resolve(null),
@@ -157,9 +158,10 @@ export function makeInventoryService(repo: InventoryRepo) {
     },
 
     // ---------------------------------------------------------------- writes
-    saveItem: (i: ItemInput): Res =>
-      repo.itemUpsert(i.companyId, compact({
+    saveItem: async (i: ItemInput): Res =>
+      nameKept(await repo.itemUpsert(i.companyId, compact({
         id: i.id,
+        request_id: i.requestId,
         code: i.code,
         name_ar: i.nameAr,
         name_en: i.nameEn,
@@ -176,15 +178,17 @@ export function makeInventoryService(repo: InventoryRepo) {
         is_active: i.isActive,
         units: i.units.map((u) => ({ unit_id: u.unitId, factor: Number(u.factor), barcodes: u.barcodes })),
         prices: i.prices?.map((p) => ({ price_list_id: p.priceListId, unit_id: p.unitId, price: Number(p.price) })),
-      })),
+      })), (id) => repo.recordedAs("items", i.companyId, id), i.code, { unique: true }),
 
-    generateBarcode: (i: BarcodeInput): Res => repo.barcodeGenerate(i.companyId, i.itemUnitId),
+    // the barcode a press with a lost answer already gave this unit is the answer of the same id; never a second one
+    generateBarcode: (i: BarcodeInput): Res => repo.barcodeGenerate(i.companyId, i.itemUnitId, i.requestId),
 
-    saveCategory: (i: CategoryInput): Res =>
-      repo.itemCategoryUpsert(i.companyId, compact({ id: i.id, name_ar: i.nameAr, name_en: i.nameEn, parent_id: i.parentId, is_active: i.isActive })),
-    saveUnit: (i: UnitInput): Res => repo.unitUpsert(i.companyId, compact({ id: i.id, name_ar: i.nameAr, name_en: i.nameEn, is_active: i.isActive, allows_fractions: i.allowsFractions })),
-    savePriceList: (i: PriceListInput): Res =>
-      repo.priceListUpsert(i.companyId, compact({ id: i.id, name_ar: i.nameAr, name_en: i.nameEn, is_default: i.isDefault, is_active: i.isActive })),
+    saveCategory: async (i: CategoryInput): Res =>
+      nameKept(await repo.itemCategoryUpsert(i.companyId, compact({ id: i.id, name_ar: i.nameAr, name_en: i.nameEn, parent_id: i.parentId, is_active: i.isActive, request_id: i.requestId })), (id) => repo.recordedAs("item_categories", i.companyId, id), i.nameAr, { unique: true, itself: (was) => was.label === i.nameAr.trim() && (was.of ?? null) === (i.parentId ?? null) }),
+    saveUnit: async (i: UnitInput): Res =>
+      nameKept(await repo.unitUpsert(i.companyId, compact({ id: i.id, name_ar: i.nameAr, name_en: i.nameEn, is_active: i.isActive, allows_fractions: i.allowsFractions, request_id: i.requestId })), (id) => repo.recordedAs("units", i.companyId, id), i.nameAr, { unique: true }),
+    savePriceList: async (i: PriceListInput): Res =>
+      nameKept(await repo.priceListUpsert(i.companyId, compact({ id: i.id, name_ar: i.nameAr, name_en: i.nameEn, is_default: i.isDefault, is_active: i.isActive, request_id: i.requestId })), (id) => repo.recordedAs("price_lists", i.companyId, id), i.nameAr, { unique: true }),
 
     setBranchPrice: (i: BranchPriceInput): Res =>
       repo.branchPriceSet(i.companyId, i.branchId, i.priceListId, i.itemUnitId, i.price === null ? null : Number(i.price)),
@@ -193,8 +197,8 @@ export function makeInventoryService(repo: InventoryRepo) {
       repo.itemPricesBulkUpdate(i.companyId, compact({ price_list_id: i.priceListId, category_id: i.categoryId }), Number(i.percent), i.requestId),
 
     validateImport: (i: ImportValidateInput): Res => repo.importItemsValidate(i.companyId, i.rows),
-    applyImport: (i: ImportApplyInput): Res =>
-      repo.importItemsApply(i.companyId, compact({ rows: i.rows, request_id: i.requestId, file_name: i.fileName })),
+    applyImport: async (i: ImportApplyInput): Res =>
+      nameRecorded(await repo.importItemsApply(i.companyId, compact({ rows: i.rows, request_id: i.requestId, file_name: i.fileName })), () => repo.recordedUnder("import_jobs", i.companyId, i.requestId)),
   };
 }
 
@@ -297,12 +301,12 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
     openings: repo.openings, opening: repo.opening,
 
     // ---------------------------------------------------------------- transfers
-    saveTransfer: (i: TransferSaveInput): Res =>
-      repo.transferSaveDraft(i.companyId, compact({
+    saveTransfer: async (i: TransferSaveInput): Res =>
+      nameRecorded(await repo.transferSaveDraft(i.companyId, compact({
         id: i.id, request_id: i.id ? undefined : i.requestId, source_warehouse_id: i.sourceWarehouseId, dest_warehouse_id: i.destWarehouseId,
         note: i.note ?? (i.id ? null : undefined), staged: i.staged, doc_date: i.docDate,
         lines: i.lines.map((l) => compact({ item_id: l.itemId, unit_id: l.unitId, qty: l.qty, batch_id: l.batchId, note: l.note })),
-      })),
+      })), () => repo.recordedUnder("stock_transfers", i.companyId, i.requestId ?? "")),
 
     async sendTransfer(i: TransferSendInput): Res {
       // the RPC has no version argument: compare the page's updated_at with the row's, so a draft another session saved is not sent unseen
@@ -331,8 +335,8 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
     },
 
     // ---------------------------------------------------------------- counts
-    startCount: (i: CountStartInput): Res =>
-      repo.countStart(i.companyId, i.warehouseId, compact({ request_id: i.requestId, note: i.note, category_id: i.categoryId, item_ids: i.itemIds })),
+    startCount: async (i: CountStartInput): Res =>
+      nameRecorded(await repo.countStart(i.companyId, i.warehouseId, compact({ request_id: i.requestId, note: i.note, category_id: i.categoryId, item_ids: i.itemIds })), () => repo.recordedUnder("stock_counts", i.companyId, i.requestId ?? "")),
     recordCount: (i: CountRecordInput): Res =>
       repo.countRecord(i.companyId, i.countId, {
         request_id: i.requestId, lines: i.lines.map((l) => compact({ item_id: l.itemId, batch_id: l.batchId, counted_qty: l.countedQty })),
@@ -342,11 +346,11 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
     cancelCount: async (i: CountCancelInput): Res => doneIf(await repo.countCancel(i.companyId, i.countId, i.reason ?? null), i.countId, ["cancelled"]),
 
     // ---------------------------------------------------------------- write-offs
-    saveAdjustment: (i: AdjustmentSaveInput): Res =>
-      repo.adjustmentSaveDraft(i.companyId, compact({
+    saveAdjustment: async (i: AdjustmentSaveInput): Res =>
+      nameRecorded(await repo.adjustmentSaveDraft(i.companyId, compact({
         id: i.id, request_id: i.id ? undefined : i.requestId, warehouse_id: i.warehouseId, reason: i.reason, note: i.note ?? (i.id ? null : undefined), doc_date: i.docDate,
         lines: i.lines.map((l) => compact({ item_id: l.itemId, unit_id: l.unitId, qty: l.qty, batch_id: l.batchId, reason: l.reason, note: l.note })),
-      })),
+      })), () => repo.recordedUnder("stock_adjustments", i.companyId, i.requestId ?? "")),
     // a retry after a lost answer finds the draft already cancelled: that is done, not an error (final fix wave, UI minor 8)
     cancelAdjustment: async (i: AdjustmentCancelInput): Res =>
       doneIf(await repo.adjustmentCancel(i.companyId, i.adjustmentId, i.reason ?? null), i.adjustmentId, ["cancelled"]),
@@ -410,20 +414,20 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
      * Save a draft. unitCost travels only when the screen has it (the screen never builds one for a member without the cost permission,
      * and the RPC refuses it for anyone else): a receipt line's explicit cost per entered unit.
      */
-    saveVoucher: (i: VoucherSaveInput): Res =>
-      repo.voucherSaveDraft(i.companyId, compact({
+    saveVoucher: async (i: VoucherSaveInput): Res =>
+      nameRecorded(await repo.voucherSaveDraft(i.companyId, compact({
         id: i.id, request_id: i.id ? undefined : i.requestId, direction: i.direction, warehouse_id: i.warehouseId, reason_id: i.reasonId, note: i.note, doc_date: i.docDate,
         lines: i.lines.map((l) => compact({
           item_id: l.itemId, unit_id: l.unitId, qty: l.qty, note: l.note, batch_id: i.direction === "issue" ? l.batchId : undefined,
           batch_no: i.direction === "receipt" ? l.batchNo : undefined, expiry_date: i.direction === "receipt" ? l.expiryDate : undefined,
           unit_cost: i.direction === "receipt" ? l.unitCost : undefined,
         })),
-      })),
+      })), () => repo.recordedUnder("stock_vouchers", i.companyId, i.requestId ?? "")),
     // a retry after a lost answer finds the voucher already posted / cancelled: that is done, not an error
     postVoucher: async (i: VoucherPostInput): Res => doneIf(await repo.voucherPost(i.companyId, i.voucherId, i.requestId), i.voucherId, ["posted"]),
     cancelVoucher: async (i: VoucherCancelInput): Res => doneIf(await repo.voucherCancel(i.companyId, i.voucherId, i.reason ?? null), i.voucherId, ["cancelled"]),
-    saveVoucherReason: (i: VoucherReasonInput): Res =>
-      repo.voucherReasonUpsert(i.companyId, compact({ id: i.id, direction: i.id ? undefined : i.direction, name_ar: i.nameAr, name_en: i.nameEn, account_id: i.accountId, is_active: i.isActive })),
+    saveVoucherReason: async (i: VoucherReasonInput): Res =>
+      nameKept(await repo.voucherReasonUpsert(i.companyId, compact({ id: i.id, direction: i.id ? undefined : i.direction, name_ar: i.nameAr, name_en: i.nameEn, account_id: i.accountId, is_active: i.isActive, request_id: i.requestId })), (id) => repo.recordedAs("stock_voucher_reasons", i.companyId, id), i.nameAr, { unique: true }),
 
     // ---------------------------------------------------------------- opening stock
     validateOpening(i: OpeningValidateInput): Res {
@@ -432,10 +436,10 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
       if (errors.length) return Promise.resolve(ok({ valid: false, errors, rows: i.rows.length, items: 0, entry_date: null, truncated: false }));
       return repo.openingStockValidate(i.companyId, openingRows(i.rows));
     },
-    applyOpening(i: OpeningApplyInput): Res {
+    async applyOpening(i: OpeningApplyInput): Res {
       const errors = openingDecimals(i.rows);
-      if (errors.length) return Promise.resolve(fail("VALIDATION_FAILED", { errors }));
-      return repo.openingStockApply(i.companyId, { request_id: i.requestId, rows: openingRows(i.rows) });
+      if (errors.length) return fail("VALIDATION_FAILED", { errors });
+      return nameRecorded(await repo.openingStockApply(i.companyId, { request_id: i.requestId, rows: openingRows(i.rows) }), () => repo.recordedUnder("stock_openings", i.companyId, i.requestId));
     },
     undoOpening: async (i: OpeningUndoInput): Res => doneIf(await repo.openingStockUndo(i.companyId, i.openingId, i.reason), i.openingId, ["undone"]),
   };

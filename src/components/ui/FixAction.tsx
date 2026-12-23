@@ -5,12 +5,13 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useContext } from "react";
 import type { ActionResult } from "@/lib/actions/result";
 import { openRateDialog } from "@/lib/nav/rate-dialog";
-import { canFix, fixHref, fixOf } from "@/lib/nav/fix-links";
+import { canFix, fixHref, fixOf, inWholeList } from "@/lib/nav/fix-links";
 import { twoStepHref } from "@/lib/actions/two-step";
 import type { FixRef } from "@/lib/nav/fix-links";
 import { FixBack, FixScope } from "@/lib/nav/fix-scope";
 import { Button } from "./Button";
 import { Text } from "./text";
+import { carryBranch, hrefWithBranch } from "@/lib/branch/current-branch";
 
 /**
  * The action of a message that sends the user elsewhere (nav round N3, principle 1): «أضف خزينة», «أعد فتح الفترة», «أدخل سعر الدولار»…
@@ -36,5 +37,5 @@ export function FixAction({ fix, refusal }: { fix?: FixRef | null; refusal?: Act
   if (href === null) return null; // no page to fix it yet: the sentence says who does it
   return href === ""
     ? <Button type="button" variant="ghost" onClick={openRateDialog}>{t(`${ref.id}.label`)}</Button>
-    : <Button variant="ghost" href={href}>{t(`${ref.id}.label`)}</Button>;
+    : <Button variant="ghost" href={inWholeList(ref.id) ? hrefWithBranch(href, null) : carryBranch(href, query)}>{t(`${ref.id}.label`)}</Button>;
 }

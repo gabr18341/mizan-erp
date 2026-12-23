@@ -19,9 +19,12 @@ import { InvoiceDocActions } from "./InvoiceDocActions";
 import { day, money, qty } from "./format";
 import { PartyIdentityHint } from "@/components/PartyIdentityHint";
 import { hasPartyIdentity } from "@/types/party";
+import { AT_PARAM, hrefWithBranch } from "@/lib/branch/current-branch";
 
 /** One purchase invoice: its figures in its currency (and pounds), the items with their discount as a percent, the extra costs, the payments. */
-export async function PurchaseInvoiceView({ companyId, inv, boxes, saved, can, usdRate, today, letterhead }: {
+export async function PurchaseInvoiceView({ companyId, branch, inv, boxes, saved, can, usdRate, today, letterhead }: {
+  /** the shell's current branch, kept by the links (R42) */
+  branch: string | null;
   companyId: string; inv: PurchaseInvoiceDetail; boxes: CashBoxRef[]; saved: boolean; usdRate: string | null;
   /** today in the company's zone: an automatic draft without a date is due from the day of its post (with or without terms) */
   today: string;
@@ -45,7 +48,7 @@ export async function PurchaseInvoiceView({ companyId, inv, boxes, saved, can, u
       {saved ? <Alert tone="success">{t("draftSaved")}</Alert> : null}
       {inv.status === "cancelled" ? <Alert tone="warning">{t("cancelledNotice", { reason: inv.cancelReason ?? "" })}</Alert> : null}
       <FactGrid columns={3} items={[
-        { label: t("supplier"), icon: "user", value: <Link href={`/${companyId}/purchases/suppliers/${inv.supplierId}`}><bdi>{inv.supplierName}</bdi></Link>,
+        { label: t("supplier"), icon: "user", value: <Link href={hrefWithBranch(`/${companyId}/purchases/suppliers/${inv.supplierId}`, branch)}><bdi>{inv.supplierName}</bdi></Link>,
           hint: hasPartyIdentity(inv.partyIdentity) ? <PartyIdentityHint identity={inv.partyIdentity} /> : undefined },
         { label: t("invoiceDate"), icon: "calendar", value: <bdi dir="ltr">{day(inv.invoiceDate ?? inv.createdAt)}</bdi> },
         // M2: the stored due date; an automatic draft: the date its post would set (today + 0 days without a date or terms), marked automatic;
@@ -58,7 +61,7 @@ export async function PurchaseInvoiceView({ companyId, inv, boxes, saved, can, u
         { label: t("owed"), icon: "bank", value: <bdi dir="ltr" data-testid="pinv-owed">{money(inv.balanceDue, cur)}</bdi>, tone: inv.balanceDue > 0 ? "warn" : undefined },
         ...(cur === "USD" && inv.exchangeRate ? [{ label: t("rateUsed"), icon: "swap" as const, value: <bdi dir="ltr">{String(inv.exchangeRate)}</bdi>,
           hint: inv.totalBase !== null ? money(inv.totalBase, "SDG") : undefined }] : []),
-        ...(inv.orderId ? [{ label: t("order"), icon: "clipboard" as const, value: <Link href={`/${companyId}/purchases/orders/${inv.orderId}`}><bdi dir="ltr">{inv.orderNumber ?? ""}</bdi></Link> }] : []),
+        ...(inv.orderId ? [{ label: t("order"), icon: "clipboard" as const, value: <Link href={hrefWithBranch(`/${companyId}/purchases/orders/${inv.orderId}`, branch)}><bdi dir="ltr">{inv.orderNumber ?? ""}</bdi></Link> }] : []),
       ]} />
       <Stack>
         <Heading>{t("items")}</Heading>
@@ -94,10 +97,11 @@ export async function PurchaseInvoiceView({ companyId, inv, boxes, saved, can, u
       ) : null}
       {inv.notes ? <Text variant="meta">{inv.notes}</Text> : null}
       <Actions>
-        {inv.status === "draft" && can.post ? <Button icon="receipt" href={`/${companyId}/purchases/invoices/new?draft=${inv.id}`}>{t("editDraft")}</Button> : null}
-        {inv.status === "posted" && can.returns ? <Button icon="swap" href={`/${companyId}/purchases/returns/new?invoice=${inv.id}`}>{t("returnGoods")}</Button> : null}
-        {inv.status === "posted" && can.returns ? <Button icon="percent" href={`/${companyId}/purchases/returns/new?invoice=${inv.id}&kind=price_credit`}>{t("creditNote")}</Button> : null}
-        {inv.status === "posted" && can.pay && inv.balanceDue > 0 ? <Button icon="cash" href={`/${companyId}/purchases/payments/new?supplier=${inv.supplierId}`}>{t("pay")}</Button> : null}
+        {inv.status === "draft" && can.post ? <Button icon="receipt" href={hrefWithBranch(`/${companyId}/purchases/invoices/new?draft=${inv.id}`, branch)}>{t("editDraft")}</Button> : null}
+        {inv.status === "posted" && can.returns ? <Button icon="swap" href={hrefWithBranch(`/${companyId}/purchases/returns/new?invoice=${inv.id}`, branch)}>{t("returnGoods")}</Button> : null}
+        {inv.status === "posted" && can.returns ? <Button icon="percent" href={hrefWithBranch(`/${companyId}/purchases/returns/new?invoice=${inv.id}&kind=price_credit`, branch)}>{t("creditNote")}</Button> : null}
+        {/* paid from a box of the invoice's own branch; the shell stays where the person is */}
+        {inv.status === "posted" && can.pay && inv.balanceDue > 0 ? <Button icon="cash" href={hrefWithBranch(`/${companyId}/purchases/payments/new?supplier=${inv.supplierId}&${AT_PARAM}=${inv.branchId}`, branch)}>{t("pay")}</Button> : null}
       </Actions>
       <InvoiceDocActions companyId={companyId} invoiceId={inv.id} status={inv.status} supplierId={inv.supplierId} canPost={can.post} canCancel={can.cancel}
         canPrices={can.prices} canItems={can.items} names={inv.lines.map((l) => [`${l.itemId}:${l.unitId}`, `${l.itemName} — ${l.unitName}`])} usdRate={usdRate} />

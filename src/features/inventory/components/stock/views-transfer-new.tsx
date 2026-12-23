@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/ui/text";
 import type { WarehouseOption } from "@/types/stock";
 import { TransferEditor } from "./TransferEditor";
 import type { TransferDraftValues } from "./TransferEditor";
+import { placeOf } from "./views-common";
 import type { StockCtx } from "./views-common";
 
 // (nav N4a round 1: each page imports its own view module, so a page ships only its own client parts)
@@ -15,7 +16,7 @@ export async function TransferNewView({ ctx, warehouses, destinations, defaultWa
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("newTitle")} />
-      <TransferEditor today={ctx.today} companyId={ctx.companyId} warehouses={warehouses} destinations={destinations} fractions={ctx.fractions} branchNames={ctx.branchNames} canSave={ctx.can.transfer} preview={preview}
+      <TransferEditor today={ctx.today} companyId={ctx.companyId} warehouses={warehouses} destinations={destinations} fractions={ctx.fractions} branchNames={ctx.branchNames} place={placeOf(ctx)} canSave={ctx.can.transfer} preview={preview}
         initial={initial ?? { sourceWarehouseId: defaultWarehouseId, destWarehouseId: "", staged: false, note: "", docDate: "", lines: [] }} />
     </Stack>
   );

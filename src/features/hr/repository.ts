@@ -1,6 +1,7 @@
 import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@/lib/supabase/server";
+import { madeSince, recordedAs, recordedUnder } from "@/lib/supabase/recorded";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
@@ -48,6 +49,9 @@ const runRow = (r: Database["public"]["Tables"]["payroll_runs"]["Row"]): RunRow 
 });
 
 export const hrRepo = {
+  recordedUnder,
+  madeSince,
+  recordedAs,
   async currentUserId(): Promise<string | null> {
     const db = await createServerClient();
     const { data, error } = await db.auth.getClaims();
@@ -67,6 +71,17 @@ export const hrRepo = {
     const { data, error } = await q.order("code").limit(opts.limit ?? 1000);
     if (error) readFailed("employees", error);
     return (data ?? []).map(employeeRow);
+  },
+  /** The names of these employees, those the member may read (RLS). */
+  async employeeNames(companyId: string, ids: string[]): Promise<Map<string, string>> {
+    const db = await createServerClient();
+    const out = new Map<string, string>();
+    for (let i = 0; i < ids.length; i += 200) {
+      const { data, error } = await db.from("employees").select("id,full_name").eq("company_id", companyId).in("id", ids.slice(i, i + 200));
+      if (error) readFailed("employee names", error);
+      for (const e of data ?? []) out.set(e.id, e.full_name);
+    }
+    return out;
   },
   async employee(companyId: string, id: string): Promise<EmployeeRow | null> {
     const db = await createServerClient();
@@ -158,10 +173,12 @@ export const hrRepo = {
       status: a.status as AdvanceDetail["status"], notes: a.notes, voucherId: a.voucher_id, payrollLineId: a.payroll_line_id ?? null, schedule,
     };
   },
-  async runs(companyId: string, opts: { limit?: number } = {}): Promise<RunRow[]> {
+  /** With a branch: its runs and those of every branch (branch_id null), which pay its employees too. */
+  async runs(companyId: string, opts: { branchId?: string | null; limit?: number } = {}): Promise<RunRow[]> {
     const db = await createServerClient();
-    const { data, error } = await db.from("payroll_runs").select("*").eq("company_id", companyId)
-      .order("month", { ascending: false }).order("created_at", { ascending: false }).limit(opts.limit ?? 60);
+    let q = db.from("payroll_runs").select("*").eq("company_id", companyId);
+    if (opts.branchId) q = q.or(`branch_id.eq.${opts.branchId},branch_id.is.null`);
+    const { data, error } = await q.order("month", { ascending: false }).order("created_at", { ascending: false }).limit(opts.limit ?? 60);
     if (error) readFailed("payroll runs", error);
     return (data ?? []).map(runRow);
   },

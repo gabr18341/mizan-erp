@@ -1,9 +1,10 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { useLocale, useTranslations } from "next-intl";
 import { useState, useSyncExternalStore } from "react";
 import type { ChangeEvent } from "react";
-import { useRequestId } from "@/lib/hooks/useRequestId";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { FixLink } from "@/components/ui/FixLink";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
@@ -21,6 +22,7 @@ import type { ImportRow } from "./import-columns";
 import { IMPORT_MAX_ROWS, buildTemplateCsv, fileLineOfRow, readImportFile, tableToRows } from "./import-parser";
 import type { TableProblem } from "./import-parser";
 import { fmtNum } from "./format";
+import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 
 type Loaded = { fileName: string; rows: ImportRow[]; lines: number[] };
 type Done = { items: number; categories: number; units: number; barcodes: number; prices: number };
@@ -36,6 +38,7 @@ const KEYS = new Set<string>(IMPORT_KEYS);
  * Nothing is split into chunks: the server accepts a whole file or none of it.
  */
 export function ItemsImport({ companyId, canManage, preview }: { companyId: string; canManage: boolean; preview?: ImportPreview }) {
+  const keepBranch = useKeepBranch();
   const t = useTranslations("inventory.import");
   const te = useTranslations("errors");
   const c = useTranslations("common");
@@ -44,7 +47,8 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
   const { message, network } = useErrorMessages();
   const validate = useActionForm(validateImportAction);
   const apply = useActionForm(importItemsAction);
-  const ids = useRequestId();
+  /** one id until an answer settles it, whatever file is read meanwhile */
+  const ids = useDocumentRequestId();
 
   const [loaded, setLoaded] = useState<Loaded | null>(preview ? { fileName: preview.fileName, rows: preview.rows, lines: preview.lines } : null);
   const [problems, setProblems] = useState<TableProblem[]>([]);
@@ -61,7 +65,6 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
 
   function reset() {
     setLoaded(null); setProblems([]); setReadError(null); setValidation(null); setCapErrors([]); setValidateError(null); setDone(null); setFileProblem(null);
-    ids.reset();
   }
 
   function downloadTemplate() {
@@ -114,8 +117,9 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
 
   async function onApply() {
     if (!loaded || !validation?.valid) return;
-    const res = await apply.submit({ companyId, rows: loaded.rows, fileName: loaded.fileName, requestId: ids.forAttempt(JSON.stringify(loaded.rows)) });
+    const res = await apply.submit({ companyId, rows: loaded.rows, fileName: loaded.fileName, requestId: ids.get() });
     if (res?.ok) { setDone(res.data as Done); ids.reset(); }
+    else ids.refused(res);
   }
 
   const rowErrors = new Map<number, ImportRowError[]>();
@@ -146,7 +150,7 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
           <Banner tone="info">{t("done", { items: done.items })}</Banner>
           <p className="mz-body">{t("doneDetail", { categories: done.categories, units: done.units, barcodes: done.barcodes, prices: done.prices })}</p>
           <div className="mz-row">
-            <Button variant="primary" href={`/${companyId}/inventory/items`}>{t("toItems")}</Button>
+            <Button variant="primary" href={keepBranch(`/${companyId}/inventory/items`)}>{t("toItems")}</Button>
             <Button onClick={reset}>{t("another")}</Button>
           </div>
         </div>
@@ -188,6 +192,7 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
             <Banner tone="error"><ul className="mz-list">{capErrors.map((er, i) => <li key={i}>{fieldMessage(te, "rows", er.code, { max: IMPORT_MAX_ROWS })}</li>)}</ul></Banner>
           ) : null}
           {validateError ? <Banner tone="error">{validateError}</Banner> : null}
+          <RecordedBefore answer={ids.earlier} list={`/${companyId}/inventory/items`} />
         </div>
       </Card>
 
@@ -239,7 +244,7 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
                 </tbody>
               </table>
             </div>
-            {apply.error ? <Banner tone="error">{apply.error}</Banner> : null}
+            {apply.error && !ids.earlier ? <Banner tone="error">{apply.error}</Banner> : null}
             <div className="mz-row">
               <Button variant="primary" onClick={onApply} disabled={!clean || apply.pending || !canManage}>{apply.pending ? c("loading") : t("apply")}</Button>
               <Button onClick={reset} disabled={apply.pending}>{c("cancel")}</Button>

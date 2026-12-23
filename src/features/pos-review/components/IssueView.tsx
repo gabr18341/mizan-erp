@@ -16,6 +16,7 @@ import { IssueActions } from "./IssueActions";
 import type { RetryLine } from "./IssueActions";
 import { DeviceAmount } from "./DeviceAmount";
 import { PERMISSION_KEY, codeText, objectionSentences, outcomeKey, outcomeTone, personText } from "./review-messages";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
 
 type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec => (v && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : {});
@@ -26,7 +27,7 @@ const list = (v: unknown): Rec[] => (Array.isArray(v) ? v.map(rec) : []);
  * One POS sync issue: what it is, what the server objected to, the document exactly as the till sent it (selling figures only: the
  * payload has no cost and none is read), and the decision the server allows this member (IssueActions).
  */
-export async function IssueView({ companyId, issue, names, people, branchName, allowed, holders, retryRefs, boardHref, canOpenInvoice, canViewCost }: {
+export async function IssueView({ companyId, branch, issue, names, people, branchName, allowed, holders, retryRefs, boardHref, canOpenInvoice, canViewCost }: { /** the shell's current branch, kept by the links (R42) */ branch: string | null;
   companyId: string; issue: IssueDetail; names: IssueNames; people: Record<string, IssuePerson>; branchName: string;
   /** what the member may do (issueActions, from the shell's hints; the RPC decides) */
   allowed: Allowed;
@@ -166,7 +167,7 @@ export async function IssueView({ companyId, issue, names, people, branchName, a
         actions={<StatusBadge tone={outcomeTone(issue)}>{issue.status === "open" ? t("status.open") : outcome}</StatusBadge>} />
       <FactGrid columns={3} items={facts} />
       {issue.invoiceId && canOpenInvoice ? (
-        <Link tap href={`/${companyId}/sales/invoices/${issue.invoiceId}`}>{t("detail.openInvoice", { number: issue.number ?? "" })}</Link>
+        <Link tap href={hrefWithBranch(`/${companyId}/sales/invoices/${issue.invoiceId}`, branch)}>{t("detail.openInvoice", { number: issue.number ?? "" })}</Link>
       ) : null}
       <Stack>
         <Heading>{t("detail.objection")}</Heading>

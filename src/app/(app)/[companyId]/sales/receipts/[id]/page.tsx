@@ -8,6 +8,7 @@ import { ReceiptView } from "@/features/sales/components/SalesDocuments";
 import { salesService } from "@/features/sales/service";
 import { canReadReceipts } from "@/lib/nav/sections";
 import { getShell } from "../../../shell-data";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 
 export default function ReceiptPage({ params, searchParams }: PageProps<"/[companyId]/sales/receipts/[id]">) {
   return (
@@ -24,9 +25,9 @@ async function Receipt({ params, searchParams }: { params: Promise<{ companyId: 
   if (!z.uuid().safeParse(id).success) notFound();
   const [doc, templates] = await Promise.all([salesService.receipt(companyId, id), salesService.whatsappTemplates(companyId)]);
   if (!doc) notFound();
-  const here = `/${companyId}/sales/receipts/${id}`;
+  const here = hrefWithBranch(`/${companyId}/sales/receipts/${id}`, currentBranchId(sp, shell.branches));
   const canOpenCustomer = shell.can.customersView || !!shell.can.customersManage;
-  return <ReceiptView companyId={companyId} doc={doc} saved={sp.saved === "1"} template={templates.customer_receipt}
+  return <ReceiptView branch={currentBranchId(sp, shell.branches)} companyId={companyId} doc={doc} saved={sp.saved === "1"} template={templates.customer_receipt}
     phoneFix={phoneFix(companyId, { id: doc.customerId, isCash: false }, !!shell.can.customersManage, here)}
     customerHref={canOpenCustomer ? customerHref(companyId, doc.customerId, { back: here }) : undefined} />;
 }

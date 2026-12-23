@@ -15,10 +15,13 @@ import { Form } from "@/components/ui/Form";
 import { ItemPicker } from "@/components/ui/ItemPicker";
 import { CellInput, RadioGroup, Select, TextInput } from "@/components/ui/inputs";
 import { Actions, Stack } from "@/components/ui/layout";
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Heading, Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
-import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
+import { usePlace } from "@/lib/hooks/usePlace";
+import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { LookupItem } from "@/types/inventory";
 import type { PurchaseInvoiceDetail, SupplierRow } from "@/types/purchases";
@@ -27,8 +30,10 @@ import { itemBatchesAction, itemFlagsAction, postPurchaseReturnAction } from "..
 import { badNumber, returnableQty, typed } from "../purchase-model";
 import { NO_PURCHASE_ERRORS, purchaseErrorsOf, recordFix } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
+import type { DocumentPlace } from "@/lib/branch/document-default";
 import { useItemSearch } from "./use-item-search";
 import { money, qty } from "./format";
+import { carryBranch } from "@/lib/branch/current-branch";
 
 type Kind = "goods" | "price_credit";
 type Batch = { id: string; batchNo: string; expiry: string | null; qty: number };
@@ -44,8 +49,12 @@ let seq = 0;
  * invoice or on the supplier's account. Neither can be undone (no reversal exists, owner decision): the confirmation says so first.
  * A return of a batch the sales already took part of is refused with the batch's figures and the item's page (Review Focus 3).
  */
-function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, branches, warehouses, taxes, back }: {
+function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, branches, warehouses, defaultWarehouseId, defaultBranchId, place, taxes, back }: {
   companyId: string; invoice: PurchaseInvoiceDetail | null; kind: Kind; suppliers: SupplierRow[]; branches: { id: string; name: string }[];
+  /** R42, for a return or credit note WITHOUT an invoice: the shell's branch, else the main one (an invoice's return stays in its branch) */
+  defaultWarehouseId: string; defaultBranchId: string | null;
+  /** the document's branch (R42) and the branches' names: the form starts on that branch's own, or on none and says so */
+  place: DocumentPlace;
   warehouses: WarehouseRef[]; taxes: SaleTax[]; back?: string | null;
 }) {
   const created = useFormCreated();
@@ -55,8 +64,9 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
   const te = useTranslations("errors");
   const c = useTranslations("common");
   const ui = useUiMessages();
+  const at = usePlace(place);
   const router = useRouter();
-  const ids = useRequestId();
+  const ids = useDocumentRequestId();
   const busy = useRef(false);
   const [kind, setKind] = useState<Kind>(initialKind);
   const [qtys, setQtys] = useState<Record<string, string>>({});
@@ -64,8 +74,11 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
   const [amount, setAmount] = useState("");
   const [taxId, setTaxId] = useState("");
   const [supplierId, setSupplierId] = useState(invoice?.supplierId ?? "");
-  const [branchId, setBranchId] = useState(branches[0]?.id ?? "");
-  const [warehouseId, setWarehouseId] = useState(warehouses[0]?.id ?? "");
+  // the branch of a credit note follows the default until a choice or its amount; the warehouse until a choice or the first item
+  const branchOf = useSettledChoice(defaultBranchId ?? "");
+  const branchId = branchOf.value;
+  const [pickedWarehouse, setWarehouseId] = useState<string | null>(null);
+  const warehouseId = pickedWarehouse ?? defaultWarehouseId;
   const [supplierRef, setSupplierRef] = useState("");
   const [notes, setNotes] = useState("");
   const [confirm, setConfirm] = useState(false);
@@ -81,6 +94,7 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
   const patch = (key: number, p: Partial<FreeLine>) => { setErrors(NO_PURCHASE_ERRORS); setFree((ls) => ls.map((l) => (l.key === key ? { ...l, ...p } : l))); };
   async function addItem(item: LookupItem) {
     setErrors(NO_PURCHASE_ERRORS);
+    setWarehouseId(warehouseId);
     const unit = item.units.find((u) => u.itemUnitId === item.matchedItemUnitId) ?? item.units.find((u) => Number(u.factor) === 1) ?? item.units[0];
     const key = ++seq;
     setFree((ls) => [...ls, { key, itemId: item.id, itemCode: item.code, itemName: item.nameAr, units: item.units.map((u) => ({ unitId: u.unitId, name: u.nameAr })),
@@ -106,7 +120,9 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
   function ask(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setErrors(NO_PURCHASE_ERRORS);
+    branchOf.settle();
     if (!invoice && !supplierId) return setErrors({ ...NO_PURCHASE_ERRORS, fields: { supplier_id: t("supplierRequired") } });
+    if (withoutInvoice && !warehouseId) return setErrors({ ...NO_PURCHASE_ERRORS, fields: { warehouse_id: at.chooseWarehouse } });
     if (kind === "goods" && invoice) {
       if (picked.length === 0) return setErrors({ ...NO_PURCHASE_ERRORS, form: t("pickSome") });
       const bad = invoice.lines.map((l, i) => [i + 1, badNumber(qtys[l.id]) || Number(typed(qtys[l.id]) || 0) > returnableQty(l, invoice.returnedBase)] as const).filter(([, b]) => b);
@@ -134,17 +150,17 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
     busy.current = true;
     setPending(true);
     let stale = false;
-    const res = await postPurchaseReturnAction({ companyId, ...b, requestId: ids.forAttempt(JSON.stringify(b)) }).catch((e: unknown) => { stale = isStaleActionError(e); return undefined; });
+    const res = await postPurchaseReturnAction({ companyId, ...b, requestId: ids.get() }).catch((e: unknown) => { stale = isStaleActionError(e); return undefined; });
     busy.current = false;
     setConfirm(false);
     if (res?.ok) {
       ids.reset();
       created();
-      router.push(`/${companyId}/purchases/returns/${String((res.data as { id?: string } | null)?.id ?? "")}?saved=1`);
+      router.push(carryBranch(`/${companyId}/purchases/returns/${String((res.data as { id?: string } | null)?.id ?? "")}?saved=1`, window.location.search));
       return;
     }
     setPending(false);
-    if (isRequestConflict(res)) ids.reset();
+    if (ids.refused(res)) return;
     const names = new Map([...(invoice?.lines ?? []).map((l) => [l.itemId, l.itemName] as const), ...free.map((l) => [l.itemId, l.itemName] as const)]);
     const mapped = res ? purchaseErrorsOf(tp, te, res, { currency: cur, shown: ["amount", "supplier_id", "branch_id", "warehouse_id", "return_date"], itemName: (id) => names.get(id) })
       : { ...NO_PURCHASE_ERRORS, form: te(stale ? "staleVersion" : "network") };
@@ -164,6 +180,7 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
   const fix = recordFix(errors.refusal, { supplierId });
   return (
     <Form onSubmit={ask} gap="lg">
+      <RecordedBefore answer={ids.earlier} list={`/${companyId}/purchases/returns`} open={(id) => `/${companyId}/purchases/returns/${id}`} />
       {errors.form ? <Alert tone="error" action={<FixLink fix={fix} refusal={fix ? null : errors.refusal} />}><span data-testid="purchase-error">{errors.form}</span></Alert> : null}
       <Card>
         <Stack>
@@ -177,9 +194,10 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
                 onChange={(v) => { setErrors(NO_PURCHASE_ERRORS); setSupplierId(v); }} error={errors.fields.supplier_id} />
               {kind === "goods" ? (
                 <Select label={t("warehouse")} value={warehouseId} onChange={(e) => { setWarehouseId(e.target.value); setFree([]); }} error={errors.fields.warehouse_id}
-                  hint={free.length ? t("warehouseClears") : undefined} options={warehouses.map((w) => ({ value: w.id, label: w.name }))} />
+                  hint={free.length ? t("warehouseClears") : at.warehouseHint(warehouseId, warehouses)}
+                  options={[...(warehouseId ? [] : [{ value: "", label: at.chooseWarehouse }]), ...warehouses.map((w) => ({ value: w.id, label: at.label(w.name, w.branchId) }))]} />
               ) : branches.length > 1 ? (
-                <Select label={t("branch")} value={branchId} onChange={(e) => setBranchId(e.target.value)} options={branches.map((b) => ({ value: b.id, label: b.name }))} error={errors.fields.branch_id} />
+                <Select label={t("branch")} value={branchId} onChange={(e) => branchOf.choose(e.target.value)} options={branches.map((b) => ({ value: b.id, label: b.name }))} error={errors.fields.branch_id} />
               ) : null}
             </>
           ) : null}
@@ -238,7 +256,7 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
       {kind === "price_credit" ? (
         <Card>
           <Stack>
-            <TextInput label={t("amount", { currency: cur })} value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" dir="ltr" error={errors.fields.amount} />
+            <TextInput label={t("amount", { currency: cur })} value={amount} onChange={(e) => { branchOf.settle(); setAmount(e.target.value); }} inputMode="decimal" dir="ltr" error={errors.fields.amount} />
             {taxes.some((x) => x.active) ? (
               <Select label={t("tax")} value={taxId} onChange={(e) => setTaxId(e.target.value)}
                 options={[{ value: "", label: t("noTax") }, ...taxes.filter((x) => x.active).map((x) => ({ value: x.id, label: `${x.rate}%${x.inclusive ? ` ${t("inclusive")}` : ""}` }))]} />

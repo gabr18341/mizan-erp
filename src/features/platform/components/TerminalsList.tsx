@@ -14,6 +14,7 @@ import { approveTerminalAction, reinstateTerminalAction, revokeTerminalAction } 
 import { useState, useSyncExternalStore } from "react";
 import { terminalsOnDevice } from "@/pos/device-terminals";
 import { terminalErrorKey, tillPath } from "./terminal-model";
+import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 
 const subscribe = (onChange: () => void) => {
   window.addEventListener("storage", onChange);
@@ -32,6 +33,7 @@ export function TerminalsList({
   /** pos.use: this member can register the device he is on from «نقطة البيع» (a hint; terminal_register decides) */
   canUse?: boolean;
 }) {
+  const keepBranch = useKeepBranch();
   const t = useTranslations("settings.terminals");
   const s = useTranslations("status.terminal");
   const c = useTranslations("common");
@@ -64,7 +66,7 @@ export function TerminalsList({
       {canUse && terminals.length > 0 ? (
         <div className="mz-row">
           {/* this device may already be one of the rows: the entry page shows its state (nav N2 re-review minor 4) */}
-          <Button variant="primary" icon="terminal" href={`/${companyId}/pos`}>{t("openHere")}</Button>
+          <Button variant="primary" icon="terminal" href={keepBranch(`/${companyId}/pos`)}>{t("openHere")}</Button>
         </div>
       ) : null}
       {terminals.length === 0 ? (
@@ -77,7 +79,7 @@ export function TerminalsList({
           </List>
           {canUse ? (
             <div>
-              <Button variant="primary" icon="terminal" href={`/${companyId}/pos`}>{t("registerHere")}</Button>
+              <Button variant="primary" icon="terminal" href={keepBranch(`/${companyId}/pos`)}>{t("registerHere")}</Button>
             </div>
           ) : null}
         </div>

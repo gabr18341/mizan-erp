@@ -11,24 +11,25 @@ import { QuoteForm } from "@/features/sales/components/QuoteForm";
 import { canEditLines } from "@/features/sales/components/quote-model";
 import { salesService } from "@/features/sales/service";
 import { getShell } from "../../../../shell-data";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 
-export default function EditQuotePage({ params }: PageProps<"/[companyId]/sales/quotes/[id]/edit">) {
+export default function EditQuotePage({ params, searchParams }: PageProps<"/[companyId]/sales/quotes/[id]/edit">) {
   return (
     <Suspense fallback={<RouteSkeleton variant="form" />}>
-      <EditQuote params={params} />
+      <EditQuote params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
 /** «عدّل العرض»: a draft or sent quote's lines, customer and dates (sales_quote_save {id}); after that its page offers status and validity only. */
-async function EditQuote({ params }: { params: Promise<{ companyId: string; id: string }> }) {
-  const { companyId, id } = await params;
+async function EditQuote({ params, searchParams }: { params: Promise<{ companyId: string; id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [{ companyId, id }, sp] = await Promise.all([params, searchParams]);
   const [t, shell] = await Promise.all([getTranslations("sales"), getShell(companyId)]);
   if (!shell?.can.salesCreate) return <NoPermission />;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const quote = await salesService.quote(companyId, id);
   if (!quote) notFound();
-  const view = `/${companyId}/sales/quotes/${id}`;
+  const view = hrefWithBranch(`/${companyId}/sales/quotes/${id}`, currentBranchId(sp, shell.branches));
   if (!canEditLines(quote.status)) {
     return (
       <Stack gap="lg">

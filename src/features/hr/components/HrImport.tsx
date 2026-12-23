@@ -1,5 +1,6 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { Alert } from "@/components/ui/Alert";
@@ -17,7 +18,7 @@ import { checkImportFile } from "@/features/inventory/components/import-file";
 import { day } from "@/features/sales/components/format";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import type { ActionResult } from "@/lib/actions/result";
-import { useRequestId } from "@/lib/hooks/useRequestId";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { applyEmployeesImportAction, importAttendanceAction, validateEmployeesImportAction } from "../actions";
 import { HR_COLUMNS, HR_MAX_ROWS, expiredIdentities, hrRows, hrTemplate } from "../hr-import-model";
@@ -39,7 +40,8 @@ export function HrImport({ companyId, kind, listHref }: { companyId: string; kin
   const te = useTranslations("errors");
   const ui = useUiMessages();
   const lang: "ar" | "en" = useLocale() === "en" ? "en" : "ar";
-  const ids = useRequestId();
+  /** one id until an answer settles it, whatever file is read meanwhile: a corrected file after a lost answer must not add everyone again */
+  const ids = useDocumentRequestId();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
   const [checked, setChecked] = useState<Checked | null>(null);
@@ -48,7 +50,7 @@ export function HrImport({ companyId, kind, listHref }: { companyId: string; kin
   const [done, setDone] = useState<string | null>(null);
   const header = (key: string) => HR_COLUMNS[kind].find(([k]) => k === key)?.[lang === "ar" ? 1 : 2] ?? key;
 
-  function reset() { setLoaded(null); setProblems([]); setChecked(null); setError(null); setDone(null); ids.reset(); }
+  function reset() { setLoaded(null); setProblems([]); setChecked(null); setError(null); setDone(null); }
   function problemText(p: HrProblem): string {
     switch (p.code) {
       case "empty_file": return t("problem.empty");
@@ -99,7 +101,7 @@ export function HrImport({ companyId, kind, listHref }: { companyId: string; kin
     setError(null);
     let stale = false;
     const res = kind === "employees"
-      ? await applyEmployeesImportAction({ companyId, rows: loaded.rows, fileName: loaded.fileName, requestId: ids.forAttempt(JSON.stringify(loaded.rows)) })
+      ? await applyEmployeesImportAction({ companyId, rows: loaded.rows, fileName: loaded.fileName, requestId: ids.get() })
         .catch((e: unknown) => { stale = isStaleActionError(e); return undefined; })
       : await importAttendanceAction({ companyId, rows: loaded.rows, fileName: loaded.fileName }).catch((e: unknown) => { stale = isStaleActionError(e); return undefined; });
     setBusy(null);
@@ -110,6 +112,7 @@ export function HrImport({ companyId, kind, listHref }: { companyId: string; kin
       ids.reset();
       return;
     }
+    if (ids.refused(res)) return;
     if (res) refused(res);
     else setError({ text: te(stale ? "staleVersion" : "network") });
   }
@@ -144,6 +147,7 @@ export function HrImport({ companyId, kind, listHref }: { companyId: string; kin
             statusTestId="import-file-name" disabled={busy !== null} onFile={(f) => void onFile(f)} statusText={loaded ? loaded.fileName : ""} />
           {busy === "read" || busy === "check" ? <Text variant="meta">{t("checking")}</Text> : null}
           {problems.length ? <Alert tone="error"><List>{problems.map((p, i) => <ListItem key={i}>{p}</ListItem>)}</List></Alert> : null}
+          <RecordedBefore answer={ids.earlier} list={listHref} />
           {error ? <Alert tone="error" action={<FixLink refusal={error.refusal} />}><span data-testid="import-error">{error.text}</span></Alert> : null}
         </Stack>
       </Card>

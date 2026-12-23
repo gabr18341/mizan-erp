@@ -14,6 +14,7 @@ import { REPORT_DEFS, checkChoices, encodeAfter, isInventoryReport, queryFromSea
 import { getShell } from "../../../shell-data";
 import { reportCtx } from "../report-ctx";
 import { companyLetterhead } from "../../../print-letterhead";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
 
 export default function Page({ params, searchParams }: PageProps<"/[companyId]/inventory/reports/[report]">) {
   return <Suspense fallback={<ReportLoadingView />}><Body params={params} searchParams={searchParams} /></Suspense>;
@@ -47,13 +48,13 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   return (
     <WithReturn companyId={companyId} sp={sp}>
     {toOrders ? (
-      <Alert tone="info" action={<Button icon="clipboard" href={`/${companyId}/purchases/orders${typeof sp.warehouse === "string" ? `?shortages=${encodeURIComponent(sp.warehouse)}` : ""}`}>{toOrders("toOrders")}</Button>}>
+      <Alert tone="info" action={<Button icon="clipboard" href={hrefWithBranch(`/${companyId}/purchases/orders${typeof sp.warehouse === "string" ? `?shortages=${encodeURIComponent(sp.warehouse)}` : ""}`, ctx.branchId)}>{toOrders("toOrders")}</Button>}>
         {toOrders("fromReport")}
       </Alert>
     ) : null}
     <ReportScreenView kind={report} ctx={ctx} query={query} errors={errors} raw={raw} read={read} warehouses={warehouses ?? []} categories={categories ?? []}
-      nextHref={next ? `${path}?${searchOf(sp, { after: encodeAfter(next) })}` : null}
-      firstHref={sp.after ? (searchOf(sp, {}, ["after"]) ? `${path}?${searchOf(sp, {}, ["after"])}` : path) : null}
+      nextHref={next ? `${path}?${searchOf(sp, { after: encodeAfter(next) })}` : null} // branch-free: searchOf keeps every parameter of this address, the branch too
+      firstHref={sp.after ? (searchOf(sp, {}, ["after"]) ? `${path}?${searchOf(sp, {}, ["after"])}` : path) : null} // branch-free: as above
       csvHref={`/api/inventory/reports/${report}?${searchOf(sp, { company: companyId, format: "csv" }, ["after"])}`}
       keepReturn={safeReturnPath(sp[RETURN_PARAM], companyId)} letterhead={letterhead} />
     </WithReturn>

@@ -1,5 +1,7 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -23,6 +25,7 @@ import type { EmployeeRow } from "@/types/hr";
 import { saveEmployeeAction } from "../actions";
 import { NO_HR_ERRORS, hrErrorsOf } from "./hr-errors";
 import type { HrErrors } from "./hr-errors";
+import { carryBranch } from "@/lib/branch/current-branch";
 
 type Opt = { value: string; label: string };
 const NEW_DEPT = "__new__";
@@ -33,9 +36,12 @@ const NEW_DEPT = "__new__";
  * the hire date and, to end his service, the last day. Saved by employee_upsert with every field of the form (an edit sends them all; the
  * RPC keeps what is unchanged). A lost answer is said: a new employee may have been saved, so the list is checked before trying again.
  */
-function EmployeeFormBody({ companyId, employee, branches, departments, members, canManage, back, today }: {
-  companyId: string; employee: EmployeeRow | null; branches: Opt[]; departments: Opt[]; members: Opt[]; canManage: boolean; back?: string | null; today: string;
-}) {
+function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = null, departments, members, canManage, back, today }: {
+  companyId: string; branches: Opt[]; departments: Opt[]; members: Opt[]; canManage: boolean; back?: string | null; today: string;
+} & (
+  // R42: the branch a NEW employee starts in (his pay is booked there); a saved one keeps his own
+  { employee: null; defaultBranchId: string | null } | { employee: EmployeeRow; defaultBranchId?: undefined }
+)) {
   const created = useFormCreated();
   const t = useTranslations("hr.employee");
   const th = useTranslations("hr.errors");
@@ -47,7 +53,8 @@ function EmployeeFormBody({ companyId, employee, branches, departments, members,
   const e = employee;
   const [name, setName] = useState(e?.fullName ?? "");
   const [phone, setPhone] = useState(e?.phone ?? "");
-  const [branchId, setBranchId] = useState(e?.branchId ?? branches[0]?.value ?? "");
+  const [pickedBranch, setBranchId] = useState<string | null>(e?.branchId ?? null);
+  const branchId = pickedBranch ?? defaultBranchId ?? "";
   const [dept, setDept] = useState(e?.departmentId ?? "");
   const [deptName, setDeptName] = useState("");
   const [job, setJob] = useState(e?.jobTitle ?? "");
@@ -58,6 +65,7 @@ function EmployeeFormBody({ companyId, employee, branches, departments, members,
   const [notes, setNotes] = useState(e?.notes ?? "");
   const [ending, setEnding] = useState(false);
   const [endOn, setEndOn] = useState(today);
+  const once = useCreateOnce();
   const [errors, setErrors] = useState<HrErrors>(NO_HR_ERRORS);
   const [pending, setPending] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -78,20 +86,22 @@ function EmployeeFormBody({ companyId, employee, branches, departments, members,
     busy.current = true;
     setPending(true);
     let stale = false;
-    const res = await saveEmployeeAction({ companyId, ...body }).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
+    const res = await saveEmployeeAction(e ? { companyId, ...body } : once.send({ companyId, ...body })).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     busy.current = false;
     setPending(false);
     setEnding(false);
+    const named = !e && once.refused(res);
     if (res?.ok) {
       setDirty(false);
       // a new employee saved: the next «أضف موظفاً» opens empty (FreshForm; Next keeps the visited page alive but hidden)
       if (!e) created();
       const id = String((res.data as { id?: unknown } | null)?.id ?? e?.id ?? "");
       if (back) { router.push(back); return; }
-      router.push(`/${companyId}/hr/employees/${id}?saved=1`);
+      router.push(carryBranch(`/${companyId}/hr/employees/${id}?saved=${replayed(res) ? "again" : "1"}`, window.location.search));
       router.refresh();
       return;
     }
+    if (named) return;
     setErrors(res ? hrErrorsOf(th, te, res, ["full_name", "phone", "branch_id", "department_name", "member_id", "hired_on", "ended_on", "bank_account_display", "code"])
       : { ...NO_HR_ERRORS, form: stale ? te("staleVersion") : t("lost") });
   }
@@ -102,6 +112,7 @@ function EmployeeFormBody({ companyId, employee, branches, departments, members,
     <Card>
       <Form onSubmit={submit}>
         <LeaveGuard when={dirty && !pending} messages={ui.leave} />
+        <RecordedBefore answer={once.earlierOf()} open={(id) => `/${companyId}/hr/employees/${id}`} />
         {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}><span data-testid="hr-error">{errors.form}</span></Alert> : null}
         {ended ? <Alert tone="info">{t("endedNotice", { date: e!.endedOn ?? "" })}</Alert> : null}
         <TextInput label={t("name")} value={name} onChange={(x) => edit(setName)(x.target.value)} maxLength={200} autoComplete="off" required error={errors.fields.full_name}

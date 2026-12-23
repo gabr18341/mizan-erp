@@ -42,8 +42,8 @@ describe("inventoryRepo RPCs", () => {
     expect(db.rpc).toHaveBeenLastCalledWith("price_list_upsert", { p_company_id: C, p_price_list: { name_ar: "ق" } });
     await inventoryRepo.branchPriceSet(C, "b", "l", "u", null);
     expect(db.rpc).toHaveBeenLastCalledWith("branch_price_set", { p_company_id: C, p_branch_id: "b", p_price_list_id: "l", p_item_unit_id: "u", p_price: null });
-    await inventoryRepo.barcodeGenerate(C, "u");
-    expect(db.rpc).toHaveBeenLastCalledWith("barcode_generate", { p_company_id: C, p_item_unit_id: "u" });
+    await inventoryRepo.barcodeGenerate(C, "u", "r");
+    expect(db.rpc).toHaveBeenLastCalledWith("barcode_generate_v2", { p_company_id: C, p_item_unit_id: "u", p_request_id: "r" });
     await inventoryRepo.itemCategoryUpsert(C, { name_ar: "ف" });
     expect(db.rpc).toHaveBeenLastCalledWith("item_category_upsert", { p_company_id: C, p_category: { name_ar: "ف" } });
     await inventoryRepo.unitUpsert(C, { name_ar: "ح" });
@@ -102,6 +102,19 @@ describe("inventoryRepo reads", () => {
     const m = await inventoryRepo.itemCosts(C, ["i1"]);
     expect(m.get("i1")).toEqual({ avg: "10.5", last: null });
     expect(calls).toContainEqual(["in", "item_id", ["i1"]]);
+  });
+
+  it("a big page (the Excel export reads 500 at a time) asks its costs and prices in groups of 50 ids: a short address, under 1000 rows each", async () => {
+    const ids = Array.from({ length: 120 }, (_, i) => `i${i}`);
+    const calls: [string, ...unknown[]][] = [];
+    db.from.mockImplementation(() => query({ data: [], error: null }, calls));
+    await inventoryRepo.itemCosts(C, ids);
+    const asked = calls.filter((c) => c[0] === "in").map((c) => (c[2] as string[]).length);
+    expect(asked).toEqual([50, 50, 20]);
+    // a page of the screen (50) is still one read
+    calls.length = 0;
+    await inventoryRepo.itemCosts(C, ids.slice(0, 50));
+    expect(calls.filter((c) => c[0] === "in")).toHaveLength(1);
   });
 
   it("a failed read throws a generic error", async () => {

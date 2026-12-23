@@ -18,6 +18,7 @@ import { afterConvertHref, canConvert, nextStatuses, quoteErrorsOf } from "./quo
 import { quoteFix } from "./quote-fix";
 import type { QuoteErrors } from "./quote-model";
 import { ShareActions } from "./ShareActions";
+import { carryBranch } from "@/lib/branch/current-branch";
 
 const NONE: QuoteErrors = { form: null, fields: {}, lines: {}, payments: {}, expired: false };
 const LABEL = { sent: "markSent", accepted: "markAccepted", rejected: "markRejected" } as const;
@@ -27,8 +28,10 @@ const LABEL = { sent: "markSent", accepted: "markAccepted", rejected: "markRejec
  * whose date has passed, «مدّد الصلاحية» in place (sales_quote_save {id, valid_until}) so the conversion can be pressed again here.
  * A refusal says why, with the page that fixes it (no default sales warehouse: «المخازن», and back here).
  */
-export function QuoteActions({ companyId, id, status, expired, today, canChange, can, customerId, lines }: {
+export function QuoteActions({ companyId, id, branchId, status, expired, today, canChange, can, customerId, lines }: {
   companyId: string; id: string; status: QuoteStatus;
+  /** the quote's branch: its invoice is of the same one */
+  branchId: string;
   /** the quote's customer and lines: a refusal names the stopped item and links to it or to the customer (Task 9 fix round 1) */
   customerId: string; lines: { lineNo: number; itemId: string; name: string }[];
   /** judged on the server in the company's zone (Review Focus 1) */
@@ -69,7 +72,7 @@ export function QuoteActions({ companyId, id, status, expired, today, canChange,
   }
 
   const convert = () => act("convert", () => convertQuoteAction(companyId, id), (res) => {
-    router.push(afterConvertHref(companyId, (res.data as { invoiceId: string }).invoiceId, can));
+    router.push(carryBranch(afterConvertHref(companyId, (res.data as { invoiceId: string }).invoiceId, can, branchId), window.location.search));
   });
   const setStatus = (s: "sent" | "accepted" | "rejected") => act(s, () => setQuoteStatusAction(companyId, id, s), () => {
     setNotice(t("statusChanged"));

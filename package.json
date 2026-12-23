@@ -14,6 +14,7 @@
     "gen:types": "supabase gen types typescript --local --schema public > src/types/database.ts.tmp && mv src/types/database.ts.tmp src/types/database.ts",
     "check:rpc-signatures": "tsx scripts/check-rpc-signatures.ts",
     "check:bundle-size": "node scripts/check-bundle-size.mjs",
+    "check:messages": "node scripts/check-compiled-messages.mjs",
     "check:sw": "node scripts/build-sw.mjs --check"
   },
   "dependencies": {
@@ -29,6 +30,7 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "read-excel-file": "9.3.20",
+    "recharts": "3.11.3",
     "serwist": "9.6.0",
     "uqr": "0.1.3",
     "zod": "4.6.7"

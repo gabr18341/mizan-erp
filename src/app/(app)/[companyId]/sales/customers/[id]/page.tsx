@@ -4,6 +4,8 @@ import { Suspense } from "react";
 import { z } from "zod";
 import { NoPermission } from "@/components/NoPermission";
 import { Alert } from "@/components/ui/Alert";
+import { SavedBefore } from "@/components/ui/SavedBefore";
+import { similarParam } from "@/lib/actions/similar";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { CustomerForm } from "@/features/sales/components/CustomerForm";
@@ -11,6 +13,7 @@ import { CustomerOpening } from "@/features/sales/components/CustomerOpening";
 import { collectHref } from "@/features/sales/components/customer-links";
 import { duplicatesFromParam, parseDuplicatesParam } from "@/features/sales/customer-model";
 import { salesService } from "@/features/sales/service";
+import { currentBranchId, documentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 import { getShell } from "../../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
@@ -42,6 +45,10 @@ async function Customer({ params, searchParams }: { params: Promise<{ companyId:
   const duplicates = duplicatesFromParam(dupParam, dupRefs, id);
   // the opening is entered at a branch the member covers and the customer is open to (nav round N4 item 1)
   const openingBranches = shell.branches.filter((b) => b.isActive && (customer.allBranches || customer.branchIds.includes(b.id))).map((b) => ({ id: b.id, name: b.nameAr }));
+  // it starts in the document's branch (R42); when he is not open to that one, in his only branch, else the person chooses
+  const current = currentBranchId(sp, shell.branches);
+  const documentBranch = documentBranchId(current, shell.branches);
+  const openingBranch = openingBranches.length === 1 ? openingBranches[0].id : openingBranches.find((b) => b.id === documentBranch)?.id ?? null;
   // «حصّل من العميل» only for a customer who owes (the collect form lists debtors only); unknown balance = offered, the form decides
   const aging = shell.can.receiptPost && !customer.isCash ? await salesService.customerAging(companyId, id) : null;
   const owes = aging ? aging.balance > 0 : true;
@@ -51,16 +58,18 @@ async function Customer({ params, searchParams }: { params: Promise<{ companyId:
     <Stack gap="lg">
       <PageHeader eyebrow={ts("eyebrow")} title={customer.name} intro={customer.code} />
       {sp.saved === "1" ? <Alert tone="success">{t("saved")}</Alert> : null}
+      {sp.saved === "again" ? <SavedBefore>{similarParam(sp.similar).map((x) => t(x === "tax_number" ? "dup.someTax" : "dup.someCr")).join(" ")}</SavedBefore> : null}
       <CustomerForm companyId={companyId} customer={customer} priceLists={priceLists} canManage={canManage} memberAllBranches={shell.allBranches}
         branches={shell.branches.filter((b) => b.isActive).map((b) => ({ id: b.id, name: b.nameAr }))}
         back={safeReturnPath(sp[RETURN_PARAM], companyId)} focus={focus} duplicates={duplicates}
         links={{
-          statement: shell.can.customersView ? `${here}/statement` : undefined,
-          collect: shell.can.receiptPost && !customer.isCash && owes ? collectHref(companyId, id, here) : undefined,
-          newSale: shell.can.salesCreate && shell.can.salesPost && customer.isActive && !customer.isCash ? `/${companyId}/sales/new?customer=${id}` : undefined,
+          statement: shell.can.customersView ? hrefWithBranch(`${here}/statement`, current) : undefined,
+          collect: shell.can.receiptPost && !customer.isCash && owes ? hrefWithBranch(collectHref(companyId, id, hrefWithBranch(here, current)), current) : undefined,
+          newSale: shell.can.salesCreate && shell.can.salesPost && customer.isActive && !customer.isCash ? hrefWithBranch(`/${companyId}/sales/new?customer=${id}`, current) : undefined,
         }} />
       {!customer.isCash || opening ? (
         <CustomerOpening back={safeReturnPath(sp[RETURN_PARAM], companyId)} companyId={companyId} opening={opening} canSet={shell.can.opening} isOwner={shell.role === "owner"} branches={openingBranches}
+          defaultBranchId={openingBranch}
           customer={{ id: customer.id, currency: customer.currency, isCash: customer.isCash, isActive: customer.isActive, paymentTermsDays: customer.paymentTermsDays }} />
       ) : null}
     </Stack>

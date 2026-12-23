@@ -1,14 +1,16 @@
 import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@/lib/supabase/server";
+import { draftNow, recordedAs, recordedUnder } from "@/lib/supabase/recorded";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
 import { identityTerm } from "@/lib/search/identity-term";
+import { SUPPLIERS_EXPORT_CAP } from "./export";
 import { partyShown } from "@/types/party";
 import type {
   Currency, ExtraCost, InvoicePayment, ItemRef, OrderDetail, OrderLine, OrderRow, OrderStatus, PurchaseInvoiceDetail, PurchaseInvoiceRow, ReturnDetail,
-  ReturnRow, SupplierBank, SupplierOpening, SupplierPaymentDetail, SupplierPaymentRow, SupplierRow, UnitRef,
+  ReturnRow, StoredPurchase, SupplierBank, SupplierOpening, SupplierPaymentDetail, SupplierPaymentRow, SupplierRow, UnitRef,
 } from "@/types/purchases";
 
 type Db = SupabaseClient<Database>;
@@ -105,6 +107,16 @@ export function supplierSearchFilter(q: string | null | undefined): string | nul
     + (id !== null ? `,tax_number.ilike.%${id}%,commercial_registration.ilike.%${id}%` : "");
 }
 
+/** The suppliers screen's query: its filters (active / stopped / all, the search words) and its order (by code, then id). */
+function supplierListQuery(db: Awaited<ReturnType<typeof createServerClient>>, companyId: string, opts: { status?: "active" | "inactive" | "all"; q?: string }) {
+  let q = db.from("suppliers").select("*").eq("company_id", companyId);
+  if (opts.status === "active" || opts.status === undefined) q = q.eq("is_active", true);
+  else if (opts.status === "inactive") q = q.eq("is_active", false);
+  const filter = supplierSearchFilter(opts.q);
+  if (filter) q = q.or(filter);
+  return q.order("code").order("id");
+}
+
 export const purchasesRepo = {
   async currentUserId(): Promise<string | null> {
     const db = await createServerClient();
@@ -127,14 +139,26 @@ export const purchasesRepo = {
 
   async suppliers(companyId: string, opts: { status?: "active" | "inactive" | "all"; q?: string; limit?: number } = {}): Promise<SupplierRow[]> {
     const db = await createServerClient();
-    let q = db.from("suppliers").select("*").eq("company_id", companyId);
-    if (opts.status === "active" || opts.status === undefined) q = q.eq("is_active", true);
-    else if (opts.status === "inactive") q = q.eq("is_active", false);
-    const filter = supplierSearchFilter(opts.q);
-    if (filter) q = q.or(filter);
-    const { data, error } = await q.order("code").limit(opts.limit ?? 500);
+    const { data, error } = await supplierListQuery(db, companyId, opts).limit(opts.limit ?? 500);
     if (error) readFailed("suppliers", error);
     return (data ?? []).map(supplierRow);
+  },
+
+  /**
+   * The suppliers screen's list, ALL of it (the Excel export, T007 Task 15): the same query, filters and order as `suppliers`, read in pages
+   * of 1000 (PostgREST's max_rows) up to SUPPLIERS_EXPORT_CAP rows. `cut` = there were more: a partial file is never silent.
+   */
+  async suppliersAll(companyId: string, opts: { status?: "active" | "inactive" | "all"; q?: string } = {}): Promise<{ rows: SupplierRow[]; cut: boolean }> {
+    const db = await createServerClient();
+    const out: SupplierRow[] = [];
+    for (let from = 0; from <= SUPPLIERS_EXPORT_CAP; from += 1000) {
+      const { data, error } = await supplierListQuery(db, companyId, opts).range(from, from + 999);
+      if (error) readFailed("suppliers", error);
+      const page = data ?? [];
+      out.push(...page.map(supplierRow));
+      if (page.length < 1000) break;
+    }
+    return { rows: out.slice(0, SUPPLIERS_EXPORT_CAP), cut: out.length > SUPPLIERS_EXPORT_CAP };
   },
 
   async supplier(companyId: string, id: string): Promise<SupplierRow | null> {
@@ -186,11 +210,12 @@ export const purchasesRepo = {
   ordersFromShortages: (companyId: string, warehouseId: string) =>
     call((db) => db.rpc("purchase_order_from_shortages", { p_company_id: companyId, p_warehouse_id: warehouseId })),
 
-  async orders(companyId: string, opts: { open?: boolean; supplierId?: string; limit?: number } = {}): Promise<OrderRow[]> {
+  async orders(companyId: string, opts: { open?: boolean; supplierId?: string; branchId?: string | null; limit?: number } = {}): Promise<OrderRow[]> {
     const db = await createServerClient();
     let q = db.from("purchase_orders").select("id,number,status,source,supplier_id,order_date,expected_date,currency,warehouse_id,branch_id").eq("company_id", companyId);
     if (opts.open) q = q.in("status", ["draft", "sent", "partly_received"]);
     if (opts.supplierId) q = q.eq("supplier_id", opts.supplierId);
+    if (opts.branchId) q = q.eq("branch_id", opts.branchId);
     const { data, error } = await q.order("order_date", { ascending: false }).order("number", { ascending: false }).limit(opts.limit ?? 100);
     if (error) readFailed("purchase orders", error);
     const sup = await suppliersOf(db, companyId, uniq((data ?? []).map((o) => o.supplier_id)));
@@ -235,11 +260,12 @@ export const purchasesRepo = {
   cancelInvoice: (companyId: string, invoiceId: string, reason: string) =>
     call((db) => db.rpc("purchase_invoice_cancel", { p_company_id: companyId, p_invoice_id: invoiceId, p_reason: reason })),
 
-  async invoices(companyId: string, opts: { status?: "draft" | "posted" | "cancelled"; supplierId?: string; limit?: number } = {}): Promise<PurchaseInvoiceRow[]> {
+  async invoices(companyId: string, opts: { status?: "draft" | "posted" | "cancelled"; supplierId?: string; branchId?: string | null; limit?: number } = {}): Promise<PurchaseInvoiceRow[]> {
     const db = await createServerClient();
     let q = db.from("purchase_invoices").select("id,number,status,supplier_id,supplier_invoice_no,invoice_date,due_date,currency,total,balance_due,created_at").eq("company_id", companyId);
     q = opts.status ? q.eq("status", opts.status) : q.neq("status", "draft");
     if (opts.supplierId) q = q.eq("supplier_id", opts.supplierId);
+    if (opts.branchId) q = q.eq("branch_id", opts.branchId);
     const { data, error } = await q.order("created_at", { ascending: false }).limit(opts.limit ?? 100);
     if (error) readFailed("purchase invoices", error);
     const sup = await suppliersOf(db, companyId, uniq((data ?? []).map((i) => i.supplier_id)));
@@ -284,7 +310,7 @@ export const purchasesRepo = {
       warehouseName: wh.get(i.warehouse_id)?.name ?? "", orderId: i.order_id, orderNumber: (order.data as { number: string } | null)?.number ?? null,
       exchangeRate: i.exchange_rate === null ? null : n(i.exchange_rate), notes: i.notes, subtotal: n(i.subtotal), discountTotal: n(i.discount_total), taxTotal: n(i.tax_total),
       extraCostsTotal: n(i.extra_costs_total), paidAmount: n(i.paid_amount), totalBase: i.total_base === null ? null : n(i.total_base), cancelReason: i.cancel_reason,
-      createdBy: i.created_by, draftPayments: draftPays, returnedBase,
+      createdBy: i.created_by, updatedAt: i.updated_at, draftPayments: draftPays, returnedBase,
       lines: ls.map((l) => ({
         id: l.id, lineNo: l.line_no, itemId: l.item_id, itemCode: items.get(l.item_id)?.code ?? "", itemName: items.get(l.item_id)?.name ?? "", unitId: l.unit_id,
         unitName: units.get(l.unit_id)?.name ?? "", qty: n(l.qty), factor: n(l.factor), baseQty: n(l.base_qty), unitCost: n(l.unit_cost), discount: n(l.discount),
@@ -298,14 +324,74 @@ export const purchasesRepo = {
     };
   },
 
+  /** An invoice as it is stored, to compare with what a form sends again after a lost answer. Every failed read throws: nothing is judged on half of it. */
+  async storedInvoice(companyId: string, id: string): Promise<StoredPurchase | null> {
+    const db = await createServerClient();
+    const [me, inv, lines, extras, pays, zone] = await Promise.all([
+      purchasesRepo.currentUserId(),
+      db.from("purchase_invoices").select("status,number,posted_by,posted_at,warehouse_id,supplier_id,supplier_invoice_no,invoice_date,due_date,exchange_rate,order_id,notes,currency")
+        .eq("company_id", companyId).eq("id", id).maybeSingle(),
+      db.from("purchase_invoice_lines").select("item_id,unit_id,qty,unit_cost,discount,tax_id,batch_no,expiry_date,order_line_id").eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
+      db.from("purchase_invoice_extra_costs").select("description,amount,paid_by,cash_account_id").eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
+      db.from("document_payments").select("method,amount,cash_account_id,reference").eq("company_id", companyId)
+        .eq("document_type", "purchase_invoice").eq("document_id", id).neq("method", "credit").order("line_no"),
+      purchasesRepo.companyZone(companyId),
+    ]);
+    for (const r of [inv, lines, extras, pays]) if (r.error) readFailed("stored purchase invoice", r.error);
+    const i = inv.data;
+    if (!i) return null;
+    const dayOf = (at: string) => new Date(at).toLocaleDateString("en-CA", { timeZone: zone });
+    const posted = i.posted_at ? dayOf(i.posted_at) : null;
+    const terms = await db.from("suppliers").select("payment_terms_days").eq("company_id", companyId).eq("id", i.supplier_id).maybeSingle();
+    if (terms.error) readFailed("supplier terms", terms.error);
+    const days = terms.data?.payment_terms_days ?? null;
+    // an extra cost paid in cash with no box named: the box the save takes (purchase_invoice_save_draft)
+    let extraBox: string | null = null;
+    if ((extras.data ?? []).some((x) => x.paid_by === "cash")) {
+      const wh = await db.from("warehouses").select("branch_id").eq("company_id", companyId).eq("id", i.warehouse_id).maybeSingle();
+      if (wh.error) readFailed("warehouse", wh.error);
+      const [boxes, mapped] = await Promise.all([
+        db.from("cash_accounts").select("id,account_id").eq("company_id", companyId).eq("branch_id", wh.data?.branch_id ?? "").eq("kind", "cash").eq("currency", "SDG").eq("is_active", true).order("created_at").order("id"),
+        db.from("account_mappings").select("account_id,branch_id").eq("company_id", companyId).eq("key", "cash"),
+      ]);
+      if (boxes.error) readFailed("boxes", boxes.error);
+      if (mapped.error) readFailed("mappings", mapped.error);
+      const own = (b: { account_id: string }) => (mapped.data ?? []).some((m) => m.account_id === b.account_id && (m.branch_id === null || m.branch_id === wh.data?.branch_id));
+      extraBox = ((boxes.data ?? []).find(own) ?? boxes.data?.[0])?.id ?? null;
+    }
+    let rate: number | null = null;
+    if (i.currency === "USD" && i.posted_at && i.invoice_date) {
+      // the rate of the date as the post reads it (private.sales_rate_at): the last one of that day or before, else the one in force at the post
+      const rates = await db.from("exchange_rates").select("rate,effective_at").eq("company_id", companyId).eq("currency", "USD").lte("effective_at", i.posted_at)
+        .order("effective_at", { ascending: false }).limit(1000);
+      if (rates.error) readFailed("rates", rates.error);
+      const at = (rates.data ?? []).find((r) => dayOf(r.effective_at) <= i.invoice_date!) ?? rates.data?.[0];
+      rate = at ? n(at.rate) : null;
+    }
+    const due = i.invoice_date && days !== null ? new Date(Date.parse(`${i.invoice_date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10) : null;
+    return {
+      status: i.status, number: i.number, mine: !!me && i.posted_by === me, warehouseId: i.warehouse_id, supplierId: i.supplier_id, supplierInvoiceNo: i.supplier_invoice_no,
+      invoiceDate: i.invoice_date, dueDate: i.due_date, exchangeRate: i.exchange_rate === null ? null : n(i.exchange_rate), orderId: i.order_id, notes: i.notes, currency: i.currency,
+      auto: { date: posted, dueDate: due, rate, extraBox },
+      lines: (lines.data ?? []).map((l) => ({ itemId: l.item_id, unitId: l.unit_id, qty: n(l.qty), unitCost: n(l.unit_cost), discount: n(l.discount), taxId: l.tax_id, batchNo: l.batch_no,
+        expiryDate: l.expiry_date, orderLineId: l.order_line_id })),
+      extraCosts: (extras.data ?? []).map((x) => ({ description: x.description, amount: n(x.amount), paidBy: x.paid_by, cashAccountId: x.cash_account_id })),
+      payments: (pays.data ?? []).map((p) => ({ method: p.method, amount: n(p.amount), cashAccountId: p.cash_account_id, reference: p.reference })),
+    };
+  },
+  recordedUnder,
+  recordedAs,
+  draftNow,
+
   // ------------------------------------------------------------ returns and credit notes (20270120000005)
   postReturn: (companyId: string, payload: Json, requestId: string) =>
     call((db) => db.rpc("purchase_return_post", { p_company_id: companyId, p_return: payload, p_request_id: requestId })),
 
-  async returns(companyId: string, opts: { supplierId?: string; limit?: number } = {}): Promise<ReturnRow[]> {
+  async returns(companyId: string, opts: { supplierId?: string; branchId?: string | null; limit?: number } = {}): Promise<ReturnRow[]> {
     const db = await createServerClient();
     let q = db.from("purchase_returns").select("id,number,kind,supplier_id,original_invoice_id,return_date,currency,total").eq("company_id", companyId);
     if (opts.supplierId) q = q.eq("supplier_id", opts.supplierId);
+    if (opts.branchId) q = q.eq("branch_id", opts.branchId);
     const { data, error } = await q.order("created_at", { ascending: false }).limit(opts.limit ?? 100);
     if (error) readFailed("purchase returns", error);
     const rows = data ?? [];
@@ -361,11 +447,12 @@ export const purchasesRepo = {
   apAging: (companyId: string, filters: Json = {}) => call((db) => db.rpc("report_ap_aging", { p_company_id: companyId, p_filters: filters })),
   summary: (companyId: string, filters: Json = {}) => call((db) => db.rpc("report_purchases_summary", { p_company_id: companyId, p_filters: filters })),
 
-  async payments(companyId: string, opts: { supplierId?: string; limit?: number } = {}): Promise<SupplierPaymentRow[]> {
+  async payments(companyId: string, opts: { supplierId?: string; branchId?: string | null; limit?: number } = {}): Promise<SupplierPaymentRow[]> {
     const db = await createServerClient();
     let q = db.from("vouchers").select("id,number,status,party_id,voucher_date,currency,amount,discount_amount,reference,attachment_path")
       .eq("company_id", companyId).eq("type", "payment").eq("party_type", "supplier").neq("status", "draft");
     if (opts.supplierId) q = q.eq("party_id", opts.supplierId);
+    if (opts.branchId) q = q.eq("branch_id", opts.branchId); // the paying box's branch, whatever invoices it settles
     const { data, error } = await q.order("voucher_date", { ascending: false }).order("created_at", { ascending: false }).limit(opts.limit ?? 100);
     if (error) readFailed("supplier payments", error);
     const sup = await suppliersOf(db, companyId, uniq((data ?? []).map((v) => v.party_id)));
@@ -461,14 +548,6 @@ export const purchasesRepo = {
       .sort((a, b) => (a.expiry ?? "\uffff").localeCompare(b.expiry ?? "\uffff") || a.batchNo.localeCompare(b.batchNo));
   },
 
-  /** An active supplier of this exact name and phone (the quick add after a lost answer finds the one it made, M-5). */
-  async findSupplier(companyId: string, name: string, phone: string | null): Promise<SupplierRow | null> {
-    const db = await createServerClient();
-    let q = db.from("suppliers").select("*").eq("company_id", companyId).eq("name", name).eq("is_active", true);
-    q = phone ? q.eq("phone", phone) : q.is("phone", null);
-    const { data } = await q.order("created_at", { ascending: false }).limit(1).maybeSingle();
-    return data ? supplierRow(data) : null;
-  },
 
   /** Today in the company's zone (the server's date of a document without one). */
   async companyZone(companyId: string): Promise<string> {

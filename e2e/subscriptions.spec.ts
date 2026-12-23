@@ -113,7 +113,7 @@ test.describe("subscriptions (database)", () => {
     await owner.getByRole("radio", { name: "شهر" }).check();
     await owner.getByLabel("فروع إضافية").fill("1");
     await expect(owner.getByTestId("subscription-total")).toContainText("17.00");
-    await expect(owner.getByText("1234567")).toBeVisible();
+    await expect(owner.getByText("1234567", { exact: true })).toBeVisible(); // whole: the days under the dashboard's chart (the page before, kept hidden) read «1234567…» too
     await owner.getByLabel("رقم العملية").fill("TX-E2E-1");
     await owner.getByLabel("صورة إشعار التحويل").setInputFiles({ name: "receipt.png", mimeType: "image/png", buffer: PNG });
     await expect(owner.getByTestId("receipt-status")).toHaveText("رُفعت الصورة", { timeout: 20_000 });

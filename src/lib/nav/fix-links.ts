@@ -10,7 +10,8 @@ type Flag = keyof ShellPermissions;
  * `can`: the shell flag(s) the member needs there (all of them), "owner" for what only the owner does, null for everyone's own.
  * `back: false`: the target does not offer the way back, so no `?return=` is added (a return makes no sense there).
  */
-export type Fix = { to: string | null; can: Flag | readonly Flag[] | "owner" | null; back?: false; /** true: any one of the flags is enough (else all of them) */ any?: true };
+export type Fix = { to: string | null; can: Flag | readonly Flag[] | "owner" | null; back?: false; /** true: any one of the flags is enough (else all of them) */ any?: true;
+  /** he goes there to find one known document, whose branch may be another than the shell's: the list of all his branches (R42) */ whole?: true };
 
 export const FIXES = {
   rate: { to: "", can: "rates" },
@@ -22,6 +23,8 @@ export const FIXES = {
   accounts: { to: "accounting/accounts", can: "accounts" },
   taxes: { to: "accounting/taxes", can: "accountingSettings" },
   warehouses: { to: "inventory/warehouses", can: "settings" },
+  // he looks for one stopped warehouse, whose branch may be another; a missing one («warehouses») is added in the shell's branch
+  warehouseStopped: { to: "inventory/warehouses", can: "settings", whole: true },
   // a device of a stopped branch is reinstated once the branch is active again (nav N4a review M10)
   branches: { to: "settings/branches", can: "settings" },
   reasons: { to: "settings/inventory", can: "accountingSettings" },
@@ -40,14 +43,14 @@ export const FIXES = {
   posReview: { to: "sales/pos-review", can: "posSyncResolve" },
   terminals: { to: "settings/terminals", can: "terminals" },
   posPin: { to: "settings/pos-pin", can: "posUse" },
-  drafts: { to: "sales/invoices?tab=drafts", can: "salesCreate" },
+  drafts: { to: "sales/invoices?tab=drafts", can: "salesCreate", whole: true },
   // the sale form saves AND posts (E4-I4); from the collect screen's empty state there is nothing to come back to
   newSale: { to: "sales/new", can: ["salesCreate", "salesPost"], back: false },
   mappings: { to: "accounting/mappings", can: "accounts" },
   // a customer's opening balance is entered on his page (nav round N4 item 1): the customers list leads there
   customers: { to: "sales/customers", can: "customersView" },
   // a refund voucher or an entry that a posted receipt settles is not cancelled/reversed until the receipt is (final review S2)
-  receipts: { to: "sales/receipts", can: "receiptPost" },
+  receipts: { to: "sales/receipts", can: "receiptPost", whole: true },
   // a plan limit or a read-only company: the owner's «الاشتراك» page (T005 Task 10b); everyone else is told to ask the owner
   subscription: { to: "settings/subscription", can: "settings" },
   // M3 «أكمل بيانات شركتك» (taxes on, no tax number): the company details page, from the dashboard's notice (nothing to come back to)
@@ -64,7 +67,7 @@ export const FIXES = {
   // runs (a day of an approved month is corrected by a correction run)
   employee: { to: "hr/employees/{id}", can: "hrEmployees" },
   hrSettings: { to: "hr/settings", can: "hrEmployees" },
-  payroll: { to: "hr/payroll", can: "hrPayrollView", back: false },
+  payroll: { to: "hr/payroll", can: "hrPayrollView", back: false, whole: true },
 } satisfies Record<string, Fix>;
 
 export type FixId = keyof typeof FIXES;
@@ -79,6 +82,9 @@ export function fixHref(companyId: string, ref: FixRef, back?: string | null): s
   if (!back || (FIXES[ref.id] as Fix).back === false) return path;
   return `${path}${path.includes("?") ? "&" : "?"}return=${encodeURIComponent(back)}`;
 }
+
+/** Does this fix send him to look for one document in a list? */
+export const inWholeList = (id: FixId): boolean => (FIXES[id] as Fix).whole === true;
 
 /** May the member do the fix (the flags are hints; the page and the RPC decide)? A fix with no flag is everyone's own. */
 export function canFix(scope: { can: Partial<ShellPermissions>; owner?: boolean }, id: FixId): boolean {
@@ -102,7 +108,7 @@ export const BY_FIELD: Record<string, FixId> = {
   "reason_id/account_not_mapped": "reasons",
   "reason_id/account_invalid": "reasons",
   "reason_id/inactive": "reasons",
-  "warehouse_id/inactive": "warehouses",
+  "warehouse_id/inactive": "warehouseStopped",
   // a quote converts into the branch's default sales warehouse (sales_quote_to_invoice): none = the warehouses page, and back (Task 9)
   "warehouse_id/required": "warehouses",
   // a quote's customer stopped, closed to the quote's branch, or of another currency now; an item stopped since (Task 9 fix round 1).
@@ -111,8 +117,8 @@ export const BY_FIELD: Record<string, FixId> = {
   "customer_id/branch_not_allowed": "customer",
   "currency/mismatch": "customer",
   "item_id/inactive": "item",
-  "source_warehouse_id/inactive": "warehouses",
-  "dest_warehouse_id/inactive": "warehouses",
+  "source_warehouse_id/inactive": "warehouseStopped",
+  "dest_warehouse_id/inactive": "warehouseStopped",
   "payments/change_box_missing": "cash",
   "tax_id/item_tax_inactive": "taxes",
   "price_retail/no_price_list": "priceLists",

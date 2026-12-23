@@ -2,12 +2,13 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { clickHydrated } from "./hydration";
 import { pickOption, selectField } from "./search-select";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 
 // Sales against a real database (CI: local stack, E2E_REQUIRE_SUPABASE=1; elsewhere it names why it skips), T004 Task 9:
-// the owner's phone shows the three numbers first; a credit invoice lands in «الديون» and its WhatsApp reminder carries the link;
-// that link opened without a session shows the invoice and nothing else; a double click on «اعتمد البيع» makes one invoice.
+// the owner's phone shows the three numbers first; a credit invoice lands in «الديون» and its WhatsApp reminder carries the customer's statement link;
+// that link opened without a session shows the statement and nothing else; a double click on «اعتمد البيع» makes one invoice.
 const PASSWORD = "E2e-pass-" + Date.now();
 const stamp = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 const E2E_EMAIL = process.env.E2E_EMAIL ?? "e2e@mizan.test";
@@ -93,6 +94,47 @@ test.describe("sales", () => {
     expect(width).toBeLessThanOrEqual(390);
   });
 
+  test("the dashboard's trends: the period's sales against the one before, and charts that open their report with the same filters", async ({ page }) => {
+    const w = await world(page);
+    await fillCreditSale(page, w);
+    await page.getByRole("button", { name: "اعتمد البيع" }).click();
+    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1/, { timeout: 20_000 });
+
+    await page.goto(`/${w.companyId}`);
+    // this month by default: 10,000 sold, nothing the month before → no honest percentage, so «no comparison» and no arrow
+    await expect(page.getByTestId("dash-period-month")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("trend-sales")).toContainText("10,000");
+    await expect(page.getByText("لا مقارنة").first()).toBeVisible();
+    const chart = page.getByTestId("chart-sales");
+    await expect(chart).toBeVisible();
+    // the chart is drawn (Recharts, fetched after the page) and its figures are also a table for screen readers
+    await expect(chart.locator(".recharts-surface")).toBeVisible({ timeout: 15_000 });
+    await expect(chart.getByRole("table")).toContainText("10,000");
+    // «التقرير التفصيلي» opens the sales report by day over the chart's days
+    const detail = chart.getByRole("link", { name: "التقرير التفصيلي" });
+    await expect(detail).toHaveAttribute("href", /\/sales\/reports\?group=day&from=\d{4}-\d{2}-01&to=\d{4}-\d{2}-\d{2}$/);
+    await expect(page.getByTestId("chart-categories")).toBeVisible();
+    await expect(page.getByTestId("chart-debts")).toContainText("10,000");
+
+    // 7 days: the period is in the address, the chart shows the last 7 days and a click on today's point opens that day's report
+    await page.getByTestId("dash-period-7d").click();
+    await expect(page).toHaveURL(/\?period=7d$/);
+    await expect(page.getByTestId("dash-period-7d")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("chart-sales").getByRole("table").locator("tbody tr")).toHaveCount(7);
+    const surface = page.getByTestId("chart-sales").locator(".recharts-surface");
+    await expect(surface).toBeVisible({ timeout: 15_000 });
+    await surface.scrollIntoViewIfNeeded();
+    const box = (await surface.boundingBox())!;
+    // RTL: time runs from the right, so today (the last point) is at the left end of the plot
+    await page.mouse.move(box.x + 60, box.y + box.height / 2);
+    await page.mouse.move(box.x + 50, box.y + box.height / 2, { steps: 4 });
+    await expect(page.locator(".mz-chart-tip")).toContainText("10,000");
+    await page.mouse.click(box.x + 50, box.y + box.height / 2);
+    await expect(page).toHaveURL(/\/sales\/reports\?group=day&from=(\d{4}-\d{2}-\d{2})&to=\1$/, { timeout: 15_000 });
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  });
+
   test("a taxed item sold to a customer with his own price list posts at the server's total (E4-C1)", async ({ page }) => {
     const w = await world(page);
     const unit = must(await w.owner.from("units").select("id").eq("company_id", w.companyId).eq("name_ar", "حبة").single(), "unit") as { id: string };
@@ -140,29 +182,29 @@ test.describe("sales", () => {
     expect(invoices).toHaveLength(1);
     expect(invoices[0].status).toBe("posted");
 
-    // «الديون»: the customer owes the invoice; the WhatsApp reminder opens wa.me/2499… with a message that holds the share link
+    // «الديون»: the customer owes the invoice; «ذكّر بالدين» opens wa.me/2499… with a message that holds his STATEMENT link (T7-C; the statement
+    // itself is statement-share.spec.ts)
     await page.goto(`/${w.companyId}/sales/debts`);
     const row = page.getByTestId(`debt-${w.customer.code}`);
     await expect(row).toContainText(w.customer.name);
     await expect(row).toContainText("10,000");
     await page.context().route("https://wa.me/**", (r) => r.fulfill({ body: "whatsapp" }));
-    const [popup] = await Promise.all([page.waitForEvent("popup"), row.getByRole("button", { name: "تذكير واتساب" }).click()]);
+    const [popup] = await Promise.all([page.waitForEvent("popup"), clickHydrated(row.getByRole("button", { name: "ذكّر بالدين" }))]);
     // the window opens inside the click (empty) and gets the wa.me address once the link is ready (E4-I8)
     await popup.waitForURL(/^https:\/\/wa\.me\//, { timeout: 20_000 });
     const wa = new URL(popup.url());
     expect(wa.host).toBe("wa.me");
     expect(wa.pathname).toMatch(/^\/2499\d{8}$/);
     const text = wa.searchParams.get("text") ?? "";
-    expect(text).toContain(invoices[0].number);
     const link = text.match(/https?:\/\/\S+\/share\/[A-Za-z0-9_-]+/)?.[0];
     expect(link, text).toBeTruthy();
 
-    // the link without a session: the invoice, read-only, and nothing of the app
+    // the link without a session: the statement, read-only, and nothing of the app
     const anon = await browser.newContext();
     const guest = await anon.newPage();
     await guest.goto(link!);
-    await expect(guest.getByRole("heading", { level: 1 })).toContainText(invoices[0].number);
-    await expect(guest.getByText("محمد أحمد")).toBeVisible();
+    await expect(guest.getByRole("heading", { level: 1 })).toContainText("كشف حساب حتى");
+    await expect(guest.getByText("محمد أحمد").first()).toBeVisible();
     await expect(guest.getByRole("navigation")).toHaveCount(0);
     await expect(guest.locator(`a[href*='${w.companyId}']`)).toHaveCount(0);
     await expect(guest.getByText("3,000")).toHaveCount(0); // no cost

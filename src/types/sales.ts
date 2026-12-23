@@ -2,7 +2,7 @@
 export type Currency = "SDG" | "USD";
 export type PaymentMethod = "cash" | "bank" | "credit" | "cash_usd";
 /** The documents a share link (share_link_create / share_link_revoke) may name; quotes since migration 20270113000021. */
-export type ShareDocType = "sales_invoice" | "sales_return" | "customer_receipt" | "sales_quote" | "purchase_order";
+export type ShareDocType = "sales_invoice" | "sales_return" | "customer_receipt" | "sales_quote" | "purchase_order" | "customer_statement";
 
 /**
  * M7 (migration 20270121000007): what a document page shows of its party besides the name - his tax number and commercial registration as
@@ -30,6 +30,32 @@ export type OwnerDashboard = {
   expiring_count: number;
   alerts: { code: "fx_stale" | "sync_issues" | "negative_stock" | "subscription_ending"; count?: number; ends_at?: string; age_minutes?: number | null }[];
 };
+
+/** The dashboard's trends (src/app/(app)/[companyId]/dashboard-trends.ts), read from the existing reports; a block absent = not readable. */
+export type TrendPeriod = "today" | "7d" | "month";
+export type DayRange = { from: string; to: string };
+export type TrendChange = {
+  /** the percentage change, one decimal; null when the earlier figure is zero (no honest percentage) */
+  pct: number | null;
+  dir: "up" | "down" | "flat";
+  /** good news: a rise is good for sales and profit, bad for expenses; null = no judgement (nothing changed, or nothing to compare with) */
+  good: boolean | null;
+};
+export type TrendCompared = { current: number; previous: number; change: TrendChange };
+export type DashboardTrends = {
+  period: TrendPeriod;
+  current: DayRange;
+  previous: DayRange;
+  sales?: TrendCompared & { points: { day: string; prevDay: string | null; current: number; previous: number | null }[] };
+  categories?: { key: string; label: string; net: number }[];
+  months?: { from: string; to: string; revenue: number; expense: number; net: number }[];
+  profit?: TrendCompared;
+  expense?: TrendCompared;
+  /** a report this member reads did not answer (the network, a time limit, too many requests): its blocks are missing, and the page says so */
+  failed?: boolean;
+};
+/** What the page gives the dashboard before the trends are read: the period, the reports this member reads, and the read under way. */
+export type TrendsBlock = { period: TrendPeriod; sales: boolean; profit: boolean; load: DashboardTrends | Promise<DashboardTrends> };
 
 export type SummaryGroup = "day" | "branch" | "cashier" | "item" | "category" | "customer" | "payment_method";
 export type SalesSummary = {
@@ -88,6 +114,8 @@ export type CustomerStatement = {
 
 /** A draft invoice reopened in the sale form (review I-2): what the form needs to continue it; prices are the saved ones. */
 export type SaleDraft = {
+  /** its version, as the server wrote it */
+  updatedAt?: string;
   id: string; createdBy: string | null; warehouseId: string; customerId: string; discount: string; notes: string;
   lines: { itemId: string; itemUnitId: string; qty: string; price: string; taxId: string | null; code: string; name: string; unitName: string }[];
   payments: { method: PaymentMethod; amount: string; cashAccountId: string; reference: string; attachmentPath: string | null }[];
@@ -154,12 +182,21 @@ export type InvoiceDetail = InvoiceListRow & {
   payments: { lineNo: number; method: PaymentMethod; currency: Currency; amount: string; reference: string | null; hasAttachment: boolean }[];
 };
 
+/** What a posted invoice holds, as far as the sale form decides it (repository.postedSale). */
+export type PostedSale = {
+  warehouseId: string; customerId: string; currency: string; discount: string; total: string; notes: string | null;
+  lines: { itemId: string; itemUnitId: string; qty: string; unitPrice: string }[];
+  payments: { method: string; currency: string; amount: string; cashAccountId: string | null; reference: string | null }[];
+};
+
 /** What the sale form sends (one «اعتمد البيع»: save the draft and post it). */
 export type SaleInput = {
   companyId: string;
   requestId: string;
   /** the draft an earlier refused attempt left: saved again (replaced) instead of a new one, so a retry leaves no hidden draft (E4-I4) */
   draftId?: string;
+  /** the version of that draft the form holds */
+  version?: string;
   warehouseId: string;
   customerId?: string;
   /** the invoice's currency = the customer's (a dollar customer's invoice is USD, nav round N1); absent = SDG. The server checks it. */

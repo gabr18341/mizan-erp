@@ -20,11 +20,11 @@ const none = { post: false, cancel: false, prices: false, items: false, returns:
  * with the sample letterhead. Their PrintDocument is on paper only (print preview / emulateMedia print).
  */
 export const officeDocs: Record<string, (letterhead: Letterhead) => ReactNode> = {
-  "purchase-return": (letterhead) => <ReturnView companyId={companyId} doc={samplePurchaseReturn} saved={false} letterhead={letterhead} />,
+  "purchase-return": (letterhead) => <ReturnView companyId={companyId} branch={null} doc={samplePurchaseReturn} saved={false} letterhead={letterhead} />,
   // these three get their print button from their page, so the preview adds it (the same paper and scope as the page)
   "supplier-payment": (letterhead) => <><Row noPrint><PrintAction label="اطبع" paper="a4" scope="document" /></Row><PaymentPrint payment={sampleSupplierPayment} letterhead={letterhead} /></>,
   "purchase-invoice": (letterhead) => (
-    <PurchaseInvoiceView companyId={companyId} inv={samplePurchaseInvoice} boxes={sampleBoxes} saved={false} usdRate={null} today="2026-12-21" can={none}
+    <PurchaseInvoiceView companyId={companyId} branch={null} inv={samplePurchaseInvoice} boxes={sampleBoxes} saved={false} usdRate={null} today="2026-12-21" can={none}
       letterhead={letterhead} />
   ),
   journal: (letterhead) => <><Row noPrint><PrintAction label="اطبع" paper="a4" scope="document" /></Row><JournalView entry={sampleJournal} accounts={sampleAccounts} branches={sampleShell.branches} letterhead={letterhead} /></>,

@@ -8,9 +8,11 @@ import { InvoiceList } from "@/features/sales/components/InvoiceList";
 import { salesService } from "@/features/sales/service";
 import { posReviewService } from "@/features/pos-review/service";
 import { getShell } from "../shell-data";
-import { currentBranchId } from "@/lib/branch/current-branch";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import { posEntry, salesSections } from "@/lib/nav/sections";
 import { RouteSkeleton } from "@/components/Loaders";
+import { BranchNote } from "@/components/BranchNote";
+import { branchScope } from "@/lib/branch/list-scope";
 
 export default function SalesPage({ params, searchParams }: PageProps<"/[companyId]/sales">) {
   return (
@@ -25,11 +27,13 @@ async function Sales({ params, searchParams }: { params: Promise<{ companyId: st
   const [t, tAll, shell] = await Promise.all([getTranslations("sales"), getTranslations(), getShell(companyId)]);
   const can = shell?.can;
   if (!can || salesSections(companyId, can).length === 0) return <NoPermission />;
+  const branch = currentBranchId(sp, shell.branches);
+  const scope = branchScope(shell, sp, `/${companyId}/sales`);
   const [recent, issues] = await Promise.all([
-    can.salesCreate || can.salesPost ? salesService.invoices(companyId, { limit: 20 }) : [],
+    can.salesCreate || can.salesPost ? salesService.invoices(companyId, { limit: 20, branchId: branch }) : [],
     // the POS review card shows how many issues wait, in the shell's current branch like the board's tabs (round 1, m4; RLS: the
     // member's branches when none is chosen)
-    can.posSyncResolve ? posReviewService.counts(companyId, currentBranchId(sp, shell.branches)) : null,
+    can.posSyncResolve ? posReviewService.counts(companyId, branch) : null,
   ]);
   const waiting = issues ? issues.rejected + issues.review : 0;
   return (
@@ -37,7 +41,7 @@ async function Sales({ params, searchParams }: { params: Promise<{ companyId: st
       <PageHeader eyebrow={t("eyebrow")} title={t("title")} intro={t("intro")} />
       <NavCardGrid label={t("title")}>
         {salesSections(companyId, can).map((s) => (
-          <NavCard key={s.key} href={s.href} icon={s.icon} title={tAll(s.label)} description={tAll(s.desc)}
+          <NavCard key={s.key} href={hrefWithBranch(s.href, branch)} icon={s.icon} title={tAll(s.label)} description={tAll(s.desc)}
             badge={s.key === "posReview" && waiting > 0 ? String(waiting) : undefined} />
         ))}
         {/* the way into the till (nav round N2): a card here for a POS member, its own entry in the side menu */}
@@ -45,7 +49,7 @@ async function Sales({ params, searchParams }: { params: Promise<{ companyId: st
           <NavCard key={p.key} href={p.href} icon={p.icon} title={tAll(p.label)} description={tAll(p.desc)} />
         ))}
       </NavCardGrid>
-      {can.salesCreate || can.salesPost ? <InvoiceList companyId={companyId} rows={recent} /> : null}
+      {can.salesCreate || can.salesPost ? <><BranchNote scope={scope} /><InvoiceList companyId={companyId} rows={recent} branch={branch} scope={scope} /></> : null}
     </Stack>
   );
 }

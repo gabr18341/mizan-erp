@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
+import type { ReactNode } from "react";
 import { useMemo, useRef, useState } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -31,7 +32,9 @@ type Person = { id: string; code: string; name: string };
  * is sent (attendance_record, atomic: a refused row marks itself and nothing is written). Sending the same day again changes nothing, so a
  * press after a lost answer is safe. A day in a month whose payroll is approved is refused with who can correct it.
  */
-export function AttendanceToday({ companyId, day, today, people, stored, leaveTypes, importHref, reportHref }: {
+export function AttendanceToday({ companyId, day, today, people, stored, leaveTypes, importHref, reportHref, empty }: {
+  /** the page follows the shell's branch (R42): its own empty state */
+  empty?: ReactNode;
   companyId: string; day: string; today: string; people: Person[]; stored: AttendanceDay[]; leaveTypes: LeaveType[]; importHref: string | null;
   /** the attendance report (the branch manager's one report: carry 3, fix round 1) */
   reportHref: string | null;
@@ -152,7 +155,7 @@ export function AttendanceToday({ companyId, day, today, people, stored, leaveTy
       <Text>{day === today ? t("defaultToday") : t("defaultDay")}</Text>
       {saved !== null ? <Alert tone="success"><span data-testid="attendance-saved">{t("saved", { count: saved })}</span></Alert> : null}
       {banner ? <Alert tone="error" action={<FixLink refusal={banner.refusal} />}><span data-testid="hr-error">{banner.text}</span></Alert> : null}
-      {people.length === 0 ? <EmptyState>{t("noEmployees")}</EmptyState> : <RollCall label={t("listLabel")} rows={rows} />}
+      {people.length === 0 ? empty ?? <EmptyState>{t("noEmployees")}</EmptyState> : <RollCall label={t("listLabel")} rows={rows} />}
       {leaves.length === 0 ? <Text variant="meta">{t("noLeaveTypes")}</Text> : null}
       <StickyBar>
         <Actions>

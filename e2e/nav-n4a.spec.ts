@@ -81,7 +81,7 @@ test.describe("nav round N4a screens", () => {
     await page.getByRole("radio", { name: "أختار الديون التي يسدّدها" }).check();
     await page.getByRole("checkbox", { name: "سدّد رصيد افتتاحي — Q-17" }).check();
     await page.getByLabel("المبلغ لـرصيد افتتاحي — Q-17").fill("500");
-    await page.getByLabel("المبلغ", { exact: true }).fill("800");
+    await page.getByLabel("المبلغ (SDG)", { exact: true }).fill("800");
     await expect(page.getByTestId("collect-reconcile")).toContainText("300");
     await page.getByRole("button", { name: "سجّل التحصيل" }).click();
     await page.getByRole("link", { name: "افتح سند القبض" }).click({ timeout: 20_000 });

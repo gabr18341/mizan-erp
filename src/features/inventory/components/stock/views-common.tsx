@@ -2,6 +2,8 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import type { TimelineStep } from "@/components/ui/DocumentHeader";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
+import type { DocumentPlace } from "@/lib/branch/document-default";
+import type { BranchScope } from "@/lib/branch/list-scope";
 import type { DocNames, Me } from "@/types/stock";
 import type { EditorLine } from "./DocLinesEditor";
 import { qtyDecimalsFor } from "./stock-qty";
@@ -9,9 +11,11 @@ import { fmtWhen, itemLabel, personLabel, unbroken, unitLabel } from "./stock-fo
 
 /** What every document page knows about the caller and the company. */
 export type StockCtx = {
-  companyId: string; me: Me | null; branch: string | null; branchNames: Record<string, string>; accessible: Set<string> | "all";
+  companyId: string; me: Me | null; /** the list is narrowed to the shell's branch: it says so (R42) */ scope?: BranchScope | null; branch: string | null; branchNames: Record<string, string>; accessible: Set<string> | "all";
   /** The member works on every branch (otherwise other branches' warehouses and names are not readable). */
   allBranches: boolean;
+  /** the branch a NEW document starts in (documentBranchId: the shell's branch, else the main one) */
+  documentBranch: string | null;
   can: { transfer: boolean; count: boolean; countPost: boolean; adjust: boolean; opening: boolean; costView: boolean; voucher: boolean; voucherPost: boolean };
   /** O22: unit id -> allows_fractions (the decimals of a quantity box in that unit). */
   fractions: Record<string, boolean>;
@@ -19,6 +23,7 @@ export type StockCtx = {
   timezone: string; today: string;
 };
 
+export const placeOf = (ctx: StockCtx): DocumentPlace => ({ branchId: ctx.documentBranch, shell: ctx.documentBranch, names: ctx.branchNames });
 export const base = (ctx: StockCtx, path: string) => hrefWithBranch(`/${ctx.companyId}/inventory/${path}`, ctx.branch);
 /** "warehouse — branch", or the warehouse alone when the branch is not one the member can see (its name is not readable). */
 export const withBranch = (warehouse: string, ctx: StockCtx, branchId: string) => (ctx.branchNames[branchId] ? `${warehouse} — ${ctx.branchNames[branchId]}` : warehouse);

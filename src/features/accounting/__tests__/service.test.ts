@@ -11,12 +11,12 @@ const D = "55555555-5555-4555-8555-555555555555";
 
 function fakeRepo(over: Record<string, unknown> = {}) {
   return {
+    draftNow: vi.fn(async () => null),
     exchangeRateSet: vi.fn(async () => ok({ id: D })),
     journalSaveDraft: vi.fn(async () => ok({ id: D, status: "draft" })),
     journalPost: vi.fn(async () => ok({ id: D, number: "JV-MAIN-000001", status: "posted" })),
     voucherSaveDraft: vi.fn(async () => ok({ id: D, status: "draft" })),
     voucherPost: vi.fn(async () => ok({ id: D, number: "EXP-MAIN-000001" })),
-    voucherNumber: vi.fn(async () => "EXP-MAIN-000001"),
     accountUpsert: vi.fn(async () => ok({ id: D })),
     latestRate: vi.fn(async () => ({ rate: "2650.00000000", effectiveAt: "2026-11-29T08:00:00Z" })),
     reportTrialBalance: vi.fn(async () => ok({ rows: [] })),
@@ -94,6 +94,11 @@ describe("accountingService", () => {
 
   describe("request id (idempotent save and post)", () => {
     const R = "66666666-6666-4666-8666-666666666666";
+    const stored = (over: object = {}) => ({ status: "posted", number: "EXP-MAIN-000001", mine: true, type: "expense", voucherDate: "2026-12-22", cashAccountId: A1, toCashAccountId: null, counterAccountId: A2,
+      amount: 5, reference: null, notes: null, ...over });
+    const expense = { companyId: C, cashAccountId: A1, categoryAccountId: A2, amount: "5", requestId: R };
+    const conflict = { errors: [{ field: "request_id", code: "conflict" }] };
+    const named = (by: string, status = "posted") => fail("DOCUMENT_NOT_DRAFT", { status, by, recorded: { id: D, label: "EXP-MAIN-000001", status } });
 
     it("passes requestId to the draft payload as request_id (expense and voucher), and omits it when absent", async () => {
       const repo = fakeRepo();
@@ -107,10 +112,10 @@ describe("accountingService", () => {
     });
 
     it("a replayed save that is already posted skips the post and returns the stored number", async () => {
-      const repo = fakeRepo({ voucherSaveDraft: vi.fn(async () => ok({ id: D, status: "posted", replayed: true })) });
+      const repo = fakeRepo({ voucherSaveDraft: vi.fn(async () => ok({ id: D, status: "posted", replayed: true })), storedVoucher: vi.fn(async () => stored()) });
       const res = await makeAccountingService(repo).postExpense({ companyId: C, cashAccountId: A1, categoryAccountId: A2, amount: "5", requestId: R });
       expect(repo.voucherPost).not.toHaveBeenCalled();
-      expect(repo.voucherNumber).toHaveBeenCalledWith(C, D);
+      expect(repo.storedVoucher).toHaveBeenCalledWith(C, D);
       expect(res).toEqual(ok({ id: D, number: "EXP-MAIN-000001", status: "posted", replayed: true }));
     });
 
@@ -128,15 +133,64 @@ describe("accountingService", () => {
     });
 
     it("a replayed save of a cancelled voucher is refused", async () => {
-      const repo = fakeRepo({ voucherSaveDraft: vi.fn(async () => ok({ id: D, status: "cancelled", replayed: true })) });
+      const repo = fakeRepo({ voucherSaveDraft: vi.fn(async () => ok({ id: D, status: "cancelled", replayed: true })), storedVoucher: vi.fn(async () => stored({ status: "cancelled" })) });
       const res = await makeAccountingService(repo).postExpense({ companyId: C, cashAccountId: A1, categoryAccountId: A2, amount: "5", requestId: R });
-      expect(res).toEqual({ ok: false, code: "DOCUMENT_NOT_DRAFT", detail: { status: "cancelled" } });
+      expect(res).toEqual(named("changed", "cancelled"));
       expect(repo.voucherPost).not.toHaveBeenCalled();
     });
 
-    it("a request_id conflict is passed through for the form", async () => {
-      const detail = { errors: [{ field: "request_id", code: "conflict" }] };
-      const repo = fakeRepo({ voucherSaveDraft: vi.fn(async () => fail("VALIDATION_FAILED", detail)) });
+    // the lost answer, then an edit: the id is the same, the content is not
+    it("changed after a lost answer: the draft the first press left takes what is on the screen and is posted, ONE voucher", async () => {
+      const voucherSaveDraft = vi.fn().mockResolvedValueOnce(fail("VALIDATION_FAILED", conflict)).mockResolvedValueOnce(ok({ id: D, status: "draft" }));
+      const repo = fakeRepo({ voucherSaveDraft, recordedUnder: vi.fn(async () => ({ id: D, label: null, status: "draft" })) });
+      expect((await makeAccountingService(repo).postExpense({ ...expense, amount: "7" })).ok).toBe(true);
+      expect(repo.recordedUnder).toHaveBeenCalledWith("vouchers", C, R);
+      expect(voucherSaveDraft.mock.calls[1][1]).toMatchObject({ id: D, amount: 7 });
+      expect(repo.voucherPost).toHaveBeenCalledTimes(1);
+    });
+    it("changed after a lost answer, posted already: refused with its number, nothing posted; so is another user's, and a changed note or reference", async () => {
+      const taken = () => vi.fn().mockResolvedValueOnce(fail("VALIDATION_FAILED", conflict)).mockResolvedValueOnce(fail("DOCUMENT_NOT_DRAFT", { status: "posted" }));
+      const repo = (voucherSaveDraft: unknown, was: object = {}) => fakeRepo({ voucherSaveDraft, recordedUnder: vi.fn(async () => ({ id: D, label: null, status: "posted" })), storedVoucher: vi.fn(async () => stored(was)) });
+      const a = repo(taken());
+      expect(await makeAccountingService(a).postExpense({ ...expense, amount: "7" })).toEqual(named("changed"));
+      expect(a.voucherPost).not.toHaveBeenCalled();
+      const replay = () => vi.fn(async () => ok({ id: D, status: "posted", replayed: true }));
+      const his = fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "same", draftId: D, recorded: { id: D, label: "EXP-MAIN-000001", status: "posted" } });
+      expect(await makeAccountingService(repo(replay(), { mine: false })).postExpense(expense)).toEqual(his);
+      expect(await makeAccountingService(repo(replay(), { mine: false, type: "receipt" })).postVoucher({ companyId: C, type: "receipt", cashAccountId: A1, counterAccountId: A2, amount: "5", requestId: R })).toEqual(his);
+      expect(await makeAccountingService(repo(replay(), { mine: false })).postExpense({ ...expense, notes: "وقود" })).toEqual(named("other"));
+      // the RPC answers these as the same request: it does not compare them
+      expect(await makeAccountingService(repo(replay())).postExpense({ ...expense, notes: "وقود" })).toEqual(named("changed"));
+      const receipt = { companyId: C, type: "receipt" as const, cashAccountId: A1, counterAccountId: A2, amount: "5", reference: "TX2", requestId: R };
+      expect(await makeAccountingService(repo(replay(), { type: "receipt", reference: "TX1" })).postVoucher(receipt)).toEqual(named("changed"));
+      // Bm5: each box and the date
+      const same = { ...receipt, reference: undefined, voucherDate: "2026-12-22" };
+      const send = (over: object, was: object = {}) => makeAccountingService(repo(replay(), { type: "receipt", ...was })).postVoucher({ ...same, ...over } as never);
+      expect(await send({})).toMatchObject({ ok: true });
+      expect(await send({ cashAccountId: A2 })).toEqual(named("changed"));
+      expect(await send({ voucherDate: "2026-12-21" })).toEqual(named("changed"));
+      expect(await send({ counterAccountId: A1 })).toEqual(named("changed"));
+      const transfer = { type: "transfer", counterAccountId: undefined, toCashAccountId: A2 };
+      expect(await send(transfer, { type: "transfer", counterAccountId: null, toCashAccountId: A2 })).toMatchObject({ ok: true });
+      expect(await send(transfer, { type: "transfer", counterAccountId: null, toCashAccountId: D })).toEqual(named("changed"));
+    });
+    it("a draft the form holds that an earlier press posted: his success with the same content, else named", async () => {
+      const repo = fakeRepo({ voucherSaveDraft: vi.fn(async () => fail("DOCUMENT_NOT_DRAFT", { status: "posted" })), storedVoucher: vi.fn(async () => stored()) });
+      expect(await makeAccountingService(repo).postExpense({ ...expense, id: D })).toMatchObject({ ok: true, data: { number: "EXP-MAIN-000001", replayed: true } });
+      expect(await makeAccountingService(repo).postExpense({ ...expense, id: D, amount: "7" })).toEqual(named("changed"));
+    });
+
+    it("B1: posted, and hidden from the member who posted it (a cost account): said as recorded with no number, for the entry and the voucher", async () => {
+      const hidden = fail("DOCUMENT_NOT_DRAFT", { status: "posted", recorded: { id: D, label: null, status: "hidden" } });
+      const replay = vi.fn(async () => ok({ id: D, status: "posted", replayed: true }));
+      const svc = makeAccountingService(fakeRepo({ voucherSaveDraft: replay, journalSaveDraft: replay, storedVoucher: vi.fn(async () => null), storedJournal: vi.fn(async () => null) }));
+      expect(await svc.postExpense(expense)).toEqual(hidden);
+      expect(await svc.postJournal({ companyId: C, branchId: A1, entryDate: "2026-12-22", requestId: R, lines: [{ accountId: A1, debit: "1" }, { accountId: A2, credit: "1" }] })).toEqual(hidden);
+    });
+
+    it("a request_id conflict whose document cannot be read is passed through for the form", async () => {
+      const detail = conflict;
+      const repo = fakeRepo({ voucherSaveDraft: vi.fn(async () => fail("VALIDATION_FAILED", detail)), recordedUnder: vi.fn(async () => null) });
       const res = await makeAccountingService(repo).postExpense({ companyId: C, cashAccountId: A1, categoryAccountId: A2, amount: "5", requestId: R });
       expect(res).toEqual({ ok: false, code: "VALIDATION_FAILED", detail });
     });
@@ -294,6 +348,8 @@ describe("accountingService.postJournal with a request id (T002D)", () => {
   const REQ = "77777777-7777-4777-8777-777777777777";
   const input = { companyId: C, branchId: B, entryDate: "2026-12-01", requestId: REQ,
     lines: [{ accountId: A1, debit: "100" }, { accountId: A2, credit: "100" }] };
+  const line = (accountId: string, debit: boolean, amount = 100, over: object = {}) => ({ accountId, debit, amount, memo: null, branchId: B, engine: false, ...over });
+  const stored = (over: object = {}) => ({ status: "posted", number: "JV-MAIN-000007", mine: true, branchId: B, entryDate: "2026-12-01", description: null, lines: [line(A1, true), line(A2, false)], ...over });
   it("sends request_id with the payload", async () => {
     const repo = fakeRepo();
     await makeAccountingService(repo).saveJournal(input);
@@ -302,7 +358,7 @@ describe("accountingService.postJournal with a request id (T002D)", () => {
   it("a replayed save of an already posted entry returns that post without posting again", async () => {
     const repo = fakeRepo({
       journalSaveDraft: vi.fn(async () => ok({ id: D, status: "posted", replayed: true })),
-      journalNumber: vi.fn(async () => "JV-MAIN-000007"),
+      storedJournal: vi.fn(async () => stored()),
     });
     const res = await makeAccountingService(repo).postJournal(input);
     expect(repo.journalPost).not.toHaveBeenCalled();
@@ -314,7 +370,33 @@ describe("accountingService.postJournal with a request id (T002D)", () => {
     expect(repo.journalPost).toHaveBeenCalledWith(C, D);
   });
   it("any other replayed status is DOCUMENT_NOT_DRAFT", async () => {
-    const repo = fakeRepo({ journalSaveDraft: vi.fn(async () => ok({ id: D, status: "reversed", replayed: true })) });
-    expect(await makeAccountingService(repo).postJournal(input)).toEqual(fail("DOCUMENT_NOT_DRAFT", { status: "reversed" }));
+    const repo = fakeRepo({ journalSaveDraft: vi.fn(async () => ok({ id: D, status: "reversed", replayed: true })), storedJournal: vi.fn(async () => stored({ status: "reversed" })) });
+    expect(await makeAccountingService(repo).postJournal(input)).toEqual(fail("DOCUMENT_NOT_DRAFT", { status: "reversed", by: "changed", recorded: { id: D, label: "JV-MAIN-000007", status: "reversed" } }));
+  });
+  it("changed after a lost answer: a description or memo the RPC does not compare, an amount, a line fewer: never the old entry's success", async () => {
+    const refused = fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "changed", recorded: { id: D, label: "JV-MAIN-000007", status: "posted" } });
+    const post = (i: object, was: object = {}) => makeAccountingService(fakeRepo({ journalSaveDraft: vi.fn(async () => ok({ id: D, status: "posted", replayed: true })), storedJournal: vi.fn(async () => stored(was)) })).postJournal({ ...input, ...i });
+    expect((await post({})).ok).toBe(true);
+    // the rounding line the posting adds is not the user's
+    expect((await post({}, { lines: [line(A1, true), line(A2, false), line("r", true, 0.01, { engine: true })] })).ok).toBe(true);
+    expect(await post({ description: "إيجار" })).toEqual(refused);
+    // a colleague's: this very entry, or another
+    const his = await post({}, { mine: false });
+    expect(his).toEqual(fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "same", draftId: D, recorded: { id: D, label: "JV-MAIN-000007", status: "posted" } }));
+    expect(await post({ description: "إيجار" }, { mine: false })).toMatchObject({ ok: false, detail: { by: "other" } });
+    // Bm5: the entry's branch and date, a line's branch
+    expect(await post({ branchId: A2 })).toEqual(refused);
+    expect(await post({ entryDate: "2026-01-02" })).toEqual(refused);
+    expect(await post({ lines: [{ ...input.lines[0], branchId: A2 }, input.lines[1]] })).toEqual(refused);
+    expect(await post({ lines: [{ ...input.lines[0], memo: "x" }, input.lines[1]] })).toEqual(refused);
+    expect(await post({ lines: [{ accountId: A1, debit: "90" }, { accountId: A2, credit: "90" }] })).toEqual(refused);
+    expect(await post({}, { lines: [line(A1, true), line(A2, false), line(A1, true, 5), line(A2, false, 5)] })).toEqual(refused);
+  });
+  it("«احفظ مسودة» changed after a lost answer saves onto the first press's draft: one draft", async () => {
+    const journalSaveDraft = vi.fn().mockResolvedValueOnce(fail("VALIDATION_FAILED", { errors: [{ field: "request_id", code: "conflict" }] })).mockResolvedValueOnce(ok({ id: D, status: "draft" }));
+    const repo = fakeRepo({ journalSaveDraft, recordedUnder: vi.fn(async () => ({ id: D, label: null, status: "draft" })) });
+    expect(await makeAccountingService(repo).saveJournal(input)).toEqual(ok({ id: D, status: "draft" }));
+    expect(journalSaveDraft.mock.calls[1][1]).toMatchObject({ id: D });
+    expect(repo.journalPost).not.toHaveBeenCalled();
   });
 });

@@ -27,6 +27,7 @@ export function decimalField(scale: number, opts: { min?: number; max?: number; 
 const barcode = z.string().trim().min(1).max(64).regex(/^[^\s\u0000-\u001f\u007f]+$/);
 
 export const itemSchema = z.object({
+  requestId: z.uuid().optional(),
   companyId: z.uuid(),
   id: z.uuid().optional(),
   code: text(60),
@@ -49,6 +50,7 @@ export const itemSchema = z.object({
 export type ItemInput = z.infer<typeof itemSchema>;
 
 export const categorySchema = z.object({
+  requestId: z.uuid().optional(),
   companyId: z.uuid(),
   id: z.uuid().optional(),
   nameAr: text(120),
@@ -59,6 +61,7 @@ export const categorySchema = z.object({
 export type CategoryInput = z.infer<typeof categorySchema>;
 
 export const unitSchema = z.object({
+  requestId: z.uuid().optional(),
   companyId: z.uuid(),
   id: z.uuid().optional(),
   nameAr: text(60),
@@ -69,6 +72,7 @@ export const unitSchema = z.object({
 export type UnitInput = z.infer<typeof unitSchema>;
 
 export const priceListSchema = z.object({
+  requestId: z.uuid().optional(),
   companyId: z.uuid(),
   id: z.uuid().optional(),
   nameAr: text(120),
@@ -88,7 +92,9 @@ export const branchPriceSchema = z.object({
 });
 export type BranchPriceInput = z.infer<typeof branchPriceSchema>;
 
-export const barcodeSchema = z.object({ companyId: z.uuid(), itemUnitId: z.uuid() });
+export const barcodeSchema = z.object({
+  requestId: z.uuid().optional(),
+  companyId: z.uuid(), itemUnitId: z.uuid() });
 export type BarcodeInput = z.infer<typeof barcodeSchema>;
 
 export const bulkPriceSchema = z.object({
@@ -308,6 +314,7 @@ export type VoucherCancelInput = z.infer<typeof voucherCancelSchema>;
 
 /** A reason: create needs direction and the Arabic name; an edit sends only what changed. accountId null clears the account. */
 export const voucherReasonSchema = z.object({
+  requestId: z.uuid().optional(),
   companyId: z.uuid(),
   id: z.uuid().optional(),
   direction: voucherDirection.optional(),

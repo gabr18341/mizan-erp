@@ -12,7 +12,7 @@ import { Text } from "@/components/ui/text";
 import { shareTokenAction } from "@/features/sales/actions";
 import { openPending } from "@/features/sales/components/wa-window";
 import { isStaleActionError } from "@/lib/actions/stale-action";
-import { useRequestId } from "@/lib/hooks/useRequestId";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { phoneState, whatsappLink } from "@/lib/whatsapp";
 import type { OrderStatus } from "@/types/purchases";
 import { closeOrderAction, saveOrderAction } from "../actions";
@@ -33,7 +33,7 @@ export function OrderActions({ companyId, orderId, number, status, supplierName,
   const te = useTranslations("errors");
   const c = useTranslations("common");
   const router = useRouter();
-  const ids = useRequestId();
+  const ids = useDocumentRequestId();
   const busy = useRef(false);
   const [pending, setPending] = useState<"send" | "print" | "close" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -61,7 +61,7 @@ export function OrderActions({ companyId, orderId, number, status, supplierName,
       if (!win.go(target)) setFallback(target);
       // the order went to the supplier: a draft is now «sent» (the save is idempotent by its request id)
       if (kind === "send" && status === "draft") {
-        const saved = await saveOrderAction({ companyId, id: orderId, status: "sent", requestId: ids.forAttempt(`${orderId}:sent`) }).catch(() => undefined);
+        const saved = await saveOrderAction({ companyId, id: orderId, status: "sent", requestId: ids.get() }).catch(() => undefined);
         // the message went; the order still reads «مسودة» when its save failed (M-4): said, with the reason when there is one
         if (!saved?.ok) setError(`${t("markSentFailed")}${saved ? ` ${purchaseMessage(tp, te, saved) ?? ""}` : ""}`);
         router.refresh();

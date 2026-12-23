@@ -9,6 +9,7 @@ import { openRateDialog } from "@/lib/nav/rate-dialog";
 import { withReturn } from "@/lib/nav/return-path";
 import { collectHref, customerHref } from "./customer-links";
 import type { creditRefusal } from "./sale-model";
+import { carryBranch } from "@/lib/branch/current-branch";
 
 // The sale form's "fix it there" actions (nav round N1, principles 1 and 2), shown only when a refusal or a missing prerequisite asks for
 // them: the form loads this module lazily, so its first load stays inside the bundle budget. Every link comes back to `back` (the same
@@ -55,7 +56,7 @@ export function CustomerSetupFix({ companyId, customerId, back, need, canRates, 
   }
   if (need === "usdBox") {
     return (
-      <Alert tone="warning" action={canAccounts ? <Button variant="ghost" href={withReturn(`/${companyId}/accounting/cash`, back)}>{t("addUsdBox")}</Button> : undefined}>
+      <Alert tone="warning" action={canAccounts ? <Button variant="ghost" href={carryBranch(withReturn(`/${companyId}/accounting/cash`, back), back.split("?")[1] ?? "")}>{t("addUsdBox")}</Button> : undefined}>
         {t("usdCustomerNoBox")}{canAccounts ? "" : ` ${t("boxWho")}`}
       </Alert>
     );

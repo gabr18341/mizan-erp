@@ -51,7 +51,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     <AppShell logos={shellLogos} data={sampleShell}>
       <Stack gap="lg">
         <Index />
-        {doc === "po" ? <OrderView companyId={sampleShell.company.id} order={sampleOrder} saved={false} phoneHref={null} can={{ write: false, invoice: false }} letterhead={letterhead} /> : null}
+        {doc === "po" ? <OrderView companyId={sampleShell.company.id} branch={null} order={sampleOrder} saved={false} phoneHref={null} can={{ write: false, invoice: false }} letterhead={letterhead} /> : null}
         {inventoryDocs[doc]?.(letterhead) ?? officeDocs[doc]?.(letterhead) ?? null}
       </Stack>
     </AppShell>

@@ -4,7 +4,8 @@ import { nameOf } from "@/features/inventory/components/format";
 import type { StockCtx } from "@/features/inventory/components/stock/views-common";
 import { inventoryService, stockService } from "@/features/inventory/service";
 import { defaultWarehouseId } from "@/features/inventory/components/stock/default-warehouse";
-import { currentBranchId } from "@/lib/branch/current-branch";
+import { currentBranchId, documentBranchId } from "@/lib/branch/current-branch";
+import { branchScope } from "@/lib/branch/list-scope";
 import type { ShellData } from "@/types/platform";
 import { canOpenStock } from "@/lib/nav/sections";
 import type { WarehouseOption } from "@/types/stock";
@@ -28,6 +29,7 @@ export async function stockCtx(companyId: string, sp: Sp, area: Area): Promise<{
     shell,
     ctx: {
       companyId, me, branch: currentBranchId(sp, shell.branches), allBranches: shell.allBranches,
+      documentBranch: documentBranchId(currentBranchId(sp, shell.branches), shell.branches),
       branchNames: Object.fromEntries(shell.branches.map((b) => [b.id, nameOf(b, locale)])),
       accessible: new Set(shell.branches.filter((b) => b.isActive).map((b) => b.id)),
       can: { transfer: c.stockTransfer, count: c.stockCount, countPost: c.stockCountPost, adjust: c.stockAdjust, opening: c.stockOpening, costView: c.costView, voucher: c.stockVoucher, voucherPost: c.stockVoucherPost },
@@ -36,6 +38,10 @@ export async function stockCtx(companyId: string, sp: Sp, area: Area): Promise<{
     },
   };
 }
+
+/** The context of the list at inventory/`path`: it knows it is narrowed. A warehouse is of one branch, so the way to all of them drops it. */
+export const listCtx = ({ shell, ctx }: { shell: ShellData; ctx: StockCtx }, sp: Sp, path: string): StockCtx =>
+  ({ ...ctx, scope: branchScope(shell, sp, `/${ctx.companyId}/inventory/${path}`, ["warehouse"]) });
 
 /** A new document's warehouse (O36): the current branch's default sales warehouse; with all branches the main branch's. */
 export function defaultWarehouse(warehouses: WarehouseOption[], shell: ShellData, ctx: StockCtx): string {

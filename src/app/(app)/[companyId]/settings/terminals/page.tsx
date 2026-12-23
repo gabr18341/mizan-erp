@@ -9,6 +9,7 @@ import { TerminalsList } from "@/features/platform/components/TerminalsList";
 import { platformService } from "@/features/platform/service";
 import { getShell } from "../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 
 export default function TerminalsPage({ params, searchParams }: PageProps<"/[companyId]/settings/terminals">) {
   return (
@@ -19,7 +20,7 @@ export default function TerminalsPage({ params, searchParams }: PageProps<"/[com
 }
 
 async function Terminals({ params, searchParams }: { params: Promise<{ companyId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const { companyId } = await params;
+  const [{ companyId }, sp] = await Promise.all([params, searchParams]);
   const shell = await getShell(companyId);
   if (!shell?.can.terminals) return <NoPermission />;
   // a stopped branch may still be prepared (000006 B; review M11). The quick buttons are read under pos.use (pos_quick_buttons_select): without it the editor is not offered (nav round N4 item 6)
@@ -34,7 +35,7 @@ async function Terminals({ params, searchParams }: { params: Promise<{ companyId
       </div>
       {/* the shifts of the terminals and their Z reports (nav N4b item 8), for those who read pos_shifts */}
       {shell.can.posUse || shell.can.posSyncResolve ? (
-        <div><Button icon="clock" href={`/${companyId}/sales/pos-shifts`}>{t("terminals.shifts")}</Button></div>
+        <div><Button icon="clock" href={hrefWithBranch(`/${companyId}/sales/pos-shifts`, currentBranchId(sp, shell.branches))}>{t("terminals.shifts")}</Button></div>
       ) : null}
       {/* opened from a «not approved» refusal (review N3 I-3): the way back after approving */}
       <ReturnBanner companyId={companyId} searchParams={searchParams} />

@@ -1,5 +1,6 @@
 "use client";
 
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
@@ -17,7 +18,9 @@ import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Actions, Row, Stack } from "@/components/ui/layout";
 import { Heading, SrOnly, Text } from "@/components/ui/text";
 import { useActionForm } from "@/lib/hooks/useActionForm";
-import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
+import { usePlace } from "@/lib/hooks/usePlace";
+import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { Currency, CustomerOpening as Opening } from "@/types/sales";
 import { setCustomerOpeningAction, undoCustomerOpeningAction } from "../actions";
@@ -33,7 +36,7 @@ const NONE: OpeningErrors = { form: null, lines: {} };
  * may undo it (customer_opening_undo) to enter it again. An advance he paid (a negative amount) is refused by the server (O40) and said
  * plainly. A line without a due date is due after the customer's payment terms (O38).
  */
-export function CustomerOpening({ companyId, customer, opening, canSet, isOwner, branches, back = null }: {
+export function CustomerOpening({ companyId, customer, opening, canSet, isOwner, branches, defaultBranchId, back = null }: {
   companyId: string;
   customer: { id: string; currency: Currency; isCash: boolean; isActive: boolean; paymentTermsDays: number | null };
   opening: Opening | null;
@@ -42,6 +45,8 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
   isOwner: boolean;
   /** the member's active branches the customer is open to: a choice only with more than one */
   branches: { id: string; name: string }[];
+  /** R42: the branch his balance is entered in until another is chosen; null = he is not open to the document's branch: chosen by hand */
+  defaultBranchId: string | null;
   /** where a fix link came from (the accounting opening screen, review M9): offered once the opening is saved */
   back?: string | null;
 }) {
@@ -50,13 +55,16 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
   const te = useTranslations("errors");
   const c = useTranslations("common");
   const ui = useUiMessages();
+  const at = usePlace();
+  const [branchMissing, setBranchMissing] = useState(false);
   const router = useRouter();
   const form = useActionForm(setCustomerOpeningAction);
   const undo = useActionForm(undoCustomerOpeningAction);
-  const requestIds = useRequestId();
+  const requestIds = useDocumentRequestId();
   const busy = useRef(false);
   const [lines, setLines] = useState<OpeningLine[]>([{ ...EMPTY_OPENING_LINE }]);
-  const [branchId, setBranchId] = useState(branches[0]?.id ?? "");
+  const branchOf = useSettledChoice(defaultBranchId ?? "");
+  const branchId = branchOf.value;
   const [errors, setErrors] = useState<OpeningErrors>(NONE);
   const [done, setDone] = useState<string | null>(null);
   const [undoOpen, setUndoOpen] = useState(false);
@@ -68,12 +76,15 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
 
   function edit(i: number, patch: Partial<OpeningLine>) {
     setErrors(NONE);
+    branchOf.settle();
     setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy.current) return;
+    branchOf.settle();
+    if (!branchId && branches.length > 0) return setBranchMissing(true);
     setDone(null);
     const sent = openingLines(lines);
     if (sent.length === 0) return setErrors({ form: t("noLines"), lines: {} });
@@ -84,17 +95,19 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
     // the branch is always named: the server asks for it whenever the company has more than one active branch
     const body = { companyId, customerId: customer.id, ...(branchId ? { branchId } : {}), lines: sent };
     busy.current = true;
-    const res = await form.submit({ ...body, requestId: requestIds.forAttempt(JSON.stringify(body)) });
+    const res = await form.submit({ ...body, requestId: requestIds.get() });
     busy.current = false;
     if (res?.ok) {
       requestIds.reset();
+      branchOf.release();
       setLines([{ ...EMPTY_OPENING_LINE }]);
       setErrors(NONE);
       setDone(t("saved"));
       router.refresh();
       return;
     }
-    if (isRequestConflict(res)) requestIds.reset();
+    // his opening is recorded already: the page read again shows it in place of the form
+    if (requestIds.refused(res)) { router.refresh(); return; }
     const mapped = res ? openingErrorsOf(to, te, res) : NONE;
     // review M2: the server numbers the SENT lines; shown under the rows on screen
     setErrors({ ...mapped, lines: errorsOnRows(mapped.lines, rows) });
@@ -150,10 +163,12 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
               <Text>{t("intro")}</Text>
               <Text variant="meta">{t("dateNote")} {termsHint} {cur === "USD" ? t("usdNote") : ""}</Text>
               <Text variant="meta">{t("creditNote")}</Text>
+              <RecordedBefore answer={requestIds.earlier} />
               {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
               {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
               {branches.length > 1 ? (
-                <SearchSelect label={t("branch")} messages={ui.select} value={branchId} onChange={(v) => { setErrors(NONE); setBranchId(v); }}
+                <SearchSelect label={t("branch")} messages={ui.select} onSame={branchOf.choose} value={branchId} onChange={(v) => { setErrors(NONE); setBranchMissing(false); branchOf.choose(v); }}
+                  placeholder={at.chooseBranch} error={branchMissing && !branchId ? at.chooseBranch : undefined}
                   options={branches.map((b) => ({ value: b.id, label: b.name }))} />
               ) : null}
               {lines.map((l, i) => (

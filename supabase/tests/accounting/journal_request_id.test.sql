@@ -20,7 +20,7 @@ declare
   v_req uuid := gen_random_uuid(); a jsonb; b jsonb; v_before bigint;
 begin
   a := public.journal_save_draft(v_c, tests.jr_entry(v_c, v_b, 100, jsonb_build_object('request_id', v_req)));
-  return next is(a, jsonb_build_object('id', a -> 'id', 'status', 'draft'), 'a fresh save keeps the old result shape (no replayed key)');
+  return next is(a - 'updated_at', jsonb_build_object('id', a -> 'id', 'status', 'draft'), 'a fresh save keeps the old result shape but for the version (no replayed key)');
   return next is((select client_request_id from public.journal_entries where id = (a ->> 'id')::uuid), v_req, 'the request id is stored');
   select count(*) into v_before from audit.log where company_id = v_c;
   b := public.journal_save_draft(v_c, tests.jr_entry(v_c, v_b, 100, jsonb_build_object('request_id', v_req)));

@@ -7,9 +7,10 @@ import { Button } from "@/components/ui/Button";
 import { Actions } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
 import { cancelSaleDraftAction } from "../actions";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
 
 /** A listed draft (review I-2): continue it in the sale form, or cancel it (sales.invoice.cancel; a draft needs no reason). */
-export function DraftActions({ companyId, id, canContinue, canCancel }: { companyId: string; id: string; canContinue: boolean; canCancel: boolean }) {
+export function DraftActions({ companyId, branch, id, canContinue, canCancel }: { branch: string | null; companyId: string; id: string; canContinue: boolean; canCancel: boolean }) {
   const t = useTranslations("sales.invoices");
   const te = useTranslations("errors");
   const router = useRouter();
@@ -27,7 +28,7 @@ export function DraftActions({ companyId, id, canContinue, canCancel }: { compan
   }
   return (
     <Actions>
-      {canContinue ? <Button variant="ghost" href={`/${companyId}/sales/new?draft=${id}`}>{t("continueDraft")}</Button> : null}
+      {canContinue ? <Button variant="ghost" href={hrefWithBranch(`/${companyId}/sales/new?draft=${id}`, branch)}>{t("continueDraft")}</Button> : null}
       {canCancel ? <Button variant="ghost" type="button" pending={pending} onClick={() => void cancel()}>{t("cancelDraft")}</Button> : null}
       {error ? <Text variant="meta">{error}</Text> : null}
     </Actions>

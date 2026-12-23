@@ -4,6 +4,7 @@ import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useLocale, useTranslations } from "next-intl";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { hasEdits } from "@/components/ui/leave-guard-model";
+import { usePlace } from "@/lib/hooks/usePlace";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
@@ -18,14 +19,15 @@ import { Select, Textarea } from "@/components/ui/inputs";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Columns, Row, StickyBar, Stack } from "@/components/ui/layout";
 import { Heading } from "@/components/ui/text";
-import { hrefWithBranch } from "@/lib/branch/current-branch";
+import type { DocumentPlace } from "@/lib/branch/document-default";
+import { carryBranch } from "@/lib/branch/current-branch";
 import type { AdjustmentReason, WarehouseOption } from "@/types/stock";
 import { ADJUSTMENT_REASONS } from "@/types/stock";
 import { saveAdjustmentAction } from "../../actions";
 import { DocDateField, useDefaultDay } from "./DocDateField";
 import { DocLinesEditor } from "./DocLinesEditor";
 import type { EditorLine } from "./DocLinesEditor";
-import { isConflict, NO_ERRORS, previewSaved, useDocErrors, useIntentKey } from "./doc-client";
+import { isConflict, NO_ERRORS, previewSaved, useDocErrors, useIntentKey, useSavedBefore } from "./doc-client";
 import type { DocErrors } from "./doc-client";
 import { docDatePayload, withoutDateError } from "./doc-date";
 import { docSignature, linePayloads, writeOffHead } from "./stock-model";
@@ -41,8 +43,10 @@ export type WriteOffDraftValues = { id?: string; warehouseId: string; reason: Ad
  * day allowed, O32), note, lines. A draft moves nothing and
  * stock is not checked until it is carried out. Each save that changes the content makes a new version (an approval covers one version).
  */
-function WriteOffEditorBody({ companyId, today, warehouses, fractions, branchNames, initial, canSave, preview }: {
+function WriteOffEditorBody({ companyId, today, warehouses, fractions, branchNames, place, initial, canSave, preview }: {
   companyId: string;
+  /** a NEW document: the branch it starts in (R42); an edited draft has its own warehouse */
+  place?: DocumentPlace;
   /** The company's day as the server computed it for this render (never the device's clock). */
   today: string; warehouses: WarehouseOption[]; fractions: Record<string, boolean>; branchNames: Record<string, string>; initial: WriteOffDraftValues; canSave: boolean;
   /** Design previews: `saveAs` answers a save «saved» (PREVIEW_SAVE_MS later) with this number instead of calling the server;
@@ -51,14 +55,19 @@ function WriteOffEditorBody({ companyId, today, warehouses, fractions, branchNam
 }) {
   const t = useTranslations("inventory.stock.writeOffs");
   const tc = useTranslations("inventory.stock.common");
+  const savedBefore = useSavedBefore();
   const ui = useUiMessages();
+  const at = usePlace(place);
   const locale = useLocale();
   const router = useRouter();
   const docErrors = useDocErrors();
   const intent = useIntentKey();
   const formCreated = useFormCreated();
-  const [v, setV] = useState(initial);
-  const trackDay = useDefaultDay(today, v.docDate, (docDate) => setV((cur) => ({ ...cur, docDate })));
+  // a NEW document's warehouse follows the shell (null: Next keeps this page alive) until an edit of any field settles it, as in the money forms
+  const [state, setState] = useState(() => ({ ...initial, warehouseId: initial.id ? initial.warehouseId : null as string | null }));
+  const v = { ...state, warehouseId: state.warehouseId ?? initial.warehouseId };
+  const setV = (update: (cur: typeof v) => typeof v) => setState((cur) => update({ ...cur, warehouseId: cur.warehouseId ?? v.warehouseId }));
+  const trackDay = useDefaultDay(today, v.docDate, (docDate) => setState((cur) => ({ ...cur, docDate })));
   const [problems, setProblems] = useState<Record<string, LineProblem>>(preview?.problems ?? {});
   const [errors, setErrors] = useState<DocErrors>(preview?.errors ?? NO_ERRORS);
   const [pending, setPending] = useState(false);
@@ -91,6 +100,7 @@ function WriteOffEditorBody({ companyId, today, warehouses, fractions, branchNam
     // an empty or unfinished date is refused by the field itself (it shows its problem when the form is submitted)
     if (v.docDate === "") return;
     if (!lines.ok) { setProblems(lines.problems); return; }
+    if (!v.warehouseId) { setErrors({ ...NO_ERRORS, fields: { warehouse_id: at.chooseWarehouse } }); return; }
     setProblems({});
     setPending(true);
     try {
@@ -100,14 +110,14 @@ function WriteOffEditorBody({ companyId, today, warehouses, fractions, branchNam
       })).catch(() => undefined);
       if (!res) { setErrors(docErrors(undefined, true)); return; }
       if (!res.ok) {
-        if (isConflict(res)) { intent.reset(); setErrors({ ...NO_ERRORS, form: tc("requestConflict") }); return; }
+        if (isConflict(res)) { intent.reset(); setErrors({ ...NO_ERRORS, form: savedBefore(res) }); return; }
         setErrors(docErrors(res, false, { dateEditable: true, lineItem, today })); return;
       }
       setErrors(NO_ERRORS);
       intent.reset();
       const d = res.data as { id: string; number: string };
       if (v.id) { own.saved(t("saved", { number: d.number })); startReread(() => router.refresh()); }
-      else { setCreated(true); formCreated(); startReread(() => router.push(hrefWithBranch(`/${companyId}/inventory/write-offs/${d.id}`, wh?.branchId ?? null))); }
+      else { setCreated(true); formCreated(); startReread(() => router.push(carryBranch(`/${companyId}/inventory/write-offs/${d.id}`, window.location.search))); }
     } finally {
       setPending(false);
     }
@@ -122,7 +132,7 @@ function WriteOffEditorBody({ companyId, today, warehouses, fractions, branchNam
       <Card>
         <Stack>
           <Columns>
-            <SearchSelect label={tc("warehouse")} messages={ui.select} value={v.warehouseId} disabled={!canSave || busy} error={errors.fields.warehouse_id} onChange={(id) => setV((cur) => ({ ...cur, warehouseId: id }))}
+            <SearchSelect label={tc("warehouse")} messages={ui.select} onSame={() => setV((cur) => cur)} value={v.warehouseId} disabled={!canSave || busy} error={errors.fields.warehouse_id} placeholder={at.chooseWarehouse} hint={at.warehouseHint(v.warehouseId, warehouses)} onChange={(id) => setV((cur) => ({ ...cur, warehouseId: id }))}
               options={warehouses.map((w) => ({ value: w.id, label: `${nameOf(w, locale)} — ${branchNames[w.branchId] ?? ""}` }))} />
             <Select label={t("reason")} value={v.reason} disabled={!canSave || busy} error={errors.fields.reason} onChange={(e) => setV((cur) => ({ ...cur, reason: e.target.value as AdjustmentReason }))}
               options={ADJUSTMENT_REASONS.map((r) => ({ value: r, label: t(`reasons.${r}`) }))} />

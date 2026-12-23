@@ -5,7 +5,7 @@ import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
 import { DateFilter } from "@/components/ui/DateFilter";
 import { Form } from "@/components/ui/Form";
-import { Select } from "@/components/ui/inputs";
+import { HiddenInput, Select } from "@/components/ui/inputs";
 import { FilterBar, Stack } from "@/components/ui/layout";
 import { Pagination } from "@/components/ui/Pagination";
 import { EmptyState } from "@/components/ui/states";
@@ -26,8 +26,8 @@ type Person = { email: string | null; role: string };
  * «سجل التدقيق»: who did what, when, on which record, newest first, 50 a page (audit_log_list). The filters are a GET form; cost-bearing
  * rows are left out by the server for a reader without inventory.cost.view.
  */
-export async function AuditLog({ base, rows, form, invalid, nextHref, firstHref, people }: {
-  base: string; rows: AuditRow[]; form: AuditForm; invalid: (keyof AuditForm)[]; nextHref: string | null; firstHref: string | null;
+export async function AuditLog({ base, keep, rows, form, invalid, nextHref, firstHref, people }: {
+  base: string; keep: Record<string, string>; rows: AuditRow[]; form: AuditForm; invalid: (keyof AuditForm)[]; nextHref: string | null; firstHref: string | null;
   people: { byMember: Record<string, Person>; byUser: Record<string, Person> };
 }) {
   const [t, roles] = await Promise.all([getTranslations("settings.audit"), getTranslations("roles")]);
@@ -42,6 +42,7 @@ export async function AuditLog({ base, rows, form, invalid, nextHref, firstHref,
     <Stack gap="lg">
       <Card>
         <Form key={JSON.stringify(form)} action={base}>
+          {Object.entries(keep).map(([k, v]) => <HiddenInput key={k} name={k} value={v} />)}
           <FilterBar>
             <Select label={t("filter.table")} name="table" defaultValue={form.table}
               options={[{ value: "", label: t("filter.all") }, ...AUDIT_TABLES.map((x) => ({ value: x, label: tableText(x) }))]} />

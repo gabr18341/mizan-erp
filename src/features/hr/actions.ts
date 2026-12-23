@@ -72,7 +72,7 @@ export async function cancelAdvanceAction(input: z.input<typeof advanceCancelSch
 
 /** «أنشئ المسير» (payroll_run_create). */
 export async function createRunAction(input: z.input<typeof runCreateSchema>) {
-  return run(runCreateSchema, input, (d) => hrService.createRun(d.companyId, d.month, d.branchId));
+  return run(runCreateSchema, input, (d) => hrService.createRun(d.companyId, d.month, d.branchId, d.earlier));
 }
 export async function recalculateRunAction(input: z.input<typeof runIdSchema>) {
   return run(runIdSchema, input, (d) => hrService.recalculate(d.companyId, d.runId));

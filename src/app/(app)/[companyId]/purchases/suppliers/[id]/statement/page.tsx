@@ -5,8 +5,9 @@ import { z } from "zod";
 import { RouteSkeleton } from "@/components/Loaders";
 import { Alert } from "@/components/ui/Alert";
 import { DataTable } from "@/components/ui/DataTable";
+import { DownloadLink } from "@/components/ui/DownloadLink";
 import { FactGrid } from "@/components/ui/FactGrid";
-import { NoPrint, Stack } from "@/components/ui/layout";
+import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
 import { PageHeader, Text } from "@/components/ui/text";
 import { RangeFilter } from "@/features/sales/components/RangeFilter";
@@ -16,6 +17,7 @@ import { day, money } from "@/features/purchases/components/format";
 import { purchasesService } from "@/features/purchases/service";
 import { withReturn } from "@/lib/nav/return-path";
 import { purchaseShell } from "../../../purchases-ctx";
+import { branchKeep, currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const pick = (v: string | string[] | undefined) => (typeof v === "string" && DAY.test(v) ? v : null);
@@ -38,11 +40,11 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
   if (refusal || !shell) return refusal;
   if (!z.uuid().safeParse(id).success) notFound();
   const [from, to] = [pick(sp.from), pick(sp.to)];
-  const [t, tp, te, supplier, res] = await Promise.all([getTranslations("purchases.statement"), getTranslations("purchases.errors"), getTranslations("errors"),
+  const [t, tp, te, tx, supplier, res] = await Promise.all([getTranslations("purchases.statement"), getTranslations("purchases.errors"), getTranslations("errors"), getTranslations("exports"),
     purchasesService.supplier(companyId, id), purchasesService.statement(companyId, id, from, to)]);
   if (!supplier) notFound();
-  const here = withReturn(`/${companyId}/purchases/suppliers/${id}/statement`, null, { ...(from ? { from } : {}), ...(to ? { to } : {}) });
-  const phoneHref = shell.can.suppliersManage ? withReturn(`/${companyId}/purchases/suppliers/${id}`, here, { focus: "phone" }) : null;
+  const here = hrefWithBranch(withReturn(`/${companyId}/purchases/suppliers/${id}/statement`, null, { ...(from ? { from } : {}), ...(to ? { to } : {}) }), currentBranchId(sp, shell.branches));
+  const phoneHref = shell.can.suppliersManage ? hrefWithBranch(withReturn(`/${companyId}/purchases/suppliers/${id}`, here, { focus: "phone" }), currentBranchId(sp, shell.branches)) : null;
   if (!res.ok) return <Alert tone="error">{purchaseMessage(tp, te, res)}</Alert>;
   const st = res.data;
   const cur = st.currency;
@@ -51,9 +53,14 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
   return (
     <Stack gap="lg">
       <PageHeader title={t("title", { name: supplier.name })} intro={st.from && st.to ? t("range", { from: day(st.from), to: day(st.to) }) : undefined}
-        actions={<NoPrint><PrintAction label={t("print")} pageCss="size: A4 portrait; margin: 12mm;" /></NoPrint>} />
+        actions={(
+          <NoPrint><Actions>
+            <DownloadLink variant="button" href={`/api/purchases/export/supplier-statement?company=${companyId}&supplier=${id}${from ? `&from=${from}` : ""}${to ? `&to=${to}` : ""}`}>{tx("download")}</DownloadLink>
+            <PrintAction label={t("print")} pageCss="size: A4 portrait; margin: 12mm;" />
+          </Actions></NoPrint>
+        )} />
       <NoPrint>
-        <RangeFilter action={`/${companyId}/purchases/suppliers/${id}/statement`} from={from ?? ""} to={to ?? ""} keep={{}} labels={{ from: t("from"), to: t("to"), apply: t("apply") }} />
+        <RangeFilter action={`/${companyId}/purchases/suppliers/${id}/statement`} from={from ?? ""} to={to ?? ""} keep={branchKeep(currentBranchId(sp, shell.branches))} labels={{ from: t("from"), to: t("to"), apply: t("apply") }} />
       </NoPrint>
       <NoPrint>
         <StatementShare phone={supplier.phone} title={t("smsTitle", { name: supplier.name })} lines={last} phoneHref={phoneHref}

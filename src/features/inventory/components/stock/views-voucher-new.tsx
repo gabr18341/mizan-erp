@@ -7,6 +7,7 @@ import type { WarehouseOption } from "@/types/stock";
 import type { VoucherDirection, VoucherReason } from "@/types/voucher";
 import { VoucherEditor } from "./VoucherEditor";
 import type { VoucherDraftValues } from "./VoucherEditor";
+import { placeOf } from "./views-common";
 import type { StockCtx } from "./views-common";
 
 import { costWords, introOf } from "./views-vouchers-common";
@@ -22,7 +23,7 @@ export async function VoucherNewView({ ctx, direction, warehouses, reasons, defa
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t(`${direction}.newTitle`)} intro={intro} />
-      <VoucherEditor today={ctx.today} companyId={ctx.companyId} direction={direction} warehouses={warehouses} reasons={reasons} fractions={ctx.fractions} branchNames={ctx.branchNames}
+      <VoucherEditor today={ctx.today} companyId={ctx.companyId} direction={direction} warehouses={warehouses} reasons={reasons} fractions={ctx.fractions} branchNames={ctx.branchNames} place={placeOf(ctx)}
         canSave={ctx.can.voucher} costVisible={ctx.can.costView} costLabels={costLabels} preview={preview}
         initial={initial ?? { warehouseId: defaultWarehouseId, reasonId: first?.id ?? "", note: "", docDate: "", lines: [] }} />
     </Stack>

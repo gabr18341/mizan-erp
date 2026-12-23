@@ -17,6 +17,7 @@ import { canConvert, canEditLines, convertedInvoice, offListLines } from "./quot
 import { RevokeShareLink } from "./RevokeShareLink";
 import { PartyIdentityHint } from "@/components/PartyIdentityHint";
 import { hasPartyIdentity } from "@/types/party";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
 
 /** A quote's status as a badge: accepted and converted read as done, rejected as cancelled, a draft as a draft. */
 export const quoteTone = (s: QuoteStatus): "posted" | "draft" | "cancelled" | "neutral" =>
@@ -26,7 +27,9 @@ export const quoteTone = (s: QuoteStatus): "posted" | "draft" | "cancelled" | "n
  * One quote: its figures and lines, WhatsApp and print (any status may be shared), its status buttons, «عدّل العرض» while it is a draft or
  * sent, «حوّله إلى فاتورة», and once converted the invoice it became.
  */
-export async function QuoteView({ companyId, quote: q, today, saved, canChange, canOverridePrice, can, phoneFix, customerHref }: {
+export async function QuoteView({ companyId, branch, quote: q, today, saved, canChange, canOverridePrice, can, phoneFix, customerHref }: {
+  /** the shell's current branch, kept by the links (R42) */
+  branch: string | null;
   companyId: string; quote: QuoteDetail; today: string; saved: boolean;
   /** sales.invoice.create */
   canChange: boolean;
@@ -38,7 +41,7 @@ export async function QuoteView({ companyId, quote: q, today, saved, canChange, 
 }) {
   const [t, ts, tsales] = await Promise.all([getTranslations("sales.quotes.view"), getTranslations("sales.quotes.status"), getTranslations("sales")]);
   const cur = q.currency;
-  const inv = convertedInvoice(companyId, q.invoice, can);
+  const inv = convertedInvoice(companyId, q.invoice, can, q.branchId);
   // before converting: the lines whose quoted price the sale form's save would put back to the list price for this member
   const offList = canChange && canConvert(q.status) && !canOverridePrice ? offListLines(q.lines) : [];
   return (
@@ -48,12 +51,12 @@ export async function QuoteView({ companyId, quote: q, today, saved, canChange, 
       {saved ? <Alert tone="success">{t("saved")}</Alert> : null}
       {q.expired ? <Alert tone="warning">{t("expiredNotice", { date: day(q.validUntil) })}</Alert> : null}
       {inv?.kind === "posted" ? (
-        <Alert tone="info" action={<Button href={inv.href}>{t("openInvoice")}</Button>}>{t("convertedTo", { number: q.invoice?.number ?? "" })}</Alert>
+        <Alert tone="info" action={<Button href={hrefWithBranch(inv.href, branch)}>{t("openInvoice")}</Button>}>{t("convertedTo", { number: q.invoice?.number ?? "" })}</Alert>
       ) : inv?.kind === "draft" ? (
         // the draft is continued where drafts are continued (the sale form, or «مسودات»), never on the read-only invoice page
-        <Alert tone="info" action={<Button href={inv.href}>{t("continueInvoice")}</Button>}>{t("convertedToDraft")}</Alert>
+        <Alert tone="info" action={<Button href={hrefWithBranch(inv.href, branch)}>{t("continueInvoice")}</Button>}>{t("convertedToDraft")}</Alert>
       ) : inv?.kind === "cancelled" ? (
-        <Alert tone="warning" action={canChange ? <Button href={`/${companyId}/sales/quotes/new`}>{t("newQuote")}</Button> : undefined}>{t("convertedCancelled")}</Alert>
+        <Alert tone="warning" action={canChange ? <Button href={hrefWithBranch(`/${companyId}/sales/quotes/new`, branch)}>{t("newQuote")}</Button> : undefined}>{t("convertedCancelled")}</Alert>
       ) : null}
       {!q.customerActive && canConvert(q.status) ? (
         // the customer was stopped after the quote was written: it does not convert until he is active again (customer_id/inactive)
@@ -85,11 +88,11 @@ export async function QuoteView({ companyId, quote: q, today, saved, canChange, 
       </Stack>
       {q.notes ? <Text><bdi>{q.notes}</bdi></Text> : null}
       {canChange && canEditLines(q.status) ? (
-        <Actions><Button href={`/${companyId}/sales/quotes/${q.id}/edit`}>{t("edit")}</Button></Actions>
+        <Actions><Button href={hrefWithBranch(`/${companyId}/sales/quotes/${q.id}/edit`, branch)}>{t("edit")}</Button></Actions>
       ) : null}
       {canChange ? (
         <Card>
-          <QuoteActions companyId={companyId} id={q.id} status={q.status} expired={q.expired} today={today} canChange={canChange} can={can}
+          <QuoteActions companyId={companyId} id={q.id} branchId={q.branchId} status={q.status} expired={q.expired} today={today} canChange={canChange} can={can}
             customerId={q.customerId} lines={q.lines.map((l) => ({ lineNo: l.lineNo, itemId: l.itemId, name: l.name }))} />
         </Card>
       ) : null}

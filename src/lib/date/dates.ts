@@ -104,3 +104,6 @@ export function nativeDatePick(iso: string, opts: { required?: boolean; min?: st
   const problem = dateProblem(text, opts);
   return { value: problem ? "" : iso, text, problem };
 }
+
+/** The day a subscription ends for a merchant (Khartoum): the platform's page and its messages, never the UTC day. */
+export const endDay = (iso: string): string => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Africa/Khartoum" });

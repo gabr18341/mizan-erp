@@ -1,4 +1,4 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { Alert } from "@/components/ui/Alert";
@@ -10,6 +10,8 @@ import { salesService } from "@/features/sales/service";
 import { getShell } from "../../shell-data";
 import { canReadReceipts } from "@/lib/nav/sections";
 import { RouteSkeleton } from "@/components/Loaders";
+import { currentBranchId } from "@/lib/branch/current-branch";
+import { byDocumentBranch, documentPlace } from "@/lib/branch/document-default";
 import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 
 export default function CollectPage({ params, searchParams }: PageProps<"/[companyId]/sales/collect">) {
@@ -35,12 +37,15 @@ async function Collect({ params, searchParams }: { params: Promise<{ companyId: 
   // the first customer's open debts (N6 contract: report_ar_aging {customer_id} items); another one is read when chosen
   const first = debtors.find((d) => d.id === wanted)?.id ?? debtors[0]?.id;
   const firstItems = first ? (await salesService.customerAging(companyId, first))?.row?.items ?? null : undefined;
+  const current = currentBranchId(sp, shell.branches);
+  const place = documentPlace(shell.branches, current, await getLocale());
   return (
     <Stack gap="lg">
       <PageHeader title={t("title")} intro={t("intro")} />
       {aging?.truncated ? <Alert tone="info">{td("truncated", { count: rows.length })}</Alert> : null}
       {/* T7-F fix 1: keyed on ?customer=: «حصّل» from customer B after A (same page, kept alive) opens on B, never records B's payment for A */}
-      <CollectForm key={typeof sp.customer === "string" ? sp.customer : ""} canOpenReceipt={canReadReceipts(shell.can)} companyId={companyId} debtors={debtors} boxes={boxes} initialItems={firstItems} initialCustomer={typeof sp.customer === "string" ? sp.customer : undefined}
+      <CollectForm key={typeof sp.customer === "string" ? sp.customer : ""} canOpenReceipt={canReadReceipts(shell.can)} companyId={companyId} debtors={debtors}
+        boxes={byDocumentBranch(boxes, (b) => b.branchId, shell.branches, current)} place={place} initialItems={firstItems} initialCustomer={typeof sp.customer === "string" ? sp.customer : undefined}
         back={safeReturnPath(sp[RETURN_PARAM], companyId)} />
     </Stack>
   );

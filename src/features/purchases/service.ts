@@ -1,8 +1,10 @@
 import "server-only";
 import { fail, ok } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
+import { alreadyDone, nameKept, nameRecorded, onDraft, savedVersion, saveOneDraft, withRow } from "@/lib/actions/recorded";
+import type { OneDraft, Stored } from "@/lib/actions/recorded";
 import type { Json } from "@/types/database";
-import type { ApAging, ApAgingRow, PriceSuggestion, PurchasesSummary, PurchasesSummaryGroup, SupplierStatement } from "@/types/purchases";
+import type { ApAging, ApAgingRow, PriceSuggestion, PurchasesSummary, PurchasesSummaryGroup, StoredPurchase, SupplierStatement } from "@/types/purchases";
 import { percentToFraction } from "./purchase-model";
 import type { ApItem } from "./purchase-model";
 import { purchasesRepo } from "./repository";
@@ -15,7 +17,7 @@ const compact = (o: Record<string, Json | undefined>): Record<string, Json> =>
 /** The p_supplier of supplier_upsert: only the keys the input carries (absent = unchanged, null = cleared). */
 export function supplierPayload(i: Omit<SupplierInput, "companyId">): Json {
   return compact({
-    id: i.id, name: i.name, code: i.code, phone: i.phone, address: i.address, notes: i.notes, currency: i.currency,
+    id: i.id, request_id: i.requestId, name: i.name, code: i.code, phone: i.phone, address: i.address, notes: i.notes, currency: i.currency,
     payment_terms_days: i.paymentTermsDays, is_active: i.isActive,
     // M6 (20270121000006)
     tax_number: i.taxNumber, commercial_registration: i.commercialRegistration, contact_name: i.contactName, email: i.email,
@@ -59,6 +61,39 @@ export function invoicePayload(i: PurchaseInvoiceInput): { ok: true; payload: Js
   };
 }
 
+/**
+ * The invoice the form sends IS the stored one. Everything the form decides is compared; what it leaves to the server (the date, the due date,
+ * the rate, the box of an extra cost) is compared with what the server fills in, so clearing a typed date or rate is a change too. Not told apart: the
+ * due date where the quick form shows none.
+ */
+export function samePurchase(i: PurchaseInvoiceInput, p: StoredPurchase): boolean {
+  const id = (a?: string | null, b?: string | null) => (a ?? "").toLowerCase() === (b ?? "").toLowerCase();
+  const text = (a?: string | null, b?: string | null) => (a ?? "").trim() === (b ?? "").trim();
+  return id(i.warehouseId, p.warehouseId) && id(i.supplierId, p.supplierId) && id(i.orderId, p.orderId) && text(i.supplierInvoiceNo, p.supplierInvoiceNo) && text(i.notes, p.notes)
+    && (i.invoiceDate ?? p.auto.date) === p.invoiceDate && (i.dueDate === undefined || (i.dueDate ?? p.auto.dueDate) === p.dueDate)
+    && (p.currency !== "USD" || (i.exchangeRate === undefined ? p.auto.rate : Number(i.exchangeRate)) === p.exchangeRate)
+    && i.lines.length === p.lines.length && i.lines.every((l, k) => {
+      const s = p.lines[k];
+      return id(l.itemId, s.itemId) && id(l.unitId, s.unitId) && Number(l.qty) === s.qty && Number(l.unitCost) === s.unitCost && Number(percentToFraction(l.discountPercent ?? "") ?? "0") === s.discount
+        && id(l.taxId, s.taxId) && text(l.batchNo, s.batchNo) && text(l.expiryDate, s.expiryDate) && id(l.orderLineId, s.orderLineId);
+    })
+    && i.extraCosts.length === p.extraCosts.length && i.extraCosts.every((x, k) => {
+      const s = p.extraCosts[k];
+      return Number(x.amount) === s.amount && x.paidBy === s.paidBy && text(x.description, s.description) && (x.paidBy !== "cash" || id(x.cashAccountId || p.auto.extraBox, s.cashAccountId));
+    })
+    && i.payments.length === p.payments.length && i.payments.every((x, k) => {
+      const s = p.payments[k];
+      return x.method === s.method && Number(x.amount) === s.amount && (!x.cashAccountId || id(x.cashAccountId, s.cashAccountId)) && text(x.reference, s.reference);
+    });
+}
+
+type RpcInvoice = { supplier_id?: string; warehouse_id?: string; total?: number; paid_amount?: number; extra_costs_total?: number; lines?: { item_id: string; unit_id: string; qty: number; unit_cost: number; line_total: number }[] };
+/** The post took what the save stored, by the two answers: another member's save in between posts content this user did not see. */
+function postedAsSaved(saved: Json, posted: Json): boolean {
+  const key = (d: RpcInvoice) => JSON.stringify([d.supplier_id, d.warehouse_id, d.total, d.paid_amount, d.extra_costs_total, d.lines?.map((l) => [l.item_id, l.unit_id, l.qty, l.unit_cost, l.line_total])]);
+  return key((saved ?? {}) as RpcInvoice) === key((posted ?? {}) as RpcInvoice);
+}
+
 /** The p_return of purchase_return_post (20270120000005 A): only the keys of its kind (a key of the other kind is refused not_allowed). */
 export function returnPayload(i: Omit<ReturnInput, "companyId" | "requestId">): Json {
   const common = { kind: i.kind, invoice_id: i.invoiceId, supplier_id: i.invoiceId ? undefined : i.supplierId, return_date: i.returnDate, supplier_ref: i.supplierRef, notes: i.notes };
@@ -81,11 +116,18 @@ export function paymentPayload(i: Omit<PaymentInput, "companyId">): Json {
 }
 
 const repo = purchasesRepo;
+/** What the invoice holds now against what the form sends. */
+async function storedInvoice(companyId: string, id: string, i: PurchaseInvoiceInput): Promise<Stored | null> {
+  const p = await repo.storedInvoice(companyId, id);
+  return p && { id, number: p.number, status: p.status, mine: p.mine, same: samePurchase(i, p) };
+}
 const asRes = <T,>(r: Res) => r as unknown as Res<T>;
 
 export const purchasesService = {
   currentUserId: repo.currentUserId,
   suppliers: repo.suppliers,
+  /** The suppliers list whole, for the Excel export (the same filters as `suppliers`). */
+  suppliersAll: repo.suppliersAll,
   supplier: repo.supplier,
   supplierOpening: repo.supplierOpening,
   supplierBanks: repo.supplierBanks,
@@ -100,56 +142,88 @@ export const purchasesService = {
   companyZone: repo.companyZone,
   itemFlags: repo.itemFlags,
   itemBatches: repo.itemBatches,
-  findSupplier: repo.findSupplier,
 
-  saveSupplier: (companyId: string, i: Omit<SupplierInput, "companyId">) =>
-    asRes<{ id: string; code: string; created: boolean; bank_changed?: boolean }>(repo.upsertSupplier(companyId, supplierPayload(i))),
+  saveSupplier: async (companyId: string, i: Omit<SupplierInput, "companyId">) =>
+    nameKept(await asRes<{ id: string; code: string; created: boolean; bank_changed?: boolean }>(repo.upsertSupplier(companyId, supplierPayload(i))),
+      (id) => withRow(repo.recordedAs("suppliers", companyId, id), (x) => repo.supplier(companyId, x)), i.name),
   deactivateSupplier: repo.deactivateSupplier,
-  setOpening: (companyId: string, i: { requestId: string; supplierId: string; branchId?: string; lines: { amount: string; dueDate?: string; reference?: string }[] }) =>
-    repo.openingSet(companyId, compact({
+  setOpening: async (companyId: string, i: { requestId: string; supplierId: string; branchId?: string; lines: { amount: string; dueDate?: string; reference?: string }[] }) =>
+    nameRecorded(await repo.openingSet(companyId, compact({
       request_id: i.requestId, supplier_id: i.supplierId, branch_id: i.branchId,
       lines: i.lines.map((l) => compact({ amount: Number(l.amount), due_date: l.dueDate, reference: l.reference })),
-    })),
+    })), () => repo.recordedUnder("supplier_openings", companyId, i.requestId)),
   undoOpening: repo.openingUndo,
   importValidate: (companyId: string, kind: "suppliers" | "customers", rows: Record<string, string>[]) =>
     kind === "suppliers" ? repo.importSuppliersValidate(companyId, rows) : repo.importCustomersValidate(companyId, rows),
-  importApply: (companyId: string, kind: "suppliers" | "customers", rows: Record<string, string>[], requestId: string, fileName?: string) => {
+  importApply: async (companyId: string, kind: "suppliers" | "customers", rows: Record<string, string>[], requestId: string, fileName?: string) => {
     const body = compact({ rows, request_id: requestId, file_name: fileName });
-    return kind === "suppliers" ? repo.importSuppliersApply(companyId, body) : repo.importCustomersApply(companyId, body);
+    return nameRecorded(await (kind === "suppliers" ? repo.importSuppliersApply(companyId, body) : repo.importCustomersApply(companyId, body)),
+      () => repo.recordedUnder("import_jobs", companyId, requestId));
   },
 
   async statement(companyId: string, supplierId: string, from: string | null, to: string | null): Promise<ActionResult<SupplierStatement>> {
     return (await repo.statement(companyId, supplierId, from, to)) as unknown as ActionResult<SupplierStatement>;
   },
 
-  saveOrder: (companyId: string, i: Omit<OrderInput, "companyId">) => repo.saveOrder(companyId, orderPayload(i)),
+  saveOrder: async (companyId: string, i: Omit<OrderInput, "companyId">) =>
+    nameRecorded(await repo.saveOrder(companyId, orderPayload(i)), () => repo.recordedUnder("purchase_orders", companyId, i.requestId)),
   closeOrder: repo.closeOrder,
   ordersFromShortages: repo.ordersFromShortages,
 
-  async saveInvoiceDraft(companyId: string, i: PurchaseInvoiceInput): Res {
+  /** The invoice on the form, saved as ONE draft whatever was edited since a lost answer (saveOneDraft). */
+  async oneInvoice(companyId: string, i: PurchaseInvoiceInput): Promise<OneDraft> {
     const p = invoicePayload(i);
-    if (!p.ok) return fail("VALIDATION_FAILED", { errors: p.errors });
-    return repo.saveInvoiceDraft(companyId, p.payload);
+    if (!p.ok) return { refused: fail("VALIDATION_FAILED", { errors: p.errors }) };
+    return saveOneDraft({
+      draftId: i.id, version: i.version,
+      save: (id, version) => repo.saveInvoiceDraft(companyId, { ...(p.payload as Record<string, Json>), ...onDraft(id, version) }),
+      byRequest: () => repo.recordedUnder("purchase_invoices", companyId, i.requestId),
+      stored: (id) => storedInvoice(companyId, id, i),
+      draft: (id) => repo.draftNow("purchase_invoices", companyId, id),
+    });
+  },
+  /** «احفظ كمسودة». An invoice an earlier press posted already with this content is opened as it is (`status` says it is posted). */
+  async saveInvoiceDraft(companyId: string, i: PurchaseInvoiceInput): Res {
+    const one = await purchasesService.oneInvoice(companyId, i);
+    if ("refused" in one) return one.refused;
+    return "posted" in one ? ok({ id: one.posted.id, number: one.posted.number, status: "posted", replayed: true }) : ok(one.saved);
   },
   /**
-   * «احفظ ورحّل» as ONE idempotent step (Review Focus 2): the save carries the form's request id (a second press finds the same draft) and the
-   * post its own (a second press is replayed: replayed:true, nothing written). Whatever the timing, one press or two make ONE invoice.
+   * «احفظ ورحّل» as ONE idempotent step (Review Focus 2). The form sends ONE request id per invoice on the screen, whatever is edited. Whatever
+   * the timing, the presses make one invoice that holds what was pressed last, or the refusal names the invoice an earlier press recorded.
    */
-  async confirmInvoice(companyId: string, i: PurchaseInvoiceInput, postRequestId: string): Res<{ draftId: string; post: Json | null; failed?: ActionResult<Json> }> {
-    const saved = await purchasesService.saveInvoiceDraft(companyId, i);
-    if (!saved.ok) return saved;
-    const draftId = String((saved.data as { id?: unknown } | null)?.id ?? "");
+  async confirmInvoice(companyId: string, i: PurchaseInvoiceInput, postRequestId: string): Res<{ draftId: string; version?: string; post: Json | null; failed?: ActionResult<Json> }> {
+    const replay = async (was: Stored): Res<{ draftId: string; post: Json | null }> => {
+      // posted already with this content: its own post answers again (with the price suggestions) when it was this form's
+      const again = await repo.postInvoice(companyId, was.id, postRequestId);
+      return ok({ draftId: was.id, post: { ...(again.ok ? (again.data as Record<string, Json>) : { id: was.id, number: was.number }), replayed: true } });
+    };
+    const one = await purchasesService.oneInvoice(companyId, i);
+    if ("refused" in one) return one.refused;
+    if ("posted" in one) return replay(one.posted);
+    const draftId = String((one.saved as { id?: unknown } | null)?.id ?? "");
     const posted = await repo.postInvoice(companyId, draftId, postRequestId);
+    if (!posted.ok && posted.code === "DOCUMENT_NOT_DRAFT") {
+      // another press won the race, or another member posted or cancelled it
+      const done = await alreadyDone(draftId, (id) => storedInvoice(companyId, id, i), posted);
+      return "posted" in done ? replay(done.posted) : done.refused;
+    }
     // the draft stays saved when the post is refused: the form keeps it (its id) and says why
-    if (!posted.ok) return ok({ draftId, post: null, failed: posted });
+    if (!posted.ok) return ok({ draftId, ...savedVersion(one.saved), post: null, failed: posted });
+    if (!postedAsSaved(one.saved, posted.data)) {
+      const number = (posted.data as { number?: string } | null)?.number ?? null;
+      return fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "changed", recorded: { id: draftId, label: number, status: "posted" } });
+    }
     return ok({ draftId, post: posted.data }, posted.warnings);
   },
   postInvoice: repo.postInvoice,
   cancelInvoice: repo.cancelInvoice,
   setDefaultPrice: (companyId: string, itemId: string, unitId: string, price: string) => repo.setDefaultPrice(companyId, itemId, unitId, Number(price)),
 
-  postReturn: (companyId: string, requestId: string, i: Omit<ReturnInput, "companyId" | "requestId">) => repo.postReturn(companyId, returnPayload(i), requestId),
-  postPayment: (companyId: string, i: Omit<PaymentInput, "companyId">) => repo.postPayment(companyId, paymentPayload(i)),
+  postReturn: async (companyId: string, requestId: string, i: Omit<ReturnInput, "companyId" | "requestId">) =>
+    nameRecorded(await repo.postReturn(companyId, returnPayload(i), requestId), () => repo.recordedUnder("purchase_returns", companyId, requestId)),
+  postPayment: async (companyId: string, i: Omit<PaymentInput, "companyId">) =>
+    nameRecorded(await repo.postPayment(companyId, paymentPayload(i)), () => repo.recordedUnder("vouchers", companyId, i.requestId)),
   paymentAttachmentPath: repo.paymentAttachmentPath,
   signAttachment: repo.signAttachment,
 
@@ -157,6 +231,10 @@ export const purchasesService = {
   async apAging(companyId: string, filters: { branchIds?: string[]; supplierId?: string } = {}): Promise<ApAging | null> {
     const res = await repo.apAging(companyId, compact({ branch_ids: filters.branchIds?.length ? filters.branchIds : undefined, supplier_id: filters.supplierId }));
     return res.ok ? (res.data as unknown as ApAging) : null;
+  },
+  /** The same read with its refusal kept (the Excel export answers 403 or 429 as the RPC did). */
+  async apAgingResult(companyId: string, filters: { branchIds?: string[] } = {}): Promise<ActionResult<ApAging>> {
+    return (await repo.apAging(companyId, compact({ branch_ids: filters.branchIds?.length ? filters.branchIds : undefined }))) as unknown as ActionResult<ApAging>;
   },
   /** One supplier's open debts (the payment form): his row of the aging, with its items. */
   async supplierDebts(companyId: string, supplierId: string): Promise<ActionResult<{ row: ApAgingRow | null; items: ApItem[] }>> {

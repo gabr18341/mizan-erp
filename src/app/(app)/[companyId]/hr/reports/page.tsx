@@ -8,17 +8,18 @@ import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
 import { PrintReportHeader } from "@/components/ui/PrintDocument";
 import type { PrintTerm } from "@/components/ui/PrintDocument";
-import { EmptyState } from "@/components/ui/states";
 import { Tabs } from "@/components/ui/Tabs";
 import { PageHeader } from "@/components/ui/text";
 import { CsvDownload } from "@/features/purchases/components/CsvDownload";
 import { money, qty } from "@/features/sales/components/format";
 import { hrService } from "@/features/hr/service";
 import { RangeFilter } from "@/features/sales/components/RangeFilter";
-import { currentBranchId } from "@/lib/branch/current-branch";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import type { ShellPermissions } from "@/types/platform";
 import { hrShell } from "../hr-ctx";
 import { companyLetterhead } from "../../print-letterhead";
+import { BranchEmpty, BranchNote } from "@/components/BranchNote";
+import { branchScope } from "@/lib/branch/list-scope";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const pick = (v: string | string[] | undefined) => (typeof v === "string" && DAY.test(v) ? v : undefined);
@@ -98,7 +99,7 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   };
   // unified printing: what the printed report covers (its period, grouping and branch), under the letterhead
   const ranged = tab === "payroll" || tab === "attendance";
-  const scope: PrintTerm[] = [
+  const printed: PrintTerm[] = [
     ...(ranged && range.from ? [{ term: t("from"), value: <bdi dir="ltr">{range.from}</bdi> }] : []),
     ...(ranged && range.to ? [{ term: t("to"), value: <bdi dir="ltr">{range.to}</bdi> }] : []),
     ...(tab === "payroll" ? [{ term: t("groupLabel"), value: t(`group.${group}`) }] : []),
@@ -107,9 +108,10 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   const base = `/${companyId}/hr/reports`;
   const keep = { tab, ...(tab === "payroll" ? { group } : {}), ...(branch ? { branch } : {}) };
   const query = (extra: Record<string, string>) => `${base}?${new URLSearchParams({ ...keep, ...(range.from ? { from: range.from } : {}), ...(range.to ? { to: range.to } : {}), ...extra })}`;
+  const scope = branchScope(shell, sp, base);
   let body: ReactNode;
   if (!res.data) body = <Alert tone="error">{res.code === "INSUFFICIENT_PERMISSION" ? t("who") : t("failed")}</Alert>;
-  else if (rows.length === 0) body = <EmptyState>{t("empty")}</EmptyState>;
+  else if (rows.length === 0) body = <BranchEmpty scope={scope}>{t("empty")}</BranchEmpty>;
   else {
     body = (
       <Stack>
@@ -123,9 +125,10 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   }
   return (
     <Stack gap="lg">
-      <PrintReportHeader {...letterhead} title={`${t("title")} — ${t(`tab.${tab}`)}`} scope={scope} />
+      <PrintReportHeader {...letterhead} title={`${t("title")} — ${t(`tab.${tab}`)}`} scope={printed} />
       <PageHeader title={t("title")} intro={t("intro")} actions={<NoPrint><Actions><PrintAction label={t("print")} /></Actions></NoPrint>} />
-      <Tabs label={t("tabsLabel")} active={tab} items={tabs.map((x) => ({ id: x, label: t(`tab.${x}`), href: `${base}?tab=${x}${branch ? `&branch=${branch}` : ""}` }))} />
+      <BranchNote scope={scope} />
+      <Tabs label={t("tabsLabel")} active={tab} items={tabs.map((x) => ({ id: x, label: t(`tab.${x}`), href: hrefWithBranch(`${base}?tab=${x}`, branch) }))} />
       <NoPrint>
         {tab === "payroll" || tab === "attendance" ? <RangeFilter action={base} from={range.from ?? ""} to={range.to ?? ""} keep={keep}
           labels={{ from: t("from"), to: t("to"), apply: t("apply") }} /> : null}

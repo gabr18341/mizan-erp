@@ -15,12 +15,18 @@ import type { ActionResult } from "@/lib/actions/result";
 import { createRunAction } from "../actions";
 import { addMonths } from "../hr-model";
 import { hrErrorsOf } from "./hr-errors";
+import { carryBranch } from "@/lib/branch/current-branch";
+import { recordedIn } from "@/lib/actions/recorded-read";
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { useLostName } from "@/lib/hooks/useLostName";
+import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 
 /**
  * «أنشئ مسير الشهر» (payroll_run_create): a month (this one or an earlier one) and a branch or all of them. A regular run of the month that
  * covers the same employees exists already (DUPLICATE {run_id}): the message opens it instead.
  */
 export function RunCreate({ companyId, month, branches }: { companyId: string; month: string; branches: { value: string; label: string }[] }) {
+  const keepBranch = useKeepBranch();
   const t = useTranslations("hr.payroll");
   const th = useTranslations("hr.errors");
   const te = useTranslations("errors");
@@ -29,6 +35,8 @@ export function RunCreate({ companyId, month, branches }: { companyId: string; m
   const [m, setM] = useState(month);
   const [branch, setBranch] = useState("");
   const [pending, setPending] = useState(false);
+  const once = useLostName();
+  const named = recordedIn(once.earlier ?? undefined);
   const [error, setError] = useState<{ text: string; runId?: string; refusal?: ActionResult<unknown> } | null>(null);
   const months = Array.from({ length: 13 }, (_, k) => addMonths(month, -k));
 
@@ -38,10 +46,11 @@ export function RunCreate({ companyId, month, branches }: { companyId: string; m
     busy.current = true;
     setPending(true);
     setError(null);
-    const res = await createRunAction({ companyId, month: m, branchId: branch || null }).catch(() => undefined);
+    const res = await createRunAction(once.send(m, { companyId, month: m, branchId: branch || null })).catch(() => undefined);
     busy.current = false;
     setPending(false);
-    if (res?.ok) { router.push(`/${companyId}/hr/payroll/${String((res.data as { id?: unknown } | null)?.id ?? "")}`); return; }
+    if (once.refused(res)) return;
+    if (res?.ok) { router.push(carryBranch(`/${companyId}/hr/payroll/${String((res.data as { id?: unknown } | null)?.id ?? "")}`, window.location.search)); return; }
     if (!res) return setError({ text: te("network") });
     const runId = (res.detail as { run_id?: unknown } | undefined)?.run_id;
     setError({ text: hrErrorsOf(th, te, res).form ?? te("UNKNOWN"), runId: typeof runId === "string" ? runId : undefined, refusal: res });
@@ -50,8 +59,9 @@ export function RunCreate({ companyId, month, branches }: { companyId: string; m
   return (
     <Card>
       <Form onSubmit={submit}>
+        <RecordedBefore answer={once.earlier} about={named ? `${(named.about ?? "").slice(0, 7)} — ${named.of ? branches.find((b) => b.value === named.of)?.label ?? "" : t("allBranches")}` : undefined} open={(id) => `/${companyId}/hr/payroll/${id}`} />
         {error ? (
-          <Alert tone="error" action={error.runId ? <Button variant="ghost" href={`/${companyId}/hr/payroll/${error.runId}`}>{t("openExisting")}</Button> : <FixLink refusal={error.refusal} />}>
+          <Alert tone="error" action={error.runId ? <Button variant="ghost" href={keepBranch(`/${companyId}/hr/payroll/${error.runId}`)}>{t("openExisting")}</Button> : <FixLink refusal={error.refusal} />}>
             <span data-testid="hr-error">{error.text}</span>
           </Alert>
         ) : null}
