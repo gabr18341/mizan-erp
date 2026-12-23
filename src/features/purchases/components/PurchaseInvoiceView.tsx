@@ -13,6 +13,8 @@ import { moneyOn, paperCurrency } from "@/lib/print/money";
 import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
+import { DocumentAttachments } from "@/features/attachments/components/DocumentAttachments";
+import type { DocumentAttachment } from "@/types/attachments";
 import type { InvoiceOpen, PurchaseInvoiceDetail } from "@/types/purchases";
 import { fractionToPercent, invoiceDueShown } from "../purchase-model";
 import { InvoiceDocActions } from "./InvoiceDocActions";
@@ -22,7 +24,7 @@ import { hasPartyIdentity } from "@/types/party";
 import { AT_PARAM, hrefWithBranch } from "@/lib/branch/current-branch";
 
 /** One purchase invoice: its figures in its currency (and pounds), the items with their discount as a percent, the extra costs, the payments. */
-export async function PurchaseInvoiceView({ companyId, branch, inv, owed, saved, can, usdRate, today, letterhead }: {
+export async function PurchaseInvoiceView({ companyId, branch, inv, owed, saved, can, usdRate, today, letterhead, attachments }: {
   /** the shell's current branch, kept by the links (R42) */
   branch: string | null;
   /** what is still owed on it now (purchasesService.invoiceOpen) */
@@ -31,6 +33,8 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, saved,
   /** today in the company's zone: an automatic draft without a date is due from the day of its post (with or without terms) */
   today: string;
   can: { post: boolean; cancel: boolean; prices: boolean; items: boolean; returns: boolean; pay: boolean };
+  /** T009: the files attached to it, and whether this member may add and remove */
+  attachments?: { files: DocumentAttachment[] | null; add: boolean; remove: boolean };
   /** unified printing: the company's letterhead (identity and logo) on the printed invoice */
   letterhead: Letterhead;
 }) {
@@ -112,6 +116,7 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, saved,
         </Stack>
       ) : null}
       {inv.notes ? <Text variant="meta">{inv.notes}</Text> : null}
+      {attachments ? <DocumentAttachments companyId={companyId} docType="purchase_invoice" docId={inv.id} files={attachments.files} canAdd={attachments.add} canRemove={attachments.remove} /> : null}
       <Actions>
         {inv.status === "draft" && can.post ? <Button icon="receipt" href={hrefWithBranch(`/${companyId}/purchases/invoices/new?draft=${inv.id}`, branch)}>{t("editDraft")}</Button> : null}
         {inv.status === "posted" && can.returns ? <Button icon="swap" href={hrefWithBranch(`/${companyId}/purchases/returns/new?invoice=${inv.id}`, branch)}>{t("returnGoods")}</Button> : null}

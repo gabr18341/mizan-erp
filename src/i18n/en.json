@@ -7774,5 +7774,40 @@
     "audited": "If you record it, your confirmation is kept under your name in the audit log.",
     "confirm": "Record it anyway",
     "back": "Go back"
+  },
+  "attachments": {
+    "title": "Attachments",
+    "add": "Add an attachment",
+    "choose": "Choose a file",
+    "hint": "An image or a PDF, up to 2 MB a file and {max} files a document. An image is made smaller on your device before it is sent. Attachments are never on a share link or on paper.",
+    "loading": "Preparing the page… choosing a file works in a moment",
+    "making": "Making the image smaller…",
+    "sending": "Uploading the file…",
+    "added": "Attachment added.",
+    "removed": "Attachment removed.",
+    "retry": "Try again",
+    "open": "View",
+    "openOf": "View {name}",
+    "opening": "Opening…",
+    "hide": "Hide",
+    "hideOf": "Hide {name}",
+    "remove": "Remove",
+    "removeOf": "Remove {name}",
+    "removeQuestion": "This file goes from the document and cannot be opened after that. Remove it?",
+    "removeConfirm": "Yes, remove it",
+    "keep": "Keep it",
+    "full": "The document has {max} files, the most it takes. Remove one to add another.",
+    "gone": "This file is no longer available — refresh the page.",
+    "blocked": "The browser stopped a new window — allow pop-ups and try again.",
+    "unreadable": "This file could not be read — choose a JPG, PNG or WebP image, or a PDF.",
+    "loadFailed": "The attachments could not be shown now — refresh the page in a moment.",
+    "error": {
+      "file_size": "The file is larger than 2 MB — make it smaller or send a photo of it.",
+      "file_type": "Only JPG, PNG, WebP and PDF are taken here.",
+      "attachments_too_many": "The document has all the attachments it takes — refresh the page and remove one to add another.",
+      "document_id_cancelled": "This document is cancelled: its attachments stay as they are.",
+      "path_not_found": "The file did not arrive whole — choose it and send it again.",
+      "path_removed": "This file was removed before — choose it again to add it."
+    }
   }
 }

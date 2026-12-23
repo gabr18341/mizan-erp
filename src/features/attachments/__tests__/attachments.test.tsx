@@ -1,0 +1,207 @@
+import { createTranslator } from "next-intl";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import ar from "@/i18n/ar.json";
+import en from "@/i18n/en.json";
+import { driveForm } from "@/lib/__tests__/form-driver";
+import { fail, ok } from "@/lib/actions/result";
+import { DOCUMENT_FILE_MAX_BYTES, documentFileName, fileSizeText, sniffDocumentFile } from "@/lib/inventory/document-file";
+import type { DocumentAttachment } from "@/types/attachments";
+
+// T009 C (20270123000023): the files of a sales invoice, a quote and a purchase invoice, on the app's side.
+const act3 = vi.hoisted(() => ({ addAttachmentAction: vi.fn(), openAttachmentAction: vi.fn(), removeAttachmentAction: vi.fn() }));
+const refresh = vi.hoisted(() => vi.fn());
+const shrinkTo = vi.hoisted(() => vi.fn());
+vi.mock("../actions", () => act3);
+vi.mock("next-intl", async (real) => {
+  const intl = await real<typeof import("next-intl")>();
+  return { ...intl, useTranslations: (ns: string) => intl.createTranslator({ locale: "ar", messages: ar, namespace: ns as never }) };
+});
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+vi.mock("@/features/inventory/components/shrink-image", () => ({ shrinkTo }));
+vi.mock("../repository", () => ({ attachmentsRepo: {} }));
+import { AttachmentsPanel } from "../components/AttachmentsPanel";
+import { attachmentError, attachmentRights } from "../components/attachments-model";
+import { DocumentAttachments } from "../components/DocumentAttachments";
+import { makeAttachmentsService } from "../service";
+import type { AttachmentsRepo } from "../repository";
+
+const C = "0b0e7a10-0000-4000-8000-000000000001", D = "0b0e7a10-0000-4000-8000-000000000002", F = "0b0e7a10-0000-4000-8000-000000000003";
+const PDF = new TextEncoder().encode("%PDF-1.7\n"), WEBP = new TextEncoder().encode("RIFF\0\0\0\0WEBPVP8 ");
+
+describe("what a file is", () => {
+  it("by its first bytes: three kinds of picture and PDF, and nothing that carries a script", () => {
+    expect(sniffDocumentFile(PDF)).toBe("application/pdf");
+    expect(sniffDocumentFile(WEBP)).toBe("image/webp");
+    for (const bad of ["<svg xmlns='x'><script/></svg>", "<!doctype html>", "%PD", "PK\u0003\u0004", ""]) expect(sniffDocumentFile(new TextEncoder().encode(bad))).toBeNull();
+  });
+  it("its name: one line, no character that turns it around, the ending of what is stored, at most 200", () => {
+    expect(documentFileName(" فاتورة  المورد.JPG ", "image/webp")).toBe("فاتورة المورد.webp");
+    expect(documentFileName("a\u202efdp.exe", "application/pdf")).toBe("a fdp.pdf");
+    expect(documentFileName("", "image/png")).toBe("file.png");
+    expect(documentFileName(".pdf", "application/pdf")).toBe("file.pdf");
+    expect(documentFileName("x".repeat(300), "application/pdf").length).toBeLessThanOrEqual(200);
+  });
+  it("its size in words", () => expect([10, 300_000, 1_500_000, DOCUMENT_FILE_MAX_BYTES].map(fileSizeText)).toEqual(["1 KB", "293 KB", "1.4 MB", "2.0 MB"]));
+});
+
+describe("adding: the file, then its row", () => {
+  const repo = () => ({ upload: vi.fn(async () => ok(null)), add: vi.fn(async () => ok(null)) });
+  const input = (bytes: Uint8Array, name = "صورة.jpg") => ({ companyId: C, docType: "purchase_invoice" as const, docId: D, fileId: F, name, file: new File([bytes as BlobPart], "file") });
+  const service = (r: object) => makeAttachmentsService(r as AttachmentsRepo);
+  it("the path is the document's, ends with what the file is, and holds the file's own id, so a repeat finds the same", async () => {
+    const r = repo();
+    expect((await service(r).add(input(WEBP))).ok).toBe(true);
+    const path = `${C}/purchase_invoice/${D}/${F}.webp`;
+    expect(r.upload).toHaveBeenCalledWith(path, expect.any(File), "image/webp");
+    expect(r.add).toHaveBeenCalledWith({ companyId: C, docType: "purchase_invoice", docId: D, path, name: "صورة.webp" });
+  });
+  it("another kind, or over 2 MB: refused before anything is sent to storage", async () => {
+    const r = repo();
+    expect(await service(r).add(input(new TextEncoder().encode("<svg/>"), "a.pdf"))).toMatchObject({ detail: { errors: [{ field: "file", code: "type" }] } });
+    const big = new Uint8Array(DOCUMENT_FILE_MAX_BYTES + 1); big.set(PDF);
+    expect(await service(r).add(input(big))).toMatchObject({ detail: { errors: [{ field: "file", code: "size" }] } });
+    expect(r.upload).not.toHaveBeenCalled();
+  });
+  it("a file that did not arrive has no row; a row that failed is said, whatever happened to the file", async () => {
+    const r = repo();
+    r.upload.mockResolvedValueOnce(fail("INSUFFICIENT_PERMISSION") as never);
+    expect((await service(r).add(input(PDF))).ok).toBe(false);
+    expect(r.add).not.toHaveBeenCalled();
+    r.add.mockResolvedValueOnce(fail("UNKNOWN") as never);
+    expect((await service(r).add(input(PDF))).ok).toBe(false);
+  });
+});
+
+describe("who sees which button, as the RPCs judge", () => {
+  const w = { write: true, cancel: false }, c = { write: true, cancel: true }, none = { write: false, cancel: false };
+  it.each([
+    ["his own draft", "sales", "draft", true, w, true, true], ["another's draft", "sales", "draft", false, w, false, false], ["another's draft, may cancel", "purchase", "draft", false, c, true, true],
+    ["a posted one", "purchase", "posted", true, w, true, false], ["a posted one, may cancel", "sales", "posted", false, c, true, true], ["a cancelled one", "sales", "cancelled", true, c, false, false],
+    ["a quote not answered, another's", "quote", "sent", false, w, true, true], ["a converted quote", "quote", "converted", false, w, true, false], ["a reader", "sales", "posted", false, none, false, false],
+  ] as const)("%s", (_, type, status, mine, can, add, remove) => expect(attachmentRights({ type, status, mine }, can)).toEqual({ add, remove }));
+  it("every refusal of the two RPCs has its words, in both languages; a shared one keeps the shared words", () => {
+    for (const [m, l] of [[ar, "ar"], [en, "en"]] as const) {
+      const t = createTranslator({ locale: l, messages: m, namespace: "attachments" }) as never, te = createTranslator({ locale: l, messages: m, namespace: "errors" }) as never;
+      for (const [field, code] of [["file", "size"], ["file", "type"], ["attachments", "too_many"], ["document_id", "cancelled"], ["path", "not_found"], ["path", "removed"]]) {
+        expect(attachmentError(t, te, fail("VALIDATION_FAILED", { errors: [{ field, code }] }))).toBe((m.attachments.error as Record<string, string>)[`${field}_${code}`]);
+      }
+      expect(attachmentError(t, te, fail("DRAFT_NOT_OWN"))).toBe(m.errors.DRAFT_NOT_OWN);
+    }
+  });
+});
+
+describe("on the page", () => {
+  const file = (id: string, over: Partial<DocumentAttachment> = {}): DocumentAttachment => ({ id, name: `ملف ${id}.webp`, mime: "image/webp", size: 300_000, at: "2026-12-20T08:00:00Z", by: null, ...over });
+  const show = (files: DocumentAttachment[], can = { canAdd: true, canRemove: true }) => {
+    const f = driveForm(<AttachmentsPanel companyId={C} docType="sales_invoice" docId={D} files={files} {...can} />);
+    const all = () => f.elements();
+    const button = (name: string | RegExp) => all().find((e) => {
+      const n = e.props["aria-label"] ?? e.props.children;
+      return "onClick" in e.props && typeof n === "string" && (typeof name === "string" ? n === name : name.test(n));
+    });
+    const settled = () => new Promise((r) => setTimeout(r, 20));
+    return {
+      all, button, chooser: () => all().find((e) => "onFile" in e.props),
+      /** everything said in words on the panel */
+      said: () => all().flatMap((e) => [e.props.children]).flat(3).filter((c): c is string => typeof c === "string").join(" | "),
+      has: (testId: string) => all().filter((e) => e.props["data-testid"] === testId || e.props.testId === testId),
+      press: async (name: string | RegExp) => { (button(name)!.props.onClick as () => void)(); await settled(); },
+      pick: async (x: File) => { (all().find((e) => "onFile" in e.props)!.props.onFile as (x: File) => void)(x); await settled(); },
+    };
+  };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    act3.addAttachmentAction.mockResolvedValue(ok(null)); act3.removeAttachmentAction.mockResolvedValue(ok(null)); act3.openAttachmentAction.mockResolvedValue(ok({ url: "https://files.test/x" }));
+    shrinkTo.mockResolvedValue(new Blob([WEBP as BlobPart], { type: "image/webp" }));
+  });
+
+  it("nothing at all for a reader of a document that has none; a sentence when they could not be read", () => {
+    const html = (files: DocumentAttachment[] | null, canAdd: boolean) => renderToStaticMarkup(<DocumentAttachments companyId={C} docType="sales_invoice" docId={D} files={files} canAdd={canAdd} canRemove={canAdd} />);
+    expect(html([], false)).toBe("");
+    expect(html(null, false)).toContain(ar.attachments.loadFailed);
+    expect(html([file("1")], false)).toContain("ملف 1.webp"); // its name at once, before the panel is fetched
+    expect(html([], true)).toContain("mz-no-print"); // never on paper
+  });
+  it("a picture is made small first and sent under an id of its own", async () => {
+    const p = show([]);
+    await p.pick(new File(["photo"], "IMG_1.jpg", { type: "image/jpeg" }));
+    expect(shrinkTo).toHaveBeenCalledWith(expect.anything(), 1600, expect.any(Number), DOCUMENT_FILE_MAX_BYTES);
+    const sent = act3.addAttachmentAction.mock.calls[0][0] as FormData;
+    expect([sent.get("docType"), sent.get("docId"), sent.get("name")]).toEqual(["sales_invoice", D, "IMG_1.jpg"]);
+    expect(sent.get("fileId")).toMatch(/^[0-9a-f-]{36}$/);
+    expect(p.said()).toContain(ar.attachments.added);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+  it("a PDF goes as it is, whatever type the phone gives it; over 2 MB it is not sent; a file that is no picture is said", async () => {
+    const p = show([]);
+    await p.pick(new File([PDF as BlobPart], "a.pdf", { type: "" }));
+    expect(shrinkTo).not.toHaveBeenCalled();
+    expect(act3.addAttachmentAction).toHaveBeenCalledTimes(1);
+    const big = new Uint8Array(DOCUMENT_FILE_MAX_BYTES + 1); big.set(PDF);
+    await p.pick(new File([big as BlobPart], "b.pdf", { type: "application/pdf" }));
+    expect(p.said()).toContain(ar.attachments.error.file_size);
+    shrinkTo.mockResolvedValueOnce(null);
+    await p.pick(new File(["?"], "c.heic", { type: "image/heic" }));
+    expect(p.said()).toContain(ar.attachments.unreadable);
+    expect(act3.addAttachmentAction).toHaveBeenCalledTimes(1);
+  });
+  it("an answer that was lost: said, and «حاول مرة أخرى» sends the same file under the same id", async () => {
+    const p = show([]);
+    act3.addAttachmentAction.mockRejectedValueOnce(new Error("offline"));
+    await p.pick(new File(["photo"], "x.png", { type: "image/png" }));
+    expect(p.said()).toContain(ar.errors.network);
+    const again = p.all().map((e) => e.props.action as { props: { onClick: () => void; children: string } } | undefined).find((a) => a?.props.children === ar.attachments.retry)!;
+    again.props.onClick();
+    await new Promise((r) => setTimeout(r, 20));
+    const ids = act3.addAttachmentAction.mock.calls.map((c) => (c[0] as FormData).get("fileId"));
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).toBe(ids[1]);
+    expect(shrinkTo).toHaveBeenCalledTimes(1);
+    expect(p.said()).toContain(ar.attachments.added);
+  });
+  it("a refusal is said in its words, with nothing to repeat", async () => {
+    const p = show([]);
+    act3.addAttachmentAction.mockResolvedValueOnce(fail("VALIDATION_FAILED", { errors: [{ field: "attachments", code: "too_many" }] }));
+    await p.pick(new File(["photo"], "x.png", { type: "image/png" }));
+    expect(p.has("attachment-error")[0].props.children).toBe(ar.attachments.error.attachments_too_many);
+    expect(p.all().some((e) => e.props.tone === "error" && e.props.action)).toBe(false);
+  });
+  it("five: the chooser goes, and why", () => {
+    const p = show(["1", "2", "3", "4", "5"].map((i) => file(i)));
+    expect(p.chooser()).toBeUndefined();
+    expect(p.said()).toContain("بلغ المستند 5 ملفات");
+    expect(p.has("attachment")).toHaveLength(5);
+  });
+  it("a picture opens under its line and closes; a PDF opens in the window of the press, which closes when there is no file", async () => {
+    const p = show([file("1"), file("2", { mime: "application/pdf" })]);
+    await p.press("اعرض ملف 1.webp");
+    expect(p.has("attachment-image")[0].props.src).toBe("https://files.test/x");
+    await p.press("أخفِ ملف 1.webp");
+    expect(p.has("attachment-image")).toHaveLength(0);
+    const win = { opener: {} as unknown, closed: false, location: { href: "" }, close: vi.fn() };
+    vi.stubGlobal("window", { open: () => win });
+    await p.press("اعرض ملف 2.webp");
+    expect(win.location.href).toBe("https://files.test/x");
+    expect(win.opener).toBeNull();
+    act3.openAttachmentAction.mockResolvedValueOnce(fail("NOT_FOUND"));
+    await p.press("اعرض ملف 2.webp");
+    expect(win.close).toHaveBeenCalled();
+    expect(p.said()).toContain(ar.attachments.gone);
+    vi.unstubAllGlobals();
+  });
+  it("removing asks first; who may not remove has no button, and still opens", async () => {
+    const p = show([file("1")]);
+    await p.press("أزل ملف 1.webp");
+    expect(act3.removeAttachmentAction).not.toHaveBeenCalled();
+    const ask = p.all().find((e) => e.props.children === ar.attachments.removeQuestion)!.props.action as { props: { children: { props: { onClick: () => void; children: string } }[] } };
+    ask.props.children.find((b) => b.props.children === ar.attachments.removeConfirm)!.props.onClick();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(act3.removeAttachmentAction).toHaveBeenCalledWith({ companyId: C, id: "1" });
+    expect(p.said()).toContain(ar.attachments.removed);
+    const reader = show([file("1")], { canAdd: false, canRemove: false });
+    expect(reader.button(/^أزل/)).toBeUndefined();
+    expect(reader.chooser()).toBeUndefined();
+    expect(reader.button("اعرض ملف 1.webp")).toBeDefined();
+  });
+});

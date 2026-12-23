@@ -9,6 +9,8 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Actions, Stack } from "@/components/ui/layout";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
 import { FixLink } from "@/components/ui/FixLink";
+import { DocumentAttachments } from "@/features/attachments/components/DocumentAttachments";
+import type { DocumentAttachment } from "@/types/attachments";
 import type { QuoteDetail, QuoteStatus } from "@/types/sales";
 import type { PhoneFix } from "./customer-links";
 import { day, money, qty } from "./format";
@@ -27,7 +29,7 @@ export const quoteTone = (s: QuoteStatus): "posted" | "draft" | "cancelled" | "n
  * One quote: its figures and lines, WhatsApp and print (any status may be shared), its status buttons, «عدّل العرض» while it is a draft or
  * sent, «حوّله إلى فاتورة», and once converted the invoice it became.
  */
-export async function QuoteView({ companyId, branch, quote: q, today, saved, canChange, canOverridePrice, can, phoneFix, customerHref }: {
+export async function QuoteView({ companyId, branch, quote: q, today, saved, canChange, canOverridePrice, can, phoneFix, customerHref, attachments }: {
   /** the shell's current branch, kept by the links (R42) */
   branch: string | null;
   companyId: string; quote: QuoteDetail; today: string; saved: boolean;
@@ -36,6 +38,8 @@ export async function QuoteView({ companyId, branch, quote: q, today, saved, can
   /** pos.price.override: the quoted prices survive the conversion's save only for a holder (Task 9 fix round 1) */
   canOverridePrice: boolean;
   can: { salesCreate: boolean; salesPost: boolean };
+  /** T009: the files attached to it, and whether this member may add and remove */
+  attachments?: { files: DocumentAttachment[] | null; add: boolean; remove: boolean };
   phoneFix?: PhoneFix;
   customerHref?: string;
 }) {
@@ -97,6 +101,7 @@ export async function QuoteView({ companyId, branch, quote: q, today, saved, can
             customerId={q.customerId} lines={q.lines.map((l) => ({ lineNo: l.lineNo, itemId: l.itemId, name: l.name }))} />
         </Card>
       ) : null}
+      {attachments ? <DocumentAttachments companyId={companyId} docType="sales_quote" docId={q.id} files={attachments.files} canAdd={attachments.add} canRemove={attachments.remove} /> : null}
       <Card>
         <Stack>
           <Heading>{t("shareTitle")}</Heading>

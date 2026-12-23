@@ -41,6 +41,17 @@ function draw(source: ImageBitmap, side: number): Encode {
   return (type, quality) => new Promise((done) => canvas.toBlob(done, type, quality));
 }
 
+/** One picture at most `side` long, squeezed towards `aim` and never over `max` bytes; null = not a picture this browser can read (or too large at any quality). */
+export async function shrinkTo(file: Blob, side: number, aim: number, max: number): Promise<Blob | null> {
+  const source = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(() => null);
+  if (!source) return null;
+  try {
+    return await squeeze(draw(source, side), aim, max);
+  } finally {
+    source.close();
+  }
+}
+
 /** The image (longest side 800, about 100 KB) and its thumbnail (96); null = not a picture this browser can read. */
 export async function shrinkImage(file: Blob): Promise<{ image: Blob; thumb: Blob } | null> {
   const source = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(() => null);

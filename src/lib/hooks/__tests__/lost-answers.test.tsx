@@ -753,6 +753,7 @@ describe("where a request id is made", () => {
     }
     expect(found).toEqual({
       "features/accounting/components/opening-import.ts": 1, // the import's own id, kept across its batches
+      "features/attachments/components/AttachmentsPanel.tsx": 1, // one id per chosen file: it names the file, so sending it again adds nothing twice
       "features/billing/repository.ts": 1, "features/inventory/repository.ts": 1, "features/platform/repository.ts": 1, "features/sales/repository.ts": 1, // the name of an uploaded file
       "features/inventory/components/stock/CountSheet.tsx": 1, // per counted lines: a count is set, not added, so a second save cannot double it
       "features/inventory/components/stock/doc-client.tsx": 1, // useIntentKey: one id per stock document
