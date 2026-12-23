@@ -13,6 +13,7 @@ import { isExpired } from "./quote-rules";
 import { defaultCustomerType } from "./customer-model";
 import { CUSTOMERS_EXPORT_CAP } from "./export";
 import { asciiDigits, identityTerm } from "@/lib/search/identity-term";
+import { dropHidden } from "@/lib/search/number-term";
 import { partyShown } from "@/types/party";
 import type { PostedSale, AttachmentRef, CashBoxRef, CustomerDetail, CustomerType, CustomerOpening, ReceiptDetail, ReceiptListRow, ReturnDetail, ReturnListRow, CustomerListRow, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, QuoteDetail, QuoteRow, QuoteStatus, SaleApprover, SaleDraft, SalePriceList, SaleTax, SendsTo, ShareDocType, WarehouseRef } from "@/types/sales";
 
@@ -152,7 +153,7 @@ async function debitDetails(db: Db, companyId: string, ids: string[]): Promise<M
  * A phone typed as 0912 345 678 or +249912345678 is searched by its last 9 digits, so it finds the stored +249912345678.
  */
 export function searchTerms(q: string): string[] {
-  const latin = asciiDigits(q);
+  const latin = asciiDigits(dropHidden(q));
   const digits = latin.replace(/[\s+\-().]/g, "");
   if (/^\d{6,15}$/.test(digits)) return [digits.slice(-9)];
   return latin.split(/\s+/).map((w) => w.replace(/[,()"'\\*%._:]/g, "")).filter((w) => w.length > 0).slice(0, 3).map((w) => w.slice(0, 50));
