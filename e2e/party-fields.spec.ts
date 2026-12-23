@@ -159,7 +159,7 @@ test.describe("party and company fields (T009)", () => {
 
     await page.goto(`${base}/purchases/invoices/new`);
     await pickOption(selectField(page, "المورد"), "مصنع قوانغتشو");
-    const picker = page.getByRole("combobox", { name: /^أضف صنفاً/ });
+    const picker = page.getByRole("combobox", { name: "ابحث عن صنف أو امسح الباركود" });
     await picker.fill(it.code);
     await picker.press("Enter");
     await page.getByLabel("كمية أرز النيل").fill("4");
@@ -167,12 +167,12 @@ test.describe("party and company fields (T009)", () => {
     await expect(page.getByTestId("supplier-over-limit")).toHaveCount(0); // 10,000 is the limit itself
     await page.getByLabel("سعر شراء أرز النيل").fill("3000");
     await expect(page.getByTestId("supplier-over-limit")).toContainText("12,000", { timeout: 20_000 });
-    await page.getByRole("button", { name: "سجّل الشراء" }).click();
+    await page.getByRole("button", { name: "رحّل الفاتورة" }).click();
     await expect(page.getByTestId("purchase-posted")).toBeVisible({ timeout: 20_000 });
 
     await page.goto(`${base}/purchases/suppliers/${id}`);
     await expect(page.getByTestId("supplier-credit-used")).toContainText("12,000", { timeout: 20_000 });
-    await expect(page.getByTestId("supplier-credit-left")).toHaveText(/^0 /);
+    await expect(page.getByTestId("supplier-credit-left")).toHaveText(/^\D*0(\.00)?\D*$/);
     await w.rpc("supplier_upsert", { p_supplier: { name: "مورد محلي", supplier_kind: "local", country: "SD" } });
     await page.goto(`${base}/purchases/suppliers?kind=imported`);
     await expect(page.getByRole("link", { name: "مصنع قوانغتشو" })).toBeVisible({ timeout: 20_000 });
