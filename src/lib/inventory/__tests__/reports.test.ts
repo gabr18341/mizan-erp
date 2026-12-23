@@ -147,6 +147,13 @@ describe("refused filter values come back as typed, and a choice must be in the 
     expect(w.raw).toEqual({ from: "99/99/2026", reason: "stolen?" });
     expect(queryFromSearch("balances", { warehouse: W }).raw).toEqual({});
   });
+  it("T009: the brand goes to the eight reports that list items, as typed; one too long is refused and not sent", () => {
+    const brand = (k: Parameters<typeof queryFromSearch>[0], v: string) => queryFromSearch(k, { brand: v });
+    expect(INVENTORY_REPORTS.filter((k) => rpcFilters(k, brand(k, " Kenar ").query, { branchId: null, limit: 1 }).brand === "Kenar")).toHaveLength(8);
+    for (const k of ["item-card", "in-transit"] as const) expect(brand(k, "Kenar").query.brand).toBeUndefined();
+    expect(brand("balances", "x".repeat(101))).toMatchObject({ query: {}, errors: { brand: "invalid" } });
+    expect(rpcFilters("balances", brand("balances", "  ").query, { branchId: null, limit: 1 })).toEqual({ limit: 1 });
+  });
   it("checkChoices: a warehouse outside the current branch's list, or a category outside the company's, is not_in_list", () => {
     const whs = [{ id: W, branchId: B }];
     const q = { warehouseId: W, categoryId: B };

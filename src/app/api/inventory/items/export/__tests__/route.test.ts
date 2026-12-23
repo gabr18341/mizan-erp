@@ -6,7 +6,7 @@ import type { ItemListRow } from "@/types/inventory";
 
 // The Excel (CSV) export of the items list: the page's filters and branch, through the same itemsPage call; average and last cost only for a
 // member holding inventory.cost.view; codes keep their zeros; a typed name never runs as a formula; a file that hits the cap says so.
-const svc = vi.hoisted(() => ({ currentUserId: vi.fn(), listCategories: vi.fn(), listUnits: vi.fn(), listPriceLists: vi.fn(), itemsPage: vi.fn(), shellData: vi.fn() }));
+const svc = vi.hoisted(() => ({ currentUserId: vi.fn(), listCategories: vi.fn(), listUnits: vi.fn(), listPriceLists: vi.fn(), listSupplierOptions: vi.fn(), itemsPage: vi.fn(), shellData: vi.fn() }));
 vi.mock("@/features/inventory/service", () => ({ inventoryService: svc }));
 vi.mock("@/features/platform/service", () => ({ platformService: { shellData: svc.shellData } }));
 vi.mock("next-intl/server", () => ({
@@ -43,6 +43,7 @@ beforeEach(() => {
   svc.shellData.mockResolvedValue(shell());
   svc.listCategories.mockResolvedValue([{ id: CAT, parentId: null, nameAr: "مواد غذائية", nameEn: "Food", isActive: true }]);
   svc.listUnits.mockResolvedValue([{ id: UNIT, nameAr: "كيلو", nameEn: "Kg", isActive: true, allowsFractions: true }]);
+  svc.listSupplierOptions.mockResolvedValue([{ id: "s1", code: "S1", name: "مورد", isActive: true }]);
   svc.listPriceLists.mockResolvedValue([{ id: LIST, isDefault: true }, { id: "other", isDefault: false }]);
   svc.itemsPage.mockImplementation(async (_c: string, _f: unknown, _a: unknown, o: { costVisible: boolean }) => ({
     rows: [o.costVisible ? withCost(row()) : row()], next: null, costVisible: o.costVisible,
@@ -107,10 +108,10 @@ describe("the file", () => {
     expect(l[1]).toBe('="00123","\'=HYPERLINK(""x"")",مواد غذائية,كيلو,5000,SDG,-3,نشط');
     expect(l[2]).toBe("SV1,سكر,,كيلو,,,,موقوف");
   });
-  it("keeps the page's filters and branch: the category, kind and status, and a branch of the member's own", async () => {
-    await get(`company=${C}&category=${CAT}&kind=stock&status=all&branch=${B2}`);
-    expect(svc.itemsPage).toHaveBeenLastCalledWith(C, { categoryId: CAT, kind: "stock", status: "all" }, null,
-      { costVisible: true, defaultListId: LIST, branchId: B2, pageSize: 500 });
+  it("keeps the page's filters and branch: the category, kind, status and brand, and a branch of the member's own", async () => {
+    await get(`company=${C}&category=${CAT}&kind=stock&status=all&brand=Kenar&branch=${B2}`);
+    expect(svc.itemsPage).toHaveBeenLastCalledWith(C, { categoryId: CAT, kind: "stock", status: "all", brand: "Kenar" }, null,
+      { costVisible: true, defaultListId: LIST, branchId: B2, pageSize: 500, more: true });
     svc.shellData.mockResolvedValue(shell({ branches: [B1] }));
     await get(`company=${C}&branch=${B2}`); // not his: ignored, the read is scoped by RLS
     expect(svc.itemsPage).toHaveBeenLastCalledWith(C, { categoryId: undefined, kind: undefined, status: "active" }, null, expect.objectContaining({ branchId: null }));

@@ -114,8 +114,11 @@ export type SharedPurchaseOrder = {
   supplier: SharedParty | null;
   document: { number: string; date: string; expected_date: string | null; status: "draft" | "sent" | "partly_received" | "received" | "closed" | "cancelled"; notes: string | null;
     /** T009: the order's warehouse, when it has an address */
-    delivery?: { name_ar: string; name_en: string | null; address: string } };
-  lines: { line_no: number; item_name_ar: string; item_name_en: string | null; unit_name_ar: string; unit_name_en: string | null; qty: number }[];
+    delivery?: { name_ar: string; name_en: string | null; address: string };
+    /** T009: the load, when an item of the order has a weight or a volume; partial: another one has none */
+    weight_kg?: number; weight_partial?: boolean; volume_m3?: number; volume_partial?: boolean };
+  /** hs_code: an imported supplier's order only */
+  lines: { line_no: number; item_name_ar: string; item_name_en: string | null; unit_name_ar: string; unit_name_en: string | null; qty: number; hs_code?: string }[];
 };
 
 /**

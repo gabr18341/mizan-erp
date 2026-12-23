@@ -50,6 +50,8 @@ export type OrderRow = {
 export type OrderLine = {
   id: string; lineNo: number; itemId: string; itemCode: string; itemName: string; unitId: string; unitName: string; qty: number; factor: number;
   unitCost: number | null; receivedQty: number; note: string | null; trackBatches: boolean;
+  /** T009, for the paper: the quantity in the base unit, the item's weight and volume per base unit, and its customs code (an imported supplier's order only) */
+  baseQty: number; weightKg?: string | null; volumeM3?: string | null; hsCode?: string | null;
 };
 export type OrderDetail = OrderRow & {
   /** M7: the supplier's tax number and registration as the order shows them (snapshot first); supplierName is the snapshot's name too */

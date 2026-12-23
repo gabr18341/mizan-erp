@@ -567,9 +567,10 @@ export const stockRepo = {
     const db = await createServerClient();
     const out: ItemRef[] = [];
     for (let i = 0; i < ids.length; i += 200) {
-      const { data, error } = await db.from("items").select("id,code,name_ar,name_en,base_unit_id,track_batches,is_weighed").eq("company_id", companyId).in("id", ids.slice(i, i + 200));
+      const { data, error } = await db.from("items").select("id,code,name_ar,name_en,base_unit_id,track_batches,is_weighed,weight_kg,volume_m3").eq("company_id", companyId).in("id", ids.slice(i, i + 200));
       if (error) readFailed("items", error);
-      for (const r of data ?? []) out.push({ id: r.id, code: r.code, nameAr: r.name_ar, nameEn: r.name_en, baseUnitId: r.base_unit_id, trackBatches: r.track_batches, isWeighed: r.is_weighed });
+      for (const r of data ?? []) out.push({ id: r.id, code: r.code, nameAr: r.name_ar, nameEn: r.name_en, baseUnitId: r.base_unit_id, trackBatches: r.track_batches, isWeighed: r.is_weighed,
+        weightKg: r.weight_kg === null || r.weight_kg === undefined ? null : String(r.weight_kg), volumeM3: r.volume_m3 === null || r.volume_m3 === undefined ? null : String(r.volume_m3) });
     }
     return out;
   },

@@ -3381,7 +3381,9 @@
       "itemNotFound": "No item with the code “{code}” — check the code",
       "warehouseNotInList": "Not a warehouse of the current branch — choose from the list or change the branch",
       "notInList": "Not in the list — choose from the list or clear it",
-      "needItem": "Type an item code and press Show to see its card."
+      "needItem": "Type an item code and press Show to see its card.",
+      "brand": "Brand",
+      "brandAll": "All brands"
     },
     "states": {
       "loading": "Loading the report…",
@@ -7669,7 +7671,15 @@
     "paidTo": "Paid to",
     "receivedFrom": "Received from",
     "expenseKind": "Expense type",
-    "forAccount": "Account"
+    "forAccount": "Account",
+    "load": {
+      "weight": "Total weight",
+      "volume": "Total volume",
+      "kg": "kg",
+      "m3": "m³",
+      "partial": "(without the items that have none on file)"
+    },
+    "hsCode": "HS code"
   },
   "alerts": {
     "bell": "Alerts",

@@ -1,4 +1,4 @@
-// The migrations 20270123000010..17 (T009 PR B) copy functions whose bodies hold years of rules. What they add stands between /*T9-B>*/ and
+// The migrations 20270123000010..18 (T009 PR B) copy functions whose bodies hold years of rules. What they add stands between /*T9-B>*/ and
 // /*<T9-B*/; a text they replace is kept in its mark, /*T9-B was "<old>"*/new/*<T9-B*/. With the marks undone, each function must be, byte for byte, the
 // text of the last migration before the release that defines it, and that migration must be the one its heading names.
 import assert from "node:assert/strict";
@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "supabase", "migrations");
 const read = (f) => fs.readFileSync(path.join(dir, f), "utf8");
 const all = fs.readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
-const FILES = all.filter((f) => /^202701230000(1[0-7])_/.test(f));
+const FILES = all.filter((f) => /^202701230000(1[0-8])_/.test(f));
 const before = all.filter((f) => f < FILES[0]).reverse();
 
 /** The last definition of a function in a text, to the end of its dollar-quoted body; «create function» is read as «create or replace function». */
@@ -25,7 +25,7 @@ function definition(text, name) {
 const undo = (s) => s.replace(/\/\*T9-B was "([^"]*)"\*\/[\s\S]*?\/\*<T9-B\*\//g, "$1")
   .replace(/^\/\*T9-B>\*\/[\s\S]*?\/\*<T9-B\*\/\n/gm, "").replace(/\/\*T9-B>\*\/[\s\S]*?\/\*<T9-B\*\//g, "");
 
-test("eight migrations", () => assert.equal(FILES.length, 8));
+test("nine migrations", () => assert.equal(FILES.length, 9));
 let copied = 0;
 for (const file of FILES) {
   const text = read(file);
@@ -41,4 +41,4 @@ for (const file of FILES) {
     });
   }
 }
-test("every copied function was compared", () => assert.equal(copied, 25));
+test("every copied function was compared", () => assert.equal(copied, 26));

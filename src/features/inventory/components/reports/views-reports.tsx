@@ -89,11 +89,13 @@ export async function ReportsHubView({ ctx }: { ctx: ReportScreenCtx }) {
 }
 
 // ====================================================================== one report
-export async function ReportScreenView({ kind, ctx, query, errors, raw = {}, read, warehouses, categories, nextHref, firstHref, csvHref, keepReturn = null, letterhead }: {
+export async function ReportScreenView({ kind, ctx, query, errors, raw = {}, read, warehouses, categories, brands = [], nextHref, firstHref, csvHref, keepReturn = null, letterhead }: {
   kind: InventoryReport; ctx: ReportScreenCtx; query: ReportQuery; errors: Record<string, string>; read: ReportRead | null;
   /** the text of each refused filter value (queryFromSearch), shown again in its field with the error */
   raw?: Record<string, string>;
   warehouses: WarehouseOption[]; categories: CategoryRow[]; nextHref: string | null; firstHref: string | null; csvHref: string;
+  /** T009: the brands in use; none = no such filter */
+  brands?: string[];
   /** the way back of a page opened by a fix link (nav N3): kept by the filter form */
   keepReturn?: string | null;
   /** unified printing: the company's letterhead (identity and logo) at the top of the printed report */
@@ -115,7 +117,7 @@ export async function ReportScreenView({ kind, ctx, query, errors, raw = {}, rea
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("title")} title={title} intro={t(`kinds.${kind}.desc`)} noPrint />
-      <Filters keepReturn={keepReturn} kind={kind} ctx={ctx} query={query} errors={errors} raw={raw} warehouses={warehouses} categories={categories} csvHref={csvHref} t={t}
+      <Filters keepReturn={keepReturn} kind={kind} ctx={ctx} query={query} errors={errors} raw={raw} warehouses={warehouses} categories={categories} brands={brands} csvHref={csvHref} t={t}
         csvEnabled={read?.status === "ok"} />
       {errors.after ? <Alert tone="warning" action={firstHref ? <Link href={firstHref}>{t("states.first")}</Link> : undefined}>{t("states.badAfter")}</Alert> : null}
       {read === null ? null : read.status === "needItem" ? <EmptyState>{t("filters.needItem")}</EmptyState>
@@ -144,15 +146,16 @@ function printScope(t: T, period: string, ctx: ReportScreenCtx, q: ReportQuery, 
   if (wh) items.push({ term: t("filters.warehouse"), value: <bdi>{nameOf(wh, ctx.locale)}</bdi> });
   const cat = q.categoryId ? categories.find((c) => c.id === q.categoryId) : undefined;
   if (cat) items.push({ term: t("filters.category"), value: <bdi>{nameOf(cat, ctx.locale)}</bdi> });
+  if (q.brand) items.push({ term: t("filters.brand"), value: <bdi>{q.brand}</bdi> });
   if (q.reason && (WRITE_OFF_REASONS as readonly string[]).includes(q.reason)) items.push({ term: t("filters.reason"), value: t(`values.${reasonKey(q.reason)}`) });
   if (q.itemCode) items.push({ term: t("filters.item"), value: <bdi dir="ltr">{unbroken(q.itemCode)}</bdi> });
   return items;
 }
 
 // ---------------------------------------------------------------------- filters: a plain GET form (works before JavaScript; the URL is the state)
-function Filters({ keepReturn, kind, ctx, query, errors, raw, warehouses, categories, csvHref, csvEnabled, t }: {
+function Filters({ keepReturn, kind, ctx, query, errors, raw, warehouses, categories, brands, csvHref, csvEnabled, t }: {
   keepReturn?: string | null;
-  kind: InventoryReport; ctx: ReportScreenCtx; query: ReportQuery; errors: Record<string, string>; raw: Record<string, string>; warehouses: WarehouseOption[]; categories: CategoryRow[];
+  kind: InventoryReport; ctx: ReportScreenCtx; query: ReportQuery; errors: Record<string, string>; raw: Record<string, string>; warehouses: WarehouseOption[]; categories: CategoryRow[]; brands: string[];
   csvHref: string; csvEnabled: boolean; t: T;
 }) {
   const f = REPORT_DEFS[kind].filters;
@@ -190,6 +193,10 @@ function Filters({ keepReturn, kind, ctx, query, errors, raw, warehouses, catego
                 ...categoryOptions(categories, ctx.locale),
                 ...(badCat !== undefined && !categories.some((c) => c.id === badCat) ? [{ value: badCat, label: badCat }] : []),
               ]} />
+          ) : null}
+          {f.includes("brand") && (brands.length > 0 || query.brand || errors.brand) ? (
+            <SearchSelectField label={t("filters.brand")} name="brand" defaultValue={query.brand ?? ""} error={err("brand")} placeholder={t("filters.brandAll")} clearable
+              options={[...brands, ...(query.brand && !brands.includes(query.brand) ? [query.brand] : [])].map((b) => ({ value: b, label: b }))} />
           ) : null}
           {f.includes("from") ? <DateFilter label={t("filters.from")} name="from" defaultValue={query.from ?? ""} defaultText={raw.from} error={err("from")} /> : null}
           {f.includes("to") ? <DateFilter label={t("filters.to")} name="to" defaultValue={query.to ?? ""} defaultText={raw.to} error={err("to")} /> : null}

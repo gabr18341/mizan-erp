@@ -10,6 +10,8 @@ import { PrintDocument, PrintTable } from "@/components/ui/PrintDocument";
 import type { Letterhead } from "@/components/print-letterhead";
 import { Heading } from "@/components/ui/text";
 import type { ApproverOption, DocNames, TransferDetail, WarehouseOption } from "@/types/stock";
+import { loadRows, loadWords } from "@/components/print-load";
+import { loadTotals } from "@/lib/inventory/load-totals";
 import { TransferActions } from "./TransferActions";
 import { DraftSavedNotice, DraftScope } from "./DraftScope";
 import type { TransferEditor } from "./TransferEditor";
@@ -97,6 +99,7 @@ export async function TransferDocView({ ctx, doc, names, warehouses, destination
         data={{ title: tp("box.stockVoucher"), rows: [
           { term: t("facts.sendDate"), value: <bdi dir="ltr">{fmtIsoDate(doc.docDate) || t("facts.sendDateUnset")}</bdi> },
           ...(doc.receiveDate ? [{ term: t("facts.receiveDate"), value: <bdi dir="ltr">{fmtIsoDate(doc.receiveDate)}</bdi> }] : []),
+          ...loadRows(loadTotals(doc.lines.map((l) => ({ baseQty: l.baseQty, weightKg: names.items[l.itemId]?.weightKg, volumeM3: names.items[l.itemId]?.volumeM3 }))), loadWords(tp)),
         ] }}
         party={{ title: tp("box.warehouses"), rows: [
           { term: t("facts.from"), value: <bdi>{withBranch(from, ctx, doc.sourceBranchId)}</bdi> },
