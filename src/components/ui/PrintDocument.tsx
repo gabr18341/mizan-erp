@@ -270,6 +270,11 @@ export function PrintHeading({ children }: { children: ReactNode }) {
   return <p className="mz-pd__heading">{children}</p>;
 }
 
+/** A text of several lines as it was written: each line on its own, a blank one kept. */
+export function PrintLines({ text }: { text: string }) {
+  return <>{text.trim().split(/\r\n|\r|\n/).map((line, i) => <p key={i}><bdi>{line || "\u00a0"}</bdi></p>)}</>;
+}
+
 /** Facts as label / value rows (a voucher: received from, method, for). */
 export function PrintFacts({ items }: { items: PrintTerm[] }) {
   return <Terms items={items} className="mz-pd-facts" />;

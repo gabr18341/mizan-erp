@@ -2,9 +2,19 @@ import { useId } from "react";
 import type { InputHTMLAttributes, ReactNode, Ref, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 
 type Base = { label: string; hint?: string; error?: string; /** The label is read by screen readers only (a field inside a table cell, whose column header shows it). */ labelHidden?: boolean };
-type InputProps = Base & { as?: "input"; ref?: Ref<HTMLInputElement> } & Omit<InputHTMLAttributes<HTMLInputElement>, "id">;
+type InputProps = Base & { as?: "input"; ref?: Ref<HTMLInputElement>; /** values already used, offered while typing (any other may be typed) */ suggestions?: readonly string[] } & Omit<InputHTMLAttributes<HTMLInputElement>, "id">;
 type SelectProps = Base & { as: "select"; children: ReactNode } & Omit<SelectHTMLAttributes<HTMLSelectElement>, "id">;
 type TextareaProps = Base & { as: "textarea" } & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "id">;
+
+function Input({ common, suggestions, ...rest }: { common: { id: string } & InputHTMLAttributes<HTMLInputElement>; suggestions?: readonly string[]; ref?: Ref<HTMLInputElement> } & InputHTMLAttributes<HTMLInputElement>) {
+  if (!suggestions?.length) return <input {...common} {...rest} />;
+  return (
+    <>
+      <input {...common} {...rest} list={`${common.id}-list`} />
+      <datalist id={`${common.id}-list`}>{suggestions.map((s) => <option key={s} value={s} />)}</datalist>
+    </>
+  );
+}
 
 /** Label above the control, hint or error below. Numeric fields pass inputMode="decimal" dir="ltr". */
 export function Field(props: InputProps | SelectProps | TextareaProps) {
@@ -28,7 +38,7 @@ export function Field(props: InputProps | SelectProps | TextareaProps) {
       ) : kind === "textarea" ? (
         <textarea {...common} {...(rest as TextareaHTMLAttributes<HTMLTextAreaElement>)} />
       ) : (
-        <input {...common} {...(rest as InputHTMLAttributes<HTMLInputElement>)} />
+        <Input common={common} {...(rest as InputHTMLAttributes<HTMLInputElement> & { suggestions?: readonly string[] })} />
       )}
       {note ? (
         <span id={noteId} className="mz-field__hint" role={error ? "alert" : undefined}>

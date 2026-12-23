@@ -9,7 +9,10 @@ export type SupplierRow = {
   paymentTermsDays: number | null; notes: string | null; isActive: boolean;
   /** M6 (20270121000006): legal and contact data, read with the supplier */
   taxNumber: string | null; commercialRegistration: string | null; contactName: string | null; email: string | null;
+  /** T009 (20270123000003): the country as its ISO code, the category by its id, the credit limit in his currency (a decimal text) */
+  supplierKind?: SupplierKind | null; country?: string | null; categoryId?: string | null; creditLimit?: string | null;
 };
+export type SupplierKind = "local" | "imported";
 
 /**
  * M6: where a supplier is paid (public.supplier_bank: read only with purchases.suppliers.manage or purchases.payment.post). `changedAt` /
@@ -53,7 +56,7 @@ export type OrderDetail = OrderRow & {
   partyIdentity?: DocPartyIdentity;
   /** the company as the order was issued (T7-A1), null for a draft: what its paper and its share link show */
   sellerSnapshot?: unknown;
-  notes: string | null; closeReason: string | null; supplierPhone: string | null; supplierActive: boolean; warehouseName: string; warehouseActive: boolean; lines: OrderLine[] };
+  notes: string | null; closeReason: string | null; supplierPhone: string | null; supplierActive: boolean; warehouseName: string; warehouseAddress?: string | null; warehouseActive: boolean; lines: OrderLine[] };
 
 /** What is still owed on a purchase invoice now (purchasesService.invoiceOpen), in its currency. */
 export type InvoiceOpen = { state: "known"; open: string } | { state: "none" } | { state: "unknown" };

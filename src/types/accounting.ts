@@ -100,6 +100,10 @@ export type VoucherRow = {
   cashAccountId: string;
   toCashAccountId: string | null;
   counterAccountId: string | null;
+  /** T009: who was paid or who paid, when he is no customer, supplier or employee */
+  counterpartyName: string | null;
+  /** the voucher settles a customer's, supplier's or employee's account: its paper is on that party's own pages */
+  hasParty: boolean;
   currency: Currency;
   amount: string;
   notes: string | null;
@@ -323,9 +327,13 @@ export type ReportFilters = {
 export type MappingRow = { key: string; branchId: string | null; accountId: string };
 
 /** A voucher no longer a draft, as far as the form decides it (repository.storedVoucher). */
+/** One voucher without a party, for its page and paper (T009). */
+export type VoucherDetail = VoucherRow & { reference: string | null; exchangeRate: number | null; cancelReason: string | null; boxName: string | null; toBoxName: string | null; sellerSnapshot: unknown };
 export type StoredVoucher = {
   status: string; number: string | null; mine: boolean; type: string; voucherDate: string; cashAccountId: string; toCashAccountId: string | null; counterAccountId: string | null;
   amount: number; reference: string | null; notes: string | null;
+  /** T009: who was paid or who paid, when he is no customer, supplier or employee */
+  counterpartyName?: string | null;
 };
 /** The same for a manual journal entry; `engine` = a line the posting may have added itself (rounding, between branches). */
 export type StoredJournal = {

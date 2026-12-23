@@ -11,6 +11,12 @@ export type EmployeeRow = {
   bankAccount: string | null;
 };
 
+/** An employee's contact data (T009): its own table, read with hr.view, hr.employees.manage or hr.payroll.view at his branch (RLS), never by a branch manager. */
+export type EmployeeContact = {
+  email: string | null; address: string | null; emergencyName: string | null; emergencyRelation: string | null; emergencyPhone: string | null;
+};
+export const NO_CONTACT: EmployeeContact = { email: null, address: null, emergencyName: null, emergencyRelation: null, emergencyPhone: null };
+
 export type IdentityType = "national_id" | "passport" | "residence";
 export type Gender = "male" | "female";
 /** An employee's identity (M4, 20270121000004): read with hr.employees.manage at the employee's branch only (RLS); dates ISO. */

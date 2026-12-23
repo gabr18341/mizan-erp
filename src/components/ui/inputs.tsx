@@ -5,7 +5,7 @@ import { Field } from "./Field";
 type Base = { label: string; hint?: string; error?: string; /** Screen-reader-only label (a field in a table cell). */ labelHidden?: boolean };
 
 /** Single-line text with its label, hint and error. `ref` reaches the input (the POS scan box keeps focus through it). */
-export function TextInput(props: Base & Omit<InputHTMLAttributes<HTMLInputElement>, "id"> & { ref?: Ref<HTMLInputElement> }) {
+export function TextInput(props: Base & Omit<InputHTMLAttributes<HTMLInputElement>, "id"> & { ref?: Ref<HTMLInputElement>; suggestions?: readonly string[] }) {
   return <Field {...props} />;
 }
 

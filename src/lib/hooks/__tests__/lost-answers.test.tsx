@@ -200,7 +200,7 @@ const dialogOf = (held: Driven) => driveForm(held.elements().find((e) => "onAdde
 const creates: Record<string, Case & { first: string }> = {
   customer: { form: () => <CustomerForm companyId="c" customer={null} branches={names} priceLists={[]} canManage memberAllBranches back={null} focus={null} />, first: "علي", type: set("name", "علي"), edit: set("name", "علي أحمد") },
   supplier: { form: () => <SupplierForm companyId="c" supplier={null} canManage /> as ReactElement, first: "مورد", type: set("name", "مورد"), edit: set("name", "مورد 2") },
-  employee: { form: () => <EmployeeForm companyId="c" employee={null} branches={[{ value: A, label: "أ" }]} departments={[]} members={[]} defaultBranchId={A} today="2026-12-22" canManage /> as ReactElement, first: "سارة", type: set("name", "سارة"), edit: set("name", "سارة علي") },
+  employee: { form: () => <EmployeeForm contact={null} companyId="c" employee={null} branches={[{ value: A, label: "أ" }]} departments={[]} members={[]} defaultBranchId={A} today="2026-12-22" canManage /> as ReactElement, first: "سارة", type: set("name", "سارة"), edit: set("name", "سارة علي") },
   tax: { form: () => <TaxesManager companyId="c" taxes={[]} accounts={[]} canManage /> as ReactElement, first: "ضريبة", type: () => { typed.set("name", "ضريبة"); }, edit: () => { typed.set("name", "ضريبة 2"); } },
   salary: { form: () => <PayPanel companyId="c" employeeId="e" hiredOn="2026-01-01" today="2026-12-22" salaries={[]} components={[]} catalog={[]} canWrite />, first: "2026-01-01",
     type: (f) => { void click("set")(f); f.change("basic", "1000"); }, edit: set("from", "2026-02-01", "value") },

@@ -60,18 +60,19 @@ const NARROWED: Record<string, Asks> = {
   "hr/reports": { "rpc/report_payroll_summary ": ids }, "hr/reports?tab=advances": { "rpc/report_advances ": ids }, "hr/reports?tab=attendance": { "rpc/report_attendance ": ids }, "hr/reports?tab=leave": { "rpc/report_leave_balances ": ids },
 };
 /** The page's second read of the same source, whole on purpose. */
-const BESIDE: Record<string, string> = { "sales/debts": "what a reminder quotes: the customer's debt in every branch" };
+const BESIDE: Record<string, string> = { "sales/debts": "what a reminder quotes: the customer's debt in every branch",
+  "sales/customers": "the cities to choose from (T009): of every customer he reads" };
 /** Its own scope line and filter write the same ?branch= (R44). */
 const REPORTS = ["accounting/reports", "accounting/reports/[report]", "inventory/reports", "inventory/reports/[report]"];
 /** Not narrowed, and why. */
 const WHOLE: Record<string, string[]> = {
-  "company-wide data": ["purchases/suppliers", "inventory/items", "inventory/categories", "inventory/units", "inventory/price-lists", "inventory/labels", "accounting/accounts", "accounting/taxes",
+  "company-wide data": ["purchases/suppliers", "purchases/suppliers/categories", "sales/customers/categories", "inventory/items", "inventory/categories", "inventory/units", "inventory/price-lists", "inventory/labels", "accounting/accounts", "accounting/taxes",
     "accounting/periods", "accounting/mappings", "accounting/opening", "hr/settings"],
   "cards only": ["accounting", "inventory", "hr"],
   "finds this device's till": ["pos"],
   "one account, whole": ["sales/customers/[id]/statement", "purchases/suppliers/[id]/statement"],
   "one record": ["sales/customers/[id]", "sales/invoices/[id]", "sales/quotes/[id]", "sales/returns/[id]", "sales/receipts/[id]", "sales/pos-shifts/[id]", "sales/pos-review/[id]", "purchases/invoices/[id]", "purchases/orders/[id]",
-    "purchases/returns/[id]", "purchases/payments/[id]", "purchases/suppliers/[id]", "accounting/journals/[id]", "inventory/items/[id]", "inventory/counts/[id]", "inventory/issue-vouchers/[id]", "inventory/receipt-vouchers/[id]",
+    "purchases/returns/[id]", "purchases/payments/[id]", "purchases/suppliers/[id]", "accounting/journals/[id]", "accounting/vouchers/[id]", "inventory/items/[id]", "inventory/counts/[id]", "inventory/issue-vouchers/[id]", "inventory/receipt-vouchers/[id]",
     "inventory/opening/[id]", "inventory/transfers/[id]", "inventory/write-offs/[id]", "hr/advances/[id]", "hr/employees/[id]", "hr/payroll/[id]", "print/[paper]/[id]"],
   "a form (its lists are to choose from)": ["sales/new", "sales/collect", "sales/customers/new", "sales/customers/import", "sales/quotes/new", "sales/quotes/[id]/edit", "sales/invoices/[id]/return", "purchases/new", "purchases/invoices/new",
     "purchases/orders/new", "purchases/payments/new", "purchases/returns/new", "purchases/suppliers/new", "purchases/suppliers/import", "accounting/journals/new", "inventory/items/new", "inventory/items/import", "inventory/counts/new",

@@ -16,7 +16,7 @@ const BY_NAME = {
   customers: ["name", "name", "phone", null], suppliers: ["name", "name", "phone", null], employees: ["full_name", "full_name", "phone", null], items: ["code", "code", "name_ar", null],
   units: ["name_ar", "name_ar", null, null], item_categories: ["name_ar", "name_ar", null, "parent_id"], price_lists: ["name_ar", "name_ar", null, null], accounts: ["code", "code", "name_ar", null],
   cash_accounts: ["name", "name", null, "branch_id"], taxes: ["name_ar", "name_ar", null, null], warehouses: ["code", "code", "name_ar", null], branches: ["code", "code", "name_ar", null],
-  departments: ["name_ar", "name_ar", null, null], leave_types: ["name_ar", "name_ar", null, null], stock_voucher_reasons: ["name_ar", "name_ar", null, null],
+  departments: ["name_ar", "name_ar", null, null], leave_types: ["name_ar", "name_ar", null, null], stock_voucher_reasons: ["name_ar", "name_ar", null, null], party_categories: ["name_ar", "name_ar", null, null],
   company_members: ["invited_email", "invited_email", null, "role"], payroll_adjustments: ["reason", "reason", "amount", null], employee_salary: ["effective_from", "effective_from", "basic", null],
   employee_components: ["effective_from", "effective_from", null, "component_id"], payroll_runs: ["month", "number", "month", "branch_id"],
 } as const;
