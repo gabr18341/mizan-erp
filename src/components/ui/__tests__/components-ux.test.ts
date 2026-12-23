@@ -82,7 +82,7 @@ describe("reminder notices", () => {
   it("a timed notice has its sentence, a named close button and a time bar of its length", async () => {
     const { TimedBanner } = await import("../TimedBanner");
     const out = html(h(TimedBanner, { tone: "info", dismissKey: "trial:c:12", closeLabel: "أغلق التنبيه", seconds: 15 }, "فترة تجربة مجانية"));
-    expect(out).toContain('class="mz-banner mz-banner--info mz-banner--timed" role="status"');
+    expect(out).toContain('class="mz-banner mz-banner--info mz-banner--timed mz-no-print" role="status"');
     expect(out).toContain('<span class="mz-banner__text">فترة تجربة مجانية</span>');
     expect(out).toContain('aria-label="أغلق التنبيه"');
     expect(out).toContain('animation-duration:15s');

@@ -225,3 +225,37 @@ test.describe("the in-app paper and the share link's", () => {
     await expect.poll(() => page.evaluate(() => (window as unknown as { printed: number }).printed), { timeout: 8_000 }).toBe(1);
   });
 });
+
+// Ctrl+P the moment a page shows: none of its JavaScript files has come (they are cut off here), so nothing has put the print class on <html>
+test("before the page's own code runs, no notice, menu, trail or button of the app is on any paper", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.route("**/_next/static/**/*.js*", (r) => r.abort());
+  const documents = ["po", "purchase-invoice", "purchase-return", "supplier-payment", "journal", "payroll", "issue-voucher", "receipt-voucher", "transfer", "count", "write-off", "opening",
+    ...["invoice", "quote", "return", "receipt", "po-share", "payslip"].map((d) => `${d}&app=1`)];
+  for (const name of [...documents, "customer-statement", "sales-report"]) {
+    await page.emulateMedia({ media: "screen" });
+    await page.goto(doc(name), { waitUntil: "domcontentloaded" });
+    await expect(page.locator(".mz-main .mz-banner").first(), `${name}: the shell's notices are on the screen`).toBeVisible();
+    await expect(page.locator("html")).not.toHaveClass(/mz-print/);
+    await page.emulateMedia({ media: "print" });
+    await expect(page.locator(".mz-pd, .mz-pd-report").first(), name).toBeVisible();
+    // every visible text outside the paper's own document; a report's table is the page's, so there only the shell's parts are looked for
+    const stray = await page.locator("body").evaluate((body, whole) => Array.from(body.querySelectorAll<HTMLElement>("*"))
+      .filter((el) => el.checkVisibility({ visibilityProperty: true }) && el.getClientRects().length > 0)
+      .filter((el) => (whole ? !el.closest(".mz-pd") && Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent!.trim() !== "")
+        : el.matches("button, nav, aside, select, .mz-banner, .mz-trail, .mz-skip, .mz-mobilebar, .mz-sidebar, dialog")))
+      .map((el) => `${el.tagName}.${el.className}: ${el.textContent!.trim().slice(0, 60)}`), documents.includes(name));
+    expect(stray, name).toEqual([]);
+  }
+});
+
+test("the shell's open alerts panel does not lie over the paper", async ({ page }) => {
+  await page.goto(doc("invoice", "&app=1"));
+  await expect(page.locator("html")).toHaveClass(/mz-print-report/);
+  await page.getByRole("button", { name: /التنبيهات/ }).filter({ visible: true }).first().click();
+  const panel = page.getByRole("dialog", { name: "التنبيهات" });
+  await expect(panel).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator("dialog[open]")).toBeHidden();
+  await expect(page.locator(".mz-pd")).toBeVisible();
+});

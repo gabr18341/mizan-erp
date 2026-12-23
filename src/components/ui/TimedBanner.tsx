@@ -28,7 +28,7 @@ const subscribe = (cb: () => void) => {
 /**
  * A notice that is only a reminder (the trial's days, a dollar rate older than a day): it closes itself after `seconds`
  * (a thin bar under it runs down the time) and has a close button. Once closed it stays closed for this browser session;
- * a new `dismissKey` (a newer rate, another day) brings it back. Errors never use this: they stay until fixed.
+ * a new `dismissKey` (a newer rate, another day) brings it back. Errors never use this: they stay until fixed. A reminder is never on paper.
  */
 export function TimedBanner({ tone = "info", action, children, dismissKey, closeLabel, seconds = 20 }: {
   tone?: "warn" | "info";
@@ -46,7 +46,7 @@ export function TimedBanner({ tone = "info", action, children, dismissKey, close
   }, [hidden, dismissKey, seconds]);
   if (hidden) return null;
   return (
-    <div className={`mz-banner mz-banner--${tone} mz-banner--timed`} role="status">
+    <div className={`mz-banner mz-banner--${tone} mz-banner--timed mz-no-print`} role="status">
       <span className="mz-banner__text">{children}</span>
       {action}
       <button type="button" className="mz-banner__close" aria-label={closeLabel} onClick={() => dismiss(dismissKey)}>

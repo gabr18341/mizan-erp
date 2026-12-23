@@ -56,6 +56,9 @@ function readFailed(what: string, error: { code?: string }): never {
   throw new Error(`read failed: ${what}`);
 }
 
+/** A paper waits this long for its logo's link: storage that does not answer never holds a document back. */
+const LOGO_SIGN_MS = 2500;
+
 /** One function per platform RPC (TRD 03 §3), same name in camelCase. */
 export const platformRepo = {
   recordedUnder,
@@ -185,7 +188,7 @@ export const platformRepo = {
   /**
    * Unified printing: the letterhead of the company's printed documents, read with the member's session: its name and legal identity
    * (M3, as the companies row holds it now) and its logo as a signed link (1 hour: a page left open still prints it; null when none was
-   * uploaded or the object cannot be read now, and the letterhead then prints the name alone).
+   * uploaded, the object cannot be read now, or storage does not answer in LOGO_SIGN_MS: the letterhead then prints the name alone).
    */
   async printLetterhead(companyId: string): Promise<{ company: CompanyIdentitySource; logo: string | null }> {
     const db = await createServerClient();
@@ -195,9 +198,12 @@ export const platformRepo = {
     const { logo_path: path, ...company } = data ?? { name: "", logo_path: null };
     let logo: string | null = null;
     if (path) {
-      const signed = await db.storage.from(LOGO_BUCKET).createSignedUrl(path, 3600);
-      if (signed.error) console.error("sign failed", { what: "print logo" });
-      logo = signed.data?.signedUrl ?? null;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<null>((r) => { timer = setTimeout(() => r(null), LOGO_SIGN_MS); });
+      const signed = await Promise.race([db.storage.from(LOGO_BUCKET).createSignedUrl(path, 3600).catch(() => null), late]);
+      clearTimeout(timer);
+      if (!signed?.data) console.error("sign failed", { what: "print logo" });
+      logo = signed?.data?.signedUrl ?? null;
     }
     return { company: company as CompanyIdentitySource, logo };
   },

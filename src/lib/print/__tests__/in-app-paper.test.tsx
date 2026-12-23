@@ -249,6 +249,30 @@ describe("what is still owed on an invoice is the whole figure or none", () => {
   });
 });
 
+/** The classes of the elements around the first `needle` of the page, outermost first. */
+function around(html: string, needle: string): string[] {
+  const open: string[] = [];
+  for (const m of html.slice(0, html.indexOf(needle)).matchAll(/<(\/?)([a-z][a-z0-9]*)([^>]*?)(\/?)>/g)) {
+    if (m[1]) open.pop();
+    else if (!m[4] && !/^(img|link|meta|br|input|hr)$/.test(m[2])) open.push(/class="([^"]*)"/.exec(m[3])?.[1] ?? "");
+  }
+  return open;
+}
+it("the warning about «—» is for the person at the screen: it is on the page, never on the paper", async () => {
+  put("sales_return"); db.tables.sales_invoices = [];
+  const { html } = await inApp("sales_return");
+  const where = around(html, '<div class="mz-banner');
+  expect(where).toContain("mz-no-print");
+  expect(where.join(" ")).not.toContain("mz-pd");
+});
+it.each([["sales_invoice", "sales/invoices/"], ["sales_quote", "sales/quotes/"], ["sales_return", "sales/returns/"], ["customer_receipt", "sales/receipts/"], ["purchase_order", "purchases/orders/"], ["payslip", "hr/payroll/"]] as const)("%s: the way back is the document's own page, on the branch he works on", async (paper, page) => {
+  put(paper);
+  const { html } = await inApp(paper, { branch: B1 });
+  const href = `/${C}/${page}${paper === "payslip" ? "r1" : D}?branch=${B1}`;
+  expect([...html.matchAll(/<a [^>]*href="([^"]*)"/g)].map((m) => m[1])).toEqual([href]);
+  expect(around(html, `href="${href}"`)).toContain("mz-no-print");
+});
+
 describe("what a member may not read is «—», never an empty place", () => {
   it("a receipt: another branch's invoice, a debt of a journal he does not read", async () => {
     put("customer_receipt"); db.tables.sales_invoices = db.tables.sales_invoices.slice(1); db.tables.journal_lines = [];
