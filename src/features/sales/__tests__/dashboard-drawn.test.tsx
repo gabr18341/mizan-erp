@@ -34,7 +34,7 @@ vi.mock("@/features/sales/service", () => ({ salesService: {
     return { ok: true, data: { truncated: false, rows: group === "day" ? days(f.from, f.to).map((d) => ({ key: d, label: d, net: sold(d) })) : inCategories(f.from, f.to) } };
   },
 } }));
-vi.mock("@/features/accounting/service", () => ({ accountingService: { report: async (_k: string, _c: string, f: F) => { at.asked.push(`statement ${f.from}..${f.to}`); return { ok: true, data: { totals: stated(f.from, f.to) } }; } } }));
+vi.mock("@/features/accounting/service", () => ({ accountingService: { incomeRanges: async (_c: string, asked: F[]) => ({ ok: true, data: { ranges: asked.map((f) => { at.asked.push(`statement ${f.from}..${f.to}`); return { from: f.from, to: f.to, ...stated(f.from, f.to) }; }) } }) } }));
 vi.mock("@/components/ui/Charts", () => ({ TrendChart: (p: unknown) => { at.sales = p; return null; }, PairChart: (p: unknown) => { at.pairs = p; return null; } }));
 vi.mock("@/components/ui/KpiCard", async (real) => { const m = await real<typeof import("@/components/ui/KpiCard")>(); return { ...m, KpiCard: (p: Card) => { at.cards.push(p); return m.KpiCard(p as never); } }; });
 

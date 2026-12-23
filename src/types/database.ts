@@ -4072,6 +4072,9 @@ isOneToOne: false
 "report_income_statement":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
+"report_income_ranges":
+{ Args: { "p_company_id": string,"p_filters": Json }; Returns: Json
+                           },
 "report_interbranch":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },

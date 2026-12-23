@@ -5,23 +5,26 @@ import ar from "@/i18n/ar.json";
 import type { DashboardTrends as Trends, OwnerDashboard, TrendsBlock } from "@/types/sales";
 
 type Answer = { ok: true; data: unknown } | { ok: false; code: string };
-const svc = vi.hoisted(() => ({ salesSummary: vi.fn(), report: vi.fn() }));
+const svc = vi.hoisted(() => ({ salesSummary: vi.fn(), ranges: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("next-intl/server", () => ({ getLocale: async () => "ar", getTranslations: async (ns?: string) => createTranslator({ locale: "ar", messages: ar, namespace: ns as never }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
 vi.mock("@/features/sales/service", () => ({ salesService: { salesSummary: svc.salesSummary } }));
-vi.mock("@/features/accounting/service", () => ({ accountingService: { report: svc.report } }));
+vi.mock("@/features/accounting/service", () => ({ accountingService: { incomeRanges: svc.ranges } }));
 
 import { loadDashboardTrends } from "@/app/(app)/[companyId]/dashboard-trends";
 import { DashboardTrends, hasTrends } from "../components/DashboardTrends";
 
 const dash = { as_of: "2026-12-21", profit_month: { revenue: 900, expense: 400, net_income: 500 } };
-const statement = (revenue: number, expense: number): Answer => ({ ok: true, data: { totals: { revenue, expense, net_income: revenue - expense } } });
+type Range = { from: string; to: string };
+/** report_income_ranges: each range asked, in order, with these figures; `restricted` = the ones that hold a cost he may not see */
+const answer = (revenue: number, expense: number, restricted: (r: Range) => boolean = () => false) => async (_c: string, asked: Range[]): Promise<Answer> =>
+  ({ ok: true, data: { ranges: asked.map((r) => (restricted(r) ? { ...r, restricted: true } : { ...r, revenue, expense, net_income: revenue - expense })) } });
 const summary = (rows: { key: string; net: number; label?: string }[]): Answer => ({ ok: true, data: { rows: rows.map((r) => ({ label: r.key, ...r })), truncated: false } });
-const ranges = () => svc.report.mock.calls.map(([, , f]) => `${f.from}..${f.to}`);
+const ranges = () => svc.ranges.mock.calls.flatMap(([, asked]) => (asked as Range[]).map((r) => `${r.from}..${r.to}`));
 
 beforeEach(() => {
-  svc.report.mockReset().mockResolvedValue(statement(100, 60));
+  svc.ranges.mockReset().mockImplementation(answer(100, 60));
   svc.salesSummary.mockReset().mockImplementation(async (_c: string, group: string) => summary(group === "day"
     ? [{ key: "2026-12-01", net: 10.1 }, { key: "2026-12-21", net: 20.2 }, { key: "2026-11-21", net: 5 }, { key: "2026-11-22", net: 1000 }]
     : [{ key: "a", net: 30 }, { key: "none", net: 5, label: "" }, { key: "z", net: 0 }, { key: "back", net: -4 }]));
@@ -31,6 +34,7 @@ describe("what one opening reads", () => {
   it("the month: the statement the dashboard already read, the five months before and the same days of last month, each once", async () => {
     const t = await loadDashboardTrends("c", { dash, period: "month", sales: true });
     expect(ranges().sort()).toEqual(["2026-07-01..2026-07-31", "2026-08-01..2026-08-31", "2026-09-01..2026-09-30", "2026-10-01..2026-10-31", "2026-11-01..2026-11-21", "2026-11-01..2026-11-30"]);
+    expect(svc.ranges).toHaveBeenCalledTimes(1);
     expect(svc.salesSummary.mock.calls.map(([, g, r]) => [g, r])).toEqual([["day", { from: "2026-11-01", to: "2026-12-21" }], ["category", { from: "2026-12-01", to: "2026-12-21" }]]);
     expect(t.profit).toMatchObject({ current: 500, previous: 40 });
     expect(t.expense).toMatchObject({ current: 400, previous: 60, change: { dir: "up", good: false } });
@@ -43,30 +47,38 @@ describe("what one opening reads", () => {
   it("no range twice: the last day of a month against the whole month before, the first of a month against its own statement", async () => {
     await loadDashboardTrends("c", { dash: { ...dash, as_of: "2027-03-31" }, period: "month", sales: false });
     expect(ranges()).toHaveLength(5);
-    svc.report.mockClear();
+    svc.ranges.mockClear();
     await loadDashboardTrends("c", { dash: { ...dash, as_of: "2026-12-01" }, period: "today", sales: false });
     expect(ranges().filter((r) => r === "2026-12-01..2026-12-01")).toEqual([]);
   });
   it("every read carries the branch", async () => {
     await loadDashboardTrends("c", { dash, period: "7d", sales: true, branchIds: ["b"] });
-    for (const [, , f] of [...svc.report.mock.calls, ...svc.salesSummary.mock.calls]) expect(f.branchIds).toEqual(["b"]);
+    for (const [, , f] of svc.salesSummary.mock.calls) expect(f.branchIds).toEqual(["b"]);
+    expect(svc.ranges.mock.calls.map(([, , b]) => b)).toEqual([["b"]]);
     expect(ranges()).toEqual(expect.arrayContaining(["2026-12-15..2026-12-21", "2026-12-08..2026-12-14"]));
   });
   it("a member who reads neither asks for nothing", async () => {
     expect(await loadDashboardTrends("c", { dash: { as_of: "2026-12-21" }, period: "month", sales: false })).toEqual({ period: "month", current: { from: "2026-12-01", to: "2026-12-21" }, previous: { from: "2026-11-01", to: "2026-11-21" } });
-    expect(svc.report.mock.calls.length + svc.salesSummary.mock.calls.length).toBe(0);
+    expect(svc.ranges.mock.calls.length + svc.salesSummary.mock.calls.length).toBe(0);
   });
 });
 
 describe("a read that fails leaves the rest", () => {
-  it("one month refused for too many requests: no six months, but the comparison and the sales stand, and it is said", async () => {
-    svc.report.mockImplementation(async (_k: string, _c: string, f: { from: string }) => (f.from === "2026-08-01" ? { ok: false, code: "RATE_LIMITED" } : statement(100, 60)));
-    const t = await loadDashboardTrends("c", { dash, period: "month", sales: true });
-    expect([t.months, t.failed]).toEqual([undefined, true]);
-    expect([!!t.profit, !!t.sales, !!t.categories]).toEqual([true, true, true]);
+  it("refused for too many requests, or answered short: no months and no comparison, the sales stand, and it is said", async () => {
+    for (const bad of [{ ok: false, code: "RATE_LIMITED" }, { ok: true, data: { ranges: [] } }]) {
+      svc.ranges.mockResolvedValue(bad);
+      const t = await loadDashboardTrends("c", { dash, period: "month", sales: true });
+      expect([t.months, t.profit, t.expense, t.failed]).toEqual([undefined, undefined, undefined, true]);
+      expect([!!t.sales, !!t.categories]).toEqual([true, true]);
+    }
   });
-  it("a month that holds costs he may not see is his permissions, not a failure", async () => {
-    svc.report.mockResolvedValue({ ok: false, code: "INSUFFICIENT_PERMISSION" });
+  it("one month that holds costs he may not see: no six months, the comparison stands, and nothing is announced", async () => {
+    svc.ranges.mockImplementation(answer(100, 60, (r) => r.from === "2026-08-01"));
+    const t = await loadDashboardTrends("c", { dash, period: "month", sales: true });
+    expect([t.months, t.failed, !!t.profit]).toEqual([undefined, undefined, true]);
+  });
+  it("costs he may not see in all of it are his permissions, not a failure", async () => {
+    svc.ranges.mockImplementation(answer(100, 60, () => true));
     const t = await loadDashboardTrends("c", { dash, period: "month", sales: true });
     expect([t.months, t.profit, t.failed]).toEqual([undefined, undefined, undefined]);
   });

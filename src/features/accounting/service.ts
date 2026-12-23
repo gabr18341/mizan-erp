@@ -8,6 +8,7 @@ import { fail, ok } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import type {
   AccountRow,
+  IncomeRange,
   LedgerReport,
   RateInfo,
   ReportFilters,
@@ -135,6 +136,10 @@ export function makeAccountingService(repo: AccountingRepo) {
 
     report: (kind: ReportKind, companyId: string, filters: ReportFilters): Res =>
       repo[REPORT_RPC[kind]](companyId, toRpcFilters(filters)),
+
+    /** Revenue, expense and profit of several periods in one read: the income statement's own figures (report_income_ranges). */
+    incomeRanges: (companyId: string, ranges: { from: string; to: string }[], branchIds?: string[]): Promise<ActionResult<{ ranges: IncomeRange[] }>> =>
+      repo.reportIncomeRanges(companyId, { ranges, ...(branchIds?.length ? { branch_ids: branchIds } : {}) }) as Promise<ActionResult<never>>,
 
     /**
      * The whole general ledger of the filters for export: pages of `pageSize` lines followed through `next` until it is
