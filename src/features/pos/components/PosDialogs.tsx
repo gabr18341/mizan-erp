@@ -25,6 +25,7 @@ import { syncCodeKey } from "@/pos/protocol";
 import type { CashCounter, LocalCustomer, LocalUser, PosInvoice, PosPayment } from "@/pos/types";
 import type { ZReport } from "@/pos/z-report";
 import { useMemberLabel } from "./member-label";
+import { customerMatches } from "@/pos/customer-search";
 
 type ErrorText = (e: unknown) => string;
 
@@ -97,7 +98,7 @@ function useCustomerLine() {
     : t("customer.row", { name: c.name, balance: money(c.balance), limit: money(c.credit_limit) });
 }
 
-/** The customers on the device matching a search (name, phone or exact code): the customer dialog and «آجل» in the pay dialog. */
+/** The customers on the device matching a search (name, his phone or WhatsApp number, or exact code): the customer dialog and «آجل» in the pay dialog. */
 function CustomerSearch({ db, onPick, focusFirst, cash }: { db: PosDb; onPick: (c: LocalCustomer | null) => void; focusFirst?: boolean; cash?: boolean }) {
   const t = useTranslations("pos");
   const line = useCustomerLine();
@@ -105,7 +106,7 @@ function CustomerSearch({ db, onPick, focusFirst, cash }: { db: PosDb; onPick: (
   const [rows, setRows] = useState<LocalCustomer[]>([]);
   useEffect(() => {
     const term = q.trim();
-    void db.customers.filter((c) => c.is_active && !c.is_cash_customer && (!term || c.name.includes(term) || (c.phone ?? "").includes(term) || (c.code ?? "") === term))
+    void db.customers.filter((c) => customerMatches(c, term))
       .limit(20).toArray().then(setRows);
   }, [q, db]);
   return (

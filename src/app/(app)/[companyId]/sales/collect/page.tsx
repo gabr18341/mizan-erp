@@ -13,6 +13,7 @@ import { RouteSkeleton } from "@/components/Loaders";
 import { currentBranchId } from "@/lib/branch/current-branch";
 import { byDocumentBranch, documentPlace } from "@/lib/branch/document-default";
 import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
+import { customerKeywords } from "@/lib/search/customer-keywords";
 
 export default function CollectPage({ params, searchParams }: PageProps<"/[companyId]/sales/collect">) {
   return (
@@ -26,13 +27,14 @@ async function Collect({ params, searchParams }: { params: Promise<{ companyId: 
   const [{ companyId }, sp] = await Promise.all([params, searchParams]);
   const [t, td, shell] = await Promise.all([getTranslations("sales.collect"), getTranslations("sales.debts"), getShell(companyId)]);
   if (!shell?.can.receiptPost) return <NoPermission />;
-  const [aging, boxes] = await Promise.all([salesService.arAging(companyId), salesService.cashBoxes(companyId)]);
+  const [aging, boxes, customers] = await Promise.all([salesService.arAging(companyId), salesService.cashBoxes(companyId), salesService.customers(companyId)]);
+  const words = new Map(customers.map((c) => [c.id, customerKeywords(c)]));
   // the customer a link chose (a credit refusal, his page) is read on his own when the aging list stopped before him (review M3)
   const wanted = typeof sp.customer === "string" && /^[0-9a-f-]{36}$/i.test(sp.customer) ? sp.customer : null;
   const rows = aging?.rows ?? [];
   const extra = wanted && aging?.truncated && !rows.some((r) => r.customer_id === wanted) ? (await salesService.customerAging(companyId, wanted))?.row ?? null : null;
   const debtors = [...rows, ...(extra ? [extra] : [])].filter((r) => r.balance > 0).map((r) => ({
-    id: r.customer_id, currency: r.currency, code: r.code, label: `${r.name} — ${t("owes", { amount: money(String(r.balance), r.currency) })}`,
+    id: r.customer_id, currency: r.currency, code: r.code, keywords: words.get(r.customer_id), label: `${r.name} — ${t("owes", { amount: money(String(r.balance), r.currency) })}`,
   }));
   // the first customer's open debts (N6 contract: report_ar_aging {customer_id} items); another one is read when chosen
   const first = debtors.find((d) => d.id === wanted)?.id ?? debtors[0]?.id;

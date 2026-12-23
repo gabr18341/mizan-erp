@@ -1,5 +1,6 @@
 // The suppliers and customers import, browser side (T005 Task 11; carry 2): a file's table -> the rows import_suppliers_* /
 // import_customers_* take (20270120000002 F, 20270120000001 C). Pure: column mapping and cell text only; the server judges every value.
+import { phoneState } from "@/lib/whatsapp";
 
 export type PartyKind = "suppliers" | "customers";
 
@@ -159,8 +160,21 @@ export function partyImportWarnings(warnings: unknown): Map<number, PartyImportW
   return out;
 }
 
+/**
+ * The customers rows whose messages WhatsApp could not open (T009): the number they go to (the WhatsApp column, else the phone) is one the database
+ * takes (it stores a number as the file writes it) but has no country. By row (1 = the first data row); a warning, the file stays valid.
+ */
+export function unsendableNumbers(rows: readonly PartyRow[]): Map<number, "whatsapp" | "phone"> {
+  const out = new Map<number, "whatsapp" | "phone">();
+  rows.forEach((r, i) => {
+    const field = (r.whatsapp ?? "").trim() ? "whatsapp" : "phone";
+    if (phoneState(r[field]) === "invalid") out.set(i + 1, field);
+  });
+  return out;
+}
+
 /** How many rows show their duplicate warnings: a row with an error shows its errors only, so its warnings are not counted. */
-export function shownWarningRows(warnings: ReadonlyMap<number, readonly PartyImportWarning[]>, errorRows: ReadonlySet<number>): number {
+export function shownWarningRows(warnings: ReadonlyMap<number, unknown>, errorRows: ReadonlySet<number>): number {
   let n = 0;
   for (const row of warnings.keys()) if (!errorRows.has(row)) n += 1;
   return n;

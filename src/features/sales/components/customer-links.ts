@@ -6,7 +6,7 @@ import { withReturn } from "@/lib/nav/return-path";
 const searchOf = (back?: string | null) => back?.split("?")[1] ?? "";
 
 /** The customer's page (edit form); `focus` names the field to put the cursor in, `back` is where saving returns to. */
-export function customerHref(companyId: string, customerId: string, opts: { back?: string | null; focus?: "phone" | "creditLimit" | "branches" } = {}): string {
+export function customerHref(companyId: string, customerId: string, opts: { back?: string | null; focus?: "phone" | "whatsapp" | "creditLimit" | "branches" } = {}): string {
   return carryBranch(withReturn(`/${companyId}/sales/customers/${customerId}`, opts.back, opts.focus ? { focus: opts.focus } : {}), searchOf(opts.back));
 }
 
@@ -16,15 +16,16 @@ export function collectHref(companyId: string, customerId: string, back?: string
 }
 
 /**
- * What a WhatsApp button offers when the customer's phone is missing or wrong:
- * - edit: «أضف رقم الهاتف» / «صحّح رقم الهاتف» to the customer's page, cursor on the phone, back here after saving;
+ * What a WhatsApp button offers when the number it sends to is missing or wrong (`field`: it is his WhatsApp number, absent = his phone):
+ * - edit: «أضف رقم الهاتف» / «صحّح رقم الهاتف» to the customer's page, cursor on that number, back here after saving;
  * - cash: the cash customer keeps no phone (a phone is saved for a named customer only): nothing to click;
  * - none: the member may not edit customers: the hint says who can.
  */
-export type PhoneFix = { kind: "edit"; href: string } | { kind: "cash" } | { kind: "none" };
+export type PhoneFix = { kind: "edit"; href: string; field?: "whatsapp" } | { kind: "cash" } | { kind: "none"; field?: "whatsapp" };
 
-export function phoneFix(companyId: string, customer: { id: string; isCash: boolean }, canManage: boolean, back: string | null): PhoneFix {
+export function phoneFix(companyId: string, customer: { id: string; isCash: boolean; phoneIs?: "whatsapp" }, canManage: boolean, back: string | null): PhoneFix {
   if (customer.isCash) return { kind: "cash" };
-  if (!canManage) return { kind: "none" };
-  return { kind: "edit", href: customerHref(companyId, customer.id, { back, focus: "phone" }) };
+  const field = customer.phoneIs ? { field: customer.phoneIs } : {};
+  if (!canManage) return { kind: "none", ...field };
+  return { kind: "edit", href: customerHref(companyId, customer.id, { back, focus: customer.phoneIs ?? "phone" }), ...field };
 }

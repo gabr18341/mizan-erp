@@ -21,8 +21,11 @@ describe("the customers search (nav round N1)", () => {
 // looks like a phone (6..15 digits once the separators are gone) is still looked up by its last 9 digits, AND, on the two numbers, by the
 // number as typed (its digits ASCII, its separators kept: «300-777» finds the stored «300-777»).
 describe("the customers search: tax numbers and registrations (wave-2 fix)", () => {
-  const cols = (t: string) => `name.ilike.*${t}*,code.ilike.*${t}*,phone.ilike.*${t}*,tax_number.ilike.*${t}*,commercial_registration.ilike.*${t}*`;
+  const cols = (t: string) => `name.ilike.*${t}*,code.ilike.*${t}*,phone.ilike.*${t}*,phone2.ilike.*${t}*,whatsapp.ilike.*${t}*,name_en.ilike.*${t}*,tax_number.ilike.*${t}*,commercial_registration.ilike.*${t}*`;
   const legal = (t: string) => `,tax_number.ilike.*${t}*,commercial_registration.ilike.*${t}*`;
+  it("T009: every word is looked for in the second phone, the WhatsApp number and the English name too", () => {
+    for (const [q, t] of [["0999 888 777", "999888777"], ["Salam", "Salam"]]) for (const col of ["phone2", "whatsapp", "name_en"]) expect(customerSearchFilters(q)[0].split(",")).toContain(`${col}.ilike.*${t}*`);
+  });
   it("Persian digits are ASCII too (the server stores ASCII digits)", () => {
     expect(searchTerms("۰۹۱۲۳۴۵۶۷۸")).toEqual(["912345678"]);
     expect(searchTerms("CR ۷۷")).toEqual(["CR", "77"]);

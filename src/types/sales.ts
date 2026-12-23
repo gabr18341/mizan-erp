@@ -129,8 +129,11 @@ export type SalePriceList = { id: string; isDefault: boolean; isActive: boolean 
 /** Who may approve on a branch (a hint from role defaults; the RPC decides). */
 export type SaleApprover = { memberId: string; email: string | null; role: string };
 
+/** Where a WhatsApp message to a customer goes; `customerPhoneIs` = his WhatsApp number, absent = his phone (or none) */
+export type SendsTo = { customerPhone: string | null; customerPhoneIs?: "whatsapp" };
+
 /** `whatsapp`: where his messages go when set, else `phone` (T009); `nameEn`: printed on English and bilingual papers */
-export type CustomerRow = { id: string; code: string; name: string; nameEn?: string | null; phone: string | null; whatsapp?: string | null; currency: Currency; isCash: boolean; priceListId: string | null };
+export type CustomerRow = { id: string; code: string; name: string; nameEn?: string | null; phone: string | null; /** T009 */ phone2?: string | null; whatsapp?: string | null; currency: Currency; isCash: boolean; priceListId: string | null };
 
 /** M5 (migration 20270121000005): what a customer is; the cash customer is always an individual. */
 export type CustomerType = "individual" | "company";
@@ -184,7 +187,7 @@ export type InvoiceDetail = InvoiceListRow & {
   /** M7: the customer's tax number and registration as the document shows them (snapshot first); customerName is the snapshot's name too */
   partyIdentity?: DocPartyIdentity;
   /** customerPhone: where a WhatsApp message to him goes (his WhatsApp number, else his phone), here and on the documents below */
-  branchId: string; warehouseId: string; customerPhone: string | null; customerIsCash: boolean; paidAmount: string; balanceDue: string; allocated: string | null; dueDate: string | null; notes: string | null;
+  branchId: string; warehouseId: string; customerPhone: string | null; customerPhoneIs?: "whatsapp"; customerIsCash: boolean; paidAmount: string; balanceDue: string; allocated: string | null; dueDate: string | null; notes: string | null;
   lines: { id: string; lineNo: number; itemName: string; qty: string; factor: string; unitPrice: string; lineTotal: string; batches: InvoiceLineBatch[] }[];
   payments: { lineNo: number; method: PaymentMethod; currency: Currency; amount: string; reference: string | null; hasAttachment: boolean }[];
 };
@@ -236,7 +239,7 @@ export type ReturnListRow = {
 export type ReturnDetail = ReturnListRow & {
   /** M7: the customer's tax number and registration as the document shows them (snapshot first); customerName is the snapshot's name too */
   partyIdentity?: DocPartyIdentity;
-  customerPhone: string | null; customerIsCash: boolean; subtotal: string; discountTotal: string; taxTotal: string; cashRefund: string; balanceCredit: string; notes: string | null;
+  customerPhone: string | null; customerPhoneIs?: "whatsapp"; customerIsCash: boolean; subtotal: string; discountTotal: string; taxTotal: string; cashRefund: string; balanceCredit: string; notes: string | null;
   lines: { lineNo: number; itemName: string; qty: string; unitPrice: string; lineTotal: string }[];
   refunds: { method: PaymentMethod; currency: Currency; amount: string }[];
 };
@@ -253,7 +256,7 @@ export type ReceiptListRow = {
 export type ReceiptDetail = ReceiptListRow & {
   /** M7: the customer's tax number and registration as the document shows them (snapshot first); customerName is the snapshot's name too */
   partyIdentity?: DocPartyIdentity;
-  customerPhone: string | null; reference: string | null; notes: string | null; exchangeRate: string | null; cancelReason: string | null; hasAttachment: boolean;
+  customerPhone: string | null; customerPhoneIs?: "whatsapp"; reference: string | null; notes: string | null; exchangeRate: string | null; cancelReason: string | null; hasAttachment: boolean;
   invoices: { invoiceId: string; number: string | null; currency: Currency; amount: string; ratePay: string }[];
   debits: { debitId: string; sourceType: string | null; date: string | null; entryNumber: string | null; reference: string | null; currency: Currency; amount: string; ratePay: string }[];
 };
@@ -272,7 +275,7 @@ export type QuoteRow = {
 export type QuoteDetail = QuoteRow & {
   /** M7: the customer's tax number and registration as the document shows them (snapshot first); customerName is the snapshot's name too */
   partyIdentity?: DocPartyIdentity;
-  branchId: string; customerPhone: string | null; customerIsCash: boolean;
+  branchId: string; customerPhone: string | null; customerPhoneIs?: "whatsapp"; customerIsCash: boolean;
   /** false = the customer was stopped after the quote was written: it no longer converts (customer_id/inactive) */
   customerActive: boolean; priceListId: string | null; discount: string;
   subtotal: string; discountTotal: string; taxTotal: string; notes: string | null; createdBy: string | null;

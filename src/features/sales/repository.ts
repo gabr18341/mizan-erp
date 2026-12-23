@@ -14,7 +14,7 @@ import { defaultCustomerType } from "./customer-model";
 import { CUSTOMERS_EXPORT_CAP } from "./export";
 import { asciiDigits, identityTerm } from "@/lib/search/identity-term";
 import { partyShown } from "@/types/party";
-import type { PostedSale, AttachmentRef, CashBoxRef, CustomerDetail, CustomerType, CustomerOpening, ReceiptDetail, ReceiptListRow, ReturnDetail, ReturnListRow, CustomerListRow, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, QuoteDetail, QuoteRow, QuoteStatus, SaleApprover, SaleDraft, SalePriceList, SaleTax, ShareDocType, WarehouseRef } from "@/types/sales";
+import type { PostedSale, AttachmentRef, CashBoxRef, CustomerDetail, CustomerType, CustomerOpening, ReceiptDetail, ReceiptListRow, ReturnDetail, ReturnListRow, CustomerListRow, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, QuoteDetail, QuoteRow, QuoteStatus, SaleApprover, SaleDraft, SalePriceList, SaleTax, SendsTo, ShareDocType, WarehouseRef } from "@/types/sales";
 
 type Db = SupabaseClient<Database>;
 type Rpc = { data: Json | null; error: PostgrestError | null; status?: number };
@@ -162,14 +162,14 @@ export function searchTerms(q: string): string[] {
 export { identityTerm };
 
 /**
- * The or-filters of a customers search, one per word (PostgREST ANDs them: every word must match). A one-term search whose number as
+ * The or-filters of a customers search, one per word (PostgREST ANDs them: every word must match), over his names, code, numbers and legal numbers. A one-term search whose number as
  * typed differs from its term (the phone shortcut turned «300-777» into «300777», or a dot was dropped) also searches the tax number and
  * the registration for the number as typed (identityTerm), so a stored «300-777» is found.
  */
 export function customerSearchFilters(q: string): string[] {
   const terms = searchTerms(q);
   const id = terms.length === 1 ? identityTerm(q) : null;
-  return terms.map((t) => `name.ilike.*${t}*,code.ilike.*${t}*,phone.ilike.*${t}*,tax_number.ilike.*${t}*,commercial_registration.ilike.*${t}*`
+  return terms.map((t) => `name.ilike.*${t}*,code.ilike.*${t}*,phone.ilike.*${t}*,phone2.ilike.*${t}*,whatsapp.ilike.*${t}*,name_en.ilike.*${t}*,tax_number.ilike.*${t}*,commercial_registration.ilike.*${t}*`
     + (id !== null && id !== t ? `,tax_number.ilike.*${id}*,commercial_registration.ilike.*${id}*` : ""));
 }
 
@@ -223,6 +223,10 @@ function customerListRow(c: {
     allBranches: c.all_branches, branchIds, customerType: customerTypeOf(c.customer_type), taxNumber: c.tax_number,
     commercialRegistration: c.commercial_registration, city: c.city, categoryId: c.category_id, phone2: c.phone2, whatsapp: c.whatsapp, nameEn: c.name_en };
 }
+
+/** Where a WhatsApp message to him goes, and which of his numbers that is (T009): the WhatsApp number, else the phone. */
+const sendsTo = (c: { phone: string | null; whatsapp: string | null } | null | undefined): SendsTo =>
+  (c?.whatsapp ? { customerPhone: c.whatsapp, customerPhoneIs: "whatsapp" } : { customerPhone: c?.phone ?? null });
 
 export const salesRepo = {
   recordedUnder,
@@ -313,10 +317,10 @@ export const salesRepo = {
   async customers(companyId: string): Promise<CustomerRow[]> {
     const db = await createServerClient();
     const { data, error } = await db.from("customers")
-      .select("id,code,name,phone,whatsapp,currency,is_cash_customer,price_list_id")
+      .select("id,code,name,name_en,phone,phone2,whatsapp,currency,is_cash_customer,price_list_id")
       .eq("company_id", companyId).eq("is_active", true).order("is_cash_customer", { ascending: false }).order("name").limit(2000);
     if (error) readFailed("customers", error);
-    return (data ?? []).map((c) => ({ id: c.id, code: c.code, name: c.name, phone: c.phone, whatsapp: c.whatsapp, currency: c.currency as CustomerRow["currency"],
+    return (data ?? []).map((c) => ({ id: c.id, code: c.code, name: c.name, nameEn: c.name_en, phone: c.phone, phone2: c.phone2, whatsapp: c.whatsapp, currency: c.currency as CustomerRow["currency"],
       isCash: c.is_cash_customer, priceListId: c.price_list_id }));
   },
 
@@ -647,7 +651,7 @@ export const salesRepo = {
     const cust = i.customers as { name: string; name_en: string | null; phone: string | null; whatsapp: string | null; is_cash_customer: boolean; tax_number: string | null; commercial_registration: string | null } | null;
     return {
       id: i.id, number: i.number, date: i.invoice_date, dueDate: i.due_date, status: i.status as InvoiceDetail["status"], branchId: i.branch_id,
-      customerId: i.customer_id, ...docCustomer(i.party_snapshot, cust), customerPhone: cust?.whatsapp ?? cust?.phone ?? null, customerIsCash: cust?.is_cash_customer ?? false, currency: i.currency as InvoiceDetail["currency"],
+      customerId: i.customer_id, ...docCustomer(i.party_snapshot, cust), ...sendsTo(cust), customerIsCash: cust?.is_cash_customer ?? false, currency: i.currency as InvoiceDetail["currency"],
       warehouseId: i.warehouse_id, total: String(i.total), paidAmount: String(i.paid_amount), balanceDue: String(i.balance_due),
       allocated: o?.allocated ?? null, openAmount: o?.open ?? null, origin: i.origin as InvoiceDetail["origin"], notes: i.notes,
       lines: (lines.data ?? []).map((l) => ({ id: l.id, lineNo: l.line_no, itemName: (l.items as { name_ar: string } | null)?.name_ar ?? "",
@@ -711,7 +715,7 @@ export const salesRepo = {
     if (!q) return null;
     const cust = q.customers as { name: string; name_en: string | null; phone: string | null; whatsapp: string | null; is_cash_customer: boolean; is_active: boolean; tax_number: string | null; commercial_registration: string | null } | null;
     return {
-      ...quoteRow(q, today), ...docCustomer(q.party_snapshot, cust), branchId: q.branch_id, customerPhone: cust?.whatsapp ?? cust?.phone ?? null, customerIsCash: cust?.is_cash_customer ?? false,
+      ...quoteRow(q, today), ...docCustomer(q.party_snapshot, cust), branchId: q.branch_id, ...sendsTo(cust), customerIsCash: cust?.is_cash_customer ?? false,
       customerActive: cust?.is_active ?? true, priceListId: q.price_list_id, discount: String(q.invoice_discount), subtotal: String(q.subtotal), discountTotal: String(q.discount_total),
       taxTotal: String(q.tax_total), notes: q.notes, createdBy: q.created_by,
       lines: (lines.data ?? []).map((l) => {
@@ -756,7 +760,7 @@ export const salesRepo = {
     const numbers = await invoiceNumbers(db, companyId, r.original_invoice_id ? [r.original_invoice_id] : []);
     const cust = r.customers as { name: string; name_en: string | null; phone: string | null; whatsapp: string | null; is_cash_customer: boolean; tax_number: string | null; commercial_registration: string | null } | null;
     return { id: r.id, number: r.number, date: r.return_date, status: r.status as ReturnDetail["status"], customerId: r.customer_id, ...docCustomer(r.party_snapshot, cust),
-      customerPhone: cust?.whatsapp ?? cust?.phone ?? null, customerIsCash: cust?.is_cash_customer ?? false, currency: r.currency as ReturnDetail["currency"], total: String(r.total),
+      ...sendsTo(cust), customerIsCash: cust?.is_cash_customer ?? false, currency: r.currency as ReturnDetail["currency"], total: String(r.total),
       subtotal: String(r.subtotal), discountTotal: String(r.discount_total), taxTotal: String(r.tax_total), cashRefund: String(r.cash_refund), balanceCredit: String(r.balance_credit),
       notes: r.notes, invoiceId: r.original_invoice_id, invoiceNumber: r.original_invoice_id ? numbers.get(r.original_invoice_id) ?? null : null,
       lines: (lines.data ?? []).map((l) => ({ lineNo: l.line_no, itemName: (l.items as { name_ar: string } | null)?.name_ar ?? "", qty: String(l.qty), unitPrice: String(l.unit_price), lineTotal: String(l.line_total) })),
@@ -800,7 +804,7 @@ export const salesRepo = {
     ]);
     const cust = names.get(r.party_id);
     return { id: r.id, number: r.number, date: r.voucher_date, status: r.status as ReceiptDetail["status"], customerId: r.party_id, ...docCustomer(r.party_snapshot, cust),
-      customerPhone: cust?.whatsapp ?? cust?.phone ?? null, currency: r.currency as ReceiptDetail["currency"], amount: String(r.amount), boxName: boxes.get(r.cash_account_id) ?? "",
+      ...sendsTo(cust), currency: r.currency as ReceiptDetail["currency"], amount: String(r.amount), boxName: boxes.get(r.cash_account_id) ?? "",
       reference: r.reference, hasAttachment: !!r.attachment_path, notes: r.notes, exchangeRate: r.exchange_rate === null ? null : String(r.exchange_rate), cancelReason: r.cancel_reason,
       invoices: allocs.filter((a) => a.document_type === "sales_invoice").map((a) => ({ invoiceId: a.document_id, number: numbers.get(a.document_id) ?? null,
         currency: a.currency as ReceiptDetail["currency"], amount: String(a.amount), ratePay: String(a.rate_pay) })),
