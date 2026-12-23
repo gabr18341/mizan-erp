@@ -54,7 +54,7 @@ async function Customer({ params, searchParams }: { params: Promise<{ companyId:
   // «حصّل من العميل» only for a customer who owes (the collect form lists debtors only); unknown balance = offered, the form decides
   const aging = shell.can.receiptPost && !customer.isCash ? await salesService.customerAging(companyId, id) : null;
   const owes = aging ? aging.balance > 0 : true;
-  const focus = sp.focus === "phone" || sp.focus === "creditLimit" || sp.focus === "branches" ? sp.focus : null;
+  const focus = sp.focus === "phone" || sp.focus === "whatsapp" || sp.focus === "creditLimit" || sp.focus === "branches" ? sp.focus : null;
   const here = `/${companyId}/sales/customers/${id}`;
   return (
     <Stack gap="lg">

@@ -4390,7 +4390,9 @@
       "quoteText": "Hello {customer_name}, quote {number} for {total}. Details: {link}",
       "purchaseOrderText": "Hello {customer_name}, purchase order {number}. Details: {link}",
       "noLinkNotice": "The account statement link can only be sent by someone who works across all branches. The balance will go as text, with no link.",
-      "linkLimitedNote": "The statement-link limit was reached for now, so this message is text with no link. Links come back in a few minutes."
+      "linkLimitedNote": "The statement-link limit was reached for now, so this message is text with no link. Links come back in a few minutes.",
+      "badWhatsapp": "This customer's WhatsApp number does not work — write it as a Sudanese number or with its country code in the customer's details, or clear it to send to the phone number.",
+      "fixWhatsapp": "Correct the WhatsApp number"
     },
     "return": {
       "title": "Return from invoice {number}",
@@ -6557,7 +6559,9 @@
         "suppliers": "Recorded for supplier {name} ({code}) {count, plural, one {and one other supplier} other {and # other suppliers}}.",
         "customers": "Recorded for customer {name} ({code}) {count, plural, one {and one other customer} other {and # other customers}}."
       },
-      "warnEarlier": "Already on line {line} of the file."
+      "warnEarlier": "Already on line {line} of the file.",
+      "unsendable": "{count, plural, one {# row has a number WhatsApp cannot reach} other {# rows have a number WhatsApp cannot reach}}. You can import as it is and correct the number in the customer's details.",
+      "unsendableNumber": "WhatsApp cannot reach it — write a Sudanese number (like 0912345678) or one with its country code."
     },
     "errors": {
       "DRAFT_NOT_OWN": "This draft belongs to another member: he completes it, or a member who records purchase invoices at its branch.",
@@ -6850,7 +6854,7 @@
       "lost": "The answer did not arrive and the employee may have been saved. Check the list before trying again.",
       "contact": {
         "title": "Contact and emergency",
-        "who": "Seen by the owner, HR and the accountant only, not by a branch manager.",
+        "who": "Seen by the owner, HR and the accountants, the external accountant included. A branch manager does not see them.",
         "email": "Email",
         "address": "Home address",
         "emergencyName": "Emergency contact name",

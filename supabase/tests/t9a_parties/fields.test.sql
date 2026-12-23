@@ -207,7 +207,7 @@ end $$;
 -- ------------------------------------------------------------------ 05 the employee's contact data
 create or replace function tests.test_t9a_05_employee_contact()
 returns setof text language plpgsql as $$
-declare r jsonb := tests.po_new('t9a05@x.test'); c uuid := tests.tr_k(r, 'company'); e uuid; e2 uuid; v jsonb; w jsonb; k public.employee_contact%rowtype; hr uuid; acc uuid; hrb uuid; f text; bad jsonb; n int;
+declare r jsonb := tests.po_new('t9a05@x.test'); c uuid := tests.tr_k(r, 'company'); e uuid; e2 uuid; v jsonb; w jsonb; k public.employee_contact%rowtype; hr uuid; acc uuid; hrb uuid; accb uuid; f text; bad jsonb; n int;
 begin
   hr := tests.create_user('hr.t9a05@x.test'); perform tests.add_member(c, hr, 'hr', null);
   acc := tests.create_user('ac.t9a05@x.test'); perform tests.add_member(c, acc, 'accountant', null);
@@ -259,6 +259,15 @@ begin
   perform tests.t9a(r, 'hr_u', 'import_employees_apply', jsonb_build_object('rows', w, 'request_id', gen_random_uuid()));
   return next is((select concat_ws(' ', x.email, x.address, x.emergency_name, x.emergency_relation, x.emergency_phone) from public.employee_contact x join public.employees y on y.id = x.employee_id where y.full_name = 'من الملف' and y.company_id = c),
                  'file@x.test بحري أمه أم 0911111111', '... and stored');
+  -- the audit list, for an accountant of branch B alone: the rows of the employee of B (the file's), not those of the employee of the main branch
+  accb := tests.create_user('ab.t9a05@x.test'); perform tests.add_member(c, accb, 'accountant', array['B']);
+  delete from public.company_role_overrides where company_id = c and role_code = 'accountant' and permission = 'hr.payroll.view';
+  perform tests.as_user(accb);
+  v := public.audit_log_list(c, '{"table_name":"employee_contact"}');
+  perform tests.as_postgres();
+  return next is((select jsonb_agg(distinct coalesce(x -> 'new_data', x -> 'old_data') -> 'employee_id') from jsonb_array_elements(v -> 'items') x),
+                 (select jsonb_build_array(y.id) from public.employees y where y.full_name = 'من الملف' and y.company_id = c), 'an accountant of branch B reads the audit of the contact data of B''s employee, and of him only');
+  return next ok(v::text ~ 'file@x.test' and v::text !~ 'staff@x.test', '... the main branch''s address is not in what he is given');
   v := tests.t9a(r, 'hr_u', 'import_employees_validate', '[{"full_name":"أ","hired_on":"2026-02-01","branch":"B","email":"x"},{"full_name":"ب","hired_on":"2026-02-01","branch":"B","emergency_phone":"y"}]');
   return next is((select string_agg(e1 ->> 'row' || ' ' || (e1 ->> 'field') || ':' || (e1 ->> 'code'), ', ' order by (e1 ->> 'row')::int) from jsonb_array_elements(v -> 'errors') e1),
     '1 email:invalid, 2 emergency_phone:invalid', 'each wrong cell by its row and column');

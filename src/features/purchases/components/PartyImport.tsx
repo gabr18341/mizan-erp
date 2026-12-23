@@ -20,7 +20,7 @@ import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { ActionResult } from "@/lib/actions/result";
 import { applyPartyImportAction, validatePartyImportAction } from "../actions";
-import { PARTY_COLUMNS, PARTY_MAX_OPENINGS, PARTY_MAX_ROWS, applyRowErrors, partyImportWarnings, partyRows, partyTemplate, shownWarningRows } from "../party-import-model";
+import { PARTY_COLUMNS, PARTY_MAX_OPENINGS, PARTY_MAX_ROWS, applyRowErrors, partyImportWarnings, partyRows, partyTemplate, shownWarningRows, unsendableNumbers } from "../party-import-model";
 import type { PartyImportWarning, PartyKind, PartyProblem, PartyRow } from "../party-import-model";
 
 type RowError = { row: number; field: string; code: string; max?: number };
@@ -144,6 +144,8 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
   const clean = !!validation?.valid && validation.errors.length === 0;
   // M5 + M6: duplicate tax numbers / registrations of either kind (never a refusal: the file stays valid), by row
   const warnings = partyImportWarnings(validation?.warnings);
+  const unsendable = kind === "customers" && loaded ? unsendableNumbers(loaded.rows) : new Map<number, "whatsapp" | "phone">();
+  const unsendableRows = shownWarningRows(unsendable, new Set(errorsByRow.keys()));
   const warnedRows = shownWarningRows(warnings, new Set(errorsByRow.keys()));   // a row with an error shows its errors only
   return (
     <Stack gap="lg">
@@ -166,6 +168,7 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
               : <Alert tone="error">{t("hasErrors", { count: errorsByRow.size })}</Alert>}
             {validation.truncated ? <Alert tone="info">{t("truncated")}</Alert> : null}
             {warnedRows > 0 ? <Alert tone="warning"><span data-testid="import-warnings">{t("warnings", { count: warnedRows })}</span></Alert> : null}
+            {unsendableRows > 0 ? <Alert tone="warning"><span data-testid="import-unsendable">{t("unsendable", { count: unsendableRows })}</span></Alert> : null}
             <DataTable label={t("rows")} rows={loaded.rows.map((r, i) => ({ r, n: i + 1 }))} rowKey={(x) => String(x.n)}
               rowAttrs={(x) => ({ "data-testid": `import-row-${x.n}`, "data-bad": errorsByRow.has(x.n) ? "true" : "false" })} rowState={(x) => (errorsByRow.has(x.n) ? "bad" : undefined)} columns={[
                 { key: "line", header: t("line"), cell: (x) => loaded.lines[x.n - 1] ?? x.n },
@@ -174,10 +177,13 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
                 { key: "opening", header: header("opening_balance"), kind: "num", cell: (x) => (x.r.opening_balance ? <bdi dir="ltr">{x.r.opening_balance}</bdi> : "—") },
                 { key: "status", header: t("status"), cell: (x) => (errorsByRow.has(x.n)
                   ? <List>{errorsByRow.get(x.n)!.map((e, k) => <ListItem key={k}>{rowText(e)}</ListItem>)}</List>
-                  : warnings.has(x.n) ? (
+                  : warnings.has(x.n) || unsendable.has(x.n) ? (
                     <Stack>
                       <StatusBadge tone="posted">{t("ok")}</StatusBadge>
-                      <List>{warnings.get(x.n)!.map((w, k) => <ListItem key={k}>{warnText(w)}</ListItem>)}</List>
+                      <List>
+                        {(warnings.get(x.n) ?? []).map((w, k) => <ListItem key={k}>{warnText(w)}</ListItem>)}
+                        {unsendable.has(x.n) ? <ListItem key="wa">{`${header(unsendable.get(x.n)!)}: ${t("unsendableNumber")}`}</ListItem> : null}
+                      </List>
                     </Stack>
                   ) : <StatusBadge tone="posted">{t("ok")}</StatusBadge>) },
               ]} />

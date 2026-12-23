@@ -37,9 +37,11 @@ describe("sales documents show the customer as issued", () => {
 
   it("T009: what is sent on WhatsApp goes to his WhatsApp number, and to his phone when he has none", async () => {
     db.tables.sales_returns = [ret({ customers: { ...LIVE, whatsapp: "0999" } })];
-    expect(await salesRepo.returnDoc(C, "r1")).toMatchObject({ customerPhone: "0999" });
+    expect(await salesRepo.returnDoc(C, "r1")).toMatchObject({ customerPhone: "0999", customerPhoneIs: "whatsapp" });
     db.tables.sales_returns = [ret({ customers: { ...LIVE, whatsapp: null } })];
-    expect(await salesRepo.returnDoc(C, "r1")).toMatchObject({ customerPhone: "0912" });
+    const doc = await salesRepo.returnDoc(C, "r1");
+    expect(doc).toMatchObject({ customerPhone: "0912" });
+    expect(doc).not.toHaveProperty("customerPhoneIs");
   });
 
   it("a return without a snapshot: the customer as he is now", async () => {

@@ -31,6 +31,6 @@ async function Invoice({ params, searchParams }: { params: Promise<{ companyId: 
   const canOpenCustomer = shell.can.customersView || !!shell.can.customersManage;
   return <InvoiceView branch={currentBranchId(sp, shell.branches)} template={templates.invoice} companyId={companyId} inv={inv} saved={sp.saved === "again" ? "again" : sp.saved === "1"} warnings={warnings} canReturn={shell.can.returnPost}
     reviewHref={reviewId ? hrefWithBranch(`/${companyId}/sales/pos-review/${reviewId}`, currentBranchId(sp, shell.branches)) : undefined}
-    phoneFix={phoneFix(companyId, { id: inv.customerId, isCash: inv.customerIsCash }, !!shell.can.customersManage, here)}
+    phoneFix={phoneFix(companyId, { id: inv.customerId, isCash: inv.customerIsCash, phoneIs: inv.customerPhoneIs }, !!shell.can.customersManage, here)}
     customerHref={canOpenCustomer && !inv.customerIsCash ? customerHref(companyId, inv.customerId, { back: here }) : undefined} />;
 }

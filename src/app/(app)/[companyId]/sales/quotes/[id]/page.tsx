@@ -28,6 +28,6 @@ async function Quote({ params, searchParams }: { params: Promise<{ companyId: st
   const canOpenCustomer = shell.can.customersView || !!shell.can.customersManage;
   return <QuoteView companyId={companyId} branch={currentBranchId(sp, shell.branches)} quote={quote} today={today} saved={sp.saved === "1"} canChange={shell.can.salesCreate} canOverridePrice={!!shell.can.priceOverride}
     can={{ salesCreate: shell.can.salesCreate, salesPost: shell.can.salesPost }}
-    phoneFix={phoneFix(companyId, { id: quote.customerId, isCash: quote.customerIsCash }, !!shell.can.customersManage, here)}
+    phoneFix={phoneFix(companyId, { id: quote.customerId, isCash: quote.customerIsCash, phoneIs: quote.customerPhoneIs }, !!shell.can.customersManage, here)}
     customerHref={canOpenCustomer && !quote.customerIsCash ? customerHref(companyId, quote.customerId, { back: here }) : undefined} />;
 }

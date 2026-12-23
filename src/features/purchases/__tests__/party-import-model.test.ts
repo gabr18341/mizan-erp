@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PARTY_COLUMNS, applyRowErrors, keyOfPartyHeader, partyImportWarnings, partyRows, partyTemplate, shownWarningRows } from "../party-import-model";
+import { PARTY_COLUMNS, applyRowErrors, keyOfPartyHeader, partyImportWarnings, partyRows, partyTemplate, shownWarningRows, unsendableNumbers } from "../party-import-model";
 
 describe("the suppliers / customers import: columns (carry 2)", () => {
   it("reads Arabic, English and key headers, spaces and case ignored", () => {
@@ -45,6 +45,13 @@ describe("rows", () => {
       expect(r.problems).toEqual([]);
       expect(r.rows.length).toBe(2);
     }
+  });
+});
+
+describe("numbers WhatsApp cannot open (T009)", () => {
+  it("the number his messages go to, by row: the WhatsApp column, else the phone; one with no country is said, none written is not", () => {
+    const rows: Record<string, string>[] = [{ name: "أ", phone: "0912345678" }, { name: "ب", phone: "0912345678", whatsapp: "0212345678" }, { name: "ج", phone: "123456" }, { name: "د" }, { name: "هـ", phone: "123456", whatsapp: "+971501234567" }, { name: "و", phone: "٠٩١٢٣٤٥٦٧٨", whatsapp: " " }];
+    expect([...unsendableNumbers(rows)]).toEqual([[2, "whatsapp"], [3, "phone"]]);
   });
 });
 

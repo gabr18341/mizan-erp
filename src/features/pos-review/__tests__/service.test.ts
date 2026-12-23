@@ -44,6 +44,8 @@ describe("posReviewService.resolve builds the corrected invoice on the server", 
     sales.customers.mockResolvedValue([{ id: "k1", name: "أحمد", code: "C1", currency: "SDG", isCash: false }, { id: "k2", name: "x", code: "C2", currency: "USD", isCash: false }]);
     sales.warehouses.mockResolvedValue([{ id: "w0", branchId: "b2", isDefaultSales: true }, { id: "w1", branchId: "b1" }, { id: "w2", branchId: "b1", isDefaultSales: true }]);
     const svc = makePosReviewService(repo({}), sales);
+    sales.customers.mockResolvedValueOnce([{ id: "k1", name: "أحمد", code: "C1", currency: "SDG", isCash: false, whatsapp: "+249999888777", nameEn: "Ahmed" }]);
+    expect((await svc.retryRefs(C, "b1")).customers[0].keywords).toBe("+249999888777 0999888777 Ahmed");
     expect(await svc.retryRefs(C, "b1")).toEqual({ customers: [{ id: "k1", label: "أحمد (C1)", isCash: false }], warehouseId: "w2" });
   });
 

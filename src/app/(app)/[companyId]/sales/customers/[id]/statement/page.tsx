@@ -57,7 +57,7 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
       {res.ok ? (
         <>
           <NoPrint><StatementSend companyId={companyId} customerId={id} linked={!from && !to} canLink={shell.allBranches} template={templates.statement} phone={customer.whatsapp ?? customer.phone} name={customer.name} total={money(String(res.data.closing_balance), customer.currency)} date={res.data.to}
-            phoneFix={phoneFix(companyId, customer, !!shell.can.customersManage, hrefWithBranch(withReturn(`/${companyId}/sales/customers/${id}/statement`, null, { ...(from ? { from } : {}), ...(to ? { to } : {}) }), currentBranchId(sp, shell.branches)))} /></NoPrint>
+            phoneFix={phoneFix(companyId, { ...customer, phoneIs: customer.whatsapp ? "whatsapp" : undefined }, !!shell.can.customersManage, hrefWithBranch(withReturn(`/${companyId}/sales/customers/${id}/statement`, null, { ...(from ? { from } : {}), ...(to ? { to } : {}) }), currentBranchId(sp, shell.branches)))} /></NoPrint>
           <StatementView st={res.data} />
           {shell.allBranches ? <NoPrint><Card><RevokeShareLink companyId={companyId} docType="customer_statement" docId={id} /></Card></NoPrint> : null}
           <PrintReportHeader {...letterhead} title={t("title", { name: customer.name })} scope={printed} scopeTitle={tPrint("box.statement")}

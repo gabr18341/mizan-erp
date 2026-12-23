@@ -97,7 +97,7 @@ export type ShellData = {
   role: string;
   allBranches: boolean;
   /** `createdAt` orders them for «the main branch» (the oldest one, the branch onboarding creates): see documentBranchId */
-  branches: (Pick<BranchRow, "id" | "code" | "nameAr" | "nameEn" | "isActive" | "city"> & { createdAt?: string })[];
+  branches: (Pick<BranchRow, "id" | "code" | "nameAr" | "nameEn" | "isActive"> & { createdAt?: string })[];
   can: ShellPermissions;
   /** true when the effective permissions could not be read: every hint is false (the most restrictive menu) and the shell says so */
   permissionsUnavailable?: true;

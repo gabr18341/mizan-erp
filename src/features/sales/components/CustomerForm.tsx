@@ -7,7 +7,7 @@ import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { ChangeEvent, FormEvent } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -25,6 +25,7 @@ import type { PartyCategory } from "@/types/party";
 import type { Currency, CustomerDetail, CustomerType, DuplicateIdentity } from "@/types/sales";
 import { deactivateCustomerAction, saveCustomerAction } from "../actions";
 import { checkCustomerPhone, checkLegalText, customerChanges, duplicatesParam, duplicateWarnings, legalFieldsShown, parseCreditLimit, parseTermsDays, withoutDupParam } from "../customer-model";
+import type { PhoneCheck } from "../customer-model";
 import type { CustomerValues, LegalTextField } from "../customer-model";
 import { DuplicateNotice } from "./DuplicateNotice";
 import { customerErrorsOf } from "./customer-errors";
@@ -65,7 +66,7 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
   canManage: boolean;
   memberAllBranches: boolean;
   back: string | null;
-  focus: "phone" | "creditLimit" | "branches" | null;
+  focus: "phone" | "whatsapp" | "creditLimit" | "branches" | null;
   links?: { statement?: string; collect?: string; newSale?: string };
   /** M5: the type a new customer starts with (the company's activity) */
   defaultType?: CustomerType;
@@ -119,7 +120,7 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
   const once = useCreateOnce();
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const phoneCheck = checkCustomerPhone(phone);
+  const phoneCheck = checkCustomerPhone(phone), phone2Check = checkCustomerPhone(phone2), whatsappCheck = checkCustomerPhone(whatsapp);
   const showBranches = !isCash && branches.length > 1;
   // M5: the legal fields of the chosen type, any other that held a value when the page was read (nothing stored is hidden) and any other the
   // user has typed in (fix round 1, I3: switching the type never drops a typed value unseen; it stays shown, and is sent, until cleared); the
@@ -131,6 +132,7 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
     ...(showBranches ? ["branchIds"] : [])];
   // sent here to fix one field (the invoice's «أضف رقم الهاتف», a credit refusal's «عدّل حد الائتمان»): the cursor starts in it
   const phoneRef = useRef<HTMLInputElement>(null);
+  const whatsappRef = useRef<HTMLInputElement>(null);
   const limitRef = useRef<HTMLInputElement>(null);
   const branchesRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -140,7 +142,7 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
       branchesRef.current?.querySelector<HTMLInputElement>("input")?.focus();
       return;
     }
-    (focus === "phone" ? phoneRef : focus === "creditLimit" ? limitRef : null)?.current?.focus();
+    (focus === "phone" ? phoneRef : focus === "whatsapp" ? whatsappRef : focus === "creditLimit" ? limitRef : null)?.current?.focus();
   }, [focus]);
   const [confirmStop, setConfirmStop] = useState(false);
 
@@ -172,15 +174,14 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
         else fields[f] = tc(`field.${f}`);
       }
     }
-    const second = checkCustomerPhone(phone2), wa = checkCustomerPhone(whatsapp);
-    if (!isCash && second.kind === "invalid") fields.phone2 = tc("field.phone");
-    if (!isCash && wa.kind === "invalid") fields.whatsapp = tc("field.phone");
+    if (!isCash && phone2Check.kind === "invalid") fields.phone2 = tc("field.phone2");
+    if (!isCash && whatsappCheck.kind === "invalid") fields.whatsapp = tc("field.whatsapp");
     if (Object.keys(fields).length > 0) return setErrors({ form: null, fields });
     const after: CustomerValues = {
       name: name.trim(), code: code.trim(), phone: isCash ? before?.phone ?? null : phoneCheck.value, address: address.trim() || null, currency,
       creditLimit: lim.ok ? lim.value : null, paymentTermsDays: days.ok ? days.value : null, priceListId: priceList || null,
       branchIds: allBranches ? [] : branchIds, notes: notes.trim() || null,
-      ...(isCash ? {} : { customerType, ...legalOut, phone2: second.value, whatsapp: wa.value, categoryId: categoryId || null }),
+      ...(isCash ? {} : { customerType, ...legalOut, phone2: phone2Check.value, whatsapp: whatsappCheck.value, categoryId: categoryId || null }),
     };
     const changes = customerChanges(before, after);
     if (customer && Object.keys(changes).length === 0) {
@@ -237,7 +238,14 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
     } else fail(res, stale);
   }
 
-  const phoneHint = phoneCheck.value !== null && phoneCheck.value !== phone.trim() ? t("phoneSaved", { phone: phoneCheck.value }) : t("phoneHint");
+  // each of his numbers: how it will be saved, as it is typed; that it is no number, on leaving the field (gone once it is typed in again)
+  const numberHint = (check: PhoneCheck, typed: string, other?: string) => (check.value !== null && check.value !== typed.trim() ? t("phoneSaved", { phone: check.value }) : other);
+  const numberField = (field: "phone" | "phone2" | "whatsapp", check: PhoneCheck, set: (v: string) => void) => {
+    const say = (text: string | undefined) => setErrors((e) => ({ ...e, fields: { ...Object.fromEntries(Object.entries(e.fields).filter(([k]) => k !== field)), ...(text ? { [field]: text } : {}) } }));
+    return { type: "tel", inputMode: "tel", dir: "ltr", autoComplete: "off", maxLength: 40, error: errors.fields[field],
+      onChange: (e: ChangeEvent<HTMLInputElement>) => { set(e.target.value); if (errors.fields[field]) say(undefined); },
+      onBlur: () => { if (check.kind === "invalid") say(tc(`field.${field}`)); } } as const;
+  };
   const toggleBranch = (id: string, on: boolean) => setBranchIds((ids) => (on ? [...ids, id] : ids.filter((x) => x !== id)));
 
   return (
@@ -258,15 +266,12 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
               hint={customer ? undefined : t("codeHint")} error={errors.fields.code} />
           </Row>
           {!isCash ? (
-            <TextInput label={t("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" inputMode="tel" dir="ltr" autoComplete="off"
-              maxLength={40} ref={phoneRef} hint={phoneHint} error={errors.fields.phone} />
+            <TextInput label={t("phone")} value={phone} {...numberField("phone", phoneCheck, setPhone)} ref={phoneRef} hint={numberHint(phoneCheck, phone, t("phoneHint"))} />
           ) : null}
           {!isCash ? (
             <Row>
-              <TextInput label={t("whatsapp")} value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} type="tel" inputMode="tel" dir="ltr" autoComplete="off"
-                maxLength={40} hint={t("whatsappHint")} error={errors.fields.whatsapp} />
-              <TextInput label={t("phone2")} value={phone2} onChange={(e) => setPhone2(e.target.value)} type="tel" inputMode="tel" dir="ltr" autoComplete="off"
-                maxLength={40} error={errors.fields.phone2} />
+              <TextInput label={t("whatsapp")} value={whatsapp} {...numberField("whatsapp", whatsappCheck, setWhatsapp)} ref={whatsappRef} hint={numberHint(whatsappCheck, whatsapp, t("whatsappHint"))} />
+              <TextInput label={t("phone2")} value={phone2} {...numberField("phone2", phone2Check, setPhone2)} hint={numberHint(phone2Check, phone2)} />
             </Row>
           ) : null}
           {!isCash ? (

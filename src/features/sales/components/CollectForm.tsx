@@ -45,7 +45,7 @@ type Mode = "invoices" | "pick" | "account";
  * pound box pays his invoices only (S29): the form says so, offers neither choice, and after a refusal offers the exact amount the server named.
  */
 function CollectFormBody({ companyId, debtors, boxes, place, initialCustomer, initialItems, back, canOpenReceipt = true }: {
-  companyId: string; debtors: { id: string; label: string; currency: "SDG" | "USD"; code?: string }[];
+  companyId: string; debtors: { id: string; label: string; currency: "SDG" | "USD"; code?: string; keywords?: string }[];
   boxes: CashBoxRef[];
   /** the document's branch (R42) and the branches' names: the form starts on that branch's own, or on none and says so */
   place: DocumentPlace;
@@ -187,7 +187,7 @@ function CollectFormBody({ companyId, debtors, boxes, place, initialCustomer, in
         {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
         {errors.form && errors.form !== te("VALIDATION_FAILED") ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
         <SearchSelect label={t("customer")} messages={ui.select} value={customerId} onChange={chooseCustomer} error={errors.fields.customer_id}
-          options={debtors.map((d) => ({ value: d.id, label: d.label, hint: d.code }))} />
+          options={debtors.map((d) => ({ value: d.id, label: d.label, hint: d.code, keywords: d.keywords }))} />
         <SearchSelect label={t("box")} messages={ui.select} value={box} onSame={boxOf.choose} placeholder={at.chooseBox} hint={at.boxHint(box, usable)} onChange={(v) => { edited(); boxOf.choose(v); }} error={errors.fields.cash_account_id}
           options={usable.map((b) => ({ value: b.id, label: at.label(`${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}`, b.branchId) }))} />
         {/* D7 (nav N3): no box in the customer's currency: the boxes page, back here after */}

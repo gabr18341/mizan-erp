@@ -113,6 +113,40 @@ test.describe("customers (nav round N1)", () => {
     expect(saved.phone).toBe("+249912345678");
   });
 
+  test("a WhatsApp number that cannot be opened (T009): the invoice names it, opens its field, and sends once it is corrected; found by that number and the English name", async ({ page }) => {
+    const w = await world(page);
+    // as a file writes it: the database takes it, WhatsApp does not
+    const c = must(await w.owner.rpc("customer_upsert", { p_company_id: w.companyId, p_customer: { name: "مطعم السلام", currency: "SDG", phone: "+249912345678", whatsapp: "0212345678", name_en: "Al Salam Restaurant" } }), "customer") as { id: string };
+    await page.goto(`/${w.companyId}/sales/new`);
+    await pickOption(selectField(page, "العميل"), "salam rest", /مطعم السلام/);
+    const picker = page.getByRole("combobox", { name: "أضف صنفاً (الاسم أو الكود أو الباركود)" });
+    await expect(picker).toBeEnabled();
+    await picker.fill(w.itemCode);
+    await picker.press("Enter");
+    await expect(page.getByTestId("sale-total")).toContainText("5,000");
+    await page.getByRole("button", { name: "اعتمد البيع" }).click();
+    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+    const invoiceUrl = new URL(page.url());
+    await expect(page.getByRole("button", { name: "إرسال واتساب" })).toBeDisabled();
+    await expect(page.getByText(/رقم واتساب المسجّل لهذا العميل لا يصلح/)).toBeVisible();
+    await page.getByRole("link", { name: "صحّح رقم واتساب" }).click();
+    await expect(page).toHaveURL(new RegExp(`/sales/customers/${c.id}\\?.*focus=whatsapp`));
+    const number = page.getByLabel("رقم واتساب", { exact: true });
+    await expect(number).toBeFocused();
+    await number.fill("12345");
+    await number.blur();
+    await expect(page.getByText(/اكتب رقماً سودانياً \(مثل 0912345678\) أو رقماً دولياً/)).toBeVisible();
+    await number.fill("0999888777");
+    await expect(page.getByText("سيُحفظ بالشكل +249999888777.")).toBeVisible();
+    await page.getByRole("button", { name: "احفظ العميل" }).click();
+    await expect(page).toHaveURL((u) => u.pathname === invoiceUrl.pathname, { timeout: 20_000 });
+    await expect(page.getByRole("button", { name: "إرسال واتساب" })).toBeEnabled();
+    for (const q of ["0999888777", "salam"]) {
+      await page.goto(`/${w.companyId}/sales/customers?q=${q}`);
+      await expect(page.getByRole("link", { name: "مطعم السلام" })).toBeVisible({ timeout: 20_000 });
+    }
+  });
+
   test("the sale form's «أضف عميلاً» adds a customer in a dialog and chooses him", async ({ page }) => {
     const w = await world(page);
     await page.goto(`/${w.companyId}/sales/new`);

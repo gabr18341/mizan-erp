@@ -130,7 +130,7 @@ describe("a voucher whose party is no customer, supplier or employee", () => {
   const row = { id: D, number: "PAY-3", type: "payment", status: "posted", voucher_date: "2026-12-12", branch_id: B1, cash_account_id: "x1", to_cash_account_id: null, counter_account_id: "a1", party_type: null, counterparty_name: "بدر الدين صالح",
     currency: "SDG", amount: 1500, reference: "TRX-5", notes: "أجرة ترحيل", exchange_rate: null, cancel_reason: null, seller_snapshot: null, posted_at: "x", created_at: "x" };
   const open = (over: object = {}) => {
-    db.tables = { ...db.tables, vouchers: [{ ...row, ...over }], cash_accounts: [{ id: "x1", name: "الخزينة" }, { id: "x2", name: "بنك الخرطوم" }],
+    db.tables = { ...db.tables, vouchers: [{ ...row, ...over }], branches: [{ id: B1, name_ar: "الفرع الرئيسي", name_en: null, address: "شارع النيل", city: "كسلا", phone: "0922 2" }], cash_accounts: [{ id: "x1", name: "الخزينة" }, { id: "x2", name: "بنك الخرطوم" }],
       accounts: [{ id: "a1", code: "2122", name_ar: "أمانات الغير", name_en: null, type: "liability", is_group: false, is_active: true, parent_id: null }, { id: "a2", code: "5222", name_ar: "الكهرباء والمياه", name_en: null, type: "expense", is_group: false, is_active: true, parent_id: null }] };
     return route(VoucherPage, { companyId: C, id: D });
   };
@@ -138,7 +138,7 @@ describe("a voucher whose party is no customer, supplier or employee", () => {
   it("a payment: his name in the payee's box, and every other field in its own place", async () => {
     expect(await paper()).toEqual({
       company: ["شركة البائع", "الرقم الضريبي: TAX-1"], title: "سند صرف PAY-3", status: "مرحّل", mark: null, notice: null, amount: "1,500 ج.س", tables: {}, totals: {},
-      boxes: [["بيانات السند", "الرقم: PAY-3", "التاريخ: 12/12/2026", "المرجع: TRX-5", expect.stringMatching(/^الفرع: الفرع الرئيسي/), "الحالة: مرحّل"], ["بيانات المستفيد", "دُفع إلى: بدر الدين صالح", "الصندوق أو البنك: الخزينة"]],
+      boxes: [["بيانات السند", "الرقم: PAY-3", "التاريخ: 12/12/2026", "المرجع: TRX-5", "الفرع: الفرع الرئيسي شارع النيل، كسلا 0922 2", "الحالة: مرحّل"], ["بيانات المستفيد", "دُفع إلى: بدر الدين صالح", "الصندوق أو البنك: الخزينة"]],
       facts: { "الحساب": "أمانات الغير" }, words: ["المبلغ كتابةً: فقط ألف وخمسمائة جنيه سوداني لا غير"], notes: ["ملاحظات أجرة ترحيل"], trail: [], signs: ["أمين الصندوق", "المحاسب", "المستلم"],
     });
   });
@@ -152,6 +152,14 @@ describe("a voucher whose party is no customer, supplier or employee", () => {
   it("no name: no row for it; a transfer names its two boxes", async () => {
     expect((await paper({ counterparty_name: null })).boxes[1]).toEqual(["بيانات المستفيد", "الصندوق أو البنك: الخزينة"]);
     expect((await paper({ type: "transfer", counterparty_name: null, to_cash_account_id: "x2", counter_account_id: null })).boxes[1]).toEqual(["بيانات الخزينتين", "من خزينة: الخزينة", "إلى خزينة: بنك الخرطوم"]);
+  });
+  it("the issuing branch: only what it has; a branch the member does not see has no row", async () => {
+    const branchRow = async (branches: object[]) => { await open(); db.tables.branches = branches as typeof db.tables.branches; return paperOf(await route(VoucherPage, { companyId: C, id: D })).boxes[0].filter((r) => r.startsWith("الفرع")); };
+    const b = { id: B1, name_ar: "الفرع الرئيسي", name_en: null, address: null, city: null, phone: null };
+    expect(await branchRow([b])).toEqual(["الفرع: الفرع الرئيسي"]);
+    expect(await branchRow([{ ...b, address: "شارع النيل" }])).toEqual(["الفرع: الفرع الرئيسي شارع النيل"]);
+    expect(await branchRow([{ ...b, city: "كسلا" }])).toEqual(["الفرع: الفرع الرئيسي كسلا"]);
+    expect(await branchRow([])).toEqual([]);
   });
   it("who records expenses only opens an expense, never another voucher", async () => {
     at.shell = { ...sampleShell, can: { expense: true } };

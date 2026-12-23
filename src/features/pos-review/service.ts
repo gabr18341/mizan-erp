@@ -8,6 +8,7 @@ import type { IssueDetail, IssueNames, IssueTab } from "@/types/pos-review";
 import { salesRepo } from "@/features/sales/repository";
 import { posReviewRepo } from "./repository";
 import type { PosReviewRepo } from "./repository";
+import { customerKeywords } from "@/lib/search/customer-keywords";
 
 export type ResolveInput = {
   companyId: string; issueId: string; action: ResolveAction; reason?: string;
@@ -48,7 +49,7 @@ export function makePosReviewService(repo: PosReviewRepo, sales: Pick<typeof sal
       const [customers, warehouses] = await Promise.all([sales.customers(companyId), sales.warehouses(companyId)]);
       const wh = warehouses.find((w) => w.branchId === branchId && w.isDefaultSales) ?? null;
       return {
-        customers: customers.filter((c) => c.currency === "SDG").map((c) => ({ id: c.id, label: `${c.name} (${c.code})`, isCash: c.isCash })),
+        customers: customers.filter((c) => c.currency === "SDG").map((c) => ({ id: c.id, label: `${c.name} (${c.code})`, keywords: customerKeywords(c) || undefined, isCash: c.isCash })),
         warehouseId: wh?.id ?? null,
       };
     },
