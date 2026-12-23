@@ -277,7 +277,7 @@ export function PrintLines({ text }: { text: string }) {
 
 /** A word beside a figure of the head's boxes (what it leaves out), smaller and lighter than the figure. */
 export function PrintNote({ children }: { children: ReactNode }) {
-  return <small className="mz-pd__note">{children}</small>;
+  return <small className="mz-pd__beside">{children}</small>;
 }
 
 /** Facts as label / value rows (a voucher: received from, method, for). */

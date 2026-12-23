@@ -1477,7 +1477,7 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
 .mz-pd__rows dt::after { content: ":"; }
 .mz-pd__rows dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 /* a word beside a figure of the head (T009: a load that is not of every line): smaller and lighter than the figure it explains */
-.mz-pd__rows .mz-pd__note { font-size: 7.5pt; font-weight: 400; color: #444; }
+.mz-pd__rows .mz-pd__beside { font-size: 7.5pt; font-weight: 400; color: #444; }
 .mz-pd__label { color: #444; font-size: 8.5pt; font-weight: 600; }
 .mz-pd__body { display: flex; flex-direction: column; gap: 3mm; }
 .mz-pd__close { display: flex; flex-direction: column; gap: 4mm; }
