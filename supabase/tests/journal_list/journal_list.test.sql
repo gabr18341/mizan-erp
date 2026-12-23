@@ -1,5 +1,5 @@
 -- Migration 20270122000010 (T8-2): public.journal_list shows exactly what the table's policy shows, by branch, a page at a time.
--- Helpers: accounting/cost_confidentiality.test.sql (tests.cc_*), accounting/journals.test.sql (tests.jv_*).
+-- Helpers: accounting/cost_confidentiality.test.sql (tests.cc_*), accounting/journals.test.sql (tests.jv_*), hr_reports (tests.hrr_*).
 
 -- what the policies give this user: the definition the RPC is held to (an entry of the branch, or with a posted or drafted line on it)
 create or replace function tests.jls_truth(p_u uuid, p_c uuid, p_b uuid)
@@ -149,4 +149,113 @@ begin
   return next is(t, tests.jls_truth(v_u, c, null), 'jls_04: a member without the payroll permissions: the policy''s rows');
   return next ok(v_e is not null and not t @> jsonb_build_array(jsonb_build_object('id', v_e)), 'jls_04: ... without the advance''s entry');
   return next ok(tests.jls_all(tests.tr_k(r, 'user'), c, null, 200) @> jsonb_build_array(jsonb_build_object('id', v_e)), 'jls_04: ... which the owner sees');
+end $$;
+
+-- the page's edge: a day that both halves of a branch's list share, and an older entry of another branch under a page the branch's own entries fill
+create or replace function tests.test_jls_05_the_pages_edge()
+returns setof text language plpgsql as $$
+declare
+  f jsonb := tests.cc_new(); c uuid := tests.cc_u(f, 'c'); o uuid := tests.cc_u(f, 'owner'); b2 uuid; t jsonb; n int; lim int; j jsonb; d date := tests.cc_year('jan1'); r record;
+begin
+  perform tests.set_claims(o);
+  b2 := (public.branch_upsert(c, '{"code":"B2","name_ar":"فرع 2"}') ->> 'id')::uuid;
+  -- of B2 itself: two on the 5th. Of the main branch, with a line on B2: one on the 5th written after them, one on the 2nd
+  for r in select * from (values ('own 1', 5, true), ('own 2', 5, true), ('line, same day', 5, false), ('line, older', 2, false)) x(k, day, own) loop
+    perform private.post_journal(c, case when r.own then b2 else tests.jv_main(c) end, d + r.day - 1, 'test', gen_random_uuid(), r.k, jsonb_build_array(
+      tests.jv_line(tests.rp_acc(c, '5222'), 'debit', 5, jsonb_build_object('branch_id', b2)), tests.jv_line(tests.rp_acc(c, '2122'), 'credit', 5)));
+  end loop;
+  perform tests.as_postgres();
+  -- one transaction gives them all one created_at: set apart, as they are in life
+  set constraints public.journal_lines_balanced, public.journal_entries_balanced immediate;
+  alter table public.journal_entries disable trigger user;
+  update public.journal_entries set created_at = d + case description when 'own 1' then interval '10 days' when 'own 2' then interval '11 days' when 'line, same day' then interval '12 days' else interval '13 days' end
+   where company_id = c and description in ('own 1', 'own 2', 'line, same day', 'line, older');
+  alter table public.journal_entries enable trigger user;
+  set constraints public.journal_lines_balanced, public.journal_entries_balanced deferred;
+  t := tests.jls_truth(o, c, b2);
+  n := jsonb_array_length(t);
+  return next is((select string_agg(e.description, ' > ' order by x.o) from jsonb_array_elements(t) with ordinality x(v, o) join public.journal_entries e on e.id = (x.v ->> 'id')::uuid),
+                 'line, same day > own 2 > own 1 > line, older', 'jls_05: the branch''s list, the other branch''s entries among its own');
+  for lim in 1 .. n + 1 loop
+    return next is(tests.jls_all(o, c, b2, lim), t, format('jls_05: pages of %s: the same list', lim));
+    perform tests.as_user(o);
+    j := public.journal_list(c, jsonb_build_object('branch_id', b2, 'limit', lim));
+    perform tests.as_postgres();
+    return next is(j -> 'has_more', to_jsonb(lim < n), format('jls_05: %s of %s: %s', lim, n, case when lim < n then 'there are more' else 'no more is promised' end));
+  end loop;
+end $$;
+
+-- a member of one branch: the total of an entry shared with another branch is of his own lines alone
+create or replace function tests.test_jls_06_the_total_of_his_branches()
+returns setof text language plpgsql as $$
+declare f jsonb := tests.jls_new(); c uuid := tests.cc_u(f, 'c'); u uuid := tests.create_user('jls06@x.test'); t jsonb; w jsonb; n int;
+begin
+  perform tests.add_member(c, u, 'accountant', array[(select code from public.branches where id = tests.cc_u(f, 'b'))]);
+  t := tests.jls_truth(u, c, null);
+  w := tests.jls_truth(tests.cc_u(f, 'owner'), c, tests.cc_u(f, 'b'));
+  select count(*) into n from jsonb_array_elements(t) x join jsonb_array_elements(w) y on y -> 'id' = x -> 'id' where x -> 'total' is distinct from y -> 'total';
+  return next ok(n >= 12, format('jls_06: (%s entries whose lines are partly another branch''s)', n));
+  return next is(tests.jls_all(u, c, null, 200), t, 'jls_06: his totals leave the other branch''s lines out');
+  return next is(tests.jls_all(u, c, tests.cc_u(f, 'b'), 3), t, 'jls_06: ... with his branch chosen too');
+end $$;
+
+-- a cost draft is its writer's to see only while he is the one who saved it last
+create or replace function tests.test_jls_07_a_draft_saved_by_another_since()
+returns setof text language plpgsql as $$
+declare f jsonb := tests.jls_new(); c uuid := tests.cc_u(f, 'c'); u uuid := tests.cc_u(f, 'ext'); d uuid := tests.cc_u(f, 'own_d'); b text;
+begin
+  foreach b in array array['b2', 'b'] loop   -- its header's branch, and the branch of one of its lines
+    return next ok(tests.jls_all(u, c, tests.cc_u(f, b), 200) @> jsonb_build_array(jsonb_build_object('id', d)), 'jls_07: ' || b || ': he sees the cost draft he saved');
+  end loop;
+  perform tests.set_claims(tests.cc_u(f, 'owner'));
+  perform public.journal_save_draft(c, jsonb_build_object('id', d, 'branch_id', f -> 'b2', 'entry_date', tests.cc_year('jan1'),
+    'lines', jsonb_build_array(tests.jv_line(tests.cc_u(f, 'cogs'), 'debit', 6), tests.jv_line(tests.cc_u(f, 'cash'), 'credit', 6, jsonb_build_object('branch_id', f ->> 'b')))));
+  perform tests.as_postgres();
+  return next is((select created_by = u and updated_by = tests.cc_u(f, 'owner') from public.journal_entries where id = d), true, 'jls_07: (the owner wrote another cost into it)');
+  foreach b in array array['b2', 'b'] loop
+    return next ok(not tests.jls_all(u, c, tests.cc_u(f, b), 200) @> jsonb_build_array(jsonb_build_object('id', d)), 'jls_07: ' || b || ': ... and it is no longer his to see');
+    return next is(tests.jls_all(u, c, tests.cc_u(f, b), 2), tests.jls_truth(u, c, tests.cc_u(f, b)), 'jls_07: ' || b || ': ... as the policy says');
+  end loop;
+end $$;
+
+-- either permission is enough, and neither is not
+create or replace function tests.test_jls_08_either_permission()
+returns setof text language plpgsql as $$
+declare f jsonb := tests.jls_new(); c uuid := tests.cc_u(f, 'c'); u uuid := tests.cc_u(f, 'acc'); x text;
+begin
+  foreach x in array array['reports.profit.view', 'accounting.journal.post'] loop
+    delete from public.company_role_overrides where company_id = c and role_code = 'accountant';
+    insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'accountant', x, false);
+    return next ok(jsonb_array_length(tests.jls_truth(u, c, null)) > 20 and tests.jls_all(u, c, null, 200) = tests.jls_truth(u, c, null), 'jls_08: without ' || x || ': the other one opens the list');
+  end loop;
+  insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'accountant', 'reports.profit.view', false);
+  return next is(tests.cc_err(u, format('select public.journal_list(%L)', c)) ->> 'message', 'INSUFFICIENT_PERMISSION', 'jls_08: without both: refused');
+end $$;
+
+-- a payroll paid from the main branch, with a line on B: hidden in the list of either, and what stands under it is not lost with it
+create or replace function tests.test_jls_09_a_payroll_over_two_branches()
+returns setof text language plpgsql as $$
+declare r jsonb := tests.hrr_slip('jls09@x.test'); c uuid := tests.hrr_k(r, 'company'); b uuid := tests.hrr_k(r, 'b'); u uuid; e uuid; i int; lim int; x uuid;
+begin
+  perform tests.set_claims(tests.hrr_k(r, 'user'));
+  for i in 1 .. 3 loop
+    perform private.post_journal(c, tests.hrr_k(r, 'main'), date_trunc('year', (r ->> 'today')::date)::date, 'test', gen_random_uuid(), 'x', jsonb_build_array(
+      tests.jv_line(tests.rp_acc(c, '5222'), 'debit', i, jsonb_build_object('branch_id', b)), tests.jv_line(tests.rp_acc(c, '2122'), 'credit', i)));
+  end loop;
+  perform tests.as_postgres();
+  e := (tests.hrr_as(r, 'user', format('public.payroll_run_pay(%L, %L, %L)', c, r ->> 'run', r ->> 'box')) ->> 'journal_entry_id')::uuid;
+  perform tests.as_postgres();
+  u := tests.create_user('jls09b@x.test');
+  perform tests.add_member(c, u, 'external_accountant');
+  insert into public.company_role_overrides (company_id, role_code, permission, granted)
+    select c, 'external_accountant', p, false from unnest(array['hr.payroll.view', 'hr.advances.manage']) p;
+  return next is((select (branch_id = tests.hrr_k(r, 'main')) and exists (select 1 from public.journal_lines l where l.entry_id = e and l.branch_id = b) from public.journal_entries where id = e),
+                 true, 'jls_09: (the entry is the main branch''s, with a line on B)');
+  return next ok(tests.jls_all(tests.hrr_k(r, 'user'), c, b, 200) @> jsonb_build_array(jsonb_build_object('id', e)), 'jls_09: the owner sees it in B''s list');
+  foreach x in array array[null, tests.hrr_k(r, 'main'), b] loop
+    return next ok(jsonb_array_length(tests.jls_truth(u, c, x)) >= 3 and not tests.jls_truth(u, c, x) @> jsonb_build_array(jsonb_build_object('id', e)), 'jls_09: (a member without the payroll permissions has other entries, and not this one)');
+    foreach lim in array array[1, 2, 200] loop
+      return next is(tests.jls_all(u, c, x, lim), tests.jls_truth(u, c, x), format('jls_09: %s, pages of %s: the policy''s rows, to the last', case when x is null then 'all' when x = b then 'B' else 'main' end, lim));
+    end loop;
+  end loop;
 end $$;

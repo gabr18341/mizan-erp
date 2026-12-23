@@ -105,3 +105,16 @@ begin
   perform tests.as_postgres();
   return v;
 end $$;
+
+-- the fiscal years that p_from .. p_to need and the company has not: for a test that runs beside the turn of a year
+create or replace function tests.ccp_years(p_c uuid, p_from date, p_to date)
+returns void language plpgsql as $$
+declare y int; f uuid;
+begin
+  for y in extract(year from p_from)::int .. extract(year from p_to)::int loop
+    continue when exists (select 1 from public.fiscal_years where company_id = p_c and make_date(y, 6, 15) between start_date and end_date);
+    insert into public.fiscal_years (company_id, start_date, end_date) values (p_c, make_date(y, 1, 1), make_date(y, 12, 31)) returning id into f;
+    insert into public.fiscal_periods (company_id, fiscal_year_id, start_date, end_date)
+      select p_c, f, make_date(y, m, 1), (make_date(y, m, 1) + interval '1 month')::date - 1 from generate_series(1, 12) m;
+  end loop;
+end $$;

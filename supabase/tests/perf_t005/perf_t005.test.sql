@@ -86,6 +86,10 @@ begin
   -- what report_item_profitability's third arm (and the dashboard's month) reads of the moves of its invoices: the move type it filters
   -- on, the item it groups by and the id it joins the costs on. (The move_type filter itself is left out here: on an empty table the
   -- planner prefers the small partial stock_moves_sale_idx, which on a year of data it does not.)
+  -- The table is made new for this test (undone with it): the choice between this index and a plain scan of another rests on how many of the
+  -- table's pages are known to be all-visible, and what earlier bundles left there changes when autovacuum passes. Analyzed and not yet
+  -- vacuumed, the test failed by chance (T008).
+  truncate public.stock_moves cascade;
   v := tests.pf_nodes(tests.pf_plan(format($q$select m.item_id, m.id, m.move_type from public.stock_moves m
          where m.company_id = %L and m.source_type = 'sales_invoice' and m.source_id = any (array[gen_random_uuid(), gen_random_uuid()])$q$, c)));
   return next ok('Index Only Scan:stock_moves_source_idx' = any (v), 'read from stock_moves_source_idx alone (no heap visit per move): ' || array_to_string(v, ', '));
