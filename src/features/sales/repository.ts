@@ -230,7 +230,7 @@ function customerListRow(c: {
  * row level security a pattern is tried on every invoice of the company (seconds, in a big one), while «has an order number» and an equal number are indexed.
  */
 export function documentTerms(q: string | undefined): { po: string; numbers: string[] } | null {
-  const term = asciiDigits(q ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
+  const term = asciiDigits(dropHidden(q ?? "")).replace(/\s+/g, " ").trim().slice(0, 60);
   if (!term) return null;
   const number = term.replace(/["\\,()]/g, "");
   return { po: `%${term.replace(/[\\%_]/g, "\\$&").replace(/\*/g, "_")}%`, numbers: [...new Set([number, number.toUpperCase()])].filter(Boolean) };

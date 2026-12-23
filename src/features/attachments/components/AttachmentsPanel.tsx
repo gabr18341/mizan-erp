@@ -15,11 +15,17 @@ import { day } from "@/features/sales/components/format";
 import { openPending } from "@/features/sales/components/wa-window";
 import type { ActionResult } from "@/lib/actions/result";
 import { isStaleActionError } from "@/lib/actions/stale-action";
+import { withTimeout } from "@/lib/actions/with-timeout";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { DOCUMENT_FILE_ACCEPT, DOCUMENT_FILE_MAX_BYTES, DOCUMENT_FILES_MAX, DOCUMENT_IMAGE_AIM_BYTES, DOCUMENT_IMAGE_SIDE, fileSizeText } from "@/lib/inventory/document-file";
 import type { AttachmentDocType, DocumentAttachment } from "@/types/attachments";
 import { addAttachmentAction, openAttachmentAction, removeAttachmentAction } from "../actions";
 import { attachmentError } from "./attachments-model";
+
+/** A request lost on a dropped line can hang for minutes: each is waited for this long, then said to be lost. Every one of them may be sent again. Up to 2 MB: three minutes. */
+const add = withTimeout(addAttachmentAction, 180_000);
+const drop = withTimeout(removeAttachmentAction, 60_000);
+const link = withTimeout(openAttachmentAction, 60_000);
 
 /** What was chosen and is on its way: kept until it is an attachment, so «حاول مرة أخرى» sends the same file under the same id. */
 type Chosen = { id: string; name: string; file: Blob };
@@ -61,7 +67,7 @@ export function AttachmentsPanel({ companyId, docType, docId, files, canAdd, can
     const form = new FormData();
     for (const [k, v] of Object.entries({ companyId, docType, docId, fileId: c.id, name: c.name })) form.set(k, v);
     form.set("file", c.file, "file");
-    const res = await call(() => addAttachmentAction(form));
+    const res = await call(() => add(form));
     running.current = false;
     setBusy(null);
     if (res.ok) { setDone("added"); router.refresh(); }
@@ -83,7 +89,7 @@ export function AttachmentsPanel({ companyId, docType, docId, files, canAdd, can
     running.current = true;
     clean();
     setBusy("removing");
-    const res = await call(() => removeAttachmentAction({ companyId, id }));
+    const res = await call(() => drop({ companyId, id }));
     running.current = false;
     setBusy(null);
     if (res.ok) { setDone("removed"); if (shown?.id === id) setShown(null); router.refresh(); }
@@ -96,7 +102,7 @@ export function AttachmentsPanel({ companyId, docType, docId, files, canAdd, can
     const win = f.mime === "application/pdf" ? openPending() : null;
     setOpening(f.id);
     try {
-      const res = await openAttachmentAction({ companyId, id: f.id });
+      const res = await link({ companyId, id: f.id });
       if (!res.ok) {
         win?.close();
         setError(res.code === "NOT_FOUND" ? t("gone") : attachmentError(t, te, res));

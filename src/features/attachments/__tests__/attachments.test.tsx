@@ -160,6 +160,21 @@ describe("on the page", () => {
     expect(shrinkTo).toHaveBeenCalledTimes(1);
     expect(p.said()).toContain(ar.attachments.added);
   });
+  it("a request that hangs on a dropped line is given up after three minutes: the field is on again, and the same file can be sent", async () => {
+    const p = show([]);
+    act3.addAttachmentAction.mockReturnValueOnce(new Promise(() => {}));
+    vi.useFakeTimers();
+    try {
+      (p.chooser()!.props.onFile as (x: File) => void)(new File(["photo"], "x.png", { type: "image/png" }));
+      await vi.advanceTimersByTimeAsync(179_000);
+      expect(p.chooser()!.props.disabled).toBe(true);
+      await vi.advanceTimersByTimeAsync(2_000);
+    } finally { vi.useRealTimers(); }
+    expect(act3.addAttachmentAction).toHaveBeenCalledTimes(1);
+    expect(p.chooser()!.props.disabled).toBe(false);
+    expect(p.said()).toContain(ar.errors.network);
+    expect(p.all().some((e) => e.props.tone === "error" && e.props.action)).toBe(true);
+  });
   it("a refusal is said in its words, with nothing to repeat", async () => {
     const p = show([]);
     act3.addAttachmentAction.mockResolvedValueOnce(fail("VALIDATION_FAILED", { errors: [{ field: "attachments", code: "too_many" }] }));

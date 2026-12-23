@@ -40,6 +40,10 @@ describe("what the forms send", () => {
     expect(quotePayload(quote)).not.toHaveProperty("customer_po_number");
     expect(quotePayload({ ...quote, id: U(9) })).toMatchObject({ customer_po_number: null });
   });
+  it("a number copied from WhatsApp loses the marks nobody sees, in the form and in the search", () => {
+    expect(quoteSchema.parse({ ...quote, companyId: U(1), customerPoNumber: "\u200e\u2066PO-\u0667\u0667\u2069 " }).customerPoNumber).toBe("PO-77");
+    expect(documentTerms("\u2066PO-77\u2069")).toEqual({ po: "%PO-77%", numbers: ["PO-77"] });
+  });
   it("a posted sale with another order number is not the sale on the screen", () => {
     const posted: PostedSale = { warehouseId: U(3), customerId: U(6), currency: "SDG", discount: "0", total: "25", notes: null, customerPoNumber: "A-1",
       lines: [{ itemId: U(4), itemUnitId: U(5), qty: "1", unitPrice: "25" }], payments: [{ method: "cash", currency: "SDG", amount: "25", cashAccountId: null, reference: null }] };

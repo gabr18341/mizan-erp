@@ -2,6 +2,7 @@ import { z } from "zod";
 import { cashConfirmSchema } from "@/lib/actions/cash-confirm-schema";
 import { parseAmountInput } from "@/lib/money";
 import { asciiDigits } from "@/lib/search/identity-term";
+import { dropHidden } from "@/lib/search/number-term";
 import { checkCustomerPhone, checkLegalText } from "./customer-model";
 import type { LegalTextField } from "./customer-model";
 
@@ -23,8 +24,8 @@ function decimalText(scale: number, allowZero = false) {
 }
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-/** T009: the number of the customer's own purchase order, its digits as the server stores them. */
-const poNumber = z.string().trim().max(60).transform(asciiDigits).optional();
+/** T009: the number of the customer's own purchase order, its digits as the server stores them; the marks nobody sees that a number copied from WhatsApp carries go. */
+const poNumber = z.string().transform(dropHidden).pipe(z.string().trim().max(60)).transform(asciiDigits).optional();
 const method = z.enum(["cash", "bank", "credit", "cash_usd"]);
 
 export const saleSchema = z.object({
