@@ -69,6 +69,21 @@ describe("a sales invoice", () => {
   });
 });
 
+describe("the customer's phone and address, on an invoice and a quote (T8-4)", () => {
+  it("one row for each that is written, in his box, in either language", async () => {
+    const contact = { phone: "0912 3", address: "حي النيل" };
+    expect((await share({ ...invoice(), customer: { ...invoice().customer, ...contact } })).boxes[1])
+      .toEqual(["بيانات العميل", "العميل: المشتري", "الرقم الضريبي للعميل: TAX-BUYER", "السجل التجاري للعميل: CR-BUYER", "الهاتف: 0912 3", "العنوان: حي النيل"]);
+    expect((await share({ ...quote(), customer: { name: "المشتري", ...contact } })).boxes[1]).toEqual(["بيانات العميل", "العميل: المشتري", "الهاتف: 0912 3", "العنوان: حي النيل"]);
+    expect((await share({ ...quote(), customer: { name: "المشتري", address: "حي النيل" } })).boxes[1]).toEqual(["بيانات العميل", "العميل: المشتري", "العنوان: حي النيل"]);
+    at.locale = "en";
+    expect((await share({ ...quote(), customer: { name: "المشتري", ...contact } })).boxes[1]).toEqual(["Customer details", "Customer: المشتري", "Phone: 0912 3", "Address: حي النيل"]);
+  });
+  it("none written, or blank: no row at all", async () => {
+    expect((await share({ ...quote(), customer: { name: "المشتري", phone: " ", address: null } })).boxes[1]).toEqual(["بيانات العميل", "العميل: المشتري"]);
+  });
+});
+
 it("no customer named: one box across the page, never an empty one", async () => {
   const p = await share({ ...invoice(), customer: null });
   expect(p.boxes).toHaveLength(1);
