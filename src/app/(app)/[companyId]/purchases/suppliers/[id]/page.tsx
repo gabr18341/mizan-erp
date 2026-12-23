@@ -1,15 +1,20 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { z } from "zod";
 import { RouteSkeleton } from "@/components/Loaders";
 import { Alert } from "@/components/ui/Alert";
 import { SavedBefore } from "@/components/ui/SavedBefore";
+import { FactGrid } from "@/components/ui/FactGrid";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
+import { money } from "@/features/purchases/components/format";
+import { supplierCredit } from "@/features/purchases/supplier-credit";
 import { SupplierForm } from "@/features/purchases/components/SupplierForm";
 import { SupplierOpening } from "@/features/purchases/components/SupplierOpening";
+import { partiesService } from "@/features/parties/service";
 import { purchasesService } from "@/features/purchases/service";
+import { countryOptions } from "@/lib/text/countries";
 import { currentBranchId, documentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import { RETURN_PARAM, safeReturnPath, withReturn } from "@/lib/nav/return-path";
 import { purchaseShell } from "../../purchases-ctx";
@@ -36,11 +41,15 @@ async function Supplier({ params, searchParams }: { params: Promise<{ companyId:
   if (!supplier) notFound();
   const c = shell.can;
   const readsBank = !!c.suppliersManage || !!c.purchasePayment;
-  const [opening, banks, zone] = await Promise.all([
+  // T009: what is used of the credit he gives, for who may read what we owe (the aging's rights)
+  const readsDebt = c.costView && !!(c.purchasePayment || c.suppliersManage);
+  const [locale, categories, debts, opening, banks, zone] = await Promise.all([
+    getLocale(), partiesService.categories(companyId, "supplier"), readsDebt && supplier.creditLimit ? purchasesService.supplierDebts(companyId, id) : null,
     c.costView ? purchasesService.supplierOpening(companyId, id) : null,
     readsBank ? purchasesService.supplierBanks(companyId, { supplierId: id }) : null,
     readsBank ? purchasesService.companyZone(companyId) : undefined,
   ]);
+  const credit = debts?.ok ? supplierCredit(supplier.creditLimit, debts.data.row?.balance ?? 0) : null;
   // the shell's branch goes on to every form opened from his card (R42)
   const current = currentBranchId(sp, shell.branches);
   const here = `/${companyId}/purchases/suppliers/${id}`;
@@ -50,8 +59,16 @@ async function Supplier({ params, searchParams }: { params: Promise<{ companyId:
       <PageHeader eyebrow={t("eyebrow")} title={supplier.name} intro={supplier.code} />
       {sp.saved === "1" ? <Alert tone="success">{t("saved")}</Alert> : null}
       {sp.saved === "again" ? <SavedBefore /> : null}
+      {credit ? (
+        <FactGrid columns={3} items={[
+          { label: t("creditLimit"), icon: "bank", value: <bdi dir="ltr">{money(credit.limit, supplier.currency)}</bdi> },
+          { label: t("creditUsed"), icon: "cash", value: <bdi dir="ltr" data-testid="supplier-credit-used">{money(credit.used, supplier.currency)}</bdi>, hint: debts?.ok && debts.data.branchScoped ? t("creditPart") : undefined },
+          { label: t("creditLeft"), icon: "info", value: <bdi dir="ltr" data-testid="supplier-credit-left">{money(credit.left, supplier.currency)}</bdi> },
+        ]} />
+      ) : null}
+      {credit?.over ? <Alert tone="warning">{t("creditOverNow")}</Alert> : null}
       <SupplierForm companyId={companyId} supplier={supplier} canManage={!!c.suppliersManage} back={back} focus={sp.focus === "phone" ? "phone" : null}
-        bank={banks ? banks.get(id) ?? null : undefined} zone={zone}
+        bank={banks ? banks.get(id) ?? null : undefined} zone={zone} categories={categories} countries={countryOptions(locale)}
         links={{
           statement: c.costView ? hrefWithBranch(`${here}/statement`, current) : undefined,
           pay: c.costView && c.purchasePayment ? hrefWithBranch(withReturn(`/${companyId}/purchases/payments/new?supplier=${id}`, hrefWithBranch(here, current)), current) : undefined,

@@ -11,8 +11,11 @@ import { Actions, FilterBar, NoPrint, Stack } from "@/components/ui/layout";
 import { EmptyState } from "@/components/ui/states";
 import { PageHeader } from "@/components/ui/text";
 import { SuppliersTable } from "@/features/purchases/components/PurchaseLists";
+import { partiesService } from "@/features/parties/service";
+import { SupplierFilterFields } from "@/features/purchases/components/SupplierFilters";
+import { supplierFilterQuery, supplierFilters } from "@/features/purchases/supplier-filter";
 import { purchasesService } from "@/features/purchases/service";
-import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
+import { RETURN_PARAM, safeReturnPath, withReturn } from "@/lib/nav/return-path";
 import { purchaseShell } from "../purchases-ctx";
 import { branchKeep, currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import { branchScope } from "@/lib/branch/list-scope";
@@ -37,8 +40,9 @@ async function Suppliers({ params, searchParams }: { params: Promise<{ companyId
   const [t, te] = await Promise.all([getTranslations("purchases.suppliers"), getTranslations("exports")]);
   const q = typeof sp.q === "string" ? sp.q.slice(0, 100) : "";
   const status = sp.status === "inactive" || sp.status === "all" ? sp.status : "active";
+  const of = supplierFilters((k) => sp[k]), ofQuery = supplierFilterQuery(of);
   const readsAging = shell.can.costView && (shell.can.purchasePayment || shell.can.suppliersManage);
-  const [rows, aging] = await Promise.all([purchasesService.suppliers(companyId, { q, status }), readsAging ? purchasesService.apAging(companyId) : null]);
+  const [categories, rows, aging] = await Promise.all([partiesService.categories(companyId, "supplier"), purchasesService.suppliers(companyId, { q, status, ...of }), readsAging ? purchasesService.apAging(companyId) : null]);
   const balances = aging ? new Map(aging.rows.map((r) => [r.supplier_id, r.balance])) : undefined;
   const base = `/${companyId}/purchases/suppliers`;
   const back = safeReturnPath(sp[RETURN_PARAM], companyId);
@@ -50,26 +54,28 @@ async function Suppliers({ params, searchParams }: { params: Promise<{ companyId
           <Actions>
             {canManage ? <Button variant="primary" icon="plus" href={hrefWithBranch(back ? `${base}/new?return=${encodeURIComponent(back)}` : `${base}/new`, currentBranchId(sp, shell.branches))}>{t("add")}</Button> : null}
             {canManage ? <Button icon="upload" href={hrefWithBranch(`${base}/import`, currentBranchId(sp, shell.branches))}>{t("import")}</Button> : null}
-            {/* the Excel (CSV) of this list: the same search and status; never bank data */}
-            <NoPrint><DownloadLink variant="button" href={`/api/purchases/export/suppliers?company=${companyId}&q=${encodeURIComponent(q)}&status=${status}`}>{te("download")}</DownloadLink></NoPrint>
+            {canManage ? <Button variant="ghost" href={hrefWithBranch(withReturn(`${base}/categories`, hrefWithBranch(base, currentBranchId(sp, shell.branches))), currentBranchId(sp, shell.branches))}>{t("categoriesManage")}</Button> : null}
+            {/* the Excel (CSV) of this list: the same search and filters; never bank data */}
+            <NoPrint><DownloadLink variant="button" href={`/api/purchases/export/suppliers?company=${companyId}&q=${encodeURIComponent(q)}&status=${status}${ofQuery}`}>{te("download")}</DownloadLink></NoPrint>
           </Actions>
         )} />
         <Card>
-          <Form key={`${q}|${status}`} action={base}>
+          <Form key={`${q}|${status}|${ofQuery}`} action={base}>
             {Object.entries({ ...branchKeep(currentBranchId(sp, shell.branches)), ...(back ? { [RETURN_PARAM]: back } : {}) }).map(([k, v]) => <HiddenInput key={k} name={k} value={v} />)}
             <FilterBar>
               <TextInput label={t("search")} name="q" type="search" defaultValue={q} autoComplete="off" dir="auto" maxLength={100} />
               <Select label={t("status")} name="status" defaultValue={status}
                 options={[{ value: "active", label: t("statusActive") }, { value: "inactive", label: t("statusInactive") }, { value: "all", label: t("statusAll") }]} />
+              <SupplierFilterFields value={of} categories={categories} />
               <Button type="submit">{t("apply")}</Button>
             </FilterBar>
           </Form>
         </Card>
         {rows.length === 0 ? (
-          <EmptyState action={canManage && !q ? <Button variant="primary" icon="plus" href={hrefWithBranch(`${base}/new`, currentBranchId(sp, shell.branches))}>{t("add")}</Button> : undefined}>
-            {q || status !== "active" ? t("emptySearch") : canManage ? t("empty") : `${t("empty")} ${t("whoCanAdd")}`}
+          <EmptyState action={canManage && !q && !ofQuery ? <Button variant="primary" icon="plus" href={hrefWithBranch(`${base}/new`, currentBranchId(sp, shell.branches))}>{t("add")}</Button> : undefined}>
+            {q || ofQuery || status !== "active" ? t("emptySearch") : canManage ? t("empty") : `${t("empty")} ${t("whoCanAdd")}`}
           </EmptyState>
-        ) : <>{balances ? <BalanceScope scope={branchScope(shell, sp, base)} /> : null}<SuppliersTable companyId={companyId} rows={rows} balances={balances} back={back} branch={currentBranchId(sp, shell.branches)} /></>}
+        ) : <>{balances ? <BalanceScope scope={branchScope(shell, sp, base)} /> : null}<SuppliersTable categories={categories} companyId={companyId} rows={rows} balances={balances} back={back} branch={currentBranchId(sp, shell.branches)} /></>}
       </Stack>
     </WithReturn>
   );

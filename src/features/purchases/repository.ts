@@ -70,17 +70,18 @@ function docSupplier(snapshot: unknown, live: { name: string; tax_number: string
   const p = partyShown(snapshot, live);
   return { supplierName: p.name, partyIdentity: { taxNumber: p.taxNumber, commercialRegistration: p.commercialRegistration } };
 }
-async function warehousesOf(db: Db, companyId: string, ids: string[]): Promise<Map<string, { name: string; isActive: boolean }>> {
+async function warehousesOf(db: Db, companyId: string, ids: string[]): Promise<Map<string, { name: string; isActive: boolean; address: string | null }>> {
   if (ids.length === 0) return new Map();
-  const { data, error } = await db.from("warehouses").select("id,name_ar,is_active").eq("company_id", companyId).in("id", ids);
+  const { data, error } = await db.from("warehouses").select("id,name_ar,is_active,address").eq("company_id", companyId).in("id", ids);
   if (error) readFailed("warehouses", error);
-  return new Map((data ?? []).map((w) => [w.id, { name: w.name_ar, isActive: w.is_active }]));
+  return new Map((data ?? []).map((w) => [w.id, { name: w.name_ar, isActive: w.is_active, address: w.address }]));
 }
 
 const supplierRow = (s: Database["public"]["Tables"]["suppliers"]["Row"]): SupplierRow => ({
   id: s.id, code: s.code, name: s.name, phone: s.phone, address: s.address, currency: s.currency as Currency,
   paymentTermsDays: s.payment_terms_days, notes: s.notes, isActive: s.is_active,
   taxNumber: s.tax_number, commercialRegistration: s.commercial_registration, contactName: s.contact_name, email: s.email,
+  supplierKind: s.supplier_kind as SupplierRow["supplierKind"], country: s.country, categoryId: s.category_id, creditLimit: s.credit_limit === null ? null : String(s.credit_limit),
 });
 
 /**
@@ -109,11 +110,17 @@ export function supplierSearchFilter(q: string | null | undefined): string | nul
     + (id !== null ? `,tax_number.ilike.%${id}%,commercial_registration.ilike.%${id}%` : "");
 }
 
+/** T009: the suppliers of one kind, country or category. */
+type SupplierFilters = { status?: "active" | "inactive" | "all"; q?: string; kind?: string; country?: string; categoryId?: string };
+
 /** The suppliers screen's query: its filters (active / stopped / all, the search words) and its order (by code, then id). */
-function supplierListQuery(db: Awaited<ReturnType<typeof createServerClient>>, companyId: string, opts: { status?: "active" | "inactive" | "all"; q?: string }) {
+function supplierListQuery(db: Awaited<ReturnType<typeof createServerClient>>, companyId: string, opts: SupplierFilters) {
   let q = db.from("suppliers").select("*").eq("company_id", companyId);
   if (opts.status === "active" || opts.status === undefined) q = q.eq("is_active", true);
   else if (opts.status === "inactive") q = q.eq("is_active", false);
+  if (opts.kind) q = q.eq("supplier_kind", opts.kind);
+  if (opts.country) q = q.eq("country", opts.country);
+  if (opts.categoryId) q = q.eq("category_id", opts.categoryId);
   const filter = supplierSearchFilter(opts.q);
   if (filter) q = q.or(filter);
   return q.order("code").order("id");
@@ -139,7 +146,7 @@ export const purchasesRepo = {
   importCustomersValidate: (companyId: string, rows: Json) => call((db) => db.rpc("import_customers_validate", { p_company_id: companyId, p_rows: rows })),
   importCustomersApply: (companyId: string, rows: Json) => call((db) => db.rpc("import_customers_apply", { p_company_id: companyId, p_rows: rows })),
 
-  async suppliers(companyId: string, opts: { status?: "active" | "inactive" | "all"; q?: string; limit?: number } = {}): Promise<SupplierRow[]> {
+  async suppliers(companyId: string, opts: SupplierFilters & { limit?: number } = {}): Promise<SupplierRow[]> {
     const db = await createServerClient();
     const { data, error } = await supplierListQuery(db, companyId, opts).limit(opts.limit ?? 500);
     if (error) readFailed("suppliers", error);
@@ -150,7 +157,7 @@ export const purchasesRepo = {
    * The suppliers screen's list, ALL of it (the Excel export, T007 Task 15): the same query, filters and order as `suppliers`, read in pages
    * of 1000 (PostgREST's max_rows) up to SUPPLIERS_EXPORT_CAP rows. `cut` = there were more: a partial file is never silent.
    */
-  async suppliersAll(companyId: string, opts: { status?: "active" | "inactive" | "all"; q?: string } = {}): Promise<{ rows: SupplierRow[]; cut: boolean }> {
+  async suppliersAll(companyId: string, opts: SupplierFilters = {}): Promise<{ rows: SupplierRow[]; cut: boolean }> {
     const db = await createServerClient();
     const out: SupplierRow[] = [];
     for (let from = 0; from <= SUPPLIERS_EXPORT_CAP; from += 1000) {
@@ -245,7 +252,7 @@ export const purchasesRepo = {
     return {
       id: o.data.id, number: o.data.number, status: o.data.status as OrderStatus, source: o.data.source as OrderRow["source"], supplierId: o.data.supplier_id,
       ...docSupplier(o.data.party_snapshot, s), supplierPhone: s?.phone ?? null, supplierActive: s?.isActive ?? true, orderDate: o.data.order_date, expectedDate: o.data.expected_date,
-      currency: o.data.currency as Currency, warehouseId: o.data.warehouse_id, branchId: o.data.branch_id, warehouseName: wh.get(o.data.warehouse_id)?.name ?? "",
+      currency: o.data.currency as Currency, warehouseId: o.data.warehouse_id, branchId: o.data.branch_id, warehouseName: wh.get(o.data.warehouse_id)?.name ?? "", warehouseAddress: wh.get(o.data.warehouse_id)?.address ?? null,
       warehouseActive: wh.get(o.data.warehouse_id)?.isActive ?? true, notes: o.data.notes, closeReason: o.data.close_reason, sellerSnapshot: o.data.seller_snapshot,
       lines: ls.map((l): OrderLine => ({
         id: l.id, lineNo: l.line_no, itemId: l.item_id, itemCode: items.get(l.item_id)?.code ?? "", itemName: items.get(l.item_id)?.name ?? "", unitId: l.unit_id,

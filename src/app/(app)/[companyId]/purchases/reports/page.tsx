@@ -2,8 +2,12 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { RouteSkeleton } from "@/components/Loaders";
 import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
-import { Actions, NoPrint, Stack } from "@/components/ui/layout";
+import { Form } from "@/components/ui/Form";
+import { HiddenInput } from "@/components/ui/inputs";
+import { Actions, FilterBar, NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
 import { PrintReportHeader } from "@/components/ui/PrintDocument";
 import { reportScope } from "@/components/print-scope";
@@ -13,9 +17,13 @@ import { PageHeader } from "@/components/ui/text";
 import { CsvDownload } from "@/features/purchases/components/CsvDownload";
 import { moneyOn } from "@/lib/print/money";
 import { qty } from "@/features/purchases/components/format";
+import { partiesService } from "@/features/parties/service";
+import { SupplierFilterFields } from "@/features/purchases/components/SupplierFilters";
+import { supplierFilterQuery, supplierFilters } from "@/features/purchases/supplier-filter";
 import { purchasesService } from "@/features/purchases/service";
 import { RangeFilter } from "@/features/sales/components/RangeFilter";
-import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
+import { countryName } from "@/lib/text/countries";
+import { branchKeep, currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import type { PurchasesSummaryGroup } from "@/types/purchases";
 import { purchaseShell } from "../purchases-ctx";
 import { companyLetterhead } from "../../print-letterhead";
@@ -47,10 +55,14 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   const tab = TABS.find((x) => x === sp.group) ?? "day";
   const branch = currentBranchId(sp, shell.branches);
   const range = { from: pick(sp.from), to: pick(sp.to), branchIds: branch ? [branch] : undefined };
+  // T009: the two tabs that list suppliers may show one kind, country or category of them
+  const listsSuppliers = tab === "supplier" || tab === "aging";
+  const of = supplierFilters((k) => (listsSuppliers ? sp[k] : undefined)), ofQuery = supplierFilterQuery(of);
+  const categories = listsSuppliers ? await partiesService.categories(companyId, "supplier") : [];
   const agingAllowed = !!(shell.can.purchasePayment || shell.can.suppliersManage);
   const [summary, aging, letterhead] = await Promise.all([
-    tab === "aging" ? null : purchasesService.summary(companyId, { ...range, groupBy: tab as PurchasesSummaryGroup }),
-    tab === "aging" && agingAllowed ? purchasesService.apAging(companyId, { branchIds: range.branchIds }) : null,
+    tab === "aging" ? null : purchasesService.summary(companyId, { ...range, ...of, groupBy: tab as PurchasesSummaryGroup }),
+    tab === "aging" && agingAllowed ? purchasesService.apAging(companyId, { branchIds: range.branchIds, ...of }) : null,
     companyLetterhead(companyId),
   ]);
   // unified printing: what the printed report covers, under the letterhead; the days are the answer's own (none on the aging: as of today)
@@ -60,6 +72,10 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   const base = `/${companyId}/purchases/reports`;
   const scope = branchScope(shell, sp, base);
   const query = `${range.from ? `&from=${range.from}` : ""}${range.to ? `&to=${range.to}` : ""}${branch ? `&branch=${branch}` : ""}`;
+  const ofKeep = { ...(of.kind ? { kind: of.kind } : {}), ...(of.country ? { country: of.country } : {}), ...(of.categoryId ? { category: of.categoryId } : {}) };
+  const [ts, locale] = await Promise.all([getTranslations("purchases.suppliers"), getLocale()]);
+  const category = categories.find((g) => g.id === of.categoryId);
+  const ofNames = [of.kind ? ts(of.kind === "local" ? "kindLocal" : "kindImported") : "", of.country ? countryName(of.country, locale) : "", category ? (locale === "en" && category.nameEn ? category.nameEn : category.nameAr) : ""].filter(Boolean).join(" · ");
   let body;
   if (tab === "aging") {
     if (!agingAllowed) body = <Restricted title={t("group.aging")}>{t("agingWho")}</Restricted>;
@@ -105,9 +121,23 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
     <Stack gap="lg">
       <PageHeader noPrint title={t("title")} intro={t("intro")} actions={<Actions><PrintAction label={t("print")} /></Actions>} />
       <NoPrint>
-        {tab !== "aging" ? <RangeFilter action={base} from={range.from ?? ""} to={range.to ?? ""} keep={{ group: tab, ...(branch ? { branch } : {}) }}
+        {tab !== "aging" ? <RangeFilter action={base} from={range.from ?? ""} to={range.to ?? ""} keep={{ group: tab, ...(branch ? { branch } : {}), ...ofKeep }}
           labels={{ from: t("from"), to: t("to"), apply: t("apply") }} /> : null}
       </NoPrint>
+      {listsSuppliers ? (
+        <NoPrint>
+          <Card>
+            <Form key={ofQuery} action={base}>
+              {Object.entries({ group: tab, ...(range.from ? { from: range.from } : {}), ...(range.to ? { to: range.to } : {}), ...branchKeep(branch) }).map(([k, v]) => <HiddenInput key={k} name={k} value={v} />)}
+              <FilterBar>
+                <SupplierFilterFields value={of} categories={categories} />
+                <Button type="submit">{t("apply")}</Button>
+              </FilterBar>
+            </Form>
+          </Card>
+        </NoPrint>
+      ) : null}
+      {ofQuery ? <Alert tone="info">{t("filtered", { what: ofNames })}</Alert> : null}
       <NoPrint><BranchNote scope={scope} /></NoPrint>
       <Tabs label={t("groupLabel")} active={tab} items={TABS.map((g) => ({ id: g, label: t(`group.${g}`), href: hrefWithBranch(`${base}?group=${g}${query}`, branch) }))} />
       {body}

@@ -5,7 +5,7 @@ import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { similarFields } from "@/lib/actions/similar";
 import type { SimilarField } from "@/lib/actions/similar";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
@@ -20,7 +20,10 @@ import { Actions, Row, Stack } from "@/components/ui/layout";
 import { Link } from "@/components/ui/Link";
 import { Heading, Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
-import type { SupplierBank, SupplierRow } from "@/types/purchases";
+import { parseAmountInput } from "@/lib/money/parse";
+import { withReturn } from "@/lib/nav/return-path";
+import type { PartyCategory } from "@/types/party";
+import type { SupplierBank, SupplierKind, SupplierRow } from "@/types/purchases";
 import { deactivateSupplierAction, saveSupplierAction } from "../actions";
 import {
   SUPPLIER_BANK_FIELDS, SUPPLIER_EXTRA_MAX, SUPPLIER_ID_FIELDS, memberName, storedSupplierExtra, supplierDuplicates, supplierExtraPayload, supplierExtraProblems, zonedDay,
@@ -32,7 +35,7 @@ import type { PurchaseErrors } from "./purchase-errors";
 import { carryBranch } from "@/lib/branch/current-branch";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 
-const SHOWN = ["name", "code", "phone", "address", "currency", "payment_terms_days", "notes", ...SUPPLIER_ID_FIELDS, ...SUPPLIER_BANK_FIELDS] as const;
+const SHOWN = ["name", "code", "phone", "address", "currency", "payment_terms_days", "notes", "supplier_kind", "country", "category_id", "credit_limit", ...SUPPLIER_ID_FIELDS, ...SUPPLIER_BANK_FIELDS] as const;
 const ALL_EXTRA: readonly SupplierExtraField[] = [...SUPPLIER_ID_FIELDS, ...SUPPLIER_BANK_FIELDS];
 /** The form's keys of supplier_upsert's M6 fields (schemas.ts names) */
 const INPUT_KEY: Record<SupplierExtraField, "taxNumber" | "commercialRegistration" | "contactName" | "email" | "bankName" | "bankAccountNo" | "iban"> = {
@@ -57,10 +60,12 @@ export function parseTerms(text: string): { ok: true; value: number | null } | {
  * purchases.payment.post): the section is not shown and none of its keys is sent; null = none recorded. Only the fields that changed are
  * sent. A tax number or registration another supplier holds is saved with a warning naming him (the save is never refused for it).
  */
-function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, bank, zone = "Africa/Khartoum" }: {
+function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, bank, zone = "Africa/Khartoum", categories = [], countries = [] }: {
   companyId: string; supplier: SupplierRow | null; canManage: boolean; back?: string | null; focus?: "phone" | null;
   links?: { statement?: string; pay?: string; newOrder?: string; quickBuy?: string };
   bank?: SupplierBank | null; zone?: string;
+  /** T009: the supplier categories (the stopped ones too) and the countries by their name in the page's language */
+  categories?: PartyCategory[]; countries?: { value: string; label: string }[];
 }) {
   const created = useFormCreated();
   const keepBranch = useKeepBranch();
@@ -70,12 +75,17 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
   const c = useTranslations("common");
   const roles = useTranslations("roles");
   const router = useRouter();
+  const locale = useLocale();
   const [name, setName] = useState(supplier?.name ?? "");
   const [code, setCode] = useState(supplier?.code ?? "");
   const [phone, setPhone] = useState(supplier?.phone ?? "");
   const [address, setAddress] = useState(supplier?.address ?? "");
   const [currency, setCurrency] = useState<"SDG" | "USD">(supplier?.currency ?? "SDG");
   const [terms, setTerms] = useState(supplier?.paymentTermsDays === null || supplier?.paymentTermsDays === undefined ? "" : String(supplier.paymentTermsDays));
+  const [kind, setKind] = useState<string>(supplier?.supplierKind ?? "");
+  const [country, setCountry] = useState(supplier?.country ?? "");
+  const [categoryId, setCategoryId] = useState(supplier?.categoryId ?? "");
+  const [limit, setLimit] = useState(supplier?.creditLimit ? parseAmountInput(supplier.creditLimit)?.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "") ?? "" : "");
   const [notes, setNotes] = useState(supplier?.notes ?? "");
   // M6: what the form shows of the new fields, against what is stored (props: a refresh after a save brings the stored values)
   const showsBank = bank !== undefined;
@@ -116,6 +126,8 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
       fields[f] = p === "checksum" ? t("field.ibanChecksum") : f === "email" ? t("field.email") : f === "bank_account_no" ? t("field.bankAccountNo")
         : f === "iban" ? t("field.iban") : t("field.text", { max: SUPPLIER_EXTRA_MAX[f] });
     }
+    const credit = limit.trim() === "" ? null : parseAmountInput(limit);
+    if (limit.trim() !== "" && (credit === null || credit.startsWith("-") || (credit.split(".")[1]?.length ?? 0) > (currency === "USD" ? 4 : 2) || credit.split(".")[0].length > 11)) fields.credit_limit = t("field.creditLimit");
     if (Object.keys(fields).length > 0) return setErrors({ ...NO_PURCHASE_ERRORS, fields });
     setErrors(NO_PURCHASE_ERRORS);
     setPending(true);
@@ -126,6 +138,10 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
       phone: phone.trim() || null, address: address.trim() || null, notes: notes.trim() || null, paymentTermsDays: days.ok ? days.value : null,
       // the currency of a supplier with entries is fixed (IN_USE has_entries): sent only when it changes
       ...(!supplier || supplier.currency !== currency ? { currency } : {}),
+      ...(kind !== (supplier?.supplierKind ?? "") ? { supplierKind: (kind || null) as SupplierKind | null } : {}),
+      ...(country !== (supplier?.country ?? "") || (!supplier && kind) ? { country: country || null } : {}),
+      ...(categoryId !== (supplier?.categoryId ?? "") ? { categoryId: categoryId || null } : {}),
+      ...((credit === null) !== !supplier?.creditLimit || Number(credit) !== Number(supplier?.creditLimit ?? 0) ? { creditLimit: credit } : {}),
       // M6: only the fields that changed (a key not sent stays: another tab's change is kept, an unchanged number is warned of nothing)
       ...Object.fromEntries(Object.entries(changed).map(([f, v]) => [INPUT_KEY[f as SupplierExtraField], v])),
     };
@@ -221,6 +237,19 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
             <TextInput label={t("terms")} value={terms} onChange={(e) => setTerms(e.target.value)} inputMode="numeric" dir="ltr" autoComplete="off"
               hint={t("termsHint")} error={errors.fields.payment_terms_days} />
           </Row>
+          <Row>
+            <Select label={t("kind")} value={kind} onChange={(e) => { setKind(e.target.value); if (e.target.value === "local" && !country) setCountry("SD"); }} error={errors.fields.supplier_kind}
+              options={[{ value: "", label: t("kindNone") }, { value: "local", label: t("kindLocal") }, { value: "imported", label: t("kindImported") }]} />
+            <Select label={t("country")} value={country} onChange={(e) => setCountry(e.target.value)} error={errors.fields.country}
+              options={[{ value: "", label: t("countryNone") }, ...countries]} />
+          </Row>
+          <Row>
+            <Select label={t("category")} value={categoryId} onChange={(e) => setCategoryId(e.target.value)} error={errors.fields.category_id}
+              options={[{ value: "", label: t("categoryNone") }, ...categories.filter((g) => g.isActive || g.id === categoryId).map((g) => ({ value: g.id, label: locale === "en" && g.nameEn ? g.nameEn : g.nameAr }))]} />
+            {canManage ? <Button variant="ghost" href={keepBranch(withReturn(`/${companyId}/purchases/suppliers/categories`, keepBranch(withReturn(`/${companyId}/purchases/suppliers/${supplier?.id ?? "new"}`, back))))}>{t("categoriesManage")}</Button> : null}
+          </Row>
+          <TextInput label={`${t("creditLimit")} (${currency})`} value={limit} onChange={(e) => setLimit(e.target.value)} inputMode="decimal" dir="ltr" autoComplete="off"
+            hint={t("creditLimitHint")} error={errors.fields.credit_limit} />
           <Textarea label={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} error={errors.fields.notes} />
         </Fieldset>
       </Card>

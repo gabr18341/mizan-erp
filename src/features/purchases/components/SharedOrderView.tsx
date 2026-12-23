@@ -41,6 +41,8 @@ export async function SharedOrderView({ doc, both = false, logo = null }: { doc:
   const letterhead = await letterheadFrom(doc.company, logo, { branch: doc.branch, both });
   const meta: PrintTerm[] = [{ term: t("date"), value: <bdi dir="ltr">{date(d.date)}</bdi> }];
   if (d.expected_date) meta.push({ term: t("expectedDate"), value: <bdi dir="ltr">{date(d.expected_date)}</bdi> });
+  // T009: where to deliver, when the warehouse has an address
+  if (d.delivery) meta.push({ term: tp("delivery"), value: <bdi>{`${name(d.delivery.name_ar, d.delivery.name_en)} — ${d.delivery.address}`}</bdi> });
   // M7: the supplier's tax number and registration, when sent and set (since T7-A3 the server sends the supplier's name only: nothing shows)
   const supplier = partySnapshot(doc.supplier);
   const party = doc.supplier ? { title: tp("box.supplier"), rows: partyRows(t("supplier"), { ...supplier, name: doc.supplier.name },

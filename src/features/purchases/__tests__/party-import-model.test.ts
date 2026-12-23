@@ -11,10 +11,12 @@ describe("the suppliers / customers import: columns (carry 2)", () => {
   it("only the keys the RPCs take", () => {
     // M6 (deliberate): the seven optional legal, contact and bank columns of import_suppliers_validate (20270121000006 H)
     expect(PARTY_COLUMNS.suppliers.map((c) => c[0])).toEqual(["name", "phone", "address", "currency", "payment_terms_days", "notes", "opening_balance", "branch",
-      "tax_number", "commercial_registration", "contact_name", "email", "bank_name", "bank_account_no", "iban"]);
+      "tax_number", "commercial_registration", "contact_name", "email", "bank_name", "bank_account_no", "iban",
+      "supplier_kind", "country", "category", "credit_limit"]); // T009
     // M5 (20270121000005): the customer's type and legal data, optional columns after the earlier ones
     expect(PARTY_COLUMNS.customers.map((c) => c[0])).toEqual(["name", "phone", "currency", "credit_limit", "payment_terms_days", "branches", "opening_balance",
-      "customer_type", "tax_number", "commercial_registration", "national_id", "contact_name", "email"]);
+      "customer_type", "tax_number", "commercial_registration", "national_id", "contact_name", "email",
+      "city", "category", "phone2", "whatsapp", "name_en", "passport_no"]); // T009
   });
 });
 

@@ -2,14 +2,21 @@ import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { RouteSkeleton } from "@/components/Loaders";
 import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
 import { DownloadLink } from "@/components/ui/DownloadLink";
+import { Form } from "@/components/ui/Form";
+import { HiddenInput } from "@/components/ui/inputs";
 import { KpiCard, KpiGrid } from "@/components/ui/KpiCard";
-import { NoPrint, Stack } from "@/components/ui/layout";
+import { FilterBar, NoPrint, Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { PayablesTable } from "@/features/purchases/components/PurchaseLists";
 import { money } from "@/features/purchases/components/format";
+import { partiesService } from "@/features/parties/service";
+import { SupplierFilterFields } from "@/features/purchases/components/SupplierFilters";
+import { supplierFilterQuery, supplierFilters } from "@/features/purchases/supplier-filter";
 import { purchasesService } from "@/features/purchases/service";
-import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
+import { branchKeep, currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import { purchaseShell } from "../purchases-ctx";
 import { BranchNote } from "@/components/BranchNote";
 import { branchScope } from "@/lib/branch/list-scope";
@@ -29,7 +36,8 @@ async function Payables({ params, searchParams }: { params: Promise<{ companyId:
   if (refusal || !shell) return refusal;
   const [t, te] = await Promise.all([getTranslations("purchases.payables"), getTranslations("exports")]);
   const branch = currentBranchId(sp, shell.branches);
-  const aging = await purchasesService.apAging(companyId, { branchIds: branch ? [branch] : undefined });
+  const of = supplierFilters((k) => sp[k]), ofQuery = supplierFilterQuery(of);
+  const [categories, aging] = await Promise.all([partiesService.categories(companyId, "supplier"), purchasesService.apAging(companyId, { branchIds: branch ? [branch] : undefined, ...of })]);
   if (!aging) return <Alert tone="error">{t("failed")}</Alert>;
   const per = new Map<string, { balance: number; due7: number; overdue: number }>();
   for (const r of aging.rows) {
@@ -40,8 +48,20 @@ async function Payables({ params, searchParams }: { params: Promise<{ companyId:
   return (
     <Stack gap="lg">
       <PageHeader title={t("title")} intro={t("intro")}
-        actions={<NoPrint><DownloadLink variant="button" href={`/api/purchases/export/ap-aging?company=${companyId}${branch ? `&branch=${branch}` : ""}`}>{te("download")}</DownloadLink></NoPrint>} />
+        actions={<NoPrint><DownloadLink variant="button" href={`/api/purchases/export/ap-aging?company=${companyId}${ofQuery}${branch ? `&branch=${branch}` : ""}`}>{te("download")}</DownloadLink></NoPrint>} />
       <BranchNote scope={scope} />
+      <NoPrint>
+        <Card>
+          <Form key={ofQuery} action={`/${companyId}/purchases/payables`}>
+            {Object.entries(branchKeep(branch)).map(([k, v]) => <HiddenInput key={k} name={k} value={v} />)}
+            <FilterBar>
+              <SupplierFilterFields value={of} categories={categories} />
+              <Button type="submit">{t("apply")}</Button>
+            </FilterBar>
+          </Form>
+        </Card>
+      </NoPrint>
+      {ofQuery ? <Alert tone="info">{t("filtered")}</Alert> : null}
       <KpiGrid label={t("title")}>
         {[...per.entries()].map(([cur, v]) => (
           <KpiCard key={cur} label={t("totalOf", { currency: cur })} value={money(v.balance, cur as "SDG" | "USD")} icon="bank" testId={`payables-total-${cur}`}
@@ -49,7 +69,7 @@ async function Payables({ params, searchParams }: { params: Promise<{ companyId:
         ))}
       </KpiGrid>
       {aging.truncated ? <Alert tone="info">{t("truncated")}</Alert> : null}
-      <PayablesTable scope={scope} companyId={companyId} rows={aging.rows} canPay={!!shell.can.purchasePayment} branch={branch} back={hrefWithBranch(`/${companyId}/purchases/payables`, branch)} />
+      <PayablesTable scope={scope} companyId={companyId} rows={aging.rows} canPay={!!shell.can.purchasePayment} branch={branch} back={hrefWithBranch(`/${companyId}/purchases/payables${ofQuery.replace("&", "?")}`, branch)} />
     </Stack>
   );
 }

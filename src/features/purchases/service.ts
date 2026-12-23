@@ -8,10 +8,14 @@ import type { Json } from "@/types/database";
 import type { ApAging, InvoiceOpen, ApAgingRow, PriceSuggestion, PurchasesSummary, PurchasesSummaryGroup, StoredPurchase, SupplierStatement } from "@/types/purchases";
 import { apItemCap, centsText, percentToFraction } from "./purchase-model";
 import type { ApItem } from "./purchase-model";
+import { countryCode } from "@/lib/text/countries";
 import { purchasesRepo } from "./repository";
 import type { OrderInput, PaymentInput, PurchaseInvoiceInput, ReturnInput, SupplierInput } from "./schemas";
 
 type Res<T = Json> = Promise<ActionResult<T>>;
+/** T009: the suppliers a report covers, by their kind, country and category. */
+export type SupplierOf = { kind?: string; country?: string; categoryId?: string };
+const supplierOf = (f: SupplierOf) => ({ supplier_kind: f.kind || undefined, country: f.country || undefined, category_id: f.categoryId || undefined });
 const compact = (o: Record<string, Json | undefined>): Record<string, Json> =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Record<string, Json>;
 
@@ -23,8 +27,12 @@ export function supplierPayload(i: Omit<SupplierInput, "companyId">): Json {
     // M6 (20270121000006)
     tax_number: i.taxNumber, commercial_registration: i.commercialRegistration, contact_name: i.contactName, email: i.email,
     bank_name: i.bankName, bank_account_no: i.bankAccountNo, iban: i.iban,
+    supplier_kind: i.supplierKind, country: i.country, category_id: i.categoryId, credit_limit: i.creditLimit === undefined || i.creditLimit === null ? i.creditLimit : Number(i.creditLimit),
   });
 }
+
+/** T009: a file names a country in words; the database keeps its ISO code. */
+const withCountryCodes = (rows: Record<string, string>[]) => rows.map((r) => (r.country ? { ...r, country: countryCode(r.country) } : r));
 
 /** The p_order of purchase_order_save (20270120000003 D). */
 export function orderPayload(i: Omit<OrderInput, "companyId">): Json {
@@ -155,9 +163,9 @@ export const purchasesService = {
     })), () => repo.recordedUnder("supplier_openings", companyId, i.requestId)),
   undoOpening: repo.openingUndo,
   importValidate: (companyId: string, kind: "suppliers" | "customers", rows: Record<string, string>[]) =>
-    kind === "suppliers" ? repo.importSuppliersValidate(companyId, rows) : repo.importCustomersValidate(companyId, rows),
+    kind === "suppliers" ? repo.importSuppliersValidate(companyId, withCountryCodes(rows)) : repo.importCustomersValidate(companyId, rows),
   importApply: async (companyId: string, kind: "suppliers" | "customers", rows: Record<string, string>[], requestId: string, fileName?: string) => {
-    const body = compact({ rows, request_id: requestId, file_name: fileName });
+    const body = compact({ rows: kind === "suppliers" ? withCountryCodes(rows) : rows, request_id: requestId, file_name: fileName });
     return nameRecorded(await (kind === "suppliers" ? repo.importSuppliersApply(companyId, body) : repo.importCustomersApply(companyId, body)),
       () => repo.recordedUnder("import_jobs", companyId, requestId));
   },
@@ -229,13 +237,13 @@ export const purchasesService = {
   signAttachment: repo.signAttachment,
 
   /** report_ap_aging; null when the member may not read it (INSUFFICIENT_PERMISSION) or it failed. */
-  async apAging(companyId: string, filters: { branchIds?: string[]; supplierId?: string } = {}): Promise<ApAging | null> {
-    const res = await repo.apAging(companyId, compact({ branch_ids: filters.branchIds?.length ? filters.branchIds : undefined, supplier_id: filters.supplierId }));
+  async apAging(companyId: string, filters: { branchIds?: string[]; supplierId?: string } & SupplierOf = {}): Promise<ApAging | null> {
+    const res = await repo.apAging(companyId, compact({ branch_ids: filters.branchIds?.length ? filters.branchIds : undefined, supplier_id: filters.supplierId, ...supplierOf(filters) }));
     return res.ok ? (res.data as unknown as ApAging) : null;
   },
   /** The same read with its refusal kept (the Excel export answers 403 or 429 as the RPC did). */
-  async apAgingResult(companyId: string, filters: { branchIds?: string[] } = {}): Promise<ActionResult<ApAging>> {
-    return (await repo.apAging(companyId, compact({ branch_ids: filters.branchIds?.length ? filters.branchIds : undefined }))) as unknown as ActionResult<ApAging>;
+  async apAgingResult(companyId: string, filters: { branchIds?: string[] } & SupplierOf = {}): Promise<ActionResult<ApAging>> {
+    return (await repo.apAging(companyId, compact({ branch_ids: filters.branchIds?.length ? filters.branchIds : undefined, ...supplierOf(filters) }))) as unknown as ActionResult<ApAging>;
   },
   /**
    * What is still owed on a posted purchase invoice NOW, in its currency: the invoice's `owed` in the supplier's open items (report_ap_aging,
@@ -259,14 +267,14 @@ export const purchasesService = {
     return { state: "known", open: item ? centsText(apItemCap(item)) : "0.00" };
   },
   /** One supplier's open debts (the payment form): his row of the aging, with its items. */
-  async supplierDebts(companyId: string, supplierId: string): Promise<ActionResult<{ row: ApAgingRow | null; items: ApItem[] }>> {
+  async supplierDebts(companyId: string, supplierId: string): Promise<ActionResult<{ row: ApAgingRow | null; items: ApItem[]; /** of the member's branches alone */ branchScoped: boolean }>> {
     const res = await repo.apAging(companyId, { supplier_id: supplierId });
     if (!res.ok) return res;
-    const row = ((res.data as unknown as ApAging).rows ?? [])[0] ?? null;
-    return ok({ row, items: row?.items ?? [] });
+    const aging = res.data as unknown as ApAging, row = (aging.rows ?? [])[0] ?? null;
+    return ok({ row, items: row?.items ?? [], branchScoped: aging.branch_scoped !== false });
   },
-  async summary(companyId: string, f: { from?: string; to?: string; groupBy?: PurchasesSummaryGroup; branchIds?: string[] }): Promise<ActionResult<PurchasesSummary>> {
-    return (await repo.summary(companyId, compact({ from: f.from, to: f.to, group_by: f.groupBy, branch_ids: f.branchIds?.length ? f.branchIds : undefined }))) as unknown as ActionResult<PurchasesSummary>;
+  async summary(companyId: string, f: { from?: string; to?: string; groupBy?: PurchasesSummaryGroup; branchIds?: string[] } & SupplierOf): Promise<ActionResult<PurchasesSummary>> {
+    return (await repo.summary(companyId, compact({ from: f.from, to: f.to, group_by: f.groupBy, branch_ids: f.branchIds?.length ? f.branchIds : undefined, ...supplierOf(f) }))) as unknown as ActionResult<PurchasesSummary>;
   },
 };
 
