@@ -145,6 +145,10 @@ begin
   return next is(tests.t9b(r, 'user', null, g || '{"min_sale_price":120,"reorder_qty":2,"weight_kg":6,"volume_m3":null}') ->> 'created', 'false', 'each given again, or cleared: saved');
   return next is(tests.t9b_opt(n) - array['sellable', 'purchasable'], '{"min":120,"reorder":2,"kg":6}'::jsonb, '... for the carton');
   return next is(tests.t9b(r, 'user', null, jsonb_build_object('id', n, 'base_unit_id', k, 'name_ar', 'اسم آخر')) ->> 'created', 'false', 'the same base unit sent again asks for nothing');
+  -- an item with stock never changes it: that is what is said, not to write its amounts again
+  perform tests.t9b(r, 'user', 'bi', four);
+  return next is(tests.t9b(r, 'user', 'bi', jsonb_build_object('base_unit_id', k, 'units', jsonb_build_array(jsonb_build_object('unit_id', k, 'factor', 1), jsonb_build_object('unit_id', p, 'factor', 0.5)))) -> 'detail',
+                 '{"field":"base_unit_id","reason":"has_moves"}'::jsonb, 'an item with stock: its moves are the reason');
 end $$;
 
 -- ------------------------------------------------------------------ 03 the image: the paths and the bucket
