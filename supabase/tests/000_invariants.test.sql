@@ -253,6 +253,7 @@ declare
     'payroll_runs', 'payroll_lines', 'payroll_adjustments', 'payroll_payments', 'payroll_payment_lines',
     'subscription_requests', 'company_credit_movements',
     'employee_identity',   -- M4 (20270121000004)
+    'party_categories', 'employee_contact',   -- T009 (20270123000001, 20270123000004)
     'supplier_bank'];      -- M6 (20270121000006)
   v_privs text[] := array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'];
 begin
@@ -289,8 +290,9 @@ begin
   -- M5 (20270121000005, decision H): customers is read column by column, every column but national_id (read through customer_national_id)
   return next ok(not has_table_privilege('authenticated', 'public.customers', 'SELECT')
                  and not has_column_privilege('authenticated', 'public.customers', 'national_id', 'SELECT')
+                 and not has_column_privilege('authenticated', 'public.customers', 'passport_no', 'SELECT')   -- T009
                  and has_column_privilege('authenticated', 'public.customers', 'name', 'SELECT'),
-    'authenticated has column-level SELECT on customers, without national_id');
+    'authenticated has column-level SELECT on customers, without national_id and passport_no');
   return next ok(not has_table_privilege('authenticated', 'public.platform_admins', 'SELECT')
                  and not has_any_column_privilege('authenticated', 'public.platform_admins', 'SELECT'),
     'authenticated has no SELECT (table or column level) on platform_admins');

@@ -470,7 +470,7 @@ begin
   return next throws_ok(format($q$select public.company_update_settings(%L, '{"price_rounding_step": -1}'::jsonb)$q$, v_c), 'P0001', 'VALIDATION_FAILED', 'negative step');
   return next throws_ok(format($q$select public.company_update_settings(%L, '{"price_rounding_step": 1000001}'::jsonb)$q$, v_c), 'P0001', 'VALIDATION_FAILED', 'step too large');
   return next throws_ok(format($q$select public.company_update_settings(%L, '{"price_rounding_step": "abc"}'::jsonb)$q$, v_c), 'P0001', 'VALIDATION_FAILED', 'step not a number');
-  return next throws_ok(format($q$select public.company_update_settings(%L, jsonb_build_object('invoice_footer', repeat('x', 501)))$q$, v_c), 'P0001', 'VALIDATION_FAILED', 'footer > 500');
+  return next throws_ok(format($q$select public.company_update_settings(%L, jsonb_build_object('invoice_footer', repeat('x', 1001)))$q$, v_c), 'P0001', 'VALIDATION_FAILED', 'footer > 1000 (T009: was 500)');
   return next throws_ok(format($q$select public.company_update_settings(%L, '{"print_lang":"fr"}'::jsonb)$q$, v_c), 'P0001', 'VALIDATION_FAILED', 'print_lang');
   return next throws_ok(format($q$select public.company_update_settings(%L, '{"logo_path":"other/logo.png"}'::jsonb)$q$, v_c), 'P0001', 'VALIDATION_FAILED', 'logo_path outside company folder');
   return next throws_ok(format($q$select public.company_update_settings(%L, jsonb_build_object('logo_path', %L))$q$, v_c, v_c::text || '/../x.png'), 'P0001', 'VALIDATION_FAILED', 'logo_path traversal');

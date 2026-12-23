@@ -250,6 +250,11 @@ jobs:
           a1_out="$(psql "$LOCAL_DB_URL" -X -A -t -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/backfill-a1-seller.sql")"
           echo "$a1_out"
           test "$(grep -c '^UPDATE 0$' <<<"$a1_out")" = 6 && test "$(wc -l <<<"$a1_out")" = 6
+          # T009: the categories' first values (20270123000001): a company that has any of a kind is not seeded again, so a second run inserts none
+          sed -n '/^-- ==== BEGIN BACKFILL T9A-CAT ====$/,/^-- ==== END BACKFILL T9A-CAT ====$/p' \
+            "$RUNNER_TEMP/later/20270123000001_party_categories.sql" > "$RUNNER_TEMP/backfill-t9a-cat.sql"
+          grep -q '^do \$\$$' "$RUNNER_TEMP/backfill-t9a-cat.sql"
+          psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/backfill-t9a-cat.sql"
           # no -q: the command tag is the proof that the second run updated no row
           test "$(psql "$LOCAL_DB_URL" -X -A -t -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/backfill-t003-ca.sql")" = "UPDATE 0"
           psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1 -f scripts/db-upgrade/assert.sql | tee "$RUNNER_TEMP/fp2.txt"

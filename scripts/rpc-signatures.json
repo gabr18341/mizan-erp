@@ -540,6 +540,12 @@
     "security_definer": true
   },
   {
+    "name": "party_category_upsert",
+    "args": "p_company_id uuid, p_category jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "pay_component_upsert",
     "args": "p_company_id uuid, p_component jsonb",
     "returns": "jsonb",

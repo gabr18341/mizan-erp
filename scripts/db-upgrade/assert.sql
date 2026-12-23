@@ -558,6 +558,13 @@ begin
     raise exception 'upgrade: the pay component template is not mapped as expected after the T005-7 backfill';
   end if;
 
+  -- T009 (BACKFILL T9A-CAT): every company got the three first categories of its customers and of its suppliers
+  if exists (select 1 from public.companies c
+              where (select count(*) from public.party_categories p where p.company_id = c.id and p.kind = 'customer') <> 3
+                 or (select count(*) from public.party_categories p where p.company_id = c.id and p.kind = 'supplier') <> 3) then
+    raise exception 'upgrade: a company has no first party categories after the T9A-CAT backfill';
+  end if;
+
   raise notice 'upgrade checks passed for company %', v_c;
 end $$;
 
@@ -584,5 +591,6 @@ select md5(coalesce((select string_agg(id::text || code || coalesce(parent_id::t
                           from public.leave_types), '')
            || coalesce((select string_agg(id::text || code || kind || calc || rate::text || coalesce(expense_account_id::text, '')
                                           || coalesce(liability_account_id::text, ''), ',' order by id) from public.pay_components), '')
+           || coalesce((select string_agg(id::text || kind || name_ar || is_active::text, ',' order by id) from public.party_categories), '')
            || coalesce((select string_agg(role_code || permission, ',' order by role_code, permission) from public.role_permissions), '')
            || (select count(*)::text from audit.log)) as fingerprint;
