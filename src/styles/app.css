@@ -237,6 +237,8 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 /* ---- shared components added in fix round 2 (T003 9a) ---- */
 .mz-banner--success { background: var(--tint); color: var(--nile); border-color: var(--nile-link); }
 .mz-banner--success::before { content: "\2713"; font-weight: 700; margin-inline-end: var(--space-2); }
+/* the sentence stays by its mark, not at the far end */
+.mz-banner--success > span { margin-inline-end: auto; }
 
 /* DataTable totals and row errors. The footer has its own class (m3-1): one rule for th and td, the same 1px ink line as the
    accounting reports' totals, and it outranks both .mz-table th and .mz-table tfoot td of components.css. */

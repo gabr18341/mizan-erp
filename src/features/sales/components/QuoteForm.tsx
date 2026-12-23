@@ -322,7 +322,7 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
             </Text>
           ) : null}
           <KpiCard label={t("total")} value={fmt(figures.total)} testId="quote-total-figure" />
-          <TextInput label={tsale("customerPo")} maxLength={60} dir="auto" autoComplete="off" value={po} onChange={(e) => { edited(); setPo(e.target.value); }} error={errors.fields.customer_po_number} />
+          <TextInput label={tsale("customerPoField")} maxLength={60} dir="auto" autoComplete="off" value={po} onChange={(e) => { edited(); setPo(e.target.value); }} error={errors.fields.customer_po_number} />
           <Textarea label={t("notes")} hint={t("notesHint")} value={notes} maxLength={400} onChange={(e) => { edited(); setNotes(e.target.value); }} error={errors.fields.notes} />
         </Stack>
       </Card>

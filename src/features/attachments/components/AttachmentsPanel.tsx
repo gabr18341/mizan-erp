@@ -40,13 +40,15 @@ export function AttachmentsPanel({ companyId, docType, docId, files, canAdd, can
   const [busy, setBusy] = useState<"making" | "sending" | "removing" | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** the file the message is about, said under its own line; null = beside the chooser. On a phone the top of a long list is off the screen of who pressed. */
+  const [about, setAbout] = useState<string | null>(null);
   const [done, setDone] = useState<"added" | "removed" | null>(null);
   const [again, setAgain] = useState<Chosen | null>(null);
   const [asking, setAsking] = useState<string | null>(null);
   const [shown, setShown] = useState<{ id: string; url: string } | null>(null);
   const running = useRef(false);
 
-  function clean() { setError(null); setDone(null); setAgain(null); setAsking(null); }
+  function clean() { setError(null); setDone(null); setAgain(null); setAsking(null); setAbout(null); }
   /** One call at a time; a request that never answered says so (and that the page is older than the server, when that is why). */
   async function call(run: () => Promise<ActionResult<unknown>>): Promise<{ ok: boolean; lost?: boolean }> {
     try {
@@ -88,17 +90,19 @@ export function AttachmentsPanel({ companyId, docType, docId, files, canAdd, can
     if (running.current) return;
     running.current = true;
     clean();
+    setAbout(id);
     setBusy("removing");
     const res = await call(() => drop({ companyId, id }));
     running.current = false;
     setBusy(null);
-    if (res.ok) { setDone("removed"); if (shown?.id === id) setShown(null); router.refresh(); }
+    if (res.ok) { setDone("removed"); setAbout(null); if (shown?.id === id) setShown(null); router.refresh(); }
   }
   /** A picture opens here, under its line; a PDF in a new tab, opened inside the press (a browser refuses one opened later). */
   async function open(f: DocumentAttachment) {
     if (opening) return;
     if (shown?.id === f.id) return setShown(null);
     clean();
+    setAbout(f.id);
     const win = f.mime === "application/pdf" ? openPending() : null;
     setOpening(f.id);
     try {
@@ -117,10 +121,10 @@ export function AttachmentsPanel({ companyId, docType, docId, files, canAdd, can
   }
 
   const full = files.length >= DOCUMENT_FILES_MAX;
+  const message = done ? <Alert tone="success">{t(done)}</Alert>
+    : error ? <Alert tone="error" action={again ? <Button onClick={() => void send(again)}>{t("retry")}</Button> : undefined}><span data-testid="attachment-error">{error}</span></Alert> : null;
   return (
     <Stack>
-      {done ? <Alert tone="success">{t(done)}</Alert> : null}
-      {error ? <Alert tone="error" action={again ? <Button onClick={() => void send(again)}>{t("retry")}</Button> : undefined}><span data-testid="attachment-error">{error}</span></Alert> : null}
       {files.length > 0 ? (
         <List>
           {files.map((f) => (
@@ -142,13 +146,15 @@ export function AttachmentsPanel({ companyId, docType, docId, files, canAdd, can
                     </Actions>
                   }>{t("removeQuestion")}</Alert>
                 ) : null}
+                {about === f.id ? message : null}
                 {shown?.id === f.id ? <Thumb src={shown.url} alt={f.name} size="page" testId="attachment-image" /> : null}
               </Stack>
             </ListItem>
           ))}
         </List>
       ) : null}
-      {canAdd && full ? <Text variant="meta">{t("full", { max: DOCUMENT_FILES_MAX })}</Text> : null}
+      {files.some((f) => f.id === about) ? null : message}
+      {canAdd && full ? <Text variant="meta">{t(canRemove ? "full" : "fullOnly", { max: DOCUMENT_FILES_MAX })}</Text> : null}
       {canAdd && !full ? (
         <FileInput messages={ui.file} label={t("add")} buttonLabel={t("choose")} accept={DOCUMENT_FILE_ACCEPT} loadingHint={t("loading")} acceptHint={t("hint", { max: DOCUMENT_FILES_MAX })}
           disabled={busy !== null} statusText={busy === "making" ? t("making") : busy === "sending" ? t("sending") : ""} statusTestId="attachment-status" onFile={(f) => void choose(f)} />

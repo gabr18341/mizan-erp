@@ -823,7 +823,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
           <Text testId="sale-remaining">{isZeroAmount(left) ? t("paidAll") : t("remaining", { amount: fmt(left) })}</Text>
           {!isZeroAmount(plan.change) ? <Text testId="sale-change">{t("changeDue", { amount: money(plan.change) })}</Text> : null}
           {plan.problem ? <Alert tone="warning" action={plan.problem === "noRate" ? <FixLink fix={{ id: "rate" }} /> : undefined}>{t(`usdProblem.${plan.problem}`)}</Alert> : null}
-          <TextInput label={t("customerPo")} maxLength={60} dir="auto" autoComplete="off" value={po} onChange={(e) => { edited(); setPo(e.target.value); }} error={errors.fields.customer_po_number} />
+          <TextInput label={t("customerPoField")} maxLength={60} dir="auto" autoComplete="off" value={po} onChange={(e) => { edited(); setPo(e.target.value); }} error={errors.fields.customer_po_number} />
           <TextInput label={t("notes")} maxLength={400} value={notes} onChange={(e) => { edited(); setNotes(e.target.value); }} />
         </Stack>
       </Card>

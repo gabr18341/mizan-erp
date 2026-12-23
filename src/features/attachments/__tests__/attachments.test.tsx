@@ -205,6 +205,20 @@ describe("on the page", () => {
     expect(p.said()).toContain(ar.attachments.gone);
     vi.unstubAllGlobals();
   });
+  it("a file that will not open says so under its own line; what was added is said beside the chooser, below the list", async () => {
+    const p = show([file("1"), file("2")]);
+    const order = (testId: string) => p.all().map((e) => e.props["data-testid"] ?? ("onFile" in e.props ? "chooser" : e.props.tone === "success" ? "done" : null)).filter((x) => x === testId || x === "attachment" || x === "chooser");
+    act3.openAttachmentAction.mockResolvedValueOnce(fail("NOT_FOUND"));
+    await p.press("اعرض ملف 1.webp");
+    expect(order("attachment-error")).toEqual(["attachment", "attachment-error", "attachment", "chooser"]);
+    await p.pick(new File(["photo"], "x.png", { type: "image/png" }));
+    expect(order("done")).toEqual(["attachment", "attachment", "done", "chooser"]);
+  });
+  it("full, for who may not remove: the limit, and no advice they cannot follow", () => {
+    const p = show(["1", "2", "3", "4", "5"].map((i) => file(i)), { canAdd: true, canRemove: false });
+    expect(p.said()).toContain("بلغ المستند 5 ملفات");
+    expect(p.said()).not.toContain("أزل ملفاً");
+  });
   it("removing asks first; who may not remove has no button, and still opens", async () => {
     const p = show([file("1")]);
     await p.press("أزل ملف 1.webp");
