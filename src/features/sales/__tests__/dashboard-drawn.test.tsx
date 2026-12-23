@@ -1,5 +1,5 @@
 import { createTranslator } from "next-intl";
-import { renderToReadableStream } from "react-dom/server";
+import { renderToReadableStream, renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ar from "@/i18n/ar.json";
 import type { PairDatum, TrendDatum } from "@/components/ui/charts-model";
@@ -126,6 +126,46 @@ it("the debts: each currency's balance, its parts at their shares, and what cust
   expect(html).toContain(`متأخر ${money(250)}`);
   expect([...html.matchAll(/الرصيد بعد طرح (.*?) للعملاء عندنا/g)].map((m) => m[1])).toEqual([money(300), money(120.5, "USD")]);
   expect(hrefs(html)).toEqual(["/c/sales/debts"]);
+});
+
+describe("what the eye reads: the arrow, its colour, the overdue amount and the pointed day's percentage", () => {
+  const UP = "M6 1.5l5 7.5H1z", DOWN = "M6 10.5L1 3h10z";
+  /** the change as a card draws it: its colour class and its arrow's path */
+  const drawnTrend = (html: string, id: string) => {
+    const [, colour, inside] = new RegExp(`data-testid="${id}".*?class="mz-kpi__trend mz-kpi__trend--(\\w+)">(.*?)<span class="mz-sr">`).exec(html)!;
+    return { colour, arrow: /<path d="([^"]+)"/.exec(inside)?.[1] };
+  };
+  const draws = async (o: { dir: "up" | "down" | "flat"; good: boolean | null }) => {
+    const { KpiCard } = await import("@/components/ui/KpiCard");
+    return drawnTrend(renderToStaticMarkup(KpiCard({ label: "ل", value: "1", testId: "x", trend: { ...o, text: "+1%", vs: "", sr: "" } })), "x");
+  };
+  it("the arrow points where the figure went; green is an improvement and orange a decline, whichever way it points", async () => {
+    expect(await draws({ dir: "up", good: true })).toMatchObject({ arrow: UP, colour: "good" });
+    expect(await draws({ dir: "up", good: false })).toMatchObject({ arrow: UP, colour: "bad" });
+    expect(await draws({ dir: "down", good: false })).toMatchObject({ arrow: DOWN, colour: "bad" });
+    expect(await draws({ dir: "down", good: true })).toMatchObject({ arrow: DOWN, colour: "good" });
+    expect(await draws({ dir: "flat", good: null })).toMatchObject({ arrow: undefined, colour: "flat" });
+  });
+  it("on the page: more sales are green and up, more expenses orange and up", async () => {
+    const html = await draw();
+    expect(drawnTrend(html, "trend-sales")).toMatchObject({ arrow: UP, colour: "good" });
+    expect(drawnTrend(html, "trend-expense")).toMatchObject({ arrow: UP, colour: "bad" });
+  });
+  it("the overdue amount is written on the page, not only in the bar's spoken label", async () => {
+    const shown = [...figure(await draw(), "chart-debts").matchAll(/<li>(.*?)<\/li>/g)].map((m) => m[1].replace(/<[^>]+>/g, ""));
+    expect(shown).toEqual([`غير مستحق ${money(750)}`, `متأخر ${money(250)}`, `غير مستحق ${money(0, "USD")}`, `متأخر ${money(0, "USD")}`]);
+  });
+  it("the pointed day: its change in percent against the day it stands beside, with its arrow and colour", async () => {
+    await draw({ period: "7d" });
+    const [point] = (at.sales as { data: TrendDatum[] }).data;
+    const p = pct(sold("2026-12-15"), sold("2026-12-08"));
+    expect(p).toBeGreaterThan(0);
+    expect(point).toMatchObject({ changeText: `▲ +${p.toLocaleString("en")}%`, changeGood: true });
+    const { TrendTip } = await vi.importActual<typeof import("@/components/ui/charts-impl")>("@/components/ui/charts-impl");
+    const tip = (d: TrendDatum) => renderToStaticMarkup(<TrendTip active payload={[{ payload: d }]} labels={{ first: "", second: "السابق", aria: "" }} />);
+    expect(tip(point)).toContain(`<span class="mz-chart-tip__good"><bdi dir="ltr">▲ +${p.toLocaleString("en")}%</bdi></span>`);
+    expect(tip({ ...point, changeText: "▼ -5%", changeGood: false })).toContain('<span class="mz-chart-tip__bad"><bdi dir="ltr">▼ -5%</bdi></span>');
+  });
 });
 
 describe("what is asked for, and drawn, for a member without a right", () => {

@@ -30,7 +30,8 @@ const PRECACHE_EXT = /\.(js|css|html|ico|apng|png|avif|jpg|jpeg|jfif|pjpeg|pjp|g
 
 /**
  * What only the chart file holds: Recharts names its classes `recharts-…`. The file is drawn on the owner's dashboard alone and is 132 KB
- * gzipped, so a till never downloads it: it is left out of the precache. Its name changes with every build, so it is found by its content.
+ * gzipped, so a till never downloads it: it is left out of the precache. Its name is a
+ * hash that says nothing of what it holds and changes whenever its content does, so it is found by its content.
  */
 const CHART_MARK = 'recharts-';
 

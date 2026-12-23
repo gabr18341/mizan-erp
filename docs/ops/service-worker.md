@@ -7,8 +7,9 @@ scope `/pos/`. It precaches every file of the build under `/_next/static/` excep
 ## The charts are not in the precache
 
 The owner's dashboard draws its charts with Recharts, one script of about 132 KB gzipped. No till page uses it, so
-`build-sw.mjs` leaves it out: each till would otherwise download it again with every release that changes it. Its name changes with every
-build, so it is found by its content (`recharts-`, the prefix of the library's class names) and passed as `globIgnores`.
+`build-sw.mjs` leaves it out: each till would otherwise download it again with every release that changes it. Its name is a hash
+that says nothing of what it holds and changes whenever its content does, so it is found by its content (`recharts-`, the prefix of the
+library's class names) and passed as `globIgnores`.
 The build fails when it finds no such script or more than one. None means the charts were removed or renamed their classes: then
 remove or change `CHART_MARK`. Several means the library was split, or was pulled into a file that a page loads: look at which
 files are named before changing the rule.
