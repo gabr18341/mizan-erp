@@ -168,6 +168,13 @@ describe("the links that lead to the customer and back (principles 1 and 2)", ()
     expect(url.searchParams.get("focus")).toBe("phone");
     expect(url.searchParams.get("return")).toBe(back);
   });
+  it("T009: when the number refused is his WhatsApp number, that field is opened, not the phone; who may not edit is told which it is", () => {
+    const fix = phoneFix(C, { id: K, isCash: false, phoneIs: "whatsapp" }, true, back);
+    expect(fix).toMatchObject({ kind: "edit", field: "whatsapp" });
+    const url = new URL(fix.kind === "edit" ? fix.href : "", "http://h");
+    expect([url.searchParams.get("focus"), url.searchParams.get("return")]).toEqual(["whatsapp", back]);
+    expect(phoneFix(C, { id: K, isCash: false, phoneIs: "whatsapp" }, false, back)).toEqual({ kind: "none", field: "whatsapp" });
+  });
   it("the cash customer gets no link (a phone is saved for a named customer only); a member who may not edit is told who can", () => {
     expect(phoneFix(C, { id: K, isCash: true }, true, back)).toEqual({ kind: "cash" });
     expect(phoneFix(C, { id: K, isCash: false }, false, back)).toEqual({ kind: "none" });

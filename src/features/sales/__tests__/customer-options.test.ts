@@ -29,4 +29,8 @@ describe("customerOptions: customers for a searchable picker", () => {
     expect(filterOptions(o, "c18").map((x) => x.value)).toEqual(["dollar"]);
     expect(filterOptions(o, "٠٩١٢٣").map((x) => x.value)).toEqual(["ahmed"]);
   });
+  it("T009: found by the second phone, the WhatsApp number (as stored or as written here) and the English name", () => {
+    const o = customerOptions([...CUSTOMERS, { ...CUSTOMERS[1], id: "salam", code: "C19", name: "مطعم السلام", phone: "+249911111111", phone2: "+249155443322", whatsapp: "+249999888777", nameEn: "Al Salam Restaurant" }], { cashLabel: "نقدي" });
+    for (const q of ["0155443322", "0999888777", "+249999888777", "0911111111", "salam rest"]) expect(filterOptions(o, q).map((x) => x.value), q).toEqual(["salam"]);
+  });
 });

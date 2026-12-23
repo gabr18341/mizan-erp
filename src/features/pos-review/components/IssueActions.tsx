@@ -53,7 +53,7 @@ type Outcome = { kind: "retried"; invoiceId: string | null; number: string | nul
 export function IssueActions(props: {
   open: boolean; companyId: string; issueId: string; docType: IssueDocType; kind: IssueKind; branchId: string; allowed: Allowed;
   conflict: boolean; uploader: string; codesText: string; missing: string[]; holders: string[] | null;
-  lines: RetryLine[]; customers: { id: string; label: string; isCash: boolean }[]; warehouseId: string | null;
+  lines: RetryLine[]; customers: { id: string; label: string; keywords?: string; isCash: boolean }[]; warehouseId: string | null;
   customerId: string | null; customerLabel: string | null; number: string; boardHref: string;
   /** the member may open a sales invoice (a link to it is shown only then: round 1, m11) */
   canOpenInvoice: boolean;
@@ -193,7 +193,7 @@ export function IssueActions(props: {
   const customerOptions = [
     { value: "", label: t("act.noCustomer") },
     ...(props.customerId && !props.customers.some((c) => c.id === props.customerId) ? [{ value: props.customerId, label: props.customerLabel ?? "—" }] : []),
-    ...props.customers.filter((c) => !c.isCash).map((c) => ({ value: c.id, label: c.label })),
+    ...props.customers.filter((c) => !c.isCash).map((c) => ({ value: c.id, label: c.label, keywords: c.keywords })),
   ];
 
   return (
