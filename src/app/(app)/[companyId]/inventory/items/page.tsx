@@ -41,10 +41,11 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   if (afterRaw) {
     try { after = cursorSchema.parse(JSON.parse(afterRaw)); } catch { after = null; }
   }
-  const filters: ItemFilters = { categoryId: category, kind, status };
+  const brand = first(sp.brand)?.trim().slice(0, 100) || undefined;
+  const filters: ItemFilters = { categoryId: category, kind, status, brand };
 
   const costVisible = shell.can.costView;
-  const [t, te, categories, units, lists, costT, scope] = await Promise.all([
+  const [t, te, categories, units, lists, costT, scope, brands] = await Promise.all([
     getTranslations("inventory.items"),
     getTranslations("exports"),
     inventoryService.listCategories(companyId),
@@ -52,6 +53,7 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
     inventoryService.listPriceLists(companyId),
     costVisible ? getTranslations("inventoryCost") : Promise.resolve(null),
     stockScope(shell, sp),
+    inventoryService.listBrands(companyId),
   ]);
   // T007 Task 6: the quantities follow the shell's branch, as the inventory reports do
   const page = await inventoryService.itemsPage(companyId, filters, after, { costVisible, defaultListId: lists.find((l) => l.isDefault)?.id ?? null, branchId: scope.branchId });
@@ -60,6 +62,7 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   const keep = new URLSearchParams();
   if (category) keep.set("category", category);
   if (kind) keep.set("kind", kind);
+  if (brand) keep.set("brand", brand);
   if (status !== "active") keep.set("status", status);
   if (scope.branchId) keep.set("branch", scope.branchId); // the pages keep the quantities' scope (R42)
   const link = (extra?: Record<string, string>) => {
@@ -83,7 +86,8 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
         costLabels={costT ? { avgColumn: costT("avgColumn"), lastColumn: costT("lastColumn"), title: costT("title"), avg: costT("avg"), last: costT("last"), none: costT("none") } : undefined}
         nextHref={page.next ? link({ after: JSON.stringify(page.next) }) : null}
         firstHref={after ? link() : null}
-        filters={{ category: category ?? "", kind: kind ?? "", status }}
+        filters={{ category: category ?? "", kind: kind ?? "", status, brand }}
+        brands={brands}
         categories={categories}
         units={units}
         canManage={shell.can.itemsManage}

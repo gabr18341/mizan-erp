@@ -5,6 +5,7 @@ import { z } from "zod";
 import { NoPermission } from "@/components/NoPermission";
 import { Eyebrow } from "@/components/ui/Eyebrow";
 import { ItemForm } from "@/features/inventory/components/ItemForm";
+import { ItemImageCard } from "@/features/inventory/components/ItemImageCard";
 import { ItemStockCard } from "@/features/inventory/components/ItemStockCard";
 import { nameOf } from "@/features/inventory/components/format";
 import { inventoryService } from "@/features/inventory/service";
@@ -32,7 +33,7 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   // T007 Task 6: the stock table follows the shell's branch (one rule with the inventory reports) and is read with the first reads
   // (a service item's answer is simply not shown)
   const branchId = shellBranch(sp, shell).current;
-  const [t, locale, item, categories, units, priceLists, taxes, costT, stockRows, scope] = await Promise.all([
+  const [t, locale, item, categories, units, priceLists, taxes, costT, stockRows, scope, brands, suppliers] = await Promise.all([
     getTranslations("inventory.item"),
     getLocale(),
     inventoryService.getItem(companyId, id, { costVisible }),
@@ -43,6 +44,8 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
     costVisible ? getTranslations("inventoryCost") : Promise.resolve(null),
     inventoryService.itemWarehouseBalances(companyId, id, branchId),
     stockScope(shell, sp),
+    inventoryService.listBrands(companyId),
+    inventoryService.listSupplierOptions(companyId),
   ]);
   if (!item) notFound();
   // The pound price of a dollar item is the server's (item_lookup); nothing is computed in the page.
@@ -61,7 +64,8 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
         <ItemStockCard companyId={companyId} itemCode={item.code} unitName={baseUnit ? nameOf(baseUnit, locale) : ""} rows={stock}
           scopeLabel={scope.scopeLabel} branchId={scope.branchId} />
       ) : null}
-      <ItemForm companyId={companyId} detail={item} categories={categories} units={units} priceLists={priceLists} taxes={taxes}
+      <ItemImageCard companyId={companyId} itemId={item.id} name={nameOf(item, locale)} path={item.more?.imagePath ?? null} canManage={shell.can.itemsManage} />
+      <ItemForm companyId={companyId} detail={item} brands={brands} suppliers={suppliers} categories={categories} units={units} priceLists={priceLists} taxes={taxes}
         branches={shell.branches.filter((b) => b.isActive)} canManage={shell.can.itemsManage} canPrices={shell.can.pricesManage} costVisible={costVisible}
         costLabels={costT ? { avgColumn: costT("avgColumn"), lastColumn: costT("lastColumn"), title: costT("title"), avg: costT("avg"), last: costT("last"), none: costT("none") } : undefined}
         sdg={sdg} justSaved={sp.saved === "again" ? "again" : sp.saved === "1"} />

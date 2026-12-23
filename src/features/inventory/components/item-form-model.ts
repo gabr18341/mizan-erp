@@ -32,6 +32,19 @@ export type ItemFormState = {
   expiryAlertDays: string;
   minStock: string;
   isActive: boolean;
+  // T009: the optional fields; a default unit "" = the base unit
+  saleUnitId: string;
+  purchaseUnitId: string;
+  isSellable: boolean;
+  isPurchasable: boolean;
+  minSalePrice: string;
+  reorderQty: string;
+  preferredSupplierId: string;
+  description: string;
+  brand: string;
+  hsCode: string;
+  weightKg: string;
+  volumeM3: string;
   units: FormUnit[];
   /** price text by priceKey(list, unit): "" = no price */
   prices: Record<string, string>;
@@ -42,10 +55,15 @@ export const priceKey = (priceListId: string, unitId: string) => `${priceListId}
 let seq = 0;
 export const newUnitKey = () => `u${++seq}`;
 
+const NO_MORE = {
+  saleUnitId: "", purchaseUnitId: "", isSellable: true, isPurchasable: true, minSalePrice: "", reorderQty: "", preferredSupplierId: "", description: "", brand: "", hsCode: "",
+  weightKg: "", volumeM3: "",
+};
+
 export function emptyForm(baseUnitId = ""): ItemFormState {
   return {
     code: "", nameAr: "", nameEn: "", categoryId: "", kind: "stock", baseUnitId, priceCurrency: "SDG", taxId: "", trackBatches: false,
-    isWeighed: false, scaleCode: "", expiryAlertDays: "30", minStock: "", isActive: true,
+    isWeighed: false, scaleCode: "", expiryAlertDays: "30", minStock: "", isActive: true, ...NO_MORE,
     units: [{ key: newUnitKey(), unitId: baseUnitId, factor: "1", barcodes: [] }], prices: {},
   };
 }
@@ -67,6 +85,12 @@ export function formFromDetail(d: ItemDetail): ItemFormState {
     id: d.id, code: d.code, nameAr: d.nameAr, nameEn: d.nameEn ?? "", categoryId: d.categoryId ?? "", kind: d.kind, baseUnitId: d.baseUnitId,
     priceCurrency: d.priceCurrency, taxId: d.taxId ?? "", trackBatches: d.trackBatches, isWeighed: d.isWeighed, scaleCode: d.scaleCode ?? "",
     expiryAlertDays: String(d.expiryAlertDays), minStock: d.minStock ? trimZeros(d.minStock) : "", isActive: d.isActive, units, prices,
+    ...NO_MORE,
+    ...(d.more ? {
+      saleUnitId: d.more.saleUnitId ?? "", purchaseUnitId: d.more.purchaseUnitId ?? "", isSellable: d.more.isSellable, isPurchasable: d.more.isPurchasable,
+      minSalePrice: d.more.minSalePrice ?? "", reorderQty: d.more.reorderQty ?? "", preferredSupplierId: d.more.preferredSupplierId ?? "", description: d.more.description ?? "",
+      brand: d.more.brand ?? "", hsCode: d.more.hsCode ?? "", weightKg: d.more.weightKg ?? "", volumeM3: d.more.volumeM3 ?? "",
+    } : {}),
   };
 }
 
@@ -182,6 +206,24 @@ function priceRows(f: ItemFormState) {
   return rows;
 }
 
+const MORE_TEXT = ["minSalePrice", "reorderQty", "preferredSupplierId", "description", "brand", "hsCode", "weightKg", "volumeM3"] as const;
+type OptionalKey = "nameEn" | "categoryId" | "taxId" | "minStock" | "saleUnitId" | "purchaseUnitId" | (typeof MORE_TEXT)[number];
+const DECIMALS: ReadonlySet<OptionalKey> = new Set<OptionalKey>(["minStock", "minSalePrice", "reorderQty", "weightKg", "volumeM3"]);
+
+/**
+ * T009: the list prices typed below the lowest sale price (price keys): every sale at such a price would ask for an approval, so the form says it. The
+ * lowest price is of one base unit; a unit's is that times its factor.
+ */
+export function pricesBelowMin(f: ItemFormState): string[] {
+  const min = Number(asDecimal(f.minSalePrice));
+  if (!(min > 0)) return [];
+  return orderedUnits(f).flatMap((u) => {
+    const factor = Number(asDecimal(u.factor));
+    if (!(factor > 0)) return [];
+    return Object.entries(f.prices).filter(([k, v]) => k.endsWith(`|${u.unitId}`) && v.trim() !== "" && Number(asDecimal(v)) + 1e-9 < min * factor).map(([k]) => k);
+  });
+}
+
 /**
  * The action input for the form. On create everything that has a value is sent. On edit (`original` given) a blanked optional field
  * is sent as null (clears it), `prices` is sent only when the set changed or the currency changed (item_upsert needs the whole
@@ -205,8 +247,8 @@ export function buildItemInput(companyId: string, f: ItemFormState, original: It
   if (edit) input.id = f.id;
 
   // optional fields: a value is sent; a blank clears on edit and is simply absent on create
-  const optional = <K extends "nameEn" | "categoryId" | "taxId" | "minStock">(key: K, value: string, before: string) => {
-    const v = key === "minStock" ? asDecimal(value) : value.trim();
+  const optional = (key: OptionalKey, value: string, before: string) => {
+    const v = DECIMALS.has(key) ? asDecimal(value) : value.trim();
     if (v !== "") (input as Record<string, unknown>)[key] = v;
     else if (edit && before.trim() !== "") (input as Record<string, unknown>)[key] = null;
   };
@@ -214,6 +256,15 @@ export function buildItemInput(companyId: string, f: ItemFormState, original: It
   optional("categoryId", f.categoryId, original?.categoryId ?? "");
   optional("taxId", f.taxId, original?.taxId ?? "");
   optional("minStock", f.minStock, original?.minStock ?? "");
+  // T009: a default unit that is no longer among the item's units, or is the base unit, is none
+  const unitIds = new Set(f.units.map((u) => u.unitId));
+  const unit = (id: string) => (id !== f.baseUnitId && unitIds.has(id) ? id : "");
+  optional("saleUnitId", unit(f.saleUnitId), original?.saleUnitId ?? "");
+  optional("purchaseUnitId", unit(f.purchaseUnitId), original?.purchaseUnitId ?? "");
+  for (const key of MORE_TEXT) optional(key, f[key], original?.[key] ?? "");
+  // the two switches travel only when they say something new (yes is what an item starts with)
+  if (f.isSellable !== (original?.isSellable ?? true)) input.isSellable = f.isSellable;
+  if (f.isPurchasable !== (original?.isPurchasable ?? true)) input.isPurchasable = f.isPurchasable;
 
   if (f.isWeighed) input.scaleCode = f.scaleCode.trim();
   else if (edit && original!.isWeighed) input.scaleCode = null;

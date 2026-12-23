@@ -3,28 +3,45 @@
 import type { CsvCell } from "@/lib/export/csv";
 import type { Tr } from "@/lib/export/route";
 import type { ItemListRow } from "@/types/inventory";
+import { IMPORT_KEYS, HEADERS } from "./components/import-columns";
 import { nameOf } from "./components/format";
 
 /** The most items one export holds (read in pages of ITEMS_EXPORT_PAGE); more = the file says so and ends. */
 export const ITEMS_EXPORT_CAP = 20_000;
 export const ITEMS_EXPORT_PAGE = 500;
 
+/** T009: the import's columns after the first fourteen: the optional fields. */
+const MORE_KEYS = IMPORT_KEYS.slice(IMPORT_KEYS.indexOf("sale_unit")) as ("sale_unit" | "purchase_unit" | "is_sellable" | "is_purchasable" | "min_sale_price" | "reorder_qty" | "preferred_supplier"
+  | "description" | "brand" | "hs_code" | "weight_kg" | "volume_m3")[];
+
 type Named = { id: string; nameAr: string; nameEn: string | null };
 
-export function itemsTable(rows: ItemListRow[], ctx: { locale: string; categories: Named[]; units: Named[]; costView: boolean; words: { items: Tr; cost: Tr; exports: Tr } }) {
+export function itemsTable(rows: ItemListRow[], ctx: { locale: string; categories: Named[]; units: Named[]; costView: boolean; suppliers?: { id: string; code: string }[]; words: { items: Tr; cost: Tr; exports: Tr } }) {
   const { words: w } = ctx;
   const category = new Map(ctx.categories.map((c) => [c.id, nameOf(c, ctx.locale)]));
   const unit = new Map(ctx.units.map((u) => [u.id, nameOf(u, ctx.locale)]));
   // the cost columns: a cost-view member AND a read that carried cost (a page read for another member has none)
   const cost = ctx.costView && rows.every((r) => r.cost !== undefined);
+  // T009: the optional fields, when the read carried them, under the import file's own headers and in its words (the preferred supplier by his code)
+  const more = rows.length > 0 && rows.every((r) => r.more !== undefined);
+  const lang = ctx.locale === "en" ? 1 : 0;
+  const supplier = new Map((ctx.suppliers ?? []).map((s) => [s.id, s.code]));
+  const yes = (v: boolean) => (lang ? (v ? "yes" : "no") : v ? "نعم" : "لا");
+  const moreCells = (m: NonNullable<ItemListRow["more"]>): Record<(typeof MORE_KEYS)[number], CsvCell> => ({
+    sale_unit: m.saleUnitId ? unit.get(m.saleUnitId) ?? "" : "", purchase_unit: m.purchaseUnitId ? unit.get(m.purchaseUnitId) ?? "" : "", is_sellable: yes(m.isSellable),
+    is_purchasable: yes(m.isPurchasable), min_sale_price: m.minSalePrice, reorder_qty: m.reorderQty,
+    preferred_supplier: m.preferredSupplierId ? { text: supplier.get(m.preferredSupplierId) ?? "" } : "", description: m.description ?? "", brand: m.brand ?? "",
+    hs_code: m.hsCode ? { text: m.hsCode } : "", weight_kg: m.weightKg, volume_m3: m.volumeM3,
+  });
   const header = [w.items("columns.code"), w.items("columns.name"), w.items("columns.category"), w.items("columns.unit"), w.items("columns.price"), w.exports("currency"),
-    w.items("columns.onHand"), ...(cost ? [w.cost("avgColumn"), w.cost("lastColumn")] : []), w.items("columns.status")];
+    w.items("columns.onHand"), ...(cost ? [w.cost("avgColumn"), w.cost("lastColumn")] : []), w.items("columns.status"), ...(more ? MORE_KEYS.map((k) => HEADERS[k][lang]) : [])];
   const out: CsvCell[][] = rows.map((r) => [
     { text: r.code }, nameOf(r, ctx.locale), r.categoryId ? category.get(r.categoryId) ?? "" : "", unit.get(r.baseUnitId) ?? "",
     r.basePrice, r.basePrice === null ? "" : r.priceCurrency,
     r.onHand, // a service has none (empty); a negative stays a number (D2)
     ...(cost ? [r.cost?.avg ?? null, r.cost?.last ?? null] : []),
     w.items(r.isActive ? "status.active" : "status.inactive"),
+    ...(more && r.more ? ((cells) => MORE_KEYS.map((k) => cells[k]))(moreCells(r.more)) : []),
   ]);
   return { header, rows: out };
 }

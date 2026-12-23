@@ -5,7 +5,11 @@ import type { KeyboardEvent, ReactNode, Ref } from "react";
 import { comboAction } from "./combobox-model";
 import { activeFor } from "./line-grid-model";
 
-export type PickerOption = { id: string; primary: string; secondary?: string; meta?: string };
+export type PickerOption = { id: string; primary: string; secondary?: string; meta?: string;
+  /** a longer line under the name (an item's description), two lines at most */
+  note?: string;
+  /** the item's picture in its fixed box; an option without one draws no box */
+  picture?: ReactNode };
 
 /**
  * Search-as-you-type picker (name, code or barcode) built on the ARIA combobox pattern. It only shows what it is given: the parent
@@ -72,11 +76,10 @@ export function ItemPicker({ label, query, onQueryChange, options, onPick, onEnt
         {options.length > 0 ? (
           <ul className="mz-combo__list" role="listbox" id={listId} aria-label={label}>
             {options.map((o, i) => (
-              <li key={o.id} id={optionId(i)} role="option" aria-selected={i === active} className={i === active ? "mz-combo__option is-active" : "mz-combo__option"}
+              <li key={o.id} id={optionId(i)} role="option" aria-selected={i === active} className={`mz-combo__option${i === active ? " is-active" : ""}${o.picture ? " mz-combo__option--pic" : ""}`}
                 onMouseDown={(e) => { e.preventDefault(); onPick(o); setOpen(false); setActiveIndex(-1); }}>
-                <span>{o.primary}</span>
-                {o.secondary ? <span className="mz-code">{o.secondary}</span> : null}
-                {o.meta ? <span className="mz-meta">{o.meta}</span> : null}
+                {o.picture}
+                <OptionText option={o} />
               </li>
             ))}
           </ul>
@@ -103,4 +106,16 @@ export function ItemPicker({ label, query, onQueryChange, options, onPick, onEnt
       {note ? <span id={`${id}-note`} className="mz-field__hint" role={error ? "alert" : undefined}>{note}</span> : null}
     </div>
   );
+}
+
+function OptionText({ option: o }: { option: PickerOption }) {
+  const text = (
+    <>
+      <span>{o.primary}</span>
+      {o.secondary ? <span className="mz-code">{o.secondary}</span> : null}
+      {o.meta ? <span className="mz-meta">{o.meta}</span> : null}
+      {o.note ? <span className="mz-meta mz-combo__note">{o.note}</span> : null}
+    </>
+  );
+  return o.picture ? <span className="mz-combo__text">{text}</span> : text;
 }

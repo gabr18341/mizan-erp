@@ -44,10 +44,28 @@ export const itemSchema = z.object({
   expiryAlertDays: z.number().int().min(0).max(3650).optional(),
   minStock: z.union([decimalField(6), z.null()]).optional(),
   isActive: z.boolean().optional(),
+  // T009: the optional fields (null clears; the RPC checks and cleans each)
+  saleUnitId: z.union([z.uuid(), z.null()]).optional(),
+  purchaseUnitId: z.union([z.uuid(), z.null()]).optional(),
+  isSellable: z.boolean().optional(),
+  isPurchasable: z.boolean().optional(),
+  minSalePrice: z.union([decimalField(4), z.null()]).optional(),
+  reorderQty: z.union([decimalField(6), z.null()]).optional(),
+  preferredSupplierId: z.union([z.uuid(), z.null()]).optional(),
+  description: nullableText(2000),
+  brand: nullableText(100),
+  hsCode: nullableText(40),
+  weightKg: z.union([decimalField(6), z.null()]).optional(),
+  volumeM3: z.union([decimalField(6), z.null()]).optional(),
   units: z.array(z.object({ unitId: z.uuid(), factor: decimalField(6, { positive: true }), barcodes: z.array(barcode).max(20) })).min(1).max(30),
   prices: z.array(z.object({ priceListId: z.uuid(), unitId: z.uuid(), price: decimalField(4) })).max(1000).optional(),
 });
 export type ItemInput = z.infer<typeof itemSchema>;
+
+/** T009: an item's image and its thumbnail, both made on the device (lib/inventory/item-image: kinds and sizes; the action reads their first bytes). */
+export const itemImageSchema = z.object({ companyId: z.uuid(), itemId: z.uuid(), image: z.instanceof(File), thumb: z.instanceof(File) });
+export const itemImageRemoveSchema = z.object({ companyId: z.uuid(), itemId: z.uuid() });
+export type ItemImageInput = z.infer<typeof itemImageSchema>;
 
 export const categorySchema = z.object({
   requestId: z.uuid().optional(),
@@ -128,6 +146,7 @@ export const lookupQuerySchema = z.object({
   q: z.string().trim().min(1).max(100),
   branch: z.uuid().optional(),
   list: z.uuid().optional(),
+  use: z.enum(["sale", "purchase"]).optional(),
 });
 
 // ====================================================================== stock documents (T003 Task 9b)

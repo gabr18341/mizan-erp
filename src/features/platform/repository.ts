@@ -254,7 +254,7 @@ export const platformRepo = {
   async quickButtons(companyId: string): Promise<Record<string, QuickButton[]>> {
     const db = await createServerClient();
     const { data, error } = await db.from("pos_quick_buttons")
-      .select("branch_id,item_id,item_unit_id,label,position,items(code,name_ar,is_active,item_units(id,units(name_ar)))")
+      .select("branch_id,item_id,item_unit_id,label,position,items(code,name_ar,is_active,item_units!item_units_company_id_item_id_fkey(id,units(name_ar)))")
       .eq("company_id", companyId).not("branch_id", "is", null).order("position");
     if (error) readFailed("quick buttons", error);
     const out: Record<string, QuickButton[]> = {};

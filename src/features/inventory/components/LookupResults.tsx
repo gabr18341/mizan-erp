@@ -9,6 +9,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { LookupResult } from "@/types/inventory";
 import { fmtNum, itemHref, nameOf } from "./format";
+import { optionPicture } from "./ItemThumb";
 
 /**
  * The answer of /api/inventory/lookup (item_lookup, plus the scale-label reading): matched items with the pound price the SERVER
@@ -43,11 +44,13 @@ export function LookupResults({ companyId, result, onPick, currentBranch = null 
             return (
               <li key={it.id}>
                 <div className="mz-row">
+                  {optionPicture(companyId, result.items, it.thumbPath)}
                   <Link className="mz-link" href={hrefWithBranch(itemHref(companyId, it.id), currentBranch)} onClick={() => onPick?.(it.id)}>
                     {nameOf(it, locale)}
                   </Link>
                   <span className="mz-code">{it.code}</span>
                   <StatusBadge tone="neutral">{kinds[it.match]}</StatusBadge>
+                  {it.brand ? <span className="mz-meta">{it.brand}</span> : null}
                 </div>
                 <ul className="mz-chips">
                   {shown.map((u) => (

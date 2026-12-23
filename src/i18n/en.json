@@ -139,7 +139,7 @@
       "too_many_entries": "The file has more units, barcodes and prices than allowed — split it into two files",
       "ambiguous": "The name matches more than one — write the full name exactly",
       "no_price_list": "The price list does not exist",
-      "not_in_item": "This unit is not one of the item's units",
+      "not_in_item": "Not one of this item’s units — choose one of them",
       "parent_inactive": "The parent category is inactive — choose another",
       "BATCH_REQUIRED": "This item tracks batches — choose the batch",
       "already_opened": "This item already has opening stock in this warehouse",
@@ -150,7 +150,9 @@
       "fraction_base_qty": "{qty} {unit} = {base_qty} {base_unit}: the base unit «{base_unit}» does not take fractions — enter a quantity that is a whole number of «{base_unit}»",
       "not_offered": "Not available on this plan",
       "too_long": "The text is too long — shorten it",
-      "not_needed": "Nothing is due on this request, so no transfer — remove the transfer details"
+      "not_needed": "Nothing is due on this request, so no transfer — remove the transfer details",
+      "not_sellable": "This item is not for sale — remove its line, or turn on “For sale” on the item’s page",
+      "not_purchasable": "This item is not bought — remove its line, or turn on “Purchasable” on the item’s page"
     },
     "limit": {
       "max_branches": "You have reached the branch limit of your plan — deactivate a branch or add branches from «Subscription»",
@@ -184,7 +186,8 @@
       "price_currency": {
         "has_prices": "The item has prices in its current currency — to change the currency send every price again in the new one",
         "prices_unchanged": "You changed the currency without changing the prices — write the prices in the new currency",
-        "has_branch_prices": "The item has branch-specific prices — delete them first, then change the currency"
+        "has_branch_prices": "The item has branch-specific prices — delete them first, then change the currency",
+        "has_min_price": "The item has a lowest sale price in its current currency — write it in the new one or clear it"
       },
       "is_active": {
         "has_items": "This category has items — move or deactivate them first",
@@ -381,6 +384,32 @@
         },
         "supplier_kind": {
           "invalid": "Write local or imported"
+        },
+        "sale_unit": {
+          "not_in_item": "Not the base unit nor in this row’s “Units” column"
+        },
+        "purchase_unit": {
+          "not_in_item": "Not the base unit nor in this row’s “Units” column"
+        },
+        "is_sellable": {
+          "invalid": "Write yes or no"
+        },
+        "is_purchasable": {
+          "invalid": "Write yes or no"
+        },
+        "preferred_supplier": {
+          "not_found": "No supplier has this code or name — correct it, or add the supplier first",
+          "ambiguous": "More than one supplier has this name — write the supplier’s code",
+          "inactive": "This supplier is stopped — choose another"
+        },
+        "hs_code": {
+          "invalid": "An HS code has 6 to 12 digits"
+        },
+        "brand": {
+          "invalid": "A brand is one line of up to 100 characters"
+        },
+        "description": {
+          "invalid": "A description has up to 2000 characters"
         }
       },
       "scope": {
@@ -492,6 +521,15 @@
       },
       "cash_account_id": {
         "balance_negative": "The balance does not cover this amount"
+      },
+      "preferred_supplier_id": {
+        "inactive": "This supplier is stopped — choose another"
+      },
+      "hs_code": {
+        "invalid": "An HS code has 6 to 12 digits"
+      },
+      "image": {
+        "invalid": "This image is not accepted — choose a JPG, PNG or WebP image"
       }
     },
     "voucher": {
@@ -2255,7 +2293,9 @@
       "rateMissing": "There is no dollar rate — enter it so dollar-priced items show a pound price",
       "rateStale": "The dollar rate is old — update it so pound prices are right",
       "scaleRejected": "This barcode looks like a scale label but its check digit is wrong — weigh again or type the code",
-      "noneHint": "Search covers active items only — if the item is stopped, find it in Items with the Stopped or All filter."
+      "noneHint": "Search covers active items only — if the item is stopped, find it in Items with the Stopped or All filter.",
+      "notForSale": "“{name}” ({code}) is not for sale — turn on “For sale” on the item’s page to sell it",
+      "notBought": "“{name}” ({code}) is not bought — turn on “Purchasable” on the item’s page to buy it"
     },
     "items": {
       "eyebrow": "Inventory",
@@ -2282,7 +2322,9 @@
         "allCategories": "All categories",
         "kind": "Type",
         "allKinds": "All types",
-        "status": "Status"
+        "status": "Status",
+        "brand": "Brand",
+        "allBrands": "All brands"
       },
       "kind": {
         "stock": "Stock",
@@ -2294,7 +2336,9 @@
         "all": "All"
       },
       "labels": "Print labels",
-      "onHandScope": "On hand covers the warehouses of: {scope}"
+      "onHandScope": "On hand covers the warehouses of: {scope}",
+      "notSellable": "Not for sale",
+      "notPurchasable": "Not bought"
     },
     "item": {
       "eyebrow": "Items",
@@ -2386,6 +2430,50 @@
         "transitNote": "Goods sent in a transfer and not yet received are not counted here.",
         "itemCard": "Item card",
         "label": "The item's stock in each warehouse"
+      },
+      "more": {
+        "title": "Selling, buying and other details",
+        "intro": "Everything here is optional; what is left empty shows nowhere.",
+        "isSellable": "For sale",
+        "notSellable": "Not offered in sales or at the till, and no invoice or quote takes it. Transfers and counts are as before.",
+        "isPurchasable": "Purchasable",
+        "notPurchasable": "Not offered in purchase orders or invoices, and left out of orders made from shortages.",
+        "saleUnitId": "Default sale unit",
+        "purchaseUnitId": "Default purchase unit",
+        "baseUnit": "The base unit ({unit})",
+        "oneUnit": "The item has one unit — add another above to choose it",
+        "minSalePrice": "Lowest sale price ({currency})",
+        "minSalePriceHint": "Per {unit}, after discounts. Selling for less needs a manager’s approval.",
+        "minSalePriceLocked": "Changing it needs the right to manage prices",
+        "pricesBelowMin": "A list price is below the lowest sale price, so every sale at it will ask for an approval. Check one or the other.",
+        "reorderQty": "Reorder quantity",
+        "reorderQtyHint": "In {unit} — what an order made from shortages asks for",
+        "supplier": "Preferred supplier",
+        "noSupplier": "No preferred supplier",
+        "brand": "Brand",
+        "hsCode": "HS code",
+        "hsCodeHint": "6 to 12 digits — printed on a purchase order to an imported supplier",
+        "weightKg": "Weight (kg)",
+        "volumeM3": "Volume (m³)",
+        "perUnit": "Per {unit}",
+        "description": "Description"
+      },
+      "image": {
+        "title": "Item image",
+        "alt": "Image of {name}",
+        "add": "Add an image",
+        "replace": "Change the image",
+        "choose": "Choose an image",
+        "hint": "One image. It is made smaller on your device before it is sent, and also shows at the till.",
+        "loading": "Preparing the page… choosing an image works in a moment",
+        "working": "Making the image smaller and saving it…",
+        "saved": "Image saved",
+        "removed": "Image removed",
+        "unreadable": "This image could not be read — choose a JPG, PNG or WebP image",
+        "remove": "Remove the image",
+        "removeQuestion": "The image goes from the item and from the tills. Remove it?",
+        "removeConfirm": "Yes, remove it",
+        "keep": "Keep it"
       }
     },
     "categories": {

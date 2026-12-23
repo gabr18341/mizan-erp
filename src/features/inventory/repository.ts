@@ -6,10 +6,12 @@ import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
 import type { ReportRpc } from "@/lib/inventory/reports";
+import { ITEM_IMAGE_BUCKET, itemImageExtension } from "@/lib/inventory/item-image";
+import type { ItemImageType } from "@/lib/inventory/item-image";
 import { sumDecimal } from "@/lib/money/decimal-sum";
 import type {
-  BranchPriceDetail, CategoryRow, Currency, ItemCost, ItemCursor, ItemDetail, ItemFilters, ItemKind, ItemListRow, ItemPriceDetail,
-  ItemUnitDetail, ItemWarehouseBalance, PriceListRow, TaxOption, UnitRow,
+  BranchPriceDetail, CategoryRow, Currency, ItemCost, ItemCursor, ItemDetail, ItemFilters, ItemKind, ItemListRow, ItemOptional, ItemPriceDetail,
+  ItemUnitDetail, ItemWarehouseBalance, PriceListRow, SupplierOption, TaxOption, UnitRow,
 } from "@/types/inventory";
 import type {
   AdjustmentDetail, AdjustmentReason, AdjustmentRow, AdjustmentStatus, ApproverOption, CountDetail, CountRow, CountScope, CountStatus, ItemRef, ItemStock, Me,
@@ -58,7 +60,16 @@ export function afterFilter(c: ItemCursor): string {
   return `name_ar.gt.${q},and(name_ar.eq.${q},id.gt.${c.id})`;
 }
 
-const ITEM_COLS = "id,code,name_ar,name_en,kind,category_id,base_unit_id,price_currency,track_batches,is_weighed,is_active,min_stock";
+const ITEM_COLS = "id,code,name_ar,name_en,kind,category_id,base_unit_id,price_currency,track_batches,is_weighed,is_active,min_stock,brand,is_sellable,is_purchasable,thumb_path";
+/** T009: the rest of the optional fields (the item's page, the Excel export). */
+const ITEM_MORE_COLS = "sale_unit_id,purchase_unit_id,min_sale_price,reorder_qty,preferred_supplier_id,description,hs_code,weight_kg,volume_m3,image_path";
+type MoreRow = Pick<Database["public"]["Tables"]["items"]["Row"], "sale_unit_id" | "purchase_unit_id" | "is_sellable" | "is_purchasable" | "min_sale_price" | "reorder_qty"
+  | "preferred_supplier_id" | "description" | "brand" | "hs_code" | "weight_kg" | "volume_m3" | "image_path" | "thumb_path">;
+const moreOf = (i: MoreRow): ItemOptional => ({
+  saleUnitId: i.sale_unit_id, purchaseUnitId: i.purchase_unit_id, isSellable: i.is_sellable, isPurchasable: i.is_purchasable, minSalePrice: plain(i.min_sale_price),
+  reorderQty: plain(i.reorder_qty), preferredSupplierId: i.preferred_supplier_id, description: i.description, brand: i.brand, hsCode: i.hs_code, weightKg: plain(i.weight_kg),
+  volumeM3: plain(i.volume_m3), imagePath: i.image_path, thumbPath: i.thumb_path,
+});
 
 /** One function per catalog RPC (TRD 03 §5) and per read, same name in camelCase. */
 /** Ids per read of a list of items: a page of the items screen (50) is one group; the Excel export reads pages of 500 in groups of 50. */
@@ -136,6 +147,56 @@ export const inventoryRepo = {
     return (data ?? []).map((t) => ({ id: t.id, nameAr: t.name_ar, rate: plain(t.rate) ?? "0", isActive: t.is_active }));
   },
 
+  /** T009: the brands written so far on the company's items, each once whatever its case (suggestions, and the filter's choices). */
+  async listBrands(companyId: string): Promise<string[]> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("items").select("brand").eq("company_id", companyId).not("brand", "is", null).order("updated_at", { ascending: false }).limit(1000);
+    if (error) readFailed("item brands", error);
+    const byKey = new Map<string, string>();
+    for (const r of data ?? []) if (r.brand && !byKey.has(r.brand.toLowerCase())) byKey.set(r.brand.toLowerCase(), r.brand);
+    return [...byKey.values()].sort((a, b) => a.localeCompare(b, "ar"));
+  },
+
+  /** T009: the suppliers an item may prefer. RLS gives none to a member who may not read the suppliers: the form then shows no such field. */
+  async listSupplierOptions(companyId: string): Promise<SupplierOption[]> {
+    const db = await createServerClient();
+    const rows = await allPages((from, to) => db.from("suppliers").select("id,code,name,is_active").eq("company_id", companyId).order("name").order("id").range(from, to), "suppliers");
+    return rows.map((s) => ({ id: s.id, code: s.code, name: s.name, isActive: s.is_active }));
+  },
+
+  /** T009: links to several images at once (one call to storage), good for an hour; what the member may not read, or is not there, has none. */
+  async itemImageLinks(paths: string[]): Promise<Record<string, string>> {
+    if (paths.length === 0) return {};
+    const db = await createServerClient();
+    const { data, error } = await db.storage.from(ITEM_IMAGE_BUCKET).createSignedUrls(paths, 3600);
+    if (error) console.error("sign failed", { what: "item images" });
+    return Object.fromEntries((data ?? []).flatMap((x) => (x.path && x.signedUrl && !x.error ? [[x.path, x.signedUrl]] : [])));
+  },
+
+  /** T009: one new object of an item (never replaced: upsert false); its path, or why storage refused it. */
+  async uploadItemImage(companyId: string, itemId: string, file: File, type: ItemImageType): Promise<ActionResult<string>> {
+    const db = await createServerClient();
+    const path = `${companyId}/items/${itemId}/${crypto.randomUUID()}.${itemImageExtension(type)}`;
+    const { error } = await db.storage.from(ITEM_IMAGE_BUCKET).upload(path, file, { contentType: type, upsert: false });
+    if (!error) return ok(path);
+    const e = error as { message?: string; status?: number | string; statusCode?: number | string };
+    const status = String(e.statusCode ?? e.status ?? "");
+    if (status === "401" || status === "403" || /row-level security|unauthori[sz]ed|permission/i.test(e.message ?? "")) return fail("INSUFFICIENT_PERMISSION");
+    if (status === "413" || status === "415" || /too large|exceeded the maximum|mime type/i.test(e.message ?? "")) return fail("VALIDATION_FAILED", { errors: [{ field: "image", code: "invalid" }] });
+    console.error("upload failed", { what: "item image" });
+    return fail("UNKNOWN");
+  },
+
+  /** T009: the bytes of a few thumbnails for the till (downloaded with the member's session, side by side); one that cannot be read is left out. */
+  async itemThumbs(paths: string[]): Promise<{ path: string; base64: string }[]> {
+    const db = await createServerClient();
+    const all = await Promise.all(paths.map(async (path) => {
+      const { data } = await db.storage.from(ITEM_IMAGE_BUCKET).download(path).catch(() => ({ data: null }));
+      return data ? { path, base64: Buffer.from(await data.arrayBuffer()).toString("base64") } : null;
+    }));
+    return all.filter((x) => x !== null);
+  },
+
   /**
    * A page of items after `after` (keyset on name, id). Reads ONE extra row to know whether another page exists. Never reads cost.
    * `alongside` (T007 Task 6 fix 1) runs with the page's id and kind beside the base-price reads, so a read that only needs the ids (the
@@ -146,10 +207,13 @@ export const inventoryRepo = {
     opts: {
       filters: ItemFilters; categoryIds?: string[]; after?: ItemCursor | null; limit: number; defaultListId?: string | null;
       alongside?: (page: { id: string; kind: ItemKind }[]) => Promise<T>;
+      /** T009: every optional field too (the Excel export) */
+      more?: boolean;
     },
   ): Promise<{ rows: Omit<ItemListRow, "onHand">[]; next: ItemCursor | null; extra?: T }> {
     const db = await createServerClient();
     let q = db.from("items").select(ITEM_COLS).eq("company_id", companyId);
+    if (opts.filters.brand) q = q.ilike("brand", opts.filters.brand.replace(/[\\%_]/g, "\\$&"));
     const status = opts.filters.status ?? "active";
     if (status === "active") q = q.eq("is_active", true);
     if (status === "inactive") q = q.eq("is_active", false);
@@ -184,10 +248,20 @@ export const inventoryRepo = {
       }
     }
 
+    const more = new Map<string, ItemOptional>();
+    if (opts.more) {
+      for (const { data: extraRows, error: moreError } of await Promise.all(idGroups(ids).map((group) =>
+        db.from("items").select(`id,brand,is_sellable,is_purchasable,thumb_path,${ITEM_MORE_COLS}`).eq("company_id", companyId).in("id", group)))) {
+        if (moreError) readFailed("items", moreError);
+        for (const m of extraRows ?? []) more.set(m.id, moreOf(m));
+      }
+    }
+
     const rows: Omit<ItemListRow, "onHand">[] = page.map((r) => ({
       id: r.id, code: r.code, nameAr: r.name_ar, nameEn: r.name_en, kind: r.kind as ItemKind, categoryId: r.category_id,
       baseUnitId: r.base_unit_id, priceCurrency: r.price_currency as Currency, trackBatches: r.track_batches, isWeighed: r.is_weighed,
       isActive: r.is_active, minStock: plain(r.min_stock), basePrice: basePrice.get(r.id) ?? null,
+      brand: r.brand, isSellable: r.is_sellable, isPurchasable: r.is_purchasable, thumbPath: r.thumb_path, ...(opts.more ? { more: more.get(r.id) } : {}),
     }));
     const last = page[page.length - 1];
     return { rows, next: all.length > opts.limit && last ? { name: last.name_ar, id: last.id } : null, ...(extra ? { extra: await extra } : {}) };
@@ -281,7 +355,7 @@ export const inventoryRepo = {
   async getItem(companyId: string, id: string, costVisible: boolean): Promise<ItemDetail | null> {
     const db = await createServerClient();
     const { data: i, error } = await db.from("items")
-      .select(`${ITEM_COLS},tax_id,scale_code,expiry_alert_days`).eq("company_id", companyId).eq("id", id).maybeSingle();
+      .select(`${ITEM_COLS},${ITEM_MORE_COLS},tax_id,scale_code,expiry_alert_days`).eq("company_id", companyId).eq("id", id).maybeSingle();
     if (error) readFailed("items", error);
     if (!i) return null;
     const [units, barcodes, prices] = await Promise.all([
@@ -307,7 +381,7 @@ export const inventoryRepo = {
     const detail: ItemDetail = {
       id: i.id, code: i.code, nameAr: i.name_ar, nameEn: i.name_en, categoryId: i.category_id, kind: i.kind as ItemKind, baseUnitId: i.base_unit_id,
       priceCurrency: i.price_currency as Currency, taxId: i.tax_id, trackBatches: i.track_batches, isWeighed: i.is_weighed, scaleCode: i.scale_code,
-      expiryAlertDays: i.expiry_alert_days, minStock: plain(i.min_stock), isActive: i.is_active, units: unitRows, prices: priceRows, branchPrices: branchRows,
+      expiryAlertDays: i.expiry_alert_days, minStock: plain(i.min_stock), isActive: i.is_active, units: unitRows, prices: priceRows, branchPrices: branchRows, more: moreOf(i),
     };
     if (costVisible) detail.cost = (await inventoryRepo.itemCosts(companyId, [id])).get(id) ?? null;
     return detail;
@@ -341,7 +415,7 @@ export const inventoryRepo = {
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const loose = db as any;
-    const embedded = await loose.from("item_prices").select("id, item_units!inner(items!inner(category_id))", { count: "exact", head: true })
+    const embedded = await loose.from("item_prices").select("id, item_units!inner(items!item_units_company_id_item_id_fkey!inner(category_id))", { count: "exact", head: true })
       .eq("company_id", companyId).eq("price_list_id", priceListId).in("item_units.items.category_id", categoryIds);
     if (!embedded.error) return (embedded.count as number | null) ?? 0;
 

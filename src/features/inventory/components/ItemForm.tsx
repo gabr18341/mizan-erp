@@ -20,11 +20,11 @@ import { carryReturn } from "@/lib/nav/carry-return";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { categoryOptions } from "@/lib/inventory/category-tree";
-import type { CategoryRow, CostLabels, Currency, ItemDetail, PriceListRow, TaxOption, UnitRow } from "@/types/inventory";
+import type { CategoryRow, CostLabels, Currency, ItemDetail, PriceListRow, SupplierOption, TaxOption, UnitRow } from "@/types/inventory";
 import { generateBarcodeAction, saveItemAction, setBranchPriceAction } from "../actions";
 import { fmtNum, nameOf } from "./format";
 import {
-  buildItemInput, emptyForm, formFromDetail, fractionalFactorKeys, newUnitKey, priceErrorKeys, priceKey, pricesEditable, setBaseUnit, unitFactorProblems,
+  buildItemInput, emptyForm, formFromDetail, fractionalFactorKeys, newUnitKey, priceErrorKeys, priceKey, pricesBelowMin, pricesEditable, setBaseUnit, unitFactorProblems,
 } from "./item-form-model";
 import type { ItemFormState } from "./item-form-model";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
@@ -38,7 +38,7 @@ export type SdgPrices = { prices: Record<string, { amount: string | null; source
  * and its answer is shown next to the field it concerns. For a member without inventory.items.manage the same page is read-only.
  */
 function ItemFormBody({
-  companyId, detail, categories, units, priceLists, taxes, branches, canManage, canPrices, costVisible, costLabels, sdg, justSaved,
+  companyId, detail, categories, units, priceLists, taxes, branches, canManage, canPrices, costVisible, costLabels, sdg, justSaved, brands = [], suppliers = [],
 }: {
   companyId: string;
   /** null: a new item. */
@@ -55,6 +55,9 @@ function ItemFormBody({
   costLabels?: CostLabels;
   sdg?: SdgPrices;
   justSaved?: boolean | "again";
+  /** T009: the brands written before (suggestions), and the suppliers to prefer one of (none = the reader may not see suppliers: no such field). */
+  brands?: string[];
+  suppliers?: SupplierOption[];
 }) {
   const keepBranch = useKeepBranch();
   const t = useTranslations("inventory.item");
@@ -127,8 +130,9 @@ function ItemFormBody({
     setSaved(false);
     // the RPC wants every price re-entered in the new currency (it refuses the same numbers): start the cells empty
     setF((s) => {
-      if (!original || !detail?.prices.length) return { ...s, priceCurrency: cur };
-      return { ...s, priceCurrency: cur, prices: cur === original.priceCurrency ? original.prices : {} };
+      // T009: the lowest price is in the price currency too: 30 pounds are never 30 dollars
+      if (!original || !detail?.prices.length) return { ...s, priceCurrency: cur, minSalePrice: original && cur === original.priceCurrency ? original.minSalePrice : "" };
+      return { ...s, priceCurrency: cur, prices: cur === original.priceCurrency ? original.prices : {}, minSalePrice: cur === original.priceCurrency ? original.minSalePrice : "" };
     });
   }
 
@@ -156,6 +160,10 @@ function ItemFormBody({
   const topError = inUse?.field && ["base_unit_id", "track_batches", "kind"].includes(inUse.field) ? null : form.error;
   const priceEdit = pricesEditable(canManage, canPrices);
   const badCells = priceErrorKeys(f, form.fields);
+  const lowPrices = pricesBelowMin(f).length > 0;
+  /** the units a sale or a purchase line may start in; the base unit is «no default» */
+  const defaultUnits = f.units.filter((u) => u.unitId !== "" && u.unitId !== f.baseUnitId);
+  const unitChoice = (id: string) => (defaultUnits.some((u) => u.unitId === id) ? id : "");
 
   const currencyChanged = editing && !!detail?.prices.length && f.priceCurrency !== original?.priceCurrency;
   const catOptions = categoryOptions(categories.filter((x) => x.isActive || x.id === f.categoryId), locale);
@@ -302,6 +310,43 @@ function ItemFormBody({
             <div><Button onClick={addUnit} disabled={f.units.length >= activeUnits.length}>{t("addUnit")}</Button></div>
           </div>
         </Card>
+
+        <Card>
+          <div className="mz-stack">
+            <h2 className="mz-h-feature">{t("more.title")}</h2>
+            <p className="mz-body">{t("more.intro")}</p>
+            <label className="mz-check">
+              <input type="checkbox" checked={f.isSellable} onChange={(e) => set("isSellable", e.target.checked)} />
+              <span>{t("more.isSellable")}</span>
+            </label>
+            {f.isSellable ? null : <p className="mz-meta">{t("more.notSellable")}</p>}
+            <label className="mz-check">
+              <input type="checkbox" checked={f.isPurchasable} onChange={(e) => set("isPurchasable", e.target.checked)} />
+              <span>{t("more.isPurchasable")}</span>
+            </label>
+            {f.isPurchasable ? null : <p className="mz-meta">{t("more.notPurchasable")}</p>}
+            <div className="mz-grid-2">
+              {(["saleUnitId", "purchaseUnitId"] as const).map((k) => (
+                <Field as="select" key={k} label={t(`more.${k}`)} value={unitChoice(f[k])} onChange={(e) => set(k, e.target.value)} error={err(k)} hint={defaultUnits.length ? undefined : t("more.oneUnit")}>
+                  <option value="">{t("more.baseUnit", { unit: baseName })}</option>
+                  {defaultUnits.map((u) => <option key={u.key} value={u.unitId}>{unitLabel(u.unitId)}</option>)}
+                </Field>
+              ))}
+              <Field label={t("more.minSalePrice", { currency: f.priceCurrency })} value={f.minSalePrice} onChange={(e) => set("minSalePrice", e.target.value)} inputMode="decimal" dir="ltr"
+                disabled={!priceEdit} error={err("minSalePrice")} hint={priceEdit ? t("more.minSalePriceHint", { unit: baseName }) : t("more.minSalePriceLocked")} />
+              <Field label={t("more.reorderQty")} value={f.reorderQty} onChange={(e) => set("reorderQty", e.target.value)} inputMode="decimal" dir="ltr" error={err("reorderQty")} hint={t("more.reorderQtyHint", { unit: baseName })} />
+              {suppliers.length > 0 ? (
+                <SearchSelect label={t("more.supplier")} messages={ui.select} value={f.preferredSupplierId} onChange={(v) => set("preferredSupplierId", v)} error={err("preferredSupplierId")} placeholder={t("more.noSupplier")}
+                  clearable disabled={!canManage} options={suppliers.filter((s) => s.isActive || s.id === f.preferredSupplierId).map((s) => ({ value: s.id, label: s.name, hint: s.code }))} />
+              ) : null}
+              <Field label={t("more.brand")} value={f.brand} onChange={(e) => set("brand", e.target.value)} suggestions={brands} autoComplete="off" maxLength={100} error={err("brand")} />
+              <Field label={t("more.hsCode")} value={f.hsCode} onChange={(e) => set("hsCode", e.target.value)} inputMode="numeric" dir="ltr" maxLength={40} error={err("hsCode")} hint={t("more.hsCodeHint")} />
+              <Field label={t("more.weightKg")} value={f.weightKg} onChange={(e) => set("weightKg", e.target.value)} inputMode="decimal" dir="ltr" error={err("weightKg")} hint={t("more.perUnit", { unit: baseName })} />
+              <Field label={t("more.volumeM3")} value={f.volumeM3} onChange={(e) => set("volumeM3", e.target.value)} inputMode="decimal" dir="ltr" error={err("volumeM3")} hint={t("more.perUnit", { unit: baseName })} />
+            </div>
+            <Field as="textarea" label={t("more.description")} value={f.description} onChange={(e) => set("description", e.target.value)} rows={3} maxLength={2000} error={err("description")} />
+          </div>
+        </Card>
       </fieldset>
 
       <Card>
@@ -343,6 +388,7 @@ function ItemFormBody({
               </tbody>
             </table>
           </div>
+          {lowPrices ? <Banner tone="warn">{t("more.pricesBelowMin")}</Banner> : null}
           {Object.keys(form.fields).some((k) => k.startsWith("prices")) ? <Banner tone="error">{t("pricesInvalid")}</Banner> : null}
         </fieldset>
       </Card>
