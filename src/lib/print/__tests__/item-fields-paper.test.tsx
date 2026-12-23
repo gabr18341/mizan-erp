@@ -42,12 +42,12 @@ describe("a purchase order in the app", () => {
     const p = await order({ weight_kg: 50, volume_m3: 0.0333, hs_code: "252329" }, { weight_kg: 0.5 }, "imported");
     expect(load(p.boxes)).toEqual(["الوزن الكلي: 6,001 كجم", expect.stringMatching(/^الحجم الكلي: 3\.996 م³\s*\(بلا الأصناف التي لم يُسجَّل لها\)$/)]);
     const table = Object.values(p.tables)[0].join("|");
-    expect(table).toContain("بند التعرفة");
+    expect(table).toContain("البند الجمركي");
     expect(table).toContain("252329");
   });
   it.each([["local"], [null]])("no code for a supplier of kind %s", async (kind) => {
     const p = await order({ hs_code: "252329" }, {}, kind);
-    expect(JSON.stringify(p)).not.toMatch(/252329|بند التعرفة/);
+    expect(JSON.stringify(p)).not.toMatch(/252329|البند الجمركي/);
     expect(load(p.boxes)).toEqual([]);
   });
 });
@@ -61,12 +61,12 @@ describe("a purchase order's link", () => {
   it("prints what the server sends", async () => {
     const p = await shared({ weight_kg: 1200.5, weight_partial: false, volume_m3: 0.25, volume_partial: true }, "847130");
     expect(load(p.boxes)).toEqual(["الوزن الكلي: 1,200.5 كجم", expect.stringMatching(/^الحجم الكلي: 0\.25 م³\s*\(بلا/)]);
-    expect(Object.values(p.tables)[0].join("|")).toMatch(/بند التعرفة.*847130/);
+    expect(Object.values(p.tables)[0].join("|")).toMatch(/البند الجمركي.*847130/);
   });
   it("and nothing for an order of before", async () => {
     const p = await shared({});
     expect(load(p.boxes)).toEqual([]);
-    expect(Object.values(p.tables)[0].join("|")).not.toContain("بند التعرفة");
+    expect(Object.values(p.tables)[0].join("|")).not.toContain("البند الجمركي");
   });
 });
 

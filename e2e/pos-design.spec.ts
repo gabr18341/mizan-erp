@@ -267,6 +267,7 @@ test.describe("the cashier screen (pos-cashier-ux)", () => {
     await dlg.getByRole("button", { name: "طبّق الخصم" }).click();
     await expect(page.getByTestId("pos-line-warn")).toHaveText(/أقل من أدنى سعر بيع: 4,300\.00/);
     await page.keyboard.press("F12");
+    await expect(page.getByRole("dialog", { name: /^الدفع — 4,050\.00/ }).getByLabel("المبلغ المستلم")).toBeFocused();
     await page.keyboard.press("Enter");
     const ask = page.getByRole("dialog", { name: "موافقة المشرف على البيع بأقل من أدنى سعر" });
     await expect(ask).toContainText("بـ4,050.00، وأدنى سعر له 4,300.00");

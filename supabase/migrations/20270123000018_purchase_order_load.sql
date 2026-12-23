@@ -1,4 +1,4 @@
--- T009 PR B, 9: the purchase order behind a share link carries the customs code and the load (بند التعرفة والوزن والحجم في أمر الشراء).
+-- T009 PR B, 9: the purchase order behind a share link carries the customs code and the load (البند الجمركي والوزن والحجم في أمر الشراء).
 -- Marks as 20270123000010.
 --
 -- document_view / public_document_view of a purchase_order, additive keys only:
