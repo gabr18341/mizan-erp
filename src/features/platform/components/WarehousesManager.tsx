@@ -168,6 +168,7 @@ function WarehouseDialog({ companyId, once, editing, branches, branchName, onClo
   const [code, setCode] = useState(row?.code ?? "");
   const [nameAr, setNameAr] = useState(row?.nameAr ?? "");
   const [nameEn, setNameEn] = useState(row?.nameEn ?? "");
+  const [address, setAddress] = useState(row?.address ?? "");
   const [isDefaultSales, setIsDefaultSales] = useState(row?.isDefaultSales ?? false);
   const [isActive, setIsActive] = useState(row?.isActive ?? true);
   const [result, setResult] = useState<ActionResult<unknown> | undefined>(editing ? preview?.dialogError : undefined);
@@ -190,13 +191,13 @@ function WarehouseDialog({ companyId, once, editing, branches, branchName, onClo
     setLocal(problems);
     if (Object.keys(problems).length > 0) return;
     setResult(undefined);
-    const typed = { code, nameAr, nameEn, isDefaultSales, isActive };
+    const typed = { code, nameAr, nameEn, address, isDefaultSales, isActive };
     // an edit sends only the changed fields (M3); nothing changed = nothing to send
     const changes = row ? changedWarehouseFields(row, typed) : null;
     if (row && changes && Object.keys(changes).length === 0) { onClose(); return; }
     const res = await form.submit(row
       ? { companyId, id: row.id, ...changes }
-      : once.send({ companyId, branchId, code: code.trim(), nameAr: nameAr.trim(), nameEn: nameEn.trim() || undefined, isDefaultSales, isActive }));
+      : once.send({ companyId, branchId, code: code.trim(), nameAr: nameAr.trim(), nameEn: nameEn.trim() || undefined, address: address.trim() || undefined, isDefaultSales, isActive }));
     if (!row && (once.refused(res) || !res)) router.refresh();
     setResult(res);
     if (res?.ok) onSaved(replayed(res), row?.branchId ?? branchId);
@@ -215,6 +216,7 @@ function WarehouseDialog({ companyId, once, editing, branches, branchName, onClo
       <CodeInput label={t("code")} hint={t("codeHint")} value={code} onChange={(ev) => setCode(ev.target.value)} maxLength={20} required error={fields.code} />
       <TextInput label={t("nameAr")} value={nameAr} onChange={(ev) => setNameAr(ev.target.value)} maxLength={120} required error={fields.nameAr} />
       <CodeInput label={t("nameEn")} value={nameEn} onChange={(ev) => setNameEn(ev.target.value)} maxLength={120} error={fields.nameEn} />
+      <TextInput label={t("address")} hint={t("addressHint")} value={address} onChange={(ev) => setAddress(ev.target.value)} maxLength={300} error={fields.address} />
       <Checkbox label={t("isDefaultSales")} checked={isDefaultSales} onChange={(ev) => setIsDefaultSales(ev.target.checked)} error={fields.isDefaultSales} />
       <Text variant="meta">{t("defaultHint")}</Text>
       {row?.isDefaultSales ? <Alert tone="info">{t("defaultWarning")}</Alert> : null}

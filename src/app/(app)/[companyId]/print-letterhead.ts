@@ -15,10 +15,10 @@ export async function companyLetterhead(companyId: string, opts: { seller?: unkn
   return letterheadFrom(sellerSnapshot(opts.seller) ?? company, logo, { branch: opts.branch });
 }
 
-type ShellBranch = { id: string; nameAr: string; nameEn: string | null };
+type ShellBranch = { id: string; nameAr: string; nameEn: string | null; city?: string | null };
 
 /** The issuing branch as the letterhead prints it; nothing when the member does not see that branch. */
 export function issuingBranch(branches: readonly ShellBranch[], id: string | null | undefined): BranchSource {
   const b = branches.find((x) => x.id === id);
-  return b ? { name_ar: b.nameAr, name_en: b.nameEn } : null;
+  return b ? { name_ar: b.nameAr, name_en: b.nameEn, city: b.city } : null;
 }

@@ -14,6 +14,7 @@ import { Heading, Text } from "@/components/ui/text";
 import type { ActionResult } from "@/lib/actions/result";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { updateCompanySettingsAction } from "../actions";
+import { PrintSettings } from "./PrintSettings";
 import { CompanyLogo } from "./CompanyLogo";
 import {
   PLACEHOLDERS, TEMPLATE_KINDS, receiptPayload, scalePayload, storedReceipt, storedScale, storedTemplates, templatePayload, templatePreview,
@@ -35,12 +36,13 @@ function serverFields(res: ActionResult<unknown> | undefined, key: string): Reco
  * read-only view).
  */
 export function CompanySettings({ companyId, stored }: {
-  companyId: string; stored: { whatsappTemplate: unknown; scaleBarcode: unknown; receipt: unknown; logo?: { path: string; url: string | null } | null };
+  companyId: string; stored: { whatsappTemplate: unknown; scaleBarcode: unknown; receipt: unknown; /** T009 */ invoiceFooter?: unknown; printBankAccounts?: unknown; logo?: { path: string; url: string | null } | null };
 }) {
   return (
     <Stack gap="lg">
       <Templates companyId={companyId} stored={storedTemplates(stored.whatsappTemplate)} />
       <Scale companyId={companyId} stored={storedScale(stored.scaleBarcode)} isSet={!!stored.scaleBarcode} />
+      <PrintSettings companyId={companyId} footer={stored.invoiceFooter} accounts={stored.printBankAccounts} />
       <Receipt companyId={companyId} stored={storedReceipt(stored.receipt)} />
       <CompanyLogo companyId={companyId} stored={stored.logo ?? null} />
     </Stack>
