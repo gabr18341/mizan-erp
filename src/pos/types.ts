@@ -63,6 +63,9 @@ export type ServerCustomer = {
   commercial_registration?: string | null;
   /** T009 (20270123000002): where his WhatsApp messages go; absent from an older server or cache, null = to `phone` */
   whatsapp?: string | null;
+  /** T009 (20270123000019): what the till's search finds him by besides; absent from an older server or cache */
+  phone2?: string | null;
+  name_en?: string | null;
 };
 
 export type ServerUser = {

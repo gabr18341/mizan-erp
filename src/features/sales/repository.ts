@@ -324,6 +324,20 @@ export const salesRepo = {
       isCash: c.is_cash_customer, priceListId: c.price_list_id }));
   },
 
+  /** T009: the numbers and the English name of these customers, stopped ones too, whatever their count: what a list of debtors is searched by. */
+  async customerNumbers(companyId: string, ids: string[]): Promise<Map<string, Pick<CustomerRow, "phone" | "phone2" | "whatsapp" | "nameEn">>> {
+    if (ids.length === 0) return new Map();
+    const db = await createServerClient();
+    const parts = await Promise.all(Array.from({ length: Math.ceil(ids.length / 200) }, (_, i) =>
+      db.from("customers").select("id,name_en,phone,phone2,whatsapp").eq("company_id", companyId).in("id", ids.slice(i * 200, (i + 1) * 200))));
+    const out = new Map<string, Pick<CustomerRow, "phone" | "phone2" | "whatsapp" | "nameEn">>();
+    for (const { data, error } of parts) {
+      if (error) readFailed("customer numbers", error);
+      for (const c of data ?? []) out.set(c.id, { phone: c.phone, phone2: c.phone2, whatsapp: c.whatsapp, nameEn: c.name_en });
+    }
+    return out;
+  },
+
   // ------------------------------------------------------------ customers screen (nav round N1)
   /** customer_upsert: {id, code, created}. */
   upsertCustomer: (companyId: string, payload: Json) =>

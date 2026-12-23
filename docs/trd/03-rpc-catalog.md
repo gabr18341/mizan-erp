@@ -574,7 +574,7 @@
 
 هذه هي المساعدات المبررة لأنها تُستدعى من أكثر من RPC أو من سياسات RLS؛ لا تُضاف دوال مساعدة أخرى إلا بمبرر مماثل.
 
-## حقول الصنف الاختيارية (T009 ب، migrations 20270123000010–18)
+## حقول الصنف الاختيارية (T009 ب، migrations 20270123000010–19)
 لا RPC جديدة ولا توقيع تغيّر؛ كل ما يلي مفاتيح إضافية، ومن لا يرسلها يحصل على جواب ما قبلها.
 - **`item_upsert`** يقبل: `sale_unit_id`, `purchase_unit_id` (وحدة من وحدات الصنف، وإلا `not_in_item`؛ الوحدة الأساسية = null)، `is_sellable`, `is_purchasable`، `min_sale_price` (للوحدة الأساسية بـ`price_currency`؛ يلزمها `inventory.prices.manage`)، `reorder_qty`, `weight_kg`, `volume_m3` (0 = لا شيء)، `preferred_supplier_id`, `description`, `brand`, `hs_code`، و`image_path` + `thumb_path` معاً. الاستيراد والتصدير يحملانها عدا الصورة.
 - **الصور:** حاوية خاصة `item-images` (300 KB؛ webp/jpeg/png)، المسار `<company>/items/<item>/<uuid>.<ext>`: الإدراج بـ`inventory.items.manage`، القراءة لعضو الشركة، بلا update ولا delete.
@@ -582,3 +582,4 @@
 - **أدنى سعر:** `private.min_price_lines` هي المقارنة الوحيدة: صافي السطر بعد خصمه وحصته من خصم الفاتورة مقابل `round_money(الكمية × أدنى سعر الوحدة)`. المسودة والعرض يُحفظان بتحذير `BELOW_MIN_PRICE`؛ الترحيل يلزمه `sales.discount.approve` أو رمز اعتماد (`APPROVAL_REQUIRED {reason: 'min_price'}`)، وهو موافقة واحدة مع حد الخصم إن تجاوزهما معاً. بيع الجهاز: `MIN_PRICE_DEVICE_APPROVED` أو `MIN_PRICE_UNAPPROVED` للمراجعة، وإغلاقها يلزمه الإذن نفسه.
 - **`purchase_order_from_shortages`:** كمية إعادة الطلب والمورد المفضل ووحدة الشراء (تُقرَّب إلى أعلى) حين تكون محددة، وإلا كما كان.
 - **تقارير المخزون الثمانية** تقبل `brand` في `p_filters` (الاسم كاملاً بأي حالة أحرف). **`document_view`** لأمر الشراء: `lines[].hs_code` لمورد مستورد، و`document.weight_kg` / `volume_m3` مع `weight_partial` / `volume_partial`.
+- **عملاء نقطة البيع:** `private.pos_customers_json` يحمل أيضاً `phone2` و`name_en` للبحث على الجهاز (لا رقم وطني ولا جواز)؛ جهاز قائم يحصل عليهما مع تغيّر العميل أو مع bootstrap الأسبوعي.

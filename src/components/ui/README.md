@@ -169,7 +169,7 @@ Plural and count sentences: ICU `plural` in the i18n messages (Arabic has zero/o
   report on paper: put it LAST in the page's `Stack` (the print styles draw it first) with `scope={await reportScope({ shell, branchIds, from,
   to, … })}` (components/print-scope), which always names the branch. `PrintTable { label, columns {key, header, num?, hidden?, cell}, rows,
   rowKey, numbered?, foot?, close?, rowTestId?, empty? }` repeats its head on every page and never splits a row; `PrintFacts`, `PrintAmount
-  { value, words? }` (vouchers), `PrintHeading`. Pages get the identity with `companyLetterhead(companyId, { seller?, branch? })`
+  { value, words? }` (vouchers), `PrintHeading`. Pages get the identity with `companyLetterhead(companyId, { seller?, branchId? })`
   (src/app/(app)/[companyId]/print-letterhead.ts → `Letterhead`, spread it into the component); `seller` = the document's `seller_snapshot`.
   Money on paper is `moneyOn(en)` / `paperCurrency` (lib/print/money): «1,250 ج.س» and «80.00 $» in Arabic, «1,250 SDG» and «80.00 USD» in
   English; an `Amount` inside a printed report takes the same form from the print styles. A paper that holds a part of a document (a payroll run

@@ -70,3 +70,23 @@ begin
   return next ok(tests.pos_st(o) = 'posted' and tests.pos_rv(i) !~ 'MIN_PRICE', 'a dollar item sold at the device''s rate is judged at that rate');
 end $$;
 
+-- ------------------------------------------------------------------ the customer's second phone and English name on the till (20270123000019)
+create or replace function tests.test_t9b_18_till_customers()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.pos_new('t9b18@x.test'); c uuid := tests.tr_k(r, 'company'); cu uuid; v_at timestamptz; x jsonb;
+begin
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  cu := (public.customer_upsert(c, jsonb_build_object('name', 'مطعم السلام', 'national_id', 'NID-55', 'passport_no', 'PASS-771', 'email', 'a@x.test', 'contact_name', 'فلان')) ->> 'id')::uuid;
+  x := (select e from jsonb_array_elements(tests.pos_boot(r, 'cash_u', 't1') -> 'customers') e where e ->> 'id' = cu::text);
+  return next is(x ?& array['phone2', 'name_en'] and x -> 'phone2' = 'null' and x -> 'name_en' = 'null', true, 'the two keys are always there, null when not set');
+  return next is((select count(*)::int from jsonb_object_keys(x)), 17, 'the fifteen keys there were and those two');
+  perform tests.as_postgres();
+  v_at := now();  -- one transaction: its rows carry this moment
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform public.customer_upsert(c, jsonb_build_object('id', cu, 'phone2', '0155443322', 'name_en', 'Al Salam'));
+  perform tests.as_postgres();
+  x := (select e from jsonb_array_elements(private.pos_customers_json(c, tests.tr_k(r, 'main'), v_at)) e where e ->> 'id' = cu::text);
+  return next is(array[x ->> 'phone2', x ->> 'name_en'], array[(select phone2 from public.customers where id = cu), 'Al Salam'], 'a change of them reaches the till with the next delta');
+  return next ok(x::text !~ 'NID-55|PASS-771|a@x.test|فلان|national|passport|email|contact', 'never his national ID, passport number, e-mail or contact');
+end $$;
