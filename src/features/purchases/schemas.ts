@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cashConfirmSchema } from "@/lib/actions/cash-confirm-schema";
 import { parseAmountInput } from "@/lib/money";
 
 // Light UX-level validation of the purchase forms (T005 Task 11); the RPCs are the authority (TRD 08 §2). Amounts and quantities are typed
@@ -114,8 +115,8 @@ export const invoiceSchema = z.object({
 export type PurchaseInvoiceInput = z.infer<typeof invoiceSchema>;
 export const invoiceSaveSchema = z.object({ companyId: z.uuid(), invoice: invoiceSchema });
 /** «احفظ ورحّل»: the draft saved and posted in one step; `postRequestId` is the post's own idempotency key (one per attempt). */
-export const invoiceConfirmSchema = invoiceSaveSchema.extend({ postRequestId: z.uuid() });
-export const invoicePostSchema = z.object({ companyId: z.uuid(), invoiceId: z.uuid(), requestId: z.uuid() });
+export const invoiceConfirmSchema = invoiceSaveSchema.extend({ postRequestId: z.uuid(), cashConfirm: cashConfirmSchema });
+export const invoicePostSchema = z.object({ companyId: z.uuid(), invoiceId: z.uuid(), requestId: z.uuid(), cashConfirm: cashConfirmSchema });
 export const invoiceCancelSchema = z.object({ companyId: z.uuid(), invoiceId: z.uuid(), reason: z.string().trim().max(400) });
 export const priceSetSchema = z.object({ companyId: z.uuid(), itemId: z.uuid(), unitId: z.uuid(), price: decimalText(4, true) });
 
@@ -155,6 +156,7 @@ export const paymentSchema = z.object({
   discountEarned: decimalText(2).optional(),
   /** absent = the server's automatic plan; [] = all on account (an advance); else the named debts */
   allocations: z.array(z.object({ documentType: z.enum(["purchase_invoice", "supplier_credit"]), documentId: z.uuid(), amount: decimalText(2) })).max(200).optional(),
+  cashConfirm: cashConfirmSchema,
 });
 export type PaymentInput = z.infer<typeof paymentSchema>;
 export const supplierDebtsSchema = z.object({ companyId: z.uuid(), supplierId: z.uuid() });

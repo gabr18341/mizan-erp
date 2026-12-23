@@ -312,6 +312,9 @@
       "plan_code": {
         "renewal_queued": "A next paid period is already approved — change the plan after it starts, or renew now with the same terms",
         "currency_mismatch": "This plan's currency differs from your current subscription — choose a plan in your subscription's currency or wait for the period to end"
+      },
+      "cash_account_id": {
+        "balance_negative": "Nothing was recorded: the balance does not cover it. Choose another cash box or account, or press again and confirm."
       }
     },
     "duplicate": {
@@ -479,6 +482,9 @@
         "in_use": "Documents already use this tax, so its kind cannot change — create a new tax with the kind you need",
         "not_standard": "This tax is not standard, so there is nothing to correct",
         "already_corrected": "The kind of this tax was already corrected, and it can be corrected only once — for another kind, create a new tax and use it on new documents"
+      },
+      "cash_account_id": {
+        "balance_negative": "The balance does not cover this amount"
       }
     },
     "voucher": {
@@ -1467,7 +1473,8 @@
         "cancel": "Cancelled",
         "reverse": "Reversed",
         "approve": "Approved",
-        "login": "Signed in"
+        "login": "Signed in",
+        "negative_cash_confirmed": "Payment below zero confirmed"
       },
       "tables": {
         "sales_invoices": "Sales invoices",
@@ -1708,10 +1715,6 @@
       "whoAdds": "Whoever has the chart of accounts permission (the owner or the accountant) adds accounts."
     },
     "journals": {
-      "whole": {
-        "company": "This page shows the entries of all branches.",
-        "mine": "This page shows the entries of all your branches."
-      },
       "title": "Journal entries",
       "new": "New entry",
       "editTitle": "Journal entry",
@@ -7429,5 +7432,17 @@
     },
     "elsewhere": "Branch: {branch}, which this list does not cover.",
     "landed": "This quote's draft is in {branch}, so it is not in this list."
+  },
+  "negativeCash": {
+    "title": "Not enough balance",
+    "cash": "The cash box “{name}” does not hold this amount: recording it takes the box below zero.",
+    "bank": "The account “{name}” does not hold this amount: recording it takes the account below zero.",
+    "before": "Balance now",
+    "amount": "Amount",
+    "after": "Balance after",
+    "again": "The balance changed after you confirmed: check the new figures.",
+    "audited": "If you record it, your confirmation is kept under your name in the audit log.",
+    "confirm": "Record it anyway",
+    "back": "Go back"
   }
 }

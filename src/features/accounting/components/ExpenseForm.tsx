@@ -7,6 +7,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { ontoId, useNegativeCash } from "@/components/NegativeCash";
 import { FixLink } from "@/components/ui/FixLink";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
@@ -56,7 +57,8 @@ export function ExpenseForm({
   const at = usePlace(place);
   const locale = useLocale();
   const router = useRouter();
-  const form = useActionForm(postExpenseAction);
+  const cash = useNegativeCash();
+  const form = useActionForm(cash.ask(postExpenseAction, ontoId));
   const [saved, setSaved] = useState<string | null>(null);
   const [savedIn, setSavedIn] = useState<string | null>(null);
   // T7-F fix 1: «سُجّل المصروف» belongs to the expense just recorded: it goes when the page is hidden (Next keeps it alive; the
@@ -158,6 +160,7 @@ export function ExpenseForm({
           {t("submit")}
         </Button>
       </form>
+      {cash.dialog}
     </Card>
   );
 }

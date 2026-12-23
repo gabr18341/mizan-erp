@@ -27,7 +27,7 @@ const ids = new RegExp(`"branch_ids":\\["${B}"\\]`);
 type Asks = Record<string, RegExp>;
 /** The page → each read of its list (`table?` or `rpc/name `, the start of the request) and how the branch must be in it. `?x=y` = that tab. */
 const NARROWED: Record<string, Asks> = {
-  "": { "rpc/report_owner_dashboard ": ids, "rpc/report_sales_summary ": ids, "rpc/report_income_statement ": ids },
+  "": { "rpc/report_owner_dashboard ": ids, "rpc/report_sales_summary ": ids, "rpc/report_income_ranges ": ids },
   expense: { "vouchers?": eq },
   sales: { "sales_invoices?": eq, "sync_issues?": eq },
   "sales/invoices": { "sales_invoices?": eq }, "sales/invoices?tab=drafts": { "sales_invoices?": eq },
@@ -45,6 +45,7 @@ const NARROWED: Record<string, Asks> = {
   "purchases/reports": { "rpc/report_purchases_summary ": ids }, "purchases/reports?group=aging": { "rpc/report_ap_aging ": ids },
   "accounting/vouchers": { "vouchers?": new RegExp(`or=\\(branch_id\\.eq\\.${B},to_cash_account_id\\.in\\.\\(boxB\\)\\)`) },
   "accounting/cash": { "cash_accounts?": eq },
+  "accounting/journals": { "rpc/journal_list ": new RegExp(`"branch_id":"${B}"`) },
   "inventory/transfers": { "stock_transfers?": new RegExp(`source_branch_id=in\\.\\(${B}\\)`) },
   "inventory/transfers?tab=incoming": { "stock_transfers?": new RegExp(`dest_branch_id=in\\.\\(${B}\\)`) },
   "inventory/transfers?tab=all": { "stock_transfers?": new RegExp(`or=\\(source_branch_id\\.eq\\.${B},dest_branch_id\\.eq\\.${B}\\)`) },
@@ -66,7 +67,6 @@ const REPORTS = ["accounting/reports", "accounting/reports/[report]", "inventory
 const WHOLE: Record<string, string[]> = {
   "company-wide data": ["purchases/suppliers", "inventory/items", "inventory/categories", "inventory/units", "inventory/price-lists", "inventory/labels", "accounting/accounts", "accounting/taxes",
     "accounting/periods", "accounting/mappings", "accounting/opening", "hr/settings"],
-  "says «entries of all branches»: finding one branch's needs an RPC": ["accounting/journals"],
   "cards only": ["accounting", "inventory", "hr"],
   "finds this device's till": ["pos"],
   "one account, whole": ["sales/customers/[id]/statement", "purchases/suppliers/[id]/statement"],
@@ -96,7 +96,7 @@ async function run(node: ReactNode | Promise<ReactNode>, seen: ReactElement[]): 
 }
 let asked: string[] = [];
 async function open(key: string, branch: string | null) {
-  const answer = { rows: [], totals: {}, alerts: [], branch_sales: [], sales_today: 0, profit_month: {}, low_stock_count: 0, expiring_count: 0, reasons: [], as_of: "2026-12-22" };
+  const answer = { rows: [], totals: {}, alerts: [], branch_sales: [], sales_today: 0, profit_month: {}, low_stock_count: 0, expiring_count: 0, ranges: [], reasons: [], as_of: "2026-12-22" };
   const d = restDouble({ companies: [{ id: C, timezone: "Africa/Khartoum" }], cash_accounts: [{ id: "boxA", company_id: C, branch_id: A, name: "a", kind: "cash", currency: "SDG", is_active: true }, { id: "boxB", company_id: C, branch_id: B, name: "b", kind: "cash", currency: "SDG", is_active: true }] }, () => answer);
   at.client = { from: (t: string) => d.client.from(t), rpc: (...a: Parameters<typeof d.client.rpc>) => d.client.rpc(...a), auth: { getClaims: async () => ({ data: { claims: { sub: "me" } }, error: null }) } };
   asked = d.urls;
@@ -139,8 +139,4 @@ describe("a page that says it is narrowed asks for its branch", () => {
     await open("", B);
     expect(asked.filter((u) => u.startsWith("purchase_invoices?"))).toEqual([expect.stringMatching(eq)]);
   });
-});
-it("journals are of every branch, and the page says so: nothing narrowed, no line of a branch", async () => {
-  expect(await open("accounting/journals", B)).toBe(false);
-  expect(asked.filter((u) => u.includes(B))).toEqual([]);
 });

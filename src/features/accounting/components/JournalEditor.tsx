@@ -8,6 +8,7 @@ import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import Decimal from "decimal.js";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
+import { ontoId, useNegativeCash } from "@/components/NegativeCash";
 import { useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Amount } from "@/components/ui/Amount";
@@ -66,7 +67,8 @@ function JournalEditorBody({
   const router = useRouter();
   const ids = useId();
   const save = useActionForm(saveJournalAction);
-  const post = useActionForm(postJournalAction);
+  const cash = useNegativeCash();
+  const post = useActionForm(cash.ask(postJournalAction, ontoId));
   const { message, fieldErrors } = useErrorMessages();
 
   const postable = useMemo(
@@ -221,6 +223,7 @@ function JournalEditorBody({
 
   return (
     <div className="mz-stack mz-stack--lg">
+      {cash.dialog}
       <RecordedBefore answer={requestId.earlier} onNew={onAnother} use={initial ? <Button variant="ghost" onClick={onAnother}>{te("recorded.theirs")}</Button> : undefined} list={`/${companyId}/accounting/journals`} open={(id) => `/${companyId}/accounting/journals/${id}`} />
       {serverError ? <Banner tone="error">{serverError}</Banner> : null}
       {notice ? <Banner tone="info">{notice}</Banner> : null}

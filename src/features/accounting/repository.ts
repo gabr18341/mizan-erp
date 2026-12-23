@@ -4,6 +4,8 @@ import Decimal from "decimal.js";
 import { createServerClient } from "@/lib/supabase/server";
 import { draftNow, recordedAs, recordedUnder } from "@/lib/supabase/recorded";
 import { fail, ok, toActionError } from "@/lib/actions/result";
+import { checkedPost } from "@/lib/actions/negative-cash";
+import type { CashConfirm } from "@/lib/actions/negative-cash";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
 import type {
@@ -75,18 +77,19 @@ export const accountingRepo = {
     call((db) => db.rpc("exchange_rate_set", { p_company_id: companyId, p_currency: currency, p_rate: rate })),
   journalSaveDraft: (companyId: string, entry: Json) =>
     call((db) => db.rpc("journal_save_draft", { p_company_id: companyId, p_entry: entry })),
-  journalPost: (companyId: string, entryId: string) =>
-    call((db) => db.rpc("journal_post", { p_company_id: companyId, p_entry_id: entryId })),
-  journalReverse: (companyId: string, entryId: string, reason: string) =>
-    call((db) => db.rpc("journal_reverse", { p_company_id: companyId, p_entry_id: entryId, p_reason: reason })),
+  // what may take a cash box or a bank account below zero goes through cash_checked_post: the function named, as it is, and the question
+  journalPost: (companyId: string, entryId: string, confirm?: CashConfirm) =>
+    call((db) => db.rpc("cash_checked_post", checkedPost(companyId, "journal_post", { entry_id: entryId }, confirm))),
+  journalReverse: (companyId: string, entryId: string, reason: string, confirm?: CashConfirm) =>
+    call((db) => db.rpc("cash_checked_post", checkedPost(companyId, "journal_reverse", { entry_id: entryId, reason }, confirm))),
   cashAccountUpsert: (companyId: string, cashAccount: Json) =>
     call((db) => db.rpc("cash_account_upsert", { p_company_id: companyId, p_cash_account: cashAccount })),
   voucherSaveDraft: (companyId: string, voucher: Json) =>
     call((db) => db.rpc("voucher_save_draft", { p_company_id: companyId, p_voucher: voucher })),
-  voucherPost: (companyId: string, voucherId: string) =>
-    call((db) => db.rpc("voucher_post", { p_company_id: companyId, p_voucher_id: voucherId })),
-  voucherCancel: (companyId: string, voucherId: string, reason: string) =>
-    call((db) => db.rpc("voucher_cancel", { p_company_id: companyId, p_voucher_id: voucherId, p_reason: reason })),
+  voucherPost: (companyId: string, voucherId: string, confirm?: CashConfirm) =>
+    call((db) => db.rpc("cash_checked_post", checkedPost(companyId, "voucher_post", { voucher_id: voucherId }, confirm))),
+  voucherCancel: (companyId: string, voucherId: string, reason: string, confirm?: CashConfirm) =>
+    call((db) => db.rpc("cash_checked_post", checkedPost(companyId, "voucher_cancel", { voucher_id: voucherId, reason }, confirm))),
   fiscalPeriodClose: (companyId: string, periodId: string) =>
     call((db) => db.rpc("fiscal_period_close", { p_company_id: companyId, p_period_id: periodId })),
   fiscalPeriodReopen: (companyId: string, periodId: string, reason: string) =>
@@ -113,6 +116,8 @@ export const accountingRepo = {
     call((db) => db.rpc("report_trial_balance", { p_company_id: companyId, p_filters: filters })),
   reportIncomeStatement: (companyId: string, filters: Json) =>
     call((db) => db.rpc("report_income_statement", { p_company_id: companyId, p_filters: filters })),
+  reportIncomeRanges: (companyId: string, filters: Json) =>
+    call((db) => db.rpc("report_income_ranges", { p_company_id: companyId, p_filters: filters })),
   reportBalanceSheet: (companyId: string, filters: Json) =>
     call((db) => db.rpc("report_balance_sheet", { p_company_id: companyId, p_filters: filters })),
   reportGeneralLedger: (companyId: string, filters: Json) =>
@@ -184,32 +189,13 @@ export const accountingRepo = {
     return data ? { rate: num(data.rate), effectiveAt: data.effective_at } : null;
   },
 
-  async listJournals(companyId: string, opts: { limit: number; status?: JournalStatus }): Promise<JournalListRow[]> {
+  /** The entries of a branch (its own and those with a line on it), or of every branch he covers; the RPC applies the table's own rules (journal_list). */
+  async listJournals(companyId: string, opts: { limit: number; branchId?: string | null }): Promise<JournalListRow[]> {
     const db = await createServerClient();
-    let q = db.from("journal_entries")
-      .select("id,number,entry_date,status,source_type,description,branch_id,created_at")
-      .eq("company_id", companyId);
-    if (opts.status) q = q.eq("status", opts.status);
-    const { data, error } = await q.order("entry_date", { ascending: false }).order("created_at", { ascending: false })
-      .limit(opts.limit);
-    if (error) readFailed("journal_entries", error);
-    const ids = (data ?? []).filter((e) => e.status !== "draft").map((e) => e.id);
-    const totals = new Map<string, Decimal>();
-    if (ids.length) {
-      // PostgREST returns at most max_rows (1000) rows per request, and 100 entries can hold far more lines: read the
-      // lines page by page until a short page (bounded: an entry has at most 1000 lines, so 100 x 1000 / PAGE pages).
-      const PAGE = 1000;
-      const maxPages = Math.ceil((ids.length * 1000) / PAGE) + 1;
-      for (let page = 0; page < maxPages; page++) {
-        const lines = await db.from("journal_lines").select("entry_id,debit").eq("company_id", companyId).in("entry_id", ids)
-          .order("entry_id").order("line_no").range(page * PAGE, page * PAGE + PAGE - 1);
-        if (lines.error) readFailed("journal_lines", lines.error);
-        const rows = lines.data ?? [];
-        for (const l of rows) totals.set(l.entry_id, (totals.get(l.entry_id) ?? new Decimal(0)).plus(String(l.debit)));
-        if (rows.length < PAGE) break;
-      }
-    }
-    return (data ?? []).map((e) => ({
+    const { data, error } = await db.rpc("journal_list", { p_company_id: companyId, p_filters: { limit: opts.limit, ...(opts.branchId ? { branch_id: opts.branchId } : {}) } });
+    if (error) readFailed("journal_list", error);
+    const { rows } = data as { rows: { id: string; number: string | null; entry_date: string; status: string; source_type: string; description: string | null; branch_id: string; total: number | string | null }[] };
+    return rows.map((e) => ({
       id: e.id,
       number: e.number,
       entryDate: e.entry_date,
@@ -217,7 +203,7 @@ export const accountingRepo = {
       sourceType: e.source_type,
       description: e.description,
       branchId: e.branch_id,
-      total: totals.get(e.id)?.toFixed(2) ?? null,
+      total: e.total === null ? null : new Decimal(String(e.total)).toFixed(2),
     }));
   },
 

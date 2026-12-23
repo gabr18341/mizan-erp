@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
+import { recordAnyway } from "./negative-cash-dialog";
 import { pickOption, selectField } from "./search-select";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 
@@ -168,6 +169,7 @@ test.describe("HR", () => {
     await page.getByLabel("يبدأ الخصم من شهر").selectOption(w.month);
     await expect(page.getByRole("table", { name: "جدول الأقساط" }).getByText("10,000").first()).toBeVisible();
     await page.getByTestId("advance-submit").click();
+    await recordAnyway(page); // the box is empty
     await expect(page.getByTestId("advance-done")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId("inst-1")).toContainText("مجدول");
     // a new advance opens empty (final fix wave 2: it reopened with this employee and amount under a fresh request id, so a second
@@ -197,6 +199,7 @@ test.describe("HR", () => {
     await expect(page.getByTestId("run-notice")).toContainText("اعتُمد المسير", { timeout: 20_000 });
     await page.getByTestId("run-pay").click();
     await page.getByRole("dialog").getByRole("button", { name: /اصرف/ }).click();
+    await recordAnyway(page); // the advance left it below zero
     await expect(page.getByTestId("run-notice")).toContainText("صُرف", { timeout: 20_000 });
 
     // 6. the payslip on WhatsApp (wa.me answered here, never the live site)

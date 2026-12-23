@@ -2,6 +2,7 @@
 // the refusals only HR raises (IN_USE has_deductions, a payroll right, a run that changed), then the shared sentences. Never a raw code.
 import { errorMessage, fieldMessage } from "@/lib/actions/error-message";
 import type { ErrorsTranslator } from "@/lib/actions/error-message";
+import { negativeCash } from "@/lib/actions/negative-cash";
 import type { ActionResult } from "@/lib/actions/result";
 import { day, money } from "@/features/sales/components/format";
 
@@ -79,7 +80,8 @@ export function hrErrorsOf(th: ErrorsTranslator, te: ErrorsTranslator, result: A
     else if (shown.includes(e.field)) out.fields[e.field] = out.fields[e.field] ? `${out.fields[e.field]} · ${text}` : text;
     else banner.push(text);
   }
-  out.form = banner.length > 0 ? [...new Set(banner)].join(" · ") : Object.keys(out.rows).length > 0 ? th("rowsRefused", { count: Object.keys(out.rows).length }) : te("VALIDATION_FAILED");
+  // he was asked whether the box may go below zero, and went back: nothing was recorded, and what he can do
+  out.form = negativeCash(result) ? errorMessage(te, result) : banner.length > 0 ? [...new Set(banner)].join(" · ") : Object.keys(out.rows).length > 0 ? th("rowsRefused", { count: Object.keys(out.rows).length }) : te("VALIDATION_FAILED");
   return out;
 }
 

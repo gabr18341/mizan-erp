@@ -1,3 +1,4 @@
+import type { CashConfirm } from "@/lib/actions/negative-cash";
 // Shapes of the sales RPCs and reads (T004). Figures are JSON numbers of numeric columns: shown through src/lib/money, never added as floats.
 export type Currency = "SDG" | "USD";
 export type PaymentMethod = "cash" | "bank" | "credit" | "cash_usd";
@@ -210,6 +211,8 @@ export type SaleInput = {
   usdRate?: string;
   lines: { itemId: string; itemUnitId: string; qty: string; unitPrice: string }[];
   payments: { method: PaymentMethod; amount: string; cashAccountId?: string; reference?: string; attachmentPath?: string }[];
+  /** the boxes he was shown below zero and said yes to (cash_checked_post) */
+  cashConfirm?: CashConfirm;
 };
 
 /** A customer's live opening balance (customer_openings, status 'posted'; nav round N4 item 1). Amounts in the customer's currency. */

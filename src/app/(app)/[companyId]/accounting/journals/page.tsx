@@ -9,7 +9,7 @@ import { getShell } from "../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
 import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import { branchScope } from "@/lib/branch/list-scope";
-import { Alert } from "@/components/ui/Alert";
+import { BranchEmpty, BranchNote } from "@/components/BranchNote";
 
 export default function JournalsPage({ params, searchParams }: PageProps<"/[companyId]/accounting/journals">) {
   return (
@@ -23,7 +23,8 @@ async function Journals({ params, searchParams }: { params: Promise<{ companyId:
   const [{ companyId }, sp] = await Promise.all([params, searchParams]);
   const shell = await getShell(companyId);
   if (!shell?.can.journal) return <NoPermission />;
-  const [t, rows] = await Promise.all([getTranslations("accounting"), accountingService.listJournals(companyId)]);
+  const branch = currentBranchId(sp, shell.branches);
+  const [t, rows] = await Promise.all([getTranslations("accounting"), accountingService.listJournals(companyId, branch)]);
   const scope = branchScope(shell, sp, `/${companyId}/accounting/journals`);
   return (
     <div className="mz-stack mz-stack--lg">
@@ -32,11 +33,11 @@ async function Journals({ params, searchParams }: { params: Promise<{ companyId:
           <Eyebrow>{t("eyebrow")}</Eyebrow>
           <h1 className="mz-h-page">{t("journals.title")}</h1>
         </div>
-        <Button variant="primary" href={hrefWithBranch(`/${companyId}/accounting/journals/new`, currentBranchId(sp, shell.branches))}>{t("journals.new")}</Button>
+        <Button variant="primary" href={hrefWithBranch(`/${companyId}/accounting/journals/new`, branch)}>{t("journals.new")}</Button>
       </div>
-      {/* not narrowed: an entry may have lines in several branches, and finding those of one is an RPC's work. The page says so */}
-      {scope ? <Alert tone="info"><span data-testid="journals-whole">{t(`journals.whole.${scope.every}`)}</span></Alert> : null}
-      <JournalList companyId={companyId} branch={currentBranchId(sp, shell.branches)} rows={rows} />
+      {/* an entry of another branch with a line on this one is here too */}
+      <BranchNote scope={scope} />
+      <JournalList companyId={companyId} branch={branch} rows={rows} empty={scope ? <BranchEmpty scope={scope}>{null}</BranchEmpty> : undefined} />
     </div>
   );
 }

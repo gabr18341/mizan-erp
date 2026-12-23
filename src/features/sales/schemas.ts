@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cashConfirmSchema } from "@/lib/actions/cash-confirm-schema";
 import { parseAmountInput } from "@/lib/money";
 import { checkCustomerPhone, checkLegalText } from "./customer-model";
 import type { LegalTextField } from "./customer-model";
@@ -44,6 +45,7 @@ export const saleSchema = z.object({
     reference: z.string().trim().max(120).optional(),
     attachmentPath: z.string().max(500).regex(/^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|webp|pdf)$/).optional(),
   })).min(1).max(10),
+  cashConfirm: cashConfirmSchema,
 });
 
 /** Post a saved draft again with the approvals the refusal asked for (tokens of approval_request_v2; never re-saved: a token is bound to the draft's version). */
@@ -52,6 +54,7 @@ export const salePostSchema = z.object({
   invoiceId: z.uuid(),
   approval: z.object({ discount_token: z.string().min(10).max(200).optional(), credit_token: z.string().min(10).max(200).optional() }),
   usdRate: z.string().regex(/^\d{1,12}(\.\d{1,8})?$/).optional(),
+  cashConfirm: cashConfirmSchema,
 });
 
 /** Cancel a draft an abandoned sale left (sales.invoice.cancel; a draft needs no reason). */
@@ -82,6 +85,7 @@ export const returnSchema = z.object({
   // the refund is paid in the invoice's currency: sales_return_post refuses a payment without one (payments/currency_invalid)
   refund: z.object({ method: z.enum(["cash", "bank", "credit"]), cashAccountId: z.uuid().optional(), amount: decimalText(4), currency: z.enum(["SDG", "USD"]) }),
   notes: z.string().trim().max(400).optional(),
+  cashConfirm: cashConfirmSchema,
 });
 
 export const receiptSchema = z.object({

@@ -162,6 +162,8 @@ test("two values beside a pair of words are read in the order of the words, in A
     await expect(page.locator("html")).toHaveAttribute("dir", dir);
     const pairs = page.locator(".mz-pair");
     await expect(pairs).toHaveCount(2);
+    // streamed in hidden until the page's loader gives way (the first open of a fresh server): a hidden pair has no places to compare
+    for (const pair of await pairs.all()) await expect(pair).toBeVisible();
     for (const media of ["screen", "print"] as const) {
       await page.emulateMedia({ media });
       for (const xs of await pairs.evaluateAll((els) => els.map((el) => [...el.querySelectorAll("bdi")].map((b) => b.getBoundingClientRect().left)))) {

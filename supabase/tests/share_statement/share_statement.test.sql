@@ -399,8 +399,9 @@ begin
   perform tests.as_postgres();
   v_inv := tests.sst_sell(r, v_cust, 100);
   v := tests.sst_view(tests.ssn_share(r, 'user', 'sales_invoice', v_inv));
-  return next is(v -> 'customer', jsonb_build_object('name', 'علي التاجر', 'tax_number', '300-222', 'commercial_registration', 'CR-88'),
-                 'sst_10: an individual''s shared invoice still names his tax number and registration (T7-A3b)');
+  return next is(v -> 'customer', jsonb_build_object('name', 'علي التاجر', 'tax_number', '300-222', 'commercial_registration', 'CR-88',
+                                                      'phone', '0912345678', 'address', 'الخرطوم بحري'),
+                 'sst_10: an individual''s shared invoice still names his tax number and registration (T7-A3b), and his contact (T8-4)');
   v := tests.sst_view(tests.sst_share(r, 'user', v_cust));
   return next is(v -> 'customer', jsonb_build_object('name', 'علي التاجر'), 'sst_10: his statement link names him only: {name}');
   return next ok(strpos(v::text, '300-222') = 0 and strpos(v::text, 'CR-88') = 0, 'sst_10: ... his numbers are nowhere on the statement');

@@ -2,7 +2,8 @@
 -- The owner's rule (T7-A3b, their decision of 2026-12-20): the buyer's tax number and commercial registration appear on a sales invoice
 -- link only, whenever they are set as the invoice was issued, whatever the customer's type (company or individual): {name, tax_number,
 -- commercial_registration}, null = not set. A return, a quote and a customer receipt name the customer only; a purchase order link names
--- its supplier only. Helpers: seller_snapshot/helpers.test.sql (tests.ssn_*), party_snapshot/helpers.test.sql (tests.psn_*).
+-- its supplier only. T8-4 (20270122000012, their decision of 2026-12-23): the invoice and the quote also show the customer's phone and address
+-- as they are now, when written; no other document does. Helpers: seller_snapshot/helpers.test.sql (tests.ssn_*), party_snapshot/helpers.test.sql (tests.psn_*).
 
 -- a posted invoice of one unit of A for a customer, paid by p_method (credit, or cash for the cash customer), its id
 create or replace function tests.sbi_sell(r jsonb, p_cust uuid, p_method text default 'credit')
@@ -68,6 +69,11 @@ create or replace function tests.sbi_clean(v jsonb)
 returns boolean language sql immutable as $$
   select not exists (select 1 from unnest(tests.sbi_private()) p where strpos(v::text, p) > 0) $$;
 
+-- T8-4 (the owner's decision of 2026-12-23): a sales invoice and a quote show the customer's phone and address, in their two keys of
+-- `customer` and nowhere else; everything else of sbi_clean stands
+create or replace function tests.sbi_clean_contact(v jsonb)
+returns boolean language sql immutable as $$ select tests.sbi_clean(v #- '{customer,phone}' #- '{customer,address}') $$;
+
 -- ------------------------------------------------------------------ sbi_01 a company's sales invoice
 create or replace function tests.test_sbi_01_company_invoice()
 returns setof text language plpgsql as $$
@@ -76,9 +82,10 @@ begin
   v_inv := tests.sbi_sell(r, v_cust);
   v := tests.ssn_view(tests.ssn_share(r, 'user', 'sales_invoice', v_inv));
   return next ok(v -> 'customer' ?& array['tax_number', 'commercial_registration'], 'sbi_01: a company''s invoice names its tax number and registration');
-  return next is(v -> 'customer', jsonb_build_object('name', 'شركة النيل', 'tax_number', '300-111', 'commercial_registration', 'CR-77'),
-                 'sbi_01: ... exactly its name, tax number and registration as issued');
-  return next ok(tests.sbi_clean(v), 'sbi_01: ... and nothing private of the customer (no national ID, phone, e-mail, contact, address)');
+  return next is(v -> 'customer', jsonb_build_object('name', 'شركة النيل', 'tax_number', '300-111', 'commercial_registration', 'CR-77',
+                                                      'phone', '0912345678', 'address', 'الخرطوم بحري'),
+                 'sbi_01: ... exactly its name, tax number and registration as issued, its phone and address (T8-4)');
+  return next ok(tests.sbi_clean_contact(v), 'sbi_01: ... and nothing private of the customer (no national ID, e-mail or contact; the phone and address nowhere else)');
 end $$;
 
 -- ------------------------------------------------------------------ sbi_02 an individual's sales invoice (T7-A3b: his numbers when set)
@@ -92,13 +99,15 @@ begin
   v_binv := tests.sbi_sell(r, v_bare);
   return next is(tests.psn_snap('sales_invoices', v_inv) ->> 'tax_number', '300-222', 'sbi_02: the individual''s invoice snapshot holds his tax number');
   v := tests.ssn_view(tests.ssn_share(r, 'user', 'sales_invoice', v_inv));
-  return next is(v -> 'customer', jsonb_build_object('name', 'علي التاجر', 'tax_number', '300-222', 'commercial_registration', 'CR-88'),
-                 'sbi_02: an individual''s invoice with numbers names his tax number and registration (T7-A3b)');
-  return next ok(tests.sbi_clean(v), 'sbi_02: ... and nothing private (no national ID, phone, e-mail, contact, address, type)');
+  return next is(v -> 'customer', jsonb_build_object('name', 'علي التاجر', 'tax_number', '300-222', 'commercial_registration', 'CR-88',
+                                                      'phone', '0912000888', 'address', 'الخرطوم بحري'),
+                 'sbi_02: an individual''s invoice with numbers names his tax number and registration (T7-A3b), his phone and address (T8-4)');
+  return next ok(tests.sbi_clean_contact(v), 'sbi_02: ... and nothing private (no national ID, e-mail, contact, type; the phone and address nowhere else)');
   v := tests.ssn_view(tests.ssn_share(r, 'user', 'sales_invoice', v_binv));
-  return next is(v -> 'customer', jsonb_build_object('name', 'سعاد', 'tax_number', null, 'commercial_registration', null),
-                 'sbi_02: an individual''s invoice without numbers: the same three keys, both null (the views print no label)');
-  return next ok(tests.sbi_clean(v), 'sbi_02: ... nor anything private');
+  return next is(v -> 'customer', jsonb_build_object('name', 'سعاد', 'tax_number', null, 'commercial_registration', null,
+                                                      'phone', '0912345678', 'address', 'الخرطوم بحري'),
+                 'sbi_02: an individual''s invoice without numbers: the same three keys, both null (the views print no label), and his contact');
+  return next ok(tests.sbi_clean_contact(v), 'sbi_02: ... nor anything private');
 end $$;
 
 -- ------------------------------------------------------------------ sbi_03 a quote, a return and a receipt of a company
@@ -107,6 +116,7 @@ returns setof text language plpgsql as $$
 declare
   r jsonb := tests.po_new('sbi03@x.test'); v_cust uuid := tests.psn_cust(r, 'شركة النيل'); v_inv uuid; v_ret uuid; v_q uuid; v_qd uuid;
   v_rcp uuid; v jsonb; n jsonb := jsonb_build_object('name', 'شركة النيل');
+  nq jsonb := n || jsonb_build_object('phone', '0912345678', 'address', 'الخرطوم بحري');   -- T8-4: a quote's
 begin
   v_inv := tests.sbi_sell(r, v_cust);
   v_ret := tests.ssn_return(r, v_inv);
@@ -120,10 +130,10 @@ begin
   return next is(v -> 'customer', n, 'sbi_03: a company''s return: {name} exactly');
   return next ok(tests.sbi_clean(v) and strpos(v::text, '300-111') = 0, 'sbi_03: ... no tax number, nothing private');
   v := tests.ssn_view(tests.ssn_share(r, 'user', 'sales_quote', v_q));
-  return next is(v -> 'customer', n, 'sbi_03: a company''s sent quote: {name} exactly');
-  return next ok(tests.sbi_clean(v) and strpos(v::text, '300-111') = 0, 'sbi_03: ... no tax number, nothing private');
+  return next is(v -> 'customer', nq, 'sbi_03: a company''s sent quote: {name, phone, address} exactly (T8-4)');
+  return next ok(tests.sbi_clean_contact(v) and strpos(v::text, '300-111') = 0, 'sbi_03: ... no tax number, nothing private');
   v := tests.ssn_view(tests.ssn_share(r, 'user', 'sales_quote', v_qd));
-  return next is(v -> 'customer', n, 'sbi_03: a company''s draft quote (live row): {name} exactly');
+  return next is(v -> 'customer', nq, 'sbi_03: a company''s draft quote (live row): {name, phone, address} exactly (T8-4)');
   v := tests.ssn_view(tests.ssn_share(r, 'user', 'customer_receipt', v_rcp));
   return next is(v -> 'customer', n, 'sbi_03: a company''s receipt: {name} exactly');
   return next ok(tests.sbi_clean(v) and strpos(v::text, '300-111') = 0, 'sbi_03: ... no tax number, nothing private');
@@ -154,9 +164,9 @@ returns setof text language plpgsql as $$
 declare
   r jsonb := tests.po_new('sbi05@x.test'); v_co uuid := tests.psn_cust(r, 'شركة النيل'); v_p uuid := tests.sbi_person(r, 'علي التاجر');
   v_b uuid := tests.sbi_bare(r, 'سعاد'); v_inv1 uuid; v_inv2 uuid; v_inv3 uuid; t1 text; t2 text; t3 text; s2 jsonb;
-  co jsonb := jsonb_build_object('name', 'شركة النيل', 'tax_number', '300-111', 'commercial_registration', 'CR-77');
-  pe jsonb := jsonb_build_object('name', 'علي التاجر', 'tax_number', '300-222', 'commercial_registration', 'CR-88');
-  bn jsonb := jsonb_build_object('name', 'سعاد', 'tax_number', null, 'commercial_registration', null);
+  co jsonb := jsonb_build_object('name', 'شركة النيل', 'tax_number', '300-111', 'commercial_registration', 'CR-77', 'phone', '0912345678', 'address', 'الخرطوم بحري');   -- T8-4: + phone, address
+  pe jsonb := jsonb_build_object('name', 'علي التاجر', 'tax_number', '300-222', 'commercial_registration', 'CR-88', 'phone', '0912000888', 'address', 'الخرطوم بحري');
+  bn jsonb := jsonb_build_object('name', 'سعاد', 'tax_number', null, 'commercial_registration', null, 'phone', '0912345678', 'address', 'الخرطوم بحري');
 begin
   v_inv1 := tests.sbi_sell(r, v_co);
   v_inv2 := tests.sbi_sell(r, v_p);
@@ -189,9 +199,11 @@ begin
   update public.sales_invoices set party_snapshot = null where id in (v_inv1, v_inv2, v_inv3);
   alter table public.sales_invoices enable trigger party_snapshot, enable trigger sales_invoices_guard;
   return next is(tests.ssn_view(t1) -> 'customer', co, 'sbi_05: no snapshot, an individual today with numbers: his live numbers');
-  return next is(tests.ssn_view(t2) -> 'customer', jsonb_build_object('name', 'علي التاجر', 'tax_number', null, 'commercial_registration', null),
+  return next is(tests.ssn_view(t2) -> 'customer', jsonb_build_object('name', 'علي التاجر', 'tax_number', null, 'commercial_registration', null,
+                                                                       'phone', '0912000888', 'address', 'الخرطوم بحري'),
                  'sbi_05: no snapshot, numbers cleared today: nulls');
-  return next is(tests.ssn_view(t3) -> 'customer', jsonb_build_object('name', 'سعاد', 'tax_number', '300-333', 'commercial_registration', 'CR-99'),
+  return next is(tests.ssn_view(t3) -> 'customer', jsonb_build_object('name', 'سعاد', 'tax_number', '300-333', 'commercial_registration', 'CR-99',
+                                                                       'phone', '0912345678', 'address', 'الخرطوم بحري'),
                  'sbi_05: no snapshot, an individual today with numbers added: his live numbers');
 end $$;
 
@@ -225,18 +237,18 @@ begin
   v_rcp := tests.sbi_receipt(r, v_co);
   p := tests.po_new_order(r, 'user', 'w', 's1', jsonb_build_array(tests.po_l(tests.tr_k(r, 'a'), 3)), '{"status":"sent"}');
 
-  v := tests.ssn_view(tests.ssn_share(r, 'user', 'sales_invoice', v_inv)); v_all := v_all || v;
+  v := tests.ssn_view(tests.ssn_share(r, 'user', 'sales_invoice', v_inv)); v_all := v_all || (v #- '{customer,phone}' #- '{customer,address}');   -- T8-4: their own two keys apart
   return next is(tests.ssn_keys(v), 'branch,company,customer,document,lines,payments,type', 'sbi_07: invoice: the top-level keys');
-  return next is(tests.ssn_keys(v -> 'customer'), 'commercial_registration,name,tax_number', 'sbi_07: invoice to a company: customer keys');
+  return next is(tests.ssn_keys(v -> 'customer'), 'address,commercial_registration,name,phone,tax_number', 'sbi_07: invoice to a company: customer keys');
   return next is(tests.ssn_keys(v -> 'company'), k10, 'sbi_07: ... company: the ten keys');
-  v := tests.ssn_view(tests.ssn_share(r, 'user', 'sales_invoice', v_pinv)); v_all := v_all || v;
-  return next is(tests.ssn_keys(v -> 'customer'), 'commercial_registration,name,tax_number', 'sbi_07: invoice to an individual: customer keys (T7-A3b)');
+  v := tests.ssn_view(tests.ssn_share(r, 'user', 'sales_invoice', v_pinv)); v_all := v_all || (v #- '{customer,phone}' #- '{customer,address}');   -- T8-4: their own two keys apart
+  return next is(tests.ssn_keys(v -> 'customer'), 'address,commercial_registration,name,phone,tax_number', 'sbi_07: invoice to an individual: customer keys (T7-A3b)');
   v := tests.ssn_view(tests.ssn_share(r, 'user', 'sales_return', v_ret)); v_all := v_all || v;
   return next is(tests.ssn_keys(v), 'branch,company,customer,document,lines,payments,type', 'sbi_07: return: the top-level keys');
   return next is(tests.ssn_keys(v -> 'customer'), 'name', 'sbi_07: return: customer keys');
-  v := tests.ssn_view(tests.ssn_share(r, 'user', 'sales_quote', v_q)); v_all := v_all || v;
+  v := tests.ssn_view(tests.ssn_share(r, 'user', 'sales_quote', v_q)); v_all := v_all || (v #- '{customer,phone}' #- '{customer,address}');   -- T8-4: their own two keys apart
   return next is(tests.ssn_keys(v), 'branch,company,customer,document,lines,type', 'sbi_07: quote: the top-level keys');
-  return next is(tests.ssn_keys(v -> 'customer'), 'name', 'sbi_07: quote: customer keys');
+  return next is(tests.ssn_keys(v -> 'customer'), 'address,name,phone', 'sbi_07: quote: customer keys (T8-4)');
   v := tests.ssn_view(tests.ssn_share(r, 'user', 'customer_receipt', v_rcp)); v_all := v_all || v;
   return next is(tests.ssn_keys(v), 'allocations,branch,company,customer,debit_allocations,document,lines,on_account,type', 'sbi_07: receipt: the top-level keys');
   return next is(tests.ssn_keys(v -> 'customer'), 'name', 'sbi_07: receipt: customer keys');
@@ -277,7 +289,7 @@ begin
   alter table public.purchase_orders enable trigger party_snapshot_seller, enable trigger party_snapshot;
   v := tests.ssn_view(t);
   return next is(v -> 'company', s - 'v', 'sbi_08: a key planted in the stored seller snapshot is not returned (company unchanged)');
-  return next is(tests.ssn_keys(v -> 'customer'), 'commercial_registration,name,tax_number', 'sbi_08: ... nor one planted in the buyer''s snapshot');
+  return next is(tests.ssn_keys(v -> 'customer'), 'address,commercial_registration,name,phone,tax_number', 'sbi_08: ... nor one planted in the buyer''s snapshot');
   return next ok(strpos(v::text, 'planted') = 0, 'sbi_08: ... no planted value anywhere in the invoice answer');
   v := tests.ssn_view(tp);
   return next ok(strpos(v::text, 'planted') = 0 and tests.ssn_keys(v -> 'supplier') = 'name', 'sbi_08: ... nor in the order answer');
@@ -300,7 +312,7 @@ begin
   return next is(v -> 'customer', n, 'sbi_09: an individual''s return: {name} exactly');
   return next ok(tests.sbi_clean(v) and strpos(v::text, '300-222') = 0 and strpos(v::text, 'CR-88') = 0, 'sbi_09: ... no number, nothing private');
   v := tests.ssn_view(tests.ssn_share(r, 'user', 'sales_quote', v_q));
-  return next is(v -> 'customer', n, 'sbi_09: an individual''s sent quote: {name} exactly');
+  return next is(v -> 'customer', n || jsonb_build_object('phone', '0912000888', 'address', 'الخرطوم بحري'), 'sbi_09: an individual''s sent quote: {name, phone, address} exactly (T8-4)');
   v := tests.ssn_view(tests.ssn_share(r, 'user', 'customer_receipt', v_rcp));
   return next is(v -> 'customer', n, 'sbi_09: an individual''s receipt: {name} exactly');
   return next ok(tests.sbi_clean(v) and strpos(v::text, '300-222') = 0, 'sbi_09: ... no number, nothing private');

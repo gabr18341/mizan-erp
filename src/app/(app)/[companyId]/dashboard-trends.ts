@@ -5,14 +5,13 @@ import { chartRanges, change, monthEnd, monthsBack, periodRanges, sumRange } fro
 import type { DashboardTrends, DayRange, OwnerDashboard, TrendPeriod } from "@/types/sales";
 
 /**
- * The dashboard's trends, read from reports that already exist (no RPC of its own): report_sales_summary by day and by category, and
- * report_income_statement per month. Each block is absent when the member may not read it (the dashboard then draws nothing for it, as it does
+ * The dashboard's trends, read from the reports: report_sales_summary by day and by category, and the income statement's totals of the six
+ * months and of the period with the one before it (report_income_ranges). Each block is absent when the member may not read it (the dashboard then draws nothing for it, as it does
  * for the blocks report_owner_dashboard leaves out) or when its read failed (`failed`: the dashboard says so).
  *
- * report_income_statement takes 30 calls a minute from one person, the report's own page included, and one opening here needs several: the
- * month so far is the statement report_owner_dashboard has already read (the same figure on both), and no range is asked for twice.
+ * report_income_ranges reads every period in one call, of an allowance of its own: an opening here costs the income statement's page nothing.
+ * The month so far is the statement report_owner_dashboard has already read (the same figure on both), and no range is asked for twice.
  */
-type Totals = { totals?: { revenue?: number | string; expense?: number | string; net_income?: number | string } };
 type Statement = { revenue: number; expense: number; net: number };
 const num = (v: number | string | undefined | null) => (v === undefined || v === null ? 0 : Number(v));
 
@@ -40,29 +39,27 @@ export async function loadDashboardTrends(companyId: string, i: {
     const from = monthsBack(today, n);
     return { from, to: n === 0 ? today : monthEnd(from) };
   });
+  // every period of the income statement in one call, each once; the month so far is known
   const profit = i.dash.profit_month;
-  const read = new Map<string, Promise<Statement | null>>();
   const key = (r: DayRange) => `${r.from}..${r.to}`;
-  if (profit) read.set(key(monthRanges[5]), Promise.resolve({ revenue: num(profit.revenue), expense: num(profit.expense), net: num(profit.net_income) }));
-  const statement = (r: DayRange): Promise<Statement | null> => {
-    const known = read.get(key(r));
-    if (known) return known;
-    const asked = accountingService.report("income-statement", companyId, { from: r.from, to: r.to, ...branch }).then((res) => {
-      if (!res.ok) return unread(res.code);
-      const t = (res.data as Totals | null)?.totals;
-      return t ? { revenue: num(t.revenue), expense: num(t.expense), net: num(t.net_income) } : unread("UNKNOWN");
-    });
-    read.set(key(r), asked);
-    return asked;
+  const statements = async (): Promise<Map<string, Statement>> => {
+    const read = new Map<string, Statement>([[key(monthRanges[5]), { revenue: num(profit!.revenue), expense: num(profit!.expense), net: num(profit!.net_income) }]]);
+    const ask = [...new Map([...monthRanges, current, previous].filter((r) => !read.has(key(r))).map((r) => [key(r), { from: r.from, to: r.to }])).values()];
+    const res = await accountingService.incomeRanges(companyId, ask, i.branchIds);
+    if (!res.ok) unread(res.code);
+    else if (res.data.ranges.length !== ask.length) unread("UNKNOWN");
+    // a restricted one holds costs he may not see: his permissions, nothing to announce
+    else res.data.ranges.forEach((r, n) => { if (!r.restricted) read.set(key(ask[n]), { revenue: num(r.revenue), expense: num(r.expense), net: num(r.net_income) }); });
+    return read;
   };
 
-  const [days, cats, now, prev, months] = await Promise.all([
+  const [days, cats, read] = await Promise.all([
     i.sales ? salesService.salesSummary(companyId, "day", { from: dayFrom, to: today, ...branch }) : null,
     i.sales ? salesService.salesSummary(companyId, "category", { ...current, ...branch }) : null,
-    profit ? statement(current) : null,
-    profit ? statement(previous) : null,
-    profit ? Promise.all(monthRanges.map(statement)) : null,
+    profit ? statements() : null,
   ]);
+  const now = read?.get(key(current)), prev = read?.get(key(previous));
+  const months = read && monthRanges.map((r) => read.get(key(r)));
 
   const out: DashboardTrends = { period: i.period, current, previous };
 
@@ -81,7 +78,7 @@ export async function loadDashboardTrends(companyId: string, i: {
   // the report's own order (the largest first); a category whose returns passed its sales is a figure too, only an untouched one is not
   if (cats?.ok) out.categories = cats.data.rows.filter((r) => num(r.net) !== 0).slice(0, 5).map((r) => ({ key: r.key, label: r.label, net: num(r.net) }));
   else if (cats) unread(cats.code);
-  if (months && months.every((m) => m !== null)) out.months = months.map((m, k) => ({ ...monthRanges[k], ...m! }));
+  if (months?.every((m) => m !== undefined)) out.months = months.map((m, k) => ({ ...monthRanges[k], ...m! }));
   if (now && prev) {
     out.profit = { current: now.net, previous: prev.net, change: change(now.net, prev.net) };
     out.expense = { current: now.expense, previous: prev.expense, change: change(now.expense, prev.expense, false) };

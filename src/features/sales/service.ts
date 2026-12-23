@@ -1,4 +1,5 @@
 import "server-only";
+import type { CashConfirm } from "@/lib/actions/negative-cash";
 import { fail, ok } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import { changedVersion, colleagues, nameKept, nameRecorded, recordedIn, savedVersion, withRow } from "@/lib/actions/recorded";
@@ -183,9 +184,9 @@ export function makeSalesService(repo: SalesRepo) {
    * Posts a draft. A post of an invoice that is already posted is the same success (another press won the race). Any other refusal keeps
    * the draft's id for the form (it saves that draft again on the next press: no second, hidden draft) and the context of an approval.
    */
-  async function postDraft(companyId: string, id: string, approval: Json | null, saveWarnings: Warning[] = [], saved?: SavedDraft, sale?: SaleInput): Res<Sold> {
+  async function postDraft(companyId: string, id: string, approval: Json | null, saveWarnings: Warning[] = [], saved?: SavedDraft, sale?: SaleInput, confirm: CashConfirm | undefined = sale?.cashConfirm): Res<Sold> {
     const sent = sale?.payments.map((p) => ({ method: p.method, amount: p.amount, currency: p.method === "cash_usd" ? "USD" : sale.currency ?? "SDG" }));
-    const posted = await repo.postInvoice(companyId, id, approval);
+    const posted = await repo.postInvoice(companyId, id, approval, confirm);
     if (posted.ok) {
       const p = posted.data as PostedInvoice;
       // another user saved this draft between our save and our post: it was posted with content this user did not see (R1-I-1)
@@ -340,14 +341,14 @@ export function makeSalesService(repo: SalesRepo) {
     },
 
     /** The draft posted again with the approvals its refusal asked for (no save in between: the tokens are bound to the draft's version). */
-    async postSaleDraft(companyId: string, invoiceId: string, approval: { discount_token?: string; credit_token?: string }, usdRate?: string): Res<Sold> {
+    async postSaleDraft(companyId: string, invoiceId: string, approval: { discount_token?: string; credit_token?: string }, usdRate?: string, confirm?: CashConfirm): Res<Sold> {
       // the dollars were valued at the form's rate; minutes may pass while the PIN is asked (R1-m-1)
       if (usdRate !== undefined) {
         const rate = await repo.usdRate(companyId);
         if (rate === null) return fail("VALIDATION_FAILED", { errors: [{ field: "exchange_rate", code: "missing" }], draftId: invoiceId });
         if (!sameNumber(rate, usdRate)) return fail("VALIDATION_FAILED", { errors: [{ field: "exchange_rate", code: "changed", rate: Number(rate) }], draftId: invoiceId });
       }
-      return postDraft(companyId, invoiceId, approval as Json);
+      return postDraft(companyId, invoiceId, approval as Json, [], undefined, undefined, confirm);
     },
 
     /** A draft left by a refused sale the user gives up (sales.invoice.cancel at its branch; a draft is cancelled without a reason). */
@@ -370,23 +371,23 @@ export function makeSalesService(repo: SalesRepo) {
      * The form sends what it computed; when the server says payments/sum_mismatch for a single refund, it is sent again once with the
      * server's total (same request id: nothing was written by the refused call).
      */
-    async postReturn(companyId: string, payload: Json): Res {
+    async postReturn(companyId: string, payload: Json, confirm?: CashConfirm): Res {
       const named = (r: ActionResult<Json>) => nameRecorded(r, () => repo.recordedUnder("sales_returns", companyId, String((payload as { request_id?: unknown }).request_id ?? "")));
-      const res = await named(await repo.postReturn(companyId, payload));
+      const res = await named(await repo.postReturn(companyId, payload, confirm));
       // a repeat after a lost answer: the first press may have been recorded at the server's own total (below), cents away from the form's. The
       // same content at that total is answered as the return it is; the request id is taken, so nothing is written either way
       const was = recordedIn(res);
       const sent = payload as { payments?: { amount: number }[] };
       if (was && sent.payments?.length === 1) {
         const doc = await repo.returnDoc(companyId, was.id).catch(() => null);
-        const again = doc ? await repo.postReturn(companyId, { ...sent, payments: [{ ...sent.payments[0], amount: Number(doc.total) }] } as Json) : null;
+        const again = doc ? await repo.postReturn(companyId, { ...sent, payments: [{ ...sent.payments[0], amount: Number(doc.total) }] } as Json, confirm) : null;
         return again?.ok ? again : res;
       }
       if (res.ok || res.code !== "VALIDATION_FAILED") return res;
       const errors = (res.detail as { errors?: { field?: string; code?: string; total?: number }[] } | undefined)?.errors ?? [];
       const p = payload as { payments?: { amount: number }[] };
       if (errors.length !== 1 || errors[0].field !== "payments" || errors[0].code !== "sum_mismatch" || typeof errors[0].total !== "number" || p.payments?.length !== 1) return res;
-      return named(await repo.postReturn(companyId, { ...p, payments: [{ ...p.payments[0], amount: errors[0].total }] } as Json));
+      return named(await repo.postReturn(companyId, { ...p, payments: [{ ...p.payments[0], amount: errors[0].total }] } as Json, confirm));
     },
     postReceipt: async (companyId: string, payload: Json) =>
       nameRecorded(await repo.postReceipt(companyId, payload), () => repo.recordedUnder("vouchers", companyId, String((payload as { request_id?: unknown }).request_id ?? ""))),

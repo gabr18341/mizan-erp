@@ -1,4 +1,6 @@
 import "server-only";
+import { checkedPost } from "@/lib/actions/negative-cash";
+import type { CashConfirm } from "@/lib/actions/negative-cash";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@/lib/supabase/server";
 import { draftNow, recordedAs, recordedUnder } from "@/lib/supabase/recorded";
@@ -241,10 +243,11 @@ export const salesRepo = {
   // ------------------------------------------------------------ documents
   saveInvoiceDraft: (companyId: string, payload: Json) =>
     call((db) => db.rpc("sales_invoice_save_draft", { p_company_id: companyId, p_invoice: payload })),
-  postInvoice: (companyId: string, invoiceId: string, approval: Json | null) =>
-    call((db) => db.rpc("sales_invoice_post", { p_company_id: companyId, p_invoice_id: invoiceId, p_approval: approval ?? undefined })),
-  postReturn: (companyId: string, payload: Json) =>
-    call((db) => db.rpc("sales_return_post", { p_company_id: companyId, p_return: payload })),
+  // the pounds given back for dollars, and a refund in cash: through cash_checked_post, which asks before the box goes below zero
+  postInvoice: (companyId: string, invoiceId: string, approval: Json | null, confirm?: CashConfirm) =>
+    call((db) => db.rpc("cash_checked_post", checkedPost(companyId, "sales_invoice_post", { invoice_id: invoiceId, approval: approval ?? undefined }, confirm))),
+  postReturn: (companyId: string, payload: Json, confirm?: CashConfirm) =>
+    call((db) => db.rpc("cash_checked_post", checkedPost(companyId, "sales_return_post", { return: payload }, confirm))),
   postReceipt: (companyId: string, payload: Json) =>
     call((db) => db.rpc("customer_receipt_post", { p_company_id: companyId, p_receipt: payload })),
   cancelInvoice: (companyId: string, invoiceId: string) =>

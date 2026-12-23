@@ -5,6 +5,7 @@ import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
+import { ontoId, useNegativeCash } from "@/components/NegativeCash";
 import { useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Amount } from "@/components/ui/Amount";
@@ -153,7 +154,8 @@ function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPos
   const [boxMissing, setBoxMissing] = useState(false);
   const locale = useLocale();
   const router = useRouter();
-  const form = useActionForm(postVoucherAction);
+  const cash = useNegativeCash();
+  const form = useActionForm(cash.ask(postVoucherAction, ontoId));
   const [type, setType] = useState<Exclude<VoucherType, "expense">>("receipt");
   const boxOf = useSettledChoice(boxes.find((b) => b.isActive && b.branchId === place.branchId)?.id ?? "");
   const boxId = boxOf.value;
@@ -222,6 +224,7 @@ function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPos
   // a colleague recorded this very voucher: closed, it is done with, and the next one starts free
   const theirs = requestId.earlier !== null && (requestId.earlier.detail as { by?: string } | undefined)?.by === "same";
   return (
+    <>
     <Dialog open={open} onClose={() => { boxOf.reset(); setBoxMissing(false); if (theirs) onAnother(); onClose(); }} title={t("new")} closeLabel={c("cancel")}>
       <form onSubmit={onSubmit} className="mz-stack" noValidate>
         <RecordedBefore answer={requestId.earlier} onNew={onAnother} />
@@ -260,6 +263,8 @@ function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPos
         </div>
       </form>
     </Dialog>
+    {cash.dialog}
+    </>
   );
 }
 
@@ -269,7 +274,8 @@ function CancelDialog({ companyId, voucher, onClose, onDone }: {
   const t = useTranslations("accounting.vouchers");
   const c = useTranslations("common");
   const router = useRouter();
-  const form = useActionForm(cancelVoucherAction);
+  const cash = useNegativeCash();
+  const form = useActionForm(cash.ask(cancelVoucherAction));
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -282,6 +288,7 @@ function CancelDialog({ companyId, voucher, onClose, onDone }: {
   }
 
   return (
+    <>
     <Dialog open={!!voucher} onClose={onClose} title={`${t("cancel")} ${voucher?.number ?? ""}`} closeLabel={c("back")}>
       <form onSubmit={onSubmit} className="mz-stack">
         {form.error ? <Banner tone="error" action={<FixLink refusal={form.refusal} />}>{form.error}</Banner> : null}
@@ -291,5 +298,7 @@ function CancelDialog({ companyId, voucher, onClose, onDone }: {
         </div>
       </form>
     </Dialog>
+    {cash.dialog}
+    </>
   );
 }

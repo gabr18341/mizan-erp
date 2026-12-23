@@ -27,7 +27,7 @@ export async function confirmSaleAction(input: z.input<typeof saleSchema>) {
 
 /** The refused draft posted again with the approvals it asked for (APPROVAL_REQUIRED / CREDIT_LIMIT_EXCEEDED). */
 export async function postSaleDraftAction(input: z.input<typeof salePostSchema>) {
-  return run(salePostSchema, input, (d) => salesService.postSaleDraft(d.companyId, d.invoiceId, d.approval, d.usdRate));
+  return run(salePostSchema, input, (d) => salesService.postSaleDraft(d.companyId, d.invoiceId, d.approval, d.usdRate, d.cashConfirm));
 }
 
 /** «ألغِ المسودة»: the draft a refused sale left, cancelled (sales.invoice.cancel). */
@@ -64,7 +64,7 @@ export async function postReturnAction(input: z.input<typeof returnSchema>) {
       })),
       payments: [{ method: d.refund.method, amount: Number(d.refund.amount), currency: d.refund.currency, ...(d.refund.cashAccountId ? { cash_account_id: d.refund.cashAccountId } : {}) }],
       ...(d.notes ? { notes: d.notes } : {}),
-    } as Json));
+    } as Json, d.cashConfirm));
 }
 
 export async function postReceiptAction(input: z.input<typeof receiptSchema>) {

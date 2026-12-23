@@ -3796,6 +3796,9 @@ isOneToOne: false
 "cash_account_upsert":
 { Args: { "p_cash_account": Json,"p_company_id": string }; Returns: Json
                            },
+"cash_checked_post":
+{ Args: { "p_action": string,"p_args": Json,"p_company_id": string,"p_options"?: Json }; Returns: Json
+                           },
 "company_profile_update":
 { Args: { "p_company_id": string,"p_profile": Json }; Returns: Json
                            },
@@ -3825,6 +3828,9 @@ isOneToOne: false
                            },
 "department_upsert":
 { Args: { "p_company_id": string,"p_department": Json }; Returns: Json
+                           },
+"document_view":
+{ Args: { "p_company_id": string,"p_doc_id": string,"p_doc_type": string }; Returns: Json
                            },
 "employee_component_set":
 { Args: { "p_company_id": string,"p_component": Json,"p_employee_id": string }; Returns: Json
@@ -3888,6 +3894,9 @@ isOneToOne: false
                            },
 "item_upsert":
 { Args: { "p_company_id": string,"p_item": Json }; Returns: Json
+                           },
+"journal_list":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "journal_post":
 { Args: { "p_company_id": string,"p_entry_id": string }; Returns: Json
@@ -4068,6 +4077,9 @@ isOneToOne: false
                            },
 "report_goods_in_transit":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
+"report_income_ranges":
+{ Args: { "p_company_id": string,"p_filters": Json }; Returns: Json
                            },
 "report_income_statement":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json

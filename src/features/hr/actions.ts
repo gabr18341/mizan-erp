@@ -86,7 +86,7 @@ export async function approveRunAction(input: z.input<typeof runIdSchema>) {
 }
 /** «اصرف الرواتب»: all that is owed, or the employees picked (payroll_run_pay). */
 export async function payRunAction(input: z.input<typeof runPaySchema>) {
-  return run(runPaySchema, input, (d) => hrService.pay(d.companyId, d.runId, d.cashAccountId, d.employeeIds));
+  return run(runPaySchema, input, (d) => hrService.pay(d.companyId, d.runId, d.cashAccountId, d.employeeIds, d.cashConfirm));
 }
 export async function cancelRunAction(input: z.input<typeof runReasonSchema>) {
   return run(runReasonSchema, input, (d) => hrService.cancelRun(d.companyId, d.runId, d.reason));
