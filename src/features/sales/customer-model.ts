@@ -52,6 +52,8 @@ export type CustomerValues = {
   paymentTermsDays: number | null; priceListId: string | null; branchIds: string[]; notes: string | null;
   customerType?: CustomerType; taxNumber?: string | null; commercialRegistration?: string | null; nationalId?: string | null;
   contactName?: string | null; email?: string | null;
+  // T009
+  city?: string | null; categoryId?: string | null; phone2?: string | null; whatsapp?: string | null; nameEn?: string | null; passportNo?: string | null;
 };
 
 /**
@@ -63,13 +65,13 @@ export function customerChanges(before: CustomerValues | null, after: CustomerVa
   const out: Partial<CustomerValues> = {};
   const set = <K extends keyof CustomerValues>(k: K) => { out[k] = after[k]; };
   const keys: (keyof CustomerValues)[] = ["name", "code", "phone", "address", "currency", "creditLimit", "paymentTermsDays", "priceListId", "notes",
-    "customerType", "taxNumber", "commercialRegistration", "nationalId", "contactName", "email"];
+    "customerType", "taxNumber", "commercialRegistration", "nationalId", "contactName", "email", "city", "categoryId", "phone2", "whatsapp", "nameEn", "passportNo"];
   for (const k of keys) {
     if (after[k] === undefined) continue; // M5: a key the form does not carry
     if (before === null) {
       if (after[k] !== null && after[k] !== "") set(k);
     } else if (k === "creditLimit" ? !sameDecimal(before.creditLimit, after.creditLimit)
-      : k === "taxNumber" || k === "commercialRegistration" || k === "nationalId" ? !sameLegalNumber(k, before[k], after[k])
+      : k === "taxNumber" || k === "commercialRegistration" || k === "nationalId" || k === "passportNo" ? !sameLegalNumber(k, before[k], after[k])
       : (before[k] ?? null) !== after[k]) set(k);
   }
   const sameBranches = before !== null && before.branchIds.length === after.branchIds.length && before.branchIds.every((b) => after.branchIds.includes(b));
@@ -83,7 +85,7 @@ function sameDecimal(a: string | null, b: string | null): boolean {
 }
 
 /** Two legal numbers as the server stores them (checkLegalText's cleaning; a value it would refuse is compared as it is). */
-function sameLegalNumber(field: "taxNumber" | "commercialRegistration" | "nationalId", a: string | null | undefined, b: string | null | undefined): boolean {
+function sameLegalNumber(field: "taxNumber" | "commercialRegistration" | "nationalId" | "passportNo", a: string | null | undefined, b: string | null | undefined): boolean {
   const stored = (v: string | null | undefined) => {
     const c = checkLegalText(field, v);
     return c.ok ? c.value : v;
@@ -98,12 +100,12 @@ export function defaultCustomerType(activityType: string | null | undefined): Cu
   return activityType === "wholesale" ? "company" : "individual";
 }
 
-export type LegalField = "taxNumber" | "commercialRegistration" | "contactName" | "nationalId";
+export type LegalField = "taxNumber" | "commercialRegistration" | "contactName" | "nationalId" | "passportNo";
 
 /** The fields of each type: a company's tax number, registration and contact person; an individual's national ID. The e-mail is for both. */
 const OWN: Record<CustomerType, readonly LegalField[]> = {
   company: ["taxNumber", "commercialRegistration", "contactName"],
-  individual: ["nationalId"],
+  individual: ["nationalId", "passportNo"],
 };
 
 /**
@@ -112,12 +114,12 @@ const OWN: Record<CustomerType, readonly LegalField[]> = {
  * stays on screen, and is sent, until it is cleared). The database accepts any field on any type (decision B).
  */
 export function legalFieldsShown(type: CustomerType, ...sources: Partial<Record<LegalField, string | null | undefined>>[]): LegalField[] {
-  const all: LegalField[] = ["taxNumber", "commercialRegistration", "contactName", "nationalId"];
+  const all: LegalField[] = ["taxNumber", "commercialRegistration", "contactName", "nationalId", "passportNo"];
   return all.filter((f) => OWN[type].includes(f) || sources.some((values) => (values[f] ?? "").trim() !== ""));
 }
 
 /** The longest value of each text the server accepts (the columns' checks). */
-export const LEGAL_MAX = { taxNumber: 40, commercialRegistration: 60, nationalId: 40, contactName: 200, email: 254 } as const;
+export const LEGAL_MAX = { taxNumber: 40, commercialRegistration: 60, nationalId: 40, contactName: 200, email: 254, city: 100, nameEn: 200, passportNo: 40 } as const;
 export type LegalTextField = keyof typeof LEGAL_MAX;
 
 // control characters (tab and line breaks too), line / paragraph separators, bidi overrides and isolates: refused by the server (M3's rule)
@@ -126,7 +128,7 @@ const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 /** Arabic-Indic and Persian digits to Latin ones (as the company's own tax number, M3: a receipt printer's font may lack them). */
 const latinDigits = (s: string) => s.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0));
-const NUMBER_FIELDS: ReadonlySet<LegalTextField> = new Set(["taxNumber", "commercialRegistration", "nationalId"]);
+const NUMBER_FIELDS: ReadonlySet<LegalTextField> = new Set(["taxNumber", "commercialRegistration", "nationalId", "passportNo"]);
 
 /**
  * A legal text as typed: trimmed (spaces and no-break spaces, as the server trims it), Latin digits in the three number fields; "" = none

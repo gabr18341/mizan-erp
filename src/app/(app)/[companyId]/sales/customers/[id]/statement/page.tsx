@@ -1,4 +1,5 @@
 import { partyRows } from "@/components/print-letterhead";
+import { paperName } from "@/types/party";
 import { getLocale, getTranslations } from "next-intl/server";
 import { paperCurrency } from "@/lib/print/money";
 import { notFound } from "next/navigation";
@@ -55,12 +56,12 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
         labels={{ from: t("from"), to: t("to"), apply: t("apply") }} /></NoPrint>
       {res.ok ? (
         <>
-          <NoPrint><StatementSend companyId={companyId} customerId={id} linked={!from && !to} canLink={shell.allBranches} template={templates.statement} phone={customer.phone} name={customer.name} total={money(String(res.data.closing_balance), customer.currency)} date={res.data.to}
+          <NoPrint><StatementSend companyId={companyId} customerId={id} linked={!from && !to} canLink={shell.allBranches} template={templates.statement} phone={customer.whatsapp ?? customer.phone} name={customer.name} total={money(String(res.data.closing_balance), customer.currency)} date={res.data.to}
             phoneFix={phoneFix(companyId, customer, !!shell.can.customersManage, hrefWithBranch(withReturn(`/${companyId}/sales/customers/${id}/statement`, null, { ...(from ? { from } : {}), ...(to ? { to } : {}) }), currentBranchId(sp, shell.branches)))} /></NoPrint>
           <StatementView st={res.data} />
           {shell.allBranches ? <NoPrint><Card><RevokeShareLink companyId={companyId} docType="customer_statement" docId={id} /></Card></NoPrint> : null}
           <PrintReportHeader {...letterhead} title={t("title", { name: customer.name })} scope={printed} scopeTitle={tPrint("box.statement")}
-            party={{ title: tPrint("box.customer"), rows: partyRows(tPrint("customer"), { ...customer, code: res.data.customer.code, name: res.data.customer.name }, { ...letterhead.labels, code: tPrint("code") }) }} />
+            party={{ title: tPrint("box.customer"), rows: partyRows(tPrint("customer"), { ...customer, code: res.data.customer.code, name: paperName(res.data.customer.name, customer.nameEn, { en: (await getLocale()) === "en" }) }, { ...letterhead.labels, code: tPrint("code") }) }} />
         </>
       ) : <Alert tone="error">{errorMessage(te, res)}</Alert>}
     </Stack>

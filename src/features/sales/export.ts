@@ -73,15 +73,18 @@ export function statementTable(st: CustomerStatement, w: { statement: Tr }): Exp
  * and what each owes when the member may read balances (`balances` given: sales.customers.view; a customer with none shows an empty cell).
  * Never the national ID: it is not a field of the row. Codes, phones and legal numbers are {text} (their zeros stay).
  */
-export function customersTable(rows: CustomerListRow[], balances: Map<string, number> | undefined, w: { customers: Tr }): ExportTable {
+export function customersTable(rows: CustomerListRow[], balances: Map<string, number> | undefined, w: { customers: Tr }, categories: Map<string, string> = new Map()): ExportTable {
   const header = [w.customers("code"), w.customers("name"), w.customers("typeColumn"), w.customers("phone"), w.customers("taxNumber"), w.customers("commercialRegistration"),
-    w.customers("currency"), w.customers("creditLimit"), ...(balances ? [w.customers("balance")] : []), w.customers("state")];
+    w.customers("currency"), w.customers("creditLimit"), ...(balances ? [w.customers("balance")] : []), w.customers("state"),
+    // T009; never the passport number, as never the national ID
+    w.customers("city"), w.customers("category"), w.customers("phone2"), w.customers("whatsapp"), w.customers("nameEn")];
   const out: CsvCell[][] = rows.map((r) => [
     { text: r.code }, r.isCash ? `${r.name} · ${w.customers("cash")}` : r.name, w.customers(r.customerType === "company" ? "typeCompany" : "typeIndividual"),
     { text: r.phone ?? "" }, { text: r.taxNumber ?? "" }, { text: r.commercialRegistration ?? "" }, r.currency,
     r.isCash || r.creditLimit === null ? null : r.creditLimit, // no limit = an empty cell, never a word in a number column
     ...(balances ? [balances.get(r.id) || null] : []),
     w.customers(r.isActive ? "active" : "inactive"),
+    r.city, r.categoryId ? categories.get(r.categoryId) ?? null : null, { text: r.phone2 ?? "" }, { text: r.whatsapp ?? "" }, r.nameEn,
   ]);
   return { header, rows: out };
 }

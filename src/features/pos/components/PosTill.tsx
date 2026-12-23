@@ -547,7 +547,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
       throw e;
     }
     const buyer = invoice.customer_id ? await db.customers.get(invoice.customer_id) : undefined;
-    setLastSale({ invoice, phone: buyer && !buyer.is_cash_customer ? buyer.phone : null });
+    setLastSale({ invoice, phone: buyer && !buyer.is_cash_customer ? buyer.whatsapp || buyer.phone : null });
     setLastInvoice(invoice);
     setLastSaleAt(Date.now());
     setUndo(null);

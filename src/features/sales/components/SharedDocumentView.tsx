@@ -7,7 +7,7 @@ import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
 import { Text } from "@/components/ui/text";
 import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
-import { PrintAmount, PrintDocument, PrintHeading, PrintTable } from "@/components/ui/PrintDocument";
+import { PrintAmount, PrintDocument, PrintFacts, PrintHeading, PrintLines, PrintTable } from "@/components/ui/PrintDocument";
 import type { PrintBox, PrintColumn, PrintStatus, PrintTerm, PrintTotal } from "@/components/ui/PrintDocument";
 import { amountWords, letterheadFrom, partyRows } from "@/components/print-letterhead";
 import { moneyOn, paperCurrency } from "@/lib/print/money";
@@ -16,7 +16,8 @@ import type { Currency, SharedDocument, SharedLine, SharedPayslip, SharedPurchas
 import { SharedOrderView } from "@/features/purchases/components/SharedOrderView";
 import { SharedPayslipView } from "@/features/hr/components/SharedPayslipView";
 import { SharedStatementView } from "./SharedStatementView";
-import { partySnapshot } from "@/types/party";
+import { paperName, partySnapshot } from "@/types/party";
+import { bankTerms } from "@/lib/print/bank";
 
 // JSON numbers of numeric columns, formatted through their string form (no float arithmetic anywhere on this page)
 // a line's figure carries no currency: the document says it in its head and on every total
@@ -83,7 +84,7 @@ export async function SharedDocumentView({ doc: shared, both = false, logo = nul
   // M7: the buyer's tax number and registration as the document was issued, when sent and set (T7-A3b: a sales invoice only, any customer type); T8-4: his
   // phone and address on an invoice and a quote, a row only for what is written
   const buyer = partySnapshot(doc.customer);
-  const party: PrintBox = { title: tp("box.customer"), rows: doc.customer ? partyRows(t("customer"), { ...buyer, name: doc.customer.name, phone: doc.customer.phone, address: doc.customer.address },
+  const party: PrintBox = { title: tp("box.customer"), rows: doc.customer ? partyRows(t("customer"), { ...buyer, name: paperName(doc.customer.name, doc.customer.name_en, { en, both }), phone: doc.customer.phone, address: doc.customer.address },
     { ...letterhead.labels, taxNumber: t("customerTaxNumber"), commercialRegistration: t("customerCommercialRegistration") }) : [] };
   // how he paid, beside who he is
   if (doc.type === "customer_receipt") {
@@ -97,7 +98,15 @@ export async function SharedDocumentView({ doc: shared, both = false, logo = nul
   const words = await amountWords(total, cur, { both });
   const status: PrintStatus | undefined = cancelled ? { label: t("cancelled"), tone: "void" } : expired ? { label: t("expired"), tone: "void" }
     : rejected ? { label: tp("status.rejected"), tone: "void" } : undefined;
-  const notes = "notes" in d && d.notes ? [{ label: t("notes"), value: <bdi>{d.notes}</bdi> }] : [];
+  const notes: { label: ReactNode; value: ReactNode }[] = "notes" in d && d.notes ? [{ label: t("notes"), value: <bdi>{d.notes}</bdi> }] : [];
+  // T009: the company's accounts to pay into, then its footer (terms, the return policy), under an invoice and a quote
+  if (doc.type === "sales_invoice" || doc.type === "sales_quote") {
+    for (const [i, a] of (doc.bank_accounts ?? []).entries()) {
+      notes.push({ label: i === 0 ? tp("bankAccounts") : "", value: <PrintFacts items={bankTerms(a, { bank: tp("bank.name"), holder: tp("bank.holder"), number: tp("bank.number"), iban: tp("bank.iban") })
+        .map((r) => ({ term: r.term, value: <bdi dir={r.ltr ? "ltr" : undefined}>{r.value}</bdi> }))} /> });
+    }
+    if (doc.invoice_footer) notes.push({ label: tp("terms"), value: <PrintLines text={doc.invoice_footer} /> });
+  }
   const signatures = doc.type === "sales_invoice" ? [tp("sign.receiver"), tp("sign.seller")]
     : doc.type === "sales_return" ? [tp("sign.receiver"), tp("sign.accountant")]
     : doc.type === "customer_receipt" ? [tp("sign.cashier"), tp("sign.payer")] : [];

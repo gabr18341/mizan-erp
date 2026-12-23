@@ -22,7 +22,7 @@ export function customerErrorsOf(tc: ErrorsTranslator, te: ErrorsTranslator, res
       return { form: null, fields: { code: tc("duplicateCode") } };
     case "IN_USE":
       // M5: the cash customer is always an individual without a tax number, registration or national ID
-      if (d.reason === "cash_customer" && ["customer_type", "tax_number", "commercial_registration", "national_id"].includes(d.field ?? "")) {
+      if (d.reason === "cash_customer" && ["customer_type", "tax_number", "commercial_registration", "national_id", "passport_no"].includes(d.field ?? "")) {
         return { form: tc("cashIdentity"), fields: {} };
       }
       if (d.reason === "cash_customer") return { form: tc("cashCustomer"), fields: {} };
