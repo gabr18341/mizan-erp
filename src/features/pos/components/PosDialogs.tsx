@@ -292,8 +292,9 @@ export function DiscountDialog({ open, lineName, limit, onClose, onApply }: {
  * A supervisor's POS PIN for a discount above the branch limit or a credit over the customer's limit: checked offline against the
  * cached POS PIN hash (pin.ts). Members who hold the right but set no POS PIN are named, with where to set it.
  */
-export function ApproveDiscount({ open, kind = "discount", approvers, withoutPin = [], db, onClose, onApproved }: {
-  open: boolean; kind?: "discount" | "credit"; approvers: LocalUser[]; withoutPin?: LocalUser[]; db: PosDb; onClose: () => void;
+export function ApproveDiscount({ open, kind = "discount", about, approvers, withoutPin = [], db, onClose, onApproved }: {
+  /** about: what is approved besides (T009: the lines below their lowest price, each with it) */
+  open: boolean; kind?: "discount" | "credit" | "minPrice"; about?: string | null; approvers: LocalUser[]; withoutPin?: LocalUser[]; db: PosDb; onClose: () => void;
   onApproved: (approverMemberId: string) => Promise<string | null>;
 }) {
   const t = useTranslations("pos");
@@ -312,11 +313,10 @@ export function ApproveDiscount({ open, kind = "discount", approvers, withoutPin
       setPending(false);
     }
   }
+  const why = kind === "credit" ? t("approval.creditDescription") : kind === "minPrice" ? t("approval.minDescription") : t("approval.description");
   return (
-    <ApprovalDialog open={open} title={kind === "credit" ? t("approval.creditTitle") : t("approval.title")}
-      description={withoutPin.length > 0
-        ? `${kind === "credit" ? t("approval.creditDescription") : t("approval.description")} ${t("approval.noPin", { names: withoutPin.map((u) => label(u)).join(t("review.separator")) })}`
-        : kind === "credit" ? t("approval.creditDescription") : t("approval.description")}
+    <ApprovalDialog open={open} title={kind === "credit" ? t("approval.creditTitle") : kind === "minPrice" ? t("approval.minTitle") : t("approval.title")}
+      description={[about, why, withoutPin.length > 0 ? t("approval.noPin", { names: withoutPin.map((u) => label(u)).join(t("review.separator")) }) : null].filter(Boolean).join(" ")}
       pinLabel={t("lock.pin")}
       requiredMessage={t("lock.required")} submitLabel={t("approval.submit")} cancelLabel={t("cancel")} onApprove={approve} onClose={onClose}
       pending={pending} error={error}

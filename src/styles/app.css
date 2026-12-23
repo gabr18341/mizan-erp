@@ -614,6 +614,7 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-pos-line__remove:hover { border-color: var(--danger); background: var(--danger-tint); }
 .mz-pos-line__remove:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
 .mz-pos-line__error { grid-area: error; margin: 0; font-size: 13px; color: var(--danger); }
+.mz-pos-line__error--warn { color: var(--gold-ink); }
 
 .mz-pos-undo { display: flex; align-items: center; gap: var(--space-3); padding-block: var(--space-2); padding-inline: var(--space-4) var(--space-2);
   background: var(--ink); color: var(--paper); }

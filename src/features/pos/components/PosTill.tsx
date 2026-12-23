@@ -20,7 +20,7 @@ import { Heading, Text } from "@/components/ui/text";
 import { createPosClient, heldSummary, normalizeDigits, PosError } from "@/pos/client-service";
 import type { PayContext } from "@/pos/payment";
 import { whatsappHref } from "@/pos/share";
-import type { CartLine, RemovedLine, ReviewFlag } from "@/pos/client-service";
+import type { BelowMin, CartLine, RemovedLine, ReviewFlag } from "@/pos/client-service";
 import Decimal from "decimal.js";
 import { catalogIndex, displayName, filterCards, searchCards } from "@/pos/catalog";
 import type { CatalogCard, CatalogFilter, QuickButtonRow } from "@/pos/catalog";
@@ -48,7 +48,7 @@ import type { PosCatalogData } from "./PosBrowser";
 type Open = null | "pay" | "discount" | "customer" | "cash" | "close" | "held" | "issues" | "handover" | "units" | "clear" | "notices";
 // the hand-over dialog is opened once a shift: its own chunk, loaded when the cashier asks for it
 const HandOverDialog = dynamic(() => import("./PosHandOver").then((m) => m.HandOverDialog));
-type Pending = { kind: "discount"; lineId: string | null; pct: string } | { kind: "credit"; payments: PosPayment[] };
+type Pending = { kind: "discount"; lineId: string | null; pct: string; below: BelowMin[] } | { kind: "credit"; payments: PosPayment[] } | { kind: "minPrice"; payments: PosPayment[]; below: BelowMin[] };
 const DAY = 86_400_000;
 const SEARCH_MS = 150; // the live filter waits this long after the last key (a scanner's burst never filters per digit)
 const UNDO_MS = 8000; // how long «تراجع» stays after a removal
@@ -271,6 +271,17 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
     return () => { live = false; };
   }, [pos, catalog.items, pricingKey]);
 
+  // T009: the lines below their lowest price, measured again whenever the cart, its rate or the items changed
+  const [below, setBelow] = useState<{ lines: BelowMin[]; own: boolean }>({ lines: [], own: false });
+  const cartKey = pos.lines().map((l) => `${l.id}:${l.qty}:${l.unit_price}:${l.discount}`).join("|") + `|${pos.headerPct() ?? ""}`;
+  useEffect(() => {
+    let live = true;
+    void Promise.all([pos.belowMinimum(), pos.discountLimit()]).then(([ls, limit]) => {
+      if (live) setBelow((x) => (ls.length === 0 && x.lines.length === 0 ? x : { lines: ls, own: limit.free }));
+    });
+    return () => { live = false; };
+  }, [pos, cartKey, cartRate, dataVersion]);
+
   useEffect(() => {
     if (!flash) return;
     const timer = setTimeout(() => setFlash(null), FLASH_MS);
@@ -357,11 +368,11 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
     try {
       line = await pos.addByBarcode(code);
     } catch (e) {
-      // an item with no price, for a cashier who may not type one (owner decision 1): refused with where the price is set
-      if (e instanceof PosError && e.code === "NO_PRICE") {
+      // an item with no price, for a cashier who may not type one (owner decision 1): refused with where the price is set; T009: one not for sale
+      if (e instanceof PosError && (e.code === "NO_PRICE" || e.code === "NOT_FOR_SALE")) {
         // the item's name in the screen's language (review M-f)
         const item = e.itemId ? itemsById.get(e.itemId) : undefined;
-        return refuse(t("errors.NO_PRICE", { name: item ? displayName(item, locale) : e.detail ?? "" }));
+        return refuse(t(`errors.${e.code}`, { name: item ? displayName(item, locale) : e.detail ?? "" }));
       }
       throw e;
     }
@@ -391,8 +402,8 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
     try {
       line = await pos.addItem(item.id, unitId ?? null);
     } catch (e) {
-      if (e instanceof PosError && e.code === "NO_PRICE") {
-        refuse(t("errors.NO_PRICE", { name: displayName(item, locale) }));
+      if (e instanceof PosError && (e.code === "NO_PRICE" || e.code === "NOT_FOR_SALE")) {
+        refuse(t(`errors.${e.code}`, { name: displayName(item, locale) }));
         return false;
       }
       throw e;
@@ -533,7 +544,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
     return flags.length === 0 ? "" : t("review.note", { what: flags.map((f) => t(`review.${f}`)).join(t("review.separator")) });
   }
 
-  /** true = sold; false = it waits for a supervisor's credit approval (the approval dialog is open) */
+  /** true = sold; false = it waits for a supervisor's approval of the credit or of a price below the lowest (the approval dialog is open) */
   async function pay(payments: PosPayment[]): Promise<boolean> {
     let invoice: PosInvoice;
     try {
@@ -542,6 +553,12 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
       if (e instanceof PosError && e.code === "CREDIT_APPROVAL_REQUIRED") {
         setOpen(null);
         setApproval({ kind: "credit", payments });
+        return false;
+      }
+      if (e instanceof PosError && e.code === "MIN_PRICE_APPROVAL_REQUIRED") {
+        const lines = await pos.belowMinimum();
+        setOpen(null);
+        setApproval({ kind: "minPrice", payments, below: lines });
         return false;
       }
       throw e;
@@ -560,6 +577,16 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
     terminal.afterSave();
     bump();
     return true;
+  }
+
+  /** «سكر» at 90.00, its minimum is 100.00: what the supervisor agrees to */
+  function aboutBelow(ls: BelowMin[]): string | null {
+    if (ls.length === 0) return null;
+    const all = pos.lines();
+    return t("approval.below", { lines: ls.map((b) => {
+      const line = all.find((l) => l.id === b.lineId);
+      return t("approval.belowLine", { name: line ? lineName(line) : b.name_ar, net: money(new Decimal(b.net).toFixed(2)), min: money(b.min) });
+    }).join(t("review.separator")) });
   }
 
   function errorText(e: unknown): string {
@@ -784,8 +811,10 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
     bump();
   }
 
+  const minOf = new Map(below.lines.map((b) => [b.lineId, b.min]));
   const lineViews: PosLineView[] = lines.map((l, i) => {
     const name = lineName(l);
+    const min = minOf.get(l.id);
     return {
       id: l.id,
       name,
@@ -798,6 +827,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
       needsPrice: l.needs_price ? { label: t("lines.priceOf", { name }) } : null,
       needsWeight: l.needs_weight ? { hint: t("lines.weightOf", { name }) } : null,
       error: lineErrors[l.id] ?? null,
+      warn: min ? t(below.own ? "lines.belowMinOwn" : "lines.belowMin", { min: money(min) }) : null,
       discountAction: { label: t("actions.lineDiscount", { name }) },
     };
   });
@@ -959,14 +989,14 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
               // nobody on this device can approve it: said here, with the fix, instead of an approval dialog with no one to choose (M2)
               if (holdersOf("sales.discount.approve").every((u) => !u.pos_pin_hash)) return t("discountErrors.NO_APPROVER");
               setOpen(null);
-              setApproval({ kind: "discount", lineId, pct });
+              setApproval({ kind: "discount", lineId, pct, below: r.below ?? [] });
               return null;
             }
             return t(`discountErrors.${r.reason}`);
           }} />
       ) : null}
       {approval !== null ? (
-        <ApproveDiscount open={approval !== null} kind={approval.kind} approvers={approvers} withoutPin={withoutPin} db={db}
+        <ApproveDiscount key={approval.kind} open={approval !== null} kind={approval.kind} about={approval.kind === "credit" ? null : aboutBelow(approval.below)} approvers={approvers} withoutPin={withoutPin} db={db}
           onClose={() => { setApproval(null); focusScan(); }}
           onApproved={async (approverMemberId) => {
             if (!approval) return t("errors.other");
@@ -975,6 +1005,18 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
               if (!c.ok) return c.reason === "APPROVAL_REQUIRED" ? t("approval.notAllowed") : t(`discountErrors.${c.reason}`);
               try {
                 await pay(approval.payments);
+              } catch (e) {
+                return errorText(e);
+              }
+              setApproval(null);
+              focusScan();
+              return null;
+            }
+            if (approval.kind === "minPrice") {
+              const m = await pos.approveMinPrice(approverMemberId);
+              if (!m.ok) return m.reason === "APPROVAL_REQUIRED" ? t("approval.notAllowed") : t(`discountErrors.${m.reason}`);
+              try {
+                if (!(await pay(approval.payments))) return null; // the credit over the limit is asked for next, in the same dialog
               } catch (e) {
                 return errorText(e);
               }

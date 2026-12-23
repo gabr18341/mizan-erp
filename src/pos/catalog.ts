@@ -39,6 +39,14 @@ export function baseUnitId(item: LocalItem): string | null {
   return (item.units.find((u) => u.unit_id === item.base_unit_id) ?? item.units[0])?.id ?? null;
 }
 
+/** T009: the unit a card and a search add: the item's default sale unit while it still has it, else its base unit. */
+export function saleUnitId(item: LocalItem): string | null {
+  return (item.sale_unit_id ? item.units.find((u) => u.unit_id === item.sale_unit_id)?.id : undefined) ?? baseUnitId(item);
+}
+
+/** T009: the till offers it: active and for sale (an older server says nothing: for sale). */
+export const offered = (item: LocalItem): boolean => item.is_active && item.is_sellable !== false;
+
 /**
  * Each category's chip: the top of its branch among the categories the device holds (a category whose parent is not among them is a
  * top). A chip selects its whole branch. Safe against a cycle in bad data.
@@ -67,7 +75,7 @@ export function categoryChips(categories: ServerCategory[] | null | undefined, i
   const roots = categoryRoots(categories);
   const used = new Set<string>();
   for (const it of items) {
-    if (!it.is_active || !it.category_id) continue;
+    if (!offered(it) || !it.category_id) continue;
     const r = roots.get(it.category_id);
     if (r) used.add(r);
   }
@@ -83,13 +91,13 @@ const itemKeys = (item: LocalItem): Keys => {
 };
 
 /**
- * The catalogue prepared once per load (and per language): the active sellable items sorted by name, each item's search keys. A search
+ * The catalogue prepared once per load (and per language): the items for sale sorted by name, each item's search keys. A search
  * then compares strings only (no normalising per item per keystroke): thousands of items filter within a frame.
  */
 export type CatalogIndex = { locale: string; sorted: LocalItem[]; keys: Map<string, Keys> };
 
 export function catalogIndex(items: LocalItem[], locale = "ar"): CatalogIndex {
-  const sorted = items.filter((i) => i.is_active && i.units.length > 0);
+  const sorted = items.filter((i) => offered(i) && i.units.length > 0);
   const keys = new Map(sorted.map((i) => [i.id, itemKeys(i)]));
   const coll = new Intl.Collator(locale === "en" ? "en" : "ar");
   const names = new Map(sorted.map((i) => [i.id, displayName(i, locale)]));
@@ -120,8 +128,8 @@ export function displayName(item: Pick<LocalItem, "name_ar" | "name_en">, locale
 }
 
 /**
- * The cards of a filter chip, before any search. «المفضلة»: one card per quick button in its order, in the button's unit (the base unit
- * when it names none) with its label; «الكل» and a category: one card per active item in its base unit, by name (the index's order).
+ * The cards of a filter chip, before any search. «المفضلة»: one card per quick button in its order, in the button's unit (the item's
+ * sale unit when it names none) with its label; «الكل» and a category: one card per item for sale in its sale unit, by name (the index's order).
  */
 export function filterCards(index: CatalogIndex, input: { quick: QuickButtonRow[]; categories?: ServerCategory[] | null; filter: CatalogFilter }): CatalogCard[] {
   if (input.filter.kind === "favourites") {
@@ -131,7 +139,7 @@ export function filterCards(index: CatalogIndex, input: { quick: QuickButtonRow[
       .flatMap((q): CatalogCard[] => {
         const item = byId.get(q.item_id);
         if (!item) return [];
-        const unitId = q.item_unit_id && item.units.some((u) => u.id === q.item_unit_id) ? q.item_unit_id : baseUnitId(item);
+        const unitId = q.item_unit_id && item.units.some((u) => u.id === q.item_unit_id) ? q.item_unit_id : saleUnitId(item);
         return unitId ? [{ key: `q:${q.id}`, item, unitId, label: q.label?.trim() ? q.label : null }] : [];
       });
   }
@@ -141,7 +149,7 @@ export function filterCards(index: CatalogIndex, input: { quick: QuickButtonRow[
     const id = input.filter.id;
     pool = pool.filter((i) => !!i.category_id && roots.get(i.category_id) === id);
   }
-  return pool.map((item) => ({ key: `i:${item.id}`, item, unitId: baseUnitId(item)!, label: null }));
+  return pool.map((item) => ({ key: `i:${item.id}`, item, unitId: saleUnitId(item)!, label: null }));
 }
 
 /**

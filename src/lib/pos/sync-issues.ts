@@ -7,7 +7,7 @@
 //  - 'discard' closes an open REJECTED issue only (a review: action/not_discardable); a rejected invoice needs a reason on the server
 //    (reason/required; at most 400 characters, reason/invalid), and the board asks one for every discard (money or the drawer moved);
 //  - 'accept' closes an open REVIEW only (a rejected issue: action/not_applicable): status resolved, resolution 'reviewed', optional
-//    note; its codes DISCOUNT_* / CREDIT_* / PRICE_OVERRIDE_UNAPPROVED also need sales.discount.approve / sales.credit.override /
+//    note; its codes DISCOUNT_* and MIN_PRICE_* / CREDIT_* / PRICE_OVERRIDE_UNAPPROVED also need sales.discount.approve / sales.credit.override /
 //    pos.price.override at the branch, and NEGATIVE_STOCK_SOLD (a device sale below zero in a strict company) inventory.adjust.
 // These are hints for the screen: the RPC decides every call.
 import { fail, toActionError } from "@/lib/actions/result";
@@ -43,7 +43,7 @@ export function issueCodes(kind: IssueKind, errorCode: string, errorDetail: unkn
 /** The rights closing a review of these codes needs at its branch (always pos.sync.resolve first). */
 export function closePermissions(codes: readonly string[]): ClosePermission[] {
   const out: ClosePermission[] = [RESOLVE_PERMISSION];
-  if (codes.some((c) => c.startsWith("DISCOUNT_"))) out.push("sales.discount.approve");
+  if (codes.some((c) => c.startsWith("DISCOUNT_") || c.startsWith("MIN_PRICE_"))) out.push("sales.discount.approve");
   if (codes.some((c) => c.startsWith("CREDIT_"))) out.push("sales.credit.override");
   if (codes.includes("PRICE_OVERRIDE_UNAPPROVED")) out.push("pos.price.override");
   if (codes.includes("NEGATIVE_STOCK_SOLD")) out.push("inventory.adjust");

@@ -3729,7 +3729,9 @@
       "minusOf": "Decrease {name}",
       "plusOf": "Increase {name}",
       "discountPct": "{pct}% off",
-      "weightOf": "Weight required: type the weight of “{name}” in the quantity field before paying."
+      "weightOf": "Weight required: type the weight of “{name}” in the quantity field before paying.",
+      "belowMin": "Below the minimum sale price: {min}. A supervisor must approve it at payment.",
+      "belowMinOwn": "Below the minimum sale price: {min}."
     },
     "actions": {
       "pay": "Pay",
@@ -3794,7 +3796,11 @@
       "notAllowed": "This member cannot give this approval on this device.",
       "creditTitle": "Supervisor approval for credit",
       "creditDescription": "This credit sale is over the customer's limit: a supervisor who may override it enters their POS PIN. The manager reviews it after upload.",
-      "noPin": "Without a POS PIN, so they cannot approve on this device: {names}. Each sets it in their account: «My POS PIN» in the menu (under Settings for those who manage the company)."
+      "noPin": "Without a POS PIN, so they cannot approve on this device: {names}. Each sets it in their account: «My POS PIN» in the menu (under Settings for those who manage the company).",
+      "minTitle": "Supervisor approval to sell below the minimum price",
+      "minDescription": "A supervisor enters their POS PIN. The manager reviews it after upload.",
+      "below": "Below the minimum price: {lines}.",
+      "belowLine": "“{name}” at {net}, its minimum is {min}"
     },
     "customer": {
       "title": "Customer",
@@ -3886,7 +3892,9 @@
       "SHIFT_FOREIGN": "The shift open on the device is another cashier's. They or a branch supervisor close it before you sell.",
       "NO_PRICE": "“{name}” has no price on this device, so it was not added. The owner, or a member with the pricing right, sets it in Inventory → Items; it arrives with the next update.",
       "PRICE_REQUIRED": "Type the price of “{name}” on its line before paying.",
-      "BANK_REF_REQUIRED": "Type the Bankak transaction number."
+      "BANK_REF_REQUIRED": "Type the Bankak transaction number.",
+      "MIN_PRICE_APPROVAL_REQUIRED": "An item sells below its minimum price and needs a supervisor's approval.",
+      "NOT_FOR_SALE": "“{name}” is marked not for sale, so it was not added. Whoever manages the items changes it in Inventory → Items; it arrives with the next update."
     },
     "signInAgain": "Sign in again",
     "review": {
@@ -3894,7 +3902,8 @@
       "discount": "the discount",
       "credit": "the credit over the limit",
       "price": "a typed price",
-      "separator": ", "
+      "separator": ", ",
+      "minPrice": "the sale below the minimum price"
     },
     "soldReview": "Sold {number} — the manager will review it.",
     "blocked": {
@@ -3958,7 +3967,9 @@
         "TOTAL_MISMATCH_POSTED": "Posted at the device's figures; its total differs from the server's because of the tax.",
         "EXPIRED_BATCH_POSTED": "Posted from an expired batch (allowed by the company's settings).",
         "NEGATIVE_STOCK_SOLD": "A sale on the device took an item's stock below zero, which the company does not allow. The sale is recorded and a manager will review it (a count or a stock receipt).",
-        "CASHIER_NOT_UPLOADER": "This document names a cashier other than the account that uploaded it, so it was refused and not recorded. A manager discards it with a reason; any money taken is entered as a normal back-office sale."
+        "CASHIER_NOT_UPLOADER": "This document names a cashier other than the account that uploaded it, so it was refused and not recorded. A manager discards it with a reason; any money taken is entered as a normal back-office sale.",
+        "MIN_PRICE_DEVICE_APPROVED": "A sale below the minimum price a supervisor approved on the device.",
+        "MIN_PRICE_UNAPPROVED": "A sale below the minimum price without approval."
       },
       "reviewed": "Reviewed by the manager",
       "outcome": {
