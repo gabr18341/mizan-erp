@@ -11,11 +11,19 @@ import type { ActionResult } from "@/lib/actions/result";
  */
 export function useActionMutation<I, T>(
   action: (input: I) => Promise<ActionResult<T>>,
-  options: { invalidate?: QueryKey[] } = {},
+  options: {
+    invalidate?: QueryKey[];
+    /**
+     * true = sent though the browser says it is offline, so it fails at once and the form says so. Without it a mutation made offline waits, pending, until
+     * the network is back: a field that is off while it waits would stay off without a word.
+     */
+    failOffline?: boolean;
+  } = {},
 ) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: action,
+    ...(options.failOffline ? { networkMode: "always" as const } : {}),
     onSuccess: async (result) => {
       if (!result.ok) return;
       await Promise.all(

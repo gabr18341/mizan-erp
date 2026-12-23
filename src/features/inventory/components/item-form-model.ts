@@ -147,6 +147,15 @@ export function setBaseUnit(f: ItemFormState, unitId: string, original?: ItemFor
   return { ...f, baseUnitId: unitId, units: [head, ...rest] };
 }
 
+/**
+ * T009: the lowest price, the reorder quantity, the weight and the volume are of ONE BASE UNIT: which of them still stand as they were saved for the
+ * former one. item_upsert refuses the save until each is written for the new unit or cleared (IN_USE base_unit_id/has_unit_amounts).
+ */
+export function amountsOfOldBase(f: ItemFormState, original: ItemFormState | null | undefined): ("minSalePrice" | "reorderQty" | "weightKg" | "volumeM3")[] {
+  if (!original || f.baseUnitId === original.baseUnitId) return [];
+  return (["minSalePrice", "reorderQty", "weightKg", "volumeM3"] as const).filter((k) => original[k].trim() !== "" && Number(asDecimal(f[k])) === Number(asDecimal(original[k])));
+}
+
 /** Keys of the non-base unit rows whose factor is still blank (after a base change): saving waits until each is given. */
 export function unitFactorProblems(f: ItemFormState): string[] {
   const base = f.units.find((u) => u.unitId === f.baseUnitId) ?? f.units[0];

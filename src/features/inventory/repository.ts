@@ -6,7 +6,8 @@ import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
 import type { ReportRpc } from "@/lib/inventory/reports";
-import { ITEM_IMAGE_BUCKET, itemImageExtension } from "@/lib/inventory/item-image";
+import { isAbsent, ITEM_IMAGE_BUCKET, itemImageExtension } from "@/lib/inventory/item-image";
+import type { ThumbAnswer } from "@/lib/inventory/item-image";
 import type { ItemImageType } from "@/lib/inventory/item-image";
 import { sumDecimal } from "@/lib/money/decimal-sum";
 import type {
@@ -187,12 +188,17 @@ export const inventoryRepo = {
     return fail("UNKNOWN");
   },
 
-  /** T009: the bytes of a few thumbnails for the till (downloaded with the member's session, side by side); one that cannot be read is left out. */
-  async itemThumbs(paths: string[]): Promise<{ path: string; base64: string }[]> {
+  /** T009: the bytes of a few thumbnails for the till (downloaded with the member's session, side by side). One that is not there is left out; one that could not be read now says so. */
+  async itemThumbs(paths: string[]): Promise<ThumbAnswer[]> {
     const db = await createServerClient();
-    const all = await Promise.all(paths.map(async (path) => {
-      const { data } = await db.storage.from(ITEM_IMAGE_BUCKET).download(path).catch(() => ({ data: null }));
-      return data ? { path, base64: Buffer.from(await data.arrayBuffer()).toString("base64") } : null;
+    const all = await Promise.all(paths.map(async (path): Promise<ThumbAnswer | null> => {
+      try {
+        const { data, error } = await db.storage.from(ITEM_IMAGE_BUCKET).download(path);
+        if (data) return { path, base64: Buffer.from(await data.arrayBuffer()).toString("base64") };
+        return isAbsent(error as { status?: number; statusCode?: string } | null) ? null : { path, failed: true };
+      } catch {
+        return { path, failed: true };
+      }
     }));
     return all.filter((x) => x !== null);
   },

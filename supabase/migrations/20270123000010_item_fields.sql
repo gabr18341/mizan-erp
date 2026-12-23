@@ -9,7 +9,8 @@
 --      save that does not name another falls back to the base unit.
 --   B. is_sellable / is_purchasable, true unless said. The sale and purchase functions (…14, …16) read them; transfers, counts, vouchers, returns do not.
 --   C. min_sale_price is in the item's price_currency for ONE BASE UNIT; it takes inventory.prices.manage, as a price does. 0 = none, for it and for
---      reorder_qty, weight_kg, volume_m3 (all for the base unit). A new price currency asks for a new value or null (IN_USE has_min_price).
+--      reorder_qty, weight_kg, volume_m3 (all for the base unit). A new price currency asks for a new value or null (IN_USE has_min_price); a new
+--      base unit asks so for each of the four (IN_USE base_unit_id/has_unit_amounts {fields}): 10 a piece is not 10 a carton.
 --   D. preferred_supplier_id: any supplier of the company; a stopped one cannot be given anew but stays where it is.
 --   E. brand is free text; hs_code is kept as 6 to 12 digits (dots, spaces and dashes go, Arabic digits become Latin).
 --   F. image_path / thumb_path name two objects of item-images (…11) under <company>/items/<this item>/, sent together; so an image needs a saved item.
@@ -75,7 +76,7 @@ declare
   v_sellable boolean; v_purchasable boolean;
   v_minp numeric; v_reorder numeric; v_wkg numeric; v_vol numeric;
   v_sup uuid; v_desc text; v_brand text; v_hs text; v_img text; v_thumb text;
-  v_k text;/*<T9-B*/
+  v_k text; v_kept jsonb;/*<T9-B*/
   v_has_units boolean;
   v_has_prices boolean;
   v_units jsonb;
@@ -684,6 +685,17 @@ begin
 /*T9-B>*/  if not v_new and v_currency is distinct from v_cur.price_currency and v_cur.min_sale_price is not null and v_minp is not distinct from v_cur.min_sale_price then
     raise exception using errcode = 'P0001', message = 'IN_USE',
       detail = jsonb_build_object('field', 'price_currency', 'reason', 'has_min_price')::text;
+  end if;
+  -- the lowest price, the reorder quantity, the weight and the volume are for ONE BASE UNIT: another base unit asks for each again, or null
+  if not v_new and v_base is distinct from v_cur.base_unit_id then
+    v_kept := (select coalesce(jsonb_agg(x.f order by x.n), '[]'::jsonb)
+                 from (values (1, 'min_sale_price', v_cur.min_sale_price, v_minp), (2, 'reorder_qty', v_cur.reorder_qty, v_reorder),
+                              (3, 'weight_kg', v_cur.weight_kg, v_wkg), (4, 'volume_m3', v_cur.volume_m3, v_vol)) x(n, f, was, now)
+                where x.was is not null and x.now is not distinct from x.was);
+    if v_kept <> '[]'::jsonb then
+      raise exception using errcode = 'P0001', message = 'IN_USE',
+        detail = jsonb_build_object('field', 'base_unit_id', 'reason', 'has_unit_amounts', 'fields', v_kept)::text;
+    end if;
   end if;/*<T9-B*/
   if not v_new and v_currency is distinct from v_cur.price_currency then
     if exists (select 1 from public.branch_item_prices b join public.item_units iu on iu.company_id = b.company_id and iu.id = b.item_unit_id

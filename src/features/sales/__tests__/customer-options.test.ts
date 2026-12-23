@@ -34,3 +34,13 @@ describe("customerOptions: customers for a searchable picker", () => {
     for (const q of ["0155443322", "0999888777", "+249999888777", "0911111111", "salam rest"]) expect(filterOptions(o, q).map((x) => x.value), q).toEqual(["salam"]);
   });
 });
+
+describe("a number typed or pasted any way into a customer picker (as at the till)", () => {
+  const options = customerOptions([{ id: "1", code: "C-1", name: "مطعم السلام", isCash: false, phone: "+249912345678", phone2: "0155443322" }, { id: "2", code: "C-2", name: "بقالة", isCash: false, phone: "+971501234567" }], { cashLabel: "نقدي" });
+  const found = (q: string) => filterOptions(options, q).map((o) => o.value);
+  it.each([["0912-345-678"], ["(0912) 345 678"], ["00249912345678"], ["+249 0912 345 678"], ["\u202a+249 91 234 5678\u202c"], ["٠٩١٢-٣٤٥-٦٧٨"], ["0155-44-33-22"], ["\u200fالسلام"]])("%j", (q) => expect(found(q)).toEqual(["1"]));
+  it("another country's too; and a number nobody has finds nobody", () => {
+    expect(found("00971 50-123-4567")).toEqual(["2"]);
+    expect(found("0912-345-679")).toEqual([]);
+  });
+});

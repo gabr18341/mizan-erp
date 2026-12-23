@@ -48,5 +48,6 @@ describe("the customers search: tax numbers and registrations (wave-2 fix)", () 
     expect(customerSearchFilters("محمد أحمد")).toEqual([cols("محمد"), cols("أحمد")]);
     expect(customerSearchFilters("CR-12/2020")).toEqual([cols("CR-12/2020")]);
     expect(customerSearchFilters("   ")).toEqual([]);
+    for (const q of ["00249912345678", "\u202a+249 91 234 5678\u202c", "0912-345-678"]) expect(searchTerms(q)).toEqual(["912345678"]);
   });
 });

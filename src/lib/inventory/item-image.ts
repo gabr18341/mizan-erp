@@ -13,6 +13,17 @@ export const ITEM_THUMB_MAX_BYTES = 20_000;
 export const ITEM_LINKS_MAX = 100;
 export const ITEM_THUMBS_PER_REQUEST = 20;
 
+/** One small picture as the till's route answers: its bytes, or that it could not be read this time (it is asked for again); one that is not there is left out. */
+export type ThumbAnswer = { path: string; base64: string } | { path: string; failed: true };
+
+/** A storage refusal that says the object is not there, or not this member's: asking again gives the same answer. Anything else (no answer, 5xx, too many) may pass. */
+export function isAbsent(error: { status?: number; statusCode?: string } | null | undefined): boolean {
+  // storage answers 400 for many refusals and says which in the body ("404")
+  const said = Number(error?.statusCode);
+  const code = said >= 400 ? said : error?.status;
+  return code === 400 || code === 403 || code === 404;
+}
+
 export type ItemImageType = "image/webp" | "image/jpeg" | "image/png";
 const EXT: Record<ItemImageType, string> = { "image/webp": "webp", "image/jpeg": "jpg", "image/png": "png" };
 export const itemImageExtension = (type: ItemImageType): string => EXT[type];

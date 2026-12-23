@@ -7,6 +7,22 @@ returns jsonb language sql as $$
   select jsonb_build_object('warehouse_id', r -> 'w', 'supplier_id', r -> 's1', 'invoice_date', tests.dd_today(),
                             'lines', jsonb_build_array(jsonb_build_object('item_id', r -> p_item, 'qty', 1, 'unit_cost', 10))) || p_extra $$;
 
+-- posts a purchase invoice as the owner: the answer, or {code, detail} of the refusal
+create or replace function tests.t9b_pi_post(r jsonb, p_id uuid)
+returns jsonb language plpgsql as $$
+declare v jsonb; d text; m text;
+begin
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  begin
+    v := public.purchase_invoice_post(tests.tr_k(r, 'company'), p_id, gen_random_uuid());
+  exception when others then
+    get stacked diagnostics d = pg_exception_detail, m = message_text;
+    v := jsonb_build_object('code', m, 'detail', coalesce(nullif(d, '')::jsonb, 'null'::jsonb));
+  end;
+  perform tests.as_postgres();
+  return v;
+end $$;
+
 -- ------------------------------------------------------------------ 05 bought, and the orders from shortages
 create or replace function tests.test_t9b_15_purchases()
 returns setof text language plpgsql as $$
@@ -57,6 +73,49 @@ begin
   return next is((select trim_scale(l.qty) || ' ' || o.supplier_id from public.purchase_order_lines l join public.purchase_orders o on o.id = l.order_id where l.company_id = c and o.source = 'shortages'), '100 ' || (r ->> 's1'),
                  '... else the last supplier, as before, and the reorder quantity');
   return next is(tests.po_fp(c) <> fp, true, 'only the one sale moved stock');
+end $$;
+
+-- ------------------------------------------------------------------ 05b the goods of an order that was sent before the item was marked
+create or replace function tests.test_t9b_15b_sent_order()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.po_new('t9b15b@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a'); bi uuid := tests.tr_k(r, 'bi'); s3 uuid; o jsonb; o2 jsonb; od jsonb; v jsonb; d uuid; fr uuid;
+  ln text; q numeric := (select sum(qty) from public.stock_balances where company_id = c and item_id = a);
+begin
+  s3 := (tests.t9a(r, 'user', 'supplier_upsert', '{"name":"مورد آخر"}') ->> 'id')::uuid;
+  o := tests.po_new_order(r, 'user', 'w', 's1', jsonb_build_array(tests.po_l(a, 5), tests.po_l(bi, 2)), '{"status":"sent"}');
+  o2 := tests.po_new_order(r || jsonb_build_object('s1', s3), 'user', 'w', 's1', jsonb_build_array(tests.po_l(a, 5)), '{"status":"sent"}');
+  od := tests.po_new_order(r, 'user', 'w', 's1', jsonb_build_array(tests.po_l(a, 5)));
+  perform tests.as_postgres();
+  ln := (select id::text from public.purchase_order_lines where order_id = (o ->> 'id')::uuid and item_id = a);
+  fr := (tests.t9a(r, 'user', 'purchase_invoice_save_draft', tests.t9b_pi(r, 'a')) ->> 'id')::uuid;
+  perform tests.t9b(r, 'user', 'a', '{"is_purchasable":false}');
+  -- a line of the order that was sent: saved and posted, in part and then the rest
+  v := tests.t9a(r, 'user', 'purchase_invoice_save_draft', tests.t9b_pi(r, 'a', jsonb_build_object('order_id', o -> 'id', 'lines', jsonb_build_array(jsonb_build_object('item_id', a, 'qty', 2, 'unit_cost', 10, 'order_line_id', ln)))));
+  d := (v ->> 'id')::uuid;
+  return next ok(d is not null, 'the goods of an order sent before: the invoice is saved ' || left(v::text, 160));
+  v := tests.t9b_pi_post(r, d);
+  return next is(v ->> 'status', 'posted', '... and posted');
+  perform tests.as_postgres();
+  return next is((select status from public.purchase_orders where id = (o ->> 'id')::uuid) || ' ' || (select trim_scale(sum(qty) - q) from public.stock_balances where company_id = c and item_id = a), 'partly_received 2', '... two pieces in stock, the order partly received');
+  -- free lines, and lines of any other order, stay refused
+  return next is(tests.t9b_errs(tests.t9a(r, 'user', 'purchase_invoice_save_draft', tests.t9b_pi(r, 'a', jsonb_build_object('order_id', o -> 'id')))), 'item_id:not_purchasable', 'a free line beside the order: refused');
+  return next is(tests.t9b_pi_post(r, fr) #>> '{detail,errors,0,code}', 'not_purchasable', 'a free line saved before: not posted');
+  for v in select jsonb_build_object('what', w, 'line', l) from (values ('an order still a draft', (select id from public.purchase_order_lines where order_id = (od ->> 'id')::uuid)),
+      ('another supplier''s order', (select id from public.purchase_order_lines where order_id = (o2 ->> 'id')::uuid)), ('another item''s line', (select id from public.purchase_order_lines where order_id = (o ->> 'id')::uuid and item_id = bi)),
+      ('no such line', gen_random_uuid())) t(w, l) loop
+    return next ok(tests.t9b_errs(tests.t9a(r, 'user', 'purchase_invoice_save_draft', tests.t9b_pi(r, 'a', jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('item_id', a, 'qty', 1, 'unit_cost', 10, 'order_line_id', v -> 'line')))))) ~ 'item_id:not_purchasable',
+                   'refused: ' || (v ->> 'what'));
+  end loop;
+  -- the order is no longer awaited: a draft that names it is not posted
+  v := tests.t9a(r, 'user', 'purchase_invoice_save_draft', tests.t9b_pi(r, 'a', jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('item_id', a, 'qty', 3, 'unit_cost', 10, 'order_line_id', ln)))));
+  d := (v ->> 'id')::uuid;
+  perform tests.as_postgres();
+  update public.purchase_orders set status = 'received' where id = (o ->> 'id')::uuid;
+  return next is(tests.t9b_pi_post(r, d) #>> '{detail,errors,0,code}', 'not_purchasable', 'an order received whole has nothing left to bring');
+  perform tests.as_postgres();
+  update public.purchase_orders set status = 'partly_received' where id = (o ->> 'id')::uuid;
+  return next is(tests.t9b_pi_post(r, d) ->> 'status', 'posted', '... one still awaited has: the rest is posted');
 end $$;
 
 -- ------------------------------------------------------------------ 06 the brand in the stock reports; the figures without it

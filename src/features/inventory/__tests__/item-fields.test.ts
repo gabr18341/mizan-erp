@@ -6,7 +6,7 @@ vi.mock("@/lib/supabase/server", () => ({ createServerClient: vi.fn() }));
 import { itemsTable } from "../export";
 import { HEADERS, IMPORT_KEYS, TEMPLATE_ROWS } from "../components/import-columns";
 import { tableToRows } from "../components/import-parser";
-import { buildItemInput, emptyForm, formFromDetail, pricesBelowMin, priceKey, setBaseUnit } from "../components/item-form-model";
+import { amountsOfOldBase, buildItemInput, emptyForm, formFromDetail, pricesBelowMin, priceKey, setBaseUnit } from "../components/item-form-model";
 import { itemSchema } from "../schemas";
 import { makeInventoryService } from "../service";
 import type { InventoryRepo } from "../repository";
@@ -51,6 +51,11 @@ describe("the item form's optional fields", () => {
     const gone = buildItemInput(C, { ...before, units: before.units.slice(0, 1) }, before);
     expect([gone.saleUnitId, gone.purchaseUnitId]).toEqual([null, null]);
     expect(buildItemInput(C, setBaseUnit(before, K, before), before).saleUnitId).toBeNull();
+    // what is kept per base unit is said while it still stands as it was for the former one
+    const carton = setBaseUnit(before, K, before);
+    expect(amountsOfOldBase(before, before)).toEqual([]);
+    expect(amountsOfOldBase(carton, before)).toEqual(["minSalePrice", "reorderQty", "weightKg", "volumeM3"]);
+    expect(amountsOfOldBase({ ...carton, minSalePrice: "426", reorderQty: "٢٤٠", weightKg: "", volumeM3: "0.0015" }, before)).toEqual(["reorderQty"]);
   });
   it("names the list prices under the lowest one, per unit", () => {
     const f = { ...formFromDetail(detail(MORE)), prices: { [priceKey("l", U)]: "35.5", [priceKey("l", K)]: "425.99", [priceKey("w", U)]: "35", [priceKey("w", K)]: "" } };

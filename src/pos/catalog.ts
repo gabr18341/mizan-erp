@@ -2,6 +2,7 @@
 // quantity already in the cart per card and the out-of-stock hint. Pure functions over the device's rows (no IndexedDB, no React), so the
 // same rules serve the screen, the scanner's name fallback and the tests.
 import Decimal from "decimal.js";
+import { dropHidden } from "@/lib/search/number-term";
 import { normalizeDigits } from "./client-service";
 import type { Dec, LocalItem, ServerCategory } from "./types";
 
@@ -21,7 +22,7 @@ const ALEF = /[آأإٱ]/g; // آ أ إ ٱ
  * spaces. «أرز», «ارز» and «الأرز» all contain «ارز»; «زيت ١ لتر» matches «زيت 1 لتر».
  */
 export function searchKey(s: string): string {
-  return normalizeDigits(s)
+  return dropHidden(normalizeDigits(s))
     .normalize("NFKC")
     .toLowerCase()
     .replace(MARKS, "")

@@ -170,7 +170,8 @@
       "balance": "The box balance is not zero — transfer it first, then deactivate",
       "base_unit_id": {
         "has_moves": "The item has stock movements, so its base unit cannot change",
-        "open_documents": "The item is on open documents: {documents} — their quantities are in the current base unit, so it cannot change until they are posted or cancelled"
+        "open_documents": "The item is on open documents: {documents} — their quantities are in the current base unit, so it cannot change until they are posted or cancelled",
+        "has_unit_amounts": "The lowest sale price, the reorder quantity, the weight or the volume is recorded for one of the previous base unit — write it for the new one or clear it"
       },
       "track_batches": {
         "has_moves": "The item has stock movements, so batch tracking cannot change",
@@ -2473,8 +2474,10 @@
         "remove": "Remove the image",
         "removeQuestion": "The image goes from the item and from the tills. Remove it?",
         "removeConfirm": "Yes, remove it",
-        "keep": "Keep it"
-      }
+        "keep": "Keep it",
+        "again": "Send it again"
+      },
+      "baseAmountsNote": "The lowest sale price, the reorder quantity, the weight or the volume is still written for one {unit} — write it for the new unit or clear it before saving."
     },
     "categories": {
       "eyebrow": "Inventory",

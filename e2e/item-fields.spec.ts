@@ -111,6 +111,18 @@ test.describe("item fields (T009)", () => {
       await field.setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: Buffer.from(await drawing(page, colour), "base64") });
       await expect(page.getByText("حُفظت الصورة")).toBeVisible({ timeout: 30_000 });
     };
+    // the network is away: said at once, the field stays on, and the same picture is sent when it is back
+    await expect(page.getByLabel(/^أضف صورة/)).toBeEnabled({ timeout: 20_000 });
+    const away = Buffer.from(await drawing(page, "#8a1c1c"), "base64");
+    await page.context().setOffline(true);
+    await page.getByLabel(/^أضف صورة/).setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: away });
+    const again = page.getByRole("button", { name: "أرسلها مرة أخرى" });
+    await expect(again).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByLabel(/^أضف صورة/)).toBeEnabled();
+    await page.context().setOffline(false);
+    await again.click();
+    await expect(page.getByText("حُفظت الصورة")).toBeVisible({ timeout: 30_000 });
+    await page.reload();
     await pick("#c9a227");
     await expect(page.getByTestId("item-image")).toHaveAttribute("data-state", "image", { timeout: 20_000 });
     const first = await row();

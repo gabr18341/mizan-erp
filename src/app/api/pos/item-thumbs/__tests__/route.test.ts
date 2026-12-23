@@ -25,3 +25,7 @@ it("refuses a signed-out device", async () => {
   expect((await post({ company: C, paths: [path(C)] })).status).toBe(401);
   expect(svc.itemThumbs).not.toHaveBeenCalled();
 });
+it("a picture that could not be read this time is named as failed, beside the ones that could", async () => {
+  svc.itemThumbs.mockResolvedValue([{ path: path(C), base64: "AAAA" }, { path: path(C, 2), failed: true }]);
+  expect(await (await post({ company: C, paths: [path(C), path(C, 2), path(C, 3)] })).json()).toMatchObject({ ok: true, data: [{ path: path(C), base64: "AAAA" }, { path: path(C, 2), failed: true }] });
+});

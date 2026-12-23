@@ -1,5 +1,7 @@
 // Matching and keyboard model of SearchSelect (a select whose list can be searched). Pure, so it is tested without a browser.
 
+import { dropHidden, numberTerm } from "@/lib/search/number-term";
+
 export type SelectOption = {
   value: string;
   label: string;
@@ -17,10 +19,10 @@ const MARKS = /[ؐ-ًؚ-ٰٟۖ-ۭـ]/g; // harakat, Quranic marks, tatweel
 
 /**
  * Folds text so the spellings a shopkeeper actually types meet the stored name: case, harakat and tatweel ignored; أ إ آ ٱ → ا,
- * ة → ه, ى → ي, ؤ → و, ئ → ي; Arabic-Indic and Persian digits → Latin.
+ * ة → ه, ى → ي, ؤ → و, ئ → ي; Arabic-Indic and Persian digits → Latin; direction and joiner marks (pasted with a number) dropped.
  */
 export function foldSearch(text: string): string {
-  return text
+  return dropHidden(text)
     .normalize("NFKC")
     .toLowerCase()
     .replace(MARKS, "")
@@ -40,13 +42,14 @@ export function foldSearch(text: string): string {
  * finds «سكر الأمل ٥ كيلو»). Options whose label starts with the query come first; otherwise the given order is kept.
  */
 // An option's folded texts, kept per option object: a list of hundreds of accounts is folded once, not on every keystroke.
-const folded = new WeakMap<SelectOption, { label: string; hint: string; hay: string }>();
+const folded = new WeakMap<SelectOption, { label: string; hint: string; words: string; hay: string }>();
 function foldedOf(o: SelectOption) {
   let f = folded.get(o);
   if (!f) {
     const label = foldSearch(o.label);
     const hint = foldSearch(o.hint ?? "");
-    f = { label, hint, hay: `${label} ${hint} ${foldSearch(o.keywords ?? "")}` };
+    const words = foldSearch(o.keywords ?? "");
+    f = { label, hint, words, hay: `${label} ${hint} ${words}` };
     folded.set(o, f);
   }
   return f;
@@ -56,11 +59,12 @@ export function filterOptions(options: readonly SelectOption[], query: string): 
   const q = foldSearch(query);
   if (q === "") return [...options];
   const words = q.split(" ");
+  const number = numberTerm(q); // a phone typed with dashes, brackets or 00 for the +, against the hidden words that hold the numbers
   const starts: SelectOption[] = [];
   const rest: SelectOption[] = [];
   for (const o of options) {
     const f = foldedOf(o);
-    if (!words.every((w) => f.hay.includes(w))) continue;
+    if (!words.every((w) => f.hay.includes(w)) && !(number && f.words.includes(number))) continue;
     (f.label.startsWith(q) || f.hint.startsWith(q) ? starts : rest).push(o);
   }
   return [...starts, ...rest];
