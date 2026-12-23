@@ -1,18 +1,21 @@
 import type { NextRequest } from "next/server";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { platformService } from "@/features/platform/service";
 import { apAgingTable, isPurchasesExport, SUPPLIERS_EXPORT_CAP, supplierStatementTable, suppliersTable } from "@/features/purchases/export";
 import type { ExportTable } from "@/features/purchases/export";
+import { partiesService } from "@/features/parties/service";
+import { supplierFilters } from "@/features/purchases/supplier-filter";
 import { purchasesService } from "@/features/purchases/service";
+import { countryName } from "@/lib/text/countries";
 import { currentBranchId } from "@/lib/branch/current-branch";
 import { csvFileName, csvResponse, csvText } from "@/lib/export/csv";
 import { companyToday, dayParam, exportGate, loose, refuse, refuseFields, refuseResult, UUID } from "@/lib/export/route";
 import { hasPurchases } from "@/lib/nav/sections";
 
 // GET /api/purchases/export/<kind>?company=<id>&…
-//   ap-aging            ?branch=                               (the «علينا للموردين» page)
+//   ap-aging            ?kind=&country=&category=&branch=      (the «علينا للموردين» page)
 //   supplier-statement  ?supplier=<id>&from=&to=               (a supplier's statement page)
-//   suppliers           ?q=&status=active|inactive|all         (the suppliers list: a purchases right, no cost view needed, as the page)
+//   suppliers           ?q=&status=&kind=&country=&category=   (the suppliers list: a purchases right, no cost view needed, as the page)
 // The same gate as the pages (purchaseShell): a purchases right and inventory.cost.view (every purchase figure is cost), the aging also
 // purchases.payment.post or suppliers.manage; the suppliers list needs a purchases right only (no figure of it is cost). The RPC authorizes again and scopes the branches under the member's session.
 export async function GET(request: NextRequest, ctx: RouteContext<"/api/purchases/export/[kind]">) {
@@ -27,6 +30,7 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/purchase
   });
   if (refusal) return refusal;
 
+  const of = Object.fromEntries(Object.entries(supplierFilters((k) => sp.get(k) ?? undefined)).filter(([, v]) => v)); // only those set
   const errors: Record<string, string> = {};
   let table: ExportTable;
   let name: string;
@@ -34,7 +38,7 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/purchase
 
   if (kind === "ap-aging") {
     const branch = currentBranchId(sp, shell.branches);
-    const res = await purchasesService.apAgingResult(companyId, { branchIds: branch ? [branch] : undefined });
+    const res = await purchasesService.apAgingResult(companyId, { branchIds: branch ? [branch] : undefined, ...of });
     if (!res.ok) return refuseResult(res);
     const tp = await getTranslations("purchases.payables");
     table = apAgingTable(res.data, { payables: loose(tp), reports: loose(await getTranslations("purchases.reports")), exports: loose(await getTranslations("exports")) });
@@ -44,8 +48,10 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/purchase
     const status = sp.get("status") || "active";
     if (status !== "active" && status !== "inactive" && status !== "all") return refuseFields({ status: "invalid" });
     // as the page: no balance column (that one is cost, read only with the cost view), never the bank data
-    const list = await purchasesService.suppliersAll(companyId, { q: (sp.get("q") ?? "").slice(0, 100), status: status as "active" | "inactive" | "all" });
-    table = suppliersTable(list.rows, { suppliers: loose(await getTranslations("purchases.suppliers")) });
+    const list = await purchasesService.suppliersAll(companyId, { q: (sp.get("q") ?? "").slice(0, 100), status: status as "active" | "inactive" | "all", ...of });
+    const [locale, categories] = await Promise.all([getLocale(), partiesService.categories(companyId, "supplier")]);
+    const names = new Map(categories.map((g) => [g.id, locale === "en" && g.nameEn ? g.nameEn : g.nameAr]));
+    table = suppliersTable(list.rows, { suppliers: loose(await getTranslations("purchases.suppliers")) }, { category: (id) => names.get(id) ?? null, country: (code) => countryName(code, locale) });
     if (list.cut) tail.push((await getTranslations("exports"))("capped", { count: SUPPLIERS_EXPORT_CAP }));
     name = "purchases-suppliers";
   } else {

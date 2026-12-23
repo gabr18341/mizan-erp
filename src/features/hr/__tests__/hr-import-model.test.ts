@@ -30,10 +30,10 @@ describe("HR import files (carry 8)", () => {
     expect(r.problems).toEqual([]);
     expect(r.rows).toEqual([{ full_name: "أحمد", hired_on: "2024-01-01", id_type: "جواز سفر", id_number: "p ٠١٢", date_of_birth: "١٤/٠٥/١٩٩٠", gender: "ذكر" }]);
   });
-  it("writes a template whose sample rows fill every column (identity included)", () => {
+  it("writes a template whose sample rows fill every column (identity and, T009, contact data included)", () => {
     const lines = hrTemplate("employees", "en").replace("\uFEFF", "").split("\r\n").filter(Boolean);
     const width = lines[0].split(",").length;
-    expect(width).toBe(18);
+    expect(width).toBe(23);
     expect(lines.slice(1).every((l) => l.split(",").length === width)).toBe(true);
   });
   it("writes a template Excel opens in Arabic (BOM, headers, samples)", () => {

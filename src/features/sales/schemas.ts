@@ -142,21 +142,24 @@ const legalText = (field: LegalTextField) => z.string().max(1000).nullable().opt
   }
   return c.value;
 });
+/** A customer's phone in the one form the app stores (checkCustomerPhone): absent = unchanged, null or blank = cleared. */
+const phoneText = z.string().max(40).nullable().optional().transform((s, ctx) => {
+  if (s === undefined) return undefined;
+  const p = checkCustomerPhone(s);
+  if (p.kind === "invalid") {
+    ctx.addIssue({ code: "custom", message: "invalid" });
+    return z.NEVER;
+  }
+  return p.value;
+});
+
 export const customerSchema = z.object({
   requestId: z.uuid().optional(),
   companyId: z.uuid(),
   id: z.uuid().optional(),
   name: z.string().trim().min(1).max(200).optional(),
   code: z.string().trim().max(30).regex(/^\S*$/).transform((s) => (s === "" ? null : s)).nullable().optional(),
-  phone: z.string().max(40).nullable().optional().transform((s, ctx) => {
-    if (s === undefined) return undefined;
-    const p = checkCustomerPhone(s);
-    if (p.kind === "invalid") {
-      ctx.addIssue({ code: "custom", message: "invalid" });
-      return z.NEVER;
-    }
-    return p.value;
-  }),
+  phone: phoneText,
   address: nullableText(500),
   notes: nullableText(1000),
   currency: z.enum(["SDG", "USD"]).optional(),
@@ -173,6 +176,13 @@ export const customerSchema = z.object({
   nationalId: legalText("nationalId"),
   contactName: legalText("contactName"),
   email: legalText("email"),
+  // T009 (20270123000002)
+  city: legalText("city"),
+  nameEn: legalText("nameEn"),
+  passportNo: legalText("passportNo"),
+  phone2: phoneText,
+  whatsapp: phoneText,
+  categoryId: z.uuid().nullable().optional(),
 });
 
 export const customerIdSchema = z.object({ companyId: z.uuid(), customerId: z.uuid() });

@@ -142,6 +142,8 @@ export const voucherSchema = z
     toCashAccountId: z.uuid().optional(),
     counterAccountId: z.uuid().optional(),
     amount: decimalText(4),
+    /** T009: who was paid or who paid; never on a transfer */
+    counterpartyName: optionalText(200),
     reference: optionalText(120),
     notes: optionalText(500),
     cashConfirm: cashConfirmSchema,
@@ -161,6 +163,7 @@ export const expenseSchema = z.object({
   cashAccountId: z.uuid(),
   categoryAccountId: z.uuid(),
   amount: decimalText(4),
+  counterpartyName: optionalText(200),
   notes: optionalText(500),
   cashConfirm: cashConfirmSchema,
 });

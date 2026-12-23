@@ -39,7 +39,8 @@ async function QuickBuy({ params, searchParams }: { params: Promise<{ companyId:
       {/* T7-F fix 1: keyed on ?supplier=: another supplier's quick purchase on the kept-alive page opens on that supplier */}
       <PurchaseInvoiceForm key={typeof sp.supplier === "string" ? sp.supplier : ""} companyId={companyId} mode="quick" suppliers={suppliers} warehouses={scoped} defaultWarehouseId={defaultWarehouseId(scoped, shell.branches, current)} place={place} boxes={boxes} taxes={taxes} usdRate={rate}
         today={todayIso(zone)} initialSupplierId={typeof sp.supplier === "string" ? sp.supplier : undefined} back={safeReturnPath(sp[RETURN_PARAM], companyId)}
-        can={{ manageSuppliers: !!shell.can.suppliersManage, prices: shell.can.pricesManage, itemsManage: shell.can.itemsManage, rateOverride: !!shell.can.purchaseRate, openInvoice: true }} />
+        can={{ manageSuppliers: !!shell.can.suppliersManage, prices: shell.can.pricesManage, itemsManage: shell.can.itemsManage, rateOverride: !!shell.can.purchaseRate, openInvoice: true,
+          debts: shell.can.costView && !!(shell.can.purchasePayment || shell.can.suppliersManage) }} />
     </Stack>
   );
 }

@@ -48,6 +48,7 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
       nameAr: String(data.get("nameAr")),
       nameEn: optional(data.get("nameEn"), !!editing),
       address: optional(data.get("address"), !!editing),
+      city: optional(data.get("city"), !!editing),
       phone: optional(data.get("phone"), !!editing),
       isActive: editing ? data.get("isActive") === "on" : undefined,
       // nav round N4 item 4: blank = no limit (0: every discount needs an approval); on a new branch blank leaves it out
@@ -120,7 +121,10 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
             <Field label={f("code")} name="code" required={!editing} maxLength={20} pattern="[A-Za-z0-9_\-]+" dir="ltr" hint={t("codeHint")} defaultValue={editing?.code} error={form.fields.code} />
             <Field label={f("phone")} name="phone" type="tel" maxLength={40} dir="ltr" defaultValue={editing?.phone ?? ""} error={form.fields.phone} />
           </div>
-          <Field label={f("address")} name="address" maxLength={300} defaultValue={editing?.address ?? ""} error={form.fields.address} />
+          <div className="mz-grid-2">
+            <Field label={f("address")} name="address" maxLength={300} defaultValue={editing?.address ?? ""} error={form.fields.address} />
+            <Field label={t("city")} name="city" maxLength={100} hint={t("cityHint")} defaultValue={editing?.city ?? ""} error={form.fields.city} />
+          </div>
           <Field label={t("maxDiscount")} name="maxDiscountPct" inputMode="decimal" dir="ltr" maxLength={6} hint={t("maxDiscountHint")}
             defaultValue={editing?.maxDiscountPct ?? ""} error={form.fields.maxDiscountPct} />
           {editing ? (

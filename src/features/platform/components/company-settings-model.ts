@@ -102,6 +102,33 @@ export function testLabel(code: string, f: ScaleForm): ScaleBarcode | "format" |
   return parseScaleBarcode(code.trim().replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)), cfg) ?? "notScale";
 }
 
+// ------------------------------------------------------------------ what invoices and quotes print under their lines (T009)
+
+export type BankAccountForm = { bank: string; holder: string; number: string; iban: string };
+export type PrintForm = { footer: string; accounts: BankAccountForm[] };
+export const PRINT_FOOTER_MAX = 1000;
+export const PRINT_ACCOUNTS_MAX = 2;
+export const NO_ACCOUNT: BankAccountForm = { bank: "", holder: "", number: "", iban: "" };
+
+export function storedPrint(footer: unknown, accounts: unknown): PrintForm {
+  const text = (v: unknown) => (typeof v === "string" ? v : "");
+  const list = Array.isArray(accounts) ? (accounts as (Record<string, unknown> | null)[]).filter((a) => a && typeof a === "object") : [];
+  return { footer: text(footer), accounts: list.slice(0, PRINT_ACCOUNTS_MAX).map((a) => ({ bank: text(a!.bank_name), holder: text(a!.account_name), number: text(a!.account_no), iban: text(a!.iban) })) };
+}
+
+/** The footer as sent (null = none), or what is wrong with it. */
+export function footerPayload(footer: string): { ok: true; value: string | null } | { ok: false; code: "tooLong" | "control" } {
+  const v = footer.trim();
+  if ([...v].length > PRINT_FOOTER_MAX) return { ok: false, code: "tooLong" };
+  return FORBIDDEN.test(v) ? { ok: false, code: "control" } : { ok: true, value: v || null };
+}
+
+/** The accounts as sent: one left wholly blank is no account; null = none. */
+export function accountsPayload(accounts: BankAccountForm[]): { bank_name: string; account_name: string; account_no: string; iban?: string }[] | null {
+  const kept = accounts.map((a) => ({ bank: a.bank.trim(), holder: a.holder.trim(), number: a.number.trim(), iban: a.iban.trim() })).filter((a) => a.bank || a.holder || a.number || a.iban);
+  return kept.length === 0 ? null : kept.map((a) => ({ bank_name: a.bank, account_name: a.holder, account_no: a.number, ...(a.iban ? { iban: a.iban } : {}) }));
+}
+
 // ------------------------------------------------------------------ the receipt
 
 export type ReceiptForm = { width: "58" | "80"; footer: string };

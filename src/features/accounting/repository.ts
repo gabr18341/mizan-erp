@@ -20,6 +20,7 @@ import type {
   JournalStatus,
   Side,
   TaxRow,
+  VoucherDetail,
   VoucherRow,
   VoucherStatus,
   VoucherType, StoredJournal, StoredVoucher,
@@ -58,6 +59,28 @@ function readFailed(what: string, error: { code?: string }): never {
 const num = (v: number | string | null | undefined): string => (v === null || v === undefined ? "0" : String(v));
 
 /** One function per accounting RPC (TRD 03 §4, §10-11) and per read, same name in camelCase. */
+const VOUCHER_ROW = "id,number,type,status,voucher_date,branch_id,cash_account_id,to_cash_account_id,counter_account_id,currency,amount,notes,posted_at,created_at,counterparty_name,party_type" as const;
+type VoucherDb = Pick<Database["public"]["Tables"]["vouchers"]["Row"], "id" | "number" | "type" | "status" | "voucher_date" | "branch_id" | "cash_account_id" | "to_cash_account_id"
+  | "counter_account_id" | "currency" | "amount" | "notes" | "posted_at" | "created_at" | "counterparty_name" | "party_type">;
+const voucherRow = (v: VoucherDb): VoucherRow => ({
+  id: v.id,
+  number: v.number,
+  type: v.type as VoucherType,
+  status: v.status as VoucherStatus,
+  voucherDate: v.voucher_date,
+  branchId: v.branch_id,
+  cashAccountId: v.cash_account_id,
+  toCashAccountId: v.to_cash_account_id,
+  counterAccountId: v.counter_account_id,
+  counterpartyName: v.counterparty_name ?? null,
+  hasParty: !!v.party_type,
+  currency: v.currency as Currency,
+  amount: num(v.amount),
+  notes: v.notes,
+  postedAt: v.posted_at,
+  createdAt: v.created_at,
+});
+
 export const accountingRepo = {
   recordedUnder,
   recordedAs,
@@ -314,20 +337,36 @@ export const accountingRepo = {
     const db = await createServerClient();
     const [me, { data: v, error }] = await Promise.all([
       accountingRepo.currentUserId(),
-      db.from("vouchers").select("status,number,posted_by,type,voucher_date,cash_account_id,to_cash_account_id,counter_account_id,amount,reference,notes").eq("company_id", companyId).eq("id", voucherId).maybeSingle(),
+      db.from("vouchers").select("status,number,posted_by,type,voucher_date,cash_account_id,to_cash_account_id,counter_account_id,amount,reference,notes,counterparty_name").eq("company_id", companyId).eq("id", voucherId).maybeSingle(),
     ]);
     if (error) readFailed("vouchers", error);
     return v && { status: v.status, number: v.number, mine: !!me && v.posted_by === me, type: v.type, voucherDate: v.voucher_date, cashAccountId: v.cash_account_id,
-      toCashAccountId: v.to_cash_account_id, counterAccountId: v.counter_account_id, amount: Number(v.amount), reference: v.reference, notes: v.notes };
+      toCashAccountId: v.to_cash_account_id, counterAccountId: v.counter_account_id, amount: Number(v.amount), reference: v.reference, notes: v.notes, counterpartyName: v.counterparty_name };
+  },
+
+  /** A voucher that settles no party's account, for its page and paper (T009): one of a customer, a supplier or an employee has its own page. */
+  async voucher(companyId: string, id: string): Promise<VoucherDetail | null> {
+    const db = await createServerClient();
+    const { data: v, error } = await db.from("vouchers").select(`${VOUCHER_ROW},reference,exchange_rate,cancel_reason,seller_snapshot`)
+      .eq("company_id", companyId).eq("id", id).is("party_type", null).maybeSingle();
+    if (error) readFailed("voucher", error);
+    if (!v) return null;
+    const boxes = await db.from("cash_accounts").select("id,name").eq("company_id", companyId).in("id", [v.cash_account_id, v.to_cash_account_id].filter((x): x is string => !!x));
+    if (boxes.error) readFailed("cash_accounts", boxes.error);
+    const box = (of: string | null) => (boxes.data ?? []).find((b) => b.id === of)?.name ?? null;
+    return {
+      ...voucherRow(v), reference: v.reference, exchangeRate: v.exchange_rate === null ? null : Number(v.exchange_rate), cancelReason: v.cancel_reason,
+      boxName: box(v.cash_account_id), toBoxName: box(v.to_cash_account_id), sellerSnapshot: v.seller_snapshot,
+    };
   },
 
   async listVouchers(
     companyId: string,
-    opts: { limit: number; types?: VoucherType[]; statuses?: VoucherStatus[]; branchId?: string | null },
+    opts: { limit: number; types?: VoucherType[]; statuses?: VoucherStatus[]; branchId?: string | null; q?: string },
   ): Promise<VoucherRow[]> {
     const db = await createServerClient();
     let q = db.from("vouchers")
-      .select("id,number,type,status,voucher_date,branch_id,cash_account_id,to_cash_account_id,counter_account_id,currency,amount,notes,posted_at,created_at")
+      .select(VOUCHER_ROW)
       .eq("company_id", companyId);
     if (opts.types?.length) q = q.in("type", opts.types);
     if (opts.statuses?.length) q = q.in("status", opts.statuses);
@@ -339,24 +378,12 @@ export const accountingRepo = {
       const into = (boxes.data ?? []).map((b) => b.id);
       q = into.length ? q.or(`branch_id.eq.${opts.branchId},to_cash_account_id.in.(${into.join(",")})`) : q.eq("branch_id", opts.branchId);
     }
+    const term = opts.q?.trim().replace(/[%_,()"\\*]/g, " ").trim();
+    // a second or(): both must hold (the branch, and the words)
+    if (term) q = q.or(["number", "counterparty_name", "reference", "notes"].map((c) => `${c}.ilike.%${term}%`).join(","));
     const { data, error } = await q.order("created_at", { ascending: false }).limit(opts.limit);
     if (error) readFailed("vouchers", error);
-    return (data ?? []).map((v) => ({
-      id: v.id,
-      number: v.number,
-      type: v.type as VoucherType,
-      status: v.status as VoucherStatus,
-      voucherDate: v.voucher_date,
-      branchId: v.branch_id,
-      cashAccountId: v.cash_account_id,
-      toCashAccountId: v.to_cash_account_id,
-      counterAccountId: v.counter_account_id,
-      currency: v.currency as Currency,
-      amount: num(v.amount),
-      notes: v.notes,
-      postedAt: v.posted_at,
-      createdAt: v.created_at,
-    }));
+    return (data ?? []).map(voucherRow);
   },
 
   async listFiscalYears(companyId: string): Promise<FiscalYearRow[]> {

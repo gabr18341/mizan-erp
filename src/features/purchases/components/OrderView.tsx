@@ -51,7 +51,7 @@ export async function OrderView({ companyId, branch, order, saved, can, phoneHre
               hint: hasPartyIdentity(order.partyIdentity) ? <PartyIdentityHint identity={order.partyIdentity} /> : undefined },
             { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(order.orderDate)}</bdi> },
             { label: t("expected"), icon: "clock", value: order.expectedDate ? <bdi dir="ltr">{day(order.expectedDate)}</bdi> : "—" },
-            { label: t("warehouse"), icon: "warehouse", value: <bdi>{order.warehouseName}</bdi> },
+            { label: t("warehouse"), icon: "warehouse", value: <bdi>{order.warehouseName}</bdi>, hint: order.warehouseAddress ? <bdi>{order.warehouseAddress}</bdi> : undefined },
             { label: t("source"), icon: "info", value: t(`sourceKind.${order.source}`) },
           ]} />
           <Stack>
@@ -86,6 +86,7 @@ export async function OrderView({ companyId, branch, order, saved, can, phoneHre
           { term: t("date"), value: <bdi dir="ltr">{day(order.orderDate)}</bdi> },
           ...(order.expectedDate ? [{ term: t("expected"), value: <bdi dir="ltr">{day(order.expectedDate)}</bdi> }] : []),
           { term: t("warehouse"), value: <bdi>{order.warehouseName}</bdi> },
+          ...(order.warehouseAddress ? [{ term: tp("delivery"), value: <bdi>{order.warehouseAddress}</bdi> }] : []),
         ] }}
         // the phone is the supplier's of today, the one the order is sent to
         party={{ title: tp("box.supplier"), rows: partyRows(t("supplier"), { ...order.partyIdentity, name: order.supplierName, phone: order.supplierPhone }, letterhead.labels) }}

@@ -11,8 +11,8 @@ export type CompanyIdentitySource = {
   address?: string | null; city?: string | null; country?: string | null; phone?: string | null; email?: string | null;
 };
 
-/** The branch that issued the document, when it is known (its name in the reader's language, its address and phone). */
-export type BranchSource = { name_ar: string; name_en?: string | null; address?: string | null; phone?: string | null } | null | undefined;
+/** The branch that issued the document, when it is known (its name in the reader's language, its address with its city, its phone). */
+export type BranchSource = { name_ar: string; name_en?: string | null; address?: string | null; /** T009 */ city?: string | null; phone?: string | null } | null | undefined;
 
 export type PrintCompany = {
   /** the name at the top: the registered legal name when set (what a tax invoice must name), else the company name */
@@ -43,7 +43,8 @@ export function printCompany(company: CompanyIdentitySource, opts: { en: boolean
     .filter((x): x is string => x !== null);
   const b = opts.branch;
   const branchName = b ? (opts.en && text(b.name_en) ? text(b.name_en) : text(b.name_ar)) : null;
-  const branch = b ? [branchName, text(b.address), phoneText(b.phone)].filter((x): x is string => x !== null) : [];
+  const branchPlace = b ? [text(b.address), text(b.city)].filter((x) => x !== null) : [];
+  const branch = b ? [branchName, branchPlace.length > 0 ? branchPlace.join(arabicList ? "، " : ", ") : null, phoneText(b.phone)].filter((x): x is string => x !== null) : [];
   return {
     title,
     nameEn: nameEn && nameEn !== title ? nameEn : null,

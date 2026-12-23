@@ -31,7 +31,7 @@ export default function ExpensePreview() {
           <div className="mz-stack mz-stack--lg" style={{ maxWidth: 560 }}>
             <Heading />
             <ExpenseForm companyId={sampleShell.company.id} boxes={byDocumentBranch(sampleCashAccounts.filter((b) => b.kind === "cash"), (b) => b.branchId, sampleShell.branches, null)} place={documentPlace(sampleShell.branches, null, "ar")} kinds={merchantExpenseAccounts(sampleAccounts)} />
-            <RecentExpenses items={sampleRecentExpenses} accounts={sampleAccounts} />
+            <RecentExpenses companyId={sampleShell.company.id} items={sampleRecentExpenses} accounts={sampleAccounts} />
           </div>
         </AppShell>
       </DesignGate>

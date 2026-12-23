@@ -367,13 +367,20 @@
           "inactive": "The base unit is inactive"
         },
         "category": {
-          "inactive": "The category is inactive — choose another"
+          "inactive": "The category is inactive — choose another",
+          "not_found": "No category of this name — correct it in the file, or add the category first"
         },
         "price_retail": {
           "no_price_list": "There is no retail price list — create it first"
         },
         "price_wholesale": {
           "no_price_list": "There is no wholesale price list — create it first"
+        },
+        "country": {
+          "invalid": "No country of this name — write its name or its two-letter code (like China or CN)"
+        },
+        "supplier_kind": {
+          "invalid": "Write local or imported"
         }
       },
       "scope": {
@@ -742,7 +749,8 @@
     "crumbReport": "Report",
     "foldMenu": "Collapse menu",
     "unfoldMenu": "Expand menu",
-    "foldShortcut": "Ctrl B"
+    "foldShortcut": "Ctrl B",
+    "crumbCategories": "Categories"
   },
   "nav": {
     "home": "Home",
@@ -981,7 +989,9 @@
         "maxDiscount": "Discount limit"
       },
       "maxDiscount": "Discount allowed without approval (%)",
-      "maxDiscountHint": "The largest invoice discount a seller or cashier at this branch gives without a manager's approval PIN; more needs an approval. Leave it blank so every discount needs one."
+      "maxDiscountHint": "The largest invoice discount a seller or cashier at this branch gives without a manager's approval PIN; more needs an approval. Leave it blank so every discount needs one.",
+      "city": "City",
+      "cityHint": "Printed with the branch address at the head of documents."
     },
     "members": {
       "title": "Users",
@@ -1381,6 +1391,30 @@
           "type": "This file type is not accepted — upload a PNG, JPEG or WebP image (not SVG).",
           "path": "The logo could not be saved — upload it again."
         }
+      },
+      "footer": {
+        "title": "Invoice and quote footer",
+        "intro": "Payment terms or your return policy: printed at the foot of sales invoices and quotes, on paper and in the link. The till receipt has its own footer.",
+        "label": "Text",
+        "hint": "Up to 1000 characters, on several lines if you like. Leave it empty to print nothing.",
+        "tooLong": "The text is longer than 1000 characters.",
+        "save": "Save the footer"
+      },
+      "bank": {
+        "title": "Bank account on invoices",
+        "intro": "Printed under the totals of sales invoices and quotes so the customer can transfer to it. Text for printing only; it changes nothing in your accounts.",
+        "nth": "Account {n}",
+        "bank": "Bank name",
+        "holder": "Account holder",
+        "number": "Account number",
+        "iban": "IBAN (optional)",
+        "add": "Add a second account",
+        "remove": "Remove this account",
+        "save": "Save the bank account",
+        "required": "Fill it in, or remove the whole account.",
+        "badIban": "This IBAN is not valid: check its digits.",
+        "badNumber": "Latin letters and digits only, up to 40.",
+        "tooLong": "Too long, or it holds a symbol that is not accepted."
       }
     },
     "quick": {
@@ -1623,7 +1657,10 @@
     },
     "periodClosed": "This month is closed in the books, so no expense can be recorded now — the owner reopens it",
     "payrollHint": "For registered employees use the payroll run — do not record a salary twice.",
-    "payrollLink": "Open payroll"
+    "payrollLink": "Open payroll",
+    "payee": "Paid to",
+    "payeeHint": "Who received the money. Printed on the voucher.",
+    "voucher": "Voucher"
   },
   "accounting": {
     "eyebrow": "Accounting",
@@ -1788,7 +1825,14 @@
       "empty": "No vouchers yet",
       "number": "Number",
       "status": "Status",
-      "noBoxes": "No cash boxes — add one first"
+      "noBoxes": "No cash boxes — add one first",
+      "counterparty": "Name",
+      "payer": "Received from",
+      "payee": "Paid to",
+      "counterpartyHint": "For someone who is not a registered customer, supplier or employee. Printed on the voucher.",
+      "search": "Search by voucher number, name, reference or description",
+      "find": "Search",
+      "emptySearch": "No vouchers match this search."
     },
     "cash": {
       "title": "Cash & bank",
@@ -2429,7 +2473,9 @@
       "emptyBranchManage": "No warehouses in this branch yet — add one so it appears in the branch's documents.",
       "readOnly": "This page shows the warehouses for reference. Whoever has the settings permission (the owner) adds and edits them.",
       "duplicateCode": "This code is used by another warehouse in your company — choose a different code",
-      "defaultWarning": "This is the branch's default warehouse for sales, so the tick cannot be removed here: to move the default, make another warehouse of the branch the default, and this one becomes an ordinary warehouse."
+      "defaultWarning": "This is the branch's default warehouse for sales, so the tick cannot be removed here: to move the default, make another warehouse of the branch the default, and this one becomes an ordinary warehouse.",
+      "address": "Warehouse address",
+      "addressHint": "Printed on purchase orders as the delivery place, and on transfers."
     },
     "priceLists": {
       "eyebrow": "Inventory",
@@ -4343,7 +4389,8 @@
       "credit": "has a credit of {amount}",
       "agingNote": "The columns count days past the due date.",
       "truncated": "Only the first {count} debtors are shown — the rest are not in this list.",
-      "noLinkNotice": "The account statement link can only be sent by someone who works across all branches. The reminder will go as text, with no link."
+      "noLinkNotice": "The account statement link can only be sent by someone who works across all branches. The reminder will go as text, with no link.",
+      "filtered": "Only the customers of {what}: the totals are theirs alone."
     },
     "statement": {
       "title": "Statement of {name}",
@@ -4788,7 +4835,7 @@
       "phoneSaved": "It will be saved as {phone}.",
       "address": "Address",
       "legal": "Type and legal details",
-      "legalHint": "All optional. A company has its tax number, commercial registration and contact person; an individual has a national ID.",
+      "legalHint": "All optional. A company has its tax number, commercial registration and contact person; an individual has a national ID or a passport number.",
       "type": "Customer type",
       "typeIndividual": "Individual",
       "typeCompany": "Company",
@@ -4844,9 +4891,15 @@
           "commercialRegistration": "Commercial registration: up to 60 characters, no special characters",
           "nationalId": "National ID: up to 40 characters, no special characters",
           "contactName": "Contact person: up to 200 characters on one line",
-          "email": "Enter a valid email such as name@example.com"
+          "email": "Enter a valid email such as name@example.com",
+          "city": "The city: up to 100 characters on one line",
+          "nameEn": "The English name: up to 200 characters on one line",
+          "passportNo": "The passport number: up to 40 characters, no special symbols",
+          "phone2": "Write a Sudanese number (like 0912345678) or an international one with its country code, starting with + or 00",
+          "whatsapp": "Write a Sudanese number (like 0912345678) or an international one with its country code, starting with + or 00",
+          "categoryId": "This category is stopped or not found — choose another"
         },
-        "cashIdentity": "The cash customer is always an individual, without a tax number, registration or national ID"
+        "cashIdentity": "The cash customer is always an individual, without a tax number, registration, national ID or passport number"
       },
       "quick": {
         "title": "New customer",
@@ -4961,7 +5014,18 @@
         "someCr": "The same commercial registration is recorded for another customer. Check whether it is the same one.",
         "others": "{count, plural, one {and one other customer} other {and # other customers}}."
       },
-      "typeColumn": "Type"
+      "typeColumn": "Type",
+      "city": "City or area",
+      "category": "Category",
+      "categoryNone": "No category",
+      "categoryAll": "All categories",
+      "categoriesManage": "Categories",
+      "phone2": "Second phone",
+      "whatsapp": "WhatsApp number",
+      "whatsappHint": "WhatsApp messages go to it. Leave it empty to send to the phone number.",
+      "nameEn": "English name",
+      "nameEnHint": "Printed on English and bilingual documents issued from now on.",
+      "passportNo": "Passport number"
     },
     "returns": {
       "title": "Returns",
@@ -5691,7 +5755,8 @@
         "bankAccountNo": "Latin letters, digits, spaces and - / . only, up to 40 characters.",
         "iban": "Not a valid IBAN: two country letters, two digits, then 11 to 30 characters.",
         "ibanChecksum": "The check digits don't match: a character of the IBAN is mistyped.",
-        "text": "Up to {max} characters, on one line."
+        "text": "Up to {max} characters, on one line.",
+        "creditLimit": "Write a positive amount with at most two decimals (four for dollars)."
       },
       "save": "Save the supplier",
       "saving": "Saving…",
@@ -5743,7 +5808,24 @@
       "dupTaxSome": "The same tax number is recorded for another supplier. Check whether it is the same one.",
       "dupCrSome": "The same commercial registration is recorded for another supplier. Check whether it is the same one.",
       "dupOpen": "Open that supplier",
-      "openNew": "Open the supplier's card"
+      "openNew": "Open the supplier's card",
+      "kind": "Local or imported",
+      "kindNone": "Not set",
+      "kindLocal": "Local",
+      "kindImported": "Imported",
+      "country": "Country",
+      "countryNone": "Not set",
+      "category": "Category",
+      "categoryNone": "No category",
+      "categoriesManage": "Categories",
+      "filterAll": "All",
+      "creditLimit": "Credit limit",
+      "creditLimitHint": "The most this supplier lets you owe, in their currency. We warn you before you pass it; we never stop you.",
+      "creditUsed": "Used (what we owe)",
+      "creditLeft": "Left",
+      "creditPart": "In your branches alone.",
+      "creditOver": "With this invoice we owe this supplier {after}, over their credit limit of {limit}. You can go on, or pay part of it now.",
+      "creditOverNow": "What we owe this supplier is over the credit limit they give."
     },
     "opening": {
       "title": "Opening balance",
@@ -6207,7 +6289,9 @@
       "totalOf": "We owe in {currency}",
       "dueHint": "Due within 7 days: {due} · overdue: {overdue}",
       "failed": "The suppliers' balances could not be read now.",
-      "truncated": "The list is long: its first part is shown."
+      "truncated": "The list is long: its first part is shown.",
+      "filtered": "Only the suppliers the filters choose: the totals are theirs alone.",
+      "apply": "Show"
     },
     "statement": {
       "title": "Statement of {name}",
@@ -6281,7 +6365,8 @@
       "failed": "The report could not be shown now.",
       "agingWho": "Supplier aging is read by members who pay or manage suppliers.",
       "fileAging": "supplier-aging",
-      "fileSummary": "purchases"
+      "fileSummary": "purchases",
+      "filtered": "Only the suppliers of {what}: the totals are theirs alone."
     },
     "import": {
       "title": {
@@ -6541,6 +6626,20 @@
       "iban": {
         "invalid": "Not a valid IBAN.",
         "checksum": "The check digits don't match: a character of the IBAN is mistyped."
+      },
+      "supplier_kind": {
+        "invalid": "Choose local or imported."
+      },
+      "country": {
+        "invalid": "Choose the country from the list."
+      },
+      "category_id": {
+        "invalid": "This category is stopped or not found — choose another.",
+        "not_found": "This category is stopped or not found — choose another.",
+        "inactive": "This category is stopped or not found — choose another."
+      },
+      "credit_limit": {
+        "invalid": "Write a positive amount with at most 2 decimals."
       }
     }
   },
@@ -6637,7 +6736,17 @@
       "reactivate": "Bring back to work",
       "readOnly": "You can view this employee only. The owner or the HR officer changes the details.",
       "giveAdvance": "Pay an advance",
-      "lost": "The answer did not arrive and the employee may have been saved. Check the list before trying again."
+      "lost": "The answer did not arrive and the employee may have been saved. Check the list before trying again.",
+      "contact": {
+        "title": "Contact and emergency",
+        "who": "Seen by the owner, HR and the accountant only, not by a branch manager.",
+        "email": "Email",
+        "address": "Home address",
+        "emergencyName": "Emergency contact name",
+        "emergencyHint": "A relative or friend to call if something happens to the employee.",
+        "emergencyRelation": "Relation to the employee",
+        "emergencyPhone": "Emergency phone"
+      }
     },
     "identity": {
       "title": "Identity",
@@ -7257,6 +7366,33 @@
         "duplicate": "The same insurance number is recorded for another employee.",
         "duplicate_row": "The insurance number is repeated in the file.",
         "out_of_scope": "Insurance numbers are imported only by a member who covers every branch of the company. Enter it on the employee's card, or ask a member who covers all branches to import the file."
+      },
+      "email": {
+        "invalid": "Write the email like name@example.com."
+      },
+      "address": {
+        "invalid": "The address is one line of up to 500 characters."
+      },
+      "emergency_name": {
+        "invalid": "The emergency contact name is up to 200 characters."
+      },
+      "emergency_relation": {
+        "invalid": "The relation is up to 60 characters."
+      },
+      "emergency_phone": {
+        "invalid": "Write a valid emergency phone (like 0912345678)."
+      },
+      "emergency_contact": {
+        "invalid": "Check the emergency contact.",
+        "name": {
+          "invalid": "The emergency contact name is up to 200 characters."
+        },
+        "relation": {
+          "invalid": "The relation is up to 60 characters."
+        },
+        "phone": {
+          "invalid": "Write a valid emergency phone (like 0912345678)."
+        }
       }
     }
   },
@@ -7292,7 +7428,35 @@
   },
   "party": {
     "taxNumber": "Tax number",
-    "commercialRegistration": "Commercial registration"
+    "commercialRegistration": "Commercial registration",
+    "categories": {
+      "title": {
+        "customer": "Customer categories",
+        "supplier": "Supplier categories"
+      },
+      "intro": "Name the categories the way you work. A category is never deleted: stop it, and it stays on whoever has it but is offered to nobody new.",
+      "add": "Add a category",
+      "addTitle": {
+        "customer": "New customer category",
+        "supplier": "New supplier category"
+      },
+      "editTitle": "Edit the category",
+      "name": "Category",
+      "nameAr": "Arabic name",
+      "nameEn": "English name",
+      "status": "Status",
+      "actions": "Actions",
+      "active": "In use",
+      "inactive": "Stopped",
+      "stop": "Stop",
+      "restart": "Restart",
+      "saved": "The category is saved.",
+      "stopped": "The category is stopped: it stays on whoever has it.",
+      "restarted": "The category is offered again.",
+      "empty": "No categories yet.",
+      "duplicate": "A category has this name already.",
+      "back": "Back to where you were"
+    }
   },
   "printDoc": {
     "backToDocument": "Back to the document",
@@ -7323,7 +7487,11 @@
       "writeOff": "Write-off",
       "opening": "Opening stock",
       "journal": "Journal entry",
-      "payrollRun": "Payroll run"
+      "payrollRun": "Payroll run",
+      "cashReceipt": "Receipt voucher",
+      "cashPayment": "Payment voucher",
+      "expense": "Expense voucher",
+      "cashTransfer": "Transfer between cash boxes"
     },
     "taxNumber": "VAT No.",
     "commercialRegistration": "CR No.",
@@ -7384,10 +7552,26 @@
       "warehouses": "Warehouse details",
       "payee": "Payee details",
       "describes": "About the entry",
-      "describesRun": "About the run"
+      "describesRun": "About the run",
+      "payer": "Payer",
+      "boxes": "Cash boxes"
     },
     "customer": "Customer",
-    "journalMaybe": "This is the total of your branches' lines alone: the entry may hold lines of other branches that are not here."
+    "journalMaybe": "This is the total of your branches' lines alone: the entry may hold lines of other branches that are not here.",
+    "bankAccounts": "To pay by transfer",
+    "bank": {
+      "name": "Bank",
+      "holder": "Account name",
+      "number": "Account number",
+      "iban": "IBAN"
+    },
+    "terms": "Terms",
+    "delivery": "Deliver to",
+    "fromAddress": "From address",
+    "paidTo": "Paid to",
+    "receivedFrom": "Received from",
+    "expenseKind": "Expense type",
+    "forAccount": "Account"
   },
   "alerts": {
     "bell": "Alerts",

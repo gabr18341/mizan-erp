@@ -47,6 +47,7 @@ const PriceSuggestions = lazyRetry(() => import("./PriceSuggestions").then((m) =
 // the accountant's parts (the supplier's number and date, the rate, the extra costs): not in the merchant's quick form (M-10)
 const InvoiceHeaderFields = lazyRetry(() => import("./InvoiceFullParts").then((m) => m.InvoiceHeaderFields));
 const ExtrasCard = lazyRetry(() => import("./InvoiceFullParts").then((m) => m.ExtrasCard));
+const SupplierCreditNotice = lazyRetry(() => import("./SupplierCreditNotice").then((m) => m.SupplierCreditNotice));
 const SupplierQuickAdd = lazyRetry(() => import("./SupplierQuickAdd").then((m) => m.SupplierQuickAdd));
 
 type Unit = { unitId: string; name: string; factor: string };
@@ -77,7 +78,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   place: DocumentPlace;
   /** today's USD rate (a back-dated invoice is posted at the rate of its date, Review Focus 1) */
   usdRate: string | null; today: string;
-  can: { manageSuppliers: boolean; prices: boolean; itemsManage: boolean; rateOverride: boolean; openInvoice: boolean };
+  can: { manageSuppliers: boolean; prices: boolean; itemsManage: boolean; rateOverride: boolean; openInvoice: boolean; /** may read what we owe a supplier (T009: his credit limit's notice) */ debts?: boolean };
   /** a saved draft to continue */
   draft?: PurchaseInvoiceDetail | null;
   /** an order this invoice receives (opened from the order's «سجّل فاتورة المورد») */
@@ -237,6 +238,14 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     };
   }
 
+  /** What the post would leave on the supplier's account: the invoice less what is paid now, and the extra costs he paid (pounds, at the invoice's rate). */
+  function onCredit(): bigint {
+    const cents = (v: string) => parseUnits(typed(v) || "0", 2) ?? BigInt(0);
+    const his = extras.filter((x) => x.paidBy === "supplier").reduce((a, x) => a + cents(x.amount), BigInt(0));
+    const perUnit = currency === "USD" ? parseUnits(effectiveRate || "0", 4) ?? BigInt(0) : BigInt(10000);
+    const paid = payMode === "credit" ? BigInt(0) : payMode === "paid" ? totals.total : cents(payAmount);
+    return totals.total - paid + (perUnit > BigInt(0) ? (his * BigInt(10000)) / perUnit : BigInt(0));
+  }
   /** Something is paid but from no box: said for a draft too, which would be saved without the payment and reopen as all on credit. */
   function boxError(): Record<string, string> | null {
     if (payMode === "credit" || box || !warehouseId) return null;
@@ -495,6 +504,8 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
           {extraCents > BigInt(0) ? <Text variant="meta">{t("extrasTotal", { amount: money(centsText(extraCents), "SDG") })}</Text> : null}
         </Stack>
       </Card>
+
+      {can.debts && supplier?.creditLimit ? <SupplierCreditNotice key={supplier.id} companyId={companyId} supplierId={supplier.id} limit={supplier.creditLimit} currency={currency} adding={onCredit()} /> : null}
 
       <Actions>
         <Button variant="primary" type="submit" block pending={pending === "post"} pendingLabel={t("posting")} disabled={pending !== null || lines.length === 0 || !supplierId}>

@@ -51,7 +51,8 @@ async function NewInvoice({ params, searchParams }: { params: Promise<{ companyI
       <PurchaseInvoiceForm key={`${draftId ?? ""}:${orderId ?? ""}:${typeof sp.supplier === "string" ? sp.supplier : ""}`} companyId={companyId} mode="full" suppliers={suppliers} warehouses={scoped} defaultWarehouseId={defaultWarehouseId(scoped, shell.branches, current)} place={place} boxes={boxes} taxes={taxes} usdRate={rate}
         today={todayIso(zone)} draft={draft} order={order} openOrders={openOrders.map((o) => ({ id: o.id, number: o.number, supplierId: o.supplierId }))}
         initialSupplierId={typeof sp.supplier === "string" ? sp.supplier : undefined} back={safeReturnPath(sp[RETURN_PARAM], companyId)}
-        can={{ manageSuppliers: !!shell.can.suppliersManage, prices: shell.can.pricesManage, itemsManage: shell.can.itemsManage, rateOverride: !!shell.can.purchaseRate, openInvoice: true }} />
+        can={{ manageSuppliers: !!shell.can.suppliersManage, prices: shell.can.pricesManage, itemsManage: shell.can.itemsManage, rateOverride: !!shell.can.purchaseRate, openInvoice: true,
+          debts: shell.can.costView && !!(shell.can.purchasePayment || shell.can.suppliersManage) }} />
     </Stack>
   );
 }

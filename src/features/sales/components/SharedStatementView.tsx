@@ -10,6 +10,7 @@ import { PrintDocument, PrintTable } from "@/components/ui/PrintDocument";
 import type { PrintColumn } from "@/components/ui/PrintDocument";
 import { PageHeader } from "@/components/ui/text";
 import { paperCurrency } from "@/lib/print/money";
+import { paperName } from "@/types/party";
 import { letterheadFrom } from "@/components/print-letterhead";
 import type { SharedStatement } from "@/types/share";
 import { statementViewModel } from "./shared-statement";
@@ -70,7 +71,7 @@ export async function SharedStatementView({ doc, both = false }: { doc: SharedSt
           { term: t("period"), value: <bdi dir="ltr">{m.from} — {m.to}</bdi> },
           { term: tp("currency"), value: <bdi dir="ltr">{paperCurrency(doc.document.currency, locale === "en" && !both)}</bdi> },
         ] }}
-        party={{ title: tp("box.customer"), rows: [{ term: t("customer"), value: <bdi>{m.customer}</bdi> }] }}
+        party={{ title: tp("box.customer"), rows: [{ term: t("customer"), value: <bdi>{paperName(m.customer, doc.customer.name_en, { en: locale === "en", both })}</bdi> }] }}
         // a copy as of a day, never read as the live balance (Review Focus 2); cut at 2000 lines, it says so before any figure
         notice={<>{t("frozen", { date: m.asOf })}{m.truncated ? <><br />{t("truncated")}</> : null}</>}
         footer={t("issuedBy")}

@@ -73,6 +73,8 @@ export type CustomerInput = {
   /** M5 (migration 20270121000005) */
   customerType?: "individual" | "company"; taxNumber?: string | null; commercialRegistration?: string | null; nationalId?: string | null;
   contactName?: string | null; email?: string | null;
+  /** T009 (20270123000002) */
+  city?: string | null; categoryId?: string | null; phone2?: string | null; whatsapp?: string | null; nameEn?: string | null; passportNo?: string | null;
 };
 
 /** The p_customer of customer_upsert (migration 20270112000001): only the keys the input carries; the limit as a JSON number. */
@@ -98,6 +100,12 @@ export function customerPayload(i: CustomerInput): Json {
   put("national_id", i.nationalId);
   put("contact_name", i.contactName);
   put("email", i.email);
+  put("city", i.city);
+  put("category_id", i.categoryId);
+  put("phone2", i.phone2);
+  put("whatsapp", i.whatsapp);
+  put("name_en", i.nameEn);
+  put("passport_no", i.passportNo);
   return out;
 }
 
@@ -177,7 +185,11 @@ export function sameSale(i: SaleInput, p: PostedSale): boolean {
     });
 }
 
-const agingFilters = (branchId: string | null, limit?: number) => ({ ...(branchId ? { branch_ids: [branchId] } : {}), ...(limit ? { limit } : {}) });
+/** T009: the customers of one city (its whole name) or of one category. */
+export type PartyFilter = { city?: string; categoryId?: string };
+const agingFilters = (branchId: string | null, limit?: number, of: PartyFilter = {}) => ({
+  ...(branchId ? { branch_ids: [branchId] } : {}), ...(limit ? { limit } : {}), ...(of.city ? { city: of.city } : {}), ...(of.categoryId ? { category_id: of.categoryId } : {}),
+});
 
 export function makeSalesService(repo: SalesRepo) {
   /**
@@ -231,14 +243,15 @@ export function makeSalesService(repo: SalesRepo) {
     currentUserId: () => repo.currentUserId(),
 
     dashboard: (companyId: string, branchIds?: string[]) => data<OwnerDashboard>(repo.dashboard(companyId, filters({ branchIds }))),
-    salesSummary: (companyId: string, group: SummaryGroup, range: ReportRange) =>
-      repo.salesSummary(companyId, filters(range, { group_by: group })) as Res<unknown> as Res<SalesSummary>,
+    /** `customerCategoryId`: the documents of the customers of one category (T009) */
+    salesSummary: (companyId: string, group: SummaryGroup, range: ReportRange, customerCategoryId?: string) =>
+      repo.salesSummary(companyId, filters(range, { group_by: group, ...(customerCategoryId ? { customer_category_id: customerCategoryId } : {}) })) as Res<unknown> as Res<SalesSummary>,
     itemProfitability: (companyId: string, range: ReportRange) =>
       repo.itemProfitability(companyId, filters(range)) as Res<unknown> as Res<ItemProfitability>,
     /** `branchId` narrows it to one branch (the debts page follows the shell, as alerts_counts' ar_overdue does); `limit` above the RPC's 1,000 rows. */
-    arAging: (companyId: string, branchId: string | null = null, limit?: number) => data<ArAging>(repo.arAging(companyId, agingFilters(branchId, limit))),
+    arAging: (companyId: string, branchId: string | null = null, limit?: number, of?: PartyFilter) => data<ArAging>(repo.arAging(companyId, agingFilters(branchId, limit, of))),
     /** The same read with its refusal kept: the Excel export answers 403 or 429 as the RPC did, where the page shows only «تعذّر». */
-    arAgingResult: async (companyId: string, branchId: string | null = null): Promise<ActionResult<ArAging>> => (await repo.arAging(companyId, agingFilters(branchId))) as unknown as ActionResult<ArAging>,
+    arAgingResult: async (companyId: string, branchId: string | null = null, of?: PartyFilter): Promise<ActionResult<ArAging>> => (await repo.arAging(companyId, agingFilters(branchId, undefined, of))) as unknown as ActionResult<ArAging>,
     /** One customer's aging row (report_ar_aging {customer_id}; review M3: never cut by the 1,000-debtor limit); null = not readable. */
     customerAging: async (companyId: string, customerId: string): Promise<{ row: ArAging["rows"][number] | null; balance: number } | null> => {
       const a = await data<ArAging>(repo.arAging(companyId, { customer_id: customerId }));
@@ -262,8 +275,9 @@ export function makeSalesService(repo: SalesRepo) {
      */
     saveCustomer: async (companyId: string, input: CustomerInput) =>
       nameKept(await repo.upsertCustomer(companyId, customerPayload(input)), (id) => withRow(repo.recordedAs("customers", companyId, id), (x) => repo.customer(companyId, x)), input.name) as Res<unknown> as Res<{ id: string; code: string; created: boolean; replayed?: boolean }>,
-    /** M5: the national ID of one customer (customer_national_id: sales.customers.manage, the customer visible); null = none or not readable. */
-    customerNationalId: repo.customerNationalId,
+    /** M5, T009: the national ID and passport number of one customer (customer_national_id: sales.customers.manage, the customer visible); null = none or not readable. */
+    customerIdNumbers: repo.customerIdNumbers,
+    customerCities: repo.customerCities,
     /** M5: the type a new customer starts with (the company's activity: wholesale = company). */
     customerTypeDefault: repo.customerTypeDefault,
     /** M5: the code and name of customers named by a duplicate warning (RLS: only those the reader sees). */

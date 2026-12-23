@@ -42,13 +42,14 @@ describe("the type a new customer starts with (the server's private.customer_def
 });
 
 describe("the legal fields the form shows", () => {
-  it("a company: tax number, registration, contact; an individual: the national ID", () => {
+  it("a company: tax number, registration, contact; an individual: the national ID and the passport number (T009)", () => {
     expect(legalFieldsShown("company", {})).toEqual(["taxNumber", "commercialRegistration", "contactName"]);
-    expect(legalFieldsShown("individual", {})).toEqual(["nationalId"]);
+    expect(legalFieldsShown("individual", {})).toEqual(["nationalId", "passportNo"]);
   });
   it("a field of the other type that holds a value is shown too (nothing stored is hidden)", () => {
-    expect(legalFieldsShown("individual", { taxNumber: "300", contactName: " " })).toEqual(["taxNumber", "nationalId"]);
+    expect(legalFieldsShown("individual", { taxNumber: "300", contactName: " " })).toEqual(["taxNumber", "nationalId", "passportNo"]);
     expect(legalFieldsShown("company", { nationalId: "123" })).toEqual(["taxNumber", "commercialRegistration", "contactName", "nationalId"]);
+    expect(legalFieldsShown("company", { passportNo: "P1" })).toEqual(["taxNumber", "commercialRegistration", "contactName", "passportNo"]);
   });
   it("a value the user typed stays shown when the type is switched (fix round 1, I3): the stored and the typed values both count", () => {
     // the full form: an individual's typed national ID, then «شركة»: still shown (and so sent) until it is cleared
@@ -58,9 +59,9 @@ describe("the legal fields the form shows", () => {
     expect(legalFieldsShown("company", stored, { ...typed, nationalId: " " })).toEqual(["taxNumber", "commercialRegistration", "contactName"]);
     // a company's typed tax number and contact, then «فرد»
     expect(legalFieldsShown("individual", stored, { ...typed, nationalId: "", taxNumber: "300", contactName: "أحمد" }))
-      .toEqual(["taxNumber", "contactName", "nationalId"]);
+      .toEqual(["taxNumber", "contactName", "nationalId", "passportNo"]);
     // a stored value stays shown even when the user has emptied the box (so the clear is sent)
-    expect(legalFieldsShown("individual", { taxNumber: "300" }, { taxNumber: "" })).toEqual(["taxNumber", "nationalId"]);
+    expect(legalFieldsShown("individual", { taxNumber: "300" }, { taxNumber: "" })).toEqual(["taxNumber", "nationalId", "passportNo"]);
   });
   it("the quick add: a tax number typed for a company stays shown after switching to individual; an empty one is hidden", () => {
     expect(legalFieldsShown("individual", { taxNumber: "300" }).includes("taxNumber")).toBe(true);

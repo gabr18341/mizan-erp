@@ -29,13 +29,13 @@ export function isDuplicateCode(result: ActionResult<unknown> | undefined): bool
   return field === undefined || field === "code";
 }
 
-export type WarehouseForm = { code: string; nameAr: string; nameEn: string; isDefaultSales: boolean; isActive: boolean };
+export type WarehouseForm = { code: string; nameAr: string; nameEn: string; address?: string; isDefaultSales: boolean; isActive: boolean };
 /**
  * An edit sends only what the person changed (M3): a snapshot that is stale for a field nobody touched can never take back another
  * session's change to it. The English name is cleared with null; an empty result means nothing changed (the dialog just closes).
  */
-export function changedWarehouseFields(row: Pick<WarehouseRow, "code" | "nameAr" | "nameEn" | "isDefaultSales" | "isActive">, form: WarehouseForm):
-  { code?: string; nameAr?: string; nameEn?: string | null; isDefaultSales?: boolean; isActive?: boolean } {
+export function changedWarehouseFields(row: Pick<WarehouseRow, "code" | "nameAr" | "nameEn" | "address" | "isDefaultSales" | "isActive">, form: WarehouseForm):
+  { code?: string; nameAr?: string; nameEn?: string | null; address?: string | null; isDefaultSales?: boolean; isActive?: boolean } {
   const out: ReturnType<typeof changedWarehouseFields> = {};
   const code = form.code.trim();
   const nameAr = form.nameAr.trim();
@@ -43,6 +43,7 @@ export function changedWarehouseFields(row: Pick<WarehouseRow, "code" | "nameAr"
   if (code !== row.code) out.code = code;
   if (nameAr !== row.nameAr) out.nameAr = nameAr;
   if (nameEn !== (row.nameEn ?? null)) out.nameEn = nameEn;
+  if (form.address !== undefined && (form.address.trim() || null) !== (row.address ?? null)) out.address = form.address.trim() || null;
   if (form.isDefaultSales !== row.isDefaultSales) out.isDefaultSales = form.isDefaultSales;
   if (form.isActive !== row.isActive) out.isActive = form.isActive;
   return out;

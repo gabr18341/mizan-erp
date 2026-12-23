@@ -51,6 +51,12 @@ export const supplierSchema = z.object({
   bankName: nullableText(100),
   bankAccountNo: nullableText(40),
   iban: nullableText(34),
+  // T009 (20270123000003)
+  supplierKind: z.enum(["local", "imported"]).nullable().optional(),
+  country: z.string().regex(/^[A-Z]{2}$/).nullable().optional(),
+  categoryId: z.uuid().nullable().optional(),
+  // at most 11 integer digits: it travels as a JSON number (customerSchema's rule)
+  creditLimit: z.string().regex(/^\d{1,11}(\.\d{1,4})?$/).nullable().optional(),
 });
 export type SupplierInput = z.infer<typeof supplierSchema>;
 

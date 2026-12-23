@@ -1,10 +1,16 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
 import { Eyebrow } from "@/components/ui/Eyebrow";
+import { Form } from "@/components/ui/Form";
+import { HiddenInput, TextInput } from "@/components/ui/inputs";
+import { FilterBar } from "@/components/ui/layout";
+import { EmptyState } from "@/components/ui/states";
 import { VouchersManager } from "@/features/accounting/components/VouchersManager";
 import { accountingService } from "@/features/accounting/service";
-import { currentBranchId } from "@/lib/branch/current-branch";
+import { branchKeep, currentBranchId } from "@/lib/branch/current-branch";
 import { byDocumentBranch, documentPlace } from "@/lib/branch/document-default";
 import { getShell } from "../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
@@ -24,9 +30,10 @@ async function Vouchers({ params, searchParams }: { params: Promise<{ companyId:
   const shell = await getShell(companyId);
   if (!shell?.can.vouchers) return <NoPermission />;
   const current = currentBranchId(sp, shell.branches);
+  const q = typeof sp.q === "string" ? sp.q.slice(0, 100).trim() : "";
   const [t, vouchers, boxes, accounts] = await Promise.all([
     getTranslations("accounting"),
-    accountingService.listVouchers(companyId, current),
+    accountingService.listVouchers(companyId, current, { q }),
     accountingService.listCashAccounts(companyId),
     accountingService.listAccounts(companyId),
   ]);
@@ -39,7 +46,16 @@ async function Vouchers({ params, searchParams }: { params: Promise<{ companyId:
         <h1 className="mz-h-page">{t("vouchers.title")}</h1>
       </div>
       <BranchNote scope={scope} />
-      <VouchersManager scope={scope} empty={scope ? <BranchEmpty scope={scope}>{null}</BranchEmpty> : undefined} companyId={companyId} vouchers={vouchers} boxes={byDocumentBranch(boxes, (b) => b.branchId, shell.branches, current)} place={place} accounts={accounts} canPost={shell.can.vouchers} />
+      <Card>
+        <Form key={q} action={`/${companyId}/accounting/vouchers`}>
+          {Object.entries(branchKeep(current)).map(([k, v]) => <HiddenInput key={k} name={k} value={v} />)}
+          <FilterBar>
+            <TextInput label={t("vouchers.search")} name="q" type="search" defaultValue={q} autoComplete="off" dir="auto" maxLength={100} />
+            <Button type="submit">{t("vouchers.find")}</Button>
+          </FilterBar>
+        </Form>
+      </Card>
+      <VouchersManager scope={scope} empty={q ? <EmptyState>{t("vouchers.emptySearch")}</EmptyState> : scope ? <BranchEmpty scope={scope}>{null}</BranchEmpty> : undefined} companyId={companyId} vouchers={vouchers} boxes={byDocumentBranch(boxes, (b) => b.branchId, shell.branches, current)} place={place} accounts={accounts} canPost={shell.can.vouchers} />
     </div>
   );
 }

@@ -37,6 +37,7 @@ export const upsertBranchSchema = z.object({
   // null clears the value on edit (the RPC accepts JSON null); an absent key leaves it unchanged.
   nameEn: optionalText(120).nullable(),
   address: optionalText(300).nullable(),
+  city: optionalText(100).nullable(),
   phone: optionalText(40).nullable(),
   isActive: z.boolean().optional(),
   // nav round N4 item 4: the branch discount limit, 0..100 with at most 2 decimals; null removes it (limit 0), absent = unchanged
@@ -55,6 +56,7 @@ export const upsertWarehouseSchema = z
     code: z.string().trim().regex(/^[A-Za-z0-9_-]{1,20}$/).optional(),
     nameAr: text(120).optional(),
     nameEn: optionalText(120).nullable(),
+    address: optionalText(300).nullable(),
     isDefaultSales: z.boolean().optional(),
     isActive: z.boolean().optional(),
   })
@@ -181,6 +183,9 @@ export const companySettingsSchema = z.object({
       value_kind: z.enum(["weight", "price"]).optional(),
       decimals: z.number().int().optional(),
     }).strict().nullable().optional(),
+    // T009: printed under invoices and quotes (the server cleans and judges each value)
+    invoice_footer: z.string().max(2000).nullable().optional(),
+    print_bank_accounts: z.array(z.object({ bank_name: z.string().max(200), account_name: z.string().max(400), account_no: z.string().max(80), iban: z.string().max(80).optional() }).strict()).max(2).nullable().optional(),
     receipt: z.object({ width: z.union([z.literal(58), z.literal(80)]).optional(), footer: z.string().max(400).optional() }).strict().nullable().optional(),
   }).strict().refine((v) => Object.keys(v).length === 1, { message: "invalid" }),
 });

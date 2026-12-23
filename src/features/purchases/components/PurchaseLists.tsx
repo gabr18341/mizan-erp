@@ -1,10 +1,12 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
 import { Link } from "@/components/ui/Link";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import { withReturn } from "@/lib/nav/return-path";
+import { countryName } from "@/lib/text/countries";
+import type { PartyCategory } from "@/types/party";
 import type { ApAgingRow, OrderRow, PurchaseInvoiceRow, ReturnRow, SupplierPaymentRow, SupplierRow } from "@/types/purchases";
 import { postedDueDate } from "../purchase-model";
 import { day, money } from "./format";
@@ -14,8 +16,9 @@ import type { BranchScope } from "@/lib/branch/list-scope";
 const tone = (s: string) => (s === "posted" || s === "received" ? "posted" : s === "cancelled" || s === "closed" ? "cancelled" : s === "draft" ? "draft" : "neutral");
 
 /** The suppliers: name (his card), code, phone, tax number (M6), currency, terms, and what we owe him when the page read the aging (cost view). */
-export async function SuppliersTable({ companyId, rows, balances, back, branch }: { branch: string | null; companyId: string; rows: SupplierRow[]; balances?: Map<string, number>; back?: string | null }) {
-  const t = await getTranslations("purchases.suppliers");
+export async function SuppliersTable({ companyId, rows, balances, back, branch, categories }: { branch: string | null; companyId: string; categories: PartyCategory[]; rows: SupplierRow[]; balances?: Map<string, number>; back?: string | null }) {
+  const [t, locale] = await Promise.all([getTranslations("purchases.suppliers"), getLocale()]);
+  const categoryName = new Map(categories.map((g) => [g.id, locale === "en" && g.nameEn ? g.nameEn : g.nameAr]));
   const base = `/${companyId}/purchases/suppliers`;
   return (
     <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `supplier-${r.code}` })}
@@ -24,6 +27,8 @@ export async function SuppliersTable({ companyId, rows, balances, back, branch }
         { key: "code", header: t("code"), cell: (r) => <bdi dir="ltr">{r.code}</bdi> },
         { key: "phone", header: t("phone"), cell: (r) => (r.phone ? <bdi dir="ltr">{r.phone}</bdi> : "—") },
         { key: "tax", header: t("taxNumber"), cell: (r) => (r.taxNumber ? <bdi dir="ltr">{r.taxNumber}</bdi> : "—") },
+        { key: "kind", header: t("kind"), hidden: !rows.some((r) => r.supplierKind || r.country), cell: (r) => [r.supplierKind ? t(r.supplierKind === "local" ? "kindLocal" : "kindImported") : "", r.country ? countryName(r.country, locale) : ""].filter(Boolean).join(" · ") || "—" },
+        { key: "category", header: t("category"), hidden: !rows.some((r) => r.categoryId), cell: (r) => (r.categoryId ? categoryName.get(r.categoryId) ?? "—" : "—") },
         { key: "currency", header: t("currency"), cell: (r) => <bdi dir="ltr">{r.currency}</bdi> },
         { key: "terms", header: t("terms"), kind: "num", cell: (r) => (r.paymentTermsDays === null ? "—" : t("days", { count: r.paymentTermsDays })) },
         ...(balances ? [{ key: "balance", header: t("balance"), kind: "num" as const, cell: (r: SupplierRow) => {

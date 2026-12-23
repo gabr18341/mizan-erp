@@ -129,7 +129,8 @@ export type SalePriceList = { id: string; isDefault: boolean; isActive: boolean 
 /** Who may approve on a branch (a hint from role defaults; the RPC decides). */
 export type SaleApprover = { memberId: string; email: string | null; role: string };
 
-export type CustomerRow = { id: string; code: string; name: string; phone: string | null; currency: Currency; isCash: boolean; priceListId: string | null };
+/** `whatsapp`: where his messages go when set, else `phone` (T009); `nameEn`: printed on English and bilingual papers */
+export type CustomerRow = { id: string; code: string; name: string; nameEn?: string | null; phone: string | null; whatsapp?: string | null; currency: Currency; isCash: boolean; priceListId: string | null };
 
 /** M5 (migration 20270121000005): what a customer is; the cash customer is always an individual. */
 export type CustomerType = "individual" | "company";
@@ -141,6 +142,8 @@ export type CustomerType = "individual" | "company";
 export type CustomerListRow = CustomerRow & {
   isActive: boolean; creditLimit: string | null; allBranches: boolean; branchIds: string[];
   customerType: CustomerType; taxNumber: string | null; commercialRegistration: string | null;
+  /** T009; the category's id: its name comes with the page's categories */
+  city: string | null; categoryId: string | null; phone2: string | null; whatsapp: string | null; nameEn: string | null;
 };
 
 /**
@@ -150,6 +153,8 @@ export type CustomerListRow = CustomerRow & {
 export type CustomerDetail = CustomerListRow & {
   address: string | null; paymentTermsDays: number | null; notes: string | null; contactName: string | null; email: string | null;
   nationalId?: string | null;
+  /** T009: read and hidden as the national ID, by the same RPC */
+  passportNo?: string | null;
 };
 
 /** M5: a customer_upsert / import warning: another customer the caller can see holds the same tax number or registration. */
@@ -178,6 +183,7 @@ export type InvoiceLineBatch = { batchId: string; baseQty: string; batchNo: stri
 export type InvoiceDetail = InvoiceListRow & {
   /** M7: the customer's tax number and registration as the document shows them (snapshot first); customerName is the snapshot's name too */
   partyIdentity?: DocPartyIdentity;
+  /** customerPhone: where a WhatsApp message to him goes (his WhatsApp number, else his phone), here and on the documents below */
   branchId: string; warehouseId: string; customerPhone: string | null; customerIsCash: boolean; paidAmount: string; balanceDue: string; allocated: string | null; dueDate: string | null; notes: string | null;
   lines: { id: string; lineNo: number; itemName: string; qty: string; factor: string; unitPrice: string; lineTotal: string; batches: InvoiceLineBatch[] }[];
   payments: { lineNo: number; method: PaymentMethod; currency: Currency; amount: string; reference: string | null; hasAttachment: boolean }[];

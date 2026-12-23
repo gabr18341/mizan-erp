@@ -4,7 +4,7 @@ import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { similarFields } from "@/lib/actions/similar";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
@@ -18,8 +18,10 @@ import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Heading, Text } from "@/components/ui/text";
 import type { ActionResult } from "@/lib/actions/result";
 import { isStaleActionError } from "@/lib/actions/stale-action";
+import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { withReturn } from "@/lib/nav/return-path";
+import type { PartyCategory } from "@/types/party";
 import type { Currency, CustomerDetail, CustomerType, DuplicateIdentity } from "@/types/sales";
 import { deactivateCustomerAction, saveCustomerAction } from "../actions";
 import { checkCustomerPhone, checkLegalText, customerChanges, duplicatesParam, duplicateWarnings, legalFieldsShown, parseCreditLimit, parseTermsDays, withoutDupParam } from "../customer-model";
@@ -39,7 +41,8 @@ function valuesOf(c: CustomerDetail): CustomerValues {
     paymentTermsDays: c.paymentTermsDays, priceListId: c.priceListId, branchIds: c.allBranches ? [] : c.branchIds, notes: c.notes,
     // M5: the type and legal data (the national ID only when it was read: a member who manages customers)
     customerType: c.customerType, taxNumber: c.taxNumber, commercialRegistration: c.commercialRegistration, contactName: c.contactName, email: c.email,
-    ...(c.nationalId !== undefined ? { nationalId: c.nationalId } : {}) };
+    ...(c.nationalId !== undefined ? { nationalId: c.nationalId } : {}),
+    city: c.city, categoryId: c.categoryId, phone2: c.phone2, whatsapp: c.whatsapp, nameEn: c.nameEn, ...(c.passportNo !== undefined ? { passportNo: c.passportNo } : {}) };
 }
 
 /**
@@ -53,7 +56,7 @@ function valuesOf(c: CustomerDetail): CustomerValues {
  * member who manages customers), the e-mail for both; a field of the other type that holds a value is shown too. Not for the cash customer.
  * A save whose tax number or registration another customer holds goes through, and says so (`duplicates`: carried to a new customer's page).
  */
-function CustomerFormBody({ companyId, customer, priceLists, branches, canManage, memberAllBranches, back, focus, links, defaultType = "individual", duplicates = [] }: {
+function CustomerFormBody({ companyId, customer, priceLists, branches, canManage, memberAllBranches, back, focus, links, defaultType = "individual", duplicates = [], categories = [], cities = [] }: {
   companyId: string;
   customer: CustomerDetail | null;
   priceLists: PriceListOption[];
@@ -68,6 +71,8 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
   defaultType?: CustomerType;
   /** M5: the duplicate warnings of the save that created this customer (read back from the page's URL) */
   duplicates?: DuplicateIdentity[];
+  /** T009: the customer categories (the stopped ones too: one stays shown on who has it) and the cities written before */
+  categories?: PartyCategory[]; cities?: string[];
 }) {
   const t = useTranslations("sales.customers");
   const tc = useTranslations("sales.customers.errors");
@@ -76,6 +81,8 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
   const ui = useUiMessages();
   const router = useRouter();
   const created = useFormCreated();
+  const keepBranch = useKeepBranch();
+  const locale = useLocale();
   const before = customer ? valuesOf(customer) : null;
   const isCash = !!customer?.isCash;
   // a limited member and a customer open to all branches: the credit terms, currency, price list and branches are not his to change
@@ -83,6 +90,9 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
   const [name, setName] = useState(customer?.name ?? "");
   const [code, setCode] = useState(customer?.code ?? "");
   const [phone, setPhone] = useState(customer?.phone ?? "");
+  const [phone2, setPhone2] = useState(customer?.phone2 ?? "");
+  const [whatsapp, setWhatsapp] = useState(customer?.whatsapp ?? "");
+  const [categoryId, setCategoryId] = useState(customer?.categoryId ?? "");
   const [address, setAddress] = useState(customer?.address ?? "");
   const [currency, setCurrency] = useState<Currency>(customer?.currency ?? "SDG");
   const [limit, setLimit] = useState(customer?.creditLimit ?? "");
@@ -96,6 +106,7 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
   const [legal, setLegal] = useState<Record<LegalTextField, string>>({
     taxNumber: customer?.taxNumber ?? "", commercialRegistration: customer?.commercialRegistration ?? "", contactName: customer?.contactName ?? "",
     nationalId: customer?.nationalId ?? "", email: customer?.email ?? "",
+    city: customer?.city ?? "", nameEn: customer?.nameEn ?? "", passportNo: customer?.passportNo ?? "",
   });
   const [dups, setDups] = useState<DuplicateIdentity[]>(duplicates);
   // the notice a create carried here in ?dup= is said once (wave-2 fix): this form keeps it in its state; the parameter leaves the address
@@ -115,8 +126,8 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
   // national ID only when it was read (customer_national_id: a member who manages customers; a new customer's is typed by such a member)
   const nidReadable = !customer || customer.nationalId !== undefined;
   const legalShown = isCash ? [] : legalFieldsShown(customerType, { taxNumber: customer?.taxNumber, commercialRegistration: customer?.commercialRegistration,
-    contactName: customer?.contactName, nationalId: customer?.nationalId }, legal).filter((f) => f !== "nationalId" || nidReadable);
-  const shown = ["name", "code", "address", "notes", ...(isCash ? [] : ["phone", "currency", "creditLimit", "paymentTermsDays", "priceListId", "customerType", "email", ...legalShown]),
+    contactName: customer?.contactName, nationalId: customer?.nationalId, passportNo: customer?.passportNo }, legal).filter((f) => (f !== "nationalId" && f !== "passportNo") || nidReadable);
+  const shown = ["name", "code", "address", "notes", ...(isCash ? [] : ["phone", "currency", "creditLimit", "paymentTermsDays", "priceListId", "customerType", "email", "phone2", "whatsapp", "city", "nameEn", "categoryId", ...legalShown]),
     ...(showBranches ? ["branchIds"] : [])];
   // sent here to fix one field (the invoice's «أضف رقم الهاتف», a credit refusal's «عدّل حد الائتمان»): the cursor starts in it
   const phoneRef = useRef<HTMLInputElement>(null);
@@ -155,18 +166,21 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
     // M5: each legal field the form shows (and the e-mail), cleaned as the server takes it; a field not shown is not sent
     const legalOut: Partial<Record<LegalTextField, string | null>> = {};
     if (!isCash) {
-      for (const f of [...legalShown, "email"] as LegalTextField[]) {
+      for (const f of [...legalShown, "email", "city", "nameEn"] as LegalTextField[]) {
         const v = checkLegalText(f, legal[f]);
         if (v.ok) legalOut[f] = v.value;
         else fields[f] = tc(`field.${f}`);
       }
     }
+    const second = checkCustomerPhone(phone2), wa = checkCustomerPhone(whatsapp);
+    if (!isCash && second.kind === "invalid") fields.phone2 = tc("field.phone");
+    if (!isCash && wa.kind === "invalid") fields.whatsapp = tc("field.phone");
     if (Object.keys(fields).length > 0) return setErrors({ form: null, fields });
     const after: CustomerValues = {
       name: name.trim(), code: code.trim(), phone: isCash ? before?.phone ?? null : phoneCheck.value, address: address.trim() || null, currency,
       creditLimit: lim.ok ? lim.value : null, paymentTermsDays: days.ok ? days.value : null, priceListId: priceList || null,
       branchIds: allBranches ? [] : branchIds, notes: notes.trim() || null,
-      ...(isCash ? {} : { customerType, ...legalOut }),
+      ...(isCash ? {} : { customerType, ...legalOut, phone2: second.value, whatsapp: wa.value, categoryId: categoryId || null }),
     };
     const changes = customerChanges(before, after);
     if (customer && Object.keys(changes).length === 0) {
@@ -247,7 +261,30 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
             <TextInput label={t("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" inputMode="tel" dir="ltr" autoComplete="off"
               maxLength={40} ref={phoneRef} hint={phoneHint} error={errors.fields.phone} />
           ) : null}
+          {!isCash ? (
+            <Row>
+              <TextInput label={t("whatsapp")} value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} type="tel" inputMode="tel" dir="ltr" autoComplete="off"
+                maxLength={40} hint={t("whatsappHint")} error={errors.fields.whatsapp} />
+              <TextInput label={t("phone2")} value={phone2} onChange={(e) => setPhone2(e.target.value)} type="tel" inputMode="tel" dir="ltr" autoComplete="off"
+                maxLength={40} error={errors.fields.phone2} />
+            </Row>
+          ) : null}
+          {!isCash ? (
+            <TextInput label={t("city")} value={legal.city} onChange={(e) => setLegal((l) => ({ ...l, city: e.target.value }))} maxLength={100} autoComplete="off"
+              suggestions={cities} error={errors.fields.city} />
+          ) : null}
           <TextInput label={t("address")} value={address} onChange={(e) => setAddress(e.target.value)} maxLength={500} autoComplete="off" error={errors.fields.address} />
+          {!isCash ? (
+            <TextInput label={t("nameEn")} value={legal.nameEn} onChange={(e) => setLegal((l) => ({ ...l, nameEn: e.target.value }))} maxLength={200} dir="ltr" autoComplete="off"
+              hint={t("nameEnHint")} error={errors.fields.nameEn} />
+          ) : null}
+          {!isCash ? (
+            <Row>
+              <Select label={t("category")} value={categoryId} onChange={(e) => setCategoryId(e.target.value)} error={errors.fields.categoryId}
+                options={[{ value: "", label: t("categoryNone") }, ...categories.filter((g) => g.isActive || g.id === categoryId).map((g) => ({ value: g.id, label: locale === "en" && g.nameEn ? g.nameEn : g.nameAr }))]} />
+              {canManage ? <Button variant="ghost" href={keepBranch(withReturn(`/${companyId}/sales/customers/categories`, keepBranch(withReturn(`/${companyId}/sales/customers/${customer?.id ?? "new"}`, back))))}>{t("categoriesManage")}</Button> : null}
+            </Row>
+          ) : null}
         </Fieldset>
       </Card>
       {!isCash ? (
@@ -278,6 +315,10 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
             {legalShown.includes("nationalId") ? (
               <TextInput label={t("nationalId")} value={legal.nationalId} onChange={(e) => setLegal((l) => ({ ...l, nationalId: e.target.value }))}
                 maxLength={80} dir="ltr" autoComplete="off" hint={t("nationalIdHint")} error={errors.fields.nationalId} />
+            ) : null}
+            {legalShown.includes("passportNo") ? (
+              <TextInput label={t("passportNo")} value={legal.passportNo} onChange={(e) => setLegal((l) => ({ ...l, passportNo: e.target.value }))}
+                maxLength={80} dir="ltr" autoComplete="off" hint={t("nationalIdHint")} error={errors.fields.passportNo} />
             ) : null}
             <TextInput label={t("email")} value={legal.email} onChange={(e) => setLegal((l) => ({ ...l, email: e.target.value }))} type="email"
               inputMode="email" dir="ltr" maxLength={254} autoComplete="off" error={errors.fields.email} />

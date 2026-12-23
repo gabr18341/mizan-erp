@@ -52,6 +52,7 @@ export function ExpenseForm({
 }) {
   const t = useTranslations("expense");
   const te = useTranslations("errors");
+  const c = useTranslations("common");
   const tb = useTranslations("branchScope");
   const ui = useUiMessages();
   const at = usePlace(place);
@@ -105,6 +106,7 @@ export function ExpenseForm({
       amount,
       categoryAccountId,
       cashAccountId,
+      counterpartyName: String(data.get("counterparty") ?? "").trim() || undefined,
       notes: String(data.get("notes") ?? "").trim() || undefined,
     });
     if (res?.ok) {
@@ -155,6 +157,7 @@ export function ExpenseForm({
         <SearchSelect label={t("box")} name="box" required value={boxId} onChange={(v) => { setBoxMissing(false); boxOf.choose(v); }} messages={ui.select}
           onSame={boxOf.choose} placeholder={at.chooseBox} hint={at.boxHint(boxId, boxes)} error={boxMissing && !boxId ? at.chooseBox : form.fields.cashAccountId}
           options={boxes.map((b) => ({ value: b.id, label: at.label(`${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}`, b.branchId) }))} />
+        <Field label={`${t("payee")} (${c("optional")})`} name="counterparty" maxLength={200} autoComplete="off" hint={t("payeeHint")} error={form.fields.counterpartyName} />
         <Field label={t("notes")} name="notes" maxLength={500} error={form.fields.notes} />
         <Button variant="primary" type="submit" block disabled={form.pending}>
           {t("submit")}

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import ar from "@/i18n/ar.json";
 import { companySettingsSchema } from "../schemas";
 import {
-  TEMPLATE_KINDS, receiptPayload, scalePayload, storedReceipt, storedScale, storedTemplates, templatePayload, templatePreview, templateProblem, testLabel,
+  accountsPayload, footerPayload, NO_ACCOUNT, storedPrint, TEMPLATE_KINDS, receiptPayload, scalePayload, storedReceipt, storedScale, storedTemplates, templatePayload, templatePreview, templateProblem, testLabel,
 } from "../components/company-settings-model";
 
 // nav round N4 item 5: the company settings page (company_update_settings keys whatsapp_template, scale_barcode, receipt; migration 20270113000004).
@@ -85,5 +85,22 @@ describe("receipt", () => {
     expect(companySettingsSchema.safeParse({ companyId, settings: { whatsapp_template: null } }).success).toBe(true);
     expect(companySettingsSchema.safeParse({ companyId, settings: { receipt: { width: 58 }, scale_barcode: {} } }).success).toBe(false);
     expect(companySettingsSchema.safeParse({ companyId, settings: { display: {} } }).success).toBe(false);
+  });
+});
+
+describe("what the company prints under its invoices (T009)", () => {
+  it("the footer: trimmed, blank = none, its lines kept; too long or a hidden direction mark is said", () => {
+    expect(footerPayload("  سطر أول\nسطر ثانٍ ")).toEqual({ ok: true, value: "سطر أول\nسطر ثانٍ" });
+    expect(footerPayload(" \n ")).toEqual({ ok: true, value: null });
+    expect(footerPayload("ا".repeat(1000)).ok).toBe(true);
+    expect(footerPayload("ا".repeat(1001))).toEqual({ ok: false, code: "tooLong" });
+    expect(footerPayload("أ\u202eب")).toEqual({ ok: false, code: "control" });
+  });
+  it("the accounts: each value under its own key, a blank one is no account, none = null, no empty IBAN", () => {
+    const a = { bank: " بنك النيل ", holder: "الشركة", number: "00123", iban: "" };
+    expect(accountsPayload([a, NO_ACCOUNT])).toEqual([{ bank_name: "بنك النيل", account_name: "الشركة", account_no: "00123" }]);
+    expect(accountsPayload([NO_ACCOUNT])).toBeNull();
+    expect(storedPrint("ت", [{ bank_name: "ب", account_name: "ح", account_no: "1", iban: "SD1" }])).toEqual({ footer: "ت", accounts: [{ bank: "ب", holder: "ح", number: "1", iban: "SD1" }] });
+    expect(storedPrint(null, "x")).toEqual({ footer: "", accounts: [] });
   });
 });

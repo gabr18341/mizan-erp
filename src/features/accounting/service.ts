@@ -100,8 +100,11 @@ export function makeAccountingService(repo: AccountingRepo) {
     listCashAccounts: (companyId: string, branchId?: string | null) => repo.listCashAccounts(companyId, branchId),
     listJournals: (companyId: string, branchId?: string | null, limit = 100) => repo.listJournals(companyId, { limit, branchId }),
     getJournal: (companyId: string, id: string) => repo.getJournal(companyId, id),
-    listVouchers: (companyId: string, branchId?: string | null, limit = 100) =>
-      repo.listVouchers(companyId, { limit, branchId, types: ["receipt", "payment", "transfer", "expense"] }),
+    /** `q` (T009) finds a voucher by its number, the name on it, its reference or its notes. */
+    listVouchers: (companyId: string, branchId?: string | null, opts: { q?: string; limit?: number } = {}) =>
+      repo.listVouchers(companyId, { limit: opts.limit ?? 100, branchId, types: ["receipt", "payment", "transfer", "expense"], ...(opts.q ? { q: opts.q } : {}) }),
+    /** One voucher that has no customer, supplier or employee, for its paper (T009); null = none the member reads. */
+    voucher: (companyId: string, id: string) => repo.voucher(companyId, id),
     /**
      * «آخر العمليات» of the merchant: posted and cancelled expenses only. A draft left by a failed post was never booked,
      * so it must not read «دفعت مصروف ...».
@@ -225,7 +228,7 @@ export function makeAccountingService(repo: AccountingRepo) {
         cash_account_id: i.cashAccountId,
         ...(i.type === "transfer"
           ? { to_cash_account_id: i.toCashAccountId ?? null }
-          : { counter_account_id: i.counterAccountId ?? null }),
+          : { counter_account_id: i.counterAccountId ?? null, ...(i.counterpartyName ? { counterparty_name: i.counterpartyName } : {}) }),
         amount: Number(i.amount),
         reference: i.reference || null,
         notes: i.notes || null,
@@ -241,6 +244,7 @@ export function makeAccountingService(repo: AccountingRepo) {
         cash_account_id: i.cashAccountId,
         category_account_id: i.categoryAccountId,
         amount: Number(i.amount),
+        ...(i.counterpartyName ? { counterparty_name: i.counterpartyName } : {}),
         notes: i.notes || null,
       }, i.version, i.cashConfirm);
     },
@@ -333,7 +337,7 @@ const same = (a: unknown, b: string | null | undefined) => String(a ?? "").trim(
 export function sameVoucher(p: Record<string, Json>, v: StoredVoucher): boolean {
   return same(p.type, v.type) && Number(p.amount) === v.amount && same(p.cash_account_id, v.cashAccountId) && same(p.to_cash_account_id, v.toCashAccountId)
     && same(p.counter_account_id ?? p.category_account_id, v.counterAccountId) && (p.voucher_date === undefined || same(p.voucher_date, v.voucherDate))
-    && same(p.reference, v.reference) && same(p.notes, v.notes);
+    && same(p.reference, v.reference) && same(p.notes, v.notes) && same(p.counterparty_name, v.counterpartyName);
 }
 
 /** The entry the form sends IS the stored one: its lines first, then only what the posting adds itself (rounding, between branches). */

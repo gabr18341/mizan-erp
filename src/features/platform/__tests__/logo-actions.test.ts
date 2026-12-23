@@ -126,7 +126,7 @@ describe("the settings page's read", () => {
     const p = `${C}/logo/11111111-1111-4111-8111-111111111111.png`;
     db.select.mockResolvedValue({ data: { settings: { receipt: { width: 58 } }, logo_path: p }, error: null });
     storage.createSignedUrl.mockResolvedValue({ data: { signedUrl: "https://x.test/signed" }, error: null });
-    expect(await platformRepo.companySettings(C)).toEqual({ whatsappTemplate: null, scaleBarcode: null, receipt: { width: 58 }, logo: { path: p, url: "https://x.test/signed" } });
+    expect(await platformRepo.companySettings(C)).toEqual({ whatsappTemplate: null, scaleBarcode: null, receipt: { width: 58 }, invoiceFooter: null, printBankAccounts: null, logo: { path: p, url: "https://x.test/signed" } });
     expect(storage.createSignedUrl).toHaveBeenCalledWith(p, 300);
   });
   it("no logo: null, and nothing is signed", async () => {

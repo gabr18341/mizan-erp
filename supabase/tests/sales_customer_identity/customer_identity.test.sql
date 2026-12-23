@@ -116,8 +116,8 @@ begin
   return next ok(not has_column_privilege('authenticated', 'public.customers', 'national_id', 'SELECT'), '... nor SELECT on national_id');
   return next is((select string_agg(a.attname, ',' order by a.attnum) from pg_attribute a
                    where a.attrelid = 'public.customers'::regclass and a.attnum > 0 and not a.attisdropped
-                     and not has_column_privilege('authenticated', 'public.customers', a.attname, 'SELECT')), 'national_id',
-                 '... and SELECT on every other column');
+                     and not has_column_privilege('authenticated', 'public.customers', a.attname, 'SELECT')), 'national_id,passport_no',
+                 '... and SELECT on every other column (T009: the passport number is hidden with it)');
   perform tests.as_user(tests.tr_k(r, 'user'));
   return next throws_ok(format($q$select national_id from public.customers where company_id = %L$q$, c), '42501', null,
     'even the owner cannot read national_id through the table');
@@ -320,7 +320,7 @@ begin
   v_m := (tests.cli_up(r, 'user', jsonb_build_object('name', 'فرد الرئيسي', 'national_id', 'NID-MAIN-77', 'branch_ids', jsonb_build_array(v_main))) ->> 'id')::uuid;
   v_bc := (tests.cli_up(r, 'user', jsonb_build_object('name', 'فرد ب', 'national_id', 'NID-B-88', 'branch_ids', jsonb_build_array(v_b))) ->> 'id')::uuid;
   perform tests.as_user(tests.tr_k(r, 'user'));
-  return next is(public.customer_national_id(c, v_m), jsonb_build_object('customer_id', v_m, 'national_id', 'NID-MAIN-77'),
+  return next is(public.customer_national_id(c, v_m), jsonb_build_object('customer_id', v_m, 'national_id', 'NID-MAIN-77', 'passport_no', null),
                  'customer_national_id: the owner reads it');
   perform tests.as_user(tests.tr_k(r, 'bm_u'));
   return next is(public.customer_national_id(c, v_bc) ->> 'national_id', 'NID-B-88', 'the branch manager of B reads it for a customer of B');

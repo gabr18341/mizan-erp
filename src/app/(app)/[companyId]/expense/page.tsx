@@ -46,7 +46,7 @@ async function Expense({ params, searchParams }: { params: Promise<{ companyId: 
       </div>
       <ExpenseForm listBranch={scope?.branchId ?? null} companyId={companyId} boxes={byDocumentBranch(boxes.filter((b) => b.isActive), (b) => b.branchId, shell.branches, current)} place={place} kinds={merchantExpenseAccounts(accounts)}
         payrollHint={payroll ? { href: shell.can.hrPayrollView ? hrefWithBranch(`/${companyId}/hr/payroll`, current) : null } : null} />
-      <RecentExpenses items={recent} accounts={accounts} note={<BranchNote scope={scope} />} empty={scope ? <BranchEmpty scope={scope}>{null}</BranchEmpty> : undefined} />
+      <RecentExpenses companyId={companyId} branch={current} items={recent} accounts={accounts} note={<BranchNote scope={scope} />} empty={scope ? <BranchEmpty scope={scope}>{null}</BranchEmpty> : undefined} />
     </div>
   );
 }

@@ -196,14 +196,14 @@ isOneToOne: false
                   ]
                 },"branches": {
                   Row: {
-                    "address": string | null,"code": string,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"name_ar": string,"name_en": string | null,"phone": string | null,"settings": NonNullable<Json>,"updated_at": string,"updated_by": string | null
+                    "address": string | null,"city": string | null,"code": string,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"name_ar": string,"name_en": string | null,"phone": string | null,"settings": NonNullable<Json>,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string | null,"code": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"name_ar": string,"name_en"?: string | null,"phone"?: string | null,"settings"?: NonNullable<Json>,"updated_at"?: string,"updated_by"?: string | null
+                    "address"?: string | null,"city"?: string | null,"code": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"name_ar": string,"name_en"?: string | null,"phone"?: string | null,"settings"?: NonNullable<Json>,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "address"?: string | null,"code"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"name_ar"?: string,"name_en"?: string | null,"phone"?: string | null,"settings"?: NonNullable<Json>,"updated_at"?: string,"updated_by"?: string | null
+                    "address"?: string | null,"city"?: string | null,"code"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"name_ar"?: string,"name_en"?: string | null,"phone"?: string | null,"settings"?: NonNullable<Json>,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -442,17 +442,23 @@ isOneToOne: false
                   ]
                 },"customers": {
                   Row: {
-                    "address": string | null,"all_branches": boolean,"code": string,"commercial_registration": string | null,"company_id": string,"contact_name": string | null,"created_at": string,"created_by": string | null,"credit_limit": number | null,"currency": string,"customer_type": string,"email": string | null,"id": string,"is_active": boolean,"is_cash_customer": boolean,"name": string,"national_id": string | null,"notes": string | null,"payment_terms_days": number | null,"phone": string | null,"price_list_id": string | null,"tax_number": string | null,"updated_at": string,"updated_by": string | null
+                    "address": string | null,"all_branches": boolean,"category_id": string | null,"city": string | null,"code": string,"commercial_registration": string | null,"company_id": string,"contact_name": string | null,"created_at": string,"created_by": string | null,"credit_limit": number | null,"currency": string,"customer_type": string,"email": string | null,"id": string,"is_active": boolean,"is_cash_customer": boolean,"name": string,"name_en": string | null,"national_id": string | null,"notes": string | null,"passport_no": string | null,"payment_terms_days": number | null,"phone": string | null,"phone2": string | null,"price_list_id": string | null,"tax_number": string | null,"updated_at": string,"updated_by": string | null,"whatsapp": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string | null,"all_branches"?: boolean,"code": string,"commercial_registration"?: string | null,"company_id": string,"contact_name"?: string | null,"created_at"?: string,"created_by"?: string | null,"credit_limit"?: number | null,"currency"?: string,"customer_type"?: string,"email"?: string | null,"id"?: string,"is_active"?: boolean,"is_cash_customer"?: boolean,"name": string,"national_id"?: string | null,"notes"?: string | null,"payment_terms_days"?: number | null,"phone"?: string | null,"price_list_id"?: string | null,"tax_number"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "address"?: string | null,"all_branches"?: boolean,"category_id"?: string | null,"city"?: string | null,"code": string,"commercial_registration"?: string | null,"company_id": string,"contact_name"?: string | null,"created_at"?: string,"created_by"?: string | null,"credit_limit"?: number | null,"currency"?: string,"customer_type"?: string,"email"?: string | null,"id"?: string,"is_active"?: boolean,"is_cash_customer"?: boolean,"name": string,"name_en"?: string | null,"national_id"?: string | null,"notes"?: string | null,"passport_no"?: string | null,"payment_terms_days"?: number | null,"phone"?: string | null,"phone2"?: string | null,"price_list_id"?: string | null,"tax_number"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"whatsapp"?: string | null
                   }
                   Update: {
-                    "address"?: string | null,"all_branches"?: boolean,"code"?: string,"commercial_registration"?: string | null,"company_id"?: string,"contact_name"?: string | null,"created_at"?: string,"created_by"?: string | null,"credit_limit"?: number | null,"currency"?: string,"customer_type"?: string,"email"?: string | null,"id"?: string,"is_active"?: boolean,"is_cash_customer"?: boolean,"name"?: string,"national_id"?: string | null,"notes"?: string | null,"payment_terms_days"?: number | null,"phone"?: string | null,"price_list_id"?: string | null,"tax_number"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "address"?: string | null,"all_branches"?: boolean,"category_id"?: string | null,"city"?: string | null,"code"?: string,"commercial_registration"?: string | null,"company_id"?: string,"contact_name"?: string | null,"created_at"?: string,"created_by"?: string | null,"credit_limit"?: number | null,"currency"?: string,"customer_type"?: string,"email"?: string | null,"id"?: string,"is_active"?: boolean,"is_cash_customer"?: boolean,"name"?: string,"name_en"?: string | null,"national_id"?: string | null,"notes"?: string | null,"passport_no"?: string | null,"payment_terms_days"?: number | null,"phone"?: string | null,"phone2"?: string | null,"price_list_id"?: string | null,"tax_number"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"whatsapp"?: string | null
                   }
                   Relationships: [
                     {
+      foreignKeyName: "customers_category_fk"
+      columns: ["company_id","category_id"]
+isOneToOne: false
+      referencedRelation: "party_categories"
+      referencedColumns: ["company_id","id"]
+    },{
       foreignKeyName: "customers_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
@@ -620,6 +626,32 @@ isOneToOne: false
       referencedColumns: ["company_id","id"]
     },{
       foreignKeyName: "employee_components_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"employee_contact": {
+                  Row: {
+                    "address": string | null,"company_id": string,"created_at": string,"created_by": string | null,"email": string | null,"emergency_name": string | null,"emergency_phone": string | null,"emergency_relation": string | null,"employee_id": string,"id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "address"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"emergency_name"?: string | null,"emergency_phone"?: string | null,"emergency_relation"?: string | null,"employee_id": string,"id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "address"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"emergency_name"?: string | null,"emergency_phone"?: string | null,"emergency_relation"?: string | null,"employee_id"?: string,"id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "employee_contact_company_id_employee_id_fkey"
+      columns: ["company_id","employee_id"]
+isOneToOne: true
+      referencedRelation: "employees"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "employee_contact_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
       referencedRelation: "companies"
@@ -1214,6 +1246,26 @@ isOneToOne: false
       referencedColumns: ["company_id","id"]
     },{
       foreignKeyName: "opening_import_batches_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"party_categories": {
+                  Row: {
+                    "company_id": string,"created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"kind": string,"name_ar": string,"name_en": string | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"kind": string,"name_ar": string,"name_en"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"kind"?: string,"name_ar"?: string,"name_en"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "party_categories_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
       referencedRelation: "companies"
@@ -3343,17 +3395,23 @@ isOneToOne: false
                   ]
                 },"suppliers": {
                   Row: {
-                    "address": string | null,"code": string,"commercial_registration": string | null,"company_id": string,"contact_name": string | null,"created_at": string,"created_by": string | null,"currency": string,"email": string | null,"id": string,"is_active": boolean,"name": string,"notes": string | null,"payment_terms_days": number | null,"phone": string | null,"tax_number": string | null,"updated_at": string,"updated_by": string | null
+                    "address": string | null,"category_id": string | null,"code": string,"commercial_registration": string | null,"company_id": string,"contact_name": string | null,"country": string | null,"created_at": string,"created_by": string | null,"credit_limit": number | null,"currency": string,"email": string | null,"id": string,"is_active": boolean,"name": string,"notes": string | null,"payment_terms_days": number | null,"phone": string | null,"supplier_kind": string | null,"tax_number": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string | null,"code": string,"commercial_registration"?: string | null,"company_id": string,"contact_name"?: string | null,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"email"?: string | null,"id"?: string,"is_active"?: boolean,"name": string,"notes"?: string | null,"payment_terms_days"?: number | null,"phone"?: string | null,"tax_number"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "address"?: string | null,"category_id"?: string | null,"code": string,"commercial_registration"?: string | null,"company_id": string,"contact_name"?: string | null,"country"?: string | null,"created_at"?: string,"created_by"?: string | null,"credit_limit"?: number | null,"currency"?: string,"email"?: string | null,"id"?: string,"is_active"?: boolean,"name": string,"notes"?: string | null,"payment_terms_days"?: number | null,"phone"?: string | null,"supplier_kind"?: string | null,"tax_number"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "address"?: string | null,"code"?: string,"commercial_registration"?: string | null,"company_id"?: string,"contact_name"?: string | null,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"email"?: string | null,"id"?: string,"is_active"?: boolean,"name"?: string,"notes"?: string | null,"payment_terms_days"?: number | null,"phone"?: string | null,"tax_number"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "address"?: string | null,"category_id"?: string | null,"code"?: string,"commercial_registration"?: string | null,"company_id"?: string,"contact_name"?: string | null,"country"?: string | null,"created_at"?: string,"created_by"?: string | null,"credit_limit"?: number | null,"currency"?: string,"email"?: string | null,"id"?: string,"is_active"?: boolean,"name"?: string,"notes"?: string | null,"payment_terms_days"?: number | null,"phone"?: string | null,"supplier_kind"?: string | null,"tax_number"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
+      foreignKeyName: "suppliers_category_fk"
+      columns: ["company_id","category_id"]
+isOneToOne: false
+      referencedRelation: "party_categories"
+      referencedColumns: ["company_id","id"]
+    },{
       foreignKeyName: "suppliers_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
@@ -3553,14 +3611,14 @@ isOneToOne: false
                   ]
                 },"vouchers": {
                   Row: {
-                    "amount": number,"amount_base": number | null,"attachment_path": string | null,"branch_id": string,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"cash_account_id": string,"client_request_id": string | null,"company_id": string,"counter_account_id": string | null,"created_at": string,"created_by": string | null,"currency": string,"discount_amount": number,"draft_allocations": Json | null,"exchange_rate": number | null,"id": string,"journal_entry_id": string | null,"notes": string | null,"number": string | null,"party_id": string | null,"party_snapshot": Json | null,"party_type": string | null,"posted_at": string | null,"posted_by": string | null,"reference": string | null,"request_hash": string | null,"reversal_entry_id": string | null,"seller_snapshot": Json | null,"status": string,"to_cash_account_id": string | null,"type": string,"updated_at": string,"updated_by": string | null,"voucher_date": string
+                    "amount": number,"amount_base": number | null,"attachment_path": string | null,"branch_id": string,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"cash_account_id": string,"client_request_id": string | null,"company_id": string,"counter_account_id": string | null,"counterparty_name": string | null,"created_at": string,"created_by": string | null,"currency": string,"discount_amount": number,"draft_allocations": Json | null,"exchange_rate": number | null,"id": string,"journal_entry_id": string | null,"notes": string | null,"number": string | null,"party_id": string | null,"party_snapshot": Json | null,"party_type": string | null,"posted_at": string | null,"posted_by": string | null,"reference": string | null,"request_hash": string | null,"reversal_entry_id": string | null,"seller_snapshot": Json | null,"status": string,"to_cash_account_id": string | null,"type": string,"updated_at": string,"updated_by": string | null,"voucher_date": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount": number,"amount_base"?: number | null,"attachment_path"?: string | null,"branch_id": string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_account_id": string,"client_request_id"?: string | null,"company_id": string,"counter_account_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"currency": string,"discount_amount"?: number,"draft_allocations"?: Json | null,"exchange_rate"?: number | null,"id"?: string,"journal_entry_id"?: string | null,"notes"?: string | null,"number"?: string | null,"party_id"?: string | null,"party_snapshot"?: Json | null,"party_type"?: string | null,"posted_at"?: string | null,"posted_by"?: string | null,"reference"?: string | null,"request_hash"?: string | null,"reversal_entry_id"?: string | null,"seller_snapshot"?: Json | null,"status"?: string,"to_cash_account_id"?: string | null,"type": string,"updated_at"?: string,"updated_by"?: string | null,"voucher_date": string
+                    "amount": number,"amount_base"?: number | null,"attachment_path"?: string | null,"branch_id": string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_account_id": string,"client_request_id"?: string | null,"company_id": string,"counter_account_id"?: string | null,"counterparty_name"?: string | null,"created_at"?: string,"created_by"?: string | null,"currency": string,"discount_amount"?: number,"draft_allocations"?: Json | null,"exchange_rate"?: number | null,"id"?: string,"journal_entry_id"?: string | null,"notes"?: string | null,"number"?: string | null,"party_id"?: string | null,"party_snapshot"?: Json | null,"party_type"?: string | null,"posted_at"?: string | null,"posted_by"?: string | null,"reference"?: string | null,"request_hash"?: string | null,"reversal_entry_id"?: string | null,"seller_snapshot"?: Json | null,"status"?: string,"to_cash_account_id"?: string | null,"type": string,"updated_at"?: string,"updated_by"?: string | null,"voucher_date": string
                   }
                   Update: {
-                    "amount"?: number,"amount_base"?: number | null,"attachment_path"?: string | null,"branch_id"?: string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_account_id"?: string,"client_request_id"?: string | null,"company_id"?: string,"counter_account_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"discount_amount"?: number,"draft_allocations"?: Json | null,"exchange_rate"?: number | null,"id"?: string,"journal_entry_id"?: string | null,"notes"?: string | null,"number"?: string | null,"party_id"?: string | null,"party_snapshot"?: Json | null,"party_type"?: string | null,"posted_at"?: string | null,"posted_by"?: string | null,"reference"?: string | null,"request_hash"?: string | null,"reversal_entry_id"?: string | null,"seller_snapshot"?: Json | null,"status"?: string,"to_cash_account_id"?: string | null,"type"?: string,"updated_at"?: string,"updated_by"?: string | null,"voucher_date"?: string
+                    "amount"?: number,"amount_base"?: number | null,"attachment_path"?: string | null,"branch_id"?: string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_account_id"?: string,"client_request_id"?: string | null,"company_id"?: string,"counter_account_id"?: string | null,"counterparty_name"?: string | null,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"discount_amount"?: number,"draft_allocations"?: Json | null,"exchange_rate"?: number | null,"id"?: string,"journal_entry_id"?: string | null,"notes"?: string | null,"number"?: string | null,"party_id"?: string | null,"party_snapshot"?: Json | null,"party_type"?: string | null,"posted_at"?: string | null,"posted_by"?: string | null,"reference"?: string | null,"request_hash"?: string | null,"reversal_entry_id"?: string | null,"seller_snapshot"?: Json | null,"status"?: string,"to_cash_account_id"?: string | null,"type"?: string,"updated_at"?: string,"updated_by"?: string | null,"voucher_date"?: string
                   }
                   Relationships: [
                     {
@@ -3609,14 +3667,14 @@ isOneToOne: false
                   ]
                 },"warehouses": {
                   Row: {
-                    "branch_id": string | null,"code": string,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"is_default_sales": boolean,"kind": string,"name_ar": string,"name_en": string | null,"updated_at": string,"updated_by": string | null
+                    "address": string | null,"branch_id": string | null,"code": string,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"is_default_sales": boolean,"kind": string,"name_ar": string,"name_en": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "branch_id"?: string | null,"code": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"is_default_sales"?: boolean,"kind"?: string,"name_ar": string,"name_en"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "address"?: string | null,"branch_id"?: string | null,"code": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"is_default_sales"?: boolean,"kind"?: string,"name_ar": string,"name_en"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "branch_id"?: string | null,"code"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"is_default_sales"?: boolean,"kind"?: string,"name_ar"?: string,"name_en"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "address"?: string | null,"branch_id"?: string | null,"code"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"is_default_sales"?: boolean,"kind"?: string,"name_ar"?: string,"name_en"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -3972,6 +4030,9 @@ isOneToOne: false
                            },
 "opening_stock_validate":
 { Args: { "p_company_id": string,"p_rows": Json }; Returns: Json
+                           },
+"party_category_upsert":
+{ Args: { "p_category": Json,"p_company_id": string }; Returns: Json
                            },
 "pay_component_upsert":
 { Args: { "p_company_id": string,"p_component": Json }; Returns: Json

@@ -183,7 +183,7 @@ export const platformRepo = {
    * The settings the company settings page edits (companies.settings; nav round N4 item 5), as stored, and the logo (Task 6: companies.logo_path
    * with a 5-minute signed link for the preview, signed with the member's session; url null = the object cannot be read now).
    */
-  async companySettings(companyId: string): Promise<{ whatsappTemplate: unknown; scaleBarcode: unknown; receipt: unknown; logo: { path: string; url: string | null } | null }> {
+  async companySettings(companyId: string): Promise<{ whatsappTemplate: unknown; scaleBarcode: unknown; receipt: unknown; invoiceFooter: unknown; printBankAccounts: unknown; logo: { path: string; url: string | null } | null }> {
     const db = await createServerClient();
     const { data, error } = await db.from("companies").select("settings,logo_path").eq("id", companyId).maybeSingle();
     if (error) readFailed("company settings", error);
@@ -194,7 +194,8 @@ export const platformRepo = {
       if (signed.error) console.error("sign failed", { what: "company logo" });
       logo = { path: data.logo_path, url: signed.data?.signedUrl ?? null };
     }
-    return { whatsappTemplate: st.whatsapp_template ?? null, scaleBarcode: st.scale_barcode ?? null, receipt: st.receipt ?? null, logo };
+    return { whatsappTemplate: st.whatsapp_template ?? null, scaleBarcode: st.scale_barcode ?? null, receipt: st.receipt ?? null,
+      invoiceFooter: st.invoice_footer ?? null, printBankAccounts: st.print_bank_accounts ?? null, logo };
   },
 
   /**
@@ -471,7 +472,7 @@ export const platformRepo = {
       db.from("company_members").select("role,all_branches").eq("company_id", companyId)
         .eq("user_id", userId).eq("status", "active").maybeSingle(),
       platformRepo.myCompanies(),
-      db.from("branches").select("id,code,name_ar,name_en,is_active,created_at").eq("company_id", companyId).order("code"),
+      db.from("branches").select("id,code,name_ar,name_en,city,is_active,created_at").eq("company_id", companyId).order("code"),
     ]);
     if (company.error) readFailed("company", company.error);
     if (member.error) readFailed("member", member.error);
@@ -498,7 +499,7 @@ export const platformRepo = {
       role: member.data.role,
       allBranches: member.data.all_branches,
       branches: (branches.data ?? []).map((b) => ({
-        id: b.id, code: b.code, nameAr: b.name_ar, nameEn: b.name_en, isActive: b.is_active, createdAt: b.created_at,
+        id: b.id, code: b.code, nameAr: b.name_ar, nameEn: b.name_en, city: b.city, isActive: b.is_active, createdAt: b.created_at,
       })),
       can: {
         settings: has.has("settings.manage"),
@@ -558,11 +559,11 @@ export const platformRepo = {
   async listBranches(companyId: string): Promise<BranchRow[]> {
     const db = await createServerClient();
     const { data, error } = await db.from("branches")
-      .select("id,code,name_ar,name_en,address,phone,is_active,settings").eq("company_id", companyId).order("code");
+      .select("id,code,name_ar,name_en,address,city,phone,is_active,settings").eq("company_id", companyId).order("code");
     if (error) readFailed("branches", error);
     return (data ?? []).map((b) => {
       const pct = (b.settings as { max_discount_pct?: unknown } | null)?.max_discount_pct;
-      return { id: b.id, code: b.code, nameAr: b.name_ar, nameEn: b.name_en, address: b.address, phone: b.phone, isActive: b.is_active,
+      return { id: b.id, code: b.code, nameAr: b.name_ar, nameEn: b.name_en, address: b.address, city: b.city, phone: b.phone, isActive: b.is_active,
         maxDiscountPct: typeof pct === "number" || (typeof pct === "string" && /^\d{1,3}(\.\d{1,4})?$/.test(pct)) ? String(pct) : null };
     });
   },
@@ -574,13 +575,13 @@ export const platformRepo = {
   async listWarehouses(companyId: string, branchId?: string | null): Promise<WarehouseRow[]> {
     const db = await createServerClient();
     let q = db.from("warehouses")
-      .select("id,branch_id,code,name_ar,name_en,is_default_sales,is_active")
+      .select("id,branch_id,code,name_ar,name_en,address,is_default_sales,is_active")
       .eq("company_id", companyId).eq("kind", "normal");
     if (branchId) q = q.eq("branch_id", branchId);
     const { data, error } = await q.order("code");
     if (error) readFailed("warehouses", error);
     return (data ?? []).filter((w) => w.branch_id).map((w) => ({
-      id: w.id, branchId: w.branch_id as string, code: w.code, nameAr: w.name_ar, nameEn: w.name_en,
+      id: w.id, branchId: w.branch_id as string, code: w.code, nameAr: w.name_ar, nameEn: w.name_en, address: w.address,
       isDefaultSales: w.is_default_sales, isActive: w.is_active,
     }));
   },

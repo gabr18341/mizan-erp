@@ -11,6 +11,8 @@ const svc = vi.hoisted(() => ({
   currentUserId: vi.fn(), salesSummary: vi.fn(), itemProfitability: vi.fn(), arAgingResult: vi.fn(), customer: vi.fn(), statement: vi.fn(), customerListAll: vi.fn(), shellData: vi.fn(),
 }));
 vi.mock("@/features/sales/service", () => ({ salesService: svc }));
+const cats = vi.hoisted(() => ({ categories: vi.fn() }));
+vi.mock("@/features/parties/service", () => ({ partiesService: cats }));
 vi.mock("@/features/platform/service", () => ({ platformService: { shellData: svc.shellData } }));
 vi.mock("next-intl/server", () => ({
   getLocale: async () => "ar",
@@ -56,15 +58,17 @@ const statement = (): CustomerStatement => ({
   totals: { debit: 900, credit: 250.5 }, closing_balance: 749.5, truncated: false, branch_scoped: false,
 });
 
+const CAT = "99999999-0000-4000-8000-000000000001";
 const customer = (over: Partial<CustomerListRow> = {}): CustomerListRow & { nationalId: string; national_id: string } => ({
   id: CUST, code: "00123", name: "محمد أحمد", phone: "0912345678", currency: "SDG", isCash: false, priceListId: null, isActive: true, creditLimit: "1000000",
-  allBranches: true, branchIds: [], customerType: "individual", taxNumber: null, commercialRegistration: null,
+  allBranches: true, branchIds: [], customerType: "individual", taxNumber: null, commercialRegistration: null, city: null, categoryId: null, phone2: null, whatsapp: null, nameEn: null,
   // a row must never carry an identity number into the file even if some read one day put it there
   nationalId: "112233445566", national_id: "112233445566", ...over,
 });
 
 beforeEach(() => {
   vi.resetAllMocks();
+  cats.categories.mockResolvedValue([{ id: CAT, kind: "customer", nameAr: "تجزئة", nameEn: "Retail", isActive: true }]);
   svc.currentUserId.mockResolvedValue("u1");
   svc.shellData.mockResolvedValue(shell());
   svc.salesSummary.mockResolvedValue(ok(summary()));
@@ -221,10 +225,22 @@ describe("customers (the list)", () => {
     expect(res.headers.get("content-disposition")).toMatch(/filename="sales-customers-\d{4}-\d{2}-\d{2}\.csv"/);
     const text = await body(res);
     const l = lines(text);
-    expect(l[0]).toBe("الرمز,اسم العميل,النوع,رقم الهاتف,الرقم الضريبي,السجل التجاري,العملة,حد الدين,عليه,الحالة");
-    expect(l[1]).toBe('="00123",محمد أحمد,فرد,="0912345678",,,SDG,1000000,5000,نشط');
-    expect(l[2]).toBe('C2,شركة النيل,شركة أو مؤسسة,,="0300777",="00045",SDG,,,موقوف');
+    expect(l[0]).toBe("الرمز,اسم العميل,النوع,رقم الهاتف,الرقم الضريبي,السجل التجاري,العملة,حد الدين,عليه,الحالة,المدينة أو المنطقة,التصنيف,هاتف ثانٍ,رقم واتساب,الاسم بالإنجليزية");
+    expect(l[1]).toBe('="00123",محمد أحمد,فرد,="0912345678",,,SDG,1000000,5000,نشط,,,,,');
+    expect(l[2]).toBe('C2,شركة النيل,شركة أو مؤسسة,,="0300777",="00045",SDG,,,موقوف,,,,,');
     for (const gone of ["112233445566", "nationalId", "national_id", "الرقم الوطني", "iban", "bank"]) expect(text).not.toContain(gone);
+  });
+  it("T009: the city, category name, second phone, WhatsApp and English name beside the customer; never the passport number; the filters reach the read", async () => {
+    svc.customerListAll.mockResolvedValue({ rows: [{ ...customer({ city: "بحري", categoryId: CAT, phone2: "0100", whatsapp: "0111", nameEn: "Mohamed" }), passportNo: "P7654321", passport_no: "P7654321" }], cut: false });
+    const text = await body(await get("customers", `company=${C}&city=%D8%A8%D8%AD%D8%B1%D9%8A&category=${CAT}`));
+    expect(lines(text)[1].endsWith(',نشط,بحري,تجزئة,="0100",="0111",Mohamed')).toBe(true);
+    expect(text).not.toContain("P7654321");
+    expect(svc.customerListAll).toHaveBeenLastCalledWith(C, { q: "", status: "active", branchId: null, city: "بحري", categoryId: CAT });
+    expect((await get("customers", `company=${C}&category=x`)).status).toBe(400);
+    await get("ar-aging", `company=${C}&city=%D8%A8%D8%AD%D8%B1%D9%8A&category=${CAT}`);
+    expect(svc.arAgingResult).toHaveBeenLastCalledWith(C, null, { city: "بحري", categoryId: CAT });
+    await get("summary", `company=${C}&group=customer&category=${CAT}`);
+    expect(svc.salesSummary).toHaveBeenLastCalledWith(C, "customer", { from: undefined, to: undefined }, CAT);
   });
   it("keeps the search, the status and the shell's branch (his own only) in the read", async () => {
     await get("customers", `company=${C}&q=%20%D9%85%D8%AD%D9%85%D8%AF%20&status=all&branch=${B1}`);
@@ -243,8 +259,8 @@ describe("customers (the list)", () => {
     svc.shellData.mockResolvedValue(shell({ can: { customersView: false, customersManage: true } }));
     const l = lines(await body(await get("customers", `company=${C}`)));
     expect(svc.arAgingResult).not.toHaveBeenCalled();
-    expect(l[0]).toBe("الرمز,اسم العميل,النوع,رقم الهاتف,الرقم الضريبي,السجل التجاري,العملة,حد الدين,الحالة");
-    expect(l[1]).toBe('="00123",محمد أحمد,فرد,="0912345678",,,SDG,1000000,نشط');
+    expect(l[0]).toBe("الرمز,اسم العميل,النوع,رقم الهاتف,الرقم الضريبي,السجل التجاري,العملة,حد الدين,الحالة,المدينة أو المنطقة,التصنيف,هاتف ثانٍ,رقم واتساب,الاسم بالإنجليزية");
+    expect(l[1]).toBe('="00123",محمد أحمد,فرد,="0912345678",,,SDG,1000000,نشط,,,,,');
   });
   it("a member with neither right gets no file", async () => {
     svc.shellData.mockResolvedValue(shell({ can: { customersView: false, customersManage: false } }));

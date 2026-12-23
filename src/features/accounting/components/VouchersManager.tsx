@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
+import { Link } from "@/components/ui/Link";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import type { DocumentPlace } from "@/lib/branch/document-default";
@@ -27,6 +28,7 @@ import type { AccountRow, CashAccountRow, VoucherRow, VoucherType } from "@/type
 import { cancelVoucherAction, postVoucherAction } from "../actions";
 import { accountOptions } from "./account-options";
 import { fmt, fmtDate, today } from "./format";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
 import { andThen } from "@/lib/text/and-then";
 
 const TONE = { draft: "draft", posted: "posted", cancelled: "cancelled" } as const;
@@ -94,6 +96,7 @@ export function VouchersManager({ companyId, vouchers, boxes, place, accounts, c
                   <th scope="col">{t("type")}</th>
                   <th scope="col" className="mz-hide-sm">{t("box")}</th>
                   <th scope="col" className="mz-hide-sm">{t("counter")}</th>
+                  <th scope="col">{t("counterparty")}</th>
                   <th scope="col" className="mz-num">{t("amount")}</th>
                   <th scope="col">{t("status")}</th>
                   <th scope="col"><span className="mz-sr">{t("cancel")}</span></th>
@@ -102,11 +105,12 @@ export function VouchersManager({ companyId, vouchers, boxes, place, accounts, c
               <tbody>
                 {vouchers.map((v) => (
                   <tr key={v.id} id={`voucher-${v.id}`}>
-                    <td><span className="mz-code">{v.number ?? "—"}</span></td>
+                    <td>{v.number && !v.hasParty ? <Link href={hrefWithBranch(`/${companyId}/accounting/vouchers/${v.id}`, scope?.branchId ?? null)}><bdi dir="ltr" className="mz-code">{v.number}</bdi></Link> : <span className="mz-code">{v.number ?? "—"}</span>}</td>
                     <td><bdi dir="ltr">{fmtDate(v.voucherDate)}</bdi></td>
                     <td>{t(`types.${v.type}`)}</td>
                     <td className="mz-hide-sm">{boxById.get(v.cashAccountId)?.name ?? "—"}</td>
                     <td className="mz-hide-sm">{counterpart(v)}</td>
+                    <td>{v.counterpartyName ? <bdi>{v.counterpartyName}</bdi> : "—"}</td>
                     <td className="mz-num">
                       <Amount value={fmt(v.amount, "accountant", v.currency)} currency={v.currency}
                         tone={v.type === "receipt" ? "in" : v.type === "transfer" ? undefined : "out"} />
@@ -194,6 +198,7 @@ function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPos
       toCashAccountId,
       counterAccountId,
       amount,
+      counterpartyName: type === "transfer" ? undefined : String(d.get("counterparty") ?? "").trim() || undefined,
       reference: String(d.get("reference") ?? "").trim() || undefined,
       notes: String(d.get("notes") ?? "").trim() || undefined,
     });
@@ -255,6 +260,9 @@ function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPos
           <Field label={`${t("amount")}${box ? ` (${box.currency})` : ""}`} name="amount" onChange={boxOf.settle} inputMode="decimal" dir="ltr" autoComplete="off"
             required error={form.fields.amount} />
           <Field label={t("date")} name="date" type="date" dir="ltr" defaultValue={today()} error={form.fields.voucherDate} />
+          {type !== "transfer" ? (
+            <Field label={`${t(type === "receipt" ? "payer" : "payee")} (${c("optional")})`} name="counterparty" maxLength={200} autoComplete="off" hint={t("counterpartyHint")} error={form.fields.counterpartyName} />
+          ) : null}
           <Field label={`${t("reference")} (${c("optional")})`} name="reference" maxLength={120} dir="ltr" error={form.fields.reference} />
         </div>
         <Field label={`${t("notes")} (${c("optional")})`} name="notes" maxLength={500} error={form.fields.notes} />

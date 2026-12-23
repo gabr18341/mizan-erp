@@ -13,6 +13,8 @@ export const PARTY_COLUMNS: Record<PartyKind, readonly (readonly [key: string, a
     ["tax_number", "الرقم الضريبي", "Tax number"], ["commercial_registration", "السجل التجاري", "Commercial registration"],
     ["contact_name", "اسم المسؤول", "Contact person"], ["email", "البريد الإلكتروني", "Email"], ["bank_name", "اسم البنك", "Bank"],
     ["bank_account_no", "رقم الحساب", "Account number"], ["iban", "الآيبان", "IBAN"],
+    // T009 (20270123000003): the country by its name or its code, the category by its name
+    ["supplier_kind", "محلي أو مستورد", "Local or imported"], ["country", "الدولة", "Country"], ["category", "التصنيف", "Category"], ["credit_limit", "حد الائتمان", "Credit limit"],
   ],
   customers: [
     ["name", "الاسم", "Name"], ["phone", "الهاتف", "Phone"], ["currency", "العملة", "Currency"], ["credit_limit", "حد الائتمان", "Credit limit"],
@@ -21,6 +23,9 @@ export const PARTY_COLUMNS: Record<PartyKind, readonly (readonly [key: string, a
     ["customer_type", "نوع العميل", "Customer type"], ["tax_number", "الرقم الضريبي", "Tax number"],
     ["commercial_registration", "السجل التجاري", "Commercial registration"], ["national_id", "الرقم الوطني", "National ID"],
     ["contact_name", "مسؤول التواصل", "Contact person"], ["email", "البريد الإلكتروني", "Email"],
+    // T009 (20270123000002)
+    ["city", "المدينة أو المنطقة", "City or area"], ["category", "التصنيف", "Category"], ["phone2", "هاتف ثانٍ", "Second phone"], ["whatsapp", "رقم واتساب", "WhatsApp number"],
+    ["name_en", "الاسم بالإنجليزية", "English name"], ["passport_no", "رقم الجواز", "Passport number"],
   ],
 };
 
@@ -92,11 +97,11 @@ export function partyTemplate(kind: PartyKind, lang: "ar" | "en"): string {
   const head = cols.map(([, ar, en]) => (lang === "ar" ? ar : en));
   const sample: Record<PartyKind, string[][]> = {
     suppliers: [
-      ["شركة النيل للتوريدات", "0912345678", "الخرطوم بحري", "SDG", "30", "", "150000", "", "300123456", "", "عثمان علي", "", "بنك الخرطوم", "1234567", ""],
-      ["Gulf Trading", "+971501234567", "", "USD", "", "", "", "", "", "", "", "", "", "", "AE070331234567890123456"],
+      ["شركة النيل للتوريدات", "0912345678", "الخرطوم بحري", "SDG", "30", "", "150000", "", "300123456", "", "عثمان علي", "", "بنك الخرطوم", "1234567", "", "محلي", "السودان", "بضائع", "500000"],
+      ["Gulf Trading", "+971501234567", "", "USD", "", "", "", "", "", "", "", "", "", "", "AE070331234567890123456", "مستورد", "الإمارات العربية المتحدة", "", ""],
     ],
-    customers: [["محمد أحمد", "0912345678", "SDG", "500000", "30", "", "20000", "فرد", "", "", "", "", ""],
-      ["بقالة السلام", "0923456789", "SDG", "", "", "", "", "شركة", "300123456", "12345", "", "عثمان علي", ""]],
+    customers: [["محمد أحمد", "0912345678", "SDG", "500000", "30", "", "20000", "فرد", "", "", "", "", "", "أم درمان", "تجزئة", "", "0912345679", "", ""],
+      ["بقالة السلام", "0923456789", "SDG", "", "", "", "", "شركة", "300123456", "12345", "", "عثمان علي", "", "الخرطوم بحري", "جملة", "", "", "Al Salam Grocery", ""]],
   };
   return "\uFEFF" + [head, ...sample[kind]].map((r) => r.map(quote).join(",")).join("\r\n") + "\r\n";
 }

@@ -44,10 +44,13 @@ export function supplierStatementTable(st: SupplierStatement, w: { statement: Tr
  * The suppliers screen's list: code, name, phone, tax number, commercial registration, currency and state. Never bank data (it is not a
  * field of the row, and lives in its own table). Codes, phones and legal numbers are {text} (their zeros stay).
  */
-export function suppliersTable(rows: SupplierRow[], w: { suppliers: Tr }): ExportTable {
-  const header = [w.suppliers("code"), w.suppliers("name"), w.suppliers("phone"), w.suppliers("taxNumber"), w.suppliers("commercialRegistration"), w.suppliers("currency"), w.suppliers("state")];
+export function suppliersTable(rows: SupplierRow[], w: { suppliers: Tr }, of: { category: (id: string) => string | null; country: (code: string) => string } = { category: () => null, country: (c) => c }): ExportTable {
+  const header = [w.suppliers("code"), w.suppliers("name"), w.suppliers("phone"), w.suppliers("taxNumber"), w.suppliers("commercialRegistration"), w.suppliers("currency"), w.suppliers("state"),
+    // T009; the credit limit with them: it is no cost, and every reader of the list reads it
+    w.suppliers("kind"), w.suppliers("country"), w.suppliers("category"), w.suppliers("creditLimit")];
   const out: CsvCell[][] = rows.map((r) => [
     { text: r.code }, r.name, { text: r.phone ?? "" }, { text: r.taxNumber ?? "" }, { text: r.commercialRegistration ?? "" }, r.currency, w.suppliers(r.isActive ? "active" : "inactive"),
+    r.supplierKind ? w.suppliers(r.supplierKind === "local" ? "kindLocal" : "kindImported") : null, r.country ? of.country(r.country) : null, r.categoryId ? of.category(r.categoryId) : null, r.creditLimit ?? null,
   ]);
   return { header, rows: out };
 }

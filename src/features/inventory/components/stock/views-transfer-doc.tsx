@@ -100,7 +100,9 @@ export async function TransferDocView({ ctx, doc, names, warehouses, destination
         ] }}
         party={{ title: tp("box.warehouses"), rows: [
           { term: t("facts.from"), value: <bdi>{withBranch(from, ctx, doc.sourceBranchId)}</bdi> },
+          ...place(tp("fromAddress"), names.warehouses[doc.sourceWarehouseId]?.address),
           { term: t("facts.to"), value: <bdi>{withBranch(to, ctx, doc.destBranchId)}</bdi> },
+          ...place(tp("delivery"), names.warehouses[doc.destWarehouseId]?.address),
         ] }}
         status={{ label: t(`status.${doc.status}`), tone: printTone(doc.status) }}
         notice={doc.status === "cancelled" ? `${t("status.cancelled")}${doc.cancelReason ? ` — ${t("facts.cancelReason")}: ${doc.cancelReason}` : ""}` : null}
@@ -124,6 +126,9 @@ export async function TransferDocView({ ctx, doc, names, warehouses, destination
     </DraftScope>
   );
 }
+
+/** T009: a warehouse's address on the paper, when it has one (and the member reads that warehouse) */
+const place = (term: string, address: string | undefined) => (address ? [{ term, value: <bdi>{address}</bdi> }] : []);
 
 /** R54: the receive row's base rule, only on a whole-only base when the line is in another unit (the received quantity x factor must be whole) */
 function receiveBase(l: { itemId: string; unitId: string; factor: string }, names: DocNames, locale: string, fractions: Record<string, boolean>) {

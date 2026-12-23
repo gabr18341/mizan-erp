@@ -11,6 +11,8 @@ export type BranchRow = {
   nameAr: string;
   nameEn: string | null;
   address: string | null;
+  /** T009 */
+  city?: string | null;
   phone: string | null;
   isActive: boolean;
   /** settings.max_discount_pct: the largest discount (percent of the invoice) a cashier gives without approval at this branch; null = 0 */
@@ -24,6 +26,8 @@ export type WarehouseRow = {
   code: string;
   nameAr: string;
   nameEn: string | null;
+  /** T009: where it is; printed on the orders delivered to it and on its transfers */
+  address?: string | null;
   /** the branch's default warehouse for sales (at most one per branch) */
   isDefaultSales: boolean;
   isActive: boolean;
@@ -93,7 +97,7 @@ export type ShellData = {
   role: string;
   allBranches: boolean;
   /** `createdAt` orders them for «the main branch» (the oldest one, the branch onboarding creates): see documentBranchId */
-  branches: (Pick<BranchRow, "id" | "code" | "nameAr" | "nameEn" | "isActive"> & { createdAt?: string })[];
+  branches: (Pick<BranchRow, "id" | "code" | "nameAr" | "nameEn" | "isActive" | "city"> & { createdAt?: string })[];
   can: ShellPermissions;
   /** true when the effective permissions could not be read: every hint is false (the most restrictive menu) and the shell says so */
   permissionsUnavailable?: true;

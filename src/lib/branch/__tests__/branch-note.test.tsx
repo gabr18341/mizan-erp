@@ -49,7 +49,7 @@ describe("an empty list never says of the company what it knows of one branch", 
     expect(await html(<BranchEmpty scope={null}>نص الصفحة</BranchEmpty>)).toContain("نص الصفحة");
   });
   it("customers: a search that finds nobody in the branch offers it in all, with the words typed", async () => {
-    const list = (sp: Record<string, string>) => html(<CustomersList companyId="c" rows={[]} more={false} filters={{ q: "علي", status: "active" }} keep={{}} scope={scope(sp)} canManage={false} />);
+    const list = (sp: Record<string, string>) => html(<CustomersList companyId="c" rows={[]} more={false} filters={{ q: "علي", status: "active", city: "", categoryId: "" }} categories={[]} cities={[]} keep={{}} scope={scope(sp)} canManage={false} />);
     expect(await list({ q: "علي" })).toContain(ar.sales.customers.emptySearch);
     const out = await list({ q: "علي", branch: "b" });
     expect(out).not.toContain(ar.sales.customers.emptySearch);
@@ -60,7 +60,7 @@ describe("an empty list never says of the company what it knows of one branch", 
 it("customers of a branch: one open to every branch is marked so, in his name's own cell; with none chosen no one is", async () => {
   const who = (id: string, allBranches: boolean, isCash = false) => ({ id, code: id, name: id, phone: null, currency: "SDG", isCash, priceListId: null, isActive: true, creditLimit: null, allBranches, branchIds: allBranches ? [] : ["b"],
     customerType: "individual", taxNumber: null, commercialRegistration: null }) as never;
-  const marks = async (sp: Record<string, string>) => (await html(<CustomersList companyId="c" rows={[who("open", true), who("mine", false), who("cash", true, true)]} more={false} filters={{ q: "", status: "active" }} keep={{}} scope={scope(sp)} canManage={false} />))
+  const marks = async (sp: Record<string, string>) => (await html(<CustomersList companyId="c" rows={[who("open", true), who("mine", false), who("cash", true, true)]} more={false} filters={{ q: "", status: "active", city: "", categoryId: "" }} categories={[]} cities={[]} keep={{}} scope={scope(sp)} canManage={false} />))
     .split("<tr").filter((r) => r.includes(ar.sales.customers.branchesAll)).map((r) => /customer-(\w+)/.exec(r)?.[1]);
   expect(await marks({ branch: "b" })).toEqual(["open"]);
   expect(await marks({})).toEqual([]);
