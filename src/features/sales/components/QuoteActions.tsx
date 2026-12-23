@@ -111,7 +111,7 @@ export function QuoteActions({ companyId, id, branchId, status, expired, today, 
 }
 
 /**
- * WhatsApp and print for a quote (the share page prints it, as for invoices). A draft quote sent on WhatsApp becomes «sent» (Open decision
+ * WhatsApp and print for a quote (as for invoices; a print changes no status). A draft quote sent on WhatsApp becomes «sent» (Open decision
  * 3) through the same status save; a failed status save changes nothing else (the message was still sent).
  */
 export function QuoteShare({ status, canChange, ...rest }: Omit<ComponentProps<typeof ShareActions>, "docType" | "onSent"> & {

@@ -21,7 +21,7 @@ describe("Tabs: links between views of one list, the current one marked", () => 
     ],
   }));
   it("is a named navigation with one link per tab", () => {
-    expect(out).toMatch(/^<nav class="mz-tabs" aria-label="التحويلات">/);
+    expect(out).toMatch(/^<nav class="mz-tabs mz-no-print" aria-label="التحويلات">/);
     expect(out.match(/<a /g)).toHaveLength(2);
     expect(out).toContain('href="/c/inventory/transfers?tab=outgoing"');
   });

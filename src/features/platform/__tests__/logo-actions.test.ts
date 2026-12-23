@@ -146,3 +146,38 @@ describe("tillLogo (the till's transport for syncLogo)", () => {
     await expect(tillLogo(C, async () => ({ ok: false as const, code: "NOT_FOUND" as const }))("p")).rejects.toThrow("NOT_FOUND");
   });
 });
+
+describe("the logo of a printed letterhead", () => {
+  const p = `${C}/logo/11111111-1111-4111-8111-111111111111.png`;
+  beforeEach(() => { db.select.mockResolvedValue({ data: { name: "شركة", logo_path: p }, error: null }); vi.spyOn(console, "error").mockImplementation(() => {}); });
+  it("storage that never answers the signing: the paper has its company after 2.5 s, without a logo", async () => {
+    vi.useFakeTimers();
+    try {
+      storage.createSignedUrl.mockReturnValue(new Promise(() => {}));
+      const done = vi.fn();
+      const paper = platformRepo.printLetterhead(C).then((v) => { done(); return v; });
+      await vi.advanceTimersByTimeAsync(2499);
+      expect(done).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(done).toHaveBeenCalled();
+      expect(await paper).toEqual({ company: { name: "شركة" }, logo: null });
+      // the logo of a document printed inside the app, which brings its own seller
+      const alone = platformRepo.printLogo(C);
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(await alone).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+  it("an answer in time is used, and leaves no timer behind; a refusal or a broken connection prints without", async () => {
+    vi.useFakeTimers();
+    try {
+      storage.createSignedUrl.mockResolvedValue({ data: { signedUrl: "https://x.test/signed" }, error: null });
+      expect((await platformRepo.printLetterhead(C)).logo).toBe("https://x.test/signed");
+      expect(await platformRepo.printLogo(C)).toBe("https://x.test/signed");
+      storage.createSignedUrl.mockResolvedValue({ data: null, error: { message: "no" } });
+      expect((await platformRepo.printLetterhead(C)).logo).toBeNull();
+      storage.createSignedUrl.mockRejectedValue(new Error("reset"));
+      expect((await platformRepo.printLetterhead(C)).logo).toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+});

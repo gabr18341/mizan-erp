@@ -232,7 +232,7 @@ Smoke test as owner (before telling anyone the batch is live):
   one of these reversals, then the receipt that refills the sale's deficit, and then a return of that sale, reaches it (TRD 03, N-4 note).
 - **Moves posted before 20270113000022 keep the old behaviour**: no backfill (`stock_move_costs` is immutable by trigger), so the three new
   columns are null for them and a null link is not a reversal.
-- **No logo on the public share page** (`/share/[token]`, also the office A4 print): the page has no session and a private bucket cannot be read
+- **No logo on the public share page** (`/share/[token]`; since 2026-12-23 the office A4 print has its own page inside the app, with the logo): the page has no session and a private bucket cannot be read
   without the service role; a public bucket would put the company id in a URL. `public_document_view` is unchanged.
 - **The POS A4 renderer (`src/pos/print/a4.ts`) has no caller yet**: the logo reaches the 58 and 80 mm receipts only.
 - **Logo files are never deleted**: replaced or removed logos stay in `company-logos` as orphans (append-only, no delete policy).

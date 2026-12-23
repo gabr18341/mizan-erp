@@ -72,7 +72,7 @@ const WHOLE: Record<string, string[]> = {
   "one account, whole": ["sales/customers/[id]/statement", "purchases/suppliers/[id]/statement"],
   "one record": ["sales/customers/[id]", "sales/invoices/[id]", "sales/quotes/[id]", "sales/returns/[id]", "sales/receipts/[id]", "sales/pos-shifts/[id]", "sales/pos-review/[id]", "purchases/invoices/[id]", "purchases/orders/[id]",
     "purchases/returns/[id]", "purchases/payments/[id]", "purchases/suppliers/[id]", "accounting/journals/[id]", "inventory/items/[id]", "inventory/counts/[id]", "inventory/issue-vouchers/[id]", "inventory/receipt-vouchers/[id]",
-    "inventory/opening/[id]", "inventory/transfers/[id]", "inventory/write-offs/[id]", "hr/advances/[id]", "hr/employees/[id]", "hr/payroll/[id]"],
+    "inventory/opening/[id]", "inventory/transfers/[id]", "inventory/write-offs/[id]", "hr/advances/[id]", "hr/employees/[id]", "hr/payroll/[id]", "print/[paper]/[id]"],
   "a form (its lists are to choose from)": ["sales/new", "sales/collect", "sales/customers/new", "sales/customers/import", "sales/quotes/new", "sales/quotes/[id]/edit", "sales/invoices/[id]/return", "purchases/new", "purchases/invoices/new",
     "purchases/orders/new", "purchases/payments/new", "purchases/returns/new", "purchases/suppliers/new", "purchases/suppliers/import", "accounting/journals/new", "inventory/items/new", "inventory/items/import", "inventory/counts/new",
     "inventory/issue-vouchers/new", "inventory/receipt-vouchers/new", "inventory/transfers/new", "inventory/write-offs/new", "hr/advances/new", "hr/attendance/import", "hr/employees/new", "hr/employees/import"],

@@ -7296,6 +7296,7 @@
     "commercialRegistration": "السجل التجاري"
   },
   "printDoc": {
+    "backToDocument": "ارجع إلى المستند",
     "printedAt": "تاريخ الطباعة",
     "period": "الفترة",
     "branch": "الفرع",

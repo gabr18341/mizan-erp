@@ -7295,6 +7295,7 @@
     "commercialRegistration": "Commercial registration"
   },
   "printDoc": {
+    "backToDocument": "Back to the document",
     "printedAt": "Printed on",
     "period": "Period",
     "branch": "Branch",

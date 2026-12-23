@@ -2,7 +2,7 @@ import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
-import { Stack } from "@/components/ui/layout";
+import { NoPrint, Stack } from "@/components/ui/layout";
 import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 
 type Sp = Record<string, string | string[] | undefined>;
@@ -16,7 +16,7 @@ type Sp = Record<string, string | string[] | undefined>;
 export async function ReturnBanner({ companyId, searchParams }: { companyId: string; searchParams: Promise<Sp> | Sp }) {
   const [sp, t] = await Promise.all([searchParams, getTranslations("fix")]);
   const back = safeReturnPath(sp[RETURN_PARAM], companyId);
-  return back ? <Alert tone="info" action={<Button href={back}>{t("returnBack")}</Button>}>{t("returnHint")}</Alert> : null;
+  return back ? <NoPrint><Alert tone="info" action={<Button href={back}>{t("returnBack")}</Button>}>{t("returnHint")}</Alert></NoPrint> : null;
 }
 
 /** A page's content with the way back above it (when the page was opened by a fix link). */

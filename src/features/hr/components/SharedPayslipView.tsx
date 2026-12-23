@@ -12,12 +12,12 @@ import type { SharedPayslip } from "@/types/share";
 import { slipRows } from "../hr-model";
 
 /**
- * A payslip behind a share link (H10, carry 5; migration 20270120000009 D): the employee's own pay for the month and nothing else - no
+ * A payslip behind a share link, or printed inside the app with the company's `logo` (H10, carry 5; migration 20270120000009 D): the employee's own pay for the month and nothing else - no
  * bank account, no id, no employer contribution, no adjustment reason. What he earned, then what came off, the net, what was paid. A
  * correction slip says it carries the month's corrections only (the corrected run's number is not part of the public page). Printable on
  * A4 and on a phone.
  */
-export async function SharedPayslipView({ doc, both = false }: { doc: SharedPayslip; both?: boolean }) {
+export async function SharedPayslipView({ doc, both = false, logo = null }: { doc: SharedPayslip; both?: boolean; logo?: string | null }) {
   const [tHere, tpHere, locale] = await Promise.all([getTranslations("share.payslip"), getTranslations("printDoc"), getLocale()]);
   const money = moneyOn(locale === "en" && !both);
   const tAr = createTranslator({ locale: "ar", messages: arMessages, namespace: "share.payslip" });
@@ -29,7 +29,7 @@ export async function SharedPayslipView({ doc, both = false }: { doc: SharedPays
   const d = doc.document;
   const slip = slipRows(d);
   // M3: the employer's legal identity, and the branch
-  const letterhead = await letterheadFrom(doc.company, null, { branch: doc.branch, both });
+  const letterhead = await letterheadFrom(doc.company, logo, { branch: doc.branch, both });
   const owed = Number(slip.owed) > 0;
   const words = await amountWords(slip.net, "SDG", { both });
   return (

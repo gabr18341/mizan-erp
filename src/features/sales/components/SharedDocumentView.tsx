@@ -32,18 +32,23 @@ const date = (v: string) => {
 };
 
 /**
- * The document of a public share link, read-only and printable (PRD 04 §6), on the unified print document (PrintDocument, shown on screen
- * as the sheet itself): the seller as the document was issued, the customer, the lines, the totals and the amount in words. Server-rendered:
- * only the print button runs in the browser. It shows what public_document_view returns and nothing else (no id, no cost, no logo: the RPC
- * does not send one).
+ * One document, read-only and printable (PRD 04 §6), on the unified print document (PrintDocument, shown on screen as the sheet itself):
+ * the seller as the document was issued, the customer, the lines, the totals and the amount in words. Server-rendered: only the print
+ * button runs in the browser. Two pages draw it, so their papers are one paper: the public share link (what public_document_view returns
+ * and nothing else: no id, no cost and, by the owner's decision, no logo) and the print page inside the app (/[companyId]/print:
+ * document_view, the same answer for a signed-in member), which hands it the company's `logo`.
  */
-export async function SharedDocumentView({ doc: shared, both = false }: { doc: SharedDocument; both?: boolean }) {
+export async function SharedDocumentView({ doc: shared, both = false, logo = null }: {
+  doc: SharedDocument; both?: boolean;
+  /** the company's signed logo, inside the app only; a statement has none here (its in-app paper is the statement page's own) */
+  logo?: string | null;
+}) {
   // a purchase order goes to a supplier: no prices, no totals (T005 Task 11, carry 3)
-  if (shared.type === "purchase_order") return <SharedOrderView doc={shared} both={both} />;
+  if (shared.type === "purchase_order") return <SharedOrderView doc={shared} both={both} logo={logo} />;
   // a statement is a frozen copy of one customer's account (T7-C)
   if (shared.type === "customer_statement") return <SharedStatementView doc={shared} both={both} />;
   // a payslip goes to one employee: his pay only (T005 Task 12, carry 5)
-  if (shared.type === "payslip") return <SharedPayslipView doc={shared} both={both} />;
+  if (shared.type === "payslip") return <SharedPayslipView doc={shared} both={both} logo={logo} />;
   const doc = shared;
   const [tHere, tpHere, locale] = await Promise.all([getTranslations("share"), getTranslations("printDoc"), getLocale()]);
   // the request loads only its own language's messages, so the two catalogs are read directly here
@@ -65,7 +70,7 @@ export async function SharedDocumentView({ doc: shared, both = false }: { doc: S
   const expired = quote !== null && quote.expired && (quote.status === "draft" || quote.status === "sent" || quote.status === "accepted");
   const rejected = quote?.status === "rejected";
   // M3 / T7-A1: the seller as the document was issued, and the issuing branch
-  const letterhead = await letterheadFrom(doc.company, null, { branch: doc.branch, both });
+  const letterhead = await letterheadFrom(doc.company, logo, { branch: doc.branch, both });
 
   const meta: PrintTerm[] = [{ term: t("date"), value: <bdi dir="ltr">{date(d.date)}</bdi> }];
   if (doc.type === "sales_invoice" && doc.document.due_date) meta.push({ term: t("dueDate"), value: <bdi dir="ltr">{date(doc.document.due_date)}</bdi> });

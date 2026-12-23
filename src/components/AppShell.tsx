@@ -308,11 +308,11 @@ export function AppShell({
           <div className="mz-stack mz-stack--lg">
             {/* back to the step before, and where this page sits (every page of the app) */}
             <PageTrail areas={navAreas(data)} branchId={scope.current} />
-            {logout.isError || (logout.data && !logout.data.ok) ? <Banner tone="error">{t("shell.logoutFailed")}</Banner> : null}
+            {logout.isError || (logout.data && !logout.data.ok) ? <Banner noPrint tone="error">{t("shell.logoutFailed")}</Banner> : null}
             {/* the trial's days are a reminder: it closes itself; a status that blocks work (ended, suspended…) stays */}
             {renewal ? (
               // fix round 1: a suspended company is told to contact Mizan, with no pay link (m5); the link carries the way back (m11)
-              <Banner tone={renewal.tone} action={renewal.key === "suspended" ? null : data.can.settings
+              <Banner noPrint tone={renewal.tone} action={renewal.key === "suspended" ? null : data.can.settings
                 ? <Link className="mz-btn" href={hrefWithBranch(`/${company.id}/settings/subscription${pathname.endsWith("/settings/subscription") ? "" : `?return=${encodeURIComponent(hrefWithBranch(pathname, scope.current))}`}`, scope.current)} data-testid="renewal-link">{t("billing.banner.action")}</Link>
                 : <span className="mz-meta">{t("billing.banner.askOwner")}</span>}>
                 <span data-testid="renewal-banner">{t(`billing.banner.${renewal.key}`, { days: renewal.days })}</span>
@@ -323,10 +323,10 @@ export function AppShell({
                 {t(banner.key, { days: Math.max(0, data.trialDaysLeft ?? 0) })}
               </TimedBanner>
             ) : banner ? (
-              <Banner tone={banner.tone}>{t(banner.key, { days: Math.max(0, data.trialDaysLeft ?? 0) })}</Banner>
+              <Banner noPrint tone={banner.tone}>{t(banner.key, { days: Math.max(0, data.trialDaysLeft ?? 0) })}</Banner>
             ) : null}
             {/* I3: the permissions could not be read; the menus show only Home until a reload reads them */}
-            {data.permissionsUnavailable ? <Banner tone="warn">{t("shell.permissionsUnavailable")}</Banner> : null}
+            {data.permissionsUnavailable ? <Banner noPrint tone="warn">{t("shell.permissionsUnavailable")}</Banner> : null}
             {rate?.stale ? (
               <TimedBanner
                 tone="warn"
@@ -357,11 +357,14 @@ export function AppShell({
           </div>
         </main>
         {alertsUsed ? (
+          // on paper the open panel would lie over the document; display:contents keeps the wrapper out of the shell's grid
+          <div className="mz-no-print" style={{ display: "contents" }}>
           <Dialog open={alertsOpen} onClose={() => setAlertsOpen(false)} title={t("alerts.title")} closeLabel={t("alerts.close")}>
             <Suspense fallback={null}>
               <AlertsPanel items={alerts} onClose={() => setAlertsOpen(false)} onRate={() => setRateOpen(true)} />
             </Suspense>
           </Dialog>
+          </div>
         ) : null}
       </div>
     </AudienceProvider>

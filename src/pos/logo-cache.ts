@@ -7,27 +7,14 @@
 //    (cachedLogo), so nothing but a data:image/(png|jpeg|webp) base64 URL ever reaches the print frame.
 import { getMeta, setMeta } from "./local-repository";
 import type { PosDb } from "./local-repository";
+import { logoDataUrl } from "./logo-data";
 import { safeLogo } from "./print/receipt-core";
 
 const KEY = "logo";
 
-/** The bucket's file_size_limit (company-logos, migration 20270113000020): a larger download is not a logo the settings could have stored. */
-export const LOGO_CACHE_MAX_BYTES = 204_800;
+export { LOGO_CACHE_MAX_BYTES } from "./logo-data";
 
 export type CachedLogo = { path: string; dataUrl: string };
-
-function sniff(b: Uint8Array): "image/png" | "image/jpeg" | "image/webp" | null {
-  if (b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 && b[4] === 0x0d && b[5] === 0x0a && b[6] === 0x1a && b[7] === 0x0a) return "image/png";
-  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
-  if (b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return "image/webp";
-  return null;
-}
-
-function base64(b: Uint8Array): string {
-  let s = "";
-  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-  return btoa(s);
-}
 
 function stored(v: unknown): CachedLogo | null {
   if (!v || typeof v !== "object") return null;
@@ -48,12 +35,8 @@ export async function syncLogo(db: PosDb, logoPath: string | null, fetchBlob: (p
     }
     if (current?.path === logoPath) return;
     const blob = await fetchBlob(logoPath);
-    if (blob.size <= 0 || blob.size > LOGO_CACHE_MAX_BYTES) return;
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    const type = sniff(bytes);
-    if (!type) return;
-    const dataUrl = `data:${type};base64,${base64(bytes)}`;
-    if (!safeLogo(dataUrl)) return;
+    const dataUrl = await logoDataUrl(blob);
+    if (!dataUrl) return;
     await setMeta(db, KEY, { path: logoPath, dataUrl } satisfies CachedLogo);
   } catch {
     // offline, the object is gone, or storage refused it: the logo there was stays (the next contact tries again)

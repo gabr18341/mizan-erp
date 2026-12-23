@@ -9,7 +9,7 @@ export type TabItem = { id: string; label: string; href: string; count?: number 
  */
 export function Tabs({ label, items, active }: { label: string; items: TabItem[]; active: string }) {
   return (
-    <nav className="mz-tabs" aria-label={label}>
+    <nav className="mz-tabs mz-no-print" aria-label={label}>
       {items.map((t) => {
         const on = t.id === active;
         return (
