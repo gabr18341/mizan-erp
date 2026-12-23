@@ -154,3 +154,33 @@ begin
   return next ok(not (select new_data ?| array['min_price_lines', 'min_price_approved_by', 'self_approved_min_price'] from audit.log where company_id = c and action = 'sales_invoice_post' and record_id = v_id), '... and an audit row as before');
 end $$;
 
+-- ------------------------------------------------------------------ 04 the rate a price is judged at, and whose approval it was
+create or replace function tests.test_t9b_19_min_price_rate_audit()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.po_new('t9b19@x.test'); c uuid := tests.tr_k(r, 'company'); bi uuid := tests.tr_k(r, 'bi'); v_id uuid; v_old uuid; e jsonb;
+begin
+  perform tests.sinv_role(r, 'sales.discount.approve', false);
+  perform tests.as_postgres();
+  update public.branches set settings = settings || '{"max_discount_pct": 100}'::jsonb where company_id = c;
+  perform tests.t9b(r, 'user', 'bi', '{"price_currency":"USD","min_sale_price":0.5}');
+  -- a price typed for an item no list prices: its draft holds no rate
+  v_old := tests.sinv_draft(r, 'mgr_u', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(bi, 1, 1325)), jsonb_build_array(tests.sinv_p('cash', 1325))));
+  perform tests.sinv_price(r, 'bi', 0.5);
+  -- drafted at 2,650 (the lowest is 1,325), posted when the dollar is at 2,700 (1,350)
+  v_id := tests.sinv_draft(r, 'mgr_u', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(bi, 1, 1325)), jsonb_build_array(tests.sinv_p('cash', 1325))));
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform public.exchange_rate_set(c, 'USD', 2700);
+  perform tests.as_postgres();
+  return next is((select jsonb_agg(trim_scale(price_rate) order by id = v_old) from public.sales_invoices where id in (v_id, v_old)), '[2650, null]'::jsonb, 'a draft holds the rate its list prices were made at; a typed price has none');
+  return next is(tests.sinv_post(r, 'mgr_u', v_id) ->> 'status', 'posted', '... and is judged at it: at its lowest price, posted with no approval');
+  -- the draft with no rate of its own: the rate in force
+  e := tests.sinv_perr(r, 'mgr_u', v_old);
+  return next is(jsonb_build_array(e -> 'code', e #> '{detail,min_price_lines,0,min_price}'), '["APPROVAL_REQUIRED", 1350]'::jsonb, 'without a rate of its own: the one in force');
+  -- the holder of the right sells under the lowest price, within the discount limit: his approval of the price, not of a discount
+  v_id := tests.sinv_draft(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(bi, 1, 1200)), jsonb_build_array(tests.sinv_p('cash', 1200))));
+  perform tests.sinv_post(r, 'user', v_id);
+  perform tests.as_postgres();
+  return next is((select jsonb_build_array(new_data -> 'self_approved_min_price', new_data -> 'self_approved_discount') from audit.log where company_id = c and action = 'sales_invoice_post' and record_id = v_id),
+                 '[true, false]'::jsonb, 'the audit: he approved the price himself, and no discount');
+end $$;
