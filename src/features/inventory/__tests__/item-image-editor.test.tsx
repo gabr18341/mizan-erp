@@ -43,6 +43,19 @@ describe("a picture saved while the network drops", () => {
     expect(act.refresh).toHaveBeenCalledTimes(1);
     expect(act.options[0]).toEqual({ failOffline: true });
   });
+  it("a server that never answers: after a minute the field is on again and the picture is offered again", async () => {
+    vi.useFakeTimers();
+    act.set.mockReturnValue(new Promise(() => {}));
+    const e = editor();
+    e.field().onFile(new File(["x"], "x.png"));
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(act.set).toHaveBeenCalledTimes(1);
+    expect(e.alert()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(e.alert()).toMatchObject({ children: "network" });
+    expect(e.alert()!.action!.props.children).toBe("again");
+    expect(e.field().disabled).toBe(false);
+  });
   it("a refusal of the server is said, and not offered again as it is", async () => {
     act.set.mockResolvedValue({ ok: false, code: "INSUFFICIENT_PERMISSION" });
     const e = editor();
