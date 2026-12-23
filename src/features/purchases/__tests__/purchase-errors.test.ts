@@ -11,6 +11,13 @@ const te = tr("errors");
 const vf = (errors: Record<string, unknown>[]) => ({ ok: false as const, code: "VALIDATION_FAILED" as const, detail: { errors } });
 
 describe("purchaseErrorsOf", () => {
+  it("T009: more of an item that is not bought than its order awaits: at its line, with its name, what is awaited, and the way to take more", () => {
+    const line = purchaseErrorsOf(tp, te, vf([{ line: 2, field: "qty", code: "order_awaits", item_id: "i", item: "زيت قديم", awaited: 1500, unit: "حبة" }])).lines[2];
+    expect(line).toContain("«زيت قديم»");
+    expect(line).toContain("1,500 حبة");
+    expect(line).toContain("قابل للشراء» في صفحة الصنف");
+  });
+
   it("a line's error goes to its line, a shown field to its field, the rest to the banner; figures formatted", () => {
     const r = purchaseErrorsOf(tp, te, vf([
       { line: 2, field: "discount", code: "invalid" },

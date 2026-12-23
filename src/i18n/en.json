@@ -6641,7 +6641,8 @@
       "qty": {
         "exceeds_invoiced": "More than can be returned ({returnable}).",
         "fraction_not_allowed": "This unit takes no fractions.",
-        "invalid": "Not a valid quantity."
+        "invalid": "Not a valid quantity.",
+        "order_awaits": "“{item}” is not bought, and the purchase order still awaits {awaited} {unit} of it — lower the quantity, or turn on “Purchasable” on the item’s page to receive more."
       },
       "expiry_date": {
         "batch_expiry_mismatch": "The same batch is recorded with another expiry date ({existing}).",
