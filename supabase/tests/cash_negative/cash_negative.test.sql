@@ -9,6 +9,7 @@
 --   ccp_08 the functions inside are as they were: called by themselves they post below zero
 --   ccp_09 the audit row of a payroll payment is not for who may not read that payment
 --   ccp_10 the day: money dated ahead does not cover today; a payment dated ahead counts what is in by then; one dated back, today's balance
+--   ccp_12 «today» is the company's day, in a time zone where it is not the server's (UTC) day at the hour of the test
 --   ccp_11 an approval passes through, of a sale and of a return: the question does not use it up, and the yes posts with the same one
 -- Two at once: scripts/db-concurrency.sh. ccp_02b, 04 and 09 (payroll, advances) are in cash_negative_hr.
 -- Helpers: helpers.test.sql (ccp_*), sales (sinv_*), sales_returns (sret_*), accounting (jv_*, rp_*).
@@ -238,14 +239,9 @@ end $$;
 create or replace function tests.test_ccp_10_the_day()
 returns setof text language plpgsql as $$
 declare
-  r jsonb := tests.sinv_new('ccp10@x.test'); c uuid := (r ->> 'company')::uuid; td date := tests.jv_today(); v jsonb; d uuid; y uuid;
+  r jsonb := tests.sinv_new('ccp10@x.test'); c uuid := (r ->> 'company')::uuid; td date := tests.jv_today(); v jsonb; d uuid;
 begin
-  -- the last days of a year: the next one is opened, for the entries dated ahead
-  insert into public.fiscal_years (company_id, start_date, end_date)
-    select c, max(end_date) + 1, (max(end_date) + interval '1 year')::date from public.fiscal_years where company_id = c having max(end_date) < td + 3 returning id into y;
-  insert into public.fiscal_periods (company_id, fiscal_year_id, start_date, end_date)
-    select c, y, (f.start_date + make_interval(months => n))::date, (f.start_date + make_interval(months => n + 1))::date - 1
-      from public.fiscal_years f, generate_series(0, 11) n where f.id = y;
+  perform tests.ccp_years(c, td - 5, td + 3);
   -- 1,000 comes in in 3 days
   perform tests.set_claims((r ->> 'user')::uuid);
   perform private.post_journal(c, tests.tr_k(r, 'main'), td + 3, 'test', gen_random_uuid(), 'x', jsonb_build_array(
@@ -294,4 +290,28 @@ begin
     w := tests.ccp(r, 'mgr_u', k.act, args, tests.ccp_yes(v));
     return next ok(w ->> 'number' is not null and not w ? 'code', 'ccp_11: ' || k.act || ': yes, with the same approval: posted');
   end loop;
+end $$;
+
+create or replace function tests.test_ccp_12_the_companys_day()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.sinv_new('ccp12@x.test'); c uuid := (r ->> 'company')::uuid; utc date := (now() at time zone 'UTC')::date; tz text; td date; v jsonb;
+begin
+  -- the 14 hours of UTC from 10:00 are tomorrow in Kiritimati (+14); the hours before 11:00 are yesterday in Midway (-11)
+  tz := case when extract(hour from now() at time zone 'UTC') >= 10 then 'Pacific/Kiritimati' else 'Pacific/Midway' end;
+  update public.companies set timezone = tz where id = c;
+  td := (now() at time zone tz)::date;
+  return next is(abs(td - utc), 1, 'ccp_12: (it is ' || td || ' in ' || tz || ', and ' || utc || ' on the server)');
+  perform tests.ccp_years(c, least(td, utc) - 1, greatest(td, utc) + 1);
+  -- 100 comes in on the later of the two days; paid: 60, dated the earlier of them
+  perform tests.set_claims((r ->> 'user')::uuid);
+  perform private.post_journal(c, tests.tr_k(r, 'main'), greatest(td, utc), 'test', gen_random_uuid(), 'x', jsonb_build_array(
+    jsonb_build_object('account_id', tests.rp_acc(c, '1111'), 'debit', 100, 'currency', 'SDG'), jsonb_build_object('account_id', tests.rp_acc(c, '3111'), 'credit', 100, 'currency', 'SDG')));
+  perform tests.as_postgres();
+  v := tests.ccp(r, 'user', 'voucher_post', jsonb_build_object('voucher_id', tests.ccp_draft(r, 'box', 60, jsonb_build_object('voucher_date', least(td, utc)))));
+  if td > utc then
+    return next is(v ->> 'status', 'posted', 'ccp_12: the money came in on the company''s today, which the server''s day has not reached: it counts, not asked');
+  else
+    return next is(tests.ccp_figs(v), '[0, 60, -60]'::jsonb, 'ccp_12: the money comes in on the company''s tomorrow, which is the server''s today: it does not count, asked');
+  end if;
 end $$;
