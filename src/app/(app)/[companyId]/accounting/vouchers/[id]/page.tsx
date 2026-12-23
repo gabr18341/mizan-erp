@@ -13,7 +13,7 @@ import { VoucherPrint } from "@/features/accounting/components/VoucherPrint";
 import { expenseLabel } from "@/features/accounting/components/expense-kinds";
 import { fmt, fmtDate } from "@/features/accounting/components/format";
 import { accountingService } from "@/features/accounting/service";
-import { companyLetterhead, issuingBranch } from "../../../print-letterhead";
+import { companyLetterhead } from "../../../print-letterhead";
 import { getShell } from "../../../shell-data";
 
 export default function VoucherPage({ params }: PageProps<"/[companyId]/accounting/vouchers/[id]">) {
@@ -33,7 +33,7 @@ async function Voucher({ params }: { params: Promise<{ companyId: string; id: st
   const [t, te, tp, locale, v, accounts] = await Promise.all([getTranslations("accounting"), getTranslations("expense"), getTranslations("printDoc"), getLocale(),
     accountingService.voucher(companyId, id), accountingService.listAccounts(companyId)]);
   if (!v || (!shell.can.vouchers && v.type !== "expense")) notFound();
-  const letterhead = await companyLetterhead(companyId, { seller: v.sellerSnapshot, branch: issuingBranch(shell.branches, v.branchId) });
+  const letterhead = await companyLetterhead(companyId, { seller: v.sellerSnapshot, branchId: v.branchId });
   const acc = accounts.find((a) => a.id === v.counterAccountId);
   const account = v.type === "expense" ? expenseLabel(acc, te, locale) : acc ? (locale === "en" && acc.nameEn ? acc.nameEn : acc.nameAr) : "";
   const state = t(`status.${v.status}`);

@@ -26,7 +26,7 @@ import type {
 import type { InAppPaper } from "@/lib/print/in-app";
 import type { SharedDocument } from "@/types/share";
 import { LOGO_BUCKET, logoExtension, logoUploadFailure } from "./logo";
-import type { CompanyIdentitySource } from "@/lib/print/company";
+import type { BranchSource, CompanyIdentitySource } from "@/lib/print/company";
 import { PROFILE_FIELDS, profileIncomplete } from "./company-profile";
 import type { ProfileField } from "./company-profile";
 import type { LogoType } from "./logo";
@@ -202,14 +202,19 @@ export const platformRepo = {
    * Unified printing: the letterhead of the company's printed documents, read with the member's session: its name and legal identity
    * (M3, as the companies row holds it now) and its logo as a signed link (1 hour: a page left open still prints it; null when none was
    * uploaded, the object cannot be read now, or storage does not answer in LOGO_SIGN_MS: the letterhead then prints the name alone).
+   * `branchId`: the branch that issued the document, as its share link shows it (its address with its city, its phone); null when the member does
+   * not see that branch.
    */
-  async printLetterhead(companyId: string): Promise<{ company: CompanyIdentitySource; logo: string | null }> {
+  async printLetterhead(companyId: string, branchId?: string | null): Promise<{ company: CompanyIdentitySource; logo: string | null; branch: BranchSource }> {
     const db = await createServerClient();
-    const { data, error } = await db.from("companies")
-      .select("name,legal_name,name_en,tax_number,commercial_registration,address,city,country,phone,email,logo_path").eq("id", companyId).maybeSingle();
+    const [{ data, error }, branch] = await Promise.all([
+      db.from("companies").select("name,legal_name,name_en,tax_number,commercial_registration,address,city,country,phone,email,logo_path").eq("id", companyId).maybeSingle(),
+      branchId ? db.from("branches").select("name_ar,name_en,address,city,phone").eq("company_id", companyId).eq("id", branchId).maybeSingle() : null,
+    ]);
     if (error) readFailed("print letterhead", error);
     const { logo_path: path, ...company } = data ?? { name: "", logo_path: null };
-    return { company: company as CompanyIdentitySource, logo: await signedLogo(db, path) };
+    if (branch?.error) readFailed("print letterhead branch", branch.error);
+    return { company: company as CompanyIdentitySource, logo: await signedLogo(db, path), branch: branch?.data ?? null };
   },
 
   /** The logo alone, for a paper whose seller comes with the document (document_view); null as in printLetterhead, also when its row is unread. */
@@ -472,7 +477,7 @@ export const platformRepo = {
       db.from("company_members").select("role,all_branches").eq("company_id", companyId)
         .eq("user_id", userId).eq("status", "active").maybeSingle(),
       platformRepo.myCompanies(),
-      db.from("branches").select("id,code,name_ar,name_en,city,is_active,created_at").eq("company_id", companyId).order("code"),
+      db.from("branches").select("id,code,name_ar,name_en,is_active,created_at").eq("company_id", companyId).order("code"),
     ]);
     if (company.error) readFailed("company", company.error);
     if (member.error) readFailed("member", member.error);
@@ -499,7 +504,7 @@ export const platformRepo = {
       role: member.data.role,
       allBranches: member.data.all_branches,
       branches: (branches.data ?? []).map((b) => ({
-        id: b.id, code: b.code, nameAr: b.name_ar, nameEn: b.name_en, city: b.city, isActive: b.is_active, createdAt: b.created_at,
+        id: b.id, code: b.code, nameAr: b.name_ar, nameEn: b.name_en, isActive: b.is_active, createdAt: b.created_at,
       })),
       can: {
         settings: has.has("settings.manage"),

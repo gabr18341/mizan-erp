@@ -160,7 +160,7 @@ describe("the logo of a printed letterhead", () => {
       expect(done).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
       expect(done).toHaveBeenCalled();
-      expect(await paper).toEqual({ company: { name: "شركة" }, logo: null });
+      expect(await paper).toEqual({ company: { name: "شركة" }, logo: null, branch: null });
       // the logo of a document printed inside the app, which brings its own seller
       const alone = platformRepo.printLogo(C);
       await vi.advanceTimersByTimeAsync(2500);

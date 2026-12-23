@@ -88,7 +88,7 @@ export function makePlatformService(repo: PlatformRepo) {
     listBranches: (companyId: string) => repo.listBranches(companyId),
     companySettings: (companyId: string) => repo.companySettings(companyId),
     /** Unified printing: the company's letterhead (identity + signed logo) for a printed document or report. */
-    printLetterhead: (companyId: string) => repo.printLetterhead(companyId),
+    printLetterhead: (companyId: string, branchId?: string | null) => repo.printLetterhead(companyId, branchId),
     printLogo: (companyId: string) => repo.printLogo(companyId),
     /** A document's paper for a signed-in member (document_view), printed inside the app; null = none for him. */
     documentView: (companyId: string, type: InAppPaper, id: string) => repo.documentView(companyId, type, id),

@@ -15,7 +15,7 @@ import { PaymentPrint } from "@/features/purchases/components/PaymentPrint";
 import { day, money } from "@/features/purchases/components/format";
 import { purchasesService } from "@/features/purchases/service";
 import { purchaseShell } from "../../purchases-ctx";
-import { companyLetterhead, issuingBranch } from "../../../print-letterhead";
+import { companyLetterhead } from "../../../print-letterhead";
 import { PartyIdentityHint } from "@/components/PartyIdentityHint";
 import { hasPartyIdentity } from "@/types/party";
 import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
@@ -37,7 +37,7 @@ async function Payment({ params, searchParams }: { params: Promise<{ companyId: 
   const [t, ts, p] = await Promise.all([getTranslations("purchases.payments"), getTranslations("purchases.status"),
     purchasesService.payment(companyId, id)]);
   if (!p) notFound();
-  const letterhead = await companyLetterhead(companyId, { seller: p.sellerSnapshot, branch: issuingBranch(shell.branches, p.branchId) });
+  const letterhead = await companyLetterhead(companyId, { seller: p.sellerSnapshot, branchId: p.branchId });
   return (
     <Stack gap="lg">
       <NoPrint>

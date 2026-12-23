@@ -20,6 +20,8 @@ import { at, db, paperOf, reads, reset, route, text } from "./paper";
 // stops the page: a paper with a part missing never comes out.
 const C = "33333333-3333-4333-8333-333333333333", D = "aaaaaaaa-0000-4000-8000-00000000000d";
 const [B1, B2] = sampleShell.branches.map((b) => b.id);
+/** the issuing branch, as its share link prints it: its name, its address with its city, its phone */
+const BRANCH = "الفرع: الفرع الرئيسي شارع النيل، كسلا 0922 2";
 const SELLER = { v: 1, name: "الشركة يوم الإصدار", tax_number: "TAX-THEN", commercial_registration: "CR-THEN" };
 const SUPPLIER = { v: 1, kind: "supplier", code: "S-1", name: "المورد يوم الإصدار", tax_number: "SUP-THEN", commercial_registration: "SCR-THEN" };
 const can = { ...sampleShell.can, purchaseInvoice: true, purchaseOrder: true, purchaseReturn: true, purchasePayment: true, suppliersManage: true, hrPayrollView: true, hrPayrollPrepare: true, hrPayrollPost: true, journal: true, reports: true };
@@ -30,6 +32,7 @@ beforeEach(() => {
   at.shell = { ...sampleShell, can };
   db.tables = {
     companies: [{ id: C, name: "الشركة اليوم", legal_name: null, name_en: null, tax_number: "TAX-NOW", commercial_registration: "CR-NOW", address: "شارع 9", city: null, country: null, phone: null, email: null, logo_path: null, timezone: "Africa/Khartoum" }],
+    branches: [{ id: B1, company_id: C, name_ar: "الفرع الرئيسي", name_en: "Main branch", address: "شارع النيل", city: "كسلا", phone: "0922 2" }],
     suppliers: [{ id: "s1", name: "المورد اليوم", tax_number: "SUP-NOW", commercial_registration: null, is_active: true, payment_terms_days: 30, phone: "0911" }],
     items: [{ id: "i1", code: "CEM", name_ar: "أسمنت", track_batches: false }, { id: "i2", code: "REB", name_ar: "حديد", track_batches: true }],
     units: [{ id: "u1", name_ar: "كيس" }, { id: "u2", name_ar: "طن" }],
@@ -69,7 +72,7 @@ describe("the whole paper, field by field", () => {
       company: ["الشركة اليوم", "الرقم الضريبي: TAX-NOW", "السجل التجاري: CR-NOW", "شارع 9"],
       title: "فاتورة مشتريات PI-9",
       boxes: [
-        ["بيانات الفاتورة", "الرقم: PI-9", "تاريخ الفاتورة: 01/12/2026", "تاريخ الاستحقاق: 31/12/2026", "رقم فاتورة المورد: SUP-77", "أمر الشراء: PO-9", "العملة: ج.س", "المخزن المستلم: المخزن الكبير", "الفرع: الفرع الرئيسي", "الحالة: معتمدة"],
+        ["بيانات الفاتورة", "الرقم: PI-9", "تاريخ الفاتورة: 01/12/2026", "تاريخ الاستحقاق: 31/12/2026", "رقم فاتورة المورد: SUP-77", "أمر الشراء: PO-9", "العملة: ج.س", "المخزن المستلم: المخزن الكبير", BRANCH, "الحالة: معتمدة"],
         ["بيانات المورد", "المورد: المورد يوم الإصدار", "الرقم الضريبي: SUP-THEN", "السجل التجاري: SCR-THEN"],
       ],
       status: "معتمدة",
@@ -90,7 +93,7 @@ describe("the whole paper, field by field", () => {
       company: ["الشركة اليوم", "الرقم الضريبي: TAX-NOW", "السجل التجاري: CR-NOW", "شارع 9"],
       title: "مرتجع مشتريات PR-9",
       boxes: [
-        ["بيانات المرتجع", "الرقم: PR-9", "التاريخ: 10/12/2026", "الفاتورة: PI-9", "رقم إشعار المورد: CN-3", "العملة: ج.س", "المخزن: المخزن الكبير", "الفرع: الفرع الرئيسي", "الحالة: مسجّل"],
+        ["بيانات المرتجع", "الرقم: PR-9", "التاريخ: 10/12/2026", "الفاتورة: PI-9", "رقم إشعار المورد: CN-3", "العملة: ج.س", "المخزن: المخزن الكبير", BRANCH, "الحالة: مسجّل"],
         ["بيانات المورد", "المورد: المورد يوم الإصدار", "الرقم الضريبي: SUP-THEN", "السجل التجاري: SCR-THEN"],
       ],
       status: "مسجّل",
@@ -111,7 +114,7 @@ describe("the whole paper, field by field", () => {
       company: ["الشركة يوم الإصدار", "الرقم الضريبي: TAX-THEN", "السجل التجاري: CR-THEN"],
       title: "سند صرف PAY-9",
       boxes: [
-        ["بيانات السند", "الرقم: PAY-9", "التاريخ: 12/12/2026", "رقم العملية: TRX-5", "الفرع: الفرع الرئيسي", "الحالة: معتمدة"],
+        ["بيانات السند", "الرقم: PAY-9", "التاريخ: 12/12/2026", "رقم العملية: TRX-5", BRANCH, "الحالة: معتمدة"],
         ["بيانات المستفيد", "المورد: المورد يوم الإصدار", "الرقم الضريبي: SUP-THEN", "السجل التجاري: SCR-THEN", "الصندوق أو البنك: بنك الخرطوم"],
       ],
       status: "معتمدة",
@@ -132,7 +135,7 @@ describe("the whole paper, field by field", () => {
       company: ["الشركة يوم الإصدار", "الرقم الضريبي: TAX-THEN", "السجل التجاري: CR-THEN"],
       title: "أمر شراء PO-9",
       boxes: [
-        ["بيانات أمر الشراء", "الرقم: PO-9", "التاريخ: 05/12/2026", "التسليم المتوقع: 20/12/2026", "المخزن المستلم: المخزن الكبير", "الفرع: الفرع الرئيسي", "الحالة: أُرسل"],
+        ["بيانات أمر الشراء", "الرقم: PO-9", "التاريخ: 05/12/2026", "التسليم المتوقع: 20/12/2026", "المخزن المستلم: المخزن الكبير", BRANCH, "الحالة: أُرسل"],
         ["بيانات المورد", "المورد: المورد يوم الإصدار", "الرقم الضريبي: SUP-THEN", "السجل التجاري: SCR-THEN", "الهاتف: 0911"],
       ],
       status: "أُرسل",
@@ -220,7 +223,7 @@ describe("the two boxes of the head", () => {
   });
   it("a payment in dollars gives its rate; one with no reference has no such row", async () => {
     Object.assign(first("vouchers"), { currency: "USD", exchange_rate: 3456, reference: null });
-    expect((await paper(PaymentPage)).boxes[0]).toEqual(["بيانات السند", "الرقم: PAY-9", "التاريخ: 12/12/2026", "سعر الصرف: 3456", "الفرع: الفرع الرئيسي", "الحالة: معتمدة"]);
+    expect((await paper(PaymentPage)).boxes[0]).toEqual(["بيانات السند", "الرقم: PAY-9", "التاريخ: 12/12/2026", "سعر الصرف: 3456", BRANCH, "الحالة: معتمدة"]);
   });
   it("a correction names the run it corrects beside what it is", async () => {
     Object.assign(first("payroll_runs"), { kind: "correction", corrects_run_id: "r0" });
@@ -270,7 +273,7 @@ describe("what is still owed to the supplier (C1)", () => {
     const p = await paper(InvoicePage);
     expect(p.totals).toMatchObject({ "الإجمالي": "1,000.00 $", "سُدّد أو خُصم بعد التسجيل": "899.50 $", "باقٍ للمورد الآن": "100.50 $" });
     expect(p.boxes[0]).toEqual(["بيانات الفاتورة", "الرقم: PI-9", "تاريخ الفاتورة: 01/12/2026", "تاريخ الاستحقاق: 31/12/2026", "رقم فاتورة المورد: SUP-77", "أمر الشراء: PO-9", "العملة: $",
-      "سعر الصرف: 3500", "المخزن المستلم: المخزن الكبير", "الفرع: الفرع الرئيسي", "الحالة: معتمدة"]);
+      "سعر الصرف: 3500", "المخزن المستلم: المخزن الكبير", BRANCH, "الحالة: معتمدة"]);
     expect(p.totals["الإجمالي بالجنيه"]).toBe("3,500,000 ج.س");
   });
   it("a member who may not know it, or does not cover every branch: no such line, and the screen says who sees it", async () => {
@@ -407,10 +410,10 @@ it("a payment of an invoice whose number the member cannot read says so, and nev
 
 describe("a read that fails stops the page (I1)", () => {
   it.each([
-    ["purchase invoice", InvoicePage, ["companies", "purchase_invoices", "purchase_invoice_lines", "purchase_invoice_extra_costs", "document_payments", "items", "units", "suppliers", "warehouses", "purchase_orders", "purchase_return_lines", "cash_accounts"]],
-    ["purchase return", ReturnPage, ["companies", "purchase_returns", "purchase_return_lines", "items", "units", "suppliers", "warehouses", "purchase_invoices", "batches"]],
-    ["supplier payment", PaymentPage, ["companies", "vouchers", "voucher_allocations", "suppliers", "cash_accounts", "purchase_invoices"]],
-    ["purchase order", OrderPage, ["companies", "purchase_orders", "purchase_order_lines", "items", "units", "suppliers", "warehouses"]],
+    ["purchase invoice", InvoicePage, ["companies", "purchase_invoices", "purchase_invoice_lines", "purchase_invoice_extra_costs", "document_payments", "items", "units", "suppliers", "warehouses", "purchase_orders", "purchase_return_lines", "cash_accounts", "branches"]],
+    ["purchase return", ReturnPage, ["companies", "purchase_returns", "purchase_return_lines", "items", "units", "suppliers", "warehouses", "purchase_invoices", "batches", "branches"]],
+    ["supplier payment", PaymentPage, ["companies", "vouchers", "voucher_allocations", "suppliers", "cash_accounts", "purchase_invoices", "branches"]],
+    ["purchase order", OrderPage, ["companies", "purchase_orders", "purchase_order_lines", "items", "units", "suppliers", "warehouses", "branches"]],
     ["payroll run", RunPage, ["companies", "payroll_runs#1", "payroll_runs#2", "payroll_runs#3", "payroll_lines", "employees", "payroll_adjustments"]],
     ["journal entry", JournalPage, ["companies", "journal_entries", "journal_lines", "accounts"]],
     // the entry it reverses, then the payroll run that one approved: both say whether its lines can be of several branches
