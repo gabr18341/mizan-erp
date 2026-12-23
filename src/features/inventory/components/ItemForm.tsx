@@ -24,7 +24,7 @@ import type { CategoryRow, CostLabels, Currency, ItemDetail, PriceListRow, Suppl
 import { generateBarcodeAction, saveItemAction, setBranchPriceAction } from "../actions";
 import { fmtNum, nameOf } from "./format";
 import {
-  buildItemInput, emptyForm, formFromDetail, fractionalFactorKeys, newUnitKey, priceErrorKeys, priceKey, pricesBelowMin, pricesEditable, setBaseUnit, unitFactorProblems,
+  buildItemInput, emptyForm, formFromDetail, fractionalFactorKeys, newUnitKey, priceErrorKeys, priceKey, amountsOfOldBase, pricesBelowMin, pricesEditable, setBaseUnit, unitFactorProblems,
 } from "./item-form-model";
 import type { ItemFormState } from "./item-form-model";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
@@ -234,7 +234,8 @@ function ItemFormBody({
             <h2 className="mz-h-feature">{t("units")}</h2>
             <p className="mz-body">{t("unitsIntro")}</p>
             <Field as="select" label={t("baseUnit")} value={f.baseUnitId} onChange={(e) => { setSaved(false); setFactorsBlocked(false); setF((s) => setBaseUnit(s, e.target.value, original)); }}
-              error={err("baseUnitId") ?? inUseAt("base_unit_id")} hint={original && f.baseUnitId !== original.baseUnitId ? t("baseSwitchNote") : undefined}>
+              error={err("baseUnitId") ?? inUseAt("base_unit_id")} hint={original && f.baseUnitId !== original.baseUnitId
+                ? `${t("baseSwitchNote")}${amountsOfOldBase(f, original).length > 0 ? ` ${t("baseAmountsNote", { unit: unitLabel(original.baseUnitId) })}` : ""}` : undefined}>
               {activeUnits.concat(units.filter((u) => !u.isActive && u.id === f.baseUnitId)).map((u) => <option key={u.id} value={u.id}>{nameOf(u, locale)}</option>)}
             </Field>
             {err("units") ? <Banner tone="error">{err("units")}</Banner> : null}

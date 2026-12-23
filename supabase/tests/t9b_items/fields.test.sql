@@ -113,6 +113,38 @@ begin
   return next is(tests.t9b(r, 'user', 'bi', '{"price_currency":"USD"}') -> 'detail', '{"field":"price_currency","reason":"has_min_price"}'::jsonb, 'another price currency: 30 pounds never become 30 dollars');
   return next is(tests.t9b(r, 'user', 'bi', '{"price_currency":"USD","min_sale_price":0.02}') ->> 'created', 'false', '... a new one is given with it');
   return next is(tests.t9b(r, 'user', 'bi', '{"price_currency":"SDG","min_sale_price":null}') ->> 'created', 'false', '... or none');
+  -- a request sent again answers with what the first one did, to who may still set prices
+  perform tests.as_postgres();
+  update public.company_role_overrides set granted = true where company_id = c and role_code = 'branch_manager' and permission = 'inventory.prices.manage';
+  v := tests.inv_item('RQ1', p, jsonb_build_object('request_id', gen_random_uuid(), 'min_sale_price', 44));
+  return next is(tests.t9b(r, 'bm_u', null, v) ->> 'created', 'true', 'a branch manager who may set prices makes an item with a lowest one');
+  return next is(tests.t9b(r, 'bm_u', null, v) ->> 'id', (select id::text from public.items where company_id = c and code = 'RQ1'), '... his request sent again: the same answer');
+  perform tests.as_postgres();
+  update public.company_role_overrides set granted = false where company_id = c and role_code = 'branch_manager' and permission = 'inventory.prices.manage';
+  return next is(tests.t9b(r, 'bm_u', null, v) #>> '{detail,permission}', 'inventory.prices.manage', '... and refused once that right was taken from him');
+end $$;
+
+-- ------------------------------------------------------------------ 02b another base unit: what is kept per base unit is asked again
+create or replace function tests.test_t9b_02b_base_unit()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.po_new('t9b02b@x.test'); c uuid := tests.tr_k(r, 'company'); p uuid := tests.tr_k(r, 'piece'); k uuid := tests.tr_k(r, 'carton'); n uuid; v jsonb; f text; g jsonb;
+  four jsonb := '{"min_sale_price":10,"reorder_qty":24,"weight_kg":0.5,"volume_m3":0.001}';
+begin
+  n := (tests.t9b(r, 'user', null, tests.inv_item('BASE1', p, four || jsonb_build_object('units', jsonb_build_array(jsonb_build_object('unit_id', p, 'factor', 1), jsonb_build_object('unit_id', k, 'factor', 12))))) ->> 'id')::uuid;
+  -- the carton becomes the base unit: 10 a piece is not 10 a carton
+  g := jsonb_build_object('id', n, 'base_unit_id', k, 'units', jsonb_build_array(jsonb_build_object('unit_id', k, 'factor', 1)));
+  v := tests.t9b(r, 'user', null, g);
+  return next is(jsonb_build_array(v -> 'code', v -> 'detail'), '["IN_USE", {"field":"base_unit_id","reason":"has_unit_amounts","fields":["min_sale_price","reorder_qty","weight_kg","volume_m3"]}]'::jsonb,
+                 'another base unit: refused, the four amounts named');
+  return next is(tests.t9b(r, 'user', null, g || four) #> '{detail,fields}', '["min_sale_price","reorder_qty","weight_kg","volume_m3"]'::jsonb, '... also when the form sends them as they were');
+  foreach f in array array['min_sale_price', 'reorder_qty', 'weight_kg', 'volume_m3'] loop
+    return next is(tests.t9b(r, 'user', null, g || (select jsonb_object_agg(e, null) from jsonb_object_keys(four) e where e <> f)) #> '{detail,fields}', jsonb_build_array(f), f || ' alone stops it');
+  end loop;
+  return next is((select base_unit_id from public.items where id = n), p, 'the item is as it was');
+  return next is(tests.t9b(r, 'user', null, g || '{"min_sale_price":120,"reorder_qty":2,"weight_kg":6,"volume_m3":null}') ->> 'created', 'false', 'each given again, or cleared: saved');
+  return next is(tests.t9b_opt(n) - array['sellable', 'purchasable'], '{"min":120,"reorder":2,"kg":6}'::jsonb, '... for the carton');
+  return next is(tests.t9b(r, 'user', null, jsonb_build_object('id', n, 'base_unit_id', k, 'name_ar', 'اسم آخر')) ->> 'created', 'false', 'the same base unit sent again asks for nothing');
 end $$;
 
 -- ------------------------------------------------------------------ 03 the image: the paths and the bucket
@@ -255,5 +287,10 @@ begin
   v := public.item_lookup(c, 'سكر خام', tests.tr_k(r, 'main')) -> 'items';
   return next is(jsonb_array_length(v), 21, 'the first 20 of all, and the one for sale that comes after them');
   return next is((select string_agg(e ->> 'code', ',') from jsonb_array_elements(v) e where (e ->> 'is_sellable')::boolean), 'SUGAR', '... which the sale screen finds');
+  -- and 25 that are only sold never hide the one that is bought
+  for n in 1..25 loop perform public.item_upsert(c, tests.inv_item('MIX' || n, tests.tr_k(r, 'piece'), '{"name_ar":"ملح مخلوط","is_purchasable":false}')); end loop;
+  perform public.item_upsert(c, tests.inv_item('SALT', tests.tr_k(r, 'piece'), '{"name_ar":"ملح مخلوط خام للتعبئة","is_sellable":false}'));
+  v := public.item_lookup(c, 'ملح مخلوط', tests.tr_k(r, 'main')) -> 'items';
+  return next is(jsonb_array_length(v) || ' ' || (select string_agg(e ->> 'code', ',') from jsonb_array_elements(v) e where (e ->> 'is_purchasable')::boolean), '21 SALT', 'the one that is bought is found by the purchase screen');
   perform tests.as_postgres();
 end $$;
