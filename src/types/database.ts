@@ -3829,6 +3829,9 @@ isOneToOne: false
 "department_upsert":
 { Args: { "p_company_id": string,"p_department": Json }; Returns: Json
                            },
+"document_view":
+{ Args: { "p_company_id": string,"p_doc_id": string,"p_doc_type": string }; Returns: Json
+                           },
 "employee_component_set":
 { Args: { "p_company_id": string,"p_component": Json,"p_employee_id": string }; Returns: Json
                            },

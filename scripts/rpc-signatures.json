@@ -252,6 +252,12 @@
     "security_definer": true
   },
   {
+    "name": "document_view",
+    "args": "p_company_id uuid, p_doc_type text, p_doc_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "employee_component_set",
     "args": "p_company_id uuid, p_employee_id uuid, p_component jsonb",
     "returns": "jsonb",
