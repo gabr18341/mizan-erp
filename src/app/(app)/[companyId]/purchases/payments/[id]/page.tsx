@@ -11,9 +11,11 @@ import { PrintAction } from "@/components/ui/PrintAction";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
 import { PaymentImageLink } from "@/features/purchases/components/PaymentImageLink";
+import { PaymentPrint } from "@/features/purchases/components/PaymentPrint";
 import { day, money } from "@/features/purchases/components/format";
 import { purchasesService } from "@/features/purchases/service";
 import { purchaseShell } from "../../purchases-ctx";
+import { companyLetterhead, issuingBranch } from "../../../print-letterhead";
 import { PartyIdentityHint } from "@/components/PartyIdentityHint";
 import { hasPartyIdentity } from "@/types/party";
 import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
@@ -32,12 +34,16 @@ async function Payment({ params, searchParams }: { params: Promise<{ companyId: 
   const { shell, refusal } = await purchaseShell(companyId, (c) => !!c.purchasePayment);
   if (refusal || !shell) return refusal;
   if (!z.uuid().safeParse(id).success) notFound();
-  const [t, ts, p] = await Promise.all([getTranslations("purchases.payments"), getTranslations("purchases.status"), purchasesService.payment(companyId, id)]);
+  const [t, ts, p] = await Promise.all([getTranslations("purchases.payments"), getTranslations("purchases.status"),
+    purchasesService.payment(companyId, id)]);
   if (!p) notFound();
+  const letterhead = await companyLetterhead(companyId, { seller: p.sellerSnapshot, branch: issuingBranch(shell.branches, p.branchId) });
   return (
     <Stack gap="lg">
+      <NoPrint>
+    <Stack gap="lg">
       <PageHeader title={t("titleOf", { number: p.number ?? "" })}
-        actions={<><StatusBadge tone={p.status === "posted" ? "posted" : "cancelled"}>{ts(p.status)}</StatusBadge><NoPrint><PrintAction label={t("print")} pageCss="size: A4 portrait; margin: 14mm;" /></NoPrint></>} />
+        actions={<><StatusBadge tone={p.status === "posted" ? "posted" : "cancelled"}>{ts(p.status)}</StatusBadge><PrintAction label={t("print")} paper="a4" scope="document" running={[p.status === "posted" ? null : ts(p.status), p.number].filter(Boolean).join(" · ")} /></>} />
       <FactGrid columns={3} items={[
         { label: t("supplier"), icon: "user", value: <Link href={hrefWithBranch(`/${companyId}/purchases/suppliers/${p.supplierId}`, currentBranchId(sp, shell.branches))}><bdi>{p.supplierName}</bdi></Link>,
           hint: hasPartyIdentity(p.partyIdentity) ? <PartyIdentityHint identity={p.partyIdentity} /> : undefined },
@@ -53,12 +59,15 @@ async function Payment({ params, searchParams }: { params: Promise<{ companyId: 
         {p.allocations.length === 0 ? <Text>{t("onAccount")}</Text> : (
           <DataTable label={t("settled")} rows={p.allocations} rowKey={(a) => `${a.documentType}:${a.documentId}`} columns={[
             { key: "doc", header: t("document"), kind: "name", cell: (a) => (a.documentType === "purchase_invoice"
-              ? <Link href={hrefWithBranch(`/${companyId}/purchases/invoices/${a.documentId}`, currentBranchId(sp, shell.branches))}><bdi dir="ltr">{a.number ?? ""}</bdi></Link> : t("opening")) },
+              ? <Link href={hrefWithBranch(`/${companyId}/purchases/invoices/${a.documentId}`, currentBranchId(sp, shell.branches))}>{a.number ? <bdi dir="ltr">{a.number}</bdi> : t("invoiceHidden")}</Link> : t("opening")) },
             { key: "amount", header: t("amount"), kind: "num", cell: (a) => <bdi dir="ltr">{money(a.amount, p.currency)}</bdi> },
           ]} />
         )}
       </Stack>
       {p.notes ? <Text variant="meta">{p.notes}</Text> : null}
+    </Stack>
+      </NoPrint>
+      <PaymentPrint payment={p} letterhead={letterhead} />
     </Stack>
   );
 }

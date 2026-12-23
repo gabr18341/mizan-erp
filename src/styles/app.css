@@ -445,13 +445,10 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-live { margin: 0; }
 .mz-live:empty { position: absolute; }
 
-/* ---- report print (T003 9c): the print header of a report; the scope class is on <html> only while a report page is shown ---- */
-.mz-print-only { display: none; }
+/* ---- report print (T003 9c): the scope class is on <html> only while a report page is shown; its print header is PrintReportHeader ---- */
 @media print {
-  .mz-print-only { display: block; margin-block-end: 6mm; }
-  html.mz-print-report .mz-print-only { border-block-end: 1px solid #000; padding-block-end: 3mm; }
   html.mz-print-report .mz-table-wrap { overflow: visible; }
-  html.mz-print-report .mz-table { font-size: 10pt; }
+  html.mz-print-report .mz-table { font-size: 9pt; line-height: 1.3; }
 }
 @media print {
   /* a printed report: the shell's banners stay on screen; tables print as tables (the page is narrower than the card breakpoint) */
@@ -1426,3 +1423,154 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
   }
 }
 @keyframes mz-sidebar-tip { from { opacity: 0; } to { opacity: 1; } }
+
+/* Pair: two values in the order of their two words, in a numeric (left-to-right) cell too */
+.mz-pair { unicode-bidi: isolate; }
+[dir="rtl"] .mz-pair { direction: rtl; }
+
+/* ---- unified printing: PrintDocument / PrintReportHeader / PrintTable (one look for every printed document) ----
+   Black on white, the Nile colour only on the title, the letterhead rule and the lines' head rules: clear on a mono printer, little ink.
+   A paper-only document (.mz-pd--paper) is not on screen; .mz-pd--screen is the public share page's sheet. */
+.mz-pd { color: #000; font-family: var(--font-sans); font-size: 10pt; line-height: 1.5; display: flex; flex-direction: column; gap: 4mm; }
+.mz-pd p { margin: 0; }
+.mz-pd bdi { unicode-bidi: isolate; }
+@media screen { .mz-pd--paper, .mz-pd-report { display: none; } }
+.mz-pd__head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8mm; align-items: start; padding-block-end: 2.5mm;
+  border-block-end: 2px solid var(--nile); }
+.mz-pd__co { display: flex; gap: 4mm; align-items: flex-start; min-width: 0; }
+.mz-pd__logo { display: block; max-height: 20mm; max-width: 45mm; width: auto; height: auto; object-fit: contain; flex: none; }
+.mz-pd__co-text { display: flex; flex-direction: column; gap: 0.5mm; min-width: 0; }
+.mz-pd__name { font-family: var(--font-display); font-weight: 700; font-size: 14pt; line-height: 1.3; overflow-wrap: anywhere; }
+.mz-pd__name-en { font-size: 9pt; color: #333; }
+.mz-pd__ids { display: flex; flex-wrap: wrap; column-gap: 4mm; font-size: 8.5pt; }
+.mz-pd__parts { display: inline-flex; flex-wrap: wrap; column-gap: 4mm; }
+.mz-pd__contact { font-size: 8.5pt; color: #333; overflow-wrap: anywhere; }
+.mz-pd__doc { display: flex; flex-direction: column; align-items: flex-end; gap: 1.5mm; text-align: end; min-width: 50mm; }
+.mz-pd__title { display: flex; flex-direction: column; align-items: inherit; font-family: var(--font-display); font-weight: 700; font-size: 15pt; line-height: 1.25; color: var(--nile); margin: 0; }
+.mz-pd__number { margin-block-start: 0.8mm; font-family: var(--font-sans); font-size: 11pt; font-weight: 600; color: #000; overflow-wrap: anywhere; }
+.mz-pd__status { border: 1.5px solid #000; padding: 0 3mm; font-weight: 700; font-size: 9pt; }
+.mz-pd__status--draft { border-style: dashed; }
+.mz-pd__status--void { border-color: var(--danger); color: var(--danger); }
+.mz-pd__notice { border: 1.5px solid #000; padding: 2mm 3mm; font-weight: 600; }
+/* the two facing boxes of the head: equal width and height, labels in one column and values in another; no fill (ink, mono printers) */
+.mz-pd__boxes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4mm; font-size: 8.5pt; line-height: 1.35; break-inside: avoid; }
+.mz-pd__boxes--one { grid-template-columns: minmax(0, 1fr); }
+.mz-pd__box { border: 1px solid #aaa; padding: 1mm 3mm 1.2mm; min-width: 0; break-inside: avoid; }
+.mz-pd__box-title { font-weight: 700; padding-block-end: 0.6mm; border-block-end: 1px solid #aaa; }
+.mz-pd__rows { display: grid; grid-template-columns: fit-content(38mm) minmax(0, 1fr); gap: 0.2mm 4mm; margin: 0.8mm 0 0; }
+.mz-pd__boxes--one .mz-pd__rows { grid-template-columns: fit-content(38mm) minmax(0, 1fr) fit-content(38mm) minmax(0, 1fr); }
+.mz-pd__rows-row { display: contents; }
+.mz-pd__rows dt { color: #444; }
+.mz-pd__rows dt::after { content: ":"; }
+.mz-pd__rows dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.mz-pd__label { color: #444; font-size: 8.5pt; font-weight: 600; }
+.mz-pd__body { display: flex; flex-direction: column; gap: 3mm; }
+.mz-pd__close { display: flex; flex-direction: column; gap: 4mm; }
+.mz-pd__heading { font-weight: 700; font-size: 10pt; margin-block-start: 2mm; break-after: avoid; }
+.mz-pd-table-wrap { overflow-x: auto; }
+.mz-pd-table { width: 100%; border-collapse: collapse; font-size: 9.5pt; }
+.mz-pd-table thead { display: table-header-group; }
+.mz-pd-table th { text-align: start; font-weight: 600; padding: 1.6mm 2mm; border-block: 1px solid var(--nile); }
+.mz-pd-table td { padding: 1.4mm 2mm; border-block-end: 1px solid #bbb; vertical-align: top; }
+.mz-pd-table tr { break-inside: avoid; }
+.mz-pd-table .mz-pd-table__num { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mz-pd-table bdi[dir="ltr"] { white-space: nowrap; }
+.mz-pd-table .mz-pd-table__no { width: 7mm; color: #444; }
+.mz-pd-table__foot td { font-weight: 700; border-block: 2px solid #000; }
+/* the document's close as the last row of its lines: no cell look; on a phone it keeps the width of the screen while the lines scroll sideways */
+.mz-pd-table .mz-pd-table__close > td { border: 0; padding: 4mm 0 0; }
+.mz-pd__end { display: grid; grid-template-columns: minmax(0, 1fr) minmax(60mm, 72mm); gap: 8mm; align-items: start; break-inside: avoid; }
+.mz-pd__aside { display: flex; flex-direction: column; gap: 2.5mm; font-size: 9pt; }
+.mz-pd__words { border: 1px dashed #777; padding: 2mm 3mm; }
+.mz-pd__totals { margin: 0; font-size: 9.5pt; }
+.mz-pd__total { display: flex; justify-content: space-between; gap: 4mm; padding: 1mm 2mm; }
+.mz-pd__total dt { color: #333; }
+.mz-pd__total dd { margin: 0; text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mz-pd__total--grand { border-block: 2px solid #000; font-weight: 700; font-size: 11pt; }
+.mz-pd__total--grand dt { color: #000; }
+.mz-pd__sign { display: grid; grid-template-columns: repeat(auto-fit, minmax(40mm, 1fr)); gap: 8mm; margin-block-start: 8mm; break-inside: avoid; }
+.mz-pd__sign-line { border-block-start: 1px solid #000; padding-block-start: 1.5mm; text-align: center; font-size: 8.5pt; color: #333; }
+/* who did what and when, above the signature lines */
+.mz-pd__trail { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5mm 6mm; font-size: 8.5pt; color: #333; break-inside: avoid; }
+/* the status of a document that is not in force, across every sheet (a fixed box repeats on each printed page); outlined, so the figures under it stay readable */
+.mz-pd__mark { display: none; }
+.mz-pd__foot { border-block-start: 1px solid #999; padding-block-start: 2mm; font-size: 7.5pt; color: #444; }
+.mz-pd-facts { margin: 0; display: grid; grid-template-columns: minmax(30mm, auto) 1fr; border-block-start: 1px solid #bbb; }
+.mz-pd-facts-row { display: contents; }
+.mz-pd-facts dt, .mz-pd-facts dd { margin: 0; padding: 2mm; border-block-end: 1px solid #bbb; }
+.mz-pd-facts dt { color: #444; }
+.mz-pd-amount { display: flex; flex-wrap: wrap; align-items: center; gap: 2mm 6mm; border: 2px solid #000; padding: 3mm 5mm; }
+.mz-pd-amount__value { font-family: var(--font-display); font-weight: 700; font-size: 17pt; font-variant-numeric: tabular-nums; }
+/* the report header: one line of letterhead, then the scope */
+.mz-pd-report { color: #000; font-family: var(--font-sans); font-size: 9pt; margin-block-end: 4mm; }
+.mz-pd-report p { margin: 0; }
+.mz-pd__head--compact { padding-block-end: 2mm; align-items: center; }
+.mz-pd__head--compact .mz-pd__logo { max-height: 12mm; }
+.mz-pd__head--compact .mz-pd__name { font-size: 11pt; }
+.mz-pd__head--compact .mz-pd__title { font-size: 12pt; }
+.mz-pd-report .mz-pd__boxes { margin-block-start: 2mm; }
+.mz-pd-report__scope { display: flex; flex-wrap: wrap; gap: 1mm 6mm; margin: 2mm 0 0; }
+.mz-pd-report__scope-row { display: flex; gap: 1.5mm; }
+.mz-pd-report__scope dt { color: #444; }
+.mz-pd-report__scope dd { margin: 0; }
+/* the share page on a phone: one column */
+@media screen and (max-width: 640px) {
+  .mz-pd--screen .mz-pd__head, .mz-pd--screen .mz-pd__end, .mz-pd--screen .mz-pd__boxes { grid-template-columns: minmax(0, 1fr); }
+  .mz-pd--screen .mz-pd__rows { grid-template-columns: fit-content(38mm) minmax(0, 1fr); }
+  .mz-pd--screen .mz-pd-table__close .mz-pd__close { position: sticky; inset-inline-start: 0; width: min(100%, calc(100vw - 2 * var(--space-4))); }
+  .mz-pd--screen .mz-pd__doc { align-items: flex-start; text-align: start; min-width: 0; }
+}
+@media print {
+  .mz-pd--paper, .mz-pd--screen { display: block; }
+  /* blocks, not flex: the close stays whole, and in a table of lines it stands in one group with the last two of them (PrintTable) */
+  .mz-pd > :not(:first-child), .mz-pd__close > :not(:first-child) { margin-block-start: 4mm; }
+  .mz-pd > .mz-pd__head { margin-block-start: 0; }
+  .mz-pd > .mz-pd__boxes, .mz-pd > .mz-pd__boxes ~ .mz-pd__body { margin-block-start: 3mm; }
+  .mz-pd__close { display: block; break-inside: avoid; }
+  .mz-pd__close > .mz-pd__sign { margin-block-start: 12mm; }
+  .mz-pd__body { display: block; }
+  .mz-pd__body > :not(:first-child) { margin-block-start: 3mm; }
+  /* last in the page, first on the paper (PrintReportHeader) */
+  .mz-pd-table__tail { break-inside: avoid; }
+  .mz-pd-report { display: block; order: -1; }
+  .mz-pd-table-wrap { overflow: visible; }
+  .mz-pd__mark { position: fixed; inset: 0; z-index: 1; display: grid; place-items: center; pointer-events: none; }
+  .mz-pd__mark span { transform: rotate(-30deg); font-family: var(--font-display); font-weight: 700; line-height: 1.2; white-space: nowrap;
+    color: transparent; -webkit-text-stroke: 1.5px #999; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  /* the head repeats on every page; the closing totals belong to the end of the table alone, never to the foot of page 1 */
+  html.mz-print-report .mz-table .mz-table__foot { display: table-row-group; }
+  /* the totals stay under their columns: the phone's card rules outrank the ones above and stacked them, without a word, at the edge */
+  html.mz-print-report .mz-table .mz-table__foot .mz-table__total { display: table-row; padding: 0; }
+  html.mz-print-report .mz-table .mz-table__foot .mz-table__total th, html.mz-print-report .mz-table .mz-table__foot .mz-table__total td {
+    display: table-cell; padding: 0.45mm 2mm; border-block-start: 1px solid #000; }
+  html.mz-print-report .mz-table thead { display: table-header-group; }
+  html.mz-print-report .mz-table bdi[dir="ltr"] { white-space: nowrap; }
+  html.mz-print-report .mz-table tr { break-inside: avoid; }
+  html.mz-print-report .mz-table th, html.mz-print-report .mz-table td { height: auto; padding: 0.45mm 2mm; border-color: #999; }
+  /* the density of a printed ledger: about thirty rows on a landscape sheet, the notes in a cell no taller than its row */
+  html.mz-print-report .mz-table .mz-meta, html.mz-print-report .mz-table .mz-code { font-size: 8.5pt; line-height: 1.3; }
+  html.mz-print-report .mz-main .mz-stack { gap: 3mm; }
+  html.mz-print-report .mz-main .mz-banner { padding: 1.5mm 3mm; font-size: 9pt; }
+  html.mz-print-report .mz-main .mz-h-feature { font-size: 11pt; line-height: 1.3; break-after: avoid; }
+  /* the currency in the paper's one form and place (lib/print/money): «1,250 ج.س» in Arabic, «1,250 SDG» in English */
+  html.mz-print-report .mz-amount { display: inline-flex; }
+  html.mz-print-report .mz-amount__cur { order: 1; margin-inline: 4px 0; color: inherit; }
+  html.mz-print-report[lang="ar"] .mz-amount__cur { font-size: 0; }
+  html.mz-print-report[lang="ar"] .mz-amount__cur::after { font-size: 9pt; }
+  html.mz-print-report[lang="ar"] .mz-amount__cur[data-cur="SDG"]::after { content: "ج.س"; }
+  html.mz-print-report[lang="ar"] .mz-amount__cur[data-cur="USD"]::after { content: "$"; }
+  /* a column left out on a narrow SCREEN is never left out of the paper: A4 landscape is narrower than the desktop breakpoint, and the trial
+     balance printed without its opening balances */
+  html.mz-print-report .mz-table .mz-hide-sm { display: table-cell; }
+  /* the ways to another tab or page mean nothing on paper; the sentence they stand in stays */
+  html.mz-print-report .mz-tabs, html.mz-print-report .mz-banner .mz-btn, html.mz-print-report .mz-banner .mz-link { display: none; }
+  .mz-pd__title, .mz-pd__head, .mz-pd-table th { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}
+/* the print scopes of unified printing: the shell's back link and banners are never on paper; with a document scope the page's own
+   screen is in NoPrint, so only its PrintDocument prints */
+@media print {
+  html.mz-print-doc .mz-trail, html.mz-print-report .mz-trail { display: none; }
+  html.mz-print-doc .mz-main > .mz-stack > .mz-banner { display: none; }
+  /* the app's space under a page (.mz-app .mz-main, above) outranks the print rule at the top of this file: on paper it was a blank last sheet */
+  .mz-app .mz-main { padding: 0; }
+}

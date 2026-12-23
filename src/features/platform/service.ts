@@ -86,6 +86,8 @@ export function makePlatformService(repo: PlatformRepo) {
     publicDocument: (token: string) => repo.publicDocumentView(token),
     listBranches: (companyId: string) => repo.listBranches(companyId),
     companySettings: (companyId: string) => repo.companySettings(companyId),
+    /** Unified printing: the company's letterhead (identity + signed logo) for a printed document or report. */
+    printLetterhead: (companyId: string) => repo.printLetterhead(companyId),
     quickButtons: (companyId: string) => repo.quickButtons(companyId),
     setQuickButtons: (i: QuickButtonsInput): Res => repo.quickButtonsSet(i.companyId, i.branchId,
       i.buttons.map((b) => ({ item_id: b.itemId, ...(b.itemUnitId ? { item_unit_id: b.itemUnitId } : {}), ...(b.label ? { label: b.label } : {}) }))),

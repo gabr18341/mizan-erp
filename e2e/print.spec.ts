@@ -128,6 +128,8 @@ test.describe("printing", () => {
     test(`after the labels page (${layout}), a client navigation to the trial balance prints like a fresh load; Back still prints labels`, async ({ page }) => {
       await page.goto("/design/trial-balance");
       await expect(page.locator("tfoot").first()).toBeVisible();
+      // hydrated: the report's PrintAction has put its scope and @page rule (A4 landscape) in place, as when a person presses «اطبع»
+      await expect(page.locator("html")).toHaveClass(/mz-print-report/);
       await page.emulateMedia({ media: "print" });
       const fresh = pdfStats(await page.pdf({ preferCSSPageSize: true }));
       const freshRules = await pageRules(page);
@@ -135,11 +137,14 @@ test.describe("printing", () => {
 
       await page.goto(`/design/inventory/labels?layout=${layout}`);
       await expect(page.getByTestId("label-sheet")).toBeVisible();
-      expect(await pageRules(page)).toBe(freshRules + 1);
+      // the trial balance prints through PrintAction (unified printing): its own @page rule gives way to the labels' one, never both
+      expect(await pageRules(page)).toBe(freshRules);
+      expect(await page.locator("html").getAttribute("class")).not.toMatch(/mz-print-report/);
       await clientNav(page, "/design/trial-balance");
       await expect(page).toHaveURL(/\/design\/trial-balance$/);
       await expect(page.locator("tfoot:visible").first()).toBeVisible();
       await expect(page.locator("html")).not.toHaveClass(/mz-print-labels/);
+      await expect(page.locator("html")).toHaveClass(/mz-print-report/);
       expect(await pageRules(page), "no @page rule of the labels page is left").toBe(freshRules);
       await page.emulateMedia({ media: "print" });
       const pdf = await page.pdf({ preferCSSPageSize: true });

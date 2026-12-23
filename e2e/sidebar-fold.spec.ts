@@ -115,7 +115,7 @@ test.describe("the folded menu and the dashboard's charts (preview, no database)
     expect(await width(page)).toBeGreaterThan(200);
   });
 
-  test("the charts stand on a phone with no sideways scroll, carry their figures as tables, and a tap opens that day's report", async ({ page }) => {
+  test("the charts stand on a phone with no sideways scroll, carry their figures as tables, and a click opens that day's report", async ({ page }) => {
     for (const q of ["", "?case=big", "?case=credit", "?case=loss"]) {
       await page.setViewportSize({ width: 375, height: 812 });
       await page.goto(`${PREVIEW}${q}`);

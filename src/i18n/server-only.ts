@@ -5,7 +5,7 @@
  * src/i18n/__tests__/server-only.test.ts reads the client files and fails when one of them asks for a text of this list.
  */
 export const SERVER_ONLY = [
-  "inventoryCost", "inventoryReports", "share", "dashboard", "exports", "sales.reports", "purchases.payables", "hr.reports",
+  "inventoryCost", "inventoryReports", "share", "dashboard", "exports", "sales.reports", "purchases.payables", "hr.reports", "printDoc",
 ] as const;
 
 type Tree = { [key: string]: unknown };

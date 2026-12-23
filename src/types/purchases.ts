@@ -51,9 +51,15 @@ export type OrderLine = {
 export type OrderDetail = OrderRow & {
   /** M7: the supplier's tax number and registration as the order shows them (snapshot first); supplierName is the snapshot's name too */
   partyIdentity?: DocPartyIdentity;
+  /** the company as the order was issued (T7-A1), null for a draft: what its paper and its share link show */
+  sellerSnapshot?: unknown;
   notes: string | null; closeReason: string | null; supplierPhone: string | null; supplierActive: boolean; warehouseName: string; warehouseActive: boolean; lines: OrderLine[] };
 
+/** What is still owed on a purchase invoice now (purchasesService.invoiceOpen), in its currency. */
+export type InvoiceOpen = { state: "known"; open: string } | { state: "none" } | { state: "unknown" };
+
 export type InvoiceStatus = "draft" | "posted" | "cancelled";
+/** `balanceDue` is frozen at the post (what went on the supplier's account that day): never what is still owed (purchasesService.invoiceOpen). */
 export type PurchaseInvoiceRow = {
   id: string; number: string | null; status: InvoiceStatus; supplierId: string; supplierName: string; supplierInvoiceNo: string | null;
   invoiceDate: string | null; currency: Currency; total: number; balanceDue: number; createdAt: string;
@@ -75,8 +81,14 @@ export type PurchaseInvoiceDetail = PurchaseInvoiceRow & {
   /** M7: the supplier's tax number and registration as the document shows them (snapshot first); supplierName is the snapshot's name too */
   partyIdentity?: DocPartyIdentity;
   branchId: string; warehouseId: string; warehouseName: string; orderId: string | null; orderNumber: string | null; exchangeRate: number | null; notes: string | null;
-  subtotal: number; discountTotal: number; taxTotal: number; extraCostsTotal: number; paidAmount: number; totalBase: number | null;
+  subtotal: number; discountTotal: number; taxTotal: number; extraCostsTotal: number;
+  /** the part of the extra costs the supplier paid, in the invoice's currency: inside balanceDue, outside total */
+  supplierExtraAmount: number;
+  /** paid when it was posted; later payments are not in it */
+  paidAmount: number; totalBase: number | null;
   cancelReason: string | null; createdBy: string | null; supplierActive: boolean;
+  /** the names of the boxes its payments and costs came from, a stopped box too */
+  boxNames: Record<string, string>;
   lines: PurchaseInvoiceLine[]; extraCosts: ExtraCost[]; payments: InvoicePayment[];
   /** the draft's payments (saved with the draft, written as rows at post) */
   draftPayments: { method: "cash" | "bank"; amount: number; cash_account_id?: string; reference?: string }[];
@@ -105,6 +117,7 @@ export type ReturnLine = { lineNo: number; itemName: string; unitName: string; q
 export type ReturnDetail = ReturnRow & {
   /** M7: the supplier's tax number and registration as the return shows them (snapshot first); supplierName is the snapshot's name too */
   partyIdentity?: DocPartyIdentity;
+  branchId: string; subtotal: number; discountTotal: number;
   supplierRef: string | null; notes: string | null; warehouseName: string | null; taxTotal: number; inventoryAmount: number; cogsAmount: number; lines: ReturnLine[] };
 
 export type SupplierPaymentRow = {
@@ -114,6 +127,9 @@ export type SupplierPaymentRow = {
 export type SupplierPaymentDetail = SupplierPaymentRow & {
   /** M7: the supplier's tax number and registration as the document shows them (snapshot first); supplierName is the snapshot's name too */
   partyIdentity?: DocPartyIdentity;
+  /** the company as the voucher was issued (T7-A1): what its paper shows */
+  sellerSnapshot?: unknown;
+  branchId: string; cancelReason: string | null;
   boxName: string; notes: string | null; exchangeRate: number | null;
   allocations: { documentType: string; documentId: string; number: string | null; amount: number }[];
 };
@@ -124,7 +140,9 @@ export type ApAgingRow = {
   d90_plus: number; overdue: number; due_7d: number; advance: number;
   items?: import("@/features/purchases/purchase-model").ApItem[];
 };
-export type ApAging = { rows: ApAgingRow[]; totals?: { currency: Currency; balance: number; overdue: number; due_7d: number; suppliers?: number }[]; truncated?: boolean };
+export type ApAging = { rows: ApAgingRow[]; totals?: { currency: Currency; balance: number; overdue: number; due_7d: number; suppliers?: number }[]; truncated?: boolean;
+  /** the caller does not cover every branch: what other branches paid or returned is not in it */
+  branch_scoped?: boolean };
 
 export type PurchasesSummaryGroup = "supplier" | "item" | "day";
 export type PurchasesSummary = {

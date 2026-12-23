@@ -1,11 +1,12 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { Alert } from "@/components/ui/Alert";
 import { DataTable } from "@/components/ui/DataTable";
 import { Restricted } from "@/components/ui/Restricted";
 import { Tabs } from "@/components/ui/Tabs";
 import { Stack } from "@/components/ui/layout";
 import type { ItemProfitability, SalesSummary, SummaryGroup } from "@/types/sales";
-import { money, qty } from "./format";
+import { moneyOn } from "@/lib/print/money";
+import { qty } from "./format";
 import { BranchEmpty } from "@/components/BranchNote";
 import type { BranchScope } from "@/lib/branch/list-scope";
 
@@ -18,7 +19,8 @@ export async function SalesReports({ base, active, query, summary, profit, profi
   base: string; active: SummaryGroup | "profit"; query: string;
   summary: SalesSummary | null; profit: ItemProfitability | null; profitAllowed: boolean;
 }) {
-  const [t, tm] = await Promise.all([getTranslations("sales.reports"), getTranslations("sales.methods")]);
+  const [t, tm, locale] = await Promise.all([getTranslations("sales.reports"), getTranslations("sales.methods"), getLocale()]);
+  const money = moneyOn(locale === "en"); // the page's table is the printed one
   const tabs = REPORT_TABS.filter((g) => g !== "profit" || profitAllowed).map((g) => ({ id: g, label: t(`group.${g}`), href: `${base}?group=${g}${query}` }));
   let body;
   if (active === "profit") {

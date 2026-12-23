@@ -8,6 +8,8 @@ import { toVoucherEditorLines } from "@/features/inventory/components/stock/vouc
 import { isoToDisplay } from "@/lib/date/dates";
 import type { ActionResult } from "@/lib/actions/result";
 import type { VoucherDirection } from "@/types/voucher";
+import { letterheadFrom } from "@/components/print-letterhead";
+import { sampleCompany, sampleLogo } from "./print-sample";
 import { I, BT, sampleFractions, sampleNames, sampleWarehouses, W } from "./stock-sample";
 import { reasonsWithoutAccounts, sampleAverages, sampleReasons, sampleVoucher, sampleVoucherList } from "./voucher-sample";
 
@@ -66,6 +68,7 @@ export function voucherScreens(ctx: StockCtx, sp: Sp, direction: VoucherDirectio
       });
     }
     return VoucherDocView({
+      letterhead: await letterheadFrom(sampleCompany, sampleLogo),
       ctx, doc, names: sampleNames, warehouses: sampleWarehouses, reasons: mine, averages: costVisible ? sampleAverages : null,
       preview: err && !["line", "header", "cost", "date", "nofiscal"].includes(String(sp.error)) ? { error: err, replayed: sp.replayed === "1" } : sp.replayed === "1" ? { replayed: true } : undefined,
       editorPreview: sp.saveOk === "1" ? { saveAs: doc.number } : view && ["line", "header", "cost", "date", "nofiscal"].includes(String(sp.error)) ? { errors: view } : undefined,

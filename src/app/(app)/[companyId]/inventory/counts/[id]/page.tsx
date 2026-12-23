@@ -5,6 +5,7 @@ import { NoPermission } from "@/components/NoPermission";
 import { CountDocView } from "@/features/inventory/components/stock/views-counts";
 import { inventoryService, stockService } from "@/features/inventory/service";
 import { isUuid, stockCtx } from "../../stock-ctx";
+import { companyLetterhead } from "../../../print-letterhead";
 import { RouteSkeleton } from "@/components/Loaders";
 
 export default function Page({ params, searchParams }: PageProps<"/[companyId]/inventory/counts/[id]">) {
@@ -16,7 +17,7 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   const loaded = await stockCtx(companyId, sp, "counts");
   if (!loaded) return <NoPermission />;
   if (!isUuid(id)) notFound();
-  const doc = await stockService.count(companyId, id);
+  const [doc, letterhead] = await Promise.all([stockService.count(companyId, id), companyLetterhead(companyId)]);
   if (!doc) notFound();
   const [names, categories, expectation] = await Promise.all([
     stockService.names(companyId, { itemIds: doc.lines.map((l) => l.itemId), batchIds: doc.lines.flatMap((l) => (l.batchId ? [l.batchId] : [])) }),
@@ -24,5 +25,5 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
     // R46: the differences the post will make, read again every time the review opens
     doc.status === "submitted" ? stockService.countPreview(companyId, doc.id) : Promise.resolve(undefined),
   ]);
-  return <WithReturn companyId={companyId} sp={sp}><CountDocView ctx={loaded.ctx} doc={doc} names={names} categories={categories} expectation={expectation} /></WithReturn>;
+  return <WithReturn companyId={companyId} sp={sp}><CountDocView ctx={loaded.ctx} doc={doc} names={names} categories={categories} expectation={expectation} letterhead={letterhead} /></WithReturn>;
 }

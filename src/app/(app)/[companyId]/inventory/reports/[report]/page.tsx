@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { Alert } from "@/components/ui/Alert";
+import { NoPrint } from "@/components/ui/layout";
 import { Button } from "@/components/ui/Button";
 import { ReportLoadingView, ReportScreenView } from "@/features/inventory/components/reports/views-reports";
 import type { ReportRead } from "@/features/inventory/components/reports/views-reports";
@@ -13,6 +14,7 @@ import { errorMessage } from "@/lib/actions/error-message";
 import { REPORT_DEFS, checkChoices, encodeAfter, isInventoryReport, queryFromSearch, searchOf } from "@/lib/inventory/reports";
 import { getShell } from "../../../shell-data";
 import { reportCtx } from "../report-ctx";
+import { companyLetterhead } from "../../../print-letterhead";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 
 export default function Page({ params, searchParams }: PageProps<"/[companyId]/inventory/reports/[report]">) {
@@ -31,10 +33,11 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   // the choices first: a warehouse or category id must be one the page offers (current branch's warehouses, the company's
   // categories) before anything is read (I2); a refused value is shown at its field and never sent
   const listed = !(def.cost === "only" && !ctx.costView);
-  const [warehouses, categories, te] = await Promise.all([
+  const [warehouses, categories, te, letterhead] = await Promise.all([
     def.filters.includes("warehouse") && listed ? stockService.warehousesWithInactive(companyId) : Promise.resolve(null),
     def.filters.includes("category") && listed ? inventoryService.listCategories(companyId) : Promise.resolve(null),
     getTranslations("errors"),
+    companyLetterhead(companyId),
   ]);
   const errors: Record<string, string> = { ...formErrors, ...checkChoices(query, { warehouses, categories, branchId: ctx.branchId }) };
   const bad = Object.keys(errors).length > 0;
@@ -46,15 +49,15 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   return (
     <WithReturn companyId={companyId} sp={sp}>
     {toOrders ? (
-      <Alert tone="info" action={<Button icon="clipboard" href={hrefWithBranch(`/${companyId}/purchases/orders${typeof sp.warehouse === "string" ? `?shortages=${encodeURIComponent(sp.warehouse)}` : ""}`, ctx.branchId)}>{toOrders("toOrders")}</Button>}>
+      <NoPrint><Alert tone="info" action={<Button icon="clipboard" href={hrefWithBranch(`/${companyId}/purchases/orders${typeof sp.warehouse === "string" ? `?shortages=${encodeURIComponent(sp.warehouse)}` : ""}`, ctx.branchId)}>{toOrders("toOrders")}</Button>}>
         {toOrders("fromReport")}
-      </Alert>
+      </Alert></NoPrint>
     ) : null}
     <ReportScreenView kind={report} ctx={ctx} query={query} errors={errors} raw={raw} read={read} warehouses={warehouses ?? []} categories={categories ?? []}
       nextHref={next ? `${path}?${searchOf(sp, { after: encodeAfter(next) })}` : null} // branch-free: searchOf keeps every parameter of this address, the branch too
       firstHref={sp.after ? (searchOf(sp, {}, ["after"]) ? `${path}?${searchOf(sp, {}, ["after"])}` : path) : null} // branch-free: as above
       csvHref={`/api/inventory/reports/${report}?${searchOf(sp, { company: companyId, format: "csv" }, ["after"])}`}
-      keepReturn={safeReturnPath(sp[RETURN_PARAM], companyId)} />
+      keepReturn={safeReturnPath(sp[RETURN_PARAM], companyId)} letterhead={letterhead} />
     </WithReturn>
   );
 }

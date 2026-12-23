@@ -1,10 +1,14 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
+import { moneyOn, paperCurrency } from "@/lib/print/money";
 import { Alert } from "@/components/ui/Alert";
 import { DataTable } from "@/components/ui/DataTable";
 import { FactGrid } from "@/components/ui/FactGrid";
 import { Link } from "@/components/ui/Link";
 import { NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
+import { PrintDocument, PrintTable } from "@/components/ui/PrintDocument";
+import { amountWords, partyRows } from "@/components/print-letterhead";
+import type { Letterhead } from "@/components/print-letterhead";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
 import type { ReturnDetail } from "@/types/purchases";
@@ -18,17 +22,25 @@ import { hrefWithBranch } from "@/lib/branch/current-branch";
  * One purchase return or credit note. A goods line taken after a price credit keeps its original price while its amount was netted
  * (20270120000005 D2): the line shows its own amount, never qty x price, and says why (carry 5).
  */
-export async function ReturnView({ companyId, branch, doc, saved }: {
+export async function ReturnView({ companyId, branch, doc, saved, letterhead }: {
   /** the shell's current branch, kept by the links (R42) */
   branch: string | null;
-  companyId: string; doc: ReturnDetail; saved: boolean }) {
-  const t = await getTranslations("purchases.returns");
+  companyId: string; doc: ReturnDetail; saved: boolean;
+  /** unified printing: the company's letterhead (identity and logo) on the printed return */
+  letterhead: Letterhead;
+}) {
+  const [t, ti, tp, locale] = await Promise.all([getTranslations("purchases.returns"), getTranslations("purchases.invoice"), getTranslations("printDoc"), getLocale()]);
+  const en = locale === "en";
+  const pm = moneyOn(en);
   const cur = doc.currency;
+  const words = await amountWords(doc.total, cur);
   const shown = doc.lines.map((l) => ({ ...l, shown: returnLineShown({ qty: l.qty, unit_cost: l.unitCost, line_total: l.lineTotal, tax_amount: l.taxAmount }) }));
   return (
     <Stack gap="lg">
+      <NoPrint>
+    <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("titleOf", { kind: t(`kindName.${doc.kind}`), number: doc.number })}
-        actions={<><StatusBadge tone="posted">{t("posted")}</StatusBadge><NoPrint><PrintAction label={t("print")} pageCss="size: A4 portrait; margin: 14mm;" /></NoPrint></>} />
+        actions={<><StatusBadge tone="posted">{t("posted")}</StatusBadge><PrintAction label={t("print")} paper="a4" scope="document" running={doc.number} /></>} />
       {saved ? <Alert tone="success"><span data-testid="return-saved">{t("saved", { number: doc.number })}</span></Alert> : null}
       <FactGrid columns={3} items={[
         { label: t("supplier"), icon: "user", value: <Link href={hrefWithBranch(`/${companyId}/purchases/suppliers/${doc.supplierId}`, branch)}><bdi>{doc.supplierName}</bdi></Link>,
@@ -53,6 +65,46 @@ export async function ReturnView({ companyId, branch, doc, saved }: {
       ) : <Text>{t("creditOnly")}</Text>}
       {doc.notes ? <Text variant="meta">{doc.notes}</Text> : null}
       <Text variant="meta">{t("noUndo")}</Text>
+    </Stack>
+      </NoPrint>
+      {/* unified printing: the return (or credit note) as the supplier receives it on paper */}
+      <PrintDocument
+        {...letterhead}
+        title={doc.kind === "goods" ? tp("kind.purchaseReturn") : t("kindName.price_credit")}
+        number={doc.number}
+        data={{ title: tp("box.salesReturn"), rows: [
+          { term: t("date"), value: <bdi dir="ltr">{day(doc.returnDate)}</bdi> },
+          ...(doc.originalInvoiceId ? [{ term: t("invoice"), value: doc.originalNumber ? <bdi dir="ltr">{doc.originalNumber}</bdi> : tp("hiddenNumber") }] : []),
+          ...(doc.supplierRef ? [{ term: t("supplierRef"), value: <bdi dir="ltr">{doc.supplierRef}</bdi> }] : []),
+          { term: tp("currency"), value: <bdi dir="ltr">{paperCurrency(cur, en)}</bdi> },
+          ...(doc.warehouseName ? [{ term: t("warehouse"), value: <bdi>{doc.warehouseName}</bdi> }] : []),
+        ] }}
+        party={{ title: tp("box.supplier"), rows: partyRows(t("supplier"), { ...doc.partyIdentity, name: doc.supplierName }, letterhead.labels) }}
+        status={{ label: t("posted"), tone: "ok" }}
+        totals={[
+          ...(doc.subtotal !== doc.total ? [{ term: ti("subtotal"), value: <bdi dir="ltr">{pm(doc.subtotal, cur)}</bdi> }] : []),
+          ...(doc.discountTotal ? [{ term: ti("discountTotal"), value: <bdi dir="ltr">{pm(doc.discountTotal, cur)}</bdi> }] : []),
+          ...(doc.taxTotal ? [{ term: t("tax"), value: <bdi dir="ltr">{pm(doc.taxTotal, cur)}</bdi> }] : []),
+          { term: t("total"), value: <bdi dir="ltr">{pm(doc.total, cur)}</bdi>, grand: true },
+        ]}
+        words={words}
+        notes={[
+          ...(doc.notes ? [{ label: tp("reason"), value: <bdi>{doc.notes}</bdi> }] : []),
+          ...(shown.some((l) => l.shown.netted) ? [{ label: tp("notes"), value: t("nettedNote") }] : []),
+        ]}
+        signatures={[tp("sign.deliverer"), tp("sign.supplier")]}
+        footer={letterhead.footer}
+      >
+        {(close) => (doc.lines.length > 0 ? (
+          <PrintTable close={close} label={t("lines")} rows={shown} rowKey={(l) => String(l.lineNo)} numbered columns={[
+            { key: "item", header: t("item"), cell: (l) => <><bdi>{l.itemName}</bdi>{l.batchNo ? <> · {t("batch", { batch: l.batchNo })}</> : null}</> },
+            { key: "qty", header: t("qty"), num: true, cell: (l) => <bdi dir="ltr">{`${qty(l.qty)} ${l.unitName}`}</bdi> },
+            { key: "price", header: t("price"), num: true, cell: (l) => <bdi dir="ltr">{pm(l.unitCost, cur)}</bdi> },
+            { key: "tax", header: t("tax"), num: true, hidden: shown.every((l) => !l.taxAmount), cell: (l) => <bdi dir="ltr">{pm(l.taxAmount, cur)}</bdi> },
+            { key: "amount", header: t("lineAmount"), num: true, cell: (l) => <bdi dir="ltr">{pm(l.shown.amount, cur)}</bdi> },
+          ]} />
+        ) : <>{t("creditOnly")}{close}</>)}
+      </PrintDocument>
     </Stack>
   );
 }

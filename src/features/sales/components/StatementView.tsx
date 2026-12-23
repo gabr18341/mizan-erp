@@ -1,17 +1,19 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { Alert } from "@/components/ui/Alert";
 import { LedgerTable } from "@/components/ui/LedgerTable";
 import { Stack } from "@/components/ui/layout";
 import type { CustomerStatement } from "@/types/sales";
-import { day, money } from "./format";
+import { moneyOn } from "@/lib/print/money";
+import { day } from "./format";
 
 export async function StatementView({ st }: { st: CustomerStatement }) {
-  const t = await getTranslations("sales.statement");
+  const [t, locale] = await Promise.all([getTranslations("sales.statement"), getLocale()]);
   const cur = st.currency;
-  const plain = (v: number) => money(v, cur);
+  const plain = (v: number) => moneyOn(locale === "en")(v, cur); // the page's table is the printed one
   const src = (s: string) => (t.has(`source.${s}`) ? t(`source.${s}`) : t("source.other"));
   return (
     <Stack>
+      {st.branch_scoped ? <Alert tone="info">{t("branchScoped")}</Alert> : null}
       {st.truncated ? <Alert tone="warning">{t("truncated")}</Alert> : null}
       <LedgerTable
         label={t("title", { name: st.customer.name })}

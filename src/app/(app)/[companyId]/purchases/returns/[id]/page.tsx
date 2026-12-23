@@ -5,6 +5,7 @@ import { RouteSkeleton } from "@/components/Loaders";
 import { ReturnView } from "@/features/purchases/components/ReturnView";
 import { purchasesService } from "@/features/purchases/service";
 import { purchaseShell } from "../../purchases-ctx";
+import { companyLetterhead, issuingBranch } from "../../../print-letterhead";
 import { currentBranchId } from "@/lib/branch/current-branch";
 
 export default function ReturnPage({ params, searchParams }: PageProps<"/[companyId]/purchases/returns/[id]">) {
@@ -22,5 +23,6 @@ async function Return({ params, searchParams }: { params: Promise<{ companyId: s
   if (!z.uuid().safeParse(id).success) notFound();
   const doc = await purchasesService.returnDoc(companyId, id);
   if (!doc) notFound();
-  return <ReturnView companyId={companyId} branch={currentBranchId(sp, shell.branches)} doc={doc} saved={sp.saved === "1"} />;
+  const letterhead = await companyLetterhead(companyId, { branch: issuingBranch(shell.branches, doc.branchId) });
+  return <ReturnView companyId={companyId} branch={currentBranchId(sp, shell.branches)} doc={doc} saved={sp.saved === "1"} letterhead={letterhead} />;
 }

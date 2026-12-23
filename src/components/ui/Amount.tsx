@@ -13,7 +13,7 @@ export function Amount({ value, currency = "SDG", tone, large }: Props) {
   const cls = ["mz-amount", tone ? `mz-amount--${tone}` : "", large ? "mz-amount--lg" : ""].filter(Boolean).join(" ");
   return (
     <bdi className={cls} dir="ltr">
-      <span className="mz-amount__cur">{currency}</span>
+      <span className="mz-amount__cur" data-cur={currency}>{currency}</span>
       {sign}
       {value}
     </bdi>

@@ -1,18 +1,14 @@
 // Display helpers of the stock document screens (strings only, server and client). Dates in the company's zone, Latin digits.
-import { isoToDisplay } from "@/lib/date/dates";
+import { COMPANY_TZ, dayTime, isoToDisplay } from "@/lib/date/dates";
 import type { DocNames, Me } from "@/types/stock";
 import { fmtNum, nameOf } from "../format";
 
-export const COMPANY_TZ = "Africa/Khartoum";
+export { COMPANY_TZ };
 export { fmtNum, nameOf };
 
 /** "2026-12-03T08:15:00Z" -> "03/12/2026 10:15" in the company's zone. */
 export function fmtWhen(iso: string | null | undefined): string | undefined {
-  if (!iso) return undefined;
-  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
-    timeZone: COMPANY_TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-  }).formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
-  return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}`;
+  return iso ? dayTime(new Date(iso)) : undefined;
 }
 
 /** "10:05" in the company's zone. */

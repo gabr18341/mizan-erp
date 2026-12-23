@@ -4,6 +4,7 @@ import { NoPermission } from "@/components/NoPermission";
 import { TransferDocView } from "@/features/inventory/components/stock/views-transfer-doc";
 import { stockService } from "@/features/inventory/service";
 import { isUuid, stockCtx } from "../../stock-ctx";
+import { companyLetterhead } from "../../../print-letterhead";
 import { RouteSkeleton } from "@/components/Loaders";
 
 export default function Page({ params, searchParams }: PageProps<"/[companyId]/inventory/transfers/[id]">) {
@@ -15,7 +16,7 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   const loaded = await stockCtx(companyId, sp, "transfers");
   if (!loaded) return <NoPermission />;
   if (!isUuid(id)) notFound();
-  const doc = await stockService.transfer(companyId, id);
+  const [doc, letterhead] = await Promise.all([stockService.transfer(companyId, id), companyLetterhead(companyId)]);
   if (!doc) notFound();
   // the destinations are read once (R53): the draft's «to» list and the names of other branches' warehouses both come from it
   const needDest = doc.status === "draft" || loaded.ctx.can.transfer;
@@ -28,5 +29,5 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   ]);
   const destinations = doc.status === "draft" ? read : [];
   const allNames = loaded.ctx.can.transfer ? stockService.withDestinationNames(names, read) : names;
-  return <TransferDocView ctx={loaded.ctx} doc={doc} names={allNames} warehouses={warehouses} destinations={destinations} approvers={approvers} />;
+  return <TransferDocView ctx={loaded.ctx} doc={doc} names={allNames} warehouses={warehouses} destinations={destinations} approvers={approvers} letterhead={letterhead} />;
 }

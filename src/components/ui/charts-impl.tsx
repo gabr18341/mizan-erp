@@ -71,7 +71,7 @@ export function PairChartImpl({ data, labels, rtl, height = 200 }: { data: PairD
 
 type TipProps<T> = { active?: boolean; payload?: readonly { payload?: T }[]; labels: ChartSeriesLabels };
 
-function TrendTip({ active, payload, labels }: TipProps<TrendDatum>) {
+export function TrendTip({ active, payload, labels }: TipProps<TrendDatum>) {
   const d = payload?.[0]?.payload;
   if (!active || !d) return null;
   return (

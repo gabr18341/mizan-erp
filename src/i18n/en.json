@@ -1932,7 +1932,7 @@
       "undoneAnotherRemains": "Another unfinished import of {year} still blocks new opening balances: press «Undo the opening balances» once more to undo it.",
       "controlSuppliers": "The suppliers' account (or another controlled payable) does not take its opening balance here, and the suppliers' opening screen is not there yet (it comes with purchases). Remove its line now and enter the rest; its balance is entered on that screen once it is available."
     },
-    "openingWarning": "The opening balances account (3214) is not zero: {amount} {side} — review the opening balances",
+    "openingWarning": "The opening balances account (3214) is not zero: <amount></amount> {side} — review the opening balances",
     "openingWarningLink": "Opening balances",
     "rateStale": "The dollar rate used is older than 24 hours",
     "reports": {
@@ -2056,7 +2056,7 @@
         "pairsLegend": "Positive = owed to it by the other branch; negative = it owes the other branch"
       }
     },
-    "interbranchWarning": "The inter-branch account (1155) is not zero for the company: {amount} {side} — review the branch reconciliation",
+    "interbranchWarning": "The inter-branch account (1155) is not zero for the company: <amount></amount> {side} — review the branch reconciliation",
     "interbranchWarningLink": "Branch reconciliation",
     "mappings": {
       "title": "Account mapping",
@@ -3367,12 +3367,7 @@
       "lossesShort": "Losses",
       "net": "Net"
     },
-    "window": "From {from} to {to}",
-    "print": {
-      "title": "{report} — {company}",
-      "printedAt": "Printed {when}",
-      "scope": "Scope: {scope}"
-    }
+    "window": "From {from} to {to}"
   },
   "share": {
     "metaTitle": "Shared document",
@@ -5900,7 +5895,16 @@
       "cancelConfirm": "Yes, cancel",
       "checkList": "The invoice may be recorded. Press again: it will not be recorded twice.",
       "checkListStale": "The invoice may be recorded: check the purchase invoices before entering it again.",
-      "openList": "Open the purchase invoices"
+      "openList": "Open the purchase invoices",
+      "paidAtPost": "Paid when recorded",
+      "paid": "Paid",
+      "supplierExtras": "Costs added to the supplier",
+      "settledSince": "Paid or set off since",
+      "owedNow": "Left for the supplier now",
+      "owedUnknown": "Shown to members who see what suppliers are owed in every branch.",
+      "owedFailed": "Not known right now",
+      "owedFailedHint": "Refresh the page in a minute.",
+      "returnElsewhere": "A return is set against the supplier's oldest debt first."
     },
     "invoices": {
       "title": "Purchase invoices",
@@ -6183,7 +6187,8 @@
       "settled": "What it settled",
       "onAccount": "An advance on the supplier's account.",
       "document": "Document",
-      "opening": "Opening balance"
+      "opening": "Opening balance",
+      "invoiceHidden": "Purchase invoice (its number is not shown to you)"
     },
     "payables": {
       "title": "Owed to suppliers",
@@ -7285,6 +7290,100 @@
   "party": {
     "taxNumber": "Tax number",
     "commercialRegistration": "Commercial registration"
+  },
+  "printDoc": {
+    "printedAt": "Printed on",
+    "period": "Period",
+    "branch": "Branch",
+    "allBranches": "All branches (the whole company)",
+    "myBranches": "All the user's branches, not the whole company",
+    "asOf": "As of",
+    "from": "From",
+    "to": "To",
+    "rate": "Exchange rate",
+    "year": "Year",
+    "part": "Note",
+    "partValue": "Not every line of the report is on this paper",
+    "currency": "Currency",
+    "totalInSdg": "Total in pounds",
+    "print": "Print",
+    "kind": {
+      "purchaseOrder": "Purchase order",
+      "purchaseInvoice": "Purchase invoice",
+      "purchaseReturn": "Purchase return",
+      "supplierPayment": "Payment voucher",
+      "issueVoucher": "Stock issue voucher",
+      "receiptVoucher": "Stock receipt voucher",
+      "transfer": "Stock transfer",
+      "count": "Stock count",
+      "writeOff": "Write-off",
+      "opening": "Opening stock",
+      "journal": "Journal entry",
+      "payrollRun": "Payroll run"
+    },
+    "taxNumber": "VAT No.",
+    "commercialRegistration": "CR No.",
+    "printedBy": "Printed by Mizan",
+    "inWords": "Amount in words:",
+    "notes": "Notes",
+    "reason": "Reason",
+    "status": {
+      "draft": "Draft",
+      "rejected": "Rejected"
+    },
+    "sign": {
+      "sourceStorekeeper": "Source storekeeper",
+      "receiver": "Received by",
+      "deliverer": "Delivered by",
+      "accountant": "Accountant",
+      "storekeeper": "Storekeeper",
+      "seller": "Seller",
+      "payer": "Paid by",
+      "cashier": "Cashier",
+      "preparedBy": "Prepared by",
+      "reviewedBy": "Reviewed by",
+      "approvedBy": "Approved by",
+      "employee": "Employee",
+      "supplier": "Supplier",
+      "counter": "Counted by"
+    },
+    "rejectedNotice": "This quote was rejected; it is not in force.",
+    "hiddenNumber": "A document whose number is not shown to who printed this",
+    "partTotal": "Total of these lines",
+    "runPart": "This is the total of {branches} alone, not of the run: the run may hold lines of other branches that are not on this paper.",
+    "journalPart": "These lines are a part of the entry: the lines of the other branch are not here.",
+    "number": "Number",
+    "statusLabel": "Status",
+    "phone": "Phone",
+    "address": "Address",
+    "code": "Code",
+    "month": "Month",
+    "cashBox": "Cash box or bank",
+    "box": {
+      "invoice": "Invoice details",
+      "quote": "Quote details",
+      "salesReturn": "Return details",
+      "receipt": "Receipt details",
+      "purchaseOrder": "Purchase order details",
+      "voucher": "Voucher details",
+      "stockVoucher": "Voucher details",
+      "count": "Count details",
+      "opening": "Opening stock details",
+      "journal": "Entry details",
+      "payrollRun": "Payroll run details",
+      "payslip": "Payslip details",
+      "statement": "Statement details",
+      "customer": "Customer details",
+      "supplier": "Supplier details",
+      "employee": "Employee details",
+      "warehouse": "Warehouse details",
+      "warehouses": "Warehouse details",
+      "payee": "Payee details",
+      "describes": "About the entry",
+      "describesRun": "About the run"
+    },
+    "customer": "Customer",
+    "journalMaybe": "This is the total of your branches' lines alone: the entry may hold lines of other branches that are not here."
   },
   "alerts": {
     "bell": "Alerts",

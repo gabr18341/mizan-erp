@@ -67,7 +67,10 @@ export type PayrollLine = {
   phone: string | null;
 };
 export type AdjustmentKind = "bonus" | "penalty" | "end_of_service" | "other";
-export type RunDetail = RunRow & { correctsRunNumber: string | null; lines: PayrollLine[]; corrections: { id: string; number: string; status: RunStatus }[] };
+export type RunDetail = RunRow & {
+  /** the company as the run was approved (T7-A1), null for a draft: what its paper and the payslips show */
+  sellerSnapshot?: unknown;
+  correctsRunNumber: string | null; lines: PayrollLine[]; corrections: { id: string; number: string; status: RunStatus }[] };
 
 /** Report shapes (20270120000009): rows and totals as the RPCs return them. */
 export type ReportResult = { rows: Record<string, unknown>[]; totals?: Record<string, unknown>; employees?: Record<string, unknown>[]; truncated?: boolean };

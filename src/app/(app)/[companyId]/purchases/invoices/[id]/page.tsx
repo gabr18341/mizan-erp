@@ -7,6 +7,7 @@ import { purchasesService } from "@/features/purchases/service";
 import { todayIso } from "@/lib/date/dates";
 import { salesService } from "@/features/sales/service";
 import { purchaseShell } from "../../purchases-ctx";
+import { companyLetterhead, issuingBranch } from "../../../print-letterhead";
 import { currentBranchId } from "@/lib/branch/current-branch";
 
 export default function InvoicePage({ params, searchParams }: PageProps<"/[companyId]/purchases/invoices/[id]">) {
@@ -22,11 +23,12 @@ async function Invoice({ params, searchParams }: { params: Promise<{ companyId: 
   const { shell, refusal } = await purchaseShell(companyId, (c) => !!(c.purchaseInvoice || c.purchaseOrder));
   if (refusal || !shell) return refusal;
   if (!z.uuid().safeParse(id).success) notFound();
-  const [inv, boxes, usdRate, zone] = await Promise.all([purchasesService.invoice(companyId, id), salesService.cashBoxes(companyId), salesService.usdRate(companyId),
+  const [inv, usdRate, zone] = await Promise.all([purchasesService.invoice(companyId, id), salesService.usdRate(companyId),
     purchasesService.companyZone(companyId)]);
   if (!inv) notFound();
+  const [letterhead, owed] = await Promise.all([companyLetterhead(companyId, { branch: issuingBranch(shell.branches, inv.branchId) }), purchasesService.invoiceOpen(companyId, inv)]);
   const c = shell.can;
-  return <PurchaseInvoiceView companyId={companyId} branch={currentBranchId(sp, shell.branches)} inv={inv} boxes={boxes} saved={sp.saved === "1"} usdRate={usdRate} today={todayIso(zone)}
+  return <PurchaseInvoiceView companyId={companyId} branch={currentBranchId(sp, shell.branches)} inv={inv} owed={owed} saved={sp.saved === "1"} usdRate={usdRate} today={todayIso(zone)} letterhead={letterhead}
     can={{ post: !!c.purchaseInvoice, cancel: !!c.purchaseInvoice || (inv.status === "draft" && !!c.purchaseOrder), prices: c.pricesManage, items: c.itemsManage,
       returns: !!c.purchaseReturn, pay: !!c.purchasePayment }} />;
 }

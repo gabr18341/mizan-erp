@@ -1,5 +1,6 @@
 "use client";
 
+import { Pair } from "@/components/ui/Pair";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useTranslations } from "next-intl";
@@ -200,8 +201,8 @@ export function AdminPlans({ plans }: { plans: AdminPlan[] }) {
       {saved ? <Alert tone="success">{saved}</Alert> : null}
       <DataTable label={t("plans")} rows={plans} rowKey={(x) => x.code} rowState={(x) => (x.isActive ? undefined : "inactive")} columns={[
         { key: "name", header: t("planName"), kind: "name", cell: (x) => x.name + (x.isActive ? "" : ` (${t("inactive")})`) },
-        { key: "limits", header: t("maxBranches"), kind: "num", cell: (x) => `${x.maxBranches} / ${x.maxUsers ?? "∞"}` },
-        { key: "price", header: t("priceMonthly"), kind: "num", cell: (x) => `${money(x.priceMonthly)} / ${money(x.priceYearly ?? x.priceMonthly * 12)} ${x.currency}` },
+        { key: "limits", header: t("maxBranches"), kind: "num", cell: (x) => <Pair first={x.maxBranches} second={x.maxUsers ?? "∞"} /> },
+        { key: "price", header: t("priceMonthly"), kind: "num", cell: (x) => <Pair first={money(x.priceMonthly)} second={`${money(x.priceYearly ?? x.priceMonthly * 12)} ${x.currency}`} /> },
         { key: "eb", header: t("extraBranchMonthly"), kind: "num", cell: (x) => (x.extraBranchMonthly === null ? "—" : money(x.extraBranchMonthly)) },
         { key: "eu", header: t("extraUserMonthly"), kind: "num", cell: (x) => (x.extraUserMonthly === null ? "—" : money(x.extraUserMonthly)) },
         { key: "edit", header: t("edit"), kind: "actions", cell: (x) => <Button onClick={() => setEditing(x.code)}>{t("edit")}</Button> },

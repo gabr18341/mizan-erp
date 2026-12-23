@@ -22,8 +22,11 @@ import { DataTable } from "@/components/ui/DataTable";
 import { ConfirmDialog, FormDialog } from "@/components/ui/dialogs";
 import { FileInput } from "@/components/ui/FileInput";
 import { CellCheckbox, CellInput, Checkbox, CodeInput, NumberInput, RadioGroup, Select, Switch, TextInput } from "@/components/ui/inputs";
-import { Actions, Columns, FilterBar, PrintOnly, Row, Stack } from "@/components/ui/layout";
+import { Actions, Columns, FilterBar, Row, Stack } from "@/components/ui/layout";
+import { PrintReportHeader } from "@/components/ui/PrintDocument";
+import { printCompany } from "@/lib/print/company";
 import { Link } from "@/components/ui/Link";
+import { Pair } from "@/components/ui/Pair";
 import { Chip, DescriptionList, List, ListItem } from "@/components/ui/List";
 import { Pagination } from "@/components/ui/Pagination";
 import { EmptyState, LiveStatus, LoadingState } from "@/components/ui/states";
@@ -219,7 +222,8 @@ export function Gallery() {
           <Heading>القوائم والشجرة</Heading>
           <List><ListItem>سطر أول</ListItem><ListItem>سطر ثانٍ</ListItem></List>
           <List variant="chips"><Chip removeLabel="احذف 6221111111117" onRemove={() => {}}><bdi dir="ltr">6221111111117</bdi></Chip></List>
-          <DescriptionList items={[{ term: "متوسط التكلفة", value: <Amount value="1180.5" currency="SDG" /> }, { term: "آخر تكلفة", value: "—" }]} />
+          <DescriptionList items={[{ term: "متوسط التكلفة", value: <Amount value="1180.5" currency="SDG" /> }, { term: "آخر تكلفة", value: "—" },
+            { term: "فواتير / مدفوعات", value: <Pair first="23,400 ج.س" second="5,850 ج.س" /> }, { term: "في خانة رقمية", value: <Text variant="num" as="span"><Pair first="3" second="10" /></Text> }]} />
           <Tree rows={[
             { id: "a", depth: 0, label: "مواد غذائية", actions: <Actions><Button variant="ghost">عدّل</Button></Actions> },
             { id: "b", depth: 1, label: "سكر وحلويات" },
@@ -329,7 +333,9 @@ export function Gallery() {
             </FilterBar>
             <Row><Button type="submit" variant="primary">اعرض</Button><PrintAction label="اطبع" /></Row>
           </Form>
-          <PrintOnly><Text>رأس الطباعة: يظهر على الورق فقط</Text></PrintOnly>
+          <PrintReportHeader company={printCompany({ name: "النيل للتجارة", tax_number: "300123456700003", city: "الخرطوم" }, { en: false })}
+            labels={{ taxNumber: "الرقم الضريبي", commercialRegistration: "السجل التجاري", number: "الرقم", branch: "الفرع", status: "الحالة", phone: "الهاتف", address: "العنوان" }} title="رأس الطباعة: يظهر على الورق فقط"
+            scope={[{ term: "الفترة", value: "01/11/2026 – 30/11/2026" }]} />
           <DateInput label="تاريخ بأب متأخر" value={lateDate} onChange={(v) => { setTimeout(() => setLateDate(v), 1000); }} messages={ui.date}
             hint={`القيمة عند الأب: ${lateDate || "—"}`} />
         </Stack>

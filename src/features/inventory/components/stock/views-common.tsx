@@ -7,7 +7,7 @@ import type { BranchScope } from "@/lib/branch/list-scope";
 import type { DocNames, Me } from "@/types/stock";
 import type { EditorLine } from "./DocLinesEditor";
 import { qtyDecimalsFor } from "./stock-qty";
-import { fmtWhen, itemLabel, personLabel, unitLabel } from "./stock-format";
+import { fmtIsoDate, fmtWhen, itemLabel, personLabel, unbroken, unitLabel } from "./stock-format";
 
 /** What every document page knows about the caller and the company. */
 export type StockCtx = {
@@ -27,6 +27,10 @@ export const placeOf = (ctx: StockCtx): DocumentPlace => ({ branchId: ctx.docume
 export const base = (ctx: StockCtx, path: string) => hrefWithBranch(`/${ctx.companyId}/inventory/${path}`, ctx.branch);
 /** "warehouse — branch", or the warehouse alone when the branch is not one the member can see (its name is not readable). */
 export const withBranch = (warehouse: string, ctx: StockCtx, branchId: string) => (ctx.branchNames[branchId] ? `${warehouse} — ${ctx.branchNames[branchId]}` : warehouse);
+/** A stock paper's warehouse and its branch, as rows of its box (no branch the member does not see). */
+export const warehouseRows = (term: string, warehouse: string, ctx: StockCtx, branchId: string, branchTerm: string) => [
+  { term, value: <bdi>{warehouse}</bdi> }, ...(ctx.branchNames[branchId] ? [{ term: branchTerm, value: <bdi>{ctx.branchNames[branchId]}</bdi> }] : []),
+];
 export const covers = (ctx: StockCtx, branchId: string) => ctx.accessible === "all" || ctx.accessible.has(branchId);
 
 export async function words() {
@@ -53,3 +57,27 @@ export function toEditorLines(lines: { id: string; itemId: string; unitId: strin
   });
 }
 
+
+/** The tone of a stock document's status on paper (unified printing): a draft or a count still being counted, a cancelled / reversed / undone document, or a done one. */
+export const printTone = (status: string): "ok" | "draft" | "void" =>
+  status === "draft" || status === "in_progress" ? "draft" : status === "cancelled" || status === "reversed" || status === "undone" ? "void" : "ok";
+
+/** A batch on a printed stock document: its number and its expiry when it has one. */
+export function printBatch(names: DocNames, id: string | null) {
+  const b = id ? names.batches[id] : undefined;
+  if (!b) return "—";
+  return <><bdi dir="ltr">{unbroken(b.batchNo)}</bdi>{b.expiryDate ? <> · <bdi dir="ltr">{fmtIsoDate(b.expiryDate)}</bdi></> : null}</>;
+}
+
+/** What every sheet of a stock document says beside its page number: its number, and its status when it is not in force. */
+export const printRunning = (status: string, label: string, number: string) => (printTone(status) === "ok" ? number : `${label} · ${number}`);
+
+/** The steps of a stock document on paper: the reader of a paper is not «you», so my own steps carry my e-mail (or role) like anyone's. */
+export const printTrail = (timeline: TimelineStep[], names: DocNames, ctx: StockCtx, who: Parameters<typeof personLabel>[3]): TimelineStep[] =>
+  timeline.map((s) => (s.who === who.you && ctx.me ? { ...s, who: personLabel(names, names.people[ctx.me.userId] ? ctx.me.userId : ctx.me.memberId, null, who) } : s));
+
+/** An item on a printed stock document: its name, then its code left-to-right (unified printing). */
+export function printItem(names: DocNames, itemId: string, locale: string) {
+  const code = names.items[itemId]?.code;
+  return <><bdi>{itemLabel(names, itemId, locale)}</bdi>{code ? <> <bdi dir="ltr">{unbroken(code)}</bdi></> : null}</>;
+}

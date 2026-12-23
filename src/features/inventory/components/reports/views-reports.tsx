@@ -14,11 +14,14 @@ import { DateFilter } from "@/components/ui/DateFilter";
 import { DownloadLink } from "@/components/ui/DownloadLink";
 import { Form } from "@/components/ui/Form";
 import { Checkbox, CodeInput, HiddenInput, NumberInput, Select } from "@/components/ui/inputs";
-import { Columns, FilterBar, NoPrint, PrintOnly, Row, Stack } from "@/components/ui/layout";
+import { Columns, FilterBar, NoPrint, Row, Stack } from "@/components/ui/layout";
 import { Link } from "@/components/ui/Link";
 import { DescriptionList } from "@/components/ui/List";
 import { Pagination } from "@/components/ui/Pagination";
 import { PrintAction } from "@/components/ui/PrintAction";
+import { PrintReportHeader } from "@/components/ui/PrintDocument";
+import type { PrintTerm } from "@/components/ui/PrintDocument";
+import type { Letterhead } from "@/components/print-letterhead";
 import { Restricted } from "@/components/ui/Restricted";
 import { SearchSelectField } from "@/components/ui/SearchSelectField";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -86,15 +89,18 @@ export async function ReportsHubView({ ctx }: { ctx: ReportScreenCtx }) {
 }
 
 // ====================================================================== one report
-export async function ReportScreenView({ kind, ctx, query, errors, raw = {}, read, warehouses, categories, nextHref, firstHref, csvHref, keepReturn = null }: {
+export async function ReportScreenView({ kind, ctx, query, errors, raw = {}, read, warehouses, categories, nextHref, firstHref, csvHref, keepReturn = null, letterhead }: {
   kind: InventoryReport; ctx: ReportScreenCtx; query: ReportQuery; errors: Record<string, string>; read: ReportRead | null;
   /** the text of each refused filter value (queryFromSearch), shown again in its field with the error */
   raw?: Record<string, string>;
   warehouses: WarehouseOption[]; categories: CategoryRow[]; nextHref: string | null; firstHref: string | null; csvHref: string;
   /** the way back of a page opened by a fix link (nav N3): kept by the filter form */
   keepReturn?: string | null;
+  /** unified printing: the company's letterhead (identity and logo) at the top of the printed report */
+  letterhead: Letterhead;
 }) {
-  const [t, tc] = await Promise.all([getTranslations("inventoryReports"), ctx.costView ? getTranslations("inventoryCost.reports") : Promise.resolve(null)]);
+  const [t, tc, tp] = await Promise.all([getTranslations("inventoryReports"), ctx.costView ? getTranslations("inventoryCost.reports") : Promise.resolve(null),
+    getTranslations("printDoc")]);
   const title = kind === "valuation" && tc ? tc("valuationTitle") : t(`kinds.${kind}.title`);
   // the valuation for a member without inventory.cost.view: no filter, no export, no read (owner decision)
   if (read?.status === "restricted") {
@@ -108,12 +114,6 @@ export async function ReportScreenView({ kind, ctx, query, errors, raw = {}, rea
   const printedAt = fmtWhen(new Date().toISOString()) ?? "";
   return (
     <Stack gap="lg">
-      <PrintOnly>
-        <Stack>
-          <Heading level="page">{t("print.title", { report: title, company: ctx.companyName })}</Heading>
-          <Text variant="meta">{t("print.scope", { scope: scopeLine(t, ctx, query, read) })} · {t("print.printedAt", { when: printedAt })}</Text>
-        </Stack>
-      </PrintOnly>
       <PageHeader eyebrow={t("title")} title={title} intro={t(`kinds.${kind}.desc`)} noPrint />
       <Filters keepReturn={keepReturn} kind={kind} ctx={ctx} query={query} errors={errors} raw={raw} warehouses={warehouses} categories={categories} csvHref={csvHref} t={t}
         csvEnabled={read?.status === "ok"} />
@@ -123,6 +123,7 @@ export async function ReportScreenView({ kind, ctx, query, errors, raw = {}, rea
         : read.status === "error" ? <Alert tone="error">{read.message}</Alert>
         : read.status === "ok" ? <Body view={read.view} ctx={ctx} t={t} tc={tc} item={read.item} /> : null}
       {read?.status === "ok" && REPORT_DEFS[kind].paged ? <Row noPrint><Pagination label={t("states.pages")} firstHref={firstHref} nextHref={nextHref} firstLabel={t("states.first")} nextLabel={t("states.next")} /></Row> : null}
+      <PrintReportHeader {...letterhead} title={title} scope={[...printScope(t, tp("period"), ctx, query, read, warehouses, categories), ...(nextHref || firstHref ? [{ term: tp("part"), value: tp("partValue") }] : []), { term: tp("printedAt"), value: <bdi dir="ltr">{printedAt}</bdi> }]} />
     </Stack>
   );
 }
@@ -133,11 +134,19 @@ export async function ReportLoadingView() {
   return <LoadingState>{t("states.loading")}</LoadingState>;
 }
 
-function scopeLine(t: T, ctx: ReportScreenCtx, q: ReportQuery, read: ReportRead | null): string {
-  const parts = [ctx.scopeLabel];
-  if (read?.status === "ok" && "from" in read.view && read.view.from) parts.push(t("window", { from: fmtIsoDate(read.view.from), to: fmtIsoDate(read.view.to) }));
-  if (q.itemCode) parts.push(q.itemCode);
-  return parts.join(" · ");
+/** The scope of a printed report (unified printing): the branch, the period the answer covers, and each filter the person chose. */
+function printScope(t: T, period: string, ctx: ReportScreenCtx, q: ReportQuery, read: ReportRead | null, warehouses: WarehouseOption[], categories: CategoryRow[]): PrintTerm[] {
+  const items: PrintTerm[] = [{ term: t("filters.branch"), value: <bdi>{ctx.scopeLabel}</bdi> }];
+  if (read?.status === "ok" && "from" in read.view && read.view.from) {
+    items.push({ term: period, value: <bdi dir="ltr">{`${fmtIsoDate(read.view.from)} – ${fmtIsoDate(read.view.to)}`}</bdi> });
+  }
+  const wh = q.warehouseId ? warehouses.find((w) => w.id === q.warehouseId) : undefined;
+  if (wh) items.push({ term: t("filters.warehouse"), value: <bdi>{nameOf(wh, ctx.locale)}</bdi> });
+  const cat = q.categoryId ? categories.find((c) => c.id === q.categoryId) : undefined;
+  if (cat) items.push({ term: t("filters.category"), value: <bdi>{nameOf(cat, ctx.locale)}</bdi> });
+  if (q.reason && (WRITE_OFF_REASONS as readonly string[]).includes(q.reason)) items.push({ term: t("filters.reason"), value: t(`values.${reasonKey(q.reason)}`) });
+  if (q.itemCode) items.push({ term: t("filters.item"), value: <bdi dir="ltr">{unbroken(q.itemCode)}</bdi> });
+  return items;
 }
 
 // ---------------------------------------------------------------------- filters: a plain GET form (works before JavaScript; the URL is the state)

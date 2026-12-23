@@ -12,7 +12,7 @@ import { Icon } from "./Icon";
 export type MenuArea = NavArea;
 
 /**
- * The side menu's list (Prsso-style groups): each area is a link to its hub page, and an area with sections has a chevron
+ * The side menu's list, in groups: each area is a link to its hub page, and an area with sections has a chevron
  * that opens them under it. The area of the current page starts open; the others start closed and the person opens what
  * they need. The current page is marked (aria-current) and every link keeps the current branch (?branch=, R42).
  */

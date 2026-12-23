@@ -78,9 +78,10 @@ for (const [n, kind] of [["50", "write-offs"], ["51", "balances"]] as const) {
     for (const [w, h] of stats.sizes) { expect(Math.abs(w - 841.89)).toBeLessThan(2); expect(Math.abs(h - 595.28)).toBeLessThan(2); }
     expect(stats.text).toBeGreaterThan(20);
     await page.emulateMedia({ media: "print" });
-    // the printed head: «<report> — <company>», the scope line and the printed-at line
-    await expect(page.getByRole("heading", { level: 1, name: `${TITLE[kind]} — بقالة الأمل`, exact: true })).toBeVisible();
-    await expect(page.getByText(/· طُبع في /)).toBeVisible();
+    // the printed head (unified printing, PrintReportHeader): the company's letterhead, the report's title and its scope with the printed-at time
+    await expect(page.getByText("شركة النيل للتجارة المحدودة", { exact: true }).filter({ visible: true })).toBeVisible();
+    await expect(h1(TITLE[kind])(page).filter({ visible: true })).toBeVisible();
+    await expect(page.getByText("تاريخ الطباعة", { exact: true }).filter({ visible: true })).toBeVisible();
     await expect(page.getByRole("table").first()).toBeVisible();
     await expect(page.getByRole("button", { name: "اعرض" })).toBeHidden();
     await page.emulateMedia({ media: "screen" });

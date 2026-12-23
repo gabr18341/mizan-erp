@@ -61,6 +61,7 @@ taxes               company_id, name_ar, rate numeric(7,4), is_inclusive, accoun
                     migration 20270122000003)
 -- T007 T7-A1 (migration 20270122000001): seller_snapshot jsonb null على sales_invoices وsales_returns وsales_quotes وpurchase_orders
 -- وvouchers وpayroll_runs: البائع (صف companies) كما كان يوم إصدار المستند؛ يكتبه مشغّل party_snapshot_seller وحده (انظر 03-rpc-catalog).
+-- لا لقطة للشركة على purchase_invoices وpurchase_returns وأوراق المخزون والقيود: إعادة طباعتها تحمل هوية الشركة اليوم (قرار المالك، 2026-12-23).
 opening_import_batches company_id, fiscal_year_id, import_id, batch_no, batch_count, row_count, rows_md5,
                     entry_id→journal_entries, result jsonb (نتيجة الدفعة تُعاد عند التكرار), created_by, created_at,
                     undone_at null, undone_by null

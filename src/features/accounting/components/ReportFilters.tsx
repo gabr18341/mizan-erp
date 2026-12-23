@@ -1,10 +1,10 @@
 import { useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
+import { PrintAction } from "@/components/ui/PrintAction";
 import { SearchSelectField } from "@/components/ui/SearchSelectField";
 import type { AccountRow, ReportFilters as Filters, ReportKind } from "@/types/accounting";
 import type { BranchRow } from "@/types/platform";
 import { accountOptions } from "./account-options";
-import { PrintButton } from "./PrintButton";
 
 type Branch = Pick<BranchRow, "id" | "nameAr" | "nameEn">;
 
@@ -67,7 +67,7 @@ export function ReportFilters({ kind, companyId, filters, branches, accounts, ex
       <div className="mz-row" style={{ marginBlockStart: "var(--space-4)" }}>
         <button type="submit" className="mz-btn mz-btn--primary">{t("show")}</button>
         <a className="mz-btn" href={exportHref} download>{t("exportCsv")}</a>
-        <PrintButton label={t("print")} />
+        <PrintAction label={t("print")} />
       </div>
     </form>
   );

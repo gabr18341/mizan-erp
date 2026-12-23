@@ -334,7 +334,8 @@ test.describe("print: transfers and write-offs carry their document date", () =>
     test(`${name}: the header with the date is visible when printing`, async ({ page }) => {
       await page.goto(url);
       await page.emulateMedia({ media: "print" });
-      for (const t of texts) await expect(page.locator("main").first().getByText(t, { exact: false }).first()).toBeVisible();
+      // unified printing: the screen's header is hidden on paper and the printed document (PrintDocument) carries the same dates
+      for (const t of texts) await expect(page.locator("main").first().getByText(t, { exact: false }).filter({ visible: true }).first()).toBeVisible();
     });
   }
 });

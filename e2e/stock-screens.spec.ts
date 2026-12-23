@@ -20,7 +20,7 @@ const SCREENS: [string, string, (p: Page) => Locator, Prepare?][] = [
   ["05-transfer-receive", `${P}/transfer-receive`, (p) => p.getByRole("button", { name: "استلم التحويل" })],
   ["06-transfer-receive-shortage", `${P}/transfer-receive?short=1`, (p) => p.getByText("اكتب الكمية المستلمة (صفر إن لم يصل شيء)")],
   ["07-transfer-shortage-approval", `${P}/transfer-receive?short=approval`, (p) => p.getByRole("dialog").getByLabel("رمز PIN للمعتمِد")],
-  ["08-transfer-received", `${P}/transfer-received`, (p) => p.getByText("وافق على النقص")],
+  ["08-transfer-received", `${P}/transfer-received`, (p) => p.getByText("وافق على النقص", { exact: true })],
   ["09-counts-list", `${P}/counts`, (p) => p.getByText("CNT-KH-000007")],
   ["10-count-new", `${P}/count-new`, (p) => p.getByRole("button", { name: "ابدأ الجرد" })],
   ["11-count-new-in-open-count", `${P}/count-new?error=1`, (p) => p.getByText("في النطاق صنف على جرد آخر مفتوح").first()],

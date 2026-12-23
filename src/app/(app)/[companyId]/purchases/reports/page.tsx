@@ -1,20 +1,24 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { RouteSkeleton } from "@/components/Loaders";
 import { Alert } from "@/components/ui/Alert";
 import { DataTable } from "@/components/ui/DataTable";
 import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
+import { PrintReportHeader } from "@/components/ui/PrintDocument";
+import { reportScope } from "@/components/print-scope";
 import { Restricted } from "@/components/ui/Restricted";
 import { Tabs } from "@/components/ui/Tabs";
 import { PageHeader } from "@/components/ui/text";
 import { CsvDownload } from "@/features/purchases/components/CsvDownload";
-import { money, qty } from "@/features/purchases/components/format";
+import { moneyOn } from "@/lib/print/money";
+import { qty } from "@/features/purchases/components/format";
 import { purchasesService } from "@/features/purchases/service";
 import { RangeFilter } from "@/features/sales/components/RangeFilter";
 import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import type { PurchasesSummaryGroup } from "@/types/purchases";
 import { purchaseShell } from "../purchases-ctx";
+import { companyLetterhead } from "../../print-letterhead";
 import { BranchEmpty, BranchNote } from "@/components/BranchNote";
 import { branchScope } from "@/lib/branch/list-scope";
 
@@ -39,14 +43,20 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   const { shell, refusal } = await purchaseShell(companyId, () => true);
   if (refusal || !shell) return refusal;
   const t = await getTranslations("purchases.reports");
+  const money = moneyOn((await getLocale()) === "en"); // the page's table is the printed one
   const tab = TABS.find((x) => x === sp.group) ?? "day";
   const branch = currentBranchId(sp, shell.branches);
   const range = { from: pick(sp.from), to: pick(sp.to), branchIds: branch ? [branch] : undefined };
   const agingAllowed = !!(shell.can.purchasePayment || shell.can.suppliersManage);
-  const [summary, aging] = await Promise.all([
+  const [summary, aging, letterhead] = await Promise.all([
     tab === "aging" ? null : purchasesService.summary(companyId, { ...range, groupBy: tab as PurchasesSummaryGroup }),
     tab === "aging" && agingAllowed ? purchasesService.apAging(companyId, { branchIds: range.branchIds }) : null,
+    companyLetterhead(companyId),
   ]);
+  // unified printing: what the printed report covers, under the letterhead; the days are the answer's own (none on the aging: as of today)
+  const answer = summary?.ok ? summary.data : null;
+  const printed = await reportScope({ shell, branchIds: range.branchIds, from: tab === "aging" ? null : answer?.from ?? range.from, to: tab === "aging" ? null : answer?.to ?? range.to,
+    part: !!(answer ?? aging)?.truncated });
   const base = `/${companyId}/purchases/reports`;
   const scope = branchScope(shell, sp, base);
   const query = `${range.from ? `&from=${range.from}` : ""}${range.to ? `&to=${range.to}` : ""}${branch ? `&branch=${branch}` : ""}`;
@@ -93,14 +103,15 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   }
   return (
     <Stack gap="lg">
-      <PageHeader title={t("title")} intro={t("intro")} actions={<NoPrint><Actions><PrintAction label={t("print")} /></Actions></NoPrint>} />
+      <PageHeader noPrint title={t("title")} intro={t("intro")} actions={<Actions><PrintAction label={t("print")} /></Actions>} />
       <NoPrint>
         {tab !== "aging" ? <RangeFilter action={base} from={range.from ?? ""} to={range.to ?? ""} keep={{ group: tab, ...(branch ? { branch } : {}) }}
           labels={{ from: t("from"), to: t("to"), apply: t("apply") }} /> : null}
       </NoPrint>
-      <BranchNote scope={scope} />
+      <NoPrint><BranchNote scope={scope} /></NoPrint>
       <Tabs label={t("groupLabel")} active={tab} items={TABS.map((g) => ({ id: g, label: t(`group.${g}`), href: hrefWithBranch(`${base}?group=${g}${query}`, branch) }))} />
       {body}
+      <PrintReportHeader {...letterhead} title={`${t("title")} — ${t(`group.${tab}`)}`} scope={printed} />
     </Stack>
   );
 }

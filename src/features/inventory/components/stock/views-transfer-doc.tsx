@@ -4,25 +4,30 @@ import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
 import { DocumentHeader } from "@/components/ui/DocumentHeader";
 import type { TimelineStep } from "@/components/ui/DocumentHeader";
-import { Stack } from "@/components/ui/layout";
+import { NoPrint, Row, Stack } from "@/components/ui/layout";
+import { PrintAction } from "@/components/ui/PrintAction";
+import { PrintDocument, PrintTable } from "@/components/ui/PrintDocument";
+import type { Letterhead } from "@/components/print-letterhead";
 import { Heading } from "@/components/ui/text";
 import type { ApproverOption, DocNames, TransferDetail, WarehouseOption } from "@/types/stock";
 import { TransferActions } from "./TransferActions";
 import { DraftSavedNotice, DraftScope } from "./DraftScope";
 import type { TransferEditor } from "./TransferEditor";
 import { TransferEditorLazy } from "./DraftEditorsLazy";
-import { base, withBranch, covers, words, step, toEditorLines } from "./views-common";
+import { base, withBranch, covers, printItem, printBatch, printRunning, printTone, printTrail, words, step, toEditorLines } from "./views-common";
 import type { StockCtx } from "./views-common";
 import { qtyDecimalsFor, statusTone } from "./stock-model";
 import { initialDocDate } from "./doc-date";
 import { fmtDay, fmtIsoDate, fmtNum, itemLabel, unitLabel, warehouseLabel, unbroken } from "./stock-format";
 
 // (nav N4a round 1: each page imports its own view module, so a page ships only its own client parts)
-export async function TransferDocView({ ctx, doc, names, warehouses, destinations, approvers, preview }: {
+export async function TransferDocView({ ctx, doc, names, warehouses, destinations, approvers, preview, letterhead }: {
   ctx: StockCtx; doc: TransferDetail; names: DocNames; warehouses: WarehouseOption[]; destinations: WarehouseOption[]; approvers: ApproverOption[];
+  /** unified printing: the company's letterhead (identity and logo) on the printed transfer */
+  letterhead: Letterhead;
   preview?: { actions?: Parameters<typeof TransferActions>[0]["preview"]; editor?: Parameters<typeof TransferEditor>[0]["preview"] };
 }) {
-  const [t, { locale, tc, who }] = await Promise.all([getTranslations("inventory.stock.transfers"), words()]);
+  const [t, { locale, tc, who }, tp] = await Promise.all([getTranslations("inventory.stock.transfers"), words(), getTranslations("printDoc")]);
   // a warehouse of a branch the member cannot see has no readable name (until migration 12's names-only read, I-4)
   const from = warehouseLabel(names, doc.sourceWarehouseId, locale, tc("otherBranchWarehouse"));
   const to = warehouseLabel(names, doc.destWarehouseId, locale, tc("otherBranchWarehouse"));
@@ -57,8 +62,11 @@ export async function TransferDocView({ ctx, doc, names, warehouses, destination
   return (
     <DraftScope version={doc.updatedAt}>
     <Stack gap="lg">
+      <NoPrint>
+    <Stack gap="lg">
       <DocumentHeader eyebrow={t("eyebrow")} title={doc.number} status={{ tone: statusTone("transfer", doc.status), label: t(`status.${doc.status}`) }}
         meta={meta} timeline={timeline} timelineLabel={tc("timeline")} links={[{ label: t("title"), href: base(ctx, "transfers") }]} />
+      <Row><PrintAction label={tp("print")} paper="a4" scope="document" running={printRunning(doc.status, t(`status.${doc.status}`), doc.number)} /></Row>
       {editing ? (
         <>
           {/* keyed on the stored version: a read after a save here or elsewhere starts the editor from what the server holds (I-A) */}
@@ -79,6 +87,39 @@ export async function TransferDocView({ ctx, doc, names, warehouses, destination
           decimals: qtyDecimalsFor({ isWeighed: !!names.items[l.itemId]?.isWeighed, baseUnitId: names.items[l.itemId]?.baseUnitId ?? null }, l.unitId, ctx.fractions),
           ...receiveBase(l, names, locale, ctx.fractions),
         }))} />
+    </Stack>
+      </NoPrint>
+      {/* unified printing: the transfer on paper, signed by the source's storekeeper, whoever carries it and whoever receives it */}
+      <PrintDocument
+        {...letterhead}
+        title={tp("kind.transfer")}
+        number={doc.number}
+        data={{ title: tp("box.stockVoucher"), rows: [
+          { term: t("facts.sendDate"), value: <bdi dir="ltr">{fmtIsoDate(doc.docDate) || t("facts.sendDateUnset")}</bdi> },
+          ...(doc.receiveDate ? [{ term: t("facts.receiveDate"), value: <bdi dir="ltr">{fmtIsoDate(doc.receiveDate)}</bdi> }] : []),
+        ] }}
+        party={{ title: tp("box.warehouses"), rows: [
+          { term: t("facts.from"), value: <bdi>{withBranch(from, ctx, doc.sourceBranchId)}</bdi> },
+          { term: t("facts.to"), value: <bdi>{withBranch(to, ctx, doc.destBranchId)}</bdi> },
+        ] }}
+        status={{ label: t(`status.${doc.status}`), tone: printTone(doc.status) }}
+        notice={doc.status === "cancelled" ? `${t("status.cancelled")}${doc.cancelReason ? ` — ${t("facts.cancelReason")}: ${doc.cancelReason}` : ""}` : null}
+        notes={doc.note ? [{ label: tc("docNote"), value: <bdi>{doc.note}</bdi> }] : []}
+        trail={printTrail(timeline, names, ctx, who)}
+        signatures={[`${tp("sign.sourceStorekeeper")} — ${from}`, tp("sign.deliverer"), tp("sign.receiver")]}
+        footer={letterhead.footer}
+      >
+        {(close) => (
+          <PrintTable close={close} label={tc("lines")} rows={doc.lines} rowKey={(l) => l.id} numbered columns={[
+            { key: "item", header: tc("item"), cell: (l) => printItem(names, l.itemId, locale) },
+            { key: "batch", header: tc("batch"), hidden: doc.lines.every((l) => !l.batchId), cell: (l) => printBatch(names, l.batchId) },
+            { key: "unit", header: tc("unit"), cell: (l) => <bdi>{unitOf(l)}</bdi> },
+            { key: "sent", header: t("sentQty"), num: true, cell: (l) => <bdi dir="ltr">{fmtNum(l.qty)}</bdi> },
+            { key: "received", header: t("receivedQty"), num: true, hidden: doc.status !== "received", cell: (l) => <bdi dir="ltr">{fmtNum(l.qtyReceived)}</bdi> },
+            { key: "note", header: tc("note"), hidden: doc.lines.every((l) => !l.note && !l.receiveNote), cell: (l) => [l.note, l.receiveNote].filter(Boolean).join(" — ") || "—" },
+          ]} />
+        )}
+      </PrintDocument>
     </Stack>
     </DraftScope>
   );

@@ -188,7 +188,7 @@ test.describe("stock documents with the database", () => {
     expect(store.url()).not.toContain(PIN);
     await store.reload();
     await expect(store.getByText("مُستلم").first()).toBeVisible();
-    await expect(store.getByText("وافق على النقص")).toBeVisible();
+    await expect(store.getByText("وافق على النقص", { exact: true })).toBeVisible();
 
     const bodies = await responses();
     expect(bodies.length).toBeGreaterThan(1000);
