@@ -230,7 +230,7 @@ describe("a refused sale leaves ONE draft, and approvals post that draft (E4-I4,
     const svc = makeSalesService(repo({ saveInvoiceDraft: vi.fn().mockResolvedValue(ok({ id: "d", number: null, status: "draft" })), postInvoice }));
     expect(await svc.confirmSale(input)).toEqual(fail("APPROVAL_REQUIRED", { reason: "discount", context, draftId: "d" }));
     const done = await svc.postSaleDraft("c", "d", { discount_token: "tok-123456789" });
-    expect(postInvoice.mock.calls[1]).toEqual(["c", "d", { discount_token: "tok-123456789" }]);
+    expect(postInvoice.mock.calls[1]).toEqual(["c", "d", { discount_token: "tok-123456789" }, undefined]);
     expect(done).toEqual(ok({ id: "d", number: "INV-2" }, [{ code: "NEGATIVE_STOCK" }]));
   });
 

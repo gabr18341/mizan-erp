@@ -36,10 +36,12 @@ export type SharedCompany = {
  * 20270122000004, the owner's rule of 2026-12-20; T7-A3, 20270122000002, sent them for a company's invoice only) the tax number and the
  * commercial registration are sent ONLY on a sales invoice link, for any customer, company or individual (as the invoice was issued; null
  * when not set, as for the cash customer): every other link - a return, a quote, a receipt, and a purchase order's supplier - is {name}
- * alone, so both keys are optional and the views print them only when set and not blank.
- * Nothing else of the party reaches the public page (no phone, e-mail, address, contact, national ID or bank data).
+ * without them, so both keys are optional and the views print them only when set and not blank.
+ * T8-4 (migration 20270122000012, the owner's decision of 2026-12-23): a sales invoice and a quote also carry the customer's phone and
+ * address as they are now, each key only when something is written; never for the walk-in customer, and on no other document.
+ * Nothing else of the party reaches the public page (no e-mail, contact, national ID or bank data).
  */
-export type SharedParty = { name: string; tax_number?: string | null; commercial_registration?: string | null };
+export type SharedParty = { name: string; tax_number?: string | null; commercial_registration?: string | null; phone?: string | null; address?: string | null };
 
 type Common = {
   company: SharedCompany;

@@ -149,17 +149,18 @@ begin
   t := tests.shr_create(r, 'user', 'sales_invoice', v_inv);
   perform tests.psn_cust_set(r, v_cust, '{"name":"عميل الرابط الجديد","tax_number":"000","commercial_registration":null}');
   v := tests.shr_view(t);
-  return next is(v -> 'customer', jsonb_build_object('name', 'عميل الرابط', 'tax_number', '300-111', 'commercial_registration', 'CR-77'),
-                 'the shared invoice names its customer as it was issued: name, tax number, registration');
+  return next is(v -> 'customer', jsonb_build_object('name', 'عميل الرابط', 'tax_number', '300-111', 'commercial_registration', 'CR-77',
+                                                      'phone', '0912345678', 'address', 'الخرطوم بحري'),
+                 'the shared invoice names its customer as it was issued: name, tax number, registration; and his phone and address now (T8-4)');
   return next ok(v::text !~ 'NID-999' and v::text !~ 'national_id', '... never a national ID');
-  return next ok(v::text !~ '0912345678' and v::text !~ 'buyer@x.test', '... nor the customer''s phone or e-mail');
+  return next ok((v #- '{customer,phone}')::text !~ '0912345678' and v::text !~ 'buyer@x.test', '... nor his e-mail, nor his phone anywhere but its own key');
   -- a document without a snapshot (a draft quote): the customer as he is now
   q := tests.sinv_qsave(r, 'user', tests.sinv_qp(r, jsonb_build_array(tests.sinv_l(tests.tr_k(r, 'a'), 1, 10)), jsonb_build_object('customer_id', v_cust)));
   v := tests.shr_view(tests.shr_create(r, 'user', 'sales_quote', (q ->> 'id')::uuid));
   -- T7-A3 (20270122000002): a quote names its customer only (the tax number and registration are on a sales invoice alone: T7-A3b,
   -- 20270122000004, whatever the customer's type)
-  return next is(v -> 'customer', jsonb_build_object('name', 'عميل الرابط الجديد'),
-                 'a draft quote (no snapshot) names the customer as he is now (his name only: T7-A3)');
+  return next is(v -> 'customer', jsonb_build_object('name', 'عميل الرابط الجديد', 'phone', '0912345678', 'address', 'الخرطوم بحري'),
+                 'a draft quote (no snapshot) names the customer as he is now (his name: T7-A3; his phone and address: T8-4)');
   -- a posted document of before M7 (no snapshot): live data
   perform tests.as_postgres();
   alter table public.sales_invoices disable trigger party_snapshot, disable trigger sales_invoices_guard;

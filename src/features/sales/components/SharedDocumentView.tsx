@@ -80,9 +80,10 @@ export async function SharedDocumentView({ doc: shared, both = false, logo = nul
   // the figures of the lines carry no code, so the document says its currency once here (and on every total)
   meta.push({ term: tp("currency"), value: <bdi dir="ltr">{paperCurrency(cur, en && !both)}</bdi> });
 
-  // M7: the buyer's tax number and registration as the document was issued, when sent and set (T7-A3b: a sales invoice only, any customer type)
+  // M7: the buyer's tax number and registration as the document was issued, when sent and set (T7-A3b: a sales invoice only, any customer type); T8-4: his
+  // phone and address on an invoice and a quote, a row only for what is written
   const buyer = partySnapshot(doc.customer);
-  const party: PrintBox = { title: tp("box.customer"), rows: doc.customer ? partyRows(t("customer"), { ...buyer, name: doc.customer.name },
+  const party: PrintBox = { title: tp("box.customer"), rows: doc.customer ? partyRows(t("customer"), { ...buyer, name: doc.customer.name, phone: doc.customer.phone, address: doc.customer.address },
     { ...letterhead.labels, taxNumber: t("customerTaxNumber"), commercialRegistration: t("customerCommercialRegistration") }) : [] };
   // how he paid, beside who he is
   if (doc.type === "customer_receipt") {

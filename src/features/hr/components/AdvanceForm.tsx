@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { useNegativeCash } from "@/components/NegativeCash";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -63,6 +64,7 @@ function AdvanceFormBody({ companyId, employees, boxes, place, month, initialEmp
   const [errors, setErrors] = useState<HrErrors>(NO_HR_ERRORS);
   const [lost, setLost] = useState(false);
   const [pending, setPending] = useState(false);
+  const cash = useNegativeCash();
   const preview = installmentSchedule({ amount, startMonth: start, ...(mode === "count" ? { installments: count } : { installmentAmount: each }) });
   const months = Array.from({ length: 25 }, (_, k) => addMonths(month, k));
   const edited = () => { setErrors(NO_HR_ERRORS); setLost(false); };
@@ -82,7 +84,7 @@ function AdvanceFormBody({ companyId, employees, boxes, place, month, initialEmp
     busy.current = true;
     setPending(true);
     let stale = false;
-    const res = await createAdvanceAction({ companyId, ...body, requestId: ids.get() })
+    const res = await cash.ask(createAdvanceAction)({ companyId, ...body, requestId: ids.get() })
       .catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     busy.current = false;
     setPending(false);
@@ -137,6 +139,7 @@ function AdvanceFormBody({ companyId, employees, boxes, place, month, initialEmp
           <Button variant="primary" type="submit" block pending={pending} pendingLabel={t("paying")} disabled={boxes.length === 0} data-testid="advance-submit">{t("submit")}</Button>
         </Actions>
       </Form>
+      {cash.dialog}
     </Card>
   );
 }

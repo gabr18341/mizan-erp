@@ -89,7 +89,7 @@ export const hrService = {
     repo.attendanceImport(companyId, compact({ rows: rows.map(attendanceImportRow), file_name: fileName })),
 
   createAdvance: async (companyId: string, i: Omit<AdvanceInput, "companyId">) =>
-    nameRecorded(await repo.advanceCreate(companyId, advancePayload(i)), () => repo.recordedUnder("employee_advances", companyId, i.requestId)),
+    nameRecorded(await repo.advanceCreate(companyId, advancePayload(i), i.cashConfirm), () => repo.recordedUnder("employee_advances", companyId, i.requestId)),
   postpone: repo.installmentPostpone,
   /** «ألغِ السلفة»: an advance paid from a box is cancelled by its voucher (voucher_cancel); a converted one by advance_cancel (Task 8 Q). */
   cancelAdvance: (companyId: string, advanceId: string, voucherId: string | null, reason: string) =>

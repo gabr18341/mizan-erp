@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { recordAnyway } from "./negative-cash-dialog";
 import { hydrated } from "./hydration";
 import { pickOption, selectField } from "./search-select";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
@@ -251,6 +252,7 @@ test.describe("«new» forms open empty after a save (T007 Task 7, database)", (
       await shown(page.getByLabel("دائن — السطر 2", { exact: true })).fill(amountText);
       await expect(shown(page.getByText("القيد متوازن"))).toBeVisible();
       await page.getByRole("button", { name: "رحّل القيد" }).click();
+      await recordAnyway(page); // out of a box that holds nothing
       await expect(shown(page.getByText(/رُحّل القيد JV-/))).toBeVisible({ timeout: 20_000 });
     };
     await openHub(page, "الحسابات", "القيود اليومية");

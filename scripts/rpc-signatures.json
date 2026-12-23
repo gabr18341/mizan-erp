@@ -186,6 +186,12 @@
     "security_definer": true
   },
   {
+    "name": "cash_checked_post",
+    "args": "p_company_id uuid, p_action text, p_args jsonb, p_options jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "company_profile_update",
     "args": "p_company_id uuid, p_profile jsonb",
     "returns": "jsonb",
@@ -242,6 +248,12 @@
   {
     "name": "department_upsert",
     "args": "p_company_id uuid, p_department jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "document_view",
+    "args": "p_company_id uuid, p_doc_type text, p_doc_id uuid",
     "returns": "jsonb",
     "security_definer": true
   },
@@ -368,6 +380,12 @@
   {
     "name": "item_upsert",
     "args": "p_company_id uuid, p_item jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "journal_list",
+    "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
     "security_definer": true
   },
@@ -727,6 +745,12 @@
   },
   {
     "name": "report_goods_in_transit",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_income_ranges",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
     "security_definer": true

@@ -68,7 +68,7 @@ describe("accountingService", () => {
       branch_id: B, entry_date: "2026-11-30", description: "قيد",
       lines: [{ account_id: A1, debit: 100.5 }, { account_id: A2, credit: 100.5, memo: "m" }],
     });
-    expect(repo.journalPost).toHaveBeenCalledWith(C, D);
+    expect(repo.journalPost).toHaveBeenCalledWith(C, D, undefined);
     expect(res.ok).toBe(true);
   });
 
@@ -122,7 +122,7 @@ describe("accountingService", () => {
     it("a replayed save that is still a draft continues to post", async () => {
       const repo = fakeRepo({ voucherSaveDraft: vi.fn(async () => ok({ id: D, status: "draft", replayed: true })) });
       const res = await makeAccountingService(repo).postVoucher({ companyId: C, type: "receipt", cashAccountId: A1, counterAccountId: A2, amount: "5", requestId: R });
-      expect(repo.voucherPost).toHaveBeenCalledWith(C, D);
+      expect(repo.voucherPost).toHaveBeenCalledWith(C, D, undefined);
       expect(res).toEqual(ok({ id: D, number: "EXP-MAIN-000001" }));
     });
 
@@ -367,7 +367,7 @@ describe("accountingService.postJournal with a request id (T002D)", () => {
   it("a replayed draft is posted", async () => {
     const repo = fakeRepo({ journalSaveDraft: vi.fn(async () => ok({ id: D, status: "draft", replayed: true })) });
     await makeAccountingService(repo).postJournal(input);
-    expect(repo.journalPost).toHaveBeenCalledWith(C, D);
+    expect(repo.journalPost).toHaveBeenCalledWith(C, D, undefined);
   });
   it("any other replayed status is DOCUMENT_NOT_DRAFT", async () => {
     const repo = fakeRepo({ journalSaveDraft: vi.fn(async () => ok({ id: D, status: "reversed", replayed: true })), storedJournal: vi.fn(async () => stored({ status: "reversed" })) });

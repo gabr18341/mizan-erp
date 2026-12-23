@@ -63,11 +63,11 @@ export async function savePurchaseDraftAction(input: z.input<typeof invoiceSaveS
 }
 /** «رحّل الفاتورة» from the form: the draft saved and posted as one idempotent step. */
 export async function confirmPurchaseAction(input: z.input<typeof invoiceConfirmSchema>) {
-  return run(invoiceConfirmSchema, input, (d) => purchasesService.confirmInvoice(d.companyId, d.invoice, d.postRequestId));
+  return run(invoiceConfirmSchema, input, (d) => purchasesService.confirmInvoice(d.companyId, d.invoice, d.postRequestId, d.cashConfirm));
 }
 /** «رحّل» a saved draft from its page. */
 export async function postPurchaseAction(input: z.input<typeof invoicePostSchema>) {
-  return run(invoicePostSchema, input, (d) => purchasesService.postInvoice(d.companyId, d.invoiceId, d.requestId));
+  return run(invoicePostSchema, input, (d) => purchasesService.postInvoice(d.companyId, d.invoiceId, d.requestId, d.cashConfirm));
 }
 /** «ألغِ الفاتورة» (purchase_invoice_cancel). */
 export async function cancelPurchaseAction(input: z.input<typeof invoiceCancelSchema>) {

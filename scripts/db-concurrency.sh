@@ -122,6 +122,12 @@
 #  32. one request id from two sessions at once, for every create that takes one: one record, the second answer is the first's replay.
 #  33. two colleagues save one draft at once on the version both opened (four draft saves), and two extensions on the end both saw: what a session
 #      saw is compared after the lock it waited for, so the second is refused and nothing of the first is replaced.
+#  34. (T008-1) cash_checked_post, the warning before a box goes below zero: (a) two payers of one box of 100, 80 each, under entries of two branches
+#      (no other lock is common to them): the second waits for the account's lock, then sees the first and is refused with 20 before; (b) the second
+#      had confirmed what he was shown (nothing below zero was shown to him): refused all the same, and posts once he confirms the new figure;
+#      (c) two entries over the same two boxes, lines in opposite orders, eight times at once: all post, no deadlock; (d) a till's upload of money out
+#      of the drawer and a checked payment of the same box at once, both orders: no deadlock, the upload is never refused, and a payment that
+#      waited for it sees it.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -2535,7 +2541,8 @@ begin
   select id into u from public.units where company_id = c limit 1;
   i := (public.item_upsert(c, jsonb_build_object('code', 'VER', 'name_ar', 'صنف', 'base_unit_id', u, 'units', jsonb_build_array(jsonb_build_object('unit_id', u, 'factor', 1)))) ->> 'id')::uuid;
   select id into iu from public.item_units where item_id = i;
-  select id into wh from public.warehouses where company_id = c limit 1;
+  -- a warehouse of a branch: `limit 1` alone could take the company's transit one, which no document may name
+  select w.id into wh from public.warehouses w where w.company_id = c and w.branch_id = m and w.kind = 'normal' order by w.is_default_sales desc, w.code limit 1;
   select id into box from public.cash_accounts where company_id = c limit 1;
   sup := (public.supplier_upsert(c, '{"name": "م"}') ->> 'id')::uuid;
   acc := array(select a.id from public.accounts a where a.company_id = c and a.type = 'expense' and not a.is_group and a.system_key is null and not a.is_cost_sensitive and not a.is_control order by a.code limit 2);
@@ -2578,3 +2585,121 @@ wait $p1; r1=$?; wait $p2; r2=$?
 [ "$("${P[@]}" -c "select count(*) from public.subscription_events where company_id = '$VC' and event = 'extended'")" = "1" ] || fail "33b: one extension"
 "${P[@]}" -c "drop table public.zz_ver, public.zz_end" >/dev/null
 echo "ok - 33: the version a session saw is compared after the lock it waited for: the four draft saves (the first one's content stays) and the extension (one month)"
+
+# ---------------------------------------------------------------- 34. (20270122000009) two payers of one cash box
+#   Shown red by removing pg_advisory_xact_lock (34a: both are posted without a question, the box at -60).
+"${P[@]}" <<'SQL' >/dev/null || fail "34 fixture"
+do $$
+declare v_o uuid := gen_random_uuid(); r jsonb; c uuid; m uuid; b2 uuid; x1 public.cash_accounts%rowtype; x2 public.cash_accounts%rowtype; ex uuid; cap uuid; i int; t uuid; mb uuid;
+begin
+  insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+  values (v_o, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'conc-cash-owner@x.test', now(), now());
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o, 'role', 'authenticated')::text, true);
+  r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'conc cash', 'branch_name', 'main'));
+  c := (r ->> 'company_id')::uuid; m := (r ->> 'branch_id')::uuid;
+  b2 := (public.branch_upsert(c, '{"code":"B2","name_ar":"b2"}') ->> 'id')::uuid;
+  select * into x1 from public.cash_accounts where company_id = c and branch_id = m and kind = 'cash' and currency = 'SDG';
+  select * into x2 from public.cash_accounts where company_id = c and branch_id = b2 and kind = 'cash' and currency = 'SDG';
+  select id into ex from public.accounts where company_id = c and code = '5222';
+  select id into cap from public.accounts where company_id = c and code = '3111';
+  insert into public.pos_terminals (company_id, branch_id, code, name, status, approved_at) values (c, m, 'CC1', 'c', 'active', now() - interval '1 day') returning id into t;
+  select id into mb from public.company_members where company_id = c and user_id = v_o;
+  drop table if exists public.zz_cash;
+  create table public.zz_cash (c uuid, o uuid, m uuid, b2 uuid, box1 uuid, acc1 uuid, box2 uuid, acc2 uuid, ex uuid, cap uuid, t uuid, mb uuid);
+  insert into public.zz_cash values (c, v_o, m, b2, x1.id, x1.account_id, x2.id, x2.account_id, ex, cap, t, mb);
+end $$;
+-- a draft expense of the box of B2, or a draft entry headed on MAIN that credits it
+create or replace function public.zz_cash_draft(p_kind text, p_amount numeric) returns uuid language plpgsql as $$
+declare z public.zz_cash; v jsonb;
+begin
+  select * into z from public.zz_cash;
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', z.o, 'role', 'authenticated')::text, true);
+  if p_kind = 'voucher1' then
+    v := public.voucher_save_draft(z.c, jsonb_build_object('type', 'expense', 'cash_account_id', z.box1, 'amount', p_amount, 'category_account_id', z.ex));
+  elsif p_kind = 'voucher2' then
+    v := public.voucher_save_draft(z.c, jsonb_build_object('type', 'expense', 'cash_account_id', z.box2, 'amount', p_amount, 'category_account_id', z.ex));
+  elsif p_kind = 'entry2' then
+    v := public.journal_save_draft(z.c, jsonb_build_object('branch_id', z.m, 'entry_date', to_char(now(), 'YYYY-MM-DD'), 'lines', jsonb_build_array(
+      jsonb_build_object('account_id', z.ex, 'debit', p_amount), jsonb_build_object('account_id', z.acc2, 'branch_id', z.b2, 'credit', p_amount))));
+  else   -- both12, both21: over the two boxes, headed on the branch of the first
+    v := public.journal_save_draft(z.c, jsonb_build_object('branch_id', case p_kind when 'both12' then z.m else z.b2 end, 'entry_date', to_char(now(), 'YYYY-MM-DD'), 'lines', jsonb_build_array(
+      jsonb_build_object('account_id', case p_kind when 'both12' then z.acc1 else z.acc2 end, 'branch_id', case p_kind when 'both12' then z.m else z.b2 end, 'credit', p_amount),
+      jsonb_build_object('account_id', case p_kind when 'both12' then z.acc2 else z.acc1 end, 'branch_id', case p_kind when 'both12' then z.b2 else z.m end, 'credit', p_amount),
+      jsonb_build_object('account_id', z.ex, 'debit', 2 * p_amount))));
+  end if;
+  return (v ->> 'id')::uuid;
+end $$;
+-- the box brought to an amount
+create or replace function public.zz_cash_set(p_n int, p_to numeric) returns void language plpgsql as $$
+declare z public.zz_cash; a uuid; b uuid; d numeric;
+begin
+  select * into z from public.zz_cash;
+  a := case p_n when 1 then z.acc1 else z.acc2 end; b := case p_n when 1 then z.m else z.b2 end;
+  select p_to - coalesce(sum(debit - credit), 0) into d from public.journal_lines where company_id = z.c and account_id = a;
+  if d = 0 then return; end if;
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', z.o, 'role', 'authenticated')::text, true);
+  perform private.post_journal(z.c, b, now()::date, 'fixture', gen_random_uuid(), 'x', jsonb_build_array(
+    jsonb_build_object('account_id', a, case when d > 0 then 'debit' else 'credit' end, abs(d)), jsonb_build_object('account_id', z.cap, case when d > 0 then 'credit' else 'debit' end, abs(d))));
+end $$;
+SQL
+CC=$("${P[@]}" -c "select c from public.zz_cash"); CO=$("${P[@]}" -c "select o from public.zz_cash"); CB1=$("${P[@]}" -c "select box1 from public.zz_cash"); CB2=$("${P[@]}" -c "select box2 from public.zz_cash")
+CCL="select set_config('request.jwt.claims', '{\"sub\":\"$CO\",\"role\":\"authenticated\"}', true);"
+cash_bal() { "${P[@]}" -c "select coalesce(sum(l.debit - l.credit), 0)::numeric(20,2) from public.journal_lines l join public.cash_accounts x on x.company_id = l.company_id and x.account_id = l.account_id where x.id = '$1'"; }
+cash_pay() { # kind, draft id, [options] -> the checked call
+  case "$1" in voucher*) echo "public.cash_checked_post('$CC', 'voucher_post', jsonb_build_object('voucher_id', '$2'), '${3:-{\}}'::jsonb)";; *) echo "public.cash_checked_post('$CC', 'journal_post', jsonb_build_object('entry_id', '$2'), '${3:-{\}}'::jsonb)";; esac
+}
+two_cash() { # statement 1 (held 1 s after it), statement 2
+  rm -f "$T"/c*.err "$T"/c*.out
+  "${P[@]}" -c "begin; $CCL select $1::text; select pg_sleep(1); commit;" >"$T/c1.out" 2>"$T/c1.err" & p1=$!
+  sleep 0.4
+  "${P[@]}" -v VERBOSITY=verbose -c "begin; $CCL select $2::text; commit;" >"$T/c2.out" 2>"$T/c2.err" & p2=$!
+  wait $p1; r1=$?; wait $p2; r2=$?
+}
+# 34a, 34b. the expense is numbered in B2's sequence and the entry in MAIN's: only the account's lock is common
+for order in "voucher2 entry2" "entry2 voucher2"; do
+  read -r K1 K2 <<<"$order"
+  "${P[@]}" -c "select public.zz_cash_set(2, 100)" >/dev/null || fail "34a: fund"
+  D1=$("${P[@]}" -c "select public.zz_cash_draft('$K1', 80)"); D2=$("${P[@]}" -c "select public.zz_cash_draft('$K2', 80)")
+  # 34b: the second says yes to a figure of a moment before (20 left, had the first not come)
+  opt="{}"; [ "$K1" = "entry2" ] && opt="{\"confirm_negative_cash\": true, \"accounts\": [{\"cash_account_id\": \"$CB2\", \"balance_after\": 20}]}"
+  two_cash "$(cash_pay "$K1" "$D1")" "$(cash_pay "$K2" "$D2" "$opt")"
+  [ $r1 -eq 0 ] || fail "34a: $K1 first: posts: $(cat "$T"/c1.err)"
+  [ $r2 -ne 0 ] && grep -q '"balance_negative"' "$T/c2.err" && grep -Eq '"balance_before": 20(\.0+)?[,}]' "$T/c2.err" || fail "34a: $K1 first: the second waited and is refused with what the first left (exit $r2): $(cat "$T"/c2.err "$T"/c2.out)"
+  [ "$(cash_bal "$CB2")" = "20.00" ] || fail "34a: $K1 first: one payment: $(cash_bal "$CB2")"
+  "${P[@]}" -c "begin; $CCL select $(cash_pay "$K2" "$D2" "{\"confirm_negative_cash\": true, \"accounts\": [{\"cash_account_id\": \"$CB2\", \"balance_after\": -60}]}")::text; commit;" >/dev/null || fail "34b: the new figure confirmed: posts"
+  [ "$(cash_bal "$CB2")" = "-60.00" ] || fail "34b: posted once: $(cash_bal "$CB2")"
+done
+# 34c. two boxes, opposite lines, two branches' sequences
+"${P[@]}" -c "select public.zz_cash_set(1, 1000), public.zz_cash_set(2, 1000)" >/dev/null || fail "34c: fund"
+rm -f "$T"/m*.err; pids=()
+for k in 1 2 3 4; do for K in both12 both21; do
+  D=$("${P[@]}" -c "select public.zz_cash_draft('$K', 10)")
+  "${P[@]}" -c "begin; $CCL select $(cash_pay "$K" "$D")::text; select pg_sleep(0.1); commit;" >/dev/null 2>"$T/m$k$K.err" & pids+=($!)
+done; done
+for p in "${pids[@]}"; do wait "$p" || fail "34c: every entry posts, no deadlock: $(cat "$T"/m*.err)"; done
+[ "$(cash_bal "$CB1") $(cash_bal "$CB2")" = "920.00 920.00" ] || fail "34c: eight entries of 10 from each box: $(cash_bal "$CB1") $(cash_bal "$CB2")"
+# 34d. the till: money taken out of the drawer while offline, uploaded beside a checked payment of the same box
+read -r CT CM CEX < <("${P[@]}" -F ' ' -c "select t, mb, ex from public.zz_cash")
+CSH=$(cat /proc/sys/kernel/random/uuid)
+"${P[@]}" -c "begin; $CCL select public.pos_sync('$CC', '$CT', jsonb_build_object('docs', jsonb_build_array(jsonb_build_object('kind','shift','seq',1,'payload',
+  jsonb_build_object('client_uuid','$CSH','cashier_member_id','$CM','opened_at',now(),'opening_cash',0)))))::text; commit;" >"$T/c0.out" || fail "34d: shift"
+grep -q '"status": "posted"' "$T/c0.out" || fail "34d: the shift opens: $(cat "$T/c0.out")"
+for n in 1 2; do
+  "${P[@]}" -c "select public.zz_cash_set(1, 100)" >/dev/null || fail "34d: fund"
+  MVC=$(cat /proc/sys/kernel/random/uuid)
+  UP="public.pos_sync('$CC', '$CT', jsonb_build_object('docs', jsonb_build_array(jsonb_build_object('kind','cash_movement','seq',$((n+1)),'payload',
+    jsonb_build_object('client_uuid','$MVC','shift_client_uuid','$CSH','kind','out','amount',70,'counter_account_id','$CEX','reason','x','created_at',now())))))"
+  D=$("${P[@]}" -c "select public.zz_cash_draft('voucher1', 60)")
+  if [ $n = 1 ]; then
+    two_cash "$UP" "$(cash_pay voucher1 "$D")"
+    [ $r1 -eq 0 ] && grep -q '"status": "posted"' "$T/c1.out" || fail "34d: the upload posts: $(cat "$T"/c1.*)"
+    [ $r2 -ne 0 ] && grep -Eq '"balance_before": 30(\.0+)?[,}]' "$T/c2.err" || fail "34d: the payment waited for the upload and sees it (exit $r2): $(cat "$T"/c2.*)"
+    [ "$(cash_bal "$CB1")" = "30.00" ] || fail "34d: $(cash_bal "$CB1")"
+  else
+    two_cash "$(cash_pay voucher1 "$D")" "$UP"
+    [ $r1 -eq 0 ] && [ $r2 -eq 0 ] && grep -q '"status": "posted"' "$T/c2.out" || fail "34d: the payment, then the upload: both post, the upload is never refused: $(cat "$T"/c*.err "$T"/c2.out)"
+    [ "$(cash_bal "$CB1")" = "-30.00" ] || fail "34d: $(cash_bal "$CB1")"
+  fi
+done
+"${P[@]}" -c "drop function public.zz_cash_draft(text, numeric); drop function public.zz_cash_set(int, numeric); drop table public.zz_cash" >/dev/null
+echo "ok - 34: two payers of one box at once, in both orders: the second waits, sees what the first took and is asked with the new figures (an earlier yes does not cover them), posted once confirmed; entries over two boxes in opposite orders, eight at once: no deadlock; a till's upload beside a checked payment, both orders: no deadlock, the upload never refused"

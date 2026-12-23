@@ -1,4 +1,6 @@
 import "server-only";
+import { checkedPost } from "@/lib/actions/negative-cash";
+import type { CashConfirm } from "@/lib/actions/negative-cash";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@/lib/supabase/server";
 import { draftNow, recordedAs, recordedUnder } from "@/lib/supabase/recorded";
@@ -290,8 +292,9 @@ export const purchasesRepo = {
 
   // ------------------------------------------------------------ purchase invoices (20270120000004)
   saveInvoiceDraft: (companyId: string, payload: Json) => call((db) => db.rpc("purchase_invoice_save_draft", { p_company_id: companyId, p_invoice: payload })),
-  postInvoice: (companyId: string, invoiceId: string, requestId: string) =>
-    call((db) => db.rpc("purchase_invoice_post", { p_company_id: companyId, p_invoice_id: invoiceId, p_request_id: requestId })),
+  // what is paid at once or later: through cash_checked_post, which asks before the box goes below zero
+  postInvoice: (companyId: string, invoiceId: string, requestId: string, confirm?: CashConfirm) =>
+    call((db) => db.rpc("cash_checked_post", checkedPost(companyId, "purchase_invoice_post", { invoice_id: invoiceId, request_id: requestId }, confirm))),
   cancelInvoice: (companyId: string, invoiceId: string, reason: string) =>
     call((db) => db.rpc("purchase_invoice_cancel", { p_company_id: companyId, p_invoice_id: invoiceId, p_reason: reason })),
 
@@ -488,7 +491,7 @@ export const purchasesRepo = {
   },
 
   // ------------------------------------------------------------ supplier payments, aging, summary (20270120000006)
-  postPayment: (companyId: string, payload: Json) => call((db) => db.rpc("supplier_payment_post", { p_company_id: companyId, p_payment: payload })),
+  postPayment: (companyId: string, payload: Json, confirm?: CashConfirm) => call((db) => db.rpc("cash_checked_post", checkedPost(companyId, "supplier_payment_post", { payment: payload }, confirm))),
   apAging: (companyId: string, filters: Json = {}) => call((db) => db.rpc("report_ap_aging", { p_company_id: companyId, p_filters: filters })),
   summary: (companyId: string, filters: Json = {}) => call((db) => db.rpc("report_purchases_summary", { p_company_id: companyId, p_filters: filters })),
 

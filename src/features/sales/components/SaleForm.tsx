@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { FormEvent, SetStateAction } from "react";
+import { useNegativeCash } from "@/components/NegativeCash";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -123,7 +124,8 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   const ui = useUiMessages();
   const at = usePlace(place);
   const router = useRouter();
-  const form = useActionForm(confirmSaleAction);
+  const cash = useNegativeCash();
+  const form = useActionForm(cash.ask(confirmSaleAction, (i, d) => ({ ...i, draftId: d.id, version: d.version })));
   const created = useFormCreated();
   /**
    * This sale's ids (sale-stash.ts), made on first use and kept through a leave, a reload and «أكمل ما كتبت». ONE request id whatever is
@@ -579,7 +581,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     setLocked(true);
     try {
       let stale = false;
-      const res = await postSaleDraftAction({ companyId, invoiceId: draftId, approval: tokens.current, ...(hasUsd && usd ? { usdRate: usd.rate } : {}) }).catch((e: unknown) => { stale = isStaleActionError(e); return undefined; });
+      const res = await cash.ask(postSaleDraftAction)({ companyId, invoiceId: draftId, approval: tokens.current, ...(hasUsd && usd ? { usdRate: usd.rate } : {}) }).catch((e: unknown) => { stale = isStaleActionError(e); return undefined; });
       if (res?.ok) {
         setNeed(null);
         settle(res, sentPayments);
@@ -828,6 +830,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
           onClose={() => setNeed(null)} />
       ) : null}
     </Form>
+    {cash.dialog}
     {canManageCustomers && quickAdd ? <CustomerQuickAdd companyId={companyId} once={addOnce} doc="invoice" open onClose={() => setQuickAdd(false)} onAdded={customerAdded} defaultType={defaultCustomerType} /> : null}
     </FixBack.Provider>
   );

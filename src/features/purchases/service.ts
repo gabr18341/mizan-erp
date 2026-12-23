@@ -1,4 +1,5 @@
 import "server-only";
+import type { CashConfirm } from "@/lib/actions/negative-cash";
 import { fail, ok } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import { alreadyDone, nameKept, nameRecorded, onDraft, savedVersion, saveOneDraft, withRow } from "@/lib/actions/recorded";
@@ -193,7 +194,7 @@ export const purchasesService = {
    * «احفظ ورحّل» as ONE idempotent step (Review Focus 2). The form sends ONE request id per invoice on the screen, whatever is edited. Whatever
    * the timing, the presses make one invoice that holds what was pressed last, or the refusal names the invoice an earlier press recorded.
    */
-  async confirmInvoice(companyId: string, i: PurchaseInvoiceInput, postRequestId: string): Res<{ draftId: string; version?: string; post: Json | null; failed?: ActionResult<Json> }> {
+  async confirmInvoice(companyId: string, i: PurchaseInvoiceInput, postRequestId: string, confirm?: CashConfirm): Res<{ draftId: string; version?: string; post: Json | null; failed?: ActionResult<Json> }> {
     const replay = async (was: Stored): Res<{ draftId: string; post: Json | null }> => {
       // posted already with this content: its own post answers again (with the price suggestions) when it was this form's
       const again = await repo.postInvoice(companyId, was.id, postRequestId);
@@ -203,7 +204,7 @@ export const purchasesService = {
     if ("refused" in one) return one.refused;
     if ("posted" in one) return replay(one.posted);
     const draftId = String((one.saved as { id?: unknown } | null)?.id ?? "");
-    const posted = await repo.postInvoice(companyId, draftId, postRequestId);
+    const posted = await repo.postInvoice(companyId, draftId, postRequestId, confirm);
     if (!posted.ok && posted.code === "DOCUMENT_NOT_DRAFT") {
       // another press won the race, or another member posted or cancelled it
       const done = await alreadyDone(draftId, (id) => storedInvoice(companyId, id, i), posted);
@@ -224,7 +225,7 @@ export const purchasesService = {
   postReturn: async (companyId: string, requestId: string, i: Omit<ReturnInput, "companyId" | "requestId">) =>
     nameRecorded(await repo.postReturn(companyId, returnPayload(i), requestId), () => repo.recordedUnder("purchase_returns", companyId, requestId)),
   postPayment: async (companyId: string, i: Omit<PaymentInput, "companyId">) =>
-    nameRecorded(await repo.postPayment(companyId, paymentPayload(i)), () => repo.recordedUnder("vouchers", companyId, i.requestId)),
+    nameRecorded(await repo.postPayment(companyId, paymentPayload(i), i.cashConfirm), () => repo.recordedUnder("vouchers", companyId, i.requestId)),
   paymentAttachmentPath: repo.paymentAttachmentPath,
   signAttachment: repo.signAttachment,
 

@@ -44,6 +44,9 @@ export type CashAccountRow = {
 
 export type JournalStatus = "draft" | "posted" | "reversed";
 
+/** One period of report_income_ranges; `restricted` = it holds a cost he may not see, and no figure is given (the statement refuses it). */
+export type IncomeRange = { from: string; to: string } & ({ restricted: true } | { restricted?: undefined; revenue: number; expense: number; net_income: number });
+
 export type JournalListRow = {
   id: string;
   number: string | null;

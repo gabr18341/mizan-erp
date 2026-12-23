@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
 
 import { fingerprintRows } from "../src/features/accounting/components/opening-import";
+import { recordAnyway } from "./negative-cash-dialog";
 import { openOptions, pickOption, selectField } from "./search-select";
 import { dbSkipReason, probeSupabase } from "./support";
 
@@ -263,6 +264,7 @@ test.describe("accounting flows (need the database)", () => {
     await acc.getByLabel("دائن — السطر 2", { exact: true }).fill("600,000");
     await expect(acc.getByText("القيد متوازن")).toBeVisible();
     await acc.getByRole("button", { name: "رحّل القيد" }).click();
+    await recordAnyway(acc); // 600,000 out of an empty box
     await expect(acc.getByText(/رُحّل القيد JV-/)).toBeVisible({ timeout: 20_000 });
 
     await acc.goto(`${companyUrl}/accounting/reports/trial-balance`);
@@ -475,6 +477,7 @@ test.describe("accounting flows (need the database)", () => {
     await page.getByLabel("المبلغ").fill("٤٥٬٠٠٠");
     await pickOption(selectField(page, "نوع المصروف"), "كهرباء");
     await page.getByRole("button", { name: "سجّل المصروف" }).click();
+    await recordAnyway(page); // the box is empty
     await expect(page.getByText("تم تسجيل المصروف")).toBeVisible({ timeout: 20_000 });
     const recent = page.getByTestId("recent-activity");
     await expect(recent).toContainText("دفعت مصروف كهرباء");
