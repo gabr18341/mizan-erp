@@ -3,12 +3,15 @@
 // inventory.cost.view before it reads. Pure: the route reads, this shapes.
 import type { CsvCell } from "@/lib/export/csv";
 import type { Tr } from "@/lib/export/route";
-import type { ApAging, SupplierRow, SupplierStatement } from "@/types/purchases";
+import type { ApAging, PurchaseInvoiceRow, SupplierRow, SupplierStatement } from "@/types/purchases";
+import { invoiceDueShown } from "./purchase-model";
 
 /** The most suppliers the Excel export holds (the repository never pages past 10,000 rows): past it the file says so. */
 export const SUPPLIERS_EXPORT_CAP = 10_000;
+/** The most purchase invoices one file holds. */
+export const PURCHASE_INVOICES_EXPORT_CAP = 5_000;
 
-export const PURCHASES_EXPORTS = ["ap-aging", "supplier-statement", "suppliers"] as const;
+export const PURCHASES_EXPORTS = ["ap-aging", "supplier-statement", "suppliers", "invoices"] as const;
 export type PurchasesExport = (typeof PURCHASES_EXPORTS)[number];
 export const isPurchasesExport = (v: string): v is PurchasesExport => (PURCHASES_EXPORTS as readonly string[]).includes(v);
 
@@ -25,6 +28,13 @@ export function apAgingTable(a: ApAging, w: { payables: Tr; reports: Tr; exports
   const rows: CsvCell[][] = a.rows.filter((r) => r.balance > 0 || r.advance > 0)
     .map((r) => [{ text: r.code }, r.name, r.currency, r.balance, ...BUCKETS.map((b) => r[b]), r.overdue, r.due_7d, r.advance]);
   return { header, rows };
+}
+
+/** The purchase invoices list, or its drafts (T009): the columns of the page, the supplier's own invoice date and the currency beside them. */
+export function purchaseInvoicesTable(rows: PurchaseInvoiceRow[], w: { invoices: Tr; status: Tr; exports: Tr }, today: string): ExportTable {
+  const header = [w.invoices("number"), w.invoices("date"), w.invoices("supplierDate"), w.invoices("due"), w.invoices("supplier"), w.invoices("supplierNo"), w.exports("currency"), w.invoices("total"), w.invoices("status")];
+  return { header, rows: rows.map((r): CsvCell[] => [{ text: r.number ?? "" }, isoDay(r.invoiceDate ?? r.createdAt), isoDay(r.supplierInvoiceDate), isoDay(invoiceDueShown(r, r.supplierTermsDays, today).date),
+    r.supplierName, { text: r.supplierInvoiceNo ?? "" }, r.currency, r.total, w.status(r.status)]) };
 }
 
 /** One supplier's statement as the page's table: the opening line (carrying his code and name), each movement, the closing line. */

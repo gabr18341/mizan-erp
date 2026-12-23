@@ -49,6 +49,7 @@ export async function InvoiceView({ companyId, branch, inv, saved, warnings = []
         { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(inv.date)}</bdi> },
         { label: t("customer"), icon: "user", value: customerHref ? <Link href={customerHref}><bdi>{inv.customerName}</bdi></Link> : <bdi>{inv.customerName}</bdi>,
           hint: hasPartyIdentity(inv.partyIdentity) ? <PartyIdentityHint identity={inv.partyIdentity} /> : undefined },
+        ...(inv.customerPoNumber ? [{ label: te("sale.customerPo"), icon: "clipboard" as const, value: <bdi data-testid="invoice-po">{inv.customerPoNumber}</bdi> }] : []),
         { label: t("total"), icon: "receipt", value: <bdi dir="ltr" data-testid="invoice-total">{money(inv.total, cur)}</bdi> },
         { label: t("paid"), icon: "check", value: <bdi dir="ltr">{money(inv.paidAmount, cur)}</bdi>, tone: "good" },
         ...(inv.allocated !== null && Number(inv.allocated) !== 0

@@ -13,8 +13,10 @@ import { day, money } from "./format";
 import { BranchEmpty } from "@/components/BranchNote";
 import type { BranchScope } from "@/lib/branch/list-scope";
 
-export async function InvoiceList({ companyId, rows, branch, scope, drafts, canSell = false }: {
+export async function InvoiceList({ companyId, rows, branch, scope, drafts, canSell = false, searched = false }: {
   companyId: string; rows: InvoiceListRow[];
+  /** the rows are those of a search (T009): its own empty sentence */
+  searched?: boolean;
   /** the shell's current branch: the empty list's «new» opens its form in it (R42) */
   branch: string | null;
   /** the list is narrowed to the shell's branch: its empty state says so (rule R42) */
@@ -24,7 +26,8 @@ export async function InvoiceList({ companyId, rows, branch, scope, drafts, canS
   /** the drafts tab (review I-2): each draft can be continued or cancelled */
   drafts?: { canContinue: boolean; canCancel: boolean; me: string | null };
 }) {
-  const [t, ts] = await Promise.all([getTranslations("sales.invoices"), getTranslations("sales.status")]);
+  const [t, ts, tsale] = await Promise.all([getTranslations("sales.invoices"), getTranslations("sales.status"), getTranslations("sales.sale")]);
+  if (rows.length === 0 && searched) return <BranchEmpty scope={scope} filtered>{t("emptySearch")}</BranchEmpty>;
   if (rows.length === 0) {
     return (
       <BranchEmpty scope={scope} action={canSell ? <Button variant="primary" icon="plus" href={hrefWithBranch(`/${companyId}/sales/new`, branch)}>{t("new")}</Button> : undefined}>
@@ -37,6 +40,7 @@ export async function InvoiceList({ companyId, rows, branch, scope, drafts, canS
       <DataTable label={t("drafts")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `draft-${r.id}` })} columns={[
         { key: "date", header: t("date"), cell: (r) => <bdi dir="ltr">{day(r.date)}</bdi> },
         { key: "customer", header: t("customer"), kind: "name", cell: (r) => <bdi>{r.customerName}</bdi> },
+        { key: "po", header: tsale("customerPo"), hidden: !rows.some((r) => r.customerPoNumber), cell: (r) => (r.customerPoNumber ? <bdi>{r.customerPoNumber}</bdi> : "—") },
         { key: "creator", header: t("creator"), cell: (r) => <bdi dir="ltr">{r.creatorName ?? "—"}</bdi> },
         { key: "total", header: t("total"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.total, r.currency)}</bdi> },
         // «أكمل» on one's OWN draft only; a holder of sales.invoice.cancel may cancel any (R1-I-1)
@@ -54,6 +58,7 @@ export async function InvoiceList({ companyId, rows, branch, scope, drafts, canS
       { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={hrefWithBranch(`/${companyId}/sales/invoices/${r.id}`, branch)}><bdi dir="ltr">{r.number ?? "—"}</bdi></Link> },
       { key: "date", header: t("date"), cell: (r) => <bdi dir="ltr">{day(r.date)}</bdi> },
       { key: "customer", header: t("customer"), cell: (r) => <bdi>{r.customerName}</bdi> },
+      { key: "po", header: tsale("customerPo"), hidden: !rows.some((r) => r.customerPoNumber), cell: (r) => (r.customerPoNumber ? <bdi>{r.customerPoNumber}</bdi> : "—") },
       { key: "total", header: t("total"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.total, r.currency)}</bdi> },
       { key: "due", header: t("due"), kind: "num", cell: (r) => (r.openAmount === null ? "—" : <bdi dir="ltr">{money(r.openAmount, r.currency)}</bdi>) },
       { key: "status", header: t("status"), cell: (r) => <StatusBadge tone={r.status === "posted" ? "posted" : r.status === "cancelled" ? "cancelled" : "draft"}>{ts(r.status)}{r.origin === "pos" ? ` · ${t("pos")}` : ""}</StatusBadge> },

@@ -8,7 +8,7 @@ import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
 import { identityTerm } from "@/lib/search/identity-term";
-import { SUPPLIERS_EXPORT_CAP } from "./export";
+import { PURCHASE_INVOICES_EXPORT_CAP, SUPPLIERS_EXPORT_CAP } from "./export";
 import { partyShown } from "@/types/party";
 import type {
   Currency, ExtraCost, InvoicePayment, ItemRef, OrderDetail, OrderLine, OrderRow, OrderStatus, PurchaseInvoiceDetail, PurchaseInvoiceRow, ReturnDetail,
@@ -132,6 +132,23 @@ function supplierListQuery(db: Awaited<ReturnType<typeof createServerClient>>, c
   const filter = supplierSearchFilter(opts.q);
   if (filter) q = q.or(filter);
   return q.order("code").order("id");
+}
+
+type PurchaseInvoiceFilters = { status?: "draft" | "posted" | "cancelled"; supplierId?: string; branchId?: string | null };
+/** The purchase invoices list (rows `from`..`to`), newest first; without a status: everything but the drafts. */
+async function invoiceRows(db: Db, companyId: string, opts: PurchaseInvoiceFilters, from: number, to: number): Promise<PurchaseInvoiceRow[]> {
+  let q = db.from("purchase_invoices").select("id,number,status,supplier_id,supplier_invoice_no,supplier_invoice_date,invoice_date,due_date,currency,total,balance_due,created_at").eq("company_id", companyId);
+  q = opts.status ? q.eq("status", opts.status) : q.neq("status", "draft");
+  if (opts.supplierId) q = q.eq("supplier_id", opts.supplierId);
+  if (opts.branchId) q = q.eq("branch_id", opts.branchId);
+  const { data, error } = await q.order("created_at", { ascending: false }).order("id").range(from, to);
+  if (error) readFailed("purchase invoices", error);
+  const sup = await suppliersOf(db, companyId, uniq((data ?? []).map((i) => i.supplier_id)));
+  return (data ?? []).map((i) => ({
+    id: i.id, number: i.number, status: i.status as PurchaseInvoiceRow["status"], supplierId: i.supplier_id, supplierName: sup.get(i.supplier_id)?.name ?? "",
+    supplierInvoiceNo: i.supplier_invoice_no, supplierInvoiceDate: i.supplier_invoice_date, invoiceDate: i.invoice_date, dueDate: i.due_date, currency: i.currency as Currency, total: n(i.total), balanceDue: n(i.balance_due),
+    createdAt: i.created_at, supplierTermsDays: sup.get(i.supplier_id)?.termsDays ?? null,
+  }));
 }
 
 export const purchasesRepo = {
@@ -279,20 +296,20 @@ export const purchasesRepo = {
   cancelInvoice: (companyId: string, invoiceId: string, reason: string) =>
     call((db) => db.rpc("purchase_invoice_cancel", { p_company_id: companyId, p_invoice_id: invoiceId, p_reason: reason })),
 
-  async invoices(companyId: string, opts: { status?: "draft" | "posted" | "cancelled"; supplierId?: string; branchId?: string | null; limit?: number } = {}): Promise<PurchaseInvoiceRow[]> {
+  async invoices(companyId: string, opts: PurchaseInvoiceFilters & { limit?: number } = {}): Promise<PurchaseInvoiceRow[]> {
+    return invoiceRows(await createServerClient(), companyId, opts, 0, (opts.limit ?? 100) - 1);
+  },
+
+  /** The list whole, for the Excel export: read in pages of 1000 (PostgREST's max_rows) up to PURCHASE_INVOICES_EXPORT_CAP; `cut` = there were more. */
+  async invoicesAll(companyId: string, opts: PurchaseInvoiceFilters = {}): Promise<{ rows: PurchaseInvoiceRow[]; cut: boolean }> {
     const db = await createServerClient();
-    let q = db.from("purchase_invoices").select("id,number,status,supplier_id,supplier_invoice_no,invoice_date,due_date,currency,total,balance_due,created_at").eq("company_id", companyId);
-    q = opts.status ? q.eq("status", opts.status) : q.neq("status", "draft");
-    if (opts.supplierId) q = q.eq("supplier_id", opts.supplierId);
-    if (opts.branchId) q = q.eq("branch_id", opts.branchId);
-    const { data, error } = await q.order("created_at", { ascending: false }).limit(opts.limit ?? 100);
-    if (error) readFailed("purchase invoices", error);
-    const sup = await suppliersOf(db, companyId, uniq((data ?? []).map((i) => i.supplier_id)));
-    return (data ?? []).map((i) => ({
-      id: i.id, number: i.number, status: i.status as PurchaseInvoiceRow["status"], supplierId: i.supplier_id, supplierName: sup.get(i.supplier_id)?.name ?? "",
-      supplierInvoiceNo: i.supplier_invoice_no, invoiceDate: i.invoice_date, dueDate: i.due_date, currency: i.currency as Currency, total: n(i.total), balanceDue: n(i.balance_due),
-      createdAt: i.created_at, supplierTermsDays: sup.get(i.supplier_id)?.termsDays ?? null,
-    }));
+    const out: PurchaseInvoiceRow[] = [];
+    for (let from = 0; from <= PURCHASE_INVOICES_EXPORT_CAP; from += 1000) {
+      const page = await invoiceRows(db, companyId, opts, from, from + 999);
+      out.push(...page);
+      if (page.length < 1000) break;
+    }
+    return { rows: out.slice(0, PURCHASE_INVOICES_EXPORT_CAP), cut: out.length > PURCHASE_INVOICES_EXPORT_CAP };
   },
 
   async invoice(companyId: string, id: string): Promise<PurchaseInvoiceDetail | null> {
@@ -330,7 +347,7 @@ export const purchasesRepo = {
     const draftPays = Array.isArray(i.draft_payments) ? (i.draft_payments as PurchaseInvoiceDetail["draftPayments"]) : [];
     return {
       id: i.id, number: i.number, status: i.status as PurchaseInvoiceDetail["status"], supplierId: i.supplier_id, ...docSupplier(i.party_snapshot, sup.get(i.supplier_id)),
-      supplierActive: sup.get(i.supplier_id)?.isActive ?? true, supplierTermsDays: sup.get(i.supplier_id)?.termsDays ?? null, supplierInvoiceNo: i.supplier_invoice_no,
+      supplierActive: sup.get(i.supplier_id)?.isActive ?? true, supplierTermsDays: sup.get(i.supplier_id)?.termsDays ?? null, supplierInvoiceNo: i.supplier_invoice_no, supplierInvoiceDate: i.supplier_invoice_date,
       invoiceDate: i.invoice_date, dueDate: i.due_date, currency: i.currency as Currency,
       total: n(i.total), balanceDue: n(i.balance_due), createdAt: i.created_at, branchId: i.branch_id, warehouseId: i.warehouse_id,
       warehouseName: wh.get(i.warehouse_id)?.name ?? "", orderId: i.order_id, orderNumber: (order.data as { number: string } | null)?.number ?? null,
@@ -355,7 +372,7 @@ export const purchasesRepo = {
     const db = await createServerClient();
     const [me, inv, lines, extras, pays, zone] = await Promise.all([
       purchasesRepo.currentUserId(),
-      db.from("purchase_invoices").select("status,number,posted_by,posted_at,warehouse_id,supplier_id,supplier_invoice_no,invoice_date,due_date,exchange_rate,order_id,notes,currency")
+      db.from("purchase_invoices").select("status,number,posted_by,posted_at,warehouse_id,supplier_id,supplier_invoice_no,supplier_invoice_date,invoice_date,due_date,exchange_rate,order_id,notes,currency")
         .eq("company_id", companyId).eq("id", id).maybeSingle(),
       db.from("purchase_invoice_lines").select("item_id,unit_id,qty,unit_cost,discount,tax_id,batch_no,expiry_date,order_line_id").eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
       db.from("purchase_invoice_extra_costs").select("description,amount,paid_by,cash_account_id").eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
@@ -394,9 +411,11 @@ export const purchasesRepo = {
       const at = (rates.data ?? []).find((r) => dayOf(r.effective_at) <= i.invoice_date!) ?? rates.data?.[0];
       rate = at ? n(at.rate) : null;
     }
-    const due = i.invoice_date && days !== null ? new Date(Date.parse(`${i.invoice_date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10) : null;
+    // the due date the post fills: from the supplier's own invoice date when there is one (no terms = that day), else the invoice date + his terms
+    const dueFrom = i.supplier_invoice_date ?? (days === null ? null : i.invoice_date);
+    const due = dueFrom ? new Date(Date.parse(`${dueFrom}T00:00:00Z`) + (days ?? 0) * 86_400_000).toISOString().slice(0, 10) : null;
     return {
-      status: i.status, number: i.number, mine: !!me && i.posted_by === me, warehouseId: i.warehouse_id, supplierId: i.supplier_id, supplierInvoiceNo: i.supplier_invoice_no,
+      status: i.status, number: i.number, mine: !!me && i.posted_by === me, warehouseId: i.warehouse_id, supplierId: i.supplier_id, supplierInvoiceNo: i.supplier_invoice_no, supplierInvoiceDate: i.supplier_invoice_date,
       invoiceDate: i.invoice_date, dueDate: i.due_date, exchangeRate: i.exchange_rate === null ? null : n(i.exchange_rate), orderId: i.order_id, notes: i.notes, currency: i.currency,
       auto: { date: posted, dueDate: due, rate, extraBox },
       lines: (lines.data ?? []).map((l) => ({ itemId: l.item_id, unitId: l.unit_id, qty: n(l.qty), unitCost: n(l.unit_cost), discount: n(l.discount), taxId: l.tax_id, batchNo: l.batch_no,

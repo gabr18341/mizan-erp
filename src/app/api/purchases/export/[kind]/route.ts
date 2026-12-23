@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { getLocale, getTranslations } from "next-intl/server";
 import { platformService } from "@/features/platform/service";
-import { apAgingTable, isPurchasesExport, SUPPLIERS_EXPORT_CAP, supplierStatementTable, suppliersTable } from "@/features/purchases/export";
+import { apAgingTable, isPurchasesExport, PURCHASE_INVOICES_EXPORT_CAP, purchaseInvoicesTable, SUPPLIERS_EXPORT_CAP, supplierStatementTable, suppliersTable } from "@/features/purchases/export";
 import type { ExportTable } from "@/features/purchases/export";
 import { partiesService } from "@/features/parties/service";
 import { supplierFilters } from "@/features/purchases/supplier-filter";
@@ -16,6 +16,7 @@ import { hasPurchases } from "@/lib/nav/sections";
 //   ap-aging            ?kind=&country=&category=&branch=      (the «علينا للموردين» page)
 //   supplier-statement  ?supplier=<id>&from=&to=               (a supplier's statement page)
 //   suppliers           ?q=&status=&kind=&country=&category=   (the suppliers list: a purchases right, no cost view needed, as the page)
+//   invoices            ?tab=drafts&branch=                    (the purchase invoices list: purchases.invoice.post or purchases.order.create)
 // The same gate as the pages (purchaseShell): a purchases right and inventory.cost.view (every purchase figure is cost), the aging also
 // purchases.payment.post or suppliers.manage; the suppliers list needs a purchases right only (no figure of it is cost). The RPC authorizes again and scopes the branches under the member's session.
 export async function GET(request: NextRequest, ctx: RouteContext<"/api/purchases/export/[kind]">) {
@@ -26,7 +27,7 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/purchase
   const { shell, refusal } = await exportGate(companyId, {
     userId: () => purchasesService.currentUserId(),
     shell: (id) => platformService.shellData(id),
-    allowed: (s) => hasPurchases(s.can) && (kind === "suppliers" || !!s.can.costView) && (kind === "ap-aging" ? !!(s.can.purchasePayment || s.can.suppliersManage) : true),
+    allowed: (s) => hasPurchases(s.can) && (kind === "suppliers" || !!s.can.costView) && (kind === "ap-aging" ? !!(s.can.purchasePayment || s.can.suppliersManage) : kind === "invoices" ? !!(s.can.purchaseInvoice || s.can.purchaseOrder) : true),
   });
   if (refusal) return refusal;
 
@@ -54,6 +55,13 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/purchase
     table = suppliersTable(list.rows, { suppliers: loose(await getTranslations("purchases.suppliers")) }, { category: (id) => names.get(id) ?? null, country: (code) => countryName(code, locale) });
     if (list.cut) tail.push((await getTranslations("exports"))("capped", { count: SUPPLIERS_EXPORT_CAP }));
     name = "purchases-suppliers";
+  } else if (kind === "invoices") {
+    const drafts = sp.get("tab") === "drafts";
+    const list = await purchasesService.invoicesAll(companyId, { branchId: currentBranchId(sp, shell.branches), ...(drafts ? { status: "draft" as const } : {}) });
+    const te = await getTranslations("exports");
+    table = purchaseInvoicesTable(list.rows, { invoices: loose(await getTranslations("purchases.invoices")), status: loose(await getTranslations("purchases.status")), exports: loose(te) }, companyToday());
+    if (list.cut) tail.push(te("capped", { count: PURCHASE_INVOICES_EXPORT_CAP }));
+    name = drafts ? "purchases-drafts" : "purchases-invoices";
   } else {
     const supplierId = sp.get("supplier") ?? "";
     if (!UUID.test(supplierId)) errors.supplier = "invalid";

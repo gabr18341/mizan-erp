@@ -3,9 +3,11 @@ import { ReturnBanner } from "@/components/ReturnBanner";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { Button } from "@/components/ui/Button";
-import { Stack } from "@/components/ui/layout";
+import { DownloadLink } from "@/components/ui/DownloadLink";
+import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { Tabs } from "@/components/ui/Tabs";
+import { DocumentSearch } from "@/features/sales/components/DocumentSearch";
 import { InvoiceList } from "@/features/sales/components/InvoiceList";
 import { salesService } from "@/features/sales/service";
 import { getShell } from "../../shell-data";
@@ -24,12 +26,13 @@ export default function InvoicesPage({ params, searchParams }: PageProps<"/[comp
 
 async function Invoices({ params, searchParams }: { params: Promise<{ companyId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [{ companyId }, sp] = await Promise.all([params, searchParams]);
-  const [t, shell] = await Promise.all([getTranslations("sales"), getShell(companyId)]);
+  const [t, te, shell] = await Promise.all([getTranslations("sales"), getTranslations("exports"), getShell(companyId)]);
   if (!shell?.can.salesCreate && !shell?.can.salesPost) return <NoPermission />;
   // «مسودات» (review I-2): drafts a refused or abandoned sale left are listed (RLS: the member's branches), to continue or cancel
   const drafts = shell.can.salesCreate && sp.tab === "drafts";
   const branch = currentBranchId(sp, shell.branches);
-  const [rows, me] = await Promise.all([salesService.invoices(companyId, { limit: 200, branchId: branch, ...(drafts ? { status: "draft" } : {}) }), salesService.currentUserId()]);
+  const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 60) : "";
+  const [rows, me] = await Promise.all([salesService.invoices(companyId, { limit: 200, branchId: branch, ...(q ? { q } : {}), ...(drafts ? { status: "draft" } : {}) }), salesService.currentUserId()]);
   const base = `/${companyId}/sales/invoices`;
   const scope = branchScope(shell, sp, base);
   // the draft of a quote of another branch (afterConvertHref's `at`): the page says where it is, or the list hides it without a word
@@ -40,7 +43,13 @@ async function Invoices({ params, searchParams }: { params: Promise<{ companyId:
     <Stack gap="lg">
       {/* D5 (nav N3): the list's primary action, for a member whose sale form can post */}
       <PageHeader eyebrow={t("eyebrow")} title={t("invoices.title")}
-        actions={canSell ? <Button variant="primary" icon="plus" href={hrefWithBranch(`/${companyId}/sales/new`, branch)}>{t("invoices.new")}</Button> : undefined} />
+        actions={(
+          <Actions>
+            {canSell ? <Button variant="primary" icon="plus" href={hrefWithBranch(`/${companyId}/sales/new`, branch)}>{t("invoices.new")}</Button> : null}
+            {/* the Excel (CSV) of this list: the same tab, search and branch */}
+            {rows.length > 0 ? <NoPrint><DownloadLink variant="button" href={hrefWithBranch(`/api/sales/export/invoices?${new URLSearchParams({ company: companyId, ...(drafts ? { tab: "drafts" } : {}), ...(q ? { q } : {}) })}`, branch)}>{te("download")}</DownloadLink></NoPrint> : null}
+          </Actions>
+        )} />
       {/* opened from «قائمة المسودات» on the sale form (review N3 I-3): the way back */}
       <ReturnBanner companyId={companyId} searchParams={sp} />
       <BranchNote scope={scope} landed={at} />
@@ -48,7 +57,8 @@ async function Invoices({ params, searchParams }: { params: Promise<{ companyId:
         <Tabs label={t("invoices.tabsLabel")} active={drafts ? "drafts" : "posted"}
           items={[{ id: "posted", label: t("invoices.posted"), href: hrefWithBranch(base, branch) }, { id: "drafts", label: t("invoices.drafts"), href: hrefWithBranch(`${base}?tab=drafts`, branch) }]} />
       ) : null}
-      <InvoiceList companyId={companyId} rows={rows} branch={branch} scope={scope} canSell={canSell}
+      {rows.length > 0 || q ? <DocumentSearch action={base} q={q} keep={{ tab: drafts ? "drafts" : null, [BRANCH_PARAM]: branch }} /> : null}
+      <InvoiceList searched={q !== ""} companyId={companyId} rows={rows} branch={branch} scope={scope} canSell={canSell}
         drafts={drafts ? { canContinue: shell.can.salesCreate && shell.can.salesPost, canCancel: shell.can.salesCancel, me } : undefined} />
     </Stack>
   );

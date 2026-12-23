@@ -7,7 +7,7 @@ import type { ApAging, SupplierRow, SupplierStatement } from "@/types/purchases"
 
 // The Excel (CSV) export of the purchases screens: every purchase figure is cost (owner q8), so a member without inventory.cost.view gets no
 // file, whatever his purchases right; the aging also needs purchases.payment.post or suppliers.manage; the current branch is kept.
-const svc = vi.hoisted(() => ({ currentUserId: vi.fn(), apAgingResult: vi.fn(), supplier: vi.fn(), statement: vi.fn(), suppliersAll: vi.fn(), shellData: vi.fn() }));
+const svc = vi.hoisted(() => ({ currentUserId: vi.fn(), apAgingResult: vi.fn(), supplier: vi.fn(), statement: vi.fn(), suppliersAll: vi.fn(), invoicesAll: vi.fn(), shellData: vi.fn() }));
 vi.mock("@/features/purchases/service", () => ({ purchasesService: svc }));
 const cats = vi.hoisted(() => ({ categories: vi.fn() }));
 vi.mock("@/features/parties/service", () => ({ partiesService: cats }));
@@ -179,5 +179,26 @@ describe("suppliers (the list)", () => {
     svc.suppliersAll.mockResolvedValue({ rows: [supplierRow()], cut: true });
     const l = lines(await body(await get("suppliers", `company=${C}`))).filter((x) => x !== "");
     expect(l.at(-1)).toMatch(/^قُطع هذا الملف عند 10,?000 سطر\. ضيّق المرشّح/);
+  });
+});
+
+describe("invoices (T009: the purchase invoices list)", () => {
+  const row = { id: "i", number: "PUR-1", status: "posted", supplierId: SUP, supplierName: "=مورد", supplierInvoiceNo: "0077", supplierInvoiceDate: "2026-12-01", invoiceDate: "2026-12-15", dueDate: "2026-12-31", currency: "SDG", total: 50, balanceDue: 50,
+    createdAt: "2026-12-15T09:00:00Z", supplierTermsDays: 30 };
+  it("needs a right over purchase invoices and the cost view, as the page", async () => {
+    for (const [can, status] of [[{ purchaseInvoice: true }, 200], [{ purchaseOrder: true }, 200], [{}, 403], [{ purchaseInvoice: true, costView: false }, 403]] as const) {
+      svc.invoicesAll.mockResolvedValue({ rows: [row], cut: false });
+      svc.shellData.mockResolvedValue(shell({ can }));
+      expect((await get("invoices", `company=${C}`)).status).toBe(status);
+    }
+    expect(svc.invoicesAll).toHaveBeenCalledTimes(2);
+  });
+  it("the page's tab and branch; the supplier's date in its column; a cut list says so", async () => {
+    svc.shellData.mockResolvedValue(shell({ can: { purchaseInvoice: true } }));
+    svc.invoicesAll.mockResolvedValue({ rows: [row], cut: true });
+    const l = lines(await body(await get("invoices", `company=${C}&tab=drafts&branch=${B1}`)));
+    expect(svc.invoicesAll).toHaveBeenLastCalledWith(C, { branchId: B1, status: "draft" });
+    expect(l[1]).toMatch(/^PUR-1,2026-12-15,2026-12-01,2026-12-31,'=مورد,="0077",SDG,50,/);
+    expect(l[2]).toMatch(/^قُطع هذا الملف عند 5,?000/);
   });
 });

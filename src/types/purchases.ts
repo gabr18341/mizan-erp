@@ -66,6 +66,8 @@ export type InvoiceOpen = { state: "known"; open: string } | { state: "none" } |
 export type InvoiceStatus = "draft" | "posted" | "cancelled";
 /** `balanceDue` is frozen at the post (what went on the supplier's account that day): never what is still owed (purchasesService.invoiceOpen). */
 export type PurchaseInvoiceRow = {
+  /** T009: the date on the supplier's own invoice: an automatic due date is counted from it; invoiceDate is the day of recording (the entry, the rate, the period) */
+  supplierInvoiceDate?: string | null;
   id: string; number: string | null; status: InvoiceStatus; supplierId: string; supplierName: string; supplierInvoiceNo: string | null;
   invoiceDate: string | null; currency: Currency; total: number; balanceDue: number; createdAt: string;
   /** M2: posted: the date it is due (null: a supplier without terms at its post, due on its invoice date + his terms now); draft: null = automatic (the date + the supplier's terms, resolved at post) */
@@ -103,7 +105,7 @@ export type PurchaseInvoiceDetail = PurchaseInvoiceRow & {
 
 /** What an invoice no longer a draft holds, as far as the purchase form decides it (repository.storedInvoice). */
 export type StoredPurchase = {
-  status: string; number: string | null; mine: boolean; warehouseId: string; supplierId: string; supplierInvoiceNo: string | null; invoiceDate: string | null; dueDate: string | null;
+  status: string; number: string | null; mine: boolean; warehouseId: string; supplierId: string; supplierInvoiceNo: string | null; supplierInvoiceDate?: string | null; invoiceDate: string | null; dueDate: string | null;
   exchangeRate: number | null; orderId: string | null; notes: string | null; currency: string;
   /** what the server fills when the form leaves it out: the day of the post, the date + the supplier's terms, the rate of the date */
   auto: { date: string | null; dueDate: string | null; rate: number | null; extraBox: string | null };

@@ -73,6 +73,7 @@ export async function QuoteView({ companyId, branch, quote: q, today, saved, can
           tone: q.expired ? "warn" : undefined },
         { label: t("customer"), icon: "user", value: customerHref ? <Link href={customerHref}><bdi>{q.customerName}</bdi></Link> : <bdi>{q.customerName}</bdi>,
           hint: hasPartyIdentity(q.partyIdentity) ? <PartyIdentityHint identity={q.partyIdentity} /> : undefined },
+        ...(q.customerPoNumber ? [{ label: tsales("sale.customerPo"), icon: "clipboard" as const, value: <bdi data-testid="quote-po">{q.customerPoNumber}</bdi> }] : []),
         { label: t("total"), icon: "receipt", value: <bdi dir="ltr" data-testid="quote-total">{money(q.total, cur)}</bdi> },
         ...(q.discountTotal !== "0" && Number(q.discountTotal) !== 0 ? [{ label: t("discount"), icon: "tag" as const, value: <bdi dir="ltr">{money(q.discountTotal, cur)}</bdi> }] : []),
         ...(Number(q.taxTotal) !== 0 ? [{ label: t("tax"), icon: "percent" as const, value: <bdi dir="ltr">{money(q.taxTotal, cur)}</bdi> }] : []),

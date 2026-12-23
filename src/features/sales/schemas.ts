@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { cashConfirmSchema } from "@/lib/actions/cash-confirm-schema";
 import { parseAmountInput } from "@/lib/money";
+import { asciiDigits } from "@/lib/search/identity-term";
 import { checkCustomerPhone, checkLegalText } from "./customer-model";
 import type { LegalTextField } from "./customer-model";
 
@@ -22,6 +23,8 @@ function decimalText(scale: number, allowZero = false) {
 }
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** T009: the number of the customer's own purchase order, its digits as the server stores them. */
+const poNumber = z.string().trim().max(60).transform(asciiDigits).optional();
 const method = z.enum(["cash", "bank", "credit", "cash_usd"]);
 
 export const saleSchema = z.object({
@@ -34,6 +37,7 @@ export const saleSchema = z.object({
   customerId: z.uuid().optional(),
   currency: z.enum(["SDG", "USD"]).optional(),
   notes: z.string().trim().max(400).optional(),
+  customerPoNumber: poNumber,
   discount: decimalText(2, true).optional(),
   expectedTotal: z.string().regex(/^\d{1,13}(\.\d{1,4})?$/).optional(),
   usdRate: z.string().regex(/^\d{1,12}(\.\d{1,8})?$/).optional(),
@@ -221,6 +225,7 @@ export const quoteSchema = z.object({
   priceListId: z.uuid().optional(),
   discount: decimalText(2, true).optional(),
   notes: z.string().trim().max(400).optional(),
+  customerPoNumber: poNumber,
   lines: z.array(z.object({ itemId: z.uuid(), itemUnitId: z.uuid(), qty: decimalText(6), unitPrice: decimalText(4, true) })).min(1).max(200),
 });
 

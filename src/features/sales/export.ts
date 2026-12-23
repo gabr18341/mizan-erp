@@ -2,12 +2,14 @@
 // with the page's own header words. Pure: the route reads, this shapes. Numbers are numbers, codes and phones are {text}.
 import type { CsvCell } from "@/lib/export/csv";
 import type { Tr } from "@/lib/export/route";
-import type { ArAging, CustomerListRow, CustomerStatement, ItemProfitability, SalesSummary, SummaryGroup } from "@/types/sales";
+import type { ArAging, CustomerListRow, CustomerStatement, InvoiceListRow, ItemProfitability, QuoteRow, SalesSummary, SummaryGroup } from "@/types/sales";
 
 /** The most customers the Excel export holds (the repository never pages past 10,000 rows): past it the file says so. */
 export const CUSTOMERS_EXPORT_CAP = 10_000;
+/** The most invoices or quotes one file holds. */
+export const SALES_DOCS_EXPORT_CAP = 5_000;
 
-export const SALES_EXPORTS = ["summary", "ar-aging", "statement", "customers"] as const;
+export const SALES_EXPORTS = ["summary", "ar-aging", "statement", "customers", "invoices", "quotes"] as const;
 export type SalesExport = (typeof SALES_EXPORTS)[number];
 export const isSalesExport = (v: string): v is SalesExport => (SALES_EXPORTS as readonly string[]).includes(v);
 
@@ -20,6 +22,20 @@ export type ExportTable = { header: string[]; rows: CsvCell[][] };
 const isoDay = (v: string | null | undefined) => (v ? (/^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : v) : "");
 /** A debit or credit column: the amount, or an empty cell when there is none (as the page). */
 const side = (n: number) => (n > 0 ? n : null);
+
+/** The invoices list, or its drafts (T009): the page's columns, with the customer's order number and the currency. No open figure: an empty cell, as the page's «—». */
+export function invoicesTable(rows: InvoiceListRow[], w: { invoices: Tr; status: Tr; sale: Tr; exports: Tr }): ExportTable {
+  const header = [w.invoices("number"), w.invoices("date"), w.invoices("customer"), w.sale("customerPo"), w.exports("currency"), w.invoices("total"), w.invoices("due"), w.invoices("status")];
+  return { header, rows: rows.map((r): CsvCell[] => [{ text: r.number ?? "" }, isoDay(r.date), r.customerName, { text: r.customerPoNumber ?? "" }, r.currency, r.total, r.status === "draft" ? null : r.openAmount,
+    `${w.status(r.status)}${r.origin === "pos" ? ` · ${w.invoices("pos")}` : ""}`]) };
+}
+
+/** The quotes list (T009), as invoicesTable. */
+export function quotesTable(rows: QuoteRow[], w: { quotes: Tr; sale: Tr; exports: Tr }): ExportTable {
+  const header = [w.quotes("number"), w.quotes("date"), w.quotes("validUntil"), w.quotes("customer"), w.sale("customerPo"), w.exports("currency"), w.quotes("total"), w.quotes("statusLabel")];
+  return { header, rows: rows.map((r): CsvCell[] => [{ text: r.number }, isoDay(r.date), isoDay(r.validUntil), r.customerName, { text: r.customerPoNumber ?? "" }, r.currency, r.total,
+    `${w.quotes(`status.${r.status}`)}${r.expired ? ` · ${w.quotes("expired")}` : ""}`]) };
+}
 
 /** Sales by day, branch, cashier, item, category, customer or payment method (SalesReports): the rows and the page's totals line. */
 export function summaryTable(group: SummaryGroup, s: SalesSummary, w: { reports: Tr; methods: Tr }): ExportTable {

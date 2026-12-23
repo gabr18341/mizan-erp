@@ -3653,7 +3653,8 @@
       },
       "issuedBy": "Issued with Mizan — accounting and point of sale",
       "partialRefused": "This statement cannot be shown because it does not cover your whole account. Ask the shop for a new one."
-    }
+    },
+    "customerPo": "Customer’s PO number"
   },
   "pos": {
     "title": "Point of sale",
@@ -4294,7 +4295,8 @@
       "unitOf": "Unit of {item}",
       "belowMinLine": "“{item}” ({unit}): net {net}, lowest sale price {min}",
       "belowMinNote": "— selling for less than the lowest price needs a manager’s approval when the invoice is posted.",
-      "belowMinQuote": "— the quote is saved; its invoice will need a manager’s approval at this price."
+      "belowMinQuote": "— the quote is saved; its invoice will need a manager’s approval at this price.",
+      "customerPo": "Customer’s PO number"
     },
     "invoices": {
       "title": "Sales invoices",
@@ -4316,7 +4318,8 @@
       "draftGone": "This is no longer a draft (it was posted or cancelled) — we refreshed the list.",
       "creator": "Created by",
       "othersDraft": "{who}'s draft",
-      "new": "New invoice"
+      "new": "New invoice",
+      "emptySearch": "No invoice with this number."
     },
     "invoice": {
       "title": "Invoice {number}",
@@ -4716,6 +4719,9 @@
         "RATE_MISSING": "There is no dollar rate for today",
         "other": "The document was posted with a notice — check it",
         "BELOW_MIN_PRICE": "It has an item below its lowest sale price — an invoice at this price is posted only with a manager’s approval, which is recorded"
+      },
+      "customer_po_number": {
+        "invalid": "The customer’s PO number is one line of at most 60 characters"
       }
     },
     "approval": {
@@ -5384,7 +5390,13 @@
         "item_id": {
           "inactive": "This item is stopped — remove it from the quote or reactivate it"
         }
-      }
+      },
+      "emptySearch": "No quote with this number."
+    },
+    "docSearch": {
+      "label": "Search by the customer’s PO number",
+      "hint": "Part of the PO number, or the document’s full number.",
+      "apply": "Search"
     }
   },
   "posEntry": {
@@ -5976,7 +5988,7 @@
       "supplierInvoiceNo": "Supplier's invoice number",
       "supplierInvoiceNoHint": "As printed on his invoice; it stops the same invoice being recorded twice.",
       "invoiceDate": "Invoice date",
-      "invoiceDateHint": "Empty = today. An earlier date is recorded at that date's exchange rate.",
+      "invoiceDateHint": "The day you record it: the entry, the period and the exchange rate follow it. Empty = today.",
       "dueDate": "Due date",
       "dueDateAuto": "Automatic: the invoice date + {days, plural, one {# day} other {# days}} (the supplier's payment terms). Change it for this invoice alone if you agreed otherwise.",
       "dueDateAutoNoTerms": "Automatic: the invoice day itself (the supplier has no payment terms). Change it if you agreed on a term.",
@@ -6101,7 +6113,11 @@
       "owedUnknown": "Shown to members who see what suppliers are owed in every branch.",
       "owedFailed": "Not known right now",
       "owedFailedHint": "Refresh the page in a minute.",
-      "returnElsewhere": "A return is set against the supplier's oldest debt first."
+      "returnElsewhere": "A return is set against the supplier's oldest debt first.",
+      "supplierInvoiceDate": "Supplier’s invoice date",
+      "supplierInvoiceDateHint": "As printed on his invoice (optional). Only the due date is counted from it.",
+      "dueDateAutoSupplier": "Automatic: the supplier's invoice date + {days, plural, one {# day} other {# days}} (the supplier's payment terms). Change it for this invoice alone if you agreed otherwise.",
+      "dueDateAutoSupplierDay": "Automatic: the day of the supplier's invoice itself (he has no payment terms). Change it if you agreed on a term."
     },
     "invoices": {
       "title": "Purchase invoices",
@@ -6119,7 +6135,8 @@
       "supplierNo": "Supplier's number",
       "total": "Total",
       "status": "Status",
-      "draft": "Draft"
+      "draft": "Draft",
+      "supplierDate": "Supplier’s invoice date"
     },
     "prices": {
       "title": "Sale prices after this purchase",
@@ -6755,6 +6772,11 @@
       },
       "credit_limit": {
         "invalid": "Write a positive amount with at most 2 decimals."
+      },
+      "supplier_invoice_date": {
+        "invalid": "The supplier’s invoice date is not a real day.",
+        "future": "The supplier’s invoice date is after today — correct it.",
+        "too_old": "The supplier’s invoice date is more than ten years back — check the year."
       }
     }
   },

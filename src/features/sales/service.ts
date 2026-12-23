@@ -31,6 +31,8 @@ export function salePayload(i: SaleInput): Json {
     // the currency the form priced in (the customer's): a customer whose currency changed meanwhile is refused (currency/mismatch)
     ...(i.currency ? { currency: i.currency } : {}),
     ...(i.notes ? { notes: i.notes } : {}),
+    // cleared on a draft: said, since a key that is not sent keeps what is stored
+    ...(i.customerPoNumber ? { customer_po_number: i.customerPoNumber } : i.draftId ? { customer_po_number: null } : {}),
     ...(i.discount && Number(i.discount) > 0 ? { discount: i.discount } : {}),
     lines: i.lines.map((l) => ({ item_id: l.itemId, item_unit_id: l.itemUnitId, qty: Number(l.qty), unit_price: Number(l.unitPrice) })),
     payments: i.payments.map((p) => ({
@@ -62,6 +64,7 @@ export function quotePayload(i: QuoteInput): Json {
     ...(i.priceListId ? { price_list_id: i.priceListId } : {}),
     ...(i.discount && Number(i.discount) > 0 ? { discount: i.discount } : {}),
     ...(i.notes ? { notes: i.notes } : i.id ? { notes: null } : {}),
+    ...(i.customerPoNumber ? { customer_po_number: i.customerPoNumber } : i.id ? { customer_po_number: null } : {}),
     lines: i.lines.map((l) => ({ item_id: l.itemId, item_unit_id: l.itemUnitId, qty: Number(l.qty), unit_price: Number(l.unitPrice) })),
   };
 }
@@ -167,7 +170,7 @@ export function sameContent(saved: SavedDraft, posted: PostedInvoice, sent?: Sen
 }
 
 /**
- * The sale the form sends IS the posted invoice: the same customer, warehouse, lines, discount, total, payments and notes. What only the
+ * The sale the form sends IS the posted invoice: the same customer, warehouse, lines, discount, total, payments, notes and the customer's order number. What only the
  * server decides counts only when the form said it (no customer = the cash one, no box = the branch's own). The receipt image is left out:
  * a form reopened after a reload no longer has it.
  */
@@ -175,7 +178,7 @@ export function sameSale(i: SaleInput, p: PostedSale): boolean {
   const said = (a: string | undefined, b: string | null) => !a || a.toLowerCase() === b?.toLowerCase();
   const text = (a?: string | null) => (a ?? "").trim();
   return said(i.warehouseId, p.warehouseId) && said(i.customerId, p.customerId) && (i.currency ?? "SDG") === p.currency
-    && sameNumber(i.discount ?? "0", p.discount) && (i.expectedTotal === undefined || sameNumber(i.expectedTotal, p.total)) && text(i.notes) === text(p.notes)
+    && sameNumber(i.discount ?? "0", p.discount) && (i.expectedTotal === undefined || sameNumber(i.expectedTotal, p.total)) && text(i.notes) === text(p.notes) && text(i.customerPoNumber) === text(p.customerPoNumber)
     && i.lines.length === p.lines.length && i.lines.every((l, n) => said(l.itemId, p.lines[n].itemId) && said(l.itemUnitId, p.lines[n].itemUnitId)
       && sameNumber(l.qty, p.lines[n].qty) && sameNumber(l.unitPrice, p.lines[n].unitPrice))
     && i.payments.length === p.payments.length && i.payments.every((x, n) => {
@@ -302,6 +305,8 @@ export function makeSalesService(repo: SalesRepo) {
     warehouses: repo.warehouses,
     cashBoxes: repo.cashBoxes,
     invoices: repo.invoices,
+    /** The invoices list for the Excel export (the same tab, search and branch rule as `invoices`). */
+    invoicesAll: repo.invoicesAll,
     whatsappTemplates: repo.whatsappTemplates,
     returns: repo.returns,
     returnDoc: repo.returnDoc,
@@ -422,6 +427,7 @@ export function makeSalesService(repo: SalesRepo) {
 
     // ---------------------------------------------------------- quotes (Task 9)
     quotes: repo.quotes,
+    quotesAll: repo.quotesAll,
     quote: repo.quote,
     companyToday: repo.companyToday,
     /** sales_quote_save from the form: {id, number}. */

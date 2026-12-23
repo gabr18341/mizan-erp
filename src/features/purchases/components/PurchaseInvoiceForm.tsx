@@ -34,7 +34,7 @@ import type { LookupItem } from "@/types/inventory";
 import type { OrderDetail, PriceSuggestion, PurchaseInvoiceDetail, SupplierRow } from "@/types/purchases";
 import type { CashBoxRef, SaleTax, WarehouseRef } from "@/types/sales";
 import { confirmPurchaseAction, itemFlagsAction, orderLinesAction, savePurchaseDraftAction } from "../actions";
-import { AUTO_DUE, allocateByValue, badNumber, centsText, dueDateFromDraft, dueDateMode, dueDatePayload, dueDateProblem, editDueDate, fractionToPercent, lineAmounts, percentToFraction, shownDueDate, sumLines, toBase, typed } from "../purchase-model";
+import { AUTO_DUE, allocateByValue, badNumber, centsText, dueDateFromDraft, dueDateMode, dueDatePayload, dueDateProblem, dueFrom, editDueDate, fractionToPercent, lineAmounts, percentToFraction, shownDueDate, sumLines, supplierDateProblem, toBase, typed } from "../purchase-model";
 import type { DueDateState } from "../purchase-model";
 import { NO_PURCHASE_ERRORS, purchaseErrorsOf, purchaseWarning, recordFix } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
@@ -62,7 +62,7 @@ type Posted = { id: string; number: string; suggestions: PriceSuggestion[]; warn
 
 let seq = 0;
 const nextKey = () => `l${++seq}`;
-const SHOWN = ["supplier_id", "warehouse_id", "supplier_invoice_no", "invoice_date", "due_date", "exchange_rate", "order_id"] as const;
+const SHOWN = ["supplier_id", "warehouse_id", "supplier_invoice_no", "supplier_invoice_date", "invoice_date", "due_date", "exchange_rate", "order_id"] as const;
 
 /**
  * A purchase invoice (PRD 05 §4). `quick` is «اشتريت بضاعة» for the merchant on a phone: supplier, items by barcode, quantity, price and
@@ -123,6 +123,8 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   const branchId = warehouses.find((w) => w.id === warehouseId)?.branchId ?? null;
   const [invoiceNo, setInvoiceNo] = useState(draft?.supplierInvoiceNo ?? "");
   const [invoiceDate, setInvoiceDate] = useState(draft?.invoiceDate ?? "");
+  /** T009: the date on the supplier's own invoice: the due date alone is counted from it */
+  const [supplierDate, setSupplierDate] = useState(draft?.supplierInvoiceDate ?? "");
   // M2: the due date: a day the person chose, else automatic (the date + the supplier's terms; the post resolves and stores it)
   const [due, setDue] = useState<DueDateState>(() => dueDateFromDraft(draft?.dueDate));
   const termsDays = supplier?.paymentTermsDays ?? null;
@@ -222,7 +224,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
       ...(invoiceNo.trim() ? { supplierInvoiceNo: invoiceNo.trim() } : {}),
       ...(invoiceDate ? { invoiceDate } : {}),
       // M2: the full form always says what it shows (a day, or null = automatic); the quick form has no due date and sends none (automatic)
-      ...(full ? { dueDate: dueDatePayload(due) } : {}),
+      ...(full ? { dueDate: dueDatePayload(due), supplierInvoiceDate: supplierDate || null } : {}),
       ...(currency === "USD" && typed(rate) ? { exchangeRate: typed(rate) } : {}),
       ...(orderId ? { orderId } : {}),
       ...(notes.trim() ? { notes: notes.trim() } : {}),
@@ -269,8 +271,10 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     });
     if (payMode === "part" && !(Number(typed(payAmount)) > 0)) out.fields.payment = t("field.payAmount");
     if (currency === "USD" && badNumber(rate)) out.fields.exchange_rate = t("field.rate");
-    const dueProblem = full ? dueDateProblem(due, invoiceDate, today) : null;
+    const dueProblem = full ? dueDateProblem(due, dueFrom(supplierDate, invoiceDate), today) : null;
     if (dueProblem) out.fields.due_date = dueProblem === "before" ? t("field.dueBefore") : dueProblem === "tooFar" ? t("field.dueTooFar") : t("field.dueInvalid");
+    const dateProblem = full ? supplierDateProblem(supplierDate, invoiceDate, today) : null;
+    if (dateProblem) out.fields.supplier_invoice_date = tp(`supplier_invoice_date.${dateProblem === "tooOld" ? "too_old" : dateProblem}`);
     extras.forEach((x) => { if (badNumber(x.amount)) out.fields.extras = t("field.extraAmount"); });
     Object.assign(out.fields, boxError());
     return out.form || Object.keys(out.fields).length || Object.keys(out.lines).length ? out : null;
@@ -416,9 +420,9 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
           ) : null}
           {warehouses.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "warehouses" }} />}>{t("noWarehouse")}</Alert> : null}
           {full ? (
-            <InvoiceHeaderFields invoiceNo={invoiceNo} invoiceDate={invoiceDate} rate={rate} currency={currency} today={today} usdRate={usdRate}
-              dueDate={shownDueDate(due, invoiceDate, today, termsDays)} dueMode={dueDateMode(due)} termsDays={termsDays} onDueAuto={() => { edited(); setDue(AUTO_DUE); }}
-              canRate={can.rateOverride} errors={errors.fields} onChange={(p) => { edited(); if (p.invoiceNo !== undefined) setInvoiceNo(p.invoiceNo);
+            <InvoiceHeaderFields invoiceNo={invoiceNo} supplierDate={supplierDate} invoiceDate={invoiceDate} rate={rate} currency={currency} today={today} usdRate={usdRate}
+              dueDate={shownDueDate(due, dueFrom(supplierDate, invoiceDate), today, termsDays)} dueMode={dueDateMode(due)} termsDays={termsDays} onDueAuto={() => { edited(); setDue(AUTO_DUE); }}
+              canRate={can.rateOverride} errors={errors.fields} onChange={(p) => { edited(); if (p.invoiceNo !== undefined) setInvoiceNo(p.invoiceNo); if (p.supplierDate !== undefined) setSupplierDate(p.supplierDate);
                 if (p.invoiceDate !== undefined) setInvoiceDate(p.invoiceDate); if (p.rate !== undefined) setRate(p.rate);
                 if (p.dueDate !== undefined) setDue(editDueDate(p.dueDate)); }} />
           ) : null}

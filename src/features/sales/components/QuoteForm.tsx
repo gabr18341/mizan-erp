@@ -44,7 +44,7 @@ import { carryBranch } from "@/lib/branch/current-branch";
 const SaleLinesEditor = lazyRetry(() => import("./SaleLinesEditor").then((m) => m.SaleLinesEditor));
 const CustomerQuickAdd = lazyRetry(() => import("./CustomerQuickAdd").then((m) => m.CustomerQuickAdd));
 /** The fields this form marks itself; any other refusal is said in the banner. */
-const SHOWN = ["customer_id", "branch_id", "quote_date", "valid_until", "discount", "price_list_id", "notes"] as const;
+const SHOWN = ["customer_id", "branch_id", "quote_date", "valid_until", "discount", "price_list_id", "notes", "customer_po_number"] as const;
 const NONE: QuoteErrors = { form: null, fields: {}, lines: {}, payments: {}, expired: false };
 let seq = 0;
 const nextKey = () => `q${++seq}`;
@@ -115,6 +115,8 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
   const [validUntil, setValidUntil] = useState(quote?.validUntil ?? "");
   const [discount, setDiscount] = useState(quote && Number(quote.discount) > 0 ? quote.discount : "");
   const [notes, setNotes] = useState(quote?.notes ?? "");
+  /** T009: the number of the customer's own purchase order */
+  const [po, setPo] = useState(quote?.customerPoNumber ?? "");
   const [lines, setLines] = useState<SaleLine[]>(() => (quote?.lines ?? []).map((l) => ({
     key: nextKey(), itemId: l.itemId, itemUnitId: l.itemUnitId, name: l.name, unitName: l.unitName, qty: l.qty, price: l.price, code: l.code, taxId: l.taxId, priceIssue: null,
   })));
@@ -125,7 +127,7 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
   const [repricing, setRepricing] = useState(false);
   const [repriceFailed, setRepriceFailed] = useState(false);
   const taxMap = useMemo(() => Object.fromEntries(taxes.map((x) => [x.id, { rate: x.rate, inclusive: x.inclusive, active: x.active } satisfies TaxRef])), [taxes]);
-  const screenSig = JSON.stringify([branchId, customerId, listOverride, quoteDate, validUntil, discount, notes, lines.map((l) => [l.itemId, l.itemUnitId, l.qty, l.price])]);
+  const screenSig = JSON.stringify([branchId, customerId, listOverride, quoteDate, validUntil, discount, notes, po, lines.map((l) => [l.itemId, l.itemUnitId, l.qty, l.price])]);
   const [savedSig] = useState(screenSig);
 
   useEffect(() => {
@@ -218,7 +220,7 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
     const body = {
       ...(quote ? { id: quote.id } : {}), branchId, customerId: customerId || undefined, currency, quoteDate: quoteDate || undefined,
       validUntil, ...(canOverridePrice && listOverride ? { priceListId: listOverride } : {}),
-      discount: discount.trim() || undefined, notes: notes.trim() || undefined,
+      discount: discount.trim() || undefined, notes: notes.trim() || undefined, customerPoNumber: po.trim() || undefined,
       lines: lines.map((l) => ({ itemId: l.itemId, itemUnitId: l.itemUnitId, qty: l.qty, unitPrice: l.price ?? "" })),
     };
     inFlight.current = true;
@@ -320,6 +322,7 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
             </Text>
           ) : null}
           <KpiCard label={t("total")} value={fmt(figures.total)} testId="quote-total-figure" />
+          <TextInput label={tsale("customerPo")} maxLength={60} dir="auto" autoComplete="off" value={po} onChange={(e) => { edited(); setPo(e.target.value); }} error={errors.fields.customer_po_number} />
           <Textarea label={t("notes")} hint={t("notesHint")} value={notes} maxLength={400} onChange={(e) => { edited(); setNotes(e.target.value); }} error={errors.fields.notes} />
         </Stack>
       </Card>
