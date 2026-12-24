@@ -108,6 +108,13 @@ begin
   if octet_length(to_json(new.friendly_name)::text) > 100 and (tg_op = 'INSERT' or new.friendly_name is distinct from old.friendly_name) then
     raise exception using errcode = 'P0001', message = 'FACTOR_NAME_TOO_LONG';
   end if;
+  if tg_op = 'INSERT' then
+    -- Supabase Auth counts before its transaction: requests sent at once all pass its limit of ten
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('mz_factors:' || new.user_id::text, 0));
+    if (select count(*) from auth.mfa_factors f where f.user_id = new.user_id) >= 10 then
+      raise exception using errcode = 'P0001', message = 'TOO_MANY_FACTORS';
+    end if;
+  end if;
   return new;
 end $$;
 revoke all on function private.factor_name_limit() from public, anon, authenticated;

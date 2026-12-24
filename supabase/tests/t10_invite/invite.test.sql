@@ -839,6 +839,8 @@ begin
   return next is(tests.t10_auth(format(v_factor, v_inv, repeat(U&'\0001', 17))), 'FACTOR_NAME_TOO_LONG', '... and as the cookie writes them: a control character is six');
   return next is(tests.t10_auth(format(v_factor, v_inv, 'Mizan 1798143954744')), null, 'one with the app''s own name: begun');
   return next is(tests.t10_auth(format('update auth.mfa_factors set friendly_name = %L where user_id = %L', repeat('a', 99), v_inv)), 'FACTOR_NAME_TOO_LONG', '... and not renamed to a long one');
+  return next is((select string_agg(coalesce(tests.t10_auth(format(v_factor, v_inv, 'n' || n)), 'made'), ' ' order by n) from generate_series(2, 11) n), repeat('made ', 9) || 'TOO_MANY_FACTORS', 'ten steps to an account, and no more');
+  return next is(tests.t10_auth(format(v_factor, v_other, 'n')), null, '... each account by itself');
   return next is(tests.t10_auth(format('update auth.mfa_factors set updated_at = now() where user_id = %L', v_inv)), null, 'the rest of it is written as ever');
   perform tests.set_claims_code(v_inv);
   return next is(public.member_accept_invite(r ->> 'tok') ->> 'company_id', r ->> 'c', 'the join after a refused write');

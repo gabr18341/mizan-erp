@@ -577,14 +577,20 @@ test.describe("the invitation, with e-mail confirmation on", () => {
 
     // a former holder: his words and ten second steps, each name as long as it may be, in signs that take six in the cookie
     const email = address("brim-former");
-    const former = await account(email, "Former-Pass-1");
+    // his account was made by a sign-up that was full itself: Supabase Auth keeps a second copy of those words with the identity
+    const former = client();
+    expect((await former.auth.signUp({ email, password: "Former-Pass-1", options: { data: brim({ sub: own1.sub, email }) } })).error).toBeNull();
+    expect((await former.auth.verifyOtp({ token_hash: hashIn(await newestMail(email)), type: "signup" })).error).toBeNull();
     const link = await invite(w, email);
     const { sub, email: kept } = (await former.auth.getUser()).data.user!.user_metadata as { sub: string; email: string };
     for (const word of ["a".repeat(8_000), "<".repeat(200), "\u2028".repeat(200), "😀".repeat(260)]) expect((await former.auth.updateUser({ data: { x: word } })).error).not.toBeNull();
     expect((await former.auth.updateUser({ data: brim({ sub, email: kept }) })).error).toBeNull();
     expect(await stored(email)).toEqual({ rest: 1024, name: 512 });
     expect((await former.auth.mfa.enroll({ factorType: "totp", friendlyName: "\u0001".repeat(17) })).error).not.toBeNull();
-    for (let i = 0; i < 10; i++) expect((await former.auth.mfa.enroll({ factorType: "totp", friendlyName: "\u0001".repeat(15) + String.fromCharCode(14 + i) })).error).toBeNull();
+    // twenty-four at the same moment: Supabase Auth counts before it writes, so all of them pass its limit of ten; the database's count holds
+    const steps = await Promise.all(Array.from({ length: 24 }, (_, i) => former.auth.mfa.enroll({ factorType: "totp", friendlyName: "\u0001".repeat(14) + String.fromCharCode(14 + (i % 18), 14 + Math.floor(i / 18)) })));
+    expect(steps.filter((r) => !r.error)).toHaveLength(10);
+    expect(Number((await sql("select count(*) as n from auth.mfa_factors f join auth.users u on u.id = f.user_id where u.email = $1", [email]))[0].n)).toBe(10);
     await joins(link, email, 2);
   });
 

@@ -2776,6 +2776,15 @@ IX=$("${P[@]}" -c "select invite_expires_at from public.company_members where id
 inv_two "$CCL" "public.member_invite_mail_mark('$CC', '$IM', '$IX')" "$CCL" "public.member_invite_mail_mark('$CC', '$IM', '$IX')"
 [ $i1 -eq 0 ] && [ $i2 -eq 0 ] && [ "$(cat "$T/i1.out" "$T/i2.out" | grep -c '"send": true')" = "1" ] || fail "36: one e-mail of a link: $(cat "$T"/i*.out "$T"/i*.err)"
 echo "ok - 36: a sign-in under way is waited for and the join refused; two presses send one e-mail of a link"
+# second steps enrolled at the same moment (Supabase Auth counts them before its transaction): the trigger mz_factor_name_limit counts them one after the other
+for n in $(seq 1 24); do
+  "${P[@]}" -c "begin; insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at) values (gen_random_uuid(), '$IU', 'zz$n', 'totp', 'unverified', now(), now()); select pg_sleep(0.05); commit;" >/dev/null 2>"$T/f$n.err" &
+  fp[n]=$!
+done
+for n in $(seq 1 24); do wait "${fp[n]}" || grep -q 'TOO_MANY_FACTORS' "$T/f$n.err" || fail "36: a second step: $(cat "$T/f$n.err")"; done
+[ "$("${P[@]}" -c "select count(*) from auth.mfa_factors where user_id = '$IU'")" = "10" ] || fail "36: twenty-four second steps at once: ten stay"
+"${P[@]}" -c "delete from auth.mfa_factors where user_id = '$IU'" >/dev/null
+echo "ok - 36: twenty-four second steps enrolled at once: ten are stored, the others refused"
 echo "ok - 36: one invitation accepted twice at once: one member; by the link beside the id, a cancellation or a new link beside the id: one of the two holds; an acceptance beside a new link, both orders: one of the two holds, no deadlock"
 "${P[@]}" -c "drop function public.zz_cash_draft(text, numeric); drop function public.zz_cash_set(int, numeric); drop table public.zz_cash" >/dev/null
 echo "ok - 34: two payers of one box at once, in both orders: the second waits, sees what the first took and is asked with the new figures (an earlier yes does not cover them), posted once confirmed; entries over two boxes in opposite orders, eight at once: no deadlock; a till's upload beside a checked payment, both orders: no deadlock, the upload never refused"
