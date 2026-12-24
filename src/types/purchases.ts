@@ -72,6 +72,8 @@ export type PurchaseInvoiceRow = {
   invoiceDate: string | null; currency: Currency; total: number; balanceDue: number; createdAt: string;
   /** M2: posted: the date it is due (null: a supplier without terms at its post, due on its invoice date + his terms now); draft: null = automatic (the date + the supplier's terms, resolved at post) */
   dueDate: string | null;
+  /** T009: posted: the day it is due by its own dates, as the server and its aging read it (the stored due date, else the supplier's invoice date); null: by invoiceDate + his terms now */
+  knownDueDate?: string | null;
   /** M2: the supplier's payment terms now (a draft's automatic due date follows them; so does a posted invoice without a stored date, as the aging counts it) */
   supplierTermsDays: number | null;
 };

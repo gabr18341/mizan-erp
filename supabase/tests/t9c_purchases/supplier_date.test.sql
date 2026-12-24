@@ -51,7 +51,9 @@ begin
   v := tests.t9a(r, 'user', 'purchase_invoice_save_draft', pl || jsonb_build_object('supplier_id', s0, 'supplier_invoice_date', td - 40));
   return next is(v ->> 'effective_due_date', (td - 40)::text, 'no terms: due on the supplier''s date');
   v := tests.pin_post(r, 'user', (v ->> 'id')::uuid);
-  return next is(v ->> 'due_date', (td - 40)::text, '... stored at the post');
+  return next is(v -> 'due_date', 'null'::jsonb, '... and nothing stored at the post, as without his date');
+  v := tests.pin_post(r, 'user', (tests.t9a(r, 'user', 'purchase_invoice_save_draft', pl || jsonb_build_object('supplier_id', s0, 'supplier_invoice_date', td - 40, 'due_date', td + 9)) ->> 'id')::uuid);
+  return next is(v ->> 'due_date', (td + 9)::text, 'no terms, and a due date the person chose: stored');
   v := tests.pin_post(r, 'user', tests.pin_draft(r, 'user', pl || jsonb_build_object('supplier_id', s0)));
   return next is(v -> 'due_date', 'null'::jsonb, 'no terms and no supplier''s date: none stored, as before');
   perform tests.as_postgres();
@@ -85,4 +87,93 @@ begin
   perform tests.as_postgres();
   return next is((select status || ' ' || supplier_invoice_date || ' ' || due_date from public.purchase_invoices where id = v_id), format('cancelled %s %s', td - 65, td - 35), 'a cancelled one keeps its dates');
   return query select * from tests.ppay_ties(c, 't9c_06: ');
+end $$;
+
+-- ------------------------------------------------------------------ 07 a supplier without terms: the dates move the aging and the alerts, never what a payment takes
+-- Four invoices of 100: A recorded 50 days ago, B 20, C 5 (dated 10 days ago by the supplier), D 2 (dated 70 days ago); `p_dated` = with his dates.
+create or replace function tests.t9c_four(r jsonb, p_sup uuid, p_dated boolean)
+returns jsonb language plpgsql as $$
+declare td date := (r ->> 'today')::date; x record; v jsonb; o jsonb := '{}';
+begin
+  for x in select * from (values ('A', 50, null::int), ('B', 20, null), ('C', 5, 10), ('D', 2, 70)) q(n, rec, sup) loop
+    v := tests.ppay_inv(r, p_sup, 1, 100, jsonb_build_object('invoice_date', td - x.rec) || case when p_dated and x.sup is not null then jsonb_build_object('supplier_invoice_date', td - x.sup) else '{}' end);
+    o := o || jsonb_build_object(v ->> 'id', x.n);
+  end loop;
+  return o;
+end $$;
+-- what the aging says of each, 'A 50, B 20, ...'; and what the payments took of each
+create or replace function tests.t9c_past(r jsonb, p_sup uuid, p_ids jsonb, p_key text default 'days_past_due')
+returns text language plpgsql as $$
+declare v jsonb;
+begin
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  v := public.report_ap_aging(tests.tr_k(r, 'company'), jsonb_build_object('supplier_id', p_sup));
+  perform tests.as_postgres();
+  return (select string_agg((p_ids ->> (i ->> 'invoice_id')) || ' ' || coalesce(i ->> p_key, 'none'), ', ' order by p_ids ->> (i ->> 'invoice_id')) from jsonb_array_elements(v #> '{rows,0,items}') i);
+end $$;
+create or replace function tests.t9c_took(r jsonb, p_ids jsonb)
+returns text language sql as $$
+  select string_agg((p_ids ->> a.document_id::text) || ' ' || trim_scale(a.amount), ', ' order by p_ids ->> a.document_id::text)
+    from public.voucher_allocations a where a.company_id = (r ->> 'company')::uuid and p_ids ? a.document_id::text;
+$$;
+create or replace function tests.test_t9c_07_no_terms()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.ppay_new('t9c07@x.test'); c uuid := tests.tr_k(r, 'company'); td date := (r ->> 'today')::date; s0 uuid; s1 uuid; s2 uuid; i0 jsonb; i1 jsonb; i2 jsonb; n int; v jsonb;
+begin
+  perform tests.dd_cover(c, td - 90);
+  s0 := tests.ppay_sup(r, 'بلا مدة ولا تواريخ'); s1 := tests.ppay_sup(r, 'بلا مدة بتواريخه'); s2 := tests.ppay_sup(r, 'أُعطي مدة لاحقاً');
+  i0 := tests.t9c_four(r, s0, false); i1 := tests.t9c_four(r, s1, true); i2 := tests.t9c_four(r, s2, true);
+  perform tests.as_postgres();
+  return next is((select count(due_date)::int from public.purchase_invoices where company_id = c and supplier_id in (s0, s1, s2)), 0, 'no terms: no due date is stored');
+  return next is(tests.t9c_past(r, s0, i0), 'A 50, B 20, C 5, D 2', 'without his dates the aging counts from the recording, as before');
+  return next is(tests.t9c_past(r, s0, i0, 'effective_due_date'), 'A none, B none, C none, D none', '... and the report has no new key');
+  return next is(tests.t9c_past(r, s1, i1), 'A 50, B 20, C 10, D 70', 'with them it counts from the supplier''s dates');
+  return next is(tests.t9c_past(r, s1, i1, 'effective_due_date'), format('A none, B none, C %s, D %s', td - 10, td - 70), '... and says the day');
+  return next is(tests.t9c_past(r, s1, i1, 'due_date'), 'A none, B none, C none, D none', '... beside the day payments order by, which is none');
+  v := tests.pdue_aging(r, s1);
+  return next is(((v ->> 'd0_30')::numeric, (v ->> 'd31_60')::numeric, (v ->> 'd61_90')::numeric, (v ->> 'overdue')::numeric), (200::numeric, 100::numeric, 100::numeric, 400::numeric), 'the row''s buckets the same');
+  -- the pages read the generated column: the report's own day
+  perform tests.as_postgres();
+  return next is((select string_agg((i1 ->> p.id::text) || ' ' || coalesce(p.known_due_date::text, 'none'), ', ' order by i1 ->> p.id::text) from public.purchase_invoices p where p.company_id = c and p.supplier_id = s1),
+                 format('A none, B none, C %s, D %s', td - 10, td - 70), 'known_due_date, what the pages show, is the same day');
+  -- 250 on account: the same invoices with his dates and without them
+  perform tests.ppay_pay(r, 'acc_u', jsonb_build_object('supplier_id', s0, 'cash_account_id', r ->> 'box', 'amount', 250));
+  perform tests.ppay_pay(r, 'acc_u', jsonb_build_object('supplier_id', s1, 'cash_account_id', r ->> 'box', 'amount', 250));
+  perform tests.as_postgres();
+  return next is(tests.t9c_took(r, i0), 'A 100, B 100, C 50', '250 on account without his dates');
+  return next is(tests.t9c_took(r, i1), 'A 100, B 100, C 50', '250 on account with them: the same');
+  -- terms given later: the posted invoices keep what they have; those with his date stay due on it, the others follow the terms as before
+  perform tests.t9a(r, 'user', 'supplier_upsert', jsonb_build_object('id', s2, 'payment_terms_days', 30));
+  perform tests.as_postgres();
+  return next is((select count(due_date)::int from public.purchase_invoices where company_id = c and supplier_id = s2), 0, 'terms given later store nothing on what is posted');
+  return next is(tests.t9c_past(r, s2, i2), 'A 20, B -10, C 10, D 70', '... an invoice with his date stays due on it; one without follows the terms, as before');
+  perform tests.ppay_pay(r, 'acc_u', jsonb_build_object('supplier_id', s2, 'cash_account_id', r ->> 'box', 'amount', 250));
+  perform tests.as_postgres();
+  return next is(tests.t9c_took(r, i2), 'A 100, B 100, C 50', '... and 250 on account still takes them by the recording date + the terms');
+  v := tests.pin_post(r, 'user', tests.pin_draft(r, 'user', tests.pin_pl(r, 's1', jsonb_build_array(tests.pin_l(tests.tr_k(r, 'a'), 1, 10))) || jsonb_build_object('supplier_id', s2, 'supplier_invoice_date', td - 12)));
+  return next is(v ->> 'due_date', (td + 18)::text, 'a new invoice has them: the supplier''s date + the terms, stored');
+  return query select * from tests.ppay_ties(c, 't9c_07: ');
+end $$;
+
+-- ------------------------------------------------------------------ 08 the bell counts the supplier the aging calls overdue
+create or replace function tests.test_t9c_08_alerts()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.ppay_new('t9c08@x.test'); c uuid := tests.tr_k(r, 'company'); td date := (r ->> 'today')::date; s0 uuid; n0 int; n int;
+begin
+  perform tests.dd_cover(c, td - 90);
+  s0 := tests.ppay_sup(r, 'بلا مدة');
+  perform tests.as_user(tests.tr_k(r, 'user')); n0 := (public.alerts_counts(c) ->> 'ap_overdue')::int;
+  perform tests.ppay_inv(r, s0, 1, 100);
+  perform tests.as_user(tests.tr_k(r, 'user')); n := (public.alerts_counts(c) ->> 'ap_overdue')::int;
+  return next is(n - n0, 0, 'recorded today without his date: not overdue');
+  perform tests.ppay_inv(r, s0, 1, 100, jsonb_build_object('supplier_invoice_date', td));
+  perform tests.as_user(tests.tr_k(r, 'user')); n := (public.alerts_counts(c) ->> 'ap_overdue')::int;
+  return next is(n - n0, 0, 'dated today: not overdue');
+  perform tests.ppay_inv(r, s0, 1, 100, jsonb_build_object('supplier_invoice_date', td - 1));
+  perform tests.as_user(tests.tr_k(r, 'user')); n := (public.alerts_counts(c) ->> 'ap_overdue')::int;
+  return next is(n - n0, 1, 'dated yesterday by the supplier: he is overdue');
+  return next is((select count(*)::int from jsonb_array_elements(public.report_ap_aging(c) -> 'rows') x where (x ->> 'overdue')::numeric > 0), n, 'the bell and the aging agree');
+  perform tests.as_postgres();
 end $$;

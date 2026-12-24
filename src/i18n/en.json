@@ -6121,7 +6121,8 @@
       "supplierInvoiceDate": "Supplier's invoice date",
       "supplierInvoiceDateHint": "As printed on his invoice (optional). Only the due date is counted from it.",
       "dueDateAutoSupplier": "Automatic: the supplier's invoice date + {days, plural, one {# day} other {# days}} (the supplier's payment terms). Change it for this invoice alone if you agreed otherwise.",
-      "dueDateAutoSupplierDay": "Automatic: the day of the supplier's invoice itself (he has no payment terms). Change it if you agreed on a term."
+      "dueDateAutoSupplierDay": "Automatic: counted from the supplier's invoice date, so that day itself (he has no payment terms). Change it if you agreed on a term.",
+      "dueFromSupplier": "From the supplier's invoice date"
     },
     "invoices": {
       "title": "Purchase invoices",

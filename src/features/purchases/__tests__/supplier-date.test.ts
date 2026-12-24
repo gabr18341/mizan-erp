@@ -5,7 +5,8 @@ import en from "@/i18n/en.json";
 import { loose } from "@/lib/export/route";
 import type { PurchaseInvoiceRow, StoredPurchase } from "@/types/purchases";
 import { purchaseInvoicesTable } from "../export";
-import { autoDueDate, dueDateProblem, dueFrom, invoiceDueShown, supplierDateProblem } from "../purchase-model";
+import { autoAllocations, autoDueDate, dueDateProblem, dueFrom, invoiceDueShown, supplierDateProblem } from "../purchase-model";
+import type { ApItem } from "../purchase-model";
 import { invoiceSchema } from "../schemas";
 import type { PurchaseInvoiceInput } from "../schemas";
 import { invoicePayload, samePurchase } from "../service";
@@ -39,6 +40,17 @@ describe("what the form counts, as the server does", () => {
     expect(invoiceDueShown({ ...d, supplierInvoiceDate: null }, 30, T)).toEqual({ date: "2027-01-14", auto: true });
     expect(invoiceDueShown({ ...d, status: "posted", number: "P", dueDate: "2027-01-05" }, 30, T)).toEqual({ date: "2027-01-05", auto: false });
   });
+  it("posted without terms: nothing stored, due on the supplier's date whatever his terms became; without the date as before", () => {
+    const p = { status: "posted" as const, number: "P", dueDate: null, invoiceDate: "2026-12-15", supplierInvoiceDate: "2026-12-01", knownDueDate: "2026-12-01" };
+    for (const terms of [null, 30]) expect(invoiceDueShown(p, terms, T)).toEqual({ date: "2026-12-01", auto: false });
+    expect(invoiceDueShown({ ...p, supplierInvoiceDate: null, knownDueDate: null }, null, T).date).toBe("2026-12-15");
+    expect(invoiceDueShown({ ...p, supplierInvoiceDate: null, knownDueDate: null }, 30, T).date).toBe("2027-01-14");
+  });
+  it("a payment's plan takes the debts in the server's order (due_date), not by the day shown", () => {
+    const debt = (id: string, doc_date: string, effective_due_date?: string) => ({ kind: "invoice", invoice_id: id, credit_id: null, number: id, currency: "SDG", doc_date, due_date: null, effective_due_date, owed: 100, open: 100 }) as ApItem;
+    const list = [debt("D", "2026-12-20", "2026-10-13"), debt("C", "2026-12-17", "2026-12-12"), debt("B", "2026-12-02"), debt("A", "2026-11-02")];
+    expect(autoAllocations(list, "240", "10")!.allocations.map((a) => [a.documentId, a.amount])).toEqual([["A", "100.00"], ["B", "100.00"], ["C", "50.00"]]);
+  });
 });
 
 const U = (n: number) => `0b0e7a10-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -67,6 +79,8 @@ it("the file of the list: the supplier's date in its own column, the due date as
     currency: "SDG", total: 50, balanceDue: 50, createdAt: "2026-12-15T09:00:00Z", supplierTermsDays: 30 };
   const t = purchaseInvoicesTable([r, { ...r, status: "draft", number: null, supplierInvoiceDate: null, dueDate: null }], { invoices: w("purchases.invoices"), status: w("purchases.status"), exports: w("exports") }, T);
   expect(t.header.slice(0, 4)).toEqual(["الرقم", "التاريخ", "تاريخ فاتورة المورد", "الاستحقاق"]);
+  const none = purchaseInvoicesTable([{ ...r, dueDate: null, knownDueDate: "2026-12-01", supplierTermsDays: null }], { invoices: w("purchases.invoices"), status: w("purchases.status"), exports: w("exports") }, T);
+  expect(none.rows[0][3]).toBe("2026-12-01"); // no terms: due on the supplier's date, as the page and the aging
   expect(t.rows.map((x) => x.slice(0, 6))).toEqual([[{ text: "PUR-1" }, "2026-12-15", "2026-12-01", "2026-12-31", "المورد", { text: "0077" }], [{ text: "" }, "2026-12-15", "", "2027-01-14", "المورد", { text: "0077" }]]);
 });
 

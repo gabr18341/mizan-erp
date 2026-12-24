@@ -137,7 +137,7 @@ function supplierListQuery(db: Awaited<ReturnType<typeof createServerClient>>, c
 type PurchaseInvoiceFilters = { status?: "draft" | "posted" | "cancelled"; supplierId?: string; branchId?: string | null };
 /** The purchase invoices list (rows `from`..`to`), newest first; without a status: everything but the drafts. */
 async function invoiceRows(db: Db, companyId: string, opts: PurchaseInvoiceFilters, from: number, to: number): Promise<PurchaseInvoiceRow[]> {
-  let q = db.from("purchase_invoices").select("id,number,status,supplier_id,supplier_invoice_no,supplier_invoice_date,invoice_date,due_date,currency,total,balance_due,created_at").eq("company_id", companyId);
+  let q = db.from("purchase_invoices").select("id,number,status,supplier_id,supplier_invoice_no,supplier_invoice_date,invoice_date,due_date,known_due_date,currency,total,balance_due,created_at").eq("company_id", companyId);
   q = opts.status ? q.eq("status", opts.status) : q.neq("status", "draft");
   if (opts.supplierId) q = q.eq("supplier_id", opts.supplierId);
   if (opts.branchId) q = q.eq("branch_id", opts.branchId);
@@ -146,7 +146,7 @@ async function invoiceRows(db: Db, companyId: string, opts: PurchaseInvoiceFilte
   const sup = await suppliersOf(db, companyId, uniq((data ?? []).map((i) => i.supplier_id)));
   return (data ?? []).map((i) => ({
     id: i.id, number: i.number, status: i.status as PurchaseInvoiceRow["status"], supplierId: i.supplier_id, supplierName: sup.get(i.supplier_id)?.name ?? "",
-    supplierInvoiceNo: i.supplier_invoice_no, supplierInvoiceDate: i.supplier_invoice_date, invoiceDate: i.invoice_date, dueDate: i.due_date, currency: i.currency as Currency, total: n(i.total), balanceDue: n(i.balance_due),
+    supplierInvoiceNo: i.supplier_invoice_no, supplierInvoiceDate: i.supplier_invoice_date, invoiceDate: i.invoice_date, dueDate: i.due_date, knownDueDate: i.known_due_date, currency: i.currency as Currency, total: n(i.total), balanceDue: n(i.balance_due),
     createdAt: i.created_at, supplierTermsDays: sup.get(i.supplier_id)?.termsDays ?? null,
   }));
 }
@@ -348,7 +348,7 @@ export const purchasesRepo = {
     return {
       id: i.id, number: i.number, status: i.status as PurchaseInvoiceDetail["status"], supplierId: i.supplier_id, ...docSupplier(i.party_snapshot, sup.get(i.supplier_id)),
       supplierActive: sup.get(i.supplier_id)?.isActive ?? true, supplierTermsDays: sup.get(i.supplier_id)?.termsDays ?? null, supplierInvoiceNo: i.supplier_invoice_no, supplierInvoiceDate: i.supplier_invoice_date,
-      invoiceDate: i.invoice_date, dueDate: i.due_date, currency: i.currency as Currency,
+      invoiceDate: i.invoice_date, dueDate: i.due_date, knownDueDate: i.known_due_date, currency: i.currency as Currency,
       total: n(i.total), balanceDue: n(i.balance_due), createdAt: i.created_at, branchId: i.branch_id, warehouseId: i.warehouse_id,
       warehouseName: wh.get(i.warehouse_id)?.name ?? "", orderId: i.order_id, orderNumber: (order.data as { number: string } | null)?.number ?? null,
       exchangeRate: i.exchange_rate === null ? null : n(i.exchange_rate), notes: i.notes, subtotal: n(i.subtotal), discountTotal: n(i.discount_total), taxTotal: n(i.tax_total),
@@ -411,9 +411,9 @@ export const purchasesRepo = {
       const at = (rates.data ?? []).find((r) => dayOf(r.effective_at) <= i.invoice_date!) ?? rates.data?.[0];
       rate = at ? n(at.rate) : null;
     }
-    // the due date the post fills: from the supplier's own invoice date when there is one (no terms = that day), else the invoice date + his terms
-    const dueFrom = i.supplier_invoice_date ?? (days === null ? null : i.invoice_date);
-    const due = dueFrom ? new Date(Date.parse(`${dueFrom}T00:00:00Z`) + (days ?? 0) * 86_400_000).toISOString().slice(0, 10) : null;
+    // the due date the post fills: the supplier's own invoice date (else the invoice date) + his terms; without terms none
+    const dueFrom = i.supplier_invoice_date ?? i.invoice_date;
+    const due = dueFrom && days !== null ? new Date(Date.parse(`${dueFrom}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10) : null;
     return {
       status: i.status, number: i.number, mine: !!me && i.posted_by === me, warehouseId: i.warehouse_id, supplierId: i.supplier_id, supplierInvoiceNo: i.supplier_invoice_no, supplierInvoiceDate: i.supplier_invoice_date,
       invoiceDate: i.invoice_date, dueDate: i.due_date, exchangeRate: i.exchange_rate === null ? null : n(i.exchange_rate), orderId: i.order_id, notes: i.notes, currency: i.currency,

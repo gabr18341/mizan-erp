@@ -72,7 +72,7 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, saved,
         // M2: the stored due date; an automatic draft: the date its post would set (today + 0 days without a date or terms), marked automatic;
         // posted without one (a supplier without terms at its post): its invoice date + his terms now, as the aging counts it; a cancelled draft: none
         { label: t("dueDate"), icon: "calendar", value: due.date ? <bdi dir="ltr" data-testid="pinv-due">{day(due.date)}</bdi> : "—",
-          hint: due.auto && due.date ? t("dueAutoTag") : undefined },
+          hint: due.auto && due.date ? t("dueAutoTag") : inv.knownDueDate && !inv.dueDate ? t("dueFromSupplier") : undefined },
         ...(inv.supplierInvoiceDate ? [{ label: t("supplierInvoiceDate"), icon: "calendar" as const, value: <bdi dir="ltr" data-testid="pinv-supplier-date">{day(inv.supplierInvoiceDate)}</bdi> }] : []),
         { label: t("supplierInvoiceNo"), icon: "receipt", value: inv.supplierInvoiceNo ? <bdi dir="ltr">{inv.supplierInvoiceNo}</bdi> : "—" },
         { label: t("warehouse"), icon: "warehouse", value: <bdi>{inv.warehouseName}</bdi> },

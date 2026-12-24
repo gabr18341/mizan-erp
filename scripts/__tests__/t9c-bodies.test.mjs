@@ -41,4 +41,4 @@ for (const file of FILES) {
     });
   }
 }
-test("every copied function was compared", () => assert.equal(copied, 6));
+test("every copied function was compared", () => assert.equal(copied, 8));

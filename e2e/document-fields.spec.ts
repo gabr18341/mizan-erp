@@ -154,6 +154,20 @@ test.describe("document fields and attachments (T009)", () => {
     await page.goto(`${w.base}/purchases/invoices/${inv.id}`);
     await expect(page.getByTestId("pinv-supplier-date")).toHaveText(shown(iso(-40)), { timeout: 20_000 });
     await expect(page.getByTestId("pinv-due")).toHaveText(shown(iso(-10)));
+    // a supplier without terms: nothing stored, due on his date, on the page and in the list as in the aging
+    const free = await w.rpc("supplier_upsert", { p_supplier: { name: "مورد بلا مدة", currency: "SDG" } });
+    const buy = await w.rpc("purchase_invoice_save_draft", { p_invoice: { warehouse_id: it.wh, supplier_id: free.id, supplier_invoice_date: iso(-70),
+      lines: [{ item_id: it.id, unit_id: (await w.one("units", "id", { name_ar: "حبة" })).id, qty: 1, unit_cost: 100 }] } });
+    await w.rpc("purchase_invoice_post", { p_invoice_id: buy.id, p_request_id: crypto.randomUUID() });
+    const noTerms = await w.one("purchase_invoices", "id,number,due_date,known_due_date", { id: buy.id });
+    expect(noTerms).toMatchObject({ due_date: null, known_due_date: iso(-70) });
+    const owed = must(await w.db.rpc("report_ap_aging", { p_company_id: w.companyId, p_filters: { supplier_id: free.id } }), "aging") as unknown as { rows: { items: object[] }[] };
+    expect(owed.rows[0].items[0]).toMatchObject({ due_date: null, effective_due_date: iso(-70), days_past_due: 70 });
+    await page.goto(`${w.base}/purchases/invoices`);
+    await expect(page.getByTestId(`pinv-${noTerms.number}`)).toContainText(shown(iso(-70)), { timeout: 20_000 });
+    await page.goto(`${w.base}/purchases/invoices/${buy.id}`);
+    await expect(page.getByTestId("pinv-due")).toHaveText(shown(iso(-70)), { timeout: 20_000 });
+    await page.goto(`${w.base}/purchases/invoices/${inv.id}`);
     await attach(page, { name: "فاتورة المورد.png", mimeType: "image/png", buffer: await drawing(page) });
     await attach(page, { name: "إيصال.pdf", mimeType: "application/pdf", buffer: PDF });
     const rows = must(await w.db.from("document_attachments").select("id,path,mime_type,size_bytes").eq("company_id", w.companyId).order("created_at"), "rows") as { id: string; path: string; mime_type: string; size_bytes: number }[];
