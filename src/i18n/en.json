@@ -631,7 +631,12 @@
     "periodClosedDate": "The accounting period of {date} is closed — the owner reopens it",
     "dateClock": "Today's date is before the document's date — check the clock or time zone, then try again",
     "staleVersion": "The app was updated after you opened this page — reload the page, then try again.",
-    "MFA_REQUIRED": "This needs two-step verification — complete the second step, then try again"
+    "MFA_REQUIRED": "This needs two-step verification — complete the second step, then try again",
+    "rateLimited": {
+      "emails": "We cannot send emails right now. Try again in an hour.",
+      "invites_hour": "You sent {max} invitations in one hour, which is the limit. Continue in an hour; the earlier ones work.",
+      "invites_day": "You sent {max} invitations in one day, which is the limit. Continue tomorrow; the earlier ones work."
+    }
   },
   "fields": {
     "email": "Email",
@@ -772,17 +777,18 @@
     },
     "code": {
       "sent": "We sent a code to your email <email>{address}</email>. Type it here to join.",
-      "label": "Confirmation code (6 digits)",
-      "hint": "Not there? Look in spam.",
+      "label": "Confirmation code (8 digits)",
+      "hint": "Not there? Look in spam. If you close this page, open the invitation link again.",
       "invalid": "The code is wrong or has expired. Type the last code you received, or ask for a new one.",
       "submit": "Confirm and join",
       "pending": "Checking the code…",
       "resend": "Resend the code",
       "resendIn": "Resend the code in {seconds} s",
       "resent": "We sent a new code. Use the latest one.",
-      "already": "We sent a code to this email a moment ago. Use it, or ask for another when the countdown ends.",
-      "confirmed": "Your email is already confirmed, so no code is needed.",
-      "startOver": "Start again"
+      "startOver": "Start again",
+      "before": "A message from us reached <email>{address}</email> less than a minute ago, so we did not send another. If it has a code, type it here; if not, ask for one when the countdown ends.",
+      "beforeOver": "A message from us reached <email>{address}</email> earlier. If it has a code, type it here; if not, ask for a new one.",
+      "again": "The page was opened again and we never keep the password: type it once more."
     },
     "password": {
       "lead": "This email has a Mizan account. Enter its password to join with it.",
@@ -830,8 +836,18 @@
       },
       "missing": {
         "title": "Open the invitation from its link",
-        "next": "Go back to the message you received and press “Join the company”. If you have just confirmed your email, your account is ready and only this step is left."
+        "next": "Go back to the message you received and press “Join the company”."
       }
+    },
+    "own": {
+      "many": "Invitations waiting for you",
+      "joinOne": "Join <company></company>",
+      "choosePassword": "Your email is confirmed. Choose the password you will sign in with.",
+      "setPassword": "Choose your password",
+      "continue": "Continue",
+      "createInstead": "Create my own company instead",
+      "later": "Not now",
+      "gone": "This invitation is no longer open. Ask the company's manager for a new one."
     }
   },
   "shell": {
@@ -1189,7 +1205,8 @@
         "opened": "Opened the link",
         "signup": "Created an account, waiting for the code",
         "expired": "Expired",
-        "unsent": "No email was sent"
+        "unsent": "No email was sent",
+        "confirmed": "Confirmed the email"
       },
       "progressHint": {
         "sent": "Has not opened the link yet",
@@ -1197,7 +1214,8 @@
         "opened": "Has not finished joining",
         "signup": "Has not confirmed the email yet",
         "expired": "Seven days passed without an answer",
-        "unsent": "Resend to email them a new link"
+        "unsent": "Resend to email them a new link",
+        "confirmed": "Has not pressed “Join” yet"
       },
       "joinedOn": "Accepted the invitation on {date}",
       "lastSeen": "Last sign-in: {date}",

@@ -51,9 +51,11 @@ export type InviteProgress = {
   openedAt: string | null;
   /** he began to sign up and has not typed the code of his e-mail yet */
   signupAt: string | null;
+  /** he proved his mailbox (through this invitation) and has not joined yet */
+  confirmedAt: string | null;
 };
 /** What is known of a member's entry (member_invites, members.manage; T010). `acceptedAt`: null for who joined before T010 or never by an invite. */
-export type MemberEntry = { acceptedAt: string | null; firstSeenAt: string | null; lastSignInAt: string | null };
+export type MemberEntry = { /** the name he gave (profiles.full_name) */ name: string | null; acceptedAt: string | null; firstSeenAt: string | null; lastSignInAt: string | null };
 
 /** member_invite_preview: what the holder of an invitation's link is told (T010). */
 export type InvitePreview =
@@ -64,7 +66,13 @@ export type InvitePreview =
   | {
       state: "open"; companyName: string; role: string; invitedEmail: string; inviterName: string | null; expiresAt: string; hasAccount: boolean;
       viewer: "none" | "invited" | "other" | "member"; companyId?: string;
+      /** only to the invited person himself (viewer «invited»): has his account a password yet, and his name */
+      hasPassword?: boolean; name?: string | null;
     };
+
+/** my_invitations: the open invitations of the signed-in person's own confirmed e-mail, with no link (T010). */
+export type OwnInvitation = { memberId: string; companyName: string; role: string; invitedEmail: string; inviterName: string | null; expiresAt: string };
+export type OwnInvitations = { invitations: OwnInvitation[]; hasPassword: boolean; name: string | null };
 
 export type TerminalRow = {
   id: string;

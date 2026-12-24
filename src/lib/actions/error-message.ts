@@ -29,6 +29,9 @@ export function errorMessage(t: ErrorsTranslator, result: ActionResult<unknown> 
   const detail = result.detail as Detail;
   if (result.code === "INSUFFICIENT_PERMISSION" && detail?.code === "cost_restricted") return t("costRestricted");
   if (result.code === "INVALID_APPROVER" && detail?.reason === "approver_branch") return t("approverBranch");
+  if (result.code === "UNKNOWN" && detail?.reason === "network") return t("network");
+  // a limit that has a sentence of its own (one person's invitations, the project's e-mails)
+  if (result.code === "RATE_LIMITED" && detail?.reason && t.has(`rateLimited.${detail.reason}`)) return t(`rateLimited.${detail.reason}`, valuesOf(detail));
   const limit = detail?.errors?.find((e) => e.code === "limit" && t.has(`limit.${e.field}`));
   if (limit) return t(`limit.${limit.field}`);
   // T003 Task 9a: the catalog's IN_USE answers carry {field, reason}; a sentence for the pair wins over one for the reason alone

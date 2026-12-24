@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { errorMessage } from "@/lib/actions/error-message";
 import { createBrowserAuth } from "../browser-auth";
 
 type Auth = Parameters<typeof createBrowserAuth>[0] extends (() => infer A) | undefined ? A : never;
@@ -11,6 +12,7 @@ function setup(over: Record<string, unknown> = {}) {
     resetPasswordForEmail: vi.fn().mockResolvedValue({ error: null }),
     updateUser: vi.fn().mockResolvedValue({ error: null }),
     signOut: vi.fn().mockResolvedValue({ error: null }),
+    signInWithOtp: vi.fn().mockResolvedValue({ data: {}, error: null }),
     verifyOtp: vi.fn().mockResolvedValue({ error: null }),
     ...over,
   };
@@ -140,34 +142,48 @@ describe("browser auth: resend, recovery, new password", () => {
 });
 
 describe("browser auth: the invitation page (T010)", () => {
-  const who = { ...cred, name: "سارة أحمد" };
-  const failing = (code: string, status = 422) => vi.fn().mockResolvedValue({ data: { session: null }, error: { code, message: "x", status } });
+  const who = { email: cred.email, name: "سارة أحمد" };
+  const failing = (code: string, status = 422, message = "x") => vi.fn().mockResolvedValue({ data: { session: null }, error: { code, message, status } });
 
-  it("a new account carries the name; its e-mail's link comes back to /invite, without the invitation's token", async () => {
+  it("a code is asked for, with the name and NO password; «for» /invite, without the invitation's token", async () => {
     const { auth, api } = setup();
-    expect(await api.signUpInvited(who, "tok")).toMatchObject({ ok: true, data: { signedIn: false } });
-    expect(auth.signUp).toHaveBeenCalledWith({ ...cred, options: { emailRedirectTo: "https://app.example/invite", data: { full_name: "سارة أحمد" }, captchaToken: "tok" } });
+    expect(await api.requestInviteCode(who, "tok")).toMatchObject({ ok: true, data: { wait: null } });
+    expect(auth.signInWithOtp).toHaveBeenCalledWith({ email: cred.email, options: { shouldCreateUser: true, emailRedirectTo: "https://app.example/invite", data: { full_name: "سارة أحمد" }, captchaToken: "tok" } });
+    expect(auth.signUp).not.toHaveBeenCalled();
+    expect(JSON.stringify(auth.signInWithOtp.mock.calls)).not.toContain("password");
   });
-  it("a second sign-up within the minute is «the code is on its way»; any other limit is an error", async () => {
-    expect(await setup({ signUp: failing("over_email_send_rate_limit", 429) }).api.signUpInvited(who)).toMatchObject({ ok: true, data: { signedIn: false, codeAlreadySent: true } });
-    expect(await setup({ signUp: failing("over_request_rate_limit", 429) }).api.signUpInvited(who)).toMatchObject({ ok: false, code: "RATE_LIMITED" });
+  it("within the minute: nothing was sent now, and how long to wait; the project's own limit says that no e-mail is on its way; any other limit is an error", async () => {
+    const at = (...a: Parameters<typeof failing>) => setup({ signInWithOtp: failing(...a) }).api.requestInviteCode(who);
+    expect(await at("over_email_send_rate_limit", 429, "For security purposes, you can only request this after 42 seconds.")).toMatchObject({ ok: true, data: { wait: 42 } });
+    expect(await at("over_email_send_rate_limit", 429, "email rate limit exceeded")).toMatchObject({ ok: false, code: "RATE_LIMITED", detail: { reason: "emails" } });
+    expect(await at("over_request_rate_limit", 429)).toMatchObject({ ok: false, code: "RATE_LIMITED" });
   });
-  it("the code: Arabic-Indic digits and spaces are read; anything but six digits is refused before the network; a wrong or old one is the field's error", async () => {
+  it("the code is read as people type it; what is not one is refused before the network; a wrong or old one is the field's error", async () => {
     const { auth, api } = setup();
-    expect(await api.verifySignupCode("a@example.com", " ٤٨٢ ٩١٣ ")).toMatchObject({ ok: true });
-    expect(auth.verifyOtp).toHaveBeenCalledWith({ email: "a@example.com", token: "482913", type: "signup" });
-    expect(await api.verifySignupCode("a@example.com", "4829")).toMatchObject({ code: "VALIDATION_FAILED", detail: { errors: [{ field: "code", code: "invalid" }] } });
+    expect(await api.verifyInviteCode("a@example.com", " ٤٨٢٩-١٣٥٧ ")).toMatchObject({ ok: true });
+    expect(auth.verifyOtp).toHaveBeenCalledWith({ email: "a@example.com", token: "48291357", type: "email" });
+    expect(await api.verifyInviteCode("a@example.com", "4829")).toMatchObject({ code: "VALIDATION_FAILED", detail: { errors: [{ field: "code", code: "invalid" }] } });
     expect(auth.verifyOtp).toHaveBeenCalledTimes(1);
-    expect(await setup({ verifyOtp: failing("otp_expired", 403) }).api.verifySignupCode("a@example.com", "482913")).toMatchObject({ detail: { errors: [{ field: "code" }] } });
+    expect(await setup({ verifyOtp: failing("otp_expired", 403) }).api.verifyInviteCode("a@example.com", "48291357")).toMatchObject({ detail: { errors: [{ field: "code" }] } });
   });
-  it("the password typed here is the account's: the same one is a success, a changed one signs the other sessions out", async () => {
-    const changed = setup();
-    expect(await changed.api.settlePassword("his-own-pass", "سارة")).toMatchObject({ ok: true });
-    expect(changed.auth.updateUser).toHaveBeenCalledWith({ password: "his-own-pass", data: { full_name: "سارة" } });
-    expect(changed.auth.signOut).toHaveBeenCalledWith({ scope: "others" });
+  it("the first password signs the other sessions out; an empty name is not sent over the one he has", async () => {
+    const first = setup();
+    expect(await first.api.settlePassword("his-own-pass", " سارة ")).toMatchObject({ ok: true });
+    expect(first.auth.updateUser).toHaveBeenCalledWith({ password: "his-own-pass", data: { full_name: "سارة" } });
+    expect(first.auth.signOut).toHaveBeenCalledWith({ scope: "others" });
+    const unnamed = setup();
+    await unnamed.api.settlePassword("his-own-pass", " ");
+    expect(unnamed.auth.updateUser).toHaveBeenCalledWith({ password: "his-own-pass" });
     const same = setup({ updateUser: failing("same_password") });
-    expect(await same.api.settlePassword("his-own-pass")).toMatchObject({ ok: true });
-    expect(same.auth.signOut).not.toHaveBeenCalled();
-    expect(await setup({ updateUser: failing("weak_password") }).api.settlePassword("12345678")).toMatchObject({ code: "VALIDATION_FAILED" });
+    expect(await same.api.settlePassword("his-own-pass", "")).toMatchObject({ ok: true });
+    expect(await setup({ updateUser: failing("weak_password") }).api.settlePassword("12345678", "")).toMatchObject({ code: "VALIDATION_FAILED" });
+  });
+  it("no connection is said as no connection, at every step", async () => {
+    const lost = vi.fn().mockResolvedValue({ data: {}, error: { name: "AuthRetryableFetchError", message: "Failed to fetch", status: 0 } });
+    const { api } = setup({ signInWithOtp: lost, verifyOtp: lost, updateUser: lost, signInWithPassword: lost });
+    for (const r of [await api.requestInviteCode(who), await api.verifyInviteCode(cred.email, "48291357"), await api.settlePassword("12345678", ""), await api.signIn(cred)]) {
+      expect(r).toEqual({ ok: false, code: "UNKNOWN", detail: { reason: "network" } });
+      expect(errorMessage(Object.assign((k: string) => k, { has: () => true }), r)).toBe("network");
+    }
   });
 });

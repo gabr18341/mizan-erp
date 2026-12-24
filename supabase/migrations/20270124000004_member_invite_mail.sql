@@ -1,18 +1,21 @@
 -- T010, 4: the invitation e-mail's outcome, and how far each invited person got, for who manages the members (docs/tasks/T010-invite-flow.md §4.1).
 --
 -- Decisions
---   A. member_invite_mail_mark(p_company_id, p_member_id, p_sent): the app says whether the e-mail of the invite's present link left (members.manage,
+--   A. member_invite_mail_mark(p_company_id, p_member_id, p_expires_at, p_sent): the app says whether the e-mail of the invite's present link left (members.manage,
 --      as member_invite). Only for an invite still open: one accepted or cancelled in the meantime is refused {member_id: not_invited} and
---      nothing is lost. Audited as 'member_invite_mail' with the member and the outcome: no address, no link.
---   B. member_invites (members.manage) gains, for each invite, email_status, email_at, opened_at and signup_at, and beside the invites a second
---      list, members: accepted_at, first_seen_at and last_sign_in_at (the account's last sign-in) of every member who has an account.
+--      nothing is lost. p_expires_at names the link (each one has its own, as member_invite answered it): an e-mail that ends after a newer link was
+--      issued says nothing about the newer one, {expires_at: replaced}. Audited as 'member_invite_mail' with the member and the outcome: no address, no link.
+--   B. member_invites (members.manage) gains, for each invite, email_status, email_at, opened_at, signup_at and confirmed_at, and beside the invites a second
+--      list, members: name, accepted_at, first_seen_at and last_sign_in_at (the account's last sign-in) of every member who has an account.
 --   C. signup_at is not a stamp of ours. Supabase Auth has it: an account of the invited e-mail that is not confirmed, with the time its last code
 --      was sent. It is shown only after this link was opened and when the code is younger than the link, so an old, forgotten sign-up of the same
---      address says nothing here.
--- New: public.member_invite_mail_mark(uuid, uuid, boolean) (scripts/rpc-signatures.json 201 -> 202). Redefined: public.member_invites.
+--      address says nothing here. confirmed_at follows it: his mailbox was proved after the link was issued and he has not joined yet, so the
+--      progress never falls back to «opened».
+--   D. Each member carries his name (profiles.full_name), for the list beside his e-mail.
+-- New: public.member_invite_mail_mark(uuid, uuid, timestamptz, boolean) (scripts/rpc-signatures.json 201 -> 202). Redefined: public.member_invites.
 set local lock_timeout = '5s';
 
-create function public.member_invite_mail_mark(p_company_id uuid, p_member_id uuid, p_sent boolean)
+create function public.member_invite_mail_mark(p_company_id uuid, p_member_id uuid, p_expires_at timestamptz, p_sent boolean)
 returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
@@ -33,14 +36,18 @@ begin
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'member_id', 'code', 'not_invited')))::text;
   end if;
+  if v_m.invite_expires_at is distinct from p_expires_at then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'expires_at', 'code', 'replaced')))::text;
+  end if;
   update public.company_members m set invite_email_status = v_status, invite_email_at = now(), updated_at = now(), updated_by = auth.uid()
    where m.company_id = p_company_id and m.id = p_member_id;
   perform private.audit_event(p_company_id, 'member_invite_mail', 'company_members', p_member_id, null,
     jsonb_build_object('member_id', p_member_id, 'status', v_status));
   return jsonb_build_object('member_id', p_member_id, 'email_status', v_status);
 end $$;
-revoke execute on function public.member_invite_mail_mark(uuid, uuid, boolean) from public, anon;
-grant execute on function public.member_invite_mail_mark(uuid, uuid, boolean) to authenticated;
+revoke execute on function public.member_invite_mail_mark(uuid, uuid, timestamptz, boolean) from public, anon;
+grant execute on function public.member_invite_mail_mark(uuid, uuid, timestamptz, boolean) to authenticated;
 
 -- ================================================================ public.member_invites (latest earlier body: 20270113000010_platform_invites_members.sql)
 create or replace function public.member_invites(p_company_id uuid)
@@ -57,14 +64,16 @@ begin
              'email_status', m.invite_email_status, 'email_at', m.invite_email_at, 'opened_at', m.invite_opened_at,
              'signup_at', (select u.confirmation_sent_at from auth.users u join private.member_invite_tokens t on t.member_id = m.id and t.result = 'open'
                             where lower(u.email) = lower(m.invited_email) and u.email_confirmed_at is null and m.invite_opened_at is not null
-                              and u.confirmation_sent_at >= t.issued_at limit 1)/*<T10*/)
+                              and u.confirmation_sent_at >= t.issued_at limit 1),
+             'confirmed_at', (select u.email_confirmed_at from auth.users u join private.member_invite_tokens t on t.member_id = m.id and t.result = 'open'
+                               where lower(u.email) = lower(m.invited_email) and m.invite_opened_at is not null and u.email_confirmed_at >= t.issued_at limit 1)/*<T10*/)
            order by m.created_at, m.id), '[]'::jsonb)
       from public.company_members m
      where m.company_id = p_company_id and m.status = 'invited' and m.user_id is null)/*T10>*/,
     'members', (
     select coalesce(jsonb_agg(jsonb_build_object('member_id', m.id, 'accepted_at', m.accepted_at, 'first_seen_at', m.first_seen_at,
-             'last_sign_in_at', u.last_sign_in_at) order by m.created_at, m.id), '[]'::jsonb)
-      from public.company_members m join auth.users u on u.id = m.user_id
+             'last_sign_in_at', u.last_sign_in_at, 'name', nullif(private.trim_ws(p.full_name), '')) order by m.created_at, m.id), '[]'::jsonb)
+      from public.company_members m join auth.users u on u.id = m.user_id left join public.profiles p on p.user_id = m.user_id
      where m.company_id = p_company_id)/*<T10*/);
 end $$;
 revoke execute on function public.member_invites(uuid) from public, anon;

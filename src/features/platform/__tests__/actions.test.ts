@@ -8,6 +8,7 @@ const repo = vi.hoisted(() => ({
   currentUserId: vi.fn<() => Promise<string | null>>(),
   myCompanies: vi.fn<() => Promise<{ id: string; name: string; status: string }[]>>(),
   // T005 Task 14: not a platform admin (the RPC's answer to anyone else)
+  myInvitations: vi.fn(async () => ({ ok: true as const, data: { invitations: [] as unknown[], has_password: true, name: null }, warnings: [] })),
   platformAdminProbe: vi.fn(async () => ({ ok: false as const, code: "INSUFFICIENT_PERMISSION" as const })),
   onboardingCreateCompany: vi.fn(),
   createdCompany: vi.fn(async () => ({ name: "", branchName: "", activityType: "other", usdRate: null as number | null, taxEnabled: false })),

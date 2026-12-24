@@ -102,7 +102,8 @@ begin
         and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
         and p.proname not in ('public_document_view', 'onboarding_create_company',
                               'member_accept_invite', 'member_set_pin',
-                              'member_invite_preview')   -- T010: the holder of an invitation's link, signed in or not; the token decides
+                              'member_invite_preview',   -- T010: the holder of an invitation's link, signed in or not; the token decides
+                              'my_invitations', 'member_accept_invitation')   -- T010: the caller's own confirmed e-mail decides, as in member_accept_invite
         and p.proname not like 'admin\_%'
         and p.prorettype <> 'pg_catalog.event_trigger'::regtype  -- e.g. Supabase's rls_auto_enable
         and position('private.authorize(' in p.prosrc) = 0),

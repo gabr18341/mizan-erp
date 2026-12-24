@@ -8,7 +8,6 @@ import { lazyRetry } from "@/components/ui/lazy-retry";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { clearRecoveryAction } from "../actions";
-import { readStash } from "@/lib/auth/invite-stash";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { resetClient } from "./auth-client";
 
@@ -31,7 +30,7 @@ export function ResetPasswordForm() {
     const res = await form.submit({ password: String(data.get("password")), confirm: String(data.get("confirm")) });
     // The password changed: the action closes the recovery window and redirects to the visitor's home (the success message
     // stays until that page renders). Nothing here navigates, so the gated page is never re-rendered without its cookie.
-    if (res?.ok) await clearRecoveryAction(readStash() ? "invite" : undefined);
+    if (res?.ok) await clearRecoveryAction();
     // the code was needed after all (the check could not be read): back to it, the banner says why
     else if (res && !res.ok && res.code === "MFA_REQUIRED") setStep("code");
   }

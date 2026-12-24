@@ -2,12 +2,14 @@
 
 import { useTranslations } from "next-intl";
 import Link from "next/link";
+import { useEffect, useRef } from "react";
 import type { FormEvent } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { TurnstileWidget, useTurnstile } from "@/components/Turnstile";
 import { authReason } from "@/lib/actions/auth-errors";
+import { carriedForgotEmail, dropForgotEmail } from "@/lib/auth/invite-code";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { forgotClient } from "./auth-client";
 
@@ -17,6 +19,13 @@ export function ForgotPasswordForm() {
   const f = useTranslations("fields");
   const captcha = useTurnstile();
   const form = useActionForm(forgotClient);
+  const email = useRef<HTMLInputElement>(null);
+  // T010: he came from an invitation, whose e-mail is given: it is filled in (after the page is up, the server does not know it)
+  useEffect(() => {
+    const given = carriedForgotEmail();
+    if (given && email.current && !email.current.value) email.current.value = given;
+    return dropForgotEmail;
+  }, []);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -42,7 +51,7 @@ export function ForgotPasswordForm() {
     <form onSubmit={onSubmit} className="mz-stack">
       <p className="mz-body">{t("intro")}</p>
       {error ? <Banner tone="error">{error}</Banner> : null}
-      <Field label={f("email")} name="email" type="email" autoComplete="email" dir="ltr" required error={form.fields.email} />
+      <Field ref={email} label={f("email")} name="email" type="email" autoComplete="email" dir="ltr" required error={form.fields.email} />
       <TurnstileWidget captcha={captcha} action="forgot" />
       <Button variant="primary" type="submit" block disabled={form.pending || captcha.blocked}>
         {t("submit")}

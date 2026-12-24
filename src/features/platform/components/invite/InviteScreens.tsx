@@ -5,15 +5,16 @@ import { useEffect, useRef } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
-import { Field } from "@/components/ui/Field";
 import { Form } from "@/components/ui/Form";
 import { AccountForPassword, CodeField, InvitationEnd, InvitationSheet } from "@/components/ui/Invitation";
 import { Actions, Stack } from "@/components/ui/layout";
 import { Link } from "@/components/ui/Link";
 import { PasswordField } from "@/components/ui/PasswordField";
 import { Text } from "@/components/ui/text";
-import type { InvitePreview } from "@/types/platform";
+import { emailCode } from "@/lib/actions/email-code";
+import type { InvitePreview, OwnInvitation } from "@/types/platform";
 import type { InviteStep, OpenInvite } from "./invite-steps";
+import { NameAndPassword } from "./NameAndPassword";
 
 // What the invitation page draws (T010), with no call of its own: InviteJoin.tsx decides and calls, /design/invite shows every screen with sample data.
 
@@ -30,6 +31,10 @@ export type StepProps = {
   error?: string | null;
   notice?: string | null;
   fields?: Record<string, string | undefined>;
+  /** His name, when it is known (typed before a reload, or on his account): the field starts with it. */
+  name?: string | null;
+  /** No code was sent now: a message had gone to this address less than a minute before. */
+  sentBefore?: boolean;
   /** Seconds before another code may be asked for. */
   wait?: number;
   /** The anti-robot check of the step that needs one, and whether it still blocks its button. */
@@ -50,13 +55,14 @@ const submitted = (fn?: (d: FormData) => void) => (e: FormEvent<HTMLFormElement>
   fn?.(new FormData(e.currentTarget));
 };
 
-export function InviteSheet({ invite }: { invite: OpenInvite }) {
+export function InviteSheet({ invite, level }: { invite: Pick<OwnInvitation, "companyName" | "role" | "invitedEmail" | "inviterName" | "expiresAt">; level?: 1 | 2 }) {
   const t = useTranslations("invite");
   const r = useTranslations("roles");
   const locale = useLocale();
   const until = new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "ar-SD-u-nu-latn", { dateStyle: "long", timeZone: "Africa/Khartoum" }).format(new Date(invite.expiresAt));
   return (
     <InvitationSheet
+      level={level}
       title={t.rich("title", { company: () => <bdi>{invite.companyName}</bdi> })}
       by={invite.inviterName ? t.rich("by", { name: () => <bdi>{invite.inviterName}</bdi> }) : undefined}
       facts={[
@@ -68,11 +74,28 @@ export function InviteSheet({ invite }: { invite: OpenInvite }) {
   );
 }
 
+/**
+ * After a refusal the focus stands where he goes on: the field that was refused, else the button that tries again. (A button that was pressed is disabled while
+ * the answer is awaited, and the browser drops its focus to the page.)
+ */
+export function useRefusalFocus(p: Pick<StepProps, "pending" | "error" | "fields">) {
+  const box = useRef<HTMLDivElement>(null);
+  const refused = !p.pending && (!!p.error || Object.values(p.fields ?? {}).some(Boolean));
+  useEffect(() => {
+    if (!refused) return;
+    const el = box.current?.querySelector<HTMLElement>("[aria-invalid=true]") ?? box.current?.querySelector<HTMLElement>("button[type=submit]:not([disabled]), button:not([disabled])");
+    el?.focus();
+    if (el instanceof HTMLInputElement) el.select();
+  }, [refused, p.fields, p.error]);
+  return box;
+}
+
 export function InviteOpen(p: StepProps) {
+  const box = useRefusalFocus(p);
   return (
     <Stack gap="lg">
       <InviteSheet invite={p.invite} />
-      <Stack data-testid={`invite-${p.step}`}>
+      <Stack ref={box} data-testid={`invite-${p.step}`}>
         {p.error ? <Banner tone="error">{p.error}</Banner> : null}
         {p.notice ? <Banner tone="info">{p.notice}</Banner> : null}
         <Step {...p} />
@@ -93,24 +116,11 @@ function Step(p: StepProps) {
   }
 }
 
-function NewPassword({ p }: { p: StepProps }) {
-  const f = useTranslations("fields");
-  const t = useTranslations("auth.signup");
-  return (
-    <>
-      <AccountForPassword email={p.invite.invitedEmail} />
-      <PasswordField label={f("password")} showLabel={f("showPassword")} name="password" autoComplete="new-password" dir="ltr" required minLength={8} maxLength={72}
-        hint={t("passwordHint")} error={p.fields?.password} />
-    </>
-  );
-}
-
 function Signup(p: StepProps) {
   const t = useTranslations("invite.signup");
   return (
     <Form onSubmit={submitted(p.onSubmit)}>
-      <Field label={t("name")} name="name" autoComplete="name" required maxLength={120} hint={t("nameHint")} error={p.fields?.name} />
-      <NewPassword p={p} />
+      <NameAndPassword email={p.invite.invitedEmail} name={p.name} fields={p.fields} />
       {p.captcha}
       <Button variant="primary" type="submit" block pending={p.pending} pendingLabel={t("pending")} disabled={p.blocked}>{t("submit")}</Button>
     </Form>
@@ -126,11 +136,11 @@ function Code(p: StepProps) {
   return (
     <Stack>
       <div role="status">
-        <Text>{t.rich("sent", { ...rich, address: p.invite.invitedEmail })}</Text>
+        <Text>{t.rich(p.sentBefore ? (wait > 0 ? "before" : "beforeOver") : "sent", { ...rich, address: p.invite.invitedEmail })}</Text>
       </div>
       <Form onSubmit={submitted(p.onSubmit)}>
-        <CodeField ref={input} label={t("label")} name="code" required hint={t("hint")} error={p.fields?.code ? t("invalid") : undefined} />
-        {p.step === "codeAndPassword" ? <NewPassword p={p} /> : null}
+        <CodeField ref={input} read={emailCode} label={t("label")} name="code" required hint={t("hint")} error={p.fields?.code ? t("invalid") : undefined} />
+        {p.step === "codeAndPassword" ? <><Text>{t("again")}</Text><NameAndPassword email={p.invite.invitedEmail} name={p.name} fields={p.fields} /></> : null}
         <Button variant="primary" type="submit" block pending={p.pending} pendingLabel={t("pending")}>{t("submit")}</Button>
       </Form>
       {wait > 0 ? null : p.captcha}
@@ -161,7 +171,7 @@ function Join(p: StepProps) {
   return (
     <Form onSubmit={submitted(p.onSubmit)}>
       <Text>{t.rich("as", { ...rich, address: p.account ?? p.invite.invitedEmail })}</Text>
-      {p.step === "joinWithPassword" ? <><Text>{t("choosePassword")}</Text><NewPassword p={p} /></> : null}
+      {p.step === "joinWithPassword" ? <><Text>{t("choosePassword")}</Text><NameAndPassword email={p.invite.invitedEmail} name={p.name} fields={p.fields} /></> : null}
       <Button variant="primary" type="submit" block pending={p.pending} pendingLabel={t("pending")}>{t("submit")}</Button>
     </Form>
   );

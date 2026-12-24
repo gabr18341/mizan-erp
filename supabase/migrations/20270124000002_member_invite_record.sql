@@ -31,6 +31,9 @@ declare
 begin
   perform private.authorize(p_company_id, 'members.manage');
   perform private.hit('c:' || p_company_id::text || ':invite', 30, 3600);
+/*T10>*/
+  perform private.invite_quota();
+/*<T10*/
 
   v_email := lower(btrim(coalesce(p_email, '')));
   if char_length(v_email) > 254 or v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' then
@@ -144,6 +147,9 @@ declare
 begin
   perform private.authorize(p_company_id, 'members.manage');
   perform private.hit('c:' || p_company_id::text || ':invite', 30, 3600);
+/*T10>*/
+  perform private.invite_quota();
+/*<T10*/
   -- lock order of member_invite: the company, then the member row
   select c.max_users into v_max_users from public.companies c where c.id = p_company_id for no key update;
   select * into v_m from public.company_members m where m.company_id = p_company_id and m.id = p_member_id for update;
@@ -212,10 +218,6 @@ as $$
 declare
   v_uid uuid := auth.uid();
   v_m public.company_members%rowtype;
-/*T10>*/
-  v_name text;
-  v_branch uuid;
-/*<T10*/
 begin
   if v_uid is null then
     raise exception using errcode = 'P0001', message = 'NOT_AUTHENTICATED';
@@ -244,24 +246,7 @@ begin
          updated_at = now(), updated_by = v_uid
    where m.id = v_m.id and m.company_id = v_m.company_id;
 
-/*T10>*/
-  perform private.invite_token_close(v_m.company_id, v_m.id, 'accepted');
-  -- the name typed on the invitation page (sign-up metadata, his own to write) becomes his name in the system when he has none yet
-  select nullif(left(private.trim_ws(regexp_replace(coalesce(u.raw_user_meta_data ->> 'full_name', ''),
-                  '[\u0001-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]', '', 'g')), 120), '')
-    into v_name from auth.users u where u.id = v_uid;
-  if v_name is not null then
-    insert into public.profiles as p (user_id, full_name) values (v_uid, v_name)
-    on conflict (user_id) do update set full_name = excluded.full_name, updated_at = now() where p.full_name is null;
-  end if;
-  -- where he goes: his one branch; null when he works in several (or all) of them
-  select case when count(*) = 1 then min(b.id::text)::uuid end into v_branch
-    from public.branches b
-   where b.company_id = v_m.company_id and b.is_active
-     and (v_m.all_branches or exists (select 1 from public.member_branches mb
-                                       where mb.company_id = v_m.company_id and mb.member_id = v_m.id and mb.branch_id = b.id));
-/*<T10*/
-  return jsonb_build_object('company_id', v_m.company_id, 'member_id', v_m.id/*T10>*/, 'branch_id', v_branch/*<T10*/);
+  return jsonb_build_object('company_id', v_m.company_id, 'member_id', v_m.id/*T10>*/, 'branch_id', private.invite_accepted(v_m.company_id, v_m.id, v_uid)/*<T10*/);
 end $$;
 revoke execute on function public.member_accept_invite(text) from public, anon;
 grant execute on function public.member_accept_invite(text) to authenticated;

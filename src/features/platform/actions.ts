@@ -10,6 +10,7 @@ import type { Json } from "@/types/database";
 import type { AdminMemberMatch, TerminalRow } from "@/types/platform";
 import { platformService } from "./service";
 import {
+  acceptInvitationSchema,
   acceptInviteSchema,
   adminActivateSchema,
   adminExtendSchema,
@@ -75,11 +76,21 @@ export async function inviteMemberAction(input: z.input<typeof inviteMemberSchem
 
 /**
  * T010: what an invitation's link says. Signed in or not: the token decides (member_invite_preview). A Server Action, so the token travels in the body
- * of a POST and in no address.
+ * of a POST and in no address. The visitor's own address goes with it: the database counts readings by link and address, and sees only this server's.
  */
 export async function previewInviteAction(input: z.input<typeof previewInviteSchema>) {
   const parsed = previewInviteSchema.safeParse(input);
-  return parsed.success ? platformService.previewInvite(parsed.data) : validationFailed(parsed.error);
+  if (!parsed.success) return validationFailed(parsed.error);
+  const h = await headers();
+  return platformService.previewInvite(parsed.data, h.get("x-real-ip") ?? h.get("x-forwarded-for")?.split(",")[0].trim() ?? null);
+}
+
+/** T010: the open invitations of the signed-in person's own e-mail (no link needed), and joining one of them. */
+export async function myInvitationsAction() {
+  return platformService.myInvitations();
+}
+export async function acceptInvitationAction(input: z.input<typeof acceptInvitationSchema>) {
+  return run(acceptInvitationSchema, input, platformService.acceptInvitation);
 }
 
 /** T010: his first visit, called once by the shell of a company he just joined. */
@@ -129,10 +140,10 @@ export async function approveTerminalAction(input: z.input<typeof approveTermina
  * the router would swap the "password changed" message for a blank page while "/" resolves (Cache Components keeps the
  * old route only as a hidden copy). Going straight there keeps the message on screen until the destination renders.
  */
-export async function clearRecoveryAction(to?: "invite"): Promise<never> {
+export async function clearRecoveryAction(): Promise<never> {
   (await cookies()).delete({ name: RECOVERY_COOKIE, path: RECOVERY_COOKIE_PATH });
-  // T010: he came from an invitation («forgot your password»): back to it, not to «create a company»
-  redirect(to === "invite" ? "/invite" : await platformService.homePath());
+  // T010: an invited person comes back to his invitation, not to «create a company», in whatever browser he opened the e-mail
+  redirect(await platformService.afterPasswordPath());
 }
 
 export async function logoutAction() {

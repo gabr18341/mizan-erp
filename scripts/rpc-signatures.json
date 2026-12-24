@@ -426,6 +426,12 @@
     "security_definer": true
   },
   {
+    "name": "member_accept_invitation",
+    "args": "p_member_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "member_accept_invite",
     "args": "p_token text",
     "returns": "jsonb",
@@ -469,7 +475,7 @@
   },
   {
     "name": "member_invite_mail_mark",
-    "args": "p_company_id uuid, p_member_id uuid, p_sent boolean",
+    "args": "p_company_id uuid, p_member_id uuid, p_expires_at timestamp with time zone, p_sent boolean",
     "returns": "jsonb",
     "security_definer": true
   },
@@ -518,6 +524,12 @@
   {
     "name": "my_effective_permissions",
     "args": "p_company_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "my_invitations",
+    "args": "",
     "returns": "jsonb",
     "security_definer": true
   },

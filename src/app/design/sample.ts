@@ -37,21 +37,22 @@ export const sampleInviteMembers: MemberRow[] = [
   sampleMembers[0],
   { ...sampleMembers[1] },
   { id: "m4", userId: "u4", email: "store@example.test", role: "storekeeper", status: "active", allBranches: false, branchIds: [B2] },
-  ...(["sent", "failed", "opened", "signup", "expired", "unsent"] as const).map((k, i): MemberRow => ({
-    id: `i-${k}`, userId: null, email: ["sara", "omer", "huda", "khalid", "mona", "yasir"][i] + "@example.test", role: ["cashier", "accountant", "storekeeper", "cashier", "hr", "branch_manager"][i],
+  ...(["sent", "failed", "opened", "signup", "expired", "unsent", "confirmed"] as const).map((k, i): MemberRow => ({
+    id: `i-${k}`, userId: null, email: ["sara", "omer", "huda", "khalid", "mona", "yasir", "amna"][i] + "@example.test", role: ["cashier", "accountant", "storekeeper", "cashier", "hr", "branch_manager", "cashier"][i],
     status: "invited", allBranches: i === 1 || i === 4, branchIds: i === 1 || i === 4 ? [] : [B2],
   })),
 ];
-const live = { expiresAt: "2026-12-31T09:00:00Z", expired: false, emailStatus: "sent" as const, emailAt: "2026-12-24T09:12:00Z", openedAt: null, signupAt: null };
+const live = { expiresAt: "2026-12-31T09:00:00Z", expired: false, emailStatus: "sent" as const, emailAt: "2026-12-24T09:12:00Z", openedAt: null, signupAt: null, confirmedAt: null };
 export const sampleProgress: { invites: Record<string, InviteProgress>; members: Record<string, MemberEntry> } = {
   invites: {
     "i-sent": live, "i-failed": { ...live, emailStatus: "failed" }, "i-opened": { ...live, openedAt: "2026-12-24T10:40:00Z" },
     "i-signup": { ...live, openedAt: "2026-12-24T10:40:00Z", signupAt: "2026-12-24T10:43:00Z" },
+    "i-confirmed": { ...live, openedAt: "2026-12-24T10:40:00Z", signupAt: null, confirmedAt: "2026-12-24T10:44:00Z" },
     "i-expired": { ...live, expired: true, expiresAt: "2026-12-20T08:00:00Z" }, "i-unsent": { ...live, emailStatus: "none", emailAt: null },
   },
   members: {
-    m1: { acceptedAt: null, firstSeenAt: null, lastSignInAt: "2026-12-24T06:05:00Z" },
-    m2: { acceptedAt: "2026-12-18T12:30:00Z", firstSeenAt: "2026-12-18T12:31:00Z", lastSignInAt: "2026-12-24T07:15:00Z" },
-    m4: { acceptedAt: "2026-12-24T08:20:00Z", firstSeenAt: null, lastSignInAt: "2026-12-24T08:19:00Z" },
+    m1: { name: "أحمد الطيب", acceptedAt: null, firstSeenAt: null, lastSignInAt: "2026-12-24T06:05:00Z" },
+    m2: { name: "سارة أحمد", acceptedAt: "2026-12-18T12:30:00Z", firstSeenAt: "2026-12-18T12:31:00Z", lastSignInAt: "2026-12-24T07:15:00Z" },
+    m4: { name: null, acceptedAt: "2026-12-24T08:20:00Z", firstSeenAt: null, lastSignInAt: "2026-12-24T08:19:00Z" },
   },
 };

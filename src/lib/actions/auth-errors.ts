@@ -2,13 +2,15 @@ import { fail, toActionError } from "./result";
 import type { ActionResult, ErrorLike } from "./result";
 
 /** Why a NOT_AUTHENTICATED / VALIDATION_FAILED result carries `detail.reason` (no new ErrorCode). */
-export type AuthReason = "email_not_confirmed" | "captcha";
+export type AuthReason = "email_not_confirmed" | "captcha" | "network";
 
 /**
  * Supabase Auth error -> unified ActionResult (shared by the browser auth calls and the server-side OTP check).
  * Bad credentials are one answer (no account oracle); everything else maps like an RPC error.
  */
-export function mapAuthError(error: ErrorLike): ActionResult<never> {
+export function mapAuthError(error: ErrorLike & { name?: string }): ActionResult<never> {
+  // the request never got an answer: said as every other lost connection is, not as «something unexpected»
+  if (error.name === "AuthRetryableFetchError") return fail("UNKNOWN", { reason: "network" satisfies AuthReason });
   switch (error.code) {
     case "invalid_credentials":
       return fail("NOT_AUTHENTICATED");
@@ -37,5 +39,5 @@ export function mapAuthError(error: ErrorLike): ActionResult<never> {
 export function authReason(result: ActionResult<unknown> | undefined): AuthReason | undefined {
   if (!result || result.ok) return undefined;
   const reason = (result.detail as { reason?: unknown } | undefined)?.reason;
-  return reason === "email_not_confirmed" || reason === "captcha" ? reason : undefined;
+  return reason === "email_not_confirmed" || reason === "captcha" || reason === "network" ? reason : undefined;
 }

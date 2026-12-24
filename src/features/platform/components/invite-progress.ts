@@ -2,7 +2,7 @@
 import type { InviteProgress, MemberEntry } from "@/types/platform";
 
 /** The keys of settings.members.progress. */
-export type InviteState = "sent" | "failed" | "opened" | "signup" | "expired" | "unsent";
+export type InviteState = "sent" | "failed" | "opened" | "signup" | "confirmed" | "expired" | "unsent";
 
 /**
  * The one state of an invitation not accepted yet, and when it came to it: the furthest step he reached. An invitation whose seven days passed says so
@@ -10,6 +10,7 @@ export type InviteState = "sent" | "failed" | "opened" | "signup" | "expired" | 
  */
 export function inviteState(i: InviteProgress, createdAt: string | null = null): { state: InviteState; at: string | null } {
   if (i.expired) return { state: "expired", at: i.expiresAt };
+  if (i.confirmedAt) return { state: "confirmed", at: i.confirmedAt };
   if (i.signupAt) return { state: "signup", at: i.signupAt };
   if (i.openedAt) return { state: "opened", at: i.openedAt };
   if (i.emailStatus === "failed") return { state: "failed", at: i.emailAt };
@@ -18,7 +19,7 @@ export function inviteState(i: InviteProgress, createdAt: string | null = null):
 }
 
 export const stateTone = (s: InviteState): "posted" | "draft" | "cancelled" | "neutral" =>
-  s === "expired" || s === "failed" ? "cancelled" : s === "opened" || s === "signup" ? "posted" : s === "sent" ? "neutral" : "draft";
+  s === "expired" || s === "failed" ? "cancelled" : s === "opened" || s === "signup" || s === "confirmed" ? "posted" : s === "sent" ? "neutral" : "draft";
 
 /** What a member's row says of his entry: when he accepted (null: not by an invitation, or before this was kept), and his last sign-in or that he has not come in. */
 export function memberEntry(e: MemberEntry | undefined): { acceptedAt: string | null; notEntered: boolean; lastSignInAt: string | null } {

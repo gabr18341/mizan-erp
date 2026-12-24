@@ -7,6 +7,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { Arrival } from "@/components/ui/Arrival";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -55,7 +56,8 @@ export function MembersManager({
   const named = recordedIn(once.earlier ?? undefined);
   const invite = useActionForm(inviteMemberAction);
   const suspend = useActionForm(suspendMemberAction);
-  const [link, setLink] = useState<IssuedLink | null>(null);
+  // the link just issued, shown once where it was asked for: under the form (no memberId) or on the invitation's own row
+  const [link, setLink] = useState<(IssuedLink & { memberId?: string }) | null>(null);
   // a member forgot their POS PIN: the screen is members.manage only (the page checks it, member_clear_pos_pin checks it again)
   const clearPin = useActionForm(clearPosPinAction);
   const [cleared, setCleared] = useState<string | null>(null);
@@ -65,7 +67,7 @@ export function MembersManager({
   const reactivate = useActionForm(reactivateMemberAction);
   const clearAppPin = useActionForm(clearPinAction);
   const [asking, setAsking] = useState<{ id: string; kind: "clearPin" | "clearPosPin" | "suspend" } | null>(null);
-  const [actMsg, setActMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [actMsg, setActMsg] = useState<{ text: string; ok: boolean; memberId: string; n: number } | null>(null);
   const actText = (res: Parameters<typeof memberActError>[0], fallback: string | null) => {
     const k = memberActError(res);
     return k ? t(`act.errors.${k}`) : fallback ?? t("act.errors.other");
@@ -73,18 +75,18 @@ export function MembersManager({
   async function memberAct(kind: "reissue" | "cancel" | "reactivate" | "clearPin", m: MemberRow) {
     setActMsg(null);
     setAsking(null);
-    // the link on the screen is this invite's old one the moment it is sent again or cancelled
-    if (kind === "reissue" || kind === "cancel") setLink(null);
+    const say = (text: string, ok: boolean) => setActMsg({ text, ok, memberId: m.id, n: Date.now() });
     const form = kind === "reissue" ? act : kind === "cancel" ? cancelInv : kind === "reactivate" ? reactivate : clearAppPin;
     const res = await form.submit({ companyId, memberId: m.id });
-    if (!res?.ok) return setActMsg({ text: res ? actText(res, form.error) : t("act.errors.other"), ok: false });
+    if (!res?.ok) return say(res ? actText(res, form.error) : t("act.errors.other"), false);
+    // the link on the screen was this invitation's: it is dead now. Another one's stays: it cannot be shown again
+    if (kind === "cancel" && link?.email.toLowerCase() === m.email?.toLowerCase()) setLink(null);
     if (kind === "reissue") {
       const d = res.data as { invite_token?: string; email_sent?: boolean };
-      if (d.invite_token) setLink({ email: m.email ?? "", url: inviteUrl(window.location.origin, d.invite_token), mailed: d.email_sent === true });
-      setActMsg({ text: t(d.email_sent ? "act.reissued" : "act.reissuedNoMail"), ok: true });
+      if (d.invite_token) setLink({ email: m.email ?? "", url: inviteUrl(window.location.origin, d.invite_token), mailed: d.email_sent === true, memberId: m.id });
     } else if (kind === "clearPin") {
-      setActMsg({ text: (res.data as { had_pin?: boolean }).had_pin ? t("act.pinCleared") : t("act.pinNone"), ok: true });
-    } else setActMsg({ text: t(kind === "cancel" ? "act.cancelled" : "act.reactivated"), ok: true });
+      say((res.data as { had_pin?: boolean }).had_pin ? t("act.pinCleared") : t("act.pinNone"), true);
+    } else say(t(kind === "cancel" ? "act.cancelled" : "act.reactivated"), true);
     router.refresh();
   }
   const moment = useMoment();
@@ -117,7 +119,6 @@ export function MembersManager({
     const form = e.currentTarget;
     const data = new FormData(form);
     const email = String(data.get("email"));
-    setLink(null);
     setActMsg(null);
     const res = await invite.submit(once.send(email.toLowerCase(), {
       companyId,
@@ -134,13 +135,14 @@ export function MembersManager({
     }
   }
 
+  /** What the last press on a person's row answered; it stands on that row (`n`: a new answer takes the focus again). */
+  const msg = actMsg ? <Arrival key={actMsg.n}><Banner tone={actMsg.ok ? "success" : "error"}>{actMsg.text}</Banner></Arrival> : null;
   const tone = (st: MemberRow["status"]) => (st === "active" ? "posted" : "cancelled");
 
   return (
     <div className="mz-stack mz-stack--lg">
-      {link ? <InviteLinkCard key={link.url} link={link} companyName={companyName} /> : null}
-      {actMsg ? <Banner tone={actMsg.ok ? "success" : "error"}>{actMsg.text}</Banner> : null}
-      <InvitesList invites={invites} progress={progress.invites} branchesOf={branchesOf} pending={act.pending || cancelInv.pending}
+      <InvitesList answer={msg && !users.some((u) => u.id === actMsg?.memberId) ? { memberId: actMsg!.memberId, body: msg } : link?.memberId ? { memberId: link.memberId, body: <InviteLinkCard key={link.url} link={link} companyName={companyName} again /> } : null}
+        invites={invites} progress={progress.invites} branchesOf={branchesOf} pending={act.pending || cancelInv.pending}
         onResend={(m) => void memberAct("reissue", m)} onCancel={(m) => void memberAct("cancel", m)} onEdit={(m) => { setEdited(false); setEditing(m); }} />
       <Card>
         {suspend.error ? <Banner tone="error">{suspend.error}</Banner> : null}
@@ -152,10 +154,11 @@ export function MembersManager({
         <ProgressList label={t("usersTitle")} rows={users.map((m) => {
           const ask = asking?.id === m.id ? asking.kind : null;
           const other = m.userId !== currentUserId;
+          const name = progress.members[m.id]?.name;
           return {
-            id: m.id, asking: ask !== null,
-            name: !other ? t("you") : m.email ? <bdi dir="ltr">{m.email}</bdi> : t("unknownUser"),
-            about: `${r.has(m.role) ? r(m.role) : m.role}${c("listComma")}${branchesOf(m)}`,
+            id: m.id, asking: ask !== null, below: actMsg?.memberId === m.id ? msg : undefined,
+            name: !other ? t("you") : name ? <bdi>{name}</bdi> : m.email ? <bdi dir="ltr">{m.email}</bdi> : t("unknownUser"),
+            about: <>{other && name && m.email ? <><bdi dir="ltr">{m.email}</bdi><br /></> : null}{`${r.has(m.role) ? r(m.role) : m.role}${c("listComma")}${branchesOf(m)}`}</>,
             state: <StatusBadge tone={tone(m.status)}>{s(m.status)}</StatusBadge>,
             note: <Entry entry={progress.members[m.id]} moment={moment} />,
             actions: ask ? (
@@ -185,10 +188,10 @@ export function MembersManager({
       </Card>
 
       <Card>
+        <div className="mz-stack mz-stack--lg">
         <form onSubmit={onInvite} className="mz-stack">
           <h2 className="mz-h-feature">{t("inviteTitle")}</h2>
           <RecordedBefore answer={once.earlier} about={named?.of ? r(named.of) : undefined} />
-          {invite.error && !once.earlier ? <Banner tone="error">{invite.error}</Banner> : null}
           <div className="mz-grid-2">
             <Field label={f("email")} name="email" type="email" dir="ltr" required error={invite.fields.email} />
             <Field label={f("role")} as="select" name="role" defaultValue="cashier" error={invite.fields.role}>
@@ -216,8 +219,11 @@ export function MembersManager({
               {t("send")}
             </Button>
           </div>
+          {invite.error && !once.earlier && !invite.pending ? <Arrival><Banner tone="error">{invite.error}</Banner></Arrival> : null}
           <p className="mz-meta">{t("sendHint")}</p>
         </form>
+        {link && !link.memberId ? <InviteLinkCard key={link.url} link={link} companyName={companyName} /> : null}
+        </div>
       </Card>
 
       <MemberEditDialog companyId={companyId} member={editing} branches={branches} callerIsOwner={callerIsOwner}

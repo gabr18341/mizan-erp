@@ -6,7 +6,7 @@ import type { Recorded } from "@/lib/actions/recorded";
 import type { Json } from "@/types/database";
 import type { OtpType } from "@/lib/actions/auth-confirm";
 import type { ActionResult } from "@/lib/actions/result";
-import type { AdminMemberMatch, InvitePreview, InviteProgress, MemberEntry, ShellData, TerminalRow } from "@/types/platform";
+import type { AdminMemberMatch, InvitePreview, InviteProgress, MemberEntry, OwnInvitations, ShellData, TerminalRow } from "@/types/platform";
 import { fail, ok } from "@/lib/actions/result";
 import { adminProbe, landingPath } from "@/lib/actions/landing";
 import { renewalBanner, subscriptionState } from "@/features/billing/price-model";
@@ -16,6 +16,7 @@ import { buildInviteEmail } from "./invite-email";
 import { platformRepo } from "./repository";
 import type { PlatformRepo } from "./repository";
 import type {
+  AcceptInvitationInput,
   AcceptInviteInput,
   CompanyRefInput,
   PreviewInviteInput,
@@ -45,8 +46,8 @@ import type {
 } from "./schemas";
 
 type Res = Promise<ActionResult<Json>>;
-type InviteJson = { member_id: string; expires_at: string | null; expired: boolean; email_status?: InviteProgress["emailStatus"]; email_at?: string | null; opened_at?: string | null; signup_at?: string | null };
-type MemberJson = { member_id: string; accepted_at: string | null; first_seen_at: string | null; last_sign_in_at: string | null };
+type InviteJson = { member_id: string; expires_at: string | null; expired: boolean; email_status?: InviteProgress["emailStatus"]; email_at?: string | null; opened_at?: string | null; signup_at?: string | null; confirmed_at?: string | null };
+type MemberJson = { member_id: string; accepted_at: string | null; first_seen_at: string | null; last_sign_in_at: string | null; name?: string | null };
 
 /** The answer of member_invite_preview in the app's names; anything unexpected reads as a link that is not right. */
 function invitePreviewOf(data: Json): InvitePreview {
@@ -58,7 +59,8 @@ function invitePreviewOf(data: Json): InvitePreview {
     case "accepted": return { state: "accepted", companyName: s("company_name"), ...own };
     case "open":
       return { state: "open", companyName: s("company_name"), role: s("role"), invitedEmail: s("invited_email"), inviterName: s("inviter_name") || null,
-        expiresAt: s("expires_at"), hasAccount: d.has_account === true, viewer: (s("viewer") || "none") as Extract<InvitePreview, { state: "open" }>["viewer"], ...own };
+        expiresAt: s("expires_at"), hasAccount: d.has_account === true, viewer: (s("viewer") || "none") as Extract<InvitePreview, { state: "open" }>["viewer"], ...own,
+        ...(typeof d.has_password === "boolean" ? { hasPassword: d.has_password, name: s("name") || null } : {}) };
     default: return { state: "unknown" };
   }
 }
@@ -208,7 +210,7 @@ export function makePlatformService(repo: PlatformRepo, send: typeof sendMail = 
         const { email, ...said } = facts;
         const res = await send({ ...buildInviteEmail({ ...said, invitedEmail: email, expiresAt: issued.expires_at, origin: mailedLinkOrigin(origin), token: issued.invite_token }),
           to: [email], idempotencyKey: `member-invite/${issued.member_id}/${Date.parse(issued.expires_at)}`, what: "invitation email", ref: { member: issued.member_id } });
-        await repo.memberInviteMailMark(companyId, issued.member_id, res.sent);
+        await repo.memberInviteMailMark(companyId, issued.member_id, issued.expires_at, res.sent);
         return res.sent;
       } catch {
         console.error("invitation email failed", { reason: "unexpected", member: issued.member_id });
@@ -217,9 +219,26 @@ export function makePlatformService(repo: PlatformRepo, send: typeof sendMail = 
     },
 
     /** T010: what the link says, and the account of this browser (to name it: «you are signed in as …»). Accepts nothing. */
-    async previewInvite(i: PreviewInviteInput): Promise<ActionResult<{ preview: InvitePreview; account: string | null }>> {
-      const [res, account] = await Promise.all([repo.memberInvitePreview(i.token), repo.currentAccount()]);
+    async previewInvite(i: PreviewInviteInput, visitor: string | null = null): Promise<ActionResult<{ preview: InvitePreview; account: string | null }>> {
+      const [res, account] = await Promise.all([repo.memberInvitePreview(i.token, visitor), repo.currentAccount()]);
       return res.ok ? ok({ preview: invitePreviewOf(res.data), account: account?.email ?? null }) : res;
+    },
+
+    /** T010: the open invitations of the signed-in person's own confirmed e-mail; a session without the second step answers MFA_REQUIRED. */
+    async myInvitations(): Promise<ActionResult<OwnInvitations>> {
+      const res = await repo.myInvitations();
+      if (!res.ok) return res;
+      const d = (res.data ?? {}) as { invitations?: Record<string, string | null>[]; has_password?: boolean; name?: string | null };
+      return ok({ hasPassword: d.has_password !== false, name: d.name ?? null, invitations: (d.invitations ?? []).map((x) => ({ memberId: x.member_id ?? "", companyName: x.company_name ?? "",
+        role: x.role ?? "", invitedEmail: x.invited_email ?? "", inviterName: x.inviter_name || null, expiresAt: x.expires_at ?? "" })) });
+    },
+    acceptInvitation: (i: AcceptInvitationInput): Res => repo.memberAcceptInvitation(i.memberId),
+
+    /** Where a new password leads: to his open invitation when he has one (he came from its «forgot your password»), else home. */
+    async afterPasswordPath(): Promise<string> {
+      const own = await repo.myInvitations().catch(() => null);
+      const list = own?.ok ? (own.data as { invitations?: unknown[] } | null)?.invitations : null;
+      return list?.length ? "/invite" : this.homePath();
     },
 
     /** T010: the first time a member who joined by an invitation opens the company. */
@@ -286,8 +305,8 @@ export function makePlatformService(repo: PlatformRepo, send: typeof sendMail = 
       const d = (r.ok ? r.data : null) as { invites?: InviteJson[]; members?: MemberJson[] } | null;
       return {
         invites: Object.fromEntries((d?.invites ?? []).map((x) => [x.member_id, { expiresAt: x.expires_at, expired: x.expired === true,
-          emailStatus: x.email_status ?? "none", emailAt: x.email_at ?? null, openedAt: x.opened_at ?? null, signupAt: x.signup_at ?? null }])),
-        members: Object.fromEntries((d?.members ?? []).map((x) => [x.member_id, { acceptedAt: x.accepted_at, firstSeenAt: x.first_seen_at, lastSignInAt: x.last_sign_in_at }])),
+          emailStatus: x.email_status ?? "none", emailAt: x.email_at ?? null, openedAt: x.opened_at ?? null, signupAt: x.signup_at ?? null, confirmedAt: x.confirmed_at ?? null }])),
+        members: Object.fromEntries((d?.members ?? []).map((x) => [x.member_id, { name: x.name ?? null, acceptedAt: x.accepted_at, firstSeenAt: x.first_seen_at, lastSignInAt: x.last_sign_in_at }])),
       };
     },
 

@@ -1,7 +1,7 @@
 import "client-only";
 import { mapAuthError } from "@/lib/actions/auth-errors";
 import { recoveryRedirectUrl, signupRedirectUrl } from "@/lib/actions/auth-confirm";
-import { normalizeCode } from "@/lib/actions/two-step";
+import { emailCode } from "@/lib/actions/email-code";
 import { fail, ok } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import { forgetTillSession } from "@/lib/pos/till-session";
@@ -11,7 +11,7 @@ import { getBrowserClient } from "@/lib/supabase/browser";
 // Every call returns the unified ActionResult, so forms reuse useActionForm and the error messages.
 // Never log arguments or results here: they hold passwords and tokens.
 
-/** Where the link of an invited person's confirmation e-mail leads; the page finds the invitation this browser was on (invite-stash.ts). */
+/** What a code of the invitation page is asked «for»: supabase/templates/confirmation.html knows by it that this e-mail is the code alone. */
 const INVITE_PATH = "/invite";
 
 type AuthApi = ReturnType<typeof getBrowserClient>["auth"];
@@ -50,28 +50,29 @@ export function createBrowserAuth(
     },
 
     /**
-     * T010, the invitation page: a new account of the invited e-mail. As signUp, with the name kept on the account (member_accept_invite makes it his
-     * name) and one answer read differently: Supabase refuses a second code to the same address within a minute. The first one is on its way,
-     * so that is `codeAlreadySent`, not an error. The confirmation e-mail's link comes back to /invite, without the invitation's token.
+     * T010, the invitation page: a code to the invited e-mail, before any password. A new address gets an account that waits for the code; one that was begun
+     * and never confirmed loses the password it was begun with (Supabase does that here, and the trigger mz_invited_password_unproved when it is confirmed):
+     * whoever chose it did not prove the mailbox. The e-mail holds the code and no link. `wait`: seconds, when Supabase refused another e-mail to this
+     * address within a minute of the last one: nothing was sent now, the last one is in the mailbox.
      */
-    async signUpInvited(
-      { email, password, name }: Credentials & { name: string }, captchaToken?: string,
-    ): Promise<ActionResult<SignUpOutcome & { codeAlreadySent?: true }>> {
-      const { data, error } = await getAuth().signUp({
-        email, password,
-        options: { emailRedirectTo: signupRedirectUrl(getOrigin(), INVITE_PATH), data: { full_name: name }, ...captcha(captchaToken) },
+    async requestInviteCode({ email, name }: { email: string; name: string }, captchaToken?: string): Promise<ActionResult<{ wait: number | null }>> {
+      const { error } = await getAuth().signInWithOtp({
+        email,
+        options: { shouldCreateUser: true, emailRedirectTo: signupRedirectUrl(getOrigin(), INVITE_PATH), data: { full_name: name }, ...captcha(captchaToken) },
       });
-      if (error?.code === "over_email_send_rate_limit") return ok({ signedIn: false, codeAlreadySent: true });
-      if (error) return mapAuthError(error);
-      if (data.session !== null && typeof window !== "undefined") forgetTillSession(window.localStorage);
-      return ok({ signedIn: data.session !== null });
+      if (error?.code === "over_email_send_rate_limit") {
+        // «…you can only request this after 42 seconds»: this address. Without a number it is the whole project's limit, and no e-mail is on its way.
+        const seconds = /after (\d+) second/i.exec(error.message)?.[1];
+        return seconds ? ok({ wait: Math.max(1, Number(seconds)) }) : fail("RATE_LIMITED", { reason: "emails" });
+      }
+      return error ? mapAuthError(error) : ok({ wait: null });
     },
 
-    /** T010: the 6 digits of the confirmation e-mail: they prove the mailbox, confirm the account and open its session. */
-    async verifySignupCode(email: string, raw: string): Promise<ActionResult<null>> {
-      const code = normalizeCode(raw);
+    /** T010: the code of the e-mail: it proves the mailbox, confirms the account and opens its session. */
+    async verifyInviteCode(email: string, raw: string): Promise<ActionResult<null>> {
+      const code = emailCode(raw);
       if (!code) return fail("VALIDATION_FAILED", { errors: [{ field: "code", code: "invalid" }] });
-      const { error } = await getAuth().verifyOtp({ email, token: code, type: "signup" });
+      const { error } = await getAuth().verifyOtp({ email, token: code, type: "email" });
       if (error?.code === "otp_expired") return fail("VALIDATION_FAILED", { errors: [{ field: "code", code: "invalid" }] });
       if (error) return mapAuthError(error);
       if (typeof window !== "undefined") forgetTillSession(window.localStorage);
@@ -79,14 +80,13 @@ export function createBrowserAuth(
     },
 
     /**
-     * T010: the password of an account whose mailbox was proved a moment ago is the one HE typed. Supabase keeps the password of the FIRST sign-up of an
-     * address that waits for its code, whoever made it: without this step a person who began twice would not know his password, and somebody
-     * else who signed up with the invited address before him (whoever holds the copied link can) would know it. The same password again
-     * is what most people have: an answer of «same password» is a success. A changed one signs every other session out.
+     * T010: the first password of an account whose mailbox is proved, and his name. Only for an account that has none (the caller asks the database first:
+     * `has_password`): an invitation never changes a password. Every other session of the account is signed out.
      */
-    async settlePassword(password: string, name?: string): Promise<ActionResult<null>> {
+    async settlePassword(password: string, name: string): Promise<ActionResult<null>> {
       const auth = getAuth();
-      const { error } = await auth.updateUser({ password, ...(name ? { data: { full_name: name } } : {}) });
+      const { error } = await auth.updateUser({ password, ...(name.trim() ? { data: { full_name: name.trim() } } : {}) });
+      // the same press twice: it was set by the first
       if (error?.code === "same_password") return ok(null);
       if (error) return mapAuthError(error);
       await auth.signOut({ scope: "others" }).catch(() => undefined);

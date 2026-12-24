@@ -4012,6 +4012,9 @@ isOneToOne: false
 "leave_type_upsert":
 { Args: { "p_company_id": string,"p_leave_type": Json }; Returns: Json
                            },
+"member_accept_invitation":
+{ Args: { "p_member_id": string }; Returns: Json
+                           },
 "member_accept_invite":
 { Args: { "p_token": string }; Returns: Json
                            },
@@ -4034,7 +4037,7 @@ isOneToOne: false
 { Args: { "p_company_id": string,"p_member_id": string }; Returns: Json
                            },
 "member_invite_mail_mark":
-{ Args: { "p_company_id": string,"p_member_id": string,"p_sent": boolean }; Returns: Json
+{ Args: { "p_company_id": string,"p_expires_at": string,"p_member_id": string,"p_sent": boolean }; Returns: Json
                            },
 "member_invite_preview":
 { Args: { "p_token": string }; Returns: Json
@@ -4059,6 +4062,9 @@ isOneToOne: false
                            },
 "my_effective_permissions":
 { Args: { "p_company_id": string }; Returns: Json
+                           },
+"my_invitations":
+{ Args: Record<PropertyKey, never>; Returns: Json
                            },
 "my_pin_status":
 { Args: { "p_company_id": string }; Returns: Json

@@ -20,12 +20,12 @@ describe("the e-mail of an invitation (T010)", () => {
     expect(mail.idempotencyKey).toBe(`member-invite/m1/${Date.parse(issued.expires_at)}`);
     expect(mail.html).toContain(`https://app.mizan-erp-sd.com/invite#t=${token}`); // never the host the request named
     expect(JSON.stringify([mail.idempotencyKey, mail.ref])).not.toContain(token);
-    expect(r.memberInviteMailMark).toHaveBeenCalledWith("c1", "m1", true);
+    expect(r.memberInviteMailMark).toHaveBeenCalledWith("c1", "m1", issued.expires_at, true);
   });
   it("a refusal is kept as «failed»; whatever breaks, the invitation is not failed and no secret is logged", async () => {
     const r = repo();
     expect(await svc(r, vi.fn(async () => ({ sent: false, reason: "http_500" }))).mailInvite("c1", issued, null)).toBe(false);
-    expect(r.memberInviteMailMark).toHaveBeenCalledWith("c1", "m1", false);
+    expect(r.memberInviteMailMark).toHaveBeenCalledWith("c1", "m1", issued.expires_at, false);
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(await svc(repo({ inviteMailFacts: vi.fn(async () => { throw new Error(token); }) })).mailInvite("c1", issued, null)).toBe(false);
     expect(JSON.stringify(log.mock.calls)).not.toContain(token);
@@ -46,5 +46,26 @@ describe("what a link says (member_invite_preview)", () => {
   });
   it("a refusal is passed on", async () => {
     expect(await svc({ memberInvitePreview: vi.fn(async () => fail("RATE_LIMITED")), currentAccount: vi.fn(async () => null) }).previewInvite({ token })).toMatchObject({ ok: false, code: "RATE_LIMITED" });
+  });
+});
+
+describe("the invitations of one's own e-mail (my_invitations)", () => {
+  const row = { member_id: "m1", company_name: "c", role: "cashier", invited_email: "a@example.com", inviter_name: "", expires_at: "E" };
+  const with_ = (answer: object) => svc({ myInvitations: vi.fn(async () => answer), currentUserId: vi.fn(async () => "u"), platformAdminProbe: vi.fn(async () => fail("INSUFFICIENT_PERMISSION")), myCompanies: vi.fn(async () => [{ id: "c9" }]) });
+  it("in the app's names; a refusal is passed on", async () => {
+    expect(await with_(ok({ invitations: [row], has_password: false, name: "سارة" })).myInvitations())
+      .toMatchObject({ ok: true, data: { hasPassword: false, name: "سارة", invitations: [{ memberId: "m1", companyName: "c", role: "cashier", invitedEmail: "a@example.com", inviterName: null, expiresAt: "E" }] } });
+    expect(await with_(fail("MFA_REQUIRED")).myInvitations()).toMatchObject({ ok: false, code: "MFA_REQUIRED" });
+  });
+  it("a new password leads to the open invitation, else home; a failed reading never holds him back", async () => {
+    expect(await with_(ok({ invitations: [row] })).afterPasswordPath()).toBe("/invite");
+    expect(await with_(ok({ invitations: [] })).afterPasswordPath()).toBe("/c9");
+    expect(await with_(fail("UNKNOWN")).afterPasswordPath()).toBe("/c9");
+  });
+  it("the invited person himself is told of his password and name; nobody else is", async () => {
+    const open = { state: "open", company_name: "c", role: "cashier", invited_email: "a@example.com", expires_at: "E", has_account: false, viewer: "invited" };
+    const read = async (d: object) => svc({ memberInvitePreview: vi.fn(async () => ok(d)), currentAccount: vi.fn(async () => null) }).previewInvite({ token }, "203.0.113.7");
+    expect(await read({ ...open, has_password: false, name: "سارة" })).toMatchObject({ data: { preview: { hasPassword: false, name: "سارة" } } });
+    expect(JSON.stringify(await read({ ...open, viewer: "none" }))).not.toContain("hasPassword");
   });
 });
