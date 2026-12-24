@@ -9,8 +9,9 @@ import { inviteUrl } from "@/lib/actions/invite-link";
 export type InviteEmailInput = {
   lang: "ar" | "en";
   companyName: string;
-  /** The inviter's name, or their e-mail when they have none. */
+  /** The inviter's name as he typed it, and the e-mail of his account (proved by Supabase): said when he has no name. */
   inviterName: string | null;
+  inviterEmail?: string | null;
   invitedEmail: string;
   /** A role code (roles.*). */
   role: string;
@@ -51,6 +52,13 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 /** A name as one line: without control, line or direction characters, cut to `max`. */
 const oneLine = (s: string, max = 120) => s.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 
+/**
+ * A name in a message that our domain sends: nothing in it may read as an address or a web link, because a mail reader makes a link of it by itself («evil.com»,
+ * «www.evil», «a@b.com»). Such a word is taken apart with spaces: the name stays readable, and there is nothing to press. Look-alike dots and slashes count.
+ */
+const nameOnly = (s: string) => oneLine(s.normalize("NFKC").replace(/[\u200b-\u200d\u2060\ufeff]/g, "").replace(/[\u3002\u2024\ufe52]/g, "."), 200)
+  .split(" ").map((w) => (/:\/|\/\/|@|^www\b|[\p{L}\p{N}]\.[\p{L}\p{N}-]{2,}|\d\.\d+\.\d/iu.test(w) ? w.replace(/[.:/@\\?#=&%]+/g, " ") : w)).join(" ").replace(/\s+/g, " ").trim().slice(0, 120);
+
 /** «31 ديسمبر 2026، 9:22 ص» in Khartoum, whatever the server's own zone. */
 export function inviteExpiryText(iso: string, lang: "ar" | "en"): string {
   return new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "ar-SD-u-nu-latn", { dateStyle: "long", timeStyle: "short", timeZone: "Africa/Khartoum" }).format(new Date(iso));
@@ -58,8 +66,8 @@ export function inviteExpiryText(iso: string, lang: "ar" | "en"): string {
 
 export function buildInviteEmail(i: InviteEmailInput): { subject: string; text: string; html: string } {
   const t = TEXT[i.lang];
-  const company = oneLine(i.companyName);
-  const who = i.inviterName ? oneLine(i.inviterName) : "";
+  const company = nameOnly(i.companyName);
+  const who = (i.inviterName ? nameOnly(i.inviterName) : "") || (i.inviterEmail ? oneLine(i.inviterEmail, 254) : "");
   const roles = (i.lang === "en" ? en : ar).roles as Record<string, string>;
   const role = roles[i.role] ?? i.role;
   const url = inviteUrl(i.origin, i.token);
@@ -67,7 +75,9 @@ export function buildInviteEmail(i: InviteEmailInput): { subject: string; text: 
   const lead = who ? t.lead(who, company) : t.leadNoName(company);
   // a value that is Latin inside an Arabic page keeps its own direction
   const iso = (s: string) => `<bdi dir="auto" style="unicode-bidi:isolate;">${esc(s)}</bdi>`;
-  const leadHtml = who ? t.lead("\u0001", "\u0002").replace("\u0001", iso(who)).replace("\u0002", iso(company)) : t.leadNoName("\u0002").replace("\u0002", iso(company));
+  // by a function: in a replacement TEXT «$&» and «$'» are orders, and a company may be called so
+  const fill = (s: string) => s.replace(/[\u0001\u0002]/g, (c) => iso(c === "\u0001" ? who : company));
+  const leadHtml = who ? fill(t.lead("\u0001", "\u0002")) : fill(t.leadNoName("\u0002"));
   const rows: [string, string][] = [[t.role, esc(role)], [t.email, `<bdi dir="ltr" style="unicode-bidi:isolate;">${esc(i.invitedEmail)}</bdi>`], [t.until, esc(until)]];
   const font = "font-family:Tahoma,'Segoe UI',Arial,sans-serif;";
   const subject = t.subject(company);
@@ -91,7 +101,7 @@ export function buildInviteEmail(i: InviteEmailInput): { subject: string; text: 
             </tr>
             <tr>
               <td style="padding:28px 24px 24px;${font}color:#0a0f14;text-align:${t.start};">
-                <h1 style="margin:0 0 12px;font-size:24px;line-height:1.4;font-weight:600;color:#0a0f14;">${t.title("\u0002").replace("\u0002", iso(company))}</h1>
+                <h1 style="margin:0 0 12px;font-size:24px;line-height:1.4;font-weight:600;color:#0a0f14;">${fill(t.title("\u0002"))}</h1>
                 <p style="margin:0 0 20px;font-size:16px;line-height:1.7;color:#2a4045;">${leadHtml}</p>
                 <table role="presentation" dir="${t.dir}" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #e4dacb;margin:0 0 24px;">
 ${rows.map(([k, v]) => `                  <tr>
