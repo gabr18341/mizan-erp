@@ -638,9 +638,10 @@
     "staleVersion": "The app was updated after you opened this page — reload the page, then try again.",
     "MFA_REQUIRED": "This needs two-step verification — complete the second step, then try again",
     "rateLimited": {
-      "emails": "We cannot send emails right now. Try again in an hour.",
+      "emails": "The code was not sent: messages reached their limit for this hour. Your invitation is safe; try again in an hour from the same link.",
       "invites_hour": "You sent {max} invitations in one hour, which is the limit. Continue in an hour; the earlier ones work.",
-      "invites_day": "You sent {max} invitations in one day, which is the limit. Continue tomorrow; the earlier ones work."
+      "invites_day": "You sent {max} invitations in one day, which is the limit. Continue tomorrow; the earlier ones work.",
+      "recipient_day": "This address reached today's limit of messages, so we issued no new link. The one you have works: send it yourself. If you lost it, cancel the invitation and invite again."
     }
   },
   "fields": {
@@ -781,7 +782,8 @@
     },
     "signup": {
       "name": "Your name",
-      "nameHint": "As your colleagues know you"
+      "nameHint": "As your colleagues know you",
+      "ownOrNew": "Your password, or a new one"
     },
     "code": {
       "sent": "We sent a code to your email <email>{address}</email>. Type it here to join.",
@@ -797,12 +799,13 @@
       "beforeOver": "A message from us reached <email>{address}</email> earlier. If it has a code, type it here; if not, ask for a new one."
     },
     "join": {
-      "as": "You are signed in as <email>{address}</email>",
       "submit": "Join",
       "pending": "Taking you into the company…",
-      "twoStep": "Verify and join",
-      "choosePassword": "Your email is confirmed and your account has no password yet (we do not keep one typed before the email was confirmed). Choose the one you will sign in with, then join.",
-      "refused": "We could not add you with this invitation. Try again; if it happens again, ask the company's manager for a new invitation."
+      "refused": "We could not add you with this invitation. Try again; if it happens again, ask the company's manager for a new invitation.",
+      "newPassword": "Your email is confirmed. What is left is your name and a password to sign in with from now on.",
+      "dropped": "Your email is confirmed. The password typed before that was not kept, so choose one to sign in with from now on.",
+      "existing": "This email has a Mizan account. Type its password, or choose a new one to replace it, so that nobody who knew the old one enters this company. We also sign the account out of every other device.",
+      "twoStepNotMine": "You did not turn this step on yourself? Then the account belonged to whoever used this email before you, and it cannot be skipped here: ask the company's manager to contact the Mizan team."
     },
     "other": {
       "text": "This invitation is for <email>{invited}</email> and you are signed in as <email>{address}</email>.",
@@ -850,7 +853,6 @@
       "joinOne": "Join <company></company>",
       "needCode": "We first send a code to your email, to be sure it is still yours.",
       "sendCode": "Send me a code to join",
-      "choosePassword": "Your email is confirmed and your account has no password yet (we do not keep one typed before the email was confirmed). Choose the one you will sign in with.",
       "setPassword": "Choose your password",
       "continue": "Continue",
       "createTitle": "A new company",
@@ -1216,20 +1218,22 @@
         "sent": "Email sent",
         "failed": "The email could not be sent",
         "opened": "Opened the link",
-        "signup": "Created an account, waiting for the code",
+        "signup": "Asked for the code",
         "expired": "Expired",
         "unsent": "No email was sent",
         "confirmed": "Confirmed the email",
-        "sending": "Sending…"
+        "sending": "Sending…",
+        "capped": "No email was sent"
       },
       "progressHint": {
         "sent": "Has not opened the link yet",
         "failed": "The link you have works. Press “Resend” to send a new one, which you can also copy",
         "opened": "Has not finished joining",
-        "signup": "Has not confirmed the email yet",
+        "signup": "Has not typed it yet",
         "expired": "Seven days passed without an answer",
         "unsent": "Resend to email them a new link",
-        "confirmed": "Has not pressed “Join” yet"
+        "confirmed": "Still has to choose a password and join",
+        "capped": "This address reached today's limit of messages. Send the link yourself"
       },
       "joinedOn": "Accepted the invitation on {date}",
       "lastSeen": "Last sign-in: {date}",
@@ -1239,7 +1243,7 @@
       "inviteJump": "Invite someone",
       "alreadyInvited": "This email is already invited. Press “Resend” beside it in the list of invitations.",
       "alreadyMember": "This email is already a member of the company.",
-      "mailCapped": "The invitation stands, but we did not email it: this address received 5 invitation emails within a day. Copy the link and send it yourself."
+      "mailCapped": "The invitation stands, but we did not email it: this address reached today's limit of invitation messages. Copy the link and send it yourself."
     },
     "terminals": {
       "title": "POS devices",

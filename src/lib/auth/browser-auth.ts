@@ -86,17 +86,23 @@ export function createBrowserAuth(
     },
 
     /**
-     * T010: the first password of an account whose mailbox is proved, and his name. Only for an account that has none, or one this page has just made by a code (the
-     * caller asks the database first): an invitation never changes a password somebody chose. Every other session of the account is signed out.
+     * T010: what stands between a proved mailbox and the company. The account's password becomes the one typed: the first of an account that has none; for an account
+     * that has one, the same (the owner of the account typed his own: nothing changes) or a new one, which replaces the old. Then EVERY other session of the
+     * account is signed out, in each of these cases. So nobody who held this mailbox or knew its account's password before comes in behind him. It is a
+     * success only when both are done, and the same press again does both again. `name`: given when the account has none yet.
      */
     async settlePassword(password: string, name: string): Promise<ActionResult<null>> {
       const auth = getAuth();
-      const { error } = await auth.updateUser({ password, data: { ...CHOSEN, ...(name.trim() ? { full_name: name.trim() } : {}) } });
-      // the same press twice: it was set by the first
-      if (error?.code === "same_password") return ok(null);
-      if (error) return mapAuthError(error);
-      await auth.signOut({ scope: "others" }).catch(() => undefined);
-      return ok(null);
+      const named = name.trim() ? { full_name: name.trim() } : null;
+      const { error } = await auth.updateUser({ password, data: { ...CHOSEN, ...named } });
+      if (error && error.code !== "same_password") return mapAuthError(error);
+      // his own password: Supabase refuses the whole request, so the name goes alone
+      if (error && named) {
+        const { error: refused } = await auth.updateUser({ data: named });
+        if (refused) return mapAuthError(refused);
+      }
+      const { error: stay } = await auth.signOut({ scope: "others" });
+      return stay ? mapAuthError(stay) : ok(null);
     },
 
     async resendSignup(

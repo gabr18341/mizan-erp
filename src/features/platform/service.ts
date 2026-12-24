@@ -46,7 +46,7 @@ import type {
 } from "./schemas";
 
 type Res = Promise<ActionResult<Json>>;
-type InviteJson = { member_id: string; expires_at: string | null; expired: boolean; email_status?: InviteProgress["emailStatus"]; email_at?: string | null; opened_at?: string | null; signup_at?: string | null; confirmed_at?: string | null };
+type InviteJson = { member_id: string; expires_at: string | null; expired: boolean; email_status?: InviteProgress["emailStatus"]; email_at?: string | null; opened_at?: string | null; signup_at?: string | null; confirmed_at?: string | null; email_capped?: boolean };
 type MemberJson = { member_id: string; accepted_at: string | null; first_seen_at: string | null; last_sign_in_at: string | null; name?: string | null };
 
 /** The answer of member_invite_preview in the app's names; anything unexpected reads as a link that is not right. */
@@ -60,7 +60,7 @@ function invitePreviewOf(data: Json): InvitePreview {
     case "open":
       return { state: "open", companyName: s("company_name"), role: s("role"), invitedEmail: s("invited_email"), inviterName: s("inviter_name") || null,
         expiresAt: s("expires_at"), viewer: (s("viewer") || "none") as Extract<InvitePreview, { state: "open" }>["viewer"], ...own,
-        ...(typeof d.has_password === "boolean" ? { hasPassword: d.has_password, name: s("name") || null, proved: d.proved === true } : {}) };
+        ...(typeof d.has_password === "boolean" ? { hasPassword: d.has_password, name: s("name") || null, proved: d.proved === true, passwordDropped: d.password_dropped === true } : {}) };
     default: return { state: "unknown" };
   }
 }
@@ -229,8 +229,8 @@ export function makePlatformService(repo: PlatformRepo, send: typeof sendMail = 
       if (!(await repo.currentUserId())) return fail("NOT_AUTHENTICATED"); // nobody to ask for: no request
       const res = await repo.myInvitations();
       if (!res.ok) return res;
-      const d = (res.data ?? {}) as { invitations?: (Record<string, string | null> & { proved?: unknown })[]; has_password?: boolean; name?: string | null };
-      return ok({ hasPassword: d.has_password !== false, name: d.name ?? null, invitations: (d.invitations ?? []).map((x) => ({ memberId: x.member_id ?? "", companyName: x.company_name ?? "",
+      const d = (res.data ?? {}) as { invitations?: (Record<string, string | null> & { proved?: unknown })[]; has_password?: boolean; password_dropped?: boolean; name?: string | null };
+      return ok({ hasPassword: d.has_password !== false, passwordDropped: d.password_dropped === true, name: d.name ?? null, invitations: (d.invitations ?? []).map((x) => ({ memberId: x.member_id ?? "", companyName: x.company_name ?? "",
         role: x.role ?? "", invitedEmail: x.invited_email ?? "", inviterName: x.inviter_name || null, inviterEmail: x.inviter_email || null, expiresAt: x.expires_at ?? "", proved: x.proved === true })) });
     },
     acceptInvitation: (i: AcceptInvitationInput): Res => repo.memberAcceptInvitation(i.memberId),
@@ -299,7 +299,7 @@ export function makePlatformService(repo: PlatformRepo, send: typeof sendMail = 
       const d = (r.ok ? r.data : null) as { invites?: InviteJson[]; members?: MemberJson[] } | null;
       return {
         invites: Object.fromEntries((d?.invites ?? []).map((x) => [x.member_id, { expiresAt: x.expires_at, expired: x.expired === true,
-          emailStatus: x.email_status ?? "none", emailAt: x.email_at ?? null, openedAt: x.opened_at ?? null, signupAt: x.signup_at ?? null, confirmedAt: x.confirmed_at ?? null }])),
+          emailStatus: x.email_status ?? "none", emailAt: x.email_at ?? null, openedAt: x.opened_at ?? null, signupAt: x.signup_at ?? null, confirmedAt: x.confirmed_at ?? null, capped: x.email_capped === true }])),
         members: Object.fromEntries((d?.members ?? []).map((x) => [x.member_id, { name: x.name ?? null, acceptedAt: x.accepted_at, firstSeenAt: x.first_seen_at, lastSignInAt: x.last_sign_in_at }])),
       };
     },

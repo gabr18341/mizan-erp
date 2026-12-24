@@ -14,16 +14,19 @@
 --   F. A person issues at most 30 links an hour and 100 a day, new ones and re-issued ones together, over ALL his companies (private.invite_quota). The
 --      30 an hour of member_invite is per company, and making companies is free. The record itself is what is counted, so a cancelled invitation
 --      counts too. Refused as RATE_LIMITED with {reason: invites_hour | invites_day, max}: the app has words for each.
---   G. One ADDRESS gets at most 5 invitation e-mails a day, from everybody together (c_mails in private.invite_token_open). The sixth invitation is made all the
---      same, with its link: only its e-mail is withheld (mail_ok), and the answer says email_capped, so that nobody can fill a stranger's mailbox and nobody
---      can keep a stranger from being invited either. The address is kept as a hash: the row outlives the invite.
+--   G. One ADDRESS gets at most 5 invitation e-mails a day, from everybody together (private.invite_mail_capped). What counts is e-mails SENT (mail_result, written by
+--      member_invite_mail_mark; one that was sent stays sent), and for two minutes a link whose e-mail is on its way; links that were never mailed do not count.
+--      Of another person's e-mails at most two count, so that one stranger cannot use up the day of somebody he does not want to be invited (three can: known).
+--      Over the cap an invitation is made all the same, with its link: only its e-mail is withheld (mail_ok), and the answer says email_capped. A new link
+--      for an invitation that is open is refused then (RATE_LIMITED, reason recipient_day): it would kill the link the inviter copied and send nothing.
+--      The address is kept as a hash: the row outlives the invite.
 --   H. private.password_chosen: Supabase gives an account made by a code a random password nobody knows. The app marks such an account when it is made
 --      (user metadata mz_password_pending) and clears the mark when one of its pages sets a password. «Has a password» everywhere in T010 means
 --      one that was chosen. The mark is the person's own to change: it opens nothing, it only decides which question the page asks him.
 --   I. EVERY join asks for a FRESH proof of the invited mailbox (the owner's decision, 2026-12-24), by the link and without it: the session was opened by a code or a
 --      link that came by e-mail, after this invitation's link was issued. An old account of the address and its password are not enough: a shop's mailbox
 --      passes from one employee to the next, and the first still knows his password. And two-step, where the account has it (MFA_REQUIRED).
--- New: private.mailbox_proved_for, private.require_mailbox_proof, private.password_chosen, private.invite_mail_note, private.member_invite_tokens, private.invite_token_open, private.invite_token_close, private.invite_accepted, private.invite_quota, private.person_name.
+-- New: private.invite_mail_capped, private.mailbox_proved_for, private.require_mailbox_proof, private.password_chosen, private.invite_mail_note, private.member_invite_tokens, private.invite_token_open, private.invite_token_close, private.invite_accepted, private.invite_quota, private.person_name.
 set local lock_timeout = '5s';
 
 create table private.member_invite_tokens (
@@ -34,6 +37,7 @@ create table private.member_invite_tokens (
   issued_at  timestamptz not null default now(),
   email_hash text not null check (email_hash ~ '^[0-9a-f]{64}$'),
   mail_ok    boolean not null default true,
+  mail_result text check (mail_result in ('sent', 'failed')),
   result     text not null default 'open' check (result in ('open', 'accepted', 'cancelled', 'replaced')),
   closed_at  timestamptz,
   check ((result = 'open') = (closed_at is null))
@@ -42,7 +46,7 @@ comment on table private.member_invite_tokens is 'T010: every invitation link th
 create index member_invite_tokens_member_idx on private.member_invite_tokens (company_id, member_id);
 create unique index member_invite_tokens_open_uq on private.member_invite_tokens (member_id) where result = 'open';
 create index member_invite_tokens_issued_idx on private.member_invite_tokens (issued_by, issued_at);
-create index member_invite_tokens_email_idx on private.member_invite_tokens (email_hash, issued_at) where mail_ok;
+create index member_invite_tokens_email_idx on private.member_invite_tokens (email_hash, issued_at);
 alter table private.member_invite_tokens enable row level security;
 revoke all on private.member_invite_tokens from public, anon, authenticated;
 
@@ -84,6 +88,19 @@ as $$
 $$;
 revoke all on function private.invite_token_close(uuid, uuid, text) from public, anon, authenticated;
 
+-- ================================================================ private.invite_mail_capped (new, G)
+create function private.invite_mail_capped(p_email_hash text, p_inviter uuid)
+returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select coalesce(sum(case when x.issued_by is not distinct from p_inviter then x.n else least(x.n, 2) end), 0) >= 5
+    from (select t.issued_by, count(*) as n from private.member_invite_tokens t
+           where t.email_hash = p_email_hash and t.issued_at > now() - interval '1 day'
+             and (t.mail_result = 'sent' or (t.mail_result is null and t.mail_ok and t.issued_at > now() - interval '2 minutes'))
+           group by t.issued_by) x;
+$$;
+revoke all on function private.invite_mail_capped(text, uuid) from public, anon, authenticated;
+
 -- ================================================================ private.invite_token_open (new)
 -- A new link for an invite: the one before it, if still open, was replaced by it.
 create function private.invite_token_open(p_token text, p_company uuid, p_member uuid)
@@ -91,17 +108,16 @@ returns void
 language plpgsql volatile security definer set search_path = ''
 as $$
 declare
-  c_mails constant int := 5;
   v_email text;
-  v_sent  int;
+  v_ok    boolean;
 begin
   perform private.invite_token_close(p_company, p_member, 'replaced');
   select encode(extensions.digest(lower(m.invited_email), 'sha256'), 'hex') into v_email from public.company_members m where m.company_id = p_company and m.id = p_member;
   -- links to one address one after another, whoever issues them: the count below holds. The last lock an invitation takes.
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('invite-mail:' || v_email, 0));
-  select count(*) into v_sent from private.member_invite_tokens t where t.email_hash = v_email and t.mail_ok and t.issued_at > now() - interval '1 day';
+  v_ok := not private.invite_mail_capped(v_email, auth.uid());
   insert into private.member_invite_tokens (token_hash, company_id, member_id, issued_by, email_hash, mail_ok)
-  values (encode(extensions.digest(p_token, 'sha256'), 'hex'), p_company, p_member, auth.uid(), v_email, v_sent < c_mails);
+  values (encode(extensions.digest(p_token, 'sha256'), 'hex'), p_company, p_member, auth.uid(), v_email, v_ok);
 end $$;
 revoke all on function private.invite_token_open(text, uuid, uuid) from public, anon, authenticated;
 
@@ -128,7 +144,8 @@ revoke all on function private.password_chosen(uuid) from public, anon, authenti
 
 -- ================================================================ private.mailbox_proved_for (new, I)
 -- This session proved the invited mailbox after the open link of this invitation was issued. Supabase writes every way a session was proved, with its time, into the
--- token's amr; «otp» is a code or a link that came by e-mail (also the one of «forgot your password»). Whole seconds there, so the link's time is cut to them.
+-- token's amr. «otp» is a code or a link that came by e-mail (also the one of «forgot your password»), and ALSO a code that came by SMS: the claim does not say which. So
+-- the project's Phone provider must stay off (docs/tasks/T010-owner-steps.md); no account of this app has a phone. Whole seconds there, so the link's time is cut to them.
 create function private.mailbox_proved_for(p_member uuid)
 returns boolean
 language sql stable security definer set search_path = ''
@@ -158,6 +175,17 @@ begin
   end if;
 end $$;
 revoke all on function private.require_mailbox_proof(uuid) from public, anon, authenticated;
+
+-- ================================================================ private.password_dropped (new, H)
+-- An account without a password that our invitation page did not make: he signed up elsewhere, and what he (or somebody) typed there was not kept. For the words only.
+create function private.password_dropped(p_uid uuid)
+returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select exists (select 1 from auth.users u where u.id = p_uid and coalesce(u.encrypted_password, '') = ''
+                    and coalesce(u.raw_user_meta_data ->> 'mz_password_pending', '') <> 'true');
+$$;
+revoke all on function private.password_dropped(uuid) from public, anon, authenticated;
 
 -- ================================================================ private.invite_quota (new, F)
 create function private.invite_quota()

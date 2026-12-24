@@ -53,6 +53,8 @@ export type InviteProgress = {
   signupAt: string | null;
   /** he proved his mailbox (through this invitation) and has not joined yet */
   confirmedAt: string | null;
+  /** no e-mail went with this link: the address had its invitation e-mails of the day, and still has */
+  capped: boolean;
 };
 /** What is known of a member's entry (member_invites, members.manage; T010). `acceptedAt`: null for who joined before T010 or never by an invite. */
 export type MemberEntry = { /** the name he gave (profiles.full_name) */ name: string | null; acceptedAt: string | null; firstSeenAt: string | null; lastSignInAt: string | null };
@@ -71,13 +73,15 @@ export type InvitePreview =
        * session after the invitation was sent (he may join at once)
        */
       hasPassword?: boolean; name?: string | null; proved?: boolean;
+      /** no password, because the one typed on another page before the mailbox was proved was not kept */
+      passwordDropped?: boolean;
     };
 
 /** my_invitations: the open invitations of the signed-in person's own confirmed e-mail, with no link (T010). */
 export type OwnInvitation = { memberId: string; companyName: string; role: string; invitedEmail: string; inviterName: string | null; inviterEmail: string | null; expiresAt: string;
   /** a code or a link of this mailbox opened this session after the invitation was sent: he may join at once */
   proved: boolean };
-export type OwnInvitations = { invitations: OwnInvitation[]; hasPassword: boolean; name: string | null };
+export type OwnInvitations = { invitations: OwnInvitation[]; hasPassword: boolean; passwordDropped: boolean; name: string | null };
 
 export type TerminalRow = {
   id: string;

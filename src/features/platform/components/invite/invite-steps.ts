@@ -5,15 +5,16 @@ export type OpenInvite = Extract<InvitePreview, { state: "open" }>;
 
 /**
  * send: one button, «send me the code», the same for everybody (the link does not know, and does not say, whether the address has an account). code: the code of the
- * message. details: the mailbox is proved and the account has no password yet: his name and one. join: proved, nothing more to ask: one button. twoStep: the
- * authenticator's code. other: another account is open here. member: in already.
+ * message. twoStep: the authenticator's code, where the account has one. details: the mailbox is proved and the account has no password yet: his name and one.
+ * password: it has one: he types it, or a new one, and the account is signed out everywhere else before he joins (browser-auth.ts settlePassword).
+ * other: another account is open here. member: in already.
  */
-export type InviteStep = "send" | "code" | "details" | "join" | "twoStep" | "other" | "member";
+export type InviteStep = "send" | "code" | "details" | "password" | "twoStep" | "other" | "member";
 
 /** `codeSent`: this tab asked for a code for this e-mail within the hour. */
 export function inviteStep(p: OpenInvite, ctx: { codeSent: boolean }): InviteStep {
   if (p.viewer === "member" || p.viewer === "other") return p.viewer;
-  if (p.viewer === "invited" && p.proved) return p.hasPassword ? "join" : "details";
+  if (p.viewer === "invited" && p.proved) return p.hasPassword ? "password" : "details";
   return ctx.codeSent ? "code" : "send";
 }
 

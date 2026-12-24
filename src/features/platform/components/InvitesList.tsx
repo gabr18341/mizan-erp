@@ -16,7 +16,7 @@ import { Heading, SrOnly, Text } from "@/components/ui/text";
 import type { InviteProgress, MemberRow } from "@/types/platform";
 import { inviteState, stateTone } from "./invite-progress";
 
-const NONE: InviteProgress = { expiresAt: null, expired: false, emailStatus: "none", emailAt: null, openedAt: null, signupAt: null, confirmedAt: null };
+const NONE: InviteProgress = { expiresAt: null, expired: false, emailStatus: "none", emailAt: null, openedAt: null, signupAt: null, confirmedAt: null, capped: false };
 
 /** A time as the members page writes it: the day and the hour in Khartoum, the same on the server and in the browser. */
 export function useMoment() {
@@ -91,7 +91,7 @@ export type IssuedLink = { email: string; url: string; mailed: boolean; capped?:
  * The link just issued, once: only its hash is kept, so it cannot be shown again. It says whether the e-mail left, for then sending the link is optional.
  * It appears where he pressed and takes the focus, on a phone too (Arrival). `again`: the link of an invitation sent again, whose old link is dead.
  */
-export function InviteLinkCard({ link, companyName, again = false }: { link: IssuedLink; companyName: string; again?: boolean }) {
+export function InviteLinkCard({ link, companyName, again = false, quiet = false }: { link: IssuedLink; companyName: string; again?: boolean; /** a later press was answered: the link stays, what was said of it goes */ quiet?: boolean }) {
   const t = useTranslations("settings.members");
   const [copied, setCopied] = useState<"yes" | "no" | null>(null);
   async function copy() {
@@ -107,7 +107,7 @@ export function InviteLinkCard({ link, companyName, again = false }: { link: Iss
     <Card tone="ice">
       <Stack data-testid="invite-link">
         <Heading>{t.rich("inviteReady", { email: () => <bdi dir="ltr">{link.email}</bdi> })}</Heading>
-        <Banner tone={link.mailed ? "success" : "warn"}>{t(link.capped ? "mailCapped" : again ? (link.mailed ? "act.reissued" : "act.reissuedNoMail") : link.mailed ? "mailSent" : "mailFailed")}</Banner>
+        {quiet ? null : <Banner tone={link.mailed ? "success" : "warn"}>{t(link.capped ? "mailCapped" : again ? (link.mailed ? "act.reissued" : "act.reissuedNoMail") : link.mailed ? "mailSent" : "mailFailed")}</Banner>}
         <Field label={t("linkLabel")} readOnly dir="ltr" value={link.url} onFocus={(e) => e.currentTarget.select()} />
         <Row>
           <Button variant={link.mailed ? "secondary" : "primary"} icon="clipboard" onClick={() => void copy()}>{t("copyLink")}</Button>

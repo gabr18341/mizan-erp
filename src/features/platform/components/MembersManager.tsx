@@ -5,7 +5,7 @@ import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { useLostName } from "@/lib/hooks/useLostName";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Arrival } from "@/components/ui/Arrival";
 import { Banner } from "@/components/ui/Banner";
@@ -15,6 +15,7 @@ import { Field } from "@/components/ui/Field";
 import { ProgressList } from "@/components/ui/ProgressList";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
+import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import { inviteUrl } from "@/lib/actions/invite-link";
 import type { BranchRow, InviteProgress, MemberEntry, MemberRow } from "@/types/platform";
 import { cancelInviteAction, clearPinAction, clearPosPinAction, inviteMemberAction, reactivateMemberAction, reissueInviteAction, suspendMemberAction } from "../actions";
@@ -54,6 +55,7 @@ export function MembersManager({
   const f = useTranslations("fields");
   const c = useTranslations("common");
   const te = useTranslations("errors");
+  const { message } = useErrorMessages();
   const locale = useLocale();
   const router = useRouter();
   const once = useLostName();
@@ -61,6 +63,8 @@ export function MembersManager({
   const formEmail = useRef<HTMLInputElement>(null);
   /** The address of the last «send»: a refusal says what it is here already. */
   const [asked, setAsked] = useState("");
+  /** The refusal of the form is the last answer; a press on a row takes its place. */
+  const [formSaid, setFormSaid] = useState(false);
   const [sendingId, setSendingId] = useState<string | null>(null);
   const invite = useActionForm(inviteMemberAction, ONLINE);
   const suspend = useActionForm(suspendMemberAction, ONLINE);
@@ -82,13 +86,14 @@ export function MembersManager({
   };
   async function memberAct(kind: "reissue" | "cancel" | "reactivate" | "clearPin", m: MemberRow) {
     setActMsg(null);
+    setFormSaid(false);
     setAsking(null);
     const say = (text: string, ok: boolean) => setActMsg({ text, ok, memberId: m.id, n: Date.now() });
     const form = kind === "reissue" ? act : kind === "cancel" ? cancelInv : kind === "reactivate" ? reactivate : clearAppPin;
     if (kind === "reissue") setSendingId(m.id);
     const res = await form.submit({ companyId, memberId: m.id });
     setSendingId(null);
-    if (!res?.ok) return say(res ? actText(res, form.error) : te("network"), false);
+    if (!res?.ok) return say(res ? actText(res, message(res)) : te("network"), false); // of this answer: form.error is still the one before
     // the link on the screen was this invitation's: it is dead now. Another one's stays: it cannot be shown again
     if (kind === "cancel" && link?.email.toLowerCase() === m.email?.toLowerCase()) setLink(null);
     if (kind === "reissue") {
@@ -130,6 +135,7 @@ export function MembersManager({
     const data = new FormData(form);
     const email = String(data.get("email"));
     setActMsg(null);
+    setFormSaid(true);
     setAsked(email.trim().toLowerCase());
     const res = await invite.submit(once.send(email.toLowerCase(), {
       companyId,
@@ -151,14 +157,17 @@ export function MembersManager({
   const msg = actMsg ? <Arrival key={actMsg.n}><Banner tone={actMsg.ok ? "success" : "error"}>{actMsg.text}</Banner></Arrival> : null;
   // the address is here already: say how, and what to press
   const known = invite.refusal?.code === "DUPLICATE" ? members.find((m) => m.email?.toLowerCase() === asked) : undefined;
+  const refusal = formSaid && !once.earlier && !invite.pending ? invite.error : null;
   const already = known ? t(known.status === "invited" ? "alreadyInvited" : "alreadyMember") : undefined;
+  // said once, in the field it is about, which takes the focus
+  useEffect(() => { if (refusal && already) formEmail.current?.focus(); }, [refusal, already]);
   const tone = (st: MemberRow["status"]) => (st === "active" ? "posted" : "cancelled");
 
   return (
     <div className="mz-stack mz-stack--lg">
       <div><Button icon="users" onClick={() => { formEmail.current?.scrollIntoView({ block: "center" }); formEmail.current?.focus({ preventScroll: true }); }}>{t("inviteJump")}</Button></div>
       <InvitesList sendingId={sendingId} gone={msg && !members.some((x) => x.id === actMsg?.memberId) ? msg : null}
-        answer={(id) => (actMsg?.memberId === id && msg) || link?.memberId === id ? <>{actMsg?.memberId === id ? msg : null}{link?.memberId === id ? <InviteLinkCard key={link.url} link={link} companyName={companyName} again /> : null}</> : null}
+        answer={(id) => (actMsg?.memberId === id && msg) || link?.memberId === id ? <>{actMsg?.memberId === id ? msg : null}{link?.memberId === id ? <InviteLinkCard key={link.url} link={link} companyName={companyName} again quiet={!!actMsg || !!refusal} /> : null}</> : null}
         invites={invites} progress={progress.invites} branchesOf={branchesOf} pending={act.pending || cancelInv.pending}
         onResend={(m) => void memberAct("reissue", m)} onCancel={(m) => void memberAct("cancel", m)} onEdit={(m) => { setEdited(false); setEditing(m); }} />
       <Card>
@@ -210,7 +219,7 @@ export function MembersManager({
           <h2 className="mz-h-feature">{t("inviteTitle")}</h2>
           <RecordedBefore answer={once.earlier} about={named?.of ? r(named.of) : undefined} />
           <div className="mz-grid-2">
-            <Field ref={formEmail} label={f("email")} name="email" type="email" dir="ltr" required error={already ?? invite.fields.email} />
+            <Field ref={formEmail} label={f("email")} name="email" type="email" dir="ltr" required error={formSaid ? already ?? invite.fields.email : undefined} />
             <Field label={f("role")} as="select" name="role" defaultValue="cashier" error={invite.fields.role}>
               {INVITE_ROLES.map((role) => (
                 <option key={role} value={role}>
@@ -236,10 +245,10 @@ export function MembersManager({
               {t("send")}
             </Button>
           </div>
-          {invite.error && !once.earlier && !invite.pending ? <Arrival><Banner tone="error">{already ?? invite.error}</Banner></Arrival> : null}
+          {refusal && !already ? <Arrival><Banner tone="error">{refusal}</Banner></Arrival> : null}
           <p className="mz-meta">{t("sendHint")}</p>
         </form>
-        {link && !link.memberId ? <InviteLinkCard key={link.url} link={link} companyName={companyName} /> : null}
+        {link && !link.memberId ? <InviteLinkCard key={link.url} link={link} companyName={companyName} quiet={!!actMsg || !!refusal} /> : null}
         </div>
       </Card>
 

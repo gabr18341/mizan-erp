@@ -40,6 +40,8 @@ begin
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'expires_at', 'code', 'replaced')))::text;
   end if;
+  update private.member_invite_tokens t set mail_result = v_status
+   where t.member_id = p_member_id and t.result = 'open' and t.mail_result is distinct from 'sent';   -- sent stays sent: it counts for the address (20270124000001, G)
   update public.company_members m set invite_email_status = v_status, invite_email_at = now(), updated_at = now(), updated_by = auth.uid()
    where m.company_id = p_company_id and m.id = p_member_id;
   perform private.audit_event(p_company_id, 'member_invite_mail', 'company_members', p_member_id, null,
@@ -62,11 +64,16 @@ begin
                              where mb.company_id = m.company_id and mb.member_id = m.id),
              'expires_at', m.invite_expires_at, 'expired', not coalesce(m.invite_expires_at > now(), false), 'created_at', m.created_at/*T10>*/,
              'email_status', m.invite_email_status, 'email_at', m.invite_email_at, 'opened_at', m.invite_opened_at,
-             'signup_at', (select u.confirmation_sent_at from auth.users u join private.member_invite_tokens t on t.member_id = m.id and t.result = 'open'
-                            where lower(u.email) = lower(m.invited_email) and u.email_confirmed_at is null and m.invite_opened_at is not null
-                              and u.confirmation_sent_at >= t.issued_at limit 1),
-             'confirmed_at', (select u.email_confirmed_at from auth.users u join private.member_invite_tokens t on t.member_id = m.id and t.result = 'open'
-                               where lower(u.email) = lower(m.invited_email) and m.invite_opened_at is not null and u.email_confirmed_at >= t.issued_at limit 1)/*<T10*/)
+             'signup_at', (select case when u.email_confirmed_at is null then u.confirmation_sent_at else u.recovery_sent_at end from auth.users u join private.member_invite_tokens t on t.member_id = m.id and t.result = 'open'
+                            where lower(u.email) = lower(m.invited_email) and m.invite_opened_at is not null
+                              and case when u.email_confirmed_at is null then u.confirmation_sent_at else u.recovery_sent_at end >= t.issued_at limit 1),
+             'email_capped', exists (select 1 from private.member_invite_tokens t where t.member_id = m.id and t.result = 'open' and not t.mail_ok
+                                        and private.invite_mail_capped(t.email_hash, auth.uid())),
+             'confirmed_at', (select case when u.email_confirmed_at >= t.issued_at then u.email_confirmed_at else u.last_sign_in_at end
+                                from auth.users u join private.member_invite_tokens t on t.member_id = m.id and t.result = 'open'
+                               where lower(u.email) = lower(m.invited_email) and m.invite_opened_at is not null
+                                 -- an account of before the link: he asked for the code after it, and came in after that
+                                 and (u.email_confirmed_at >= t.issued_at or (u.recovery_sent_at >= t.issued_at and u.last_sign_in_at >= u.recovery_sent_at)) limit 1)/*<T10*/)
            order by m.created_at, m.id), '[]'::jsonb)
       from public.company_members m
      where m.company_id = p_company_id and m.status = 'invited' and m.user_id is null)/*T10>*/,

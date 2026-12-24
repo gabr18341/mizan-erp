@@ -28,8 +28,8 @@ import { OwnInvitations } from "./OwnInvitations";
 
 /**
  * The invitation page (T010): from the link to inside the company, without leaving it, and one path for everybody: a code goes to the invited e-mail, he types it
- * here, and he is in. Between the two, a person whose account has no password yet gives his name and chooses one; a person with an account is asked for
- * nothing more (but his second step, when two-step is on), and his password is not touched. The link is read by member_invite_preview; every way ends in
+ * here, then a password, and he is in. An account that has a password takes the same one or a new one in that field, and before anybody joins the account is signed
+ * out everywhere else: who held this mailbox before him does not come in behind him. The link is read by member_invite_preview; every way ends in
  * member_accept_invite, which alone decides: it asks for a session of the invited, confirmed e-mail that a code opened after this link was issued.
  *
  * The token is read from the address (after «#») and sent in the body of a Server Action; it is kept nowhere. A password is typed only after the mailbox is proved, so
@@ -103,12 +103,25 @@ function Invite({ token }: { token: string }) {
     setView({ ...r, step: preview.state === "open" ? inviteStep(preview, { codeSent: readCodeSent(preview.invitedEmail) !== null }) : null });
   }, []);
 
-  const read = useCallback(async (): Promise<InvitePreview | null> => {
-    const r = await look();
-    if (typeof r === "string") { setFailed(r); return null; }
+  /** As show; and where the mailbox is proved and the account has two-step on, the authenticator's code comes before the password (Supabase asks for it). */
+  const arrive = useCallback(async (r: Read): Promise<void> => {
+    if (r.preview.state === "open" && r.preview.viewer === "invited" && r.preview.proved) {
+      dropCodeSent();
+      const st = await twoStepAuth.twoStepStatus().catch(() => undefined);
+      if (st?.ok && st.data.factorId && st.data.aal !== "aal2") {
+        setFactorId(st.data.factorId);
+        setFailed(null);
+        return setView({ ...r, step: "twoStep" });
+      }
+    }
     show(r);
-    return r.preview;
-  }, [look, show]);
+  }, [show]);
+
+  const read = useCallback(async (): Promise<void> => {
+    const r = await look();
+    if (typeof r === "string") return setFailed(r);
+    return arrive(r);
+  }, [look, arrive]);
 
   const started = useRef(false);
   useEffect(() => {
@@ -132,17 +145,8 @@ function Invite({ token }: { token: string }) {
     setBusy(false);
   }
 
-  /** The one act: accept, then into the company. An account with two-step on is asked for its code first (`checked`: it was, a moment ago). */
-  async function accept(checked = false): Promise<void> {
-    if (!checked) {
-      const st = await twoStepAuth.twoStepStatus().catch(() => undefined);
-      if (st?.ok && st.data.factorId && st.data.aal !== "aal2") {
-        setFactorId(st.data.factorId);
-        setView((v) => v && { ...v, step: "twoStep" });
-        setBusy(false);
-        return;
-      }
-    }
+  /** The one act: accept, then into the company. */
+  async function accept(): Promise<void> {
     const res = await acceptInviteAction({ token }).catch(() => undefined);
     if (res?.ok) return go(joinedHref(res.data as { company_id: string; branch_id?: string | null }));
     // Refused or unheard: the link says what is true now. Joined after all (a second press, an answer that was lost) => in.
@@ -150,20 +154,17 @@ function Invite({ token }: { token: string }) {
     if (typeof now === "string") return stop(res ? words(res) : { error: now });
     const own = ownCompany(now.preview);
     if (own) return go(`/${own}`);
-    show(now);
+    await arrive(now);
     stop(now.preview.state === "open" ? (res && !res.ok && res.code === "NOT_FOUND" ? { error: t("join.refused") } : words(res)) : {});
   }
 
-  /** The mailbox is proved: in at once, or first a password for an account that has none. What the database says decides, not what this page remembers. */
+  /** The mailbox is proved, or something else is true by now: what the database says decides, not what this page remembers. */
   async function enter(): Promise<void> {
     const now = await look();
     if (typeof now === "string") return stop({ error: now });
-    const p = now.preview;
-    const own = ownCompany(p);
+    const own = ownCompany(now.preview);
     if (own) return go(`/${own}`);
-    if (p.state === "open" && p.viewer === "invited" && p.proved) dropCodeSent();
-    show(now);
-    if (p.state === "open" && p.viewer === "invited" && p.proved && p.hasPassword) return accept();
+    await arrive(now);
     stop({});
   }
 
@@ -183,7 +184,7 @@ function Invite({ token }: { token: string }) {
     const now = await look();
     if (typeof now === "string") return stop({ error: now });
     const q = now.preview;
-    if (q.state !== "open" || q.viewer === "other" || q.viewer === "member" || q.proved) { show(now); return stop({}); }
+    if (q.state !== "open" || q.viewer === "other" || q.viewer === "member" || q.proved) { await arrive(now); return stop({}); }
     setResent(false);
     if (!await sendCode(p)) return;
     show(now);
@@ -203,18 +204,18 @@ function Invite({ token }: { token: string }) {
     return stop(words(res));
   }
 
-  /** The first password of the account, and his name. Asked again right before: one chosen meanwhile, in another place, stays. */
+  /** The password (the first one, his own, or a new one), every other session out, and only then in. */
   async function details(data: FormData) {
-    const parsed = inviteSignupSchema.safeParse({ name: String(data.get("name") ?? ""), password: String(data.get("password") ?? "") });
+    const asked = data.has("name");
+    // said before anything is sent
+    const parsed = inviteSignupSchema.safeParse({ name: asked ? String(data.get("name")) : "-", password: String(data.get("password") ?? "") });
     if (!parsed.success) return stop(words(validationFailed(parsed.error)));
     const now = await look();
     if (typeof now === "string") return stop({ error: now });
     const q = now.preview;
-    if (q.state !== "open" || q.viewer !== "invited" || !q.proved) { show(now); return stop({}); }
-    if (!q.hasPassword) {
-      const res = await browserAuth.settlePassword(parsed.data.password, parsed.data.name).catch(() => undefined);
-      if (!res?.ok) return stop(words(res));
-    }
+    if (q.state !== "open" || q.viewer !== "invited" || !q.proved) { await arrive(now); return stop({}); }
+    const res = await browserAuth.settlePassword(parsed.data.password, asked ? parsed.data.name : "").catch(() => undefined);
+    if (!res?.ok) return stop(words(res));
     return accept();
   }
 
@@ -249,11 +250,11 @@ function Invite({ token }: { token: string }) {
       mail={readCodeSent(invite.invitedEmail)?.before ? "before" : resent ? "resent" : "sent"}
       wait={cooldown.remaining} resending={resending} blocked={captcha.blocked}
       captcha={step === "send" ? <TurnstileWidget captcha={captcha} action="login" /> : step === "code" ? <TurnstileWidget captcha={captcha} action="resend" /> : null}
-      twoStep={factorId ? <Challenge factorId={factorId} label={t("join.twoStep")} onDone={() => { setBusy(true); void accept(true); }} /> : null}
+      twoStep={factorId ? <Challenge factorId={factorId} onDone={() => { setBusy(true); void enter(); }} /> : null}
       onSubmit={(data) => {
         setBusy(true);
         setSaid({});
-        void (step === "send" ? send(invite) : step === "code" ? verify(invite, data) : step === "details" ? details(data) : accept());
+        void (step === "send" ? send(invite) : step === "code" ? verify(invite, data) : details(data));
       }}
       onResend={() => void resend(invite)}
       onSwitch={() => void switchAccount()}

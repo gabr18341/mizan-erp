@@ -5,22 +5,21 @@
 --   B. A malformed token and one that was never issued answer alike: {state: 'unknown'}, and nothing is written for them.
 --   C. An open link: {state: 'open', company_name, role, invited_email, inviter_name, expires_at, viewer}. Whether the address has an account is NOT said: the
 --      page asks everybody for the code of the mailbox first. To the invited person himself (viewer 'invited') it also says, of his own account and session:
---      has_password (one that was chosen), name, and proved (private.mailbox_proved_for: he may join at once).
+--      has_password (one that was chosen), password_dropped (he chose one on another page before the mailbox was proved, and it was not kept), name, and proved (private.mailbox_proved_for: he may join at once).
 --      viewer = none | invited (this session's confirmed e-mail is the invited one) | other | member (an active member of this company already).
 --   D. A dead link: {state: 'expired' | 'cancelled' | 'replaced' | 'accepted', company_name} and nothing else. One exception: to an active member of
 --      that company an accepted link also says viewer 'member' and company_id, his own company, so that its button leads there.
 --   E. It accepts nothing and uses nothing up. The first reading of an open link by anyone but a member of the company stamps invite_opened_at, once
 --      (the row's audit shows it). A member who tries the link he copied does not count.
 --   F. Limits: a signed-in caller is counted by private.check_request (120 requests a minute for all RPCs). The hook does not count anon, so the
---      function counts itself (rule 'rpc:member_invite_preview'): 600 readings a minute of one link, and half of that by one network address, as the
---      gateway names it (cf-connecting-ip, else the last hop of x-forwarded-for; the first hops are the caller's own words). Nothing a caller
---      writes is believed, so a link writes at most 1,200 rows a minute (two a reading). The app reads for everybody from its own addresses: the numbers are far above
---      what a page needs (three to five readings a person), so who holds a copied link does not shut the invited person out.
---      A token has 256 random bits: guessing is not a threat, and floods meet the firewall per address, as for the share links.
+--      function counts itself (rule 'rpc:member_invite_preview'): 3000 readings a minute of one link, by everybody together, one row each. It bounds what a known link can
+--      write, and that is all it is for. The app reads for everybody from its own server's address, and without a secret between the two nothing it
+--      passes on about a visitor could be told from what a caller invents: so readings are not told apart by address, and a holder of the link who sends
+--      fifty a second for as long can still keep the invited person out. That is the network firewall's to stop, not this function's.
 -- New: public.member_invite_preview(text) (scripts/rpc-signatures.json 200 -> 201).
 set local lock_timeout = '5s';
 
-insert into private.rate_limit_rules (scope, key_type, max_hits, window_seconds) values ('rpc:member_invite_preview', 'token', 600, 60);
+insert into private.rate_limit_rules (scope, key_type, max_hits, window_seconds) values ('rpc:member_invite_preview', 'token', 3000, 60);
 
 create function public.member_invite_preview(p_token text)
 returns jsonb
@@ -37,7 +36,6 @@ declare
   v_state   text;
   v_member  boolean;
   v_viewer  text := 'none';
-  v_from    text;
   v_own     jsonb := '{}'::jsonb;
 begin
   if p_token is null or p_token !~ '^[A-Za-z0-9_-]{43}$' then
@@ -52,13 +50,6 @@ begin
   select r.max_hits, r.window_seconds into v_rule from private.rate_limit_rules r where r.scope = 'rpc:member_invite_preview';
   if found then
     perform private.hit('inv:' || left(v_hash, 32), v_rule.max_hits, v_rule.window_seconds);
-    begin
-      select coalesce(nullif(h ->> 'cf-connecting-ip', ''), nullif(pg_catalog.btrim(pg_catalog.split_part(h ->> 'x-forwarded-for', ',', -1)), ''), '') into v_from
-        from (select nullif(current_setting('request.headers', true), '')::jsonb as h) x;
-    exception when others then
-      v_from := null;
-    end;
-    perform private.hit('inv:' || left(v_hash, 32) || ':' || left(md5(v_hash || coalesce(v_from, '')), 12), v_rule.max_hits / 2, v_rule.window_seconds);
   end if;
 
   select c.name into v_company from public.companies c where c.id = v_t.company_id;
@@ -87,7 +78,8 @@ begin
     v_viewer := case when exists (select 1 from auth.users u where u.id = v_uid and u.email_confirmed_at is not null
                                      and lower(u.email) = lower(v_m.invited_email)) then 'invited' else 'other' end;
     if v_viewer = 'invited' then
-      select jsonb_build_object('has_password', private.password_chosen(u.id), 'proved', private.mailbox_proved_for(v_m.id), 'name', private.person_name(p.full_name))
+      select jsonb_build_object('has_password', private.password_chosen(u.id), 'proved', private.mailbox_proved_for(v_m.id),
+                                'password_dropped', private.password_dropped(u.id), 'name', private.person_name(p.full_name))
         into v_own from auth.users u left join public.profiles p on p.user_id = u.id where u.id = v_uid;
     end if;
   end if;

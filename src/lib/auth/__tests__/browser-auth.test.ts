@@ -169,17 +169,26 @@ describe("browser auth: the invitation page (T010)", () => {
     expect(auth.verifyOtp).toHaveBeenCalledTimes(1);
     expect(await setup({ verifyOtp: failing("otp_expired", 403) }).api.verifyInviteCode("a@example.com", "48291357")).toMatchObject({ detail: { errors: [{ field: "code" }] } });
   });
-  it("the first password signs the other sessions out; an empty name is not sent over the one he has", async () => {
+  it("a first or a new password, and his own typed again: in each case every other session is signed out, and only then is it a success", async () => {
     const first = setup();
     expect(await first.api.settlePassword("his-own-pass", " سارة ")).toMatchObject({ ok: true });
     expect(first.auth.updateUser).toHaveBeenCalledWith({ password: "his-own-pass", data: { mz_password_pending: null, full_name: "سارة" } });
     expect(first.auth.signOut).toHaveBeenCalledWith({ scope: "others" });
+    // his own: Supabase refuses the whole request, so the name he was asked for goes alone
+    const same = setup({ updateUser: vi.fn().mockResolvedValueOnce({ error: { code: "same_password", message: "x", status: 422 } }).mockResolvedValue({ error: null }) });
+    expect(await same.api.settlePassword("his-own-pass", "سارة")).toMatchObject({ ok: true });
+    expect(same.auth.updateUser).toHaveBeenLastCalledWith({ data: { full_name: "سارة" } });
+    expect(same.auth.signOut).toHaveBeenCalledWith({ scope: "others" });
+    // an empty name is not sent over the one he has
     const unnamed = setup();
     await unnamed.api.settlePassword("his-own-pass", " ");
     expect(unnamed.auth.updateUser).toHaveBeenCalledWith({ password: "his-own-pass", data: { mz_password_pending: null } });
-    const same = setup({ updateUser: failing("same_password") });
-    expect(await same.api.settlePassword("his-own-pass", "")).toMatchObject({ ok: true });
-    expect(await setup({ updateUser: failing("weak_password") }).api.settlePassword("12345678", "")).toMatchObject({ code: "VALIDATION_FAILED" });
+    // the others could not be signed out: he does not go on
+    const stuck = setup({ signOut: failing("unexpected_failure", 500) });
+    expect(await stuck.api.settlePassword("his-own-pass", "")).toMatchObject({ ok: false });
+    const weak = setup({ updateUser: failing("weak_password") });
+    expect(await weak.api.settlePassword("12345678", "")).toMatchObject({ code: "VALIDATION_FAILED" });
+    expect(weak.auth.signOut).not.toHaveBeenCalled();
   });
   it("no connection is said as no connection, at every step", async () => {
     const lost = vi.fn().mockResolvedValue({ data: {}, error: { name: "AuthRetryableFetchError", message: "Failed to fetch", status: 0 } });

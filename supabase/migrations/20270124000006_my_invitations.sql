@@ -35,7 +35,7 @@ begin
         from public.company_members m join public.companies c on c.id = m.company_id
        where lower(m.invited_email) = lower(v_u.email) and m.status = 'invited' and m.user_id is null and m.invite_expires_at > now()
          and not exists (select 1 from public.company_members x where x.company_id = m.company_id and x.user_id = v_u.id)),
-    'has_password', private.password_chosen(v_u.id),
+    'has_password', private.password_chosen(v_u.id), 'password_dropped', private.password_dropped(v_u.id),
     'name', (select private.person_name(p.full_name) from public.profiles p where p.user_id = v_u.id));
 end $$;
 revoke execute on function public.my_invitations() from public, anon;

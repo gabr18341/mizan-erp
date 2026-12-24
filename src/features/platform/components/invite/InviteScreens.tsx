@@ -3,6 +3,7 @@
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef } from "react";
 import type { FormEvent, ReactNode } from "react";
+import { Arrival } from "@/components/ui/Arrival";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Form } from "@/components/ui/Form";
@@ -68,20 +69,22 @@ export function InviteSheet({ invite, level, offer }: { invite: Pick<OwnInvitati
   );
 }
 
-/**
- * After a refusal the focus stands where he goes on: the field that was refused, else the button that tries again. (A button that was pressed is disabled while
- * the answer is awaited, and the browser drops its focus to the page.)
- */
-export function useRefusalFocus(p: Pick<StepProps, "pending" | "error" | "fields">) {
+/** After a refusal of a field the focus stands in it. (The button that was pressed was off while the answer was awaited, and the browser drops its focus to the page.) */
+export function useRefusalFocus(p: Pick<StepProps, "pending" | "fields">) {
   const box = useRef<HTMLDivElement>(null);
-  const refused = !p.pending && (!!p.error || Object.values(p.fields ?? {}).some(Boolean));
+  const refused = !p.pending && Object.values(p.fields ?? {}).some(Boolean);
   useEffect(() => {
     if (!refused) return;
-    const el = box.current?.querySelector<HTMLElement>("[aria-invalid=true]") ?? box.current?.querySelector<HTMLElement>("button[type=submit]:not([disabled]), button:not([disabled])");
+    const el = box.current?.querySelector<HTMLInputElement>("[aria-invalid=true]");
     el?.focus();
-    if (el instanceof HTMLInputElement) el.select();
-  }, [refused, p.fields, p.error]);
+    el?.select();
+  }, [refused, p.fields]);
   return box;
+}
+
+/** What was refused, where it is read next: it takes the focus each time it is said. */
+export function Refused({ error, pending }: { error?: ReactNode; pending?: boolean }) {
+  return error && !pending ? <Arrival testId="refused"><Banner tone="error">{error}</Banner></Arrival> : null;
 }
 
 export function InviteOpen(p: StepProps) {
@@ -90,7 +93,7 @@ export function InviteOpen(p: StepProps) {
     <Stack gap="lg">
       <InviteSheet invite={p.invite} />
       <Stack ref={box} data-testid={`invite-${p.step}`}>
-        {p.error ? <Banner tone="error">{p.error}</Banner> : null}
+        <Refused error={p.error} pending={p.pending} />
         {p.notice ? <Banner tone="info">{p.notice}</Banner> : null}
         <Step {...p} />
       </Stack>
@@ -102,8 +105,7 @@ function Step(p: StepProps) {
   switch (p.step) {
     case "send": return <Send {...p} />;
     case "code": return <Code {...p} />;
-    case "details": return <Details {...p} />;
-    case "join": return <Join {...p} />;
+    case "details": case "password": return <Details account={p.invite} fields={p.fields} pending={p.pending} onSubmit={p.onSubmit} />;
     case "twoStep": return <TwoStep {...p} />;
     case "other": return <Other {...p} />;
     case "member": return <Member {...p} />;
@@ -142,34 +144,38 @@ export function Code(p: StepProps) {
   );
 }
 
-function Details(p: StepProps) {
+type Account = { invitedEmail: string; hasPassword?: boolean; passwordDropped?: boolean; name?: string | null };
+
+/**
+ * The last question before the company. An account without a password: his name and a password. One that has a password: the same field takes his own or a new one, and the
+ * sentence says why. The name is asked when the account has none.
+ */
+export function Details({ account, fields, pending, onSubmit, submit, pendingLabel }: {
+  account: Account; fields?: StepProps["fields"]; pending?: boolean; onSubmit?: (data: FormData) => void; submit?: string; pendingLabel?: string;
+}) {
   const t = useTranslations("invite.join");
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => box.current?.querySelector<HTMLInputElement>("input:not([tabindex='-1'])")?.focus(), []);
   return (
-    <Form onSubmit={submitted(p.onSubmit)}>
-      <Text>{t("choosePassword")}</Text>
-      <NameAndPassword email={p.invite.invitedEmail} name={p.invite.name} fields={p.fields} />
-      <Button variant="primary" type="submit" block pending={p.pending} pendingLabel={t("pending")}>{t("submit")}</Button>
+    <Form onSubmit={submitted(onSubmit)}>
+      <Stack ref={box}>
+        <Text>{t(account.hasPassword ? "existing" : account.passwordDropped ? "dropped" : "newPassword")}</Text>
+        <NameAndPassword email={account.invitedEmail} askName={!account.hasPassword || !account.name} existing={account.hasPassword} fields={fields} />
+        <Button variant="primary" type="submit" block pending={pending} pendingLabel={pendingLabel ?? t("pending")}>{submit ?? t("submit")}</Button>
+      </Stack>
     </Form>
   );
 }
 
-function Join(p: StepProps) {
-  const t = useTranslations("invite.join");
-  return (
-    <Form onSubmit={submitted(p.onSubmit)}>
-      <Text>{t.rich("as", { ...rich, address: p.account ?? p.invite.invitedEmail })}</Text>
-      <Button variant="primary" type="submit" block pending={p.pending} pendingLabel={t("pending")}>{t("submit")}</Button>
-    </Form>
-  );
-}
-
-function TwoStep(p: StepProps) {
+export function TwoStep(p: Pick<StepProps, "twoStep">) {
   const t = useTranslations("twoStep");
+  const i = useTranslations("invite.join");
   return (
     <Stack>
       <Text>{t("challengeLead")}</Text>
       {p.twoStep}
       <Text variant="meta">{t("lostDevice")}</Text>
+      <Text variant="meta">{i("twoStepNotMine")}</Text>
     </Stack>
   );
 }

@@ -19,8 +19,8 @@ describe("the step the invited person sees", () => {
     expect(inviteStep(open({ viewer: "invited", hasPassword: true, proved: false }), none)).toBe("send");
     expect(inviteStep(open({ viewer: "invited", hasPassword: true, proved: false }), asked)).toBe("code");
   });
-  it("the mailbox is proved: one button, or first a password for an account that has none", () => {
-    expect(inviteStep(open({ viewer: "invited", hasPassword: true, proved: true }), asked)).toBe("join");
+  it("the mailbox is proved: the password, his own or a new one, for an account that has one; his name and a first one for an account that has none", () => {
+    expect(inviteStep(open({ viewer: "invited", hasPassword: true, proved: true }), asked)).toBe("password");
     expect(inviteStep(open({ viewer: "invited", hasPassword: false, proved: true }), asked)).toBe("details");
   });
   it("another account and a member, whatever this browser remembers", () => {
@@ -37,7 +37,7 @@ describe("the step the invited person sees", () => {
 });
 
 describe("how far he got, for the inviter", () => {
-  const base = { expiresAt: "E", expired: false, emailStatus: "none" as const, emailAt: null, openedAt: null, signupAt: null, confirmedAt: null };
+  const base = { expiresAt: "E", expired: false, emailStatus: "none" as const, emailAt: null, openedAt: null, signupAt: null, confirmedAt: null, capped: false };
   it("one state, the furthest, with its time", () => {
     expect(inviteState(base)).toEqual({ state: "unsent", at: null });
     expect(inviteState({ ...base, emailStatus: "sent", emailAt: "M" })).toEqual({ state: "sent", at: "M" });
@@ -48,6 +48,11 @@ describe("how far he got, for the inviter", () => {
     expect(inviteState({ ...base, emailStatus: "sent", emailAt: "M", openedAt: "O", confirmedAt: "C" })).toEqual({ state: "confirmed", at: "C" });
     expect(inviteState({ ...base, openedAt: "O", signupAt: "S", expired: true })).toEqual({ state: "expired", at: "E" });
   });
+  it("the address had its messages of the day: said, and no advice to send again", () => {
+    expect(inviteState({ ...base, capped: true })).toEqual({ state: "capped", at: null });
+    expect(inviteState({ ...base, capped: true, openedAt: "O" }).state).toBe("opened");
+    expect(ar.settings.members.progressHint.capped).not.toContain("أعد الإرسال");
+  });
   it("a member: accepted and last sign-in, or not entered yet; who joined before this was kept is not called absent", () => {
     expect(memberEntry({ name: null, acceptedAt: "A", firstSeenAt: null, lastSignInAt: "L" })).toEqual({ acceptedAt: "A", notEntered: true, lastSignInAt: null });
     expect(memberEntry({ name: null, acceptedAt: "A", firstSeenAt: "F", lastSignInAt: "L" })).toEqual({ acceptedAt: "A", notEntered: false, lastSignInAt: "L" });
@@ -55,9 +60,9 @@ describe("how far he got, for the inviter", () => {
     expect(memberEntry(undefined).notEntered).toBe(false);
   });
   it("every state and every dead link has its words in both languages, and the spec's own in Arabic", () => {
-    const states: InviteState[] = ["sent", "failed", "opened", "signup", "confirmed", "expired", "unsent"];
+    const states: InviteState[] = ["sent", "failed", "opened", "signup", "confirmed", "expired", "unsent", "capped"];
     for (const m of [ar, en]) for (const s of states) { expect(m.settings.members.progress[s]).toBeTruthy(); expect(m.settings.members.progressHint[s]).toBeTruthy(); }
-    expect(ar.settings.members.progress).toMatchObject({ sent: "أُرسل البريد", failed: "تعذّر إرسال البريد", opened: "فتح الرابط", signup: "أنشأ حسابه وبانتظار الرمز", expired: "انتهت" });
+    expect(ar.settings.members.progress).toMatchObject({ sent: "أُرسل البريد", failed: "تعذّر إرسال البريد", opened: "فتح الرابط", signup: "طلب الرمز", expired: "انتهت" });
     expect([ar.invite.send.submit, ar.invite.code.submit, ar.invite.join.submit, ar.invite.other.submit, ar.invite.enter])
       .toEqual(["أرسل لي الرمز", "أكّد وانضم", "انضم", "بدّل الحساب", "ادخل إلى شركتك"]);
   });

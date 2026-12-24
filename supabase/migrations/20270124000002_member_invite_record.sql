@@ -168,6 +168,13 @@ begin
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'max_users', 'code', 'limit')))::text;
   end if;
+/*T10>*/
+  -- no e-mail could go with the new link, and the one he has works: it is not killed for nothing
+  if v_m.invite_expires_at > now()
+     and private.invite_mail_capped(encode(extensions.digest(lower(v_m.invited_email), 'sha256'), 'hex'), auth.uid()) then
+    raise exception using errcode = 'PT429', message = 'RATE_LIMITED', detail = jsonb_build_object('reason', 'recipient_day', 'max', 5)::text;
+  end if;
+/*<T10*/
   v_token := rtrim(translate(encode(extensions.gen_random_bytes(32), 'base64'), '+/', '-_'), '=');
   update public.company_members m
      set invite_token_hash = encode(extensions.digest(v_token, 'sha256'), 'hex'), invite_expires_at = v_exp,/*T10>*/ invite_email_status = 'none', invite_email_at = null, invite_opened_at = null,/*<T10*/
