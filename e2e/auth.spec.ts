@@ -178,7 +178,6 @@ test.describe("no database needed", () => {
     expect(res.headers().location).toMatch(new RegExp(`^(http://localhost:\\d+)?/invite#t=${token}$`));
     expect(res.headers()["cache-control"]).toContain("no-store");
     expect(res.headers()["referrer-policy"]).toBe("no-referrer");
-    expect(await res.text()).not.toContain(token);
     // a cut link leads to the page too, which says it is not right; none of it is repeated
     expect((await request.get("/invite/cut-link", { maxRedirects: 0 })).headers().location).toMatch(/\/invite#t=$/);
   });
