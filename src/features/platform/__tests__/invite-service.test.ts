@@ -55,6 +55,9 @@ describe("the invitations of one's own e-mail (my_invitations)", () => {
   it("in the app's names; a refusal is passed on", async () => {
     expect(await with_(ok({ invitations: [row], has_password: false, name: "سارة" })).myInvitations())
       .toMatchObject({ ok: true, data: { hasPassword: false, name: "سارة", invitations: [{ memberId: "m1", companyName: "c", role: "cashier", invitedEmail: "a@example.com", inviterName: null, expiresAt: "E" }] } });
+    const asked = vi.fn();
+    expect(await svc({ currentUserId: vi.fn(async () => null), myInvitations: asked }).myInvitations()).toMatchObject({ ok: false, code: "NOT_AUTHENTICATED" });
+    expect(asked).not.toHaveBeenCalled(); // a signed-out visitor of /invite, also when the server does not answer
     expect(await with_(fail("MFA_REQUIRED")).myInvitations()).toMatchObject({ ok: false, code: "MFA_REQUIRED" });
   });
   it("a new password leads to the open invitation, else home; a failed reading never holds him back", async () => {

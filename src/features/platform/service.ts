@@ -226,6 +226,7 @@ export function makePlatformService(repo: PlatformRepo, send: typeof sendMail = 
 
     /** T010: the open invitations of the signed-in person's own confirmed e-mail; a session without the second step answers MFA_REQUIRED. */
     async myInvitations(): Promise<ActionResult<OwnInvitations>> {
+      if (!(await repo.currentUserId())) return fail("NOT_AUTHENTICATED"); // nobody to ask for: no request
       const res = await repo.myInvitations();
       if (!res.ok) return res;
       const d = (res.data ?? {}) as { invitations?: Record<string, string | null>[]; has_password?: boolean; name?: string | null };

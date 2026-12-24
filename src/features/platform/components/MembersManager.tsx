@@ -135,13 +135,15 @@ export function MembersManager({
     }
   }
 
+  // while another link is on its way the last one is out of sight, so that nobody copies the first person's for the second; refused, it is back
+  const issuing = invite.pending || act.pending;
   /** What the last press on a person's row answered; it stands on that row (`n`: a new answer takes the focus again). */
   const msg = actMsg ? <Arrival key={actMsg.n}><Banner tone={actMsg.ok ? "success" : "error"}>{actMsg.text}</Banner></Arrival> : null;
   const tone = (st: MemberRow["status"]) => (st === "active" ? "posted" : "cancelled");
 
   return (
     <div className="mz-stack mz-stack--lg">
-      <InvitesList answer={msg && !users.some((u) => u.id === actMsg?.memberId) ? { memberId: actMsg!.memberId, body: msg } : link?.memberId ? { memberId: link.memberId, body: <InviteLinkCard key={link.url} link={link} companyName={companyName} again /> } : null}
+      <InvitesList answer={msg && !users.some((u) => u.id === actMsg?.memberId) ? { memberId: actMsg!.memberId, body: msg } : link?.memberId ? { memberId: link.memberId, body: <div hidden={issuing}><InviteLinkCard key={link.url} link={link} companyName={companyName} again /></div> } : null}
         invites={invites} progress={progress.invites} branchesOf={branchesOf} pending={act.pending || cancelInv.pending}
         onResend={(m) => void memberAct("reissue", m)} onCancel={(m) => void memberAct("cancel", m)} onEdit={(m) => { setEdited(false); setEditing(m); }} />
       <Card>
@@ -222,7 +224,7 @@ export function MembersManager({
           {invite.error && !once.earlier && !invite.pending ? <Arrival><Banner tone="error">{invite.error}</Banner></Arrival> : null}
           <p className="mz-meta">{t("sendHint")}</p>
         </form>
-        {link && !link.memberId ? <InviteLinkCard key={link.url} link={link} companyName={companyName} /> : null}
+        {link && !link.memberId ? <div hidden={issuing}><InviteLinkCard key={link.url} link={link} companyName={companyName} /></div> : null}
         </div>
       </Card>
 

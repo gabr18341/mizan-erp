@@ -451,6 +451,17 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     const email = address("a-long-address-of-a-phone-user");
     await invite(w, email);
     await answered();
+    // while the next one is sent, the last link is out of sight: it cannot be copied for the wrong person; refused, it is there again
+    let release = () => {};
+    const held = new Promise<void>((go) => (release = go));
+    await phone.route("**/settings/members", async (route) => { if (route.request().method() === "POST") { await held; await route.abort(); } else await route.fallback(); });
+    await phone.getByLabel("البريد الإلكتروني").fill(address("lost"));
+    await phone.getByRole("checkbox", { name: "الفرع الرئيسي" }).check();
+    await phone.getByRole("button", { name: "أرسل الدعوة" }).click();
+    await expect(phone.getByTestId("invite-link")).toBeHidden();
+    release();
+    await expect(phone.getByTestId("invite-link")).toContainText(email, { timeout: 20_000 });
+    await phone.unroute("**/settings/members");
     for (let i = 0; i < 3; i++) await invite(w, address(`more${i}`));
     const row = line(phone, "الدعوات", email);
     await row.getByRole("button", { name: "أعد الإرسال" }).click();
