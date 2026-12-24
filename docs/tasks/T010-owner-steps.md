@@ -166,7 +166,7 @@ select count(*) from auth.sessions;
 -- كلمة مرور ليست بصمة bcrypt، يجب أن يكون 0. حساب مستورد: يُطلب من صاحبه أن يختار كلمة جديدة مرتين، ولا يُقفل على أحد. أما إن كان تشفير قاعدة Auth مفعّلاً
 -- (بصمات تبدأ بقوس {) فلن ينضم أحد. فإن لم يكن 0 فتوقف واسأل
 select count(*) as not_plain_bcrypt from auth.users where coalesce(encrypted_password, '') <> '' and encrypted_password !~ '^\$2[aby]\$[0-9][0-9]\$';
-select coalesce(max(octet_length(raw_user_meta_data::text)), 0) as longest_metadata from auth.users;   -- أقل من 2048 (قُرئ 131 في 2026-12-24)
+select coalesce(max(octet_length(raw_user_meta_data::text)), 0) as longest_metadata from auth.users;   -- أقل من 2048 (قُرئ 131 حرفاً في 2026-12-24)
 ```
 
 **(4) سد ثغرة الروابط:** دعوة صدرت بين الملفين 1 و2 لا سجل لرابطها، فيقول «غير صحيح». ودعوة أُعيد إرسالها بينهما سجلها للرابط القديم. الملف التاسع يعيد في آخره كتلة `BACKFILL T10-TOKENS` فيسدّ الحالين: تغلق السجل الذي لم يعد رابط دعوته، ثم تكتب ما ينقص. إن طُبّقت الملفات متفرقة، أو لإعادة التأكد، تُنفَّذ الكتلة نفسها من آخر الملف التاسع مرة أخرى: لا تكرر شيئاً.
