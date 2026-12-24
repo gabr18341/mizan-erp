@@ -558,7 +558,7 @@ test.describe("the invitation, with e-mail confirmation on", () => {
       await inside(p, w.companyId);
       const session = (await p.context().cookies()).filter((c) => /^sb-.+-auth-token(\.\d+)?$/.test(c.name)).reduce((n, c) => n + c.name.length + c.value.length, 0);
       expect(session).toBeGreaterThan(3_000);
-      expect(session).toBeLessThan(12_000);
+      expect(session).toBeLessThan(14_500); // every room full at once, an address of 40 letters: docs/tasks/T010-invite-flow.md §5.2
       expect((await sql("select raw_user_meta_data ->> 'full_name' as name from auth.users where email = $1", [email]))[0].name).toBe(LONG);
     };
 

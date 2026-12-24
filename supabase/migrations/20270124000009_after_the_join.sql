@@ -18,7 +18,9 @@
 --      email_verified, phone_verified) yes, no or nothing; everything else together 1,024. What was longer before may shrink and not grow. The app writes no other key.
 --   D. mz_factor_name_limit, on auth.mfa_factors: the same by another field. Supabase Auth puts every second step of an account, one never confirmed too, with its name into the
 --      session it answers, so into the cookie, and does not limit the name, until it deletes the step after a day. 100 bytes as the cookie writes them (a control
---      character is six there); the app's own names have 19 letters, and an account has ten steps at most. All rooms full together make a cookie of less than 12 KB; 16 are refused.
+--      character is six there); the app's own names have 19 letters. And ten steps at most: Supabase Auth has that limit too, but counts before its transaction, so
+--      requests sent at the same moment all pass it (sixty were stored); the trigger counts them one after the other.
+--      Everything that reaches the cookie, the limit of each and the worst total: docs/tasks/T010-invite-flow.md §5.2.
 -- Nothing else that such a request can write opens the account: a second factor is refused by Supabase Auth itself when the session is gone (the verification writes
 -- its proof to that session), and an unverified one counts nowhere. The whole list: docs/tasks/T010-invite-flow.md §5.1.
 --
