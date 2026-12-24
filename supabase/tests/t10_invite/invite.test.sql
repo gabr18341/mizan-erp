@@ -798,6 +798,7 @@ returns setof text language plpgsql as $$
 declare
   r jsonb := tests.t10_new('t1016'); v_inv uuid := tests.t10_user('new.t1016@x.test'); v_other uuid := tests.t10_user('other.t1016@x.test');
   v_limit text := pg_get_functiondef('private.metadata_limit()'::regprocedure); v_long text := jsonb_build_object('x', repeat('a', 8000))::text; v_meta text := 'update auth.users set raw_user_meta_data = %L where id = %L';
+  v_factor text := 'insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at) values (gen_random_uuid(), %L, %L, ''totp'', ''unverified'', now(), now())';
   v_new text := 'insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data) values (gen_random_uuid(), ''00000000-0000-0000-0000-000000000000'', ''authenticated'', ''authenticated'', %L, %L)';
 begin
   -- a sign-in begun from an e-mail and not finished (Supabase Auth's PKCE code)
@@ -823,6 +824,13 @@ begin
   execute v_limit;
   return next is(tests.t10_auth(format('update auth.users set raw_user_meta_data = raw_user_meta_data || %L where id = %L', '{"y": 1}', v_other)), 'METADATA_TOO_LONG', 'one that was long before: not longer');
   return next is(tests.t10_auth(format('update auth.users set raw_user_meta_data = %L where id = %L', '{}', v_other)), null, '... and may be emptied');
+  -- the name of a second step
+  return next is((select string_agg(t.tgname, ' ') from pg_trigger t where t.tgrelid = 'auth.mfa_factors'::regclass and t.tgname like 'mz\_%'), 'mz_factor_name_limit', 'the one trigger of this release on auth.mfa_factors');
+  return next is(tests.t10_auth(format(v_factor, v_inv, repeat('a', 8000))), 'FACTOR_NAME_TOO_LONG', 'a second step with a name of 8,000 letters: refused');
+  return next is(tests.t10_auth(format(v_factor, v_inv, repeat('😀', 64))), 'FACTOR_NAME_TOO_LONG', '... counted in bytes');
+  return next is(tests.t10_auth(format(v_factor, v_inv, 'Mizan 1798143954744')), null, 'one with the app''s own name: begun');
+  return next is(tests.t10_auth(format('update auth.mfa_factors set friendly_name = %L where user_id = %L', repeat('a', 256), v_inv)), 'FACTOR_NAME_TOO_LONG', '... and not renamed to a long one');
+  return next is(tests.t10_auth(format('update auth.mfa_factors set updated_at = now() where user_id = %L', v_inv)), null, 'the rest of it is written as ever');
   perform tests.set_claims_code(v_inv);
   return next is(public.member_accept_invite(r ->> 'tok') ->> 'company_id', r ->> 'c', 'the join after a refused write');
   perform tests.as_postgres();

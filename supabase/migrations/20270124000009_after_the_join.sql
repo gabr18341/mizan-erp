@@ -14,12 +14,15 @@
 --   C. mz_metadata_limit, for every account and at any time: the words a person keeps on his account (raw_user_meta_data) are 2,048 bytes at most; longer ones may only
 --      shrink. They travel in every access token, so in the cookie of every request: at 8 KB the app's server refuses each page (431), for the new owner of the account too, for
 --      a new password does not clear them. A sign-up counts: whoever signs up first with an invited address writes them before its owner comes.
+--   D. mz_factor_name_limit, on auth.mfa_factors: the same by another field. Supabase Auth puts every second step of an account, one never confirmed too, with its name into the
+--      session it answers, so into the cookie, and does not limit the name: 8,000 letters gave 431 again, until it deletes the step after a day. 255 bytes; the
+--      app's own names have 19, and an account has ten steps at most.
 -- Nothing else that such a request can write opens the account: a second factor is refused by Supabase Auth itself when the session is gone (the verification writes
 -- its proof to that session), and an unverified one counts nowhere. The whole list: docs/tasks/T010-invite-flow.md §5.1.
 --
 -- BACKFILL T10-TOKENS runs again here, last: an invitation that the released functions made between file 1 and file 2 has no record of its link, and one they issued
 -- again has the record of its old link.
--- New: private.just_joined(uuid), private.password_of_live_session(), private.joined_address_stays(), private.metadata_size(jsonb), private.metadata_limit().
+-- New: private.just_joined(uuid), private.password_of_live_session(), private.joined_address_stays(), private.metadata_size(jsonb), private.metadata_limit(), private.factor_name_limit().
 set local lock_timeout = '5s';
 
 create function private.just_joined(p_uid uuid)
@@ -84,6 +87,20 @@ end $$;
 revoke all on function private.metadata_limit() from public, anon, authenticated;
 create trigger mz_metadata_limit before insert or update of raw_user_meta_data on auth.users
   for each row execute function private.metadata_limit();
+
+create function private.factor_name_limit()
+returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  if octet_length(new.friendly_name) > 255 and (tg_op = 'INSERT' or new.friendly_name is distinct from old.friendly_name) then
+    raise exception using errcode = 'P0001', message = 'FACTOR_NAME_TOO_LONG';
+  end if;
+  return new;
+end $$;
+revoke all on function private.factor_name_limit() from public, anon, authenticated;
+create trigger mz_factor_name_limit before insert or update of friendly_name on auth.mfa_factors
+  for each row execute function private.factor_name_limit();
 
 -- ==== BEGIN BACKFILL T10-TOKENS ====
 update private.member_invite_tokens t set result = case when m.user_id is null then 'replaced' else 'accepted' end, closed_at = now()

@@ -107,9 +107,11 @@
 
 أثر جانبي واحد: كلمة مرور تضعها أنت لعضو من لوحة Supabase تُرفض في أول 15 دقيقة من انضمامه. «نسيت كلمة المرور» تعمل.
 
+**ومشغّل واحد على `auth.mfa_factors`:** `mz_factor_name_limit` (الملف 9): اسم الخطوة الثانية 255 بايت على الأكثر. بلا هذا الحد يفعل اسم طويل ما يفعله النص الطويل (431) حتى يحذفه Supabase بعد يوم.
+
 **وسياسة واحدة على `storage.objects`:** `live_session` (الملف 8)، مقيِّدة (restrictive) لكل العمليات: جلسة أُغلقت لا تقرأ ملفاً ولا ترفعه، بجانب `mfa_aal2` القائمة.
 
-**لا توقف شيئاً من هذه إلا لعطل في الدخول نفسه** يظهر في سجل Supabase Auth باسم المشغّل أو دالته. عندها أوقف المعطّل **وحده** بسطره: يستبدل جسم دالته بجسم يمرّر كل شيء. السطر يعمل لأن الدوال ملك `postgres`، أما الجدول `auth.users` فليس ملكه.
+**لا توقف شيئاً من هذه إلا لعطل في الدخول نفسه** يظهر في سجل Supabase Auth باسم المشغّل أو دالته. عندها أوقف المعطّل **وحده** بسطره: يستبدل جسم دالته بجسم يمرّر كل شيء. السطر يعمل لأن الدوال ملك `postgres`، أما الجدولان `auth.users` و`auth.mfa_factors` فليسا ملكه.
 
 ```sql
 -- mz_password_set: لا ينضم أحد حتى يعود، ولا تُلغى رموز دخول بدأت قبل الكلمة الجديدة. الدخول وتغيير الكلمة يعملان
@@ -126,6 +128,8 @@ create or replace function private.password_of_live_session() returns trigger la
 create or replace function private.joined_address_stays() returns trigger language plpgsql security definer set search_path = '' as $$ begin return new; end $$;
 -- mz_metadata_limit: نص طويل على حساب يمنع صاحبه من فتح أي صفحة
 create or replace function private.metadata_limit() returns trigger language plpgsql security definer set search_path = '' as $$ begin return new; end $$;
+-- mz_factor_name_limit (على auth.mfa_factors): كذلك، باسم خطوة تحقق طويل
+create or replace function private.factor_name_limit() returns trigger language plpgsql set search_path = '' as $$ begin return new; end $$;
 ```
 
 **الإعادة:** نص الدالة نفسها من ملفها (الرقم في الجدول)، بكلمتي `create or replace function` بدل `create function`. المشغّل لم يُمسّ فلا يُعاد.
@@ -153,6 +157,7 @@ select has_table_privilege('postgres', 'auth.sessions', 'select')  as reads_sess
        has_table_privilege('postgres', 'auth.users', 'update')     as locks_users,      -- «for update» في بابي الانضمام
        has_table_privilege('postgres', 'auth.users', 'trigger')    as adds_triggers,
        has_table_privilege('postgres', 'auth.users', 'references') as refers_users,
+       has_table_privilege('postgres', 'auth.mfa_factors', 'trigger') as adds_factor_trigger,   -- وبلا هذا يقف الملف التاسع
        has_table_privilege('postgres', 'auth.flow_state', 'delete') as ends_flows,     -- بلا هذا يفشل كل تغيير لكلمة مرور
        (select r.rolbypassrls from pg_roles r where r.rolname = 'postgres') as past_rls;   -- وبلا هذا لا يحذف شيئاً ولا يقول
 select pg_get_userbyid(p.proowner) as owner from pg_proc p where p.oid = 'private.check_request()'::regprocedure;   -- postgres
@@ -191,7 +196,7 @@ select private.session_live();
 select set_config('request.method', 'GET', true);
 explain (analyze, timing off) select private.check_request() from generate_series(1, 10000);
 rollback;
-select tgname, tgenabled, tgdeferrable from pg_trigger where tgrelid = 'auth.users'::regclass and tgname like 'mz\_%' order by 1;         -- سبعة، O؛ وواحد مؤجَّل: mz_password_of_live_session
+select tgname, tgenabled, tgdeferrable from pg_trigger where tgrelid in ('auth.users'::regclass, 'auth.mfa_factors'::regclass) and tgname like 'mz\_%' order by 1;         -- ثمانية (سبعة على auth.users وواحد على auth.mfa_factors)، O؛ وواحد مؤجَّل: mz_password_of_live_session
 select policyname, permissive, cmd from pg_policies where schemaname = 'storage' and tablename = 'objects' and permissive = 'RESTRICTIVE';  -- live_session و mfa_aal2
 ```
 
@@ -244,7 +249,8 @@ end $$;
 3. **التحقق بخطوتين الذي فعّله صاحب سابق** لا يتجاوزه الجديد من الصفحة. يتواصل مدير الشركة مع فريق ميزان.
 4. **المزوّدون وPasskeys والهاتف وManual linking تبقى مغلقة** (القسم 2). قاعدة البيانات لا ترى هذه الإعدادات، فلو فُتح أحدها عاد طريق للصاحب السابق.
 5. **رابط ملف** (صورة مرفق أو إيصال) وقّعته جلسة قبل إغلاقها يفتح ذلك الملف وحده حتى تنتهي مدته، ساعة على الأكثر.
-6. **طلب أُمسك مفتوحاً أثناء الانضمام:** ما يصل متأخراً إلى Supabase Auth من جلسة أُغلقت لا يغيّر كلمة المرور ولا البريد ولا الهاتف ولا يضيف خطوة ثانية. يستطيع أن يغيّر الكلمات المكتوبة على الحساب في Supabase، ومنها الاسم، في حدود 2,048 بايت: لا تفتح شيئاً ولا تمنع صفحة. ويبقى اسم خطوة تحقق **بدأها ولم يؤكدها**: لا حد لطوله عند Supabase، واسم من آلاف الحروف يمنع صاحب الحساب من فتح الصفحات (خطأ 431) حتى يحذفه Supabase بعد 24 ساعة. إن اشتكى عضو من ذلك ينفّذ فريق ميزان السطرين الآتيين، ثم يمسح العضو بيانات الموقع في متصفحه ويدخل من جديد:
+6. **طلب أُمسك مفتوحاً أثناء الانضمام:** ما يصل متأخراً إلى Supabase Auth من جلسة أُغلقت لا يغيّر كلمة المرور ولا البريد ولا الهاتف ولا يضيف خطوة ثانية. يستطيع أن يغيّر الكلمات المكتوبة على الحساب في Supabase، ومنها الاسم، في حدود 2,048 بايت: لا تفتح شيئاً ولا تمنع صفحة. وكذلك اسم خطوة تحقق بدأها: 255 بايت على الأكثر.
+   حساب كتب عليه أحد نصاً طويلاً **قبل هذا الإصدار** (الفحص `longest_metadata` في القسم 5 يكشفه) يفرغه فريق ميزان، ثم يمسح العضو بيانات الموقع في متصفحه ويدخل من جديد:
 
    ```sql
    update auth.users set raw_user_meta_data = '{}' where lower(email) = lower('<البريد>');

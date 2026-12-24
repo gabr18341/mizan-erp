@@ -537,7 +537,7 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     }
   });
 
-  test("attack: words so long that every page is refused, put on the account by its former holder or by a sign-up at the address: refused, and its owner joins and works", async ({ page, browser }) => {
+  test("attack: words so long that every page is refused, put on the account (or on a second step of it) by its former holder or by a sign-up at the address: refused, and its owner joins and works", async ({ page, browser }) => {
     const w = await world(page);
     const email = address("heavy");
     const former = await account(email, "Former-Pass-1");
@@ -545,6 +545,9 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     for (const word of ["a".repeat(8_000), "<".repeat(1_500), "😀".repeat(1_500)]) expect((await former.auth.updateUser({ data: { x: word } })).error).not.toBeNull();
     // the most that passes: the pages below open all the same
     expect((await former.auth.updateUser({ data: { x: "<".repeat(300) } })).error).toBeNull();
+    // the name of a second step travels in the session too
+    expect((await former.auth.mfa.enroll({ factorType: "totp", friendlyName: "f".repeat(8_000) })).error).not.toBeNull();
+    for (let i = 0; i < 10; i++) expect((await former.auth.mfa.enroll({ factorType: "totp", friendlyName: `${i}${"f".repeat(254)}` })).error).toBeNull();
     const stranger = address("heavy-new");
     expect((await client().auth.signUp({ email: stranger, password: "Thief-Pass-1", options: { data: { x: "a".repeat(8_000) } } })).error).not.toBeNull();
     const p = await visitor(browser);
