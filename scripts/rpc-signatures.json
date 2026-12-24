@@ -481,7 +481,7 @@
   },
   {
     "name": "member_invite_preview",
-    "args": "p_token text",
+    "args": "p_token text, p_code_asked boolean",
     "returns": "jsonb",
     "security_definer": true
   },

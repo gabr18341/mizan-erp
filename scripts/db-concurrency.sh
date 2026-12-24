@@ -2723,8 +2723,10 @@ echo "ok - 35: two attachments added at once to a document of four: the second w
 #     acceptance first and the new link is refused (not_invited), or the new link first and the old one accepts nothing.
 IU=$(cat /proc/sys/kernel/random/uuid)
 "${P[@]}" -c "insert into auth.users (id, instance_id, aud, role, email, email_confirmed_at, created_at, updated_at) values ('$IU', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'zz36@x.test', now(), now(), now())" >/dev/null || fail "36: the account"
-# a session that a code of the mailbox opened: joining asks for one
-ICL="set local \"request.jwt.claims\" = '{\"sub\":\"$IU\",\"role\":\"authenticated\",\"amr\":[{\"method\":\"otp\",\"timestamp\":$(( $(date +%s) + 600 ))}]}';"
+# a session that a code of the mailbox opened, the account's only one, and a password set in it: joining asks for them
+IS=$(cat /proc/sys/kernel/random/uuid)
+"${P[@]}" -c "insert into auth.sessions (id, user_id, created_at, updated_at) values ('$IS', '$IU', now(), now()); update auth.users set encrypted_password = 'new' where id = '$IU'" >/dev/null || fail "36: the session"
+ICL="set local \"request.jwt.claims\" = '{\"sub\":\"$IU\",\"role\":\"authenticated\",\"session_id\":\"$IS\",\"amr\":[{\"method\":\"otp\",\"timestamp\":$(( $(date +%s) + 600 ))}]}';"
 inv_two() { # <claims 1> <sql 1> <claims 2> <sql 2>: the first holds its locks for a second
   "${P[@]}" -c "begin; $1 select $2::text; select pg_sleep(1); commit;" >"$T/i1.out" 2>"$T/i1.err" & local p1=$!
   sleep 0.3
@@ -2758,6 +2760,22 @@ inv_two "$CCL" "public.member_invite_cancel('$CC', '$IM')" "$ICL" "public.member
 IR=$(inv_new); IM=$(inv_get "$IR" member_id)
 inv_two "$ICL" "public.member_accept_invitation('$IM')" "$CCL" "public.member_invite_reissue('$CC', '$IM')"
 [ $i1 -eq 0 ] && [ $i2 -ne 0 ] && grep -q 'not_invited' "$T/i2.err" || fail "36: by the id, then a new link (exit $i1, $i2): $(cat "$T"/i*.err)"
+# a former holder's sign-in that is under way while the invited person joins: the join waits for it and is refused
+inv_raw() { # <plain sql held for a second> <sql of the join>
+  "${P[@]}" -c "begin; $1; select pg_sleep(1); commit;" >"$T/i1.out" 2>"$T/i1.err" & local p1=$!
+  sleep 0.3
+  "${P[@]}" -c "begin; $ICL select $2::text; commit;" >"$T/i2.out" 2>"$T/i2.err"; i2=$?
+  wait $p1; i1=$?
+}
+IR=$(inv_new); IM=$(inv_get "$IR" member_id); ID=$(cat /proc/sys/kernel/random/uuid)
+inv_raw "insert into auth.sessions (id, user_id, created_at, updated_at) values ('$ID', '$IU', now(), now())" "public.member_accept_invitation('$IM')"
+[ $i1 -eq 0 ] && [ $i2 -ne 0 ] && grep -q '"others"' "$T/i2.err" || fail "36: a sign-in under way, then the join (exit $i1, $i2): $(cat "$T"/i*.err)"
+"${P[@]}" -c "delete from auth.sessions where id = '$ID'" >/dev/null
+# one link mailed from two presses at once: one of them sends
+IX=$("${P[@]}" -c "select invite_expires_at from public.company_members where id = '$IM'")
+inv_two "$CCL" "public.member_invite_mail_mark('$CC', '$IM', '$IX')" "$CCL" "public.member_invite_mail_mark('$CC', '$IM', '$IX')"
+[ $i1 -eq 0 ] && [ $i2 -eq 0 ] && [ "$(cat "$T/i1.out" "$T/i2.out" | grep -c '"send": true')" = "1" ] || fail "36: one e-mail of a link: $(cat "$T"/i*.out "$T"/i*.err)"
+echo "ok - 36: a sign-in under way is waited for and the join refused; two presses send one e-mail of a link"
 echo "ok - 36: one invitation accepted twice at once: one member; by the link beside the id, a cancellation or a new link beside the id: one of the two holds; an acceptance beside a new link, both orders: one of the two holds, no deadlock"
 "${P[@]}" -c "drop function public.zz_cash_draft(text, numeric); drop function public.zz_cash_set(int, numeric); drop table public.zz_cash" >/dev/null
 echo "ok - 34: two payers of one box at once, in both orders: the second waits, sees what the first took and is asked with the new figures (an earlier yes does not cover them), posted once confirmed; entries over two boxes in opposite orders, eight at once: no deadlock; a till's upload beside a checked payment, both orders: no deadlock, the upload never refused"

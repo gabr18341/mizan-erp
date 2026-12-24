@@ -7,26 +7,32 @@
 --   B. A member has at most one open link: a unique index says so, not only the functions.
 --   C. member_id has no foreign key: the invite it names may be deleted. company_id has one.
 --   D. The stamps are columns of company_members, never granted to authenticated (the table is read column by column): only an RPC that asks for
---      members.manage shows them. They start again with every new link: invite_email_status, invite_email_at, invite_opened_at.
---      «Began to sign up» needs no column: Supabase Auth already holds it (an account not confirmed yet, with the time of its code), and
---      member_invites reads it there (20270124000004).
+--      members.manage shows them. They start again with every new link: invite_email_status, invite_email_at, invite_opened_at, invite_code_at (a code was asked
+--      for on the page of this link), invite_proved_at (the invited account itself read this link after it had proved the mailbox). Every one is written by a function
+--      of ours for a step taken THROUGH this invitation. Supabase Auth's own times of an account (when it was made, confirmed, signed in) are never shown for an
+--      invitation: whoever invites an address would otherwise read there whether a stranger has an account, and when he comes and goes.
 --   E. Invitations that are open today get their row (BACKFILL T10-TOKENS), so their links keep working and answer as the new ones do.
 --   F. A person issues at most 30 links an hour and 100 a day, new ones and re-issued ones together, over ALL his companies (private.invite_quota). The
 --      30 an hour of member_invite is per company, and making companies is free. The record itself is what is counted, so a cancelled invitation
 --      counts too. Refused as RATE_LIMITED with {reason: invites_hour | invites_day, max}: the app has words for each.
---   G. One ADDRESS gets at most 5 invitation e-mails a day, from everybody together (private.invite_mail_capped). What counts is e-mails SENT (mail_result, written by
---      member_invite_mail_mark; one that was sent stays sent), and for two minutes a link whose e-mail is on its way; links that were never mailed do not count.
---      Of another person's e-mails at most two count, so that one stranger cannot use up the day of somebody he does not want to be invited (three can: known).
---      Over the cap an invitation is made all the same, with its link: only its e-mail is withheld (mail_ok), and the answer says email_capped. A new link
---      for an invitation that is open is refused then (RATE_LIMITED, reason recipient_day): it would kill the link the inviter copied and send nothing.
+--   G. One ADDRESS gets at most 5 invitation e-mails a day, from everybody together (private.invite_mail_capped). The app CLAIMS an e-mail before it sends it
+--      (member_invite_mail_mark without an outcome, 20270124000004): the claim counts from then on, whatever becomes of the e-mail or of the invitation. Links that were
+--      never mailed do not count. Of another person's e-mails at most two count, so that one stranger cannot use up the day of somebody he does not want to be invited
+--      (three can: known). Over the cap an invitation is made all the same, with its link: only its e-mail is withheld. A new link for an invitation that is open is
+--      refused then (RATE_LIMITED, reason recipient_day): it would kill the link the inviter copied and send nothing.
 --      The address is kept as a hash: the row outlives the invite.
 --   H. private.password_chosen: Supabase gives an account made by a code a random password nobody knows. The app marks such an account when it is made
 --      (user metadata mz_password_pending) and clears the mark when one of its pages sets a password. «Has a password» everywhere in T010 means
 --      one that was chosen. The mark is the person's own to change: it opens nothing, it only decides which question the page asks him.
 --   I. EVERY join asks for a FRESH proof of the invited mailbox (the owner's decision, 2026-12-24), by the link and without it: the session was opened by a code or a
---      link that came by e-mail, after this invitation's link was issued. An old account of the address and its password are not enough: a shop's mailbox
---      passes from one employee to the next, and the first still knows his password. And two-step, where the account has it (MFA_REQUIRED).
--- New: private.invite_mail_capped, private.mailbox_proved_for, private.require_mailbox_proof, private.password_chosen, private.invite_mail_note, private.member_invite_tokens, private.invite_token_open, private.invite_token_close, private.invite_accepted, private.invite_quota, private.person_name.
+--      link that came by e-mail, after this invitation's link was issued AND within the last hour. An old account of the address and its password are not enough: a
+--      shop's mailbox passes from one employee to the next, and the first still knows his password. And two-step, where the account has it (MFA_REQUIRED).
+--   J. AND a password that was set after that proof, by the first password of a new account and by a NEW one of an old account alike: whoever held the address before
+--      may know the old one, also when the mailbox was handed over together with it. The database does not take the page's word: a trigger on auth.users
+--      (mz_password_set) writes the time of every change to private.account_password_set (the account and the time; no password, no hash).
+--   K. AND no other session of the account: private.require_mailbox_proof takes the account's row first, so a change of its password or a sign-in that is under way
+--      ends before it looks, then the caller's own session must exist and be the only one.
+-- New: private.invite_mail_capped, private.mailbox_proved_for, private.password_fresh, private.require_mailbox_proof, private.password_chosen, private.account_password_set, private.member_invite_tokens, private.invite_token_open, private.invite_token_close, private.invite_accepted, private.invite_quota, private.person_name.
 set local lock_timeout = '5s';
 
 create table private.member_invite_tokens (
@@ -36,8 +42,7 @@ create table private.member_invite_tokens (
   issued_by  uuid,
   issued_at  timestamptz not null default now(),
   email_hash text not null check (email_hash ~ '^[0-9a-f]{64}$'),
-  mail_ok    boolean not null default true,
-  mail_result text check (mail_result in ('sent', 'failed')),
+  mail_at    timestamptz,
   result     text not null default 'open' check (result in ('open', 'accepted', 'cancelled', 'replaced')),
   closed_at  timestamptz,
   check ((result = 'open') = (closed_at is null))
@@ -46,7 +51,7 @@ comment on table private.member_invite_tokens is 'T010: every invitation link th
 create index member_invite_tokens_member_idx on private.member_invite_tokens (company_id, member_id);
 create unique index member_invite_tokens_open_uq on private.member_invite_tokens (member_id) where result = 'open';
 create index member_invite_tokens_issued_idx on private.member_invite_tokens (issued_by, issued_at);
-create index member_invite_tokens_email_idx on private.member_invite_tokens (email_hash, issued_at);
+create index member_invite_tokens_email_idx on private.member_invite_tokens (email_hash, mail_at) where mail_at is not null;
 alter table private.member_invite_tokens enable row level security;
 revoke all on private.member_invite_tokens from public, anon, authenticated;
 
@@ -54,6 +59,8 @@ alter table public.company_members
   add column invite_email_status text not null default 'none' check (invite_email_status in ('none', 'sent', 'failed')),
   add column invite_email_at     timestamptz,
   add column invite_opened_at    timestamptz,
+  add column invite_code_at      timestamptz,
+  add column invite_proved_at    timestamptz,
   add column accepted_at         timestamptz,
   add column first_seen_at       timestamptz;
 comment on column public.company_members.first_seen_at is 'T010: the first time a member who joined by an invitation opened the company (member_first_seen).';
@@ -95,8 +102,7 @@ language sql stable security definer set search_path = ''
 as $$
   select coalesce(sum(case when x.issued_by is not distinct from p_inviter then x.n else least(x.n, 2) end), 0) >= 5
     from (select t.issued_by, count(*) as n from private.member_invite_tokens t
-           where t.email_hash = p_email_hash and t.issued_at > now() - interval '1 day'
-             and (t.mail_result = 'sent' or (t.mail_result is null and t.mail_ok and t.issued_at > now() - interval '2 minutes'))
+           where t.email_hash = p_email_hash and t.mail_at > now() - interval '1 day'
            group by t.issued_by) x;
 $$;
 revoke all on function private.invite_mail_capped(text, uuid) from public, anon, authenticated;
@@ -107,30 +113,13 @@ create function private.invite_token_open(p_token text, p_company uuid, p_member
 returns void
 language plpgsql volatile security definer set search_path = ''
 as $$
-declare
-  v_email text;
-  v_ok    boolean;
 begin
   perform private.invite_token_close(p_company, p_member, 'replaced');
-  select encode(extensions.digest(lower(m.invited_email), 'sha256'), 'hex') into v_email from public.company_members m where m.company_id = p_company and m.id = p_member;
-  -- links to one address one after another, whoever issues them: the count below holds. The last lock an invitation takes.
-  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('invite-mail:' || v_email, 0));
-  v_ok := not private.invite_mail_capped(v_email, auth.uid());
-  insert into private.member_invite_tokens (token_hash, company_id, member_id, issued_by, email_hash, mail_ok)
-  values (encode(extensions.digest(p_token, 'sha256'), 'hex'), p_company, p_member, auth.uid(), v_email, v_ok);
+  insert into private.member_invite_tokens (token_hash, company_id, member_id, issued_by, email_hash)
+  select encode(extensions.digest(p_token, 'sha256'), 'hex'), p_company, p_member, auth.uid(), encode(extensions.digest(lower(m.invited_email), 'sha256'), 'hex')
+    from public.company_members m where m.company_id = p_company and m.id = p_member;
 end $$;
 revoke all on function private.invite_token_open(text, uuid, uuid) from public, anon, authenticated;
-
--- ================================================================ private.invite_mail_note (new, G)
--- What the answer of an issued link adds when its e-mail is not to be sent; nothing otherwise.
-create function private.invite_mail_note(p_member uuid)
-returns jsonb
-language sql stable security definer set search_path = ''
-as $$
-  select case when exists (select 1 from private.member_invite_tokens t where t.member_id = p_member and t.result = 'open' and not t.mail_ok)
-              then '{"email_capped": true}'::jsonb else '{}'::jsonb end;
-$$;
-revoke all on function private.invite_mail_note(uuid) from public, anon, authenticated;
 
 -- ================================================================ private.password_chosen (new, H)
 create function private.password_chosen(p_uid uuid)
@@ -143,7 +132,7 @@ $$;
 revoke all on function private.password_chosen(uuid) from public, anon, authenticated;
 
 -- ================================================================ private.mailbox_proved_for (new, I)
--- This session proved the invited mailbox after the open link of this invitation was issued. Supabase writes every way a session was proved, with its time, into the
+-- This session proved the invited mailbox after the open link of this invitation was issued, and not more than an hour ago. Supabase writes every way a session was proved, with its time, into the
 -- token's amr. «otp» is a code or a link that came by e-mail (also the one of «forgot your password»), and ALSO a code that came by SMS: the claim does not say which. So
 -- the project's Phone provider must stay off (docs/tasks/T010-owner-steps.md); no account of this app has a phone. Whole seconds there, so the link's time is cut to them.
 create function private.mailbox_proved_for(p_member uuid)
@@ -155,23 +144,75 @@ as $$
       from private.member_invite_tokens t
       cross join lateral jsonb_array_elements(case when jsonb_typeof(auth.jwt() -> 'amr') = 'array' then auth.jwt() -> 'amr' else '[]'::jsonb end) a
      where t.member_id = p_member and t.result = 'open' and a ->> 'method' = 'otp'
-       and case when jsonb_typeof(a -> 'timestamp') = 'number' then (a ->> 'timestamp')::numeric else 0 end >= floor(extract(epoch from t.issued_at)));
+       and case when jsonb_typeof(a -> 'timestamp') = 'number' then (a ->> 'timestamp')::numeric else 0 end >= greatest(floor(extract(epoch from t.issued_at)), extract(epoch from now() - interval '1 hour')));
 $$;
 revoke all on function private.mailbox_proved_for(uuid) from public, anon, authenticated;
 
--- ================================================================ private.require_mailbox_proof (new, I)
--- The last condition of both ways in. Only who is signed in as the invited e-mail of an open invitation ever comes here, so its answers tell a stranger nothing.
+-- ================================================================ private.account_password_set (new, J)
+create table private.account_password_set (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  set_at  timestamptz not null
+);
+comment on table private.account_password_set is 'T010: when the password of an account was last set. No password and no hash.';
+alter table private.account_password_set enable row level security;
+revoke all on private.account_password_set from public, anon, authenticated;
+
+create function private.note_password_set()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  insert into private.account_password_set as s (user_id, set_at) values (new.id, clock_timestamp())
+  on conflict (user_id) do update set set_at = excluded.set_at;
+  return null;
+end $$;
+revoke all on function private.note_password_set() from public, anon, authenticated;
+create trigger mz_password_set after update of encrypted_password on auth.users
+  for each row when (coalesce(new.encrypted_password, '') <> '' and new.encrypted_password is distinct from old.encrypted_password)
+  execute function private.note_password_set();
+
+-- ================================================================ private.password_fresh (new, J)
+-- The caller's password was set in the session he is in. Every code or link that comes by e-mail opens a session of its own, so where private.mailbox_proved_for holds, «since
+-- the session began» is «after the mailbox was proved», and to the microsecond, which the token's whole seconds are not. An e-mail change that waits for its press was then
+-- asked for AFTER that password (mz_password_ends_email_change ends the ones before it), by whom nobody knows: such a password does not count, and a new one ends it.
+create function private.password_fresh()
+returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select exists (select 1 from auth.sessions s join private.account_password_set p on p.user_id = s.user_id
+                  where s.user_id = auth.uid() and s.id::text = lower(auth.jwt() ->> 'session_id') and p.set_at >= s.created_at)
+     and not exists (select 1 from auth.users u where u.id = auth.uid() and coalesce(u.email_change, '') <> '');
+$$;
+revoke all on function private.password_fresh() from public, anon, authenticated;
+
+-- ================================================================ private.require_mailbox_proof (new, I, J, K)
+-- The last conditions of both ways in. Only who is signed in as the invited e-mail of an open invitation ever comes here, so its answers tell a stranger nothing.
 create function private.require_mailbox_proof(p_member uuid)
 returns void
-language plpgsql stable security definer set search_path = ''
+language plpgsql volatile security definer set search_path = ''
 as $$
+declare
+  v_uid   uuid := auth.uid();
+  v_sid   text := lower(auth.jwt() ->> 'session_id');
+  v_own   boolean;
+  v_other boolean;
+  v_miss  jsonb;
 begin
   if not private.mfa_satisfied() then
     raise exception using errcode = 'P0001', message = 'MFA_REQUIRED';
   end if;
-  if not private.mailbox_proved_for(p_member) then
-    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
-      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'mailbox', 'code', 'unproved')))::text;
+  -- the account stands still from here to the end: a password change under way ends first, and no session can be added (its foreign key waits for this row)
+  perform 1 from auth.users u where u.id = v_uid for update;
+  select coalesce(bool_or(s.id::text = v_sid), false), coalesce(bool_or(s.id::text is distinct from v_sid), false) into v_own, v_other
+    from auth.sessions s where s.user_id = v_uid;
+  if not v_own then
+    raise exception using errcode = 'PT401', message = 'NOT_AUTHENTICATED';
+  end if;
+  v_miss := case when not private.mailbox_proved_for(p_member) then '{"field": "mailbox", "code": "unproved"}'::jsonb
+                 when not private.password_fresh() then '{"field": "password", "code": "unchanged"}'::jsonb
+                 when v_other then '{"field": "session", "code": "others"}'::jsonb end;
+  if v_miss is not null then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', jsonb_build_array(v_miss))::text;
   end if;
 end $$;
 revoke all on function private.require_mailbox_proof(uuid) from public, anon, authenticated;

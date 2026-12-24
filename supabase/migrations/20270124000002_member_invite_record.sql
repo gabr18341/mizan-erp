@@ -4,8 +4,8 @@
 --
 -- Decisions
 --   A. A new link starts the invite's progress again: no e-mail yet, not opened. The link before it says «replaced», also when it had expired.
---   B. member_accept_invite keeps its condition, a session whose CONFIRMED e-mail is the invited one, and gets one more: private.require_mailbox_proof (20270124000001, I),
---      refused as VALIDATION_FAILED {mailbox: unproved}, which only the invited account itself can ever read. Added to its answer and work: the record, accepted_at, and
+--   B. member_accept_invite keeps its condition, a session whose CONFIRMED e-mail is the invited one, and gets one more: private.require_mailbox_proof (20270124000001, I to K),
+--      refused as VALIDATION_FAILED {mailbox: unproved}, {password: unchanged} or {session: others}, which only the invited account itself can ever read. Added to its answer and work: the record, accepted_at, and
 --      branch_id in the answer: the member's one active branch, null when he has several.
 --   C. The name an invited person types when he makes his account reaches the system here: profiles.full_name (the till and its receipts already
 --      read it), only when he has none. It is his own text: cut to 120 characters, without control or direction characters.
@@ -109,7 +109,7 @@ begin
     update public.company_members m
        set role = p_role, all_branches = v_all, status = 'invited',
            invite_token_hash = encode(extensions.digest(v_token, 'sha256'), 'hex'),
-           invite_expires_at = v_exp, /*T10>*/invite_email_status = 'none', invite_email_at = null, invite_opened_at = null, /*<T10*/updated_at = now(), updated_by = auth.uid()
+           invite_expires_at = v_exp, /*T10>*/invite_email_status = 'none', invite_email_at = null, invite_opened_at = null, invite_code_at = null, invite_proved_at = null, /*<T10*/updated_at = now(), updated_by = auth.uid()
      where m.id = v_member and m.company_id = p_company_id;
     delete from public.member_branches mb where mb.company_id = p_company_id and mb.member_id = v_member;
   else
@@ -130,7 +130,7 @@ begin
 /*T10>*/
   perform private.invite_token_open(v_token, p_company_id, v_member);   -- an expired invite's old link answers «replaced»
 /*<T10*/
-  return jsonb_build_object('member_id', v_member, 'invite_token', v_token, 'expires_at', v_exp)/*T10>*/ || private.invite_mail_note(v_member)/*<T10*/;
+  return jsonb_build_object('member_id', v_member, 'invite_token', v_token, 'expires_at', v_exp);
 end $$;
 revoke execute on function public.member_invite(uuid, text, text, uuid[]) from public, anon;
 grant execute on function public.member_invite(uuid, text, text, uuid[]) to authenticated;
@@ -177,14 +177,14 @@ begin
 /*<T10*/
   v_token := rtrim(translate(encode(extensions.gen_random_bytes(32), 'base64'), '+/', '-_'), '=');
   update public.company_members m
-     set invite_token_hash = encode(extensions.digest(v_token, 'sha256'), 'hex'), invite_expires_at = v_exp,/*T10>*/ invite_email_status = 'none', invite_email_at = null, invite_opened_at = null,/*<T10*/
+     set invite_token_hash = encode(extensions.digest(v_token, 'sha256'), 'hex'), invite_expires_at = v_exp,/*T10>*/ invite_email_status = 'none', invite_email_at = null, invite_opened_at = null, invite_code_at = null, invite_proved_at = null,/*<T10*/
          updated_at = now(), updated_by = auth.uid()
    where m.company_id = p_company_id and m.id = p_member_id;
 /*T10>*/
   perform private.invite_token_open(v_token, p_company_id, p_member_id);
 /*<T10*/
   perform private.audit_event(p_company_id, 'member_invite_reissue', 'company_members', p_member_id, null, jsonb_build_object('member_id', p_member_id));
-  return jsonb_build_object('member_id', p_member_id, 'invite_token', v_token, 'expires_at', v_exp)/*T10>*/ || private.invite_mail_note(p_member_id)/*<T10*/;
+  return jsonb_build_object('member_id', p_member_id, 'invite_token', v_token, 'expires_at', v_exp);
 end $$;
 revoke execute on function public.member_invite_reissue(uuid, uuid) from public, anon;
 grant execute on function public.member_invite_reissue(uuid, uuid) to authenticated;

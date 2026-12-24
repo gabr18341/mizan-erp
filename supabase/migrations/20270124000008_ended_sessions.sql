@@ -1,28 +1,37 @@
 -- T010, 8: a session that was signed out opens nothing in a company its account has just joined.
 --
--- The danger. Whoever joins by an invitation proves the mailbox, types the account's password or a new one, and every OTHER session of the account is signed out before he
+-- The danger. Whoever joins by an invitation proves the mailbox, chooses a new password, and every OTHER session of the account is signed out before he
 -- joins. But the access token of such a session is believed until it runs out (an hour; a week at the most Supabase allows), because nothing asks whether its
 -- session still exists. The former holder of a shop's mailbox could thus stand in the company for that hour.
 --
 -- Decision. private.check_request, which runs before every request of the API, asks it for an account that accepted an invitation within the last seven days: its session
 -- must still be there (auth.sessions), else NOT_AUTHENTICATED (401). Nobody else pays for the question, and a token without a session_id is not asked (Supabase Auth
--- writes it into every one). Known limit: Supabase Storage does not run this hook, so a picture of the company is readable with such a token until it runs out.
--- New: private.require_live_session(). Redefined: private.check_request.
+-- writes it into every one).
+-- Supabase Storage does not run this hook, so its own table asks the same question: the restrictive policy live_session on storage.objects, for reading, writing and
+-- deleting alike, beside mfa_aal2. An hour is still enough for a link to a file that such a session signed BEFORE it was closed: the link names no session.
+-- New: private.session_live(), private.require_live_session(), the policy live_session. Redefined: private.check_request.
 set local lock_timeout = '5s';
+
+create function private.session_live()
+returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select auth.uid() is null or auth.jwt() ->> 'session_id' is null
+      or not exists (select 1 from public.company_members m where m.user_id = auth.uid() and m.accepted_at > now() - interval '7 days')
+      or exists (select 1 from auth.sessions s where s.id::text = lower(auth.jwt() ->> 'session_id') and s.user_id = auth.uid());
+$$;
+revoke all on function private.session_live() from public, anon;
+grant execute on function private.session_live() to authenticated;   -- the policy below asks it as the caller; it tells him about his own session only
+
+create policy live_session on storage.objects as restrictive for all to authenticated
+  using ((select private.session_live())) with check ((select private.session_live()));
 
 create function private.require_live_session()
 returns void
 language plpgsql stable security definer set search_path = ''
 as $$
-declare
-  v_uid uuid := auth.uid();
-  v_sid text := auth.jwt() ->> 'session_id';
 begin
-  if v_uid is null or v_sid is null then
-    return;
-  end if;
-  if exists (select 1 from public.company_members m where m.user_id = v_uid and m.accepted_at > now() - interval '7 days')
-     and not exists (select 1 from auth.sessions s where s.id::text = lower(v_sid) and s.user_id = v_uid) then
+  if not private.session_live() then
     raise exception using errcode = 'PT401', message = 'NOT_AUTHENTICATED';
   end if;
 end $$;

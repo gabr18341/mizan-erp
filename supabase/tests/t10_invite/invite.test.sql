@@ -40,13 +40,15 @@ begin
   return v;
 end $$;
 
-/** a session of this account that a code from its mailbox opened, p_ago before now (null: a password opened it) */
+/** the one session of this account, opened by a code from its mailbox p_ago before now (null: by a password). No password was set in it */
 create or replace function tests.t10_code(p_user uuid, p_ago interval)
 returns void language plpgsql as $$
 begin
   perform tests.set_claims(p_user);
   perform set_config('request.jwt.claims', (current_setting('request.jwt.claims')::jsonb || jsonb_build_object('amr', jsonb_build_array(
     jsonb_build_object('method', case when p_ago is null then 'password' else 'otp' end, 'timestamp', floor(extract(epoch from now() - coalesce(p_ago, '0'))))))) ::text, true);
+  perform tests.open_session(p_user);
+  delete from private.account_password_set where user_id = p_user;
 end $$;
 
 /** the preview as the anon role itself, through its grant */
@@ -107,9 +109,9 @@ begin
   update auth.users set email_confirmed_at = now(), encrypted_password = null, raw_user_meta_data = '{"full_name": "typed by a stranger"}' where id = v_inv;
   delete from public.profiles where user_id = v_inv;
   return next is(tests.t10_anon(r ->> 'tok'), v, 'a confirmed one without a password: not said');
-  return next ok(not tests.t10_as(v_other, r ->> 'tok') ?| array['has_password', 'proved', 'name'], '... nor to another account');
+  return next ok(not tests.t10_as(v_other, r ->> 'tok') ?| array['has_password', 'proved', 'password_fresh', 'name'], '... nor to another account');
   return next is(tests.t10_as(v_inv, r ->> 'tok') - array['company_name', 'role', 'invited_email', 'inviter_name', 'expires_at', 'state'],
-                 '{"viewer": "invited", "has_password": false, "password_dropped": true, "proved": false, "name": null}'::jsonb, 'the invited person himself: no password yet; a name nobody proved is not offered');
+                 '{"viewer": "invited", "has_password": false, "password_dropped": true, "proved": false, "password_fresh": false, "name": null}'::jsonb, 'the invited person himself: no password yet; a name nobody proved is not offered');
   -- the random password Supabase gives an account made by a code (no trigger cleared it): marked by the app as not chosen
   update auth.users set encrypted_password = 'random', raw_user_meta_data = '{"mz_password_pending": true}' where id = v_inv;
   return next is((tests.t10_as(v_inv, r ->> 'tok') -> 'has_password')::text || (tests.t10_as(v_inv, r ->> 'tok') -> 'password_dropped')::text, 'falsefalse',
@@ -203,7 +205,7 @@ begin
   perform set_config('request.headers', '', true);
   return next ok(not exists (select 1 from private.rate_hits where position('203.0.113' in key) > 0), 'the counter holds no address');
   return next ok(not exists (select 1 from private.rate_hits where position(v ->> 'invite_token' in key) > 0), 'the counter holds no token');
-  return next is((select provolatile::text || prosecdef::text from pg_proc where oid = 'public.member_invite_preview(text)'::regprocedure), 'vtrue', 'volatile (counted) and security definer');
+  return next is((select provolatile::text || prosecdef::text from pg_proc where oid = 'public.member_invite_preview(text, boolean)'::regprocedure), 'vtrue', 'volatile (counted) and security definer');
 end $$;
 
 -- ------------------------------------------------------------------ 04 the record of the links
@@ -260,6 +262,8 @@ begin
   return next is(tests.t10_err(format($q$select public.member_accept_invite(%L)$q$, r ->> 'tok')), 'VALIDATION_FAILED:mailbox/unproved', 'the invited account, opened by its password, with the link: a code first');
   perform tests.t10_code(v_inv, '2 seconds');
   return next is(tests.t10_err(format($q$select public.member_accept_invite(%L)$q$, r ->> 'tok')), 'VALIDATION_FAILED:mailbox/unproved', '... nor by a code from before the link');
+  perform tests.t10_code(v_inv, '0');
+  return next is(tests.t10_err(format($q$select public.member_accept_invite(%L)$q$, r ->> 'tok')), 'VALIDATION_FAILED:password/unchanged', 'a code of now, and the password of before: a new one first');
   return next is(tests.t10_err(format($q$select public.member_accept_invite(%L)$q$, repeat('Q', 43))), 'NOT_FOUND', '... while a link that is not right is NOT_FOUND as ever');
   perform tests.as_postgres();
   insert into auth.mfa_factors (id, user_id, factor_type, status, created_at, updated_at) values (gen_random_uuid(), v_inv, 'totp', 'verified', now(), now());
@@ -300,6 +304,10 @@ declare
 begin
   return next is(tests.t10_row(r) ->> 'email_status', 'none', 'before the e-mail');
   perform tests.set_claims((r ->> 'o')::uuid);
+  return next is(public.member_invite_mail_mark(c, m, (r ->> 'exp')::timestamptz), jsonb_build_object('member_id', m, 'send', true), 'before it is sent it is claimed');
+  return next is(public.member_invite_mail_mark(c, m, (r ->> 'exp')::timestamptz), jsonb_build_object('member_id', m, 'send', false, 'capped', false), '... once for each link: no second e-mail of it');
+  return next is(tests.t10_row(r) ->> 'email_status', 'none', '... and says nothing about an outcome yet');
+  perform tests.set_claims((r ->> 'o')::uuid);
   return next is(public.member_invite_mail_mark(c, m, (r ->> 'exp')::timestamptz, false), jsonb_build_object('member_id', m, 'email_status', 'failed'), 'the e-mail failed');
   return next is(tests.t10_row(r) ->> 'email_status', 'failed', '... and the list says so');
   return next is(tests.t10_anon(r ->> 'tok') ->> 'state', 'open', '... while the link works');
@@ -315,11 +323,11 @@ begin
   perform tests.set_claims((r2 ->> 'o')::uuid);
   return next is(tests.t10_err(v_sql), 'NOT_A_MEMBER', 'nor the owner of another company');
   return next is(tests.t10_err(format($q$select public.member_invite_mail_mark(%L, %L, now(), true)$q$, r2 ->> 'c', m)), 'NOT_FOUND', '... nor through his own');
+  return next is(tests.t10_err(format($q$select public.member_invite_mail_mark(%L, %L, now())$q$, r ->> 'c', m)), 'NOT_A_MEMBER', '... nor claim one');
   perform tests.set_claims(null);
   return next is(tests.t10_err(v_sql), 'NOT_AUTHENTICATED', 'nor a visitor');
   return next ok(not has_function_privilege('anon', 'public.member_invite_mail_mark(uuid, uuid, timestamptz, boolean)', 'execute'), '... who has no grant');
   perform tests.set_claims((r ->> 'o')::uuid);
-  return next is(tests.t10_err(format($q$select public.member_invite_mail_mark(%L, %L, now(), null)$q$, c, m)), 'VALIDATION_FAILED:sent/required', 'an outcome is needed');
   return next is(tests.t10_err(format($q$select public.member_invite_mail_mark(%L, %L, %L::timestamptz - interval '1 minute', false)$q$, c, m, r ->> 'exp')),
                  'VALIDATION_FAILED:expires_at/replaced', 'the end of an older link''s e-mail says nothing about the link he has now');
   return next is(tests.t10_row(r) ->> 'email_status', 'sent', '... and changes nothing');
@@ -338,33 +346,38 @@ declare
   r jsonb := tests.t10_new('t1007'); c uuid := (r ->> 'c')::uuid; m uuid := (r ->> 'm')::uuid; v jsonb; v_inv uuid; v_cs uuid := tests.create_user('cs.t1007@x.test');
 begin
   v := tests.t10_row(r);
-  return next is(v ->> 'email_status' || (v -> 'opened_at')::text || (v -> 'signup_at')::text || (v -> 'expired')::text, 'nonenullnullfalse', 'nothing yet');
-  -- an account that waited for its code since before the link says nothing
-  v_inv := tests.create_user(r ->> 'email');
-  delete from public.profiles where user_id = v_inv;
-  update auth.users set confirmation_sent_at = now() - interval '1 day' where id = v_inv;
+  return next is(v ->> 'email_status' || (v -> 'opened_at')::text || (v -> 'code_at')::text || (v -> 'proved_at')::text || (v -> 'expired')::text, 'nonenullnullnullfalse', 'nothing yet');
+  return next ok(not v ?| array['signup_at', 'confirmed_at', 'last_sign_in_at'], 'no time of Supabase Auth''s own is among them');
+  -- an account of the address that comes and goes elsewhere: the inviter reads nothing of it, not even that it exists
   perform tests.t10_anon(r ->> 'tok');
   v := tests.t10_row(r);
-  return next ok(v ->> 'opened_at' is not null and v ->> 'signup_at' is null, 'opened; an older, forgotten sign-up of the address is not his progress here');
-  update auth.users set confirmation_sent_at = now() where id = v_inv;
-  return next ok(tests.t10_row(r) ->> 'signup_at' is not null, 'he asked for his code: began to sign up');
-  -- the mailbox is proved, he has not joined yet
-  return next is(tests.t10_row(r) ->> 'confirmed_at', null, 'not confirmed yet');
-  update auth.users set email_confirmed_at = now(), confirmation_sent_at = null where id = v_inv;
-  return next ok(tests.t10_row(r) ->> 'confirmed_at' is not null, 'confirmed, not joined: the step stays, though his sign-up is over');
-  update auth.users set email_confirmed_at = now() - interval '1 year', recovery_sent_at = now() - interval '1 day' where id = v_inv;
-  return next is(tests.t10_row(r) ->> 'signup_at', null, 'an account of before: a code of before the link is not told');
-  update auth.users set recovery_sent_at = now() where id = v_inv;
-  return next ok(tests.t10_row(r) ->> 'signup_at' is not null, '... the code he asked for now is: an existing account asks for one too');
-  return next is(tests.t10_row(r) ->> 'confirmed_at', null, '... and has not typed it');
-  update auth.users set last_sign_in_at = now() where id = v_inv;
-  return next ok(tests.t10_row(r) ->> 'confirmed_at' is not null, '... now he has');
-  update auth.users set recovery_sent_at = null where id = v_inv;
-  return next is(tests.t10_row(r) ->> 'confirmed_at', null, 'an account from before the link is not told');
-  update auth.users set email_confirmed_at = null, confirmation_sent_at = now() where id = v_inv;
-  update public.company_members set invite_opened_at = null where id = m;
-  return next is(tests.t10_row(r) ->> 'signup_at', null, 'a sign-up that did not come through this link is not told');
-  update auth.users set email_confirmed_at = now(), last_sign_in_at = now() where id = v_inv;
+  return next ok(v ->> 'opened_at' is not null and v -> 'code_at' = 'null'::jsonb, 'opened');
+  v_inv := tests.create_user(r ->> 'email');
+  delete from public.profiles where user_id = v_inv;
+  update auth.users set confirmation_sent_at = now(), recovery_sent_at = now(), email_confirmed_at = now(), last_sign_in_at = now() where id = v_inv;
+  return next is(tests.t10_row(r), v, 'the address has an account that asked for a code, was confirmed and signed in, all after the link: the list says the same to the letter');
+  perform tests.set_claims_code(v_inv);
+  perform public.my_invitations();
+  return next is(tests.t10_row(r), v, '... also when he reads his own list of invitations, his mailbox proved');
+  -- the steps through this link
+  perform tests.as_anon();
+  perform public.member_invite_preview(r ->> 'tok', true);
+  v := tests.t10_row(r);
+  return next ok(v ->> 'code_at' is not null and v -> 'proved_at' = 'null'::jsonb, 'the page of this link asked for his code');
+  perform tests.set_claims((r ->> 'o')::uuid);
+  return next ok(tests.t10_row(r) -> 'proved_at' = 'null'::jsonb, 'not proved yet');
+  perform tests.t10_as(tests.t10_user('other.t1007@x.test'), r ->> 'tok');
+  perform tests.t10_code(v_inv, null);
+  perform public.member_invite_preview(r ->> 'tok');
+  return next is(tests.t10_row(r) -> 'proved_at', 'null'::jsonb, 'another account, or his own opened by its password: not proved');
+  perform tests.t10_code(v_inv, '0');
+  perform public.member_invite_preview(r ->> 'tok');
+  return next ok(tests.t10_row(r) ->> 'proved_at' is not null, 'he reads the link with his mailbox proved: the step is there, and stays');
+  -- a new link starts again
+  perform tests.set_claims((r ->> 'o')::uuid);
+  r := r || jsonb_build_object('tok', public.member_invite_reissue(c, m) ->> 'invite_token');
+  v := tests.t10_row(r);
+  return next is((v -> 'opened_at')::text || (v -> 'code_at')::text || (v -> 'proved_at')::text, 'nullnullnull', 'a new link starts again');
   perform tests.set_claims_code(v_inv);
   perform public.member_accept_invite(r ->> 'tok');
   return next is(tests.t10_row(r), null, 'accepted: no longer among the invites');
@@ -372,6 +385,13 @@ begin
   select x into v from jsonb_array_elements(public.member_invites(c) -> 'members') x where x ->> 'member_id' = m::text;
   return next ok(v ? 'name', 'his name is there, for the list');
   return next ok(v ->> 'accepted_at' is not null and v ->> 'last_sign_in_at' is not null and v -> 'first_seen_at' = 'null'::jsonb, 'among the members: accepted, signed in, not entered yet');
+  perform tests.as_postgres();
+  update public.company_members set status = 'suspended' where id = m;
+  perform tests.set_claims((r ->> 'o')::uuid);
+  select x into v from jsonb_array_elements(public.member_invites(c) -> 'members') x where x ->> 'member_id' = m::text;
+  return next is(v -> 'last_sign_in_at', 'null'::jsonb, 'a suspended member''s sign-ins are his own again');
+  perform tests.as_postgres();
+  update public.company_members set status = 'active' where id = m;
   -- the first visit
   perform tests.set_claims(v_inv);
   return next is(public.my_effective_permissions(c) -> 'first_visit', 'true'::jsonb, 'his first visit is told to him');
@@ -460,6 +480,23 @@ begin
   perform tests.as_postgres();
 end $$;
 
+-- a statement as Supabase Auth itself writes it
+create or replace function tests.t10_auth(p_sql text)
+returns text language plpgsql as $$
+declare v text;
+begin
+  -- where this session may take the role (a stack whose postgres is its member). On Supabase's own image it may not: there the statement runs as postgres here, and
+  -- e2e/invite.spec.ts drives the same two triggers through Supabase Auth itself, whose connection IS that role.
+  begin
+    perform set_config('role', 'supabase_auth_admin', true);
+  exception when insufficient_privilege then null; end;
+  begin
+    execute p_sql;
+  exception when others then v := sqlerrm; end;
+  perform set_config('role', 'postgres', true);
+  return v;
+end $$;
+
 -- ------------------------------------------------------------------ 11 the caller's own invitations, and joining from there
 create or replace function tests.test_t10_11_own_invitations()
 returns setof text language plpgsql as $$
@@ -480,7 +517,7 @@ begin
   perform tests.as_postgres();
   return next is((v -> 'invitations' -> 0) - 'expires_at', jsonb_build_object('member_id', m, 'company_name', 'شركة t1011', 'role', 'cashier', 'invited_email', r ->> 'email',
                  'inviter_name', 'المالك t1011', 'inviter_email', 'o.t1011@x.test', 'proved', false), 'confirmed: the company, the role, who invited');
-  return next is(v - 'invitations', '{"name": null, "has_password": false, "password_dropped": true}'::jsonb, '... and of his own account: no password yet');
+  return next is(v - 'invitations', '{"name": null, "has_password": false, "password_fresh": false, "password_dropped": true}'::jsonb, '... and of his own account: no password yet');
   return next ok(v::text not like '%' || (r ->> 'tok') || '%' and v::text not like '%token%' and not (v -> 'invitations' -> 0) ? 'company_id', 'no token, no company id');
   -- nobody else
   perform tests.set_claims(v_other);
@@ -511,7 +548,8 @@ begin
   return next is(public.my_invitations() #> '{invitations,0,proved}', 'false'::jsonb, '... and the offer says that a code is needed');
   perform tests.t10_code(v_inv, '2 seconds');
   return next is(tests.t10_err(v_join), 'VALIDATION_FAILED:mailbox/unproved', 'a code from before the link was issued: not joined');
-  perform tests.set_claims(v_inv);
+  perform tests.t10_code(v_inv, '0');
+  perform set_config('request.jwt.claims', (current_setting('request.jwt.claims')::jsonb - 'amr')::text, true);
   return next is(tests.t10_err(v_join), 'VALIDATION_FAILED:mailbox/unproved', 'a session that does not say how it was opened: not joined');
   perform set_config('request.jwt.claims', (current_setting('request.jwt.claims')::jsonb || '{"amr": ["otp", {"method": "otp"}, {"method": "otp", "timestamp": "9999999999"}]}')::text, true);
   return next is(tests.t10_err(v_join), 'VALIDATION_FAILED:mailbox/unproved', '... nor one that says it in another shape');
@@ -522,8 +560,34 @@ begin
   return next is(tests.t10_err(v_join), 'VALIDATION_FAILED:mailbox/unproved', 'a link issued after his code asks for a new one');
   perform tests.as_postgres();
   update private.member_invite_tokens set issued_at = now() where member_id = m and result = 'open';
-  -- he joins with a code of now
-  perform tests.t10_code(v_inv, '0');
+  -- one hour
+  update private.member_invite_tokens set issued_at = now() - interval '2 days' where member_id = m and result = 'open';
+  perform tests.t10_code(v_inv, '61 minutes');
+  update private.member_invite_tokens set issued_at = now() - interval '2 days' where member_id = m and result = 'open';
+  insert into private.account_password_set (user_id, set_at) values (v_inv, clock_timestamp());
+  return next is(tests.t10_err(v_join), 'VALIDATION_FAILED:mailbox/unproved', 'a code after the link, but typed more than an hour ago: a new one');
+  return next is(public.my_invitations() #> '{invitations,0,proved}', 'false'::jsonb, '... and the page hears so');
+  perform tests.t10_code(v_inv, '59 minutes');
+  return next is(public.my_invitations() #> '{invitations,0,proved}', 'true'::jsonb, 'within the hour: proved');
+  -- a password set after that proof
+  return next is(tests.t10_err(v_join), 'VALIDATION_FAILED:password/unchanged', 'the password of before the code: not joined');
+  insert into private.account_password_set (user_id, set_at) values (v_inv, now() - interval '1 millisecond');
+  return next is(tests.t10_err(v_join), 'VALIDATION_FAILED:password/unchanged', 'one set just before the session began: not joined');
+  -- the only session
+  insert into auth.sessions (id, user_id, created_at, updated_at) values (gen_random_uuid(), v_inv, now(), now());
+  update auth.users set encrypted_password = 'a new one' where id = v_inv;
+  perform tests.t10_auth(format('update auth.users set email_change = %L, email_change_token_new = %L where id = %L', 'mine.t1011@x.test', 'tok', v_inv));
+  return next is(tests.t10_err(v_join), 'VALIDATION_FAILED:password/unchanged', 'an e-mail change asked for after the new password, by whom nobody knows: a password again');
+  perform tests.t10_auth(format('update auth.users set encrypted_password = %L where id = %L', 'another', v_inv));
+  return next is(public.my_invitations() -> 'password_fresh', 'true'::jsonb, 'a new password, written by the trigger alone, and the e-mail change over with it');
+  return next is(tests.t10_err(v_join), 'VALIDATION_FAILED:session/others', 'another session of the account is alive: not joined');
+  delete from auth.sessions where user_id = v_inv and id::text <> auth.jwt() ->> 'session_id';
+  perform set_config('t10.claims', current_setting('request.jwt.claims'), true);
+  perform set_config('request.jwt.claims', (current_setting('request.jwt.claims')::jsonb || jsonb_build_object('session_id', gen_random_uuid()))::text, true);
+  return next is(tests.t10_err(v_join), 'NOT_AUTHENTICATED', 'a session that was closed: not joined');
+  perform set_config('request.jwt.claims', (current_setting('request.jwt.claims')::jsonb - 'session_id')::text, true);
+  return next is(tests.t10_err(v_join), 'NOT_AUTHENTICATED', '... nor one that has no name');
+  perform set_config('request.jwt.claims', current_setting('t10.claims'), true);
   return next is(public.my_invitations() #> '{invitations,0,proved}', 'true'::jsonb, 'a code after the link: proved');
   return next is(public.member_accept_invitation(m), jsonb_build_object('company_id', c, 'member_id', m, 'branch_id', r ->> 'b1'), 'he joins without the link, and is told his one branch');
   return next is((public.my_invitations() -> 'invitations')::text || tests.t10_err(v_join), '[]NOT_FOUND', 'once');
@@ -537,26 +601,13 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ 12 the two triggers on auth.users, as Supabase Auth itself writes (supabase_auth_admin)
-create or replace function tests.t10_auth(p_sql text)
-returns text language plpgsql as $$
-declare v text;
-begin
-  -- where this session may take the role (a stack whose postgres is its member). On Supabase's own image it may not: there the statement runs as postgres here, and
-  -- e2e/invite.spec.ts drives the same two triggers through Supabase Auth itself, whose connection IS that role.
-  begin
-    perform set_config('role', 'supabase_auth_admin', true);
-  exception when insufficient_privilege then null; end;
-  begin
-    execute p_sql;
-  exception when others then v := sqlerrm; end;
-  perform set_config('role', 'postgres', true);
-  return v;
-end $$;
 create or replace function tests.test_t10_12_auth_triggers()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.t10_new('t1012'); v_planted uuid := tests.create_user('New.T1012@x.test'); v_free uuid := tests.create_user('free.t1012@x.test'); v_thief uuid := tests.t10_user('thief.t1012@x.test');
 begin
+  return next is((select string_agg(t.tgname, ' ' order by t.tgname collate "C") from pg_trigger t where t.tgrelid = 'auth.users'::regclass and t.tgname like 'mz\_%'),
+                 'mz_invited_email_change mz_invited_password_unproved mz_password_ends_email_change mz_password_set', 'the triggers of this release on auth.users, all of them');
   update auth.users set encrypted_password = 'planted' where id in (v_planted, v_free);
   return next is((select string_agg(p.proname || ':' || p.prosecdef::text, ' ' order by p.proname) from pg_trigger t join pg_proc p on p.oid = t.tgfoid
                    where t.tgrelid = 'auth.users'::regclass and t.tgname in ('mz_invited_password_unproved', 'mz_invited_email_change')),
@@ -589,65 +640,77 @@ begin
   update auth.users set encrypted_password = 'his own' where id = v_planted;
   perform tests.t10_auth(format('update auth.users set email_confirmed_at = now() where id = %L', v_planted));
   return next is((select encrypted_password from auth.users where id = v_planted), 'his own', 'a cancelled one is no invitation: his password stays');
+  -- the time of a password, and what it ends
+  delete from private.account_password_set where user_id = v_planted;
+  perform tests.t10_auth(format('update auth.users set last_sign_in_at = now(), encrypted_password = encrypted_password where id = %L', v_planted));
+  return next ok(not exists (select 1 from private.account_password_set where user_id = v_planted), 'a write that leaves the password as it was is no new password');
+  perform tests.t10_auth(format('update auth.users set email_change = %L, email_change_token_new = %L where id = %L', 'other.t1012@x.test', 'a', v_planted));
+  return next is((select email_change from auth.users where id = v_planted), 'other.t1012@x.test', 'an e-mail change waits');
+  return next is(tests.t10_auth(format('update auth.users set encrypted_password = %L where id = %L', 'newer', v_planted)), null, 'Supabase Auth sets a new password');
+  return next ok((select set_at > now() from private.account_password_set where user_id = v_planted), '... its time is written');
+  return next is((select email_change || email_change_token_new from auth.users where id = v_planted), '', '... and the e-mail change is over');
+  return next is((select string_agg(attname, ',' order by attnum) from pg_attribute where attrelid = 'private.account_password_set'::regclass and attnum > 0), 'user_id,set_at', 'the account and the time: nothing of the password');
+  return next ok(not has_table_privilege('authenticated', 'private.account_password_set', 'select') and not has_table_privilege('anon', 'private.account_password_set', 'select'), '... which no API role reads');
 end $$;
 
 -- ------------------------------------------------------------------ 13 one address's e-mails, from everybody together
-/** an issued link whose e-mail left, as the app does it; the answer of the issuing function */
+/** a link issued and its e-mail claimed, sent and marked, as the app does it: {v: the answer of the issuing function, s: the answer to the claim} */
 create or replace function tests.t10_mailed(p_owner uuid, p_company uuid, p_member uuid, p_email text)
 returns jsonb language plpgsql as $$
-declare v jsonb;
+declare v jsonb; s jsonb;
 begin
   perform tests.set_claims(p_owner);
   v := case when p_member is null then public.member_invite(p_company, p_email, 'accountant', null) else public.member_invite_reissue(p_company, p_member) end;
-  if not v ? 'email_capped' then perform public.member_invite_mail_mark(p_company, (v ->> 'member_id')::uuid, (v ->> 'expires_at')::timestamptz, true); end if;
+  s := public.member_invite_mail_mark(p_company, (v ->> 'member_id')::uuid, (v ->> 'expires_at')::timestamptz);
+  if (s ->> 'send')::boolean then perform public.member_invite_mail_mark(p_company, (v ->> 'member_id')::uuid, (v ->> 'expires_at')::timestamptz, true); end if;
   perform tests.as_postgres();
-  return v;
+  return jsonb_build_object('v', v, 's', s);
 end $$;
 create or replace function tests.test_t10_13_recipient_cap()
 returns setof text language plpgsql as $$
 declare
-  s1 jsonb := tests.t10_new('t1013'); s2 jsonb := tests.t10_new('t1013b'); s3 jsonb := tests.t10_new('t1013c'); v jsonb; v_to text := 'target.t1013@x.test'; i int; m uuid; v_row jsonb;
-  v_hash text := encode(extensions.digest('target.t1013@x.test', 'sha256'), 'hex');
+  s1 jsonb := tests.t10_new('t1013'); s2 jsonb := tests.t10_new('t1013b'); s3 jsonb := tests.t10_new('t1013c'); s4 jsonb := tests.t10_new('t1013d'); v jsonb; v_to text := 'target.t1013@x.test'; i int; m uuid; v_row jsonb;
+  v_hash text := encode(extensions.digest('target.t1013@x.test', 'sha256'), 'hex'); v_hash2 text := encode(extensions.digest('churn.t1013@x.test', 'sha256'), 'hex'); v_sends int := 0;
 begin
   -- a stranger's five links with their e-mails: his own sixth is not e-mailed, the employer's first is
-  v := tests.t10_mailed((s1 ->> 'o')::uuid, (s1 ->> 'c')::uuid, null, v_to); m := (v ->> 'member_id')::uuid;
+  v := tests.t10_mailed((s1 ->> 'o')::uuid, (s1 ->> 'c')::uuid, null, v_to); m := (v #>> '{v,member_id}')::uuid;
   for i in 1..4 loop v := tests.t10_mailed((s1 ->> 'o')::uuid, (s1 ->> 'c')::uuid, m, v_to); end loop;
-  return next ok(not v ? 'email_capped' and (select count(*) = 5 from private.member_invite_tokens where email_hash = v_hash and mail_result = 'sent'), 'five e-mails of one inviter to one address go');
+  return next ok((v #>> '{s,send}')::boolean and (select count(*) = 5 from private.member_invite_tokens where email_hash = v_hash and mail_at is not null), 'five e-mails of one inviter to one address go');
   perform tests.set_claims((s1 ->> 'o')::uuid);
+  select x into v_row from jsonb_array_elements(public.member_invites((s1 ->> 'c')::uuid) -> 'invites') x where x ->> 'invited_email' = v_to;
+  return next is((v_row ->> 'email_status') || (v_row ->> 'email_capped'), 'senttrue', 'the last one went, and the list says that a new one will not');
   return next is(tests.t10_err(format('select public.member_invite_reissue(%L, %L)', s1 ->> 'c', m)), 'RATE_LIMITED', 'the sixth: refused, for the link he has works');
-  return next is(tests.t10_anon(v ->> 'invite_token') ->> 'state', 'open', '... and is not killed for nothing');
+  return next is(tests.t10_anon(v #>> '{v,invite_token}') ->> 'state', 'open', '... and is not killed for nothing');
   v := tests.t10_mailed((s2 ->> 'o')::uuid, (s2 ->> 'c')::uuid, null, upper(v_to));
-  return next ok(not v ? 'email_capped', 'another inviter''s first e-mail goes all the same: of the stranger''s only two count against him');
+  return next ok((v #>> '{s,send}')::boolean, 'another inviter''s first e-mail goes all the same: of the stranger''s only two count against him');
+  -- cancelling, before or after the outcome, gives nothing back
+  for i in 1..8 loop
+    perform tests.set_claims((s4 ->> 'o')::uuid);
+    v := public.member_invite((s4 ->> 'c')::uuid, 'churn.t1013@x.test', 'accountant', null);
+    v_row := public.member_invite_mail_mark((s4 ->> 'c')::uuid, (v ->> 'member_id')::uuid, (v ->> 'expires_at')::timestamptz);
+    v_sends := v_sends + (v_row ->> 'send')::boolean::int;
+    if i % 2 = 0 and (v_row ->> 'send')::boolean then perform public.member_invite_mail_mark((s4 ->> 'c')::uuid, (v ->> 'member_id')::uuid, (v ->> 'expires_at')::timestamptz, false); end if;
+    perform public.member_invite_cancel((s4 ->> 'c')::uuid, (v ->> 'member_id')::uuid);
+  end loop;
+  return next is(v_sends, 5, 'invited and cancelled eight times, some said to have failed: five e-mails and no more');
+  return next is(v_row - 'member_id', '{"send": false, "capped": true}'::jsonb, '... the eighth is told why');
   -- links alone are not e-mails
   perform tests.set_claims((s3 ->> 'o')::uuid);
   v := public.member_invite((s3 ->> 'c')::uuid, v_to, 'accountant', null);
-  for i in 1..6 loop v := public.member_invite_reissue((s3 ->> 'c')::uuid, (v ->> 'member_id')::uuid);
-    update private.member_invite_tokens set issued_at = now() - interval '3 minutes' where email_hash = v_hash and issued_by = (s3 ->> 'o')::uuid; end loop;
-  return next ok(not v ? 'email_capped', 'links that were never mailed are not counted');
+  for i in 1..6 loop v := public.member_invite_reissue((s3 ->> 'c')::uuid, (v ->> 'member_id')::uuid); end loop;
+  return next ok(not private.invite_mail_capped(v_hash, (s3 ->> 'o')::uuid), 'links that were never mailed are not counted');
   -- the cap for him: his own 5, or 2 + 2 of others and his own 1
   perform tests.as_postgres();
-  update private.member_invite_tokens set mail_result = 'sent' where token_hash = encode(extensions.digest(v ->> 'invite_token', 'sha256'), 'hex');
-  update private.member_invite_tokens set mail_result = 'sent' where email_hash = v_hash and issued_by = (s2 ->> 'o')::uuid;
-  insert into private.member_invite_tokens (token_hash, company_id, member_id, issued_by, email_hash, result, closed_at, mail_result)
-  values (repeat('d', 64), (s2 ->> 'c')::uuid, gen_random_uuid(), (s2 ->> 'o')::uuid, v_hash, 'replaced', now(), 'sent');
+  update private.member_invite_tokens set mail_at = now() where token_hash = encode(extensions.digest(v ->> 'invite_token', 'sha256'), 'hex');
+  insert into private.member_invite_tokens (token_hash, company_id, member_id, issued_by, email_hash, result, closed_at, mail_at)
+  values (repeat('d', 64), (s2 ->> 'c')::uuid, gen_random_uuid(), (s2 ->> 'o')::uuid, v_hash, 'replaced', now(), now());
   return next ok(private.invite_mail_capped(v_hash, (s3 ->> 'o')::uuid), 'two of each of two others and one of his own: five');
-  -- the list, and an invitation past its end: there is no working link to keep, so a new one is made, without its e-mail
-  update private.member_invite_tokens set mail_ok = false where token_hash = encode(extensions.digest(v ->> 'invite_token', 'sha256'), 'hex');
-  perform tests.set_claims((s3 ->> 'o')::uuid);
-  select x into v_row from jsonb_array_elements(public.member_invites((s3 ->> 'c')::uuid) -> 'invites') x where x ->> 'invited_email' = v_to;
-  return next is(v_row -> 'email_capped', 'true'::jsonb, 'the list says why no e-mail went');
-  perform tests.as_postgres();
+  -- an invitation past its end: there is no working link to keep, so a new one is made, without its e-mail
   update public.company_members set invite_expires_at = now() - interval '1 second' where id = (v ->> 'member_id')::uuid;
-  perform tests.set_claims((s3 ->> 'o')::uuid);
-  v := public.member_invite_reissue((s3 ->> 'c')::uuid, (v ->> 'member_id')::uuid);
-  return next is(v -> 'email_capped', 'true'::jsonb, 'expired: a new link, and the answer says that its e-mail does not go');
-  return next is(tests.t10_anon(v ->> 'invite_token') ->> 'state', 'open', '... and it works');
-  -- «failed» written after «sent» takes nothing off the count
-  perform tests.set_claims((s1 ->> 'o')::uuid);
-  perform public.member_invite_mail_mark((s1 ->> 'c')::uuid, m, (select invite_expires_at from public.company_members where id = m), false);
-  perform tests.as_postgres();
-  return next is((select count(*)::int from private.member_invite_tokens where email_hash = v_hash and issued_by = (s1 ->> 'o')::uuid and mail_result = 'sent'), 5, 'an e-mail that was sent stays counted');
-  update private.member_invite_tokens set issued_at = now() - interval '25 hours' where email_hash = v_hash;
+  v := tests.t10_mailed((s3 ->> 'o')::uuid, (s3 ->> 'c')::uuid, (v ->> 'member_id')::uuid, v_to);
+  return next is((v -> 's') - 'member_id', '{"send": false, "capped": true}'::jsonb, 'expired: a new link, and its e-mail does not go');
+  return next is(tests.t10_anon(v #>> '{v,invite_token}') ->> 'state', 'open', '... and it works');
+  update private.member_invite_tokens set mail_at = now() - interval '25 hours' where email_hash in (v_hash, v_hash2);
   return next ok(not private.invite_mail_capped(v_hash, (s1 ->> 'o')::uuid), 'a day later they go again');
   return next ok(not exists (select 1 from private.member_invite_tokens t where t::text ilike '%t1013%'), 'the record holds no address');
 end $$;
@@ -656,10 +719,10 @@ end $$;
 create or replace function tests.test_t10_14_ended_session()
 returns setof text language plpgsql as $$
 declare
-  r jsonb := tests.t10_new('t1014'); v_inv uuid := tests.t10_user('new.t1014@x.test'); v_live uuid := gen_random_uuid(); v_gone uuid := gen_random_uuid(); o uuid := (r ->> 'o')::uuid;
+  r jsonb := tests.t10_new('t1014'); v_inv uuid := tests.t10_user('new.t1014@x.test'); v_live uuid; v_gone uuid := gen_random_uuid(); o uuid := (r ->> 'o')::uuid; v_sid uuid; v_seen text[] := '{}';
 begin
-  insert into auth.sessions (id, user_id, created_at, updated_at) values (v_live, v_inv, now(), now());
   perform tests.set_claims_code(v_inv);
+  v_live := (auth.jwt() ->> 'session_id')::uuid;
   perform public.member_accept_invite(r ->> 'tok');
   perform set_config('request.method', 'GET', true);
   perform set_config('request.jwt.claims', jsonb_build_object('sub', v_inv, 'role', 'authenticated', 'session_id', v_live)::text, true);
@@ -670,6 +733,20 @@ begin
   return next throws_ok('select private.check_request()', 'PT401', 'NOT_AUTHENTICATED', '... and one that is no session');
   perform set_config('request.jwt.claims', jsonb_build_object('sub', o, 'role', 'authenticated', 'session_id', v_gone)::text, true);
   return next lives_ok('select private.check_request()', 'an account that did not just join is not asked');
+  -- files: Storage does not run the hook, so its table asks the same question
+  insert into storage.buckets (id, name) values ('t1014', 't1014');
+  execute 'create policy t1014_all on storage.objects for all to authenticated using (bucket_id = ''t1014'') with check (bucket_id = ''t1014'')';
+  insert into storage.objects (bucket_id, name) values ('t1014', 'a.png');
+  foreach v_sid in array array[v_live, v_gone] loop
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', v_inv, 'role', 'authenticated', 'session_id', v_sid)::text, true);
+    perform set_config('role', 'authenticated', true);
+    v_seen := v_seen || (select count(*)::text from storage.objects where bucket_id = 't1014');
+    v_seen := v_seen || coalesce(tests.t10_err(format('insert into storage.objects (bucket_id, name) values (%L, %L)', 't1014', v_sid)), 'wrote');
+    perform tests.as_postgres();
+  end loop;
+  return next is(v_seen, array['1', 'wrote', '0', 'new row violates row-level security policy "live_session" for table "objects"'], 'a file: the live session reads and writes, the closed one does neither');
+  return next is((select string_agg(policyname || ':' || permissive || ':' || cmd, ' ' order by policyname collate "C") from pg_policies where schemaname = 'storage' and tablename = 'objects' and permissive = 'RESTRICTIVE'),
+                 'live_session:RESTRICTIVE:ALL mfa_aal2:RESTRICTIVE:ALL', 'the two questions every file answers');
   update public.company_members set accepted_at = now() - interval '8 days' where user_id = v_inv;
   perform set_config('request.jwt.claims', jsonb_build_object('sub', v_inv, 'role', 'authenticated', 'session_id', v_gone)::text, true);
   return next lives_ok('select private.check_request()', 'nor a week later: such a token has run out');

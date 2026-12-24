@@ -193,7 +193,7 @@ begin
   return next is(jsonb_array_length(v -> 'invites'), 2, 'the owner lists the two open invites');
   return next is((select x - 'created_at' from jsonb_array_elements(v -> 'invites') x where x ->> 'member_id' = i1 ->> 'member_id'), jsonb_build_object('member_id', i1 -> 'member_id', 'invited_email', 'acc.n514@x.test', 'role', 'accountant',
                    'all_branches', true, 'branch_ids', '[]'::jsonb, 'expires_at', i1 -> 'expires_at', 'expired', false,
-                   'email_status', 'none', 'email_at', null, 'opened_at', null, 'signup_at', null, 'confirmed_at', null, 'email_capped', false), '... with the expiry (T010: and how far he got), never a token');
+                   'email_status', 'none', 'email_at', null, 'opened_at', null, 'code_at', null, 'proved_at', null, 'email_capped', false), '... with the expiry (T010: and how far he got), never a token');
   return next is((select x -> 'branch_ids' from jsonb_array_elements(v -> 'invites') x where x ->> 'member_id' = i2 ->> 'member_id'), jsonb_build_array(r -> 'b1'), '... and the branches of a limited one');
   -- re-issue: a new token, the old one dead
   n := public.member_invite_reissue(c, (i1 ->> 'member_id')::uuid);

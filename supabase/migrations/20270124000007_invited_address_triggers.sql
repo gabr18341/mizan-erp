@@ -1,4 +1,4 @@
--- T010, 7: TWO TRIGGERS ON SUPABASE'S OWN TABLE auth.users. They stand behind the invitation page, for what does not pass through it.
+-- T010, 7: THREE TRIGGERS (a fourth, mz_password_set, is in 20270124000001) ON SUPABASE'S OWN TABLE auth.users. They stand behind the invitation page, for what does not pass through it.
 --
 -- The danger. «His confirmed e-mail is the invited one» is the wall of an invitation, so a confirmed account of the invited address must belong to whoever owns
 -- the mailbox. Supabase keeps the password of the FIRST sign-up of an address, whoever made it, and pressing the link of its confirmation e-mail confirms the
@@ -13,7 +13,11 @@
 --      own password, there, and one press by the mailbox's owner on the e-mail he receives makes it «confirmed». Refused when the change would
 --      take effect, not when it is asked for: asking must not tell who is invited.
 --
--- They fire only on those two columns, read one index, and touch no other row. Supabase Auth's code is not changed. The invitation page works without them (private.password_chosen
+--   3. mz_password_ends_email_change: whoever holds a session of an account can ask for its e-mail to become his own address; the change waits for a press on a link in his
+--      mailbox. Supabase closes the other sessions when the password changes and leaves that request alive. Here it ends with the old password. (Its owner, who
+--      changes both on one day, asks for the e-mail again.)
+--
+-- They fire only on those columns, read one index, and touch no other row. Supabase Auth's code is not changed. The invitation page works without them (private.password_chosen
 -- does not ask what they did), but then a password that a stranger put on an invited address before its owner confirmed it is a key again: do not remove them.
 set local lock_timeout = '5s';
 
@@ -56,3 +60,17 @@ revoke all on function private.invited_email_change() from public, anon, authent
 create trigger mz_invited_email_change before update of email on auth.users
   for each row when (lower(new.email) is distinct from lower(old.email))
   execute function private.invited_email_change();
+
+create function private.password_ends_email_change()
+returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  new.email_change := '';
+  new.email_change_token_new := '';
+  return new;
+end $$;
+revoke all on function private.password_ends_email_change() from public, anon, authenticated;
+create trigger mz_password_ends_email_change before update of encrypted_password on auth.users
+  for each row when (new.encrypted_password is distinct from old.encrypted_password and coalesce(old.email_change, '') <> '')
+  execute function private.password_ends_email_change();

@@ -251,8 +251,8 @@ begin
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'private' and p.proname <> 'check_request'
         and has_function_privilege('authenticated', p.oid, 'execute')),
-    'can_access_branch, entry_cost_restricted, has_permission, hr_cash_hidden_ids, is_member, is_platform_admin, mfa_satisfied, opening_cost_restricted',
-    'authenticated may execute exactly the eight RLS helpers in private (besides check_request; T003 Task CC added entry_cost_restricted and opening_cost_restricted; T005 8b hr_cash_hidden_ids; T005 10b is_platform_admin; 20270121000008 mfa_satisfied)');
+    'can_access_branch, entry_cost_restricted, has_permission, hr_cash_hidden_ids, is_member, is_platform_admin, mfa_satisfied, opening_cost_restricted, session_live',
+    'authenticated may execute exactly the nine RLS helpers in private (besides check_request; T003 Task CC added entry_cost_restricted and opening_cost_restricted; T005 8b hr_cash_hidden_ids; T005 10b is_platform_admin; 20270121000008 mfa_satisfied; 20270124000008 session_live)');
   return next is(
     (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'private' and p.proname <> 'check_request'

@@ -114,7 +114,7 @@ end $$;
 -- Exemptions: private.check_request (Task 6 grants it deliberately) and, for authenticated only,
 -- the RLS helpers the policies call (Task 4; T003 Task CC adds entry_cost_restricted (journal policies) and opening_cost_restricted (opening_import_batches policy);
 -- T005 Task 8b adds hr_cash_hidden_ids (vouchers and journal policies); T005 Task 10b adds is_platform_admin (subscription-receipts storage policy);
--- 20270121000008 adds mfa_satisfied (the restrictive mfa_aal2 policies)).
+-- 20270121000008 adds mfa_satisfied (the restrictive mfa_aal2 policies); 20270124000008 adds session_live (the restrictive policy live_session of storage.objects)).
 -- anon must have no execute on anything.
 create or replace function tests.test_invariants_08_private_no_execute()
 returns setof text language plpgsql as $$
@@ -129,7 +129,7 @@ begin
              or (has_function_privilege('authenticated', p.oid, 'execute')
                  and not (n.nspname = 'private'
                           and p.proname in ('is_member', 'can_access_branch', 'has_permission', 'entry_cost_restricted', 'opening_cost_restricted',
-                                         'hr_cash_hidden_ids', 'is_platform_admin', 'mfa_satisfied'))))),
+                                         'hr_cash_hidden_ids', 'is_platform_admin', 'mfa_satisfied', 'session_live'))))),
     '', 'private/audit functions are not executable by anon/authenticated');
   -- the RLS helpers must stay executable by authenticated (a blanket revoke would break every policy)
   return next is(
@@ -138,8 +138,8 @@ begin
       where n.nspname = 'private' and p.proname <> 'check_request'
         and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
         and has_function_privilege('authenticated', p.oid, 'execute')),
-    'can_access_branch,entry_cost_restricted,has_permission,hr_cash_hidden_ids,is_member,is_platform_admin,mfa_satisfied,opening_cost_restricted',
-    'authenticated can execute exactly the eight RLS helpers in private');
+    'can_access_branch,entry_cost_restricted,has_permission,hr_cash_hidden_ids,is_member,is_platform_admin,mfa_satisfied,opening_cost_restricted,session_live',
+    'authenticated can execute exactly the nine RLS helpers in private');
 end $$;
 
 -- 9: every policy on a public table is select-only and to authenticated
