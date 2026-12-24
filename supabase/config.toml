@@ -63,7 +63,8 @@ secure_password_change = true
 # Arabic-first auth emails (same files as the hosted dashboard; see docs/ops/auth-email.md for the subjects).
 # Links point at <site_url>/auth/confirm (token_hash flow), handled by src/app/auth/confirm/route.ts.
 [auth.email.template.confirmation]
-subject = "أكّد بريدك الإلكتروني في ميزان · Confirm your email"
+# as the body does: whoever asked on the invitation page gets a code, and its subject says so
+subject = '{{ if eq .RedirectTo (printf "%s/invite" .SiteURL) }}رمزك في ميزان · Your Mizan code{{ else }}أكّد بريدك الإلكتروني في ميزان · Confirm your email{{ end }}'
 content_path = "./supabase/templates/confirmation.html"
 
 # T010: the invitation page asks for a code (signInWithOtp). Supabase sends it with this template to a confirmed account that has no password, and with

@@ -82,7 +82,7 @@ export function makePlatformService(repo: PlatformRepo, send: typeof sendMail = 
 
     // Sign-in, sign-up, resend and recovery are browser calls (src/lib/auth/browser-auth.ts); the server verifies links.
     confirmEmail: (tokenHash: string, type: OtpType): Res => repo.verifyOtp(tokenHash, type),
-    signOut: (): Res => repo.signOut(),
+    signOut: (scope?: "local" | "global"): Res => repo.signOut(scope),
 
     // Reads for Server Components (TRD 08 section 1). Plain pass-through: the database decides what is visible.
     myCompanies: () => repo.myCompanies(),
@@ -93,6 +93,7 @@ export function makePlatformService(repo: PlatformRepo, send: typeof sendMail = 
     /** T010: on to `next` for who is signed in, by way of /auth/closed when his session was closed elsewhere: the sign-in page would send him back and forth. */
     goOn: async (next: string): Promise<string> => ((await repo.sessionClosed()) ? closedHref(next) : next),
     sessionClosed: () => repo.sessionClosed(),
+    sessionHere: () => repo.sessionHere(),
     forgetSession: () => repo.forgetSession(),
     homePath: async (): Promise<string> => {
       if (!(await repo.currentUserId())) return "/login";

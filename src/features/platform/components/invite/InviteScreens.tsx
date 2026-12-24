@@ -11,6 +11,7 @@ import { CodeField, InvitationEmail, InvitationEnd, InvitationSheet } from "@/co
 import { Stack } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
 import { emailCode } from "@/lib/actions/email-code";
+import { leaveByDocument } from "@/lib/actions/two-step";
 import type { InvitePreview, OwnInvitation } from "@/types/platform";
 import type { InviteStep, OpenInvite } from "./invite-steps";
 import { NameAndPassword } from "./NameAndPassword";
@@ -221,7 +222,7 @@ function Member(p: StepProps) {
 const MARK = { expired: "clock", cancelled: "lock", replaced: "swap", accepted: "users", unknown: "receipt" } as const;
 
 /** A link that no longer (or never) opened an invitation; `missing`: the page was opened with no invitation in its address. */
-export function InviteEnd({ preview, missing }: { preview: Exclude<InvitePreview, { state: "open" }>; missing?: boolean }) {
+export function InviteEnd({ preview, missing, signedIn }: { preview: Exclude<InvitePreview, { state: "open" }>; missing?: boolean; /** an account is open here: the newer invitation may be shown to him without its link */ signedIn?: boolean }) {
   const t = useTranslations("invite");
   const key = missing ? "missing" : preview.state;
   const company = "companyName" in preview ? preview.companyName : null;
@@ -232,7 +233,7 @@ export function InviteEnd({ preview, missing }: { preview: Exclude<InvitePreview
         title={t(`end.${key}.title`)}
         about={company ? t.rich("end.company", { company: () => <strong><bdi>{company}</bdi></strong> }) : undefined}
         next={t.has(`end.${key}.next`) ? t(`end.${key}.next`) : undefined}
-        action={missing ? <Button block href="/login?next=/invite">{t("end.missing.signIn")}</Button> : preview.state === "accepted" ? <Button variant="primary" block href={preview.companyId ? `/${preview.companyId}` : "/"}>{t("enter")}</Button> : undefined} // branch-free: as above
+        action={missing ? <Button block href="/login?next=/invite">{t("end.missing.signIn")}</Button> : preview.state === "accepted" ? <Button variant="primary" block href={preview.companyId ? `/${preview.companyId}` : "/"}>{t("enter")}</Button> : preview.state === "replaced" && signedIn ? <Button variant="primary" block onClick={() => leaveByDocument("/invite", window.location)}>{t("end.replaced.own")}</Button> : undefined} // branch-free: as above
       />
     </div>
   );

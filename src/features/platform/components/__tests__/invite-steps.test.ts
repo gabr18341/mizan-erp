@@ -77,6 +77,6 @@ describe("how far he got, for the inviter", () => {
     for (const m of [ar, en]) for (const s of states) { expect(m.settings.members.progress[s === "sentCapped" ? "sent" : s]).toBeTruthy(); expect(m.settings.members.progressHint[s]).toBeTruthy(); }
     expect(ar.settings.members.progress).toMatchObject({ sent: "أُرسل البريد", failed: "تعذّر إرسال البريد", opened: "فتح الرابط", signup: "طلب الرمز", expired: "انتهت" });
     expect([ar.invite.send.submit, ar.invite.code.submit, ar.invite.join.submit, ar.invite.other.submit, ar.invite.enter])
-      .toEqual(["أرسل لي الرمز", "أكّد وانضم", "انضم", "بدّل الحساب", "ادخل إلى شركتك"]);
+      .toEqual(["أرسل لي الرمز", "أكّد الرمز", "انضم", "بدّل الحساب", "ادخل إلى شركتك"]);
   });
 });

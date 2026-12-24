@@ -42,6 +42,9 @@ export function InvitePreviewScreen({ screen }: { screen: string }) {
     case "account-same": return at("password", { invite: { ...invite, viewer: "invited", proved: true, hasPassword: true, name: "سارة أحمد" }, fields: { password: n("fieldAt.password.same") } });
     case "ready": return at("ready", { error: t("join.othersOpen") });
     case "hour-over": return at("send", { notice: t("join.codeOld") });
+    case "others-hour": return at("send", { notice: t("join.othersHourOver") });
+    case "replaced-mine": return <InviteEnd preview={{ state: "replaced", companyName: COMPANY }} signedIn />;
+    case "details-no-name": return at("details", { fields: { name: "x" } });
     case "account-no-name": return at("password", { invite: { ...invite, viewer: "invited", proved: true, hasPassword: true, name: null } });
     case "account-short": return at("password", { invite: { ...invite, viewer: "invited", proved: true, hasPassword: true, name: "سارة أحمد" }, fields: { password: n("fieldAt.password.too_small") } });
     case "details-dropped": return at("details", { invite: { ...invite, passwordDropped: true } });

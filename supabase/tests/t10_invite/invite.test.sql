@@ -650,10 +650,10 @@ begin
   return next is(tests.t10_auth(format('update auth.users set encrypted_password = %L where id = %L', '$2a$10$newer', v_planted)), null, 'Supabase Auth sets a new password');
   return next ok((select set_at > now() from private.account_password_set where user_id = v_planted), '... its time is written');
   return next is((select email_change || email_change_token_new from auth.users where id = v_planted), '', '... and the e-mail change is over');
-  -- the same password stored anew: wrapped by Auth's own database encryption at a sign-in, unwrapped, or a hash of another cost
+  -- the same password stored anew: wrapped by Auth's own database encryption at a sign-in, or unwrapped
   delete from private.account_password_set where user_id = v_planted;
   perform tests.t10_auth(format('update auth.users set encrypted_password = %L where id = %L', h, v_planted))
-     from unnest(array['{"key_id":"k","alg":"aes-gcm-hkdf","data":"x"}', '{"key_id":"k2","alg":"aes-gcm-hkdf","data":"y"}', '$2a$10$newer', '$2a$12$newer']) h;
+     from unnest(array['{"key_id":"k","alg":"aes-gcm-hkdf","data":"x"}', '{"key_id":"k2","alg":"aes-gcm-hkdf","data":"y"}', '$2a$10$newer']) h;
   return next ok(not exists (select 1 from private.account_password_set where user_id = v_planted), 'a password stored anew is no new password');
   perform tests.t10_auth(format('update auth.users set encrypted_password = null where id = %L', v_planted));
   perform tests.t10_auth(format('update auth.users set encrypted_password = %L where id = %L', '$2a$10$first', v_planted));

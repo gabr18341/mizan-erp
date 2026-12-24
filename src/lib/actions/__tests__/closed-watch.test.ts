@@ -1,0 +1,37 @@
+import { describe, expect, it, vi } from "vitest";
+import { CLOSED_EVENT, tellsClosed, watchClosed } from "../closed-watch";
+
+const page = (path = "/c1/purchases/invoices/new") => new URL(path, "https://app.test");
+const action = { method: "POST", headers: { "Next-Action": "a1" } };
+const refusal = '1:{"ok":false,"code":"NOT_AUTHENTICATED","detail":{"reason":"session_closed","where":"action"}}';
+
+describe("a press refused because the session is over (T010)", () => {
+  it("an action: said by the proxy, by its own answer, or by an error's digest; any other answer is not one", async () => {
+    expect(await tellsClosed("/c1", action, new Response("", { headers: { "x-mz-closed": "1" } }), page())).toBe(true);
+    expect(await tellsClosed("/c1", action, new Response(refusal), page())).toBe(true);
+    expect(await tellsClosed("/c1", action, new Response('1:E{"digest":"session_closed"}'), page())).toBe(true);
+    expect(await tellsClosed("/c1", action, new Response('1:{"ok":false,"code":"NOT_AUTHENTICATED"}'), page())).toBe(false);
+    expect(await tellsClosed("/c1", { method: "POST" }, new Response(refusal), page())).toBe(false);
+  });
+  it("a route handler: 401 to a post of this site; not a read, not the pictures of a list, not another site", async () => {
+    const no = () => new Response("{}", { status: 401 });
+    expect(await tellsClosed("/api/attachments", { method: "POST" }, no(), page())).toBe(true);
+    expect(await tellsClosed("/api/alerts/counts", undefined, no(), page())).toBe(false);
+    expect(await tellsClosed("/api/inventory/item-images", { method: "POST" }, no(), page())).toBe(false);
+    expect(await tellsClosed("https://db.test/api/x", { method: "POST" }, no(), page())).toBe(false);
+  });
+  it("the till and the invitation have their own words", async () => {
+    for (const p of ["/pos/t1?company=c1", "/invite"]) expect(await tellsClosed("/x", action, new Response(refusal), page(p))).toBe(false);
+  });
+  it("the answer reaches the form as it was, and the page hears once", async () => {
+    const win = Object.assign(new EventTarget(), { location: { href: page().href }, fetch: vi.fn(async () => new Response(refusal)) }) as unknown as Window & typeof globalThis;
+    const heard = vi.fn();
+    win.addEventListener(CLOSED_EVENT, heard);
+    const stop = watchClosed(win);
+    expect(await (await win.fetch("/c1", action)).text()).toBe(refusal);
+    await vi.waitFor(() => expect(heard).toHaveBeenCalledTimes(1));
+    stop();
+    await win.fetch("/c1", action);
+    expect(heard).toHaveBeenCalledTimes(1);
+  });
+});

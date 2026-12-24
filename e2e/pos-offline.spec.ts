@@ -389,7 +389,7 @@ test.describe("point of sale", () => {
         await phone.goto(link);
         await phone.getByRole("button", { name: "أرسل لي الرمز" }).click();
         await phone.getByLabel("الرمز الذي في الرسالة").fill(codeIn(await newestMail(c.email, 2)));
-        await phone.getByRole("button", { name: "أكّد وانضم" }).click();
+        await phone.getByRole("button", { name: "أكّد الرمز" }).click();
         await expect(phone.getByText("ومنها جهاز الكاشير", { exact: false })).toBeVisible({ timeout: 20_000 });
         password = `${PASSWORD}-new`;
         await phone.getByLabel("كلمة المرور الجديدة").fill(password);

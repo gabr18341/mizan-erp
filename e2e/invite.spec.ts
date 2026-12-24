@@ -7,6 +7,7 @@ import { expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
 import { Client } from "pg";
 import { codeIn, newestMail, probeSupabase, SUPABASE_URL } from "./support";
+import { pickOption, selectField } from "./search-select";
 import { challengeOnPage, enrolled, freshCode } from "./two-step";
 
 // T010: the invitation, from the e-mail to inside the company, as production runs it: e-mail confirmation ON. Everybody who joins types a code of
@@ -51,6 +52,8 @@ async function codeOf(to: string, n = 1): Promise<string> {
   expect(code).toMatch(/^\d{8}$/);
   return code;
 }
+/** The subject of an address's newest e-mail. */
+const subjectTo = async (to: string) => ((await (await fetch(`${MAILBOX}/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`)).json()) as { messages: { Subject: string }[] }).messages[0].Subject;
 const hashIn = (html: string) => /token_hash=([^&"]+)/.exec(html)![1];
 
 // ------------------------------------------------------------------ accounts and companies through the API
@@ -61,6 +64,7 @@ async function account(email: string, password = PASSWORD): Promise<SupabaseClie
   // the ordinary sign-up's e-mail: a link, and no code
   const html = await newestMail(email);
   expect(codeIn(html)).toBe("");
+  expect(await subjectTo(email)).toContain("أكّد بريدك الإلكتروني");
   expect((await db.auth.verifyOtp({ token_hash: hashIn(html), type: "signup" })).error).toBeNull();
   return db;
 }
@@ -147,7 +151,7 @@ async function own(page: Page, password = NEW, name?: string) {
 }
 async function typeCode(page: Page, code: string) {
   await page.getByLabel(CODE).fill(code);
-  await page.getByRole("button", { name: "أكّد وانضم" }).click();
+  await page.getByRole("button", { name: "أكّد الرمز" }).click();
 }
 
 test.describe("the invitation, with e-mail confirmation on", () => {
@@ -218,6 +222,7 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     await progress(w, email, "طلب الرمز");
     await expect(p.getByRole("button", { name: /أعد إرسال الرمز بعد \d+ ثانية/ })).toBeDisabled();
     const code = await codeOf(email);
+    expect(await subjectTo(email)).toContain("رمزك في ميزان"); // a new address: Supabase's «confirm» e-mail, which knows who asked
     await typeCode(p, code === "11111111" ? "22222222" : "11111111");
     await expect(p.getByText("الرمز غير صحيح أو انتهت مدته", { exact: false })).toBeVisible({ timeout: 20_000 });
     await expect(p.getByLabel(CODE)).toBeFocused(); // he goes on typing where he was
@@ -229,6 +234,9 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     const visited: string[] = [];
     p.on("framenavigated", (f) => { if (f === p.mainFrame()) visited.push(new URL(f.url()).pathname); });
     await typeCode(p, `رمزك هو ${code.slice(0, 4)} ${code.slice(4)}`); // pasted with the words around it
+    await expect(p.getByLabel("اسمك")).toBeVisible({ timeout: 20_000 });
+    await choose(p, " ", PASSWORD);
+    await expect(p.getByText("اكتب اسمك", { exact: true })).toBeVisible();
     // too short a password is said by its own rule; the code is spent already and is not asked for again
     await choose(p, "سارة أحمد", "short");
     await expect(p.getByText("كلمة المرور قصيرة: 8 أحرف على الأقل")).toBeVisible();
@@ -594,6 +602,8 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     expect((await phone.request.get("/api/alerts/counts?company=" + w.companyId)).status()).not.toBe(401);
     await phone.goto(`/${w.companyId}`);
     await phone.getByRole("button", { name: "اخرج", exact: true }).first().click();
+    await expect(phone.getByRole("dialog", { name: "تسجيل الخروج" })).toContainText("تبقى داخلاً على أجهزتك الأخرى");
+    await phone.getByRole("button", { name: "اخرج من هذا الجهاز" }).click();
     await phone.waitForURL("**/login**", { timeout: 20_000 });
     await laptop.goto(`/${w.companyId}/sales/invoices`);
     await expect(laptop.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 20_000 });
@@ -616,16 +626,21 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     await closeAll();
     await phone.goto(`/login?next=/${w.companyId}/sales/invoices`);
     await expect(phone.getByRole("button", { name: "ادخل", exact: true })).toBeVisible({ timeout: 20_000 }); // no bouncing back and forth
-    // from inside: a press that asks the server
+    // from inside: a press that asks the server leaves the page where it is, with what was typed
     await again();
     await phone.goto(`/${w.companyId}/settings/pos-pin`);
     await phone.getByLabel("الرمز الجديد", { exact: true }).fill("1357");
     await phone.getByLabel("أعد كتابة الرمز الجديد", { exact: true }).fill("1357");
     await closeAll();
     await phone.getByRole("button", { name: "احفظ الرمز" }).click();
+    const told = phone.getByRole("dialog", { name: "أُغلقت جلستك على هذا الجهاز" });
+    await expect(told).toContainText("لم يُحفظ شيء، وما كتبته باقٍ في هذه الصفحة", { timeout: 20_000 });
+    expect(new URL(phone.url()).pathname).toBe(`/${w.companyId}/settings/pos-pin`);
+    await told.getByRole("button", { name: "ابقَ في الصفحة" }).click();
+    // a page opened with the dead session leads to the sign-in, and he comes back to it
+    await phone.goto(`/${w.companyId}/settings/pos-pin`);
     await expect(phone.getByText(said)).toBeVisible({ timeout: 20_000 });
     await cleared();
-    // and he comes back to the page he was on
     await phone.getByLabel("البريد الإلكتروني").fill(email);
     await phone.getByLabel("كلمة المرور").fill(PASSWORD);
     await phone.getByRole("button", { name: "ادخل", exact: true }).click();
@@ -641,10 +656,64 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     await closeAll();
     await phone.goto(await invite(w, address("link")));
     await expect(phone.getByRole("button", { name: "أرسل لي الرمز" })).toBeVisible({ timeout: 20_000 });
+    // «sign out of all devices», pressed on the laptop for a phone that was lost
+    await again();
+    await laptop.context().clearCookies();
+    await signIn(laptop, email);
+    await laptop.goto(`/${w.companyId}`);
+    await laptop.getByRole("button", { name: "اخرج", exact: true }).first().click();
+    await laptop.getByRole("button", { name: "اخرج من كل الأجهزة" }).click();
+    await laptop.waitForURL("**/login**", { timeout: 20_000 });
+    await phone.goto(`/${w.companyId}`);
+    await expect(phone.getByText(said)).toBeVisible({ timeout: 20_000 });
     // a session that is alive is not closed by the address alone
     await again();
     await phone.goto(`/auth/closed?next=/${w.companyId}`);
     await expect(phone.getByRole("heading", { name: "صباح الخير" })).toBeVisible({ timeout: 20_000 });
+  });
+
+  test("a purchase invoice typed in full on a device whose session was closed elsewhere: nothing typed is lost; signed in again in a new tab, the same press saves it once", async ({ page }) => {
+    const w = await world(page);
+    const one = async (table: string, where: object) => (await w.owner.from(table).select("*").eq("company_id", w.companyId).match(where as Record<string, unknown>).limit(1).single()).data as Record<string, string>;
+    const [wh, piece, list] = [await one("warehouses", { kind: "normal" }), await one("units", { name_ar: "حبة" }), await one("price_lists", { is_default: true })];
+    expect((await w.owner.rpc("item_upsert", { p_company_id: w.companyId, p_item: { code: "RICE1", name_ar: "أرز النيل", kind: "stock", base_unit_id: piece.id, price_currency: "SDG", track_batches: false, is_weighed: false,
+      units: [{ unit_id: piece.id, factor: 1 }], prices: [{ price_list_id: list.id, unit_id: piece.id, price: 5000 }] } })).error).toBeNull();
+    expect((await w.owner.rpc("supplier_upsert", { p_company_id: w.companyId, p_supplier: { name: "مورد الخرطوم", currency: "SDG" } })).error).toBeNull();
+    expect(wh.id).toBeTruthy();
+    await page.goto(`/${w.companyId}/purchases/invoices/new`);
+    await pickOption(selectField(page, "المورد"), "مورد الخرطوم");
+    const picker = page.getByRole("combobox", { name: "ابحث عن صنف أو امسح الباركود" });
+    await picker.fill("RICE1");
+    await picker.press("Enter");
+    const price = page.getByLabel("سعر شراء أرز النيل");
+    await price.fill("2500");
+    // closed elsewhere: asked of who joined within the week, so the owner counts as one here
+    await sql("update public.company_members set accepted_at = now(), first_seen_at = now() where company_id = $1", [w.companyId]);
+    const elsewhere = client();
+    expect((await elsewhere.auth.signInWithPassword({ email: w.ownerEmail, password: PASSWORD })).error).toBeNull();
+    expect((await elsewhere.auth.signOut({ scope: "global" })).error).toBeNull();
+    await page.getByRole("button", { name: "رحّل الفاتورة" }).click();
+    const told = page.getByRole("dialog", { name: "أُغلقت جلستك على هذا الجهاز" });
+    await expect(told).toBeVisible({ timeout: 20_000 });
+    expect(new URL(page.url()).pathname).toBe(`/${w.companyId}/purchases/invoices/new`);
+    await expect(price).toHaveValue(/^2,?500/);
+    const [tab] = await Promise.all([page.context().waitForEvent("page"), told.getByRole("button", { name: "ادخل في نافذة جديدة" }).click()]);
+    await expect(tab.getByText("أُغلقت جلستك على هذا الجهاز. ادخل من جديد لتكمل.")).toBeVisible({ timeout: 20_000 });
+    await tab.getByLabel("البريد الإلكتروني").fill(w.ownerEmail);
+    await tab.getByLabel("كلمة المرور").fill(PASSWORD);
+    await tab.getByRole("button", { name: "ادخل", exact: true }).click();
+    await inside(tab, w.companyId);
+    await tab.close();
+    await page.bringToFront();
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.getByRole("dialog", { name: "دخلت من جديد" }).getByRole("button", { name: "أكمل" }).click({ timeout: 20_000 });
+    await expect(price).toHaveValue(/^2,?500/);
+    await expect(selectField(page, "المورد")).toHaveValue(/مورد الخرطوم/);
+    await page.getByRole("button", { name: "رحّل الفاتورة" }).click();
+    await expect(page.getByTestId("purchase-posted")).toBeVisible({ timeout: 30_000 });
+    const db = client();
+    expect((await db.auth.signInWithPassword({ email: w.ownerEmail, password: PASSWORD })).error).toBeNull();
+    expect((await db.from("purchase_invoices").select("status,total").eq("company_id", w.companyId)).data).toEqual([{ status: "posted", total: 2500 }]);
   });
 
   test("the last act cut half way: the password is changed, the other sessions could not be closed; he is told so, and the next press joins without asking for a password again", async ({ page, browser }) => {
@@ -715,7 +784,7 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     await askCode(p);
     await page.goto(`/${w.companyId}/settings/members`);
     await line(page, "الدعوات", email).getByRole("button", { name: "ألغِ الدعوة" }).click();
-    await line(page, "الدعوات", email).getByRole("button", { name: "أكّد" }).click();
+    await line(page, "الدعوات", email).getByRole("button", { name: "ألغِ الدعوة", exact: true }).click();
     await expect(page.getByText("أُلغيت الدعوة.")).toBeVisible({ timeout: 20_000 });
     await typeCode(p, await codeOf(email));
     await expect(p.getByRole("heading", { name: "ألغى مدير الشركة هذه الدعوة" })).toBeVisible({ timeout: 20_000 });
@@ -750,7 +819,7 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     await expect(p.getByLabel(CODE)).toBeVisible({ timeout: 20_000 });
     // cancelled while he looks for the code
     await line(second.page, "الدعوات", email).getByRole("button", { name: "ألغِ الدعوة" }).click();
-    await line(second.page, "الدعوات", email).getByRole("button", { name: "أكّد" }).click();
+    await line(second.page, "الدعوات", email).getByRole("button", { name: "ألغِ الدعوة", exact: true }).click();
     await expect(second.page.getByText("أُلغيت الدعوة.")).toBeVisible({ timeout: 20_000 });
     await expect(p.getByRole("button", { name: /أعد إرسال الرمز بعد \d+ ثانية/ })).toBeDisabled(); // the wait is counted here too
     await typeCode(p, await codeOf(email, 2));
@@ -772,7 +841,7 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     let asked = 0;
     p.on("request", (q) => { if (q.url().includes("/auth/v1/otp")) asked += 1; });
     await line(page, "الدعوات", email).getByRole("button", { name: "ألغِ الدعوة" }).click();
-    await line(page, "الدعوات", email).getByRole("button", { name: "أكّد" }).click();
+    await line(page, "الدعوات", email).getByRole("button", { name: "ألغِ الدعوة", exact: true }).click();
     await expect(page.getByText("أُلغيت الدعوة.")).toBeVisible({ timeout: 20_000 });
     await p.getByRole("button", { name: "أرسل لي رمزاً لأنضم" }).click();
     await expect(p.getByTestId("own-gone")).toContainText(w.company, { timeout: 20_000 });
@@ -808,7 +877,7 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     const row = line(page, "الدعوات", email);
     await expect(row).toContainText("أرسل الرابط بنفسك");
     await row.getByRole("button", { name: "أعد الإرسال" }).click();
-    await row.getByRole("button", { name: "أكّد" }).click();
+    await row.getByRole("button", { name: "أعد الإرسال", exact: true }).click();
     await expect(row.getByRole("alert")).toContainText("والرابط الذي عندك يعمل", { timeout: 20_000 });
     const p = await visitor(browser);
     await p.goto(link);
@@ -871,7 +940,7 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     for (let i = 0; i < 3; i++) await invite(w, address(`more${i}`));
     const row = line(phone, "الدعوات", email);
     await row.getByRole("button", { name: "أعد الإرسال" }).click();
-    await row.getByRole("button", { name: "أكّد" }).click();
+    await row.getByRole("button", { name: "أعد الإرسال", exact: true }).click();
     await expect(row.getByTestId("invite-link")).toContainText("أُرسلت الدعوة برابط جديد", { timeout: 20_000 });
     await answered();
     await ctx.close();
@@ -884,7 +953,7 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     const p = await visitor(browser);
     // sent again: a new link and a new e-mail
     await line(page, "الدعوات", email).getByRole("button", { name: "أعد الإرسال" }).click();
-    await line(page, "الدعوات", email).getByRole("button", { name: "أكّد" }).click();
+    await line(page, "الدعوات", email).getByRole("button", { name: "أعد الإرسال", exact: true }).click();
     await expect(page.getByText("أُرسلت الدعوة برابط جديد", { exact: false })).toBeVisible({ timeout: 20_000 });
     const second = buttonOf(await invitationTo(email, 2));
     expect(second).not.toBe(first);
@@ -906,7 +975,7 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     await expect(p.getByRole("heading", { name: "انتهت صلاحية هذه الدعوة" })).toBeVisible({ timeout: 20_000 });
     await progress(w, email, "انتهت");
     await line(page, "الدعوات", email).getByRole("button", { name: "ألغِ الدعوة" }).click();
-    await line(page, "الدعوات", email).getByRole("button", { name: "أكّد" }).click();
+    await line(page, "الدعوات", email).getByRole("button", { name: "ألغِ الدعوة", exact: true }).click();
     await expect(page.getByText("أُلغيت الدعوة.")).toBeVisible({ timeout: 20_000 });
     await p.reload();
     await expect(p.getByRole("heading", { name: "ألغى مدير الشركة هذه الدعوة" })).toBeVisible({ timeout: 20_000 });

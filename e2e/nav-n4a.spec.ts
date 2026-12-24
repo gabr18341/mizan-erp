@@ -299,10 +299,10 @@ test.describe("nav round N4a screens", () => {
     const invitedRow = page.getByRole("list", { name: "الدعوات" }).getByRole("listitem").filter({ hasText: invitedEmail });
     await expect(invitedRow.getByText(/تنتهي الدعوة في/)).toBeVisible();
     await invitedRow.getByRole("button", { name: "أعد الإرسال" }).click();
-    await invitedRow.getByRole("button", { name: "أكّد" }).click();
+    await invitedRow.getByRole("button", { name: "أعد الإرسال", exact: true }).click();
     await expect(page.getByText(/صدر رابط جديد صالح سبعة أيام/)).toBeVisible({ timeout: 20_000 });
     await invitedRow.getByRole("button", { name: "ألغِ الدعوة" }).click();
-    await invitedRow.getByRole("button", { name: "أكّد" }).click();
+    await invitedRow.getByRole("button", { name: "ألغِ الدعوة", exact: true }).click();
     await expect(page.getByText("أُلغيت الدعوة.")).toBeVisible({ timeout: 20_000 });
 
     // one «امسح رمز الموافقات»: the other active member's; never on the owner's own row

@@ -11,9 +11,9 @@ import { CLOSED_COOKIE, closedAnswer, PATH_HEADER, saysClosed, whereFrom } from 
  * Async because `cookies()` is async in Next 16. Reads cookies, so with cacheComponents it must run
  * at request time: inside a Server Action, a Route Handler, or a component behind <Suspense>.
  *
- * T010: when the API answers that this session was closed elsewhere, the answer is made one that every repository reads alike (closed-session.ts), and an action or a
- * route handler leaves a mark in a cookie: Next then draws the page again, whose reads lead out, and the proxy sees it on the next page. `mark: false` for the
- * till, which must stay where it is with what it holds and says so itself.
+ * T010: when the API answers that this session was closed elsewhere, the answer is made one that every repository reads alike (closed-session.ts). A page
+ * that is opened leaves for the sign-in page; a pressed form stays with what was typed (closed-watch.ts), so an action writes no cookie: Next would draw the page
+ * again. A route handler leaves a mark in a cookie for the next page. `mark: false` for the till, which says it itself.
  */
 export async function createServerClient({ mark = true }: { mark?: boolean } = {}): Promise<SupabaseClient<Database>> {
   // Everything that follows (session refresh in auth-js uses Date.now, queries are per-user) must run at
@@ -29,13 +29,12 @@ export async function createServerClient({ mark = true }: { mark?: boolean } = {
         fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
           const res = await fetch(input, init);
           if (res.status !== 401 || !String(input instanceof Request ? input.url : input).includes("/rest/v1/") || !(await saysClosed(res))) return res;
-          let where = whereFrom(asked);
-          if (mark && where !== "page") {
+          const where = whereFrom(asked);
+          if (mark && where === "api") {
             try {
               cookieStore.set(CLOSED_COOKIE, "1", { httpOnly: true, sameSite: "lax", path: "/", maxAge: 600 });
             } catch {
-              // cookies cannot be written while a page is drawn: this is the page that Next draws again after the action, and a page leaves
-              if (where === "action") where = "page";
+              // a response that has begun: the next page finds out by itself
             }
           }
           return closedAnswer(where, asked.get(PATH_HEADER) ?? "/");

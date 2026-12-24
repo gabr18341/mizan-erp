@@ -1,0 +1,34 @@
+import { CLOSED_HEADER, CLOSED_REASON } from "./closed-session";
+
+// T010: a form pressed on a device whose session was closed elsewhere. The page must stay: what was typed in it is nowhere else. Every form of the app sends through
+// fetch, whatever it does with the answer, so the answer is listened to in one place, and the dialog of ClosedSession.tsx says what happened and how to go on.
+
+export const CLOSED_EVENT = "mizan:session-closed";
+
+/** Pages that answer it themselves: the till (it stops selling and says so) and the invitation (it needs no session). */
+const OWN_WORDS = /^\/(pos|invite)(\/|$)/;
+/** Posts that nobody pressed: the pictures of a list. */
+const NOT_PRESSED = /^\/api\/(pos\/|inventory\/item-images$)/;
+
+/** Does this answer say that a press was refused because the session is over? */
+export async function tellsClosed(input: RequestInfo | URL, init: RequestInit | undefined, res: Response, page: URL): Promise<boolean> {
+  const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+  const url = new URL(input instanceof Request ? input.url : String(input), page);
+  if (method.toUpperCase() !== "POST" || url.origin !== page.origin || OWN_WORDS.test(page.pathname)) return false;
+  if (new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined)).has("next-action")) {
+    return res.headers.has(CLOSED_HEADER) || (await res.clone().text().catch(() => "")).includes(`"${CLOSED_REASON}"`);
+  }
+  return res.status === 401 && url.pathname.startsWith("/api/") && !NOT_PRESSED.test(url.pathname);
+}
+
+/** Listens from now on; the answers themselves pass untouched. */
+export function watchClosed(win: Window & typeof globalThis): () => void {
+  const real = win.fetch;
+  const listening: typeof fetch = async (input, init) => {
+    const res = await real.call(win, input, init);
+    void tellsClosed(input, init, res, new URL(win.location.href)).then((yes) => { if (yes) win.dispatchEvent(new Event(CLOSED_EVENT)); }, () => undefined);
+    return res;
+  };
+  win.fetch = listening;
+  return () => { if (win.fetch === listening) win.fetch = real; };
+}

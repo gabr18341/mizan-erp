@@ -87,6 +87,12 @@ export const platformRepo = {
     const { error } = await (await createServerClient()).from("companies").select("id").limit(1);
     return isClosed(error);
   },
+  /** T010: what this browser holds: a session that lives, none or one that is over, or nobody can say (Supabase Auth does not answer): then nothing is cleared. */
+  async sessionHere(): Promise<"live" | "over" | "unknown"> {
+    const { data, error } = await (await createServerClient()).auth.getClaims();
+    if (data?.claims.sub) return (await platformRepo.sessionClosed()) ? "over" : "live";
+    return error?.name === "AuthRetryableFetchError" ? "unknown" : "over";
+  },
   forgetSession,
 
   /**
@@ -489,11 +495,11 @@ export const platformRepo = {
 
   /**
    * This device only (T010). Supabase's own default closes every session of the account: signing out of a phone then closed the laptop, and a till in the middle of
-   * its sales. What must close the others says so itself: a new password (browser-auth.ts), and joining by an invitation.
+   * its sales. What must close the others says so itself: «sign out of all devices» (`global`), a new password (browser-auth.ts), and joining by an invitation.
    */
-  async signOut(): Promise<ActionResult<Json>> {
+  async signOut(scope: "local" | "global" = "local"): Promise<ActionResult<Json>> {
     const db = await createServerClient();
-    const { error } = await db.auth.signOut({ scope: "local" });
+    const { error } = await db.auth.signOut({ scope });
     return error ? fail(toActionError(error).code) : ok(null);
   },
 

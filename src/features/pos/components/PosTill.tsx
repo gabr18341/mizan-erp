@@ -659,9 +659,10 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
       </>}>
       {connText}
       {status.rejected > 0 ? ` · ${t("conn.rejected", { count: status.rejected })}` : ""}
-      {status.stopped && t.has(`openErrors.${status.stopped}`) ? ` · ${t(`openErrors.${status.stopped}`)}` : ""}
+      {/* the banner above says a block, once; here only what it does not */}
+      {status.stopped && !status.blocked && t.has(`openErrors.${status.stopped}`) ? ` · ${t(`openErrors.${status.stopped}`)}` : ""}
       {status.review > 0 ? ` · ${t("conn.review", { count: status.review })}` : ""}
-      {status.stopped === "NOT_AUTHENTICATED" ? <> · <Link href={closedHref(typeof window === "undefined" ? "/" : window.location.pathname)}>{t("signInAgain")}</Link></> : null}
+      {status.stopped === "NOT_AUTHENTICATED" && !status.blocked ? <> · <Link href={closedHref(typeof window === "undefined" ? "/" : window.location.pathname)}>{t("signInAgain")}</Link></> : null}
       {status.rejected > 0 || status.review > 0 ? <> · <Button variant="ghost" onClick={() => setOpen("issues")}>{t("conn.details")}</Button></> : null}
       {(status.rejected > 0 || status.review > 0) && reviewHref ? <> · <Link href={reviewHref} newTab>{t("openReview")}</Link></> : null}
     </ConnectionBar>

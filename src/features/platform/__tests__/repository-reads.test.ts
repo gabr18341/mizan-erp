@@ -259,5 +259,15 @@ describe("auth (server side)", () => {
     db.signOut.mockResolvedValue({ error: null });
     await platformRepo.signOut();
     expect(db.signOut).toHaveBeenLastCalledWith({ scope: "local" });
+    await platformRepo.signOut("global"); // «sign out of all devices»
+    expect(db.signOut).toHaveBeenLastCalledWith({ scope: "global" });
+  });
+  it("sessionHere: Supabase Auth that does not answer is not «closed»: /auth/closed clears nothing then (T010)", async () => {
+    db.claims.mockResolvedValueOnce({ data: null, error: { name: "AuthRetryableFetchError" } });
+    expect(await platformRepo.sessionHere()).toBe("unknown");
+    db.claims.mockResolvedValueOnce({ data: null, error: null });
+    expect(await platformRepo.sessionHere()).toBe("over");
+    db.claims.mockResolvedValueOnce({ data: null, error: { name: "AuthSessionMissingError" } });
+    expect(await platformRepo.sessionHere()).toBe("over");
   });
 });

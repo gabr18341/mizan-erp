@@ -65,7 +65,7 @@ export async function joinByInvite(page: Page, link: string, password: string): 
   const email = await page.locator("header dd bdi[dir=ltr]").innerText();
   await page.getByRole("button", { name: "أرسل لي الرمز" }).click();
   await page.getByLabel("الرمز الذي في الرسالة").fill(codeIn(await newestMail(email)));
-  await page.getByRole("button", { name: "أكّد وانضم" }).click();
+  await page.getByRole("button", { name: "أكّد الرمز" }).click();
   await page.getByLabel("اسمك").fill("عضو جديد");
   await page.getByLabel("كلمة المرور").fill(password);
   await page.getByRole("button", { name: "انضم", exact: true }).click();

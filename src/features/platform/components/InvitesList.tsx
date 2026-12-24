@@ -67,8 +67,8 @@ export function InvitesList({ invites, progress, branchesOf, pending, onResend, 
             actions: ask ? (
               <>
                 <Arrival testId="asking"><Text variant="meta" as="span">{t(ask === "resend" ? "act.reissueConfirm" : "act.cancelConfirm")}</Text></Arrival>
-                <Button variant={ask === "resend" ? "primary" : "danger"} disabled={pending} onClick={() => { setAsking(null); (ask === "resend" ? onResend : onCancel)(m); }}>{c("confirm")}</Button>
-                <Button onClick={() => setAsking(null)}>{c("cancel")}</Button>
+                <Button variant={ask === "resend" ? "primary" : "danger"} disabled={pending} onClick={() => { setAsking(null); (ask === "resend" ? onResend : onCancel)(m); }}>{t(ask === "resend" ? "act.reissue" : "act.cancel")}</Button>
+                <Button onClick={() => setAsking(null)}>{t(ask === "resend" ? "act.reissueNo" : "act.cancelNo")}</Button>
               </>
             ) : (
               <>

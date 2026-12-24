@@ -5,7 +5,7 @@ import type { NextRequest } from "next/server";
 import { oldInviteTarget } from "@/lib/actions/invite-link";
 import { safeNext } from "@/lib/actions/safe-next";
 import { designPreviewBlocked } from "@/lib/design-preview";
-import { CLOSED_COOKIE, closedHref, isAuthCookie, PATH_HEADER } from "@/lib/actions/closed-session";
+import { CLOSED_COOKIE, CLOSED_HEADER, closedHref, isAuthCookie, PATH_HEADER } from "@/lib/actions/closed-session";
 import { needsChallenge, twoStepHref } from "@/lib/actions/two-step";
 import type { Database } from "@/types/database";
 
@@ -97,10 +97,11 @@ export async function proxy(request: NextRequest) {
     const next = safeNext(pathname + request.nextUrl.search, "");
     const search = new URLSearchParams({ ...(ended || (!hadSession && request.cookies.has(CLOSED_COOKIE)) ? { closed: "1" } : {}), ...(next && next !== "/" ? { next } : {}) });
     url.search = search.size > 0 ? `?${search}` : "";
-    // T010: a form that was pressed is told to leave for that page in the words Next's own redirect() of an action uses; a plain redirect it could only read as an
-    // answer that is not one. Not the till: it stays with its sales, asks /api/pos/session and says it itself (terminal.ts)
+    // T010: a form that was pressed stays with what was typed in it: its action runs (and refuses: nobody is signed in) and the answer says why (closed-watch.ts). A
+    // redirect would throw the page away. Not the till: it asks /api/pos/session and says it itself (terminal.ts)
     if (request.method === "POST" && request.headers.has("next-action") && !pathname.startsWith("/pos/")) {
-      return applySession(new NextResponse(null, { status: 200, headers: { "x-action-redirect": `${url.pathname}${url.search};replace`, "Content-Type": "text/plain", "Cache-Control": "private, no-store" } }));
+      response.headers.set(CLOSED_HEADER, "1");
+      return applySession(response);
     }
     return applySession(NextResponse.redirect(url));
   }
@@ -110,7 +111,7 @@ export async function proxy(request: NextRequest) {
     response.cookies.delete(CLOSED_COOKIE);
     return response;
   }
-  // T010: an action or a route handler heard from the API that this session was closed elsewhere. /auth/closed asks once more before it clears anything
+  // T010: a route handler heard from the API that this session was closed elsewhere. /auth/closed asks once more before it clears anything
   if (data?.claims && request.method === "GET" && request.cookies.has(CLOSED_COOKIE) && !PUBLIC.some((re) => re.test(pathname)) && !pathname.startsWith("/api/")) {
     return applySession(NextResponse.redirect(new URL(closedHref(pathname + request.nextUrl.search), request.url)));
   }

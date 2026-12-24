@@ -12,7 +12,7 @@ export function NameAndPassword({ email, askName, existing, fields }: { email: s
   const s = useTranslations("invite.signup");
   return (
     <>
-      {askName ? <Field label={s("name")} name="name" autoComplete="name" required maxLength={120} hint={s("nameHint")} error={fields?.name} /> : null}
+      {askName ? <Field label={s("name")} name="name" autoComplete="name" required maxLength={120} hint={s("nameHint")} error={fields?.name ? s("nameMissing") : undefined} /> : null}
       <AccountForPassword email={email} />
       <PasswordField label={existing ? s("newPassword") : f("password")} showLabel={f("showPassword")} name="password" autoComplete="new-password" autoCapitalize="none" autoCorrect="off"
         spellCheck={false} dir="ltr" visible required minLength={8} maxLength={72} hint={t("passwordHint")} error={fields?.password} />

@@ -5,11 +5,13 @@ import { safeNext } from "./safe-next";
 // how the app recognises that answer, wherever it comes, and where it sends the device: /auth/closed, which clears what is left of the session and opens the
 // sign-in page with one sentence.
 
-/** «The API refused this session»: set by a server action or a route handler, which cannot leave the page themselves. The proxy and the next render read it. */
+/** «The API refused this session»: set by a route handler and by the proxy, for the next page that is opened. */
 export const CLOSED_COOKIE = "mz_closed";
 /** The page a request belongs to, written by the proxy for the server's reads (never taken from the browser). */
 export const PATH_HEADER = "x-mz-path";
 export const CLOSED_REASON = "session_closed";
+/** On the answer to a form that was pressed without a session: the proxy says so, whatever the action answers. */
+export const CLOSED_HEADER = "x-mz-closed";
 const AUTH_COOKIE = /^sb-.+-auth-token(\.\d+)?$/;
 
 export const isAuthCookie = (name: string): boolean => AUTH_COOKIE.test(name);
@@ -60,7 +62,7 @@ function detailOf(e: Refused | null | undefined): { reason?: unknown; where?: un
 }
 /** Was it refused because this device's session was closed? (a PostgREST error or an ActionResult) */
 export const isClosed = (e: object | null | undefined): boolean => detailOf(e as Refused | null | undefined)?.reason === CLOSED_REASON;
-/** The way out, for a page being drawn; null for an action or a route handler (they answer, and leave the mark). */
+/** The way out, for a page being drawn; null for an action or a route handler: what was typed stays on the page that asked (closed-watch.ts). */
 export function closedExit(e: Refused | null | undefined): string | null {
   const d = detailOf(e);
   return d?.reason === CLOSED_REASON && d.where === "page" ? closedHref(typeof d.next === "string" ? d.next : "/") : null;

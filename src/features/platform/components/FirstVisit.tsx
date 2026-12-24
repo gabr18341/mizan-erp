@@ -25,5 +25,5 @@ export function FirstVisit({ companyId }: { companyId: string }) {
     if (joinedHere()) setJoined(true);
   }, [companyId]);
   if (!joined) return null;
-  return <Banner tone="success" action={<Button onClick={() => { sessionStorage.removeItem(JOINED_KEY); setJoined(false); }}>{t("joinedOk")}</Button>}>{t("joined")}</Banner>;
+  return <Banner action={<Button onClick={() => { sessionStorage.removeItem(JOINED_KEY); setJoined(false); }}>{t("joinedOk")}</Button>}>{t("joined")}</Banner>;
 }

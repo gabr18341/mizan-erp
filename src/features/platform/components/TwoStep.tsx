@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
@@ -45,6 +45,9 @@ function CodeForm({ label, onCode, pending, error, testId }: {
   label: string; onCode: (code: string) => void; pending: boolean; error?: string; testId: string;
 }) {
   const t = useTranslations("twoStep");
+  const box = useRef<HTMLDivElement>(null);
+  // the field was off, or emptied, while the code was looked at: after a refusal he goes on typing where he was
+  useEffect(() => { if (error && !pending) box.current?.querySelector("input")?.focus(); }, [error, pending]);
   function send(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
@@ -53,7 +56,7 @@ function CodeForm({ label, onCode, pending, error, testId }: {
     onCode(code);
   }
   return (
-    <Stack data-testid={testId}>
+    <Stack ref={box} data-testid={testId}>
       <Form onSubmit={send}>
         <Field label={t("code")} name="code" inputMode="numeric" autoComplete="one-time-code" dir="ltr" maxLength={12} required error={error} />
         <Button variant="primary" type="submit" block pending={pending} pendingLabel={t("verifying")}>{label}</Button>

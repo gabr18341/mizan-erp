@@ -30,9 +30,9 @@
 --   J. AND a password that was set after that proof, by the first password of a new account and by a NEW one of an old account alike: whoever held the address before
 --      may know the old one, also when the mailbox was handed over together with it. The database does not take the page's word: a trigger on auth.users
 --      (mz_password_set) writes the time of every change to private.account_password_set (the account and the time; no password, no hash).
---      Supabase Auth can also store an UNCHANGED password anew: at a sign-in, when encryption of its database is on (the hash becomes a wrapped text), or when a hash made
---      elsewhere has another cost. That is no new password. Two bcrypt hashes of one kind and cost are compared, nothing else counts: on a project that wraps its
---      hashes nobody could join, which the release checks beforehand (docs/tasks/T010-owner-steps.md §5).
+--      Supabase Auth can also store an UNCHANGED password anew: at a sign-in, when encryption of its database is on (the hash becomes a wrapped text). That is
+--      no new password. A change counts only from one bare bcrypt hash (or none) to another, which only a new password makes: on a project that wraps its hashes nobody
+--      could join, which the release checks beforehand (docs/tasks/T010-owner-steps.md §5).
 --   K. AND no other session of the account: private.require_mailbox_proof takes the account's row first, so a change of its password or a sign-in that is under way
 --      ends before it looks, then the caller's own session must exist and be the only one.
 -- New: private.invite_mail_capped, private.mailbox_proved_for, private.password_fresh, private.require_mailbox_proof, private.password_chosen, private.account_password_set, private.member_invite_tokens, private.invite_token_open, private.invite_token_close, private.invite_accepted, private.invite_quota, private.person_name.
@@ -172,7 +172,7 @@ end $$;
 revoke all on function private.note_password_set() from public, anon, authenticated;
 create trigger mz_password_set after update of encrypted_password on auth.users
   for each row when (new.encrypted_password is distinct from old.encrypted_password and new.encrypted_password ~ '^\$2[aby]\$\d\d\$'
-                     and (coalesce(old.encrypted_password, '') = '' or left(old.encrypted_password, 7) = left(new.encrypted_password, 7)))
+                     and (coalesce(old.encrypted_password, '') = '' or old.encrypted_password ~ '^\$2[aby]\$\d\d\$'))
   execute function private.note_password_set();
 
 -- ================================================================ private.password_fresh (new, J)

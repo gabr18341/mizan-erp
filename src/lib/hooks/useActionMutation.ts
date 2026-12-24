@@ -3,8 +3,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { QueryKey } from "@tanstack/react-query";
 import type { ActionResult } from "@/lib/actions/result";
-import { leaveByDocument } from "@/lib/actions/two-step";
-import { closedHref, isClosed } from "@/lib/actions/closed-session";
 
 /**
  * Wraps a Server Action returning ActionResult<T>. The result (ok or not) is returned to the caller
@@ -27,11 +25,7 @@ export function useActionMutation<I, T>(
     mutationFn: action,
     ...(options.failOffline ? { networkMode: "always" as const } : {}),
     onSuccess: async (result) => {
-      if (!result.ok) {
-        // T010: this device's session was closed elsewhere: nothing on this page can be saved until he signs in again
-        if (isClosed(result)) leaveByDocument(closedHref(window.location.pathname + window.location.search), window.location);
-        return;
-      }
+      if (!result.ok) return;
       await Promise.all(
         (options.invalidate ?? []).map((queryKey) =>
           queryClient.invalidateQueries({ queryKey }),

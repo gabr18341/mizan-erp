@@ -176,7 +176,11 @@ export function OwnInvitations({ own: given, otherwise, none }: { /** null: not 
   /** The password is set: every other session out, and the door. */
   async function enter(way: OwnInvitation): Promise<void> {
     const res = await joinNow(() => acceptInvitationAction({ memberId: way.memberId }));
-    if (res === "others") { await read(); return stop({ error: j("othersOpen") }); }
+    if (res === "others") {
+      const now = await read();
+      if (now?.invitations.some((i) => i.memberId === way.memberId && !i.proved)) return goOn(way, j("othersHourOver"));
+      return stop({ error: j("othersOpen") });
+    }
     if (res?.ok) {
       dropCodeSent();
       rememberJoined();

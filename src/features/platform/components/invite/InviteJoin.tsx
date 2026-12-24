@@ -159,7 +159,8 @@ function Invite({ token }: { token: string }) {
     const own = ownCompany(now.preview);
     if (own) { rememberJoined(); return go(`/${own}`); }
     await arrive(now);
-    if (now.preview.state === "open" && res === "others") return stop({ error: t("join.othersOpen") });
+    // past the hour he is back at the code: «press join» would name a button that is not there
+    if (now.preview.state === "open" && res === "others") return stop(now.preview.proved ? { error: t("join.othersOpen") } : { notice: t("join.othersHourOver") });
     if (res === "others") return stop({});
     const asked = stillAsked(res);
     if (now.preview.state === "open" && asked) return stop({ notice: asked === "code" ? t("join.codeOld") : t("join.passwordAgain") });
@@ -254,7 +255,7 @@ function Invite({ token }: { token: string }) {
 
   if (failed && !view) return <InviteFailed error={failed} pending={busy} onRetry={() => { setBusy(true); void read().finally(() => setBusy(false)); }} />;
   if (!view) return <AuthLoader />;
-  if (!invite || !step) return <InviteEnd preview={view.preview as Exclude<InvitePreview, { state: "open" }>} />;
+  if (!invite || !step) return <InviteEnd preview={view.preview as Exclude<InvitePreview, { state: "open" }>} signedIn={view.account !== null} />;
 
   return (
     <InviteOpen

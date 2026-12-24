@@ -686,7 +686,8 @@
       "linkInvalidResend": "Resend the confirmation email",
       "lead": "Welcome back. Sign in to pick up where you left off.",
       "submitting": "Signing in…",
-      "closed": "Your session on this device was closed. Sign in again to carry on."
+      "closed": "Your session on this device was closed. Sign in again to carry on.",
+      "invalidInvited": "Signed up while you were invited to a company? The password typed before your email was confirmed was not kept. Choose one from “Forgot your password?” or open the invitation link."
     },
     "signup": {
       "title": "Create your account",
@@ -712,7 +713,7 @@
     },
     "reset": {
       "title": "Choose a new password",
-      "intro": "At least 8 characters. You will be signed in right after.",
+      "intro": "At least 8 characters. You will be signed in right after, and signed out of every other device.",
       "submit": "Save the password",
       "done": "Your password was changed. Taking you to your account…",
       "window": "The link works for {minutes} minutes after you open it, so save the new password before then."
@@ -786,14 +787,15 @@
     "signup": {
       "name": "Your name",
       "nameHint": "As your colleagues know you",
-      "newPassword": "New password"
+      "newPassword": "New password",
+      "nameMissing": "Write your name"
     },
     "code": {
       "sent": "We sent a code to your email <email>{address}</email>. Type it here to join.",
       "label": "The code in the message",
       "hint": "Not there? Look in spam.",
       "invalid": "The code is wrong or has expired. Type the last code you received, or ask for a new one.",
-      "submit": "Confirm and join",
+      "submit": "Confirm the code",
       "pending": "Checking the code…",
       "resend": "Resend the code",
       "resendIn": "Resend the code in {seconds} s",
@@ -814,7 +816,8 @@
       "otherDevices": "Your other devices, a till among them, will ask you to sign in again; sales a till has not uploaded stay on it.",
       "othersOpen": "Your password was changed, but your other devices are still signed in and you have not joined yet. Press “Join” again.",
       "codeOld": "The hour of the code you typed is over. Ask for a new code to join.",
-      "passwordAgain": "Choose a new password to join."
+      "passwordAgain": "Choose a new password to join.",
+      "othersHourOver": "Your password was changed, but your other devices are still signed in and the hour of the code is over. Ask for a new code, then choose a password to join."
     },
     "other": {
       "text": "This invitation is for <email>{invited}</email> and you are signed in as <email>{address}</email>.",
@@ -837,7 +840,8 @@
       },
       "replaced": {
         "title": "A newer invitation was sent to you",
-        "next": "Use the latest link you received. If you cannot find it, ask the company's manager for it."
+        "next": "Use the latest link you received. If you cannot find it, ask the company's manager for it.",
+        "own": "Show my invitations"
       },
       "accepted": {
         "title": "This invitation was already accepted"
@@ -901,7 +905,14 @@
     "foldMenu": "Collapse menu",
     "unfoldMenu": "Expand menu",
     "foldShortcut": "Ctrl B",
-    "crumbCategories": "Categories"
+    "crumbCategories": "Categories",
+    "signOut": {
+      "title": "Sign out",
+      "here": "Sign out of this device",
+      "hereNote": "You stay signed in on your other devices.",
+      "all": "Sign out of all devices",
+      "allNote": "For a phone you lost, or a device you no longer have. A page open on it may last up to an hour. A till stops until you sign in on it again; sales it has not uploaded stay on it."
+    }
   },
   "nav": {
     "home": "Home",
@@ -1215,7 +1226,9 @@
           "other": "The request could not be completed. Try again."
         },
         "reissueConfirm": "We email a new link and the old one stops working at once. Sure?",
-        "reissuedNoMail": "A new link was issued, valid for seven days; the old one no longer works. The email could not be sent, so copy the link and send it."
+        "reissuedNoMail": "A new link was issued, valid for seven days; the old one no longer works. The email could not be sent, so copy the link and send it.",
+        "reissueNo": "Not now",
+        "cancelNo": "Keep it"
       },
       "sending": "Sending the invitation…",
       "sendHint": "We email them the invitation link; you can also copy the link and send it yourself.",
@@ -7966,5 +7979,14 @@
       "path_not_found": "The file did not arrive whole — choose it and send it again.",
       "path_removed": "This file was removed before — choose it again to add it."
     }
+  },
+  "closedSession": {
+    "title": "Your session on this device was closed",
+    "text": "Nothing was saved, and what you typed is still on this page. Sign in in a new tab, then come back here and press save again.",
+    "signIn": "Sign in in a new tab",
+    "stay": "Stay on the page",
+    "backTitle": "You are signed in again",
+    "backText": "What you typed is still here. Press save again.",
+    "goOn": "Carry on"
   }
 }

@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { closedExit, isClosed } from "@/lib/actions/closed-session";
+import { CLOSED_REASON, closedExit, isClosed } from "@/lib/actions/closed-session";
 
 type ReadError = { code?: string; details?: string | null };
 
@@ -13,5 +13,6 @@ export function leaveIfClosed(error: { details?: string | null }): void {
 export function readFailed(what: string, error: ReadError): never {
   leaveIfClosed(error);
   if (!isClosed(error)) console.error("read failed", { what, code: error.code });
-  throw new Error(`read failed: ${what}`);
+  // the digest is all that reaches the browser of an error: a pressed form hears why (closed-watch.ts)
+  throw Object.assign(new Error(`read failed: ${what}`), isClosed(error) ? { digest: CLOSED_REASON } : {});
 }

@@ -148,6 +148,10 @@ export async function clearRecoveryAction(): Promise<never> {
 export async function logoutAction() {
   return platformService.signOut();
 }
+/** T010: every device of the account, this one too (a phone that was lost). */
+export async function logoutEverywhereAction() {
+  return platformService.signOut("global");
+}
 
 export async function adminActivateAction(input: z.input<typeof adminActivateSchema>) {
   return run(adminActivateSchema, input, platformService.adminActivate);
