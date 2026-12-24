@@ -14,6 +14,7 @@ import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
 import { FixLink } from "@/components/ui/FixLink";
 import { Form } from "@/components/ui/Form";
+import { stopAtUnreadDate } from "@/components/ui/unread-date";
 import { ItemPicker } from "@/components/ui/ItemPicker";
 import { CellInput, RadioGroup, Select, TextInput } from "@/components/ui/inputs";
 import { Actions, Row, Stack } from "@/components/ui/layout";
@@ -516,7 +517,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
         <Button variant="primary" type="submit" block pending={pending === "post"} pendingLabel={t("posting")} disabled={pending !== null || lines.length === 0 || !supplierId}>
           {full ? t("post") : t("postQuick")}
         </Button>
-        {full ? <Button type="button" onClick={() => void saveDraft()} pending={pending === "draft"} disabled={pending !== null || lines.length === 0 || !supplierId}>{t("saveDraft")}</Button> : null}
+        {full ? <Button type="button" onClick={() => { if (!stopAtUnreadDate()) void saveDraft(); }} pending={pending === "draft"} disabled={pending !== null || lines.length === 0 || !supplierId}>{t("saveDraft")}</Button> : null}
         {back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : null}
       </Actions>
 

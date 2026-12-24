@@ -11,6 +11,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DateInput } from "@/components/ui/DateInput";
+import { stopAtUnreadDate } from "@/components/ui/unread-date";
 import { ConfirmDialog } from "@/components/ui/dialogs";
 import { FixLink } from "@/components/ui/FixLink";
 import { Form } from "@/components/ui/Form";
@@ -164,7 +165,7 @@ function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = nul
         ) : <Text variant="meta">{t("readOnly")}</Text>}
         {errors.fields.ended_on ? <Alert tone="error">{errors.fields.ended_on}</Alert> : null}
       </Form>
-      <ConfirmDialog open={ending} tone="warning" title={t("endTitle")} onClose={() => setEnding(false)} onConfirm={() => void save({ endedOn: endOn })}
+      <ConfirmDialog open={ending} tone="warning" title={t("endTitle")} onClose={() => setEnding(false)} onConfirm={() => { if (!stopAtUnreadDate()) void save({ endedOn: endOn }); }}
         confirmLabel={t("end")} cancelLabel={c("cancel")} pending={pending}>
         <Stack>
           <Text>{t("endDetail")}</Text>

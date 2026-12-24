@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
 import { DateInput } from "@/components/ui/DateInput";
+import { stopAtUnreadDate } from "@/components/ui/unread-date";
 import { FixLink } from "@/components/ui/FixLink";
 import { Form } from "@/components/ui/Form";
 import { ItemPicker } from "@/components/ui/ItemPicker";
@@ -176,7 +177,7 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, def
       </Card>
       <Actions>
         <Button variant="primary" type="submit" pending={pending === "sent"} disabled={pending !== null}>{t("saveSent")}</Button>
-        <Button type="button" pending={pending === "draft"} disabled={pending !== null} onClick={() => void save("draft")}>{t("saveDraft")}</Button>
+        <Button type="button" pending={pending === "draft"} disabled={pending !== null} onClick={() => { if (!stopAtUnreadDate()) void save("draft"); }}>{t("saveDraft")}</Button>
         {back ? <Button variant="ghost" href={back}>{ti("returnBack")}</Button> : null}
       </Actions>
     </Form>
