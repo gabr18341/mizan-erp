@@ -52,7 +52,7 @@ const kept = new Map<string, string>();
 const sessionStorage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k),
   key: (i: number) => [...kept.keys()][i] ?? null, get length() { return kept.size; } };
 const location = { search: "", pathname: "/c/purchases/payments/new" };
-vi.stubGlobal("document", { querySelectorAll: () => [] }); // no date on the screen that cannot be read (unread-date.ts)
+vi.stubGlobal("document", { querySelector: () => null, querySelectorAll: () => [] }); // no date on the screen that cannot be read (unread-date.ts)
 vi.stubGlobal("window", { location, sessionStorage, addEventListener() {}, removeEventListener() {}, requestIdleCallback: () => 0, cancelIdleCallback() {} });
 beforeEach(() => { vi.clearAllMocks(); kept.clear(); location.search = ""; });
 

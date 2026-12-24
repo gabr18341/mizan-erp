@@ -13,8 +13,8 @@ export function stopSubmit(e: Pick<Event, "defaultPrevented" | "preventDefault" 
   e.stopPropagation();
 }
 
-/** For a button that saves without a submit: true when a date on the screen cannot be read (its field then says so and has the focus): do not save. */
-export function stopAtUnreadDate(within: ParentNode = document): boolean {
+/** For a button that saves without a submit: true when a date on the screen cannot be read (its field then says so and has the focus): do not save. Behind an open dialog no field can be reached, so only the dialog's own count. */
+export function stopAtUnreadDate(within: ParentNode = document.querySelector("dialog[open]") ?? document): boolean {
   // Next keeps the page before this one in the document, hidden
   const fields = [...within.querySelectorAll<HTMLElement>(`[${UNREAD_DATE}]`)].filter((f) => f.getClientRects().length > 0);
   for (const f of fields) f.dispatchEvent(new CustomEvent(SAY));

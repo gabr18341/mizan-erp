@@ -19,6 +19,15 @@ describe("the field that holds text which is not a date", () => {
     expect(field({ initialText: "25/12/2026", max: "2026-12-24" })()).toHaveProperty(UNREAD_DATE);
     expect(field({ required: true })()).not.toHaveProperty(UNREAD_DATE);
   });
+  it("a page that keeps its last good day while the text cannot be read (attendance): marked too", () => {
+    const f = driveForm(<DateInput label="d" value="2026-12-20" onChange={() => {}} messages={M} />);
+    const text = () => f.elements().find((e) => e.props.type === "text")!.props as Record<string, unknown>;
+    expect(text()).not.toHaveProperty(UNREAD_DATE);
+    (text().onChange as (e: object) => void)({ target: { value: "31/11/2026", selectionStart: null }, nativeEvent: {} });
+    expect(text()).toHaveProperty(UNREAD_DATE);
+    (text().onChange as (e: object) => void)({ target: { value: "20/12/2026", selectionStart: null }, nativeEvent: {} });
+    expect(text()).not.toHaveProperty(UNREAD_DATE);
+  });
   it("not a filter whose text the server reads, nor a field that is off, nor one whose own value the form holds", () => {
     expect(field({ initialText: "31/11/2026", textName: "from" })()).not.toHaveProperty(UNREAD_DATE);
     expect(field({ initialText: "31/11/2026", disabled: true })()).not.toHaveProperty(UNREAD_DATE);
@@ -42,5 +51,11 @@ describe("what is stopped", () => {
     expect(stopAtUnreadDate(within(hidden, a, b))).toBe(true);
     expect([hidden, a, b].map((f) => [f.said.mock.calls.length, f.focus.mock.calls.length])).toEqual([[0, 0], [1, 1], [1, 0]]);
     expect(stopAtUnreadDate(within(hidden))).toBe(false);
+    // behind an open dialog the page's fields cannot be reached: only the dialog's own count
+    vi.stubGlobal("document", { querySelector: () => within(), querySelectorAll: () => [a] });
+    expect(stopAtUnreadDate()).toBe(false);
+    vi.stubGlobal("document", { querySelector: () => null, querySelectorAll: () => [a] });
+    expect(stopAtUnreadDate()).toBe(true);
+    vi.unstubAllGlobals();
   });
 });

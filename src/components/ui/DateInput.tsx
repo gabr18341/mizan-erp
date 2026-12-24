@@ -69,8 +69,8 @@ export function DateInput({ label, value, onChange, messages, hint, error, disab
   // block), so a parent that applies onChange later (a transition, a URL-driven filter) does not bring the old date back meanwhile
   const shown = typed ? typed.text : isoToDisplay(value);
   const problemOf = (text: string) => problemText(dateProblem(text, { required, min, max }), messages, min, max);
-  // something is written, and the parent was handed "" for it
-  const unread = !disabled && !textName && value === "" && shown.trim() !== "" && dateProblem(shown, { min, max }) !== null;
+  // something is written that the parent was not handed: it holds "", or (a page that keeps its last good day) another day than the one on the screen
+  const unread = !disabled && !textName && typed !== null && shown.trim() !== "" && dateProblem(shown, { min, max }) !== null;
   const current = useRef({ shown, problemOf, unread });
   useEffect(() => { current.current = { shown, problemOf, unread }; });
 

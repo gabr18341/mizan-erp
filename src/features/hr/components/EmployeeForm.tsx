@@ -69,6 +69,8 @@ function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = nul
   const [notes, setNotes] = useState(e?.notes ?? "");
   const [reach, setReach] = useState(contact ?? NO_CONTACT);
   const [ending, setEnding] = useState(false);
+  /** the end was pressed while the hire date behind the dialog is empty or cannot be read */
+  const [noHire, setNoHire] = useState(false);
   const [endOn, setEndOn] = useState(today);
   const once = useCreateOnce();
   const [errors, setErrors] = useState<HrErrors>(NO_HR_ERRORS);
@@ -160,15 +162,18 @@ function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = nul
           <Actions>
             <Button variant="primary" type="submit" pending={pending} pendingLabel={t("saving")} data-testid="employee-save">{t("save")}</Button>
             {e && !ended ? <Button variant="danger" type="button" disabled={pending} onClick={() => setEnding(true)}>{t("end")}</Button> : null}
-            {e && ended ? <Button type="button" disabled={pending} onClick={() => void save({ endedOn: null })}>{t("reactivate")}</Button> : null}
+            {e && ended ? <Button type="button" disabled={pending} onClick={() => { if (!stopAtUnreadDate()) void save({ endedOn: null }); }}>{t("reactivate")}</Button> : null}
           </Actions>
         ) : <Text variant="meta">{t("readOnly")}</Text>}
         {errors.fields.ended_on ? <Alert tone="error">{errors.fields.ended_on}</Alert> : null}
       </Form>
-      <ConfirmDialog open={ending} tone="warning" title={t("endTitle")} onClose={() => setEnding(false)} onConfirm={() => { if (!stopAtUnreadDate()) void save({ endedOn: endOn }); }}
+      <ConfirmDialog open={ending} tone="warning" title={t("endTitle")} onClose={() => { setEnding(false); setNoHire(false); }}
+        onConfirm={() => { if (!hired) setNoHire(true); else if (!stopAtUnreadDate()) void save({ endedOn: endOn }); }}
         confirmLabel={t("end")} cancelLabel={c("cancel")} pending={pending}>
         <Stack>
           <Text>{t("endDetail")}</Text>
+          {/* the field is on the page behind, which the dialog covers */}
+          {noHire ? <Alert tone="error">{t("endNoHire")}</Alert> : null}
           <DateInput label={t("endedOn")} value={endOn} onChange={setEndOn} messages={ui.date} required />
         </Stack>
       </ConfirmDialog>
