@@ -19,8 +19,11 @@ export function* walk(n: ReactNode): Generator<El> {
   if (typeof children !== "function") yield* walk(children);
 }
 
-/** `element`: the form, wrapped in FreshForm or not. `effects`: run its effects too (off by default: most reach for the browser). */
-export function driveForm(element: ReactElement, { effects = false }: { effects?: boolean } = {}) {
+/**
+ * `element`: the form, wrapped in FreshForm or not. `effects`: run its effects too (off by default: most reach for the browser). `memo`: keep what
+ * useMemo made while its deps are the same, as React does (off by default: a test of the values reads them fresh).
+ */
+export function driveForm(element: ReactElement, { effects = false, memo = false }: { effects?: boolean; memo?: boolean } = {}) {
   // the exported form is a wrapper that draws <FreshForm><Body {...props} /></FreshForm>: Body is what holds the state. The wrapper may hold a
   // state too: a new `key` on its FreshForm starts the Body over
   const top = element as El;
@@ -57,7 +60,13 @@ export function driveForm(element: ReactElement, { effects = false }: { effects?
     useContext: (c: { _currentValue: unknown }) => c._currentValue,
     useSyncExternalStore: (_s: unknown, get: () => unknown) => get(),
     useTransition: () => [false, (f: () => void) => f()],
-    useMemo: (f: () => unknown) => f(), useCallback: (f: unknown) => f, useId: () => "id",
+    useMemo: (f: () => unknown, deps?: unknown[]) => {
+      if (!memo) return f();
+      const kept = slot((): { deps?: unknown[]; value?: unknown } => ({}))[0];
+      if (!kept.deps || !deps || deps.some((d, i) => !Object.is(d, kept.deps![i]))) Object.assign(kept, { value: f(), deps });
+      return kept.value;
+    },
+    useCallback: (f: unknown) => f, useId: () => "id",
     useEffect: (run: () => void | (() => void), deps?: unknown[]) => { const i = at; slot(() => null); if (effects) queued.set(i, { run, deps }); },
     useLayoutEffect: () => {}, useDebugValue: () => {},
   };

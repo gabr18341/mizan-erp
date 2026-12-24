@@ -1,6 +1,6 @@
 // Matching and keyboard model of SearchSelect (a select whose list can be searched). Pure, so it is tested without a browser.
 
-import { dropHidden, numberTerm } from "@/lib/search/number-term";
+import { dropHidden, numberTerms } from "@/lib/search/number-term";
 
 export type SelectOption = {
   value: string;
@@ -59,12 +59,12 @@ export function filterOptions(options: readonly SelectOption[], query: string): 
   const q = foldSearch(query);
   if (q === "") return [...options];
   const words = q.split(" ");
-  const number = numberTerm(q); // a phone typed with dashes, brackets or 00 for the +, against the hidden words that hold the numbers
+  const numbers = numberTerms(q); // a phone typed with dashes, brackets or 00 for the +, against the hidden words that hold the numbers
   const starts: SelectOption[] = [];
   const rest: SelectOption[] = [];
   for (const o of options) {
     const f = foldedOf(o);
-    if (!words.every((w) => f.hay.includes(w)) && !(number && f.words.includes(number))) continue;
+    if (!words.every((w) => f.hay.includes(w)) && !numbers.some((n) => f.words.includes(n))) continue;
     (f.label.startsWith(q) || f.hint.startsWith(q) ? starts : rest).push(o);
   }
   return [...starts, ...rest];

@@ -6660,7 +6660,8 @@
       "qty": {
         "exceeds_invoiced": "أكثر مما يمكن إرجاعه ({returnable}).",
         "fraction_not_allowed": "هذه الوحدة لا تقبل الكسور.",
-        "invalid": "الكمية غير صالحة."
+        "invalid": "الكمية غير صالحة.",
+        "order_awaits": "«{item}» غير قابل للشراء، والمنتظر منه في أمر الشراء {awaited} {unit} — أنقص الكمية، أو فعّل «قابل للشراء» في صفحة الصنف لتستلم أكثر."
       },
       "expiry_date": {
         "batch_expiry_mismatch": "التشغيلة نفسها مسجّلة بتاريخ انتهاء آخر ({existing}).",

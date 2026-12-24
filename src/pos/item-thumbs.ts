@@ -104,7 +104,8 @@ export function createThumbs({ companyId, db, fetchThumbs, mayLoad, roomLeft, wa
     await store.thumbs.orderBy("size").eachKey((size) => { used += Number(size); });
     if (fullAt !== null && used >= fullAt) return;
     fullAt = null;
-    const due = now() >= failedUntil;
+    const left = failedUntil - now();
+    const due = left <= 0 || left > RETRY_MOST_MS; // further ahead than any pause: the device's clock was set back
     if (dead && !due) return;
     for (const p of failed) if (!keep.has(p)) failed.delete(p);
     const todo = wanted.filter((p) => !have.has(p) && !missing.has(p) && (due || !failed.has(p)));
@@ -149,7 +150,8 @@ export function createThumbs({ companyId, db, fetchThumbs, mayLoad, roomLeft, wa
         failures += 1;
         failedUntil = now() + pause;
         cancelRetry?.();
-        cancelRetry = failures <= THUMBS_RETRIES ? later(() => { cancelRetry = null; void refresh(); }, pause) : null;
+        // the timer's own word is enough: a clock set back, or one that rings early, does not lose the retry
+        cancelRetry = failures <= THUMBS_RETRIES ? later(() => { cancelRetry = null; failedUntil = 0; void refresh(); }, pause) : null;
       } else if (failed.size === 0) failures = 0;
     }
   }

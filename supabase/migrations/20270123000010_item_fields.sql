@@ -685,17 +685,6 @@ begin
 /*T9-B>*/  if not v_new and v_currency is distinct from v_cur.price_currency and v_cur.min_sale_price is not null and v_minp is not distinct from v_cur.min_sale_price then
     raise exception using errcode = 'P0001', message = 'IN_USE',
       detail = jsonb_build_object('field', 'price_currency', 'reason', 'has_min_price')::text;
-  end if;
-  -- the lowest price, the reorder quantity, the weight and the volume are for ONE BASE UNIT: another base unit asks for each again, or null
-  if not v_new and v_base is distinct from v_cur.base_unit_id then
-    v_kept := (select coalesce(jsonb_agg(x.f order by x.n), '[]'::jsonb)
-                 from (values (1, 'min_sale_price', v_cur.min_sale_price, v_minp), (2, 'reorder_qty', v_cur.reorder_qty, v_reorder),
-                              (3, 'weight_kg', v_cur.weight_kg, v_wkg), (4, 'volume_m3', v_cur.volume_m3, v_vol)) x(n, f, was, now)
-                where x.was is not null and x.now is not distinct from x.was);
-    if v_kept <> '[]'::jsonb then
-      raise exception using errcode = 'P0001', message = 'IN_USE',
-        detail = jsonb_build_object('field', 'base_unit_id', 'reason', 'has_unit_amounts', 'fields', v_kept)::text;
-    end if;
   end if;/*<T9-B*/
   if not v_new and v_currency is distinct from v_cur.price_currency then
     if exists (select 1 from public.branch_item_prices b join public.item_units iu on iu.company_id = b.company_id and iu.id = b.item_unit_id
@@ -782,6 +771,17 @@ begin
     end if;
   end if;
 
+/*T9-B>*/  -- the lowest price, the reorder quantity, the weight and the volume are for ONE BASE UNIT: another base unit asks for each again, or null
+  if not v_new and v_base is distinct from v_cur.base_unit_id then
+    v_kept := (select coalesce(jsonb_agg(x.f order by x.n), '[]'::jsonb)
+                 from (values (1, 'min_sale_price', v_cur.min_sale_price, v_minp), (2, 'reorder_qty', v_cur.reorder_qty, v_reorder),
+                              (3, 'weight_kg', v_cur.weight_kg, v_wkg), (4, 'volume_m3', v_cur.volume_m3, v_vol)) x(n, f, was, now)
+                where x.was is not null and x.now is not distinct from x.was);
+    if v_kept <> '[]'::jsonb then
+      raise exception using errcode = 'P0001', message = 'IN_USE',
+        detail = jsonb_build_object('field', 'base_unit_id', 'reason', 'has_unit_amounts', 'fields', v_kept)::text;
+    end if;
+  end if;/*<T9-B*/
   -- ---------------------------------------------------------------- write
   begin
     if v_new then

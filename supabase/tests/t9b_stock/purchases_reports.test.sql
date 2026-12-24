@@ -23,6 +23,12 @@ begin
   return v;
 end $$;
 
+-- a purchase invoice draft of the main supplier with a line per quantity, all on one order line
+create or replace function tests.t9b_from_order(r jsonb, p_item uuid, p_ol uuid, p_qty numeric[], p_unit uuid default null)
+returns jsonb language sql as $$
+  select tests.t9a(r, 'user', 'purchase_invoice_save_draft', tests.t9b_pi(r, 'a', jsonb_build_object('lines',
+    (select jsonb_agg(jsonb_build_object('item_id', p_item, 'unit_id', p_unit, 'qty', q, 'unit_cost', 10, 'order_line_id', p_ol) order by n) from unnest(p_qty) with ordinality x(q, n))))) $$;
+
 -- ------------------------------------------------------------------ 05 bought, and the orders from shortages
 create or replace function tests.test_t9b_15_purchases()
 returns setof text language plpgsql as $$
@@ -116,6 +122,43 @@ begin
   perform tests.as_postgres();
   update public.purchase_orders set status = 'partly_received' where id = (o ->> 'id')::uuid;
   return next is(tests.t9b_pi_post(r, d) ->> 'status', 'posted', '... one still awaited has: the rest is posted');
+end $$;
+
+-- ------------------------------------------------------------------ 05c ... up to what that order still awaits
+create or replace function tests.test_t9b_15c_order_bound()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.po_new('t9b15c@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a'); bi uuid := tests.tr_k(r, 'bi'); p uuid := tests.tr_k(r, 'piece');
+  o jsonb; la uuid; lb uuid; big uuid; two uuid; f1 uuid; f2 uuid; f3 uuid; v jsonb; fp text; n int;
+begin
+  o := tests.po_new_order(r, 'user', 'w', 's1', jsonb_build_array(tests.po_l(a, 5), tests.po_l(bi, 2)), '{"status":"sent"}');
+  la := (select id from public.purchase_order_lines where order_id = (o ->> 'id')::uuid and item_id = a);
+  lb := (select id from public.purchase_order_lines where order_id = (o ->> 'id')::uuid and item_id = bi);
+  perform tests.t9b(r, 'user', 'a', '{"is_purchasable":false,"name_ar":"زيت قديم"}');
+  big := (tests.t9b_from_order(r, a, la, '{500}') ->> 'id')::uuid; two := (tests.t9b_from_order(r, a, la, '{3,3}') ->> 'id')::uuid;
+  f1 := (tests.t9b_from_order(r, a, la, '{4}') ->> 'id')::uuid; f2 := (tests.t9b_from_order(r, a, la, '{4}') ->> 'id')::uuid; f3 := (tests.t9b_from_order(r, a, la, '{1}') ->> 'id')::uuid;
+  fp := tests.po_fp(c);
+  return next is(tests.t9b_pi_post(r, big) #> '{detail,errors}', jsonb_build_array(jsonb_build_object('line', 1, 'field', 'qty', 'code', 'order_awaits', 'item_id', a, 'item', 'زيت قديم', 'awaited', 5, 'unit', 'حبة')),
+                 '500 against an order of 5: refused, naming the item and what is awaited');
+  return next is((select jsonb_agg(e - array['item_id', 'item', 'unit']) from jsonb_array_elements(tests.t9b_pi_post(r, two) #> '{detail,errors}') e), '[{"line": 2, "field": "qty", "code": "order_awaits", "awaited": 5}]'::jsonb,
+                 'two lines of 3 on one order line are 6: refused at the second');
+  return next is(tests.po_fp(c), fp, '... nothing moved');
+  return next is(tests.t9b_pi_post(r, f1) ->> 'status', 'posted', '4 of the 5: posted');
+  return next is(tests.t9b_pi_post(r, f2) #>> '{detail,errors,0,awaited}', '1', 'another 4 saved before: refused, one is awaited');
+  return next is(tests.t9b_pi_post(r, f3) ->> 'status', 'posted', 'the last one: posted');
+  return next is((select status from public.purchase_orders where id = (o ->> 'id')::uuid), 'partly_received', 'the order still awaits its other line');
+  return next is(tests.t9b_errs(tests.t9b_from_order(r, a, la, '{1}')), 'item_id:not_purchasable', '... but nothing more is saved on the line received whole');
+  return next is(tests.t9b_pi_post(r, f2) #>> '{detail,errors,0,code}' || ' ' || (tests.t9b_pi_post(r, f2) #>> '{detail,errors,0,awaited}'), 'order_awaits 0', '... nor posted');
+  -- an item that is bought: more than was ordered is a warning, as before
+  v := tests.t9b_pi_post(r, (tests.t9b_from_order(r, bi, lb, '{50}') ->> 'id')::uuid);
+  return next is((v ->> 'status') || ' ' || (v #>> '{warnings,0,code}'), 'posted ORDER_QTY_EXCEEDED', 'an item that is bought keeps its warning');
+  -- a carton of 12 received by twos: sixths that round up never stop the last two
+  o := tests.po_new_order(r, 'user', 'w', 's1', jsonb_build_array(tests.po_l(bi, 1, jsonb_build_object('unit_id', r -> 'carton'))), '{"status":"sent"}');
+  lb := (select id from public.purchase_order_lines where order_id = (o ->> 'id')::uuid);
+  perform tests.t9b(r, 'user', 'bi', '{"is_purchasable":false}');
+  for n in 1..6 loop v := tests.t9b_pi_post(r, (tests.t9b_from_order(r, bi, lb, '{2}', p) ->> 'id')::uuid); end loop;
+  return next is(v ->> 'status', 'posted', 'a carton received two pieces at a time, six times');
+  return next is(tests.t9b_errs(tests.t9b_from_order(r, bi, lb, '{1}', p)), 'item_id:not_purchasable', '... and not one piece more');
 end $$;
 
 -- ------------------------------------------------------------------ 06 the brand in the stock reports; the figures without it
