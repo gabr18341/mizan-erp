@@ -255,6 +255,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
                   } },
                 ]} />
             )}
+          {items.list !== "loading" && debts.some((d) => d.effective_due_date) ? <Text variant="meta" testId="pay-order-note">{t("orderNote")}</Text> : null}
           {picking ? <Text testId="pay-reconcile">{plan.rest === null ? t("overAssigned", { assigned: money(plan.assigned, cur) }) : t("reconcile", { assigned: money(plan.assigned, cur), rest: money(plan.rest, cur) })}</Text> : null}
           {mode === "account" && !invoicesOnly ? <Text variant="meta">{t("advanceNote")}</Text> : null}
           {mode === "auto" && !invoicesOnly ? <Text variant="meta">{t("autoNote")}</Text> : null}

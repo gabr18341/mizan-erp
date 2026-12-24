@@ -44,7 +44,7 @@ export function InvoiceHeaderFields({ invoiceNo, supplierDate, invoiceDate, dueD
           hint={t("invoiceDateHint")} error={errors.invoice_date} />
         {/* no `min`: a day before the invoice date must reach the form (it is refused there, field.dueBefore), not turn into "" = automatic */}
         <DateInput label={t("dueDate")} value={dueDate} onChange={(v) => onChange({ dueDate: v })} messages={ui.date}
-          hint={hint === "chosen" ? t("dueDateChosen") : supplierDate ? (hint === "days" ? t("dueDateAutoSupplier", { days: termsDays ?? 0 }) : t("dueDateAutoSupplierDay"))
+          hint={hint === "chosen" ? t("dueDateChosen") : supplierDate ? (hint === "days" ? t("dueDateAutoSupplier", { days: termsDays ?? 0 }) : t(hint === "zero" ? "dueDateAutoSupplierZero" : "dueDateAutoSupplierDay"))
             : hint === "zero" ? t("dueDateAutoZero") : hint === "noTerms" ? t("dueDateAutoNoTerms")
             : t("dueDateAuto", { days: termsDays ?? 0 })} error={errors.due_date} />
         {dueMode === "auto" ? null : <Button type="button" variant="ghost" icon="undo" onClick={onDueAuto}>{t("dueDateReset")}</Button>}
