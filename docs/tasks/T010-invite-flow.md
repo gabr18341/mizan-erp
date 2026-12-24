@@ -87,7 +87,7 @@
 ## 6. قاعدة البيانات (ترحيلات `20270124000001` وما بعدها)
 
 1. **سجل الرموز** `private.member_invite_tokens` (hash، الشركة، العضو، النتيجة: open/accepted/cancelled/replaced، الوقت). يكتبه `member_invite` و`member_invite_reissue` و`member_invite_cancel` و`member_accept_invite`. لا يقرؤه أحد مباشرة.
-2. **حالة البريد** على `company_members`: `invite_email_status` (none/sent/failed) و`invite_email_at`. دالة `member_invite_mail_mark(p_company_id, p_member_id, p_sent)` لمن يملك `members.manage`، مدقَّقة. `member_invites` تُرجعهما (مفتاحان إضافيان).
+2. **حالة البريد** على `company_members`: `invite_email_status` (none/sent/failed) و`invite_email_at`. دالة `member_invite_mail_mark(p_company_id, p_member_id, p_expires_at, p_sent)` لمن يملك `members.manage`، مدقَّقة. `member_invites` تُرجعهما (مفتاحان إضافيان).
 3. **تتبّع التقدّم** على `company_members`: `invite_opened_at` (أول فتح لصفحة الدعوة، تكتبه دالة المعاينة مرة واحدة)، `invite_signup_at` (بدأ التسجيل)، `accepted_at`، و`first_seen_at` (أول دخول إلى الشركة بعد القبول). `member_invites` وقراءة قائمة المستخدمين تُرجعها مع وقت آخر دخول لحساب العضو، لمن يملك `members.manage` فقط.
 4. **`member_invite_preview(p_token)`**، دالة جديدة يستدعيها الزائر (anon) والداخل: `{state, company_name, role, invited_email, inviter_name, expires_at, has_account, viewer: none|invited|other|member}`. للحالات الميتة تُرجع الحالة واسم الشركة فقط. ثاني دالة يستدعيها الزائر بعد `public_document_view`.
 5. **`member_accept_invite(p_token)`**: التوقيع والشروط كما هي. الإضافة: يكتب النتيجة ووقت القبول في سجل الرموز، ويُرجع الفرع المسموح للتوجيه.

@@ -67,7 +67,7 @@ The app sends `emailRedirectTo = <origin><landing path>` (for example `https://<
 ## Email templates
 
 Paste each file's contents into the matching template. Files live in `supabase/templates/`.
-The links are `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=<type>&next=<path>` (token-hash flow). The host is always `{{ .SiteURL }}`; for sign-up `next` is `{{ .RedirectTo }}`, which brings an invited person back to `/invite` (the page finds his invitation in the browser it was opened in). `/auth/confirm` accepts `next` as a relative path or an absolute URL of its own origin and reduces it to a safe path.
+The links are `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=<type>&next=<path>` (token-hash flow). The host is always `{{ .SiteURL }}`; for sign-up `next` is `{{ .RedirectTo }}`. An invited person gets a code and no link (T010). `/auth/confirm` accepts `next` as a relative path or an absolute URL of its own origin and reduces it to a safe path.
 
 A GET on the link only opens a page with one button (`تأكيد`); the button POSTs to `/auth/confirm`, which verifies the token. This keeps mail scanners and link pre-fetchers from spending the one-time token. Links already sent keep working.
 
@@ -77,9 +77,10 @@ A GET on the link only opens a page with one button (`تأكيد`); the button P
 | Reset password | `recovery.html` | `استعد كلمة المرور في ميزان · Reset your password` | `recovery` / `/reset-password` |
 | Change email address | `email_change.html` | `أكّد تغيير بريدك في ميزان · Confirm your new email` | `email_change` / `/` |
 
-Leave "Invite user" and "Magic link" untouched for now (not used: invitations are in-app links, there is no magic-link sign-in).
-The confirmation e-mail also shows `{{ .Token }}`, the 6-digit code typed on the invitation page (T010): Email OTP length must be 6 and its expiry 3600 seconds
-(`docs/tasks/T010-owner-steps.md`). Do not add images or tracking pixels. If you edit a file, keep its `{{ ... }}` variables; the local stack picks the change up on `supabase stop && supabase start`.
+Leave "Invite user" untouched for now (not used: invitations are in-app links). "Magic Link" is `magic_link.html`, subject `رمزك في ميزان · Your Mizan code` (T010): the code of the
+invitation page, with no link in it; there is no magic-link sign-in.
+`confirmation.html` holds two messages (T010): the ordinary one with its link, and, when the request came from `/invite` (`{{ .RedirectTo }}` is `<Site URL>/invite`), the code alone. Supabase sends this
+template, not "Magic Link", to a new or unconfirmed address that asks for a code. Email OTP length must be 8 and its expiry 3600 seconds (`docs/tasks/T010-owner-steps.md`). Do not add images or tracking pixels. If you edit a file, keep its `{{ ... }}` variables; the local stack picks the change up on `supabase stop && supabase start`.
 
 After pasting, send yourself a sign-up from an invitation link and check the rendered link in the mail: `next=` must hold a full URL without `&` or `#` (the app falls back to onboarding when a path would contain them). Check the same on the local stack's mail UI first.
 

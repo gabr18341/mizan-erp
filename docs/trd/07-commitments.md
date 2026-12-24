@@ -34,8 +34,9 @@
 | `report_*` لكل مستخدم | 30/دقيقة | التقارير أثقل |
 | `import_*_apply` لكل شركة | 10/ساعة | |
 | `member_invite` لكل شركة | 30/ساعة | يمنع إساءة إرسال الدعوات |
+| `member_invite` و`member_invite_reissue` لكل **مستخدم** في كل شركاته | 30/ساعة و100/يوم | T010؛ `private.invite_quota` يعدّ `private.member_invite_tokens`، والرفض `RATE_LIMITED` بسبب `invites_hour`/`invites_day` |
 | `public_document_view` (anon) لكل رمز | 120/دقيقة | الحد لكل IP في Vercel Firewall (§1.6) |
-| `member_invite_preview` (anon والمسجّل) لكل رابط صادر | 60/دقيقة | T010؛ الرمز غير المعروف لا يُكتب عنه شيء |
+| `member_invite_preview` (anon والمسجّل) لكل رابط صادر **وعنوان** | 60/دقيقة | T010؛ العنوان من `x-mizan-visitor` (التطبيق ينادي عن الجميع) فلا يستنفد حامل الرابط حصة المدعو؛ الرمز غير المعروف لا يُكتب عنه شيء |
 | أي RPC أخرى لدور `anon` | ممنوعة | `anon` لا يملك `execute` إلا على `public_document_view` و`member_invite_preview` (اختبار `t10_09`) |
 | موافقة PIN (`verify_approval`) لكل مشرف | 5 محاولات خاطئة ⇒ قفل 5 دقائق | تُسجّل في التدقيق |
 | `approval_request` (إرث، بلا سياق) لكل مستخدم | 20/دقيقة | `rpc:approval_request` |
@@ -83,7 +84,7 @@
 ### 2.2 الفحوص الآلية (تُفشل CI)
 - استعلام على `pg_class` يفشل إذا وُجد جدول في `public` بدون `relrowsecurity` و`relforcerowsecurity`.
 - استعلام يفشل إذا وُجدت سياسة `to public` أو `to anon`.
-- استعلام يفشل إذا وُجدت دالة `security definer` في `public` لا تحتوي نصها على `private.authorize(` (باستثناء قائمة صريحة: `public_document_view`, `onboarding_create_company`, `member_accept_invite`, `member_set_pin`, `member_invite_preview`).
+- استعلام يفشل إذا وُجدت دالة `security definer` في `public` لا تحتوي نصها على `private.authorize(` (باستثناء قائمة صريحة: `public_document_view`, `onboarding_create_company`, `member_accept_invite`, `member_set_pin`, `member_invite_preview`, `my_invitations`, `member_accept_invitation`).
 - استعلام يفشل إذا وُجد view بدون `security_invoker`.
 - اختبار العزل (TRD 06 §2): لكل جدول، مستخدم شركة A لا يرى صفوف شركة B، والكاشير لا يرى فرعاً آخر.
 - **مستشار الأمان في Supabase** (Security Advisor): صفر أخطاء قبل أي نشر.
