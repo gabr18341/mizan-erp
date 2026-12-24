@@ -10,8 +10,9 @@ type Db = SupabaseClient<Database>;
 type Rpc = { data: Json | null; error: PostgrestError | null; status?: number };
 
 /** One POS RPC with the user's session client; the RPC authorizes (pos.use, the terminal, the branch). */
-async function call(run: (db: Db) => PromiseLike<Rpc>): Promise<ActionResult<Json>> {
-  const db = await createServerClient({ mark: false });
+async function call(run: (db: Db) => PromiseLike<Rpc>, mark = false): Promise<ActionResult<Json>> {
+  // T010: no mark for the till: it stays where it is with its sales and says itself that its session was closed (terminal.ts)
+  const db = await createServerClient({ mark });
   const { data, error, status } = await run(db);
   if (error) {
     // the 15 s statement timeout of pos_sync / pos_bootstrap / pos_delta (57014): the request rolled back whole; the device
@@ -46,5 +47,5 @@ export const posRepo = {
   posPinSet: (companyId: string, pin: string | null, currentPin: string | null) =>
     call((db) => db.rpc("pos_pin_set", {
       p_company_id: companyId, p_pin: pin as string, ...(currentPin ? { p_current_pin: currentPin } : {}),
-    })),
+    }), true), // a page of the app, not the till
 };

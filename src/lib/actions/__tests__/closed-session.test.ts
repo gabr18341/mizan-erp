@@ -40,10 +40,10 @@ describe("«your session was closed», as the data API says it", () => {
   });
 });
 
-const jar = vi.hoisted(() => ({ set: [] as [string, string][], headers: new Headers(), fetcher: null as null | typeof fetch }));
+const jar = vi.hoisted(() => ({ set: [] as [string, string][], headers: new Headers(), sealed: false, fetcher: null as null | typeof fetch }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/server", () => ({ connection: async () => undefined }));
-vi.mock("next/headers", () => ({ headers: async () => jar.headers, cookies: async () => ({ getAll: () => [], set: (n: string, v: string) => jar.set.push([n, v]) }) }));
+vi.mock("next/headers", () => ({ headers: async () => jar.headers, cookies: async () => ({ getAll: () => [], set: (n: string, v: string) => { if (jar.sealed) throw new Error("ReadonlyRequestCookiesError"); jar.set.push([n, v]); } }) }));
 vi.mock("@supabase/ssr", () => ({ createServerClient: (_u: string, _k: string, o: { global: { fetch: typeof fetch } }) => { jar.fetcher = o.global.fetch; return {}; } }));
 
 describe("the server's client", () => {
@@ -61,6 +61,14 @@ describe("the server's client", () => {
     await ask({ [PATH_HEADER]: "/c1/sales" });
     await ask({ "next-action": "a", [PATH_HEADER]: "/pos/t1" }, { mark: false });
     expect(jar.set).toHaveLength(2);
+  });
+  it("the page that Next draws again after the action is a page: it leaves", async () => {
+    jar.sealed = true;
+    try {
+      expect((await (await ask({ "next-action": "a", [PATH_HEADER]: "/c1" })).json()).details).toContain('"where":"page"');
+    } finally {
+      jar.sealed = false;
+    }
   });
   it("Supabase Auth's and Storage's own answers pass as they are", async () => {
     expect(await (await ask({}, {}, "http://x/auth/v1/user")).json()).toEqual({ code: "PT401" });

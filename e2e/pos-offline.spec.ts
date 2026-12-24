@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { devices, expect, test } from "@playwright/test";
 import type { Browser, BrowserContext, BrowserContextOptions, Page } from "@playwright/test";
-import { SUPABASE_URL, dbSkipReason, probeSupabase, readBody, joinByInvite } from "./support";
+import { SUPABASE_URL, codeIn, dbSkipReason, newestMail, probeSupabase, readBody, joinByInvite } from "./support";
 
 // The point of sale against a real database (CI: local stack, E2E_REQUIRE_SUPABASE=1; elsewhere it names why it skips), T004 Task 8:
 // a cashier sells offline after a reload, the queue is uploaded once the network is back (no duplicates), a scanned item shows in
@@ -93,7 +93,7 @@ async function world(page: Page): Promise<World> {
 }
 
 /** The owner invites a cashier of the main branch; the cashier signs up in a context of its own and sets their POS PIN in their settings. */
-async function cashier(ownerPage: Page, browser: Browser, w: World, options: BrowserContextOptions = {}): Promise<{ context: BrowserContext; page: Page }> {
+async function cashier(ownerPage: Page, browser: Browser, w: World, options: BrowserContextOptions = {}): Promise<{ context: BrowserContext; page: Page; email: string }> {
   const email = testEmail("pos-cashier");
   await ownerPage.goto(`/${w.companyId}/settings/members`);
   await ownerPage.getByLabel("البريد الإلكتروني").fill(email);
@@ -137,7 +137,7 @@ async function cashier(ownerPage: Page, browser: Browser, w: World, options: Bro
   await page.getByLabel("أعد كتابة الرمز الجديد", { exact: true }).fill("2468");
   await page.getByRole("button", { name: "احفظ الرمز" }).click();
   await expect(page.getByText("لم يُقبل التغيير. تأكد من الرمز الحالي.")).toBeVisible();
-  return { context, page };
+  return { context, page, email };
 }
 
 /** Opens the POS, waits for the service worker, signs the cashier in with the POS PIN and opens a shift. */
@@ -359,6 +359,94 @@ test.describe("point of sale", () => {
     expect(after.filter((x) => x.cashier_member_id === cashierMember.id)).toHaveLength(2);
     await c.context.close();
   });
+
+  // T010 (fix round 4, item 9): a till whose session is closed from elsewhere, with sales it has not uploaded. `how`: the same account joins another company in another
+  // browser (a new password, every other session out), or is signed out everywhere.
+  for (const how of ["a join", "a sign-out everywhere"] as const) {
+    test(`T010: the till's session is closed by ${how} while it holds unsent sales: every sale stays, it says that it must sign in again, and all go up afterwards, once each`, async ({ page, browser }) => {
+      test.setTimeout(300_000);
+      const w = await world(page);
+      const c = await cashier(page, browser, w);
+      await startSelling(c.page, w);
+      await sellOne(c.page, w);
+      await expect(c.page.getByText("متصل", { exact: true })).toBeVisible({ timeout: 30_000 });
+      await c.context.setOffline(true);
+      for (let k = 0; k < 3; k++) await sellOne(c.page, w);
+      await expect(c.page.getByText("بدون اتصال — 3 فواتير في الانتظار")).toBeVisible();
+
+      let password = PASSWORD;
+      if (how === "a join") {
+        // the owner of a second company invites the cashier's address
+        const page2 = await (await browser.newContext()).newPage();
+        const w2 = await world(page2);
+        await page2.goto(`/${w2.companyId}/settings/members`);
+        await page2.getByLabel("البريد الإلكتروني").fill(c.email);
+        await page2.getByLabel("الدور").selectOption("cashier");
+        await page2.getByRole("checkbox", { name: "الفرع الرئيسي" }).check();
+        await page2.getByRole("button", { name: "أرسل الدعوة" }).click();
+        const link = await page2.getByLabel("رابط الدعوة (ينتهي بعد 7 أيام)").inputValue();
+        const phone = await (await browser.newContext()).newPage();
+        await phone.goto(link);
+        await phone.getByRole("button", { name: "أرسل لي الرمز" }).click();
+        await phone.getByLabel("الرمز الذي في الرسالة").fill(codeIn(await newestMail(c.email, 2)));
+        await phone.getByRole("button", { name: "أكّد وانضم" }).click();
+        await expect(phone.getByText("ومنها جهاز الكاشير", { exact: false })).toBeVisible({ timeout: 20_000 });
+        password = `${PASSWORD}-new`;
+        await phone.getByLabel("كلمة المرور الجديدة").fill(password);
+        await phone.getByRole("button", { name: "انضم", exact: true }).click();
+        await phone.waitForURL((u) => u.pathname === `/${w2.companyId}`, { timeout: 30_000 });
+      } else {
+        expect((await (await signIn(c.email)).auth.signOut({ scope: "global" })).error).toBeNull();
+      }
+
+      const serverCount = async () => (must(await w.owner.from("sales_invoices").select("id").eq("company_id", w.companyId).eq("terminal_id", w.terminalId), "invoices") as unknown[]).length;
+      /** what the device itself holds (IndexedDB), not what the screen says */
+      const unsent = () => c.page.evaluate(async () => {
+        let n = 0;
+        for (const { name } of await indexedDB.databases()) {
+          const db = await new Promise<IDBDatabase>((ok, no) => { const q = indexedDB.open(name!); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
+          if (db.objectStoreNames.contains("outbox")) {
+            const rows = await new Promise<{ kind: string; status: string }[]>((ok, no) => { const q = db.transaction("outbox").objectStore("outbox").getAll(); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
+            n += rows.filter((r) => r.kind === "invoice" && r.status !== "synced").length;
+          }
+          db.close();
+        }
+        return n;
+      });
+      expect(await unsent()).toBe(3);
+      await c.context.setOffline(false);
+      // it says so, plainly, and what it holds is still there; the page did not leave by itself
+      const notice = c.page.getByText("سجّل الدخول", { exact: false }).first();
+      await expect(notice).toBeVisible({ timeout: 60_000 });
+      await expect(c.page.getByRole("link", { name: "سجّل الدخول من جديد" }).first()).toBeVisible();
+      expect(new URL(c.page.url()).pathname).toBe(`/pos/${w.terminalId}`);
+      expect(await unsent()).toBe(3);
+      expect(await serverCount()).toBe(1);
+      // the way back: one sentence on the sign-in page, his password, and the same till
+      await c.page.getByRole("link", { name: "سجّل الدخول من جديد" }).first().click();
+      await expect(c.page.getByText("أُغلقت جلستك على هذا الجهاز. ادخل من جديد لتكمل.")).toBeVisible({ timeout: 20_000 });
+      expect(await unsent()).toBe(3);
+      await c.page.getByLabel("البريد الإلكتروني").fill(c.email);
+      await c.page.getByLabel("كلمة المرور").fill(password);
+      await c.page.getByRole("button", { name: "ادخل" }).click();
+      await c.page.waitForURL((u) => u.pathname === `/pos/${w.terminalId}`, { timeout: 30_000 });
+      await expect.poll(serverCount, { timeout: 90_000 }).toBe(4);
+      await expect.poll(unsent, { timeout: 30_000 }).toBe(0);
+      // nothing doubled, refused or left for review; all four his, posted
+      const cashierMember = must(await w.owner.from("company_members").select("id").eq("company_id", w.companyId).eq("role", "cashier").single(), "member") as { id: string };
+      const sold = must(await w.owner.from("sales_invoices").select("number,status,cashier_member_id").eq("company_id", w.companyId).eq("terminal_id", w.terminalId), "invoices") as { number: string; status: string; cashier_member_id: string }[];
+      expect(new Set(sold.map((x) => x.number)).size).toBe(4);
+      expect(sold.map((x) => `${x.status}:${x.cashier_member_id === cashierMember.id}`)).toEqual(Array(4).fill("posted:true"));
+      expect(must(await w.owner.from("sync_issues").select("id").eq("company_id", w.companyId), "issues") as unknown[]).toHaveLength(0);
+      // and he sells on in the shift that was open
+      const pin = c.page.getByLabel("رمز نقطة البيع (PIN)", { exact: true });
+      await expect(pin.or(c.page.getByLabel(SCAN))).toBeVisible({ timeout: 30_000 });
+      if (await pin.isVisible()) { await pin.fill(CASHIER_PIN); await c.page.getByRole("button", { name: "ابدأ البيع" }).click(); }
+      await sellOne(c.page, w);
+      await expect.poll(serverCount, { timeout: 60_000 }).toBe(5);
+      await c.context.close();
+    });
+  }
 
   test("O41 round 2: a refused shift open holds the queue: the hand-over offers no exit and says who resolves it", async ({ page, browser }) => {
     test.setTimeout(240_000);

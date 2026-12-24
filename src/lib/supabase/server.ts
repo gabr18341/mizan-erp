@@ -29,12 +29,13 @@ export async function createServerClient({ mark = true }: { mark?: boolean } = {
         fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
           const res = await fetch(input, init);
           if (res.status !== 401 || !String(input instanceof Request ? input.url : input).includes("/rest/v1/") || !(await saysClosed(res))) return res;
-          const where = whereFrom(asked);
+          let where = whereFrom(asked);
           if (mark && where !== "page") {
             try {
               cookieStore.set(CLOSED_COOKIE, "1", { httpOnly: true, sameSite: "lax", path: "/", maxAge: 600 });
             } catch {
-              // a response that has begun: the next read of a page finds out by itself
+              // cookies cannot be written while a page is drawn: this is the page that Next draws again after the action, and a page leaves
+              if (where === "action") where = "page";
             }
           }
           return closedAnswer(where, asked.get(PATH_HEADER) ?? "/");
