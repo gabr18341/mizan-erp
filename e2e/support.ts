@@ -42,15 +42,32 @@ export function dbSkipReason(p: SupabaseProbe): string | null {
   return null;
 }
 
+/** The newest e-mail of an address in the stack's mail catcher (Mailpit), once there are `n` of them for it. */
+export async function newestMail(to: string, n = 1): Promise<string> {
+  const mailbox = process.env.E2E_MAILBOX_URL?.replace(/\/$/, "");
+  if (!mailbox) throw new Error("E2E_MAILBOX_URL is not set: the code of an invited person's e-mail cannot be read");
+  for (let left = 60; left > 0; left--) {
+    const { messages } = (await (await fetch(`${mailbox}/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`)).json()) as { messages?: { ID: string }[] };
+    if ((messages?.length ?? 0) >= n) return ((await (await fetch(`${mailbox}/api/v1/message/${messages![0].ID}`)).json()) as { HTML: string }).HTML;
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  throw new Error(`no e-mail number ${n} to an invited address within 24 seconds`);
+}
+/** The digits a code e-mail shows. */
+export const codeIn = (html: string): string => />\s*(\d{6,10})\s*</.exec(html)?.[1] ?? "";
+
 /**
- * T010: a person without an account joins from his invitation link, on its one page: a name and a password, one button. On the stack of the shards e-mail
- * confirmation is off, so there is no code to type (e2e/invite.spec.ts runs with it on). Ends on his way into the company.
+ * T010: a person without an account joins from his invitation link, on its one page: a name and a password, the code of his mailbox, one button each. The code is
+ * needed on the stack of the shards too: the password is set only after it (e2e/invite.spec.ts runs with e-mail confirmation on). Ends on his way in.
  */
 export async function joinByInvite(page: Page, link: string, password: string): Promise<void> {
   await page.goto(link);
   await page.getByLabel("اسمك").fill("عضو جديد");
   await page.getByLabel("كلمة المرور").fill(password);
+  const email = await page.locator("input[name=username]").inputValue();
   await page.getByRole("button", { name: "أنشئ حسابي وانضم" }).click();
+  await page.getByLabel("رمز التأكيد (8 أرقام)").fill(codeIn(await newestMail(email)));
+  await page.getByRole("button", { name: "أكّد وانضم" }).click();
 }
 
 /**

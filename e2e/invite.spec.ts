@@ -5,11 +5,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
 import { Client } from "pg";
-import { probeSupabase, SUPABASE_URL } from "./support";
+import { codeIn, newestMail, probeSupabase, SUPABASE_URL } from "./support";
 import { challengeOnPage, enrolled } from "./two-step";
 
-// T010: the invitation, from the e-mail to inside the company, as production runs it: e-mail confirmation ON, so that a new account needs the 6-digit
-// code of its own mailbox. The other database specs run with confirmation off (supabase/config.toml), so this file has a job of its own in CI
+// T010: the invitation, from the e-mail to inside the company, as production runs it: e-mail confirmation ON. A new person proves the mailbox by a code first
+// and only then gets a password, so that nobody else's password can be on the account (the last tests are the attacks). The other database specs run with confirmation off (supabase/config.toml), so this file has a job of its own in CI
 // (ci.yml e2e-invite: the same stack started with enable_confirmations = true) and is skipped, with the reason, in the shards.
 //   E2E_INVITE=1            the job says so: nothing below may be skipped then
 //   E2E_MAILBOX_URL         the stack's mail catcher (Mailpit): the account codes
@@ -21,6 +21,7 @@ const DB_URL = process.env.E2E_DB_URL;
 const KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "";
 const PASSWORD = "Invited-Pass-1";
 const LINK = "رابط الدعوة (ينتهي بعد 7 أيام)";
+const CODE = "رمز التأكيد (8 أرقام)";
 const stamp = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 const address = (who: string) => `t10-${who}-${stamp()}@mizan.test`;
 
@@ -37,25 +38,25 @@ const invitationTo = async (to: string, n = 1): Promise<Sent> => {
 const buttonOf = (m: Sent) => m.html.match(/<a href="([^"]+)"/)![1];
 const tokenOf = (link: string) => link.split("#t=")[1];
 
-async function mailsTo(to: string): Promise<string[]> {
-  const res = await fetch(`${MAILBOX}/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`);
-  const { messages } = (await res.json()) as { messages?: { ID: string }[] };
-  return Promise.all((messages ?? []).map(async (m) => ((await (await fetch(`${MAILBOX}/api/v1/message/${m.ID}`)).json()) as { HTML: string }).HTML));
+/** The code the invitation page asked for: its e-mail holds the digits and nothing to press. */
+async function codeOf(to: string, n = 1): Promise<string> {
+  const html = await newestMail(to, n);
+  expect(html).not.toMatch(/<a\b|href=|token_hash/);
+  const code = codeIn(html);
+  expect(code).toMatch(/^\d{8}$/);
+  return code;
 }
-/** The newest confirmation e-mail, once there are `n` of them. */
-async function confirmation(to: string, n = 1): Promise<{ code: string; link: string }> {
-  await expect.poll(async () => (await mailsTo(to)).length, { timeout: 20_000 }).toBe(n);
-  const html = (await mailsTo(to))[0];
-  return { code: />\s*(\d{6})\s*</.exec(html)![1], link: /href="([^"]+)"/.exec(html)![1].replace(/&amp;/g, "&") };
-}
+const hashIn = (html: string) => /token_hash=([^&"]+)/.exec(html)![1];
 
 // ------------------------------------------------------------------ accounts and companies through the API
 const client = () => createClient(SUPABASE_URL, KEY, { auth: { persistSession: false } });
 async function account(email: string, password = PASSWORD): Promise<SupabaseClient> {
   const db = client();
   expect((await db.auth.signUp({ email, password })).error).toBeNull();
-  const { code } = await confirmation(email);
-  expect((await db.auth.verifyOtp({ email, token: code, type: "signup" })).error).toBeNull();
+  // the ordinary sign-up's e-mail: a link, and no code
+  const html = await newestMail(email);
+  expect(codeIn(html)).toBe("");
+  expect((await db.auth.verifyOtp({ token_hash: hashIn(html), type: "signup" })).error).toBeNull();
   return db;
 }
 async function signIn(page: Page, email: string, password = PASSWORD) {
@@ -104,10 +105,10 @@ async function begin(page: Page, name = "سارة أحمد", password = PASSWORD
   await page.getByLabel("اسمك").fill(name);
   await page.getByLabel("كلمة المرور").fill(password);
   await page.getByRole("button", { name: "أنشئ حسابي وانضم" }).click();
-  await expect(page.getByLabel("رمز التأكيد (6 أرقام)")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByLabel(CODE)).toBeVisible({ timeout: 20_000 });
 }
 async function typeCode(page: Page, code: string) {
-  await page.getByLabel("رمز التأكيد (6 أرقام)").fill(code);
+  await page.getByLabel(CODE).fill(code);
   await page.getByRole("button", { name: "أكّد وانضم" }).click();
 }
 
@@ -163,12 +164,18 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     await begin(p);
     await progress(w, email, "أنشأ حسابه وبانتظار الرمز");
     await expect(p.getByRole("button", { name: /أعد إرسال الرمز بعد \d+ ثانية/ })).toBeDisabled();
-    const { code } = await confirmation(email);
-    await typeCode(p, code === "111111" ? "222222" : "111111");
+    const code = await codeOf(email);
+    await typeCode(p, code === "11111111" ? "22222222" : "11111111");
     await expect(p.getByText("الرمز غير صحيح أو انتهت مدته", { exact: false })).toBeVisible({ timeout: 20_000 });
+    await expect(p.getByLabel(CODE)).toBeFocused(); // he goes on typing where he was
+    // no connection is said as such, and the same press goes on when it is back
+    await p.context().setOffline(true);
+    await typeCode(p, code);
+    await expect(p.getByRole("alert").filter({ hasText: "تعذّر الاتصال" })).toBeVisible({ timeout: 40_000 });
+    await p.context().setOffline(false);
     const visited: string[] = [];
     p.on("framenavigated", (f) => { if (f === p.mainFrame()) visited.push(new URL(f.url()).pathname); });
-    await typeCode(p, code);
+    await typeCode(p, `رمزك هو ${code.slice(0, 4)} ${code.slice(4)}`); // pasted with the words around it
     await inside(p, w.companyId);
     expect([...new Set(visited)]).toEqual([`/${w.companyId}`]); // no «create a company», no sign-in page
     await expect(p.locator("#branch-switcher option")).toHaveText(["الفرع الرئيسي"]);
@@ -180,6 +187,7 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     await page.goto(`/${w.companyId}/settings/members`);
     const member = line(page, "أعضاء الشركة", email);
     await expect(member).toContainText("قبل الدعوة في");
+    await expect(member).toContainText("سارة أحمد"); // his name beside his e-mail
     await expect.poll(async () => { await page.reload(); return member.textContent(); }, { timeout: 20_000 }).toContain("آخر دخول");
     await expect(line(page, "الدعوات", email)).toHaveCount(0);
 
@@ -225,19 +233,22 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     const w = await world(page);
     const email = address("forgot");
     await account(email);
-    const p = await visitor(browser);
+    let p = await visitor(browser);
     await p.goto(await invite(w, email));
     await p.getByRole("link", { name: "نسيت كلمة المرور؟" }).click();
     await p.waitForURL("**/forgot-password", { timeout: 20_000 });
-    await p.getByLabel("البريد الإلكتروني").fill(email);
+    await expect(p.getByLabel("البريد الإلكتروني")).toHaveValue(email); // carried over, not typed
     await p.getByRole("button", { name: "أرسل الرابط" }).click();
-    await expect.poll(async () => (await mailsTo(email)).length, { timeout: 20_000 }).toBe(2); // the account's own confirmation, then this one
-    await p.goto(/href="([^"]+)"/.exec((await mailsTo(email)).find((h) => h.includes("type=recovery"))!)![1].replace(/&amp;/g, "&"));
+    const reset = await newestMail(email, 2); // the account's own confirmation, then this one
+    // opened in ANOTHER browser, as a phone's mail program does: the invitation is found by his e-mail, not by what this browser knew
+    p = await visitor(browser);
+    await p.goto(/href="([^"]+)"/.exec(reset)![1].replace(/&amp;/g, "&"));
     await p.getByRole("button", { name: "تأكيد" }).click();
     await p.getByLabel("كلمة المرور الجديدة", { exact: true }).fill("Another-Pass-2");
     await p.getByLabel("أعد كتابة كلمة المرور الجديدة").fill("Another-Pass-2");
     const visited: string[] = [];
-    p.on("framenavigated", (f) => { if (f === p.mainFrame()) visited.push(new URL(f.url()).pathname); });
+    const q = p;
+    q.on("framenavigated", (f) => { if (f === q.mainFrame()) visited.push(new URL(f.url()).pathname); });
     await p.getByRole("button", { name: "احفظ كلمة المرور" }).click();
     await p.getByRole("button", { name: "انضم", exact: true }).click({ timeout: 20_000 });
     await inside(p, w.companyId);
@@ -289,55 +300,164 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     await inside(page, w.companyId);
   });
 
-  test("the inviter cannot join as the invited e-mail through the copied link; the password he tried is not the account's afterwards", async ({ page, browser }) => {
+  // ------------------------------------------------------------------ the attacks: somebody else begins an account for the invited address
+  const refused = async (email: string, password: string) => expect((await client().auth.signInWithPassword({ email, password })).error).not.toBeNull();
+  const works = async (email: string, password: string) => expect((await client().auth.signInWithPassword({ email, password })).error).toBeNull();
+  /** The public sign-up page, with an address that is not his. */
+  async function plant(browser: Browser, email: string) {
+    const thief = await visitor(browser);
+    await thief.goto("/signup");
+    await thief.getByLabel("البريد الإلكتروني").fill(email);
+    await thief.getByLabel("كلمة المرور", { exact: true }).fill("Thief-Pass-1");
+    const confirm = thief.getByLabel("أعد كتابة كلمة المرور");
+    if (await confirm.count()) await confirm.fill("Thief-Pass-1");
+    await thief.locator("form button[type=submit]").click();
+    await thief.waitForURL((u) => u.pathname !== "/signup", { timeout: 20_000 });
+  }
+
+  test("attack: the inviter with the copied link does not join, and what he types on the invitation page leaves no password behind", async ({ page, browser }) => {
     const w = await world(page);
     const email = address("victim");
     const link = await invite(w, email);
     expect((await w.owner.rpc("member_accept_invite", { p_token: tokenOf(link) })).error?.message).toBe("NOT_FOUND");
-    // he makes the account himself, with a password he knows: the code goes to a mailbox he does not have
+    const { data } = await w.owner.rpc("member_invites", { p_company_id: w.companyId });
+    const memberId = (data as { invites: { member_id: string }[] }).invites[0].member_id;
+    expect((await w.owner.rpc("member_accept_invitation", { p_member_id: memberId })).error?.message).toBe("NOT_FOUND");
     const thief = await visitor(browser);
     await thief.goto(link);
     await begin(thief, "ليس هو", "Thief-Pass-1");
-    await typeCode(thief, "123456");
+    await typeCode(thief, "12345678");
     await expect(thief.getByText("الرمز غير صحيح أو انتهت مدته", { exact: false })).toBeVisible({ timeout: 20_000 });
-    expect((await client().auth.signInWithPassword({ email, password: "Thief-Pass-1" })).error).not.toBeNull();
-    // the owner of the mailbox joins with a password of his own (a minute between two codes to one address)
+    await refused(email, "Thief-Pass-1");
     const p = await visitor(browser);
+    await p.waitForTimeout(1500); // the stack's own gap between two e-mails to one address
     await p.goto(link);
     await begin(p, "سارة", PASSWORD);
-    if (await p.getByText("أرسلنا رمزاً إلى هذا البريد قبل قليل", { exact: false }).isVisible()) await typeCode(p, (await confirmation(email, 1)).code);
-    else await typeCode(p, (await confirmation(email, 2)).code);
+    await typeCode(p, await codeOf(email, 2));
     await inside(p, w.companyId);
-    expect((await client().auth.signInWithPassword({ email, password: "Thief-Pass-1" })).error).not.toBeNull();
-    expect((await client().auth.signInWithPassword({ email, password: PASSWORD })).error).toBeNull();
+    await refused(email, "Thief-Pass-1");
+    await works(email, PASSWORD);
+    await page.goto(`/${w.companyId}/settings/members`);
+    await expect(line(page, "أعضاء الشركة", email)).toContainText("سارة"); // the name is his, not the one the thief typed
   });
 
-  test("a step that was cut is finished from the same link: the page reloaded at the code, and the link of the confirmation e-mail in another tab", async ({ page, browser }) => {
+  test("attack: a stranger signs up first on the PUBLIC page with the invited address; after its owner joined by the invitation the stranger's password is no key", async ({ page, browser }) => {
+    const w = await world(page);
+    const email = address("planted");
+    const link = await invite(w, email);
+    await plant(browser, email);
+    const p = await visitor(browser);
+    await p.waitForTimeout(1500);
+    await p.goto(link);
+    await begin(p); // never asked for the password of an account he did not make
+    await typeCode(p, await codeOf(email, 2));
+    await inside(p, w.companyId);
+    await refused(email, "Thief-Pass-1");
+    await works(email, PASSWORD);
+  });
+
+  test("attack: planted BEFORE the invitation, and its owner presses the link of the stranger's e-mail: he is offered the invitation, chooses his own password, the stranger's is gone", async ({ page, browser }) => {
+    const w = await world(page);
+    const email = address("before");
+    await plant(browser, email);
+    const link = await invite(w, email);
+    const p = await visitor(browser);
+    await p.goto(/href="([^"]+)"/.exec(await newestMail(email))![1].replace(/&amp;/g, "&"));
+    await p.getByRole("button", { name: "تأكيد" }).click();
+    await p.waitForURL("**/onboarding", { timeout: 20_000 });
+    await expect(p.getByRole("heading", { name: `انضم إلى ${w.company}` })).toBeVisible({ timeout: 20_000 });
+    await refused(email, "Thief-Pass-1"); // at once, by the database
+    await p.getByLabel("اسمك").fill("سارة أحمد");
+    await p.getByLabel("كلمة المرور").fill(PASSWORD);
+    await p.getByRole("button", { name: "انضم", exact: true }).click();
+    await inside(p, w.companyId);
+    await refused(email, "Thief-Pass-1");
+    await works(email, PASSWORD);
+    await p.goto(link);
+    await expect(p.getByRole("heading", { name: "قُبلت هذه الدعوة من قبل" })).toBeVisible({ timeout: 20_000 });
+  });
+
+  test("attack: an account cannot move its e-mail onto an invited address, even when both mailboxes press the link", async ({ page }) => {
+    const w = await world(page);
+    const email = address("moved");
+    const own = address("mover");
+    const thief = await account(own, "Thief-Pass-1");
+    const link = await invite(w, email);
+    expect((await thief.auth.updateUser({ email })).error).toBeNull(); // asking tells him nothing
+    for (const [to, n] of [[own, 2], [email, 1]] as const) {
+      const html = await newestMail(to, n);
+      await client().auth.verifyOtp({ token_hash: hashIn(html), type: "email_change" });
+    }
+    await refused(email, "Thief-Pass-1");
+    await works(own, "Thief-Pass-1");
+    expect((await thief.rpc("member_accept_invite", { p_token: tokenOf(link) })).error?.message).toBe("NOT_FOUND");
+  });
+
+  // ------------------------------------------------------------------ finding the way back
+  test("a step that was cut: the page reloaded at the code; the code used and the tab lost, then the same link in another browser; the inviter's progress never goes back", async ({ page, browser }) => {
     const w = await world(page);
     const email = address("cut");
     const p = await visitor(browser);
-    await p.goto(await invite(w, email));
+    const link = await invite(w, email);
+    await p.goto(link);
     await begin(p);
     await p.reload();
-    await expect(p.getByLabel("رمز التأكيد (6 أرقام)")).toBeVisible({ timeout: 20_000 });
-    await p.getByLabel("كلمة المرور").fill(PASSWORD); // never stored, so asked again
-    await typeCode(p, (await confirmation(email)).code);
-    await inside(p, w.companyId);
-
-    const second = address("tab");
-    await page.goto(`/${w.companyId}/settings/members`);
+    await expect(p.getByLabel(CODE)).toBeVisible({ timeout: 20_000 });
+    await expect(p.getByLabel("اسمك")).toHaveValue("سارة أحمد"); // kept in this tab
+    await progress(w, email, "أنشأ حسابه وبانتظار الرمز");
+    // the code is used and nothing after it happens
+    const db = client();
+    expect((await db.auth.verifyOtp({ email, token: await codeOf(email), type: "email" })).error).toBeNull();
+    await progress(w, email, "أكّد بريده");
+    // anywhere else the same link begins again with a new code: no password was ever set, so none is asked for
     const q = await visitor(browser);
-    await q.goto(await invite(w, second));
+    await q.goto(link);
     await begin(q);
-    const tab = await q.context().newPage();
-    await tab.goto((await confirmation(second)).link);
-    await tab.getByRole("button", { name: "تأكيد" }).click();
-    await tab.waitForURL((u) => u.pathname === "/invite", { timeout: 20_000 });
-    expect(tab.url()).not.toContain("#"); // the e-mail never carried the invitation's token
-    await tab.getByLabel("كلمة المرور").fill(PASSWORD);
-    await tab.getByRole("button", { name: "انضم", exact: true }).click();
-    await inside(tab, w.companyId);
-    expect((await client().auth.signInWithPassword({ email: second, password: PASSWORD })).error).toBeNull();
+    await typeCode(q, await codeOf(email, 2));
+    await inside(q, w.companyId);
+    await works(email, PASSWORD);
+  });
+
+  test("signed in without a company: his invitation is offered before «create a company», which stays the lesser way", async ({ page, browser }) => {
+    const w = await world(page);
+    const email = address("offer");
+    await account(email);
+    const p = await visitor(browser);
+    await signIn(p, email);
+    await p.waitForURL("**/onboarding", { timeout: 20_000 });
+    await expect(p.getByRole("heading", { name: "أنشئ شركتك" }).or(p.locator("input[name=branchName]")).first()).toBeAttached({ timeout: 20_000 }); // nobody invited him yet
+    await invite(w, email);
+    await p.goto("/");
+    await expect(p.getByRole("heading", { name: `انضم إلى ${w.company}` })).toBeVisible({ timeout: 20_000 });
+    await expect(p.getByLabel("كلمة المرور")).toHaveCount(0);
+    await p.getByRole("button", { name: "أنشئ شركتي الخاصة بدلاً من ذلك" }).click();
+    await expect(p.locator("input[name=branchName]")).toBeAttached({ timeout: 20_000 });
+    await p.goto("/onboarding");
+    await p.getByRole("button", { name: "انضم", exact: true }).click();
+    await inside(p, w.companyId);
+  });
+
+  test("the inviter on a phone: the answer to «send» and to «resend» appears where he pressed, in view and focused, and the link stays there to be copied", async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const phone = await ctx.newPage();
+    const w = await world(phone);
+    const answered = async () => {
+      const card = phone.getByTestId("arrival");
+      await expect(card).toBeFocused({ timeout: 20_000 });
+      await expect(phone.getByTestId("invite-link").getByRole("heading")).toBeInViewport();
+      await expect(phone.getByRole("button", { name: "انسخ الرابط" })).toBeInViewport();
+      expect(await phone.evaluate(() => document.documentElement.scrollWidth - 390)).toBe(0); // nothing wider than the phone
+    };
+    const email = address("a-long-address-of-a-phone-user");
+    await invite(w, email);
+    await answered();
+    for (let i = 0; i < 3; i++) await invite(w, address(`more${i}`));
+    const row = line(phone, "الدعوات", email);
+    await row.getByRole("button", { name: "أعد الإرسال" }).click();
+    await row.getByRole("button", { name: "أكّد" }).click();
+    await expect(row.getByTestId("invite-link")).toContainText("أُرسلت الدعوة برابط جديد", { timeout: 20_000 });
+    await answered();
+    await ctx.close();
   });
 
   test("dead links say why: replaced, cancelled, expired, unknown; a link of the earlier shape still opens", async ({ page, browser }) => {
@@ -393,7 +513,7 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     const p = await visitor(browser);
     await p.goto(link);
     await begin(p);
-    await typeCode(p, (await confirmation(email)).code);
+    await typeCode(p, await codeOf(email));
     await inside(p, w.companyId);
   });
 });
