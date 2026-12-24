@@ -220,6 +220,25 @@ test.describe("document fields and attachments (T009)", () => {
     expect(held).toBe(2);
     expect(must(await w.db.from("document_attachments").select("id").eq("company_id", w.companyId), "rows")).toHaveLength(3);
     await page.unroute("**/api/attachments/add");
+    // no line at all: the page, the message and the file stay, for adding and for removing; back on the line, the same file goes
+    await page.context().setOffline(true);
+    await field.setInputFiles({ name: "بلا شبكة.pdf", mimeType: "application/pdf", buffer: PDF });
+    await expect(page.getByTestId("attachment-error")).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: /^أزل معلّق/ }).click();
+    await page.getByRole("button", { name: "نعم، أزله" }).click();
+    await expect(page.getByTestId("attachment-error")).toHaveCount(2, { timeout: 20_000 });
+    await page.waitForTimeout(1500); // where the page used to be left for the browser's own
+    await expect(page.getByTestId("attachment")).toHaveCount(3);
+    await page.context().setOffline(false);
+    await page.getByRole("button", { name: "حاول مرة أخرى" }).click();
+    await expect(page.getByTestId("attachment").filter({ hasText: "بلا شبكة" })).toBeVisible({ timeout: 30_000 });
+    // a removal that was done and whose answer was lost: said to be removed
+    await page.route("**/api/attachments/remove", async (route) => { await route.fetch(); await route.abort(); });
+    await page.getByRole("button", { name: /^أزل بلا شبكة/ }).click();
+    await page.getByRole("button", { name: "نعم، أزله" }).click();
+    await expect(page.getByText("أُزيل المرفق.")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("attachment")).toHaveCount(3);
+    await page.unroute("**/api/attachments/remove");
 
     // another company reads neither the row nor the file, and puts nothing under this invoice
     const other = await (await browser.newContext()).newPage();

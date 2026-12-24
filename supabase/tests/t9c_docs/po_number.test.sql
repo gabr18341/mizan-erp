@@ -121,6 +121,22 @@ begin
       return next is(want is not null, may, '... ' || rl || ' (the policy itself)');
     end loop;
   end loop;
+  -- each permission that opens a document's search opens it on its own, and nothing else does (made for this test: a role with that one permission)
+  u := tests.create_user('one.t9c09@x.test'); perform tests.add_member(c, u, 'hr', null);
+  foreach k in array array['sales_invoices', 'sales_quotes'] loop
+    foreach po in array array['sales.invoice.create', 'sales.invoice.post', 'sales.invoice.cancel', 'sales.receipt.post', 'pos.use', 'reports.profit.view', 'sales.customers.view'] loop
+      delete from public.role_permissions where role_code = 'hr';
+      insert into public.role_permissions (role_code, permission) values ('hr', po);
+      may := po in ('sales.invoice.create', 'sales.invoice.post', 'pos.use', 'reports.profit.view') or (k = 'sales_invoices' and po in ('sales.invoice.cancel', 'sales.receipt.post'));
+      return next is(tests.t9c_find(u, c, k, '7731'), case when may then 'PO-7731' else 'INSUFFICIENT_PERMISSION' end, k || ': with ' || po || ' alone');
+    end loop;
+  end loop;
+  -- a company whose subscription ended reads, so it searches
+  update public.companies set status = 'read_only', subscription_ends_at = now() - interval '20 days' where id = c;
+  return next is(private.company_write_allowed(c), false, 'the subscription has ended: nothing is written');
+  foreach k in array array['sales_invoices', 'sales_quotes'] loop
+    return next is(tests.t9c_find(o, c, k, '7731'), 'PO-7731', k || ': ... and still searched');
+  end loop;
   u := tests.tr_k(r, 'mgr_u');
   if u is not null then
     perform tests.add_mfa_factor(u);
