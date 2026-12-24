@@ -36,7 +36,8 @@
 | `member_invite` لكل شركة | 30/ساعة | يمنع إساءة إرسال الدعوات |
 | `member_invite` و`member_invite_reissue` لكل **مستخدم** في كل شركاته | 30/ساعة و100/يوم | T010؛ `private.invite_quota` يعدّ `private.member_invite_tokens`، والرفض `RATE_LIMITED` بسبب `invites_hour`/`invites_day` |
 | `public_document_view` (anon) لكل رمز | 120/دقيقة | الحد لكل IP في Vercel Firewall (§1.6) |
-| `member_invite_preview` (anon والمسجّل) لكل رابط صادر **وعنوان** | 60/دقيقة | T010؛ العنوان من `x-mizan-visitor` (التطبيق ينادي عن الجميع) فلا يستنفد حامل الرابط حصة المدعو؛ الرمز غير المعروف لا يُكتب عنه شيء |
+| `member_invite_preview` (anon والمسجّل) لكل رابط صادر | 600/دقيقة، ونصفها لكل عنوان شبكة | T010؛ العنوان كما تسميه البوابة (`cf-connecting-ip`، أو آخر قفزة في `x-forwarded-for`)، ولا يُصدَّق ما يكتبه المتصل؛ الرمز غير المعروف لا يُكتب عنه شيء |
+| رسائل الدعوة لكل **بريد مدعو** من الجميع | 5/يوم | T010؛ `private.invite_token_open`: الدعوة تصدر برابطها و`email_capped: true`، ولا تُرسل رسالتها |
 | أي RPC أخرى لدور `anon` | ممنوعة | `anon` لا يملك `execute` إلا على `public_document_view` و`member_invite_preview` (اختبار `t10_09`) |
 | موافقة PIN (`verify_approval`) لكل مشرف | 5 محاولات خاطئة ⇒ قفل 5 دقائق | تُسجّل في التدقيق |
 | `approval_request` (إرث، بلا سياق) لكل مستخدم | 20/دقيقة | `rpc:approval_request` |

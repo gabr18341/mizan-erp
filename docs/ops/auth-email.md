@@ -77,10 +77,10 @@ A GET on the link only opens a page with one button (`تأكيد`); the button P
 | Reset password | `recovery.html` | `استعد كلمة المرور في ميزان · Reset your password` | `recovery` / `/reset-password` |
 | Change email address | `email_change.html` | `أكّد تغيير بريدك في ميزان · Confirm your new email` | `email_change` / `/` |
 
-Leave "Invite user" untouched for now (not used: invitations are in-app links). "Magic Link" is `magic_link.html`, subject `رمزك في ميزان · Your Mizan code` (T010): the code of the
+Leave "Invite user" untouched for now (not used: invitations are in-app links). "Magic link or OTP" (older dashboards: "Magic Link") is `magic_link.html`, subject `رمزك في ميزان · Your Mizan code` (T010): the code of the
 invitation page, with no link in it; there is no magic-link sign-in.
 `confirmation.html` holds two messages (T010): the ordinary one with its link, and, when the request came from `/invite` (`{{ .RedirectTo }}` is `<Site URL>/invite`), the code alone. Supabase sends this
-template, not "Magic Link", to a new or unconfirmed address that asks for a code. Email OTP length must be 8 and its expiry 3600 seconds (`docs/tasks/T010-owner-steps.md`). Do not add images or tracking pixels. If you edit a file, keep its `{{ ... }}` variables; the local stack picks the change up on `supabase stop && supabase start`.
+template to a new or unconfirmed address that asks for a code, and "Magic link or OTP" to a confirmed account: both are needed. Email OTP length must be 8 and its expiry 3600 seconds (`docs/tasks/T010-owner-steps.md`). Do not add images or tracking pixels. If you edit a file, keep its `{{ ... }}` variables; the local stack picks the change up on `supabase stop && supabase start`.
 
 After pasting, send yourself a sign-up from an invitation link and check the rendered link in the mail: `next=` must hold a full URL without `&` or `#` (the app falls back to onboarding when a path would contain them). Check the same on the local stack's mail UI first.
 
