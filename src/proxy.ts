@@ -2,6 +2,7 @@ import { combineChunks, createServerClient, stringFromBase64URL } from "@supabas
 import type { CookieOptions } from "@supabase/ssr";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { oldInviteTarget } from "@/lib/actions/invite-link";
 import { safeNext } from "@/lib/actions/safe-next";
 import { designPreviewBlocked } from "@/lib/design-preview";
 import { needsChallenge, twoStepHref } from "@/lib/actions/two-step";
@@ -22,7 +23,7 @@ const PUBLIC = [
   /^\/reset-password(\/|$)/,
   /^\/check-email(\/|$)/,
   /^\/auth\/(confirm|verify)(\/|$)/,
-  /^\/invite\//,
+  /^\/invite(\/|$)/,
   /^\/share\//,
   /^\/design(\/|$)/,
   // the POS service worker script (no data; it must load for an expired session too)
@@ -33,6 +34,12 @@ export async function proxy(request: NextRequest) {
   // Launch guard: /design previews hold fabricated data; MIZAN_DESIGN_PREVIEW on a production deployment must not expose them.
   if (/^\/design(\/|$)/.test(request.nextUrl.pathname) && designPreviewBlocked(process.env)) {
     return new NextResponse(null, { status: 404 });
+  }
+  // T010: a link of the earlier shape, /invite/<token>, moves its secret behind «#» before anything else sees it (no session read, no page, no
+  // log of ours); the browser keeps that part to itself from here on. No store: the answer names the token.
+  const invite = oldInviteTarget(request.nextUrl.pathname);
+  if (invite !== null) {
+    return new NextResponse(null, { status: 307, headers: { Location: new URL(invite, request.url).toString(), "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" } });
   }
   let response = NextResponse.next({ request });
   // Cookies and no-cache headers @supabase/ssr hands to setAll when it rotates the session.

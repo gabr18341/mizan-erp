@@ -1,0 +1,28 @@
+// Pure rules of «how far did he get?» on the members page (T010): one state for an invitation, one line for a member.
+import type { InviteProgress, MemberEntry } from "@/types/platform";
+
+/** The keys of settings.members.progress. */
+export type InviteState = "sent" | "failed" | "opened" | "signup" | "expired" | "unsent";
+
+/**
+ * The one state of an invitation not accepted yet, and when it came to it: the furthest step he reached. An invitation whose seven days passed says so
+ * whatever came before it. A failed e-mail is no longer news once he opened the link (it reached him another way).
+ */
+export function inviteState(i: InviteProgress, createdAt: string | null = null): { state: InviteState; at: string | null } {
+  if (i.expired) return { state: "expired", at: i.expiresAt };
+  if (i.signupAt) return { state: "signup", at: i.signupAt };
+  if (i.openedAt) return { state: "opened", at: i.openedAt };
+  if (i.emailStatus === "failed") return { state: "failed", at: i.emailAt };
+  if (i.emailStatus === "sent") return { state: "sent", at: i.emailAt };
+  return { state: "unsent", at: createdAt };
+}
+
+export const stateTone = (s: InviteState): "posted" | "draft" | "cancelled" | "neutral" =>
+  s === "expired" || s === "failed" ? "cancelled" : s === "opened" || s === "signup" ? "posted" : s === "sent" ? "neutral" : "draft";
+
+/** What a member's row says of his entry: when he accepted (null: not by an invitation, or before this was kept), and his last sign-in or that he has not come in. */
+export function memberEntry(e: MemberEntry | undefined): { acceptedAt: string | null; notEntered: boolean; lastSignInAt: string | null } {
+  if (!e) return { acceptedAt: null, notEntered: false, lastSignInAt: null };
+  const notEntered = e.acceptedAt !== null && e.firstSeenAt === null;
+  return { acceptedAt: e.acceptedAt, notEntered, lastSignInAt: notEntered ? null : e.lastSignInAt };
+}

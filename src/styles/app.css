@@ -1592,3 +1592,33 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
   /* the app's space under a page (.mz-app .mz-main, above) outranks the print rule at the top of this file: on paper it was a blank last sheet */
   .mz-app .mz-main { padding: 0; }
 }
+
+/* ---------- the invitation page (T010) ----------
+   One sheet: a nile edge at its head, the company's name as large as the page allows, its terms on ruled lines. What the person does stands under it. */
+.mz-invitation { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-6) 0 0; border-block-start: 4px solid var(--nile); }
+.mz-invitation__title { margin: 0; font-family: var(--font-display); font-size: clamp(26px, 6vw, 34px); line-height: 1.35; font-weight: 600; color: var(--ink); text-wrap: balance; overflow-wrap: anywhere; }
+.mz-invitation__by { margin: 0; font-size: 16px; line-height: 1.7; color: var(--graphite); overflow-wrap: anywhere; }
+.mz-invitation__facts { margin: var(--space-2) 0 0; border-block-start: 1px solid var(--rule); }
+.mz-invitation__fact { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: var(--space-3); align-items: baseline; padding-block: var(--space-2); border-block-end: 1px solid var(--rule); }
+.mz-invitation__fact dt { font-size: 14px; color: var(--muted); }
+.mz-invitation__fact dd { margin: 0; font-size: 15px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.mz-invitation__lock { display: inline-flex; vertical-align: -3px; margin-inline-start: var(--space-2); color: var(--nile-link); }
+.mz-invitation--end { border-block-start-color: var(--gold); align-items: flex-start; gap: var(--space-4); }
+.mz-invitation--end .mz-btn { align-self: stretch; }
+.mz-invitation__mark { display: grid; place-items: center; width: 44px; height: 44px; background: var(--sand); color: var(--gold-ink); }
+.mz-invitation__next { margin: 0; font-size: 16px; line-height: 1.7; color: var(--ink); }
+.mz-code-input { font-size: 26px; font-weight: 600; letter-spacing: 0.35em; text-align: center; font-variant-numeric: tabular-nums; min-height: 60px; padding-inline-start: calc(12px + 0.35em); }
+
+/* people on the members page: one line for each, how far the person got, and what can be done about it */
+.mz-people { list-style: none; margin: 0; padding: 0; border-block-start: 1px solid var(--rule); }
+.mz-person { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2) var(--space-6); padding-block: var(--space-4); border-block-end: 1px solid var(--rule); }
+.mz-person__who { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.mz-person__name { font-size: 16px; font-weight: 600; color: var(--ink); }
+.mz-person__state { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mz-person__acts { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+@media (min-width: 860px) {
+  .mz-person { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.3fr); align-items: center; }
+  .mz-person--asking { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr); }
+  .mz-person--asking .mz-person__acts { grid-column: 1 / -1; }
+  .mz-person__acts { justify-content: flex-end; }
+}

@@ -43,6 +43,29 @@ export type MemberRow = {
   branchIds: string[];
 };
 
+/** How far the person of an open invite got (member_invites, members.manage; T010). Times are ISO. */
+export type InviteProgress = {
+  expiresAt: string | null; expired: boolean;
+  /** «none»: no e-mail was sent for this link (one issued before T010) */
+  emailStatus: "none" | "sent" | "failed"; emailAt: string | null;
+  openedAt: string | null;
+  /** he began to sign up and has not typed the code of his e-mail yet */
+  signupAt: string | null;
+};
+/** What is known of a member's entry (member_invites, members.manage; T010). `acceptedAt`: null for who joined before T010 or never by an invite. */
+export type MemberEntry = { acceptedAt: string | null; firstSeenAt: string | null; lastSignInAt: string | null };
+
+/** member_invite_preview: what the holder of an invitation's link is told (T010). */
+export type InvitePreview =
+  | { state: "unknown" }
+  | { state: "expired" | "cancelled" | "replaced"; companyName: string }
+  /** `companyId`: only to a member of that company */
+  | { state: "accepted"; companyName: string; companyId?: string }
+  | {
+      state: "open"; companyName: string; role: string; invitedEmail: string; inviterName: string | null; expiresAt: string; hasAccount: boolean;
+      viewer: "none" | "invited" | "other" | "member"; companyId?: string;
+    };
+
 export type TerminalRow = {
   id: string;
   code: string;
@@ -101,6 +124,8 @@ export type ShellData = {
   can: ShellPermissions;
   /** true when the effective permissions could not be read: every hint is false (the most restrictive menu) and the shell says so */
   permissionsUnavailable?: true;
+  /** T010: he accepted an invitation and opens the company for the first time: the shell says so once (member_first_seen) */
+  firstVisit?: true;
 };
 
 /** Permission hints from the caller's EFFECTIVE permissions (role defaults + company overrides; UX only, the RPCs authorize every call). */

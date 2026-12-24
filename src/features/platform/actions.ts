@@ -1,6 +1,6 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { z } from "zod";
 import { RECOVERY_COOKIE, RECOVERY_COOKIE_PATH } from "@/lib/actions/auth-recovery";
@@ -20,6 +20,7 @@ import {
   createCompanySchema,
   findTerminalSchema,
   inviteMemberSchema,
+  previewInviteSchema,
   registerTerminalSchema,
   revokeTerminalSchema,
   setPinSchema,
@@ -56,8 +57,34 @@ export async function createCompanyAction(input: z.input<typeof createCompanySch
   return run(createCompanySchema, input, platformService.createCompany);
 }
 
+/**
+ * T010: the e-mail of an invitation just issued goes out before the answer, so the inviter is told at once whether it left (`email_sent`): it decides
+ * whether he must send the link himself. It cannot fail the invitation; the wait is the mailer's (8 seconds at most).
+ */
+async function mailed(companyId: string, res: ActionResult<Json>): Promise<ActionResult<Json>> {
+  const d = res.ok ? (res.data as { member_id?: string; invite_token?: string; expires_at?: string } | null) : null;
+  if (!res.ok || !d?.member_id || !d.invite_token || !d.expires_at) return res;
+  const sent = await platformService.mailInvite(companyId, { member_id: d.member_id, invite_token: d.invite_token, expires_at: d.expires_at }, (await headers()).get("origin"));
+  return { ...res, data: { ...d, email_sent: sent } as Json };
+}
+
+/** «ادعُ»: the invitation, then its e-mail. */
 export async function inviteMemberAction(input: z.input<typeof inviteMemberSchema>) {
-  return run(inviteMemberSchema, input, platformService.inviteMember);
+  return run(inviteMemberSchema, input, async (i) => mailed(i.companyId, await platformService.inviteMember(i)));
+}
+
+/**
+ * T010: what an invitation's link says. Signed in or not: the token decides (member_invite_preview). A Server Action, so the token travels in the body
+ * of a POST and in no address.
+ */
+export async function previewInviteAction(input: z.input<typeof previewInviteSchema>) {
+  const parsed = previewInviteSchema.safeParse(input);
+  return parsed.success ? platformService.previewInvite(parsed.data) : validationFailed(parsed.error);
+}
+
+/** T010: his first visit, called once by the shell of a company he just joined. */
+export async function firstSeenAction(input: z.input<typeof companyRefSchema>) {
+  return run(companyRefSchema, input, platformService.firstSeen);
 }
 
 export async function acceptInviteAction(input: z.input<typeof acceptInviteSchema>) {
@@ -102,9 +129,10 @@ export async function approveTerminalAction(input: z.input<typeof approveTermina
  * the router would swap the "password changed" message for a blank page while "/" resolves (Cache Components keeps the
  * old route only as a hidden copy). Going straight there keeps the message on screen until the destination renders.
  */
-export async function clearRecoveryAction(): Promise<never> {
+export async function clearRecoveryAction(to?: "invite"): Promise<never> {
   (await cookies()).delete({ name: RECOVERY_COOKIE, path: RECOVERY_COOKIE_PATH });
-  redirect(await platformService.homePath());
+  // T010: he came from an invitation («forgot your password»): back to it, not to «create a company»
+  redirect(to === "invite" ? "/invite" : await platformService.homePath());
 }
 
 export async function logoutAction() {
@@ -199,9 +227,9 @@ export async function changePinAction(input: z.input<typeof changePinSchema>) {
 export async function clearPinAction(input: z.input<typeof memberRefSchema>) {
   return run(memberRefSchema, input, platformService.clearPin);
 }
-/** «أعد إصدار الدعوة»: a new 7-day link; the old one stops working (member_invite_reissue). */
+/** «أعد الإرسال»: a new 7-day link and its e-mail; the old link stops working (member_invite_reissue). */
 export async function reissueInviteAction(input: z.input<typeof memberRefSchema>) {
-  return run(memberRefSchema, input, platformService.reissueInvite);
+  return run(memberRefSchema, input, async (i) => mailed(i.companyId, await platformService.reissueInvite(i)));
 }
 /** «ألغِ الدعوة» (member_invite_cancel). */
 export async function cancelInviteAction(input: z.input<typeof memberRefSchema>) {

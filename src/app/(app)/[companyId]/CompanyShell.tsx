@@ -4,6 +4,7 @@ import { MENU_FOLD_COOKIE, isMenuFolded } from "@/lib/nav/menu-fold";
 import { AppShell } from "@/components/AppShell";
 import { shellLogos } from "@/components/ShellLogos";
 import { NoPermission } from "@/components/NoPermission";
+import { FirstVisit } from "@/features/platform/components/FirstVisit";
 import { accountingService } from "@/features/accounting/service";
 import { getShell } from "./shell-data";
 
@@ -31,6 +32,7 @@ export async function CompanyShell({
   const folded = isMenuFolded((await cookies()).get(MENU_FOLD_COOKIE)?.value);
   return (
     <AppShell logos={shellLogos} data={data} rate={rate} folded={folded}>
+      {data.firstVisit ? <FirstVisit companyId={companyId} /> : null}
       {children}
     </AppShell>
   );

@@ -19,7 +19,8 @@
     "balance1": "Arranging your accounts…",
     "balance2": "Balancing stock and sales…",
     "balance3": "Getting your figures ready…",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "listComma": ", "
   },
   "locale": {
     "switchTo": "العربية",
@@ -754,16 +755,84 @@
     "submit": "Create company"
   },
   "invite": {
-    "title": "Invitation to join a company",
-    "signedInAs": "You are signed in as {email}",
-    "signedIn": "You are signed in",
-    "intro": "Accept the invitation if this is the email it was sent to.",
-    "needLogin": "Sign in or create an account with the invited email to accept.",
-    "accept": "Accept invitation",
-    "switchAccount": "Use another account",
-    "invalid": "There is no open invitation for this account. Sign in with the email the invitation was sent to, or ask the owner for a new one if it has expired.",
-    "login": "Sign in",
-    "signup": "Create one"
+    "meta": "Invitation to a company on Mizan",
+    "title": "Join <company></company>",
+    "by": "This invitation is from <name></name>.",
+    "role": "Your role",
+    "email": "Invited email",
+    "until": "Valid until",
+    "emailFixed": "The invitation is for this email only, so it cannot be changed here",
+    "enter": "Enter your company",
+    "retry": "Try again",
+    "signup": {
+      "name": "Your name",
+      "nameHint": "As your colleagues know you",
+      "submit": "Create my account and join",
+      "pending": "Creating your account…"
+    },
+    "code": {
+      "sent": "We sent a code to your email <email>{address}</email>. Type it here to join.",
+      "label": "Confirmation code (6 digits)",
+      "hint": "Not there? Look in spam.",
+      "invalid": "The code is wrong or has expired. Type the last code you received, or ask for a new one.",
+      "submit": "Confirm and join",
+      "pending": "Checking the code…",
+      "resend": "Resend the code",
+      "resendIn": "Resend the code in {seconds} s",
+      "resent": "We sent a new code. Use the latest one.",
+      "already": "We sent a code to this email a moment ago. Use it, or ask for another when the countdown ends.",
+      "confirmed": "Your email is already confirmed, so no code is needed.",
+      "startOver": "Start again"
+    },
+    "password": {
+      "lead": "This email has a Mizan account. Enter its password to join with it.",
+      "submit": "Sign in and join",
+      "wrong": "The password is wrong. Check it and try again, or choose “Forgot your password?”.",
+      "appeared": "This email has an account now. Enter its password."
+    },
+    "join": {
+      "as": "You are signed in as <email>{address}</email>",
+      "submit": "Join",
+      "pending": "Taking you into the company…",
+      "twoStep": "Verify and join",
+      "choosePassword": "Your email is confirmed. Choose the password you will sign in with, then join.",
+      "refused": "We could not add you with this invitation. Try again; if it happens again, ask the company's manager for a new invitation."
+    },
+    "other": {
+      "text": "This invitation is for <email>{invited}</email> and you are signed in as <email>{address}</email>.",
+      "textNoEmail": "This invitation is for <email>{invited}</email> and you are signed in with another account.",
+      "submit": "Switch account",
+      "note": "We sign you out of the current account and you stay on this page to finish the invitation."
+    },
+    "member": {
+      "text": "You are a member of this company."
+    },
+    "end": {
+      "company": "Invitation to <company></company>",
+      "expired": {
+        "title": "This invitation has expired",
+        "next": "Ask the company's manager to send a new one."
+      },
+      "cancelled": {
+        "title": "The company's manager cancelled this invitation",
+        "next": "Ask the company's manager to send a new one."
+      },
+      "replaced": {
+        "title": "A newer invitation was sent to you",
+        "next": "Use the latest link in your email."
+      },
+      "accepted": {
+        "title": "This invitation was already accepted"
+      },
+      "unknown": {
+        "title": "This link is not right",
+        "next": "Copy all of it from the message, then open it again."
+      },
+      "missing": {
+        "title": "Open the invitation from its link",
+        "next": "Go back to the message you received and press “Join the company”. If you have just confirmed your email, your account is ready and only this step is left."
+      }
+    }
   },
   "shell": {
     "company": "Company",
@@ -1034,12 +1103,11 @@
     },
     "members": {
       "title": "Users",
-      "invite": "Invite a user",
       "inviteTitle": "New invitation",
-      "send": "Create invite link",
+      "send": "Send the invitation",
       "branchesLabel": "Allowed branches",
       "branchesHint": "Pick at least one branch. Accountants see all branches.",
-      "inviteReady": "Invitation ready — send the link to {email}",
+      "inviteReady": "The invitation for <email></email> is ready",
       "linkLabel": "Invite link (expires in 7 days)",
       "whatsapp": "Send on WhatsApp",
       "whatsappText": "Invitation to join {company} on Mizan: {link}",
@@ -1049,18 +1117,10 @@
       "you": "You",
       "unknownUser": "User",
       "allBranches": "All branches",
-      "empty": "No users yet",
-      "columns": {
-        "user": "User",
-        "role": "Role",
-        "branches": "Branches",
-        "status": "Status"
-      },
       "clearPosPin": "Clear POS PIN",
       "clearPosPinConfirm": "This member's POS PIN is cleared: they cannot sell or approve offline until they set a new one in their account. Sure?",
       "clearPosPinDone": "The POS PIN is cleared. The member sets a new one in their account.",
       "clearPosPinNone": "This member had no POS PIN.",
-      "invitedHint": "(The invite link is shown once, when it is created. If it is lost, invite the same email again after the seven days have passed.)",
       "edit": {
         "action": "Edit",
         "title": "Edit the role and branches of {who}",
@@ -1091,9 +1151,8 @@
       },
       "act": {
         "expires": "The invite expires on {date}.",
-        "expired": "The invite has expired — re-issue or cancel it.",
-        "reissue": "Re-issue the invite",
-        "reissued": "A new invite link, valid for seven days, was issued; the old link no longer works. Send the new one below.",
+        "reissue": "Resend",
+        "reissued": "The invitation was sent again with a new link, valid for seven days; the old link no longer works.",
         "cancel": "Cancel the invite",
         "cancelConfirm": "The invite is cancelled and its link stops working. Sure?",
         "cancelled": "The invite was cancelled.",
@@ -1112,8 +1171,38 @@
           "notFound": "We could not find this member — refresh the page.",
           "other": "The request could not be completed. Try again."
         },
-        "reissueConfirm": "A new link is issued and the old one stops working at once. Sure?"
-      }
+        "reissueConfirm": "We email a new link and the old one stops working at once. Sure?",
+        "reissuedNoMail": "A new link was issued, valid for seven days; the old one no longer works. The email could not be sent, so copy the link and send it."
+      },
+      "sending": "Sending the invitation…",
+      "sendHint": "We email them the invitation link; you can also copy the link and send it yourself.",
+      "mailSent": "We emailed the invitation. You can also copy the link and send it on WhatsApp.",
+      "mailFailed": "The email could not be sent. The invitation stands: copy the link and send it yourself.",
+      "copyLink": "Copy the link",
+      "copied": "Link copied",
+      "copyFailed": "We could not copy it. Select the link and copy it.",
+      "invitesTitle": "Invitations",
+      "invitesLead": "How far each invited person got. A link works for seven days, and only with the invited email.",
+      "progress": {
+        "sent": "Email sent",
+        "failed": "The email could not be sent",
+        "opened": "Opened the link",
+        "signup": "Created an account, waiting for the code",
+        "expired": "Expired",
+        "unsent": "No email was sent"
+      },
+      "progressHint": {
+        "sent": "Has not opened the link yet",
+        "failed": "The link works: resend, or copy a new link",
+        "opened": "Has not finished joining",
+        "signup": "Has not confirmed the email yet",
+        "expired": "Seven days passed without an answer",
+        "unsent": "Resend to email them a new link"
+      },
+      "joinedOn": "Accepted the invitation on {date}",
+      "lastSeen": "Last sign-in: {date}",
+      "notEntered": "Has not entered yet",
+      "usersTitle": "Company members"
     },
     "terminals": {
       "title": "POS devices",

@@ -28,6 +28,15 @@ export type InviteMemberInput = z.infer<typeof inviteMemberSchema>;
 export const acceptInviteSchema = z.object({ token: text(200) });
 export type AcceptInviteInput = z.infer<typeof acceptInviteSchema>;
 
+/** T010: any text is a question («is this link right?»), so a cut or wrong one is asked too and gets the same answer as an unknown one. */
+export const previewInviteSchema = z.object({ token: z.string().max(200) });
+export type PreviewInviteInput = z.infer<typeof previewInviteSchema>;
+
+/** T010: a new account on the invitation page: the name and the password (the e-mail is the invited one, never typed). */
+export const inviteSignupSchema = z.object({ name: text(120), password: z.string().min(8).max(72) });
+/** The code of the confirmation e-mail; the password too when this page no longer holds it (it was reloaded, or the e-mail's link was used). */
+export const invitePasswordSchema = z.object({ password: z.string().min(8).max(72) });
+
 export const upsertBranchSchema = z.object({
   requestId: z.uuid().optional(),
   companyId: z.uuid(),
@@ -212,6 +221,7 @@ export const companyLogoUploadSchema = z.object({
 });
 export type CompanyLogoUploadInput = z.infer<typeof companyLogoUploadSchema>;
 export const companyRefSchema = z.object({ companyId: z.uuid() });
+export type CompanyRefInput = z.infer<typeof companyRefSchema>;
 /** The till downloads the logo the bootstrap names (only an object of the company's own logo folder). */
 export const companyLogoReadSchema = z.object({ companyId: z.uuid(), path: z.string().max(200) })
   .refine((v) => isLogoPath(v.companyId, v.path), { message: "invalid", path: ["path"] });

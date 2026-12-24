@@ -53,7 +53,6 @@ const PINNED = new Set([
   "src/app/design/periods/page.tsx",
   "src/app/design/vouchers/page.tsx",
   "src/app/error.tsx",
-  "src/app/invite/[token]/page.tsx",
   "src/app/layout.tsx",
   "src/components/AppShell.tsx",
   "src/components/AuthFrame.tsx",
@@ -90,7 +89,6 @@ const PINNED = new Set([
   "src/features/platform/components/CheckEmailPanel.tsx",
   "src/features/platform/components/DashboardEmpty.tsx",
   "src/features/platform/components/ForgotPasswordForm.tsx",
-  "src/features/platform/components/InviteAccept.tsx",
   "src/features/platform/components/LoginForm.tsx",
   "src/features/platform/components/MembersManager.tsx",
   "src/features/platform/components/OnboardingWizard.tsx",
@@ -98,8 +96,8 @@ const PINNED = new Set([
   "src/features/platform/components/SignupForm.tsx",
   "src/features/platform/components/TerminalsList.tsx",
 ]);
-const PINNED_COUNT = 89;
-const PINNED_SHA256 = "85cbed6e84c05c6ef35c8364a11b029cad1ddc93de9a4b2f0eaf07b62015b454";
+const PINNED_COUNT = 87;
+const PINNED_SHA256 = "8acbf4bb880f4875b0106fc71c106c5ecfb6f8fbfdd9568f0c5445240cbcb0dc";
 const allowlist: string[] = JSON.parse(readFileSync("eslint-legacy-ui-files.json", "utf8"));
 
 describe("shared-component lint rule: legacy allowlist", () => {
@@ -108,7 +106,7 @@ describe("shared-component lint rule: legacy allowlist", () => {
     expect(allowlist.length).toBeLessThanOrEqual(PINNED_COUNT);
     expect(new Set(allowlist).size).toBe(allowlist.length);
   });
-  it("the pinned list itself is the exact sorted PINNED_COUNT entries (94 when the rule was introduced, 90 after the hub pages moved onto NavCard, 89 after PrintButton gave way to PrintAction) (editing it means changing the count and the hash too)", () => {
+  it("the pinned list itself is the exact sorted PINNED_COUNT entries (94 when the rule was introduced, 90 after the hub pages moved onto NavCard, 89 after PrintButton gave way to PrintAction, 87 after the invitation page was made anew, T010) (editing it means changing the count and the hash too)", () => {
     const sorted = [...PINNED].sort();
     expect(PINNED.size).toBe(PINNED_COUNT);
     expect(createHash("sha256").update(sorted.join("\n")).digest("hex")).toBe(PINNED_SHA256);

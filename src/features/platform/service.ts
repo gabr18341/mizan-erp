@@ -6,14 +6,19 @@ import type { Recorded } from "@/lib/actions/recorded";
 import type { Json } from "@/types/database";
 import type { OtpType } from "@/lib/actions/auth-confirm";
 import type { ActionResult } from "@/lib/actions/result";
-import type { AdminMemberMatch, ShellData, TerminalRow } from "@/types/platform";
+import type { AdminMemberMatch, InvitePreview, InviteProgress, MemberEntry, ShellData, TerminalRow } from "@/types/platform";
 import { fail, ok } from "@/lib/actions/result";
 import { adminProbe, landingPath } from "@/lib/actions/landing";
 import { renewalBanner, subscriptionState } from "@/features/billing/price-model";
+import { mailedLinkOrigin } from "@/lib/app-origin";
+import { sendMail } from "@/lib/mail/resend";
+import { buildInviteEmail } from "./invite-email";
 import { platformRepo } from "./repository";
 import type { PlatformRepo } from "./repository";
 import type {
   AcceptInviteInput,
+  CompanyRefInput,
+  PreviewInviteInput,
   AdminActivateInput,
   AdminExtendInput,
   AdminSuspendInput,
@@ -40,6 +45,23 @@ import type {
 } from "./schemas";
 
 type Res = Promise<ActionResult<Json>>;
+type InviteJson = { member_id: string; expires_at: string | null; expired: boolean; email_status?: InviteProgress["emailStatus"]; email_at?: string | null; opened_at?: string | null; signup_at?: string | null };
+type MemberJson = { member_id: string; accepted_at: string | null; first_seen_at: string | null; last_sign_in_at: string | null };
+
+/** The answer of member_invite_preview in the app's names; anything unexpected reads as a link that is not right. */
+function invitePreviewOf(data: Json): InvitePreview {
+  const d = (data ?? {}) as Record<string, unknown>;
+  const s = (k: string) => (typeof d[k] === "string" ? (d[k] as string) : "");
+  const own = d.company_id ? { companyId: s("company_id") } : {};
+  switch (d.state) {
+    case "expired": case "cancelled": case "replaced": return { state: d.state, companyName: s("company_name") };
+    case "accepted": return { state: "accepted", companyName: s("company_name"), ...own };
+    case "open":
+      return { state: "open", companyName: s("company_name"), role: s("role"), invitedEmail: s("invited_email"), inviterName: s("inviter_name") || null,
+        expiresAt: s("expires_at"), hasAccount: d.has_account === true, viewer: (s("viewer") || "none") as Extract<InvitePreview, { state: "open" }>["viewer"], ...own };
+    default: return { state: "unknown" };
+  }
+}
 
 /**
  * Platform service: input shaping (camelCase form fields -> RPC payloads) and coordination only.
@@ -48,7 +70,7 @@ type Res = Promise<ActionResult<Json>>;
  */
 const sameSet = (a: string[], b: string[]) => new Set([...a, ...b]).size === new Set(a).size && new Set(a).size === new Set(b).size;
 
-export function makePlatformService(repo: PlatformRepo) {
+export function makePlatformService(repo: PlatformRepo, send: typeof sendMail = sendMail) {
   return {
     currentUserId: () => repo.currentUserId(),
     currentAccount: () => repo.currentAccount(),
@@ -175,6 +197,34 @@ export function makePlatformService(repo: PlatformRepo) {
 
     acceptInvite: (i: AcceptInviteInput): Res => repo.memberAcceptInvite(i.token),
 
+    /**
+     * T010: the e-mail of an invitation link just issued, with the inviter's session: sent, then its outcome is kept on the invite. It never throws
+     * and never fails the invitation: a link stands without its e-mail, and the list says «the e-mail was not sent».
+     */
+    async mailInvite(companyId: string, issued: { member_id: string; invite_token: string; expires_at: string }, origin: string | null): Promise<boolean> {
+      try {
+        const facts = await repo.inviteMailFacts(companyId, issued.member_id);
+        if (!facts) return false;
+        const { email, ...said } = facts;
+        const res = await send({ ...buildInviteEmail({ ...said, invitedEmail: email, expiresAt: issued.expires_at, origin: mailedLinkOrigin(origin), token: issued.invite_token }),
+          to: [email], idempotencyKey: `member-invite/${issued.member_id}/${Date.parse(issued.expires_at)}`, what: "invitation email", ref: { member: issued.member_id } });
+        await repo.memberInviteMailMark(companyId, issued.member_id, res.sent);
+        return res.sent;
+      } catch {
+        console.error("invitation email failed", { reason: "unexpected", member: issued.member_id });
+        return false;
+      }
+    },
+
+    /** T010: what the link says, and the account of this browser (to name it: «you are signed in as …»). Accepts nothing. */
+    async previewInvite(i: PreviewInviteInput): Promise<ActionResult<{ preview: InvitePreview; account: string | null }>> {
+      const [res, account] = await Promise.all([repo.memberInvitePreview(i.token), repo.currentAccount()]);
+      return res.ok ? ok({ preview: invitePreviewOf(res.data), account: account?.email ?? null }) : res;
+    },
+
+    /** T010: the first time a member who joined by an invitation opens the company. */
+    firstSeen: (i: CompanyRefInput): Res => repo.memberFirstSeen(i.companyId),
+
     upsertBranch: async (i: UpsertBranchInput): Res =>
       nameKept(await repo.branchUpsert(i.companyId, {
         id: i.id,
@@ -230,11 +280,15 @@ export function makePlatformService(repo: PlatformRepo) {
       return { hasPosPin: d.has_pos_pin === true, hasApprovalPin: d.has_approval_pin === true,
         lockedUntil: typeof d.approval_pin_locked_until === "string" ? d.approval_pin_locked_until : null };
     },
-    /** member_invites: each open invite's expiry by member id (members.manage); empty when not readable. */
-    async inviteExpiries(companyId: string): Promise<Record<string, { expiresAt: string | null; expired: boolean }>> {
+    /** member_invites (members.manage): how far each invited person got, and when each member entered, by member id; empty when not readable. */
+    async memberProgress(companyId: string): Promise<{ invites: Record<string, InviteProgress>; members: Record<string, MemberEntry> }> {
       const r = await repo.memberInvites(companyId);
-      const list = r.ok ? (r.data as { invites?: { member_id: string; expires_at: string | null; expired: boolean }[] } | null)?.invites ?? [] : [];
-      return Object.fromEntries(list.map((x) => [x.member_id, { expiresAt: x.expires_at, expired: x.expired === true }]));
+      const d = (r.ok ? r.data : null) as { invites?: InviteJson[]; members?: MemberJson[] } | null;
+      return {
+        invites: Object.fromEntries((d?.invites ?? []).map((x) => [x.member_id, { expiresAt: x.expires_at, expired: x.expired === true,
+          emailStatus: x.email_status ?? "none", emailAt: x.email_at ?? null, openedAt: x.opened_at ?? null, signupAt: x.signup_at ?? null }])),
+        members: Object.fromEntries((d?.members ?? []).map((x) => [x.member_id, { acceptedAt: x.accepted_at, firstSeenAt: x.first_seen_at, lastSignInAt: x.last_sign_in_at }])),
+      };
     },
 
     /** A registration whose answer was lost: the terminal it created, if the member can read it (never the fingerprint back). */

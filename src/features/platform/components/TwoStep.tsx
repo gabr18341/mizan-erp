@@ -97,8 +97,8 @@ function Enroll({ onDone }: { onDone: () => void }) {
   );
 }
 
-/** The challenge of a verified authenticator: the code makes this session aal2. */
-function Challenge({ factorId, onDone }: { factorId: string; onDone: () => void }) {
+/** The challenge of a verified authenticator: the code makes this session aal2. `label`: the button, where the code also does what comes next (T010). */
+export function Challenge({ factorId, onDone, label }: { factorId: string; onDone: () => void; label?: string }) {
   const t = useTranslations("twoStep");
   const fail = useFailure();
   const [state, setState] = useState<{ pending: boolean; field?: string; banner?: string }>({ pending: false });
@@ -110,7 +110,7 @@ function Challenge({ factorId, onDone }: { factorId: string; onDone: () => void 
   return (
     <Stack>
       {state.banner ? <Banner tone="error">{state.banner}</Banner> : null}
-      <CodeForm label={t("verify")} onCode={verify} pending={state.pending} error={state.field} testId="two-step-challenge" />
+      <CodeForm label={label ?? t("verify")} onCode={verify} pending={state.pending} error={state.field} testId="two-step-challenge" />
     </Stack>
   );
 }

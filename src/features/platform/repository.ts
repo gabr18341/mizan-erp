@@ -295,6 +295,28 @@ export const platformRepo = {
   memberAcceptInvite: (token: string) =>
     call((db) => db.rpc("member_accept_invite", { p_token: token })),
 
+  // T010. The token goes in the body of the call only; `call` never logs arguments.
+  memberInvitePreview: (token: string) => call((db) => db.rpc("member_invite_preview", { p_token: token })),
+  memberInviteMailMark: (companyId: string, memberId: string, sent: boolean) =>
+    call((db) => db.rpc("member_invite_mail_mark", { p_company_id: companyId, p_member_id: memberId, p_sent: sent })),
+  memberFirstSeen: (companyId: string) => call((db) => db.rpc("member_first_seen", { p_company_id: companyId })),
+
+  /** What the invitation e-mail says besides its link, read with the inviter's session; null when the invite is not readable (any more). */
+  async inviteMailFacts(companyId: string, memberId: string): Promise<{ email: string; role: string; companyName: string; lang: "ar" | "en"; inviterName: string | null } | null> {
+    const db = await createServerClient();
+    const me = await platformRepo.currentAccount();
+    if (!me) return null;
+    const [member, company, profile] = await Promise.all([
+      db.from("company_members").select("invited_email,role").eq("company_id", companyId).eq("id", memberId).eq("status", "invited").maybeSingle(),
+      db.from("companies").select("name,print_lang:settings->print_lang").eq("id", companyId).maybeSingle(),
+      db.from("profiles").select("full_name").eq("user_id", me.id).maybeSingle(),
+    ]);
+    if (member.error || company.error) console.error("read failed", { what: "invite mail", code: (member.error ?? company.error)?.code });
+    if (!member.data?.invited_email || !company.data) return null;
+    return { email: member.data.invited_email, role: member.data.role, companyName: company.data.name,
+      lang: (company.data as { print_lang?: unknown }).print_lang === "en" ? "en" : "ar", inviterName: profile.data?.full_name?.trim() || me.email };
+  },
+
   // a member forgot their POS PIN: members.manage clears it (never sets or reads one); the member then sets a new one
   memberClearPosPin: (companyId: string, memberId: string) =>
     call((db) => db.rpc("member_clear_pos_pin", { p_company_id: companyId, p_member_id: memberId })),
@@ -490,6 +512,7 @@ export const platformRepo = {
     const perms = await db.rpc("my_effective_permissions", { p_company_id: companyId });
     if (perms.error) console.error("read failed", { what: "permissions", code: perms.error.code });
     const keys = perms.error ? [] : (perms.data as { permissions?: unknown } | null)?.permissions;
+    const firstVisit = !perms.error && (perms.data as { first_visit?: unknown } | null)?.first_visit === true;
     const has = new Set(Array.isArray(keys) ? keys.filter((k): k is string => typeof k === "string") : []);
     return {
       userId,
@@ -558,6 +581,7 @@ export const platformRepo = {
         hrPayrollPost: has.has("hr.payroll.post"),
       },
       ...(perms.error ? { permissionsUnavailable: true as const } : {}),
+      ...(firstVisit ? { firstVisit: true as const } : {}),
     };
   },
 
