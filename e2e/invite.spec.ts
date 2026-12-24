@@ -548,6 +548,8 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     const joins = async (link: string, email: string, mails: number) => {
       const p = await visitor(browser);
       await p.goto(link);
+      // the stack sends an address one e-mail a second: the page would say that the last one is on its way, and that one is not a code
+      await expect.poll(async () => (await sql("select now() > greatest(confirmation_sent_at, recovery_sent_at) + interval '1.5 seconds' as due from auth.users where email = $1", [email]))[0].due, { timeout: 10_000 }).toBe(true);
       await askCode(p);
       await typeCode(p, await codeOf(email, mails));
       await p.getByLabel("اسمك").fill(LONG, { timeout: 20_000 });
