@@ -22,7 +22,8 @@ import { purchaseErrorsOf } from "./purchase-errors";
 /**
  * «حوّل النقص إلى أوامر» (PRD 05 §3, P26): for one warehouse, every item below its minimum goes on a draft order to its last supplier, one
  * order per supplier (purchase_order_from_shortages). What is not ordered is said by name: items with no earlier supplier (order them by
- * hand) and items already on an open order (a second press orders nothing twice, carry 3).
+ * hand) and items already on an open order (a second press orders nothing twice, carry 3). T009: an item's preferred supplier comes before its last one, its
+ * reorder quantity and purchase unit are used, and a short item that is not bought is named and ordered from no one.
  */
 export function ShortagesToOrders({ companyId, warehouses, defaultWarehouseId, place, branch, initialWarehouse }: {
   companyId: string; warehouses: WarehouseRef[];
@@ -58,7 +59,7 @@ export function ShortagesToOrders({ companyId, warehouses, defaultWarehouseId, p
     const res = await ordersFromShortagesAction({ companyId, warehouseId }).catch(() => undefined);
     if (res?.ok) {
       const r = res.data as unknown as ShortageResult;
-      const ids = [...r.unassigned, ...r.on_order];
+      const ids = [...r.unassigned, ...r.on_order, ...(r.not_purchasable ?? [])];
       const names = ids.length ? await itemFlagsAction({ companyId, itemIds: ids.slice(0, 200) }).catch(() => null) : null;
       setResult({ ...r, names: new Map((names?.ok ? names.data : []).map((i) => [i.id, i])) });
       router.refresh();
@@ -94,6 +95,7 @@ export function ShortagesToOrders({ companyId, warehouses, defaultWarehouseId, p
               </Alert>
             ) : null}
             {result.on_order.length > 0 ? <Alert tone="info">{t("onOrder", { count: result.on_order.length, items: result.on_order.map(name).filter(Boolean).join("، ") })}</Alert> : null}
+            {result.not_purchasable?.length ? <Alert tone="info">{t("notPurchasable", { count: result.not_purchasable.length, items: result.not_purchasable.map(name).filter(Boolean).join("، ") })}</Alert> : null}
           </Stack>
         ) : null}
       </Stack>

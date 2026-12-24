@@ -21,9 +21,10 @@ import type { CategoryRow, CostLabels, ItemListRow, LookupResult, UnitRow } from
 import { enterTarget } from "./enter-target";
 import { fmtNum, itemHref, nameOf } from "./format";
 import { fetchLookup } from "./lookup-client";
+import { ItemThumb } from "./ItemThumb";
 import { LookupResults } from "./LookupResults";
 
-export type ItemsListFilters = { category: string; kind: string; status: string };
+export type ItemsListFilters = { category: string; kind: string; status: string; brand?: string };
 
 /**
  * The items list: a quick search (name, code, barcode, or a scale label; answered by /api/inventory/lookup) above a keyset-paged
@@ -31,7 +32,7 @@ export type ItemsListFilters = { category: string; kind: string; status: string 
  * (`costVisible`): otherwise they are not rendered at all.
  */
 export function ItemsList({
-  companyId, rows, costVisible, costLabels, nextHref, firstHref, filters, categories, units, canManage, branchId, baseHref, preview, onHandScope, currentBranch = null,
+  companyId, rows, costVisible, costLabels, nextHref, firstHref, filters, categories, units, canManage, branchId, baseHref, preview, onHandScope, currentBranch = null, brands = [],
 }: {
   companyId: string;
   rows: ItemListRow[];
@@ -53,12 +54,16 @@ export function ItemsList({
   onHandScope?: string;
   /** The shell's current branch (R42): carried by the item links and the filters, so the quantities keep their scope. */
   currentBranch?: string | null;
+  /** T009: the brands in use; none = no such filter. */
+  brands?: string[];
 }) {
   const t = useTranslations("inventory.items");
   const l = useTranslations("inventory.lookup");
   const locale = useLocale();
   const ui = useUiMessages();
   const router = useRouter();
+  /** the picture column's boxes only when some item of the page has a picture */
+  const pictures = rows.some((r) => r.thumbPath);
   const showCost = costVisible && costLabels !== undefined;
   const [query, setQuery] = useState(preview?.query ?? "");
   const [debounced, setDebounced] = useState(preview?.query ?? "");
@@ -83,6 +88,7 @@ export function ItemsList({
     const sp = new URLSearchParams();
     if (f.category) sp.set("category", f.category);
     if (f.kind) sp.set("kind", f.kind);
+    if (f.brand) sp.set("brand", f.brand);
     if (f.status && f.status !== "active") sp.set("status", f.status);
     router.push(hrefWithBranch(`${baseHref}${sp.size ? `?${sp}` : ""}`, currentBranch));
   }
@@ -141,6 +147,10 @@ export function ItemsList({
               <option value="stock">{t("kind.stock")}</option>
               <option value="service">{t("kind.service")}</option>
             </Field>
+            {brands.length > 0 || filters.brand ? (
+              <SearchSelect label={t("filters.brand")} messages={ui.select} value={filters.brand ?? ""} onChange={(v) => go({ brand: v })} placeholder={t("filters.allBrands")} clearable
+                options={[...new Set([...(filters.brand ? [filters.brand] : []), ...brands])].map((b) => ({ value: b, label: b }))} />
+            ) : null}
             <Field as="select" label={t("filters.status")} value={filters.status} onChange={(e) => go({ status: e.target.value })}>
               <option value="active">{t("status.active")}</option>
               <option value="inactive">{t("status.inactive")}</option>
@@ -175,7 +185,13 @@ export function ItemsList({
                       <tr key={r.id} className={r.isActive ? "" : "is-inactive"}>
                         <td data-label={t("columns.code")}><span className="mz-code">{r.code}</span></td>
                         <td className="mz-col-name">
-                          <Link className="mz-link" href={hrefWithBranch(itemHref(companyId, r.id), currentBranch)}>{nameOf(r, locale)}</Link>
+                          <span className="mz-thumb-name">
+                            {pictures ? <ItemThumb companyId={companyId} path={r.thumbPath} /> : null}
+                            <Link className="mz-link" href={hrefWithBranch(itemHref(companyId, r.id), currentBranch)}>{nameOf(r, locale)}</Link>
+                          </span>
+                          {r.brand ? <> <span className="mz-meta">{r.brand}</span></> : null}
+                          {r.isSellable === false ? <> <span className="mz-tag">{t("notSellable")}</span></> : null}
+                          {r.isPurchasable === false ? <> <span className="mz-tag">{t("notPurchasable")}</span></> : null}
                           {r.isWeighed ? <> <span className="mz-tag">{t("weighed")}</span></> : null}
                           {r.trackBatches ? <> <span className="mz-tag">{t("batches")}</span></> : null}
                         </td>

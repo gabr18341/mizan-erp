@@ -16,7 +16,7 @@ function translator(messages: Record<string, unknown>) {
 }
 
 // Every code the catalog screens can receive has a human sentence in both languages (never a raw code, never UNKNOWN).
-const IN_USE = [["base_unit_id", "has_moves"], ["track_batches", "has_moves"], ["kind", "has_moves"], ["units", "referenced"],
+const IN_USE = [["base_unit_id", "has_moves"], ["base_unit_id", "has_unit_amounts"], ["price_currency", "has_min_price"], ["track_batches", "has_moves"], ["kind", "has_moves"], ["units", "referenced"],
   // final fix wave (DB I-1 / M-1): an open document holds the stock identity; is_weighed cannot be cleared
   ["base_unit_id", "open_documents"], ["track_batches", "open_documents"], ["kind", "open_documents"], ["is_weighed", "open_documents"],
   ["is_weighed", "has_moves"],

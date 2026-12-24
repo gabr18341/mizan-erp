@@ -27,7 +27,7 @@ import { companyLogoAction } from "@/features/platform/actions";
 import { useMemberLabel } from "./member-label";
 import { PosTill } from "./PosTill";
 import { signOutOfTill } from "./till-sign-out";
-import { tillLogo, tillSend } from "./till-transport";
+import { tillLogo, tillSend, tillThumbs } from "./till-transport";
 import { ParkedMovements } from "./PosParked";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -72,7 +72,7 @@ export function PosApp({ terminalId }: { terminalId: string }) {
   const [setup] = useState(() => {
     const companyId = UUID.test(terminalId) ? resolveCompany(terminalId) : null;
     const terminal = companyId
-      ? createTerminal({ companyId, terminalId, send: tillSend(companyId, terminalId, syncPosBatchAction), fetchLogo: tillLogo(companyId, companyLogoAction) })
+      ? createTerminal({ companyId, terminalId, send: tillSend(companyId, terminalId, syncPosBatchAction), fetchLogo: tillLogo(companyId, companyLogoAction), fetchThumbs: tillThumbs(companyId) })
       : null;
     return { companyId, terminal };
   });

@@ -29,6 +29,7 @@ import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { ActionResult } from "@/lib/actions/result";
 import type { DocumentPlace } from "@/lib/branch/document-default";
 import { parseUnits } from "@/lib/money/decimal-text";
+import { startUnit } from "@/lib/inventory/start-unit";
 import type { LookupItem } from "@/types/inventory";
 import type { OrderDetail, PriceSuggestion, PurchaseInvoiceDetail, SupplierRow } from "@/types/purchases";
 import type { CashBoxRef, SaleTax, WarehouseRef } from "@/types/sales";
@@ -184,7 +185,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   async function add(item: LookupItem) {
     edited();
     setWarehouseId(warehouseId);
-    const unit = item.units.find((u) => u.itemUnitId === item.matchedItemUnitId) ?? item.units.find((u) => Number(u.factor) === 1) ?? item.units[0];
+    const unit = startUnit(item, "purchase");
     const same = lines.find((l) => l.itemId === item.id && l.unitId === unit?.unitId && !l.orderLineId);
     if (same) { patch(same.key, { qty: String(Number(typed(same.qty) || "0") + 1) }); return; }
     const key = nextKey();
@@ -196,7 +197,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     const tracked = flags?.ok ? flags.data.find((f) => f.id === item.id)?.trackBatches ?? false : false;
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, trackBatches: tracked } : l)));
   }
-  const finder = useItemSearch(companyId, branchId, (it) => void add(it), { notFound: (code) => t("notFound", { code }), failed: t("lookupFailed") });
+  const finder = useItemSearch(companyId, branchId, (it) => void add(it), { notFound: (code) => t("notFound", { code }), failed: t("lookupFailed") }, "purchase");
 
   async function chooseOrder(id: string) {
     setOrderId(id);

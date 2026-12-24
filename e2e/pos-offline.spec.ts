@@ -639,4 +639,60 @@ test.describe("point of sale", () => {
     expect(doc[0]).toMatch(/^data:image\/png;base64,/);
     await c.context.setOffline(false);
   });
+
+  test("T009: the items' pictures are the device's own, offline too, with a placeholder for the rest; a price below the lowest asks for the supervisor's PIN", async ({ page, browser }) => {
+    test.setTimeout(240_000);
+    const w = await world(page);
+    const itemOf = async (name: string) => must(await w.owner.from("items").select("id").eq("company_id", w.companyId).eq("name_ar", name).single(), "item") as { id: string };
+    const rice = await itemOf(w.itemName), bread = await itemOf(w.loose.name);
+    // a picture drawn here, for the rice; the bread's is named by the item and never arrives (its object is replaced by what is no picture)
+    const draw = (side: number) => page.evaluate((n) => {
+      const el = document.createElement("canvas");
+      el.width = n; el.height = n;
+      const g = el.getContext("2d")!;
+      g.fillStyle = "#1f6f78"; g.fillRect(0, 0, n, n);
+      return el.toDataURL("image/png").split(",")[1];
+    }, side);
+    const put = async (item: string, bytes: Buffer) => {
+      const path = `${w.companyId}/items/${item}/${crypto.randomUUID()}.png`;
+      must(await w.owner.storage.from("item-images").upload(path, bytes, { contentType: "image/png" }), "upload");
+      return path;
+    };
+    const thumb = await put(rice.id, Buffer.from(await draw(96), "base64"));
+    must(await w.owner.rpc("item_upsert", { p_company_id: w.companyId, p_item: { id: rice.id, image_path: await put(rice.id, Buffer.from(await draw(300), "base64")), thumb_path: thumb } }), "rice");
+    const noPicture = Buffer.from("this is not a picture"), broken = await put(bread.id, noPicture);
+    must(await w.owner.rpc("item_upsert", { p_company_id: w.companyId, p_item: { id: bread.id, image_path: await put(bread.id, noPicture), thumb_path: broken, min_sale_price: 2600 } }), "bread"); // its price is 2,500
+
+    const c = await cashier(page, browser, w);
+    await startSelling(c.page, w);
+    const picture = (name: string) => c.page.getByRole("group", { name: "الأصناف", exact: true }).getByRole("button", { name: new RegExp(name) }).first().getByTestId("pos-card-picture");
+    await expect(picture(w.itemName)).toHaveAttribute("data-state", "image", { timeout: 30_000 });
+    await expect(picture(w.itemName).locator("img")).toHaveAttribute("src", /^data:image\/png;base64,/);
+    await expect(picture(w.loose.name)).toHaveAttribute("data-state", "none");
+
+    // offline, after a reload: the picture is still there, and the sale is the same with or without one
+    await c.context.setOffline(true);
+    await c.page.reload();
+    await expect(c.page.getByLabel(SCAN)).toBeVisible({ timeout: 30_000 });
+    await expect(picture(w.itemName)).toHaveAttribute("data-state", "image", { timeout: 15_000 });
+    await expect(picture(w.loose.name)).toHaveAttribute("data-state", "none");
+    await sellOne(c.page, w);
+    await c.page.getByRole("group", { name: "الأصناف", exact: true }).getByRole("button", { name: new RegExp(w.loose.name) }).first().click();
+    await expect(c.page.getByTestId("pos-line-warn")).toContainText("2,600.00", { timeout: 15_000 });
+    await c.page.keyboard.press("F12");
+    await c.page.getByLabel("المبلغ المستلم").fill("2500");
+    await c.page.getByRole("button", { name: "أكمل البيع" }).click();
+    const ask = c.page.getByRole("dialog", { name: "موافقة المشرف على البيع بأقل من أدنى سعر" });
+    await expect(ask).toContainText("وأدنى سعر له 2,600.00");
+    await ask.getByLabel("رمز نقطة البيع (PIN)", { exact: true }).fill(OWNER_PIN);
+    await ask.getByRole("button", { name: "وافق" }).click();
+    await expect(c.page.getByTestId("pos-last-sale")).toContainText("تم البيع");
+
+    await c.context.setOffline(false);
+    const posted = async () => (must(await w.owner.from("sales_invoices").select("status,total").eq("company_id", w.companyId).eq("terminal_id", w.terminalId).order("total"), "invoices") as { status: string; total: number }[]).map((x) => `${x.status} ${x.total}`);
+    await expect.poll(posted, { timeout: 60_000 }).toEqual(["posted 2500", "posted 5000"]);
+    const issues = must(await w.owner.from("sync_issues").select("kind,error_code").eq("company_id", w.companyId).eq("terminal_id", w.terminalId), "issues") as { kind: string; error_code: string }[];
+    expect(issues).toEqual([{ kind: "review", error_code: "MIN_PRICE_DEVICE_APPROVED" }]);
+    await c.context.close();
+  });
 });

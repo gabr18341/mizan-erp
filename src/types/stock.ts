@@ -19,7 +19,9 @@ export type BatchOption = { id: string; batchNo: string; expiryDate: string | nu
 /** What a line needs to know about an item after it is picked (route /api/inventory/item-stock). Quantities only. */
 export type ItemStock = { itemId: string; trackBatches: boolean; baseUnitId: string; batches: BatchOption[] };
 
-export type ItemRef = { id: string; code: string; nameAr: string; nameEn: string | null; baseUnitId: string; trackBatches: boolean; isWeighed: boolean };
+export type ItemRef = { id: string; code: string; nameAr: string; nameEn: string | null; baseUnitId: string; trackBatches: boolean; isWeighed: boolean;
+  /** T009, for a transfer's paper: per base unit */
+  weightKg?: string | null; volumeM3?: string | null };
 export type UnitRef = { id: string; nameAr: string; nameEn: string | null; allowsFractions?: boolean };
 
 // ---------------------------------------------------------------- transfers

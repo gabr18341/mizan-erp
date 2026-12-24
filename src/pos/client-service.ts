@@ -17,6 +17,7 @@ import { settlePayments, previewPayment } from "./payment";
 import type { PayContext, PayForm, PaymentPreview } from "./payment";
 import { addOutbox, commitNumbered, customerLegal, foreignQueue, getBlocked, getMeta, signedInMember, unreflectedCredit } from "./local-repository";
 import type { PosDb } from "./local-repository";
+import { saleUnitId } from "./catalog";
 import type {
   CashCounter,
   Dec,
@@ -49,6 +50,8 @@ export type PosErrorCode =
   | "CREDIT_CASH_CUSTOMER"
   | "CREDIT_APPROVAL_REQUIRED"
   | "APPROVAL_REQUIRED"
+  /** T009: a line sells for less than its item's lowest price: a supervisor's POS PIN (approveMinPrice) */
+  | "MIN_PRICE_APPROVAL_REQUIRED"
   | "DISCOUNT_EXCEEDS"
   | "PRICE_NOT_ALLOWED"
   | "FRACTION_NOT_ALLOWED"
@@ -67,6 +70,8 @@ export type PosErrorCode =
    * (owner decision 2026-12-17; the till's own check). `detail` = the item's Arabic name.
    */
   | "NO_PRICE"
+  /** T009: the item is marked «not for sale» (is_sellable = false); `detail` = its Arabic name */
+  | "NOT_FOR_SALE"
   /** a Bankak payment without its operation number (owner decision 2026-12-17; the till's own check) */
   | "BANK_REF_REQUIRED"
   | "NOT_FOUND"
@@ -78,7 +83,7 @@ export type PosErrorCode =
   | "SHIFT_FOREIGN";
 
 export class PosError extends Error {
-  /** detail: what the refusal is about, for the message (NO_PRICE: the item's Arabic name); itemId: the item (its name in the screen's language) */
+  /** detail: what the refusal is about, for the message (NO_PRICE, NOT_FOR_SALE: the item's Arabic name); itemId: the item (its name in the screen's language) */
   constructor(readonly code: PosErrorCode, readonly detail?: string, readonly itemId?: string) {
     super(code);
     this.name = "PosError";
@@ -122,6 +127,10 @@ export type CartLine = {
 };
 
 type DiscountApproval = { by: string; pct: Dec; review: boolean };
+/** T009: per line, what a supervisor agreed to sell one unit of it for (below its item's lowest price) */
+type MinApproval = { by: string; nets: Record<string, Dec> };
+/** T009: a line sold for less than its item's lowest price: both per unit of the line, in SDG */
+export type BelowMin = { lineId: string; name_ar: string; item_id: string; item_unit_id: string; min: Dec; net: Dec };
 type CreditApproval = { by: string; customerId: string; amount: Dec; review: boolean };
 type Cart = {
   lines: CartLine[];
@@ -129,7 +138,7 @@ type Cart = {
   headerPct: Dec | null;
   /** the USD rate the cart's prices were shown at (sent as rate_used) */
   rate: Dec | null;
-  approvals: { discount?: DiscountApproval; credit?: CreditApproval };
+  approvals: { discount?: DiscountApproval; credit?: CreditApproval; min?: MinApproval };
   /**
    * T7-A5: the customer as the till showed him when he was chosen (setCustomer, from the cache then; null = the cash customer, none, or
    * not cached). The sale keeps the cache row as of the sale when there is one, else this, so a customer a delta took out of the cache
@@ -141,8 +150,9 @@ type Approval = { approverMemberId: string };
 export type CreditCheck = { ok: true } | { ok: false; reason: "LIMIT" | "NOT_CACHED" | "CASH_CUSTOMER" };
 export type DiscountResult =
   | { ok: true; review: boolean }
-  | { ok: false; reason: "APPROVAL_REQUIRED" | "DISCOUNT_EXCEEDS" | "INVALID" | "APPROVER_BOTH" };
-export type ReviewFlag = "discount" | "credit" | "price";
+  /** below: the lines that this discount would sell below their lowest price (the approval covers them too) */
+  | { ok: false; reason: "APPROVAL_REQUIRED" | "DISCOUNT_EXCEEDS" | "INVALID" | "APPROVER_BOTH"; below?: BelowMin[] };
+export type ReviewFlag = "discount" | "minPrice" | "credit" | "price";
 /** A line taken out of the cart, with its place and the cart's dollar rate then (restoreLine puts it back). */
 export type RemovedLine = { line: CartLine; index: number; rate: Dec | null };
 
@@ -406,6 +416,11 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     return { ...line };
   }
 
+  /** T009: an item marked «not for sale» is refused with its name, whatever way it was asked for */
+  function forSale(item: LocalItem): void {
+    if (item.is_sellable === false) throw new PosError("NOT_FOR_SALE", item.name_ar, item.id);
+  }
+
   /** A plain barcode first, then a scale label (weight or price). null = nothing sellable for this code. */
   async function addByBarcodeNow(raw: string): Promise<CartLine | null> {
     const code = normalizeDigits(raw.trim());
@@ -414,6 +429,7 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     if (bc) {
       const item = await db.items.get(bc.item_id);
       if (!item || !item.is_active) return null;
+      forSale(item);
       return addUnit(item, bc.item_unit_id);
     }
     // the company's label layout, read as the server reads it (snake_case keys; a malformed setting reads no label: E3-I3)
@@ -422,6 +438,7 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     if (!scale) return null;
     const item = await db.items.where("scale_code").equals(scale.scaleCode).first();
     if (!item || !item.is_active || !item.is_weighed) return null;
+    forSale(item);
     const unit = item.units.find((u) => u.unit_id === item.base_unit_id);
     if (!unit) return null;
     const line = await newLine(item, unit.id, scale.value, true);
@@ -437,15 +454,14 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
 
   /**
    * One more of an item without scanning (a shop with no scanner, an item with no barcode): the product card or a quick button. The
-   * unit is one of the item's own (the base unit when omitted); exactly the rules of a scanned plain barcode (addUnit, newLine). null =
+   * unit is one of the item's own (its default sale unit, else the base unit, when omitted); exactly the rules of a scanned plain barcode (addUnit, newLine). null =
    * no such active item or unit on the device.
    */
   async function addItemNow(itemId: string, itemUnitId?: string | null): Promise<CartLine | null> {
     const item = await db.items.get(itemId);
     if (!item || !item.is_active) return null;
-    const unit = itemUnitId
-      ? item.units.find((u) => u.id === itemUnitId)
-      : (item.units.find((u) => u.unit_id === item.base_unit_id) ?? item.units[0]);
+    forSale(item);
+    const unit = item.units.find((u) => u.id === (itemUnitId ? itemUnitId : saleUnitId(item)));
     if (!unit) return null;
     const added = await addUnit(item, unit.id);
     // a weighed item sold by weight (its base unit): a tap says which item, not how much; the weight is typed on the line (review M2)
@@ -531,6 +547,47 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     return { need, pct: pct.toDecimalPlaces(4, Decimal.ROUND_HALF_UP) };
   }
 
+  /**
+   * T009: the lines sold for less than their item's lowest price, by the server's comparison (private.min_price_lines): what the line is sold for after its
+   * discount and its share of the invoice's, against round(quantity x the lowest price of its unit); a dollar item's is converted at the cart's rate and
+   * rounded as its list price is. An item without one, or no longer on the device, or a dollar item with no rate, is not asked about.
+   */
+  async function belowMin(t: ArithResult): Promise<BelowMin[]> {
+    const items = await db.items.bulkGet(cart.lines.map((l) => l.item_id));
+    if (!items.some((i) => i?.min_sale_price)) return [];
+    const [rate, step] = [cart.rate ? new Decimal(cart.rate) : await usdRate(), await roundingStep()];
+    return cart.lines.flatMap((l, i): BelowMin[] => {
+      const item = items[i];
+      const unit = item?.units.find((u) => u.id === l.item_unit_id);
+      if (!item?.min_sale_price || !unit) return [];
+      const min = shownPrice(item.price_currency, new Decimal(item.min_sale_price).times(unit.factor).toString(), rate, step);
+      if (min === null) return [];
+      const after = new Decimal(t.rows[i].gross).minus(t.rows[i].discount).minus(t.rows[i].headerDiscount);
+      if (after.gte(roundMoney(new Decimal(min).times(l.qty)))) return [];
+      return [{ lineId: l.id, name_ar: l.name_ar, item_id: l.item_id, item_unit_id: l.item_unit_id, min, net: after.div(l.qty).toString() }];
+    });
+  }
+
+  /** the approval holds while no line went lower than what was agreed for it (two piastres a line: the rounding of a changed quantity) */
+  function minAgreed(below: BelowMin[]): boolean {
+    const a = cart.approvals.min;
+    return !!a && below.every((b) => {
+      const qty = cart.lines.find((l) => l.id === b.lineId)?.qty ?? "1";
+      return a.nets[b.lineId] !== undefined && new Decimal(b.net).times(qty).plus("0.02").gte(new Decimal(a.nets[b.lineId]).times(qty));
+    });
+  }
+  const netsOf = (below: BelowMin[]): MinApproval["nets"] => Object.fromEntries(below.map((b) => [b.lineId, b.net]));
+
+  /** one approver per invoice (approver_member_id): what another supervisor approved moves to this one, only if they may approve it too */
+  async function takeOver(by: string): Promise<boolean> {
+    const { discount, min, credit } = cart.approvals;
+    const other = (a: { by: string } | undefined) => !!a && a.by !== cashierMemberId && a.by !== by;
+    if ((other(discount) || other(min)) && !(await holds(by, "sales.discount.approve"))) return false;
+    if (other(credit) && !(await holds(by, "sales.credit.override"))) return false;
+    for (const a of [discount, min, credit]) if (a && other(a)) a.by = by;
+    return true;
+  }
+
   async function openShift(): Promise<LocalShift | undefined> {
     return db.shifts.where("status").equals("open").first();
   }
@@ -561,6 +618,7 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
   function reviewFlags(): ReviewFlag[] {
     const out: ReviewFlag[] = [];
     if (cart.approvals.discount?.review) out.push("discount");
+    if (cart.approvals.min) out.push("minPrice");
     if (cart.approvals.credit?.review) out.push("credit");
     if (cart.lines.some((l) => l.price_review)) out.push("price");
     return out;
@@ -572,6 +630,8 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
       return cart.lines.map((l) => ({ ...l }));
     },
     customerId: () => cart.customerId,
+    /** the invoice discount's percentage (null = none) */
+    headerPct: () => cart.headerPct,
     totals: (): ArithResult => compute(),
     /** what the server will review in this cart (the till says "will be reviewed by the manager") */
     reviewFlags,
@@ -716,6 +776,7 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
         throw e;
       }
       const m = await discountMeasure(t);
+      const below = await belowMin(t);
       if (!m.need) {
         delete cart.approvals.discount;
         return { ok: true, review: false };
@@ -728,13 +789,10 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
       // O41 (round 1, minor 3): the cashier is the uploader, so "only the cashier holds it" no longer exists: holds it (clean) or a supervisor
       const had = cart.approvals.discount;
       if (!approval && had && had.by !== cashierMemberId && m.pct.lte(had.pct)) return { ok: true, review: true };
-      if (!approval || !(await canApprove(approval.approverMemberId, "sales.discount.approve"))) return revert({ ok: false, reason: "APPROVAL_REQUIRED" });
-      // one approver per invoice (approver_member_id): a credit approved by someone else moves to this approver only if they may
-      const credit = cart.approvals.credit;
-      if (credit && credit.by !== cashierMemberId && credit.by !== approval.approverMemberId) {
-        if (!(await holds(approval.approverMemberId, "sales.credit.override"))) return revert({ ok: false, reason: "APPROVER_BOTH" });
-        credit.by = approval.approverMemberId;
-      }
+      if (!approval || !(await canApprove(approval.approverMemberId, "sales.discount.approve"))) return revert({ ok: false, reason: "APPROVAL_REQUIRED", ...(below.length > 0 ? { below } : {}) });
+      if (!(await takeOver(approval.approverMemberId))) return revert({ ok: false, reason: "APPROVER_BOTH" });
+      // T009: the same right covers both limits: the approver was shown the lines below their lowest price with the discount
+      if (below.length > 0) cart.approvals.min = { by: approval.approverMemberId, nets: netsOf(below) };
       cart.approvals.discount = { by: approval.approverMemberId, pct: m.pct.toString(), review: true };
       return { ok: true, review: true };
     },
@@ -744,12 +802,27 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
       if (!cart.customerId || pendingCredit === null || !(await canApprove(approverMemberId, "sales.credit.override"))) {
         return { ok: false, reason: "APPROVAL_REQUIRED" };
       }
-      const d = cart.approvals.discount;
-      if (d && d.by !== cashierMemberId && d.by !== approverMemberId) {
-        if (!(await holds(approverMemberId, "sales.discount.approve"))) return { ok: false, reason: "APPROVER_BOTH" };
-        d.by = approverMemberId;
-      }
+      if (!(await takeOver(approverMemberId))) return { ok: false, reason: "APPROVER_BOTH" };
       cart.approvals.credit = { by: approverMemberId, customerId: cart.customerId, amount: pendingCredit, review: true };
+      return { ok: true };
+    },
+
+    /** T009: the lines that sell for less than their item's lowest price as the cart stands (none when it cannot be totalled). */
+    async belowMinimum(): Promise<BelowMin[]> {
+      try {
+        return await belowMin(compute());
+      } catch (e) {
+        if (e instanceof ArithmeticError) return [];
+        throw e;
+      }
+    },
+
+    /** T009: a supervisor agrees to the lines below their lowest price as they stand (MIN_PRICE_APPROVAL_REQUIRED). The caller has checked the PIN. */
+    async approveMinPrice(approverMemberId: string): Promise<{ ok: true } | { ok: false; reason: "APPROVAL_REQUIRED" | "APPROVER_BOTH" }> {
+      if (!(await canApprove(approverMemberId, "sales.discount.approve"))) return { ok: false, reason: "APPROVAL_REQUIRED" };
+      const below = await belowMin(compute());
+      if (!(await takeOver(approverMemberId))) return { ok: false, reason: "APPROVER_BOTH" };
+      cart.approvals.min = { by: approverMemberId, nets: netsOf(below) };
       return { ok: true };
     },
 
@@ -957,6 +1030,14 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
       else if (d && d.by !== cashierMemberId && dm.pct.lte(new Decimal(d.pct).plus("0.01")) && (await canApprove(d.by, "sales.discount.approve"))) approver = d.by;
       else throw new PosError("APPROVAL_REQUIRED");
     } else delete cart.approvals.discount;
+
+    // T009: the lowest price, judged as the server will: the same right as the discount's
+    const below = await belowMin(t);
+    if (below.length > 0 && !(await rights("sales.discount.approve")).clean) {
+      const a = cart.approvals.min;
+      if (a && minAgreed(below) && (approver === null || approver === a.by) && (await canApprove(a.by, "sales.discount.approve"))) approver = a.by;
+      else throw new PosError("MIN_PRICE_APPROVAL_REQUIRED");
+    } else delete cart.approvals.min;
 
     if (credit.gt(0)) {
       if (!cart.customerId) throw new PosError("CREDIT_CASH_CUSTOMER");

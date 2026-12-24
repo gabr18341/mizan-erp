@@ -9,6 +9,7 @@ import type { PrintStatus, PrintTerm } from "@/components/ui/PrintDocument";
 import { Text } from "@/components/ui/text";
 import { letterheadFrom, partyRows } from "@/components/print-letterhead";
 import type { SharedPurchaseOrder } from "@/types/share";
+import { loadRows, loadWords } from "@/components/print-load";
 import { partySnapshot } from "@/types/party";
 
 const qty = (v: number) => {
@@ -43,6 +44,8 @@ export async function SharedOrderView({ doc, both = false, logo = null }: { doc:
   if (d.expected_date) meta.push({ term: t("expectedDate"), value: <bdi dir="ltr">{date(d.expected_date)}</bdi> });
   // T009: where to deliver, when the warehouse has an address
   if (d.delivery) meta.push({ term: tp("delivery"), value: <bdi>{`${name(d.delivery.name_ar, d.delivery.name_en)} — ${d.delivery.address}`}</bdi> });
+  const total = (v: number | undefined, partial: boolean | undefined) => (v === undefined ? null : { total: qty(v).replace(/,/g, ""), partial: !!partial });
+  meta.push(...loadRows({ weight: total(d.weight_kg, d.weight_partial), volume: total(d.volume_m3, d.volume_partial) }, loadWords(tp)));
   // M7: the supplier's tax number and registration, when sent and set (since T7-A3 the server sends the supplier's name only: nothing shows)
   const supplier = partySnapshot(doc.supplier);
   const party = doc.supplier ? { title: tp("box.supplier"), rows: partyRows(t("supplier"), { ...supplier, name: doc.supplier.name },
@@ -73,6 +76,7 @@ export async function SharedOrderView({ doc, both = false, logo = null }: { doc:
         {(close) => (
           <PrintTable close={close} label={t("linesLabel")} rows={doc.lines} rowKey={(l) => String(l.line_no)} numbered columns={[
             { key: "item", header: t("item"), cell: (l) => <bdi>{name(l.item_name_ar, l.item_name_en)} — {name(l.unit_name_ar, l.unit_name_en)}</bdi> },
+            { key: "hs", header: tp("hsCode"), hidden: !doc.lines.some((l) => l.hs_code), cell: (l) => (l.hs_code ? <bdi dir="ltr">{l.hs_code}</bdi> : "—") },
             { key: "qty", header: t("qty"), num: true, cell: (l) => <bdi dir="ltr" data-testid={`shared-qty-${l.line_no}`}>{qty(l.qty)}</bdi> },
           ]} />
         )}

@@ -245,6 +245,38 @@ test.describe("the cashier screen (pos-cashier-ux)", () => {
     await expect(total(page)).toContainText("135.00"); // 10 % off 150
   });
 
+  test("T009: pictures with a placeholder where the device has none; the sale unit; not for sale; the lowest price and a supervisor's PIN", async ({ page }) => {
+    await open(page, "?empty=1&fields=1");
+    const pic = (name: RegExp) => card(page, name).getByTestId("pos-card-picture");
+    await expect(pic(/أرز بسمتي/)).toHaveAttribute("data-state", "image");
+    for (const name of [/شاي الغزالتين/, /خبز بلدي/]) await expect(pic(name)).toHaveAttribute("data-state", "none");
+    await expect(card(page, /صابون غسيل/)).toHaveCount(0);
+    const scan = page.getByLabel(SCAN);
+    await scan.fill("6251000000073");
+    await scan.press("Enter");
+    await expect(page.getByText(/«صابون غسيل» معلَّم «ليس للبيع»/)).toBeVisible();
+    await expect(lines(page)).toHaveCount(0);
+    await scan.fill("");
+    await card(page, /زيت فول سوداني/).click();
+    await expect(lines(page).first()).toContainText("75,000.00"); // the carton
+    await page.keyboard.press("F8");
+    await card(page, /أرز بسمتي/).click();
+    await page.keyboard.press("F4");
+    const dlg = page.getByRole("dialog", { name: "خصم على الفاتورة كلها" });
+    await dlg.getByLabel("نسبة الخصم %").fill("10");
+    await dlg.getByRole("button", { name: "طبّق الخصم" }).click();
+    await expect(page.getByTestId("pos-line-warn")).toHaveText(/أقل من أدنى سعر بيع: 4,300\.00/);
+    await page.keyboard.press("F12");
+    await expect(page.getByRole("dialog", { name: /^الدفع — 4,050\.00/ }).getByLabel("المبلغ المستلم")).toBeFocused();
+    await page.keyboard.press("Enter");
+    const ask = page.getByRole("dialog", { name: "موافقة المشرف على البيع بأقل من أدنى سعر" });
+    await expect(ask).toContainText("بـ4,050.00، وأدنى سعر له 4,300.00");
+    await ask.getByLabel("رمز نقطة البيع").fill("4321");
+    await ask.getByRole("button", { name: "وافق" }).click();
+    await expect(page.getByTestId("pos-last-sale")).toBeVisible();
+    await expect(page.getByText(/سيراجعه المدير بعد الرفع: البيع بأقل من أدنى سعر/)).toBeVisible();
+  });
+
   test("M3/M4: held invoices say when, how much and for whom; the drawer opens in its mode with the only account chosen", async ({ page }) => {
     await open(page, "?empty=1");
     await card(page, /خبز بلدي/).click();

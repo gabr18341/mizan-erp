@@ -281,6 +281,17 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-combo__option { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3) var(--space-4); min-height: 44px; border-block-end: 1px solid var(--rule); cursor: pointer; }
 .mz-combo__option:last-child { border-block-end: 0; }
 .mz-combo__option.is-active, .mz-combo__option:hover { background: var(--tint); }
+/* an option with a picture: the picture beside the text, its box always the same size */
+.mz-combo__option--pic { flex-wrap: nowrap; align-items: center; }
+.mz-combo__text { display: flex; flex: 1; min-width: 0; align-items: baseline; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
+.mz-combo__note { flex-basis: 100%; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* Thumb: an item's picture or the box in its place (never a jump: the box has its size before the picture comes) */
+.mz-thumb { display: inline-flex; flex: none; align-items: center; justify-content: center; overflow: hidden; color: var(--muted); background: var(--ice); border: 1px solid var(--rule); }
+.mz-thumb img { inline-size: 100%; block-size: 100%; object-fit: contain; }
+.mz-thumb--sm { inline-size: 40px; block-size: 40px; }
+.mz-thumb--md { inline-size: 56px; block-size: 56px; }
+.mz-thumb--lg { inline-size: min(320px, 100%); aspect-ratio: 1; }
+.mz-thumb-name { display: inline-flex; align-items: center; gap: var(--space-2); }
 .mz-combo__status { padding: var(--space-3) var(--space-4); border: 1px solid var(--rule); background: var(--paper); }
 /* SearchSelect: a select whose list can be searched; the list floats (fixed) so table cells and dialogs do not cut it */
 .mz-select { position: relative; }
@@ -541,6 +552,7 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-pos-card__add:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--nile-link), inset 0 0 0 4px var(--paper); position: relative; z-index: 1; }
 .mz-pos-card__name { font-weight: 600; line-height: 1.4; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
   line-clamp: 2; padding-inline-end: var(--space-8); overflow-wrap: anywhere; }
+.mz-pos-card__pic { display: flex; }
 .mz-pos-card__meta { display: flex; flex-wrap: wrap; gap: var(--space-2); font-size: 12px; color: var(--muted); }
 .mz-pos-card__code { font-family: var(--font-mono); }
 .mz-pos-card__unit { color: var(--graphite); font-weight: 600; }
@@ -603,6 +615,7 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-pos-line__remove:hover { border-color: var(--danger); background: var(--danger-tint); }
 .mz-pos-line__remove:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
 .mz-pos-line__error { grid-area: error; margin: 0; font-size: 13px; color: var(--danger); }
+.mz-pos-line__error--warn { color: var(--gold-ink); }
 
 .mz-pos-undo { display: flex; align-items: center; gap: var(--space-3); padding-block: var(--space-2); padding-inline: var(--space-4) var(--space-2);
   background: var(--ink); color: var(--paper); }
@@ -1463,6 +1476,8 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
 .mz-pd__rows dt { color: #444; }
 .mz-pd__rows dt::after { content: ":"; }
 .mz-pd__rows dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+/* a word beside a figure of the head (T009: a load that is not of every line): smaller and lighter than the figure it explains */
+.mz-pd__rows .mz-pd__beside { font-size: 7.5pt; font-weight: 400; color: #444; }
 .mz-pd__label { color: #444; font-size: 8.5pt; font-weight: 600; }
 .mz-pd__body { display: flex; flex-direction: column; gap: 3mm; }
 .mz-pd__close { display: flex; flex-direction: column; gap: 4mm; }

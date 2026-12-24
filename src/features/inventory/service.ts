@@ -9,8 +9,9 @@ import type { ActionResult } from "@/lib/actions/result";
 import { nameKept, nameRecorded } from "@/lib/actions/recorded";
 import { scaleLabelRejected } from "@/lib/inventory/ean13";
 import { subtreeIds } from "@/lib/inventory/category-tree";
+import { ITEM_IMAGE_MAX_BYTES, ITEM_THUMB_MAX_BYTES, sniffImage } from "@/lib/inventory/item-image";
 import type { Json } from "@/types/database";
-import type { Currency, ItemCursor, ItemDetail, ItemFilters, ItemKind, ItemsPage, ItemWarehouseBalance, LookupItem, LookupResult, PriceListRow } from "@/types/inventory";
+import type { Currency, ItemCursor, ItemDetail, ItemFilters, ItemKind, ItemsPage, ItemWarehouseBalance, LookupItem, LookupResult, LookupUse, PriceListRow } from "@/types/inventory";
 import { OVERRIDABLE_PERMISSIONS, inventoryRepo, reportRepo, settingsRepo, stockRepo } from "./repository";
 import type { InventoryRepo, ReportRepo, SettingsRepo, StockRepo } from "./repository";
 import { CSV_LIST_LIMIT, CSV_ROWS_CAP, LIST_LIMIT, REPORT_DEFS, SCREEN_LIMIT, rpcFilters, toView } from "@/lib/inventory/reports";
@@ -19,7 +20,7 @@ import type { DocNames, WarehouseOption } from "@/types/stock";
 import type { VoucherDetail, VoucherDirection, VoucherFilters, VoucherList, VoucherReason } from "@/types/voucher";
 import { readVoucherDetail, readVoucherList, readVoucherReasons } from "./voucher-read";
 import type {
-  BarcodeInput, BranchPriceInput, BulkPriceInput, CategoryInput, ImportApplyInput, ImportValidateInput, ItemInput, PriceListInput, UnitInput,
+  BarcodeInput, BranchPriceInput, BulkPriceInput, CategoryInput, ImportApplyInput, ImportValidateInput, ItemImageInput, ItemInput, PriceListInput, UnitInput,
 } from "./schemas";
 import type {
   AdjustmentCancelInput, AdjustmentPostInput, AdjustmentReverseInput, AdjustmentSaveInput, ApprovalRequestInput, CountCancelInput, CountIdInput,
@@ -45,12 +46,17 @@ function mapLookupItem(r: Record<string, unknown>): LookupItem {
     id: String(r.id), code: String(r.code), nameAr: String(r.name_ar), nameEn: (r.name_en as string | null) ?? null, kind: r.kind as ItemKind,
     priceCurrency: r.price_currency as Currency, taxId: (r.tax_id as string | null | undefined) ?? null, isWeighed: r.is_weighed === true, scaleCode: (r.scale_code as string | null) ?? null,
     match: r.match as LookupItem["match"], matchedItemUnitId: (r.matched_item_unit_id as string | null) ?? null,
+    saleUnitId: (r.sale_unit_id as string | null | undefined) ?? null, purchaseUnitId: (r.purchase_unit_id as string | null | undefined) ?? null,
+    isSellable: r.is_sellable !== false, isPurchasable: r.is_purchasable !== false, description: (r.description as string | null | undefined) ?? null,
+    brand: (r.brand as string | null | undefined) ?? null, thumbPath: (r.thumb_path as string | null | undefined) ?? null,
     units: units.map((u) => {
       const p = u.price as { amount: string | number | null; native: string | number; currency: Currency; source: "branch" | "list" } | null;
+      const m = u.min_price as { amount: string | number | null; native: string | number; currency: Currency } | null | undefined;
       return {
         itemUnitId: String(u.item_unit_id), unitId: String(u.unit_id), nameAr: String(u.name_ar), factor: String(u.factor),
         barcodes: Array.isArray(u.barcodes) ? (u.barcodes as string[]) : [],
         price: p ? { amount: p.amount === null ? null : String(p.amount), native: String(p.native), currency: p.currency, source: p.source } : null,
+        minPrice: m ? { amount: m.amount === null ? null : String(m.amount), native: String(m.native), currency: m.currency } : null,
       };
     }),
   };
@@ -62,7 +68,17 @@ function mapLookupItem(r: Record<string, unknown>): LookupItem {
  * of is that cost is never READ for a member who may not see it (the caller passes `costVisible`).
  */
 export function makeInventoryService(repo: InventoryRepo) {
-  async function lookup(companyId: string, query: string, opts: { branchId?: string; listId?: string }): Promise<ActionResult<LookupResult>> {
+  /**
+   * T009: the RPC answers the first 20 matches of all, of what is for sale and of what is bought; `use` keeps the 20 the screen may offer. An item found by
+   * its exact code or barcode and left out is named, so the search says why it is not there.
+   */
+  function offered(items: LookupItem[], use: LookupUse | undefined): Pick<LookupResult, "items" | "notOffered"> {
+    const may = (i: LookupItem) => (use === "sale" ? i.isSellable !== false : use === "purchase" ? i.isPurchasable !== false : true);
+    const out = items.find((i) => i.match !== "name" && !may(i));
+    return { items: items.filter(may).slice(0, 20), ...(out ? { notOffered: { code: out.code, nameAr: out.nameAr, nameEn: out.nameEn } } : {}) };
+  }
+
+  async function lookup(companyId: string, query: string, opts: { branchId?: string; listId?: string; use?: LookupUse }): Promise<ActionResult<LookupResult>> {
     const q = query.trim();
     const branch = opts.branchId ?? (await repo.firstBranchId(companyId));
     if (!branch) return fail("BRANCH_OUT_OF_SCOPE");
@@ -70,7 +86,7 @@ export function makeInventoryService(repo: InventoryRepo) {
     if (!first.ok) return first;
     const raw = first.data as { items?: Record<string, unknown>[] } | null;
     const items = (raw?.items ?? []).map(mapLookupItem);
-    const result: LookupResult = { items, warnings: first.warnings };
+    const result: LookupResult = { ...offered(items, opts.use), warnings: first.warnings };
 
     if (/^[0-9]{13}$/.test(q) && !items.some((i) => i.match === "barcode")) {
       const parsed = await repo.scaleBarcodeParse(companyId, q);
@@ -80,7 +96,7 @@ export function makeInventoryService(repo: InventoryRepo) {
         const found = hit ? await repo.itemLookup(companyId, hit.code, branch, opts.listId) : null;
         if (found && !found.ok) return found;
         const list = found?.ok ? ((found.data as { items?: Record<string, unknown>[] } | null)?.items ?? []).map(mapLookupItem) : [];
-        return ok({ items: list.filter((i) => i.id === hit?.id), scale: label, warnings: found?.ok ? found.warnings : [] });
+        return ok({ ...offered(list.filter((i) => i.id === hit?.id), opts.use), scale: label, warnings: found?.ok ? found.warnings : [] });
       }
       // a label-shaped code that no scale configuration reads: a wrong check digit is refused, never read as an item
       if (items.length === 0 && scaleLabelRejected(q)) result.scaleRejected = true;
@@ -97,12 +113,17 @@ export function makeInventoryService(repo: InventoryRepo) {
     listPriceLists: (companyId: string) => repo.listPriceLists(companyId),
     listTaxes: (companyId: string) => repo.listTaxes(companyId),
     firstBranchId: (companyId: string) => repo.firstBranchId(companyId),
+    /** T009: the brands in use, and the suppliers an item may prefer (none for a member who may not read them). */
+    listBrands: (companyId: string) => repo.listBrands(companyId),
+    listSupplierOptions: (companyId: string) => repo.listSupplierOptions(companyId),
+    itemImageLinks: (paths: string[]) => repo.itemImageLinks(paths),
+    itemThumbs: (paths: string[]) => repo.itemThumbs(paths),
 
     async itemsPage(
       companyId: string,
       filters: ItemFilters,
       after: ItemCursor | null,
-      opts: { costVisible: boolean; defaultListId?: string | null; branchId?: string | null; pageSize?: number },
+      opts: { costVisible: boolean; defaultListId?: string | null; branchId?: string | null; pageSize?: number; more?: boolean },
     ): Promise<ItemsPage> {
       // T007 Task 6: the warehouse scope (the shell's branch, as the reports) starts at once; the quantities of the page's stock items
       // (a service has no balance) and the cost are read beside the page's price reads, not after them
@@ -110,7 +131,7 @@ export function makeInventoryService(repo: InventoryRepo) {
       scope.catch(() => undefined);
       const categoryIds = filters.categoryId ? subtreeIds(await repo.listCategories(companyId), filters.categoryId) : undefined;
       const { rows: listed, next, extra } = await repo.listItems(companyId, {
-        filters, categoryIds, after, limit: opts.pageSize ?? ITEMS_PAGE_SIZE, defaultListId: opts.defaultListId,
+        filters, categoryIds, after, limit: opts.pageSize ?? ITEMS_PAGE_SIZE, defaultListId: opts.defaultListId, ...(opts.more ? { more: true } : {}),
         alongside: (page) => Promise.all([
           scope.then((sc) => repo.onHand(companyId, page.filter((r) => r.kind !== "service").map((r) => r.id), sc)),
           opts.costVisible ? repo.itemCosts(companyId, page.map((r) => r.id)) : Promise.resolve(null),
@@ -176,9 +197,28 @@ export function makeInventoryService(repo: InventoryRepo) {
         expiry_alert_days: i.expiryAlertDays,
         min_stock: n(i.minStock),
         is_active: i.isActive,
+        sale_unit_id: i.saleUnitId, purchase_unit_id: i.purchaseUnitId, is_sellable: i.isSellable, is_purchasable: i.isPurchasable,
+        min_sale_price: n(i.minSalePrice), reorder_qty: n(i.reorderQty), preferred_supplier_id: i.preferredSupplierId, description: i.description,
+        brand: i.brand, hs_code: i.hsCode, weight_kg: n(i.weightKg), volume_m3: n(i.volumeM3),
         units: i.units.map((u) => ({ unit_id: u.unitId, factor: Number(u.factor), barcodes: u.barcodes })),
         prices: i.prices?.map((p) => ({ price_list_id: p.priceListId, unit_id: p.unitId, price: Number(p.price) })),
       })), (id) => repo.recordedAs("items", i.companyId, id), i.code, { unique: true }),
+
+    /**
+     * T009: the two objects first, then the item takes both names in one save (item_upsert; who manages items). A save that fails leaves two objects nobody
+     * names, never an item naming a picture that is not there. The files' own first bytes say what they are.
+     */
+    async setItemImage(i: ItemImageInput): Promise<ActionResult<{ imagePath: string; thumbPath: string }>> {
+      const kinds = await Promise.all([i.image, i.thumb].map(async (f) => sniffImage(new Uint8Array(await f.slice(0, 16).arrayBuffer()))));
+      if (!kinds[0] || !kinds[1] || i.image.size > ITEM_IMAGE_MAX_BYTES || i.thumb.size > ITEM_THUMB_MAX_BYTES) return fail("VALIDATION_FAILED", { errors: [{ field: "image", code: "invalid" }] });
+      const image = await repo.uploadItemImage(i.companyId, i.itemId, i.image, kinds[0]);
+      if (!image.ok) return image;
+      const thumb = await repo.uploadItemImage(i.companyId, i.itemId, i.thumb, kinds[1]);
+      if (!thumb.ok) return thumb;
+      const res = await repo.itemUpsert(i.companyId, { id: i.itemId, image_path: image.data, thumb_path: thumb.data });
+      return res.ok ? ok({ imagePath: image.data, thumbPath: thumb.data }) : res;
+    },
+    removeItemImage: (i: { companyId: string; itemId: string }): Res => repo.itemUpsert(i.companyId, { id: i.itemId, image_path: null, thumb_path: null }),
 
     // the barcode a press with a lost answer already gave this unit is the answer of the same id; never a second one
     generateBarcode: (i: BarcodeInput): Res => repo.barcodeGenerate(i.companyId, i.itemUnitId, i.requestId),

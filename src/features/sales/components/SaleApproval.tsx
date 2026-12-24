@@ -10,7 +10,7 @@ import type { SaleApprover } from "@/types/sales";
 import { requestSaleApprovalAction, saleApproversAction } from "../actions";
 
 /** What a refused post asks to be approved: the need, the context the token must carry (detail.context), and the sentence of the refusal. */
-export type SaleApprovalNeed = { kind: "discount" | "credit"; context: { type: "sales_invoice"; id: string; reason: string }; why: string };
+export type SaleApprovalNeed = { kind: "discount" | "credit"; /** T009: a price under the lowest one (with or without a discount): the same right and token, its own title */ minPrice?: boolean; context: { type: "sales_invoice"; id: string; reason: string }; why: string };
 
 /**
  * The manager's PIN for one need of a sales invoice (approval_request_v2 bound to the refusal's context; E4-I1), then `onToken` posts
@@ -73,7 +73,7 @@ export function SaleApproval({ need, companyId, branchId, onToken, onClose }: {
   }
 
   return (
-    <ApprovalDialog open={need !== null} title={need?.kind === "credit" ? t("creditTitle") : t("discountTitle")} description={need?.why}
+    <ApprovalDialog open={need !== null} title={need?.kind === "credit" ? t("creditTitle") : need?.minPrice ? t("minPriceTitle") : t("discountTitle")} description={need?.why}
       pinLabel={ta("pin")} requiredMessage={ta("required")} submitLabel={ta("submit")} cancelLabel={ta("cancel")}
       onApprove={approve} onClose={() => { setError(null); setPinError(undefined); onClose(); }} pending={pending} error={error} fieldError={pinError}
       stall={{ message: ui.stalled }}

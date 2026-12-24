@@ -1030,14 +1030,14 @@ isOneToOne: false
                   ]
                 },"items": {
                   Row: {
-                    "base_unit_id": string,"category_id": string | null,"code": string,"company_id": string,"created_at": string,"created_by": string | null,"expiry_alert_days": number,"id": string,"is_active": boolean,"is_weighed": boolean,"kind": string,"min_stock": number | null,"name_ar": string,"name_en": string | null,"price_currency": string,"scale_code": string | null,"tax_id": string | null,"track_batches": boolean,"updated_at": string,"updated_by": string | null
+                    "base_unit_id": string,"brand": string | null,"category_id": string | null,"code": string,"company_id": string,"created_at": string,"created_by": string | null,"description": string | null,"expiry_alert_days": number,"hs_code": string | null,"id": string,"image_path": string | null,"is_active": boolean,"is_purchasable": boolean,"is_sellable": boolean,"is_weighed": boolean,"kind": string,"min_sale_price": number | null,"min_stock": number | null,"name_ar": string,"name_en": string | null,"preferred_supplier_id": string | null,"price_currency": string,"purchase_unit_id": string | null,"reorder_qty": number | null,"sale_unit_id": string | null,"scale_code": string | null,"tax_id": string | null,"thumb_path": string | null,"track_batches": boolean,"updated_at": string,"updated_by": string | null,"volume_m3": number | null,"weight_kg": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "base_unit_id": string,"category_id"?: string | null,"code": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"expiry_alert_days"?: number,"id"?: string,"is_active"?: boolean,"is_weighed"?: boolean,"kind"?: string,"min_stock"?: number | null,"name_ar": string,"name_en"?: string | null,"price_currency"?: string,"scale_code"?: string | null,"tax_id"?: string | null,"track_batches"?: boolean,"updated_at"?: string,"updated_by"?: string | null
+                    "base_unit_id": string,"brand"?: string | null,"category_id"?: string | null,"code": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"expiry_alert_days"?: number,"hs_code"?: string | null,"id"?: string,"image_path"?: string | null,"is_active"?: boolean,"is_purchasable"?: boolean,"is_sellable"?: boolean,"is_weighed"?: boolean,"kind"?: string,"min_sale_price"?: number | null,"min_stock"?: number | null,"name_ar": string,"name_en"?: string | null,"preferred_supplier_id"?: string | null,"price_currency"?: string,"purchase_unit_id"?: string | null,"reorder_qty"?: number | null,"sale_unit_id"?: string | null,"scale_code"?: string | null,"tax_id"?: string | null,"thumb_path"?: string | null,"track_batches"?: boolean,"updated_at"?: string,"updated_by"?: string | null,"volume_m3"?: number | null,"weight_kg"?: number | null
                   }
                   Update: {
-                    "base_unit_id"?: string,"category_id"?: string | null,"code"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"expiry_alert_days"?: number,"id"?: string,"is_active"?: boolean,"is_weighed"?: boolean,"kind"?: string,"min_stock"?: number | null,"name_ar"?: string,"name_en"?: string | null,"price_currency"?: string,"scale_code"?: string | null,"tax_id"?: string | null,"track_batches"?: boolean,"updated_at"?: string,"updated_by"?: string | null
+                    "base_unit_id"?: string,"brand"?: string | null,"category_id"?: string | null,"code"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"expiry_alert_days"?: number,"hs_code"?: string | null,"id"?: string,"image_path"?: string | null,"is_active"?: boolean,"is_purchasable"?: boolean,"is_sellable"?: boolean,"is_weighed"?: boolean,"kind"?: string,"min_sale_price"?: number | null,"min_stock"?: number | null,"name_ar"?: string,"name_en"?: string | null,"preferred_supplier_id"?: string | null,"price_currency"?: string,"purchase_unit_id"?: string | null,"reorder_qty"?: number | null,"sale_unit_id"?: string | null,"scale_code"?: string | null,"tax_id"?: string | null,"thumb_path"?: string | null,"track_batches"?: boolean,"updated_at"?: string,"updated_by"?: string | null,"volume_m3"?: number | null,"weight_kg"?: number | null
                   }
                   Relationships: [
                     {
@@ -1064,6 +1064,24 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "taxes"
       referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "items_preferred_supplier_fk"
+      columns: ["company_id","preferred_supplier_id"]
+isOneToOne: false
+      referencedRelation: "suppliers"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "items_purchase_unit_fk"
+      columns: ["company_id","id","purchase_unit_id"]
+isOneToOne: false
+      referencedRelation: "item_units"
+      referencedColumns: ["company_id","item_id","unit_id"]
+    },{
+      foreignKeyName: "items_sale_unit_fk"
+      columns: ["company_id","id","sale_unit_id"]
+isOneToOne: false
+      referencedRelation: "item_units"
+      referencedColumns: ["company_id","item_id","unit_id"]
     }
                   ]
                 },"journal_entries": {

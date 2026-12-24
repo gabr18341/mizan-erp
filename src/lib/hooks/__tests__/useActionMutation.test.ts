@@ -26,6 +26,13 @@ describe("useActionMutation", () => {
     expect(rq.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["a"] });
   });
 
+  it("waits for the network as every mutation does, unless the form asks to be told at once that there is none", () => {
+    useActionMutation(action);
+    expect(rq.options).not.toHaveProperty("networkMode");
+    useActionMutation(action, { failOffline: true });
+    expect(rq.options).toMatchObject({ networkMode: "always" });
+  });
+
   it("does not invalidate when the result is not ok", async () => {
     useActionMutation(action, { invalidate: [["a"]] });
     await rq.options!.onSuccess({ ok: false, code: "NOT_FOUND" });

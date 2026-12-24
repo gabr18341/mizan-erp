@@ -33,9 +33,10 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   // the choices first: a warehouse or category id must be one the page offers (current branch's warehouses, the company's
   // categories) before anything is read (I2); a refused value is shown at its field and never sent
   const listed = !(def.cost === "only" && !ctx.costView);
-  const [warehouses, categories, te, letterhead] = await Promise.all([
+  const [warehouses, categories, brands, te, letterhead] = await Promise.all([
     def.filters.includes("warehouse") && listed ? stockService.warehousesWithInactive(companyId) : Promise.resolve(null),
     def.filters.includes("category") && listed ? inventoryService.listCategories(companyId) : Promise.resolve(null),
+    def.filters.includes("brand") && listed ? inventoryService.listBrands(companyId) : Promise.resolve([]),
     getTranslations("errors"),
     companyLetterhead(companyId),
   ]);
@@ -53,7 +54,7 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
         {toOrders("fromReport")}
       </Alert></NoPrint>
     ) : null}
-    <ReportScreenView kind={report} ctx={ctx} query={query} errors={errors} raw={raw} read={read} warehouses={warehouses ?? []} categories={categories ?? []}
+    <ReportScreenView kind={report} ctx={ctx} query={query} errors={errors} raw={raw} read={read} warehouses={warehouses ?? []} categories={categories ?? []} brands={brands}
       nextHref={next ? `${path}?${searchOf(sp, { after: encodeAfter(next) })}` : null} // branch-free: searchOf keeps every parameter of this address, the branch too
       firstHref={sp.after ? (searchOf(sp, {}, ["after"]) ? `${path}?${searchOf(sp, {}, ["after"])}` : path) : null} // branch-free: as above
       csvHref={`/api/inventory/reports/${report}?${searchOf(sp, { company: companyId, format: "csv" }, ["after"])}`}

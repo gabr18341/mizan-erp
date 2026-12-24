@@ -1,18 +1,19 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef } from "react";
 import type { JSX, SetStateAction } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { FixLink } from "@/components/ui/FixLink";
 import { ItemPicker } from "@/components/ui/ItemPicker";
 import { LineItemsGrid } from "@/components/ui/LineItemsGrid";
-import { CellInput } from "@/components/ui/inputs";
+import { CellInput, Select } from "@/components/ui/inputs";
 import { useItemSearch } from "@/features/inventory/components/stock/doc-client";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { LookupItem } from "@/types/inventory";
 import { money } from "./format";
-import { addLine, lineProblemKey, pickedLine, saleFigures } from "./sale-lines-model";
+import { belowMinimum } from "./min-price";
+import { addLine, changeUnit, lineProblemKey, pickedLine, saleFigures } from "./sale-lines-model";
 import { typedPriceProblem } from "./typed-price";
 import type { SaleLine, TaxRef } from "./sale-lines-model";
 
@@ -48,13 +49,16 @@ export type SaleLinesEditorProps = {
  * empty search, and the line grid (quantity, price, tax, line total, remove) with each line's problem. The reprice after a customer or
  * currency change stays with the form (it must run even when this part's code has not arrived); this part only shows the lines it gets.
  */
-export function SaleLinesEditor({ companyId, lines, onChange, currency, priceListId, usdRate, taxes, canOverridePrice, errors, disabled, branchId, customerId, discount = "", total }: SaleLinesEditorProps): JSX.Element {
+export function SaleLinesEditor({ companyId, lines, onChange, currency, priceListId, usdRate, taxes, canOverridePrice, errors, disabled, branchId, customerId, discount = "", total, warehouseId }: SaleLinesEditorProps): JSX.Element {
   const t = useTranslations("sales.sale");
   const ui = useUiMessages();
   const pickerInput = useRef<HTMLInputElement>(null);
-  const search = useItemSearch(companyId, branchId, priceListId ?? undefined);
+  const search = useItemSearch(companyId, branchId, priceListId ?? undefined, "sale");
+  const l0 = useTranslations("inventory.lookup");
+  const locale = useLocale();
   const fmt = (v: string) => money(v, currency);
   const figures = saleFigures(lines, { discount, taxes });
+  const low = belowMinimum(lines, figures);
   const { setQuery } = search;
   const lastCustomer = useRef(customerId);
   useEffect(() => {
@@ -86,7 +90,9 @@ export function SaleLinesEditor({ companyId, lines, onChange, currency, priceLis
         emptyBelow />
       {search.query.trim() && !search.loading && search.options.length === 0 ? (
         // an empty catalogue is a dead end without this (final review S4): «أضف صنفاً» (or who can), and back here with the lines kept
-        <Alert tone="info" action={<FixLink fix={{ id: "items" }} />}>{t("noItem")}</Alert>
+        search.notOffered
+          ? <Alert tone="warning">{l0("notForSale", { name: locale === "en" && search.notOffered.nameEn ? search.notOffered.nameEn : search.notOffered.nameAr, code: search.notOffered.code })}</Alert>
+          : <Alert tone="info" action={<FixLink fix={{ id: "items" }} />}>{t("noItem")}</Alert>
       ) : null}
       <LineItemsGrid
         label={t("linesLabel")}
@@ -104,7 +110,12 @@ export function SaleLinesEditor({ companyId, lines, onChange, currency, priceLis
         rowErrors={lineProblem}
         disabled={disabled}
         columns={[
-          { key: "item", header: t("item"), kind: "name", cell: (l) => <bdi>{l.name} — {l.unitName}</bdi> },
+          { key: "item", header: t("item"), kind: "name", cell: (l) => (l.units && l.units.length > 1 ? (
+            <><bdi>{l.name}</bdi>
+              <Select label={t("unitOf", { item: l.name })} labelHidden value={l.itemUnitId} disabled={disabled}
+                onChange={(e) => onChange((ls) => ls.map((x) => (x.key === l.key ? changeUnit(x, e.target.value) : x)))}
+                options={l.units.map((u) => ({ value: u.itemUnitId, label: u.name }))} /></>
+          ) : <bdi>{l.name} — {l.unitName}</bdi>) },
           { key: "qty", header: t("qty"), kind: "num", size: "s",
             cell: (l) => <CellInput label={`${t("qty")} ${l.name}`} inputMode="decimal" dir="ltr" value={l.qty} disabled={disabled}
               onChange={(e) => onChange((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: e.target.value } : x)))} /> },
@@ -123,6 +134,11 @@ export function SaleLinesEditor({ companyId, lines, onChange, currency, priceLis
         ]}
         totals={{ total: <bdi dir="ltr" data-testid="sale-total">{fmt(total ?? figures.total)}</bdi> }}
       />
+      {low.length > 0 ? (
+        <Alert tone="warning"><span data-testid="below-min">
+          {low.map((x) => t("belowMinLine", { item: x.name, unit: x.unitName, net: fmt(x.net), min: fmt(x.min) })).join(" · ")} {t(warehouseId === null ? "belowMinQuote" : "belowMinNote")}
+        </span></Alert>
+      ) : null}
     </>
   );
 }

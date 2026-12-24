@@ -14,6 +14,7 @@ import { Heading, Text } from "@/components/ui/text";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { useItemSearch } from "@/features/inventory/components/stock/doc-client";
+import { startUnit } from "@/lib/inventory/start-unit";
 import type { LookupItem } from "@/types/inventory";
 import type { QuickButton } from "@/types/platform";
 import { setQuickButtonsAction } from "../actions";
@@ -41,7 +42,7 @@ export function QuickButtonsEditor({ companyId, branches, buttons, canRead }: {
   const [list, setList] = useState<Edit[]>((buttons[branches[0]?.id ?? ""] ?? []).map(toEdit));
   const [done, setDone] = useState(false);
   const [errors, setErrors] = useState<{ form: string | null; lines: Record<number, string> }>({ form: null, lines: {} });
-  const search = useItemSearch(companyId, branchId || null);
+  const search = useItemSearch(companyId, branchId || null, undefined, "sale");
 
   if (!canRead) return <Card><Stack><Heading>{t("title")}</Heading><Text variant="meta">{t("cannotRead")}</Text></Stack></Card>;
   if (branches.length === 0) return null;
@@ -55,7 +56,7 @@ export function QuickButtonsEditor({ companyId, branches, buttons, canRead }: {
 
   function add(item: LookupItem | null) {
     if (!item || list.length >= MAX_QUICK_BUTTONS) return;
-    const base = item.units.find((u) => u.factor === "1") ?? item.units[0];
+    const base = startUnit(item, "sale"); // T009: the item's default sale unit, else its base unit
     change([...list, { itemId: item.id, itemUnitId: base?.itemUnitId ?? null, label: null, labelText: "", code: item.code,
       name: locale === "en" && item.nameEn ? item.nameEn : item.nameAr, itemActive: true, units: item.units.map((u) => ({ id: u.itemUnitId, name: u.nameAr })) }]);
     search.setQuery("");

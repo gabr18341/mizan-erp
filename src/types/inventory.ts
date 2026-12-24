@@ -35,6 +35,18 @@ export type TaxOption = { id: string; nameAr: string; rate: string; isActive: bo
 
 export type ItemCost = { avg: string; last: string | null };
 
+/**
+ * The optional fields of an item (T009). Quantities, weight and volume are of one base unit; minSalePrice is a price of one base unit in the item's price
+ * currency. A null default unit = the base unit. imagePath / thumbPath name objects of the bucket item-images (shown through ItemThumb).
+ */
+export type ItemOptional = {
+  saleUnitId: string | null; purchaseUnitId: string | null; isSellable: boolean; isPurchasable: boolean; minSalePrice: string | null; reorderQty: string | null;
+  preferredSupplierId: string | null; description: string | null; brand: string | null; hsCode: string | null; weightKg: string | null; volumeM3: string | null;
+  imagePath: string | null; thumbPath: string | null;
+};
+/** A supplier an item may prefer: read only by a member who may read the suppliers (none for anyone else). */
+export type SupplierOption = { id: string; code: string; name: string; isActive: boolean };
+
 export type ItemListRow = {
   id: string;
   code: string;
@@ -57,6 +69,13 @@ export type ItemListRow = {
    * warehouses of the member's branches; the transit warehouse is not on hand). Decimal text, may be negative (D2). null: a service item.
    */
   onHand: string | null;
+  /** T009: shown on the list. */
+  brand?: string | null;
+  isSellable?: boolean;
+  isPurchasable?: boolean;
+  thumbPath?: string | null;
+  /** T009: every optional field, only when the read asked for them (the Excel export). */
+  more?: ItemOptional;
 };
 
 /** One warehouse of the item page's stock table (T007 Task 6): batches added up, quantities only (stock_balances has no cost column). */
@@ -77,6 +96,8 @@ export type ItemFilters = {
   categoryId?: string;
   kind?: ItemKind;
   status?: "active" | "inactive" | "all";
+  /** T009: the whole brand, whatever its case. */
+  brand?: string;
 };
 
 export type ItemUnitDetail = {
@@ -108,6 +129,8 @@ export type ItemDetail = {
   units: ItemUnitDetail[];
   prices: ItemPriceDetail[];
   branchPrices: BranchPriceDetail[];
+  /** T009 (always read; optional for the fixtures written before it). */
+  more?: ItemOptional;
   /** Present only for a member with inventory.cost.view. */
   cost?: ItemCost | null;
 };
@@ -120,6 +143,8 @@ export type LookupUnit = {
   factor: string;
   barcodes: string[];
   price: { amount: string | null; native: string; currency: Currency; source: "branch" | "list" } | null;
+  /** T009: the lowest sale price of this unit, converted as its price is; null = the item has none. */
+  minPrice?: { amount: string | null; native: string; currency: Currency } | null;
 };
 
 export type LookupItem = {
@@ -136,10 +161,23 @@ export type LookupItem = {
   match: "barcode" | "code" | "name";
   matchedItemUnitId: string | null;
   units: LookupUnit[];
+  /** T009: the unit a sale or a purchase line starts in (units of the item; null = the base unit). */
+  saleUnitId?: string | null;
+  purchaseUnitId?: string | null;
+  isSellable?: boolean;
+  isPurchasable?: boolean;
+  description?: string | null;
+  brand?: string | null;
+  thumbPath?: string | null;
 };
+
+/** What a search is for: a sale is not offered what is not for sale, a purchase what is not bought. */
+export type LookupUse = "sale" | "purchase";
 
 export type LookupResult = {
   items: LookupItem[];
+  /** T009: an item whose code or barcode is exactly what was typed, left out because of `use` (named, so the search says why). */
+  notOffered?: { code: string; nameAr: string; nameEn: string | null };
   /** Set when the scanned text is a valid scale label: what the label carries (never the item's price). */
   scale?: { scaleCode: string; kind: "weight" | "price"; value: string };
   /** Set when the text looks like a scale label but its check digit is wrong: it is refused, never read as an item. */

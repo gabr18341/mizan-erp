@@ -275,6 +275,11 @@ export function PrintLines({ text }: { text: string }) {
   return <>{text.trim().split(/\r\n|\r|\n/).map((line, i) => <p key={i}><bdi>{line || "\u00a0"}</bdi></p>)}</>;
 }
 
+/** A word beside a figure of the head's boxes (what it leaves out), smaller and lighter than the figure. */
+export function PrintNote({ children }: { children: ReactNode }) {
+  return <small className="mz-pd__beside">{children}</small>;
+}
+
 /** Facts as label / value rows (a voucher: received from, method, for). */
 export function PrintFacts({ items }: { items: PrintTerm[] }) {
   return <Terms items={items} className="mz-pd-facts" />;

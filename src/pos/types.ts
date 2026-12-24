@@ -27,6 +27,14 @@ export type ServerItem = {
   is_weighed: boolean;
   scale_code: string | null;
   is_active: boolean;
+  /**
+   * T009 (migration 20270123000015); absent from an older server or a device's cache of before: sold as before, in the base unit, with no lowest price and
+   * no picture. sale_unit_id: units.id; min_sale_price: per base unit, in price_currency; thumb_path: the object the till keeps a copy of (item-thumbs.ts).
+   */
+  is_sellable?: boolean;
+  sale_unit_id?: string | null;
+  min_sale_price?: number | string | null;
+  thumb_path?: string | null;
   units: { id: string; unit_id: string; factor: number | string; barcodes: string[]; prices: { price_list_id: string; price: number | string }[] }[];
 };
 
@@ -55,6 +63,9 @@ export type ServerCustomer = {
   commercial_registration?: string | null;
   /** T009 (20270123000002): where his WhatsApp messages go; absent from an older server or cache, null = to `phone` */
   whatsapp?: string | null;
+  /** T009 (20270123000019): what the till's search finds him by besides; absent from an older server or cache */
+  phone2?: string | null;
+  name_en?: string | null;
 };
 
 export type ServerUser = {

@@ -14,6 +14,8 @@ import type { Letterhead } from "@/components/print-letterhead";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
 import type { OrderDetail } from "@/types/purchases";
+import { loadRows, loadWords } from "@/components/print-load";
+import { loadTotals } from "@/lib/inventory/load-totals";
 import { OrderActions } from "./OrderActions";
 import { day, money, qty } from "./format";
 import { PartyIdentityHint } from "@/components/PartyIdentityHint";
@@ -87,6 +89,7 @@ export async function OrderView({ companyId, branch, order, saved, can, phoneHre
           ...(order.expectedDate ? [{ term: t("expected"), value: <bdi dir="ltr">{day(order.expectedDate)}</bdi> }] : []),
           { term: t("warehouse"), value: <bdi>{order.warehouseName}</bdi> },
           ...(order.warehouseAddress ? [{ term: tp("delivery"), value: <bdi>{order.warehouseAddress}</bdi> }] : []),
+          ...loadRows(loadTotals(order.lines), loadWords(tp)),
         ] }}
         // the phone is the supplier's of today, the one the order is sent to
         party={{ title: tp("box.supplier"), rows: partyRows(t("supplier"), { ...order.partyIdentity, name: order.supplierName, phone: order.supplierPhone }, letterhead.labels) }}
@@ -99,6 +102,7 @@ export async function OrderView({ companyId, branch, order, saved, can, phoneHre
         {(close) => (
           <PrintTable close={close} label={t("items")} rows={order.lines} rowKey={(l) => l.id} numbered columns={[
             { key: "item", header: t("item"), cell: (l) => <bdi>{l.itemName}</bdi> },
+            { key: "hs", header: tp("hsCode"), hidden: !order.lines.some((l) => l.hsCode), cell: (l) => (l.hsCode ? <bdi dir="ltr">{l.hsCode}</bdi> : "—") },
             { key: "qty", header: t("qty"), num: true, cell: (l) => <bdi dir="ltr">{`${qty(l.qty)} ${l.unitName}`}</bdi> },
             { key: "received", header: t("received"), num: true, hidden: !order.lines.some((l) => Number(l.receivedQty) !== 0), cell: (l) => <bdi dir="ltr">{qty(l.receivedQty)}</bdi> },
           ]} />

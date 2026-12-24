@@ -12,7 +12,7 @@ export const INVENTORY_REPORTS = [
 export type InventoryReport = (typeof INVENTORY_REPORTS)[number];
 export const isInventoryReport = (v: string): v is InventoryReport => (INVENTORY_REPORTS as readonly string[]).includes(v);
 
-export type FilterKey = "warehouse" | "category" | "item" | "from" | "to" | "days" | "reason" | "zero";
+export type FilterKey = "warehouse" | "category" | "brand" | "item" | "from" | "to" | "days" | "reason" | "zero";
 export type ReportRpc =
   | "report_stock_balances" | "report_stock_valuation" | "report_item_card" | "report_low_stock" | "report_expiry" | "report_negative_stock"
   | "report_goods_in_transit" | "report_slow_moving" | "report_count_differences" | "report_write_offs";
@@ -29,16 +29,16 @@ export type ReportDef = {
 };
 
 export const REPORT_DEFS: Record<InventoryReport, ReportDef> = {
-  balances: { rpc: "report_stock_balances", filters: ["warehouse", "category", "item", "zero"], cost: "none", paged: true },
-  valuation: { rpc: "report_stock_valuation", filters: ["warehouse", "category", "item"], cost: "only", paged: true },
+  balances: { rpc: "report_stock_balances", filters: ["warehouse", "category", "brand", "item", "zero"], cost: "none", paged: true },
+  valuation: { rpc: "report_stock_valuation", filters: ["warehouse", "category", "brand", "item"], cost: "only", paged: true },
   "item-card": { rpc: "report_item_card", filters: ["item", "warehouse", "from", "to"], cost: "mixed", paged: true, itemRequired: true },
-  "low-stock": { rpc: "report_low_stock", filters: ["warehouse", "category", "item"], cost: "none", paged: false },
-  expiry: { rpc: "report_expiry", filters: ["warehouse", "category", "item", "days"], cost: "none", paged: false },
-  "negative-stock": { rpc: "report_negative_stock", filters: ["warehouse", "category", "item"], cost: "none", paged: false },
+  "low-stock": { rpc: "report_low_stock", filters: ["warehouse", "category", "brand", "item"], cost: "none", paged: false },
+  expiry: { rpc: "report_expiry", filters: ["warehouse", "category", "brand", "item", "days"], cost: "none", paged: false },
+  "negative-stock": { rpc: "report_negative_stock", filters: ["warehouse", "category", "brand", "item"], cost: "none", paged: false },
   "in-transit": { rpc: "report_goods_in_transit", filters: ["warehouse"], cost: "none", paged: false },
-  "slow-moving": { rpc: "report_slow_moving", filters: ["warehouse", "category", "item", "days"], cost: "none", paged: false },
-  "count-differences": { rpc: "report_count_differences", filters: ["warehouse", "category", "item", "from", "to"], cost: "mixed", paged: false },
-  "write-offs": { rpc: "report_write_offs", filters: ["warehouse", "category", "item", "from", "to", "reason"], cost: "mixed", paged: false },
+  "slow-moving": { rpc: "report_slow_moving", filters: ["warehouse", "category", "brand", "item", "days"], cost: "none", paged: false },
+  "count-differences": { rpc: "report_count_differences", filters: ["warehouse", "category", "brand", "item", "from", "to"], cost: "mixed", paged: false },
+  "write-offs": { rpc: "report_write_offs", filters: ["warehouse", "category", "brand", "item", "from", "to", "reason"], cost: "mixed", paged: false },
 };
 
 /** The reports a member is offered: the cost-only one is not listed without inventory.cost.view. */
@@ -76,7 +76,7 @@ export function filterDate(v: string | undefined): string | null | undefined {
 
 /** What the URL asks for, as the screen keeps it (the GET form's state). `errors`: field -> code, nothing is sent for a bad field. */
 export type ReportQuery = {
-  warehouseId?: string; categoryId?: string; itemCode?: string; from?: string; to?: string; days?: number; reason?: string; zero?: boolean;
+  warehouseId?: string; categoryId?: string; brand?: string; itemCode?: string; from?: string; to?: string; days?: number; reason?: string; zero?: boolean;
   /**
    * T007 Task 6 fix 1: the same code with Arabic-Indic / Persian digits made Latin, only when that differs from `itemCode`. Item codes
    * are stored as typed, so the code as given (a link from the item page) is looked up first and this one only when it finds nothing
@@ -99,6 +99,10 @@ export function queryFromSearch(kind: InventoryReport, sp: Sp): { query: ReportQ
   };
   id("warehouse", "warehouseId");
   id("category", "categoryId");
+  if (has("brand")) {
+    const v = one(sp, "brand");
+    if (v !== undefined) { if (v.length <= 100) q.brand = v; else errors.brand = "invalid"; }
+  }
   if (has("item")) {
     const v = one(sp, "item");
     if (v) {
@@ -160,6 +164,7 @@ export function rpcFilters(kind: InventoryReport, q: ReportQuery, ctx: { branchI
   if (ctx.branchId) f.branch_ids = [ctx.branchId];
   if (q.warehouseId) f.warehouse_ids = [q.warehouseId];
   if (def.filters.includes("category") && q.categoryId) f.category_id = q.categoryId;
+  if (def.filters.includes("brand") && q.brand) f.brand = q.brand;
   if (def.filters.includes("item") && ctx.itemId) f.item_id = ctx.itemId;
   if (q.from) f.from = q.from;
   if (q.to) f.to = q.to;

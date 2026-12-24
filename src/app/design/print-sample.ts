@@ -103,8 +103,8 @@ export const sampleOrder: OrderDetail = {
   partyIdentity: { taxNumber: "300777666500003", commercialRegistration: null },
   notes: "التسليم على دفعتين.", closeReason: null, supplierPhone: null, supplierActive: true, warehouseName: "المخزن الرئيسي", warehouseActive: true,
   lines: [
-    { id: "l1", lineNo: 1, itemId: "i1", itemCode: "CEM50", itemName: "أسمنت بورتلاندي 50 كجم", unitId: "u1", unitName: "كيس", qty: 400, factor: 1, unitCost: 8100, receivedQty: 0, note: null, trackBatches: false },
-    { id: "l2", lineNo: 2, itemId: "i2", itemCode: "REB12", itemName: "حديد تسليح 12 مم", unitId: "u2", unitName: "طن", qty: 2, factor: 1, unitCost: 610000, receivedQty: 0, note: null, trackBatches: false },
+    { id: "l1", lineNo: 1, itemId: "i1", itemCode: "CEM50", itemName: "أسمنت بورتلاندي 50 كجم", unitId: "u1", unitName: "كيس", qty: 400, factor: 1, unitCost: 8100, receivedQty: 0, note: null, trackBatches: false, baseQty: 400, weightKg: "50", volumeM3: "0.0333" },
+    { id: "l2", lineNo: 2, itemId: "i2", itemCode: "REB12", itemName: "حديد تسليح 12 مم", unitId: "u2", unitName: "طن", qty: 2, factor: 1, unitCost: 610000, receivedQty: 0, note: null, trackBatches: false, baseQty: 2, weightKg: "1000", volumeM3: null },
   ],
 };
 

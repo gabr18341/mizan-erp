@@ -20,12 +20,14 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   const { companyId } = await params;
   const shell = await getShell(companyId);
   if (!shell?.can.itemsManage) return <NoPermission />;
-  const [t, categories, units, priceLists, taxes] = await Promise.all([
+  const [t, categories, units, priceLists, taxes, brands, suppliers] = await Promise.all([
     getTranslations("inventory.item"),
     inventoryService.listCategories(companyId),
     inventoryService.listUnits(companyId),
     inventoryService.listPriceLists(companyId),
     inventoryService.listTaxes(companyId),
+    inventoryService.listBrands(companyId),
+    inventoryService.listSupplierOptions(companyId),
   ]);
   return (
     <div className="mz-stack mz-stack--lg">
@@ -34,7 +36,7 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
         <h1 className="mz-h-page">{t("newTitle")}</h1>
       </div>
       <ReturnBanner companyId={companyId} searchParams={searchParams} />
-      <ItemForm companyId={companyId} detail={null} categories={categories} units={units} priceLists={priceLists} taxes={taxes}
+      <ItemForm companyId={companyId} detail={null} brands={brands} suppliers={suppliers} categories={categories} units={units} priceLists={priceLists} taxes={taxes}
         branches={shell.branches.filter((b) => b.isActive)} canManage canPrices={shell.can.pricesManage} costVisible={false} />
     </div>
   );

@@ -3,6 +3,7 @@
 import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MutableRefObject, ReactNode, Ref } from "react";
 import { Icon } from "./Icon";
+import { Thumb } from "./Thumb";
 
 // The till's product browser (feat/pos-manual-entry): filter chips and a grid of product cards a cashier taps, clicks or reaches with
 // the arrow keys, for a shop with no barcode scanner. Texts come in as props (i18n); the rules (which cards, prices) live in src/pos.
@@ -58,6 +59,8 @@ export type PosCardView = {
   key: string;
   name: string;
   code: string;
+  /** T009: which small picture the card shows (path, a key of the grid's `pictures`; null = a placeholder); null = this company's cards have none */
+  picture?: { path: string | null } | null;
   /** the price as the till formats it; null = the device holds none (the line will ask for one) */
   price: string | null;
   /** the unit when it is not the base unit (a carton) */
@@ -75,13 +78,17 @@ export type PosCardView = {
 export type PosGridHandle = { focusFirst: () => void };
 type Via = "keyboard" | "mouse" | "touch";
 
+const NO_PICTURES: Readonly<Record<string, string>> = {};
 const sameView = (a: PosCardView, b: PosCardView) =>
   a.key === b.key && a.name === b.name && a.code === b.code && a.price === b.price && (a.unit ?? null) === (b.unit ?? null)
+  && !!a.picture === !!b.picture && a.picture?.path === b.picture?.path
   && (a.stockHint ?? null) === (b.stockHint ?? null) && a.inCart?.value === b.inCart?.value && a.inCart?.label === b.inCart?.label
   && a.units?.label === b.units?.label && (a.marks ?? []).map((m) => m.text).join("|") === (b.marks ?? []).map((m) => m.text).join("|");
 
 type CardProps = {
   view: PosCardView;
+  /** the picture's address, apart from the view: one that arrives draws its own card again and no other */
+  src: string | null;
   index: number;
   tabbable: boolean;
   priceMissing: string;
@@ -93,8 +100,12 @@ type CardProps = {
   onFocusAt: (index: number) => void;
 };
 
+/** true = the card on screen is still right: React leaves it alone */
+export const sameCard = (a: CardProps, b: CardProps): boolean => a.index === b.index && a.src === b.src && a.tabbable === b.tabbable && a.priceMissing === b.priceMissing && a.withUnits === b.withUnits
+  && a.register === b.register && a.onAdd === b.onAdd && a.onUnits === b.onUnits && a.onFocusAt === b.onFocusAt && sameView(a.view, b.view);
+
 /** One card: drawn again only when what it shows changed (a large catalogue re-renders a handful of cards per tap, not all of them). */
-const PosCard = memo(function PosCard({ view: c, index, tabbable, priceMissing, withUnits, register, pointer, onAdd, onUnits, onFocusAt }: CardProps) {
+const PosCard = memo(function PosCard({ view: c, src, index, tabbable, priceMissing, withUnits, register, pointer, onAdd, onUnits, onFocusAt }: CardProps) {
   const units = c.units && withUnits ? c.units : null;
   return (
     <div className={`mz-pos-card${c.inCart ? " mz-pos-card--in" : ""}${units ? " mz-pos-card--units" : ""}`}>
@@ -107,6 +118,7 @@ const PosCard = memo(function PosCard({ view: c, index, tabbable, priceMissing, 
         onFocus={() => onFocusAt(index)}
         onClick={(e) => onAdd(c.key, e.detail === 0 ? "keyboard" : pointer.current)}
       >
+        {c.picture ? <span className="mz-pos-card__pic"><Thumb src={src} size="md" testId="pos-card-picture" /></span> : null}
         <span className="mz-pos-card__name">{c.name}</span>
         <span className="mz-pos-card__meta">
           <span className="mz-pos-card__code" dir="ltr">{c.code}</span>
@@ -136,17 +148,18 @@ const PosCard = memo(function PosCard({ view: c, index, tabbable, priceMissing, 
       ) : null}
     </div>
   );
-}, (a, b) => a.index === b.index && a.tabbable === b.tabbable && a.priceMissing === b.priceMissing && a.withUnits === b.withUnits
-  && a.register === b.register && a.onAdd === b.onAdd && a.onUnits === b.onUnits && a.onFocusAt === b.onFocusAt && sameView(a.view, b.view));
+}, sameCard);
 
 /**
  * The product cards. A tap / click / Enter adds one; again adds one more. The arrow keys move between cards (in reading direction:
  * ArrowLeft is "next" in Arabic), Home / End go to the first / last; one card is in the Tab order (roving tabindex), and the unit button of
  * that card follows it. `handle.focusFirst()` puts the focus on the first card (ArrowDown from the search field).
  */
-export function PosProductGrid({ label, cards, onAdd, onUnits, priceMissing, empty, handle }: {
+export function PosProductGrid({ label, cards, pictures = NO_PICTURES, onAdd, onUnits, priceMissing, empty, handle }: {
   label: string;
   cards: PosCardView[];
+  /** T009: the addresses of the pictures at hand, by path */
+  pictures?: Readonly<Record<string, string>>;
   /** via: how the card was pressed (the till gives a mouse user's focus back to the scan field, never a touch or keyboard user's) */
   onAdd: (key: string, via: Via) => void;
   onUnits?: (key: string) => void;
@@ -209,7 +222,7 @@ export function PosProductGrid({ label, cards, onAdd, onUnits, priceMissing, emp
     <div className="mz-pos-grid" role="group" aria-label={label} onKeyDown={onKeyDown}
       onPointerDown={(e) => { pointer.current = e.pointerType === "mouse" ? "mouse" : "touch"; }}>
       {cards.map((c, i) => (
-        <PosCard key={c.key} view={c} index={i} tabbable={i === current} priceMissing={priceMissing} withUnits={!!onUnits}
+        <PosCard key={c.key} view={c} src={(c.picture?.path && pictures[c.picture.path]) || null} index={i} tabbable={i === current} priceMissing={priceMissing} withUnits={!!onUnits}
           register={register} pointer={pointer} onAdd={add} onUnits={units} onFocusAt={setActive} />
       ))}
     </div>

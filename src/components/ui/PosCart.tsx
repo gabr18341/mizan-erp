@@ -32,6 +32,8 @@ export type PosLineView = {
   needsWeight?: { hint: string } | null;
   /** a refused quantity or price, shown under the line */
   error?: string | null;
+  /** something to know about the line that does not stop it (T009: below the lowest price); an error is shown in its place */
+  warn?: string | null;
   /** the line's own discount (M2): shown on the selected line only; label = the button's accessible name */
   discountAction?: { label: string } | null;
 };
@@ -160,7 +162,8 @@ export function PosCartLines({ label, lines, selectedId, flashId, empty, onSelec
                 <Icon name="trash" />
               </button>
             </div>
-            {note ? <p id={errId} className="mz-pos-line__error">{note}</p> : null}
+            {note ? <p id={errId} className="mz-pos-line__error">{note}</p>
+              : l.warn ? <p className="mz-pos-line__error mz-pos-line__error--warn" data-testid="pos-line-warn">{l.warn}</p> : null}
           </li>
         );
       })}

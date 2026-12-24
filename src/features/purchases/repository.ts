@@ -50,18 +50,26 @@ async function itemsOf(db: Db, companyId: string, ids: string[]): Promise<Map<st
   if (error) readFailed("items", error);
   return new Map((data ?? []).map((i) => [i.id, { id: i.id, code: i.code, name: i.name_ar, trackBatches: i.track_batches }]));
 }
+/** T009: what an order's paper says of its goods. */
+async function loadOf(db: Db, companyId: string, ids: string[]): Promise<Map<string, { weightKg: string | null; volumeM3: string | null; hsCode: string | null }>> {
+  if (ids.length === 0) return new Map();
+  const { data, error } = await db.from("items").select("id,weight_kg,volume_m3,hs_code").eq("company_id", companyId).in("id", ids);
+  if (error) readFailed("items", error);
+  const s = (v: number | string | null) => (v === null || v === undefined ? null : String(v));
+  return new Map((data ?? []).map((i) => [i.id, { weightKg: s(i.weight_kg), volumeM3: s(i.volume_m3), hsCode: i.hs_code ?? null }]));
+}
 async function unitsOf(db: Db, companyId: string, ids: string[]): Promise<Map<string, UnitRef>> {
   if (ids.length === 0) return new Map();
   const { data, error } = await db.from("units").select("id,name_ar").eq("company_id", companyId).in("id", ids);
   if (error) readFailed("units", error);
   return new Map((data ?? []).map((u) => [u.id, { id: u.id, name: u.name_ar }]));
 }
-async function suppliersOf(db: Db, companyId: string, ids: string[]): Promise<Map<string, { name: string; phone: string | null; isActive: boolean; termsDays: number | null; tax_number: string | null; commercial_registration: string | null }>> {
+async function suppliersOf(db: Db, companyId: string, ids: string[]): Promise<Map<string, { name: string; phone: string | null; isActive: boolean; termsDays: number | null; tax_number: string | null; commercial_registration: string | null; imported: boolean }>> {
   if (ids.length === 0) return new Map();
-  const { data, error } = await db.from("suppliers").select("id,name,phone,is_active,payment_terms_days,tax_number,commercial_registration").eq("company_id", companyId).in("id", ids);
+  const { data, error } = await db.from("suppliers").select("id,name,phone,is_active,payment_terms_days,tax_number,commercial_registration,supplier_kind").eq("company_id", companyId).in("id", ids);
   if (error) readFailed("suppliers", error);
   return new Map((data ?? []).map((s) => [s.id, { name: s.name, phone: s.phone, isActive: s.is_active, termsDays: s.payment_terms_days,
-    tax_number: s.tax_number, commercial_registration: s.commercial_registration }]));
+    tax_number: s.tax_number, commercial_registration: s.commercial_registration, imported: s.supplier_kind === "imported" }]));
 }
 
 /** M7: the supplier a document page shows - its snapshot (as issued) first, else the supplier as he is now. */
@@ -244,9 +252,9 @@ export const purchasesRepo = {
     if (lines.error) readFailed("purchase order lines", lines.error);
     if (!o.data) return null;
     const ls = lines.data ?? [];
-    const [items, units, sup, wh] = await Promise.all([
+    const [items, units, sup, wh, load] = await Promise.all([
       itemsOf(db, companyId, uniq(ls.map((l) => l.item_id))), unitsOf(db, companyId, uniq(ls.map((l) => l.unit_id))),
-      suppliersOf(db, companyId, [o.data.supplier_id]), warehousesOf(db, companyId, [o.data.warehouse_id]),
+      suppliersOf(db, companyId, [o.data.supplier_id]), warehousesOf(db, companyId, [o.data.warehouse_id]), loadOf(db, companyId, uniq(ls.map((l) => l.item_id))),
     ]);
     const s = sup.get(o.data.supplier_id);
     return {
@@ -258,6 +266,7 @@ export const purchasesRepo = {
         id: l.id, lineNo: l.line_no, itemId: l.item_id, itemCode: items.get(l.item_id)?.code ?? "", itemName: items.get(l.item_id)?.name ?? "", unitId: l.unit_id,
         unitName: units.get(l.unit_id)?.name ?? "", qty: n(l.qty), factor: n(l.factor), unitCost: l.unit_cost === null ? null : n(l.unit_cost), receivedQty: n(l.received_qty),
         note: l.note, trackBatches: items.get(l.item_id)?.trackBatches ?? false,
+        baseQty: n(l.base_qty), weightKg: load.get(l.item_id)?.weightKg ?? null, volumeM3: load.get(l.item_id)?.volumeM3 ?? null, hsCode: s?.imported ? load.get(l.item_id)?.hsCode ?? null : null,
       })),
     };
   },

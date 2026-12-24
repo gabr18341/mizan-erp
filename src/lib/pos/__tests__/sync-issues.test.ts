@@ -12,6 +12,11 @@ const device = {
   payments: [{ method: "cash", amount: "10300", currency: "SDG" }],
 };
 
+it("T009: a review of a price below the lowest closes with the discount's right, once with a discount's", () => {
+  expect(closePermissions(["MIN_PRICE_DEVICE_APPROVED"])).toEqual(["pos.sync.resolve", "sales.discount.approve"]);
+  expect(closePermissions(["DISCOUNT_UNAPPROVED", "MIN_PRICE_UNAPPROVED"])).toEqual(["pos.sync.resolve", "sales.discount.approve"]);
+});
+
 describe("the codes of an issue", () => {
   it("a rejected document has its one refusal; a review lists every warning code once", () => {
     expect(issueCodes("rejected", "TAX_UNEXPLAINED", { line: 1 })).toEqual(["TAX_UNEXPLAINED"]);
