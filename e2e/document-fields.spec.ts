@@ -117,6 +117,14 @@ test.describe("document fields and attachments (T009)", () => {
     await page.goto(`${w.base}/sales/invoices?q=${encodeURIComponent("لا شيء")}`);
     await expect(page.getByText("لا فاتورة بهذا الرقم.")).toBeVisible({ timeout: 20_000 });
 
+    // a paper of his on the invoice and on the quote
+    for (const url of [`${w.base}/sales/invoices/${draft}`, `${w.base}/sales/quotes/${quote.id}`]) {
+      await page.goto(url);
+      await attach(page, { name: "أمر الشراء.pdf", mimeType: "application/pdf", buffer: PDF });
+    }
+    const papers = must(await w.db.from("document_attachments").select("document_type,document_id").eq("company_id", w.companyId).order("created_at"), "papers");
+    expect(papers).toEqual([{ document_type: "sales_invoice", document_id: draft }, { document_type: "sales_quote", document_id: quote.id }]);
+
     const token = must(await w.db.rpc("share_link_create", { p_company_id: w.companyId, p_doc_type: "sales_invoice", p_doc_id: draft }), "share") as unknown as string;
     const guest = await (await browser.newContext()).newPage();
     await guest.goto(`/share/${token}`);
@@ -137,6 +145,19 @@ test.describe("document fields and attachments (T009)", () => {
     await picker.press("Enter");
     await page.getByLabel("سعر شراء أرز النيل").fill("2500");
     const theirs = page.getByRole("textbox", { name: /^تاريخ فاتورة المورد/ });
+    // a day that does not exist, or is left unfinished: nothing is saved or posted without it, and the field says so
+    let sent = 0;
+    page.on("request", (r) => { if (r.method() === "POST" && r.url().includes("/purchases/invoices/new")) sent += 1; });
+    for (const [text, button] of [["31/11/2026", "رحّل الفاتورة"], ["14/11", "احفظ كمسودة"]] as const) {
+      const before = sent;
+      await theirs.fill(text);
+      await page.getByRole("button", { name: button }).click();
+      await expect(theirs).toHaveAttribute("aria-invalid", "true");
+      await expect(theirs).toBeFocused();
+      await page.waitForTimeout(500);
+      expect(sent).toBe(before);
+    }
+    await expect(page.getByTestId("purchase-posted")).toHaveCount(0);
     await theirs.fill(shown(iso(3)));
     await theirs.blur();
     await page.getByRole("button", { name: "رحّل الفاتورة" }).click();
@@ -180,6 +201,26 @@ test.describe("document fields and attachments (T009)", () => {
     // never on the paper
     await expect(page.locator("article.mz-pd")).not.toContainText("فاتورة المورد.webp");
 
+    // a line that hangs: the files there still open; after its time the upload is ended, and «try again» leaves and makes one row
+    let held = 0;
+    await page.route("**/api/attachments/add", async (route) => { if (held++ > 0) await route.continue(); });
+    await page.clock.install();
+    await page.reload();
+    const field = page.getByLabel(/^أضف مرفقاً/);
+    await expect(field).toBeEnabled({ timeout: 20_000 });
+    await field.setInputFiles({ name: "معلّق.pdf", mimeType: "application/pdf", buffer: PDF });
+    await expect(page.getByTestId("attachment-status")).toContainText("جارٍ رفع الملف");
+    await expect.poll(() => held).toBe(1);
+    await page.getByRole("button", { name: /^اعرض فاتورة المورد/ }).click();
+    await expect(page.getByTestId("attachment-image")).toBeVisible({ timeout: 20_000 });
+    await page.clock.fastForward(181_000);
+    await expect(page.getByTestId("attachment-error")).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: "حاول مرة أخرى" }).click();
+    await expect(page.getByTestId("attachment").filter({ hasText: "معلّق" })).toBeVisible({ timeout: 30_000 });
+    expect(held).toBe(2);
+    expect(must(await w.db.from("document_attachments").select("id").eq("company_id", w.companyId), "rows")).toHaveLength(3);
+    await page.unroute("**/api/attachments/add");
+
     // another company reads neither the row nor the file, and puts nothing under this invoice
     const other = await (await browser.newContext()).newPage();
     const x = await world(other);
@@ -193,7 +234,7 @@ test.describe("document fields and attachments (T009)", () => {
     await page.getByRole("button", { name: /^أزل إيصال/ }).click();
     await page.getByRole("button", { name: "نعم، أزله" }).click();
     await expect(page.getByText("أُزيل المرفق.")).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByTestId("attachment")).toHaveCount(1, { timeout: 20_000 });
+    await expect(page.getByTestId("attachment")).toHaveCount(2, { timeout: 20_000 });
     expect((await w.db.storage.from("document-attachments").download(rows[1].path)).error).not.toBeNull();
     expect(await (await page.request.get(`/api/purchases/export/invoices?company=${w.companyId}`)).text()).toContain(`${iso(-40)},${iso(-10)}`);
   });

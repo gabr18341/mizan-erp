@@ -24,6 +24,9 @@ begin
   return next ok(tests.t9a(r, 'user', 'purchase_invoice_save_draft', pl || jsonb_build_object('supplier_invoice_date', td)) ? 'id', 'today: taken');
   return next is(tests.t9a_err(tests.t9a(r, 'user', 'purchase_invoice_save_draft', pl || jsonb_build_object('supplier_invoice_date', td - 3651))), 'supplier_invoice_date:too_old', '3,651 days back: refused');
   return next ok(tests.t9a(r, 'user', 'purchase_invoice_save_draft', pl || jsonb_build_object('supplier_invoice_date', td - 3650)) ? 'id', '3,650: taken');
+  -- ... of the RECORDING date, not of today
+  return next is(tests.t9a_err(tests.t9a(r, 'user', 'purchase_invoice_save_draft', pl || jsonb_build_object('invoice_date', td - 10, 'supplier_invoice_date', td - 3661))), 'supplier_invoice_date:too_old', '3,651 days before the recording: refused');
+  return next ok(tests.t9a(r, 'user', 'purchase_invoice_save_draft', pl || jsonb_build_object('invoice_date', td - 10, 'supplier_invoice_date', td - 3660)) ? 'id', '3,650 before the recording, 3,660 before today: taken');
   return next is(tests.t9a_err(tests.t9a(r, 'user', 'purchase_invoice_save_draft', pl || '{"supplier_invoice_date":"2026-02-30"}')), 'supplier_invoice_date:invalid', 'no such day');
   return next is(tests.t9a_err(tests.t9a(r, 'user', 'purchase_invoice_save_draft', pl || '{"supplier_invoice_date":""}')), 'supplier_invoice_date:invalid', 'an empty text');
   return next is(tests.t9a_err(tests.t9a(r, 'user', 'purchase_invoice_save_draft', pl || '{"supplier_invoice_date":20260101}')), 'supplier_invoice_date:invalid', 'a number');
@@ -39,11 +42,17 @@ begin
   return next is((v ->> 'invoice_date', v ->> 'due_date', v ->> 'supplier_invoice_date'), (td::text, (td - 5)::text, (td - 40)::text), '... posted: recorded today, overdue by 5 days');
   return next is(tests.t9a_err(tests.t9a(r, 'user', 'purchase_invoice_save_draft', pl || jsonb_build_object('supplier_invoice_date', td - 40, 'due_date', td - 41))), 'due_date:before_invoice_date', 'before the supplier''s date: refused');
   return next is(tests.t9a_err(tests.t9a(r, 'user', 'purchase_invoice_save_draft', pl || jsonb_build_object('due_date', td - 5))), 'due_date:before_invoice_date', '... and without his date, as before');
+  -- ... 3,650 days at most, counted from the supplier's date too
+  return next is(tests.t9a_err(tests.t9a(r, 'user', 'purchase_invoice_save_draft', pl || jsonb_build_object('supplier_invoice_date', td - 40, 'due_date', td + 3611))), 'due_date:too_far', '3,651 days after the supplier''s date: refused');
+  return next ok(tests.t9a(r, 'user', 'purchase_invoice_save_draft', pl || jsonb_build_object('supplier_invoice_date', td - 40, 'due_date', td + 3610)) ? 'id', '3,650: taken');
   -- posted: from the supplier's date and his terms of that day; final
   v := tests.t9a(r, 'user', 'purchase_invoice_save_draft', pl || jsonb_build_object('supplier_invoice_date', td - 12));
   v_id := (v ->> 'id')::uuid;
   v := tests.pin_post(r, 'user', v_id);
   return next is((v ->> 'invoice_date', v ->> 'due_date', v ->> 'supplier_invoice_date'), (td::text, (td + 18)::text, (td - 12)::text), 'posted: recorded today, due 30 days after the supplier''s date');
+  perform tests.as_postgres();
+  return next is((select string_agg(action || ' ' || coalesce(new_data ->> 'supplier_invoice_date', '-'), ', ' order by id) from audit.log where company_id = c and record_id = v_id and action in ('purchase_invoice_save_draft', 'purchase_invoice_post')),
+                 format('purchase_invoice_save_draft %s, purchase_invoice_post %s', td - 12, td - 12), 'the audit says it, at the save and at the post');
   return next is(tests.t9a(r, 'user', 'purchase_invoice_save_draft', pl || jsonb_build_object('id', v_id, 'supplier_invoice_date', td - 1)) ->> 'code', 'DOCUMENT_NOT_DRAFT', 'after the post it is not corrected: cancel and record again');
   perform tests.t9a(r, 'user', 'supplier_upsert', jsonb_build_object('id', r -> 's1', 'payment_terms_days', 5));
   return next is((select due_date from public.purchase_invoices where id = v_id), td + 18, 'new terms move no posted invoice');
@@ -153,6 +162,7 @@ begin
   return next is(tests.t9c_took(r, i2), 'A 100, B 100, C 50', '... and 250 on account still takes them by the recording date + the terms');
   v := tests.pin_post(r, 'user', tests.pin_draft(r, 'user', tests.pin_pl(r, 's1', jsonb_build_array(tests.pin_l(tests.tr_k(r, 'a'), 1, 10))) || jsonb_build_object('supplier_id', s2, 'supplier_invoice_date', td - 12)));
   return next is(v ->> 'due_date', (td + 18)::text, 'a new invoice has them: the supplier''s date + the terms, stored');
+  return next is(tests.t9c_past(r, s2, i2 || jsonb_build_object(v ->> 'id', 'E'), 'effective_due_date') like '%E none', true, '... and the aging does not repeat the day it stored');
   return query select * from tests.ppay_ties(c, 't9c_07: ');
 end $$;
 

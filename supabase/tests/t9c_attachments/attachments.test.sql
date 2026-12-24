@@ -207,6 +207,10 @@ begin
   return next is(tests.t9c_add(o, c, null, si, k) ->> 'e', 'document_type:invalid', 'no type');
   return next is(tests.t9c_add(o, c, 'sales_invoice', gen_random_uuid(), k) ->> 'code', 'NOT_FOUND', 'a document that is not there');
   return next is(tests.t9c_add(o, c, 'sales_invoice', null, k) ->> 'code', 'NOT_FOUND', 'no document');
+  -- the file must be in THIS bucket
+  k := tests.t9c_path(c, 'sales_invoice', si);
+  insert into storage.objects (bucket_id, name, metadata) values ('item-images', k, '{"mimetype":"image/webp","size":1000}');
+  return next is(tests.t9c_add(o, c, 'sales_invoice', si, k) ->> 'e', 'path:not_found', 'the same path in another bucket is no file');
   -- what storage holds is judged, whatever the name says
   k := tests.t9c_path(c, 'sales_invoice', si, 'pdf'); perform tests.t9c_put(o, k, 'text/html');
   return next is(tests.t9c_add(o, c, 'sales_invoice', si, k) ->> 'e', 'file:type', 'a page named .pdf');
@@ -260,6 +264,7 @@ begin
   return next is((select count(*)::int from public.document_attachments where id in (a1, a2) and removed_at is null), 2, 'a draft''s files stay when it is posted');
   -- cancelled: seen, not added to, not removed from
   perform tests.sinv_cancel(r, 'user', (d ->> 'sd')::uuid); perform tests.pin_cancel(r, 'user', (d ->> 'pd')::uuid); perform tests.as_postgres();
+  return next is(tests.t9c_put(o, tests.t9c_path(c, 'purchase_invoice', (d ->> 'pd')::uuid)), '42501', 'a cancelled purchase invoice: no upload');
   k := tests.t9c_path(c, 'sales_invoice', (d ->> 'sd')::uuid);
   return next is(tests.t9c_put(o, k), '42501', 'a cancelled invoice takes no upload');
   insert into storage.objects (bucket_id, name, metadata) values ('document-attachments', k, '{"mimetype":"image/webp","size":10}');
