@@ -377,7 +377,7 @@ begin
                 -- the goods of an order sent to this supplier before the item was marked are still received
                 and not exists (select 1 from public.purchase_order_lines l join public.purchase_orders o on o.company_id = l.company_id and o.id = l.order_id
                                  where l.company_id = p_company_id and l.id = case when v_line ->> 'order_line_id' ~* c_uuid then (v_line ->> 'order_line_id')::uuid end and l.item_id = v_item.id
-                                   and v_supf and o.supplier_id = v_sup.id and o.status in ('sent', 'partly_received')) then
+                                   and v_supf and o.supplier_id = v_sup.id and o.status in ('sent', 'partly_received') and l.received_qty < l.qty) then
             v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'item_id', 'code', 'not_purchasable');
             v_itemf := false;/*<T9-B*/
           end if;
@@ -876,7 +876,11 @@ begin
     if not exists (select 1 from public.purchase_invoice_lines l where l.company_id = p_company_id and l.invoice_id = v_doc.id) then
       v_errors := v_errors || jsonb_build_object('field', 'lines', 'code', 'required');
     end if;
-    for r in select l.*, i.is_active as item_active,/*T9-B>*/ i.is_purchasable, ol.item_id as ol_item,/*<T9-B*/ i.track_batches, t.is_active as tax_active,
+    for r in select l.*, i.is_active as item_active,/*T9-B>*/
+                    i.is_purchasable, i.name_ar as item_name, ol.item_id as ol_item, ol.qty - ol.received_qty as ol_awaited,
+                    -- this line and the ones above it on the same order line, in its unit, rounded as received_qty is
+                    sum(round(l.base_qty / ol.factor, 6)) over (partition by l.order_line_id order by l.line_no) as ol_taken,
+                    (select u.name_ar from public.units u where u.company_id = p_company_id and u.id = ol.unit_id) as ol_unit,/*<T9-B*/ i.track_batches, t.is_active as tax_active,
                     ol.id as ol_id, o.supplier_id as ol_supplier, o.status as ol_status
                from public.purchase_invoice_lines l
                join public.items i on i.company_id = l.company_id and i.id = l.item_id
@@ -898,6 +902,10 @@ begin
 /*T9-B>*/      -- as in the draft: free, or of an order that is not (or no longer) awaited from this supplier
       if not r.is_purchasable and not coalesce(r.ol_item = r.item_id and r.ol_supplier = v_doc.supplier_id and r.ol_status in ('sent', 'partly_received'), false) then
         v_errors := v_errors || jsonb_build_object('line', r.line_no, 'field', 'item_id', 'code', 'not_purchasable');
+      -- such an item comes in up to what the order line still awaits (0.0001: the thirds and sixths of a carton that received_qty rounds)
+      elsif not r.is_purchasable and r.ol_taken > r.ol_awaited + 0.0001 then
+        v_errors := v_errors || jsonb_build_object('line', r.line_no, 'field', 'qty', 'code', 'order_awaits', 'item_id', r.item_id, 'item', r.item_name,
+                                                   'awaited', trim_scale(greatest(r.ol_awaited, 0)), 'unit', r.ol_unit);
       end if;/*<T9-B*/
       if r.tax_id is not null and not r.tax_active then
         v_errors := v_errors || jsonb_build_object('line', r.line_no, 'field', 'tax_id', 'code', 'inactive');
