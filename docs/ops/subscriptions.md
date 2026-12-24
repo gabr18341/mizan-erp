@@ -12,7 +12,7 @@ If any of the three is missing the request still works and the e-mail is skipped
 | --- | --- | --- |
 | `RESEND_API_KEY` | A Resend API key with **sending access** only. Create a new one in Resend for this (do not reuse the Supabase SMTP key). Mark it Sensitive in Vercel. | `re_...` |
 | `MIZAN_ADMIN_EMAILS` | The platform team's address(es) that receive each new request, separated by commas. | `owner@example.com, billing@example.com` |
-| `MIZAN_MAIL_FROM` | The sender. Its domain must be verified in Resend (the existing `auth.mizan-erp-sd.com`, or a new one such as `mail.mizan-erp-sd.com`). | `Mizan <billing@auth.mizan-erp-sd.com>` |
+| `MIZAN_MAIL_FROM` | The sender, of the invitation e-mails too (T010). Its domain must be verified in Resend (the existing `auth.mizan-erp-sd.com`, or a new one such as `mail.mizan-erp-sd.com`). | `Mizan <billing@auth.mizan-erp-sd.com>` |
 
 Production value of `MIZAN_ADMIN_EMAILS` (owner decision, 2026-12-17): the platform admin mailbox («بريد إدارة المنصة»), the same account
 as the platform admin. Never put the production test account (a test merchant) here or in `platform_admins`. The addresses are kept by the

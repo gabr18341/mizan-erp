@@ -61,13 +61,13 @@ Supabase's built-in mailer is limited to a handful of messages per hour and only
     `https://*.vercel.app/**` or `https://*-<team>.vercel.app/**`: anyone could name a project to match it and read links built for other people.
   - Dev project only: explicit entries for the preview hosts you use (`https://<project>-git-<branch>-<team>.vercel.app/**`) and `http://localhost:3000/**`.
 
-The app sends `emailRedirectTo = <origin><landing path>` (for example `https://<domain>/invite/<token>`) for sign-up and resend, and
+The app sends `emailRedirectTo = <origin><landing path>` (for example `https://<domain>/invite`; since T010 an invitation's token is never in it) for sign-up and resend, and
 `redirectTo = <origin>/auth/confirm?type=recovery&next=/reset-password` for recovery. Both must match this list; otherwise Supabase falls back to the Site URL, which still works (`/` routes to onboarding).
 
 ## Email templates
 
 Paste each file's contents into the matching template. Files live in `supabase/templates/`.
-The links are `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=<type>&next=<path>` (token-hash flow). The host is always `{{ .SiteURL }}`; for sign-up `next` is `{{ .RedirectTo }}`, which keeps an invitation through confirmation. `/auth/confirm` accepts `next` as a relative path or an absolute URL of its own origin and reduces it to a safe path.
+The links are `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=<type>&next=<path>` (token-hash flow). The host is always `{{ .SiteURL }}`; for sign-up `next` is `{{ .RedirectTo }}`, which brings an invited person back to `/invite` (the page finds his invitation in the browser it was opened in). `/auth/confirm` accepts `next` as a relative path or an absolute URL of its own origin and reduces it to a safe path.
 
 A GET on the link only opens a page with one button (`تأكيد`); the button POSTs to `/auth/confirm`, which verifies the token. This keeps mail scanners and link pre-fetchers from spending the one-time token. Links already sent keep working.
 
@@ -78,7 +78,8 @@ A GET on the link only opens a page with one button (`تأكيد`); the button P
 | Change email address | `email_change.html` | `أكّد تغيير بريدك في ميزان · Confirm your new email` | `email_change` / `/` |
 
 Leave "Invite user" and "Magic link" untouched for now (not used: invitations are in-app links, there is no magic-link sign-in).
-Do not add images or tracking pixels. If you edit a file, keep the three `{{ ... }}` variables; the local stack picks the change up on `supabase stop && supabase start`.
+The confirmation e-mail also shows `{{ .Token }}`, the 6-digit code typed on the invitation page (T010): Email OTP length must be 6 and its expiry 3600 seconds
+(`docs/tasks/T010-owner-steps.md`). Do not add images or tracking pixels. If you edit a file, keep its `{{ ... }}` variables; the local stack picks the change up on `supabase stop && supabase start`.
 
 After pasting, send yourself a sign-up from an invitation link and check the rendered link in the mail: `next=` must hold a full URL without `&` or `#` (the app falls back to onboarding when a path would contain them). Check the same on the local stack's mail UI first.
 
