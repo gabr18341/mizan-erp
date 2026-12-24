@@ -450,6 +450,12 @@
     "security_definer": true
   },
   {
+    "name": "member_first_seen",
+    "args": "p_company_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "member_invite",
     "args": "p_company_id uuid, p_email text, p_role text, p_branch_ids uuid[]",
     "returns": "jsonb",
@@ -458,6 +464,18 @@
   {
     "name": "member_invite_cancel",
     "args": "p_company_id uuid, p_member_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "member_invite_mail_mark",
+    "args": "p_company_id uuid, p_member_id uuid, p_sent boolean",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "member_invite_preview",
+    "args": "p_token text",
     "returns": "jsonb",
     "security_definer": true
   },

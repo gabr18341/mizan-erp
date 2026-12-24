@@ -294,14 +294,14 @@ isOneToOne: false
                   ]
                 },"company_members": {
                   Row: {
-                    "all_branches": boolean,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"invite_expires_at": string | null,"invite_token_hash": string | null,"invited_email": string | null,"pin_failed_count": number,"pin_hash": string | null,"pin_locked_until": string | null,"pos_pin_failed_count": number,"pos_pin_hash": string | null,"pos_pin_locked_until": string | null,"role": string,"status": string,"updated_at": string,"updated_by": string | null,"user_id": string | null
+                    "accepted_at": string | null,"all_branches": boolean,"company_id": string,"created_at": string,"created_by": string | null,"first_seen_at": string | null,"id": string,"invite_email_at": string | null,"invite_email_status": string,"invite_expires_at": string | null,"invite_opened_at": string | null,"invite_token_hash": string | null,"invited_email": string | null,"pin_failed_count": number,"pin_hash": string | null,"pin_locked_until": string | null,"pos_pin_failed_count": number,"pos_pin_hash": string | null,"pos_pin_locked_until": string | null,"role": string,"status": string,"updated_at": string,"updated_by": string | null,"user_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "all_branches"?: boolean,"company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"invite_expires_at"?: string | null,"invite_token_hash"?: string | null,"invited_email"?: string | null,"pin_failed_count"?: number,"pin_hash"?: string | null,"pin_locked_until"?: string | null,"pos_pin_failed_count"?: number,"pos_pin_hash"?: string | null,"pos_pin_locked_until"?: string | null,"role": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"user_id"?: string | null
+                    "accepted_at"?: string | null,"all_branches"?: boolean,"company_id": string,"created_at"?: string,"created_by"?: string | null,"first_seen_at"?: string | null,"id"?: string,"invite_email_at"?: string | null,"invite_email_status"?: string,"invite_expires_at"?: string | null,"invite_opened_at"?: string | null,"invite_token_hash"?: string | null,"invited_email"?: string | null,"pin_failed_count"?: number,"pin_hash"?: string | null,"pin_locked_until"?: string | null,"pos_pin_failed_count"?: number,"pos_pin_hash"?: string | null,"pos_pin_locked_until"?: string | null,"role": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"user_id"?: string | null
                   }
                   Update: {
-                    "all_branches"?: boolean,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"invite_expires_at"?: string | null,"invite_token_hash"?: string | null,"invited_email"?: string | null,"pin_failed_count"?: number,"pin_hash"?: string | null,"pin_locked_until"?: string | null,"pos_pin_failed_count"?: number,"pos_pin_hash"?: string | null,"pos_pin_locked_until"?: string | null,"role"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"user_id"?: string | null
+                    "accepted_at"?: string | null,"all_branches"?: boolean,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"first_seen_at"?: string | null,"id"?: string,"invite_email_at"?: string | null,"invite_email_status"?: string,"invite_expires_at"?: string | null,"invite_opened_at"?: string | null,"invite_token_hash"?: string | null,"invited_email"?: string | null,"pin_failed_count"?: number,"pin_hash"?: string | null,"pin_locked_until"?: string | null,"pos_pin_failed_count"?: number,"pos_pin_hash"?: string | null,"pos_pin_locked_until"?: string | null,"role"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"user_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -4024,11 +4024,20 @@ isOneToOne: false
 "member_clear_pos_pin":
 { Args: { "p_company_id": string,"p_member_id": string }; Returns: Json
                            },
+"member_first_seen":
+{ Args: { "p_company_id": string }; Returns: Json
+                           },
 "member_invite":
 { Args: { "p_branch_ids": (string)[],"p_company_id": string,"p_email": string,"p_role": string }; Returns: Json
                            },
 "member_invite_cancel":
 { Args: { "p_company_id": string,"p_member_id": string }; Returns: Json
+                           },
+"member_invite_mail_mark":
+{ Args: { "p_company_id": string,"p_member_id": string,"p_sent": boolean }; Returns: Json
+                           },
+"member_invite_preview":
+{ Args: { "p_token": string }; Returns: Json
                            },
 "member_invite_reissue":
 { Args: { "p_company_id": string,"p_member_id": string }; Returns: Json

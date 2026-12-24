@@ -35,6 +35,12 @@ select public.onboarding_create_company(jsonb_build_object(
   'request_id', '00000000-0000-4000-8000-0000000000b3', 'name', 'شركة السوبرماركت', 'branch_name', 'الفرع الرئيسي',
   'activity_type', 'supermarket', 'tax_enabled', false));
 
+-- T010: an invitation open since T001 (its token is 43 letters 'u'; only the hash is stored, as member_invite stores it)
+insert into public.company_members (company_id, invited_email, role, all_branches, status, invite_token_hash, invite_expires_at, created_by)
+select company_id, 'invited@upgrade.test', 'accountant', true, 'invited', encode(extensions.digest(repeat('u', 43), 'sha256'), 'hex'), now() + interval '5 days',
+       '00000000-0000-4000-8000-0000000000a1'
+  from private.onboarding_requests where request_id = '00000000-0000-4000-8000-0000000000b1';
+
 -- what T001 left: no accounting table exists yet; the company, three branches (one inactive), the owner, the rate setting
 do $$
 declare

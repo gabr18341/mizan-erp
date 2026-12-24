@@ -148,7 +148,7 @@ begin
     'P0001', 'NOT_A_MEMBER', 'invitee is not a member before accepting');
 
   r2 := public.member_accept_invite(v_tok);
-  return next is(r2, jsonb_build_object('company_id', v_c, 'member_id', v_mid), 'accept returns company and member');
+  return next is(r2, jsonb_build_object('company_id', v_c, 'member_id', v_mid, 'branch_id', v_b1), 'accept returns company and member, and (T010) his one branch');
   perform tests.set_claims(null); perform tests.as_postgres();
   return next is((select status || '|' || user_id::text || '|' || (invite_token_hash is null)::text || '|' || (invite_expires_at is null)::text
                     from public.company_members where id = v_mid),
