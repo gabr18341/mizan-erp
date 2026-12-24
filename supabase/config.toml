@@ -53,9 +53,9 @@ enable_signup = true
 # The e2e specs sign up through the UI and expect to land on /onboarding without opening a confirmation link.
 # The job e2e-invite turns it on, as in production (T010).
 enable_confirmations = false
-# The code of the confirmation e-mail, typed on the invitation page (T010): six digits, valid for an hour, as the hosted project must have them
+# The code of the confirmation e-mail, typed on the invitation page (T010): eight digits, valid for an hour, as the hosted project must have them
 # (docs/tasks/T010-owner-steps.md).
-otp_length = 6
+otp_length = 8
 otp_expiry = 3600
 # A new password needs a recent sign-in: the recovery session qualifies, a stale stolen session does not.
 secure_password_change = true
@@ -65,6 +65,12 @@ secure_password_change = true
 [auth.email.template.confirmation]
 subject = "أكّد بريدك الإلكتروني في ميزان · Confirm your email"
 content_path = "./supabase/templates/confirmation.html"
+
+# T010: the invitation page asks for a code (signInWithOtp). Supabase sends it with this template to a confirmed account that has no password, and with
+# «confirmation» to a new or unconfirmed address: that template shows the same code-only message when the request came from /invite.
+[auth.email.template.magic_link]
+subject = "رمزك في ميزان · Your Mizan code"
+content_path = "./supabase/templates/magic_link.html"
 
 [auth.email.template.recovery]
 subject = "استعد كلمة المرور في ميزان · Reset your password"
