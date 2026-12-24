@@ -13,6 +13,9 @@ const PAGES = [
   ["dashboard", "/design/dashboard"],
   ["settings-members", "/design/members"],
   ["design-system", "/design"],
+  // T010: the invitation page, one capture per screen (src/app/design/invite)
+  ...["signup", "code", "code-again", "password", "two-step", "join", "join-password", "other", "member", "expired", "cancelled", "replaced", "accepted", "unknown", "missing"]
+    .map((s) => [`invite-${s}`, `/design/invite?screen=${s}`] as const),
   // T002 accounting (owner review): chart with the add-account dialog open, journal editor unbalanced and balanced,
   // vouchers, the merchant's «دفعت مصروف» (under a stale dollar rate), trial balance by branch with the 3214 warning,
   // balance sheet, fiscal periods.

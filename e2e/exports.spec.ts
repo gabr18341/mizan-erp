@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Browser, Download, Page } from "@playwright/test";
 import { pickOption, selectField } from "./search-select";
-import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
+import { SUPABASE_URL, dbSkipReason, probeSupabase, joinByInvite } from "./support";
 
 // T7-E (Tasks 14 and 15) against a real database (CI: local stack, E2E_REQUIRE_SUPABASE=1; elsewhere it names why it skips). Written for CI;
 // not run where it was written (no browser or database there). One report (the debts, then a customer's statement), one list (the
@@ -90,15 +90,10 @@ async function cashier(owner: Page, browser: Browser, companyId: string): Promis
   await owner.getByLabel("البريد الإلكتروني").fill(email);
   await owner.getByLabel("الدور").selectOption("cashier");
   await owner.getByRole("checkbox", { name: "الفرع الرئيسي" }).check();
-  await owner.getByRole("button", { name: "أنشئ رابط الدعوة" }).click();
+  await owner.getByRole("button", { name: "أرسل الدعوة" }).click();
   const link = await owner.getByLabel("رابط الدعوة (ينتهي بعد 7 أيام)").inputValue();
   const page = await (await browser.newContext({ viewport: PHONE, isMobile: true, hasTouch: true })).newPage();
-  await page.goto(link);
-  await page.getByRole("link", { name: "أنشئ حساباً" }).click();
-  await page.getByLabel("البريد الإلكتروني").fill(email);
-  await page.getByLabel("كلمة المرور").fill(PASSWORD);
-  await page.getByRole("button", { name: "أنشئ الحساب" }).click();
-  await page.getByRole("button", { name: "اقبل الدعوة" }).click();
+  await joinByInvite(page, link, PASSWORD);
   await expect(page.getByRole("heading", { name: "صباح الخير" })).toBeVisible({ timeout: 20_000 });
   return page;
 }

@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { devices, expect, test } from "@playwright/test";
 import type { Browser, BrowserContext, BrowserContextOptions, Page } from "@playwright/test";
-import { SUPABASE_URL, dbSkipReason, probeSupabase, readBody } from "./support";
+import { SUPABASE_URL, dbSkipReason, probeSupabase, readBody, joinByInvite } from "./support";
 
 // The point of sale against a real database (CI: local stack, E2E_REQUIRE_SUPABASE=1; elsewhere it names why it skips), T004 Task 8:
 // a cashier sells offline after a reload, the queue is uploaded once the network is back (no duplicates), a scanned item shows in
@@ -99,7 +99,7 @@ async function cashier(ownerPage: Page, browser: Browser, w: World, options: Bro
   await ownerPage.getByLabel("البريد الإلكتروني").fill(email);
   await ownerPage.getByLabel("الدور").selectOption("cashier");
   await ownerPage.getByRole("checkbox", { name: "الفرع الرئيسي" }).check();
-  await ownerPage.getByRole("button", { name: "أنشئ رابط الدعوة" }).click();
+  await ownerPage.getByRole("button", { name: "أرسل الدعوة" }).click();
   const link = await ownerPage.getByLabel("رابط الدعوة (ينتهي بعد 7 أيام)").inputValue();
   const context = await browser.newContext(options);
   // print-frame.ts keeps the printed document in a CLOSED shadow root (tools that walk open roots must not find a second <body>);
@@ -122,12 +122,7 @@ async function cashier(ownerPage: Page, browser: Browser, w: World, options: Bro
     };
   });
   const page = await context.newPage();
-  await page.goto(link);
-  await page.getByRole("link", { name: "أنشئ حساباً" }).click();
-  await page.getByLabel("البريد الإلكتروني").fill(email);
-  await page.getByLabel("كلمة المرور").fill(PASSWORD);
-  await page.getByRole("button", { name: "أنشئ الحساب" }).click();
-  await page.getByRole("button", { name: "اقبل الدعوة" }).click();
+  await joinByInvite(page, link, PASSWORD);
   await expect(page.getByRole("heading", { name: "صباح الخير" })).toBeVisible({ timeout: 20_000 });
   // the cashier's own POS PIN, in the account's settings (a first PIN needs no current one)
   await page.goto(`/${w.companyId}/settings/pos-pin`);

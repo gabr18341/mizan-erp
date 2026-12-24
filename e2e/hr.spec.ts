@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
 import { recordAnyway } from "./negative-cash-dialog";
 import { pickOption, selectField } from "./search-select";
-import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
+import { SUPABASE_URL, dbSkipReason, probeSupabase, joinByInvite } from "./support";
 
 // HR (T005 Task 12) against a real database (CI: local stack, E2E_REQUIRE_SUPABASE=1; elsewhere it names why it skips). The user's chain
 // (owner rule: from the menu, never a typed address, except where the test is that a typed address is refused): the owner adds employees
@@ -61,15 +61,10 @@ async function memberOf(owner: Page, browser: Browser, companyId: string, role: 
   await owner.getByLabel("البريد الإلكتروني").fill(email);
   await owner.getByLabel("الدور").selectOption(role);
   await owner.getByRole("checkbox", { name: "الفرع الرئيسي" }).check();
-  await owner.getByRole("button", { name: "أنشئ رابط الدعوة" }).click();
+  await owner.getByRole("button", { name: "أرسل الدعوة" }).click();
   const link = await owner.getByLabel("رابط الدعوة (ينتهي بعد 7 أيام)").inputValue();
   const page = await (await browser.newContext(viewport ? { viewport, isMobile: true, hasTouch: true } : {})).newPage();
-  await page.goto(link);
-  await page.getByRole("link", { name: "أنشئ حساباً" }).click();
-  await page.getByLabel("البريد الإلكتروني").fill(email);
-  await page.getByLabel("كلمة المرور").fill(PASSWORD);
-  await page.getByRole("button", { name: "أنشئ الحساب" }).click();
-  await page.getByRole("button", { name: "اقبل الدعوة" }).click();
+  await joinByInvite(page, link, PASSWORD);
   await expect(page.getByRole("heading", { name: "صباح الخير" })).toBeVisible({ timeout: 20_000 });
   return { page, email };
 }

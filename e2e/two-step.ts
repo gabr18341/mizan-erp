@@ -54,11 +54,20 @@ export async function enrollOnPage(page: Page): Promise<string> {
   return secret;
 }
 
-/** On /two-step (challenge): type a fresh code of the key. */
-export async function challengeOnPage(page: Page, secret: string): Promise<void> {
+/** An authenticator verified through supabase-js for the signed-in client; returns its key. */
+export async function enrolled(db: SupabaseClient): Promise<string> {
+  const made = await db.auth.mfa.enroll({ factorType: "totp", issuer: "Mizan", friendlyName: `Mizan ${Date.now()}` });
+  if (made.error) throw new Error(`enroll: ${made.error.message}`);
+  const v = await db.auth.mfa.challengeAndVerify({ factorId: made.data.id, code: await freshCode(made.data.totp.secret) });
+  if (v.error) throw new Error(`challengeAndVerify: ${v.error.message}`);
+  return made.data.totp.secret;
+}
+
+/** Where the authenticator's code is asked (/two-step, the invitation page): type a fresh code of the key and press the button. */
+export async function challengeOnPage(page: Page, secret: string, button = "تحقّق"): Promise<void> {
   await expect(page.getByTestId("two-step-challenge")).toBeVisible({ timeout: 20_000 });
   await page.getByLabel("الرمز المكوّن من ستة أرقام").fill(await freshCode(secret));
-  await page.getByRole("button", { name: "تحقّق", exact: true }).click();
+  await page.getByRole("button", { name: button, exact: true }).click();
 }
 
 /** A supabase-js client (signed in with the password) brought to aal2 with the account's verified factor. */

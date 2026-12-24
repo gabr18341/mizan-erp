@@ -2,7 +2,7 @@ import { ESLint } from "eslint";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
-import { dbSkipReason, probeSupabase } from "./support";
+import { dbSkipReason, probeSupabase, joinByInvite } from "./support";
 
 // Flows that need Supabase (signup, onboarding, invites, RLS) skip themselves, with the reason named, when the instance
 // behind NEXT_PUBLIC_SUPABASE_URL is unreachable or requires email confirmation (see e2e/support.ts: a hosted project
@@ -99,7 +99,7 @@ test.describe("direction, language and guards (no database needed)", () => {
 
   test("mobile (390px): tables scroll inside their wrapper, the page itself does not overflow", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const path of ["/design/members", "/design/dashboard"]) {
+    for (const path of ["/design/members", "/design/members?link=failed", "/design/dashboard", "/design/invite?screen=code-again", "/design/invite?screen=other"]) {
       await page.goto(path);
       const widths = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth }));
       expect(widths.scroll).toBeLessThanOrEqual(widths.inner);
@@ -163,17 +163,12 @@ test.describe("platform flows (need the database)", () => {
     await page.getByLabel("البريد الإلكتروني").fill(cashierEmail);
     await page.getByLabel("الدور").selectOption("cashier");
     await page.getByRole("checkbox", { name: "الفرع الرئيسي" }).check();
-    await page.getByRole("button", { name: "أنشئ رابط الدعوة" }).click();
+    await page.getByRole("button", { name: "أرسل الدعوة" }).click();
     const link = await page.getByLabel("رابط الدعوة (ينتهي بعد 7 أيام)").inputValue();
 
     const cashierCtx = await browser.newContext();
     const cashier = await cashierCtx.newPage();
-    await cashier.goto(link);
-    await cashier.getByRole("link", { name: "أنشئ حساباً" }).click();
-    await cashier.getByLabel("البريد الإلكتروني").fill(cashierEmail);
-    await cashier.getByLabel("كلمة المرور").fill(PASSWORD);
-    await cashier.getByRole("button", { name: "أنشئ الحساب" }).click();
-    await cashier.getByRole("button", { name: "اقبل الدعوة" }).click();
+    await joinByInvite(cashier, link, PASSWORD);
     await expect(cashier.getByRole("heading", { name: "صباح الخير" })).toBeVisible();
     await expect(cashier.locator("#branch-switcher option")).toHaveText(["الفرع الرئيسي"]);
     await expect(cashier.locator("#branch-switcher option", { hasText: "فرع الخرطوم" })).toHaveCount(0);

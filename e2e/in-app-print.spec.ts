@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
-import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
+import { SUPABASE_URL, dbSkipReason, probeSupabase, joinByInvite } from "./support";
 
 // Printing inside the app against a real database (CI: local stack; not run where there is none). For each document: the paper of
 // /[companyId]/print (document_view under the member's session) holds every word of its share link, plus the company's logo; pressing «اطبع»
@@ -141,15 +141,10 @@ async function memberOf(owner: Page, browser: Browser, companyId: string, role: 
   await owner.getByLabel("البريد الإلكتروني").fill(email);
   await owner.getByLabel("الدور").selectOption(role);
   await owner.getByRole("checkbox", { name: "الفرع الرئيسي" }).check();
-  await owner.getByRole("button", { name: "أنشئ رابط الدعوة" }).click();
+  await owner.getByRole("button", { name: "أرسل الدعوة" }).click();
   const link = await owner.getByLabel("رابط الدعوة (ينتهي بعد 7 أيام)").inputValue();
   const page = await (await browser.newContext()).newPage();
-  await page.goto(link);
-  await page.getByRole("link", { name: "أنشئ حساباً" }).click();
-  await page.getByLabel("البريد الإلكتروني").fill(email);
-  await page.getByLabel("كلمة المرور").fill(PASSWORD);
-  await page.getByRole("button", { name: "أنشئ الحساب" }).click();
-  await page.getByRole("button", { name: "اقبل الدعوة" }).click();
+  await joinByInvite(page, link, PASSWORD);
   await expect(page.getByRole("heading", { name: "صباح الخير" })).toBeVisible({ timeout: 20_000 });
   return page;
 }

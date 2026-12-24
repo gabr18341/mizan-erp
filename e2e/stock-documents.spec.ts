@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
 import type { Browser, Page, Response } from "@playwright/test";
 import { cutBoxes } from "./box-checks";
 
-import { SUPABASE_URL, dbSkipReason, probeSupabase, readBody } from "./support";
+import { SUPABASE_URL, dbSkipReason, probeSupabase, readBody, joinByInvite } from "./support";
 import { clickHydrated, hydrated } from "./hydration";
 import { openOptions, pickOption, selectField } from "./search-select";
 
@@ -93,15 +93,10 @@ async function storekeeperOf(owner: Page, browser: Browser, w: World, branchName
   await owner.getByLabel("البريد الإلكتروني").fill(email);
   await owner.getByLabel("الدور").selectOption(role);
   await owner.getByRole("checkbox", { name: branchName }).check();
-  await owner.getByRole("button", { name: "أنشئ رابط الدعوة" }).click();
+  await owner.getByRole("button", { name: "أرسل الدعوة" }).click();
   const link = await owner.getByLabel("رابط الدعوة (ينتهي بعد 7 أيام)").inputValue();
   const page = await (await browser.newContext(viewport ? { viewport } : {})).newPage();
-  await page.goto(link);
-  await page.getByRole("link", { name: "أنشئ حساباً" }).click();
-  await page.getByLabel("البريد الإلكتروني").fill(email);
-  await page.getByLabel("كلمة المرور").fill(PASSWORD);
-  await page.getByRole("button", { name: "أنشئ الحساب" }).click();
-  await page.getByRole("button", { name: "اقبل الدعوة" }).click();
+  await joinByInvite(page, link, PASSWORD);
   await expect(page.getByRole("heading", { name: "صباح الخير" })).toBeVisible({ timeout: 20_000 });
   return page;
 }

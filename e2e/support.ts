@@ -4,6 +4,8 @@
 // so DB-backed specs skip there, with the reason named. CI runs them against the local stack (confirmation off) with
 // E2E_REQUIRE_SUPABASE=1, where neither "unreachable" nor "confirmation on" is allowed to skip: both fail the run.
 
+import type { Page } from "@playwright/test";
+
 export const REQUIRE_SUPABASE = process.env.E2E_REQUIRE_SUPABASE === "1";
 export const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "https://uejknzetftaujpseeqew.supabase.co";
 
@@ -38,6 +40,17 @@ export function dbSkipReason(p: SupabaseProbe): string | null {
     return `SKIPPED: ${new URL(SUPABASE_URL).host} requires email confirmation, so DB specs would send real emails. Run against the local stack (supabase start) or set E2E_REQUIRE_SUPABASE=1 with confirmation off`;
   }
   return null;
+}
+
+/**
+ * T010: a person without an account joins from his invitation link, on its one page: a name and a password, one button. On the stack of the shards e-mail
+ * confirmation is off, so there is no code to type (e2e/invite.spec.ts runs with it on). Ends on his way into the company.
+ */
+export async function joinByInvite(page: Page, link: string, password: string): Promise<void> {
+  await page.goto(link);
+  await page.getByLabel("اسمك").fill("عضو جديد");
+  await page.getByLabel("كلمة المرور").fill(password);
+  await page.getByRole("button", { name: "أنشئ حسابي وانضم" }).click();
 }
 
 /**

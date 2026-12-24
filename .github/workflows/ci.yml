@@ -255,6 +255,11 @@ jobs:
             "$RUNNER_TEMP/later/20270123000001_party_categories.sql" > "$RUNNER_TEMP/backfill-t9a-cat.sql"
           grep -q '^do \$\$$' "$RUNNER_TEMP/backfill-t9a-cat.sql"
           psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/backfill-t9a-cat.sql"
+          # T010: the record of the links of the open invitations (20270124000001): every one has its row, so a second run inserts none
+          sed -n '/^-- ==== BEGIN BACKFILL T10-TOKENS ====$/,/^-- ==== END BACKFILL T10-TOKENS ====$/p' \
+            "$RUNNER_TEMP/later/20270124000001_member_invite_tokens.sql" > "$RUNNER_TEMP/backfill-t10-tokens.sql"
+          grep -q '^insert into private.member_invite_tokens ' "$RUNNER_TEMP/backfill-t10-tokens.sql"
+          test "$(psql "$LOCAL_DB_URL" -X -A -t -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/backfill-t10-tokens.sql")" = "INSERT 0 0"
           # no -q: the command tag is the proof that the second run updated no row
           test "$(psql "$LOCAL_DB_URL" -X -A -t -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/backfill-t003-ca.sql")" = "UPDATE 0"
           psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1 -f scripts/db-upgrade/assert.sql | tee "$RUNNER_TEMP/fp2.txt"
@@ -443,6 +448,83 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # T010: the invitation as production runs it. The shards' stack has e-mail confirmation off; here it is on, so that a new account needs the code of
+  # its own mailbox. One spec file, on the same stack started with one setting changed (supabase/config.toml), its own mail catcher and its own stand-in
+  # for Resend (RESEND_BASE_URL: the app accepts another address of the API only on this machine). No real key: the word below is not one.
+  e2e-invite:
+    name: e2e-invite
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.app != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (pnpm 10 from package.json "packageManager")
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+      - name: E-mail confirmation on, as in production
+        run: |
+          sed -i 's/^enable_confirmations = false$/enable_confirmations = true/' supabase/config.toml
+          grep -q '^enable_confirmations = true$' supabase/config.toml
+      - run: bash scripts/ci/supabase-start.sh
+      # restored only, as in the shards
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: .next/cache
+          key: next-cache-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            next-cache-${{ runner.os }}-
+      - name: Point the app at the local stack (URL and publishable key only)
+        run: |
+          status="$(supabase status -o json)"
+          url="$(jq -r '.API_URL // empty' <<<"$status")"
+          # Newer CLIs expose PUBLISHABLE_KEY; older ones only the legacy anon key. Nothing else is read from the status output.
+          key="$(jq -r '.PUBLISHABLE_KEY // .ANON_KEY // empty' <<<"$status")"
+          if [ -z "$url" ] || [ -z "$key" ]; then
+            echo "::error::supabase status did not report API_URL and a publishable/anon key"
+            exit 1
+          fi
+          echo "::add-mask::$key"
+          {
+            echo "NEXT_PUBLIC_SUPABASE_URL=$url"
+            echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$key"
+          } >> "$GITHUB_ENV"
+      - name: Playwright (the invitation)
+        env:
+          # nothing in the file may be skipped here: a stack without confirmation, a mailbox or a database address fails the job
+          E2E_INVITE: "1"
+          E2E_MAILBOX_URL: http://127.0.0.1:54324
+          E2E_DB_URL: ${{ env.LOCAL_DB_URL }}
+          RESEND_API_KEY: e2e-not-a-key
+          MIZAN_MAIL_FROM: Mizan <no-reply@mizan.test>
+          RESEND_BASE_URL: http://127.0.0.1:54398
+        run: pnpm e2e e2e/invite.spec.ts
+      - name: Print failure page snapshots
+        # Artifacts are not always downloadable; the page snapshot in the log is enough to diagnose most failures.
+        if: failure()
+        run: |
+          for f in $(find test-results -name error-context.md 2>/dev/null); do
+            echo "===BEGIN $f==="; cat "$f"; echo "===END $f==="
+          done
+      - name: Annotate failed tests
+        # The job's annotations are readable where the log is not: every failed test as "file:line title" (the github reporter names ten).
+        if: failure()
+        run: node scripts/annotate-playwright-failures.mjs test-results/results.json
+      - name: Upload traces on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-traces-invite
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
   # The required check keeps its name: green when every shard passed, or when the path filter skipped them (no app change).
   e2e:
     name: e2e
@@ -528,7 +610,7 @@ jobs:
   # One summary check for branch protection: fails when any job failed or was cancelled; jobs skipped by the path filter pass.
   ci-ok:
     name: ci-ok
-    needs: [changes, lint-typecheck, unit, db, db-upgrade, types-drift, rpc-signatures, e2e-shard, e2e, bundle-size, landing]
+    needs: [changes, lint-typecheck, unit, db, db-upgrade, types-drift, rpc-signatures, e2e-shard, e2e, e2e-invite, bundle-size, landing]
     # always(): runs on a cancelled run too and fails there, so the required check is never "skipped" (= passed) by a cancellation
     if: ${{ always() }}
     runs-on: ubuntu-latest

@@ -15,9 +15,9 @@ const wf = parse(text) as {
 };
 
 describe(".github/workflows/ci.yml", () => {
-  it("has exactly the jobs of TRD 06 §4 / brief Task 12, plus the marketing site and the T002 upgrade check (and, T005 13b, the path filter, the e2e shards and the summary)", () => {
+  it("has exactly the jobs of TRD 06 §4 / brief Task 12, plus the marketing site and the T002 upgrade check (and, T005 13b, the path filter, the e2e shards and the summary; T010, the invitation with e-mail confirmation on)", () => {
     expect(Object.keys(wf.jobs).sort()).toEqual(
-      ["bundle-size", "changes", "ci-ok", "db", "db-upgrade", "e2e", "e2e-shard", "landing", "lint-typecheck", "rpc-signatures", "types-drift", "unit"],
+      ["bundle-size", "changes", "ci-ok", "db", "db-upgrade", "e2e", "e2e-invite", "e2e-shard", "landing", "lint-typecheck", "rpc-signatures", "types-drift", "unit"],
     );
     for (const [id, job] of Object.entries(wf.jobs)) expect(job.name).toBe(id);
   });
@@ -74,6 +74,16 @@ describe(".github/workflows/ci.yml", () => {
     expect(status).toMatch(/NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY/);
     expect(status).not.toMatch(/SERVICE|SECRET/i);
     expect(e2e.find((s) => s.run === "pnpm e2e")?.env?.E2E_REQUIRE_SUPABASE).toBe("1");
+  });
+
+  it("the invitation runs with e-mail confirmation on, nothing skipped, and without a secret (T010)", () => {
+    const steps = wf.jobs["e2e-invite"].steps;
+    const at = (rx: RegExp) => steps.findIndex((s) => rx.test(s.run ?? ""));
+    expect(at(/enable_confirmations = true/)).toBeGreaterThanOrEqual(0);
+    expect(at(/supabase-start\.sh/)).toBeGreaterThan(at(/enable_confirmations = true/));
+    const run = steps.find((s) => s.run === "pnpm e2e e2e/invite.spec.ts");
+    expect(run?.env).toMatchObject({ E2E_INVITE: "1", RESEND_BASE_URL: "http://127.0.0.1:54398" });
+    expect(text).not.toMatch(/secrets\.|SERVICE_ROLE/);
   });
 
   it("e2e failures describe themselves: the github + json reporters on CI, and a failure step that names every failed test", () => {
@@ -136,7 +146,7 @@ describe(".github/workflows/ci.yml", () => {
   // T005 Task 13b part D: path filters, e2e shards, one summary check
   describe("speed without weakening a guard", () => {
     const GROUP: Record<string, string> = {
-      "lint-typecheck": "app", unit: "app", "e2e-shard": "app", "bundle-size": "app",
+      "lint-typecheck": "app", unit: "app", "e2e-shard": "app", "e2e-invite": "app", "bundle-size": "app",
       db: "db", "db-upgrade": "db", "types-drift": "db", "rpc-signatures": "db", landing: "landing",
     };
 
@@ -184,7 +194,7 @@ describe(".github/workflows/ci.yml", () => {
     });
 
     it("the Supabase start retry script is kept wherever a stack starts", () => {
-      for (const job of ["db", "db-upgrade", "types-drift", "rpc-signatures", "e2e-shard"]) {
+      for (const job of ["db", "db-upgrade", "types-drift", "rpc-signatures", "e2e-shard", "e2e-invite"]) {
         expect(wf.jobs[job].steps.some((s) => s.run?.includes("scripts/ci/supabase-start.sh")), job).toBe(true);
       }
     });

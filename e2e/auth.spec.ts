@@ -165,9 +165,33 @@ test.describe("no database needed", () => {
       expect(h["referrer-policy"], path).toBe("strict-origin-when-cross-origin");
       expect(h["permissions-policy"], path).toBe("camera=(), microphone=(), geolocation=()");
     }
-    const invite = await request.get("/invite/x", { maxRedirects: 0 });
+    const invite = await request.get("/invite", { maxRedirects: 0 });
+    expect(invite.status()).toBe(200);
     expect(invite.headers()["referrer-policy"]).toBe("same-origin");
     expect(invite.headers()["x-frame-options"]).toBe("DENY");
+  });
+
+  test("an invitation link of the earlier shape moves its secret behind «#» at once, kept by no cache (T010)", async ({ request }) => {
+    const token = "Zz9-_".repeat(9).slice(0, 43);
+    const res = await request.get(`/invite/${token}`, { maxRedirects: 0 });
+    expect(res.status()).toBe(307);
+    expect(res.headers().location).toMatch(new RegExp(`^(http://localhost:\\d+)?/invite#t=${token}$`));
+    expect(res.headers()["cache-control"]).toContain("no-store");
+    expect(res.headers()["referrer-policy"]).toBe("no-referrer");
+    expect(await res.text()).not.toContain(token);
+    // a cut link leads to the page too, which says it is not right; none of it is repeated
+    expect((await request.get("/invite/cut-link", { maxRedirects: 0 })).headers().location).toMatch(/\/invite#t=$/);
+  });
+
+  test("the invitation page without a link, with a cut one, and when the server does not answer: words and a way on, never a blank page (T010)", async ({ page }) => {
+    await page.goto("/invite");
+    await expect(page.getByRole("heading", { name: "افتح الدعوة من رابطها" })).toBeVisible();
+    await page.goto("/invite#t=cut");
+    await expect(page.getByRole("heading", { name: "الرابط غير صحيح" })).toBeVisible();
+    await page.route("**/invite", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
+    await page.goto(`/invite#t=${"A".repeat(43)}`);
+    await expect(page.getByRole("alert").filter({ hasText: "تعذّر الاتصال" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "أعد المحاولة" })).toBeVisible();
   });
 });
 
