@@ -55,6 +55,7 @@ export async function InvoicesTable({ companyId, rows, branch, scope, drafts = f
         return due ? <bdi dir="ltr">{day(due)}</bdi> : "—";
       } },
       { key: "supplier", header: t("supplier"), cell: (r) => <bdi>{r.supplierName}</bdi> },
+      { key: "supplierDate", header: t("supplierDate"), hidden: !rows.some((r) => r.supplierInvoiceDate), cell: (r) => (r.supplierInvoiceDate ? <bdi dir="ltr">{day(r.supplierInvoiceDate)}</bdi> : "—") },
       { key: "ref", header: t("supplierNo"), cell: (r) => (r.supplierInvoiceNo ? <bdi dir="ltr">{r.supplierInvoiceNo}</bdi> : "—") },
       { key: "total", header: t("total"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.total, r.currency)}</bdi> },
       { key: "status", header: t("status"), cell: (r) => <StatusBadge tone={tone(r.status)}>{ts(r.status)}</StatusBadge> },

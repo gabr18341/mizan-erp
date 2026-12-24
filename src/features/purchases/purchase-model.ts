@@ -170,7 +170,11 @@ export function returnableQty(l: { id: string; qty: number; factor: number }, re
 /** One debt of report_ap_aging {supplier_id} items: an invoice or a credit line (an opening balance). */
 export type ApItem = {
   kind: "invoice" | "credit"; invoice_id: string | null; credit_id: string | null; number: string | null; supplier_invoice_no?: string | null;
-  source_type?: string | null; reference?: string | null; currency: "SDG" | "USD"; doc_date: string; due_date: string | null; owed: number | string; open: number | string;
+  source_type?: string | null; reference?: string | null; currency: "SDG" | "USD"; doc_date: string;
+  /** the day a payment on account orders by (the server's own order) */
+  due_date: string | null;
+  /** T009: the day it is due by, when that is the supplier's invoice date and nothing is stored: shown, never ordered by */
+  effective_due_date?: string | null; owed: number | string; open: number | string;
 };
 export type Allocation = { documentType: "purchase_invoice" | "supplier_credit"; documentId: string; amount: string };
 
@@ -282,10 +286,26 @@ export function addDays(day: string, n: number): string | null {
 /**
  * The automatic due date, the server's rule (decision A): the invoice date (today when the draft has none: it is posted that day) + the
  * supplier's payment terms. No terms: the invoice date, the day the aging counts such an invoice due (the post stores no due date for it,
- * as for a sales invoice). null when the date is not a day.
+ * as for a sales invoice). null when the date is not a day. T009: with a date on the supplier's own invoice the caller passes THAT date
+ * here and to the functions below (dueFrom): the terms count from it; without terms it is due that day (nothing stored: 20270123000021 D, F).
  */
 export function autoDueDate(invoiceDate: string, today: string, termsDays: number | null): string | null {
   return addDays(invoiceDate || today, termsDays ?? 0);
+}
+
+/** T009: the day an invoice's due date is counted from: the supplier's own invoice date when it is given, else the invoice date ("" = today). */
+export const dueFrom = (supplierDate: string, invoiceDate: string): string => supplierDate || invoiceDate;
+
+/**
+ * The server's checks of the supplier's invoice date before anything is sent (20270123000021 B): not a day = "invalid"; after today = "future"; more than
+ * 3,650 days before the invoice date (today without one) = "tooOld". After the invoice date is fine: his paper often comes later.
+ */
+export function supplierDateProblem(day: string, invoiceDate: string, today: string): "invalid" | "future" | "tooOld" | null {
+  if (!day) return null;
+  if (addDays(day, 0) === null) return "invalid";
+  if (day > today) return "future";
+  const oldest = addDays(invoiceDate || today, -DUE_MAX_DAYS);
+  return oldest !== null && day < oldest ? "tooOld" : null;
 }
 
 /** The due date on the form: a day the person chose (`touched`), else automatic, following the invoice date and the supplier. */
@@ -342,24 +362,24 @@ export function dueHint(mode: "auto" | "chosen" | "empty", termsDays: number | n
  * - a cancelled draft (never posted, no number): none.
  */
 export function invoiceDueShown(
-  inv: { status: "draft" | "posted" | "cancelled"; number: string | null; dueDate: string | null; invoiceDate: string | null },
+  inv: { status: "draft" | "posted" | "cancelled"; number: string | null; dueDate: string | null; invoiceDate: string | null; supplierInvoiceDate?: string | null; knownDueDate?: string | null },
   termsDays: number | null | undefined, today: string,
 ): { date: string | null; auto: boolean } {
   if (inv.dueDate) return { date: inv.dueDate, auto: false };
-  if (inv.status === "draft") return { date: autoDueDate(inv.invoiceDate ?? "", today, termsDays ?? null), auto: true };
+  if (inv.status === "draft") return { date: autoDueDate(inv.supplierInvoiceDate ?? inv.invoiceDate ?? "", today, termsDays ?? null), auto: true };
   return { date: postedDueDate(inv, termsDays), auto: false };
 }
 
 /**
  * The due date of an invoice that was posted (number set: posted, or cancelled after its post), as the aging and the reports count it
  * (private.supplier_open_items: coalesce(due_date, invoice_date + the supplier's CURRENT payment_terms_days), 20270121000002 D): the stored
- * date, else - an invoice of a supplier that had no terms at its post, which the post leaves without one (as sales invoices) - its invoice
+ * date, else the supplier's own invoice date (T009: both are the server's known_due_date, one rule), else - an invoice of a supplier that had no terms at its post, which the post leaves without one (as sales invoices) - its invoice
  * date + the supplier's terms now, its invoice date itself while he has none. Never posted (no number): none.
  */
 export function postedDueDate(
-  inv: { number: string | null; dueDate: string | null; invoiceDate: string | null }, termsDays: number | null | undefined,
+  inv: { number: string | null; dueDate: string | null; invoiceDate: string | null; knownDueDate?: string | null }, termsDays: number | null | undefined,
 ): string | null {
-  if (inv.dueDate) return inv.dueDate;
+  if (inv.knownDueDate ?? inv.dueDate) return inv.knownDueDate ?? inv.dueDate;
   if (inv.number === null || !inv.invoiceDate) return null;
   return addDays(inv.invoiceDate, termsDays ?? 0);
 }

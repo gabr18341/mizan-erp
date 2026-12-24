@@ -28,6 +28,7 @@ import type { PostedSale, SaleInput } from "@/types/sales";
 import { fail, ok } from "@/lib/actions/result";
 import { SaleForm } from "@/features/sales/components/SaleForm";
 import { AdvanceForm } from "@/features/hr/components/AdvanceForm";
+import { InvoiceHeaderFields } from "@/features/purchases/components/InvoiceFullParts";
 import { PurchaseInvoiceForm } from "@/features/purchases/components/PurchaseInvoiceForm";
 import { ReturnForm } from "@/features/purchases/components/ReturnForm";
 import { SupplierOpening } from "@/features/purchases/components/SupplierOpening";
@@ -51,6 +52,7 @@ const kept = new Map<string, string>();
 const sessionStorage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k),
   key: (i: number) => [...kept.keys()][i] ?? null, get length() { return kept.size; } };
 const location = { search: "", pathname: "/c/purchases/payments/new" };
+vi.stubGlobal("document", { querySelector: () => null, querySelectorAll: () => [] }); // no date on the screen that cannot be read (unread-date.ts)
 vi.stubGlobal("window", { location, sessionStorage, addEventListener() {}, removeEventListener() {}, requestIdleCallback: () => 0, cancelIdleCallback() {} });
 beforeEach(() => { vi.clearAllMocks(); kept.clear(); location.search = ""; });
 
@@ -366,6 +368,20 @@ describe("a sale is recorded once and never offered back once posted (T007c roun
     expect(second).toEqual(first);
     g.unmount();
     for (const b of [A, B, "all"]) expect(offered(b), b).toBeNull();
+  });
+  it("the customer's order number comes back with the unfinished sale, and is sent", async () => {
+    const f = open(A);
+    type(f);
+    f.change("customerPoField", "PO-77");
+    f.elements();
+    f.unmount();
+    expect(offered(A)?.po).toBe("PO-77");
+    const g = open(A);
+    press(g, "stash.resume");
+    expect(g.value("customerPoField")).toBe("PO-77");
+    act.order.mockResolvedValue({ ok: true, data: { id: "inv" }, warnings: [] });
+    await g.submit();
+    expect(sent()[0]).toMatchObject({ customerPoNumber: "PO-77" });
   });
   it("changed after the resume it still sends that id: the server's «conflict» is said and nothing recorded; only the next press is a new sale", async () => {
     const f = open(A);
@@ -815,5 +831,38 @@ describe("round 3: payments", () => {
     (f.elements().find((e) => e.props.label === "box")!.props.onSame as (v: string) => void)("a-sdg");
     f.reprops(shown(two, B));
     expect(f.value("box")).toBe("a-sdg");
+  });
+});
+
+describe("the supplier's invoice date (T009)", () => {
+  const warehouses = [{ id: "w-a", code: "A", name: "a", branchId: A }];
+  const line = { id: "l", itemId: "i", itemCode: "S", itemName: "سكر", unitId: "u", unitName: "كيلو", factor: 1, qty: 2, unitCost: 10, discount: 0, taxId: null, batchNo: null, expiryDate: null, trackBatches: false, orderLineId: null };
+  const form = (draft: object | undefined, terms: number | null) => driveForm(<PurchaseInvoiceForm companyId="c" mode="full" suppliers={[{ id: "s", code: "1", name: "s", currency: "SDG", isActive: true, paymentTermsDays: terms }] as never}
+    initialSupplierId="s" warehouses={warehouses} defaultWarehouseId="w-a" place={place(A)} boxes={two} taxes={[]} usdRate={null} today="2026-12-22" draft={draft as never}
+    can={{ manageSuppliers: false, prices: false, itemsManage: false, rateOverride: false, openInvoice: true }} />);
+  const header = (f: ReturnType<typeof form>) => f.elements().find((e) => "supplierDate" in e.props)!.props as { supplierDate: string; dueDate: string; dueMode: string };
+
+  it("a draft opened again shows it, counts the due date from it, and sends it", async () => {
+    const f = form({ id: "d", status: "draft", supplierId: "s", warehouseId: "w-a", supplierInvoiceDate: "2026-12-01", invoiceDate: null, dueDate: null, currency: "SDG", lines: [line], extraCosts: [], draftPayments: [], exchangeRate: null, notes: null }, 30);
+    expect(header(f)).toMatchObject({ supplierDate: "2026-12-01", dueDate: "2026-12-31", dueMode: "auto" });
+    act.buy.mockResolvedValue(undefined);
+    await f.submit();
+    expect(act.buy.mock.calls[0][0].invoice).toMatchObject({ supplierInvoiceDate: "2026-12-01", dueDate: null });
+  });
+  it("the hint under the due date says what it is counted from, by the supplier's terms", () => {
+    const hint = (termsDays: number | null, supplierDate = "2026-12-01") => driveForm(<InvoiceHeaderFields invoiceNo="" supplierDate={supplierDate} invoiceDate="" dueDate="" dueMode="auto" termsDays={termsDays} onDueAuto={() => {}} rate="" currency="SDG"
+      today="2026-12-22" usdRate={null} canRate={false} errors={{}} onChange={() => {}} />).elements().find((e) => e.props.label === "dueDate")!.props.hint;
+    expect([30, 0, null].map((d) => hint(d))).toEqual(["dueDateAutoSupplier", "dueDateAutoSupplierZero", "dueDateAutoSupplierDay"]);
+    expect([30, 0, null].map((d) => hint(d, ""))).toEqual(["dueDateAuto", "dueDateAutoZero", "dueDateAutoNoTerms"]);
+  });
+  it("the payment form shows the day a debt is due by, and says when it is not the order they are settled in", () => {
+    const debt = (id: string, effective?: string) => ({ kind: "invoice", invoice_id: id, credit_id: null, number: id, currency: "SDG", doc_date: "2026-12-01", due_date: null, ...(effective ? { effective_due_date: effective } : {}), owed: 1, open: 1 });
+    const pay = (items: object[]) => driveForm(<SupplierPaymentForm companyId="c" suppliers={[{ id: "s", label: "s", currency: "SDG" }]} initialSupplier="s" initialItems={items as never} {...shown(two, A)} />).elements();
+    const due = (els: ReturnType<typeof pay>) => { const t = els.find((e) => "columns" in e.props)!.props as { rows: unknown[]; columns: { key: string; cell: (r: unknown) => unknown }[] }; return JSON.stringify(t.rows.map((r) => t.columns.find((c) => c.key === "due")!.cell(r))); };
+    const says = (els: ReturnType<typeof pay>) => els.some((e) => e.props.testId === "pay-order-note");
+    const dated = pay([debt("A"), debt("D", "2026-10-13")]);
+    expect(due(dated)).toContain("13/10/2026");
+    expect(says(dated)).toBe(true);
+    expect(says(pay([debt("A")]))).toBe(false);
   });
 });

@@ -62,7 +62,7 @@ export function invoicePayload(i: PurchaseInvoiceInput): { ok: true; payload: Js
     ok: true,
     payload: compact({
       id: i.id, request_id: i.requestId, warehouse_id: i.warehouseId, supplier_id: i.supplierId, supplier_invoice_no: i.supplierInvoiceNo,
-      invoice_date: i.invoiceDate, due_date: i.dueDate, exchange_rate: i.exchangeRate === undefined ? undefined : Number(i.exchangeRate), order_id: i.orderId, notes: i.notes,
+      invoice_date: i.invoiceDate, supplier_invoice_date: i.supplierInvoiceDate, due_date: i.dueDate, exchange_rate: i.exchangeRate === undefined ? undefined : Number(i.exchangeRate), order_id: i.orderId, notes: i.notes,
       lines,
       extra_costs: i.extraCosts.map((x) => compact({ description: x.description, amount: Number(x.amount), paid_by: x.paidBy, cash_account_id: x.paidBy === "cash" ? x.cashAccountId : undefined })),
       payments: i.payments.map((p) => compact({ method: p.method, amount: Number(p.amount), cash_account_id: p.cashAccountId, reference: p.reference })),
@@ -80,6 +80,7 @@ export function samePurchase(i: PurchaseInvoiceInput, p: StoredPurchase): boolea
   const text = (a?: string | null, b?: string | null) => (a ?? "").trim() === (b ?? "").trim();
   return id(i.warehouseId, p.warehouseId) && id(i.supplierId, p.supplierId) && id(i.orderId, p.orderId) && text(i.supplierInvoiceNo, p.supplierInvoiceNo) && text(i.notes, p.notes)
     && (i.invoiceDate ?? p.auto.date) === p.invoiceDate && (i.dueDate === undefined || (i.dueDate ?? p.auto.dueDate) === p.dueDate)
+    && (i.supplierInvoiceDate === undefined || i.supplierInvoiceDate === (p.supplierInvoiceDate ?? null))
     && (p.currency !== "USD" || (i.exchangeRate === undefined ? p.auto.rate : Number(i.exchangeRate)) === p.exchangeRate)
     && i.lines.length === p.lines.length && i.lines.every((l, k) => {
       const s = p.lines[k];
@@ -143,6 +144,7 @@ export const purchasesService = {
   orders: repo.orders,
   order: repo.order,
   invoices: repo.invoices,
+  invoicesAll: repo.invoicesAll,
   invoice: repo.invoice,
   returns: repo.returns,
   returnDoc: repo.returnDoc,

@@ -67,7 +67,7 @@ const CustomerSetupFix = lazyRetry(() => import("./SaleFixLinks").then((m) => m.
 const SaleLinesEditor = lazyRetry(() => import("./SaleLinesEditor").then((m) => m.SaleLinesEditor));
 const sameAmount = (a: string, b: string) => parseUnits(a, 4) === parseUnits(b, 4);
 /** The fields this form marks itself; any other refusal is said in the banner. */
-const SHOWN = ["discount", "customer_id", "warehouse_id", "payments"] as const;
+const SHOWN = ["discount", "customer_id", "warehouse_id", "payments", "customer_po_number"] as const;
 let seq = 0;
 const nextKey = () => `k${++seq}`;
 const noSubscribe = () => () => {};
@@ -183,6 +183,8 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   }
   const [discount, setDiscount] = useState(draft && Number(draft.discount) > 0 ? draft.discount : "");
   const [notes, setNotes] = useState(draft?.notes ?? "");
+  /** T009: the number of the customer's own purchase order */
+  const [po, setPo] = useState(draft?.customerPoNumber ?? "");
   const [usd, setUsd] = useState<UsdTender | null>(usdAtLoad);
   // the rate entered meanwhile (the shell's dialog refreshes the page): the form takes the new rate the server now reads
   const [usdProp, setUsdProp] = useState(usdAtLoad);
@@ -238,7 +240,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     return () => window.clearTimeout(id);
   }, []);
   useEffect(() => {
-    onScreen.current = { warehouseId, customerId, draftId, discount, notes, lines, payments };
+    onScreen.current = { warehouseId, customerId, draftId, discount, notes, po, lines, payments };
   });
   useEffect(() => {
     if (!scopeUser) return;
@@ -327,6 +329,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     if (k.payments.length > 0) setPayments(k.payments.map((p) => ({ ...p, key: nextKey() })));
     setDiscount(k.discount);
     setNotes(k.notes);
+    setPo(k.po ?? "");
     version.current = k.version;
     setDraftId(k.draftId); // none too: under another sale's draft its own request id would not count
     if (k.maybe) setWarned(true);
@@ -550,7 +553,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     if (!isZeroAmount(left)) return setProblem(t("sumMismatch"));
     const kept = payments.map((p, i) => ({ p, amount: amounts[i] })).filter((x) => Number(x.amount) > 0);
     const body = {
-      companyId, warehouseId, customerId: customerId || undefined, currency, notes: notes.trim() || undefined, discount: discount.trim() || undefined,
+      companyId, warehouseId, customerId: customerId || undefined, currency, notes: notes.trim() || undefined, customerPoNumber: po.trim() || undefined, discount: discount.trim() || undefined,
       draftId: draftId ?? undefined, version: draftId ? version.current : undefined, expectedTotal: total, ...(hasUsd && usd ? { usdRate: usd.rate } : {}),
       lines: lines.map((l) => ({ itemId: l.itemId, itemUnitId: l.itemUnitId, qty: l.qty, unitPrice: l.price ?? "" })),
       payments: kept.map(({ p, amount }) => ({
@@ -646,7 +649,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   const pending = form.pending || locked;
   // the sale as its draft holds it (a refusal saved it, or it was reopened): leaving then loses nothing, so a fix link of the refusal
   // («استلم مخزوناً»…) is not asked about (CI e2e fix-links:26); an edit after that is unsaved again
-  const screenSig = JSON.stringify([warehouseId, customerId, discount, notes, lines, payments]);
+  const screenSig = JSON.stringify([warehouseId, customerId, discount, notes, po, lines, payments]);
   if (markSaved) {
     setMarkSaved(false);
     setSavedSig(screenSig);
@@ -820,6 +823,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
           <Text testId="sale-remaining">{isZeroAmount(left) ? t("paidAll") : t("remaining", { amount: fmt(left) })}</Text>
           {!isZeroAmount(plan.change) ? <Text testId="sale-change">{t("changeDue", { amount: money(plan.change) })}</Text> : null}
           {plan.problem ? <Alert tone="warning" action={plan.problem === "noRate" ? <FixLink fix={{ id: "rate" }} /> : undefined}>{t(`usdProblem.${plan.problem}`)}</Alert> : null}
+          <TextInput label={t("customerPoField")} maxLength={60} dir="auto" autoComplete="off" value={po} onChange={(e) => { edited(); setPo(e.target.value); }} error={errors.fields.customer_po_number} />
           <TextInput label={t("notes")} maxLength={400} value={notes} onChange={(e) => { edited(); setNotes(e.target.value); }} />
         </Stack>
       </Card>

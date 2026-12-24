@@ -78,6 +78,8 @@ export async function SharedDocumentView({ doc: shared, both = false, logo = nul
   // a quote: until when its prices hold (the company's calendar, judged on the server: Review Focus 1)
   if (doc.type === "sales_quote" && doc.document.valid_until) meta.push({ term: t("validUntil"), value: <bdi dir="ltr">{date(doc.document.valid_until)}</bdi> });
   if (doc.type === "sales_return" && doc.document.original_number) meta.push({ term: t("originalInvoice"), value: <bdi dir="ltr">{doc.document.original_number}</bdi> });
+  // T009: the number of the customer's own purchase order, on an invoice and a quote that have one
+  if ((doc.type === "sales_invoice" || doc.type === "sales_quote") && doc.document.customer_po_number) meta.push({ term: t("customerPo"), value: <bdi>{doc.document.customer_po_number}</bdi> });
   // the figures of the lines carry no code, so the document says its currency once here (and on every total)
   meta.push({ term: tp("currency"), value: <bdi dir="ltr">{paperCurrency(cur, en && !both)}</bdi> });
 

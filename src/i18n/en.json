@@ -3656,7 +3656,8 @@
       },
       "issuedBy": "Issued with Mizan — accounting and point of sale",
       "partialRefused": "This statement cannot be shown because it does not cover your whole account. Ask the shop for a new one."
-    }
+    },
+    "customerPo": "Customer's PO number"
   },
   "pos": {
     "title": "Point of sale",
@@ -4297,7 +4298,9 @@
       "unitOf": "Unit of {item}",
       "belowMinLine": "“{item}” ({unit}): net {net}, lowest sale price {min}",
       "belowMinNote": "— selling for less than the lowest price needs a manager’s approval when the invoice is posted.",
-      "belowMinQuote": "— the quote is saved; its invoice will need a manager’s approval at this price."
+      "belowMinQuote": "— the quote is saved; its invoice will need a manager’s approval at this price.",
+      "customerPo": "Customer's PO number",
+      "customerPoField": "Customer's PO number (optional)"
     },
     "invoices": {
       "title": "Sales invoices",
@@ -4319,7 +4322,8 @@
       "draftGone": "This is no longer a draft (it was posted or cancelled) — we refreshed the list.",
       "creator": "Created by",
       "othersDraft": "{who}'s draft",
-      "new": "New invoice"
+      "new": "New invoice",
+      "emptySearch": "No invoice with this number."
     },
     "invoice": {
       "title": "Invoice {number}",
@@ -4719,6 +4723,9 @@
         "RATE_MISSING": "There is no dollar rate for today",
         "other": "The document was posted with a notice — check it",
         "BELOW_MIN_PRICE": "It has an item below its lowest sale price — an invoice at this price is posted only with a manager’s approval, which is recorded"
+      },
+      "customer_po_number": {
+        "invalid": "The customer's PO number is one line of at most 60 characters"
       }
     },
     "approval": {
@@ -5387,7 +5394,14 @@
         "item_id": {
           "inactive": "This item is stopped — remove it from the quote or reactivate it"
         }
-      }
+      },
+      "emptySearch": "No quote with this number."
+    },
+    "docSearch": {
+      "label": "Search by the customer's PO number",
+      "hint": "Part of the PO number, or the document's full number.",
+      "more": "These are the first {n} results and there are more. Type a longer part of the number, or download the file.",
+      "apply": "Search"
     }
   },
   "posEntry": {
@@ -5979,7 +5993,7 @@
       "supplierInvoiceNo": "Supplier's invoice number",
       "supplierInvoiceNoHint": "As printed on his invoice; it stops the same invoice being recorded twice.",
       "invoiceDate": "Invoice date",
-      "invoiceDateHint": "Empty = today. An earlier date is recorded at that date's exchange rate.",
+      "invoiceDateHint": "The day you record it: the entry, the period and the exchange rate follow it. Empty = today.",
       "dueDate": "Due date",
       "dueDateAuto": "Automatic: the invoice date + {days, plural, one {# day} other {# days}} (the supplier's payment terms). Change it for this invoice alone if you agreed otherwise.",
       "dueDateAutoNoTerms": "Automatic: the invoice day itself (the supplier has no payment terms). Change it if you agreed on a term.",
@@ -6104,7 +6118,13 @@
       "owedUnknown": "Shown to members who see what suppliers are owed in every branch.",
       "owedFailed": "Not known right now",
       "owedFailedHint": "Refresh the page in a minute.",
-      "returnElsewhere": "A return is set against the supplier's oldest debt first."
+      "returnElsewhere": "A return is set against the supplier's oldest debt first.",
+      "supplierInvoiceDate": "Supplier's invoice date",
+      "supplierInvoiceDateHint": "As printed on his invoice (optional). Only the due date is counted from it.",
+      "dueDateAutoSupplier": "Automatic: the supplier's invoice date + {days, plural, one {# day} other {# days}} (the supplier's payment terms). Change it for this invoice alone if you agreed otherwise.",
+      "dueDateAutoSupplierDay": "Automatic: counted from the supplier's invoice date, so that day itself (he has no payment terms). Change it if you agreed on a term.",
+      "dueDateAutoSupplierZero": "Automatic: counted from the supplier's invoice date, so that day itself (the supplier's payment terms are 0 days). Change it for this invoice alone if you agreed otherwise.",
+      "dueFromSupplier": "From the supplier's invoice date"
     },
     "invoices": {
       "title": "Purchase invoices",
@@ -6122,7 +6142,8 @@
       "supplierNo": "Supplier's number",
       "total": "Total",
       "status": "Status",
-      "draft": "Draft"
+      "draft": "Draft",
+      "supplierDate": "Supplier's invoice date"
     },
     "prices": {
       "title": "Sale prices after this purchase",
@@ -6337,6 +6358,7 @@
       "overAssigned": "{assigned} assigned, more than the amount and the discount.",
       "advanceNote": "The amount is recorded as an advance on the supplier's account, set off against his next invoices.",
       "autoNote": "Spread over the invoices and balances due first.",
+      "orderNote": "A debt with no agreed due date is settled in the order you recorded it, not by the date on the supplier's invoice. So an older one may stand lower in this list.",
       "fixSplit": "Correct the amounts of the chosen debts first.",
       "discountUncovered": "The discount must be assigned to the chosen debts.",
       "discountOnAccount": "No discount on an advance: choose the debts the discount is for.",
@@ -6759,6 +6781,11 @@
       },
       "credit_limit": {
         "invalid": "Write a positive amount with at most 2 decimals."
+      },
+      "supplier_invoice_date": {
+        "invalid": "The supplier's invoice date is not a real day.",
+        "future": "The supplier's invoice date is after today — correct it.",
+        "too_old": "The supplier's invoice date is more than ten years back — check the year."
       }
     }
   },
@@ -6850,6 +6877,7 @@
       "end": "End service",
       "endTitle": "End the employee's service",
       "endDetail": "Their record and past runs stay. The last run counts up to the last working day, and the advance installments left fall due in it.",
+      "endNoHire": "The hire date on the employee's page is empty or cannot be read. Go back and correct it, then end the service.",
       "endedOn": "Last working day",
       "endedNotice": "This employee's service ended on {date}.",
       "reactivate": "Bring back to work",
@@ -7756,5 +7784,44 @@
     "audited": "If you record it, your confirmation is kept under your name in the audit log.",
     "confirm": "Record it anyway",
     "back": "Go back"
+  },
+  "attachments": {
+    "title": "Attachments",
+    "add": "Add an attachment",
+    "choose": "Choose a file",
+    "hint": "An image or a PDF, up to 2 MB a file and {max} files a document. An image is made smaller on your device before it is sent. Attachments are never on a share link or on paper.",
+    "loading": "Preparing the page… choosing a file works in a moment",
+    "making": "Making the image smaller…",
+    "sending": "Uploading the file…",
+    "added": "Attachment added.",
+    "removed": "Attachment removed.",
+    "retry": "Try again",
+    "open": "View",
+    "openOf": "View {name}",
+    "opening": "Opening…",
+    "hide": "Hide",
+    "hideOf": "Hide {name}",
+    "remove": "Remove",
+    "removeOf": "Remove {name}",
+    "removeQuestion": "This file goes from the document and cannot be opened after that. Remove it?",
+    "removeConfirm": "Yes, remove it",
+    "keep": "Keep it",
+    "full": "The document has {max} files, the most it takes. Remove one to add another.",
+    "unclear": "This picture is very long or very wide, so it may not be readable once it is made smaller. Split it, or send a PDF.",
+    "addAnyway": "Add it as it is",
+    "chooseOther": "Choose another",
+    "fullOnly": "The document has {max} files, the most it takes.",
+    "gone": "This file is no longer available — refresh the page.",
+    "blocked": "The browser stopped a new window — allow pop-ups and try again.",
+    "unreadable": "This file could not be read — choose a JPG, PNG or WebP image, or a PDF.",
+    "loadFailed": "The attachments could not be shown now — refresh the page in a moment.",
+    "error": {
+      "file_size": "The file is larger than 2 MB — make it smaller or send a photo of it.",
+      "file_type": "Only JPG, PNG, WebP and PDF are taken here.",
+      "attachments_too_many": "The document has all the attachments it takes — refresh the page and remove one to add another.",
+      "document_id_cancelled": "This document is cancelled: its attachments stay as they are.",
+      "path_not_found": "The file did not arrive whole — choose it and send it again.",
+      "path_removed": "This file was removed before — choose it again to add it."
+    }
   }
 }

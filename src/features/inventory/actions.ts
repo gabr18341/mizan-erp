@@ -6,7 +6,7 @@ import type { ActionResult } from "@/lib/actions/result";
 import type { Json } from "@/types/database";
 import { inventoryService, settingsService, stockService } from "./service";
 import {
-  barcodeSchema, branchPriceSchema, bulkPriceSchema, categorySchema, importApplySchema, importValidateSchema, itemImageRemoveSchema, itemImageSchema, itemSchema, priceListSchema, unitSchema, negativeStockSchema, permissionOverrideSchema,
+  barcodeSchema, branchPriceSchema, bulkPriceSchema, categorySchema, importApplySchema, importValidateSchema, itemSchema, priceListSchema, unitSchema, negativeStockSchema, permissionOverrideSchema,
 } from "./schemas";
 import {
   adjustmentCancelSchema, adjustmentPostSchema, adjustmentReverseSchema, adjustmentSaveSchema, approvalRequestSchema, countCancelSchema, countIdSchema,
@@ -29,13 +29,6 @@ async function run<S extends z.ZodType, T = Json>(
 
 export async function saveItemAction(input: z.input<typeof itemSchema>) {
   return run(itemSchema, input, inventoryService.saveItem);
-}
-/** T009: the item's image (FormData: companyId, itemId, image, thumb), both already made small on the device. */
-export async function setItemImageAction(form: FormData) {
-  return run(itemImageSchema, Object.fromEntries(form), inventoryService.setItemImage);
-}
-export async function removeItemImageAction(input: z.input<typeof itemImageRemoveSchema>) {
-  return run(itemImageRemoveSchema, input, inventoryService.removeItemImage);
 }
 export async function generateBarcodeAction(input: z.input<typeof barcodeSchema>) {
   return run(barcodeSchema, input, inventoryService.generateBarcode);

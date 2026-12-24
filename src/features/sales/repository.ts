@@ -11,7 +11,7 @@ import type { Database, Json } from "@/types/database";
 import { signFailure } from "./attachment";
 import { isExpired } from "./quote-rules";
 import { defaultCustomerType } from "./customer-model";
-import { CUSTOMERS_EXPORT_CAP } from "./export";
+import { CUSTOMERS_EXPORT_CAP, SALES_DOCS_EXPORT_CAP } from "./export";
 import { asciiDigits, identityTerm } from "@/lib/search/identity-term";
 import { dropHidden } from "@/lib/search/number-term";
 import { partyShown } from "@/types/party";
@@ -183,11 +183,11 @@ export function quoteKeyset(before: string | null | undefined): { date: string; 
 const QUOTE_STATUSES = new Set(["draft", "sent", "accepted", "rejected", "converted"]);
 
 /** A quote's list row; expired only while it could still be converted (draft, sent, accepted), as sales_quote_to_invoice judges it. */
-function quoteRow(r: { id: string; number: string; quote_date: string; valid_until: string | null; status: string; customer_id: string; currency: string; total: number; customers: unknown },
+function quoteRow(r: { id: string; number: string; quote_date: string; valid_until: string | null; status: string; customer_id: string; currency: string; total: number; customer_po_number: string | null; customers: unknown },
   today: string): QuoteRow {
   const status = (QUOTE_STATUSES.has(r.status) ? r.status : "draft") as QuoteStatus;
   return { id: r.id, number: r.number, date: r.quote_date, validUntil: r.valid_until, status, customerId: r.customer_id,
-    customerName: (r.customers as { name: string } | null)?.name ?? "", currency: r.currency as QuoteRow["currency"], total: String(r.total),
+    customerName: (r.customers as { name: string } | null)?.name ?? "", currency: r.currency as QuoteRow["currency"], total: String(r.total), customerPoNumber: r.customer_po_number,
     expired: isExpired(r.valid_until, today) && (status === "draft" || status === "sent" || status === "accepted") };
 }
 
@@ -223,6 +223,77 @@ function customerListRow(c: {
     priceListId: c.price_list_id, isActive: c.is_active, creditLimit: c.credit_limit === null ? null : String(c.credit_limit),
     allBranches: c.all_branches, branchIds, customerType: customerTypeOf(c.customer_type), taxNumber: c.tax_number,
     commercialRegistration: c.commercial_registration, city: c.city, categoryId: c.category_id, phone2: c.phone2, whatsapp: c.whatsapp, nameEn: c.name_en };
+}
+
+/**
+ * What a documents search looks for (T009): a part of the customer's order number, or a document's whole number. The part is found by a function of the
+ * database (sales_invoices_by_po, sales_quotes_by_po: it asks for the member's rights once and uses an index); the whole number by the lists' own table.
+ */
+export function documentTerms(q: string | undefined): { po: string; numbers: string[] } | null {
+  const po = asciiDigits(dropHidden(q ?? "")).replace(/\s+/g, " ").trim().slice(0, 60).trim();
+  if (!po) return null;
+  const number = po.replace(/["\\,()]/g, "");
+  return { po, numbers: [...new Set([number, number.toUpperCase()])].filter(Boolean) };
+}
+/** The rows of both searches, each once, in the list's order (`at`: what it is ordered by, the latest first). */
+const together = <T extends { id: string }>(a: T[], b: T[], at: (r: T) => string) => [...new Map([...a, ...b].map((r) => [r.id, r])).values()].sort((x, y) => (at(x) < at(y) ? 1 : at(x) > at(y) ? -1 : 0));
+
+async function allPages<T extends { id: string }>(read: (from: number, to: number) => Promise<T[]>): Promise<{ rows: T[]; cut: boolean }> {
+  const out: T[] = [];
+  const seen = new Set<string>(); // a search finds a document by its order number on one page and by its own number on another: it is listed once
+  for (let from = 0; from <= SALES_DOCS_EXPORT_CAP; from += 1000) {
+    const page = await read(from, from + 999);
+    out.push(...page.filter((r) => !seen.has(r.id) && seen.add(r.id)));
+    if (page.length < 1000) break;
+  }
+  return { rows: out.slice(0, SALES_DOCS_EXPORT_CAP), cut: out.length > SALES_DOCS_EXPORT_CAP };
+}
+
+type InvoiceListFilters = { status?: string; customerId?: string; branchId?: string | null; /** a part of the customer's order number, or the invoice's number */ q?: string };
+/** The invoices list's rows `from`..`to`; without a status: everything but the drafts. */
+async function invoiceListRows(db: Db, companyId: string, opts: InvoiceListFilters, from: number, to: number): Promise<InvoiceListRow[]> {
+  // drafts only on their own tab (I-2: a draft a refused sale left is listed there, to continue or cancel), newest first (R1-m-4)
+  const drafts = opts.status === "draft";
+  const list = (po?: string) => {
+    let q = (po === undefined ? db.from("sales_invoices") : db.rpc("sales_invoices_by_po", { p_company_id: companyId, p_q: po }))
+      .select("id,number,invoice_date,status,customer_id,currency,total,origin,posted_at,created_at,created_by,customer_po_number,customers(name)")
+      .eq("company_id", companyId);
+    q = opts.status ? q.eq("status", opts.status) : q.neq("status", "draft");
+    if (opts.customerId) q = q.eq("customer_id", opts.customerId);
+    if (opts.branchId) q = q.eq("branch_id", opts.branchId);
+    return q;
+  };
+  const page = (q: ReturnType<typeof list>) => (drafts ? q.order("created_at", { ascending: false }) : q.order("posted_at", { ascending: false, nullsFirst: false })).order("id").range(from, to);
+  const terms = documentTerms(opts.q);
+  const found = await Promise.all(terms ? [page(list(terms.po)), page(list().in("number", terms.numbers))] : [page(list())]);
+  for (const f of found) if (f.error) readFailed("invoices", f.error);
+  const data = terms ? together(found[0]?.data ?? [], found[1]?.data ?? [], (i) => (drafts ? i.created_at : i.posted_at ?? "")) : found[0]?.data ?? [];
+  // a draft has no invoice date: its creation day in the COMPANY's zone (R1-m-5), and who made it (R1-I-1)
+  const [zone, people] = drafts ? await Promise.all([companyZone(db, companyId), memberNames(db, companyId)]) : ["Africa/Khartoum", new Map<string, string>()];
+  const open = await openAmounts(db, companyId, data.map((i) => i.id));
+  return data.map((i) => ({
+    id: i.id, number: i.number, date: i.invoice_date ?? (i.status === "draft" ? todayIso(zone, new Date(i.created_at)) : null),
+    ...(drafts ? { createdBy: i.created_by, creatorName: i.created_by ? people.get(i.created_by) ?? null : null } : {}), status: i.status as InvoiceListRow["status"], customerId: i.customer_id,
+    customerName: (i.customers as { name: string } | null)?.name ?? "", currency: i.currency as InvoiceListRow["currency"], customerPoNumber: i.customer_po_number,
+    total: String(i.total), openAmount: open.get(i.id)?.open ?? null, origin: i.origin as InvoiceListRow["origin"],
+  }));
+}
+
+type QuoteListFilters = { status?: QuoteStatus; branchId?: string | null; q?: string };
+async function quoteListRows(db: Db, companyId: string, f: QuoteListFilters & { before?: string | null }, from: number, to: number) {
+  const key = quoteKeyset(f.before);
+  const list = (po?: string) => {
+    let q = (po === undefined ? db.from("sales_quotes") : db.rpc("sales_quotes_by_po", { p_company_id: companyId, p_q: po })).select("id,number,quote_date,valid_until,status,customer_id,currency,total,customer_po_number,customers(name)").eq("company_id", companyId);
+    if (f.status) q = q.eq("status", f.status);
+    if (f.branchId) q = q.eq("branch_id", f.branchId);
+    if (key) q = q.or(`quote_date.lt.${key.date},and(quote_date.eq.${key.date},number.lt."${key.number}")`);
+    return q;
+  };
+  const page = (q: ReturnType<typeof list>) => q.order("quote_date", { ascending: false }).order("number", { ascending: false }).range(from, to);
+  const terms = documentTerms(f.q);
+  const found = await Promise.all(terms ? [page(list(terms.po)), page(list().in("number", terms.numbers))] : [page(list())]);
+  for (const x of found) if (x.error) readFailed("quotes", x.error);
+  return terms ? together(found[0]?.data ?? [], found[1]?.data ?? [], (r) => `${r.quote_date}|${r.number}`) : found[0]?.data ?? [];
 }
 
 /** Where a WhatsApp message to him goes, and which of his numbers that is (T009): the WhatsApp number, else the phone. */
@@ -531,7 +602,7 @@ export const salesRepo = {
   async postedSale(companyId: string, id: string): Promise<PostedSale | null> {
     const db = await createServerClient();
     const [inv, lines, pays] = await Promise.all([
-      db.from("sales_invoices").select("warehouse_id,customer_id,currency,invoice_discount,total,notes").eq("company_id", companyId).eq("id", id).maybeSingle(),
+      db.from("sales_invoices").select("warehouse_id,customer_id,currency,invoice_discount,total,notes,customer_po_number").eq("company_id", companyId).eq("id", id).maybeSingle(),
       db.from("sales_invoice_lines").select("item_id,item_unit_id,qty,unit_price").eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
       db.from("document_payments").select("method,currency,amount,cash_account_id,reference").eq("company_id", companyId).eq("document_type", "sales_invoice").eq("document_id", id).order("line_no"),
     ]);
@@ -540,7 +611,7 @@ export const salesRepo = {
     if (pays.error) readFailed("posted sale payments", pays.error);
     const i = inv.data;
     return i && {
-      warehouseId: i.warehouse_id, customerId: i.customer_id, currency: i.currency, discount: String(i.invoice_discount), total: String(i.total), notes: i.notes,
+      warehouseId: i.warehouse_id, customerId: i.customer_id, currency: i.currency, discount: String(i.invoice_discount), total: String(i.total), notes: i.notes, customerPoNumber: i.customer_po_number,
       lines: (lines.data ?? []).map((l) => ({ itemId: l.item_id, itemUnitId: l.item_unit_id, qty: String(l.qty), unitPrice: String(l.unit_price) })),
       payments: (pays.data ?? []).map((p) => ({ method: p.method, currency: p.currency, amount: String(p.amount), cashAccountId: p.cash_account_id, reference: p.reference })),
     };
@@ -550,7 +621,7 @@ export const salesRepo = {
   async draft(companyId: string, id: string): Promise<SaleDraft | null> {
     const db = await createServerClient();
     const [inv, lines] = await Promise.all([
-      db.from("sales_invoices").select("id,status,warehouse_id,customer_id,invoice_discount,notes,draft_payments,created_by,updated_at")
+      db.from("sales_invoices").select("id,status,warehouse_id,customer_id,invoice_discount,notes,customer_po_number,draft_payments,created_by,updated_at")
         .eq("company_id", companyId).eq("id", id).maybeSingle(),
       db.from("sales_invoice_lines").select("line_no,item_id,item_unit_id,qty,unit_price,tax_id,items(code,name_ar),item_units(units(name_ar))")
         .eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
@@ -561,7 +632,7 @@ export const salesRepo = {
     if (!d || d.status !== "draft") return null;
     const pays = Array.isArray(d.draft_payments) ? (d.draft_payments as Record<string, unknown>[]) : [];
     return {
-      id: d.id, updatedAt: d.updated_at, createdBy: d.created_by, warehouseId: d.warehouse_id, customerId: d.customer_id, discount: String(d.invoice_discount ?? 0), notes: d.notes ?? "",
+      id: d.id, updatedAt: d.updated_at, createdBy: d.created_by, warehouseId: d.warehouse_id, customerId: d.customer_id, discount: String(d.invoice_discount ?? 0), notes: d.notes ?? "", customerPoNumber: d.customer_po_number ?? "",
       lines: (lines.data ?? []).map((l) => {
         const item = l.items as { code: string; name_ar: string } | null;
         const unit = (l.item_units as { units: { name_ar: string } | null } | null)?.units;
@@ -621,35 +692,20 @@ export const salesRepo = {
     return (data ?? []).map((b) => ({ id: b.id, name: b.name, kind: b.kind as CashBoxRef["kind"], currency: b.currency as CashBoxRef["currency"], branchId: b.branch_id }));
   },
 
-  async invoices(companyId: string, opts: { status?: string; customerId?: string; branchId?: string | null; limit?: number } = {}): Promise<InvoiceListRow[]> {
+  invoices: async (companyId: string, opts: InvoiceListFilters & { limit?: number } = {}): Promise<InvoiceListRow[]> =>
+    invoiceListRows(await createServerClient(), companyId, opts, 0, (opts.limit ?? 100) - 1),
+
+  /** The list whole, for the Excel export: read in pages of 1000 (PostgREST's max_rows) up to SALES_DOCS_EXPORT_CAP; `cut` = there were more. */
+  invoicesAll: async (companyId: string, opts: InvoiceListFilters = {}): Promise<{ rows: InvoiceListRow[]; cut: boolean }> => {
     const db = await createServerClient();
-    let q = db.from("sales_invoices")
-      .select("id,number,invoice_date,status,customer_id,currency,total,origin,posted_at,created_at,created_by,customers(name)")
-      .eq("company_id", companyId);
-    // drafts only on their own tab (I-2: a draft a refused sale left is listed there, to continue or cancel), newest first (R1-m-4)
-    const drafts = opts.status === "draft";
-    q = opts.status ? q.eq("status", opts.status) : q.neq("status", "draft");
-    q = drafts ? q.order("created_at", { ascending: false }) : q.order("posted_at", { ascending: false, nullsFirst: false });
-    if (opts.customerId) q = q.eq("customer_id", opts.customerId);
-    if (opts.branchId) q = q.eq("branch_id", opts.branchId);
-    const { data, error } = await q.limit(opts.limit ?? 100);
-    if (error) readFailed("invoices", error);
-    // a draft has no invoice date: its creation day in the COMPANY's zone (R1-m-5), and who made it (R1-I-1)
-    const [zone, people] = drafts ? await Promise.all([companyZone(db, companyId), memberNames(db, companyId)]) : ["Africa/Khartoum", new Map<string, string>()];
-    const open = await openAmounts(db, companyId, (data ?? []).map((i) => i.id));
-    return (data ?? []).map((i) => ({
-      id: i.id, number: i.number, date: i.invoice_date ?? (i.status === "draft" ? todayIso(zone, new Date(i.created_at)) : null),
-      ...(drafts ? { createdBy: i.created_by, creatorName: i.created_by ? people.get(i.created_by) ?? null : null } : {}), status: i.status as InvoiceListRow["status"], customerId: i.customer_id,
-      customerName: (i.customers as { name: string } | null)?.name ?? "", currency: i.currency as InvoiceListRow["currency"],
-      total: String(i.total), openAmount: open.get(i.id)?.open ?? null, origin: i.origin as InvoiceListRow["origin"],
-    }));
+    return allPages((from, to) => invoiceListRows(db, companyId, opts, from, to));
   },
 
   async invoice(companyId: string, id: string): Promise<InvoiceDetail | null> {
     const db = await createServerClient();
     const [inv, lines, pays] = await Promise.all([
       db.from("sales_invoices")
-        .select("id,number,invoice_date,due_date,status,branch_id,warehouse_id,customer_id,currency,total,paid_amount,balance_due,origin,notes,party_snapshot,customers(name,name_en,phone,whatsapp,is_cash_customer,tax_number,commercial_registration)")
+        .select("id,number,invoice_date,due_date,status,branch_id,warehouse_id,customer_id,currency,total,paid_amount,balance_due,origin,notes,customer_po_number,created_by,party_snapshot,customers(name,name_en,phone,whatsapp,is_cash_customer,tax_number,commercial_registration)")
         .eq("company_id", companyId).eq("id", id).maybeSingle(),
       db.from("sales_invoice_lines").select("id,line_no,qty,factor,unit_price,line_total,item_id,items(name_ar,track_batches)")
         .eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
@@ -661,14 +717,14 @@ export const salesRepo = {
     if (pays.error) readFailed("invoice payments", pays.error);
     const i = inv.data;
     if (!i) return null;
-    const [open, batches] = await Promise.all([openAmounts(db, companyId, [i.id]), lineBatches(db, companyId, i.id)]);
+    const [open, batches, me] = await Promise.all([openAmounts(db, companyId, [i.id]), lineBatches(db, companyId, i.id), salesRepo.currentUserId()]);
     const o = open.get(i.id);
     const cust = i.customers as { name: string; name_en: string | null; phone: string | null; whatsapp: string | null; is_cash_customer: boolean; tax_number: string | null; commercial_registration: string | null } | null;
     return {
       id: i.id, number: i.number, date: i.invoice_date, dueDate: i.due_date, status: i.status as InvoiceDetail["status"], branchId: i.branch_id,
       customerId: i.customer_id, ...docCustomer(i.party_snapshot, cust), ...sendsTo(cust), customerIsCash: cust?.is_cash_customer ?? false, currency: i.currency as InvoiceDetail["currency"],
       warehouseId: i.warehouse_id, total: String(i.total), paidAmount: String(i.paid_amount), balanceDue: String(i.balance_due),
-      allocated: o?.allocated ?? null, openAmount: o?.open ?? null, origin: i.origin as InvoiceDetail["origin"], notes: i.notes,
+      allocated: o?.allocated ?? null, openAmount: o?.open ?? null, origin: i.origin as InvoiceDetail["origin"], notes: i.notes, customerPoNumber: i.customer_po_number, mine: me !== null && i.created_by === me,
       lines: (lines.data ?? []).map((l) => ({ id: l.id, lineNo: l.line_no, itemName: (l.items as { name_ar: string } | null)?.name_ar ?? "",
         qty: String(l.qty), unitPrice: String(l.unit_price), lineTotal: String(l.line_total), factor: String(l.factor),
         batches: batches.get(l.id) ?? [] })),
@@ -695,20 +751,18 @@ export const salesRepo = {
    * The quotes list under RLS (sales_quotes_select: the member's branches), newest first: quote_date desc, number desc (number is unique in
    * the company, so the order is total), at most 100. `before` = the keyset of the last row shown ("<quote_date>|<number>"): the rows after it.
    * `expired` = valid_until before the company's today, for a quote that can still be converted.
+   * Of a search: one row more than the page shows, so that it can say there are more.
    */
-  async quotes(companyId: string, f: { status?: QuoteStatus; branchId?: string | null; before?: string | null } = {}): Promise<QuoteRow[]> {
-    const db = await createServerClient();
-    let q = db.from("sales_quotes").select("id,number,quote_date,valid_until,status,customer_id,currency,total,customers(name)").eq("company_id", companyId);
-    if (f.status) q = q.eq("status", f.status);
-    if (f.branchId) q = q.eq("branch_id", f.branchId);
-    const key = quoteKeyset(f.before);
-    if (key) q = q.or(`quote_date.lt.${key.date},and(quote_date.eq.${key.date},number.lt."${key.number}")`);
-    const [{ data, error }, today] = await Promise.all([
-      q.order("quote_date", { ascending: false }).order("number", { ascending: false }).limit(100),
-      salesRepo.companyToday(companyId),
-    ]);
-    if (error) readFailed("quotes", error);
-    return (data ?? []).map((r) => quoteRow(r, today));
+  async quotes(companyId: string, f: QuoteListFilters & { before?: string | null } = {}): Promise<QuoteRow[]> {
+    const [db, today] = await Promise.all([createServerClient(), salesRepo.companyToday(companyId)]);
+    return (await quoteListRows(db, companyId, f, 0, documentTerms(f.q) ? 100 : 99)).map((r) => quoteRow(r, today));
+  },
+
+  /** The quotes list whole, for the Excel export, as invoicesAll. */
+  async quotesAll(companyId: string, f: QuoteListFilters = {}): Promise<{ rows: QuoteRow[]; cut: boolean }> {
+    const [db, today] = await Promise.all([createServerClient(), salesRepo.companyToday(companyId)]);
+    const { rows, cut } = await allPages((from, to) => quoteListRows(db, companyId, f, from, to));
+    return { rows: rows.map((r) => quoteRow(r, today)), cut };
   },
 
   /** One quote with its lines, and the invoice it became when the reader may see it (sales_invoices.quote_id). null = absent or not readable. */
@@ -716,7 +770,7 @@ export const salesRepo = {
     const db = await createServerClient();
     const [head, lines, inv, today] = await Promise.all([
       db.from("sales_quotes")
-        .select("id,number,quote_date,valid_until,status,branch_id,customer_id,currency,total,subtotal,discount_total,tax_total,invoice_discount,price_list_id,notes,created_by,party_snapshot,customers(name,name_en,phone,whatsapp,is_cash_customer,is_active,tax_number,commercial_registration)")
+        .select("id,number,quote_date,valid_until,status,branch_id,customer_id,currency,total,subtotal,discount_total,tax_total,invoice_discount,price_list_id,notes,customer_po_number,created_by,party_snapshot,customers(name,name_en,phone,whatsapp,is_cash_customer,is_active,tax_number,commercial_registration)")
         .eq("company_id", companyId).eq("id", id).maybeSingle(),
       db.from("sales_quote_lines").select("line_no,item_id,item_unit_id,qty,unit_price,list_price,tax_id,line_total,items(code,name_ar),item_units(units(name_ar))")
         .eq("company_id", companyId).eq("quote_id", id).order("line_no"),

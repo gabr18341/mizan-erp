@@ -7,6 +7,7 @@ import { useMemo, useRef, useState } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { DateInput } from "@/components/ui/DateInput";
+import { stopAtUnreadDate } from "@/components/ui/unread-date";
 import { FixLink } from "@/components/ui/FixLink";
 import { Select, TextInput } from "@/components/ui/inputs";
 import { Actions, Row, Stack, StickyBar } from "@/components/ui/layout";
@@ -160,7 +161,7 @@ export function AttendanceToday({ companyId, day, today, people, stored, leaveTy
       <StickyBar>
         <Actions>
           <Text testId="attendance-count">{count === 0 ? t("allPresent") : t("exceptions", { count })}</Text>
-          <Button variant="primary" disabled={!dirty} pending={pending} pendingLabel={t("saving")} onClick={() => void save()} data-testid="attendance-save">{t("save")}</Button>
+          <Button variant="primary" disabled={!dirty} pending={pending} pendingLabel={t("saving")} onClick={() => { if (!stopAtUnreadDate()) void save(); }} data-testid="attendance-save">{t("save")}</Button>
         </Actions>
       </StickyBar>
     </Stack>

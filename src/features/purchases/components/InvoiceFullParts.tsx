@@ -20,11 +20,11 @@ import { money } from "./format";
  * invoice number and date, the due date (M2: filled from the date + the supplier's terms until the person picks a day; «تلقائي» gives the
  * automatic date back, an emptied field is sent as automatic), and the rate of a USD invoice (changed only with purchases.rate.override).
  */
-export function InvoiceHeaderFields({ invoiceNo, invoiceDate, dueDate, dueMode, termsDays, onDueAuto, rate, currency, today, usdRate, canRate, errors, onChange }: {
-  invoiceNo: string; invoiceDate: string; rate: string; currency: "SDG" | "USD"; today: string; usdRate: string | null; canRate: boolean;
+export function InvoiceHeaderFields({ invoiceNo, supplierDate, invoiceDate, dueDate, dueMode, termsDays, onDueAuto, rate, currency, today, usdRate, canRate, errors, onChange }: {
+  invoiceNo: string; invoiceDate: string; /** T009: the date on the supplier's own invoice ("" = none) */ supplierDate: string; rate: string; currency: "SDG" | "USD"; today: string; usdRate: string | null; canRate: boolean;
   /** the due date shown (the chosen day, else the automatic one) */
   dueDate: string; dueMode: "auto" | "chosen" | "empty"; termsDays: number | null; onDueAuto: () => void;
-  errors: Record<string, string>; onChange: (p: { invoiceNo?: string; invoiceDate?: string; rate?: string; dueDate?: string }) => void;
+  errors: Record<string, string>; onChange: (p: { invoiceNo?: string; supplierDate?: string; invoiceDate?: string; rate?: string; dueDate?: string }) => void;
 }) {
   const t = useTranslations("purchases.invoice");
   const ui = useUiMessages();
@@ -35,13 +35,17 @@ export function InvoiceHeaderFields({ invoiceNo, invoiceDate, dueDate, dueMode, 
       <Row>
         <TextInput label={t("supplierInvoiceNo")} value={invoiceNo} onChange={(e) => onChange({ invoiceNo: e.target.value })} maxLength={60} dir="ltr"
           autoComplete="off" hint={t("supplierInvoiceNoHint")} error={errors.supplier_invoice_no} />
-        <DateInput label={t("invoiceDate")} value={invoiceDate} onChange={(v) => onChange({ invoiceDate: v })} messages={ui.date} max={today}
-          hint={t("invoiceDateHint")} error={errors.invoice_date} />
+        {/* no `max`, as the due date below: a day after today must reach the form's own sentence */}
+        <DateInput label={t("supplierInvoiceDate")} value={supplierDate} onChange={(v) => onChange({ supplierDate: v })} messages={ui.date}
+          hint={t("supplierInvoiceDateHint")} error={errors.supplier_invoice_date} />
       </Row>
       <Row>
+        <DateInput label={t("invoiceDate")} value={invoiceDate} onChange={(v) => onChange({ invoiceDate: v })} messages={ui.date} max={today}
+          hint={t("invoiceDateHint")} error={errors.invoice_date} />
         {/* no `min`: a day before the invoice date must reach the form (it is refused there, field.dueBefore), not turn into "" = automatic */}
         <DateInput label={t("dueDate")} value={dueDate} onChange={(v) => onChange({ dueDate: v })} messages={ui.date}
-          hint={hint === "chosen" ? t("dueDateChosen") : hint === "zero" ? t("dueDateAutoZero") : hint === "noTerms" ? t("dueDateAutoNoTerms")
+          hint={hint === "chosen" ? t("dueDateChosen") : supplierDate ? (hint === "days" ? t("dueDateAutoSupplier", { days: termsDays ?? 0 }) : t(hint === "zero" ? "dueDateAutoSupplierZero" : "dueDateAutoSupplierDay"))
+            : hint === "zero" ? t("dueDateAutoZero") : hint === "noTerms" ? t("dueDateAutoNoTerms")
             : t("dueDateAuto", { days: termsDays ?? 0 })} error={errors.due_date} />
         {dueMode === "auto" ? null : <Button type="button" variant="ghost" icon="undo" onClick={onDueAuto}>{t("dueDateReset")}</Button>}
       </Row>

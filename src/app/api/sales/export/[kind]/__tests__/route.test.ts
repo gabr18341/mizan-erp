@@ -8,7 +8,7 @@ import type { ArAging, CustomerListRow, CustomerStatement, ItemProfitability, Sa
 // The Excel (CSV) export of the sales screens: the same permission and the same service call as the page, the cost columns of the
 // profitability only for a member holding inventory.cost.view, the current branch kept, formula-safe cells, a BOM and an ASCII file name.
 const svc = vi.hoisted(() => ({
-  currentUserId: vi.fn(), salesSummary: vi.fn(), itemProfitability: vi.fn(), arAgingResult: vi.fn(), customer: vi.fn(), statement: vi.fn(), customerListAll: vi.fn(), shellData: vi.fn(),
+  currentUserId: vi.fn(), salesSummary: vi.fn(), itemProfitability: vi.fn(), arAgingResult: vi.fn(), customer: vi.fn(), statement: vi.fn(), customerListAll: vi.fn(), invoicesAll: vi.fn(), quotesAll: vi.fn(), shellData: vi.fn(),
 }));
 vi.mock("@/features/sales/service", () => ({ salesService: svc }));
 const cats = vi.hoisted(() => ({ categories: vi.fn() }));
@@ -277,5 +277,29 @@ describe("customers (the list)", () => {
   it("says so when the balances were read for the first debtors only", async () => {
     svc.arAgingResult.mockResolvedValue(ok({ ...aging(), truncated: true }));
     expect(await body(await get("customers", `company=${C}`))).toMatch(/قرأنا أرصدة أول 2 عميلاً/);
+  });
+});
+
+describe("invoices and quotes (T009: the two lists)", () => {
+  const invoice = { id: "i", number: "INV-1", date: "2026-12-01", status: "posted", customerId: CUST, customerName: "عميل", currency: "SDG", total: "25", openAmount: "5", origin: "backoffice", customerPoNumber: "00123" };
+  const quote = { id: "q", number: "QT-1", date: "2026-12-01", validUntil: null, status: "sent", customerId: CUST, customerName: "عميل", currency: "SDG", total: "25", expired: false, customerPoNumber: "PO-1" };
+  beforeEach(() => { svc.invoicesAll.mockResolvedValue({ rows: [invoice], cut: false }); svc.quotesAll.mockResolvedValue({ rows: [quote], cut: false }); });
+  it("need the right to write or post invoices, as the pages; the drafts tab only for who writes", async () => {
+    svc.shellData.mockResolvedValue(shell({ can: { salesPost: false, salesCreate: false } }));
+    for (const k of ["invoices", "quotes"]) expect((await get(k, `company=${C}`)).status).toBe(403);
+    expect(svc.invoicesAll).not.toHaveBeenCalled();
+    svc.shellData.mockResolvedValue(shell({ can: { salesPost: true, salesCreate: false } }));
+    await get("invoices", `company=${C}&tab=drafts`);
+    expect(svc.invoicesAll).toHaveBeenLastCalledWith(C, { branchId: null });
+  });
+  it("the search, the tab and the branch of the page; the order number keeps its zeros", async () => {
+    svc.shellData.mockResolvedValue(shell({ can: { salesCreate: true } }));
+    const l = lines(await body(await get("invoices", `company=${C}&q=%20PO%20&tab=drafts&branch=${B1}`)));
+    expect(svc.invoicesAll).toHaveBeenLastCalledWith(C, { branchId: B1, q: "PO", status: "draft" });
+    expect(l[0]).toBe("الرقم,التاريخ,العميل,رقم أمر شراء العميل,العملة,الإجمالي,المتبقي,الحالة");
+    expect(l[1]).toMatch(/^INV-1,2026-12-01,عميل,="00123",SDG,25,5,/);
+    expect(await body(await get("quotes", `company=${C}&status=sent`))).toContain("QT-1,2026-12-01,,عميل,PO-1,SDG,25,أُرسل");
+    expect(svc.quotesAll).toHaveBeenLastCalledWith(C, { branchId: null, status: "sent" });
+    expect((await get("quotes", `company=${C}&status=gone`)).status).toBe(400);
   });
 });

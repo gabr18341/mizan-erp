@@ -63,6 +63,8 @@ export type SharedInvoice = Common & Closing & {
     number: string; date: string; due_date: string | null; status: SharedStatus; currency: Currency;
     subtotal: number; discount_total: number; tax_total: number; total: number;
     paid_amount: number; balance_due: number; open_amount: number; change_amount: number; notes: string | null;
+    /** T009: the customer's own purchase order number; absent = none */
+    customer_po_number?: string;
   };
   lines: SharedLine[];
   payments: SharedPayment[];
@@ -99,6 +101,7 @@ export type SharedQuote = Common & Closing & {
   document: {
     number: string; date: string; valid_until: string | null; expired: boolean; status: "draft" | "sent" | "accepted" | "rejected" | "converted";
     currency: Currency; subtotal: number; discount_total: number; tax_total: number; total: number; notes: string | null;
+    customer_po_number?: string;
   };
   lines: SharedLine[];
 };

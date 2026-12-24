@@ -12,7 +12,7 @@ const IDENTITY = { taxNumber: "300777666500003", commercialRegistration: "101055
 export const sampleBoxes: CashBoxRef[] = sampleCashAccounts.map((c) => ({ id: c.id, name: c.name, kind: c.kind, currency: c.currency, branchId: c.branchId }));
 
 export const samplePurchaseInvoice: PurchaseInvoiceDetail = {
-  id: "pi1", number: "PI-2026-00118", status: "posted", ...SUPPLIER, supplierInvoiceNo: "BSH-77104", invoiceDate: "2026-12-18", currency: "SDG",
+  id: "pi1", number: "PI-2026-00118", status: "posted", ...SUPPLIER, supplierInvoiceNo: "BSH-77104", supplierInvoiceDate: "2026-12-16", invoiceDate: "2026-12-18", currency: "SDG",
   total: 4082500, balanceDue: 2082500, createdAt: "2026-12-18T09:00:00Z", dueDate: "2027-01-17", supplierTermsDays: 30,
   partyIdentity: IDENTITY, branchId: sampleBranchIds.main, warehouseId: "w1", warehouseName: "المخزن الرئيسي", orderId: "o1", orderNumber: "PO-2026-00057",
   exchangeRate: null, notes: "استلام الدفعة الأولى من أمر الشراء.", subtotal: 3600000, discountTotal: 50000, taxTotal: 532500, extraCostsTotal: 120000, supplierExtraAmount: 0, boxNames: {},

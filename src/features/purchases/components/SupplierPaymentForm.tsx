@@ -247,7 +247,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
                     checked={picked.some((p) => p.key === apItemKey(d))} onChange={(on) => { edited(); boxOf.settle(); setPicked((ps) => (on ? [...ps, { key: apItemKey(d), amount: centsText(apItemCap(d)) }] : ps.filter((p) => p.key !== apItemKey(d)))); }} /> },
                   { key: "debt", header: t("debtColumn"), kind: "name", cell: (d) => debtName(d) },
                   { key: "date", header: t("date"), cell: (d) => <bdi dir="ltr">{day(d.doc_date)}</bdi> },
-                  { key: "due", header: t("due"), cell: (d) => (d.due_date ? <bdi dir="ltr">{day(d.due_date)}</bdi> : t("noDue")) },
+                  { key: "due", header: t("due"), cell: (d) => { const due = d.effective_due_date ?? d.due_date; return due ? <bdi dir="ltr">{day(due)}</bdi> : t("noDue"); } },
                   { key: "owed", header: t("owed"), kind: "num", cell: (d) => <bdi dir="ltr">{money(String(d.owed), d.currency)}</bdi> },
                   { key: "amount", header: t("payColumn"), kind: "num", size: "m", hidden: !picking, cell: (d) => {
                     const p = picked.find((x) => x.key === apItemKey(d));
@@ -255,6 +255,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
                   } },
                 ]} />
             )}
+          {items.list !== "loading" && debts.some((d) => d.effective_due_date) ? <Text variant="meta" testId="pay-order-note">{t("orderNote")}</Text> : null}
           {picking ? <Text testId="pay-reconcile">{plan.rest === null ? t("overAssigned", { assigned: money(plan.assigned, cur) }) : t("reconcile", { assigned: money(plan.assigned, cur), rest: money(plan.rest, cur) })}</Text> : null}
           {mode === "account" && !invoicesOnly ? <Text variant="meta">{t("advanceNote")}</Text> : null}
           {mode === "auto" && !invoicesOnly ? <Text variant="meta">{t("autoNote")}</Text> : null}

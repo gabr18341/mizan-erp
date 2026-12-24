@@ -6,6 +6,7 @@ import type { DateProblem } from "@/lib/date/dates";
 import type { DateMessages } from "@/lib/hooks/useUiMessages";
 import { Icon } from "./Icon";
 import { Columns } from "./layout";
+import { onSay, stopSubmit, UNREAD_DATE } from "./unread-date";
 
 export type { DateMessages } from "@/lib/hooks/useUiMessages";
 
@@ -21,6 +22,9 @@ const problemText = (p: DateProblem, m: DateMessages, min?: string, max?: string
  * next part starts. "/", "-", "." and spaces are accepted, as are Arabic-Indic and Persian digits and a pasted ISO date. Problems are
  * shown when the person leaves the field or the form is submitted, never on the first keystroke: an unfinished entry, a day that does
  * not exist (31/02) and a date outside `min`..`max` (ISO) get the Arabic field error, linked by aria-describedby.
+ *
+ * Text that is not a date the field takes is never sent as an empty field (T009 review): the submit of the form stops here, at the field, with its
+ * error; a button that saves without a submit asks stopAtUnreadDate (./unread-date). A `textName` field sends its text, which the server reads.
  *
  * The calendar button opens the platform's own date picker (iOS Safari, Android Chrome, desktop) on a hidden native date input and
  * writes the chosen day back. `name` adds a hidden input carrying the ISO value for a native form submit. `textName` instead gives the
@@ -65,8 +69,10 @@ export function DateInput({ label, value, onChange, messages, hint, error, disab
   // block), so a parent that applies onChange later (a transition, a URL-driven filter) does not bring the old date back meanwhile
   const shown = typed ? typed.text : isoToDisplay(value);
   const problemOf = (text: string) => problemText(dateProblem(text, { required, min, max }), messages, min, max);
-  const current = useRef({ shown, problemOf });
-  useEffect(() => { current.current = { shown, problemOf }; });
+  // something is written that the parent was not handed: it holds "", or (a page that keeps its last good day) another day than the one on the screen
+  const unread = !disabled && !textName && typed !== null && shown.trim() !== "" && dateProblem(shown, { min, max }) !== null;
+  const current = useRef({ shown, problemOf, unread });
+  useEffect(() => { current.current = { shown, problemOf, unread }; });
 
   // the native control is not controlled by React (m5-1): React would put the old value back after every keystroke typed into it on a
   // browser without showPicker; it follows the value whenever it is not the one being typed into
@@ -86,13 +92,17 @@ export function DateInput({ label, value, onChange, messages, hint, error, disab
   // a submit of the surrounding form shows the problem too (the app's forms are noValidate: the server validates); a reset forgets
   // what was typed and the shown problem
   useEffect(() => {
-    const form = input.current?.form;
-    if (!form) return;
-    const onSubmit = () => setShownError(current.current.problemOf(current.current.shown));
+    const el = input.current;
+    if (!el) return;
+    const say = () => setShownError(current.current.problemOf(current.current.shown));
+    const deaf = onSay(el, say);
+    const form = el.form;
+    if (!form) return deaf;
+    const onSubmit = (e: Event) => { say(); if (current.current.unread) stopSubmit(e, el); };
     const onReset = () => { setTyped(null); setShownError(undefined); };
     form.addEventListener("submit", onSubmit, true);
     form.addEventListener("reset", onReset);
-    return () => { form.removeEventListener("submit", onSubmit, true); form.removeEventListener("reset", onReset); };
+    return () => { deaf(); form.removeEventListener("submit", onSubmit, true); form.removeEventListener("reset", onReset); };
   }, []);
 
   const fieldError = error ?? refuse ?? shownError;
@@ -128,7 +138,7 @@ export function DateInput({ label, value, onChange, messages, hint, error, disab
       <div className="mz-date__row">
         <input
           ref={input} id={id} type="text" name={textName} className="mz-field__input" inputMode="numeric" dir="ltr" autoComplete="off" enterKeyHint="next"
-          placeholder={messages.placeholder} value={shown} disabled={disabled} required={required}
+          {...(unread ? { [UNREAD_DATE]: "" } : {})} placeholder={messages.placeholder} value={shown} disabled={disabled} required={required}
           aria-invalid={fieldError ? true : undefined} aria-describedby={note ? noteId : undefined}
           onChange={(e) => {
             const el = e.target;

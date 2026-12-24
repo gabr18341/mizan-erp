@@ -83,6 +83,7 @@ const box = { id: "box", name: "box", kind: "cash" as const, currency: "SDG" as 
 const suppliers = [{ id: "p", name: "p", code: "p", currency: "SDG", isActive: true, paymentTermsDays: null }] as never;
 const warehouses = [{ id: "w", code: "W", name: "w", branchId: A }];
 const names = [{ id: A, name: "أ" }];
+vi.stubGlobal("document", { querySelector: () => null, querySelectorAll: () => [] }); // no date on the screen that cannot be read (unread-date.ts)
 vi.stubGlobal("window", { location: { search: "", pathname: "/c" }, history: { replaceState() {} }, addEventListener() {}, removeEventListener() {}, requestIdleCallback: () => 0, cancelIdleCallback() {},
   sessionStorage: { getItem: () => null, setItem() {}, removeItem() {}, key: () => null, length: 0 } });
 // an uncontrolled form's fields, as FormData reads them
@@ -753,6 +754,7 @@ describe("where a request id is made", () => {
     }
     expect(found).toEqual({
       "features/accounting/components/opening-import.ts": 1, // the import's own id, kept across its batches
+      "features/attachments/components/AttachmentsPanel.tsx": 1, // one id per chosen file: it names the file, so sending it again adds nothing twice
       "features/billing/repository.ts": 1, "features/inventory/repository.ts": 1, "features/platform/repository.ts": 1, "features/sales/repository.ts": 1, // the name of an uploaded file
       "features/inventory/components/stock/CountSheet.tsx": 1, // per counted lines: a count is set, not added, so a second save cannot double it
       "features/inventory/components/stock/doc-client.tsx": 1, // useIntentKey: one id per stock document

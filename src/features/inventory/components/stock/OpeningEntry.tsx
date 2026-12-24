@@ -13,6 +13,7 @@ import { DataTable } from "@/components/ui/DataTable";
 import type { Column } from "@/components/ui/DataTable";
 import { FileInput } from "@/components/ui/FileInput";
 import { DateInput } from "@/components/ui/DateInput";
+import { stopAtUnreadDate } from "@/components/ui/unread-date";
 import { ConfirmDialog } from "@/components/ui/dialogs";
 import { quantityMessage, QuantityInput } from "@/components/ui/QuantityInput";
 import { CodeInput, TextInput } from "@/components/ui/inputs";
@@ -281,7 +282,7 @@ export function OpeningEntry({ companyId, warehouseCodes, defaultWarehouseCode: 
       </Card>
       <StickyBar>
         <Row>
-          <Button onClick={() => void validate()} pending={pending && !confirm} pendingLabel={t("validating")}>{t("validate")}</Button>
+          <Button onClick={() => { if (!stopAtUnreadDate()) void validate(); }} pending={pending && !confirm} pendingLabel={t("validating")}>{t("validate")}</Button>
           <Button variant="primary" disabled={!checked || pending} onClick={() => { setError(null); setConfirm(true); }}>{t("apply")}</Button>
         </Row>
       </StickyBar>

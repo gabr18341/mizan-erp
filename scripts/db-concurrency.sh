@@ -2701,5 +2701,22 @@ for n in 1 2; do
     [ "$(cash_bal "$CB1")" = "-30.00" ] || fail "34d: $(cash_bal "$CB1")"
   fi
 done
+# 35. (T009, 20270123000023) a document takes five attachments at most: with four, two more added at once are five and a refusal, never six; the same file sent
+#     twice at once is one row. Without the lock on the document's row both sessions count four.
+AQ=$("${P[@]}" -c "insert into public.sales_quotes (company_id, branch_id, number, customer_id, quote_date, currency, status, subtotal, discount_total, tax_total, total, created_by)
+  select z.c, z.m, 'ZZ-35', (select id from public.customers where company_id = z.c and is_cash_customer), current_date, 'SDG', 'draft', 0, 0, 0, 0, z.o from public.zz_cash z returning id" | head -1)
+[ -n "$AQ" ] || fail "35: the quote"
+att_path() { echo "$CC/sales_quote/$AQ/$(cat /proc/sys/kernel/random/uuid).webp"; }
+att_put() { "${P[@]}" -c "insert into storage.objects (bucket_id, name, metadata) values ('document-attachments', '$1', '{\"mimetype\": \"image/webp\", \"size\": 10}')" >/dev/null || fail "35: a file"; }
+att_add() { echo "public.document_attachment_add('$CC', 'sales_quote', '$AQ', '$1', 'x.webp')"; }
+att_live() { "${P[@]}" -c "select count(*) from public.document_attachments where document_id = '$AQ' and removed_at is null"; }
+AP=$(att_path); att_put "$AP"
+two_cash "$(att_add "$AP")" "$(att_add "$AP")"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] && grep -q '"replayed": true' "$T/c2.out" && [ "$(att_live)" = "1" ] || fail "35: one file twice at once is one row: $(att_live) $(cat "$T"/c*.err)"
+for n in 2 3 4; do AP=$(att_path); att_put "$AP"; "${P[@]}" -c "begin; $CCL select $(att_add "$AP")::text; commit;" >/dev/null || fail "35: attachment $n"; done
+A1=$(att_path); A2=$(att_path); att_put "$A1"; att_put "$A2"
+two_cash "$(att_add "$A1")" "$(att_add "$A2")"
+[ $r1 -eq 0 ] && [ $r2 -ne 0 ] && grep -q '"too_many"' "$T/c2.err" && [ "$(att_live)" = "5" ] || fail "35: five and a refusal: $(att_live) (exit $r1, $r2) $(cat "$T"/c*.err)"
+echo "ok - 35: two attachments added at once to a document of four: the second waits and is refused, five in all; one file sent twice at once is one row"
 "${P[@]}" -c "drop function public.zz_cash_draft(text, numeric); drop function public.zz_cash_set(int, numeric); drop table public.zz_cash" >/dev/null
 echo "ok - 34: two payers of one box at once, in both orders: the second waits, sees what the first took and is asked with the new figures (an earlier yes does not cover them), posted once confirmed; entries over two boxes in opposite orders, eight at once: no deadlock; a till's upload beside a checked payment, both orders: no deadlock, the upload never refused"

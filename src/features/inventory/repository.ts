@@ -178,7 +178,7 @@ export const inventoryRepo = {
   async uploadItemImage(companyId: string, itemId: string, file: File, type: ItemImageType): Promise<ActionResult<string>> {
     const db = await createServerClient();
     const path = `${companyId}/items/${itemId}/${crypto.randomUUID()}.${itemImageExtension(type)}`;
-    const { error } = await db.storage.from(ITEM_IMAGE_BUCKET).upload(path, file, { contentType: type, upsert: false });
+    const { error } = await db.storage.from(ITEM_IMAGE_BUCKET).upload(path, new File([file], "file", { type }), { upsert: false }); // the type of the File is what storage reads
     if (!error) return ok(path);
     const e = error as { message?: string; status?: number | string; statusCode?: number | string };
     const status = String(e.statusCode ?? e.status ?? "");

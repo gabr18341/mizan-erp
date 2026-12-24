@@ -118,6 +118,8 @@ export type SaleDraft = {
   /** its version, as the server wrote it */
   updatedAt?: string;
   id: string; createdBy: string | null; warehouseId: string; customerId: string; discount: string; notes: string;
+  /** T009: the number of the customer's own purchase order ("" = none) */
+  customerPoNumber?: string;
   lines: { itemId: string; itemUnitId: string; qty: string; price: string; taxId: string | null; code: string; name: string; unitName: string }[];
   payments: { method: PaymentMethod; amount: string; cashAccountId: string; reference: string; attachmentPath: string | null }[];
 };
@@ -172,6 +174,8 @@ export type CashBoxRef = { id: string; name: string; kind: "cash" | "bank"; curr
 export type InvoiceListRow = {
   id: string; number: string | null; date: string | null; status: "draft" | "posted" | "cancelled"; customerId: string; customerName: string;
   currency: Currency; total: string; openAmount: string | null; origin: "backoffice" | "pos";
+  /** T009: the number of the customer's own purchase order */
+  customerPoNumber?: string | null;
   /** drafts only: the user who made it and his e-mail (only one's own draft is continued, R1-I-1) */
   createdBy?: string | null; creatorName?: string | null;
 };
@@ -184,6 +188,8 @@ export type InvoiceLineBatch = { batchId: string; baseQty: string; batchNo: stri
 
 /** paidAmount and balanceDue are the FROZEN figures of the sale (paid at the sale / sold on credit); allocated = collected later (null = not readable). */
 export type InvoiceDetail = InvoiceListRow & {
+  /** whether the member reading it wrote it (a draft of another member is not his to change) */
+  mine?: boolean;
   /** M7: the customer's tax number and registration as the document shows them (snapshot first); customerName is the snapshot's name too */
   partyIdentity?: DocPartyIdentity;
   /** customerPhone: where a WhatsApp message to him goes (his WhatsApp number, else his phone), here and on the documents below */
@@ -194,7 +200,7 @@ export type InvoiceDetail = InvoiceListRow & {
 
 /** What a posted invoice holds, as far as the sale form decides it (repository.postedSale). */
 export type PostedSale = {
-  warehouseId: string; customerId: string; currency: string; discount: string; total: string; notes: string | null;
+  warehouseId: string; customerId: string; currency: string; discount: string; total: string; notes: string | null; customerPoNumber?: string | null;
   lines: { itemId: string; itemUnitId: string; qty: string; unitPrice: string }[];
   payments: { method: string; currency: string; amount: string; cashAccountId: string | null; reference: string | null }[];
 };
@@ -212,6 +218,8 @@ export type SaleInput = {
   /** the invoice's currency = the customer's (a dollar customer's invoice is USD, nav round N1); absent = SDG. The server checks it. */
   currency?: Currency;
   notes?: string;
+  /** T009: the number of the customer's own purchase order */
+  customerPoNumber?: string;
   /** the invoice discount (an amount, up to 2 decimals) */
   discount?: string;
   /** the total the form computed: a save that computes another one is not posted (review I-3) */
@@ -269,6 +277,8 @@ export type QuoteStatus = "draft" | "sent" | "accepted" | "rejected" | "converte
 export type QuoteRow = {
   id: string; number: string; date: string; validUntil: string | null; status: QuoteStatus; customerId: string; customerName: string;
   currency: Currency; total: string; expired: boolean;
+  /** T009: the number of the customer's own purchase order */
+  customerPoNumber?: string | null;
 };
 
 /** One quote as its page and its edit form need it; `invoice` = the invoice it became (null = none, or not readable). */
@@ -287,6 +297,8 @@ export type QuoteDetail = QuoteRow & {
 
 /** What the quote form sends to sales_quote_save (a create without `id`, a replace with it). */
 export type QuoteInput = {
+  /** T009: the number of the customer's own purchase order */
+  customerPoNumber?: string;
   requestId: string;
   id?: string;
   branchId: string;

@@ -237,6 +237,8 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 /* ---- shared components added in fix round 2 (T003 9a) ---- */
 .mz-banner--success { background: var(--tint); color: var(--nile); border-color: var(--nile-link); }
 .mz-banner--success::before { content: "\2713"; font-weight: 700; margin-inline-end: var(--space-2); }
+/* the sentence stays by its mark, not at the far end */
+.mz-banner--success > span { margin-inline-end: auto; }
 
 /* DataTable totals and row errors. The footer has its own class (m3-1): one rule for th and td, the same 1px ink line as the
    accounting reports' totals, and it outranks both .mz-table th and .mz-table tfoot td of components.css. */
@@ -291,6 +293,7 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-thumb--sm { inline-size: 40px; block-size: 40px; }
 .mz-thumb--md { inline-size: 56px; block-size: 56px; }
 .mz-thumb--lg { inline-size: min(320px, 100%); aspect-ratio: 1; }
+.mz-thumb--page { inline-size: min(900px, 100%); min-block-size: 160px; }
 .mz-thumb-name { display: inline-flex; align-items: center; gap: var(--space-2); }
 .mz-combo__status { padding: var(--space-3) var(--space-4); border: 1px solid var(--rule); background: var(--paper); }
 /* SearchSelect: a select whose list can be searched; the list floats (fixed) so table cells and dialogs do not cut it */

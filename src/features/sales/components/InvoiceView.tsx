@@ -7,6 +7,8 @@ import { FactGrid } from "@/components/ui/FactGrid";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Actions, Stack } from "@/components/ui/layout";
 import { Heading, PageHeader } from "@/components/ui/text";
+import { DocumentAttachments } from "@/features/attachments/components/DocumentAttachments";
+import type { DocumentAttachment } from "@/types/attachments";
 import type { InvoiceDetail } from "@/types/sales";
 import { day, money, qty } from "./format";
 import { openFigure } from "./open-amount";
@@ -21,13 +23,15 @@ import { hasPartyIdentity } from "@/types/party";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 
 /** One sales invoice after «اعتمد البيع»: figures, items, payments, and the WhatsApp / print / return actions. */
-export async function InvoiceView({ companyId, branch, inv, saved, warnings = [], canReturn, reviewHref, phoneFix, customerHref, template }: { /** the shell's current branch, kept by the links (R42) */ branch: string | null;
+export async function InvoiceView({ companyId, branch, inv, saved, warnings = [], canReturn, reviewHref, phoneFix, customerHref, template, attachments }: { /** the shell's current branch, kept by the links (R42) */ branch: string | null;
   companyId: string; inv: InvoiceDetail; /** just confirmed; "again": an earlier press had recorded it, this one recorded nothing */ saved: boolean | "again";
   /** the company's own WhatsApp text (whatsapp_template.invoice, nav round N4) */
   template?: string | null;
   /** the codes of the post's warnings (NEGATIVE_STOCK, PRICE_RATE_CHANGED…), carried from the form in the address (E4-I3) */
   warnings?: string[];
   canReturn: boolean;
+  /** T009: the files attached to it, and whether this member may add and remove */
+  attachments?: { files: DocumentAttachment[] | null; add: boolean; remove: boolean };
   /** a till sale's open review on the POS review board (fix wave 6) */
   reviewHref?: string;
   /** how the user adds or corrects the customer's phone and comes back (nav round N1) */
@@ -49,6 +53,7 @@ export async function InvoiceView({ companyId, branch, inv, saved, warnings = []
         { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(inv.date)}</bdi> },
         { label: t("customer"), icon: "user", value: customerHref ? <Link href={customerHref}><bdi>{inv.customerName}</bdi></Link> : <bdi>{inv.customerName}</bdi>,
           hint: hasPartyIdentity(inv.partyIdentity) ? <PartyIdentityHint identity={inv.partyIdentity} /> : undefined },
+        ...(inv.customerPoNumber ? [{ label: te("sale.customerPo"), icon: "clipboard" as const, value: <bdi data-testid="invoice-po">{inv.customerPoNumber}</bdi> }] : []),
         { label: t("total"), icon: "receipt", value: <bdi dir="ltr" data-testid="invoice-total">{money(inv.total, cur)}</bdi> },
         { label: t("paid"), icon: "check", value: <bdi dir="ltr">{money(inv.paidAmount, cur)}</bdi>, tone: "good" },
         ...(inv.allocated !== null && Number(inv.allocated) !== 0
@@ -76,6 +81,7 @@ export async function InvoiceView({ companyId, branch, inv, saved, warnings = []
             ? <AttachmentLink companyId={companyId} attachment={{ kind: "payment", documentId: inv.id, lineNo: p.lineNo }} /> : "") },
         ]} />
       </Stack>
+      {attachments ? <DocumentAttachments companyId={companyId} docType="sales_invoice" docId={inv.id} files={attachments.files} canAdd={attachments.add} canRemove={attachments.remove} /> : null}
       {inv.status === "posted" && inv.number ? (
         <Card>
           <ShareActions template={template} companyId={companyId} docType="sales_invoice" docId={inv.id} phone={inv.customerPhone}

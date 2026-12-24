@@ -2,7 +2,8 @@ import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { RouteSkeleton } from "@/components/Loaders";
 import { Button } from "@/components/ui/Button";
-import { Stack } from "@/components/ui/layout";
+import { DownloadLink } from "@/components/ui/DownloadLink";
+import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { Tabs } from "@/components/ui/Tabs";
 import { PageHeader } from "@/components/ui/text";
 import { InvoicesTable } from "@/features/purchases/components/PurchaseLists";
@@ -24,7 +25,7 @@ async function Invoices({ params, searchParams }: { params: Promise<{ companyId:
   const [{ companyId }, sp] = await Promise.all([params, searchParams]);
   const { shell, refusal } = await purchaseShell(companyId, (c) => !!(c.purchaseInvoice || c.purchaseOrder));
   if (refusal || !shell) return refusal;
-  const t = await getTranslations("purchases.invoices");
+  const [t, te] = await Promise.all([getTranslations("purchases.invoices"), getTranslations("exports")]);
   const tab = sp.tab === "drafts" ? "drafts" : "posted";
   const branch = currentBranchId(sp, shell.branches);
   const rows = await purchasesService.invoices(companyId, { branchId: branch, ...(tab === "drafts" ? { status: "draft" } : {}) });
@@ -33,7 +34,13 @@ async function Invoices({ params, searchParams }: { params: Promise<{ companyId:
   return (
     <Stack gap="lg">
       <PageHeader title={t("title")} intro={t("intro")}
-        actions={shell.can.purchaseInvoice ? <Button variant="primary" icon="plus" href={hrefWithBranch(`${base}/new`, branch)}>{t("new")}</Button> : undefined} />
+        actions={(
+          <Actions>
+            {shell.can.purchaseInvoice ? <Button variant="primary" icon="plus" href={hrefWithBranch(`${base}/new`, branch)}>{t("new")}</Button> : null}
+            {/* the Excel (CSV) of this list: the same tab and branch */}
+            {rows.length > 0 ? <NoPrint><DownloadLink variant="button" href={hrefWithBranch(`/api/purchases/export/invoices?company=${companyId}${tab === "drafts" ? "&tab=drafts" : ""}`, branch)}>{te("download")}</DownloadLink></NoPrint> : null}
+          </Actions>
+        )} />
       <BranchNote scope={scope} />
       <Tabs label={t("title")} active={tab} items={[{ id: "posted", label: t("posted"), href: hrefWithBranch(base, branch) }, { id: "drafts", label: t("drafts"), href: hrefWithBranch(`${base}?tab=drafts`, branch) }]} />
       <InvoicesTable companyId={companyId} rows={rows} branch={branch} scope={scope} drafts={tab === "drafts"} />

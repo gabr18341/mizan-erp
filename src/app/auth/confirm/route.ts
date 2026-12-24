@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { platformService } from "@/features/platform/service";
 import { confirmTarget, normalizeNext, parseOtpType } from "@/lib/actions/auth-confirm";
 import { RECOVERY_COOKIE, RECOVERY_COOKIE_PATH, RECOVERY_MAX_AGE_SECONDS } from "@/lib/actions/auth-recovery";
+import { sameOrigin } from "@/lib/actions/same-origin";
 
 // Emailed links (sign-up confirmation, password recovery, email change, invite) point here.
 //  - GET changes nothing: mail scanners that pre-open links must not spend the one-time token. It forwards to the
@@ -30,21 +31,6 @@ export async function GET(request: NextRequest) {
     next: type === "recovery" ? "/reset-password" : normalizeNext(searchParams.get("next"), origin),
   });
   return redirect(`/auth/verify?${verify.toString()}`, 307, origin);
-}
-
-/**
- * Same-origin check for the POST: the Origin header must match the host the visitor reached us on. When Origin is
- * absent (some browsers omit it) or "null", the unforgeable `Sec-Fetch-Site: same-origin` is accepted instead.
- */
-function sameOrigin(request: NextRequest): boolean {
-  const origin = request.headers.get("origin");
-  if (!origin || origin === "null") return request.headers.get("sec-fetch-site") === "same-origin";
-  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? request.nextUrl.host;
-  try {
-    return new URL(origin).host === host;
-  } catch {
-    return false;
-  }
 }
 
 export async function POST(request: NextRequest) {

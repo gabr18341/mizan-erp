@@ -2,6 +2,8 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { z } from "zod";
 import { RouteSkeleton } from "@/components/Loaders";
+import { attachmentRights } from "@/features/attachments/components/attachments-model";
+import { attachmentsService } from "@/features/attachments/service";
 import { PurchaseInvoiceView } from "@/features/purchases/components/PurchaseInvoiceView";
 import { purchasesService } from "@/features/purchases/service";
 import { todayIso } from "@/lib/date/dates";
@@ -23,12 +25,13 @@ async function Invoice({ params, searchParams }: { params: Promise<{ companyId: 
   const { shell, refusal } = await purchaseShell(companyId, (c) => !!(c.purchaseInvoice || c.purchaseOrder));
   if (refusal || !shell) return refusal;
   if (!z.uuid().safeParse(id).success) notFound();
-  const [inv, usdRate, zone] = await Promise.all([purchasesService.invoice(companyId, id), salesService.usdRate(companyId),
-    purchasesService.companyZone(companyId)]);
+  const [inv, usdRate, zone, files, me] = await Promise.all([purchasesService.invoice(companyId, id), salesService.usdRate(companyId),
+    purchasesService.companyZone(companyId), attachmentsService.list(companyId, "purchase_invoice", id), attachmentsService.currentUserId()]);
   if (!inv) notFound();
   const [letterhead, owed] = await Promise.all([companyLetterhead(companyId, { branchId: inv.branchId }), purchasesService.invoiceOpen(companyId, inv)]);
   const c = shell.can;
   return <PurchaseInvoiceView companyId={companyId} branch={currentBranchId(sp, shell.branches)} inv={inv} owed={owed} saved={sp.saved === "1"} usdRate={usdRate} today={todayIso(zone)} letterhead={letterhead}
+    attachments={{ files, ...attachmentRights({ type: "purchase", status: inv.status, mine: !!me && inv.createdBy === me }, { write: !!(c.purchaseInvoice || c.purchaseOrder), cancel: !!c.purchaseInvoice }) }}
     can={{ post: !!c.purchaseInvoice, cancel: !!c.purchaseInvoice || (inv.status === "draft" && !!c.purchaseOrder), prices: c.pricesManage, items: c.itemsManage,
       returns: !!c.purchaseReturn, pay: !!c.purchasePayment }} />;
 }

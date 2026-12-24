@@ -40,7 +40,7 @@ const invoice: SharedInvoice = {
   type: "sales_invoice", company, branch: sampleBranch, customer: { ...customer, ...contact },
   document: { number: "INV-2026-00412", date: "2026-12-21", due_date: "2027-01-20", status: "posted", currency: "SDG", subtotal: 1673000, discount_total: 20000,
     tax_total: 247950, total: 1900950, paid_amount: 500000, balance_due: 1400950, open_amount: 1400950, change_amount: 0,
-    notes: "التسليم في موقع العميل خلال 3 أيام عمل." },
+    notes: "التسليم في موقع العميل خلال 3 أيام عمل.", customer_po_number: "PO-7731" },
   lines, payments: [{ method: "bank", currency: "SDG", amount: 500000, change_amount: 0 }],
 };
 const quote: SharedQuote = {
