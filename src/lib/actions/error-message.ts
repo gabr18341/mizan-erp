@@ -30,6 +30,7 @@ export function errorMessage(t: ErrorsTranslator, result: ActionResult<unknown> 
   if (result.code === "INSUFFICIENT_PERMISSION" && detail?.code === "cost_restricted") return t("costRestricted");
   if (result.code === "INVALID_APPROVER" && detail?.reason === "approver_branch") return t("approverBranch");
   if (result.code === "UNKNOWN" && detail?.reason === "network") return t("network");
+  if (detail?.reason === "reauthenticate") return t("reauthenticate");
   // a limit that has a sentence of its own (one person's invitations, the project's e-mails)
   if (result.code === "RATE_LIMITED" && detail?.reason && t.has(`rateLimited.${detail.reason}`)) return t(`rateLimited.${detail.reason}`, valuesOf(detail));
   const limit = detail?.errors?.find((e) => e.code === "limit" && t.has(`limit.${e.field}`));

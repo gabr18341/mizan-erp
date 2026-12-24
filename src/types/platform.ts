@@ -49,11 +49,11 @@ export type InviteProgress = {
   /** «none»: no e-mail was sent for this link (one issued before T010) */
   emailStatus: "none" | "sent" | "failed"; emailAt: string | null;
   openedAt: string | null;
-  /** he began to sign up and has not typed the code of his e-mail yet */
-  signupAt: string | null;
-  /** he proved his mailbox (through this invitation) and has not joined yet */
-  confirmedAt: string | null;
-  /** no e-mail went with this link: the address had its invitation e-mails of the day, and still has */
+  /** the page of this link asked for a code for him */
+  codeAt: string | null;
+  /** he read this link with his mailbox proved, and has not joined yet */
+  provedAt: string | null;
+  /** the address had its invitation e-mails of the day: a new link would go without one */
   capped: boolean;
 };
 /** What is known of a member's entry (member_invites, members.manage; T010). `acceptedAt`: null for who joined before T010 or never by an invite. */
@@ -70,18 +70,20 @@ export type InvitePreview =
       viewer: "none" | "invited" | "other" | "member"; companyId?: string;
       /**
        * only to the invited person himself (viewer «invited»): has his account a password that he chose, his name, and whether a code of this mailbox opened his
-       * session after the invitation was sent (he may join at once)
+       * session after the invitation was sent and within the hour
        */
       hasPassword?: boolean; name?: string | null; proved?: boolean;
+      /** his password was set in this very session, after that proof: nothing is left to ask */
+      passwordFresh?: boolean;
       /** no password, because the one typed on another page before the mailbox was proved was not kept */
       passwordDropped?: boolean;
     };
 
 /** my_invitations: the open invitations of the signed-in person's own confirmed e-mail, with no link (T010). */
 export type OwnInvitation = { memberId: string; companyName: string; role: string; invitedEmail: string; inviterName: string | null; inviterEmail: string | null; expiresAt: string;
-  /** a code or a link of this mailbox opened this session after the invitation was sent: he may join at once */
+  /** a code or a link of this mailbox opened this session after the invitation was sent, and within the hour */
   proved: boolean };
-export type OwnInvitations = { invitations: OwnInvitation[]; hasPassword: boolean; passwordDropped: boolean; name: string | null };
+export type OwnInvitations = { invitations: OwnInvitation[]; hasPassword: boolean; /** set in this very session: see InvitePreview */ passwordFresh: boolean; passwordDropped: boolean; name: string | null };
 
 export type TerminalRow = {
   id: string;

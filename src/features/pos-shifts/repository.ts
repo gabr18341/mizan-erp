@@ -1,4 +1,5 @@
 import "server-only";
+import { readFailed } from "@/lib/supabase/read-failed";
 import { createServerClient } from "@/lib/supabase/server";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
@@ -9,11 +10,6 @@ import type { ShiftCursor, ShiftRow } from "./model";
 // The POS shifts under RLS (pos_shifts_select: pos.use or pos.sync.resolve at the shift's branch) and the two RPCs of the shift pages:
 // report_shift_z (the Z / X report; it authorizes itself) and the online pos_shift_close (O41: the shift's cashier or a supervisor).
 
-
-function readFailed(what: string, error: { code?: string }): never {
-  console.error("read failed", { what, code: error.code });
-  throw new Error(`read failed: ${what}`);
-}
 
 
 export const posShiftsRepo = {

@@ -1,6 +1,9 @@
 import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { createAnonClient } from "@/lib/supabase/anon";
+import { isClosed } from "@/lib/actions/closed-session";
+import { leaveIfClosed, readFailed } from "@/lib/supabase/read-failed";
+import { forgetSession } from "@/lib/supabase/forget-session";
 import { createServerClient } from "@/lib/supabase/server";
 import { madeSince, recordedAs, recordedUnder } from "@/lib/supabase/recorded";
 import { recoveryGate } from "@/lib/actions/auth-recovery";
@@ -42,6 +45,7 @@ async function call(run: (db: Db) => PromiseLike<Rpc>): Promise<ActionResult<Jso
   const db = await createServerClient();
   const { data, error, status } = await run(db);
   if (error) {
+    leaveIfClosed(error);
     const mapped = toActionError({ ...error, status });
     // Never log details, hint or arguments: they can hold PINs, invite tokens or emails.
     if (mapped.code === "UNKNOWN") console.error("rpc failed", { code: error.code, status });
@@ -52,11 +56,6 @@ async function call(run: (db: Db) => PromiseLike<Rpc>): Promise<ActionResult<Jso
 
 // Reads go through the user's session client, so RLS decides which rows exist for them.
 // A failed read throws a generic error (the route's error boundary shows it); nothing sensitive is logged.
-function readFailed(what: string, error: { code?: string }): never {
-  console.error("read failed", { what, code: error.code });
-  throw new Error(`read failed: ${what}`);
-}
-
 /** A paper waits this long for its logo's link: storage that does not answer never holds a document back. */
 const LOGO_SIGN_MS = 2500;
 
@@ -82,6 +81,13 @@ export const platformRepo = {
     const { data, error } = await db.auth.getClaims();
     return error || !data?.claims.sub ? null : data.claims.sub;
   },
+
+  /** T010: has the session of this browser been closed elsewhere, though its token still reads well? (one small read; any other answer is «no») */
+  async sessionClosed(): Promise<boolean> {
+    const { error } = await (await createServerClient()).from("companies").select("id").limit(1);
+    return isClosed(error);
+  },
+  forgetSession,
 
   /**
    * The signed-in account (verified claims): id and email, or null when signed out. The invite page shows the email, because an invite
@@ -296,7 +302,11 @@ export const platformRepo = {
     call((db) => db.rpc("member_accept_invite", { p_token: token })),
 
   // T010. The token goes in the body of the call only; `call` never logs arguments.
-  memberInvitePreview: (token: string) => call((db) => db.rpc("member_invite_preview", { p_token: token })),
+  /** `codeAsked`: the page has just asked for a code for this link: a step the inviter is shown. */
+  memberInvitePreview: (token: string, codeAsked = false) => call((db) => db.rpc("member_invite_preview", { p_token: token, ...(codeAsked ? { p_code_asked: true } : {}) })),
+  /** «I am about to send it»: counted for the address from now on. send: false = nothing may be sent. */
+  memberInviteMailClaim: (companyId: string, memberId: string, expiresAt: string) =>
+    call((db) => db.rpc("member_invite_mail_mark", { p_company_id: companyId, p_member_id: memberId, p_expires_at: expiresAt })),
   memberInviteMailMark: (companyId: string, memberId: string, expiresAt: string, sent: boolean) =>
     call((db) => db.rpc("member_invite_mail_mark", { p_company_id: companyId, p_member_id: memberId, p_expires_at: expiresAt, p_sent: sent })),
   myInvitations: () => call((db) => db.rpc("my_invitations")),
@@ -477,9 +487,13 @@ export const platformRepo = {
     return ok({ sessionId: data?.claims.session_id ?? null });
   },
 
+  /**
+   * This device only (T010). Supabase's own default closes every session of the account: signing out of a phone then closed the laptop, and a till in the middle of
+   * its sales. What must close the others says so itself: a new password (browser-auth.ts), and joining by an invitation.
+   */
   async signOut(): Promise<ActionResult<Json>> {
     const db = await createServerClient();
-    const { error } = await db.auth.signOut();
+    const { error } = await db.auth.signOut({ scope: "local" });
     return error ? fail(toActionError(error).code) : ok(null);
   },
 

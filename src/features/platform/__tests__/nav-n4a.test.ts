@@ -54,10 +54,10 @@ describe("members: invites, reactivation, the owner's clear", () => {
     for (const k of ["notInvited", "notSuspended", "self", "ownerOnly", "noPermission", "notFound", "other"]) expect(has(`settings.members.act.errors.${k}`), k).toBe(true);
   });
   it("the progress of invites and members, by member (T010)", async () => {
-    const svc = makePlatformService({ memberInvites: vi.fn(async () => ok({ invites: [{ member_id: "m1", expires_at: "2027-01-08T00:00:00Z", expired: false, email_status: "sent", email_at: "2027-01-01T00:00:00Z", opened_at: null, signup_at: null, confirmed_at: "2027-01-01T01:00:00Z" }],
+    const svc = makePlatformService({ memberInvites: vi.fn(async () => ok({ invites: [{ member_id: "m1", expires_at: "2027-01-08T00:00:00Z", expired: false, email_status: "sent", email_at: "2027-01-01T00:00:00Z", opened_at: null, signup_at: null, proved_at: "2027-01-01T01:00:00Z" }],
       members: [{ member_id: "m2", accepted_at: null, first_seen_at: null, last_sign_in_at: "2027-01-02T00:00:00Z", name: "سارة" }] })) } as unknown as PlatformRepo);
     expect(await svc.memberProgress("c")).toEqual({
-      invites: { m1: { expiresAt: "2027-01-08T00:00:00Z", expired: false, emailStatus: "sent", emailAt: "2027-01-01T00:00:00Z", openedAt: null, signupAt: null, confirmedAt: "2027-01-01T01:00:00Z", capped: false } },
+      invites: { m1: { expiresAt: "2027-01-08T00:00:00Z", expired: false, emailStatus: "sent", emailAt: "2027-01-01T00:00:00Z", openedAt: null, codeAt: null, provedAt: "2027-01-01T01:00:00Z", capped: false } },
       members: { m2: { name: "سارة", acceptedAt: null, firstSeenAt: null, lastSignInAt: "2027-01-02T00:00:00Z" } },
     });
   });

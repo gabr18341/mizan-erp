@@ -16,7 +16,7 @@ import { Heading, SrOnly, Text } from "@/components/ui/text";
 import type { InviteProgress, MemberRow } from "@/types/platform";
 import { inviteState, stateTone } from "./invite-progress";
 
-const NONE: InviteProgress = { expiresAt: null, expired: false, emailStatus: "none", emailAt: null, openedAt: null, signupAt: null, confirmedAt: null, capped: false };
+const NONE: InviteProgress = { expiresAt: null, expired: false, emailStatus: "none", emailAt: null, openedAt: null, codeAt: null, provedAt: null, capped: false };
 
 /** A time as the members page writes it: the day and the hour in Khartoum, the same on the server and in the browser. */
 export function useMoment() {
@@ -62,7 +62,7 @@ export function InvitesList({ invites, progress, branchesOf, pending, onResend, 
               : <Stack>{sendingId === m.id ? <Arrival testId="sending"><LiveStatus>{t.rich("resending", { email: () => <bdi dir="ltr">{m.email}</bdi> })}</LiveStatus></Arrival> : null}{answer?.(m.id)}</Stack>,
             name: <bdi dir="ltr">{m.email}</bdi>,
             about: `${r.has(m.role) ? r(m.role) : m.role}${c("listComma")}${branchesOf(m)}`,
-            state: sendingId === m.id ? <StatusBadge tone="neutral">{t("progress.sending")}</StatusBadge> : <StatusBadge tone={stateTone(state)}>{t(`progress.${state}`)}</StatusBadge>,
+            state: sendingId === m.id ? <StatusBadge tone="neutral">{t("progress.sending")}</StatusBadge> : <StatusBadge tone={stateTone(state)}>{t(`progress.${state === "sentCapped" ? "sent" : state}`)}</StatusBadge>,
             note: `${at ? `${moment(at)}. ` : ""}${t(`progressHint.${state}`)}.${ends}`,
             actions: ask ? (
               <>

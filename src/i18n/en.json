@@ -536,7 +536,8 @@
       "password": {
         "too_small": "The password is too short: at least 8 characters",
         "too_big": "The password is too long: at most 72 English or 36 Arabic letters",
-        "weak": "This password is easy to guess or was leaked. Choose a longer, less common one"
+        "weak": "This password is easy to guess or was leaked. Choose a longer, less common one",
+        "same": "Choose a password different from the old one"
       }
     },
     "voucher": {
@@ -642,7 +643,8 @@
       "invites_hour": "You sent {max} invitations in one hour, which is the limit. Continue in an hour; the earlier ones work.",
       "invites_day": "You sent {max} invitations in one day, which is the limit. Continue tomorrow; the earlier ones work.",
       "recipient_day": "This address reached today's limit of messages, so we issued no new link. The one you have works: send it yourself. If you lost it, cancel the invitation and invite again."
-    }
+    },
+    "reauthenticate": "You signed in a long time ago. Ask for a new link or code, then choose the password."
   },
   "fields": {
     "email": "Email",
@@ -683,7 +685,8 @@
       "linkInvalidReset": "Reset your password",
       "linkInvalidResend": "Resend the confirmation email",
       "lead": "Welcome back. Sign in to pick up where you left off.",
-      "submitting": "Signing in…"
+      "submitting": "Signing in…",
+      "closed": "Your session on this device was closed. Sign in again to carry on."
     },
     "signup": {
       "title": "Create your account",
@@ -783,7 +786,7 @@
     "signup": {
       "name": "Your name",
       "nameHint": "As your colleagues know you",
-      "ownOrNew": "Your password, or a new one"
+      "newPassword": "New password"
     },
     "code": {
       "sent": "We sent a code to your email <email>{address}</email>. Type it here to join.",
@@ -804,8 +807,14 @@
       "refused": "We could not add you with this invitation. Try again; if it happens again, ask the company's manager for a new invitation.",
       "newPassword": "Your email is confirmed. What is left is your name and a password to sign in with from now on.",
       "dropped": "Your email is confirmed. The password typed before that was not kept, so choose one to sign in with from now on.",
-      "existing": "This email has a Mizan account. Type its password, or choose a new one to replace it, so that nobody who knew the old one enters this company. We also sign the account out of every other device.",
-      "twoStepNotMine": "You did not turn this step on yourself? Then the account belonged to whoever used this email before you, and it cannot be skipped here: ask the company's manager to contact the Mizan team."
+      "existing": "This email has a Mizan account. Choose a new password for it.",
+      "twoStepNotMine": "You did not turn this step on yourself? Then the account belonged to whoever used this email before you, and it cannot be skipped here: ask the company's manager to contact the Mizan team.",
+      "existingWhy": "So that nobody who knew the old one enters this company. Your other devices, a till among them, will ask you to sign in again; sales a till has not uploaded stay on it.",
+      "ready": "Your password is saved. All that is left is to join.",
+      "otherDevices": "Your other devices, a till among them, will ask you to sign in again; sales a till has not uploaded stay on it.",
+      "othersOpen": "Your password was changed, but your other devices are still signed in and you have not joined yet. Press “Join” again.",
+      "codeOld": "The hour of the code you typed is over. Ask for a new code to join.",
+      "passwordAgain": "Choose a new password to join."
     },
     "other": {
       "text": "This invitation is for <email>{invited}</email> and you are signed in as <email>{address}</email>.",
@@ -862,8 +871,11 @@
       "gone": "The invitation to <company></company> is no longer open. Ask its manager for a new one.",
       "noneTitle": "No open invitation for your email",
       "noneText": "When somebody invites you, a message brings you its link.",
-      "home": "Continue to your account"
-    }
+      "home": "Continue to your account",
+      "codeOld": "The hour of the code you typed is over. Ask for a new code to join."
+    },
+    "joined": "You joined the company. From now on this account's password is the one you have just chosen.",
+    "joinedOk": "OK"
   },
   "shell": {
     "company": "Company",
@@ -1233,7 +1245,8 @@
         "expired": "Seven days passed without an answer",
         "unsent": "Resend to email them a new link",
         "confirmed": "Still has to choose a password and join",
-        "capped": "This address reached today's limit of messages. Send the link yourself"
+        "capped": "This address reached today's limit of messages. Send the link yourself",
+        "sentCapped": "Has not opened the link yet, and this address reached today's limit of messages. If they cannot find the email, send the link yourself"
       },
       "joinedOn": "Accepted the invitation on {date}",
       "lastSeen": "Last sign-in: {date}",

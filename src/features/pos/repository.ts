@@ -1,5 +1,6 @@
 import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
+import { isClosed } from "@/lib/actions/closed-session";
 import { createServerClient } from "@/lib/supabase/server";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
@@ -10,7 +11,7 @@ type Rpc = { data: Json | null; error: PostgrestError | null; status?: number };
 
 /** One POS RPC with the user's session client; the RPC authorizes (pos.use, the terminal, the branch). */
 async function call(run: (db: Db) => PromiseLike<Rpc>): Promise<ActionResult<Json>> {
-  const db = await createServerClient();
+  const db = await createServerClient({ mark: false });
   const { data, error, status } = await run(db);
   if (error) {
     // the 15 s statement timeout of pos_sync / pos_bootstrap / pos_delta (57014): the request rolled back whole; the device
@@ -26,9 +27,14 @@ async function call(run: (db: Db) => PromiseLike<Rpc>): Promise<ActionResult<Jso
 
 export const posRepo = {
   async currentUserId(): Promise<string | null> {
-    const db = await createServerClient();
+    const db = await createServerClient({ mark: false });
     const { data, error } = await db.auth.getClaims();
     return error || !data?.claims.sub ? null : data.claims.sub;
+  },
+  /** T010: has this device's session been closed elsewhere? (one small read; anything but that refusal is «no») */
+  async sessionClosed(): Promise<boolean> {
+    const { error } = await (await createServerClient({ mark: false })).from("companies").select("id").limit(1);
+    return isClosed(error);
   },
   bootstrap: (companyId: string, terminalId: string) =>
     call((db) => db.rpc("pos_bootstrap", { p_company_id: companyId, p_terminal_id: terminalId })),

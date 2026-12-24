@@ -86,23 +86,18 @@ export function createBrowserAuth(
     },
 
     /**
-     * T010: what stands between a proved mailbox and the company. The account's password becomes the one typed: the first of an account that has none; for an account
-     * that has one, the same (the owner of the account typed his own: nothing changes) or a new one, which replaces the old. Then EVERY other session of the
-     * account is signed out, in each of these cases. So nobody who held this mailbox or knew its account's password before comes in behind him. It is a
-     * success only when both are done, and the same press again does both again. `name`: given when the account has none yet.
+     * T010: the password of an account whose mailbox was just proved: its first, or a NEW one that replaces the old. Supabase's «same password» is a refusal here: whoever
+     * held this mailbox before may know the old one, and both doors of an invitation ask the database whether it changed after the proof. `name`: when he gave one.
      */
-    async settlePassword(password: string, name: string): Promise<ActionResult<null>> {
-      const auth = getAuth();
-      const named = name.trim() ? { full_name: name.trim() } : null;
-      const { error } = await auth.updateUser({ password, data: { ...CHOSEN, ...named } });
-      if (error && error.code !== "same_password") return mapAuthError(error);
-      // his own password: Supabase refuses the whole request, so the name goes alone
-      if (error && named) {
-        const { error: refused } = await auth.updateUser({ data: named });
-        if (refused) return mapAuthError(refused);
-      }
-      const { error: stay } = await auth.signOut({ scope: "others" });
-      return stay ? mapAuthError(stay) : ok(null);
+    async choosePassword(password: string, name: string): Promise<ActionResult<null>> {
+      const { error } = await getAuth().updateUser({ password, data: { ...CHOSEN, ...(name.trim() ? { full_name: name.trim() } : {}) } });
+      return error ? mapAuthError(error) : ok(null);
+    },
+
+    /** T010: every other session of the account is signed out: nobody who knew its password before comes in behind him. The doors ask for this, too. */
+    async closeOthers(): Promise<ActionResult<null>> {
+      const { error } = await getAuth().signOut({ scope: "others" });
+      return error ? mapAuthError(error) : ok(null);
     },
 
     async resendSignup(

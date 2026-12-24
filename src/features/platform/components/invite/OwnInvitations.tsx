@@ -20,12 +20,14 @@ import { dropCodeSent } from "@/lib/auth/invite-code";
 import { twoStepAuth } from "@/lib/auth/two-step-auth";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import { useResendCooldown } from "@/lib/hooks/useResendCooldown";
+import { closedHref, isClosed } from "@/lib/actions/closed-session";
 import type { OwnInvitation, OwnInvitations as Own } from "@/types/platform";
 import { acceptInvitationAction, myInvitationsAction } from "../../actions";
 import { inviteSignupSchema } from "../../schemas";
 import { Challenge } from "../TwoStep";
-import { joinedHref } from "./invite-steps";
-import { Code, Details, InviteFailed, InviteSheet, Refused, TwoStep, useRefusalFocus } from "./InviteScreens";
+import { joinedHref, stillAsked } from "./invite-steps";
+import { Code, Details, InviteFailed, InviteSheet, Ready, Refused, TwoStep, useRefusalFocus } from "./InviteScreens";
+import { joinNow, rememberJoined } from "./join-now";
 
 /**
  * The open invitations of the signed-in person's own confirmed e-mail (T010, my_invitations): offered before anybody of no company is asked to make one, and on /invite
@@ -33,7 +35,7 @@ import { Code, Details, InviteFailed, InviteSheet, Refused, TwoStep, useRefusalF
  * (`otherwise`) stands beside it as an equal choice.
  *
  * He chooses; then what the choice still needs, one thing on a screen, under the invitation he chose: a code of his mailbox (`proved`: one opened this session after the
- * invitation was sent), the second step where the account has it, and the password (his own, a new one, or the first), with which the account is signed out
+ * invitation was sent), the second step where the account has it, and a new password (or the first), after which the account is signed out
  * everywhere else. Making his own company needs only a first password, when he has none.
  */
 type Said = { error?: ReactNode; fields?: Record<string, string | undefined> };
@@ -72,6 +74,7 @@ export function OwnInvitations({ own: given, otherwise, none }: { /** null: not 
       setShown((was) => [...was, ...res.data.invitations.filter((i) => !was.some((w) => w.memberId === i.memberId))]);
       return res.data;
     }
+    if (res && isClosed(res)) { leaveByDocument(closedHref(window.location.pathname), window.location); return null; }
     if (res?.code === "NOT_AUTHENTICATED") { setNobody(true); return null; }
     if (res?.code === "MFA_REQUIRED") {
       const st = await twoStepAuth.twoStepStatus().catch(() => undefined);
@@ -140,34 +143,48 @@ export function OwnInvitations({ own: given, otherwise, none }: { /** null: not 
   }
 
   /** The session is new (a code, or the second step after it): what is true now, then on to the invitation he was joining. */
-  async function goOn(chosen: OwnInvitation | null): Promise<void> {
+  async function goOn(chosen: OwnInvitation | null, why?: string): Promise<void> {
     const now = await read();
     if (!now) return setBusy(null); // the second step is asked for, or the page says that it could not read
     const to = now.invitations.find((i) => i.memberId === chosen?.memberId);
     setCoding(null);
     setLast(to?.proved ? to : null);
-    stop({});
+    stop(why && to ? { error: why } : {});
   }
 
   /** The password, every other session out (settlePassword), and only then in: into the company that invited him, or on to his own. */
   async function finish(way: OwnInvitation | "own", data: FormData): Promise<void> {
     setBusy("last");
     setSaid({});
+    if (own?.passwordFresh && way !== "own") return enter(way);
     const asked = data.has("name");
     const parsed = inviteSignupSchema.safeParse({ name: asked ? String(data.get("name")) : "-", password: String(data.get("password") ?? "") });
     if (!parsed.success) return stop(words(validationFailed(parsed.error)));
     const now = await read();
     if (!now) return setBusy(null);
-    if (way !== "own" && !now.invitations.some((i) => i.memberId === way.memberId && i.proved)) return goOn(way);
-    const set = await browserAuth.settlePassword(parsed.data.password, asked ? parsed.data.name : "").catch(() => undefined);
-    if (!set?.ok) return stop(words(set));
-    if (way === "own") { setBusy(null); return setLeaving(true); }
-    const res = await acceptInvitationAction({ memberId: way.memberId }).catch(() => undefined);
+    if (way !== "own" && !now.invitations.some((i) => i.memberId === way.memberId && i.proved)) return goOn(way, t("codeOld"));
+    if (!now.passwordFresh) {
+      const set = await browserAuth.choosePassword(parsed.data.password, asked ? parsed.data.name : "").catch(() => undefined);
+      if (authReason(set) === "reauthenticate") { setLast(null); return stop({ error: t("codeOld") }); }
+      if (!set?.ok) return stop(words(set));
+    }
+    // his own company has no door that asks: the other sessions are closed here all the same, as far as it goes
+    if (way === "own") { await browserAuth.closeOthers().catch(() => undefined); setBusy(null); return setLeaving(true); }
+    return enter(way);
+  }
+
+  /** The password is set: every other session out, and the door. */
+  async function enter(way: OwnInvitation): Promise<void> {
+    const res = await joinNow(() => acceptInvitationAction({ memberId: way.memberId }));
+    if (res === "others") { await read(); return stop({ error: j("othersOpen") }); }
     if (res?.ok) {
       dropCodeSent();
+      rememberJoined();
       return leaveByDocument(joinedHref(res.data as { company_id: string; branch_id?: string | null }), window.location);
     }
-    if (res?.code !== "NOT_FOUND") return stop(words(res));
+    const asked = stillAsked(res);
+    if (asked) return goOn(way, asked === "code" ? t("codeOld") : j("passwordAgain"));
+    if (res?.code !== "NOT_FOUND") { await read(); return stop(words(res)); }
     await goOn(way); // over in this very moment: its place in the list says so
   }
 
@@ -217,8 +234,8 @@ export function OwnInvitations({ own: given, otherwise, none }: { /** null: not 
           {asks === "own" ? <Heading level="page">{t("setPassword")}</Heading> : <InviteSheet invite={asks} offer />}
           {last === null ? shown.map((i) => <Gone key={i.memberId} company={i.companyName} />) : null}
           {refused}
-          <Details account={account} fields={said.fields} pending={busy === "last"} submit={asks === "own" ? t("continue") : undefined} pendingLabel={asks === "own" ? t("continue") : undefined}
-            onSubmit={(data) => void finish(asks, data)} />
+          {asks !== "own" && own.passwordFresh ? <Ready pending={busy === "last"} onSubmit={(data) => void finish(asks, data)} /> : <Details account={account} fields={said.fields} pending={busy === "last"} submit={asks === "own" ? t("continue") : undefined} pendingLabel={asks === "own" ? t("continue") : undefined}
+            onSubmit={(data) => void finish(asks, data)} />}
           {last ? <Button variant="ghost" block onClick={() => { setLast(null); setSaid({}); }}>{t("later")}</Button> : null}
         </Stack>
       </Frame>

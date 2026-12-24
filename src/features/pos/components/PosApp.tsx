@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Form } from "@/components/ui/Form";
 import { Link } from "@/components/ui/Link";
+import { closedHref } from "@/lib/actions/closed-session";
 import { TextInput } from "@/components/ui/inputs";
 import { Row } from "@/components/ui/layout";
 import { Stack } from "@/components/ui/layout";
@@ -213,7 +214,7 @@ function BlockedBanner({ code, partial, companyId }: { code: string; partial: bo
   if (code === "SUBSCRIPTION_READ_ONLY" && partial) return <Banner tone="error">{t("blocked.readOnlyPartial")}</Banner>;
   const why = t.has(`openErrors.${code}`) ? t(`openErrors.${code}`) : t("openErrors.other");
   const action = code === "NOT_AUTHENTICATED"
-    ? <Link href={`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`}>{t("signInAgain")}</Link>
+    ? <Link href={closedHref(window.location.pathname + window.location.search)}>{t("signInAgain")}</Link>
     // the device is no longer approved: its page in the app says who approves it (round 1, minor 8)
     : code === "TERMINAL_NOT_ACTIVE" && companyId ? <Link href={`/${companyId}/pos`}>{t("openDevicePage")}</Link> : undefined;
   // M7: who lifts it, where the reason alone does not say

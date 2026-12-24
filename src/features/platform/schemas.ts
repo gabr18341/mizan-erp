@@ -36,7 +36,7 @@ export const acceptInvitationSchema = z.object({ memberId: z.uuid() });
 export type AcceptInvitationInput = z.infer<typeof acceptInvitationSchema>;
 
 /** T010: any text is a question («is this link right?»), so a cut or wrong one is asked too and gets the same answer as an unknown one. */
-export const previewInviteSchema = z.object({ token: z.string().max(200) });
+export const previewInviteSchema = z.object({ token: z.string().max(200), codeAsked: z.boolean().optional() });
 export type PreviewInviteInput = z.infer<typeof previewInviteSchema>;
 
 /** T010: his name and the password he will sign in with (the e-mail is the invited one, never typed). */

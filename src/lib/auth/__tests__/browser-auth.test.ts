@@ -169,31 +169,30 @@ describe("browser auth: the invitation page (T010)", () => {
     expect(auth.verifyOtp).toHaveBeenCalledTimes(1);
     expect(await setup({ verifyOtp: failing("otp_expired", 403) }).api.verifyInviteCode("a@example.com", "48291357")).toMatchObject({ detail: { errors: [{ field: "code" }] } });
   });
-  it("a first or a new password, and his own typed again: in each case every other session is signed out, and only then is it a success", async () => {
+  it("the password: a first or a new one is set; the old one typed again is refused as such, and so is a session too old to set one", async () => {
     const first = setup();
-    expect(await first.api.settlePassword("his-own-pass", " سارة ")).toMatchObject({ ok: true });
-    expect(first.auth.updateUser).toHaveBeenCalledWith({ password: "his-own-pass", data: { mz_password_pending: null, full_name: "سارة" } });
-    expect(first.auth.signOut).toHaveBeenCalledWith({ scope: "others" });
-    // his own: Supabase refuses the whole request, so the name he was asked for goes alone
-    const same = setup({ updateUser: vi.fn().mockResolvedValueOnce({ error: { code: "same_password", message: "x", status: 422 } }).mockResolvedValue({ error: null }) });
-    expect(await same.api.settlePassword("his-own-pass", "سارة")).toMatchObject({ ok: true });
-    expect(same.auth.updateUser).toHaveBeenLastCalledWith({ data: { full_name: "سارة" } });
-    expect(same.auth.signOut).toHaveBeenCalledWith({ scope: "others" });
+    expect(await first.api.choosePassword("a-new-pass", " سارة ")).toMatchObject({ ok: true });
+    expect(first.auth.updateUser).toHaveBeenCalledWith({ password: "a-new-pass", data: { mz_password_pending: null, full_name: "سارة" } });
+    expect(first.auth.signOut).not.toHaveBeenCalled();
+    const same = setup({ updateUser: failing("same_password", 422) });
+    expect(await same.api.choosePassword("his-old-pass", "سارة")).toEqual({ ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ field: "password", code: "same" }] } });
+    expect(same.auth.updateUser).toHaveBeenCalledTimes(1);
+    expect(await setup({ updateUser: failing("reauthentication_needed", 400) }).api.choosePassword("a-new-pass", "")).toMatchObject({ ok: false, detail: { reason: "reauthenticate" } });
     // an empty name is not sent over the one he has
     const unnamed = setup();
-    await unnamed.api.settlePassword("his-own-pass", " ");
-    expect(unnamed.auth.updateUser).toHaveBeenCalledWith({ password: "his-own-pass", data: { mz_password_pending: null } });
-    // the others could not be signed out: he does not go on
-    const stuck = setup({ signOut: failing("unexpected_failure", 500) });
-    expect(await stuck.api.settlePassword("his-own-pass", "")).toMatchObject({ ok: false });
-    const weak = setup({ updateUser: failing("weak_password") });
-    expect(await weak.api.settlePassword("12345678", "")).toMatchObject({ code: "VALIDATION_FAILED" });
-    expect(weak.auth.signOut).not.toHaveBeenCalled();
+    await unnamed.api.choosePassword("a-new-pass", " ");
+    expect(unnamed.auth.updateUser).toHaveBeenCalledWith({ password: "a-new-pass", data: { mz_password_pending: null } });
+  });
+  it("every other session out, this one stays; a failure is a failure", async () => {
+    const { auth, api } = setup();
+    expect(await api.closeOthers()).toMatchObject({ ok: true });
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: "others" });
+    expect(await setup({ signOut: failing("unexpected_failure", 500) }).api.closeOthers()).toMatchObject({ ok: false });
   });
   it("no connection is said as no connection, at every step", async () => {
     const lost = vi.fn().mockResolvedValue({ data: {}, error: { name: "AuthRetryableFetchError", message: "Failed to fetch", status: 0 } });
     const { api } = setup({ signInWithOtp: lost, verifyOtp: lost, updateUser: lost, signInWithPassword: lost });
-    for (const r of [await api.requestInviteCode(who), await api.verifyInviteCode(cred.email, "48291357"), await api.settlePassword("12345678", ""), await api.signIn(cred)]) {
+    for (const r of [await api.requestInviteCode(who), await api.verifyInviteCode(cred.email, "48291357"), await api.choosePassword("12345678", ""), await api.signIn(cred)]) {
       expect(r).toEqual({ ok: false, code: "UNKNOWN", detail: { reason: "network" } });
       expect(errorMessage(Object.assign((k: string) => k, { has: () => true }), r)).toBe("network");
     }

@@ -1,5 +1,6 @@
 import "server-only";
 import type { DraftNow, Earlier, Recorded } from "@/lib/actions/recorded";
+import { readFailed } from "./read-failed";
 import { createServerClient } from "./server";
 
 /** The request id's column and the document's number, per table whose RPC keeps a request id. */
@@ -37,10 +38,7 @@ async function rows(table: string, columns: string[], filter: (q: Query) => Quer
   const db = await createServerClient();
   const q = db.from(table as "vouchers").select(columns.join(",")) as unknown as Query;
   const { data, error } = await filter(q).limit(limit);
-  if (error) {
-    console.error("read failed", { what: `recorded ${table}`, code: error.code });
-    throw new Error(`read failed: recorded ${table}`);
-  }
+  if (error) readFailed(`recorded ${table}`, error);
   return data ?? [];
 }
 async function currentUser(): Promise<string> {

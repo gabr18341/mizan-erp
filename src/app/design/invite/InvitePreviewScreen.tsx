@@ -26,12 +26,12 @@ export function InvitePreviewScreen({ screen }: { screen: string }) {
   if (dead) return <InviteEnd preview={{ state: dead, companyName: COMPANY }} />;
   if (screen === "unknown" || screen === "missing") return <InviteEnd preview={{ state: "unknown" }} missing={screen === "missing"} />;
   if (screen === "failed") return <InviteFailed error={n("network")} />;
-  const mine = (invitations: OwnInvitation[], hasPassword = true) => <OwnInvitations own={{ invitations, hasPassword, passwordDropped: !hasPassword, name: null }} otherwise={<InviteFailed error={n("network")} />} />;
+  const mine = (invitations: OwnInvitation[], hasPassword = true) => <OwnInvitations own={{ invitations, hasPassword, passwordFresh: false, passwordDropped: !hasPassword, name: null }} otherwise={<InviteFailed error={n("network")} />} />;
   const at = (step: InviteStep, more: Partial<Parameters<typeof InviteOpen>[0]> = {}) => <InviteOpen invite={invite} step={step} {...more} />;
   switch (screen) {
     case "offer": return mine([own]);
     case "offer-code": return mine([{ ...own, proved: false }]);
-    case "offer-none": return <OwnInvitations own={{ invitations: [], hasPassword: true, passwordDropped: false, name: null }} />;
+    case "offer-none": return <OwnInvitations own={{ invitations: [], hasPassword: true, passwordFresh: false, passwordDropped: false, name: null }} />;
     case "code-resent": return at("code", { wait: 58, mail: "resent" });
     case "offer-many": return mine([own, { ...own, memberId: "m2", companyName: "صيدلية الشفاء", role: "accountant", inviterName: null, inviterEmail: null }]);
     case "code": return at("code", { wait: 47 });
@@ -39,6 +39,9 @@ export function InvitePreviewScreen({ screen }: { screen: string }) {
     case "code-wrong": return at("code", { fields: { code: "x" } });
     case "two-step": return at("twoStep", { twoStep: <Stack><Field label={two("code")} name="code" dir="ltr" /><Button variant="primary" block>{two("verify")}</Button></Stack> });
     case "account": return at("password", { invite: { ...invite, viewer: "invited", proved: true, hasPassword: true, name: "سارة أحمد" } });
+    case "account-same": return at("password", { invite: { ...invite, viewer: "invited", proved: true, hasPassword: true, name: "سارة أحمد" }, fields: { password: n("fieldAt.password.same") } });
+    case "ready": return at("ready", { error: t("join.othersOpen") });
+    case "code-old": return at("send", { notice: t("join.codeOld") });
     case "account-no-name": return at("password", { invite: { ...invite, viewer: "invited", proved: true, hasPassword: true, name: null } });
     case "account-short": return at("password", { invite: { ...invite, viewer: "invited", proved: true, hasPassword: true, name: "سارة أحمد" }, fields: { password: n("fieldAt.password.too_small") } });
     case "details-dropped": return at("details", { invite: { ...invite, passwordDropped: true } });

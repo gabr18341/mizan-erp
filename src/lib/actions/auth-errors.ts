@@ -2,7 +2,7 @@ import { fail, toActionError } from "./result";
 import type { ActionResult, ErrorLike } from "./result";
 
 /** Why a NOT_AUTHENTICATED / VALIDATION_FAILED result carries `detail.reason` (no new ErrorCode). */
-export type AuthReason = "email_not_confirmed" | "captcha" | "network";
+export type AuthReason = "email_not_confirmed" | "captcha" | "network" | "reauthenticate";
 
 /**
  * Supabase Auth error -> unified ActionResult (shared by the browser auth calls and the server-side OTP check).
@@ -21,7 +21,13 @@ export function mapAuthError(error: ErrorLike & { name?: string }): ActionResult
       // the pages check the length themselves (schemas.ts): what is left is a password that is easy to guess or was leaked
       return fail("VALIDATION_FAILED", { errors: [{ field: "password", code: "weak" }] });
     case "same_password":
-      return fail("VALIDATION_FAILED", { errors: [{ field: "password", code: "invalid" }] });
+      return fail("VALIDATION_FAILED", { errors: [{ field: "password", code: "same" }] });
+    // «Secure password change»: a session older than a day proves the mailbox again before it sets a password
+    case "reauthentication_needed":
+    case "reauthentication_not_valid":
+      return fail("VALIDATION_FAILED", { reason: "reauthenticate" satisfies AuthReason });
+    case "session_not_found":
+      return fail("NOT_AUTHENTICATED");
     case "user_already_exists":
     case "email_exists":
       return fail("DUPLICATE", { field: "email" });
@@ -40,5 +46,5 @@ export function mapAuthError(error: ErrorLike & { name?: string }): ActionResult
 export function authReason(result: ActionResult<unknown> | undefined): AuthReason | undefined {
   if (!result || result.ok) return undefined;
   const reason = (result.detail as { reason?: unknown } | undefined)?.reason;
-  return reason === "email_not_confirmed" || reason === "captcha" || reason === "network" ? reason : undefined;
+  return reason === "email_not_confirmed" || reason === "captcha" || reason === "network" || reason === "reauthenticate" ? reason : undefined;
 }

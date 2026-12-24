@@ -1,6 +1,7 @@
 import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import Decimal from "decimal.js";
+import { leaveIfClosed, readFailed } from "@/lib/supabase/read-failed";
 import { createServerClient } from "@/lib/supabase/server";
 import { draftNow, recordedAs, recordedUnder } from "@/lib/supabase/recorded";
 import { fail, ok, toActionError } from "@/lib/actions/result";
@@ -38,6 +39,7 @@ async function call(run: (db: Db) => PromiseLike<Rpc>): Promise<ActionResult<Jso
   const db = await createServerClient();
   const { data, error, status } = await run(db);
   if (error) {
+    leaveIfClosed(error);
     const mapped = toActionError({ ...error, status });
     // Never log arguments or details: they can hold amounts and names.
     if (mapped.code === "UNKNOWN") console.error("rpc failed", { code: error.code, status });
@@ -49,11 +51,6 @@ async function call(run: (db: Db) => PromiseLike<Rpc>): Promise<ActionResult<Jso
         .map((w) => ({ code: w.code, detail: w }))
     : [];
   return ok(data ?? null, warnings);
-}
-
-function readFailed(what: string, error: { code?: string }): never {
-  console.error("read failed", { what, code: error.code });
-  throw new Error(`read failed: ${what}`);
 }
 
 const num = (v: number | string | null | undefined): string => (v === null || v === undefined ? "0" : String(v));

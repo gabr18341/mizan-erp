@@ -21,16 +21,17 @@ import type { InvitePreview } from "@/types/platform";
 import { acceptInviteAction, logoutAction, previewInviteAction } from "../../actions";
 import { inviteSignupSchema } from "../../schemas";
 import { Challenge } from "../TwoStep";
-import { inviteStep, joinedHref, ownCompany } from "./invite-steps";
+import { inviteStep, joinedHref, ownCompany, stillAsked } from "./invite-steps";
 import type { InviteStep, OpenInvite } from "./invite-steps";
 import { InviteEnd, InviteFailed, InviteOpen } from "./InviteScreens";
+import { joinNow, rememberJoined } from "./join-now";
 import { OwnInvitations } from "./OwnInvitations";
 
 /**
  * The invitation page (T010): from the link to inside the company, without leaving it, and one path for everybody: a code goes to the invited e-mail, he types it
- * here, then a password, and he is in. An account that has a password takes the same one or a new one in that field, and before anybody joins the account is signed
- * out everywhere else: who held this mailbox before him does not come in behind him. The link is read by member_invite_preview; every way ends in
- * member_accept_invite, which alone decides: it asks for a session of the invited, confirmed e-mail that a code opened after this link was issued.
+ * here, then a new password, and he is in. Before anybody joins the account is signed out everywhere else: who held this mailbox before him, and may know the old
+ * password, does not come in behind him. The link is read by member_invite_preview; every way ends in
+ * member_accept_invite, which alone decides: it asks for a session of the invited, confirmed e-mail that a code opened after this link was issued and within the hour, a password set after that, and no other session.
  *
  * The token is read from the address (after «#») and sent in the body of a Server Action; it is kept nowhere. A password is typed only after the mailbox is proved, so
  * nothing is lost by a reload, and in another browser the same link begins again with a new code.
@@ -145,16 +146,23 @@ function Invite({ token }: { token: string }) {
     setBusy(false);
   }
 
-  /** The one act: accept, then into the company. */
+  /** The one act: every other session out, accept, then into the company. */
   async function accept(): Promise<void> {
-    const res = await acceptInviteAction({ token }).catch(() => undefined);
-    if (res?.ok) return go(joinedHref(res.data as { company_id: string; branch_id?: string | null }));
+    const res = await joinNow(() => acceptInviteAction({ token }));
+    if (res !== "others" && res?.ok) {
+      rememberJoined();
+      return go(joinedHref(res.data as { company_id: string; branch_id?: string | null }));
+    }
     // Refused or unheard: the link says what is true now. Joined after all (a second press, an answer that was lost) => in.
     const now = await look();
-    if (typeof now === "string") return stop(res ? words(res) : { error: now });
+    if (typeof now === "string") return stop(res === "others" ? { error: t("join.othersOpen") } : res ? words(res) : { error: now });
     const own = ownCompany(now.preview);
-    if (own) return go(`/${own}`);
+    if (own) { rememberJoined(); return go(`/${own}`); }
     await arrive(now);
+    if (now.preview.state === "open" && res === "others") return stop({ error: t("join.othersOpen") });
+    if (res === "others") return stop({});
+    const asked = stillAsked(res);
+    if (now.preview.state === "open" && asked) return stop({ notice: asked === "code" ? t("join.codeOld") : t("join.passwordAgain") });
     stop(now.preview.state === "open" ? (res && !res.ok && res.code === "NOT_FOUND" ? { error: t("join.refused") } : words(res)) : {});
   }
 
@@ -176,6 +184,8 @@ function Invite({ token }: { token: string }) {
     cooldown.start(wait ?? undefined);
     writeCodeSent(p.invitedEmail, wait !== null);
     if (captcha.enabled) captcha.reset();
+    // for who invited him: he got as far as this. Nothing waits for it, and nothing is lost without it
+    void previewInviteAction({ token, codeAsked: true }).catch(() => undefined);
     return wait === null ? "new" : "before";
   }
 
@@ -204,7 +214,7 @@ function Invite({ token }: { token: string }) {
     return stop(words(res));
   }
 
-  /** The password (the first one, his own, or a new one), every other session out, and only then in. */
+  /** The password (his first, or a new one), every other session out, and only then in. */
   async function details(data: FormData) {
     const asked = data.has("name");
     // said before anything is sent
@@ -213,8 +223,11 @@ function Invite({ token }: { token: string }) {
     const now = await look();
     if (typeof now === "string") return stop({ error: now });
     const q = now.preview;
-    if (q.state !== "open" || q.viewer !== "invited" || !q.proved) { await arrive(now); return stop({}); }
-    const res = await browserAuth.settlePassword(parsed.data.password, asked ? parsed.data.name : "").catch(() => undefined);
+    if (q.state !== "open" || q.viewer !== "invited" || !q.proved) { await arrive(now); return stop(q.state === "open" && q.viewer !== "member" ? { notice: t("join.codeOld") } : {}); }
+    // set already: the answer to an earlier press was lost, and this one would be refused as the same
+    if (q.passwordFresh) return accept();
+    const res = await browserAuth.choosePassword(parsed.data.password, asked ? parsed.data.name : "").catch(() => undefined);
+    if (authReason(res) === "reauthenticate") { setView({ ...now, step: "send" }); return stop({ notice: t("join.codeOld") }); }
     if (!res?.ok) return stop(words(res));
     return accept();
   }
@@ -254,7 +267,7 @@ function Invite({ token }: { token: string }) {
       onSubmit={(data) => {
         setBusy(true);
         setSaid({});
-        void (step === "send" ? send(invite) : step === "code" ? verify(invite, data) : details(data));
+        void (step === "send" ? send(invite) : step === "code" ? verify(invite, data) : step === "ready" ? accept() : details(data));
       }}
       onResend={() => void resend(invite)}
       onSwitch={() => void switchAccount()}

@@ -255,4 +255,9 @@ describe("auth (server side)", () => {
     db.signOut.mockResolvedValue({ error: { code: "x", message: "x", status: 500 } });
     expect(await platformRepo.signOut()).toMatchObject({ ok: false });
   });
+  it("signOut is of this device: a phone signed out does not close the laptop, nor a till with its sales (T010)", async () => {
+    db.signOut.mockResolvedValue({ error: null });
+    await platformRepo.signOut();
+    expect(db.signOut).toHaveBeenLastCalledWith({ scope: "local" });
+  });
 });

@@ -65,10 +65,9 @@ export async function createCompanyAction(input: z.input<typeof createCompanySch
 async function mailed(companyId: string, res: ActionResult<Json>): Promise<ActionResult<Json>> {
   const d = res.ok ? (res.data as { member_id?: string; invite_token?: string; expires_at?: string } | null) : null;
   if (!res.ok || !d?.member_id || !d.invite_token || !d.expires_at) return res;
-  // this address got its e-mails of today (5, from everybody together): the link stands, its e-mail does not go
-  if ((d as { email_capped?: boolean }).email_capped) return { ...res, data: { ...d, email_sent: false } as Json };
-  const sent = await platformService.mailInvite(companyId, { member_id: d.member_id, invite_token: d.invite_token, expires_at: d.expires_at }, (await headers()).get("origin"));
-  return { ...res, data: { ...d, email_sent: sent } as Json };
+  // capped: this address got its e-mails of today (5, from everybody together): the link stands, its e-mail does not go
+  const { sent, capped } = await platformService.mailInvite(companyId, { member_id: d.member_id, invite_token: d.invite_token, expires_at: d.expires_at }, (await headers()).get("origin"));
+  return { ...res, data: { ...d, email_sent: sent, ...(capped ? { email_capped: true } : {}) } as Json };
 }
 
 /** «ادعُ»: the invitation, then its e-mail. */

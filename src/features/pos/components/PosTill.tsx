@@ -17,6 +17,7 @@ import { PosCartFoot, PosCartHead, PosCartLines, PosMobileBar, PosPayBar, PosUnd
 import type { PosLineView, Via } from "@/components/ui/PosCart";
 import type { PosGridHandle } from "@/components/ui/PosCatalog";
 import { Heading, Text } from "@/components/ui/text";
+import { closedHref } from "@/lib/actions/closed-session";
 import { createPosClient, heldSummary, normalizeDigits, PosError } from "@/pos/client-service";
 import type { PayContext } from "@/pos/payment";
 import { whatsappHref } from "@/pos/share";
@@ -660,7 +661,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
       {status.rejected > 0 ? ` · ${t("conn.rejected", { count: status.rejected })}` : ""}
       {status.stopped && t.has(`openErrors.${status.stopped}`) ? ` · ${t(`openErrors.${status.stopped}`)}` : ""}
       {status.review > 0 ? ` · ${t("conn.review", { count: status.review })}` : ""}
-      {status.stopped === "NOT_AUTHENTICATED" ? <> · <Link href={`/login${typeof window === "undefined" ? "" : `?next=${encodeURIComponent(window.location.pathname)}`}`}>{t("signInAgain")}</Link></> : null}
+      {status.stopped === "NOT_AUTHENTICATED" ? <> · <Link href={closedHref(typeof window === "undefined" ? "/" : window.location.pathname)}>{t("signInAgain")}</Link></> : null}
       {status.rejected > 0 || status.review > 0 ? <> · <Button variant="ghost" onClick={() => setOpen("issues")}>{t("conn.details")}</Button></> : null}
       {(status.rejected > 0 || status.review > 0) && reviewHref ? <> · <Link href={reviewHref} newTab>{t("openReview")}</Link></> : null}
     </ConnectionBar>

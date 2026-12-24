@@ -1,4 +1,5 @@
 import "server-only";
+import { leaveIfClosed } from "@/lib/supabase/read-failed";
 import { createServerClient } from "@/lib/supabase/server";
 import { signFailure } from "@/features/sales/attachment";
 import { fail, ok, toActionError } from "@/lib/actions/result";
@@ -26,6 +27,7 @@ export const attachmentsRepo = {
     const { data, error } = await db.from("document_attachments").select("id,path,file_name,mime_type,size_bytes,created_at,created_by")
       .eq("company_id", companyId).eq("document_type", docType).eq("document_id", docId).is("removed_at", null).order("created_at").order("id");
     if (error) {
+      leaveIfClosed(error);
       console.error("read failed", { what: "document attachments", code: error.code });
       return null;
     }

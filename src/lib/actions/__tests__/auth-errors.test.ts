@@ -21,7 +21,9 @@ describe("mapAuthError", () => {
 
   it("weak password, same password, existing user", () => {
     expect(mapAuthError(err("weak_password", 422))).toMatchObject({ code: "VALIDATION_FAILED" });
-    expect(mapAuthError(err("same_password", 422))).toMatchObject({ code: "VALIDATION_FAILED" });
+    expect(mapAuthError(err("same_password", 422))).toMatchObject({ code: "VALIDATION_FAILED", detail: { errors: [{ field: "password", code: "same" }] } });
+    expect(authReason(mapAuthError(err("reauthentication_needed", 400)))).toBe("reauthenticate");
+    expect(mapAuthError(err("session_not_found", 403))).toMatchObject({ code: "NOT_AUTHENTICATED" });
     expect(mapAuthError(err("user_already_exists", 422))).toEqual({ ok: false, code: "DUPLICATE", detail: { field: "email" } });
   });
 

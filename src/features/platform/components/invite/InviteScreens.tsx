@@ -106,6 +106,7 @@ function Step(p: StepProps) {
     case "send": return <Send {...p} />;
     case "code": return <Code {...p} />;
     case "details": case "password": return <Details account={p.invite} fields={p.fields} pending={p.pending} onSubmit={p.onSubmit} />;
+    case "ready": return <Ready pending={p.pending} onSubmit={p.onSubmit} />;
     case "twoStep": return <TwoStep {...p} />;
     case "other": return <Other {...p} />;
     case "member": return <Member {...p} />;
@@ -147,8 +148,8 @@ export function Code(p: StepProps) {
 type Account = { invitedEmail: string; hasPassword?: boolean; passwordDropped?: boolean; name?: string | null };
 
 /**
- * The last question before the company. An account without a password: his name and a password. One that has a password: the same field takes his own or a new one, and the
- * sentence says why. The name is asked when the account has none.
+ * The last question before the company. An account without a password: his name and a password. One that has a password: a new one in its place, and a small line says why
+ * and what it does to his other devices. The name is asked when the account has none.
  */
 export function Details({ account, fields, pending, onSubmit, submit, pendingLabel }: {
   account: Account; fields?: StepProps["fields"]; pending?: boolean; onSubmit?: (data: FormData) => void; submit?: string; pendingLabel?: string;
@@ -161,8 +162,21 @@ export function Details({ account, fields, pending, onSubmit, submit, pendingLab
       <Stack ref={box}>
         <Text>{t(account.hasPassword ? "existing" : account.passwordDropped ? "dropped" : "newPassword")}</Text>
         <NameAndPassword email={account.invitedEmail} askName={!account.hasPassword || !account.name} existing={account.hasPassword} fields={fields} />
+        {account.hasPassword ? <Text variant="meta">{t("existingWhy")}</Text> : null}
         <Button variant="primary" type="submit" block pending={pending} pendingLabel={pendingLabel ?? t("pending")}>{submit ?? t("submit")}</Button>
       </Stack>
+    </Form>
+  );
+}
+
+/** His password is set already: only the door is left. */
+export function Ready({ pending, onSubmit }: Pick<StepProps, "pending" | "onSubmit">) {
+  const t = useTranslations("invite.join");
+  return (
+    <Form onSubmit={submitted(onSubmit)}>
+      <Text>{t("ready")}</Text>
+      <Text variant="meta">{t("otherDevices")}</Text>
+      <Button variant="primary" type="submit" block pending={pending} pendingLabel={t("pending")}>{t("submit")}</Button>
     </Form>
   );
 }
@@ -170,8 +184,11 @@ export function Details({ account, fields, pending, onSubmit, submit, pendingLab
 export function TwoStep(p: Pick<StepProps, "twoStep">) {
   const t = useTranslations("twoStep");
   const i = useTranslations("invite.join");
+  const box = useRef<HTMLDivElement>(null);
+  // the code of the e-mail was just typed: the next thing he types is this one
+  useEffect(() => box.current?.querySelector<HTMLInputElement>("input")?.focus(), []);
   return (
-    <Stack>
+    <Stack ref={box}>
       <Text>{t("challengeLead")}</Text>
       {p.twoStep}
       <Text variant="meta">{t("lostDevice")}</Text>

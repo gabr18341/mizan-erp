@@ -5,6 +5,7 @@ import type { NextRequest } from "next/server";
 import { oldInviteTarget } from "@/lib/actions/invite-link";
 import { safeNext } from "@/lib/actions/safe-next";
 import { designPreviewBlocked } from "@/lib/design-preview";
+import { CLOSED_COOKIE, closedHref, isAuthCookie, PATH_HEADER } from "@/lib/actions/closed-session";
 import { needsChallenge, twoStepHref } from "@/lib/actions/two-step";
 import type { Database } from "@/types/database";
 
@@ -12,6 +13,7 @@ import type { Database } from "@/types/database";
 // signed-out visitors to /login. Optimistic only: authorization lives in the database (RPCs + RLS).
 //  - /auth/verify + /auth/confirm: emailed links arrive signed out; the page asks for one click, the POST handler verifies
 //    the token hash and sets the session.
+//  - /auth/closed (T010): clears what is left of a session that was closed elsewhere, and only of such a one.
 //  - /forgot-password, /check-email: reachable without a session by design.
 //  - /reset-password: needs the RECOVERY session /auth/confirm just created. The page checks the `amr` claim
 //    server-side; it stays public so a visitor without one is sent to /forgot-password (the useful place) rather than
@@ -22,7 +24,7 @@ const PUBLIC = [
   /^\/forgot-password(\/|$)/,
   /^\/reset-password(\/|$)/,
   /^\/check-email(\/|$)/,
-  /^\/auth\/(confirm|verify)(\/|$)/,
+  /^\/auth\/(confirm|verify|closed)(\/|$)/,
   /^\/invite(\/|$)/,
   /^\/share\//,
   /^\/design(\/|$)/,
@@ -41,6 +43,9 @@ export async function proxy(request: NextRequest) {
   if (invite !== null) {
     return new NextResponse(null, { status: 307, headers: { Location: new URL(invite, request.url).toString(), "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" } });
   }
+  // T010: the page this request belongs to, for the server's reads (closed-session.ts); whatever the browser sent under this name is replaced
+  request.headers.set(PATH_HEADER, safeNext(request.nextUrl.pathname + request.nextUrl.search));
+  const hadSession = request.cookies.getAll().some((c) => isAuthCookie(c.name));
   let response = NextResponse.next({ request });
   // Cookies and no-cache headers @supabase/ssr hands to setAll when it rotates the session.
   let rotated: { name: string; value: string; options?: CookieOptions }[] = [];
@@ -71,7 +76,7 @@ export async function proxy(request: NextRequest) {
   );
 
   // getClaims validates the JWT and refreshes an expired session (writing cookies via setAll).
-  const { data } = await supabase.auth.getClaims();
+  const { data, error } = await supabase.auth.getClaims();
   const { pathname } = request.nextUrl;
 
   if (!data?.claims && !PUBLIC.some((re) => re.test(pathname))) {
@@ -85,8 +90,15 @@ export async function proxy(request: NextRequest) {
     url.pathname = "/login";
     // Keep where the visitor was going; safeNext allows same-origin relative paths only (no open redirect).
     const next = safeNext(pathname + request.nextUrl.search, "");
-    url.search = next && next !== "/" ? `?next=${encodeURIComponent(next)}` : "";
+    // the browser brought a session and it is over: the sign-in page says so. Not when Supabase Auth did not answer: nobody knows then
+    const closed = hadSession && error?.name !== "AuthRetryableFetchError";
+    const search = new URLSearchParams({ ...(closed ? { closed: "1" } : {}), ...(next && next !== "/" ? { next } : {}) });
+    url.search = search.size > 0 ? `?${search}` : "";
     return applySession(NextResponse.redirect(url));
+  }
+  // T010: an action or a route handler heard from the API that this session was closed elsewhere. /auth/closed asks once more before it clears anything
+  if (data?.claims && request.method === "GET" && request.cookies.has(CLOSED_COOKIE) && !PUBLIC.some((re) => re.test(pathname)) && !pathname.startsWith("/api/")) {
+    return applySession(NextResponse.redirect(new URL(closedHref(pathname + request.nextUrl.search), request.url)));
   }
   // T005 Task 13b: a password-only session (aal1) of an account with a verified authenticator answers the code before any page. The
   // cheap test first (claims only); the account's factors then come from the session cookie (no network round trip, and not through

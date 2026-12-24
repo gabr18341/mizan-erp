@@ -31,6 +31,9 @@ function endpoint(base: string | undefined): string {
   return `${RESEND}/emails`;
 }
 
+/** Can an e-mail leave at all? (both settings are there) */
+export const mailConfigured = (env: MailEnv = process.env as MailEnv): boolean => !!env.RESEND_API_KEY?.trim() && !!env.MIZAN_MAIL_FROM?.trim();
+
 export async function sendMail(mail: Mail, deps: MailDeps = {}): Promise<SendResult> {
   const env = deps.env ?? (process.env as MailEnv);
   const log = deps.log ?? ((msg, data) => console.error(msg, data));
