@@ -5,7 +5,7 @@ import { NoPermission } from "@/components/NoPermission";
 import { Button } from "@/components/ui/Button";
 import { DownloadLink } from "@/components/ui/DownloadLink";
 import { Actions, NoPrint, Stack } from "@/components/ui/layout";
-import { PageHeader } from "@/components/ui/text";
+import { PageHeader, Text } from "@/components/ui/text";
 import { Tabs } from "@/components/ui/Tabs";
 import { DocumentSearch } from "@/features/sales/components/DocumentSearch";
 import { InvoiceList } from "@/features/sales/components/InvoiceList";
@@ -32,7 +32,8 @@ async function Invoices({ params, searchParams }: { params: Promise<{ companyId:
   const drafts = shell.can.salesCreate && sp.tab === "drafts";
   const branch = currentBranchId(sp, shell.branches);
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 60) : "";
-  const [rows, me] = await Promise.all([salesService.invoices(companyId, { limit: 200, branchId: branch, ...(q ? { q } : {}), ...(drafts ? { status: "draft" } : {}) }), salesService.currentUserId()]);
+  const [found, me] = await Promise.all([salesService.invoices(companyId, { limit: q ? 201 : 200, branchId: branch, ...(q ? { q } : {}), ...(drafts ? { status: "draft" } : {}) }), salesService.currentUserId()]);
+  const rows = found.slice(0, 200);
   const base = `/${companyId}/sales/invoices`;
   const scope = branchScope(shell, sp, base);
   // the draft of a quote of another branch (afterConvertHref's `at`): the page says where it is, or the list hides it without a word
@@ -58,6 +59,7 @@ async function Invoices({ params, searchParams }: { params: Promise<{ companyId:
           items={[{ id: "posted", label: t("invoices.posted"), href: hrefWithBranch(base, branch) }, { id: "drafts", label: t("invoices.drafts"), href: hrefWithBranch(`${base}?tab=drafts`, branch) }]} />
       ) : null}
       {rows.length > 0 || q ? <DocumentSearch action={base} q={q} keep={{ tab: drafts ? "drafts" : null, [BRANCH_PARAM]: branch }} /> : null}
+      {found.length > 200 ? <Text variant="meta" testId="search-more">{t("docSearch.more", { n: 200 })}</Text> : null}
       <InvoiceList searched={q !== ""} companyId={companyId} rows={rows} branch={branch} scope={scope} canSell={canSell}
         drafts={drafts ? { canContinue: shell.can.salesCreate && shell.can.salesPost, canCancel: shell.can.salesCancel, me } : undefined} />
     </Stack>

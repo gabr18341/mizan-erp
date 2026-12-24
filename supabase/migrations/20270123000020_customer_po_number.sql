@@ -11,6 +11,11 @@
 --      closed. A converted quote is final, and a posted invoice too (sales_doc_guard): corrected there by cancelling, as every field of it.
 --   D. sales_quote_to_invoice copies it to the draft invoice. There is no sales order between the two in this system.
 --   E. A till sale has none (private.pos_invoice_apply is not touched).
+--   F. The lists search it in part, any case. Under row level security a pattern reaches no index (ilike is not leakproof: the policy's functions run first,
+--      on every numbered document of the company), so two functions search: they check the member, the second step, the permission and the branches ONCE, as
+--      the tables' policies do, and find the rows by a trigram index (pg_trgm, as the names of the customers and the items). They return the documents
+--      themselves, which the lists filter, order and page as they do the table. Every column of both tables is readable by who sees the row.
+-- New: public.sales_invoices_by_po(uuid, text), public.sales_quotes_by_po(uuid, text) (scripts/rpc-signatures.json 198 -> 200).
 -- Redefined (same signatures, volatility, security, settings and grants): public.sales_invoice_save_draft, public.sales_quote_save,
 --   public.sales_quote_to_invoice.
 set local lock_timeout = '5s';
@@ -25,10 +30,70 @@ alter table public.sales_quotes add column customer_po_number text
     char_length(customer_po_number) between 1 and 60 and customer_po_number !~ '^[[:space:]\u00a0]|[[:space:]\u00a0]$'
     and customer_po_number !~ '[\u0001-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]'));
 comment on column public.sales_quotes.customer_po_number is 'T009: the number of the customer''s own purchase order (optional). Printed on the paper and its link, and searched.';
--- F. The lists' search by it (part of the number, any case) reads only the documents that have one: under row level security a pattern cannot use an index of
---    its own (ilike is not leakproof), so the rows are narrowed first by «has one», which can. Newest first, as the lists are.
-create index sales_invoices_customer_po_idx on public.sales_invoices (company_id, posted_at desc nulls last) where customer_po_number is not null;
-create index sales_quotes_customer_po_idx on public.sales_quotes (company_id, quote_date desc) where customer_po_number is not null;
+create index sales_invoices_customer_po_trgm_idx on public.sales_invoices using gin (customer_po_number extensions.gin_trgm_ops);
+create index sales_quotes_customer_po_trgm_idx on public.sales_quotes using gin (customer_po_number extensions.gin_trgm_ops);
+
+-- ---------------------------------------------------------------- the search of the invoices (F)
+create function public.sales_invoices_by_po(p_company_id uuid, p_q text)
+returns setof public.sales_invoices
+language plpgsql volatile security definer set search_path = ''
+as $mzpo$
+declare
+  v_member uuid;
+  v_q text := private.trim_ws(private.customer_number_text(p_q));
+  v_branches uuid[];
+begin
+  v_member := private.authorize(p_company_id, null, null, false);
+  -- what the table's own policy asks for (the second step of the session: private.authorize)
+  if not (private.has_permission(p_company_id, 'sales.invoice.create')
+          or private.has_permission(p_company_id, 'sales.invoice.post')
+          or private.has_permission(p_company_id, 'sales.invoice.cancel')
+          or private.has_permission(p_company_id, 'sales.receipt.post')
+          or private.has_permission(p_company_id, 'pos.use')
+          or private.has_permission(p_company_id, 'reports.profit.view')) then
+    raise exception using errcode = 'P0001', message = 'INSUFFICIENT_PERMISSION', detail = jsonb_build_object('permission', 'sales.invoice.create')::text;
+  end if;
+  if coalesce(v_q, '') = '' or char_length(v_q) > 60 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'q', 'code', 'invalid', 'max', 60)))::text;
+  end if;
+  v_branches := array(select b.id from public.branches b where b.company_id = p_company_id and private.can_access_branch(p_company_id, b.id));
+  v_q := '%' || replace(replace(replace(v_q, '\', '\\'), '%', '\%'), '_', '\_') || '%';   -- nothing typed is a wildcard
+  return query select i.* from public.sales_invoices i
+                where i.company_id = p_company_id and i.branch_id = any (v_branches) and i.customer_po_number ilike v_q;
+end $mzpo$;
+revoke execute on function public.sales_invoices_by_po(uuid, text) from public, anon;
+grant execute on function public.sales_invoices_by_po(uuid, text) to authenticated;
+
+-- ---------------------------------------------------------------- the search of the quotes (F)
+create function public.sales_quotes_by_po(p_company_id uuid, p_q text)
+returns setof public.sales_quotes
+language plpgsql volatile security definer set search_path = ''
+as $mzpo$
+declare
+  v_member uuid;
+  v_q text := private.trim_ws(private.customer_number_text(p_q));
+  v_branches uuid[];
+begin
+  v_member := private.authorize(p_company_id, null, null, false);
+  -- what the table's own policy asks for (the second step of the session: private.authorize)
+  if not (private.has_permission(p_company_id, 'sales.invoice.create')
+          or private.has_permission(p_company_id, 'sales.invoice.post')
+          or private.has_permission(p_company_id, 'pos.use')
+          or private.has_permission(p_company_id, 'reports.profit.view')) then
+    raise exception using errcode = 'P0001', message = 'INSUFFICIENT_PERMISSION', detail = jsonb_build_object('permission', 'sales.invoice.create')::text;
+  end if;
+  if coalesce(v_q, '') = '' or char_length(v_q) > 60 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'q', 'code', 'invalid', 'max', 60)))::text;
+  end if;
+  v_branches := array(select b.id from public.branches b where b.company_id = p_company_id and private.can_access_branch(p_company_id, b.id));
+  v_q := '%' || replace(replace(replace(v_q, '\', '\\'), '%', '\%'), '_', '\_') || '%';   -- nothing typed is a wildcard
+  return query select q.* from public.sales_quotes q
+                where q.company_id = p_company_id and q.branch_id = any (v_branches) and q.customer_po_number ilike v_q;
+end $mzpo$;
+revoke execute on function public.sales_quotes_by_po(uuid, text) from public, anon;
+grant execute on function public.sales_quotes_by_po(uuid, text) to authenticated;
 
 -- ================================================================ public.sales_invoice_save_draft (latest earlier body: 20270123000014_sales_item_rules.sql)
 create or replace function public.sales_invoice_save_draft(p_company_id uuid, p_invoice jsonb)

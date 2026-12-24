@@ -4252,12 +4252,100 @@ isOneToOne: false
 "sales_invoice_save_draft":
 { Args: { "p_company_id": string,"p_invoice": Json }; Returns: Json
                            },
+      sales_invoices_by_po: {
+        Args: { p_company_id: string; p_q: string };
+        Returns: {
+          approved_by: string | null;
+          balance_due: number;
+          branch_id: string;
+          cancel_reason: string | null;
+          cancelled_at: string | null;
+          cancelled_by: string | null;
+          cashier_member_id: string | null;
+          change_amount: number;
+          client_created_at: string | null;
+          client_request_id: string | null;
+          cogs_entry_id: string | null;
+          cogs_reversal_entry_id: string | null;
+          company_id: string;
+          created_at: string;
+          created_by: string | null;
+          currency: string;
+          customer_id: string;
+          customer_po_number: string | null;
+          discount_total: number;
+          draft_payments: Json | null;
+          due_date: string | null;
+          exchange_rate: number | null;
+          id: string;
+          invoice_date: string | null;
+          invoice_discount: number;
+          journal_entry_id: string | null;
+          notes: string | null;
+          number: string | null;
+          origin: string;
+          paid_amount: number;
+          party_snapshot: Json | null;
+          pos_shift_client_uuid: string | null;
+          posted_at: string | null;
+          posted_by: string | null;
+          price_list_id: string | null;
+          price_rate: number | null;
+          quote_id: string | null;
+          request_hash: string | null;
+          reversal_entry_id: string | null;
+          seller_snapshot: Json | null;
+          shift_id: string | null;
+          status: string;
+          subtotal: number;
+          tax_total: number;
+          terminal_id: string | null;
+          total: number;
+          total_base: number | null;
+          updated_at: string;
+          updated_by: string | null;
+          warehouse_id: string;
+        }[];
+        SetofOptions: { from: "*"; to: "sales_invoices"; isOneToOne: false; isSetofReturn: true };
+      };
 "sales_quote_save":
 { Args: { "p_company_id": string,"p_quote": Json }; Returns: Json
                            },
 "sales_quote_to_invoice":
 { Args: { "p_company_id": string,"p_quote_id": string }; Returns: string
                            },
+      sales_quotes_by_po: {
+        Args: { p_company_id: string; p_q: string };
+        Returns: {
+          branch_id: string;
+          client_request_id: string | null;
+          company_id: string;
+          created_at: string;
+          created_by: string | null;
+          currency: string;
+          customer_id: string;
+          customer_po_number: string | null;
+          discount_total: number;
+          id: string;
+          invoice_discount: number;
+          notes: string | null;
+          number: string;
+          party_snapshot: Json | null;
+          price_list_id: string | null;
+          price_rate: number | null;
+          quote_date: string;
+          request_hash: string | null;
+          seller_snapshot: Json | null;
+          status: string;
+          subtotal: number;
+          tax_total: number;
+          total: number;
+          updated_at: string;
+          updated_by: string | null;
+          valid_until: string | null;
+        }[];
+        SetofOptions: { from: "*"; to: "sales_quotes"; isOneToOne: false; isSetofReturn: true };
+      };
 "sales_return_post":
 { Args: { "p_approval"?: Json,"p_company_id": string,"p_return": Json }; Returns: Json
                            },

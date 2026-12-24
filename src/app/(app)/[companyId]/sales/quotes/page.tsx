@@ -8,7 +8,7 @@ import { Pagination } from "@/components/ui/Pagination";
 import { Tabs } from "@/components/ui/Tabs";
 import { DownloadLink } from "@/components/ui/DownloadLink";
 import { Actions, NoPrint, Stack } from "@/components/ui/layout";
-import { PageHeader } from "@/components/ui/text";
+import { PageHeader, Text } from "@/components/ui/text";
 import { DocumentSearch } from "@/features/sales/components/DocumentSearch";
 import { QuoteList } from "@/features/sales/components/QuoteList";
 import { salesService } from "@/features/sales/service";
@@ -35,9 +35,10 @@ async function Quotes({ params, searchParams }: { params: Promise<{ companyId: s
   if (!shell?.can.salesCreate && !shell?.can.salesPost) return <NoPermission />;
   const status = TABS.find((s) => s === sp.status);
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 60) : "";
-  const before = typeof sp.before === "string" && !q ? sp.before : null; // a search answers its first hundred, without pages
+  const before = typeof sp.before === "string" && !q ? sp.before : null; // a search answers its first hundred, without pages, and says when there are more
   const branchId = currentBranchId(sp, shell.branches);
-  const rows = await salesService.quotes(companyId, { status, branchId, before, ...(q ? { q } : {}) });
+  const found = await salesService.quotes(companyId, { status, branchId, before, ...(q ? { q } : {}) });
+  const rows = found.slice(0, 100);
   const base = `/${companyId}/sales/quotes`;
   const scope = branchScope(shell, sp, base);
   const tab = (s?: QuoteStatus) => hrefWithBranch(s ? `${base}?status=${s}` : base, branchId);
@@ -59,6 +60,7 @@ async function Quotes({ params, searchParams }: { params: Promise<{ companyId: s
       <Tabs label={t("quotes.tabsLabel")} active={status ?? "all"}
         items={[{ id: "all", label: t("quotes.all"), href: tab() }, ...TABS.map((s) => ({ id: s, label: t(`quotes.status.${s}`), href: tab(s) }))]} />
       {rows.length > 0 || q ? <DocumentSearch action={base} q={q} keep={{ status, [BRANCH_PARAM]: branchId }} /> : null}
+      {found.length > 100 ? <Text variant="meta" testId="search-more">{t("docSearch.more", { n: 100 })}</Text> : null}
       <QuoteList searched={q !== ""} companyId={companyId} rows={rows} branch={branchId} scope={scope} canCreate={canCreate} filtered={!!status} />
       {before || next ? (
         <Pagination label={t("quotes.pages")} firstHref={before ? tab(status) : null} nextHref={next} firstLabel={t("quotes.newest")} nextLabel={t("quotes.older")} />

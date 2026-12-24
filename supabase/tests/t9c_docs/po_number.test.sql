@@ -70,3 +70,61 @@ begin
   perform tests.as_postgres();
   return next is((select customer_po_number from public.sales_invoices where id = v_inv), null, '... and none on the invoice');
 end $$;
+
+-- ------------------------------------------------------------------ 09 the lists' search: what the member may read, each found by a part of the number
+-- 'code' of a refusal, or the numbers found, in order
+create or replace function tests.t9c_find(p_user uuid, c uuid, p_type text, p_q text)
+returns text language plpgsql as $$
+declare v text;
+begin
+  if p_user is null then perform tests.as_anon(); else perform tests.as_user(p_user); end if;
+  begin
+    execute format('select string_agg(x.customer_po_number, '','' order by x.customer_po_number) from public.%I(%L, %L) x', p_type || '_by_po', c, p_q) into v;
+  exception when others then v := sqlerrm; end;
+  perform tests.as_postgres();
+  return coalesce(v, '');
+end $$;
+create or replace function tests.test_t9c_09_search()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.po_new('t9c09@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a'); o uuid := tests.tr_k(r, 'user'); r2 jsonb := tests.po_new('t9c09b@x.test');
+  po text; k text; q text; rl text; u uuid; want text; got text; may boolean; v uuid;
+begin
+  foreach po in array array['PO-7731', 'po-50%_x', 'طلب 77 أ', 'a\b'] loop
+    perform tests.sinv_draft(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 1, 25)), jsonb_build_array(tests.sinv_p('cash', 25))) || jsonb_build_object('customer_po_number', po));
+    perform tests.sinv_qsave(r, 'user', tests.sinv_qp(r, jsonb_build_array(tests.sinv_l(a, 1, 25))) || jsonb_build_object('customer_po_number', po));
+  end loop;
+  perform tests.sinv_draft(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 1, 25)), jsonb_build_array(tests.sinv_p('cash', 25))));  -- without one
+  foreach k in array array['sales_invoices', 'sales_quotes'] loop
+    return next is(tests.t9c_find(o, c, k, 'po-77'), 'PO-7731', k || ': a part, any case');
+    return next is(tests.t9c_find(o, c, k, ' ٧٧ '), 'PO-7731,طلب 77 أ', '... its digits as they are typed, two characters');
+    return next is(tests.t9c_find(o, c, k, '%'), 'po-50%_x', '... a percent sign is itself');
+    return next is(tests.t9c_find(o, c, k, '_'), 'po-50%_x', '... an underscore too');
+    return next is(tests.t9c_find(o, c, k, '\'), 'a\b', '... and a backslash');
+    return next is(tests.t9c_find(o, c, k, 'nothing'), '', '... none: no rows');
+    foreach q in array array['', '   ', repeat('x', 61)] loop return next is(tests.t9c_find(o, c, k, q), 'VALIDATION_FAILED', '... refused: ' || left(q, 5)); end loop;
+    return next is(tests.t9c_find(tests.tr_k(r2, 'user'), c, k, '77'), 'NOT_A_MEMBER', '... another company''s owner');
+    return next is(tests.t9c_find(tests.tr_k(r2, 'user'), tests.tr_k(r2, 'company'), k, '77'), '', '... finds nothing of it in his own');
+    return next ok(tests.t9c_find(null, c, k, '77') like 'permission denied%', '... no session');
+    return next is(tests.t9c_find(tests.tr_k(r, 'bm_u'), c, k, '77'), '', '... the manager of another branch finds none of this one');
+    -- every role finds what the table's own policy lets it read
+    foreach rl in array array['branch_manager', 'cashier', 'storekeeper', 'accountant', 'external_accountant', 'hr'] loop
+      select m.user_id into u from public.company_members m where m.company_id = c and m.role = rl and m.all_branches limit 1;
+      if u is null then u := tests.create_user(rl || '.t9c09@x.test'); perform tests.add_member(c, u, rl, null); end if;
+      perform tests.as_user(u);
+      execute format('select string_agg(customer_po_number, '','' order by customer_po_number) from public.%I where company_id = %L and customer_po_number ilike %L', k, c, '%77%') into want;
+      perform tests.as_postgres();
+      select bool_or(private.role_grants(c, rl, p)) into may from unnest(case k when 'sales_quotes' then array['sales.invoice.create', 'sales.invoice.post', 'pos.use', 'reports.profit.view']
+        else array['sales.invoice.create', 'sales.invoice.post', 'sales.invoice.cancel', 'sales.receipt.post', 'pos.use', 'reports.profit.view'] end) p;
+      got := tests.t9c_find(u, c, k, '77');
+      return next is(got, case when may then want else 'INSUFFICIENT_PERMISSION' end, '... ' || rl || ': as the policy');
+      return next is(want is not null, may, '... ' || rl || ' (the policy itself)');
+    end loop;
+  end loop;
+  u := tests.tr_k(r, 'mgr_u');
+  if u is not null then
+    perform tests.add_mfa_factor(u);
+    return next is(tests.t9c_find(u, c, 'sales_invoices', '77'), 'MFA_REQUIRED', 'a two-step account from a one-step session');
+  end if;
+  return next is((select count(*)::int from pg_indexes where indexname in ('sales_invoices_customer_po_trgm_idx', 'sales_quotes_customer_po_trgm_idx') and indexdef like '%gin_trgm_ops%'), 2, 'each by a trigram index');
+end $$;

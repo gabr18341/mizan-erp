@@ -226,23 +226,24 @@ function customerListRow(c: {
 }
 
 /**
- * What a documents search looks for (T009): a part of the customer's order number, or a document's whole number. The number is not searched in part: under
- * row level security a pattern is tried on every invoice of the company (seconds, in a big one), while «has an order number» and an equal number are indexed.
+ * What a documents search looks for (T009): a part of the customer's order number, or a document's whole number. The part is found by a function of the
+ * database (sales_invoices_by_po, sales_quotes_by_po: it asks for the member's rights once and uses an index); the whole number by the lists' own table.
  */
 export function documentTerms(q: string | undefined): { po: string; numbers: string[] } | null {
-  const term = asciiDigits(dropHidden(q ?? "")).replace(/\s+/g, " ").trim().slice(0, 60);
-  if (!term) return null;
-  const number = term.replace(/["\\,()]/g, "");
-  return { po: `%${term.replace(/[\\%_]/g, "\\$&").replace(/\*/g, "_")}%`, numbers: [...new Set([number, number.toUpperCase()])].filter(Boolean) };
+  const po = asciiDigits(dropHidden(q ?? "")).replace(/\s+/g, " ").trim().slice(0, 60).trim();
+  if (!po) return null;
+  const number = po.replace(/["\\,()]/g, "");
+  return { po, numbers: [...new Set([number, number.toUpperCase()])].filter(Boolean) };
 }
 /** The rows of both searches, each once, in the list's order (`at`: what it is ordered by, the latest first). */
 const together = <T extends { id: string }>(a: T[], b: T[], at: (r: T) => string) => [...new Map([...a, ...b].map((r) => [r.id, r])).values()].sort((x, y) => (at(x) < at(y) ? 1 : at(x) > at(y) ? -1 : 0));
 
-async function allPages<T>(read: (from: number, to: number) => Promise<T[]>): Promise<{ rows: T[]; cut: boolean }> {
+async function allPages<T extends { id: string }>(read: (from: number, to: number) => Promise<T[]>): Promise<{ rows: T[]; cut: boolean }> {
   const out: T[] = [];
+  const seen = new Set<string>(); // a search finds a document by its order number on one page and by its own number on another: it is listed once
   for (let from = 0; from <= SALES_DOCS_EXPORT_CAP; from += 1000) {
     const page = await read(from, from + 999);
-    out.push(...page);
+    out.push(...page.filter((r) => !seen.has(r.id) && seen.add(r.id)));
     if (page.length < 1000) break;
   }
   return { rows: out.slice(0, SALES_DOCS_EXPORT_CAP), cut: out.length > SALES_DOCS_EXPORT_CAP };
@@ -253,8 +254,8 @@ type InvoiceListFilters = { status?: string; customerId?: string; branchId?: str
 async function invoiceListRows(db: Db, companyId: string, opts: InvoiceListFilters, from: number, to: number): Promise<InvoiceListRow[]> {
   // drafts only on their own tab (I-2: a draft a refused sale left is listed there, to continue or cancel), newest first (R1-m-4)
   const drafts = opts.status === "draft";
-  const list = () => {
-    let q = db.from("sales_invoices")
+  const list = (po?: string) => {
+    let q = (po === undefined ? db.from("sales_invoices") : db.rpc("sales_invoices_by_po", { p_company_id: companyId, p_q: po }))
       .select("id,number,invoice_date,status,customer_id,currency,total,origin,posted_at,created_at,created_by,customer_po_number,customers(name)")
       .eq("company_id", companyId);
     q = opts.status ? q.eq("status", opts.status) : q.neq("status", "draft");
@@ -264,7 +265,7 @@ async function invoiceListRows(db: Db, companyId: string, opts: InvoiceListFilte
   };
   const page = (q: ReturnType<typeof list>) => (drafts ? q.order("created_at", { ascending: false }) : q.order("posted_at", { ascending: false, nullsFirst: false })).order("id").range(from, to);
   const terms = documentTerms(opts.q);
-  const found = await Promise.all(terms ? [page(list().not("customer_po_number", "is", null).ilike("customer_po_number", terms.po)), page(list().in("number", terms.numbers))] : [page(list())]);
+  const found = await Promise.all(terms ? [page(list(terms.po)), page(list().in("number", terms.numbers))] : [page(list())]);
   for (const f of found) if (f.error) readFailed("invoices", f.error);
   const data = terms ? together(found[0]?.data ?? [], found[1]?.data ?? [], (i) => (drafts ? i.created_at : i.posted_at ?? "")) : found[0]?.data ?? [];
   // a draft has no invoice date: its creation day in the COMPANY's zone (R1-m-5), and who made it (R1-I-1)
@@ -281,8 +282,8 @@ async function invoiceListRows(db: Db, companyId: string, opts: InvoiceListFilte
 type QuoteListFilters = { status?: QuoteStatus; branchId?: string | null; q?: string };
 async function quoteListRows(db: Db, companyId: string, f: QuoteListFilters & { before?: string | null }, from: number, to: number) {
   const key = quoteKeyset(f.before);
-  const list = () => {
-    let q = db.from("sales_quotes").select("id,number,quote_date,valid_until,status,customer_id,currency,total,customer_po_number,customers(name)").eq("company_id", companyId);
+  const list = (po?: string) => {
+    let q = (po === undefined ? db.from("sales_quotes") : db.rpc("sales_quotes_by_po", { p_company_id: companyId, p_q: po })).select("id,number,quote_date,valid_until,status,customer_id,currency,total,customer_po_number,customers(name)").eq("company_id", companyId);
     if (f.status) q = q.eq("status", f.status);
     if (f.branchId) q = q.eq("branch_id", f.branchId);
     if (key) q = q.or(`quote_date.lt.${key.date},and(quote_date.eq.${key.date},number.lt."${key.number}")`);
@@ -290,7 +291,7 @@ async function quoteListRows(db: Db, companyId: string, f: QuoteListFilters & { 
   };
   const page = (q: ReturnType<typeof list>) => q.order("quote_date", { ascending: false }).order("number", { ascending: false }).range(from, to);
   const terms = documentTerms(f.q);
-  const found = await Promise.all(terms ? [page(list().not("customer_po_number", "is", null).ilike("customer_po_number", terms.po)), page(list().in("number", terms.numbers))] : [page(list())]);
+  const found = await Promise.all(terms ? [page(list(terms.po)), page(list().in("number", terms.numbers))] : [page(list())]);
   for (const x of found) if (x.error) readFailed("quotes", x.error);
   return terms ? together(found[0]?.data ?? [], found[1]?.data ?? [], (r) => `${r.quote_date}|${r.number}`) : found[0]?.data ?? [];
 }
@@ -750,10 +751,11 @@ export const salesRepo = {
    * The quotes list under RLS (sales_quotes_select: the member's branches), newest first: quote_date desc, number desc (number is unique in
    * the company, so the order is total), at most 100. `before` = the keyset of the last row shown ("<quote_date>|<number>"): the rows after it.
    * `expired` = valid_until before the company's today, for a quote that can still be converted.
+   * Of a search: one row more than the page shows, so that it can say there are more.
    */
   async quotes(companyId: string, f: QuoteListFilters & { before?: string | null } = {}): Promise<QuoteRow[]> {
     const [db, today] = await Promise.all([createServerClient(), salesRepo.companyToday(companyId)]);
-    return (await quoteListRows(db, companyId, f, 0, 99)).map((r) => quoteRow(r, today));
+    return (await quoteListRows(db, companyId, f, 0, documentTerms(f.q) ? 100 : 99)).map((r) => quoteRow(r, today));
   },
 
   /** The quotes list whole, for the Excel export, as invoicesAll. */

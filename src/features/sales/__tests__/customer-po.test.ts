@@ -7,14 +7,18 @@ import type { InvoiceListRow, PostedSale, QuoteInput, QuoteRow, SaleInput } from
 // T009 C: the number of the customer's own purchase order: what the forms send, the search of the two lists, the files, a lost answer.
 type Call = [string, ...unknown[]];
 const db = vi.hoisted(() => ({ rows: {} as Record<string, Record<string, unknown>[][]>, queries: [] as { table: string; calls: Call[] }[] }));
-vi.mock("@/lib/supabase/server", () => ({ createServerClient: async () => ({ from(table: string) {
-  const q = { table, calls: [] as Call[] };
+vi.mock("@/lib/supabase/server", () => ({ createServerClient: async () => {
+  const read = (table: string, first: Call[] = []) => {
+  const q = { table, calls: first };
   db.queries.push(q);
   const answer = () => ({ data: (db.rows[table] ?? []).shift() ?? [], error: null });
   const b: unknown = new Proxy({}, { get: (_, k: string) => k === "then" ? (ok: (v: unknown) => unknown) => Promise.resolve(answer()).then(ok)
     : k === "maybeSingle" ? () => Promise.resolve({ data: null, error: null }) : (...a: unknown[]) => { q.calls.push([k, ...a]); return b; } });
   return b;
-} }) }));
+  };
+  // a function that returns a table's rows is filtered and paged as the table
+  return { from: (table: string) => read(table), rpc: (name: string, args: unknown) => read(name.replace(/_by_po$/, ""), [["rpc", name, args]]) };
+} }));
 import { invoicesTable, quotesTable, SALES_DOCS_EXPORT_CAP } from "../export";
 import { documentTerms, salesRepo } from "../repository";
 import { quoteSchema, saleSchema } from "../schemas";
@@ -42,7 +46,7 @@ describe("what the forms send", () => {
   });
   it("a number copied from WhatsApp loses the marks nobody sees, in the form and in the search", () => {
     expect(quoteSchema.parse({ ...quote, companyId: U(1), customerPoNumber: "\u200e\u2066PO-\u0667\u0667\u2069 " }).customerPoNumber).toBe("PO-77");
-    expect(documentTerms("\u2066PO-77\u2069")).toEqual({ po: "%PO-77%", numbers: ["PO-77"] });
+    expect(documentTerms("\u2066PO-77\u2069")).toEqual({ po: "PO-77", numbers: ["PO-77"] });
   });
   it("a posted sale with another order number is not the sale on the screen", () => {
     const posted: PostedSale = { warehouseId: U(3), customerId: U(6), currency: "SDG", discount: "0", total: "25", notes: null, customerPoNumber: "A-1",
@@ -66,8 +70,8 @@ describe("what the forms send", () => {
 describe("the search of the lists", () => {
   it("a part of the order number whatever was typed, or the document's whole number", () => {
     expect(documentTerms("  ")).toBeNull();
-    expect(documentTerms("po-٧٧")).toEqual({ po: "%po-77%", numbers: ["po-77", "PO-77"] });
-    expect(documentTerms("50%_a\\b*c")!.po).toBe("%50\\%\\_a\\\\b_c%"); // nothing typed is a wildcard but a star, which matches one character
+    expect(documentTerms("po-٧٧")).toEqual({ po: "po-77", numbers: ["po-77", "PO-77"] });
+    expect(documentTerms("50%_a\\b*c")!.po).toBe("50%_a\\b*c"); // as it is typed: the database makes nothing of it a wildcard
     expect(documentTerms('a"),(b')!.numbers).toEqual(["ab", "AB"]); // nothing that leaves the list of values
   });
   const row = (id: string, over: object = {}) => ({ id, number: `INV-${id}`, invoice_date: "2026-12-01", status: "posted", customer_id: "c", currency: "SDG", total: 5, origin: "backoffice", posted_at: `2026-12-0${id}T00:00:00Z`,
@@ -77,8 +81,8 @@ describe("the search of the lists", () => {
     const found = await salesRepo.invoices("co", { q: "3", branchId: "b" });
     expect(found.map((r) => [r.id, r.customerPoNumber])).toEqual([["3", "PO-3"], ["2", null], ["1", "PO-1"]]);
     const [po, number] = db.queries.filter((q) => q.table === "sales_invoices").map((q) => q.calls);
-    expect(po).toContainEqual(["not", "customer_po_number", "is", null]);
-    expect(po).toContainEqual(["ilike", "customer_po_number", "%3%"]);
+    expect(po[0]).toEqual(["rpc", "sales_invoices_by_po", { p_company_id: "co", p_q: "3" }]);
+    expect(number.some((c) => c[0] === "rpc")).toBe(false);
     expect(number).toContainEqual(["in", "number", ["3"]]);
     for (const q of [po, number]) { expect(q).toContainEqual(["eq", "company_id", "co"]); expect(q).toContainEqual(["eq", "branch_id", "b"]); expect(q).toContainEqual(["neq", "status", "draft"]); }
   });
@@ -94,6 +98,11 @@ describe("the search of the lists", () => {
     db.rows.sales_quotes = [[q("1")], [q("2")]];
     expect((await salesRepo.quotes("co", { q: "x", status: "sent" })).map((r) => r.number)).toEqual(["QT-2", "QT-1"]);
     for (const x of db.queries.filter((y) => y.table === "sales_quotes")) expect(x.calls).toContainEqual(["eq", "status", "sent"]);
+  });
+  it("quotes: of a search one more than the page shows is read, so that it can say there are more", async () => {
+    await salesRepo.quotes("co", { q: "x" });
+    await salesRepo.quotes("co", {});
+    expect(db.queries.filter((q) => q.table === "sales_quotes").map((q) => q.calls.find((c) => c[0] === "range"))).toEqual([["range", 0, 100], ["range", 0, 100], ["range", 0, 99]]);
   });
 });
 
@@ -111,10 +120,19 @@ describe("the files", () => {
     expect(t.rows[0]).toEqual([{ text: "QT-1" }, "2026-12-01", "2026-12-05", "عميل", { text: "" }, "USD", "9", "أُرسل · منتهي الصلاحية"]);
   });
   it("read page after page, and a list longer than the file says so", async () => {
-    const page = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `${i}`, number: "Q", quote_date: "2026-12-01", valid_until: null, status: "sent", customer_id: "c", currency: "SDG", total: 1, customer_po_number: null, customers: null }));
+    let id = 0;
+    const page = (n: number) => Array.from({ length: n }, () => ({ id: `${++id}`, number: "Q", quote_date: "2026-12-01", valid_until: null, status: "sent", customer_id: "c", currency: "SDG", total: 1, customer_po_number: null, customers: null }));
     db.rows.sales_quotes = [page(1000), page(3)];
     expect(await salesRepo.quotesAll("co")).toMatchObject({ cut: false, rows: { length: 1003 } });
     db.rows.sales_quotes = Array.from({ length: SALES_DOCS_EXPORT_CAP / 1000 + 1 }, () => page(1000));
     expect(await salesRepo.quotesAll("co")).toMatchObject({ cut: true, rows: { length: SALES_DOCS_EXPORT_CAP } });
+  });
+  it("a search that finds a document by its order number on one page and by its own number on another lists it once", async () => {
+    const at = (i: number) => ({ id: `${i}`, number: `INV-${i}`, invoice_date: "2026-12-01", status: "posted", customer_id: "c", currency: "SDG", total: 5, origin: "backoffice", posted_at: "2026-12-01T00:00:00Z", created_at: "2026-12-01T00:00:00Z", created_by: "u", customer_po_number: "INV-1005", customers: null });
+    const all = Array.from({ length: 1010 }, (_, i) => at(i));
+    db.rows.sales_invoices = [all.slice(0, 1000), [at(1005)], all.slice(1000), []];
+    const { rows } = await salesRepo.invoicesAll("co", { q: "INV-1005" });
+    expect(rows).toHaveLength(1010);
+    expect(new Set(rows.map((r) => r.id)).size).toBe(1010);
   });
 });

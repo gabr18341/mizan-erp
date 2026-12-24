@@ -906,6 +906,12 @@
     "security_definer": true
   },
   {
+    "name": "sales_invoices_by_po",
+    "args": "p_company_id uuid, p_q text",
+    "returns": "SETOF sales_invoices",
+    "security_definer": true
+  },
+  {
     "name": "sales_quote_save",
     "args": "p_company_id uuid, p_quote jsonb",
     "returns": "jsonb",
@@ -915,6 +921,12 @@
     "name": "sales_quote_to_invoice",
     "args": "p_company_id uuid, p_quote_id uuid",
     "returns": "uuid",
+    "security_definer": true
+  },
+  {
+    "name": "sales_quotes_by_po",
+    "args": "p_company_id uuid, p_q text",
+    "returns": "SETOF sales_quotes",
     "security_definer": true
   },
   {
