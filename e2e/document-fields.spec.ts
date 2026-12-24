@@ -109,7 +109,7 @@ test.describe("document fields and attachments (T009)", () => {
 
     await page.goto(`${w.base}/sales/invoices`);
     await page.getByLabel(/^ابحث برقم أمر شراء العميل/).fill("po-77");
-    await clickHydrated(page.getByRole("button", { name: "ابحث", exact: true }));
+    await page.getByRole("button", { name: "ابحث", exact: true }).click(); // a plain GET form: it has no handler to wait for, and searches before the page's code runs
     await expect(page).toHaveURL(/q=po-77/, { timeout: 20_000 });
     await expect(page.getByTestId(`invoice-${inv.number}`)).toContainText("PO-7731", { timeout: 20_000 });
     expect(await (await page.request.get(`/api/sales/export/invoices?company=${w.companyId}&q=PO-77`)).text()).toContain("PO-7731");
