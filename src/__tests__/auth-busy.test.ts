@@ -35,10 +35,14 @@ describe("the renewal of a session answered «busy» (T010)", () => {
     auth.mockReset();
   });
   it("/auth/closed clears nothing and sends him on, and the proxy before it takes no cookie away; a renewal that is refused clears as before", async () => {
-    answer(429, "over_request_rate_limit");
-    expect((await proxy(closed())).headers.getSetCookie()).toEqual([]);
-    expect((await GET(closed())).headers.get("location")).toBe("https://app.test/c1/sales");
-    expect(jar.cookies.get(NAME)).toBe(session);
+    const page = (body: string) => () => auth.mockImplementation(async () => new Response(body, { status: 429, headers: { "content-type": "text/html" } }));
+    // Supabase Auth's own answer, and that of something in front of it, which is no JSON
+    for (const busy of [() => answer(429, "over_request_rate_limit"), page("<html>Too many requests</html>"), page("")]) {
+      busy();
+      expect((await proxy(closed())).headers.getSetCookie()).toEqual([]);
+      expect((await GET(closed())).headers.get("location")).toBe("https://app.test/c1/sales");
+      expect(jar.cookies.get(NAME)).toBe(session);
+    }
     expect(auth).toHaveBeenCalled();
 
     answer(400, "refresh_token_not_found");

@@ -10,7 +10,8 @@ export type AuthReason = "email_not_confirmed" | "captcha" | "network" | "reauth
  */
 export function mapAuthError(error: ErrorLike & { name?: string }): ActionResult<never> {
   // the request never got an answer: said as every other lost connection is, not as «something unexpected»
-  if (error.name === "AuthRetryableFetchError") return fail("UNKNOWN", { reason: "network" satisfies AuthReason });
+  // (500 is an answer: the database refused the write, and no better line helps)
+  if (error.name === "AuthRetryableFetchError") return error.status === 500 ? fail("UNKNOWN") : fail("UNKNOWN", { reason: "network" satisfies AuthReason });
   switch (error.code) {
     case "invalid_credentials":
       return fail("NOT_AUTHENTICATED");

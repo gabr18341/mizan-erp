@@ -26,8 +26,8 @@ export const closedLogin = (next: string): string => {
   return to === "/" ? "/login?closed=1" : `/login?closed=1&next=${encodeURIComponent(to)}`;
 };
 
-/** Supabase Auth gave no answer about the session: it cannot be reached, or it is busy (429). Then nobody knows whether the session lives, and it is not «closed». */
-export const authSilent = (e: { name?: string; status?: number } | null | undefined): boolean => e?.name === "AuthRetryableFetchError" || e?.status === 429;
+/** Supabase Auth gave no answer about the session: it cannot be reached, it is busy (429), or what answered in its place is not its JSON (AuthUnknownError). Then nobody knows whether the session lives, and it is not «closed». */
+export const authSilent = (e: { name?: string; status?: number } | null | undefined): boolean => e?.name === "AuthRetryableFetchError" || e?.name === "AuthUnknownError" || e?.status === 429;
 /** auth-js throws a session away whose renewal is answered «busy»: whoever writes the cookies asks this about each answer, and then keeps them. */
 export const renewalBusy = (input: RequestInfo | URL, res: Response): boolean =>
   res.status === 429 && String(input instanceof Request ? input.url : input).includes("/auth/v1/token?");

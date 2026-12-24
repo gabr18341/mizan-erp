@@ -41,7 +41,7 @@
 | جلسة أُغلقت، لحساب قبل دعوة خلال 7 أيام | تُرفض كل طلباته | T010؛ `private.session_live`: من `private.check_request` لكل طلب (`NOT_AUTHENTICATED`، 401)، ومن السياسة المقيِّدة `live_session` على `storage.objects` لكل ملف |
 | بعد الانضمام بربع ساعة | كلمة مرور لا تترك جلسة، وتغيير البريد أو الهاتف: مرفوضة | T010؛ مشغّلا `mz_password_of_live_session` و`mz_joined_address_stays` على `auth.users`: طلب بدأ قبل الانضمام ووصل بعده |
 | كلمة مرور جديدة، لأي حساب | تنهي كل دخول بدأ من رسالة ولم يكتمل | T010؛ `private.note_password_set` يحذف صفوف الحساب من `auth.flow_state` |
-| الكلمات على الحساب (`raw_user_meta_data`) واسم خطوة التحقق | 2,048 و255 بايت | T010؛ `mz_metadata_limit` و`mz_factor_name_limit`: تدخل الجلسة، والطويل منها يمنع كل صفحة (431) |
+| الكلمات على الحساب (`raw_user_meta_data`) واسم خطوة التحقق | الاسم 512 بايت، والعلامات نعم أو لا، والباقي معاً 1,024؛ واسم الخطوة 100 | T010؛ `mz_metadata_limit` و`mz_factor_name_limit`: تدخل الجلسة، والطويل منها يمنع كل صفحة (431) |
 | الانضمام بدعوة | رمز عمره أقل من ساعة، وكلمة مرور بعده، وجلسة واحدة | T010؛ `private.require_mailbox_proof` في البابين |
 | أي RPC أخرى لدور `anon` | ممنوعة | `anon` لا يملك `execute` إلا على `public_document_view` و`member_invite_preview` (اختبار `t10_09`) |
 | موافقة PIN (`verify_approval`) لكل مشرف | 5 محاولات خاطئة ⇒ قفل 5 دقائق | تُسجّل في التدقيق |

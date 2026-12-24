@@ -11,12 +11,14 @@
 --      a new password set from the Supabase dashboard is refused in those minutes.
 --   B. mz_joined_address_stays: the account's e-mail and phone, and a wish to change the e-mail, stand still. Supabase Auth's connection does not say which session asks, so this
 --      refuses the member himself as well; no page of the app offers it.
---   C. mz_metadata_limit, for every account and at any time: the words a person keeps on his account (raw_user_meta_data) are 2,048 bytes at most; longer ones may only
---      shrink. They travel in every access token, so in the cookie of every request: at 8 KB the app's server refuses each page (431), for the new owner of the account too, for
---      a new password does not clear them. A sign-up counts: whoever signs up first with an invited address writes them before its owner comes.
+--   C. mz_metadata_limit, for every account and at any time. The words on an account (raw_user_meta_data) travel in every access token, so in the cookie of every request: at
+--      8 KB the app's server refuses each page (431), for the new owner of the account too, for a new password does not clear them. A sign-up counts: whoever signs
+--      up first with an invited address writes them before its owner comes. What others and the app write have rooms of their own, so that a row somebody filled to the brim
+--      still takes the name and the password of the invited person: his name (full_name) 512 bytes; the marks of the app and of Supabase Auth (mz_password_pending,
+--      email_verified, phone_verified) yes, no or nothing; everything else together 1,024. What was longer before may shrink and not grow. The app writes no other key.
 --   D. mz_factor_name_limit, on auth.mfa_factors: the same by another field. Supabase Auth puts every second step of an account, one never confirmed too, with its name into the
---      session it answers, so into the cookie, and does not limit the name: 8,000 letters gave 431 again, until it deletes the step after a day. 255 bytes; the
---      app's own names have 19, and an account has ten steps at most.
+--      session it answers, so into the cookie, and does not limit the name, until it deletes the step after a day. 100 bytes as the cookie writes them (a control
+--      character is six there); the app's own names have 19 letters, and an account has ten steps at most. All rooms full together make a cookie of less than 12 KB; 16 are refused.
 -- Nothing else that such a request can write opens the account: a second factor is refused by Supabase Auth itself when the session is gone (the verification writes
 -- its proof to that session), and an unverified one counts nowhere. The whole list: docs/tasks/T010-invite-flow.md §5.1.
 --
@@ -65,23 +67,33 @@ create trigger mz_joined_address_stays before update of email, email_change, pho
                      or (coalesce(new.email_change, '') <> '' and new.email_change is distinct from old.email_change))
   execute function private.joined_address_stays();
 
--- the length of these words as a token carries them: in bytes, and «<», «>» and «&» take six there
+-- the length of these words as a token carries them: in bytes, and «<», «>», «&», U+2028 and U+2029 take six there
 create function private.metadata_size(p_meta jsonb)
 returns int
 language sql immutable set search_path = ''
 as $$
-  select coalesce(octet_length(pg_catalog.regexp_replace(p_meta::text, '[<>&]', '------', 'g')), 0);
+  select coalesce(octet_length(pg_catalog.regexp_replace(p_meta::text, '[<>&\u2028\u2029]', '------', 'g')), 0);
 $$;
 revoke all on function private.metadata_size(jsonb) from public, anon, authenticated;
 create function private.metadata_limit()
 returns trigger
 language plpgsql security definer set search_path = ''
 as $$
+declare
+  v_new jsonb := case when jsonb_typeof(new.raw_user_meta_data) = 'object' then new.raw_user_meta_data else '{}' end;
+  v_old jsonb := case when tg_op = 'UPDATE' and jsonb_typeof(old.raw_user_meta_data) = 'object' then old.raw_user_meta_data else '{}' end;
+  c_marks constant text[] := array['mz_password_pending', 'email_verified', 'phone_verified'];
+  v_k text;
 begin
-  if private.metadata_size(new.raw_user_meta_data) > 2048
-     and (tg_op = 'INSERT' or private.metadata_size(new.raw_user_meta_data) > private.metadata_size(old.raw_user_meta_data)) then
+  if private.metadata_size(v_new - c_marks - 'full_name') > greatest(1024, private.metadata_size(v_old - c_marks - 'full_name'))
+     or private.metadata_size(v_new -> 'full_name') > greatest(512, private.metadata_size(v_old -> 'full_name')) then
     raise exception using errcode = 'P0001', message = 'METADATA_TOO_LONG';
   end if;
+  foreach v_k in array c_marks loop
+    if jsonb_typeof(v_new -> v_k) not in ('boolean', 'null') and v_new -> v_k is distinct from v_old -> v_k then
+      raise exception using errcode = 'P0001', message = 'METADATA_TOO_LONG';
+    end if;
+  end loop;
   return new;
 end $$;
 revoke all on function private.metadata_limit() from public, anon, authenticated;
@@ -93,7 +105,7 @@ returns trigger
 language plpgsql set search_path = ''
 as $$
 begin
-  if octet_length(new.friendly_name) > 255 and (tg_op = 'INSERT' or new.friendly_name is distinct from old.friendly_name) then
+  if octet_length(to_json(new.friendly_name)::text) > 100 and (tg_op = 'INSERT' or new.friendly_name is distinct from old.friendly_name) then
     raise exception using errcode = 'P0001', message = 'FACTOR_NAME_TOO_LONG';
   end if;
   return new;

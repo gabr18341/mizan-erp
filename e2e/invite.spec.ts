@@ -537,31 +537,53 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     }
   });
 
-  test("attack: words so long that every page is refused, put on the account (or on a second step of it) by its former holder or by a sign-up at the address: refused, and its owner joins and works", async ({ page, browser }) => {
+  test("attack: every word a stranger or a former holder may leave on the account, filled to its limit: longer ones are refused, and the invited person joins with a long name", async ({ page, browser }) => {
     const w = await world(page);
-    const email = address("heavy");
+    const LONG = "عبدالرحمن محمد أحمد ".repeat(6).trim().padEnd(120, "ن");
+    /** as the database writes and counts it */
+    const size = (o: object) => Buffer.byteLength(JSON.stringify(o)) + 2 * Object.keys(o).length - 1;
+    /** «x» as long as the rest of the words leaves room for, and the name's own room full */
+    const brim = (rest: object, more = 0) => ({ x: "a".repeat(1024 - size({ ...rest, x: "" }) + more), full_name: "a".repeat(510) });
+    const stored = async (email: string) => (await sql("select private.metadata_size(raw_user_meta_data - array['full_name', 'mz_password_pending', 'email_verified', 'phone_verified']) as rest, private.metadata_size(raw_user_meta_data -> 'full_name') as name from auth.users where email = $1", [email]))[0];
+    const joins = async (link: string, email: string, mails: number) => {
+      const p = await visitor(browser);
+      await p.goto(link);
+      await askCode(p);
+      await typeCode(p, await codeOf(email, mails));
+      await p.getByLabel("اسمك").fill(LONG, { timeout: 20_000 });
+      await p.locator("input[name=password]").fill(NEW);
+      await p.getByRole("button", { name: "انضم", exact: true }).click();
+      await inside(p, w.companyId);
+      const session = (await p.context().cookies()).filter((c) => /^sb-.+-auth-token(\.\d+)?$/.test(c.name)).reduce((n, c) => n + c.name.length + c.value.length, 0);
+      expect(session).toBeGreaterThan(3_000);
+      expect(session).toBeLessThan(12_000);
+      expect((await sql("select raw_user_meta_data ->> 'full_name' as name from auth.users where email = $1", [email]))[0].name).toBe(LONG);
+    };
+
+    // a stranger, by a sign-up and by a code asked for with words: no mailbox and no link is needed for either
+    const signup = address("brim-signup");
+    const own1 = { sub: crypto.randomUUID(), email: signup };
+    const up = (data: object) => client().auth.signUp({ email: signup, password: "Thief-Pass-1", options: { data } });
+    expect((await up({ x: "a".repeat(8_000) })).error).not.toBeNull();
+    expect((await up(brim(own1, 1))).error).not.toBeNull();
+    expect((await up({ ...brim(own1), mz_password_pending: true })).error).toBeNull();
+    expect(await stored(signup)).toEqual({ rest: 1024, name: 512 });
+    const otp = address("brim-otp");
+    await expect.poll(async () => (await authPost("/otp", { email: otp, create_user: true, data: brim({ sub: own1.sub, email: otp }) })).status, { timeout: 10_000 }).toBe(200);
+    expect(await stored(otp)).toEqual({ rest: 1024, name: 512 });
+    for (const email of [signup, otp]) await joins(await invite(w, email), email, 2);
+
+    // a former holder: his words and ten second steps, each name as long as it may be, in signs that take six in the cookie
+    const email = address("brim-former");
     const former = await account(email, "Former-Pass-1");
     const link = await invite(w, email);
-    for (const word of ["a".repeat(8_000), "<".repeat(1_500), "😀".repeat(1_500)]) expect((await former.auth.updateUser({ data: { x: word } })).error).not.toBeNull();
-    // the most that passes: the pages below open all the same
-    expect((await former.auth.updateUser({ data: { x: "<".repeat(300) } })).error).toBeNull();
-    // the name of a second step travels in the session too
-    expect((await former.auth.mfa.enroll({ factorType: "totp", friendlyName: "f".repeat(8_000) })).error).not.toBeNull();
-    for (let i = 0; i < 10; i++) expect((await former.auth.mfa.enroll({ factorType: "totp", friendlyName: `${i}${"f".repeat(254)}` })).error).toBeNull();
-    const stranger = address("heavy-new");
-    expect((await client().auth.signUp({ email: stranger, password: "Thief-Pass-1", options: { data: { x: "a".repeat(8_000) } } })).error).not.toBeNull();
-    const p = await visitor(browser);
-    await p.goto(link);
-    await askCode(p);
-    await typeCode(p, await codeOf(email, 2));
-    await own(p, NEW, "سارة أحمد");
-    await inside(p, w.companyId);
-    const q = await visitor(browser);
-    await q.goto(await invite(w, stranger));
-    await askCode(q);
-    await typeCode(q, await codeOf(stranger));
-    await choose(q);
-    await inside(q, w.companyId);
+    const { sub, email: kept } = (await former.auth.getUser()).data.user!.user_metadata as { sub: string; email: string };
+    for (const word of ["a".repeat(8_000), "<".repeat(200), "\u2028".repeat(200), "😀".repeat(260)]) expect((await former.auth.updateUser({ data: { x: word } })).error).not.toBeNull();
+    expect((await former.auth.updateUser({ data: brim({ sub, email: kept }) })).error).toBeNull();
+    expect(await stored(email)).toEqual({ rest: 1024, name: 512 });
+    expect((await former.auth.mfa.enroll({ factorType: "totp", friendlyName: "\u0001".repeat(17) })).error).not.toBeNull();
+    for (let i = 0; i < 10; i++) expect((await former.auth.mfa.enroll({ factorType: "totp", friendlyName: "\u0001".repeat(15) + String.fromCharCode(14 + i) })).error).toBeNull();
+    await joins(link, email, 2);
   });
 
   test("attack: the inviter with the copied link does not join; a code he guesses is refused", async ({ page, browser }) => {

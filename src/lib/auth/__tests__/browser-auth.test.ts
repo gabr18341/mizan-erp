@@ -197,4 +197,10 @@ describe("browser auth: the invitation page (T010)", () => {
       expect(errorMessage(Object.assign((k: string) => k, { has: () => true }), r)).toBe("network");
     }
   });
+  it("a write the database refuses (Supabase Auth answers 500) is not told as a lost connection", async () => {
+    const refused = vi.fn().mockResolvedValue({ data: {}, error: { name: "AuthRetryableFetchError", message: "Error updating user", status: 500 } });
+    const r = await setup({ updateUser: refused }).api.choosePassword("12345678", "x");
+    expect(r).toEqual({ ok: false, code: "UNKNOWN" });
+    expect(errorMessage(Object.assign((k: string) => k, { has: () => true }), r)).toBe("UNKNOWN");
+  });
 });

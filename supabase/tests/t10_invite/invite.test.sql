@@ -811,11 +811,19 @@ begin
   return next is((select string_agg(user_id::text, ' ') from auth.flow_state where user_id in (v_inv, v_other)), v_other::text, '... ends what was begun for this account, and for no other');
   -- words on the account
   return next is(tests.t10_auth(format(v_meta, v_long, v_inv)), 'METADATA_TOO_LONG', '8 KB of words: refused');
-  return next is(array(select tests.t10_auth(format(v_meta, jsonb_build_object('x', repeat(ch, 500)), v_inv)) from unnest(array['😀', '<', '&', 'س']) with ordinality u(ch, n) order by n), array[null, 'METADATA_TOO_LONG', 'METADATA_TOO_LONG', null],
+  return next is(array(select tests.t10_auth(format(v_meta, jsonb_build_object('x', repeat(ch, 250)), v_inv)) from unnest(array['😀', 'س', '<', '&', U&'\2028', U&'\0001']) with ordinality u(ch, n) order by n), array[null, null] || array_fill('METADATA_TOO_LONG'::text, array[4]),
                  'counted as a token carries them: a sign that takes six there is six');
-  return next is(tests.t10_auth(format(v_meta, jsonb_build_object('x', repeat('😀', 600)), v_inv)), 'METADATA_TOO_LONG', '... and in bytes, not in letters');
+  return next is(tests.t10_auth(format(v_meta, jsonb_build_object('x', repeat('😀', 260)), v_inv)), 'METADATA_TOO_LONG', '... and in bytes, not in letters');
   return next is(tests.t10_auth(format(v_meta, jsonb_build_object('full_name', repeat('س', 120), 'mz_password_pending', null, 'email', 'new.t1016@x.test', 'email_verified', true, 'phone_verified', false, 'sub', v_inv), v_inv)), null,
                  'what the app and Supabase Auth write themselves, the longest name included: written');
+  -- a row a stranger filled to the brim, every room of it, still takes what the invited person's page and Supabase Auth write
+  return next is(tests.t10_auth(format(v_new, 'over.t1016@x.test', jsonb_build_object('x', repeat('a', 1016)))), 'METADATA_TOO_LONG', 'one byte over the room of the rest: refused');
+  return next is(tests.t10_auth(format(v_new, 'over.t1016@x.test', jsonb_build_object('full_name', repeat('a', 511)))), 'METADATA_TOO_LONG', '... over the room of the name too');
+  return next is(tests.t10_auth(format(v_new, 'over.t1016@x.test', '{"email_verified": "a"}')), 'METADATA_TOO_LONG', '... and a mark is yes, no or nothing');
+  return next is(tests.t10_auth(format(v_new, 'brim.t1016@x.test', jsonb_build_object('x', repeat('a', 1015), 'full_name', repeat('a', 510), 'mz_password_pending', true))), null, 'filled to the limit: made');
+  return next is((select private.metadata_size(raw_user_meta_data - array['full_name', 'mz_password_pending']) || ' ' || private.metadata_size(raw_user_meta_data -> 'full_name') from auth.users where email = 'brim.t1016@x.test'), '1024 512', '... to the byte');
+  return next is(tests.t10_auth('update auth.users set raw_user_meta_data = raw_user_meta_data || ''{"email_verified": true, "phone_verified": false}'' where email = ''brim.t1016@x.test'''), null, 'the code confirms it');
+  return next is(tests.t10_auth(format('update auth.users set encrypted_password = %L, raw_user_meta_data = raw_user_meta_data || %L where email = %L', '$2a$10$his', jsonb_build_object('full_name', repeat('س', 120), 'mz_password_pending', null), 'brim.t1016@x.test')), null, 'the longest name of the page and the password: set');
   return next is(tests.t10_auth(format(v_new, 'heavy.t1016@x.test', v_long)), 'METADATA_TOO_LONG', 'a sign-up that brings them: refused');
   return next is(tests.t10_auth(format(v_new, 'light.t1016@x.test', '{"full_name": "x"}')), null, 'an ordinary one: made');
   -- an account that was long before the rule (the rule is off for one statement: its function lets everything pass)
@@ -827,9 +835,10 @@ begin
   -- the name of a second step
   return next is((select string_agg(t.tgname, ' ') from pg_trigger t where t.tgrelid = 'auth.mfa_factors'::regclass and t.tgname like 'mz\_%'), 'mz_factor_name_limit', 'the one trigger of this release on auth.mfa_factors');
   return next is(tests.t10_auth(format(v_factor, v_inv, repeat('a', 8000))), 'FACTOR_NAME_TOO_LONG', 'a second step with a name of 8,000 letters: refused');
-  return next is(tests.t10_auth(format(v_factor, v_inv, repeat('😀', 64))), 'FACTOR_NAME_TOO_LONG', '... counted in bytes');
+  return next is(tests.t10_auth(format(v_factor, v_inv, repeat('😀', 25))), 'FACTOR_NAME_TOO_LONG', '... counted in bytes');
+  return next is(tests.t10_auth(format(v_factor, v_inv, repeat(U&'\0001', 17))), 'FACTOR_NAME_TOO_LONG', '... and as the cookie writes them: a control character is six');
   return next is(tests.t10_auth(format(v_factor, v_inv, 'Mizan 1798143954744')), null, 'one with the app''s own name: begun');
-  return next is(tests.t10_auth(format('update auth.mfa_factors set friendly_name = %L where user_id = %L', repeat('a', 256), v_inv)), 'FACTOR_NAME_TOO_LONG', '... and not renamed to a long one');
+  return next is(tests.t10_auth(format('update auth.mfa_factors set friendly_name = %L where user_id = %L', repeat('a', 99), v_inv)), 'FACTOR_NAME_TOO_LONG', '... and not renamed to a long one');
   return next is(tests.t10_auth(format('update auth.mfa_factors set updated_at = now() where user_id = %L', v_inv)), null, 'the rest of it is written as ever');
   perform tests.set_claims_code(v_inv);
   return next is(public.member_accept_invite(r ->> 'tok') ->> 'company_id', r ->> 'c', 'the join after a refused write');
