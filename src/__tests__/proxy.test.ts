@@ -72,6 +72,26 @@ describe("proxy", () => {
     expect(await to("/co/sales", sessionCookie(false))).toBe("/login?next=%2Fco%2Fsales");
   });
 
+  it("T010: requests beside each other: the first answer takes the dead session away and leaves a mark, so the next, which has none, is told why; the sign-in page takes the mark back once it is on the screen", async () => {
+    const first = await proxy(req("/api/alerts/counts", "GET", sessionCookie(false)));
+    expect([first.status, first.cookies.get("mz_closed")?.value]).toEqual([401, "1"]);
+    const next = await proxy(req("/co/sales", "POST", "mz_closed=1"));
+    expect(new URL(next.headers.get("location")!).search).toBe("?closed=1&next=%2Fco%2Fsales");
+    const seen = req("/login?closed=1", "GET", "mz_closed=1");
+    seen.headers.set("sec-fetch-dest", "document");
+    expect((await proxy(seen)).cookies.get("mz_closed")?.value).toBe("");
+    expect((await proxy(req("/login?closed=1", "GET", "mz_closed=1"))).cookies.get("mz_closed")).toBeUndefined();
+    ssr.error = { name: "AuthRetryableFetchError" };
+    expect((await proxy(req("/api/alerts/counts", "GET", sessionCookie(false)))).cookies.get("mz_closed")).toBeUndefined();
+  });
+
+  it("T010: a pressed form is led to the sign-in page as an action is; the till's upload is not: it keeps its page and its sales", async () => {
+    const press = (path: string) => { const r = req(path, "POST", sessionCookie(false)); r.headers.set("next-action", "a1"); return proxy(r); };
+    const res = await press("/co/settings/pos-pin");
+    expect([res.status, res.headers.get("x-action-redirect")]).toEqual([200, "/login?closed=1&next=%2Fco%2Fsettings%2Fpos-pin;replace"]);
+    expect((await press("/pos/t1?company=c1")).status).toBe(307);
+  });
+
   it("T010: a token that still reads well while the API refuses it: the mark leads the next page to /auth/closed, never an /api call, a POST or a public page", async () => {
     ssr.claims = { claims: { sub: "u", aal: "aal1" } };
     const marked = `${sessionCookie(false)}; mz_closed=1`;

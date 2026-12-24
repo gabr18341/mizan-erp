@@ -16,6 +16,7 @@ The local stack (`supabase start`) already uses the same templates through `supa
    `mz_recovery`, which `/auth/confirm` sets only after a successful recovery verify and which must equal the session's `session_id`.
    The security comes from two facts: only the owner of the mailbox can obtain a fresh `otp` session, and "Secure password change" forces any older session
    to re-authenticate. A fresh ordinary session could still call the Supabase API directly to change its password; that is a Supabase limit.
+   Keep "Require current password" OFF, and Phone, Google, every other provider and passkeys OFF (T010: why, in `docs/tasks/T010-owner-steps.md` §2).
 6. Supabase, Authentication > Email Templates: paste the three templates and subjects (below). Send yourself a sign-up and a reset to check them.
 7. Vercel project env: confirm `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` point at the same project you just configured.
 8. CAPTCHA, last (section "CAPTCHA"): both sides together, or sign-in breaks.

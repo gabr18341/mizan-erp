@@ -152,7 +152,7 @@ export function OwnInvitations({ own: given, otherwise, none }: { /** null: not 
     stop(why && to ? { error: why } : {});
   }
 
-  /** The password, every other session out (settlePassword), and only then in: into the company that invited him, or on to his own. */
+  /** The password, every other session out (joinNow), and only then in: into the company that invited him, or on to his own. */
   async function finish(way: OwnInvitation | "own", data: FormData): Promise<void> {
     setBusy("last");
     setSaid({});

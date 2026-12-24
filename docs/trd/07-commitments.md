@@ -37,8 +37,9 @@
 | `member_invite` و`member_invite_reissue` لكل **مستخدم** في كل شركاته | 30/ساعة و100/يوم | T010؛ `private.invite_quota` يعدّ `private.member_invite_tokens`، والرفض `RATE_LIMITED` بسبب `invites_hour`/`invites_day` |
 | `public_document_view` (anon) لكل رمز | 120/دقيقة | الحد لكل IP في Vercel Firewall (§1.6) |
 | `member_invite_preview` (anon والمسجّل) لكل رابط صادر | 3000/دقيقة من الجميع معاً | T010؛ يحدّ ما يُكتب من صفوف. لا تمييز بالعنوان: التطبيق يقرأ عن الجميع من عنوان خادمه، وما يقوله المتصل عن نفسه لا يُصدَّق. الرمز غير المعروف لا يُكتب عنه شيء |
-| رسائل الدعوة لكل **بريد مدعو** | 5/يوم مما أُرسل فعلاً، ولا يُحسب من داعٍ آخر أكثر من 2 | T010؛ `private.invite_mail_capped`: الدعوة تصدر برابطها و`email_capped: true`؛ وإعادة إصدار دعوة مفتوحة تُرفض `RATE_LIMITED` `recipient_day` |
-| جلسة أُغلقت، لحساب قبل دعوة خلال 7 أيام | تُرفض كل طلباته | T010؛ `private.require_live_session` من `private.check_request`: `NOT_AUTHENTICATED` (401) |
+| رسائل الدعوة لكل **بريد مدعو** | 5/يوم، تُحسب قبل إرسالها وتبقى، ولا يُحسب من داعٍ آخر أكثر من 2 | T010؛ `private.invite_mail_capped`: `member_invite_mail_mark` بلا نتيجة يحسبها أو يرفضها، والدعوة تصدر برابطها؛ وإعادة إصدار دعوة مفتوحة تُرفض `RATE_LIMITED` `recipient_day` |
+| جلسة أُغلقت، لحساب قبل دعوة خلال 7 أيام | تُرفض كل طلباته | T010؛ `private.session_live`: من `private.check_request` لكل طلب (`NOT_AUTHENTICATED`، 401)، ومن السياسة المقيِّدة `live_session` على `storage.objects` لكل ملف |
+| الانضمام بدعوة | رمز عمره أقل من ساعة، وكلمة مرور بعده، وجلسة واحدة | T010؛ `private.require_mailbox_proof` في البابين |
 | أي RPC أخرى لدور `anon` | ممنوعة | `anon` لا يملك `execute` إلا على `public_document_view` و`member_invite_preview` (اختبار `t10_09`) |
 | موافقة PIN (`verify_approval`) لكل مشرف | 5 محاولات خاطئة ⇒ قفل 5 دقائق | تُسجّل في التدقيق |
 | `approval_request` (إرث، بلا سياق) لكل مستخدم | 20/دقيقة | `rpc:approval_request` |

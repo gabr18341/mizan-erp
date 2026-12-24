@@ -153,12 +153,6 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     await new Promise<void>((r) => resend.listen(Number(new URL(process.env.RESEND_BASE_URL ?? "http://127.0.0.1:54398").port), "127.0.0.1", r));
   });
   test.afterAll(async () => { if (resend) await new Promise((r) => resend.close(r)); });
-  test("the kind of signing key this stack uses (both kinds are run: this job and the shards)", async () => {
-    const db = await account(address("key"));
-    const alg = (JSON.parse(Buffer.from((await db.auth.getSession()).data.session!.access_token.split(".")[0], "base64url").toString()) as { alg: string }).alg;
-    console.log(`access tokens are signed with ${alg}`);
-    expect(process.env.E2E_KEY_ALG ?? alg).toBe(alg);
-  });
   test.beforeEach(() => { refuse = false; test.setTimeout(180_000); });
 
   const refused = async (email: string, password: string) => expect((await client().auth.signInWithPassword({ email, password })).error).not.toBeNull();
@@ -534,6 +528,9 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     await inside(laptop, w.companyId);
     const phone = await visitor(browser);
     await signIn(phone, email);
+    // the harder kind of key: with ES256 the app verifies a token by itself, so a dead session looks alive until the API refuses it (with HS256 Supabase Auth is asked every time)
+    const { session } = (await (async () => { const db = client(); return db.auth.signInWithPassword({ email, password: PASSWORD }); })()).data;
+    expect((JSON.parse(Buffer.from(session!.access_token.split(".")[0], "base64url").toString()) as { alg: string }).alg).toBe(process.env.E2E_KEY_ALG ?? "ES256");
     // signing out of the phone leaves the laptop where it was
     const again = async () => { await phone.context().clearCookies(); await signIn(phone, email); };
     expect((await phone.request.get("/api/alerts/counts?company=" + w.companyId)).status()).not.toBe(401);
@@ -664,6 +661,7 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     await expect(page.getByText("أُلغيت الدعوة.")).toBeVisible({ timeout: 20_000 });
     await typeCode(p, await codeOf(email));
     await expect(p.getByRole("heading", { name: "ألغى مدير الشركة هذه الدعوة" })).toBeVisible({ timeout: 20_000 });
+    await p.waitForTimeout(1100); // Supabase writes a code's time in whole seconds: one typed in the very second of the new link would count for it
     await p.goto(await invite(w, email));
     await askCode(p); // the code of before the new link is an old proof
     await typeCode(p, await codeOf(email, 2));

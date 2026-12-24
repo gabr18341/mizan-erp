@@ -52,7 +52,10 @@ export async function proxy(request: NextRequest) {
   let noCache: Record<string, string> = {};
 
   // Auth responses must never be cached by a CDN (one user's session could leak to another).
+  let ended = false;
   const applySession = (res: NextResponse) => {
+    // several requests of one page run beside each other, and the first answer already takes the dead session's cookies away: the mark lets the next one still say why
+    if (ended) res.cookies.set(CLOSED_COOKIE, "1", { httpOnly: true, sameSite: "lax", path: "/", maxAge: 600 });
     rotated.forEach(({ name, value, options }) => res.cookies.set(name, value, options));
     Object.entries(noCache).forEach(([k, v]) => res.headers.set(k, v));
     return res;
@@ -78,6 +81,8 @@ export async function proxy(request: NextRequest) {
   // getClaims validates the JWT and refreshes an expired session (writing cookies via setAll).
   const { data, error } = await supabase.auth.getClaims();
   const { pathname } = request.nextUrl;
+  // T010: the browser brought a session and it is over. Not when Supabase Auth did not answer: nobody knows then
+  ended = !data?.claims && hadSession && error?.name !== "AuthRetryableFetchError";
 
   if (!data?.claims && !PUBLIC.some((re) => re.test(pathname))) {
     // Route Handlers get a JSON auth error (a fetch would otherwise follow the redirect and parse HTML).
@@ -90,11 +95,20 @@ export async function proxy(request: NextRequest) {
     url.pathname = "/login";
     // Keep where the visitor was going; safeNext allows same-origin relative paths only (no open redirect).
     const next = safeNext(pathname + request.nextUrl.search, "");
-    // the browser brought a session and it is over: the sign-in page says so. Not when Supabase Auth did not answer: nobody knows then
-    const closed = hadSession && error?.name !== "AuthRetryableFetchError";
-    const search = new URLSearchParams({ ...(closed ? { closed: "1" } : {}), ...(next && next !== "/" ? { next } : {}) });
+    const search = new URLSearchParams({ ...(ended || (!hadSession && request.cookies.has(CLOSED_COOKIE)) ? { closed: "1" } : {}), ...(next && next !== "/" ? { next } : {}) });
     url.search = search.size > 0 ? `?${search}` : "";
+    // T010: a form that was pressed is told to leave for that page in the words Next's own redirect() of an action uses; a plain redirect it could only read as an
+    // answer that is not one. Not the till: it stays with its sales, asks /api/pos/session and says it itself (terminal.ts)
+    if (request.method === "POST" && request.headers.has("next-action") && !pathname.startsWith("/pos/")) {
+      return applySession(new NextResponse(null, { status: 200, headers: { "x-action-redirect": `${url.pathname}${url.search};replace`, "Content-Type": "text/plain", "Cache-Control": "private, no-store" } }));
+    }
     return applySession(NextResponse.redirect(url));
+  }
+  // the sentence is on his screen: said once (a page fetched ahead of a click is on nobody's screen)
+  if (pathname === "/login" && request.nextUrl.searchParams.has("closed") && request.headers.get("sec-fetch-dest") === "document") {
+    ended = false;
+    response.cookies.delete(CLOSED_COOKIE);
+    return response;
   }
   // T010: an action or a route handler heard from the API that this session was closed elsewhere. /auth/closed asks once more before it clears anything
   if (data?.claims && request.method === "GET" && request.cookies.has(CLOSED_COOKIE) && !PUBLIC.some((re) => re.test(pathname)) && !pathname.startsWith("/api/")) {
@@ -116,7 +130,7 @@ export async function proxy(request: NextRequest) {
       }
     }
   }
-  return response;
+  return ended ? applySession(response) : response;
 }
 
 /**
