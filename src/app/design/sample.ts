@@ -28,7 +28,7 @@ export const sampleBranches: Pick<BranchRow, "id" | "nameAr" | "nameEn">[] = sam
 
 export const sampleMembers: MemberRow[] = [
   { id: "m1", userId: sampleShell.userId, email: null, role: "owner", status: "active", allBranches: true, branchIds: [] },
-  { id: "m2", userId: "u2", email: "cashier@example.test", role: "cashier", status: "active", allBranches: false, branchIds: [B2] },
+  { id: "m2", userId: "u2", email: "cashier.omdurman@nile-trading.example", role: "cashier", status: "active", allBranches: false, branchIds: [B2] },
   { id: "m3", userId: null, email: "accountant@example.test", role: "accountant", status: "invited", allBranches: true, branchIds: [] },
 ];
 
@@ -38,7 +38,7 @@ export const sampleInviteMembers: MemberRow[] = [
   { ...sampleMembers[1] },
   { id: "m4", userId: "u4", email: "store@example.test", role: "storekeeper", status: "active", allBranches: false, branchIds: [B2] },
   ...(["sent", "failed", "opened", "signup", "expired", "unsent", "confirmed"] as const).map((k, i): MemberRow => ({
-    id: `i-${k}`, userId: null, email: ["sara", "omer", "huda", "khalid", "mona", "yasir", "amna"][i] + "@example.test", role: ["cashier", "accountant", "storekeeper", "cashier", "hr", "branch_manager", "cashier"][i],
+    id: `i-${k}`, userId: null, email: ["sara", "omer", "huda", "khalid", "mona", "yasir", "amna"][i] + ".accounts@nile-trading.example", role: ["cashier", "accountant", "storekeeper", "cashier", "hr", "branch_manager", "cashier"][i],
     status: "invited", allBranches: i === 1 || i === 4, branchIds: i === 1 || i === 4 ? [] : [B2],
   })),
 ];

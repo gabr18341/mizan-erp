@@ -2723,7 +2723,8 @@ echo "ok - 35: two attachments added at once to a document of four: the second w
 #     acceptance first and the new link is refused (not_invited), or the new link first and the old one accepts nothing.
 IU=$(cat /proc/sys/kernel/random/uuid)
 "${P[@]}" -c "insert into auth.users (id, instance_id, aud, role, email, email_confirmed_at, created_at, updated_at) values ('$IU', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'zz36@x.test', now(), now(), now())" >/dev/null || fail "36: the account"
-ICL="set local \"request.jwt.claims\" = '{\"sub\":\"$IU\",\"role\":\"authenticated\"}';"
+# a session that a code of the mailbox opened: joining asks for one
+ICL="set local \"request.jwt.claims\" = '{\"sub\":\"$IU\",\"role\":\"authenticated\",\"amr\":[{\"method\":\"otp\",\"timestamp\":$(( $(date +%s) + 600 ))}]}';"
 inv_two() { # <claims 1> <sql 1> <claims 2> <sql 2>: the first holds its locks for a second
   "${P[@]}" -c "begin; $1 select $2::text; select pg_sleep(1); commit;" >"$T/i1.out" 2>"$T/i1.err" & local p1=$!
   sleep 0.3
@@ -2743,6 +2744,20 @@ IR=$(inv_new); IT=$(inv_get "$IR" invite_token); IM=$(inv_get "$IR" member_id)
 inv_two "$CCL" "public.member_invite_reissue('$CC', '$IM')" "$ICL" "public.member_accept_invite('$IT')"
 [ $i1 -eq 0 ] && [ $i2 -ne 0 ] && grep -q 'NOT_FOUND' "$T/i2.err" || fail "36: a new link, then the old one (exit $i1, $i2): $(cat "$T"/i*.err)"
 [ "$("${P[@]}" -c "select string_agg(result, ',' order by result) from private.member_invite_tokens where member_id = '$IM'")" = "open,replaced" ] || fail "36: the old link replaced, the new one open"
-echo "ok - 36: one invitation accepted twice at once: one member; an acceptance beside a new link, both orders: one of the two holds, no deadlock"
+# the way without a link (20270124000006)
+IR=$(inv_new); IT=$(inv_get "$IR" invite_token); IM=$(inv_get "$IR" member_id)
+inv_two "$ICL" "public.member_accept_invitation('$IM')" "$ICL" "public.member_accept_invitation('$IM')"
+[ $i1 -eq 0 ] && [ $i2 -ne 0 ] && grep -q 'NOT_FOUND' "$T/i2.err" || fail "36: by the id twice (exit $i1, $i2): $(cat "$T"/i*.err)"
+IR=$(inv_new); IT=$(inv_get "$IR" invite_token); IM=$(inv_get "$IR" member_id)
+inv_two "$ICL" "public.member_accept_invite('$IT')" "$ICL" "public.member_accept_invitation('$IM')"
+[ $i1 -eq 0 ] && [ $i2 -ne 0 ] && grep -q 'NOT_FOUND' "$T/i2.err" || fail "36: by the link, then by the id (exit $i1, $i2): $(cat "$T"/i*.err)"
+[ "$("${P[@]}" -c "select (select count(*) from public.company_members where company_id = '$CC' and user_id = '$IU') || ' ' || (select string_agg(result, ',') from private.member_invite_tokens where member_id = '$IM')")" = "1 accepted" ] || fail "36: by the link and the id: one member"
+IR=$(inv_new); IM=$(inv_get "$IR" member_id)
+inv_two "$CCL" "public.member_invite_cancel('$CC', '$IM')" "$ICL" "public.member_accept_invitation('$IM')"
+[ $i1 -eq 0 ] && [ $i2 -ne 0 ] && grep -q 'NOT_FOUND' "$T/i2.err" || fail "36: cancelled, then by the id (exit $i1, $i2): $(cat "$T"/i*.err)"
+IR=$(inv_new); IM=$(inv_get "$IR" member_id)
+inv_two "$ICL" "public.member_accept_invitation('$IM')" "$CCL" "public.member_invite_reissue('$CC', '$IM')"
+[ $i1 -eq 0 ] && [ $i2 -ne 0 ] && grep -q 'not_invited' "$T/i2.err" || fail "36: by the id, then a new link (exit $i1, $i2): $(cat "$T"/i*.err)"
+echo "ok - 36: one invitation accepted twice at once: one member; by the link beside the id, a cancellation or a new link beside the id: one of the two holds; an acceptance beside a new link, both orders: one of the two holds, no deadlock"
 "${P[@]}" -c "drop function public.zz_cash_draft(text, numeric); drop function public.zz_cash_set(int, numeric); drop table public.zz_cash" >/dev/null
 echo "ok - 34: two payers of one box at once, in both orders: the second waits, sees what the first took and is asked with the new figures (an earlier yes does not cover them), posted once confirmed; entries over two boxes in opposite orders, eight at once: no deadlock; a till's upload beside a checked payment, both orders: no deadlock, the upload never refused"

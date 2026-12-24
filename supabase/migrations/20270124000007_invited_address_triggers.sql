@@ -6,13 +6,15 @@
 -- the account its owner confirmed. The invitation page itself does not use that way: it proves the mailbox by a code first (magic_link.go clears an unproved
 -- password) and sets the password afterwards.
 --
---   1. mz_invited_password_unproved: in the UPDATE that confirms an address with an open invitation, the password it carries is dropped. Its owner is signed in
---      by that very step, is shown his invitation and chooses a password there. An address without an open invitation is confirmed as ever.
+--   1. mz_invited_password_unproved: in the UPDATE that confirms an address with an invitation not yet accepted or cancelled, one past its seven days included (it may be sent
+--      again tomorrow), the password it carries is dropped. Its owner is signed in by that very step, is shown his invitation and chooses a password there. An
+--      address without one is confirmed as ever. An invitation being written in the same instant is not seen: that gap is known and accepted.
 --   2. mz_invited_email_change: an account may not change its e-mail ONTO an address with an open invitation. Otherwise somebody moves his own account, with his
 --      own password, there, and one press by the mailbox's owner on the e-mail he receives makes it «confirmed». Refused when the change would
 --      take effect, not when it is asked for: asking must not tell who is invited.
 --
--- They fire only on those two columns, read one index, and touch no other row. Supabase Auth's code is not changed. To remove them: drop both triggers.
+-- They fire only on those two columns, read one index, and touch no other row. Supabase Auth's code is not changed. The invitation page works without them (private.password_chosen
+-- does not ask what they did), but then a password that a stranger put on an invited address before its owner confirmed it is a key again: do not remove them.
 set local lock_timeout = '5s';
 
 create function private.address_invited(p_email text)
@@ -30,7 +32,7 @@ returns trigger
 language plpgsql security definer set search_path = ''
 as $$
 begin
-  if private.address_invited(new.email) then
+  if exists (select 1 from public.company_members m where lower(m.invited_email) = lower(new.email) and m.status = 'invited' and m.user_id is null) then
     new.encrypted_password := null;
   end if;
   return new;

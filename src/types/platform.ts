@@ -64,14 +64,19 @@ export type InvitePreview =
   /** `companyId`: only to a member of that company */
   | { state: "accepted"; companyName: string; companyId?: string }
   | {
-      state: "open"; companyName: string; role: string; invitedEmail: string; inviterName: string | null; expiresAt: string; hasAccount: boolean;
+      state: "open"; companyName: string; role: string; invitedEmail: string; inviterName: string | null; expiresAt: string;
       viewer: "none" | "invited" | "other" | "member"; companyId?: string;
-      /** only to the invited person himself (viewer «invited»): has his account a password yet, and his name */
-      hasPassword?: boolean; name?: string | null;
+      /**
+       * only to the invited person himself (viewer «invited»): has his account a password that he chose, his name, and whether a code of this mailbox opened his
+       * session after the invitation was sent (he may join at once)
+       */
+      hasPassword?: boolean; name?: string | null; proved?: boolean;
     };
 
 /** my_invitations: the open invitations of the signed-in person's own confirmed e-mail, with no link (T010). */
-export type OwnInvitation = { memberId: string; companyName: string; role: string; invitedEmail: string; inviterName: string | null; expiresAt: string };
+export type OwnInvitation = { memberId: string; companyName: string; role: string; invitedEmail: string; inviterName: string | null; inviterEmail: string | null; expiresAt: string;
+  /** a code or a link of this mailbox opened this session after the invitation was sent: he may join at once */
+  proved: boolean };
 export type OwnInvitations = { invitations: OwnInvitation[]; hasPassword: boolean; name: string | null };
 
 export type TerminalRow = {

@@ -4,7 +4,8 @@
 --
 -- Decisions
 --   A. A new link starts the invite's progress again: no e-mail yet, not opened. The link before it says «replaced», also when it had expired.
---   B. member_accept_invite keeps its one condition: a session whose CONFIRMED e-mail is the invited one. Added: the record, accepted_at, and
+--   B. member_accept_invite keeps its condition, a session whose CONFIRMED e-mail is the invited one, and gets one more: private.require_mailbox_proof (20270124000001, I),
+--      refused as VALIDATION_FAILED {mailbox: unproved}, which only the invited account itself can ever read. Added to its answer and work: the record, accepted_at, and
 --      branch_id in the answer: the member's one active branch, null when he has several.
 --   C. The name an invited person types when he makes his account reaches the system here: profiles.full_name (the till and its receipts already
 --      read it), only when he has none. It is his own text: cut to 120 characters, without control or direction characters.
@@ -129,7 +130,7 @@ begin
 /*T10>*/
   perform private.invite_token_open(v_token, p_company_id, v_member);   -- an expired invite's old link answers «replaced»
 /*<T10*/
-  return jsonb_build_object('member_id', v_member, 'invite_token', v_token, 'expires_at', v_exp);
+  return jsonb_build_object('member_id', v_member, 'invite_token', v_token, 'expires_at', v_exp)/*T10>*/ || private.invite_mail_note(v_member)/*<T10*/;
 end $$;
 revoke execute on function public.member_invite(uuid, text, text, uuid[]) from public, anon;
 grant execute on function public.member_invite(uuid, text, text, uuid[]) to authenticated;
@@ -176,7 +177,7 @@ begin
   perform private.invite_token_open(v_token, p_company_id, p_member_id);
 /*<T10*/
   perform private.audit_event(p_company_id, 'member_invite_reissue', 'company_members', p_member_id, null, jsonb_build_object('member_id', p_member_id));
-  return jsonb_build_object('member_id', p_member_id, 'invite_token', v_token, 'expires_at', v_exp);
+  return jsonb_build_object('member_id', p_member_id, 'invite_token', v_token, 'expires_at', v_exp)/*T10>*/ || private.invite_mail_note(p_member_id)/*<T10*/;
 end $$;
 revoke execute on function public.member_invite_reissue(uuid, uuid) from public, anon;
 grant execute on function public.member_invite_reissue(uuid, uuid) to authenticated;
@@ -240,6 +241,9 @@ begin
       detail = jsonb_build_object('field', 'user')::text;
   end if;
 
+/*T10>*/
+  perform private.require_mailbox_proof(v_m.id);
+/*<T10*/
   perform set_config('mizan.member_id', v_m.id::text, true);
   update public.company_members m
      set user_id = v_uid, status = 'active', invite_token_hash = null, invite_expires_at = null,/*T10>*/ accepted_at = now(),/*<T10*/

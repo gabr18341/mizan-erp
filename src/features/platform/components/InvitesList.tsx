@@ -26,11 +26,15 @@ export function useMoment() {
 }
 
 /** The invitations not accepted yet (T010): one clear state for each, with its time, and «resend» for every one of them. */
-export function InvitesList({ invites, progress, branchesOf, pending, onResend, onCancel, onEdit, answer }: {
+export function InvitesList({ invites, progress, branchesOf, pending, onResend, onCancel, onEdit, answer, gone, sendingId }: {
   invites: MemberRow[]; progress: Record<string, InviteProgress>; branchesOf: (m: MemberRow) => string; pending: boolean;
   onResend: (m: MemberRow) => void; onCancel: (m: MemberRow) => void; onEdit: (m: MemberRow) => void;
   /** What the last press answered: on the row it was pressed on, or (its row is gone) at the head of the list. */
-  answer?: { memberId: string; body: ReactNode } | null;
+  answer?: (memberId: string) => ReactNode;
+  /** What the last press answered about an invitation that is no longer in the list. */
+  gone?: ReactNode;
+  /** The one whose new link is on its way. */
+  sendingId?: string | null;
 }) {
   const t = useTranslations("settings.members");
   const r = useTranslations("roles");
@@ -39,8 +43,7 @@ export function InvitesList({ invites, progress, branchesOf, pending, onResend, 
   const locale = useLocale();
   const day = (iso: string) => new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "ar-SD-u-nu-latn", { dateStyle: "long", timeZone: "Africa/Khartoum" }).format(new Date(iso));
   const [asking, setAsking] = useState<{ id: string; kind: "resend" | "cancel" } | null>(null);
-  const gone = answer && !invites.some((m) => m.id === answer.memberId) ? answer.body : null;
-  if (invites.length === 0) return gone;
+  if (invites.length === 0) return gone ?? null;
   return (
     <Card>
       <Stack>
@@ -54,14 +57,16 @@ export function InvitesList({ invites, progress, branchesOf, pending, onResend, 
           const ends = state !== "expired" && p?.expiresAt ? ` ${t("act.expires", { date: day(p.expiresAt) })}` : "";
           const who = <SrOnly>{m.email}</SrOnly>;
           return {
-            id: m.id, asking: ask !== null, below: answer?.memberId === m.id ? answer.body : undefined,
+            id: m.id, asking: ask !== null, 
+            below: ask || (sendingId !== m.id && !answer?.(m.id)) ? undefined
+              : <Stack>{sendingId === m.id ? <Arrival testId="sending"><LiveStatus>{t.rich("resending", { email: () => <bdi dir="ltr">{m.email}</bdi> })}</LiveStatus></Arrival> : null}{answer?.(m.id)}</Stack>,
             name: <bdi dir="ltr">{m.email}</bdi>,
             about: `${r.has(m.role) ? r(m.role) : m.role}${c("listComma")}${branchesOf(m)}`,
-            state: <StatusBadge tone={stateTone(state)}>{t(`progress.${state}`)}</StatusBadge>,
+            state: sendingId === m.id ? <StatusBadge tone="neutral">{t("progress.sending")}</StatusBadge> : <StatusBadge tone={stateTone(state)}>{t(`progress.${state}`)}</StatusBadge>,
             note: `${at ? `${moment(at)}. ` : ""}${t(`progressHint.${state}`)}.${ends}`,
             actions: ask ? (
               <>
-                <Text variant="meta" as="span">{t(ask === "resend" ? "act.reissueConfirm" : "act.cancelConfirm")}</Text>
+                <Arrival testId="asking"><Text variant="meta" as="span">{t(ask === "resend" ? "act.reissueConfirm" : "act.cancelConfirm")}</Text></Arrival>
                 <Button variant={ask === "resend" ? "primary" : "danger"} disabled={pending} onClick={() => { setAsking(null); (ask === "resend" ? onResend : onCancel)(m); }}>{c("confirm")}</Button>
                 <Button onClick={() => setAsking(null)}>{c("cancel")}</Button>
               </>
@@ -79,7 +84,8 @@ export function InvitesList({ invites, progress, branchesOf, pending, onResend, 
   );
 }
 
-export type IssuedLink = { email: string; url: string; mailed: boolean };
+/** `capped`: this address had its invitation e-mails of the day, so none was sent for this link. */
+export type IssuedLink = { email: string; url: string; mailed: boolean; capped?: boolean };
 
 /**
  * The link just issued, once: only its hash is kept, so it cannot be shown again. It says whether the e-mail left, for then sending the link is optional.
@@ -101,7 +107,7 @@ export function InviteLinkCard({ link, companyName, again = false }: { link: Iss
     <Card tone="ice">
       <Stack data-testid="invite-link">
         <Heading>{t.rich("inviteReady", { email: () => <bdi dir="ltr">{link.email}</bdi> })}</Heading>
-        <Banner tone={link.mailed ? "success" : "warn"}>{t(again ? (link.mailed ? "act.reissued" : "act.reissuedNoMail") : link.mailed ? "mailSent" : "mailFailed")}</Banner>
+        <Banner tone={link.mailed ? "success" : "warn"}>{t(link.capped ? "mailCapped" : again ? (link.mailed ? "act.reissued" : "act.reissuedNoMail") : link.mailed ? "mailSent" : "mailFailed")}</Banner>
         <Field label={t("linkLabel")} readOnly dir="ltr" value={link.url} onFocus={(e) => e.currentTarget.select()} />
         <Row>
           <Button variant={link.mailed ? "secondary" : "primary"} icon="clipboard" onClick={() => void copy()}>{t("copyLink")}</Button>

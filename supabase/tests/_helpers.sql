@@ -94,6 +94,17 @@ begin
          else jsonb_build_object('sub', p_user::text, 'role', 'authenticated')::text end, true);
 end $$;
 
+-- T010: the claims of a session that a code from the account's mailbox opened just now (Supabase's amr «otp»): what joining by an invitation asks for.
+create or replace function tests.set_claims_code(p_user uuid)
+returns void
+language plpgsql
+as $$
+begin
+  perform tests.set_claims(p_user);
+  perform set_config('request.jwt.claims', (current_setting('request.jwt.claims')::jsonb
+    || jsonb_build_object('amr', jsonb_build_array(jsonb_build_object('method', 'otp', 'timestamp', floor(extract(epoch from now()))))))::text, true);
+end $$;
+
 -- T005 Task 13b (two-step verification): a platform admin's RPCs need an aal2 session. These two put the claim `aal: aal2` next to
 -- sub and role (as_user / set_claims carry no aal claim: a password-only session). Use them for every platform-admin call.
 create or replace function tests.as_admin(p_user uuid)

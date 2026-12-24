@@ -115,7 +115,7 @@ describe("browser auth: resend, recovery, new password", () => {
   it("updatePassword calls updateUser({ password }), then signs the other sessions out", async () => {
     const { auth, api } = setup();
     expect(await api.updatePassword("new-password-1")).toMatchObject({ ok: true });
-    expect(auth.updateUser).toHaveBeenCalledWith({ password: "new-password-1" });
+    expect(auth.updateUser).toHaveBeenCalledWith({ password: "new-password-1", data: { mz_password_pending: null } });
     expect(auth.signOut).toHaveBeenCalledWith({ scope: "others" });
   });
 
@@ -142,15 +142,18 @@ describe("browser auth: resend, recovery, new password", () => {
 });
 
 describe("browser auth: the invitation page (T010)", () => {
-  const who = { email: cred.email, name: "سارة أحمد" };
+  const who = { email: cred.email, create: true };
   const failing = (code: string, status = 422, message = "x") => vi.fn().mockResolvedValue({ data: { session: null }, error: { code, message, status } });
 
-  it("a code is asked for, with the name and NO password; «for» /invite, without the invitation's token", async () => {
+  it("a code is asked for with NO password, and an account it makes is marked «password not chosen»; «for» /invite, without the invitation's token", async () => {
     const { auth, api } = setup();
     expect(await api.requestInviteCode(who, "tok")).toMatchObject({ ok: true, data: { wait: null } });
-    expect(auth.signInWithOtp).toHaveBeenCalledWith({ email: cred.email, options: { shouldCreateUser: true, emailRedirectTo: "https://app.example/invite", data: { full_name: "سارة أحمد" }, captchaToken: "tok" } });
+    expect(auth.signInWithOtp).toHaveBeenCalledWith({ email: cred.email, options: { shouldCreateUser: true, emailRedirectTo: "https://app.example/invite", data: { mz_password_pending: true }, captchaToken: "tok" } });
     expect(auth.signUp).not.toHaveBeenCalled();
-    expect(JSON.stringify(auth.signInWithOtp.mock.calls)).not.toContain("password");
+    // a person who is signed in proves his mailbox again: his account is not made, nor marked
+    await api.requestInviteCode({ email: cred.email, create: false });
+    expect(auth.signInWithOtp).toHaveBeenLastCalledWith({ email: cred.email, options: { shouldCreateUser: false, emailRedirectTo: "https://app.example/invite" } });
+    expect(JSON.stringify(auth.signInWithOtp.mock.calls)).not.toContain(cred.password);
   });
   it("within the minute: nothing was sent now, and how long to wait; the project's own limit says that no e-mail is on its way; any other limit is an error", async () => {
     const at = (...a: Parameters<typeof failing>) => setup({ signInWithOtp: failing(...a) }).api.requestInviteCode(who);
@@ -169,11 +172,11 @@ describe("browser auth: the invitation page (T010)", () => {
   it("the first password signs the other sessions out; an empty name is not sent over the one he has", async () => {
     const first = setup();
     expect(await first.api.settlePassword("his-own-pass", " سارة ")).toMatchObject({ ok: true });
-    expect(first.auth.updateUser).toHaveBeenCalledWith({ password: "his-own-pass", data: { full_name: "سارة" } });
+    expect(first.auth.updateUser).toHaveBeenCalledWith({ password: "his-own-pass", data: { mz_password_pending: null, full_name: "سارة" } });
     expect(first.auth.signOut).toHaveBeenCalledWith({ scope: "others" });
     const unnamed = setup();
     await unnamed.api.settlePassword("his-own-pass", " ");
-    expect(unnamed.auth.updateUser).toHaveBeenCalledWith({ password: "his-own-pass" });
+    expect(unnamed.auth.updateUser).toHaveBeenCalledWith({ password: "his-own-pass", data: { mz_password_pending: null } });
     const same = setup({ updateUser: failing("same_password") });
     expect(await same.api.settlePassword("his-own-pass", "")).toMatchObject({ ok: true });
     expect(await setup({ updateUser: failing("weak_password") }).api.settlePassword("12345678", "")).toMatchObject({ code: "VALIDATION_FAILED" });

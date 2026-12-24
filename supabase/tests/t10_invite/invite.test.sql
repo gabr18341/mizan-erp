@@ -40,6 +40,15 @@ begin
   return v;
 end $$;
 
+/** a session of this account that a code from its mailbox opened, p_ago before now (null: a password opened it) */
+create or replace function tests.t10_code(p_user uuid, p_ago interval)
+returns void language plpgsql as $$
+begin
+  perform tests.set_claims(p_user);
+  perform set_config('request.jwt.claims', (current_setting('request.jwt.claims')::jsonb || jsonb_build_object('amr', jsonb_build_array(
+    jsonb_build_object('method', case when p_ago is null then 'password' else 'otp' end, 'timestamp', floor(extract(epoch from now() - coalesce(p_ago, '0'))))))) ::text, true);
+end $$;
+
 /** the preview as the anon role itself, through its grant */
 create or replace function tests.t10_anon(p_tok text)
 returns jsonb language plpgsql as $$
@@ -84,26 +93,29 @@ declare
 begin
   v := tests.t10_anon(r ->> 'tok');
   return next is(v - 'expires_at', jsonb_build_object('state', 'open', 'company_name', 'شركة t1001', 'role', 'cashier', 'invited_email', r ->> 'email',
-    'inviter_name', 'المالك t1001', 'has_account', false, 'viewer', 'none'), 'a visitor: the company, the role, the e-mail, who invited, no account');
+    'inviter_name', 'المالك t1001', 'viewer', 'none'), 'a visitor: the company, the role, the e-mail, who invited');
   return next ok((v ->> 'expires_at')::timestamptz > now() + interval '6 days', '... and when it ends');
   return next is(tests.t10_as(v_other, r ->> 'tok') ->> 'viewer', 'other', 'signed in with another account: other');
   return next ok(not tests.t10_as(v_other, r ->> 'tok') ? 'company_id', '... who learns no company id');
   v := tests.t10_as((r ->> 'o')::uuid, r ->> 'tok');
   return next is(v ->> 'viewer' || ':' || (v ->> 'company_id'), 'member:' || (r ->> 'c'), 'the owner on his own link: a member already');
-  -- the account appears unconfirmed (it waits for its code), then confirmed
+  -- what the holder of the link hears is the same whatever account the address has: none, one that waits, one without a password, one with
+  v := tests.t10_anon(r ->> 'tok');
   v_inv := tests.create_user('New.T1001@x.test');
-  return next is(tests.t10_anon(r ->> 'tok') -> 'has_account', 'false'::jsonb, 'an account that waits for its code is not an account yet');
+  return next is(tests.t10_anon(r ->> 'tok'), v, 'an account that waits for its code: not said');
   return next is(tests.t10_as(v_inv, r ->> 'tok') ->> 'viewer', 'other', 'a session whose e-mail is not confirmed is not the invited one');
-  update auth.users set email_confirmed_at = now(), encrypted_password = null, raw_user_meta_data = '{"full_name": " سارة "}' where id = v_inv;
+  update auth.users set email_confirmed_at = now(), encrypted_password = null, raw_user_meta_data = '{"full_name": "typed by a stranger"}' where id = v_inv;
   delete from public.profiles where user_id = v_inv;
-  return next is(tests.t10_anon(r ->> 'tok') -> 'has_account', 'false'::jsonb, 'confirmed without a password: a visitor hears the same, there is no password to ask for');
-  return next ok(not tests.t10_anon(r ->> 'tok') ? 'has_password' and not tests.t10_as(v_other, r ->> 'tok') ? 'has_password', '... and not which of them it is');
-  v := tests.t10_as(v_inv, r ->> 'tok');
-  return next is(v ->> 'viewer' || (v ->> 'has_password') || (v ->> 'name'), 'invitedfalseسارة', 'the invited person himself: he has no password yet, and his name');
-  update auth.users set encrypted_password = 'x' where id = v_inv;
-  return next is(tests.t10_anon(r ->> 'tok') -> 'has_account', 'true'::jsonb, 'confirmed with a password: he has an account (any letter case)');
-  v := tests.t10_as(v_inv, r ->> 'tok');
-  return next is(v ->> 'viewer' || (v ->> 'has_password'), 'invitedtrue', 'signed in as the invited e-mail');
+  return next is(tests.t10_anon(r ->> 'tok'), v, 'a confirmed one without a password: not said');
+  return next ok(not tests.t10_as(v_other, r ->> 'tok') ?| array['has_password', 'proved', 'name'], '... nor to another account');
+  return next is(tests.t10_as(v_inv, r ->> 'tok') - array['company_name', 'role', 'invited_email', 'inviter_name', 'expires_at', 'state'],
+                 '{"viewer": "invited", "has_password": false, "proved": false, "name": null}'::jsonb, 'the invited person himself: no password yet; a name nobody proved is not offered');
+  -- the random password Supabase gives an account made by a code (no trigger cleared it): marked by the app as not chosen
+  update auth.users set encrypted_password = 'random', raw_user_meta_data = '{"mz_password_pending": true}' where id = v_inv;
+  return next is(tests.t10_as(v_inv, r ->> 'tok') -> 'has_password', 'false'::jsonb, 'a password he never chose is no password');
+  update auth.users set encrypted_password = 'x', raw_user_meta_data = '{"mz_password_pending": null}' where id = v_inv;
+  return next is(tests.t10_as(v_inv, r ->> 'tok') -> 'has_password', 'true'::jsonb, 'chosen: he has one');
+  return next is(tests.t10_anon(r ->> 'tok'), v, '... and the holder of the link hears the same as ever');
   -- without a name the inviter is his e-mail
   update public.profiles set full_name = '  ' where user_id = (r ->> 'o')::uuid;
   return next is(tests.t10_anon(r ->> 'tok') ->> 'inviter_name', 'o.t1001@x.test', 'an inviter with no name is his e-mail');
@@ -144,7 +156,7 @@ begin
   perform tests.set_claims((r ->> 'o')::uuid);
   v := public.member_invite(c, r ->> 'email', 'accountant', null);
   v_inv := tests.t10_user(r ->> 'email');
-  perform tests.set_claims(v_inv);
+  perform tests.set_claims_code(v_inv);
   perform public.member_accept_invite(v ->> 'invite_token');
   return next is(tests.t10_anon(v ->> 'invite_token'), '{"state": "accepted", "company_name": "شركة t1002"}'::jsonb, 'used: a visitor learns the company''s name only');
   return next is(tests.t10_as(tests.t10_user('else.t1002@x.test'), v ->> 'invite_token'), '{"state": "accepted", "company_name": "شركة t1002"}'::jsonb, '... another account too');
@@ -181,15 +193,23 @@ begin
   perform tests.as_postgres();
   return next is((select invite_email_status || ':' || coalesce(invite_email_at::text, '-') || ':' || coalesce(invite_opened_at::text, '-') from public.company_members where id = m),
                  'none:-:-', 'a new link: not mailed, not opened');
-  -- 60 readings a minute of one link by one address
+  -- 300 readings a minute of one link by one network address, 600 by all; what the caller writes himself is not believed
   perform set_config('request.headers', '{"x-forwarded-for": "203.0.113.7"}', true);
-  for i in 1..60 loop perform tests.t10_anon(v ->> 'invite_token'); end loop;
-  return next is(tests.t10_err(format($q$select tests.t10_anon(%L)$q$, v ->> 'invite_token')), 'RATE_LIMITED', 'the 61st reading of one link in a minute is refused');
+  for i in 1..300 loop perform tests.t10_anon(v ->> 'invite_token'); end loop;
+  return next is(tests.t10_err(format($q$select tests.t10_anon(%L)$q$, v ->> 'invite_token')), 'RATE_LIMITED', 'the 301st reading of one link in a minute by one address is refused');
   perform tests.as_postgres();
-  perform set_config('request.headers', '{"x-forwarded-for": "203.0.113.8"}', true);
-  return next is(tests.t10_anon(v ->> 'invite_token') ->> 'state', 'open', '... by that address: another one reads it all the same');
-  perform set_config('request.headers', '{"x-forwarded-for": "203.0.113.7", "x-mizan-visitor": "203.0.113.9"}', true);
-  return next is(tests.t10_anon(v ->> 'invite_token') ->> 'state', 'open', '... the app, which calls for everybody, names the visitor');
+  perform set_config('request.headers', '{"x-forwarded-for": "198.51.100.1, 203.0.113.7", "x-mizan-visitor": "203.0.113.9"}', true);
+  return next is(tests.t10_err(format($q$select tests.t10_anon(%L)$q$, v ->> 'invite_token')), 'RATE_LIMITED', '... whatever address the caller puts in front or names');
+  perform tests.as_postgres();
+  perform set_config('request.headers', '{"cf-connecting-ip": "203.0.113.8", "x-forwarded-for": "203.0.113.7"}', true);
+  return next is(tests.t10_anon(v ->> 'invite_token') ->> 'state', 'open', 'another address reads it all the same');
+  for i in 1..299 loop
+    perform set_config('request.headers', jsonb_build_object('cf-connecting-ip', '203.0.' || i || '.1')::text, true);
+    perform tests.t10_anon(v ->> 'invite_token');
+  end loop;
+  return next is(tests.t10_err(format($q$select tests.t10_anon(%L)$q$, v ->> 'invite_token')), 'RATE_LIMITED', '600 of one link in a minute, from however many addresses');
+  perform tests.as_postgres();
+  return next ok((select count(*) from private.rate_hits where key like 'inv:' || left(encode(extensions.digest(v ->> 'invite_token', 'sha256'), 'hex'), 32) || '%') = 1200, 'so the rows it writes have an end: two for each reading');
   perform set_config('request.headers', '', true);
   return next ok(not exists (select 1 from private.rate_hits where position('203.0.113' in key) > 0), 'the counter holds no address');
   return next ok(not exists (select 1 from private.rate_hits where position(v ->> 'invite_token' in key) > 0), 'the counter holds no token');
@@ -207,13 +227,13 @@ begin
   perform tests.set_claims((r ->> 'o')::uuid);
   v := public.member_invite_reissue(c, m);
   return next is(tests.t10_result(r ->> 'tok') || ' ' || tests.t10_result(v ->> 'invite_token'), 'replaced:true open:false', 'reissue closes the old, opens the new');
-  perform tests.set_claims(v_inv);
+  perform tests.set_claims_code(v_inv);
   return next is(tests.t10_err(format($q$select public.member_accept_invite(%L)$q$, r ->> 'tok')), 'NOT_FOUND', 'the replaced link accepts nothing');
   perform public.member_accept_invite(v ->> 'invite_token');
   perform tests.as_postgres();
   return next is(tests.t10_result(v ->> 'invite_token'), 'accepted:true', 'accepting closes it');
-  return next throws_ok(format($q$insert into private.member_invite_tokens (token_hash, company_id, member_id) values (%L, %L, %L), (%L, %L, %L)$q$,
-    repeat('a', 64), c, m, repeat('b', 64), c, m), '23505', null, 'two open links of one invite cannot exist');
+  return next throws_ok(format($q$insert into private.member_invite_tokens (token_hash, company_id, member_id, email_hash) values (%L, %L, %L, %L), (%L, %L, %L, %L)$q$,
+    repeat('a', 64), c, m, repeat('c', 64), repeat('b', 64), c, m, repeat('c', 64)), '23505', null, 'two open links of one invite cannot exist');
   return next ok(not exists (select 1 from private.member_invite_tokens t where t::text like '%' || (r ->> 'tok') || '%' or t::text like '%' || (v ->> 'invite_token') || '%'),
                  'no token is stored');
   return next ok(not exists (select 1 from audit.log l where l.company_id = c and (l::text like '%' || (r ->> 'tok') || '%' or l::text like '%' || (v ->> 'invite_token') || '%'
@@ -245,7 +265,19 @@ begin
   return next ok(not has_function_privilege('anon', 'public.member_accept_invite(text)', 'execute'), '... who cannot even call it');
   perform tests.as_postgres();
   update auth.users set email_confirmed_at = now() where id = v_inv;
-  perform tests.set_claims(v_inv);
+  -- the owner's decision: the account and its password are not enough, by the link either
+  perform tests.t10_code(v_inv, null);
+  return next is(tests.t10_err(format($q$select public.member_accept_invite(%L)$q$, r ->> 'tok')), 'VALIDATION_FAILED:mailbox/unproved', 'the invited account, opened by its password, with the link: a code first');
+  perform tests.t10_code(v_inv, '2 seconds');
+  return next is(tests.t10_err(format($q$select public.member_accept_invite(%L)$q$, r ->> 'tok')), 'VALIDATION_FAILED:mailbox/unproved', '... nor by a code from before the link');
+  return next is(tests.t10_err(format($q$select public.member_accept_invite(%L)$q$, repeat('Q', 43))), 'NOT_FOUND', '... while a link that is not right is NOT_FOUND as ever');
+  perform tests.as_postgres();
+  insert into auth.mfa_factors (id, user_id, factor_type, status, created_at, updated_at) values (gen_random_uuid(), v_inv, 'totp', 'verified', now(), now());
+  perform tests.set_claims_code(v_inv);
+  return next is(tests.t10_err(format($q$select public.member_accept_invite(%L)$q$, r ->> 'tok')), 'MFA_REQUIRED', 'two-step on: the code, and then the second step');
+  perform tests.as_postgres();
+  delete from auth.mfa_factors where user_id = v_inv;
+  perform tests.set_claims_code(v_inv);
   v := public.member_accept_invite(r ->> 'tok');
   return next is(v, jsonb_build_object('company_id', c, 'member_id', r ->> 'm', 'branch_id', r ->> 'b1'), 'confirmed: he joins, and is told his one branch');
   return next is(tests.t10_err(format($q$select public.member_accept_invite(%L)$q$, r ->> 'tok')), 'NOT_FOUND', 'once');
@@ -258,7 +290,7 @@ begin
   v := public.member_invite((r2 ->> 'c')::uuid, 'new.t1005@x.test', 'accountant', null);
   perform tests.as_postgres();
   update auth.users set raw_user_meta_data = '{"full_name": "اسم آخر"}' where id = v_inv;
-  perform tests.set_claims(v_inv);
+  perform tests.set_claims_code(v_inv);
   v := public.member_accept_invite(v ->> 'invite_token');
   return next is(v -> 'branch_id', 'null'::jsonb, 'every branch: no single one to open');
   perform tests.as_postgres();
@@ -303,7 +335,7 @@ begin
   return next is(tests.t10_row(r) ->> 'email_status', 'sent', '... and changes nothing');
   perform tests.as_postgres();
   v_inv := tests.t10_user(r ->> 'email');
-  perform tests.set_claims(v_inv);
+  perform tests.set_claims_code(v_inv);
   perform public.member_accept_invite(r ->> 'tok');
   perform tests.set_claims((r ->> 'o')::uuid);
   return next is(tests.t10_err(v_sql), 'VALIDATION_FAILED:member_id/not_invited', 'accepted in the meantime: refused, nothing lost');
@@ -336,7 +368,7 @@ begin
   update public.company_members set invite_opened_at = null where id = m;
   return next is(tests.t10_row(r) ->> 'signup_at', null, 'a sign-up that did not come through this link is not told');
   update auth.users set email_confirmed_at = now(), last_sign_in_at = now() where id = v_inv;
-  perform tests.set_claims(v_inv);
+  perform tests.set_claims_code(v_inv);
   perform public.member_accept_invite(r ->> 'tok');
   return next is(tests.t10_row(r), null, 'accepted: no longer among the invites');
   perform tests.set_claims((r ->> 'o')::uuid);
@@ -379,15 +411,16 @@ begin
   -- the row as the earlier release left it, then the statement of the migration (BACKFILL T10-TOKENS)
   insert into public.company_members (id, company_id, invited_email, role, all_branches, status, invite_token_hash, invite_expires_at, created_by)
   values (m, c, 'old.t1008@x.test', 'accountant', true, 'invited', encode(extensions.digest(v_tok, 'sha256'), 'hex'), now() + interval '3 days', o);
-  insert into private.member_invite_tokens (token_hash, company_id, member_id, issued_by, issued_at)
-  select x.invite_token_hash, x.company_id, x.id, coalesce(x.updated_by, x.created_by), coalesce(x.invite_expires_at - interval '7 days', x.created_at)
+  insert into private.member_invite_tokens (token_hash, company_id, member_id, issued_by, issued_at, email_hash)
+  select x.invite_token_hash, x.company_id, x.id, coalesce(x.updated_by, x.created_by), coalesce(x.invite_expires_at - interval '7 days', x.created_at),
+         encode(extensions.digest(lower(x.invited_email), 'sha256'), 'hex')
     from public.company_members x
    where x.status = 'invited' and x.user_id is null and x.invite_token_hash is not null
   on conflict do nothing;
   return next is((select count(*)::int from private.member_invite_tokens where company_id = c), 1, 'it has its record');
   v := tests.t10_as(v_inv, v_tok);
   return next is(v ->> 'state' || ':' || (v ->> 'viewer') || ':' || (v ->> 'inviter_name'), 'open:invited:o.t1008', 'its link opens the page');
-  perform tests.set_claims(v_inv);
+  perform tests.set_claims_code(v_inv);
   return next is((public.member_accept_invite(v_tok)) ->> 'company_id', c::text, 'and joins');
   return next is(tests.t10_result(v_tok), 'accepted:true', '... and is recorded as used');
 end $$;
@@ -403,8 +436,8 @@ begin
   c2 := (r2 ->> 'c')::uuid;
   update public.company_members set user_id = o where company_id = c2 and user_id = (r2 ->> 'o')::uuid;
   -- 29 links an hour ago almost, with the one of t10_new: 30
-  insert into private.member_invite_tokens (token_hash, company_id, member_id, issued_by, issued_at, result, closed_at)
-  select md5(g::text) || md5('a' || g), c, m, o, now() - interval '59 minutes', 'replaced', now() from generate_series(1, 28) g;
+  insert into private.member_invite_tokens (token_hash, company_id, member_id, issued_by, email_hash, issued_at, result, closed_at)
+  select md5(g::text) || md5('a' || g), c, m, o, repeat('0', 64), now() - interval '59 minutes', 'replaced', now() from generate_series(1, 28) g;
   perform tests.set_claims(o);
   return next is(tests.t10_err(format(v_new, c2, 1)), null, 'the 30th link of the hour, in another company of his: made');
   return next is(tests.t10_err(format(v_new, c2, 2)), 'RATE_LIMITED', 'the 31st is refused, though each company is far from its own limit');
@@ -419,8 +452,8 @@ begin
   perform tests.set_claims(o);
   return next is(tests.t10_err(format(v_new, c2, 4)), null, 'an hour later he goes on');
   perform tests.as_postgres();
-  insert into private.member_invite_tokens (token_hash, company_id, member_id, issued_by, issued_at, result, closed_at)
-  select md5(g::text) || md5('b' || g), c, m, o, now() - interval '20 hours', 'replaced', now() from generate_series(1, 69) g;
+  insert into private.member_invite_tokens (token_hash, company_id, member_id, issued_by, email_hash, issued_at, result, closed_at)
+  select md5(g::text) || md5('b' || g), c, m, o, repeat('0', 64), now() - interval '20 hours', 'replaced', now() from generate_series(1, 69) g;
   perform tests.set_claims(o);
   v_detail := null;
   begin
@@ -449,8 +482,8 @@ begin
   v := public.my_invitations();
   perform tests.as_postgres();
   return next is((v -> 'invitations' -> 0) - 'expires_at', jsonb_build_object('member_id', m, 'company_name', 'شركة t1011', 'role', 'cashier', 'invited_email', r ->> 'email',
-                 'inviter_name', 'المالك t1011'), 'confirmed: the company, the role, who invited');
-  return next is((v - 'invitations')::text, '{"name": "سارة", "has_password": false}', '... and of his own account: his name, no password yet');
+                 'inviter_name', 'المالك t1011', 'inviter_email', 'o.t1011@x.test', 'proved', false), 'confirmed: the company, the role, who invited');
+  return next is(v - 'invitations', '{"name": null, "has_password": false}'::jsonb, '... and of his own account: no password yet');
   return next ok(v::text not like '%' || (r ->> 'tok') || '%' and v::text not like '%token%' and not (v -> 'invitations' -> 0) ? 'company_id', 'no token, no company id');
   -- nobody else
   perform tests.set_claims(v_other);
@@ -475,8 +508,26 @@ begin
   return next is(tests.t10_err('select public.my_invitations()') || tests.t10_err(v_join), 'MFA_REQUIREDMFA_REQUIRED', 'two-step on: not before the second step');
   perform tests.as_postgres();
   delete from auth.mfa_factors where user_id = v_inv;
-  -- he joins
+  -- H1: an OLD account of the address (the mailbox passed to somebody else) is not a proof: password, a code from before the link, a session that says nothing
+  perform tests.t10_code(v_inv, null);
+  return next is(tests.t10_err(v_join), 'VALIDATION_FAILED:mailbox/unproved', 'signed in by the password alone: not joined');
+  return next is(public.my_invitations() #> '{invitations,0,proved}', 'false'::jsonb, '... and the offer says that a code is needed');
+  perform tests.t10_code(v_inv, '2 seconds');
+  return next is(tests.t10_err(v_join), 'VALIDATION_FAILED:mailbox/unproved', 'a code from before the link was issued: not joined');
   perform tests.set_claims(v_inv);
+  return next is(tests.t10_err(v_join), 'VALIDATION_FAILED:mailbox/unproved', 'a session that does not say how it was opened: not joined');
+  perform set_config('request.jwt.claims', (current_setting('request.jwt.claims')::jsonb || '{"amr": ["otp", {"method": "otp"}, {"method": "otp", "timestamp": "9999999999"}]}')::text, true);
+  return next is(tests.t10_err(v_join), 'VALIDATION_FAILED:mailbox/unproved', '... nor one that says it in another shape');
+  -- a new link: the code of the one before is old
+  perform tests.as_postgres();
+  update private.member_invite_tokens set issued_at = now() + interval '5 seconds' where member_id = m and result = 'open';
+  perform tests.t10_code(v_inv, '0');
+  return next is(tests.t10_err(v_join), 'VALIDATION_FAILED:mailbox/unproved', 'a link issued after his code asks for a new one');
+  perform tests.as_postgres();
+  update private.member_invite_tokens set issued_at = now() where member_id = m and result = 'open';
+  -- he joins with a code of now
+  perform tests.t10_code(v_inv, '0');
+  return next is(public.my_invitations() #> '{invitations,0,proved}', 'true'::jsonb, 'a code after the link: proved');
   return next is(public.member_accept_invitation(m), jsonb_build_object('company_id', c, 'member_id', m, 'branch_id', r ->> 'b1'), 'he joins without the link, and is told his one branch');
   return next is((public.my_invitations() -> 'invitations')::text || tests.t10_err(v_join), '[]NOT_FOUND', 'once');
   perform tests.as_postgres();
@@ -526,7 +577,50 @@ begin
   return next is((select email::text from auth.users where id = v_thief), 'thief.t1012@x.test', '... it stays where it was');
   return next is(tests.t10_auth(format('update auth.users set email = %L where id = %L', 'elsewhere.t1012@x.test', v_thief)), null, 'an address nobody invited is free to take');
   update public.company_members set invite_expires_at = now() - interval '1 second' where id = (r ->> 'm')::uuid;
-  return next is(tests.t10_auth(format('update auth.users set email = %L where id = %L', 'new.t1012@x.test', v_thief)), null, '... an invitation past its end holds nothing');
+  -- planted while invited, confirmed after the seven days, invited again later: the password must be gone by then
+  v_planted := tests.create_user('New.T1012@x.test');
+  update auth.users set encrypted_password = 'planted' where id = v_planted;
+  perform tests.t10_auth(format('update auth.users set email_confirmed_at = now() where id = %L', v_planted));
+  return next is((select encrypted_password from auth.users where id = v_planted), null, 'an invitation past its end drops an unproved password too');
+  delete from auth.users where id = v_planted;
+  return next is(tests.t10_auth(format('update auth.users set email = %L where id = %L', 'new.t1012@x.test', v_thief)), null, '... but keeps nobody from the address');
+  delete from auth.users where id = v_thief;
+  perform tests.set_claims((r ->> 'o')::uuid);
+  perform public.member_invite_cancel((r ->> 'c')::uuid, (r ->> 'm')::uuid);
+  perform tests.as_postgres();
+  v_planted := tests.create_user('New.T1012@x.test');
+  update auth.users set encrypted_password = 'his own' where id = v_planted;
+  perform tests.t10_auth(format('update auth.users set email_confirmed_at = now() where id = %L', v_planted));
+  return next is((select encrypted_password from auth.users where id = v_planted), 'his own', 'a cancelled one is no invitation: his password stays');
+end $$;
+
+-- ------------------------------------------------------------------ 13 one address's e-mails, from everybody together
+create or replace function tests.test_t10_13_recipient_cap()
+returns setof text language plpgsql as $$
+declare
+  a jsonb := tests.t10_new('t1013'); b jsonb := tests.t10_new('t1013b'); v jsonb; v_to text := 'new.t1013@x.test'; i int; m uuid;
+begin
+  -- t10_new was the first link to it; three new ones from the same inviter: four
+  perform tests.set_claims((a ->> 'o')::uuid);
+  for i in 1..3 loop v := public.member_invite_reissue((a ->> 'c')::uuid, (a ->> 'm')::uuid); end loop;
+  return next ok(not v ? 'email_capped', 'the fourth e-mail of the day goes');
+  -- another inviter, another company, the address in capitals: the fifth
+  perform tests.set_claims((b ->> 'o')::uuid);
+  v := public.member_invite((b ->> 'c')::uuid, upper(v_to), 'accountant', null);
+  m := (v ->> 'member_id')::uuid;
+  return next ok(not v ? 'email_capped', 'the fifth, from another company');
+  v := public.member_invite_reissue((b ->> 'c')::uuid, m);
+  return next is(v -> 'email_capped', 'true'::jsonb, 'the sixth is not e-mailed, whoever asks');
+  return next is(tests.t10_anon(v ->> 'invite_token') ->> 'state', 'open', '... while the invitation stands and its link works');
+  perform tests.set_claims((b ->> 'o')::uuid);
+  v := public.member_invite((b ->> 'c')::uuid, 'other.t1013@x.test', 'accountant', null);
+  return next ok(not v ? 'email_capped', 'another address is not touched');
+  perform tests.as_postgres();
+  update private.member_invite_tokens set issued_at = now() - interval '25 hours' where email_hash = encode(extensions.digest(v_to, 'sha256'), 'hex');
+  perform tests.set_claims((b ->> 'o')::uuid);
+  return next ok(not public.member_invite_reissue((b ->> 'c')::uuid, m) ? 'email_capped', 'a day later it goes again');
+  perform tests.as_postgres();
+  return next ok(not exists (select 1 from private.member_invite_tokens t where t::text ilike '%t1013%'), 'the record holds no address');
 end $$;
 
 -- ------------------------------------------------------------------ 09 what a visitor may call

@@ -3,12 +3,11 @@
 -- Decisions
 --   A. my_invitations(): the open invitations of the CALLER's own confirmed e-mail and of no other: what member_invite_preview tells the holder of the link,
 --      with member_id in place of a token, and has_password and name of his own account. Nothing about dead ones. It writes nothing.
---   B. member_accept_invitation(p_member_id): the wall of member_accept_invite without its token: a session whose CONFIRMED e-mail is the invited one, an
---      invitation open and not past its end. Who proved the mailbox needs no link: the link was only ever the way to this page. Any other id
---      (another person's, unknown, accepted, cancelled, expired) = NOT_FOUND, one answer. The same consequences (private.invite_accepted).
+--      proved: this session may join that invitation at once (private.mailbox_proved_for). inviter_email: the inviter's own proved address beside the name he typed.
+--   B. member_accept_invitation(p_member_id): member_accept_invite without its link: the invited, confirmed e-mail, an open invitation not past its end, and
+--      the same fresh proof of the mailbox (private.require_mailbox_proof). Another person's id, unknown, accepted, cancelled, expired = NOT_FOUND, one
+--      answer. The same consequences (private.invite_accepted).
 --   C. Both refuse an account with two-step on below its second step (MFA_REQUIRED), as every company RPC does.
---   D. Known limit: an account of the invited address that somebody else had confirmed BEFORE the invitation (its owner pressed the link of a sign-up that was
---      not his) is a confirmed account like any other. Supabase holds it so for every use of the app; no rule here can tell it apart.
 -- New: public.my_invitations(), public.member_accept_invitation(uuid) (scripts/rpc-signatures.json 203 -> 205).
 set local lock_timeout = '5s';
 
@@ -31,13 +30,13 @@ begin
              'inviter_name', (select coalesce(private.person_name(p.full_name), i.email) from private.member_invite_tokens t
                                 join auth.users i on i.id = t.issued_by left join public.profiles p on p.user_id = i.id
                                where t.member_id = m.id and t.result = 'open'),
-             'expires_at', m.invite_expires_at) order by m.invite_expires_at desc, m.id), '[]'::jsonb)
+             'inviter_email', (select i.email from private.member_invite_tokens t join auth.users i on i.id = t.issued_by where t.member_id = m.id and t.result = 'open'),
+             'proved', private.mailbox_proved_for(m.id), 'expires_at', m.invite_expires_at) order by m.invite_expires_at desc, m.id), '[]'::jsonb)
         from public.company_members m join public.companies c on c.id = m.company_id
        where lower(m.invited_email) = lower(v_u.email) and m.status = 'invited' and m.user_id is null and m.invite_expires_at > now()
          and not exists (select 1 from public.company_members x where x.company_id = m.company_id and x.user_id = v_u.id)),
-    'has_password', coalesce(v_u.encrypted_password, '') <> '',
-    'name', (select coalesce(private.person_name(p.full_name), private.person_name(v_u.raw_user_meta_data ->> 'full_name'))
-               from (select 1) one left join public.profiles p on p.user_id = v_u.id));
+    'has_password', private.password_chosen(v_u.id),
+    'name', (select private.person_name(p.full_name) from public.profiles p where p.user_id = v_u.id));
 end $$;
 revoke execute on function public.my_invitations() from public, anon;
 grant execute on function public.my_invitations() to authenticated;
@@ -73,6 +72,7 @@ begin
       detail = jsonb_build_object('field', 'user')::text;
   end if;
 
+  perform private.require_mailbox_proof(v_m.id);
   perform set_config('mizan.member_id', v_m.id::text, true);
   update public.company_members m
      set user_id = v_uid, status = 'active', invite_token_hash = null, invite_expires_at = null, accepted_at = now(),

@@ -201,7 +201,7 @@ begin
   perform tests.as_postgres();
   v_u := tests.create_user('acc.n514@x.test');
   update auth.users set email_confirmed_at = now() where id = v_u;
-  perform tests.set_claims(v_u);
+  perform tests.set_claims_code(v_u);
   return next is(tests.n5p_err(format($q$select public.member_accept_invite(%L)$q$, i1 ->> 'invite_token')) ->> 'code', 'NOT_FOUND', 'the old link is dead');
   return next is(public.member_accept_invite(n ->> 'invite_token') ->> 'member_id', i1 ->> 'member_id', 'the new link works');
   perform tests.set_claims(tests.n5p_k(r, 'o'));

@@ -18,7 +18,8 @@ export function mapAuthError(error: ErrorLike & { name?: string }): ActionResult
     case "email_not_confirmed":
       return fail("NOT_AUTHENTICATED", { reason: "email_not_confirmed" satisfies AuthReason });
     case "weak_password":
-      return fail("VALIDATION_FAILED", { errors: [{ field: "password", code: "too_small" }] });
+      // the pages check the length themselves (schemas.ts): what is left is a password that is easy to guess or was leaked
+      return fail("VALIDATION_FAILED", { errors: [{ field: "password", code: "weak" }] });
     case "same_password":
       return fail("VALIDATION_FAILED", { errors: [{ field: "password", code: "invalid" }] });
     case "user_already_exists":

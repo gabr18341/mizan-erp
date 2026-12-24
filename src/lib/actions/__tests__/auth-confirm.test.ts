@@ -75,6 +75,8 @@ describe("redirect URLs", () => {
     expect(signupRedirectUrl("https://app.example", undefined)).toBe("https://app.example/onboarding");
     expect(signupRedirectUrl("https://app.example", "/")).toBe("https://app.example/onboarding");
     expect(signupRedirectUrl("https://app.example", "/invite/abc")).toBe("https://app.example/invite/abc");
+    // the mark of the code-only e-mail: an ordinary sign-up never carries it, it would have no field to type the code in
+    for (const n of ["/invite", "/invite/", "/invite?x=1"]) expect(signupRedirectUrl("https://app.example", n)).toBe("https://app.example/onboarding");
     expect(signupRedirectUrl("https://app.example", "//evil.example")).toBe("https://app.example/onboarding");
   });
 

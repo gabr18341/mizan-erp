@@ -532,6 +532,11 @@
       },
       "image": {
         "invalid": "This image is not accepted — choose a JPG, PNG or WebP image"
+      },
+      "password": {
+        "too_small": "The password is too short: at least 8 characters",
+        "too_big": "The password is too long: at most 72 English or 36 Arabic letters",
+        "weak": "This password is easy to guess or was leaked. Choose a longer, less common one"
       }
     },
     "voucher": {
@@ -769,39 +774,34 @@
     "emailFixed": "The invitation is for this email only, so it cannot be changed here",
     "enter": "Enter your company",
     "retry": "Try again",
+    "send": {
+      "lead": "To join, we send a code to <email>{address}</email>, to be sure this email is yours.",
+      "submit": "Send me the code",
+      "pending": "Sending the code…"
+    },
     "signup": {
       "name": "Your name",
-      "nameHint": "As your colleagues know you",
-      "submit": "Create my account and join",
-      "pending": "Creating your account…"
+      "nameHint": "As your colleagues know you"
     },
     "code": {
       "sent": "We sent a code to your email <email>{address}</email>. Type it here to join.",
-      "label": "Confirmation code (8 digits)",
-      "hint": "Not there? Look in spam. If you close this page, open the invitation link again.",
+      "label": "The code in the message",
+      "hint": "Not there? Look in spam.",
       "invalid": "The code is wrong or has expired. Type the last code you received, or ask for a new one.",
       "submit": "Confirm and join",
       "pending": "Checking the code…",
       "resend": "Resend the code",
       "resendIn": "Resend the code in {seconds} s",
-      "resent": "We sent a new code. Use the latest one.",
-      "startOver": "Start again",
+      "resent": "We sent a new code to <email>{address}</email>. Use the latest one.",
       "before": "A message from us reached <email>{address}</email> less than a minute ago, so we did not send another. If it has a code, type it here; if not, ask for one when the countdown ends.",
-      "beforeOver": "A message from us reached <email>{address}</email> earlier. If it has a code, type it here; if not, ask for a new one.",
-      "again": "The page was opened again and we never keep the password: type it once more."
-    },
-    "password": {
-      "lead": "This email has a Mizan account. Enter its password to join with it.",
-      "submit": "Sign in and join",
-      "wrong": "The password is wrong. Check it and try again, or choose “Forgot your password?”.",
-      "appeared": "This email has an account now. Enter its password."
+      "beforeOver": "A message from us reached <email>{address}</email> earlier. If it has a code, type it here; if not, ask for a new one."
     },
     "join": {
       "as": "You are signed in as <email>{address}</email>",
       "submit": "Join",
       "pending": "Taking you into the company…",
       "twoStep": "Verify and join",
-      "choosePassword": "Your email is confirmed. Choose the password you will sign in with, then join.",
+      "choosePassword": "Your email is confirmed and your account has no password yet (we do not keep one typed before the email was confirmed). Choose the one you will sign in with, then join.",
       "refused": "We could not add you with this invitation. Try again; if it happens again, ask the company's manager for a new invitation."
     },
     "other": {
@@ -825,7 +825,7 @@
       },
       "replaced": {
         "title": "A newer invitation was sent to you",
-        "next": "Use the latest link in your email."
+        "next": "Use the latest link you received. If you cannot find it, ask the company's manager for it."
       },
       "accepted": {
         "title": "This invitation was already accepted"
@@ -836,18 +836,31 @@
       },
       "missing": {
         "title": "Open the invitation from its link",
-        "next": "Go back to the message you received and press “Join the company”."
+        "next": "Go back to the message you received and press “Join the company”. Or sign in to see your invitations.",
+        "signIn": "Sign in to see your invitations"
       }
     },
     "own": {
-      "many": "Invitations waiting for you",
+      "title": "Invitation to <company></company>",
+      "by": "Sent by <name></name> <email></email>",
+      "one": "You have an invitation",
+      "many": "You have invitations",
+      "lead": "Join if you know who invited you, or create your own company.",
+      "leadNoOwn": "Join if you know who invited you.",
       "joinOne": "Join <company></company>",
-      "choosePassword": "Your email is confirmed. Choose the password you will sign in with.",
+      "needCode": "We first send a code to your email, to be sure it is still yours.",
+      "sendCode": "Send me a code to join",
+      "choosePassword": "Your email is confirmed and your account has no password yet (we do not keep one typed before the email was confirmed). Choose the one you will sign in with.",
       "setPassword": "Choose your password",
       "continue": "Continue",
-      "createInstead": "Create my own company instead",
+      "createTitle": "A new company",
+      "createText": "Your books start from zero and you are the owner.",
+      "create": "Create my company",
       "later": "Not now",
-      "gone": "This invitation is no longer open. Ask the company's manager for a new one."
+      "gone": "The invitation to <company></company> is no longer open. Ask its manager for a new one.",
+      "noneTitle": "No open invitation for your email",
+      "noneText": "When somebody invites you, a message brings you its link.",
+      "home": "Continue to your account"
     }
   },
   "shell": {
@@ -1206,11 +1219,12 @@
         "signup": "Created an account, waiting for the code",
         "expired": "Expired",
         "unsent": "No email was sent",
-        "confirmed": "Confirmed the email"
+        "confirmed": "Confirmed the email",
+        "sending": "Sending…"
       },
       "progressHint": {
         "sent": "Has not opened the link yet",
-        "failed": "The link works: resend, or copy a new link",
+        "failed": "The link you have works. Press “Resend” to send a new one, which you can also copy",
         "opened": "Has not finished joining",
         "signup": "Has not confirmed the email yet",
         "expired": "Seven days passed without an answer",
@@ -1220,7 +1234,12 @@
       "joinedOn": "Accepted the invitation on {date}",
       "lastSeen": "Last sign-in: {date}",
       "notEntered": "Has not entered yet",
-      "usersTitle": "Company members"
+      "usersTitle": "Company members",
+      "resending": "Sending the invitation to <email></email> again…",
+      "inviteJump": "Invite someone",
+      "alreadyInvited": "This email is already invited. Press “Resend” beside it in the list of invitations.",
+      "alreadyMember": "This email is already a member of the company.",
+      "mailCapped": "The invitation stands, but we did not email it: this address received 5 invitation emails within a day. Copy the link and send it yourself."
     },
     "terminals": {
       "title": "POS devices",

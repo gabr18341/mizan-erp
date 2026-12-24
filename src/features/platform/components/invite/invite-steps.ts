@@ -1,21 +1,20 @@
-// Pure rules of the invitation page (T010): which step a person sees, from what the link says (member_invite_preview) and what this page knows.
+// Pure rules of the invitation page (T010): which step a person sees, from what the link says (member_invite_preview) and what this tab remembers.
 import type { InvitePreview } from "@/types/platform";
 
 export type OpenInvite = Extract<InvitePreview, { state: "open" }>;
 
 /**
- * signup: a name and a password, then a code is sent. code: the code (this page still holds the name and the password). codeAndPassword: the code, after the page was
- * reloaded, with the two again. password: he has an account and its password. join: signed in as the invited e-mail, one button. joinWithPassword: the
- * same, but the account has no password yet. twoStep: the authenticator's code. other: another account. member: in already.
+ * send: one button, «send me the code», the same for everybody (the link does not know, and does not say, whether the address has an account). code: the code of the
+ * message. details: the mailbox is proved and the account has no password yet: his name and one. join: proved, nothing more to ask: one button. twoStep: the
+ * authenticator's code. other: another account is open here. member: in already.
  */
-export type InviteStep = "signup" | "code" | "codeAndPassword" | "password" | "join" | "joinWithPassword" | "twoStep" | "other" | "member";
+export type InviteStep = "send" | "code" | "details" | "join" | "twoStep" | "other" | "member";
 
-/** `codeSent`: this tab asked for a code for this e-mail within the hour. `holds`: the page still has the name and the password he typed (never stored). */
-export function inviteStep(p: OpenInvite, ctx: { codeSent: boolean; holds: boolean }): InviteStep {
+/** `codeSent`: this tab asked for a code for this e-mail within the hour. */
+export function inviteStep(p: OpenInvite, ctx: { codeSent: boolean }): InviteStep {
   if (p.viewer === "member" || p.viewer === "other") return p.viewer;
-  if (p.viewer === "invited") return p.hasPassword === false && !ctx.holds ? "joinWithPassword" : "join";
-  if (p.hasAccount) return "password";
-  return ctx.codeSent ? (ctx.holds ? "code" : "codeAndPassword") : "signup";
+  if (p.viewer === "invited" && p.proved) return p.hasPassword ? "join" : "details";
+  return ctx.codeSent ? "code" : "send";
 }
 
 /** The company a member is led to, whatever the link's state says beside it; null when he is not one (or not signed in). */

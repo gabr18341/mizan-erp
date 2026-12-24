@@ -5,7 +5,7 @@ import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { useLostName } from "@/lib/hooks/useLostName";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Arrival } from "@/components/ui/Arrival";
 import { Banner } from "@/components/ui/Banner";
@@ -23,6 +23,9 @@ import type { IssuedLink } from "./InvitesList";
 import { memberEntry } from "./invite-progress";
 import { MemberEditDialog } from "./MemberEditDialog";
 import { INVITE_ROLES, memberActError } from "./member-edit-model";
+
+// Without a connection a press here is refused at once and in words. Kept waiting, it would go out by itself later: an e-mail, a new link, somebody suspended.
+const ONLINE = { failOffline: true };
 
 // Owner is never invitable; the RPC rejects it too. Names come from messages (roles.*). Shared with the edit dialog.
 
@@ -50,22 +53,27 @@ export function MembersManager({
   const s = useTranslations("status.member");
   const f = useTranslations("fields");
   const c = useTranslations("common");
+  const te = useTranslations("errors");
   const locale = useLocale();
   const router = useRouter();
   const once = useLostName();
   const named = recordedIn(once.earlier ?? undefined);
-  const invite = useActionForm(inviteMemberAction);
-  const suspend = useActionForm(suspendMemberAction);
+  const formEmail = useRef<HTMLInputElement>(null);
+  /** The address of the last «send»: a refusal says what it is here already. */
+  const [asked, setAsked] = useState("");
+  const [sendingId, setSendingId] = useState<string | null>(null);
+  const invite = useActionForm(inviteMemberAction, ONLINE);
+  const suspend = useActionForm(suspendMemberAction, ONLINE);
   // the link just issued, shown once where it was asked for: under the form (no memberId) or on the invitation's own row
   const [link, setLink] = useState<(IssuedLink & { memberId?: string }) | null>(null);
   // a member forgot their POS PIN: the screen is members.manage only (the page checks it, member_clear_pos_pin checks it again)
-  const clearPin = useActionForm(clearPosPinAction);
+  const clearPin = useActionForm(clearPosPinAction, ONLINE);
   const [cleared, setCleared] = useState<string | null>(null);
   // nav round N4 item 7: the approval PIN cleared by the owner / manager, invites re-issued or cancelled, a suspended member back
-  const act = useActionForm(reissueInviteAction);
-  const cancelInv = useActionForm(cancelInviteAction);
-  const reactivate = useActionForm(reactivateMemberAction);
-  const clearAppPin = useActionForm(clearPinAction);
+  const act = useActionForm(reissueInviteAction, ONLINE);
+  const cancelInv = useActionForm(cancelInviteAction, ONLINE);
+  const reactivate = useActionForm(reactivateMemberAction, ONLINE);
+  const clearAppPin = useActionForm(clearPinAction, ONLINE);
   const [asking, setAsking] = useState<{ id: string; kind: "clearPin" | "clearPosPin" | "suspend" } | null>(null);
   const [actMsg, setActMsg] = useState<{ text: string; ok: boolean; memberId: string; n: number } | null>(null);
   const actText = (res: Parameters<typeof memberActError>[0], fallback: string | null) => {
@@ -77,13 +85,15 @@ export function MembersManager({
     setAsking(null);
     const say = (text: string, ok: boolean) => setActMsg({ text, ok, memberId: m.id, n: Date.now() });
     const form = kind === "reissue" ? act : kind === "cancel" ? cancelInv : kind === "reactivate" ? reactivate : clearAppPin;
+    if (kind === "reissue") setSendingId(m.id);
     const res = await form.submit({ companyId, memberId: m.id });
-    if (!res?.ok) return say(res ? actText(res, form.error) : t("act.errors.other"), false);
+    setSendingId(null);
+    if (!res?.ok) return say(res ? actText(res, form.error) : te("network"), false);
     // the link on the screen was this invitation's: it is dead now. Another one's stays: it cannot be shown again
     if (kind === "cancel" && link?.email.toLowerCase() === m.email?.toLowerCase()) setLink(null);
     if (kind === "reissue") {
-      const d = res.data as { invite_token?: string; email_sent?: boolean };
-      if (d.invite_token) setLink({ email: m.email ?? "", url: inviteUrl(window.location.origin, d.invite_token), mailed: d.email_sent === true, memberId: m.id });
+      const d = res.data as { invite_token?: string; email_sent?: boolean; email_capped?: boolean };
+      if (d.invite_token) setLink({ email: m.email ?? "", url: inviteUrl(window.location.origin, d.invite_token), mailed: d.email_sent === true, capped: d.email_capped === true, memberId: m.id });
     } else if (kind === "clearPin") {
       say((res.data as { had_pin?: boolean }).had_pin ? t("act.pinCleared") : t("act.pinNone"), true);
     } else say(t(kind === "cancel" ? "act.cancelled" : "act.reactivated"), true);
@@ -120,30 +130,35 @@ export function MembersManager({
     const data = new FormData(form);
     const email = String(data.get("email"));
     setActMsg(null);
+    setAsked(email.trim().toLowerCase());
     const res = await invite.submit(once.send(email.toLowerCase(), {
       companyId,
       email,
       role: String(data.get("role")),
       branchIds: data.getAll("branchIds").map(String),
     }));
-    if (once.refused(res) || !res) router.refresh();
+    // unheard: the list is read again, it may have been made. Not without a connection: the refresh itself would fail and leave the browser's own «no internet» page
+    if (once.refused(res) || (!res && navigator.onLine)) router.refresh();
     if (res?.ok) {
-      const d = res.data as { invite_token: string; email_sent?: boolean };
-      setLink({ email, url: inviteUrl(window.location.origin, d.invite_token), mailed: d.email_sent === true });
+      const d = res.data as { invite_token: string; email_sent?: boolean; email_capped?: boolean };
+      setLink({ email, url: inviteUrl(window.location.origin, d.invite_token), mailed: d.email_sent === true, capped: d.email_capped === true });
       form.reset();
       router.refresh();
     }
   }
 
-  // while another link is on its way the last one is out of sight, so that nobody copies the first person's for the second; refused, it is back
-  const issuing = invite.pending || act.pending;
   /** What the last press on a person's row answered; it stands on that row (`n`: a new answer takes the focus again). */
   const msg = actMsg ? <Arrival key={actMsg.n}><Banner tone={actMsg.ok ? "success" : "error"}>{actMsg.text}</Banner></Arrival> : null;
+  // the address is here already: say how, and what to press
+  const known = invite.refusal?.code === "DUPLICATE" ? members.find((m) => m.email?.toLowerCase() === asked) : undefined;
+  const already = known ? t(known.status === "invited" ? "alreadyInvited" : "alreadyMember") : undefined;
   const tone = (st: MemberRow["status"]) => (st === "active" ? "posted" : "cancelled");
 
   return (
     <div className="mz-stack mz-stack--lg">
-      <InvitesList answer={msg && !users.some((u) => u.id === actMsg?.memberId) ? { memberId: actMsg!.memberId, body: msg } : link?.memberId ? { memberId: link.memberId, body: <div hidden={issuing}><InviteLinkCard key={link.url} link={link} companyName={companyName} again /></div> } : null}
+      <div><Button icon="users" onClick={() => { formEmail.current?.scrollIntoView({ block: "center" }); formEmail.current?.focus({ preventScroll: true }); }}>{t("inviteJump")}</Button></div>
+      <InvitesList sendingId={sendingId} gone={msg && !members.some((x) => x.id === actMsg?.memberId) ? msg : null}
+        answer={(id) => (actMsg?.memberId === id && msg) || link?.memberId === id ? <>{actMsg?.memberId === id ? msg : null}{link?.memberId === id ? <InviteLinkCard key={link.url} link={link} companyName={companyName} again /> : null}</> : null}
         invites={invites} progress={progress.invites} branchesOf={branchesOf} pending={act.pending || cancelInv.pending}
         onResend={(m) => void memberAct("reissue", m)} onCancel={(m) => void memberAct("cancel", m)} onEdit={(m) => { setEdited(false); setEditing(m); }} />
       <Card>
@@ -195,7 +210,7 @@ export function MembersManager({
           <h2 className="mz-h-feature">{t("inviteTitle")}</h2>
           <RecordedBefore answer={once.earlier} about={named?.of ? r(named.of) : undefined} />
           <div className="mz-grid-2">
-            <Field label={f("email")} name="email" type="email" dir="ltr" required error={invite.fields.email} />
+            <Field ref={formEmail} label={f("email")} name="email" type="email" dir="ltr" required error={already ?? invite.fields.email} />
             <Field label={f("role")} as="select" name="role" defaultValue="cashier" error={invite.fields.role}>
               {INVITE_ROLES.map((role) => (
                 <option key={role} value={role}>
@@ -221,10 +236,10 @@ export function MembersManager({
               {t("send")}
             </Button>
           </div>
-          {invite.error && !once.earlier && !invite.pending ? <Arrival><Banner tone="error">{invite.error}</Banner></Arrival> : null}
+          {invite.error && !once.earlier && !invite.pending ? <Arrival><Banner tone="error">{already ?? invite.error}</Banner></Arrival> : null}
           <p className="mz-meta">{t("sendHint")}</p>
         </form>
-        {link && !link.memberId ? <div hidden={issuing}><InviteLinkCard key={link.url} link={link} companyName={companyName} /></div> : null}
+        {link && !link.memberId ? <InviteLinkCard key={link.url} link={link} companyName={companyName} /> : null}
         </div>
       </Card>
 

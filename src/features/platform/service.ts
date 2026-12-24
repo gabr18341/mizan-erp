@@ -59,8 +59,8 @@ function invitePreviewOf(data: Json): InvitePreview {
     case "accepted": return { state: "accepted", companyName: s("company_name"), ...own };
     case "open":
       return { state: "open", companyName: s("company_name"), role: s("role"), invitedEmail: s("invited_email"), inviterName: s("inviter_name") || null,
-        expiresAt: s("expires_at"), hasAccount: d.has_account === true, viewer: (s("viewer") || "none") as Extract<InvitePreview, { state: "open" }>["viewer"], ...own,
-        ...(typeof d.has_password === "boolean" ? { hasPassword: d.has_password, name: s("name") || null } : {}) };
+        expiresAt: s("expires_at"), viewer: (s("viewer") || "none") as Extract<InvitePreview, { state: "open" }>["viewer"], ...own,
+        ...(typeof d.has_password === "boolean" ? { hasPassword: d.has_password, name: s("name") || null, proved: d.proved === true } : {}) };
     default: return { state: "unknown" };
   }
 }
@@ -219,8 +219,8 @@ export function makePlatformService(repo: PlatformRepo, send: typeof sendMail = 
     },
 
     /** T010: what the link says, and the account of this browser (to name it: «you are signed in as …»). Accepts nothing. */
-    async previewInvite(i: PreviewInviteInput, visitor: string | null = null): Promise<ActionResult<{ preview: InvitePreview; account: string | null }>> {
-      const [res, account] = await Promise.all([repo.memberInvitePreview(i.token, visitor), repo.currentAccount()]);
+    async previewInvite(i: PreviewInviteInput): Promise<ActionResult<{ preview: InvitePreview; account: string | null }>> {
+      const [res, account] = await Promise.all([repo.memberInvitePreview(i.token), repo.currentAccount()]);
       return res.ok ? ok({ preview: invitePreviewOf(res.data), account: account?.email ?? null }) : res;
     },
 
@@ -229,18 +229,11 @@ export function makePlatformService(repo: PlatformRepo, send: typeof sendMail = 
       if (!(await repo.currentUserId())) return fail("NOT_AUTHENTICATED"); // nobody to ask for: no request
       const res = await repo.myInvitations();
       if (!res.ok) return res;
-      const d = (res.data ?? {}) as { invitations?: Record<string, string | null>[]; has_password?: boolean; name?: string | null };
+      const d = (res.data ?? {}) as { invitations?: (Record<string, string | null> & { proved?: unknown })[]; has_password?: boolean; name?: string | null };
       return ok({ hasPassword: d.has_password !== false, name: d.name ?? null, invitations: (d.invitations ?? []).map((x) => ({ memberId: x.member_id ?? "", companyName: x.company_name ?? "",
-        role: x.role ?? "", invitedEmail: x.invited_email ?? "", inviterName: x.inviter_name || null, expiresAt: x.expires_at ?? "" })) });
+        role: x.role ?? "", invitedEmail: x.invited_email ?? "", inviterName: x.inviter_name || null, inviterEmail: x.inviter_email || null, expiresAt: x.expires_at ?? "", proved: x.proved === true })) });
     },
     acceptInvitation: (i: AcceptInvitationInput): Res => repo.memberAcceptInvitation(i.memberId),
-
-    /** Where a new password leads: to his open invitation when he has one (he came from its «forgot your password»), else home. */
-    async afterPasswordPath(): Promise<string> {
-      const own = await repo.myInvitations().catch(() => null);
-      const list = own?.ok ? (own.data as { invitations?: unknown[] } | null)?.invitations : null;
-      return list?.length ? "/invite" : this.homePath();
-    },
 
     /** T010: the first time a member who joined by an invitation opens the company. */
     firstSeen: (i: CompanyRefInput): Res => repo.memberFirstSeen(i.companyId),

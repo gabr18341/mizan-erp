@@ -6,25 +6,22 @@ import type { InviteState } from "../invite-progress";
 import { inviteStep, joinedHref, ownCompany } from "../invite/invite-steps";
 import type { OpenInvite } from "../invite/invite-steps";
 
-const open = (o: Partial<OpenInvite> = {}): OpenInvite => ({ state: "open", companyName: "c", role: "cashier", invitedEmail: "Sara@example.test", inviterName: null, expiresAt: "2027-01-01T00:00:00Z", hasAccount: false, viewer: "none", ...o });
-const none = { codeSent: false, holds: false };
-const asked = { codeSent: true, holds: false };
+const open = (o: Partial<OpenInvite> = {}): OpenInvite => ({ state: "open", companyName: "c", role: "cashier", invitedEmail: "Sara@example.test", inviterName: null, expiresAt: "2027-01-01T00:00:00Z", viewer: "none", ...o });
+const none = { codeSent: false };
+const asked = { codeSent: true };
 
 describe("the step the invited person sees", () => {
-  it("a visitor: a new account, or the password of the one there is", () => {
-    expect(inviteStep(open(), none)).toBe("signup");
-    expect(inviteStep(open({ hasAccount: true }), none)).toBe("password");
+  it("everybody begins alike: «send me the code»; after it, and after a reload, the code", () => {
+    expect(inviteStep(open(), none)).toBe("send");
+    expect(inviteStep(open(), asked)).toBe("code");
   });
-  it("after «create my account»: the code; after a reload the name and the password with it", () => {
-    expect(inviteStep(open(), { codeSent: true, holds: true })).toBe("code");
-    expect(inviteStep(open(), asked)).toBe("codeAndPassword");
-    expect(inviteStep(open({ hasAccount: true }), asked)).toBe("password"); // finished on another device: he signs in
+  it("signed in as the invited by his password, or by a code of before the invitation: the code all the same", () => {
+    expect(inviteStep(open({ viewer: "invited", hasPassword: true, proved: false }), none)).toBe("send");
+    expect(inviteStep(open({ viewer: "invited", hasPassword: true, proved: false }), asked)).toBe("code");
   });
-  it("signed in as the invited: one button; a password first when the account has none and this page does not hold the one he typed", () => {
-    expect(inviteStep(open({ viewer: "invited", hasAccount: true, hasPassword: true }), none)).toBe("join");
-    expect(inviteStep(open({ viewer: "invited", hasPassword: true }), asked)).toBe("join");
-    expect(inviteStep(open({ viewer: "invited", hasPassword: false }), none)).toBe("joinWithPassword");
-    expect(inviteStep(open({ viewer: "invited", hasPassword: false }), { codeSent: true, holds: true })).toBe("join");
+  it("the mailbox is proved: one button, or first a password for an account that has none", () => {
+    expect(inviteStep(open({ viewer: "invited", hasPassword: true, proved: true }), asked)).toBe("join");
+    expect(inviteStep(open({ viewer: "invited", hasPassword: false, proved: true }), asked)).toBe("details");
   });
   it("another account and a member, whatever this browser remembers", () => {
     expect(inviteStep(open({ viewer: "other" }), asked)).toBe("other");
@@ -61,7 +58,7 @@ describe("how far he got, for the inviter", () => {
     const states: InviteState[] = ["sent", "failed", "opened", "signup", "confirmed", "expired", "unsent"];
     for (const m of [ar, en]) for (const s of states) { expect(m.settings.members.progress[s]).toBeTruthy(); expect(m.settings.members.progressHint[s]).toBeTruthy(); }
     expect(ar.settings.members.progress).toMatchObject({ sent: "أُرسل البريد", failed: "تعذّر إرسال البريد", opened: "فتح الرابط", signup: "أنشأ حسابه وبانتظار الرمز", expired: "انتهت" });
-    expect([ar.invite.signup.submit, ar.invite.code.submit, ar.invite.password.submit, ar.invite.join.submit, ar.invite.other.submit, ar.invite.enter])
-      .toEqual(["أنشئ حسابي وانضم", "أكّد وانضم", "ادخل وانضم", "انضم", "بدّل الحساب", "ادخل إلى شركتك"]);
+    expect([ar.invite.send.submit, ar.invite.code.submit, ar.invite.join.submit, ar.invite.other.submit, ar.invite.enter])
+      .toEqual(["أرسل لي الرمز", "أكّد وانضم", "انضم", "بدّل الحساب", "ادخل إلى شركتك"]);
   });
 });

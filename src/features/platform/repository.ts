@@ -296,8 +296,7 @@ export const platformRepo = {
     call((db) => db.rpc("member_accept_invite", { p_token: token })),
 
   // T010. The token goes in the body of the call only; `call` never logs arguments.
-  memberInvitePreview: (token: string, visitor: string | null) =>
-    call((db) => { const q = db.rpc("member_invite_preview", { p_token: token }); return visitor ? q.setHeader("x-mizan-visitor", visitor) : q; }),
+  memberInvitePreview: (token: string) => call((db) => db.rpc("member_invite_preview", { p_token: token })),
   memberInviteMailMark: (companyId: string, memberId: string, expiresAt: string, sent: boolean) =>
     call((db) => db.rpc("member_invite_mail_mark", { p_company_id: companyId, p_member_id: memberId, p_expires_at: expiresAt, p_sent: sent })),
   myInvitations: () => call((db) => db.rpc("my_invitations")),

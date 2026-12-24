@@ -65,6 +65,8 @@ export async function createCompanyAction(input: z.input<typeof createCompanySch
 async function mailed(companyId: string, res: ActionResult<Json>): Promise<ActionResult<Json>> {
   const d = res.ok ? (res.data as { member_id?: string; invite_token?: string; expires_at?: string } | null) : null;
   if (!res.ok || !d?.member_id || !d.invite_token || !d.expires_at) return res;
+  // this address got its e-mails of today (5, from everybody together): the link stands, its e-mail does not go
+  if ((d as { email_capped?: boolean }).email_capped) return { ...res, data: { ...d, email_sent: false } as Json };
   const sent = await platformService.mailInvite(companyId, { member_id: d.member_id, invite_token: d.invite_token, expires_at: d.expires_at }, (await headers()).get("origin"));
   return { ...res, data: { ...d, email_sent: sent } as Json };
 }
@@ -76,13 +78,12 @@ export async function inviteMemberAction(input: z.input<typeof inviteMemberSchem
 
 /**
  * T010: what an invitation's link says. Signed in or not: the token decides (member_invite_preview). A Server Action, so the token travels in the body
- * of a POST and in no address. The visitor's own address goes with it: the database counts readings by link and address, and sees only this server's.
+ * of a POST and in no address.
  */
 export async function previewInviteAction(input: z.input<typeof previewInviteSchema>) {
   const parsed = previewInviteSchema.safeParse(input);
   if (!parsed.success) return validationFailed(parsed.error);
-  const h = await headers();
-  return platformService.previewInvite(parsed.data, h.get("x-real-ip") ?? h.get("x-forwarded-for")?.split(",")[0].trim() ?? null);
+  return platformService.previewInvite(parsed.data);
 }
 
 /** T010: the open invitations of the signed-in person's own e-mail (no link needed), and joining one of them. */
@@ -142,8 +143,7 @@ export async function approveTerminalAction(input: z.input<typeof approveTermina
  */
 export async function clearRecoveryAction(): Promise<never> {
   (await cookies()).delete({ name: RECOVERY_COOKIE, path: RECOVERY_COOKIE_PATH });
-  // T010: an invited person comes back to his invitation, not to «create a company», in whatever browser he opened the e-mail
-  redirect(await platformService.afterPasswordPath());
+  redirect(await platformService.homePath());
 }
 
 export async function logoutAction() {

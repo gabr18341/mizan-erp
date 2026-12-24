@@ -1,6 +1,6 @@
 import "client-only";
 import { mapAuthError } from "@/lib/actions/auth-errors";
-import { recoveryRedirectUrl, signupRedirectUrl } from "@/lib/actions/auth-confirm";
+import { INVITE_PATH, recoveryRedirectUrl, signupRedirectUrl } from "@/lib/actions/auth-confirm";
 import { emailCode } from "@/lib/actions/email-code";
 import { fail, ok } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
@@ -11,8 +11,12 @@ import { getBrowserClient } from "@/lib/supabase/browser";
 // Every call returns the unified ActionResult, so forms reuse useActionForm and the error messages.
 // Never log arguments or results here: they hold passwords and tokens.
 
-/** What a code of the invitation page is asked «for»: supabase/templates/confirmation.html knows by it that this e-mail is the code alone. */
-const INVITE_PATH = "/invite";
+/**
+ * An account made by a code has a random password that nobody knows. This mark in its own metadata says so (private.password_chosen in the database), from the moment
+ * it is made until one of our pages sets a password; null takes the mark away.
+ */
+const PENDING = { mz_password_pending: true };
+const CHOSEN = { mz_password_pending: null };
 
 type AuthApi = ReturnType<typeof getBrowserClient>["auth"];
 
@@ -50,15 +54,17 @@ export function createBrowserAuth(
     },
 
     /**
-     * T010, the invitation page: a code to the invited e-mail, before any password. A new address gets an account that waits for the code; one that was begun
-     * and never confirmed loses the password it was begun with (Supabase does that here, and the trigger mz_invited_password_unproved when it is confirmed):
-     * whoever chose it did not prove the mailbox. The e-mail holds the code and no link. `wait`: seconds, when Supabase refused another e-mail to this
-     * address within a minute of the last one: nothing was sent now, the last one is in the mailbox.
+     * T010, the invitation page: a code to the invited e-mail, for everybody: whoever joins proves the mailbox now. `create`: an address without an account gets one that
+     * waits for the code; one that was begun and never confirmed loses the password it was begun with (Supabase does that here, and the trigger
+     * mz_invited_password_unproved when it is confirmed): whoever chose it did not prove the mailbox. A confirmed account is not changed: its password
+     * stays, the code only opens it. The e-mail holds the code and no link: the redirect is not followed by anybody, supabase/templates/confirmation.html
+     * knows by it that this is the invitation page asking. `wait`: seconds, when Supabase refused another e-mail to this address within a minute of
+     * the last one: nothing was sent now, the last one is in the mailbox.
      */
-    async requestInviteCode({ email, name }: { email: string; name: string }, captchaToken?: string): Promise<ActionResult<{ wait: number | null }>> {
+    async requestInviteCode({ email, create }: { email: string; create: boolean }, captchaToken?: string): Promise<ActionResult<{ wait: number | null }>> {
       const { error } = await getAuth().signInWithOtp({
         email,
-        options: { shouldCreateUser: true, emailRedirectTo: signupRedirectUrl(getOrigin(), INVITE_PATH), data: { full_name: name }, ...captcha(captchaToken) },
+        options: { shouldCreateUser: create, emailRedirectTo: `${getOrigin()}${INVITE_PATH}`, ...(create ? { data: PENDING } : {}), ...captcha(captchaToken) },
       });
       if (error?.code === "over_email_send_rate_limit") {
         // «…you can only request this after 42 seconds»: this address. Without a number it is the whole project's limit, and no e-mail is on its way.
@@ -80,12 +86,12 @@ export function createBrowserAuth(
     },
 
     /**
-     * T010: the first password of an account whose mailbox is proved, and his name. Only for an account that has none (the caller asks the database first:
-     * `has_password`): an invitation never changes a password. Every other session of the account is signed out.
+     * T010: the first password of an account whose mailbox is proved, and his name. Only for an account that has none, or one this page has just made by a code (the
+     * caller asks the database first): an invitation never changes a password somebody chose. Every other session of the account is signed out.
      */
     async settlePassword(password: string, name: string): Promise<ActionResult<null>> {
       const auth = getAuth();
-      const { error } = await auth.updateUser({ password, ...(name.trim() ? { data: { full_name: name.trim() } } : {}) });
+      const { error } = await auth.updateUser({ password, data: { ...CHOSEN, ...(name.trim() ? { full_name: name.trim() } : {}) } });
       // the same press twice: it was set by the first
       if (error?.code === "same_password") return ok(null);
       if (error) return mapAuthError(error);
@@ -120,7 +126,7 @@ export function createBrowserAuth(
 
     async updatePassword(password: string): Promise<ActionResult<null>> {
       const auth = getAuth();
-      const { error } = await auth.updateUser({ password });
+      const { error } = await auth.updateUser({ password, data: CHOSEN });
       if (error) return mapAuthError(error);
       // Every other device that held a session (or the stolen one that triggered the reset) is signed out.
       // Best effort: the password is already changed, so a failure here must not read as a failed reset.

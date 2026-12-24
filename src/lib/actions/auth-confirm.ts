@@ -30,12 +30,17 @@ export function confirmTarget(type: OtpType, next: string | null | undefined, or
   return type === "recovery" ? "/reset-password" : normalizeNext(next, origin);
 }
 
+export const INVITE_PATH = "/invite";
+
 /**
  * Sign-up / resend `emailRedirectTo`: `<origin><safe next path>`. The template appends it as `next={{ .RedirectTo }}`
  * unencoded, so a path carrying `&` or `#` would corrupt the link and falls back to onboarding.
  */
 export function signupRedirectUrl(origin: string, next: string | null | undefined): string {
   const path = safeNext(next, "/onboarding");
+  // «/invite» is the mark of a code asked for on the invitation page (T010): its e-mail has a code and no link, and /check-email has nowhere to type it.
+  // An ordinary sign-up that would land there goes to /onboarding, which offers him his invitations.
+  if (path.split(/[?#]/)[0].replace(/\/+$/, "") === INVITE_PATH) return `${origin}/onboarding`;
   return `${origin}${path === "/" || /[&#]/.test(path) ? "/onboarding" : path}`;
 }
 

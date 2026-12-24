@@ -582,7 +582,8 @@ begin
   begin
     insert into auth.users (id, instance_id, aud, role, email, email_confirmed_at, created_at, updated_at)
     values (v_u, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'invited@upgrade.test', now(), now(), now());
-    perform set_config('request.jwt.claims', jsonb_build_object('sub', v_u::text, 'role', 'authenticated')::text, true);
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', v_u::text, 'role', 'authenticated',
+      'amr', jsonb_build_array(jsonb_build_object('method', 'otp', 'timestamp', floor(extract(epoch from now())))))::text, true);
     v := public.member_invite_preview(v_tok);
     if v ->> 'state' <> 'open' or v ->> 'viewer' <> 'invited' or v ->> 'inviter_name' <> 'owner@upgrade.test' then
       raise exception 'upgrade: the open invitation reads %', v;

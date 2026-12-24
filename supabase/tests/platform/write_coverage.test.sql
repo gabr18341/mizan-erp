@@ -54,7 +54,7 @@ begin
   r := public.member_invite(v_c, 'wc02u@x.test', 'accountant', null);
   v_tok := r ->> 'invite_token';
 
-  perform tests.set_claims(v_u);
+  perform tests.set_claims_code(v_u);
   select coalesce(max(id), 0) into v_before from audit.log;
   perform public.member_accept_invite(v_tok);
   return next cmp_ok((select count(*)::int from audit.log where id > v_before and company_id = v_c), '>=', 1,
@@ -164,7 +164,7 @@ begin
       (select id from public.company_members where company_id = v_c and user_id = v_o)),
     'EXEMPT approval_request_v2: the same (authorize(p_write false)), a token is not a write of the company');
 
-  perform tests.set_claims(v_u);
+  perform tests.set_claims_code(v_u);
   return next lives_ok(format($q$select public.member_accept_invite(%L)$q$, v_tok),
     'EXEMPT member_accept_invite: the caller is not yet a member, it does not call authorize and ignores company status');
 

@@ -36,8 +36,8 @@ describe("the e-mail of an invitation (T010)", () => {
 describe("what a link says (member_invite_preview)", () => {
   const read = async (data: unknown, account: object | null = null) => svc({ memberInvitePreview: vi.fn(async () => ok(data)), currentAccount: vi.fn(async () => account) }).previewInvite({ token });
   it("an open one, with the account of this browser", async () => {
-    expect(await read({ state: "open", company_name: "c", role: "cashier", invited_email: "a@example.com", inviter_name: "", expires_at: "E", has_account: true, viewer: "other" }, { id: "u", email: "b@example.com" }))
-      .toMatchObject({ ok: true, data: { account: "b@example.com", preview: { state: "open", companyName: "c", role: "cashier", invitedEmail: "a@example.com", inviterName: null, expiresAt: "E", hasAccount: true, viewer: "other" } } });
+    expect(await read({ state: "open", company_name: "c", role: "cashier", invited_email: "a@example.com", inviter_name: "", expires_at: "E", viewer: "other" }, { id: "u", email: "b@example.com" }))
+      .toMatchObject({ ok: true, data: { account: "b@example.com", preview: { state: "open", companyName: "c", role: "cashier", invitedEmail: "a@example.com", inviterName: null, expiresAt: "E", viewer: "other" } } });
   });
   it("a dead one, a member's own company, and anything unexpected", async () => {
     expect(await read({ state: "replaced", company_name: "c" })).toMatchObject({ data: { preview: { state: "replaced", companyName: "c" }, account: null } });
@@ -50,25 +50,20 @@ describe("what a link says (member_invite_preview)", () => {
 });
 
 describe("the invitations of one's own e-mail (my_invitations)", () => {
-  const row = { member_id: "m1", company_name: "c", role: "cashier", invited_email: "a@example.com", inviter_name: "", expires_at: "E" };
+  const row = { member_id: "m1", company_name: "c", role: "cashier", invited_email: "a@example.com", inviter_name: "", inviter_email: "o@example.com", proved: true, expires_at: "E" };
   const with_ = (answer: object) => svc({ myInvitations: vi.fn(async () => answer), currentUserId: vi.fn(async () => "u"), platformAdminProbe: vi.fn(async () => fail("INSUFFICIENT_PERMISSION")), myCompanies: vi.fn(async () => [{ id: "c9" }]) });
   it("in the app's names; a refusal is passed on", async () => {
     expect(await with_(ok({ invitations: [row], has_password: false, name: "سارة" })).myInvitations())
-      .toMatchObject({ ok: true, data: { hasPassword: false, name: "سارة", invitations: [{ memberId: "m1", companyName: "c", role: "cashier", invitedEmail: "a@example.com", inviterName: null, expiresAt: "E" }] } });
+      .toMatchObject({ ok: true, data: { hasPassword: false, name: "سارة", invitations: [{ memberId: "m1", companyName: "c", role: "cashier", invitedEmail: "a@example.com", inviterName: null, inviterEmail: "o@example.com", proved: true, expiresAt: "E" }] } });
     const asked = vi.fn();
     expect(await svc({ currentUserId: vi.fn(async () => null), myInvitations: asked }).myInvitations()).toMatchObject({ ok: false, code: "NOT_AUTHENTICATED" });
     expect(asked).not.toHaveBeenCalled(); // a signed-out visitor of /invite, also when the server does not answer
     expect(await with_(fail("MFA_REQUIRED")).myInvitations()).toMatchObject({ ok: false, code: "MFA_REQUIRED" });
   });
-  it("a new password leads to the open invitation, else home; a failed reading never holds him back", async () => {
-    expect(await with_(ok({ invitations: [row] })).afterPasswordPath()).toBe("/invite");
-    expect(await with_(ok({ invitations: [] })).afterPasswordPath()).toBe("/c9");
-    expect(await with_(fail("UNKNOWN")).afterPasswordPath()).toBe("/c9");
-  });
   it("the invited person himself is told of his password and name; nobody else is", async () => {
-    const open = { state: "open", company_name: "c", role: "cashier", invited_email: "a@example.com", expires_at: "E", has_account: false, viewer: "invited" };
-    const read = async (d: object) => svc({ memberInvitePreview: vi.fn(async () => ok(d)), currentAccount: vi.fn(async () => null) }).previewInvite({ token }, "203.0.113.7");
-    expect(await read({ ...open, has_password: false, name: "سارة" })).toMatchObject({ data: { preview: { hasPassword: false, name: "سارة" } } });
+    const open = { state: "open", company_name: "c", role: "cashier", invited_email: "a@example.com", expires_at: "E", viewer: "invited" };
+    const read = async (d: object) => svc({ memberInvitePreview: vi.fn(async () => ok(d)), currentAccount: vi.fn(async () => null) }).previewInvite({ token });
+    expect(await read({ ...open, has_password: false, name: "سارة", proved: true })).toMatchObject({ data: { preview: { hasPassword: false, name: "سارة", proved: true } } });
     expect(JSON.stringify(await read({ ...open, viewer: "none" }))).not.toContain("hasPassword");
   });
 });

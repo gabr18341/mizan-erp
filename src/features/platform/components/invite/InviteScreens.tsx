@@ -6,10 +6,8 @@ import type { FormEvent, ReactNode } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Form } from "@/components/ui/Form";
-import { AccountForPassword, CodeField, InvitationEnd, InvitationSheet } from "@/components/ui/Invitation";
-import { Actions, Stack } from "@/components/ui/layout";
-import { Link } from "@/components/ui/Link";
-import { PasswordField } from "@/components/ui/PasswordField";
+import { CodeField, InvitationEmail, InvitationEnd, InvitationSheet } from "@/components/ui/Invitation";
+import { Stack } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
 import { emailCode } from "@/lib/actions/email-code";
 import type { InvitePreview, OwnInvitation } from "@/types/platform";
@@ -18,9 +16,8 @@ import { NameAndPassword } from "./NameAndPassword";
 
 // What the invitation page draws (T010), with no call of its own: InviteJoin.tsx decides and calls, /design/invite shows every screen with sample data.
 
-const Email = ({ children }: { children: string }) => <bdi dir="ltr"><strong>{children}</strong></bdi>;
 /** The parts of a sentence that are addresses keep their own direction. */
-const rich = { email: (c: ReactNode) => <Email>{String(c)}</Email> };
+const rich = { email: (c: ReactNode) => <InvitationEmail>{String(c)}</InvitationEmail> };
 
 export type StepProps = {
   invite: OpenInvite;
@@ -31,10 +28,8 @@ export type StepProps = {
   error?: string | null;
   notice?: string | null;
   fields?: Record<string, string | undefined>;
-  /** His name, when it is known (typed before a reload, or on his account): the field starts with it. */
-  name?: string | null;
-  /** No code was sent now: a message had gone to this address less than a minute before. */
-  sentBefore?: boolean;
+  /** What is true of the code's e-mail: sent; sent again just now; or none now, a message had gone to this address less than a minute before. */
+  mail?: "sent" | "resent" | "before";
   /** Seconds before another code may be asked for. */
   wait?: number;
   /** The anti-robot check of the step that needs one, and whether it still blocks its button. */
@@ -45,9 +40,7 @@ export type StepProps = {
   twoStep?: ReactNode;
   onSubmit?: (data: FormData) => void;
   onResend?: () => void;
-  onStartOver?: () => void;
   onSwitch?: () => void;
-  onForgot?: () => void;
 };
 
 const submitted = (fn?: (d: FormData) => void) => (e: FormEvent<HTMLFormElement>) => {
@@ -55,7 +48,8 @@ const submitted = (fn?: (d: FormData) => void) => (e: FormEvent<HTMLFormElement>
   fn?.(new FormData(e.currentTarget));
 };
 
-export function InviteSheet({ invite, level }: { invite: Pick<OwnInvitation, "companyName" | "role" | "invitedEmail" | "inviterName" | "expiresAt">; level?: 1 | 2 }) {
+/** `offer`: named as what it is, an invitation somebody sent, and not as a thing to do; the sender's own address stands beside the name he typed. */
+export function InviteSheet({ invite, level, offer }: { invite: Pick<OwnInvitation, "companyName" | "role" | "invitedEmail" | "inviterName" | "expiresAt"> & { inviterEmail?: string | null }; level?: 1 | 2; offer?: boolean }) {
   const t = useTranslations("invite");
   const r = useTranslations("roles");
   const locale = useLocale();
@@ -63,8 +57,8 @@ export function InviteSheet({ invite, level }: { invite: Pick<OwnInvitation, "co
   return (
     <InvitationSheet
       level={level}
-      title={t.rich("title", { company: () => <bdi>{invite.companyName}</bdi> })}
-      by={invite.inviterName ? t.rich("by", { name: () => <bdi>{invite.inviterName}</bdi> }) : undefined}
+      title={t.rich(offer ? "own.title" : "title", { company: () => <bdi>{invite.companyName}</bdi> })}
+      by={invite.inviterName ? t.rich(offer && invite.inviterEmail && invite.inviterEmail !== invite.inviterName ? "own.by" : "by", { name: () => <bdi>{invite.inviterName}</bdi>, email: () => <InvitationEmail>{invite.inviterEmail ?? ""}</InvitationEmail> }) : undefined}
       facts={[
         { label: t("role"), value: r.has(invite.role) ? r(invite.role) : invite.role },
         { label: t("email"), value: <bdi dir="ltr">{invite.invitedEmail}</bdi>, locked: t("emailFixed") },
@@ -106,62 +100,55 @@ export function InviteOpen(p: StepProps) {
 
 function Step(p: StepProps) {
   switch (p.step) {
-    case "signup": return <Signup {...p} />;
-    case "code": case "codeAndPassword": return <Code {...p} />;
-    case "password": return <Password {...p} />;
-    case "join": case "joinWithPassword": return <Join {...p} />;
+    case "send": return <Send {...p} />;
+    case "code": return <Code {...p} />;
+    case "details": return <Details {...p} />;
+    case "join": return <Join {...p} />;
     case "twoStep": return <TwoStep {...p} />;
     case "other": return <Other {...p} />;
     case "member": return <Member {...p} />;
   }
 }
 
-function Signup(p: StepProps) {
-  const t = useTranslations("invite.signup");
+function Send(p: StepProps) {
+  const t = useTranslations("invite.send");
   return (
     <Form onSubmit={submitted(p.onSubmit)}>
-      <NameAndPassword email={p.invite.invitedEmail} name={p.name} fields={p.fields} />
+      <Text>{t.rich("lead", { ...rich, address: p.invite.invitedEmail })}</Text>
       {p.captcha}
       <Button variant="primary" type="submit" block pending={p.pending} pendingLabel={t("pending")} disabled={p.blocked}>{t("submit")}</Button>
     </Form>
   );
 }
 
-function Code(p: StepProps) {
+export function Code(p: StepProps) {
   const t = useTranslations("invite.code");
   const input = useRef<HTMLInputElement>(null);
-  // he has just pressed «create my account»: the next thing he types is the code
-  useEffect(() => input.current?.focus(), []);
+  // he has just pressed «send me the code», or «resend» (whose button now counts down): the next thing he types is the code
+  useEffect(() => { if (!p.resending) input.current?.focus(); }, [p.resending]);
   const wait = p.wait ?? 0;
   return (
     <Stack>
       <div role="status">
-        <Text>{t.rich(p.sentBefore ? (wait > 0 ? "before" : "beforeOver") : "sent", { ...rich, address: p.invite.invitedEmail })}</Text>
+        <Text>{t.rich(p.mail === "before" ? (wait > 0 ? "before" : "beforeOver") : p.mail === "resent" ? "resent" : "sent", { ...rich, address: p.invite.invitedEmail })}</Text>
       </div>
       <Form onSubmit={submitted(p.onSubmit)}>
         <CodeField ref={input} read={emailCode} label={t("label")} name="code" required hint={t("hint")} error={p.fields?.code ? t("invalid") : undefined} />
-        {p.step === "codeAndPassword" ? <><Text>{t("again")}</Text><NameAndPassword email={p.invite.invitedEmail} name={p.name} fields={p.fields} /></> : null}
         <Button variant="primary" type="submit" block pending={p.pending} pendingLabel={t("pending")}>{t("submit")}</Button>
       </Form>
       {wait > 0 ? null : p.captcha}
       <Button block onClick={p.onResend} pending={p.resending} disabled={wait > 0 || p.blocked}>{wait > 0 ? t("resendIn", { seconds: wait }) : t("resend")}</Button>
-      {p.step === "codeAndPassword" ? <Button variant="ghost" block onClick={p.onStartOver}>{t("startOver")}</Button> : null}
     </Stack>
   );
 }
 
-function Password(p: StepProps) {
-  const t = useTranslations("invite.password");
-  const f = useTranslations("fields");
-  const l = useTranslations("auth.login");
+function Details(p: StepProps) {
+  const t = useTranslations("invite.join");
   return (
     <Form onSubmit={submitted(p.onSubmit)}>
-      <Text>{t("lead")}</Text>
-      <AccountForPassword email={p.invite.invitedEmail} />
-      <PasswordField label={f("password")} showLabel={f("showPassword")} name="password" autoComplete="current-password" dir="ltr" required error={p.fields?.password} />
-      <Actions><Link href="/forgot-password" tap onClick={p.onForgot}>{l("forgot")}</Link></Actions>
-      {p.captcha}
-      <Button variant="primary" type="submit" block pending={p.pending} pendingLabel={l("submitting")} disabled={p.blocked}>{t("submit")}</Button>
+      <Text>{t("choosePassword")}</Text>
+      <NameAndPassword email={p.invite.invitedEmail} name={p.invite.name} fields={p.fields} />
+      <Button variant="primary" type="submit" block pending={p.pending} pendingLabel={t("pending")}>{t("submit")}</Button>
     </Form>
   );
 }
@@ -171,7 +158,6 @@ function Join(p: StepProps) {
   return (
     <Form onSubmit={submitted(p.onSubmit)}>
       <Text>{t.rich("as", { ...rich, address: p.account ?? p.invite.invitedEmail })}</Text>
-      {p.step === "joinWithPassword" ? <><Text>{t("choosePassword")}</Text><NameAndPassword email={p.invite.invitedEmail} name={p.name} fields={p.fields} /></> : null}
       <Button variant="primary" type="submit" block pending={p.pending} pendingLabel={t("pending")}>{t("submit")}</Button>
     </Form>
   );
@@ -223,7 +209,7 @@ export function InviteEnd({ preview, missing }: { preview: Exclude<InvitePreview
         title={t(`end.${key}.title`)}
         about={company ? t.rich("end.company", { company: () => <strong><bdi>{company}</bdi></strong> }) : undefined}
         next={t.has(`end.${key}.next`) ? t(`end.${key}.next`) : undefined}
-        action={preview.state === "accepted" ? <Button variant="primary" block href={preview.companyId ? `/${preview.companyId}` : "/"}>{t("enter")}</Button> : undefined} // branch-free: as above
+        action={missing ? <Button block href="/login?next=/invite">{t("end.missing.signIn")}</Button> : preview.state === "accepted" ? <Button variant="primary" block href={preview.companyId ? `/${preview.companyId}` : "/"}>{t("enter")}</Button> : undefined} // branch-free: as above
       />
     </div>
   );
