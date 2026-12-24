@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { cooldownRemaining, markResendSent, readResendSentAt } from "@/lib/auth/cooldown";
+import { cooldownRemaining, markResendSent, readResendSentAt, RESEND_COOLDOWN_SECONDS } from "@/lib/auth/cooldown";
 
 /**
  * Seconds left before the confirmation email may be resent, ticking once a second. The last send time lives in
@@ -19,9 +19,11 @@ export function useResendCooldown(email: string) {
 
   return {
     remaining,
-    start: () => {
-      markResendSent(email);
-      setRemaining(cooldownRemaining(Date.now(), Date.now()));
+    /** `seconds`: what is left of the wait, when the server said so (T010); by default all of it. */
+    start: (seconds: number = RESEND_COOLDOWN_SECONDS) => {
+      const sentAt = Date.now() - (RESEND_COOLDOWN_SECONDS - seconds) * 1000;
+      markResendSent(email, sentAt);
+      setRemaining(cooldownRemaining(sentAt, Date.now()));
     },
   };
 }

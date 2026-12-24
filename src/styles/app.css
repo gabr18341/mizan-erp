@@ -1616,6 +1616,9 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
 .mz-person__name { font-size: 16px; font-weight: 600; color: var(--ink); }
 .mz-person__state { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .mz-person__acts { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+/* a long e-mail address in it breaks instead of making the phone's page wider */
+.mz-invitation-answer { min-width: 0; overflow-wrap: anywhere; }
+.mz-person__below { grid-column: 1 / -1; min-width: 0; }
 @media (min-width: 860px) {
   .mz-person { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.3fr); align-items: center; }
   .mz-person--asking { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr); }

@@ -208,6 +208,7 @@ Plural and count sentences: ICU `plural` in the i18n messages (Arabic has zero/o
   `src/app/(app)/[companyId]/not-found.tsx` (`notFound()` in a company page).
 
 ## The invitation (T010, `Invitation.tsx`, `ProgressList.tsx`)
+- `Arrival`: the answer to a press, where it was pressed: it takes the focus and comes into view when it appears (T010).
 - `InvitationSheet { title, by?, facts: { label, value, locked? }[] }` the head of the invitation page: the page's h1, who sent it, its terms on ruled lines; `locked` draws a lock and says why the
   value cannot be changed here. `InvitationEnd { icon, title, about?, next?, action? }` a link that is over: what happened, whose it was, what to do now.
 - `CodeField { label, hint?, error?, name }` a code from an e-mail (one field, `one-time-code`, wide figures, left to right). `AccountForPassword { email }` the hidden user name beside a password

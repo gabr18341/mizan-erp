@@ -7,12 +7,13 @@ export type InvitationFact = { label: string; value: ReactNode; /** Shown with a
 
 /**
  * The invitation itself, as a sheet handed over: who invites to what, and its terms, ruled like a ledger's lines. It stands above every step of the
- * page, so the person always sees what he is answering. The page's one h1.
+ * page, so the person always sees what he is answering. The page's one h1, unless several stand on a page that has its own (`level` 2).
  */
-export function InvitationSheet({ title, by, facts }: { title: ReactNode; by?: ReactNode; facts: InvitationFact[] }) {
+export function InvitationSheet({ title, by, facts, level = 1 }: { title: ReactNode; by?: ReactNode; facts: InvitationFact[]; level?: 1 | 2 }) {
+  const Title = level === 1 ? "h1" : "h2";
   return (
     <header className="mz-invitation">
-      <h1 className="mz-invitation__title">{title}</h1>
+      <Title className="mz-invitation__title">{title}</Title>
       {by ? <p className="mz-invitation__by">{by}</p> : null}
       <dl className="mz-invitation__facts">
         {facts.map((f) => (
@@ -50,8 +51,11 @@ export function AccountForPassword({ email }: { email: string }) {
   return <input type="email" name="username" autoComplete="username" value={email} readOnly tabIndex={-1} aria-hidden="true" className="mz-sr" />;
 }
 
-/** Six digits from an e-mail: one field (a phone offers the code from the message, and it can be pasted), wide figures, left to right. */
-export function CodeField({ label, hint, error, ref, ...rest }: { label: string; hint?: ReactNode; error?: string; ref?: Ref<HTMLInputElement> }
+/**
+ * The digits of an e-mailed code: one field (a phone offers the code from the message, and it can be pasted), wide figures, left to right. `read` finds the code
+ * in a pasted text: only the code is then put in the field.
+ */
+export function CodeField({ label, hint, error, ref, read, ...rest }: { label: string; hint?: ReactNode; error?: string; ref?: Ref<HTMLInputElement>; read?: (text: string) => string | null }
   & Omit<InputHTMLAttributes<HTMLInputElement>, "id" | "type" | "className" | "style">) {
   const id = useId();
   const noteId = `${id}-note`;
@@ -59,7 +63,13 @@ export function CodeField({ label, hint, error, ref, ...rest }: { label: string;
   return (
     <div className={`mz-field${error ? " mz-field--error" : ""}`}>
       <label htmlFor={id} className="mz-field__label">{label}</label>
-      <input {...rest} ref={ref} id={id} type="text" inputMode="numeric" autoComplete="one-time-code" dir="ltr" maxLength={12} className="mz-field__input mz-code-input"
+      <input {...rest} ref={ref} id={id} type="text" inputMode="numeric" autoComplete="one-time-code" dir="ltr" className="mz-field__input mz-code-input"
+        onPaste={(e) => {
+          const code = read?.(e.clipboardData.getData("text"));
+          if (!code) return;
+          e.preventDefault();
+          e.currentTarget.value = code;
+        }}
         aria-invalid={error ? true : undefined} aria-describedby={note ? noteId : undefined} />
       {note ? <span id={noteId} className="mz-field__hint" role={error ? "alert" : undefined}>{note}</span> : null}
     </div>
