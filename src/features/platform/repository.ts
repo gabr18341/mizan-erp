@@ -1,7 +1,7 @@
 import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { createAnonClient } from "@/lib/supabase/anon";
-import { isClosed } from "@/lib/actions/closed-session";
+import { authSilent, isClosed } from "@/lib/actions/closed-session";
 import { leaveIfClosed, readFailed } from "@/lib/supabase/read-failed";
 import { forgetSession } from "@/lib/supabase/forget-session";
 import { createServerClient } from "@/lib/supabase/server";
@@ -91,7 +91,7 @@ export const platformRepo = {
   async sessionHere(): Promise<"live" | "over" | "unknown"> {
     const { data, error } = await (await createServerClient()).auth.getClaims();
     if (data?.claims.sub) return (await platformRepo.sessionClosed()) ? "over" : "live";
-    return error?.name === "AuthRetryableFetchError" ? "unknown" : "over";
+    return authSilent(error) ? "unknown" : "over";
   },
   forgetSession,
 
@@ -496,8 +496,14 @@ export const platformRepo = {
   /**
    * This device only (T010). Supabase's own default closes every session of the account: signing out of a phone then closed the laptop, and a till in the middle of
    * its sales. What must close the others says so itself: «sign out of all devices» (`global`), a new password (browser-auth.ts), and joining by an invitation.
+   * On a session that is over Supabase Auth closes nothing and auth-js hides the refusal: «all devices» asks first, and does not say done when nothing was.
    */
   async signOut(scope: "local" | "global" = "local"): Promise<ActionResult<Json>> {
+    if (scope === "global") {
+      // his cookies stay: an action that writes them draws the page anew, and the sentence that tells him what to do would go with the dialog
+      const { error } = await (await createServerClient({ keep: true })).auth.getUser();
+      if (error) return authSilent(error) ? fail(toActionError(error).code) : fail("NOT_AUTHENTICATED");
+    }
     const db = await createServerClient();
     const { error } = await db.auth.signOut({ scope });
     return error ? fail(toActionError(error).code) : ok(null);

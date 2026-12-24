@@ -11,11 +11,15 @@
 --      a new password set from the Supabase dashboard is refused in those minutes.
 --   B. mz_joined_address_stays: the account's e-mail and phone, and a wish to change the e-mail, stand still. Supabase Auth's connection does not say which session asks, so this
 --      refuses the member himself as well; no page of the app offers it.
+--   C. mz_metadata_limit, for every account and at any time: the words a person keeps on his account (raw_user_meta_data) are 2,048 bytes at most; longer ones may only
+--      shrink. They travel in every access token, so in the cookie of every request: at 8 KB the app's server refuses each page (431), for the new owner of the account too, for
+--      a new password does not clear them. A sign-up counts: whoever signs up first with an invited address writes them before its owner comes.
 -- Nothing else that such a request can write opens the account: a second factor is refused by Supabase Auth itself when the session is gone (the verification writes
 -- its proof to that session), and an unverified one counts nowhere. The whole list: docs/tasks/T010-invite-flow.md §5.1.
 --
--- BACKFILL T10-TOKENS runs again here, last: an invitation that the released functions made between file 1 and file 2 has no record of its link.
--- New: private.just_joined(uuid), private.password_of_live_session(), private.joined_address_stays().
+-- BACKFILL T10-TOKENS runs again here, last: an invitation that the released functions made between file 1 and file 2 has no record of its link, and one they issued
+-- again has the record of its old link.
+-- New: private.just_joined(uuid), private.password_of_live_session(), private.joined_address_stays(), private.metadata_size(jsonb), private.metadata_limit().
 set local lock_timeout = '5s';
 
 create function private.just_joined(p_uid uuid)
@@ -58,7 +62,33 @@ create trigger mz_joined_address_stays before update of email, email_change, pho
                      or (coalesce(new.email_change, '') <> '' and new.email_change is distinct from old.email_change))
   execute function private.joined_address_stays();
 
+-- the length of these words as a token carries them: in bytes, and «<», «>» and «&» take six there
+create function private.metadata_size(p_meta jsonb)
+returns int
+language sql immutable set search_path = ''
+as $$
+  select coalesce(octet_length(pg_catalog.regexp_replace(p_meta::text, '[<>&]', '------', 'g')), 0);
+$$;
+revoke all on function private.metadata_size(jsonb) from public, anon, authenticated;
+create function private.metadata_limit()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if private.metadata_size(new.raw_user_meta_data) > 2048
+     and (tg_op = 'INSERT' or private.metadata_size(new.raw_user_meta_data) > private.metadata_size(old.raw_user_meta_data)) then
+    raise exception using errcode = 'P0001', message = 'METADATA_TOO_LONG';
+  end if;
+  return new;
+end $$;
+revoke all on function private.metadata_limit() from public, anon, authenticated;
+create trigger mz_metadata_limit before insert or update of raw_user_meta_data on auth.users
+  for each row execute function private.metadata_limit();
+
 -- ==== BEGIN BACKFILL T10-TOKENS ====
+update private.member_invite_tokens t set result = case when m.user_id is null then 'replaced' else 'accepted' end, closed_at = now()
+  from public.company_members m
+ where m.id = t.member_id and t.result = 'open' and m.invite_token_hash is distinct from t.token_hash;
 insert into private.member_invite_tokens (token_hash, company_id, member_id, issued_by, issued_at, email_hash)
 select m.invite_token_hash, m.company_id, m.id, coalesce(m.updated_by, m.created_by), coalesce(m.invite_expires_at - interval '7 days', m.created_at),
        encode(extensions.digest(lower(m.invited_email), 'sha256'), 'hex')

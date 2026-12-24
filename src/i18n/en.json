@@ -911,7 +911,8 @@
       "here": "Sign out of this device",
       "hereNote": "You stay signed in on your other devices.",
       "all": "Sign out of all devices",
-      "allNote": "For a phone you lost, or a device you no longer have. A page open on it may last up to an hour. A till stops until you sign in on it again; sales it has not uploaded stay on it."
+      "allNote": "For a phone you lost, or a device you no longer have. A page open on it may last up to an hour. A till stops until you sign in on it again; sales it has not uploaded stay on it.",
+      "allOver": "No device was signed out, because your session on this device is over. Press “Sign out of this device”, sign in again, then press “Sign out of all devices” once more."
     }
   },
   "nav": {

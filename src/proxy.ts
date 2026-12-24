@@ -5,7 +5,7 @@ import type { NextRequest } from "next/server";
 import { oldInviteTarget } from "@/lib/actions/invite-link";
 import { safeNext } from "@/lib/actions/safe-next";
 import { designPreviewBlocked } from "@/lib/design-preview";
-import { CLOSED_COOKIE, CLOSED_HEADER, closedHref, isAuthCookie, PATH_HEADER } from "@/lib/actions/closed-session";
+import { authSilent, CLOSED_COOKIE, CLOSED_HEADER, closedHref, isAuthCookie, PATH_HEADER, renewalBusy } from "@/lib/actions/closed-session";
 import { needsChallenge, twoStepHref } from "@/lib/actions/two-step";
 import type { Database } from "@/types/database";
 
@@ -61,13 +61,16 @@ export async function proxy(request: NextRequest) {
     return res;
   };
 
+  let busy = false;
   const supabase = createServerClient<Database>(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
     {
+      global: { fetch: async (input: RequestInfo | URL, init?: RequestInit) => { const res = await fetch(input, init); busy ||= renewalBusy(input, res); return res; } },
       cookies: {
         getAll: () => request.cookies.getAll(),
         setAll: (toSet, headers) => {
+          if (busy) return;
           rotated = [...rotated, ...toSet];
           noCache = { ...noCache, ...headers };
           toSet.forEach(({ name, value }) => request.cookies.set(name, value));
@@ -82,7 +85,7 @@ export async function proxy(request: NextRequest) {
   const { data, error } = await supabase.auth.getClaims();
   const { pathname } = request.nextUrl;
   // T010: the browser brought a session and it is over. Not when Supabase Auth did not answer: nobody knows then
-  ended = !data?.claims && hadSession && error?.name !== "AuthRetryableFetchError";
+  ended = !data?.claims && hadSession && !authSilent(error);
 
   if (!data?.claims && !PUBLIC.some((re) => re.test(pathname))) {
     // Route Handlers get a JSON auth error (a fetch would otherwise follow the redirect and parse HTML).

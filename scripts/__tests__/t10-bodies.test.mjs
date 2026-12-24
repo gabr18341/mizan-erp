@@ -25,6 +25,13 @@ function definition(text, name) {
 const undo = (s) => s.replace(/\/\*T10 was "([^"]*)"\*\/[\s\S]*?\/\*<T10\*\//g, "$1")
   .replace(/^\/\*T10>\*\/[\s\S]*?\/\*<T10\*\/\n/gm, "").replace(/\/\*T10>\*\/[\s\S]*?\/\*<T10\*\//g, "");
 
+test("the backfill of the links is one text in both files and in the database tests that run it", () => {
+  const blocks = (s) => s.match(/^-- ==== BEGIN BACKFILL T10-TOKENS ====\n[\s\S]*?^-- ==== END BACKFILL T10-TOKENS ====$/gm) ?? [];
+  const every = [FILES[0], FILES[8]].flatMap((f) => blocks(read(f)));
+  const tested = blocks(fs.readFileSync(path.join(dir, "..", "tests", "t10_invite", "invite.test.sql"), "utf8"));
+  assert.deepEqual([every.length, tested.length, new Set([...every, ...tested]).size], [2, 2, 1]);
+  assert.ok(read(FILES[8]).trimEnd().endsWith("-- ==== END BACKFILL T10-TOKENS ===="), "it is the last step of the release");
+});
 test("nine migrations", () => assert.equal(FILES.length, 9));
 let copied = 0;
 for (const file of FILES) {

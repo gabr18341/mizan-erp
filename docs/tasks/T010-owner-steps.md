@@ -93,22 +93,44 @@
 
 تضيف الملفات 5 دوال عامة (200 ← 205)، وجدولين خاصين (الروابط الصادرة، ووقت آخر تغيير لكلمة مرور كل حساب: الوقت وحده، لا الكلمة ولا بصمتها)، وسبعة أعمدة على `company_members` لا يقرؤها أحد مباشرة.
 
-**ستة مشغّلات (triggers) على جدول Supabase نفسه `auth.users`:**
+**سبعة مشغّلات (triggers) على جدول Supabase نفسه `auth.users`:**
 
 | المشغّل (الملف) | ماذا يفعل | ما يكلّفه حذفه |
 |---|---|---|
-| `mz_password_set` (1) | يكتب وقت تغيير كلمة المرور؛ يسأله بابا الانضمام: هل تغيّرت **بعد** الرمز؟ | **لا ينضم أحد** |
+| `mz_password_set` (1) | يكتب وقت تغيير كلمة المرور؛ يسأله بابا الانضمام: هل تغيّرت **بعد** الرمز؟ وينهي كل دخول بدأ من رسالة ولم يكتمل (`auth.flow_state`) | **لا ينضم أحد** |
 | `mz_invited_password_unproved` (7) | حين يُؤكَّد بريد مدعو (ولو انتهت دعوته) تُمحى الكلمة التي كُتبت قبل التأكيد | من سجّل ببريد مدعو قبل صاحبه تبقى كلمته صالحة، فيدخل حسابه |
 | `mz_invited_email_change` (7) | يرفض نقل حساب إلى بريد له دعوة مفتوحة | ينقل غريب حسابه وكلمته إلى البريد المدعو إن ضغط صاحبه رسالة التأكيد |
 | `mz_password_ends_email_change` (7) | كلمة جديدة تنهي طلب «تغيير البريد» الذي لم يكتمل | طلب بدأه صاحب سابق يبقى ينتظر ضغطة. ومن كان على حسابه طلب كهذا لا ينضم حتى يُلغى |
 | `mz_password_of_live_session` (9) | خلال 15 دقيقة من الانضمام: كلمة مرور لا تترك للحساب جلسة تُرفض، لأن من أرسلها جلسته مغلقة | طلب «غيّر كلمتي» أمسكه الصاحب السابق قبل الانضمام وأطلقه بعده يأخذ الحساب |
 | `mz_joined_address_stays` (9) | خلال 15 دقيقة من الانضمام: بريد الحساب وهاتفه لا يتغيران | طلب تغيير بريد أمسكه الصاحب السابق يصل بعد الانضمام وينتظر ضغطة |
+| `mz_metadata_limit` (9) | البيانات المكتوبة على الحساب (`raw_user_meta_data`) لا تزيد على 2,048 بايت، في التسجيل وفي التعديل؛ والأطول من قبلُ تقصر ولا تطول | صاحب سابق، أو من سجّل بالبريد المدعو أولاً، يكتب نصاً طويلاً فلا تفتح لصاحب الحساب صفحة (خطأ 431) |
 
 أثر جانبي واحد: كلمة مرور تضعها أنت لعضو من لوحة Supabase تُرفض في أول 15 دقيقة من انضمامه. «نسيت كلمة المرور» تعمل.
 
 **وسياسة واحدة على `storage.objects`:** `live_session` (الملف 8)، مقيِّدة (restrictive) لكل العمليات: جلسة أُغلقت لا تقرأ ملفاً ولا ترفعه، بجانب `mfa_aal2` القائمة.
 
-**لا تحذف شيئاً من هذه.** لعطل طارئ في الدخول نفسه: `drop trigger <الاسم> on auth.users;` للمشغّل المعطّل وحده، ثم إعادته من ملفه.
+**لا توقف شيئاً من هذه إلا لعطل في الدخول نفسه** يظهر في سجل Supabase Auth باسم المشغّل أو دالته. عندها أوقف المعطّل **وحده** بسطره: يستبدل جسم دالته بجسم يمرّر كل شيء. السطر يعمل لأن الدوال ملك `postgres`، أما الجدول `auth.users` فليس ملكه.
+
+```sql
+-- mz_password_set: لا ينضم أحد حتى يعود، ولا تُلغى رموز دخول بدأت قبل الكلمة الجديدة. الدخول وتغيير الكلمة يعملان
+create or replace function private.note_password_set() returns trigger language plpgsql security definer set search_path = '' as $$ begin return null; end $$;
+-- mz_invited_password_unproved: كلمة كتبها غريب قبل تأكيد البريد المدعو تبقى صالحة
+create or replace function private.invited_password_unproved() returns trigger language plpgsql security definer set search_path = '' as $$ begin return new; end $$;
+-- mz_invited_email_change: ينقل غريب حسابه إلى بريد مدعو إن ضغط صاحبه رسالة التأكيد
+create or replace function private.invited_email_change() returns trigger language plpgsql security definer set search_path = '' as $$ begin return new; end $$;
+-- mz_password_ends_email_change: طلب تغيير بريد بدأه صاحب سابق يبقى بعد الكلمة الجديدة، ومن على حسابه طلب كهذا لا ينضم
+create or replace function private.password_ends_email_change() returns trigger language plpgsql set search_path = '' as $$ begin return new; end $$;
+-- mz_password_of_live_session: كلمة أمسكها الصاحب السابق قبل الانضمام تأخذ الحساب بعده
+create or replace function private.password_of_live_session() returns trigger language plpgsql security definer set search_path = '' as $$ begin return null; end $$;
+-- mz_joined_address_stays: تغيير بريد أو هاتف أمسكه الصاحب السابق يصل بعد الانضمام
+create or replace function private.joined_address_stays() returns trigger language plpgsql security definer set search_path = '' as $$ begin return new; end $$;
+-- mz_metadata_limit: نص طويل على حساب يمنع صاحبه من فتح أي صفحة
+create or replace function private.metadata_limit() returns trigger language plpgsql security definer set search_path = '' as $$ begin return new; end $$;
+```
+
+**الإعادة:** نص الدالة نفسها من ملفها (الرقم في الجدول)، بكلمتي `create or replace function` بدل `create function`. المشغّل لم يُمسّ فلا يُعاد.
+
+الخيار الثاني: `drop trigger <الاسم> on auth.users;`. **قد يرفضه Supabase** («must be owner of relation users») لأن الجدول ليس ملك `postgres`، فلا تعتمد عليه. وبعده يُعاد سطر `create trigger` من ملفه.
 
 والملف **الثامن** يعيد تعريف `private.check_request` (تعمل قبل كل طلب): من قبل دعوة خلال آخر سبعة أيام يجب أن تكون جلسته قائمة. فمن كان داخلاً بالحساب قبل انضمام صاحبه الجديد يُمنع فوراً لا بعد ساعة.
 
@@ -123,25 +145,37 @@
 
 `private.check_request` تعمل قبل **كل** طلب، فخطأ فيها يوقف البرنامج كله؛ لذلك الفحوص.
 
-**(2) قبل الترحيل** (قراءة فقط؛ أعمدة السطر الأول كلها `t`، والعدد الأخير **صفر**):
+**(2) قبل الترحيل** (قراءة فقط؛ أعمدة السطر الأول كلها `t`، و`not_plain_bcrypt` **صفر**، و`longest_metadata` دون 2048):
 
 ```sql
 select has_table_privilege('postgres', 'auth.sessions', 'select')  as reads_sessions,
        has_table_privilege('postgres', 'auth.users', 'select')     as reads_users,
        has_table_privilege('postgres', 'auth.users', 'update')     as locks_users,      -- «for update» في بابي الانضمام
        has_table_privilege('postgres', 'auth.users', 'trigger')    as adds_triggers,
-       has_table_privilege('postgres', 'auth.users', 'references') as refers_users;
+       has_table_privilege('postgres', 'auth.users', 'references') as refers_users,
+       has_table_privilege('postgres', 'auth.flow_state', 'delete') as ends_flows,     -- بلا هذا يفشل كل تغيير لكلمة مرور
+       (select r.rolbypassrls from pg_roles r where r.rolname = 'postgres') as past_rls;   -- وبلا هذا لا يحذف شيئاً ولا يقول
 select pg_get_userbyid(p.proowner) as owner from pg_proc p where p.oid = 'private.check_request()'::regprocedure;   -- postgres
 select indexdef from pg_indexes where schemaname = 'auth' and tablename = 'sessions';                               -- فهرس على user_id
 select count(*) from auth.sessions;
--- كلمة مرور ليست بصمة bcrypt: إن وُجدت فتشفير قاعدة Auth مفعّل أو الحساب مستورد، ولا ينضم أصحابها. يجب أن يكون 0، وإلا فتوقف واسأل
+-- كلمة مرور ليست بصمة bcrypt، يجب أن يكون 0. حساب مستورد: يُطلب من صاحبه أن يختار كلمة جديدة مرتين، ولا يُقفل على أحد. أما إن كان تشفير قاعدة Auth مفعّلاً
+-- (بصمات تبدأ بقوس {) فلن ينضم أحد. فإن لم يكن 0 فتوقف واسأل
 select count(*) as not_plain_bcrypt from auth.users where coalesce(encrypted_password, '') <> '' and encrypted_password !~ '^\$2[aby]\$[0-9][0-9]\$';
+select coalesce(max(octet_length(raw_user_meta_data::text)), 0) as longest_metadata from auth.users;   -- أقل من 2048 (قُرئ 131 في 2026-12-24)
 ```
 
-**(4) سد ثغرة الروابط:** دعوة صدرت بين الملفين 1 و2 لا سجل لرابطها، فيقول «غير صحيح». الملف التاسع يعيد في آخره كتلة `BACKFILL T10-TOKENS` فيسدّها. إن طُبّقت الملفات متفرقة، أو لإعادة التأكد، تُنفَّذ الكتلة نفسها من آخر الملف التاسع مرة أخرى: لا تكرر شيئاً.
+**(4) سد ثغرة الروابط:** دعوة صدرت بين الملفين 1 و2 لا سجل لرابطها، فيقول «غير صحيح». ودعوة أُعيد إرسالها بينهما سجلها للرابط القديم. الملف التاسع يعيد في آخره كتلة `BACKFILL T10-TOKENS` فيسدّ الحالين: تغلق السجل الذي لم يعد رابط دعوته، ثم تكتب ما ينقص. إن طُبّقت الملفات متفرقة، أو لإعادة التأكد، تُنفَّذ الكتلة نفسها من آخر الملف التاسع مرة أخرى: لا تكرر شيئاً.
 
 ```sql
 select count(*) as links_without_record from public.company_members m   -- يجب أن يكون 0
+ where m.status = 'invited' and m.user_id is null and m.invite_token_hash is not null
+   and not exists (select 1 from private.member_invite_tokens t where t.token_hash = m.invite_token_hash);
+```
+
+إن لم يكن 0: نفّذ الكتلة من آخر الملف التاسع واسأل مرة أخرى. فإن بقي عدد، فلن يعمل رابط تلك الدعوات: يضغط مدير الشركة «أعد الإرسال» عند كل واحدة، فيصدر رابط جديد له سجله. لا يؤخر هذا النشر. ولمعرفتها:
+
+```sql
+select c.name as company, m.invited_email from public.company_members m join public.companies c on c.id = m.company_id
  where m.status = 'invited' and m.user_id is null and m.invite_token_hash is not null
    and not exists (select 1 from private.member_invite_tokens t where t.token_hash = m.invite_token_hash);
 ```
@@ -157,7 +191,7 @@ select private.session_live();
 select set_config('request.method', 'GET', true);
 explain (analyze, timing off) select private.check_request() from generate_series(1, 10000);
 rollback;
-select tgname, tgenabled, tgdeferrable from pg_trigger where tgrelid = 'auth.users'::regclass and tgname like 'mz\_%' order by 1;         -- ستة، O؛ وواحد مؤجَّل: mz_password_of_live_session
+select tgname, tgenabled, tgdeferrable from pg_trigger where tgrelid = 'auth.users'::regclass and tgname like 'mz\_%' order by 1;         -- سبعة، O؛ وواحد مؤجَّل: mz_password_of_live_session
 select policyname, permissive, cmd from pg_policies where schemaname = 'storage' and tablename = 'objects' and permissive = 'RESTRICTIVE';  -- live_session و mfa_aal2
 ```
 
@@ -206,11 +240,16 @@ end $$;
 أُغلق كل ما وجده المراجعون مما يستطيع البرنامج إغلاقه. وهذا ما لا يستطيعه:
 
 1. **من يقرأ صندوق البريد يفتح حسابه.** هذا أصل كل نظام يعيد كلمة المرور بالبريد. إن انتقل صندوق المحل إلى موظف جديد **فغيّروا كلمة مرور الصندوق نفسه أولاً**، ثم أرسل الدعوة. من بقي يقرأ الصندوق يستطيع أن ينضم قبل صاحبه، أو أن يطلب رمزاً بعده.
-2. **صاحب سابق كان الصندوق معه خلال الساعة الأخيرة:** رمز وصل قبل تسليم الصندوق يصلح ساعة ما لم يختر الجديد كلمته، وتسجيل دخول بدأه من رسالة ولم يكمله (رمز PKCE في Supabase) يعيش خمس دقائق ولو تغيّرت الكلمة. فاترك ساعة بين تغيير كلمة الصندوق والدعوة.
+2. **صاحب سابق كان الصندوق معه خلال الساعة الأخيرة:** رمز وصل قبل تسليم الصندوق يصلح ساعة ما لم يختر الجديد كلمته: فمن معه رمز كهذا **ومعه الرابط** ينضم قبله. حين يختار الجديد كلمته ينتهي كل رمز ورابط ودخول لم يكتمل. فاترك ساعة بين تغيير كلمة الصندوق والدعوة.
 3. **التحقق بخطوتين الذي فعّله صاحب سابق** لا يتجاوزه الجديد من الصفحة. يتواصل مدير الشركة مع فريق ميزان.
 4. **المزوّدون وPasskeys والهاتف وManual linking تبقى مغلقة** (القسم 2). قاعدة البيانات لا ترى هذه الإعدادات، فلو فُتح أحدها عاد طريق للصاحب السابق.
 5. **رابط ملف** (صورة مرفق أو إيصال) وقّعته جلسة قبل إغلاقها يفتح ذلك الملف وحده حتى تنتهي مدته، ساعة على الأكثر.
-6. **طلب أُمسك مفتوحاً أثناء الانضمام:** ما يصل متأخراً إلى Supabase Auth من جلسة أُغلقت لا يغيّر كلمة المرور ولا البريد ولا الهاتف ولا يضيف خطوة ثانية. يستطيع أن يغيّر الاسم المكتوب على الحساب في Supabase، وهو لا يظهر في الشركة ولا يفتح شيئاً.
+6. **طلب أُمسك مفتوحاً أثناء الانضمام:** ما يصل متأخراً إلى Supabase Auth من جلسة أُغلقت لا يغيّر كلمة المرور ولا البريد ولا الهاتف ولا يضيف خطوة ثانية. يستطيع أن يغيّر الكلمات المكتوبة على الحساب في Supabase، ومنها الاسم، في حدود 2,048 بايت: لا تفتح شيئاً ولا تمنع صفحة. ويبقى اسم خطوة تحقق **بدأها ولم يؤكدها**: لا حد لطوله عند Supabase، واسم من آلاف الحروف يمنع صاحب الحساب من فتح الصفحات (خطأ 431) حتى يحذفه Supabase بعد 24 ساعة. إن اشتكى عضو من ذلك ينفّذ فريق ميزان السطرين الآتيين، ثم يمسح العضو بيانات الموقع في متصفحه ويدخل من جديد:
+
+   ```sql
+   update auth.users set raw_user_meta_data = '{}' where lower(email) = lower('<البريد>');
+   delete from auth.mfa_factors f using auth.users u where u.id = f.user_id and f.status = 'unverified' and lower(u.email) = lower('<البريد>');
+   ```
 7. **بعد سبعة أيام من القبول** لا يُسأل عن الجلسات المغلقة، وكذلك من لم ينضم بدعوة: جلسة أُغلقت قد تقرأ حتى تنتهي مدة توكنها، ساعة. لا ترفع عمر التوكن (JWT expiry) عن ساعة.
 8. **إزعاج بالرموز والدعوات:** من يعرف بريداً مدعواً يستطيع أن يطلب له رمزاً كل دقيقة، **وكل رمز جديد يُبطل ما قبله**، فيكتب المدعو آخر رمز وصله. ومن يعرف الرابط يستطيع أن يشغله بآلاف القراءات فيمنع فتحه وقتاً (جدار الشبكة يوقفه). وثلاثة حسابات متواطئة تستهلك رسائل الدعوة الخمس لبريد في يوم، والرابط يعمل. لا ينضم أحد بشيء من ذلك.
 9. **حد رسائل Supabase في الساعة** (قرارك تركه): إن بُلغ لا ينضم أحد حتى تنقضي الساعة. الدعوة محفوظة، والصفحة تقول ذلك.

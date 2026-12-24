@@ -9,6 +9,8 @@ const db = vi.hoisted(() => ({
   read: [] as string[],
   verifyOtp: vi.fn(),
   signOut: vi.fn(),
+  getUser: vi.fn(),
+  asked: [] as unknown[],
 }));
 
 // Chainable stand-in for the PostgREST builder: every table resolves to the configured result.
@@ -24,8 +26,8 @@ function builder(table: string) {
   return b;
 }
 vi.mock("@/lib/supabase/server", () => ({
-  createServerClient: async () => ({
-    auth: { getClaims: db.claims, verifyOtp: db.verifyOtp, signOut: db.signOut },
+  createServerClient: async (o?: unknown) => ({
+    auth: { getClaims: db.claims, verifyOtp: db.verifyOtp, signOut: db.signOut, getUser: () => { db.asked.push(o); return db.getUser(); } },
     from: builder,
     rpc: (name: string, args: unknown) => { db.rpcCalls.push({ name, args }); return Promise.resolve(db.rpcs[name] ?? { data: null, error: { code: "PGRST202" } }); },
   }),
@@ -259,11 +261,26 @@ describe("auth (server side)", () => {
     db.signOut.mockResolvedValue({ error: null });
     await platformRepo.signOut();
     expect(db.signOut).toHaveBeenLastCalledWith({ scope: "local" });
+    db.getUser.mockResolvedValue({ data: { user: { id: "u" } }, error: null });
     await platformRepo.signOut("global"); // «sign out of all devices»
     expect(db.signOut).toHaveBeenLastCalledWith({ scope: "global" });
   });
+  it("«all devices» on a session that is over: nothing is closed, so it does not say done; it asks without touching his cookies (T010)", async () => {
+    db.signOut.mockReset().mockResolvedValue({ error: null });
+    db.getUser.mockResolvedValue({ data: { user: null }, error: { name: "AuthSessionMissingError", status: 400 } });
+    expect(await platformRepo.signOut("global")).toEqual({ ok: false, code: "NOT_AUTHENTICATED" });
+    expect(db.asked.at(-1)).toEqual({ keep: true });
+    for (const error of [{ name: "AuthRetryableFetchError", status: 503 }, { name: "AuthApiError", status: 429 }]) {
+      db.getUser.mockResolvedValue({ data: { user: null }, error });
+      const res = await platformRepo.signOut("global");
+      expect([res.ok, !res.ok && res.code === "NOT_AUTHENTICATED"]).toEqual([false, false]);
+    }
+    expect(db.signOut).not.toHaveBeenCalled();
+  });
   it("sessionHere: Supabase Auth that does not answer is not «closed»: /auth/closed clears nothing then (T010)", async () => {
     db.claims.mockResolvedValueOnce({ data: null, error: { name: "AuthRetryableFetchError" } });
+    expect(await platformRepo.sessionHere()).toBe("unknown");
+    db.claims.mockResolvedValueOnce({ data: null, error: { name: "AuthApiError", status: 429 } }); // busy
     expect(await platformRepo.sessionHere()).toBe("unknown");
     db.claims.mockResolvedValueOnce({ data: null, error: null });
     expect(await platformRepo.sessionHere()).toBe("over");

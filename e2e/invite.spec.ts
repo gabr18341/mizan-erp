@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
 import { connect } from "node:net";
@@ -122,8 +123,26 @@ async function held(method: string, path: string, token: string, body: object): 
 async function sql(text: string, values: unknown[]) {
   const db = new Client({ connectionString: DB_URL });
   await db.connect();
-  await db.query(text, values);
+  const { rows } = await db.query(text, values);
   await db.end();
+  return rows as Record<string, string>[];
+}
+const authPost = async (path: string, body: object) => {
+  const res = await fetch(`${SUPABASE_URL}/auth/v1${path}`, { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return { status: res.status, body: (await res.json().catch(() => ({}))) as { access_token?: string; refresh_token?: string; error_code?: string } };
+};
+/** A sign-in from an e-mail begun with a key of one's own (PKCE) and its link pressed: Supabase Auth waits five minutes for the code to be exchanged. `finish` does that. */
+async function begun(path: "/recover" | "/otp", email: string): Promise<() => ReturnType<typeof authPost>> {
+  const verifier = randomBytes(32).toString("base64url");
+  const body = { email, code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "s256", ...(path === "/otp" ? { create_user: false } : {}) };
+  await expect.poll(async () => (await authPost(path, body)).status, { timeout: 10_000 }).toBe(200);
+  // the link's hash, which whoever reads the mailbox has (these e-mails of ours show no link, so it is read where Auth keeps it)
+  const [{ recovery_token: hash }] = await sql("select recovery_token from auth.users where email = $1", [email]);
+  expect(hash).toMatch(/^pkce_/);
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/verify?token=${hash}&type=${path === "/otp" ? "magiclink" : "recovery"}`, { headers: { apikey: KEY }, redirect: "manual" });
+  const code = new URL(res.headers.get("location")!).searchParams.get("code");
+  expect(code).toBeTruthy();
+  return () => authPost("/token?grant_type=pkce", { auth_code: code, code_verifier: verifier });
 }
 const visitor = async (browser: Browser) => (await browser.newContext()).newPage();
 async function inside(page: Page, companyId: string) {
@@ -457,6 +476,91 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     expect((await real.rpc("my_effective_permissions", { p_company_id: w.companyId })).error).toBeNull();
   });
 
+  test("attack: a sign-in the former holder of the mailbox began from an e-mail before the join: its code opens nothing after it, nor in the moment of the join; «forgot password» works afterwards", async ({ page }) => {
+    const w = await world(page);
+    const proved = async (email: string) => {
+      const real = client();
+      const n = ((await (await fetch(`${MAILBOX}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`)).json()) as { messages: unknown[] }).messages.length;
+      await expect.poll(async () => (await real.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: new URL("/invite", page.url()).href } })).error, { timeout: 10_000 }).toBeNull();
+      expect((await real.auth.verifyOtp({ email, token: await codeOf(email, n + 1), type: "email" })).error).toBeNull();
+      return real;
+    };
+    const email = address("pkce");
+    await account(email, "Former-Pass-1");
+    const link = await invite(w, email);
+    const late = [await begun("/recover", email), await begun("/otp", email)];
+    const control = await begun("/recover", email);
+    expect((await control()).status).toBe(200); // before the join such a code is a session: that is the danger
+    const real = await proved(email);
+    expect((await real.auth.updateUser({ password: NEW })).error).toBeNull();
+    expect((await real.auth.signOut({ scope: "others" })).error).toBeNull();
+    expect((await real.rpc("member_accept_invite", { p_token: tokenOf(link) })).error).toBeNull();
+    for (const finish of late) {
+      const res = await finish();
+      expect([res.status, res.body.access_token], res.body.error_code).toEqual([404, undefined]);
+    }
+    await works(email, NEW);
+    // his own «forgot password», the ordinary way
+    const sent = ((await (await fetch(`${MAILBOX}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`)).json()) as { messages: unknown[] }).messages.length;
+    const again = client();
+    expect((await again.auth.resetPasswordForEmail(email)).error).toBeNull();
+    expect((await again.auth.verifyOtp({ token_hash: hashIn(await newestMail(email, sent + 1)), type: "recovery" })).error).toBeNull();
+    expect((await again.auth.updateUser({ password: "Own-Next-Pass-3" })).error).toBeNull();
+    await works(email, "Own-Next-Pass-3");
+    expect((await again.rpc("my_effective_permissions", { p_company_id: w.companyId })).error).toBeNull();
+
+    // exchanged in the very moment of the password, and of the join
+    for (let i = 0; i < 4; i++) {
+      const mail = address(`pkce-race-${i}`);
+      await account(mail, "Former-Pass-1");
+      const url = await invite(w, mail);
+      const finish = [await begun("/recover", mail), await begun("/otp", mail)];
+      const owner = await proved(mail);
+      const [set, first] = await Promise.all([owner.auth.updateUser({ password: NEW }), page.waitForTimeout(i * 15).then(finish[0])]);
+      expect(set.error).toBeNull();
+      let second: Awaited<ReturnType<typeof authPost>> | undefined;
+      await expect(async () => { // a session that came in before the password is closed by «others»; the door refuses while there is one
+        expect((await owner.auth.signOut({ scope: "others" })).error).toBeNull();
+        const [joined, res] = await Promise.all([owner.rpc("member_accept_invite", { p_token: tokenOf(url) }), second ?? finish[1]()]);
+        second ??= res;
+        expect(joined.error).toBeNull();
+      }).toPass({ timeout: 10_000 });
+      expect(second!.status).toBe(404); // the new password ended it
+      for (const res of [first, second!]) {
+        if (!res.body.access_token) continue;
+        const his = await fetch(`${SUPABASE_URL}/rest/v1/companies?select=id`, { headers: { apikey: KEY, Authorization: `Bearer ${res.body.access_token}` } });
+        expect(his.status).toBe(401);
+        expect((await authPost("/token?grant_type=refresh_token", { refresh_token: res.body.refresh_token })).status).toBeGreaterThanOrEqual(400);
+      }
+      expect(Number((await sql("select count(*) as n from auth.sessions s join auth.users u on u.id = s.user_id where u.email = $1", [mail]))[0].n)).toBe(1);
+      await works(mail, NEW);
+    }
+  });
+
+  test("attack: words so long that every page is refused, put on the account by its former holder or by a sign-up at the address: refused, and its owner joins and works", async ({ page, browser }) => {
+    const w = await world(page);
+    const email = address("heavy");
+    const former = await account(email, "Former-Pass-1");
+    const link = await invite(w, email);
+    for (const word of ["a".repeat(8_000), "<".repeat(1_500), "😀".repeat(1_500)]) expect((await former.auth.updateUser({ data: { x: word } })).error).not.toBeNull();
+    // the most that passes: the pages below open all the same
+    expect((await former.auth.updateUser({ data: { x: "<".repeat(300) } })).error).toBeNull();
+    const stranger = address("heavy-new");
+    expect((await client().auth.signUp({ email: stranger, password: "Thief-Pass-1", options: { data: { x: "a".repeat(8_000) } } })).error).not.toBeNull();
+    const p = await visitor(browser);
+    await p.goto(link);
+    await askCode(p);
+    await typeCode(p, await codeOf(email, 2));
+    await own(p, NEW, "سارة أحمد");
+    await inside(p, w.companyId);
+    const q = await visitor(browser);
+    await q.goto(await invite(w, stranger));
+    await askCode(q);
+    await typeCode(q, await codeOf(stranger));
+    await choose(q);
+    await inside(q, w.companyId);
+  });
+
   test("attack: the inviter with the copied link does not join; a code he guesses is refused", async ({ page, browser }) => {
     const w = await world(page);
     const email = address("victim");
@@ -666,6 +770,21 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     await laptop.waitForURL("**/login**", { timeout: 20_000 });
     await phone.goto(`/${w.companyId}`);
     await expect(phone.getByText(said)).toBeVisible({ timeout: 20_000 });
+    // the same press on a device whose own session is over closes nothing: it says so, and what to do
+    await laptop.context().clearCookies();
+    await signIn(laptop, email);
+    await laptop.goto(`/${w.companyId}`);
+    await expect(laptop.getByRole("heading", { name: "صباح الخير" })).toBeVisible({ timeout: 20_000 });
+    await closeAll();
+    await again();
+    await laptop.getByRole("button", { name: "اخرج", exact: true }).first().click();
+    await laptop.getByRole("button", { name: "اخرج من كل الأجهزة" }).click();
+    await expect(laptop.getByRole("dialog", { name: "تسجيل الخروج" })).toContainText("لم يُغلق أي جهاز، لأن جلستك على هذا الجهاز انتهت", { timeout: 20_000 });
+    expect(new URL(laptop.url()).pathname).toBe(`/${w.companyId}`);
+    await phone.goto(`/${w.companyId}`);
+    await expect(phone.getByRole("heading", { name: "صباح الخير" })).toBeVisible({ timeout: 20_000 });
+    await laptop.getByRole("button", { name: "اخرج من هذا الجهاز" }).click();
+    await laptop.waitForURL("**/login**", { timeout: 20_000 });
     // a session that is alive is not closed by the address alone
     await again();
     await phone.goto(`/auth/closed?next=/${w.companyId}`);

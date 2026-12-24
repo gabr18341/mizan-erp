@@ -26,6 +26,12 @@ export const closedLogin = (next: string): string => {
   return to === "/" ? "/login?closed=1" : `/login?closed=1&next=${encodeURIComponent(to)}`;
 };
 
+/** Supabase Auth gave no answer about the session: it cannot be reached, or it is busy (429). Then nobody knows whether the session lives, and it is not «closed». */
+export const authSilent = (e: { name?: string; status?: number } | null | undefined): boolean => e?.name === "AuthRetryableFetchError" || e?.status === 429;
+/** auth-js throws a session away whose renewal is answered «busy»: whoever writes the cookies asks this about each answer, and then keeps them. */
+export const renewalBusy = (input: RequestInfo | URL, res: Response): boolean =>
+  res.status === 429 && String(input instanceof Request ? input.url : input).includes("/auth/v1/token?");
+
 /** Is this answer of the data API «your session is closed»? Not: a token that ran out (it is renewed), a wrong key, a right that is missing. */
 export async function saysClosed(res: Response): Promise<boolean> {
   if (res.status !== 401) return false;

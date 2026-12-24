@@ -423,23 +423,49 @@ create or replace function tests.test_t10_08_older_invites()
 returns setof text language plpgsql as $$
 declare
   o uuid := tests.create_user('o.t1008@x.test'); c uuid; m uuid := gen_random_uuid(); v_tok text := repeat('Zz9', 14) || 'q'; v_inv uuid := tests.t10_user('old.t1008@x.test'); v jsonb;
+  r2 jsonb; r3 jsonb; v_new text := repeat('Yy8', 14) || 'n';
 begin
   c := tests.create_company_fixture(o, 1);
   -- the row as the earlier release left it, then the statement of the migration (BACKFILL T10-TOKENS)
   insert into public.company_members (id, company_id, invited_email, role, all_branches, status, invite_token_hash, invite_expires_at, created_by)
   values (m, c, 'old.t1008@x.test', 'accountant', true, 'invited', encode(extensions.digest(v_tok, 'sha256'), 'hex'), now() + interval '3 days', o);
-  insert into private.member_invite_tokens (token_hash, company_id, member_id, issued_by, issued_at, email_hash)
-  select x.invite_token_hash, x.company_id, x.id, coalesce(x.updated_by, x.created_by), coalesce(x.invite_expires_at - interval '7 days', x.created_at),
-         encode(extensions.digest(lower(x.invited_email), 'sha256'), 'hex')
-    from public.company_members x
-   where x.status = 'invited' and x.user_id is null and x.invite_token_hash is not null
-  on conflict do nothing;
+-- ==== BEGIN BACKFILL T10-TOKENS ====
+update private.member_invite_tokens t set result = case when m.user_id is null then 'replaced' else 'accepted' end, closed_at = now()
+  from public.company_members m
+ where m.id = t.member_id and t.result = 'open' and m.invite_token_hash is distinct from t.token_hash;
+insert into private.member_invite_tokens (token_hash, company_id, member_id, issued_by, issued_at, email_hash)
+select m.invite_token_hash, m.company_id, m.id, coalesce(m.updated_by, m.created_by), coalesce(m.invite_expires_at - interval '7 days', m.created_at),
+       encode(extensions.digest(lower(m.invited_email), 'sha256'), 'hex')
+  from public.company_members m
+ where m.status = 'invited' and m.user_id is null and m.invite_token_hash is not null
+on conflict do nothing;
+-- ==== END BACKFILL T10-TOKENS ====
   return next is((select count(*)::int from private.member_invite_tokens where company_id = c), 1, 'it has its record');
   v := tests.t10_as(v_inv, v_tok);
   return next is(v ->> 'state' || ':' || (v ->> 'viewer') || ':' || (v ->> 'inviter_name'), 'open:invited:o.t1008', 'its link opens the page');
   perform tests.set_claims_code(v_inv);
   return next is((public.member_accept_invite(v_tok)) ->> 'company_id', c::text, 'and joins');
   return next is(tests.t10_result(v_tok), 'accepted:true', '... and is recorded as used');
+  -- between the files the released functions still run: a second invitation gets a new link, a third is accepted, and neither tells the record
+  r2 := tests.t10_new('t1008b'); r3 := tests.t10_new('t1008c');
+  update public.company_members set invite_token_hash = encode(extensions.digest(v_new, 'sha256'), 'hex') where id = (r2 ->> 'm')::uuid;
+  update public.company_members set invite_token_hash = null, invite_expires_at = null, status = 'active', user_id = tests.create_user('new.t1008c@x.test') where id = (r3 ->> 'm')::uuid;
+  return next is(tests.t10_anon(v_new) ->> 'state', 'unknown', 'before the block: the new link has no record');
+-- ==== BEGIN BACKFILL T10-TOKENS ====
+update private.member_invite_tokens t set result = case when m.user_id is null then 'replaced' else 'accepted' end, closed_at = now()
+  from public.company_members m
+ where m.id = t.member_id and t.result = 'open' and m.invite_token_hash is distinct from t.token_hash;
+insert into private.member_invite_tokens (token_hash, company_id, member_id, issued_by, issued_at, email_hash)
+select m.invite_token_hash, m.company_id, m.id, coalesce(m.updated_by, m.created_by), coalesce(m.invite_expires_at - interval '7 days', m.created_at),
+       encode(extensions.digest(lower(m.invited_email), 'sha256'), 'hex')
+  from public.company_members m
+ where m.status = 'invited' and m.user_id is null and m.invite_token_hash is not null
+on conflict do nothing;
+-- ==== END BACKFILL T10-TOKENS ====
+  return next is((tests.t10_anon(v_new) ->> 'state') || ' ' || (tests.t10_anon(r2 ->> 'tok') ->> 'state') || ' ' || (tests.t10_anon(r3 ->> 'tok') ->> 'state'),
+                 'open replaced accepted', 'the block at the end of the release: the new link works, the old one says there is a newer, the used one that it was used');
+  return next is((select count(*)::int from public.company_members x where x.status = 'invited' and x.user_id is null and x.invite_token_hash is not null
+                     and not exists (select 1 from private.member_invite_tokens t where t.token_hash = x.invite_token_hash)), 0, '... and no open link is without its record');
 end $$;
 
 -- ------------------------------------------------------------------ 10 one person's limit, over all his companies
@@ -607,7 +633,7 @@ declare
   r jsonb := tests.t10_new('t1012'); v_planted uuid := tests.create_user('New.T1012@x.test'); v_free uuid := tests.create_user('free.t1012@x.test'); v_thief uuid := tests.t10_user('thief.t1012@x.test');
 begin
   return next is((select string_agg(t.tgname, ' ' order by t.tgname collate "C") from pg_trigger t where t.tgrelid = 'auth.users'::regclass and t.tgname like 'mz\_%'),
-                 'mz_invited_email_change mz_invited_password_unproved mz_joined_address_stays mz_password_ends_email_change mz_password_of_live_session mz_password_set', 'the triggers of this release on auth.users, all of them');
+                 'mz_invited_email_change mz_invited_password_unproved mz_joined_address_stays mz_metadata_limit mz_password_ends_email_change mz_password_of_live_session mz_password_set', 'the triggers of this release on auth.users, all of them');
   update auth.users set encrypted_password = 'planted' where id in (v_planted, v_free);
   return next is((select string_agg(p.proname || ':' || p.prosecdef::text, ' ' order by p.proname) from pg_trigger t join pg_proc p on p.oid = t.tgfoid
                    where t.tgrelid = 'auth.users'::regclass and t.tgname in ('mz_invited_password_unproved', 'mz_invited_email_change')),
@@ -764,6 +790,42 @@ begin
   return next is(tests.t10_auth_done(format('update auth.users set email_change = %L where id = %L', 'mine.t1015@x.test', v_inv)), null, 'nor is he a quarter of an hour later');
   delete from auth.sessions where id = v_live;
   return next is(tests.t10_auth_done(format(v_pw, '$2a$10$dashboard', v_inv)), null, '... for a password set from the dashboard either');
+end $$;
+
+-- ------------------------------------------------------------------ 16 what somebody left behind on the account before the join
+create or replace function tests.test_t10_16_left_behind()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.t10_new('t1016'); v_inv uuid := tests.t10_user('new.t1016@x.test'); v_other uuid := tests.t10_user('other.t1016@x.test');
+  v_limit text := pg_get_functiondef('private.metadata_limit()'::regprocedure); v_long text := jsonb_build_object('x', repeat('a', 8000))::text; v_meta text := 'update auth.users set raw_user_meta_data = %L where id = %L';
+  v_new text := 'insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data) values (gen_random_uuid(), ''00000000-0000-0000-0000-000000000000'', ''authenticated'', ''authenticated'', %L, %L)';
+begin
+  -- a sign-in begun from an e-mail and not finished (Supabase Auth's PKCE code)
+  insert into auth.flow_state (id, user_id, auth_code, code_challenge_method, code_challenge, provider_type, authentication_method, created_at)
+  select gen_random_uuid(), u, 'c' || u, 's256', 'x', 'recovery', 'recovery', now() from unnest(array[v_inv, v_other]) u;
+  perform tests.t10_auth(format('update auth.users set last_sign_in_at = now() where id = %L', v_inv));
+  return next is((select count(*)::int from auth.flow_state where user_id = v_inv), 1, 'it lives until the password changes');
+  perform tests.t10_auth(format('update auth.users set encrypted_password = null where id = %L', v_inv));
+  return next is(tests.t10_auth(format('update auth.users set encrypted_password = %L where id = %L', '$2a$10$his', v_inv)), null, 'a new password, as Supabase Auth writes it');
+  return next is((select string_agg(user_id::text, ' ') from auth.flow_state where user_id in (v_inv, v_other)), v_other::text, '... ends what was begun for this account, and for no other');
+  -- words on the account
+  return next is(tests.t10_auth(format(v_meta, v_long, v_inv)), 'METADATA_TOO_LONG', '8 KB of words: refused');
+  return next is(array(select tests.t10_auth(format(v_meta, jsonb_build_object('x', repeat(ch, 500)), v_inv)) from unnest(array['😀', '<', '&', 'س']) with ordinality u(ch, n) order by n), array[null, 'METADATA_TOO_LONG', 'METADATA_TOO_LONG', null],
+                 'counted as a token carries them: a sign that takes six there is six');
+  return next is(tests.t10_auth(format(v_meta, jsonb_build_object('x', repeat('😀', 600)), v_inv)), 'METADATA_TOO_LONG', '... and in bytes, not in letters');
+  return next is(tests.t10_auth(format(v_meta, jsonb_build_object('full_name', repeat('س', 120), 'mz_password_pending', null, 'email', 'new.t1016@x.test', 'email_verified', true, 'phone_verified', false, 'sub', v_inv), v_inv)), null,
+                 'what the app and Supabase Auth write themselves, the longest name included: written');
+  return next is(tests.t10_auth(format(v_new, 'heavy.t1016@x.test', v_long)), 'METADATA_TOO_LONG', 'a sign-up that brings them: refused');
+  return next is(tests.t10_auth(format(v_new, 'light.t1016@x.test', '{"full_name": "x"}')), null, 'an ordinary one: made');
+  -- an account that was long before the rule (the rule is off for one statement: its function lets everything pass)
+  create or replace function private.metadata_limit() returns trigger language plpgsql set search_path = '' as $f$ begin return new; end $f$;
+  update auth.users set raw_user_meta_data = v_long::jsonb where id = v_other;
+  execute v_limit;
+  return next is(tests.t10_auth(format('update auth.users set raw_user_meta_data = raw_user_meta_data || %L where id = %L', '{"y": 1}', v_other)), 'METADATA_TOO_LONG', 'one that was long before: not longer');
+  return next is(tests.t10_auth(format('update auth.users set raw_user_meta_data = %L where id = %L', '{}', v_other)), null, '... and may be emptied');
+  perform tests.set_claims_code(v_inv);
+  return next is(public.member_accept_invite(r ->> 'tok') ->> 'company_id', r ->> 'c', 'the join after a refused write');
+  perform tests.as_postgres();
 end $$;
 
 -- ------------------------------------------------------------------ 14 a session that was signed out, in a company just joined

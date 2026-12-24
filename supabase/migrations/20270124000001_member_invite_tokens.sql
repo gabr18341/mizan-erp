@@ -11,7 +11,8 @@
 --      for on the page of this link), invite_proved_at (the invited account itself read this link after it had proved the mailbox). Every one is written by a function
 --      of ours for a step taken THROUGH this invitation. Supabase Auth's own times of an account (when it was made, confirmed, signed in) are never shown for an
 --      invitation: whoever invites an address would otherwise read there whether a stranger has an account, and when he comes and goes.
---   E. Invitations that are open today get their row (BACKFILL T10-TOKENS), so their links keep working and answer as the new ones do.
+--   E. Invitations that are open today get their row (BACKFILL T10-TOKENS), so their links keep working and answer as the new ones do. The block first closes an open
+--      row whose link is no longer the member's: the released functions, which know nothing of this table, may issue a new link or accept one while the files are applied.
 --   F. A person issues at most 30 links an hour and 100 a day, new ones and re-issued ones together, over ALL his companies (private.invite_quota). The
 --      30 an hour of member_invite is per company, and making companies is free. The record itself is what is counted, so a cancelled invitation
 --      counts too. Refused as RATE_LIMITED with {reason: invites_hour | invites_day, max}: the app has words for each.
@@ -31,8 +32,12 @@
 --      may know the old one, also when the mailbox was handed over together with it. The database does not take the page's word: a trigger on auth.users
 --      (mz_password_set) writes the time of every change to private.account_password_set (the account and the time; no password, no hash).
 --      Supabase Auth can also store an UNCHANGED password anew: at a sign-in, when encryption of its database is on (the hash becomes a wrapped text). That is
---      no new password. A change counts only from one bare bcrypt hash (or none) to another, which only a new password makes: on a project that wraps its hashes nobody
---      could join, which the release checks beforehand (docs/tasks/T010-owner-steps.md §5).
+--      no new password. A change counts only from one bare bcrypt hash (or none) to another, which only a new password makes. An account whose hash is of another kind (an
+--      imported one) is asked for a new password twice: the first makes it bcrypt, the second counts. On a project that wraps its hashes nobody could join, which the
+--      release checks beforehand (docs/tasks/T010-owner-steps.md §5).
+--      The same trigger ends every sign-in that was begun from an e-mail and not finished (auth.flow_state, a PKCE code of five minutes): Supabase Auth clears the
+--      codes and links of an account with a new password, but not those, and whoever pressed such a link before the join would exchange it after it for a session
+--      of the account. Here and not in the doors: an exchange that has already found its code is stopped only while the password itself is written.
 --   K. AND no other session of the account: private.require_mailbox_proof takes the account's row first, so a change of its password or a sign-in that is under way
 --      ends before it looks, then the caller's own session must exist and be the only one.
 -- New: private.invite_mail_capped, private.mailbox_proved_for, private.password_fresh, private.require_mailbox_proof, private.password_chosen, private.account_password_set, private.member_invite_tokens, private.invite_token_open, private.invite_token_close, private.invite_accepted, private.invite_quota, private.person_name.
@@ -69,6 +74,9 @@ alter table public.company_members
 comment on column public.company_members.first_seen_at is 'T010: the first time a member who joined by an invitation opened the company (member_first_seen).';
 
 -- ==== BEGIN BACKFILL T10-TOKENS ====
+update private.member_invite_tokens t set result = case when m.user_id is null then 'replaced' else 'accepted' end, closed_at = now()
+  from public.company_members m
+ where m.id = t.member_id and t.result = 'open' and m.invite_token_hash is distinct from t.token_hash;
 insert into private.member_invite_tokens (token_hash, company_id, member_id, issued_by, issued_at, email_hash)
 select m.invite_token_hash, m.company_id, m.id, coalesce(m.updated_by, m.created_by), coalesce(m.invite_expires_at - interval '7 days', m.created_at),
        encode(extensions.digest(lower(m.invited_email), 'sha256'), 'hex')
@@ -165,6 +173,7 @@ returns trigger
 language plpgsql security definer set search_path = ''
 as $$
 begin
+  delete from auth.flow_state f where f.user_id = new.id;
   insert into private.account_password_set as s (user_id, set_at) values (new.id, clock_timestamp())
   on conflict (user_id) do update set set_at = excluded.set_at;
   return null;

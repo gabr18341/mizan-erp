@@ -17,7 +17,8 @@ export function SignOutDialog({ onClose, onOut }: { onClose: () => void; onOut: 
   const here = useActionMutation(logoutAction, { failOffline: true });
   const all = useActionMutation(logoutEverywhereAction, { failOffline: true });
   const busy = here.isPending || all.isPending;
-  const failed = !busy && [here, all].some((m) => m.isError || (m.data && !m.data.ok));
+  const over = !busy && all.data?.ok === false && all.data.code === "NOT_AUTHENTICATED";
+  const failed = !busy && !over && [here, all].some((m) => m.isError || (m.data && !m.data.ok));
   const go = async (m: typeof here) => {
     here.reset();
     all.reset();
@@ -28,6 +29,7 @@ export function SignOutDialog({ onClose, onOut }: { onClose: () => void; onOut: 
     <Dialog open onClose={onClose} title={t("title")} closeLabel={c("cancel")} dismissible={!busy} tone="confirm">
       <Stack gap="lg">
         {failed ? <Banner noPrint tone="error">{s("logoutFailed")}</Banner> : null}
+        {over ? <Banner noPrint tone="warn">{t("allOver")}</Banner> : null}
         <Stack>
           <Button variant="primary" block pending={here.isPending} disabled={busy} data-autofocus onClick={() => void go(here)}>{t("here")}</Button>
           <Text variant="meta">{t("hereNote")}</Text>
