@@ -1601,8 +1601,10 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
 .mz-invitation__facts { margin: var(--space-2) 0 0; border-block-start: 1px solid var(--rule); }
 .mz-invitation__fact { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: var(--space-3); align-items: baseline; padding-block: var(--space-2); border-block-end: 1px solid var(--rule); }
 .mz-invitation__fact dt { font-size: 14px; color: var(--muted); }
-.mz-invitation__fact dd { margin: 0; font-size: 15px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
-.mz-invitation__lock { display: inline-flex; vertical-align: -3px; margin-inline-start: var(--space-2); color: var(--nile-link); }
+.mz-invitation__fact dd { display: flex; align-items: flex-start; margin: 0; font-size: 15px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.mz-invitation__value { min-width: 0; }
+.mz-invitation__email { font-weight: 600; overflow-wrap: anywhere; }
+.mz-invitation__lock { display: inline-flex; flex: none; margin-block-start: 3px; margin-inline-start: var(--space-2); color: var(--nile-link); }
 .mz-invitation--end { border-block-start-color: var(--gold); align-items: flex-start; gap: var(--space-4); }
 .mz-invitation--end .mz-btn { align-self: stretch; }
 .mz-invitation__mark { display: grid; place-items: center; width: 44px; height: 44px; background: var(--sand); color: var(--gold-ink); }
@@ -1618,6 +1620,7 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
 .mz-person__acts { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 /* a long e-mail address in it breaks instead of making the phone's page wider */
 .mz-invitation-answer { min-width: 0; overflow-wrap: anywhere; }
+.mz-invitation-answer .mz-banner--success { flex-wrap: nowrap; }
 .mz-person__below { grid-column: 1 / -1; min-width: 0; }
 @media (min-width: 860px) {
   .mz-person { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.3fr); align-items: center; }

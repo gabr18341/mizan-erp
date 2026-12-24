@@ -20,7 +20,7 @@ export function InvitationSheet({ title, by, facts, level = 1 }: { title: ReactN
           <div key={f.label} className="mz-invitation__fact">
             <dt>{f.label}</dt>
             <dd>
-              {f.value}
+              <span className="mz-invitation__value">{f.value}</span>
               {f.locked ? <span className="mz-invitation__lock" title={f.locked}><Icon name="lock" size="sm" /><span className="mz-sr">{f.locked}</span></span> : null}
             </dd>
           </div>
@@ -28,6 +28,11 @@ export function InvitationSheet({ title, by, facts, level = 1 }: { title: ReactN
       </dl>
     </header>
   );
+}
+
+/** An e-mail address inside a sentence: left to right, and it breaks anywhere instead of pushing a phone's page wider. */
+export function InvitationEmail({ children }: { children: string }) {
+  return <bdi dir="ltr" className="mz-invitation__email">{children}</bdi>;
 }
 
 /** A link that leads nowhere any more: what happened (the page's h1), whose it was, and what to do now. */
