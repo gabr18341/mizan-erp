@@ -2725,7 +2725,7 @@ IU=$(cat /proc/sys/kernel/random/uuid)
 "${P[@]}" -c "insert into auth.users (id, instance_id, aud, role, email, email_confirmed_at, created_at, updated_at) values ('$IU', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'zz36@x.test', now(), now(), now())" >/dev/null || fail "36: the account"
 # a session that a code of the mailbox opened, the account's only one, and a password set in it: joining asks for them
 IS=$(cat /proc/sys/kernel/random/uuid)
-"${P[@]}" -c "insert into auth.sessions (id, user_id, created_at, updated_at) values ('$IS', '$IU', now(), now()); update auth.users set encrypted_password = 'new' where id = '$IU'" >/dev/null || fail "36: the session"
+"${P[@]}" -c "insert into auth.sessions (id, user_id, created_at, updated_at) values ('$IS', '$IU', now(), now()); update auth.users set encrypted_password = '\$2a\$10\$new' where id = '$IU'" >/dev/null || fail "36: the session"
 ICL="set local \"request.jwt.claims\" = '{\"sub\":\"$IU\",\"role\":\"authenticated\",\"session_id\":\"$IS\",\"amr\":[{\"method\":\"otp\",\"timestamp\":$(( $(date +%s) + 600 ))}]}';"
 inv_two() { # <claims 1> <sql 1> <claims 2> <sql 2>: the first holds its locks for a second
   "${P[@]}" -c "begin; $1 select $2::text; select pg_sleep(1); commit;" >"$T/i1.out" 2>"$T/i1.err" & local p1=$!

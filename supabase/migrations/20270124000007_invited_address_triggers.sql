@@ -1,4 +1,4 @@
--- T010, 7: THREE TRIGGERS (a fourth, mz_password_set, is in 20270124000001) ON SUPABASE'S OWN TABLE auth.users. They stand behind the invitation page, for what does not pass through it.
+-- T010, 7: THREE TRIGGERS (mz_password_set is in 20270124000001, two more in 20270124000009) ON SUPABASE'S OWN TABLE auth.users. They stand behind the invitation page, for what does not pass through it.
 --
 -- The danger. «His confirmed e-mail is the invited one» is the wall of an invitation, so a confirmed account of the invited address must belong to whoever owns
 -- the mailbox. Supabase keeps the password of the FIRST sign-up of an address, whoever made it, and pressing the link of its confirmation e-mail confirms the

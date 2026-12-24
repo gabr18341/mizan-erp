@@ -495,6 +495,12 @@ jobs:
             echo "NEXT_PUBLIC_SUPABASE_URL=$url"
             echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$key"
           } >> "$GITHUB_ENV"
+      - name: The address of Supabase Auth behind the gateway (for requests held half sent)
+        run: |
+          id="$(docker ps -q --filter name=supabase_auth_)"
+          ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$id" | awk '{print $1}')"
+          curl -fsS --max-time 10 "http://$ip:9999/health" >/dev/null
+          echo "E2E_AUTH_URL=http://$ip:9999" >> "$GITHUB_ENV"
       - name: Playwright (the invitation)
         env:
           # nothing in the file may be skipped here: a stack without confirmation, a mailbox or a database address fails the job

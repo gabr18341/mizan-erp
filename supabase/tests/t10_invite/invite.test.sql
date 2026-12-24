@@ -1,4 +1,4 @@
--- T010 (migrations 20270124000001 to 20270124000008): the invitation from the link to inside the company. The preview for every state and every
+-- T010 (migrations 20270124000001 to 20270124000009): the invitation from the link to inside the company. The preview for every state and every
 -- viewer, the record of the links, the e-mail mark, the progress the inviter sees, the first visit, and that the acceptance is as strict as it was.
 -- Its own test group: it needs only _helpers.sql.
 
@@ -575,10 +575,10 @@ begin
   return next is(tests.t10_err(v_join), 'VALIDATION_FAILED:password/unchanged', 'one set just before the session began: not joined');
   -- the only session
   insert into auth.sessions (id, user_id, created_at, updated_at) values (gen_random_uuid(), v_inv, now(), now());
-  update auth.users set encrypted_password = 'a new one' where id = v_inv;
+  update auth.users set encrypted_password = '$2a$10$a new one' where id = v_inv;
   perform tests.t10_auth(format('update auth.users set email_change = %L, email_change_token_new = %L where id = %L', 'mine.t1011@x.test', 'tok', v_inv));
   return next is(tests.t10_err(v_join), 'VALIDATION_FAILED:password/unchanged', 'an e-mail change asked for after the new password, by whom nobody knows: a password again');
-  perform tests.t10_auth(format('update auth.users set encrypted_password = %L where id = %L', 'another', v_inv));
+  perform tests.t10_auth(format('update auth.users set encrypted_password = %L where id = %L', '$2a$10$another', v_inv));
   return next is(public.my_invitations() -> 'password_fresh', 'true'::jsonb, 'a new password, written by the trigger alone, and the e-mail change over with it');
   return next is(tests.t10_err(v_join), 'VALIDATION_FAILED:session/others', 'another session of the account is alive: not joined');
   delete from auth.sessions where user_id = v_inv and id::text <> auth.jwt() ->> 'session_id';
@@ -607,7 +607,7 @@ declare
   r jsonb := tests.t10_new('t1012'); v_planted uuid := tests.create_user('New.T1012@x.test'); v_free uuid := tests.create_user('free.t1012@x.test'); v_thief uuid := tests.t10_user('thief.t1012@x.test');
 begin
   return next is((select string_agg(t.tgname, ' ' order by t.tgname collate "C") from pg_trigger t where t.tgrelid = 'auth.users'::regclass and t.tgname like 'mz\_%'),
-                 'mz_invited_email_change mz_invited_password_unproved mz_password_ends_email_change mz_password_set', 'the triggers of this release on auth.users, all of them');
+                 'mz_invited_email_change mz_invited_password_unproved mz_joined_address_stays mz_password_ends_email_change mz_password_of_live_session mz_password_set', 'the triggers of this release on auth.users, all of them');
   update auth.users set encrypted_password = 'planted' where id in (v_planted, v_free);
   return next is((select string_agg(p.proname || ':' || p.prosecdef::text, ' ' order by p.proname) from pg_trigger t join pg_proc p on p.oid = t.tgfoid
                    where t.tgrelid = 'auth.users'::regclass and t.tgname in ('mz_invited_password_unproved', 'mz_invited_email_change')),
@@ -641,14 +641,23 @@ begin
   perform tests.t10_auth(format('update auth.users set email_confirmed_at = now() where id = %L', v_planted));
   return next is((select encrypted_password from auth.users where id = v_planted), 'his own', 'a cancelled one is no invitation: his password stays');
   -- the time of a password, and what it ends
+  update auth.users set encrypted_password = '$2a$10$old' where id = v_planted;
   delete from private.account_password_set where user_id = v_planted;
   perform tests.t10_auth(format('update auth.users set last_sign_in_at = now(), encrypted_password = encrypted_password where id = %L', v_planted));
   return next ok(not exists (select 1 from private.account_password_set where user_id = v_planted), 'a write that leaves the password as it was is no new password');
   perform tests.t10_auth(format('update auth.users set email_change = %L, email_change_token_new = %L where id = %L', 'other.t1012@x.test', 'a', v_planted));
   return next is((select email_change from auth.users where id = v_planted), 'other.t1012@x.test', 'an e-mail change waits');
-  return next is(tests.t10_auth(format('update auth.users set encrypted_password = %L where id = %L', 'newer', v_planted)), null, 'Supabase Auth sets a new password');
+  return next is(tests.t10_auth(format('update auth.users set encrypted_password = %L where id = %L', '$2a$10$newer', v_planted)), null, 'Supabase Auth sets a new password');
   return next ok((select set_at > now() from private.account_password_set where user_id = v_planted), '... its time is written');
   return next is((select email_change || email_change_token_new from auth.users where id = v_planted), '', '... and the e-mail change is over');
+  -- the same password stored anew: wrapped by Auth's own database encryption at a sign-in, unwrapped, or a hash of another cost
+  delete from private.account_password_set where user_id = v_planted;
+  perform tests.t10_auth(format('update auth.users set encrypted_password = %L where id = %L', h, v_planted))
+     from unnest(array['{"key_id":"k","alg":"aes-gcm-hkdf","data":"x"}', '{"key_id":"k2","alg":"aes-gcm-hkdf","data":"y"}', '$2a$10$newer', '$2a$12$newer']) h;
+  return next ok(not exists (select 1 from private.account_password_set where user_id = v_planted), 'a password stored anew is no new password');
+  perform tests.t10_auth(format('update auth.users set encrypted_password = null where id = %L', v_planted));
+  perform tests.t10_auth(format('update auth.users set encrypted_password = %L where id = %L', '$2a$10$first', v_planted));
+  return next ok(exists (select 1 from private.account_password_set where user_id = v_planted), 'a first one is');
   return next is((select string_agg(attname, ',' order by attnum) from pg_attribute where attrelid = 'private.account_password_set'::regclass and attnum > 0), 'user_id,set_at', 'the account and the time: nothing of the password');
   return next ok(not has_table_privilege('authenticated', 'private.account_password_set', 'select') and not has_table_privilege('anon', 'private.account_password_set', 'select'), '... which no API role reads');
 end $$;
@@ -713,6 +722,48 @@ begin
   update private.member_invite_tokens set mail_at = now() - interval '25 hours' where email_hash in (v_hash, v_hash2);
   return next ok(not private.invite_mail_capped(v_hash, (s1 ->> 'o')::uuid), 'a day later they go again');
   return next ok(not exists (select 1 from private.member_invite_tokens t where t::text ilike '%t1013%'), 'the record holds no address');
+end $$;
+
+-- ------------------------------------------------------------------ 15 what a request to Supabase Auth begun before the join may still write after it
+/** a statement of Supabase Auth to its end: what waits for the end of the transaction is looked at here */
+create or replace function tests.t10_auth_done(p_sql text)
+returns text language plpgsql as $$
+declare v text;
+begin
+  begin
+    v := tests.t10_auth(p_sql);
+    set constraints all immediate;
+    set constraints all deferred;
+    return v;
+  exception when others then return sqlerrm; end;
+end $$;
+create or replace function tests.test_t10_15_late_writes()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.t10_new('t1015'); v_inv uuid := tests.t10_user('new.t1015@x.test'); v_other uuid := tests.t10_user('other.t1015@x.test'); v_live uuid;
+  v_pw text := 'update auth.users set encrypted_password = %L where id = %L';
+begin
+  perform tests.set_claims_code(v_inv);
+  v_live := (auth.jwt() ->> 'session_id')::uuid;
+  perform public.member_accept_invite(r ->> 'tok');
+  perform tests.as_postgres();
+  return next is(tests.t10_auth_done(format(v_pw, '$2a$10$his next', v_inv)), null, 'the member''s own next password, his session alive: set');
+  -- as Supabase Auth does it for a session that is gone: the password, then every session but that one
+  return next is(tests.t10_auth_done(format('with s as (delete from auth.sessions where user_id = %2$L) update auth.users set encrypted_password = %1$L where id = %2$L', '$2a$10$former', v_inv)), 'SESSION_CLOSED', 'a password that leaves him no session came from a closed one: refused');
+  return next is((select encrypted_password from auth.users where id = v_inv) || (select count(*) from auth.sessions where user_id = v_inv), '$2a$10$his next1', '... and nothing of it stays: his password, his session');
+  return next is(tests.t10_auth_done(format('with s as (delete from auth.sessions where user_id = %1$L) update auth.users set encrypted_password = %2$L where id = %1$L', v_inv, '')), 'SESSION_CLOSED', '... an empty one too');
+  -- the address
+  return next is(tests.t10_auth_done(format('update auth.users set email_change = %L, email_change_token_new = %L where id = %L', 'mine.t1015@x.test', 'a', v_inv)), 'JUST_JOINED', 'a wish to change the e-mail: refused');
+  return next is(tests.t10_auth_done(format('update auth.users set email = %L where id = %L', 'mine.t1015@x.test', v_inv)), 'JUST_JOINED', '... the change itself too');
+  return next is(tests.t10_auth_done(format('update auth.users set phone = %L where id = %L', '249900000000', v_inv)), 'JUST_JOINED', '... and a phone');
+  return next is(tests.t10_auth_done(format('update auth.users set last_sign_in_at = now(), raw_user_meta_data = %L where id = %L', '{"full_name": "x"}', v_inv)), null, 'the rest of an account is written as ever');
+  -- others, and later
+  delete from auth.sessions where user_id = v_other;
+  return next is(tests.t10_auth_done(format(v_pw, '$2a$10$dashboard', v_other)) || tests.t10_auth_done(format('update auth.users set email_change = %L where id = %L', 'else.t1015@x.test', v_other)), null, 'an account that did not just join is not asked');
+  update public.company_members set accepted_at = now() - interval '16 minutes' where user_id = v_inv;
+  return next is(tests.t10_auth_done(format('update auth.users set email_change = %L where id = %L', 'mine.t1015@x.test', v_inv)), null, 'nor is he a quarter of an hour later');
+  delete from auth.sessions where id = v_live;
+  return next is(tests.t10_auth_done(format(v_pw, '$2a$10$dashboard', v_inv)), null, '... for a password set from the dashboard either');
 end $$;
 
 -- ------------------------------------------------------------------ 14 a session that was signed out, in a company just joined

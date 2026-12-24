@@ -1,12 +1,13 @@
 import { createServer } from "node:http";
 import type { Server } from "node:http";
+import { connect } from "node:net";
 import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
 import { Client } from "pg";
 import { codeIn, newestMail, probeSupabase, SUPABASE_URL } from "./support";
-import { challengeOnPage, enrolled } from "./two-step";
+import { challengeOnPage, enrolled, freshCode } from "./two-step";
 
 // T010: the invitation, from the e-mail to inside the company, as production runs it: e-mail confirmation ON. Everybody who joins types a code of
 // the invited mailbox first and chooses a new password after it, also when his account has one. The attacks are tests of their own. The other database specs run with confirmation off (supabase/config.toml), so this file has a job of its own in CI
@@ -14,10 +15,12 @@ import { challengeOnPage, enrolled } from "./two-step";
 //   E2E_INVITE=1            the job says so: nothing below may be skipped then
 //   E2E_MAILBOX_URL         the stack's mail catcher (Mailpit): the account codes
 //   E2E_DB_URL              the stack's database, for what no API does: letting seven days pass, a password nobody chose
+//   E2E_AUTH_URL            Supabase Auth itself, without the gateway in front of it: for the requests that are held half sent (the local gateway keeps a body until it is whole)
 //   RESEND_BASE_URL         this file's own stand-in for Resend, where the app sends the invitation e-mail
 const REQUIRED = process.env.E2E_INVITE === "1";
 const MAILBOX = process.env.E2E_MAILBOX_URL?.replace(/\/$/, "");
 const DB_URL = process.env.E2E_DB_URL;
+const AUTH_URL = process.env.E2E_AUTH_URL;
 const KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "";
 const PASSWORD = "Invited-Pass-1";
 /** What an account that had PASSWORD chooses when it joins. */
@@ -100,6 +103,18 @@ async function progress(w: World, email: string, state: string) {
     await expect(line(w.page, "الدعوات", email)).toContainText(state, { timeout: 2_000 });
   }).toPass({ timeout: 20_000 });
 }
+/** A request to Supabase Auth with its body half sent: Auth has looked at the session and waits for the rest. `finish` sends it and reads the answer. */
+async function held(method: string, path: string, token: string, body: object): Promise<() => Promise<{ status: number; text: string }>> {
+  const { hostname, port } = new URL(AUTH_URL!);
+  const raw = JSON.stringify(body);
+  const socket = connect(Number(port), hostname);
+  let got = "";
+  socket.on("data", (c) => (got += c));
+  const ended = new Promise<void>((r) => socket.on("close", () => r()));
+  await new Promise<void>((r, no) => { socket.once("connect", () => r()); socket.once("error", no); });
+  socket.write(`${method} ${path} HTTP/1.1\r\nHost: ${hostname}\r\nConnection: close\r\nContent-Type: application/json\r\nAuthorization: Bearer ${token}\r\nContent-Length: ${Buffer.byteLength(raw)}\r\n\r\n${raw[0]}`);
+  return async () => { socket.write(raw.slice(1)); await ended; return { status: Number(/^HTTP\/1\.1 (\d+)/.exec(got)?.[1] ?? 0), text: got.slice(got.indexOf("\r\n\r\n")) }; };
+}
 async function sql(text: string, values: unknown[]) {
   const db = new Client({ connectionString: DB_URL });
   await db.connect();
@@ -138,7 +153,7 @@ async function typeCode(page: Page, code: string) {
 test.describe("the invitation, with e-mail confirmation on", () => {
   test.beforeAll(async () => {
     const probe = await probeSupabase();
-    const missing = !MAILBOX ? "E2E_MAILBOX_URL is not set" : !DB_URL ? "E2E_DB_URL is not set" : !probe.reachable ? `${SUPABASE_URL} is not reachable`
+    const missing = !MAILBOX ? "E2E_MAILBOX_URL is not set" : !DB_URL ? "E2E_DB_URL is not set" : !AUTH_URL ? "E2E_AUTH_URL is not set" : !probe.reachable ? `${SUPABASE_URL} is not reachable`
       : !probe.confirmationRequired ? "e-mail confirmation is off on this stack (this file runs in the job e2e-invite)" : null;
     if (missing && REQUIRED) throw new Error(`E2E_INVITE=1 but ${missing}`);
     test.skip(missing !== null || !REQUIRED, `SKIPPED: ${missing ?? "E2E_INVITE is not set"}`);
@@ -389,6 +404,49 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     await refused(his, NEW);
     await p.reload();
     await inside(p, w.companyId); // while his own goes on
+  });
+
+  test("attack: writes to Supabase Auth that the former holder began before the join and lets go after it: his password, his e-mail, his second factor and a mark on the account change nothing", async ({ page }) => {
+    const w = await world(page);
+    const email = address("held");
+    const his = address("held-thief");
+    const former = await account(email, "Former-Pass-1");
+    const link = await invite(w, email);
+    // a second factor begun and not confirmed, to be confirmed late
+    const factor = (await former.auth.mfa.enroll({ factorType: "totp" })).data as { id: string; totp: { secret: string } };
+    const challenge = (await former.auth.mfa.challenge({ factorId: factor.id })).data!;
+    const code = await freshCode(factor.totp.secret);
+    // the invited person: the code of the mailbox
+    const real = client();
+    await expect.poll(async () => (await real.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: new URL("/invite", page.url()).href } })).error, { timeout: 10_000 }).toBeNull();
+    expect((await real.auth.verifyOtp({ email, token: await codeOf(email, 2), type: "email" })).error).toBeNull();
+    const token = (await former.auth.getSession()).data.session!.access_token;
+    const late = {
+      password: await held("PUT", "/user", token, { password: "Former-Pass-2" }),
+      address: await held("PUT", "/user", token, { email: his }),
+      factor: await held("POST", `/factors/${factor.id}/verify`, token, { challenge_id: challenge.id, code }),
+      mark: await held("PUT", "/user", token, { data: { mz_password_pending: true, full_name: "former" } }),
+    };
+    await page.waitForTimeout(500); // each is with Auth, its session looked at
+    expect((await real.auth.updateUser({ password: NEW })).error).toBeNull();
+    expect((await real.auth.signOut({ scope: "others" })).error).toBeNull();
+    expect((await real.rpc("member_accept_invite", { p_token: tokenOf(link) })).error).toBeNull();
+    // his session is over for anything new
+    expect((await former.auth.updateUser({ password: "Former-Pass-3" })).error).not.toBeNull();
+    const answers = { password: await late.password(), address: await late.address(), factor: await late.factor(), mark: await late.mark() };
+    // had Auth looked at the session again it would say 403: that it does not is the danger, and the refusals are the database's (a factor's proof is
+    // written to the session that is gone, which Auth's own table refuses)
+    expect([answers.password.status, answers.address.status], `${answers.password.text} ${answers.address.text}`).toEqual([500, 500]);
+    expect(answers.factor.status, answers.factor.text).toBeGreaterThanOrEqual(400);
+    expect(answers.mark.status, answers.mark.text).toBe(200);
+    for (const p of ["Former-Pass-1", "Former-Pass-2", "Former-Pass-3"]) await refused(email, p);
+    const { data } = await real.auth.getUser(); // the session that joined goes on
+    expect([data.user?.email, data.user?.new_email, data.user?.factors?.filter((f) => f.status === "verified") ?? []]).toEqual([email, undefined, []]);
+    expect((await real.rpc("my_effective_permissions", { p_company_id: w.companyId })).error).toBeNull();
+    // and the member himself may change his password at once
+    expect((await real.auth.updateUser({ password: "Own-Next-Pass-3" })).error).toBeNull();
+    await works(email, "Own-Next-Pass-3");
+    expect((await real.rpc("my_effective_permissions", { p_company_id: w.companyId })).error).toBeNull();
   });
 
   test("attack: the inviter with the copied link does not join; a code he guesses is refused", async ({ page, browser }) => {

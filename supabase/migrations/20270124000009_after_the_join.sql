@@ -1,0 +1,68 @@
+-- T010, 9: a request to Supabase Auth that was begun BEFORE a join and ends AFTER it. And the last run of the links' record.
+--
+-- The danger. Supabase Auth looks at the session when a request arrives, reads its body afterwards, and writes without looking again; a request may take ten seconds. A
+-- former holder of the mailbox, signed in with the old password, can hold «set my password» half sent while the invited person chooses his own and joins. Then his
+-- write lands: the password is his, the new person is signed out, and he signs in as the member. The doors (20270124000001, J and K) cannot see it: it comes after them.
+--
+-- Decisions. Both rules ask only about an account that accepted an invitation within the last fifteen minutes (a request lives ten seconds).
+--   A. mz_password_of_live_session: a password change must leave the account at least one session. Supabase Auth keeps the session that asked and closes all others, so
+--      where none is left, the one that asked was closed already. Looked at when the transaction ends (a deferred constraint trigger), for the sessions are closed after
+--      the password is written. The member's own change keeps his session and passes; so does «forgot your password», whose link opens a session first. What it costs:
+--      a new password set from the Supabase dashboard is refused in those minutes.
+--   B. mz_joined_address_stays: the account's e-mail and phone, and a wish to change the e-mail, stand still. Supabase Auth's connection does not say which session asks, so this
+--      refuses the member himself as well; no page of the app offers it.
+-- Nothing else that such a request can write opens the account: a second factor is refused by Supabase Auth itself when the session is gone (the verification writes
+-- its proof to that session), and an unverified one counts nowhere. The whole list: docs/tasks/T010-invite-flow.md §5.1.
+--
+-- BACKFILL T10-TOKENS runs again here, last: an invitation that the released functions made between file 1 and file 2 has no record of its link.
+-- New: private.just_joined(uuid), private.password_of_live_session(), private.joined_address_stays().
+set local lock_timeout = '5s';
+
+create function private.just_joined(p_uid uuid)
+returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select exists (select 1 from public.company_members m where m.user_id = p_uid and m.accepted_at > now() - interval '15 minutes');
+$$;
+revoke all on function private.just_joined(uuid) from public, anon, authenticated;
+
+create function private.password_of_live_session()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if private.just_joined(new.id) and not exists (select 1 from auth.sessions s where s.user_id = new.id) then
+    raise exception using errcode = 'P0001', message = 'SESSION_CLOSED';
+  end if;
+  return null;
+end $$;
+revoke all on function private.password_of_live_session() from public, anon, authenticated;
+create constraint trigger mz_password_of_live_session after update of encrypted_password on auth.users
+  deferrable initially deferred
+  for each row when (new.encrypted_password is distinct from old.encrypted_password)
+  execute function private.password_of_live_session();
+
+create function private.joined_address_stays()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if private.just_joined(new.id) then
+    raise exception using errcode = 'P0001', message = 'JUST_JOINED';
+  end if;
+  return new;
+end $$;
+revoke all on function private.joined_address_stays() from public, anon, authenticated;
+create trigger mz_joined_address_stays before update of email, email_change, phone on auth.users
+  for each row when (lower(new.email) is distinct from lower(old.email) or coalesce(new.phone, '') <> coalesce(old.phone, '')
+                     or (coalesce(new.email_change, '') <> '' and new.email_change is distinct from old.email_change))
+  execute function private.joined_address_stays();
+
+-- ==== BEGIN BACKFILL T10-TOKENS ====
+insert into private.member_invite_tokens (token_hash, company_id, member_id, issued_by, issued_at, email_hash)
+select m.invite_token_hash, m.company_id, m.id, coalesce(m.updated_by, m.created_by), coalesce(m.invite_expires_at - interval '7 days', m.created_at),
+       encode(extensions.digest(lower(m.invited_email), 'sha256'), 'hex')
+  from public.company_members m
+ where m.status = 'invited' and m.user_id is null and m.invite_token_hash is not null
+on conflict do nothing;
+-- ==== END BACKFILL T10-TOKENS ====

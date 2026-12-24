@@ -1,4 +1,4 @@
-// The migrations 20270124000001..08 (T010) copy functions whose bodies hold rules of security. What they add stands between /*T10>*/ and
+// The migrations 20270124000001..09 (T010) copy functions whose bodies hold rules of security. What they add stands between /*T10>*/ and
 // /*<T10*/; a text they replace is kept in its mark, /*T10 was "<old>"*/new/*<T10*/. With the marks undone, each function must be, byte for byte, the
 // text of the last migration before the release that defines it, and that migration must be the one its heading names.
 import assert from "node:assert/strict";
@@ -25,7 +25,7 @@ function definition(text, name) {
 const undo = (s) => s.replace(/\/\*T10 was "([^"]*)"\*\/[\s\S]*?\/\*<T10\*\//g, "$1")
   .replace(/^\/\*T10>\*\/[\s\S]*?\/\*<T10\*\/\n/gm, "").replace(/\/\*T10>\*\/[\s\S]*?\/\*<T10\*\//g, "");
 
-test("eight migrations", () => assert.equal(FILES.length, 8));
+test("nine migrations", () => assert.equal(FILES.length, 9));
 let copied = 0;
 for (const file of FILES) {
   const text = read(file);
