@@ -493,7 +493,11 @@ create or replace function tests.t10_auth(p_sql text)
 returns text language plpgsql as $$
 declare v text;
 begin
-  perform set_config('role', 'supabase_auth_admin', true);
+  -- where this session may take the role (a stack whose postgres is its member). On Supabase's own image it may not: there the statement runs as postgres here, and
+  -- e2e/invite.spec.ts drives the same two triggers through Supabase Auth itself, whose connection IS that role.
+  begin
+    perform set_config('role', 'supabase_auth_admin', true);
+  exception when insufficient_privilege then null; end;
   begin
     execute p_sql;
   exception when others then v := sqlerrm; end;
@@ -506,6 +510,9 @@ declare
   r jsonb := tests.t10_new('t1012'); v_planted uuid := tests.create_user('New.T1012@x.test'); v_free uuid := tests.create_user('free.t1012@x.test'); v_thief uuid := tests.t10_user('thief.t1012@x.test');
 begin
   update auth.users set encrypted_password = 'planted' where id in (v_planted, v_free);
+  return next is((select string_agg(p.proname || ':' || p.prosecdef::text, ' ' order by p.proname) from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+                   where t.tgrelid = 'auth.users'::regclass and t.tgname in ('mz_invited_password_unproved', 'mz_invited_email_change')),
+                 'invited_email_change:true invited_password_unproved:true', 'both read the invitations with their owner''s rights: the auth role has none on them');
   return next is(tests.t10_auth(format('update auth.users set email_confirmed_at = now() where id = %L', v_planted)), null, 'Supabase Auth confirms the invited address');
   return next is((select encrypted_password from auth.users where id = v_planted), null, '... and the password somebody typed before the mailbox was proved is gone');
   return next is(tests.t10_auth(format('update auth.users set email_confirmed_at = now() where id = %L', v_free)), null, 'an address nobody invited is confirmed');
