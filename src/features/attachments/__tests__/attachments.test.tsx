@@ -9,10 +9,10 @@ import { DOCUMENT_FILE_MAX_BYTES, documentFileName, fileSizeText, sniffDocumentF
 import type { DocumentAttachment } from "@/types/attachments";
 
 // T009 C (20270123000023): the files of a sales invoice, a quote and a purchase invoice, on the app's side.
-const act3 = vi.hoisted(() => ({ addAttachmentAction: vi.fn(), openAttachmentAction: vi.fn(), removeAttachmentAction: vi.fn() }));
+const act3 = vi.hoisted(() => ({ sendAttachment: vi.fn(), attachmentLink: vi.fn(), removeAttachment: vi.fn() }));
 const refresh = vi.hoisted(() => vi.fn());
 const shrinkTo = vi.hoisted(() => vi.fn());
-vi.mock("../actions", () => act3);
+vi.mock("../requests", () => act3);
 vi.mock("next-intl", async (real) => {
   const intl = await real<typeof import("next-intl")>();
   return { ...intl, useTranslations: (ns: string) => intl.createTranslator({ locale: "ar", messages: ar, namespace: ns as never }) };
@@ -92,7 +92,7 @@ describe("who sees which button, as the RPCs judge", () => {
 });
 
 describe("on the page", () => {
-  const file = (id: string, over: Partial<DocumentAttachment> = {}): DocumentAttachment => ({ id, name: `ملف ${id}.webp`, mime: "image/webp", size: 300_000, at: "2026-12-20T08:00:00Z", by: null, ...over });
+  const file = (id: string, over: Partial<DocumentAttachment> = {}): DocumentAttachment => ({ id, fileId: `f${id}`, name: `ملف ${id}.webp`, mime: "image/webp", size: 300_000, at: "2026-12-20T08:00:00Z", by: null, ...over });
   const show = (files: DocumentAttachment[], can = { canAdd: true, canRemove: true }) => {
     const f = driveForm(<AttachmentsPanel companyId={C} docType="sales_invoice" docId={D} files={files} {...can} />);
     const all = () => f.elements();
@@ -112,8 +112,8 @@ describe("on the page", () => {
   };
   beforeEach(() => {
     vi.clearAllMocks();
-    act3.addAttachmentAction.mockResolvedValue(ok(null)); act3.removeAttachmentAction.mockResolvedValue(ok(null)); act3.openAttachmentAction.mockResolvedValue(ok({ url: "https://files.test/x" }));
-    shrinkTo.mockResolvedValue(new Blob([WEBP as BlobPart], { type: "image/webp" }));
+    act3.sendAttachment.mockResolvedValue(ok(null)); act3.removeAttachment.mockResolvedValue(ok(null)); act3.attachmentLink.mockResolvedValue(ok({ url: "https://files.test/x" }));
+    shrinkTo.mockResolvedValue({ image: new Blob([WEBP as BlobPart], { type: "image/webp" }), cutTo: null });
   });
 
   it("nothing at all for a reader of a document that has none; a sentence when they could not be read", () => {
@@ -127,9 +127,9 @@ describe("on the page", () => {
     const p = show([]);
     await p.pick(new File(["photo"], "IMG_1.jpg", { type: "image/jpeg" }));
     expect(shrinkTo).toHaveBeenCalledWith(expect.anything(), 1600, expect.any(Number), DOCUMENT_FILE_MAX_BYTES);
-    const sent = act3.addAttachmentAction.mock.calls[0][0] as FormData;
-    expect([sent.get("docType"), sent.get("docId"), sent.get("name")]).toEqual(["sales_invoice", D, "IMG_1.jpg"]);
-    expect(sent.get("fileId")).toMatch(/^[0-9a-f-]{36}$/);
+    const sent = act3.sendAttachment.mock.calls[0][0] as { fileId: string };
+    expect(sent).toMatchObject({ companyId: C, docType: "sales_invoice", docId: D, name: "IMG_1.jpg" });
+    expect(sent.fileId).toMatch(/^[0-9a-f-]{36}$/);
     expect(p.said()).toContain(ar.attachments.added);
     expect(refresh).toHaveBeenCalledTimes(1);
   });
@@ -137,47 +137,118 @@ describe("on the page", () => {
     const p = show([]);
     await p.pick(new File([PDF as BlobPart], "a.pdf", { type: "" }));
     expect(shrinkTo).not.toHaveBeenCalled();
-    expect(act3.addAttachmentAction).toHaveBeenCalledTimes(1);
+    expect(act3.sendAttachment).toHaveBeenCalledTimes(1);
     const big = new Uint8Array(DOCUMENT_FILE_MAX_BYTES + 1); big.set(PDF);
     await p.pick(new File([big as BlobPart], "b.pdf", { type: "application/pdf" }));
     expect(p.said()).toContain(ar.attachments.error.file_size);
     shrinkTo.mockResolvedValueOnce(null);
     await p.pick(new File(["?"], "c.heic", { type: "image/heic" }));
     expect(p.said()).toContain(ar.attachments.unreadable);
-    expect(act3.addAttachmentAction).toHaveBeenCalledTimes(1);
+    expect(act3.sendAttachment).toHaveBeenCalledTimes(1);
   });
   it("an answer that was lost: said, and «حاول مرة أخرى» sends the same file under the same id", async () => {
     const p = show([]);
-    act3.addAttachmentAction.mockRejectedValueOnce(new Error("offline"));
+    act3.sendAttachment.mockRejectedValueOnce(new Error("offline"));
     await p.pick(new File(["photo"], "x.png", { type: "image/png" }));
     expect(p.said()).toContain(ar.errors.network);
     const again = p.all().map((e) => e.props.action as { props: { onClick: () => void; children: string } } | undefined).find((a) => a?.props.children === ar.attachments.retry)!;
     again.props.onClick();
     await new Promise((r) => setTimeout(r, 20));
-    const ids = act3.addAttachmentAction.mock.calls.map((c) => (c[0] as FormData).get("fileId"));
+    const ids = act3.sendAttachment.mock.calls.map((c) => (c[0] as { fileId: string }).fileId);
     expect(ids).toHaveLength(2);
     expect(ids[0]).toBe(ids[1]);
     expect(shrinkTo).toHaveBeenCalledTimes(1);
     expect(p.said()).toContain(ar.attachments.added);
   });
-  it("a request that hangs on a dropped line is given up after three minutes: the field is on again, and the same file can be sent", async () => {
-    const p = show([]);
-    act3.addAttachmentAction.mockReturnValueOnce(new Promise(() => {}));
-    vi.useFakeTimers();
-    try {
-      (p.chooser()!.props.onFile as (x: File) => void)(new File(["photo"], "x.png", { type: "image/png" }));
-      await vi.advanceTimersByTimeAsync(179_000);
-      expect(p.chooser()!.props.disabled).toBe(true);
-      await vi.advanceTimersByTimeAsync(2_000);
-    } finally { vi.useRealTimers(); }
-    expect(act3.addAttachmentAction).toHaveBeenCalledTimes(1);
-    expect(p.chooser()!.props.disabled).toBe(false);
+  /** the panel with a list that can change, as after the page is read again */
+  const live = (files: DocumentAttachment[]) => {
+    const list = [...files], p = show(list);
+    const retry = () => p.all().flatMap((e) => [e.props.action as { props: { onClick: () => void; children: string; disabled?: boolean } } | undefined]).find((a) => a?.props.children === ar.attachments.retry);
+    return { ...p, list, retry, ids: () => act3.sendAttachment.mock.calls.map((c) => (c[0] as { fileId: string }).fileId), again: async () => { retry()!.props.onClick(); await new Promise((x) => setTimeout(x, 20)); } };
+  };
+  const photo = (bytes = "photo", name = "x.png") => new File([bytes], name, { type: "image/png" });
+  it("after a lost answer the list is read again; the file is there after all: nothing to send, and it is said", async () => {
+    const p = live([]);
+    act3.sendAttachment.mockRejectedValueOnce(new Error("TIMEOUT"));
+    await p.pick(photo());
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(p.retry()).toBeDefined();
+    p.list.push(file("9", { fileId: p.ids()[0] }));
+    expect(p.retry()).toBeUndefined();
+    expect(p.said()).toContain(ar.attachments.added);
+    expect(p.said()).not.toContain(ar.errors.network);
+    await p.pick(photo("photo", "again.png")); // the same file once more: it is there
+    expect(act3.sendAttachment).toHaveBeenCalledTimes(1);
+    expect(p.said()).toContain(ar.attachments.added);
+  });
+  it("the same file chosen again after a lost answer goes under its first id; another file under its own, and the first keeps its «try again»", async () => {
+    const p = live([]);
+    act3.sendAttachment.mockRejectedValueOnce(new Error("TIMEOUT"));
+    await p.pick(photo());
+    await p.pick(photo("other", "y.png"));
+    expect(p.retry()).toBeDefined();
+    await p.pick(photo("photo", "renamed.png"));
+    const [first, other, same] = p.ids();
+    expect(same).toBe(first);
+    expect(other).not.toBe(first);
+    expect(p.retry()).toBeUndefined();
+  });
+  it("«view» and «remove» on another file leave the message and its «try again»", async () => {
+    const p = live([file("1"), file("2")]);
+    act3.sendAttachment.mockRejectedValueOnce(new Error("TIMEOUT"));
+    await p.pick(photo());
+    await p.press("اعرض ملف 1.webp");
+    await p.press("أزل ملف 2.webp");
     expect(p.said()).toContain(ar.errors.network);
-    expect(p.all().some((e) => e.props.tone === "error" && e.props.action)).toBe(true);
+    await p.again();
+    expect(p.ids()[1]).toBe(p.ids()[0]);
+  });
+  it("a file removed and chosen again is another file", async () => {
+    const p = live([]);
+    act3.sendAttachment.mockRejectedValueOnce(new Error("TIMEOUT"));
+    await p.pick(photo());
+    p.list.push(file("9", { fileId: p.ids()[0] }));
+    await p.press("أزل ملف 9.webp");
+    const ask = p.all().find((e) => e.props.children === ar.attachments.removeQuestion)!.props.action as { props: { children: { props: { onClick: () => void; children: string } }[] } };
+    ask.props.children[0].props.onClick();
+    await new Promise((x) => setTimeout(x, 20));
+    p.list.pop();
+    await p.pick(photo());
+    expect(p.ids()[1]).not.toBe(p.ids()[0]);
+  });
+  it("while a file is on its way: another opens at once, nothing is removed, and «added» stands beside the chooser", async () => {
+    const p = live([file("1")]);
+    let arrive: (r: unknown) => void = () => {};
+    act3.sendAttachment.mockReturnValueOnce(new Promise((x) => { arrive = x; }));
+    await p.pick(photo());
+    expect(p.chooser()!.props.disabled).toBe(true);
+    expect(p.button("أزل ملف 1.webp")!.props.disabled).toBe(true);
+    await p.press("اعرض ملف 1.webp");
+    expect(p.has("attachment-image")).toHaveLength(1);
+    arrive(ok(null));
+    await new Promise((x) => setTimeout(x, 20));
+    const order = p.all().map((e) => ("onFile" in e.props ? "chooser" : e.props.tone === "success" ? "added" : e.props["data-testid"] === "attachment" ? "file" : null)).filter(Boolean);
+    expect(order).toEqual(["file", "added", "chooser"]);
+  });
+  it("a picture that small cannot be read is said before it is added; added only when asked", async () => {
+    const p = live([]);
+    shrinkTo.mockResolvedValue({ image: new Blob([WEBP as BlobPart], { type: "image/webp" }), cutTo: 144 });
+    await p.pick(photo());
+    expect(act3.sendAttachment).not.toHaveBeenCalled();
+    const ask = () => p.all().find((e) => e.props.children === ar.attachments.unclear)!.props.action as { props: { children: { props: { onClick: () => void } }[] } };
+    ask().props.children[1].props.onClick();
+    expect(p.said()).not.toContain(ar.attachments.unclear);
+    await p.pick(photo());
+    ask().props.children[0].props.onClick();
+    await new Promise((x) => setTimeout(x, 20));
+    expect(act3.sendAttachment).toHaveBeenCalledTimes(1);
+    shrinkTo.mockResolvedValue({ image: new Blob([WEBP as BlobPart], { type: "image/webp" }), cutTo: 600 });
+    await p.pick(photo("wide"));
+    expect(act3.sendAttachment).toHaveBeenCalledTimes(2);
   });
   it("a refusal is said in its words, with nothing to repeat", async () => {
     const p = show([]);
-    act3.addAttachmentAction.mockResolvedValueOnce(fail("VALIDATION_FAILED", { errors: [{ field: "attachments", code: "too_many" }] }));
+    act3.sendAttachment.mockResolvedValueOnce(fail("VALIDATION_FAILED", { errors: [{ field: "attachments", code: "too_many" }] }));
     await p.pick(new File(["photo"], "x.png", { type: "image/png" }));
     expect(p.has("attachment-error")[0].props.children).toBe(ar.attachments.error.attachments_too_many);
     expect(p.all().some((e) => e.props.tone === "error" && e.props.action)).toBe(false);
@@ -199,7 +270,7 @@ describe("on the page", () => {
     await p.press("اعرض ملف 2.webp");
     expect(win.location.href).toBe("https://files.test/x");
     expect(win.opener).toBeNull();
-    act3.openAttachmentAction.mockResolvedValueOnce(fail("NOT_FOUND"));
+    act3.attachmentLink.mockResolvedValueOnce(fail("NOT_FOUND"));
     await p.press("اعرض ملف 2.webp");
     expect(win.close).toHaveBeenCalled();
     expect(p.said()).toContain(ar.attachments.gone);
@@ -208,7 +279,7 @@ describe("on the page", () => {
   it("a file that will not open says so under its own line; what was added is said beside the chooser, below the list", async () => {
     const p = show([file("1"), file("2")]);
     const order = (testId: string) => p.all().map((e) => e.props["data-testid"] ?? ("onFile" in e.props ? "chooser" : e.props.tone === "success" ? "done" : null)).filter((x) => x === testId || x === "attachment" || x === "chooser");
-    act3.openAttachmentAction.mockResolvedValueOnce(fail("NOT_FOUND"));
+    act3.attachmentLink.mockResolvedValueOnce(fail("NOT_FOUND"));
     await p.press("اعرض ملف 1.webp");
     expect(order("attachment-error")).toEqual(["attachment", "attachment-error", "attachment", "chooser"]);
     await p.pick(new File(["photo"], "x.png", { type: "image/png" }));
@@ -222,11 +293,11 @@ describe("on the page", () => {
   it("removing asks first; who may not remove has no button, and still opens", async () => {
     const p = show([file("1")]);
     await p.press("أزل ملف 1.webp");
-    expect(act3.removeAttachmentAction).not.toHaveBeenCalled();
+    expect(act3.removeAttachment).not.toHaveBeenCalled();
     const ask = p.all().find((e) => e.props.children === ar.attachments.removeQuestion)!.props.action as { props: { children: { props: { onClick: () => void; children: string } }[] } };
     ask.props.children.find((b) => b.props.children === ar.attachments.removeConfirm)!.props.onClick();
     await new Promise((r) => setTimeout(r, 20));
-    expect(act3.removeAttachmentAction).toHaveBeenCalledWith({ companyId: C, id: "1" });
+    expect(act3.removeAttachment).toHaveBeenCalledWith({ companyId: C, id: "1" });
     expect(p.said()).toContain(ar.attachments.removed);
     const reader = show([file("1")], { canAdd: false, canRemove: false });
     expect(reader.button(/^أزل/)).toBeUndefined();

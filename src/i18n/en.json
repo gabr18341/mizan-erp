@@ -5400,6 +5400,7 @@
     "docSearch": {
       "label": "Search by the customer's PO number",
       "hint": "Part of the PO number, or the document's full number.",
+      "more": "These are the first {n} results and there are more. Type a longer part of the number, or download the file.",
       "apply": "Search"
     }
   },
@@ -6122,6 +6123,7 @@
       "supplierInvoiceDateHint": "As printed on his invoice (optional). Only the due date is counted from it.",
       "dueDateAutoSupplier": "Automatic: the supplier's invoice date + {days, plural, one {# day} other {# days}} (the supplier's payment terms). Change it for this invoice alone if you agreed otherwise.",
       "dueDateAutoSupplierDay": "Automatic: counted from the supplier's invoice date, so that day itself (he has no payment terms). Change it if you agreed on a term.",
+      "dueDateAutoSupplierZero": "Automatic: counted from the supplier's invoice date, so that day itself (the supplier's payment terms are 0 days). Change it for this invoice alone if you agreed otherwise.",
       "dueFromSupplier": "From the supplier's invoice date"
     },
     "invoices": {
@@ -6356,6 +6358,7 @@
       "overAssigned": "{assigned} assigned, more than the amount and the discount.",
       "advanceNote": "The amount is recorded as an advance on the supplier's account, set off against his next invoices.",
       "autoNote": "Spread over the invoices and balances due first.",
+      "orderNote": "A debt with no agreed due date is settled in the order you recorded it, not by the date on the supplier's invoice. So an older one may stand lower in this list.",
       "fixSplit": "Correct the amounts of the chosen debts first.",
       "discountUncovered": "The discount must be assigned to the chosen debts.",
       "discountOnAccount": "No discount on an advance: choose the debts the discount is for.",
@@ -7803,6 +7806,9 @@
     "removeConfirm": "Yes, remove it",
     "keep": "Keep it",
     "full": "The document has {max} files, the most it takes. Remove one to add another.",
+    "unclear": "This picture is very long, so it may not be readable once it is made smaller. Split it, or send a PDF.",
+    "addAnyway": "Add it as it is",
+    "chooseOther": "Choose another",
     "fullOnly": "The document has {max} files, the most it takes.",
     "gone": "This file is no longer available — refresh the page.",
     "blocked": "The browser stopped a new window — allow pop-ups and try again.",

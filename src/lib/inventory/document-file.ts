@@ -9,9 +9,11 @@ export const DOCUMENT_FILE_MAX_BYTES = 2 * 1024 * 1024;
 export const DOCUMENT_FILES_MAX = 5;
 /** A picture is drawn at most this long, and squeezed towards this size: small on a paid line, and the small print of an invoice stays readable. */
 export const DOCUMENT_IMAGE_SIDE = 1600;
+/** A picture made smaller whose short side is now under this can no longer be read (a tall screenshot): said before it is added. */
+export const DOCUMENT_IMAGE_READABLE = 600;
 export const DOCUMENT_IMAGE_AIM_BYTES = 450_000;
-/** What the file chooser offers. */
-export const DOCUMENT_FILE_ACCEPT = "image/*,application/pdf";
+/** What the file chooser offers (.pdf too: a phone may give a PDF without a type). */
+export const DOCUMENT_FILE_ACCEPT = "image/*,application/pdf,.pdf";
 
 export type DocumentFileType = ItemImageType | "application/pdf";
 const EXT: Record<DocumentFileType, string> = { "image/webp": "webp", "image/jpeg": "jpg", "image/png": "png", "application/pdf": "pdf" };

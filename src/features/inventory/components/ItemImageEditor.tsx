@@ -7,16 +7,15 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { FileInput } from "@/components/ui/FileInput";
 import { Actions, Stack } from "@/components/ui/layout";
-import { withTimeout } from "@/lib/actions/with-timeout";
+import { postForm } from "@/lib/actions/post-form";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
-import { removeItemImageAction, setItemImageAction } from "../actions";
 import { shrinkImage } from "./shrink-image";
 
 /** about 100 KB: a minute is enough on the slowest line that works at all */
 const WAIT_MS = 60_000;
-const send = withTimeout(setItemImageAction, WAIT_MS);
-const drop = withTimeout(removeItemImageAction, WAIT_MS);
+const send = (form: FormData) => postForm<unknown>("/api/inventory/item-image/set", form, WAIT_MS);
+const drop = (ref: { companyId: string; itemId: string }) => postForm<unknown>("/api/inventory/item-image/remove", ref, WAIT_MS);
 
 /** Choosing, replacing and removing an item's picture (fetched only for who manages items). The picture itself is drawn by the card around it. */
 export function ItemImageEditor({ companyId, itemId, has }: { companyId: string; itemId: string; has: boolean }) {

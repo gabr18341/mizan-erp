@@ -23,7 +23,7 @@ export const attachmentsRepo = {
   /** A document's live attachments, the oldest first (RLS: who sees the document). null = they could not be read: the page says so and stands without them. */
   async list(companyId: string, docType: AttachmentDocType, docId: string): Promise<DocumentAttachment[] | null> {
     const db = await createServerClient();
-    const { data, error } = await db.from("document_attachments").select("id,file_name,mime_type,size_bytes,created_at,created_by")
+    const { data, error } = await db.from("document_attachments").select("id,path,file_name,mime_type,size_bytes,created_at,created_by")
       .eq("company_id", companyId).eq("document_type", docType).eq("document_id", docId).is("removed_at", null).order("created_at").order("id");
     if (error) {
       console.error("read failed", { what: "document attachments", code: error.code });
@@ -32,13 +32,13 @@ export const attachmentsRepo = {
     if (data.length === 0) return [];
     const people = await db.from("company_members").select("user_id,invited_email").eq("company_id", companyId).in("user_id", [...new Set(data.map((a) => a.created_by))]);
     const name = new Map((people.data ?? []).map((m) => [m.user_id, m.invited_email]));
-    return data.map((a) => ({ id: a.id, name: a.file_name, mime: a.mime_type, size: a.size_bytes, at: a.created_at, by: name.get(a.created_by) ?? null }));
+    return data.map((a) => ({ id: a.id, fileId: a.path.split("/").at(-1)!.split(".")[0], name: a.file_name, mime: a.mime_type, size: a.size_bytes, at: a.created_at, by: name.get(a.created_by) ?? null }));
   },
 
-  /** The file into the bucket under its document (never replaced). One that is there already is the same file sent again: the path holds its own id. */
+  /** The file into the bucket under its document (never replaced), as what its first bytes say: storage reads the type of the File itself (contentType is for raw bytes), and a phone may leave that empty. One that is there already is the same file sent again: the path holds its own id. */
   async upload(path: string, file: File, type: DocumentFileType): Promise<ActionResult<null>> {
     const db = await createServerClient();
-    const { error } = await db.storage.from(DOCUMENT_FILE_BUCKET).upload(path, file, { contentType: type, upsert: false });
+    const { error } = await db.storage.from(DOCUMENT_FILE_BUCKET).upload(path, new File([file], "file", { type }), { upsert: false });
     if (!error) return ok(null);
     const e = error as { message?: string; status?: number | string; statusCode?: number | string };
     const status = String(e.statusCode ?? e.status ?? "");
