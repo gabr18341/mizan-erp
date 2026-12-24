@@ -57,17 +57,18 @@ export async function newestMail(to: string, n = 1): Promise<string> {
 export const codeIn = (html: string): string => />\s*(\d{6,10})\s*</.exec(html)?.[1] ?? "";
 
 /**
- * T010: a person without an account joins from his invitation link, on its one page: a name and a password, the code of his mailbox, one button each. The code is
- * needed on the stack of the shards too: the password is set only after it (e2e/invite.spec.ts runs with e-mail confirmation on). Ends on his way in.
+ * T010: a person without an account joins from his invitation link, on its one page: the code of his mailbox, then a name and a password. The code is needed on the stack
+ * of the shards too (e2e/invite.spec.ts runs with e-mail confirmation on). Ends on his way in.
  */
 export async function joinByInvite(page: Page, link: string, password: string): Promise<void> {
   await page.goto(link);
+  const email = await page.locator("header dd bdi[dir=ltr]").innerText();
+  await page.getByRole("button", { name: "أرسل لي الرمز" }).click();
+  await page.getByLabel("الرمز الذي في الرسالة").fill(codeIn(await newestMail(email)));
+  await page.getByRole("button", { name: "أكّد وانضم" }).click();
   await page.getByLabel("اسمك").fill("عضو جديد");
   await page.getByLabel("كلمة المرور").fill(password);
-  const email = await page.locator("input[name=username]").inputValue();
-  await page.getByRole("button", { name: "أنشئ حسابي وانضم" }).click();
-  await page.getByLabel("رمز التأكيد (8 أرقام)").fill(codeIn(await newestMail(email)));
-  await page.getByRole("button", { name: "أكّد وانضم" }).click();
+  await page.getByRole("button", { name: "انضم", exact: true }).click();
 }
 
 /**

@@ -285,7 +285,8 @@ test.describe("nav round N4a screens", () => {
       await page.getByLabel("الدور").selectOption("cashier");
       await page.getByRole("checkbox", { name: "الفرع الرئيسي" }).check();
       await page.getByRole("button", { name: "أرسل الدعوة" }).click();
-      await expect(page.getByLabel("رابط الدعوة (ينتهي بعد 7 أيام)")).toBeVisible({ timeout: 20_000 });
+      // the card names whose link it is: the one before stays until this one is there
+      await expect(page.getByTestId("invite-link").getByRole("heading")).toContainText(email, { timeout: 20_000 });
     }
     const link = await page.getByLabel("رابط الدعوة (ينتهي بعد 7 أيام)").inputValue();
     const ctx = await browser.newContext();
