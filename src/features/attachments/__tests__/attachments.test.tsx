@@ -9,7 +9,7 @@ import { DOCUMENT_FILE_MAX_BYTES, documentFileName, fileSizeText, sniffDocumentF
 import type { DocumentAttachment } from "@/types/attachments";
 
 // T009 C (20270123000023): the files of a sales invoice, a quote and a purchase invoice, on the app's side.
-const act3 = vi.hoisted(() => ({ sendAttachment: vi.fn(), attachmentLink: vi.fn(), removeAttachment: vi.fn() }));
+const act3 = vi.hoisted(() => ({ sendAttachment: vi.fn(), attachmentLink: vi.fn(), attachmentList: vi.fn(), removeAttachment: vi.fn() }));
 const refresh = vi.hoisted(() => vi.fn());
 const shrinkTo = vi.hoisted(() => vi.fn());
 vi.mock("../requests", () => act3);
@@ -113,6 +113,7 @@ describe("on the page", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     act3.sendAttachment.mockResolvedValue(ok(null)); act3.removeAttachment.mockResolvedValue(ok(null)); act3.attachmentLink.mockResolvedValue(ok({ url: "https://files.test/x" }));
+    act3.attachmentList.mockRejectedValue(new TypeError("Failed to fetch"));
     shrinkTo.mockResolvedValue({ image: new Blob([WEBP as BlobPart], { type: "image/webp" }), cutTo: null });
   });
 
@@ -160,9 +161,10 @@ describe("on the page", () => {
     expect(shrinkTo).toHaveBeenCalledTimes(1);
     expect(p.said()).toContain(ar.attachments.added);
   });
-  /** the panel with a list that can change, as after the page is read again */
+  /** the panel with a list that can change: the page's, and what the server answers when it is asked for it */
   const live = (files: DocumentAttachment[]) => {
     const list = [...files], p = show(list);
+    act3.attachmentList.mockImplementation(async () => ok(list));
     const retry = () => p.all().flatMap((e) => [e.props.action as { props: { onClick: () => void; children: string; disabled?: boolean } } | undefined]).find((a) => a?.props.children === ar.attachments.retry);
     return { ...p, list, retry, ids: () => act3.sendAttachment.mock.calls.map((c) => (c[0] as { fileId: string }).fileId), again: async () => { retry()!.props.onClick(); await new Promise((x) => setTimeout(x, 20)); } };
   };
@@ -170,16 +172,49 @@ describe("on the page", () => {
   it("after a lost answer the list is read again; the file is there after all: nothing to send, and it is said", async () => {
     const p = live([]);
     act3.sendAttachment.mockRejectedValueOnce(new Error("TIMEOUT"));
+    act3.attachmentList.mockImplementation(async () => ok([file("9", { fileId: p.ids()[0] })]));
     await p.pick(photo());
-    expect(refresh).toHaveBeenCalledTimes(1);
-    expect(p.retry()).toBeDefined();
-    p.list.push(file("9", { fileId: p.ids()[0] }));
+    expect(act3.attachmentList).toHaveBeenCalledWith({ companyId: C, docType: "sales_invoice", docId: D });
+    expect(refresh).not.toHaveBeenCalled(); // on a dead line Next would leave the page for the browser's own
+    expect(p.has("attachment")).toHaveLength(1);
     expect(p.retry()).toBeUndefined();
     expect(p.said()).toContain(ar.attachments.added);
     expect(p.said()).not.toContain(ar.errors.network);
     await p.pick(photo("photo", "again.png")); // the same file once more: it is there
     expect(act3.sendAttachment).toHaveBeenCalledTimes(1);
     expect(p.said()).toContain(ar.attachments.added);
+  });
+  const confirmRemoval = async (p: ReturnType<typeof live>, name: string) => {
+    await p.press(name);
+    const ask = p.all().find((e) => e.props.children === ar.attachments.removeQuestion)!.props.action as { props: { children: { props: { onClick: () => void } }[] } };
+    ask.props.children[0].props.onClick();
+    await new Promise((x) => setTimeout(x, 20));
+  };
+  it("no line at all: the page is never read again, the files, the message and «try again» stay, for adding and for removing", async () => {
+    const p = live([file("1")]);
+    const dead = new TypeError("Failed to fetch");
+    act3.attachmentList.mockRejectedValue(dead);
+    act3.sendAttachment.mockRejectedValueOnce(dead);
+    await p.pick(photo());
+    act3.removeAttachment.mockRejectedValueOnce(dead);
+    await confirmRemoval(p, "أزل ملف 1.webp");
+    expect(refresh).not.toHaveBeenCalled();
+    expect(p.has("attachment")).toHaveLength(1);
+    expect(p.has("attachment-error")).toHaveLength(2);
+    await p.again();
+    expect(p.ids()[1]).toBe(p.ids()[0]);
+    expect(refresh).toHaveBeenCalledTimes(1); // the server has answered
+  });
+  it("a removal whose answer was lost: the row is gone from the list, so it is said to be removed; still there, the network is said", async () => {
+    const p = live([file("1"), file("2")]);
+    act3.removeAttachment.mockRejectedValue(new Error("TIMEOUT"));
+    await confirmRemoval(p, "أزل ملف 1.webp");
+    expect(p.said()).toContain(ar.errors.network);
+    act3.attachmentList.mockImplementation(async () => ok([file("2")]));
+    await confirmRemoval(p, "أزل ملف 1.webp");
+    expect(p.said()).not.toContain(ar.errors.network);
+    expect(p.said()).toContain(ar.attachments.removed);
+    expect(p.has("attachment")).toHaveLength(1);
   });
   it("the same file chosen again after a lost answer goes under its first id; another file under its own, and the first keeps its «try again»", async () => {
     const p = live([]);

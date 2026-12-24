@@ -12,4 +12,5 @@ export const attachmentAddSchema = z.object({
   file: z.instanceof(File),
 });
 export type AttachmentAddInput = z.infer<typeof attachmentAddSchema>;
+export const attachmentListSchema = attachmentAddSchema.pick({ companyId: true, docType: true, docId: true });
 export const attachmentRefSchema = z.object({ companyId: z.uuid(), id: z.uuid() });

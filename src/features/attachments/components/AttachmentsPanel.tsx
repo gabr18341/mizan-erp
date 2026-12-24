@@ -18,7 +18,7 @@ import type { ActionResult } from "@/lib/actions/result";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { DOCUMENT_FILE_ACCEPT, DOCUMENT_FILE_MAX_BYTES, DOCUMENT_FILES_MAX, DOCUMENT_IMAGE_AIM_BYTES, DOCUMENT_IMAGE_READABLE, DOCUMENT_IMAGE_SIDE, fileSizeText } from "@/lib/inventory/document-file";
 import type { AttachmentDocType, DocumentAttachment } from "@/types/attachments";
-import { attachmentLink, removeAttachment, sendAttachment } from "../requests";
+import { attachmentLink, attachmentList, removeAttachment, sendAttachment } from "../requests";
 import { attachmentError } from "./attachments-model";
 
 /** A chosen file on its way, kept until it is an attachment: «try again», or the same file chosen again, sends it under the same id, which makes one row. */
@@ -37,7 +37,7 @@ async function sameFile(a: File, b: File): Promise<boolean> {
   }
 }
 
-export function AttachmentsPanel({ companyId, docType, docId, files, canAdd, canRemove }: {
+export function AttachmentsPanel({ companyId, docType, docId, files: given, canAdd, canRemove }: {
   companyId: string; docType: AttachmentDocType; docId: string; files: DocumentAttachment[]; canAdd: boolean; canRemove: boolean;
 }) {
   const t = useTranslations("attachments");
@@ -56,18 +56,28 @@ export function AttachmentsPanel({ companyId, docType, docId, files, canAdd, can
   const [asking, setAsking] = useState<string | null>(null);
   const [shown, setShown] = useState<{ id: string; url: string } | null>(null);
   const running = useRef(false);
+  /** the list as it was read after a lost answer, until the page brings one of its own */
+  const [read, setRead] = useState<{ over: DocumentAttachment[]; files: DocumentAttachment[] } | null>(null);
+  const files = read?.over === given ? read.files : given;
   // the answer was lost and the file is there after all: nothing to send again
   const missing = lost.filter((l) => !files.some((f) => f.fileId === l.id));
 
-  /** One write at a time. null = no answer came: the list is read again, for what it did may stand. */
+  /** One write at a time. null = no answer came: what it did may stand, so the list is read again (reread). The page is refreshed only when the server has just answered. */
   async function call(step: "sending" | "removing", run: () => Promise<ActionResult<unknown>>): Promise<ActionResult<unknown> | null> {
     running.current = true;
     setBusy(step);
     const res = await run().catch(() => null);
     running.current = false;
     setBusy(null);
-    if (!res || res.ok || res.code === "UNKNOWN") router.refresh();
+    if (res?.ok) router.refresh();
     return res;
+  }
+  /** After an answer that was lost. No line: nothing happens, and what is on the screen stays. */
+  async function reread(): Promise<DocumentAttachment[] | null> {
+    const now = await attachmentList({ companyId, docType, docId }).catch(() => null);
+    if (!now?.ok) return null;
+    setRead({ over: given, files: now.data });
+    return now.data;
   }
 
   async function send(c: Chosen) {
@@ -76,8 +86,10 @@ export function AttachmentsPanel({ companyId, docType, docId, files, canAdd, can
     setUnclear(null);
     const res = await call("sending", () => sendAttachment({ companyId, docType, docId, fileId: c.id, name: c.name, file: c.file }));
     const others = (l: Lost[]) => l.filter((x) => x.id !== c.id);
-    if (!res || (!res.ok && res.code === "UNKNOWN")) setLost((l) => [...others(l), { ...c, why: res ? attachmentError(t, te, res)! : te("network") }]);
-    else {
+    if (!res || (!res.ok && res.code === "UNKNOWN")) {
+      setLost((l) => [...others(l), { ...c, why: res ? attachmentError(t, te, res)! : te("network") }]);
+      await reread();
+    } else {
       setLost(others);
       setNote(res.ok ? { done: "added" } : { error: attachmentError(t, te, res)! });
     }
@@ -108,7 +120,13 @@ export function AttachmentsPanel({ companyId, docType, docId, files, canAdd, can
     setAbout(null);
     const res = await call("removing", () => removeAttachment({ companyId, id: f.id }));
     setAsking(null);
-    if (!res?.ok) return setAbout({ id: f.id, error: res ? attachmentError(t, te, res)! : te("network") });
+    if (!res?.ok) {
+      setAbout({ id: f.id, error: res ? attachmentError(t, te, res)! : te("network") });
+      if (res && res.code !== "UNKNOWN") return;
+      const now = await reread();
+      if (!now || now.some((x) => x.id === f.id)) return;
+      setAbout((a) => (a?.id === f.id ? null : a)); // it was removed: only the answer was lost
+    }
     setLost((l) => l.filter((x) => x.id !== f.fileId)); // chosen again after this, it is another file
     setNote({ done: "removed" });
     if (shown?.id === f.id) setShown(null);
