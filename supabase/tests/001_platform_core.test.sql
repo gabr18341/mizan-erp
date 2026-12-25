@@ -55,7 +55,7 @@ begin
       'hr.attendance.manage', 'hr.employees.manage', 'hr.payroll.post',
       'hr.payroll.prepare', 'hr.payroll.view', 'hr.view',
       'inventory.adjust', 'inventory.cost.view', 'inventory.count',
-      'inventory.count.post', 'inventory.items.manage', 'inventory.opening',
+      'inventory.count.post', 'inventory.delivery.post', 'inventory.items.manage', 'inventory.opening',
       'inventory.prices.manage', 'inventory.transfer', 'inventory.voucher',
       'inventory.voucher.post', 'members.manage',
       'pos.price.override', 'pos.sync.resolve', 'pos.use',
@@ -65,7 +65,7 @@ begin
       'sales.customers.view', 'sales.discount.approve', 'sales.invoice.cancel',
       'sales.invoice.create', 'sales.invoice.post', 'sales.receipt.post',
       'sales.return.approve', 'sales.return.post', 'settings.manage', 'terminals.manage']::text[],
-    'exact permission catalogue (49 keys)');
+    'exact permission catalogue (50 keys)');
   return next is(
     (select string_agg(role_code, ',' order by role_code collate "C") from public.role_permissions
       where permission = 'accounting.settings.manage'),

@@ -242,6 +242,8 @@ declare
     'fiscal_years', 'fiscal_periods', 'exchange_rates', 'journal_entries', 'journal_lines',
     'cash_accounts', 'vouchers', 'voucher_allocations', 'taxes', 'opening_import_batches',
     'stock_transfers', 'stock_transfer_lines', 'stock_transfer_line_costs', 'stock_counts', 'stock_count_lines', 'stock_count_record_requests', 'stock_count_open_items', 'stock_adjustments', 'stock_adjustment_lines', 'stock_adjustment_line_costs', 'stock_voucher_reasons', 'stock_vouchers', 'stock_voucher_lines', 'stock_voucher_line_costs', 'item_categories', 'units', 'price_lists', 'items', 'item_units', 'item_barcodes', 'item_prices', 'branch_item_prices',
+    'stock_reserved', 'sales_line_reservations', 'sales_line_reservation_costs', 'stock_reservation_moves', 'stock_reservation_move_costs',   -- T012
+    'delivery_notes', 'delivery_note_lines', 'sales_invoice_deliveries',
     'batches', 'item_costs', 'item_warehouse_settings', 'stock_balances', 'stock_moves', 'stock_move_costs', 'stock_openings', 'import_jobs',
     'customer_branches', 'customer_openings', 'customer_opening_lines',   -- customers: column-level since M5 (20270121000005), below
     'suppliers', 'supplier_openings', 'supplier_opening_lines', 'purchase_orders', 'purchase_order_lines',
