@@ -31,7 +31,7 @@ beforeEach(() => {
   vi.spyOn(inventoryService, "currentUserId").mockImplementation(async () => svc.user);
   svc.user = "me";
   db.tables = {
-    company_members: Object.values(sampleNames.people).map((p) => ({ id: p.memberId, user_id: p.userId, invited_email: p.email, role: p.role, status: "active" })),
+    company_members: Object.values(sampleNames.people).map((p) => ({ id: p.memberId, user_id: p.userId, invited_email: `${p.role}@example.test`, role: p.role, status: "active" })),
     warehouses: Object.values(sampleNames.warehouses).map((w) => ({ id: w.id, code: w.code, name_ar: w.nameAr, name_en: w.nameEn, branch_id: w.branchId, is_active: true })), items: [],
   };
   db.rpc.report_stock_slips = sampleSlips(true);
@@ -92,7 +92,7 @@ describe("the file", () => {
     at.locale = "en";
     const l = await lines(await get());
     expect(l[0]).toBe("\uFEFFDate,Type,Source,Document number,Warehouse,Items,Value,Recorded by");
-    expect(l[2]).toBe("2026-12-24,In,Sales invoice (Reversal),INV-MAIN-000149,Main store,1,26500,owner@alamal.sd");
+    expect(l[2]).toBe("2026-12-24,In,Sales invoice (Reversal),INV-MAIN-000149,Main store,1,26500,owner@example.test");
   });
   it("follows the pages, and says so in the last line when it is cut", async () => {
     const one = (sampleSlips(true) as { rows: Json[] }).rows[0];
