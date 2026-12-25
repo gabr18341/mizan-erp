@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { getLocale, getTranslations } from "next-intl/server";
-import { SLIPS_EXPORT_CAP, SLIPS_EXPORT_PAGE, slipsTable } from "@/features/inventory/export";
+import { SLIPS_EXPORT_CAP, SLIPS_EXPORT_PAGE, SLIPS_EXPORT_TILL_PAGE, slipsTable } from "@/features/inventory/export";
 import { askSlips, inventoryService, stockService } from "@/features/inventory/service";
 import { platformService } from "@/features/platform/service";
 import { currentBranchId } from "@/lib/branch/current-branch";
@@ -22,15 +22,18 @@ export async function GET(request: NextRequest) {
   });
   if (refusal) return refusal;
   const branchId = currentBranchId(sp, shell.branches);
-  const ask = await askSlips(companyId, { ...Object.fromEntries(sp.entries()), after: undefined }, branchId);
+  // every value of a filter, as a page gets them: written twice, the first one counts here as it does there
+  const asked = Object.fromEntries([...new Set(sp.keys())].map((k) => [k, sp.getAll(k)]));
+  const ask = await askSlips(companyId, { ...asked, after: undefined }, branchId);
   if (Object.keys(ask.refused).length) return refuseFields(ask.refused);
 
+  const limit = ask.filters.source === "pos" ? SLIPS_EXPORT_TILL_PAGE : SLIPS_EXPORT_PAGE;
   const rows: SlipRow[] = [];
   let cost = true;
   let numberCut = false;
   let capped = false;
   for (let after: unknown = undefined; ;) {
-    const page = await stockService.slips(companyId, { ...ask.filters, limit: SLIPS_EXPORT_PAGE, after });
+    const page = await stockService.slips(companyId, { ...ask.filters, limit, after });
     if (!page.ok) return refuseResult(page);
     rows.push(...page.data.rows);
     cost = cost && page.data.costVisible;

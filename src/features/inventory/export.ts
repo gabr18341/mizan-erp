@@ -53,6 +53,8 @@ export function itemsTable(rows: ItemListRow[], ctx: { locale: string; categorie
 /** The most stock slips one file holds (T011); more = the file says so and ends. */
 export const SLIPS_EXPORT_CAP = 5_000;
 export const SLIPS_EXPORT_PAGE = 500;
+/** The till's slips are whole shifts, of thousands of sales each: fewer in one read, so it stays inside the RPC's time limit. Not lower: a full file must stay within the RPC's 30 reads a minute. */
+export const SLIPS_EXPORT_TILL_PAGE = 200;
 
 /** The Excel (CSV) table of the stock slips list: a row for a row, its columns. The value exists only when EVERY read carried it (`cost`: the RPC's own cost_visible). */
 export function slipsTable(rows: SlipRow[], ctx: { locale: string; people: Person[]; cost: boolean; words: { slips: Tr; cost: Tr | null; roles: Tr } }) {
@@ -69,9 +71,11 @@ export function slipsTable(rows: SlipRow[], ctx: { locale: string; people: Perso
     const beside = [s.reversal ? t("reversal") : null, s.cancelled ? t("cancelled") : null, s.shift ? t("sales", { count: s.documents }) : null].filter(Boolean);
     return `${t(`source.${s.source}`)}${beside.length ? ` (${beside.join(ctx.locale === "en" ? ", " : "، ")})` : ""}`;
   };
+  // a document without a number (opening stock) is called by its day: written as the date column writes one, so Excel reads both alike
+  const number = (s: SlipRow): CsvCell => (!s.shift && !s.number && s.docDate ? s.docDate.slice(0, 10) : { text: slipDocument(s, t) ?? "" });
   const header = [...["columns.date", "columns.kind", "columns.source", "paper.number", "columns.warehouse", "columns.items"].map((k) => t(k)), ...(ctx.cost && ctx.words.cost ? [ctx.words.cost("value")] : []), t("columns.by")];
   const out: CsvCell[][] = rows.map((s) => [
-    todayIso(COMPANY_TZ, new Date(s.at)), t(`direction.${s.direction}`), source(s), { text: slipDocument(s, t) ?? "" }, name(s.warehouseNameAr, s.warehouseNameEn), s.items,
+    todayIso(COMPANY_TZ, new Date(s.at)), t(`direction.${s.direction}`), source(s), number(s), name(s.warehouseNameAr, s.warehouseNameEn), s.items,
     ...(ctx.cost && ctx.words.cost ? [s.value ?? null] : []), who(s),
   ]);
   return { header, rows: out };
