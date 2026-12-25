@@ -79,7 +79,7 @@ export async function InvoiceView({ companyId, branch, inv, saved, warnings = []
           { key: "item", header: te("sale.item"), kind: "name", cell: (l) => <bdi>{l.itemName}</bdi> },
           { key: "qty", header: te("sale.qty"), kind: "num", cell: (l) => <bdi dir="ltr">{qty(l.qty)}</bdi> },
           { key: "warehouse", header: t("warehouseColumn"), hidden: places.size < 2, cell: (l) => (l.warehouse ? <bdi>{locale === "en" && l.warehouse.nameEn ? l.warehouse.nameEn : l.warehouse.nameAr}</bdi> : "—") },
-          { key: "delivered", header: t("deliveredColumn"), kind: "num", hidden: !later, cell: (l) => (l.delivery ? <><bdi dir="ltr">{qty(l.delivery.delivered)}</bdi>{l.delivery.cancelled !== "0" ? <> <Text as="span" variant="meta">{t("cancelledPart", { qty: qty(l.delivery.cancelled) })}</Text></> : null}</> : "—") },
+          { key: "delivered", header: t("deliveredColumn"), kind: "num", hidden: !later, cell: (l) => (l.delivery ? <Text as="span"><bdi dir="ltr">{qty(l.delivery.delivered)}</bdi>{l.delivery.cancelled !== "0" ? <> <Text as="span" variant="meta">{t("cancelledPart", { qty: qty(l.delivery.cancelled) })}</Text></> : null}</Text> : "—") },
           { key: "remaining", header: t("remainingColumn"), kind: "num", hidden: !later, cell: (l) => (l.delivery ? <bdi dir="ltr">{qty(l.delivery.remaining)}</bdi> : "—") },
           { key: "price", header: te("sale.price"), kind: "num", cell: (l) => <bdi dir="ltr">{money(l.unitPrice, cur)}</bdi> },
           { key: "total", header: te("sale.lineTotal"), kind: "num", cell: (l) => <bdi dir="ltr">{money(l.lineTotal, cur)}</bdi> },

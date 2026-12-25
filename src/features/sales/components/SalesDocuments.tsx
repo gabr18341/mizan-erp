@@ -83,7 +83,7 @@ export async function ReturnView({ companyId, branch, doc, saved, customerHref, 
           hint: hasPartyIdentity(doc.partyIdentity) ? <PartyIdentityHint identity={doc.partyIdentity} /> : undefined },
         { label: t("invoice"), icon: "receipt", value: doc.invoiceId && doc.invoiceNumber
           ? <Link href={hrefWithBranch(`/${companyId}/sales/invoices/${doc.invoiceId}`, branch)}><bdi dir="ltr">{doc.invoiceNumber}</bdi></Link> : "—" },
-        { label: t("total"), icon: "receipt", value: <bdi dir="ltr" data-testid="return-total">{money(doc.total, cur)}</bdi> },
+        { label: t(doc.undelivered ? "totalUndelivered" : "total"), icon: "receipt", value: <bdi dir="ltr" data-testid="return-total">{money(doc.total, cur)}</bdi> },
         { label: t("cashRefund"), icon: "cash", value: <bdi dir="ltr">{money(doc.cashRefund, cur)}</bdi> },
         { label: t("balanceCredit"), icon: "wallet", value: <bdi dir="ltr">{money(doc.balanceCredit, cur)}</bdi> },
       ]} />

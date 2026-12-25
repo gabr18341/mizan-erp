@@ -134,7 +134,7 @@ function ReturnFormBody({ companyId, inv, boxes, rest = false, warehouses = [] }
         { key: "item", header: t("item"), kind: "name", cell: (l) => <bdi>{l.itemName}</bdi> },
         { key: "sold", header: t("sold"), kind: "num", cell: (l) => <bdi dir="ltr">{fmtQty(l.qty)}</bdi> },
         { key: "delivered", header: t(rest ? "remaining" : "delivered"), kind: "num", hidden: !later, cell: (l) => (l.delivery ? <bdi dir="ltr">{fmtQty(rest ? l.delivery.remaining : l.delivery.delivered)}</bdi> : "—") },
-        { key: "warehouse", header: t("warehouse"), hidden: rest || warehouses.length < 2, cell: (l) => (l.warehouse ? (
+        { key: "warehouse", header: t("warehouse"), size: "l", hidden: rest || warehouses.length < 2, cell: (l) => (l.warehouse ? (
           <Select label={`${t("warehouse")} ${l.itemName}`} labelHidden value={places[l.id] ?? l.warehouse.id} onChange={(e) => { const v = e.target.value; setErrors(NO_SALES_ERRORS); setPlaces((p) => ({ ...p, [l.id]: v })); }}
             options={[...(warehouses.some((w) => w.id === l.warehouse!.id) ? [] : [{ value: l.warehouse.id, label: l.warehouse.nameAr }]), ...warehouses.map((w) => ({ value: w.id, label: w.name }))]} />
         ) : "—") },

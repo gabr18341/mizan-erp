@@ -5686,7 +5686,8 @@
       "undelivered": "إلغاء ما لم يُسلَّم",
       "docTitleUndelivered": "إشعار دائن {number}: إلغاء ما لم يُسلَّم",
       "savedUndelivered": "صدر الإشعار الدائن وفُك حجز البضاعة.",
-      "linesUndelivered": "الأصناف الملغاة"
+      "linesUndelivered": "الأصناف الملغاة",
+      "totalUndelivered": "قيمة الإلغاء"
     },
     "receipts": {
       "title": "سندات القبض",
@@ -8223,7 +8224,8 @@
       "describes": "وصف القيد",
       "describesRun": "وصف المسير",
       "payer": "بيانات الدافع",
-      "boxes": "بيانات الخزينتين"
+      "boxes": "بيانات الخزينتين",
+      "creditNote": "بيانات الإشعار"
     },
     "customer": "العميل",
     "journalMaybe": "هذا إجمالي سطور فروعك وحدها: قد يضم القيد سطوراً لفروع أخرى ليست هنا.",

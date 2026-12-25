@@ -5685,7 +5685,8 @@
       "undelivered": "Undelivered goods cancelled",
       "docTitleUndelivered": "Credit note {number}: undelivered goods cancelled",
       "savedUndelivered": "The credit note is issued and the goods are no longer reserved.",
-      "linesUndelivered": "Items cancelled"
+      "linesUndelivered": "Items cancelled",
+      "totalUndelivered": "Value cancelled"
     },
     "receipts": {
       "title": "Receipts",
@@ -8222,7 +8223,8 @@
       "describes": "About the entry",
       "describesRun": "About the run",
       "payer": "Payer",
-      "boxes": "Cash boxes"
+      "boxes": "Cash boxes",
+      "creditNote": "Credit note details"
     },
     "customer": "Customer",
     "journalMaybe": "This is the total of your branches' lines alone: the entry may hold lines of other branches that are not here.",

@@ -143,6 +143,8 @@ textarea.mz-field__input { min-height: 88px; }
 /* Secondary table columns appear from desktop width; the primary columns stay readable on a phone. */
 @media (max-width: 1023px) { .mz-hide-sm { display: none; } }
 .mz-col-name { min-width: 170px; }
+/* a select with words in a grid of lines (the warehouse of a sale line): its choice is read whole */
+@media (min-width: 600px) { .mz-table:not(.mz-table--edit) td.mz-col--l select { min-width: 10rem; } }
 @media (max-width: 599px) { .mz-col-name { min-width: 130px; } }
 .mz-banner .mz-btn { white-space: nowrap; flex: none; }
 @media (min-width: 1024px) { .mz-line__label:not(.is-first) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }

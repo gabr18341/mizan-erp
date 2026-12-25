@@ -118,7 +118,7 @@ function DeliveryFormBody({ companyId, load, today, warehouseId: asked, preview 
           ) : <Text>{t("form.warehouse")}: <bdi>{nameOf(load.warehouses[0], locale)}</bdi></Text>}
           <DataTable label={t("note.lines")} rows={lines} rowKey={(l) => l.invoiceLineId} editable gridFrom="md" rowError={lineError} errorSummary={ui.tableErrors}
             rowAttrs={(l) => ({ "data-testid": `deliver-${l.code}` })} columns={[
-              { key: "item", header: t("columns.item"), kind: "name", cell: (l) => <><bdi>{nameOf(l, locale)}</bdi> <Text as="span" variant="code">{unbroken(l.code)}</Text> <Text as="span" variant="meta">{unit(l)}</Text></> },
+              { key: "item", header: t("columns.item"), kind: "name", cell: (l) => <Text as="span"><bdi>{nameOf(l, locale)}</bdi> <Text as="span" variant="code">{unbroken(l.code)}</Text> <Text as="span" variant="meta">{unit(l)}</Text></Text> },
               { key: "sold", header: t("columns.sold"), kind: "num", cell: (l) => <bdi dir="ltr">{fmtNum(l.sold)}</bdi> },
               { key: "delivered", header: t("columns.delivered"), kind: "num", cell: (l) => <bdi dir="ltr">{fmtNum(l.delivered)}</bdi> },
               { key: "remaining", header: t("columns.remaining"), kind: "num", cell: (l) => <bdi dir="ltr">{fmtNum(l.remaining)}</bdi> },
@@ -128,7 +128,7 @@ function DeliveryFormBody({ companyId, load, today, warehouseId: asked, preview 
                   return (
                     <Stack>
                       <CellInput label={`${t("form.qty")} ${nameOf(l, locale)}`} inputMode="decimal" dir="ltr" value={e.qty} disabled={pending} onChange={(x) => edit(l, { qty: x.target.value })} />
-                      <Text variant="meta">{t("form.onHand", { qty: fmtNum(inLineUnit(l.onHand, l.factor)) })}</Text>
+                      <Text variant="meta"><bdi>{t("form.onHand", { qty: fmtNum(inLineUnit(l.onHand, l.factor)) })}</bdi></Text>
                     </Stack>
                   );
                 }
@@ -138,7 +138,7 @@ function DeliveryFormBody({ companyId, load, today, warehouseId: asked, preview 
                       const name = t("form.batch", { batch: b.batchNo ?? "—", expiry: b.expiryDate ? fmtIsoDate(b.expiryDate) : t("form.noExpiry"), qty: fmtNum(inLineUnit(b.onHand, l.factor)) });
                       return (
                         <Stack key={b.batchId}>
-                          <Text variant="meta">{name}</Text>
+                          <Text variant="meta"><bdi>{name}</bdi></Text>
                           <CellInput label={`${t("form.qty")} ${nameOf(l, locale)} ${name}`} inputMode="decimal" dir="ltr" value={e.batches[b.batchId] ?? ""} disabled={pending}
                             onChange={(x) => edit(l, { batches: { ...e.batches, [b.batchId]: x.target.value } })} />
                         </Stack>

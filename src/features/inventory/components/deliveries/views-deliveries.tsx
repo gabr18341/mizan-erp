@@ -92,10 +92,10 @@ export async function UndeliveredView({ ctx, scope, list, problem, filters: f, w
                   { key: "invoice", header: t("columns.invoice"), cell: (r) => { const to = invoiceLink(ctx, r.invoiceId); const n = <bdi dir="ltr">{unbroken(r.invoiceNumber)}</bdi>; return to ? <Link href={to}>{n}</Link> : n; } },
                   { key: "date", header: t("columns.date"), cell: (r) => <bdi dir="ltr">{fmtIsoDate(r.invoiceDate)}</bdi> },
                   { key: "days", header: t("columns.days"), kind: "num", cell: (r) => r.days },
-                  { key: "item", header: t("columns.item"), cell: (r) => <><bdi>{nameOf(r, locale)}</bdi> <Text variant="code" as="span">{unbroken(r.code)}</Text></> },
+                  { key: "item", header: t("columns.item"), cell: (r) => <Text as="span"><bdi>{nameOf(r, locale)}</bdi> <Text variant="code" as="span">{unbroken(r.code)}</Text></Text> },
                   { key: "warehouse", header: t("columns.warehouse"), cell: (r) => <bdi>{nameOf({ nameAr: r.warehouseAr, nameEn: r.warehouseEn }, locale)}</bdi> },
                   { key: "sold", header: t("columns.sold"), kind: "num", cell: (r) => <bdi dir="ltr">{fmtNum(r.sold)}</bdi> },
-                  { key: "remaining", header: t("columns.remaining"), kind: "num", cell: (r) => <><bdi dir="ltr">{fmtNum(r.remaining)}</bdi> {nameOf({ nameAr: r.unitAr, nameEn: r.unitEn }, locale)}</> },
+                  { key: "remaining", header: t("columns.remaining"), kind: "num", cell: (r) => <bdi dir="ltr">{`${fmtNum(r.remaining)} ${nameOf({ nameAr: r.unitAr, nameEn: r.unitEn }, locale)}`}</bdi> },
                   { key: "deliver", header: t("columns.actions"), kind: "actions", hidden: !ctx.can.deliveryPost, cell: (r) => <Button href={hrefWithBranch(deliverHref(ctx.companyId, r.invoiceId, r.warehouseId), ctx.branch)}>{t("deliver")}</Button> },
                 ]} />
               </>
@@ -147,8 +147,8 @@ export async function DeliveryNoteView({ ctx, note, slip, letterhead, saved, war
             <Stack>
               <Heading>{t("note.lines")}</Heading>
               <DataTable label={t("note.lines")} rows={lines} rowKey={(l) => l.key} rowAttrs={(l) => ({ "data-testid": `line-${l.code}` })} columns={[
-                { key: "item", header: t("columns.item"), kind: "name", cell: (l) => <><bdi>{nameOf(l, locale)}</bdi> <Text variant="code" as="span">{unbroken(l.code)}</Text></> },
-                { key: "qty", header: t("form.qty"), kind: "num", cell: (l) => <><bdi dir="ltr">{fmtNum(l.qty)}</bdi> {nameOf({ nameAr: l.unitAr, nameEn: l.unitEn }, locale)}</> },
+                { key: "item", header: t("columns.item"), kind: "name", cell: (l) => <Text as="span"><bdi>{nameOf(l, locale)}</bdi> <Text variant="code" as="span">{unbroken(l.code)}</Text></Text> },
+                { key: "qty", header: t("form.qty"), kind: "num", cell: (l) => <bdi dir="ltr">{`${fmtNum(l.qty)} ${nameOf({ nameAr: l.unitAr, nameEn: l.unitEn }, locale)}`}</bdi> },
                 { key: "batch", header: w.t("columns.batch"), hidden: lines.every((l) => !l.batchNo), cell: (l) => (l.batchNo ? <bdi>{unbroken(l.batchNo)}</bdi> : "—") },
                 { key: "expiry", header: w.t("columns.expiry"), hidden: lines.every((l) => !l.expiryDate), cell: (l) => (l.expiryDate ? <bdi dir="ltr">{fmtIsoDate(l.expiryDate)}</bdi> : "—") },
                 { key: "remaining", header: t("columns.remaining"), kind: "num", hidden: lines.every((l) => l.remaining === undefined), cell: (l) => (l.remaining === undefined ? "" : <bdi dir="ltr">{fmtNum(l.remaining)}</bdi>) },

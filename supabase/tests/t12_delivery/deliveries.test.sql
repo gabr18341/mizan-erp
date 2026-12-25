@@ -140,6 +140,7 @@ begin
   v := tests.dld_ret(r, inv, '[[1,10,150]]', true);
   return next is(tests.sinv_lines((v ->> 'journal_entry_id')::uuid), 'ar:C:1500 sales_returns:D:1500', '6. the rest cancelled: the customer owes 1,500 less');
   return next is(tests.sinv_lines(tests.sinv_entry(c, (v ->> 'id')::uuid, 'sales_return_cogs')), 'cogs:C:1000 inventory_undelivered:D:1000', 'the cost back from 1143');
+  return next is(private.document_view_build(c, 'sales_return', (v ->> 'id')::uuid) #>> '{document,undelivered}', 'true', 'its paper says that nothing was delivered');
   return next is(tests.dld_st(r, 'x'), '70/0/70 A=112.8571428571 1141=7900 1143=0 V=7900 5111=1000', 'nothing reserved');
   return next is((select count(*)::int from public.stock_moves where source_type = 'sales_return' and source_id = (v ->> 'id')::uuid), 0, 'no goods moved');
   return next is((select status || ' ' || trim_scale(delivered_qty) || '+' || trim_scale(cancelled_qty) || '/' || trim_scale(sold_qty) from public.sales_invoice_deliveries where invoice_id = inv), 'done 10+10/20', 'the invoice owes no goods');

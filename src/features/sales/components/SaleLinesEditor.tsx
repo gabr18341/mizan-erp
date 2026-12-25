@@ -127,7 +127,7 @@ export function SaleLinesEditor({ companyId, lines, onChange, currency, priceLis
           { key: "qty", header: t("qty"), kind: "num", size: "s",
             cell: (l) => <CellInput label={`${t("qty")} ${l.name}`} inputMode="decimal" dir="ltr" value={l.qty} disabled={disabled}
               onChange={(e) => onChange((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: e.target.value } : x)))} /> },
-          { key: "warehouse", header: t("lineWarehouse"), hidden: !several, cell: (l) => (l.service ? "—" :
+          { key: "warehouse", header: t("lineWarehouse"), size: "l", hidden: !several, cell: (l) => (l.service ? "—" :
             <Select label={t("warehouseOf", { item: l.name })} labelHidden value={l.warehouseId ?? warehouseId ?? ""} disabled={disabled}
               onChange={(e) => { const w = e.target.value; onChange((ls) => ls.map((x) => (x.key === l.key ? { ...x, warehouseId: w && w !== warehouseId ? w : undefined } : x))); }}
               options={[...(warehouseId === null ? [{ value: "", label: defaultWarehouseLabel }] : []), ...lineWarehouses.map((w) => ({ value: w.id, label: w.name }))]} />
