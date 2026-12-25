@@ -97,7 +97,7 @@ test("sold 20 from two warehouses, delivered in parts, reversed, the rest cancel
   await expect(store.getByRole("heading", { name: "صباح الخير" })).toBeVisible({ timeout: 20_000 });
   await store.goto(`/${w.id}/inventory/deliveries?warehouse=${w.main}`);
   await expect(store.getByTestId(/^undelivered-INV/)).toHaveCount(1, { timeout: 20_000 });
-  expect(await store.locator("main").innerText()).not.toMatch(/[0-9],?000/);
+  expect(await store.locator("#main").innerText()).not.toMatch(/[0-9],?000/);
   await expect(store.getByRole("link", { name: /INV/ })).toHaveCount(0);
   await store.getByRole("link", { name: "سلِّم", exact: true }).click();
   await expect(store.getByText("لم تُسدَّد هذه الفاتورة بالكامل")).toBeVisible({ timeout: 20_000 });
