@@ -122,14 +122,14 @@ declare
 begin
   return next is((select string_agg(activity_type || ':' || code, ',' order by activity_type collate "C", code collate "C")
                     from private.coa_templates where is_cost_sensitive),
-    'supermarket:1141,supermarket:1142,supermarket:5111,supermarket:5113,supermarket:5114,wholesale:1141,wholesale:1142,wholesale:5111,wholesale:5113,wholesale:5114',
-    'the template carries the flag on exactly the rows of the five keys, in both charts');
+    'supermarket:1141,supermarket:1142,supermarket:1143,supermarket:5111,supermarket:5113,supermarket:5114,wholesale:1141,wholesale:1142,wholesale:1143,wholesale:5111,wholesale:5113,wholesale:5114',
+    'the template carries the flag on exactly the rows of the five keys and 1143, in both charts');
   foreach v_act in array array['supermarket', 'wholesale', 'other'] loop
     v_c := (tests.acc_new_company('cc1' || v_act || '@x.test', v_act) ->> 'company')::uuid;
     return next is((select string_agg(code, ',' order by code collate "C") from public.accounts where company_id = v_c and is_cost_sensitive),
-      '1141,1142,5111,5113,5114', v_act || ': onboarding flags 1141, 1142, 5111, 5113, 5114 and nothing else');
+      '1141,1142,1143,5111,5113,5114', v_act || ': onboarding flags 1141, 1142, 1143, 5111, 5113, 5114 and nothing else');
     return next is((select string_agg(system_key, ',' order by system_key collate "C") from public.accounts where company_id = v_c and is_cost_sensitive),
-      'cogs,goods_in_transit,inventory,inventory_adjust,inventory_loss', v_act || ': they are the accounts of the five keys');
+      'cogs,goods_in_transit,inventory,inventory_adjust,inventory_loss,inventory_undelivered', v_act || ': they are the accounts of the five keys and 1143 (T012)');
   end loop;
 end $$;
 
@@ -1108,7 +1108,7 @@ begin
   foreach v_act in array array['supermarket', 'wholesale', 'other'] loop
     v_c := (tests.acc_new_company('cc25' || v_act || '@x.test', v_act) ->> 'company')::uuid;
     select count(*) into v_n from public.account_mappings m join public.accounts a on a.company_id = m.company_id and a.id = m.account_id
-     where m.company_id = v_c and a.is_cost_sensitive and m.key not in ('inventory', 'cogs', 'goods_in_transit', 'inventory_loss', 'inventory_adjust');
+     where m.company_id = v_c and a.is_cost_sensitive and m.key not in ('inventory', 'cogs', 'goods_in_transit', 'inventory_loss', 'inventory_adjust', 'inventory_undelivered');
     return next is(v_n, 0, v_act || ': no non-cost default mapping points at a cost-sensitive account');
     -- and every default mapping can be set again through the RPC (the new rule refuses none of them)
     perform tests.set_claims((select user_id from public.company_members where company_id = v_c and role = 'owner'));

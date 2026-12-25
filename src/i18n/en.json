@@ -2339,6 +2339,7 @@
         "ar": "Customers (receivables)",
         "inventory": "Inventory",
         "goods_in_transit": "Goods in transit",
+        "inventory_undelivered": "Goods sold, not yet delivered",
         "employee_advances": "Employee advances",
         "tax_input": "Purchase tax",
         "interbranch": "Inter-branch current account",

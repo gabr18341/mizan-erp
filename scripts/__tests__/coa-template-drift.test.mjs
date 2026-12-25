@@ -11,12 +11,14 @@ const read = (p) => readFileSync(fileURLToPath(new URL(p, root)), 'utf8');
 
 const FIELDS = ['code', 'parent_code', 'name_ar', 'name_en', 'type', 'is_group', 'normal_balance', 'system_key'];
 const CONTROL_MIGRATION = 'supabase/migrations/20261218000002_acc_control_accounts.sql';
+// T012: 1143, added with its flags to both charts
+const DELIVERY_MIGRATION = 'supabase/migrations/20270126000001_delivery_account.sql';
 const COST_MIGRATION = 'supabase/migrations/20261218000005_acc_cost_confidentiality.sql';
 const EXPECTED_KEYS = [
   'cash', 'bank_default', 'ar', 'ap', 'inventory', 'cogs', 'sales', 'sales_returns', 'sales_discount', 'tax_output',
   'tax_input', 'fx_gain', 'fx_loss', 'rounding', 'cash_over_short', 'inventory_loss', 'inventory_adjust',
   'goods_in_transit', 'salaries_expense', 'salaries_payable', 'employee_advances', 'opening_balance',
-  'retained_earnings', 'current_year_earnings', 'interbranch',
+  'retained_earnings', 'current_year_earnings', 'interbranch', 'inventory_undelivered',
 ];
 
 // ---- CSV (no quoting in this file; asserted below)
@@ -99,6 +101,9 @@ function sqlTemplates() {
   assert.ok(cost, 'is_cost_sensitive update of the template not found');
   const costKeys = new Set([...cost[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]));
   for (const act of Object.keys(byAct)) for (const r of byAct[act]) r.is_cost_sensitive = r.system_key !== null && costKeys.has(r.system_key);
+  const more = /insert into private\.coa_templates \(activity_type, code, parent_code, name_ar, name_en, type, is_group, normal_balance, system_key, is_control, is_cost_sensitive\) values([\s\S]*?);\n/.exec(read(DELIVERY_MIGRATION));
+  assert.ok(more, 'the template rows of T012 not found');
+  for (const v of parseTuples(more[1])) byAct[v[0]].push(Object.fromEntries([...FIELDS, 'is_control', 'is_cost_sensitive'].map((f, j) => [f, v[j + 1]])));
   return byAct;
 }
 
@@ -130,10 +135,10 @@ function csvTemplates() {
 
 const byCode = (rows) => [...rows].sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
 
-test('CSV has 125 rows: 123 shared + 2 wholesale-only', () => {
+test('CSV has 126 rows: 124 shared + 2 wholesale-only', () => {
   const rows = parseCsv(read('docs/accounting/chart-of-accounts.csv'));
-  assert.equal(rows.length, 125);
-  assert.equal(rows.filter((r) => r.activity === 'all').length, 123);
+  assert.equal(rows.length, 126);
+  assert.equal(rows.filter((r) => r.activity === 'all').length, 124);
   assert.deepEqual(rows.filter((r) => r.activity === 'wholesale').map((r) => r.code).sort(), ['1133', '4123']);
 });
 
@@ -160,14 +165,14 @@ for (const act of ['supermarket', 'wholesale']) {
     }
     const keys = rows.map((r) => r.system_key).filter((k) => k !== null);
     assert.equal(new Set(keys).size, keys.length, 'a system key is used twice');
-    assert.equal(new Set(keys).size, 25);
+    assert.equal(new Set(keys).size, 26);
     assert.deepEqual([...new Set(keys)].sort(), [...EXPECTED_KEYS].sort());
   });
 }
 
-test('the migration check constraint and the test list name exactly the 25 keys', () => {
-  const sql = read('supabase/migrations/20261215000001_acc_accounts_mappings.sql');
-  const m = /system_key text check \(system_key in \(([\s\S]*?)\)\),/.exec(sql);
+test('the migration check constraint and the test list name exactly the 26 keys', () => {
+  const sql = read(DELIVERY_MIGRATION); // the latest definition of the check
+  const m = /accounts_system_key_check check \(system_key in \(([\s\S]*?)\)\);/.exec(sql);
   assert.ok(m, 'system_key check constraint not found');
   const keys = [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
   assert.deepEqual([...keys].sort(), [...EXPECTED_KEYS].sort());
@@ -189,14 +194,14 @@ test('the accounts.code table check is digits only', () => {
   assert.ok(sql.includes("check (code ~ '^[0-9]{1,20}$')"));
 });
 
-test('control accounts: exactly 1131, 1141, 2111 (all) and 1133 (wholesale); leaves; the keys inventory / ar / ap', () => {
+test('control accounts: exactly 1131, 1141, 1143, 2111 (all) and 1133 (wholesale); leaves; the keys inventory / inventory_undelivered / ar / ap', () => {
   const t = sqlTemplates();
   const codes = (rows) => rows.filter((r) => r.is_control).map((r) => r.code).sort();
-  assert.deepEqual(codes(t.supermarket), ['1131', '1141', '2111']);
-  assert.deepEqual(codes(t.wholesale), ['1131', '1133', '1141', '2111']);
+  assert.deepEqual(codes(t.supermarket), ['1131', '1141', '1143', '2111']);
+  assert.deepEqual(codes(t.wholesale), ['1131', '1133', '1141', '1143', '2111']);
   for (const r of t.wholesale.filter((x) => x.is_control)) assert.equal(r.is_group, false, `${r.code}: a control account is a leaf`);
   const keys = t.supermarket.filter((r) => r.is_control).map((r) => r.system_key).sort();
-  assert.deepEqual(keys, ['ap', 'ar', 'inventory']);
+  assert.deepEqual(keys, ['ap', 'ar', 'inventory', 'inventory_undelivered']);
 });
 
 for (const [name, startsWith, min] of [['BACKFILL', 'update public.accounts a', 2], ['GUARD', 'do $$', 1]]) {
@@ -214,12 +219,12 @@ for (const [name, startsWith, min] of [['BACKFILL', 'update public.accounts a', 
   });
 }
 
-test('cost-sensitive accounts: exactly the accounts of the five cost keys (1141, 1142, 5111, 5113, 5114), leaves, in both charts', () => {
+test('cost-sensitive accounts: exactly the accounts of the five cost keys and 1143 (1141, 1142, 1143, 5111, 5113, 5114), leaves, in both charts', () => {
   const t = sqlTemplates();
   for (const act of ['supermarket', 'wholesale']) {
     const rows = t[act].filter((r) => r.is_cost_sensitive);
-    assert.deepEqual(rows.map((r) => r.code).sort(), ['1141', '1142', '5111', '5113', '5114'], act);
-    assert.deepEqual(rows.map((r) => r.system_key).sort(), ['cogs', 'goods_in_transit', 'inventory', 'inventory_adjust', 'inventory_loss'], act);
+    assert.deepEqual(rows.map((r) => r.code).sort(), ['1141', '1142', '1143', '5111', '5113', '5114'], act);
+    assert.deepEqual(rows.map((r) => r.system_key).sort(), ['cogs', 'goods_in_transit', 'inventory', 'inventory_adjust', 'inventory_loss', 'inventory_undelivered'], act);
     for (const r of rows) assert.equal(r.is_group, false, `${r.code}: a cost-sensitive account is a leaf`);
   }
 });

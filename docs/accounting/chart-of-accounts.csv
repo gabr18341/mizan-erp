@@ -14,6 +14,7 @@ wholesale,1133,113,عملاء الجملة,Wholesale Customers,asset,false,debit
 all,114,11,المخزون,Inventory,asset,true,debit,,owner,false,false
 all,1141,114,المستودع الرئيسي,Main Warehouse,asset,false,debit,inventory,owner,true,true
 all,1142,114,بضاعة في الطريق,Goods in Transit,asset,false,debit,goods_in_transit,owner,false,true
+all,1143,114,بضاعة مباعة لم تُسلَّم,Goods Sold - Not Yet Delivered,asset,false,credit,inventory_undelivered,owner,true,true
 all,115,11,أرصدة مدينة أخرى,Other Debit Balances,asset,true,debit,,owner,false,false
 all,1151,115,سلف الموظفين,Employee Advances,asset,false,debit,employee_advances,owner,false,false
 all,1152,115,مصروفات مدفوعة مقدماً,Prepaid Expenses,asset,false,debit,,owner,false,false

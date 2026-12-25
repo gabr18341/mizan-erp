@@ -2339,6 +2339,7 @@
         "ar": "العملاء (الذمم المدينة)",
         "inventory": "المخزون",
         "goods_in_transit": "بضاعة في الطريق",
+        "inventory_undelivered": "بضاعة مباعة لم تُسلَّم",
         "employee_advances": "سلف الموظفين",
         "tax_input": "ضريبة المشتريات",
         "interbranch": "الحساب الجاري بين الفروع",
