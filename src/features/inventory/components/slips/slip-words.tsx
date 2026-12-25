@@ -61,7 +61,7 @@ export function SourceOf({ slip, ctx, w, extra }: { slip: SlipRow; ctx: SlipCtx;
   const to = docHref(ctx, slip);
   return (
     <Text as="span">
-      {w.source(slip)}{name ? <>{" "}{to ? <Link href={to}><bdi>{name}</bdi></Link> : <bdi>{name}</bdi>}</> : null}
+      {w.source(slip)}{name ? <>{slip.shift ? " · " : " "}{to ? <Link href={to}><bdi>{name}</bdi></Link> : <bdi>{name}</bdi>}</> : null}
       {slip.reversal ? <>{" "}<Tag>{w.t("reversal")}</Tag></> : null}
       {slip.shift ? <>{" "}<Text as="span" variant="meta">{w.t("sales", { count: slip.documents })}</Text></> : null}
       {extra}

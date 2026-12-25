@@ -171,6 +171,28 @@ test.describe("stock vouchers with the database", () => {
     await expect(store.getByText("رُحِّل الإذن.")).toBeVisible({ timeout: 20_000 });
     await balance(page, "56");
 
+    // T011: the voucher's own slip, inside its page: its paper has the item and two signature boxes; the list of every slip has the owner's receipt too
+    const slips = store.getByRole("listitem").filter({ has: store.getByRole("link", { name: "اطبع" }) });
+    await expect(slips).toHaveCount(1, { timeout: 20_000 });
+    await expect(slips).toContainText("صنف واحد");
+    await slips.getByRole("link", { name: "اطبع" }).click();
+    const sheet = store.getByTestId("slip-paper");
+    await expect(sheet.getByRole("heading", { level: 1, name: "إذن صرف" })).toBeVisible({ timeout: 20_000 });
+    await expect(sheet).toContainText(/سكر الأمل 1 كيلو/);
+    await expect(sheet).toContainText("المستلم");
+    await store.goto(`${w.url}/inventory/slips`);
+    await expect(store.getByTestId(/^slip-/)).toHaveCount(3, { timeout: 20_000 });
+    await expect(store.getByRole("columnheader", { name: "القيمة" })).toHaveCount(0);
+    await store.goto(`${w.url}/inventory/slips?direction=out`);
+    await expect(store.getByTestId(/^slip-/)).toHaveCount(1, { timeout: 20_000 });
+    await store.getByTestId(/^slip-/).getByRole("link", { name: "افتح" }).click();
+    await expect(store.getByTestId(`line-${w.code}`)).toContainText("4 حبة", { timeout: 20_000 });
+    // the item's card leads back to the same slip; the owner sees the value (4 pieces at 7,350.25)
+    await store.getByTestId(`line-${w.code}`).getByRole("link").click();
+    await expect(store.getByRole("link", { name: "إذن صرف", exact: true })).toHaveAttribute("href", /\/inventory\/slips\/stock_voucher\..+\.out/, { timeout: 20_000 });
+    await page.goto(`${w.url}/inventory/slips?direction=out`);
+    await expect(page.getByTestId(/^slip-/)).toContainText("29,401", { timeout: 20_000 });
+
     // 3. no cost for him: on the list, the editor and the posted voucher, and in every response
     // the list opens on the drafts tab; the owner's receipt is posted, so the posted tab is where the storekeeper sees it
     await store.goto(`${w.url}/inventory/receipt-vouchers?tab=posted`);

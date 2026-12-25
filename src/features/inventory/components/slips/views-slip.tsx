@@ -71,8 +71,8 @@ export async function SlipView({ ctx, slip, letterhead, sales }: {
                 { key: "item", header: t("columns.item"), kind: "name", cell: (l) => (
                   <Link href={link(ctx, `inventory/reports/item-card?item=${encodeURIComponent(l.code)}`)}>{w.name(l)} <Text variant="code" as="span">{unbroken(l.code)}</Text></Link>
                 ) },
-                { key: "qty", header: t("columns.qty"), kind: "num", cell: (l) => <><bdi dir="ltr">{fmtNum(l.qty)}</bdi> {w.name({ nameAr: l.unitAr, nameEn: l.unitEn })}</> },
-                { key: "base", header: t("columns.baseQty"), kind: "num", hidden: !others, cell: (l) => <><bdi dir="ltr">{fmtNum(l.baseQty)}</bdi> {w.name({ nameAr: l.baseUnitAr, nameEn: l.baseUnitEn })}</> },
+                { key: "qty", header: t("columns.qty"), kind: "num", cell: (l) => <bdi dir="ltr">{`${fmtNum(l.qty)} ${w.name({ nameAr: l.unitAr, nameEn: l.unitEn })}`}</bdi> },
+                { key: "base", header: t("columns.baseQty"), kind: "num", hidden: !others, cell: (l) => <bdi dir="ltr">{`${fmtNum(l.baseQty)} ${w.name({ nameAr: l.baseUnitAr, nameEn: l.baseUnitEn })}`}</bdi> },
                 { key: "batch", header: t("columns.batch"), hidden: lines.every((l) => !l.batchNo), cell: (l) => (l.batchNo ? <bdi>{unbroken(l.batchNo)}</bdi> : "—") },
                 { key: "expiry", header: t("columns.expiry"), hidden: lines.every((l) => !l.expiryDate), cell: (l) => (l.expiryDate ? <bdi dir="ltr">{fmtIsoDate(l.expiryDate)}</bdi> : "—") },
                 { key: "value", header: cost?.("value") ?? "", kind: "num", hidden: !cost, cell: (l) => (l.value === undefined ? "—" : <bdi dir="ltr">{fmtNum(l.value)}</bdi>) },
