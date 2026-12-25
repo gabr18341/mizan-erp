@@ -559,7 +559,7 @@ begin
   select array_agg(x.id order by x.code) into cus from (select id, code from public.customers where company_id = c and not is_cash_customer and currency = 'SDG' order by code limit 200) x;
   update public.customers set credit_limit = 1000000000000 where id = any (cus);
   for i in 0 .. 1000 loop
-    d := current_date - (60 - i * 60 / 1000);
+    d := (now() at time zone 'Africa/Khartoum')::date - (60 - i * 60 / 1000);     -- the company's day, whatever the server's
     k := case when i = 0 then 60 else 1 + i % 4 end;
     cu := cus[1 + i % 200];
     select jsonb_agg(jsonb_build_object('item_id', x.id, 'qty', 2, 'unit_price', x.price) order by x.n), round(sum(2 * x.price), 2) into ln, tot

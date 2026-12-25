@@ -53,11 +53,16 @@ select id, number, type, voucher_date, status, amount from public.vouchers
 select public.audit_log_list(perf.k('company'), '{}');
 
 -- ============================================================== stock
--- @check report_stock_balances | as=owner | budget_ms=3000 | kind=report
+-- balances, valuation and negative stock have budgets of their own (T012 fix round 2): the brief's 3 s let them grow from 180, 90 and 2 ms to 1,050, 650 and 630 ms unseen.
+-- About three times what they take on the harness, below what they took then; the negative-stock one is small and gets more room
+-- @check report_stock_balances | as=owner | budget_ms=600 | kind=report
 select public.report_stock_balances(perf.k('company'), '{}');
 
--- @check report_stock_valuation | as=owner | budget_ms=3000 | kind=report
+-- @check report_stock_valuation | as=owner | budget_ms=300 | kind=report
 select public.report_stock_valuation(perf.k('company'), '{}');
+
+-- @check report_negative_stock | as=owner | budget_ms=100 | kind=report
+select public.report_negative_stock(perf.k('company'), '{}');
 
 -- @check report_item_card | as=owner | budget_ms=3000 | kind=report
 select public.report_item_card(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date,

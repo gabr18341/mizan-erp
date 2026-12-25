@@ -1,0 +1,285 @@
+=== private.apply_stock_move
+--- was
+  if not v_transit then
+    update public.item_costs ic
++++ is
+  if not v_transit and not v_phys then
+    update public.item_costs ic
+
+=== public.unit_upsert
+--- was
+       where sb.company_id = p_company_id and i.base_unit_id = v_id and sb.qty <> 0),
++++ is
+       where sb.company_id = p_company_id and i.base_unit_id = v_id and sb.qty <> 0
+      union all
+      select null, r.item_id, i.base_unit_id, r.reserved_qty
+        from public.sales_line_reservations r join public.items i on i.company_id = r.company_id and i.id = r.item_id
+       where r.company_id = p_company_id and i.base_unit_id = v_id and r.reserved_qty > 0),
+
+=== public.warehouse_upsert
+--- was
+               where si.company_id = p_company_id and si.status = 'draft' and si.warehouse_id = v_id) x
++++ is
+               where si.company_id = p_company_id and si.status = 'draft'
+                 and (si.warehouse_id = v_id or exists (select 1 from public.sales_invoice_lines sl where sl.company_id = si.company_id and sl.invoice_id = si.id and sl.warehouse_id = v_id))) x
+
+=== public.report_stock_balances
+--- was
+  select coalesce(jsonb_agg(x.j order by x.ord) filter
++++ is
+  select coalesce(jsonb_agg(x.j || (select jsonb_build_object('reserved', rs.q::numeric(20, 6), 'available', (tq.q - rs.q)::numeric(20, 6))
+             from (select (select coalesce(sum(sr.qty), 0) from public.stock_reserved sr where sr.company_id = p_company_id and sr.item_id = x.item_id and sr.warehouse_id = x.warehouse_id) as q) rs,
+                  (select sum(x2.qty) as q from public.stock_balances x2 where x2.company_id = p_company_id and x2.warehouse_id = x.warehouse_id and x2.item_id = x.item_id) tq)
+           order by x.ord) filter
+
+=== public.report_stock_valuation
+--- was
+round(coalesce(s.qty, 0) * coalesce(ic.avg_cost_base, 0), 2) end as val
++++ is
+round((coalesce(s.qty, 0) - coalesce(s.rq, 0)) * coalesce(ic.avg_cost_base, 0), 2) end as val
+
+=== public.report_low_stock
+--- was
+having coalesce(sum(sb.qty), 0) < i.min_stock
++++ is
+having coalesce(sum(sb.qty), 0) - (select coalesce(sum(sr.qty), 0) from public.stock_reserved sr where sr.company_id = p_company_id and sr.item_id = i.id and sr.warehouse_id = any (v_a.o_wh)) < i.min_stock
+
+=== public.report_low_stock
+--- was
+having coalesce(sum(sb.qty), 0) < s.min_stock
++++ is
+having coalesce(sum(sb.qty), 0) - (select coalesce(sum(sr.qty), 0) from public.stock_reserved sr where sr.company_id = p_company_id and sr.item_id = i.id and sr.warehouse_id = w.id) < s.min_stock
+
+=== public.alerts_counts
+--- was
+having coalesce(sum(sb.qty), 0) < i.min_stock
++++ is
+having coalesce(sum(sb.qty), 0) - (select coalesce(sum(sr.qty), 0) from public.stock_reserved sr where sr.company_id = p_company_id and sr.item_id = i.id and sr.warehouse_id = any (v_a.o_wh)) < i.min_stock
+
+=== public.alerts_counts
+--- was
+having coalesce(sum(sb.qty), 0) < s.min_stock
++++ is
+having coalesce(sum(sb.qty), 0) - (select coalesce(sum(sr.qty), 0) from public.stock_reserved sr where sr.company_id = p_company_id and sr.item_id = i.id and sr.warehouse_id = w.id) < s.min_stock
+
+=== public.purchase_order_from_shortages
+--- was
+where b.company_id = p_company_id and b.warehouse_id = p_warehouse_id and b.item_id = m.item_id), 0) as q
++++ is
+where b.company_id = p_company_id and b.warehouse_id = p_warehouse_id and b.item_id = m.item_id), 0) - (select coalesce(sum(sr.qty), 0) from public.stock_reserved sr where sr.company_id = p_company_id and sr.item_id = m.item_id and sr.warehouse_id = p_warehouse_id) as q
+
+=== public.report_negative_stock
+--- was
+sb.warehouse_id = any (v_a.o_wh) and sb.qty < 0
++++ is
+sb.id = any (v_held)
+
+=== public.report_slow_moving
+--- was
+(select max(m.move_date) as d from public.stock_moves m
++++ is
+(select max(m.move_date) as d from (select sm.company_id, sm.item_id, sm.move_type, sm.warehouse_id, sm.move_date from public.stock_moves sm union all select rm.company_id, rm.item_id, 'sale', rm.warehouse_id, rm.move_date from public.stock_reservation_moves rm where rm.kind = 'reserve') m
+
+=== public.report_stock_slips
+--- was
+'opening_stock', 'opening_stock_undo', 'stock_voucher'];
++++ is
+'opening_stock', 'opening_stock_undo', 'stock_voucher', 'delivery_note'];
+
+=== public.report_stock_slips
+--- was
+'write_off', 'opening', 'manual_issue', 'manual_receipt', 'other'];
++++ is
+'write_off', 'opening', 'manual_issue', 'manual_receipt', 'delivery_note', 'other'];
+
+=== public.report_stock_slips
+--- was
+(k.st = 'purchase_invoice' and not k.inn),
+        -- its
++++ is
+(k.st = 'purchase_invoice' and not k.inn) or (k.st = 'delivery_note' and k.inn),
+        -- its
+
+=== public.report_stock_slips
+--- was
+(k.st = 'purchase_invoice' and not k.inn)),
+        'number', d.number,
++++ is
+(k.st = 'purchase_invoice' and not k.inn) or (k.st = 'delivery_note' and k.inn)),
+        'number', d.number, 'note', dn.note,
+
+=== public.report_stock_slips
+--- was
+select iu.unit_id, a.factor from public.sales_invoice_lines a
++++ is
+select iu.unit_id, a.factor, null::numeric as remaining, false as last_ from public.sales_invoice_lines a
+
+=== public.report_stock_slips
+--- was
+              union all select iu.unit_id, a.factor from public.sales_return_lines a
++++ is
+              union all select iu.unit_id, a.factor, null, false from public.sales_return_lines a
+
+=== public.report_stock_slips
+--- was
+union all select a.unit_id, a.factor from public.purchase_invoice_lines a
++++ is
+union all select a.unit_id, a.factor, null, false from public.purchase_invoice_lines a
+
+=== public.report_stock_slips
+--- was
+union all select a.unit_id, a.factor from public.purchase_return_lines a
++++ is
+union all select a.unit_id, a.factor, null, false from public.purchase_return_lines a
+
+=== public.report_stock_slips
+--- was
+union all select a.unit_id, a.factor from public.stock_transfer_lines a
++++ is
+union all select a.unit_id, a.factor, null, false from public.stock_transfer_lines a
+
+=== public.report_stock_slips
+--- was
+union all select a.unit_id, a.factor from public.stock_adjustment_lines a
++++ is
+union all select a.unit_id, a.factor, null, false from public.stock_adjustment_lines a
+
+=== public.report_stock_slips
+--- was
+union all select a.unit_id, a.factor from public.stock_voucher_lines a
++++ is
+union all select a.unit_id, a.factor, null, false from public.stock_voucher_lines a
+
+=== private.sales_invoice_post_core
+--- was
+      for a in select f.batch_id, f.base_qty from private.allocate_fefo(p_company_id, v_doc.warehouse_id, r.item_id, r.base_qty, v_date) f loop
++++ is
+      if p_pos is null then perform private.assert_available(p_company_id, r.wh, r.item_id, r.base_qty); end if;
+      for a in select f.batch_id, f.base_qty from private.allocate_fefo(p_company_id, r.wh, r.item_id, r.base_qty, v_date) f loop
+
+=== private.sales_invoice_post_core
+--- was
+private.apply_stock_move(p_company_id, v_doc.branch_id, v_doc.warehouse_id, r.item_id, a.batch_id,
++++ is
+private.apply_stock_move(p_company_id, v_doc.branch_id, r.wh, r.item_id, a.batch_id,
+
+=== private.sales_invoice_post_core
+--- was
+private.apply_stock_move(p_company_id, v_doc.branch_id, v_doc.warehouse_id, r.item_id, r.batch_id,
++++ is
+private.apply_stock_move(p_company_id, v_doc.branch_id, r.wh, r.item_id, r.batch_id,
+
+=== private.sales_invoice_post_core
+--- was
+jsonb_build_object('account_key', 'inventory', 'branch_id', v_doc.branch_id, 'credit', v_cost_total, 'memo', v_desc)
++++ is
+jsonb_build_object('account_key', case when v_later then 'inventory_undelivered' else 'inventory' end, 'branch_id', v_doc.branch_id, 'credit', v_cost_total, 'memo', v_desc)
+
+=== public.sales_invoice_cancel
+--- was
+     where m.company_id = p_company_id and m.source_type = 'sales_invoice' and m.source_id = v_doc.id;
++++ is
+     where m.company_id = p_company_id and m.source_type = 'sales_invoice' and m.source_id = v_doc.id;
+    v_items := v_items || array(select s.item_id from public.sales_line_reservations s where s.company_id = p_company_id and s.invoice_id = v_doc.id);
+
+=== public.sales_invoice_cancel
+--- was
+private.apply_stock_move(p_company_id, v_doc.branch_id, v_doc.warehouse_id, r.item_id, r.batch_id, r.qty, null,
++++ is
+private.apply_stock_move(p_company_id, v_doc.branch_id, r.warehouse_id, r.item_id, r.batch_id, r.qty, null,
+
+=== public.sales_return_post
+--- was
+        select * into v_wh from public.warehouses w where w.company_id = p_company_id and w.id = (p_return ->> 'warehouse_id')::uuid for key share;
++++ is
+        v_expl := true;
+        select * into v_wh from public.warehouses w where w.company_id = p_company_id and w.id = (p_return ->> 'warehouse_id')::uuid for key share;
+
+=== public.sales_return_post
+--- was
+          if v_bq is not null and exists (select 1 from jsonb_array_elements(v_bq) x
++++ is
+          if not v_later and v_bq is not null and exists (select 1 from jsonb_array_elements(v_bq) x
+
+=== public.sales_return_post
+--- was
+          if v_fid is not null and exists (select 1 from public.stock_moves x
++++ is
+          if v_later then
+            select m.created_at, m.id into v_fc, v_fid from public.stock_reservation_moves m where m.company_id = p_company_id and m.line_id = v_ol.id and m.kind = 'reserve';
+          end if;
+          if v_fid is not null and (exists (select 1 from public.stock_moves x
+
+=== public.sales_return_post
+--- was
+(x.created_at, x.id) > (v_fc, v_fid) and kc.cost_diff_amount <> 0) then
++++ is
+(x.created_at, x.id) > (v_fc, v_fid) and kc.cost_diff_amount <> 0)
+             or exists (select 1 from public.stock_reservation_moves x join public.stock_reservation_move_costs kc on kc.company_id = x.company_id and kc.move_id = x.id
+                         where x.company_id = p_company_id and x.item_id = v_ol.item_id and (x.created_at, x.id) > (v_fc, v_fid) and kc.cost_diff_amount <> 0)) then
+
+=== public.sales_return_post
+--- was
+            v_rq := v_q0; v_rn := greatest(- v_q0, 0);
++++ is
+            if v_later then v_ns := 1; end if;
+            v_rq := v_q0; v_rn := greatest(- v_q0, 0);
+
+=== public.sales_return_post
+--- was
+              select x.id, x.qty, x.batch_id, kc.unit_cost_base as uc,
+                     kc.reverses_move_id as rv,                                                                   -- N-4
+                     (x.qty < 0 and exists (select 1 from public.stock_move_costs z
+                                             where z.company_id = x.company_id and z.reverses_move_id = x.id)) as is_rvd,   -- N-4
+                     (x.source_type = 'sales_invoice' and x.source_id = v_inv.id and x.source_line_id = v_ol.id and x.move_type = 'sale') as is_sale,
+                     (x.source_type = 'sales_return' and x.source_line_id in (select y.id from public.sales_return_lines y
+                                                                                where y.company_id = p_company_id and y.original_line_id = v_ol.id)) as is_own
+                from public.stock_moves x
+                join public.warehouses wh on wh.company_id = x.company_id and wh.id = x.warehouse_id and wh.kind <> 'transit'
+                left join public.stock_move_costs kc on kc.company_id = x.company_id and kc.move_id = x.id
+               where x.company_id = p_company_id and x.item_id = v_ol.item_id and (x.created_at, x.id) >= (v_fc, v_fid)
+
++++ is
+              select x.id, x.qty, x.batch_id, x.uc, x.rv, x.is_rvd,
+                     (x.source_type = 'sales_invoice' and x.source_id = v_inv.id and x.source_line_id = v_ol.id and x.move_type in ('sale', 'reserve')) as is_sale,
+                     (x.source_type = 'sales_return' and x.source_line_id in (select y.id from public.sales_return_lines y
+                                                                                where y.company_id = p_company_id and y.original_line_id = v_ol.id)) as is_own
+                from private.item_pool_moves(p_company_id, v_ol.item_id, v_fc, v_fid) x
+
+
+=== public.sales_return_post
+--- was
+                  from jsonb_array_elements(v_rows) x where x ->> 'kind' = 'stock'))) e;
++++ is
+                  from jsonb_array_elements(v_rows) x where x ->> 'kind' = 'stock' and coalesce((x ->> 'warehouse_id')::uuid, v_wh.id) = v_wh.id))) e;
+
+=== public.sales_return_post
+--- was
+                      (x ->> 'base_qty')::numeric as base_qty, (x ->> 'cost')::numeric as cost
+
++++ is
+                      (x ->> 'base_qty')::numeric as base_qty, (x ->> 'cost')::numeric as cost, (e ->> 'original_line_id')::uuid as ol, (e ->> 'warehouse_id')::uuid as wh
+
+
+=== public.sales_return_post
+--- was
+        v_mv := private.apply_stock_move(p_company_id, v_branch, v_wh.id, r.item_id, r.batch_id, r.base_qty, null, 'sale_return', 'sales_return', v_ret_id, r.id, v_mat, r.cost);
++++ is
+        if v_und then
+          v_mv := private.reservation_move(p_company_id, r.ol, 'release', r.base_qty, 'sales_return', v_ret_id, r.id, v_mat, null, r.cost);
+          v_res_total := v_res_total + (v_mv ->> 'reserved_value')::numeric;
+        else
+          v_mv := private.apply_stock_move(p_company_id, v_branch, r.wh, r.item_id, r.batch_id, r.base_qty, null, 'sale_return', 'sales_return', v_ret_id, r.id, v_mat, r.cost);
+        end if;
+
+=== public.sales_return_post
+--- was
+        v_mv := private.apply_stock_move(p_company_id, v_branch, v_wh.id, r.item_id, r.batch_id, r.base_qty, null, 'sale_return', 'sales_return', v_ret_id, r.id, v_mat);
++++ is
+        v_mv := private.apply_stock_move(p_company_id, v_branch, r.wh, r.item_id, r.batch_id, r.base_qty, null, 'sale_return', 'sales_return', v_ret_id, r.id, v_mat);
+
+=== public.sales_return_post
+--- was
+    values (v_ret_id, p_company_id, v_branch, coalesce(v_wh.id, v_inv.warehouse_id), v_inv_id,
++++ is
+    values (v_ret_id, p_company_id, v_branch, coalesce(case when not v_expl and v_has_inv then (select min(x ->> 'warehouse_id')::uuid from jsonb_array_elements(v_rows) x where x ->> 'kind' = 'stock' having count(distinct x ->> 'warehouse_id') = 1) end, v_wh.id, v_inv.warehouse_id), v_inv_id,

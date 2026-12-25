@@ -104,6 +104,18 @@ test("the check itself: what it must catch and what it must let through", () => 
   assert.deepEqual(suspects(T("for r in select 1 loop exit when r.a; continue when r.b; end loop;")), []);
   assert.deepEqual(suspects('/*T12 was "if v_a then"*/if v_a and v_b then/*<T12*/'), []);
 });
+// Every replaced text beside what replaced it (review R2: one mark that puts a weaker line in the place of an old one is not judged above). The list is a file, so a
+// change to any of them shows in the review of that file. To renew it after a change that is meant: UPDATE_T12_MARKS=1 node --test scripts/__tests__/t12-bodies.test.mjs
+test("every replaced text and its replacement are the ones listed in t12-marks.txt", () => {
+  const list = FILES.flatMap((file) => {
+    const text = read(file);
+    return [...text.matchAll(/^create or replace function ([a-z_]+\.\w+)\(/gm)].flatMap(([, name]) =>
+      [...definition(text, name).matchAll(/\/\*T12 was "([^"]*)"\*\/([\s\S]*?)\/\*<T12\*\//g)].map((m) => `=== ${name}\n--- was\n${m[1]}\n+++ is\n${m[2]}\n`));
+  }).join("\n");
+  const at = path.join(path.dirname(fileURLToPath(import.meta.url)), "t12-marks.txt");
+  if (process.env.UPDATE_T12_MARKS === "1" && !process.env.CI) fs.writeFileSync(at, list);
+  assert.equal(list, fs.readFileSync(at, "utf8"));
+});
 const seen = new Set();
 for (const file of FILES) {
   const text = read(file);

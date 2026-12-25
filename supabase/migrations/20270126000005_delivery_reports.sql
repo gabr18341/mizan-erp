@@ -23,12 +23,24 @@ declare
   v_rows jsonb;
   v_trunc boolean;
   v_next jsonb;
+/*T12>*/  v_held uuid[];/*<T12*/
 begin
   v_member := private.authorize(p_company_id, null, null, false);
   select * into v_a from private.inv_report_args(p_company_id, v_member, p_filters, 'bal');
 /*T9-B>*/  v_brand := lower(nullif(private.trim_ws(p_filters ->> 'brand'), ''));/*<T9-B*/
 
-  select coalesce(jsonb_agg(x.j order by x.ord) filter (where x.ord <= v_a.o_limit), '[]'::jsonb),
+/*T12>*/  -- the rows shown because of what is reserved, found from the reservations (few) and not from the balances (many). A row that names no batch stands only alone
+  select coalesce(array_agg(sb.id), '{}') into v_held
+    from public.stock_reserved sr
+    join public.stock_balances sb on sb.company_id = sr.company_id and sb.warehouse_id = sr.warehouse_id and sb.item_id = sr.item_id
+    cross join lateral (select sum(x2.qty) as q, bool_or(x2.qty <> 0) as some, count(*) as n from public.stock_balances x2
+                         where x2.company_id = sr.company_id and x2.warehouse_id = sr.warehouse_id and x2.item_id = sr.item_id) a
+   where sr.company_id = p_company_id and sr.qty > 0 and sr.warehouse_id = any (v_a.o_wh) and (v_a.o_item is null or sr.item_id = v_a.o_item)
+     and not a.some and (sb.batch_id is not null or a.n = 1);/*<T12*/
+/*T12 was "  select coalesce(jsonb_agg(x.j order by x.ord) filter"*/  select coalesce(jsonb_agg(x.j || (select jsonb_build_object('reserved', rs.q::numeric(20, 6), 'available', (tq.q - rs.q)::numeric(20, 6))
+             from (select (select coalesce(sum(sr.qty), 0) from public.stock_reserved sr where sr.company_id = p_company_id and sr.item_id = x.item_id and sr.warehouse_id = x.warehouse_id) as q) rs,
+                  (select sum(x2.qty) as q from public.stock_balances x2 where x2.company_id = p_company_id and x2.warehouse_id = x.warehouse_id and x2.item_id = x.item_id) tq)
+           order by x.ord) filter/*<T12*/ (where x.ord <= v_a.o_limit), '[]'::jsonb),
          count(*) > v_a.o_limit,
          (array_agg(x.nxt order by x.ord) filter (where x.ord = v_a.o_limit))[1]
     into v_rows, v_trunc, v_next
@@ -37,16 +49,13 @@ begin
              jsonb_build_object('item_id', i.id, 'code', i.code, 'name_ar', i.name_ar, 'warehouse_id', w.id, 'warehouse_code', w.code,
                'warehouse_name', w.name_ar, 'batch_id', sb.batch_id, 'batch_no', b.batch_no, 'expiry_date', b.expiry_date,
                'qty', sb.qty::numeric(20, 6), 'base_unit', bu.name_ar, 'display_unit', coalesce(d.uname, bu.name_ar),
-               'display_qty', trim_scale(round(sb.qty / coalesce(d.factor, 1), 6))/*T12>*/, 'reserved', rs.q::numeric(20, 6), 'available', (tq.q - rs.q)::numeric(20, 6)/*<T12*/) as j,
-             jsonb_build_object('code', i.code, 'warehouse_code', w.code, 'batch_no', coalesce(b.batch_no, '')) as nxt
+               'display_qty', trim_scale(round(sb.qty / coalesce(d.factor, 1), 6))) as j,
+             jsonb_build_object('code', i.code, 'warehouse_code', w.code, 'batch_no', coalesce(b.batch_no, '')) as nxt/*T12>*/, sb.warehouse_id, sb.item_id/*<T12*/
         from public.stock_balances sb
         join public.items i on i.company_id = sb.company_id and i.id = sb.item_id
         join public.warehouses w on w.company_id = sb.company_id and w.id = sb.warehouse_id
         left join public.batches b on b.company_id = sb.company_id and b.item_id = sb.item_id and b.id = sb.batch_id
         left join public.units bu on bu.company_id = i.company_id and bu.id = i.base_unit_id
-/*T12>*/        cross join lateral (select (select coalesce(sum(sr.qty), 0) from public.stock_reserved sr where sr.company_id = p_company_id and sr.item_id = sb.item_id and sr.warehouse_id = sb.warehouse_id) as q) rs
-        cross join lateral (select sum(x2.qty) as q from public.stock_balances x2
-                             where x2.company_id = sb.company_id and x2.warehouse_id = sb.warehouse_id and x2.item_id = sb.item_id) tq/*<T12*/
         left join lateral (
           select u2.name_ar as uname, iu.factor
             from public.item_units iu
@@ -54,7 +63,7 @@ begin
            where iu.company_id = sb.company_id and iu.item_id = sb.item_id and iu.factor <= abs(sb.qty)
            order by iu.factor desc, iu.id limit 1) d on true
        where sb.company_id = p_company_id and sb.warehouse_id = any (v_a.o_wh)
-         and (v_a.o_zero or sb.qty <> 0/*T12>*/ or (rs.q > 0 and not exists (select 1 from public.stock_balances x3 where x3.company_id = sb.company_id and x3.warehouse_id = sb.warehouse_id and x3.item_id = sb.item_id and (x3.qty <> 0 or (sb.batch_id is null and x3.id <> sb.id))))/*<T12*/)
+         and (v_a.o_zero or sb.qty <> 0/*T12>*/ or sb.id = any (v_held)/*<T12*/)
          and (v_a.o_item is null or sb.item_id = v_a.o_item)
          and (v_a.o_cats is null or i.category_id = any (v_a.o_cats))/*T9-B>*/ and (v_brand is null or lower(i.brand) = v_brand)/*<T9-B*/
          and (v_a.o_after is null
@@ -91,7 +100,7 @@ begin
 /*T9-B>*/  v_brand := lower(nullif(private.trim_ws(p_filters ->> 'brand'), ''));/*<T9-B*/
 
   with s as (
-    select sb.item_id, sum(sb.qty) as qty
+    select sb.item_id, sum(sb.qty) as qty/*T12>*/, (select coalesce(sum(sr.qty), 0) from public.stock_reserved sr where sr.company_id = p_company_id and sr.item_id = sb.item_id and sr.warehouse_id = any (v_a.o_wh)) as rq/*<T12*/
       from public.stock_balances sb
       join public.items i on i.company_id = sb.company_id and i.id = sb.item_id
      where sb.company_id = p_company_id and sb.warehouse_id = any (v_a.o_wh)
@@ -107,13 +116,12 @@ begin
        and (v_a.o_item is null or ic.item_id = v_a.o_item)
        and (v_a.o_cats is null or i.category_id = any (v_a.o_cats))/*T9-B>*/ and (v_brand is null or lower(i.brand) = v_brand)/*<T9-B*/),
   q as (
-    select i.id as item_id, i.code, i.name_ar, coalesce(s.qty, 0) as qty,/*T12>*/ rs.q as rq,/*<T12*/ coalesce(ic.avg_cost_base, 0) as avg,
+    select i.id as item_id, i.code, i.name_ar, coalesce(s.qty, 0) as qty,/*T12>*/ coalesce(s.rq, 0) as rq,/*<T12*/ coalesce(ic.avg_cost_base, 0) as avg,
            case when v_a.o_whole then coalesce(ic.stock_value_base, 0)
-                else /*T12 was "round(coalesce(s.qty, 0) * coalesce(ic.avg_cost_base, 0), 2) end as val"*/round((coalesce(s.qty, 0) - rs.q) * coalesce(ic.avg_cost_base, 0), 2) end as val/*<T12*/
+                else /*T12 was "round(coalesce(s.qty, 0) * coalesce(ic.avg_cost_base, 0), 2) end as val"*/round((coalesce(s.qty, 0) - coalesce(s.rq, 0)) * coalesce(ic.avg_cost_base, 0), 2) end as val/*<T12*/
       from ids
       join public.items i on i.company_id = p_company_id and i.id = ids.item_id
       left join s on s.item_id = ids.item_id
-/*T12>*/      cross join lateral (select (select coalesce(sum(sr.qty), 0) from public.stock_reserved sr where sr.company_id = p_company_id and sr.item_id = ids.item_id and sr.warehouse_id = any (v_a.o_wh)) as q) rs/*<T12*/
       left join public.item_costs ic on ic.company_id = p_company_id and ic.item_id = ids.item_id),
   t as (
     select q.*, sum(q.val) over () as tv, count(*) over () as tc,
@@ -574,11 +582,23 @@ declare
 /*T9-B>*/  v_brand text;/*<T9-B*/
   v_rows jsonb;
   v_trunc boolean;
+/*T12>*/  v_held uuid[];/*<T12*/
 begin
   v_member := private.authorize(p_company_id, null, null, false);
   select * into v_a from private.inv_report_args(p_company_id, v_member, p_filters, 'neg');
 /*T9-B>*/  v_brand := lower(nullif(private.trim_ws(p_filters ->> 'brand'), ''));/*<T9-B*/
 
+/*T12>*/  -- the rows shown because of what is reserved, found from the reservations (few) and not from the balances (many). A row that names no batch stands only alone
+  select coalesce(array_agg(sb.id), '{}') into v_held
+    from public.stock_reserved sr
+    join public.stock_balances sb on sb.company_id = sr.company_id and sb.warehouse_id = sr.warehouse_id and sb.item_id = sr.item_id
+    cross join lateral (select sum(x2.qty) as q, bool_or(x2.qty <> 0) as some, count(*) as n from public.stock_balances x2
+                         where x2.company_id = sr.company_id and x2.warehouse_id = sr.warehouse_id and x2.item_id = sr.item_id) a
+   where sr.company_id = p_company_id and sr.qty > 0 and sr.warehouse_id = any (v_a.o_wh) and (v_a.o_item is null or sr.item_id = v_a.o_item)
+     and a.q < sr.qty and (sb.batch_id is not null or a.n = 1);
+  -- and the rows below zero, by their own index: the report then reads the rows it shows and no other
+  v_held := v_held || array(select sb.id from public.stock_balances sb
+                             where sb.company_id = p_company_id and sb.warehouse_id = any (v_a.o_wh) and sb.qty < 0 and (v_a.o_item is null or sb.item_id = v_a.o_item));/*<T12*/
   select coalesce(jsonb_agg(x.j order by x.ord) filter (where x.ord <= v_a.o_limit), '[]'::jsonb), count(*) > v_a.o_limit
     into v_rows, v_trunc
     from (
@@ -592,8 +612,7 @@ begin
         join public.items i on i.company_id = sb.company_id and i.id = sb.item_id
         join public.warehouses w on w.company_id = sb.company_id and w.id = sb.warehouse_id
         left join public.batches b on b.company_id = sb.company_id and b.item_id = sb.item_id and b.id = sb.batch_id
-       where sb.company_id = p_company_id and /*T12 was "sb.warehouse_id = any (v_a.o_wh) and sb.qty < 0"*/sb.warehouse_id = any (v_a.o_wh) and (sb.qty < 0 or (rs.q > 0 and wq.q < rs.q
-              and (sb.batch_id is not null or not exists (select 1 from public.stock_balances x3 where x3.company_id = sb.company_id and x3.warehouse_id = sb.warehouse_id and x3.item_id = sb.item_id and x3.id <> sb.id))))/*<T12*/
+       where sb.company_id = p_company_id and /*T12 was "sb.warehouse_id = any (v_a.o_wh) and sb.qty < 0"*/sb.id = any (v_held)/*<T12*/
          and (v_a.o_item is null or sb.item_id = v_a.o_item) and (v_a.o_cats is null or i.category_id = any (v_a.o_cats))/*T9-B>*/ and (v_brand is null or lower(i.brand) = v_brand)/*<T9-B*/
        order by i.code, w.code, coalesce(b.batch_no, '')
        limit v_a.o_limit + 1) x;
