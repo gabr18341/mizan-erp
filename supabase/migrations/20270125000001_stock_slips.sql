@@ -37,12 +37,13 @@ set local lock_timeout = '5s';
 --   base unit; a shift's lines are in the base unit.
 --   party.name of a supplier: for who reads suppliers or keeps stock (the slip he signs names him); others get null.
 -- Indexes: stock_moves_branch_idx (company, branch, move_date) serves the list, the period, the direction, the source and the user: the period is read
--- backwards in windows of 2, 8, 32... days until the page is full, so a page never reads the whole year; stock_moves_item_date_idx (company, item,
+-- backwards in windows of 2, 4, 8... days until the page is full, so a page never reads the whole year; stock_moves_item_date_idx (company, item,
 -- move_date) or stock_moves_warehouse_idx the item; stock_moves_source_idx (company, source_type, source_id) a document, a number and every total of a
 -- row; sales_invoices_shift_idx (company, shift) a shift; the unique (company, number) of each document an exact number. No new index.
 create or replace function public.report_stock_slips(p_company_id uuid, p_filters jsonb default '{}'::jsonb)
 returns jsonb
-language plpgsql security definer set search_path = '' set statement_timeout = '15s' set plan_cache_mode = force_custom_plan
+language plpgsql security definer set search_path = '' set statement_timeout = '15s'
+  set plan_cache_mode = force_custom_plan set jit = off      -- the plan sees the values of this call; compiling it took longer than running it
 as $$
 declare
   c_known constant text[] := array['sales_invoice', 'sales_return', 'purchase_invoice', 'purchase_return', 'stock_transfer', 'stock_transfer_cancel',
@@ -262,7 +263,7 @@ begin
          limit v_limit + 1 - jsonb_array_length(v_found)) p;
     v_found := v_found || coalesce(v_more, '[]'::jsonb);
     v_hi := v_lo;
-    v_span := v_span * 4;
+    v_span := v_span * 2;
   end loop;
   v_trunc := jsonb_array_length(v_found) > v_limit;
   if v_trunc then

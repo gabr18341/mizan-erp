@@ -527,7 +527,7 @@
 - **الفلاتر:** `branch_ids`, `warehouse_ids`, `item_id`, `from`, `to` (الافتراضي: بداية السنة المالية إلى اليوم), `source` (`sales_invoice`, `pos`, `sales_return`, `purchase_invoice`, `purchase_return`, `stock_transfer`, `stock_count`, `write_off`, `opening`, `manual_issue`, `manual_receipt`, `other`), `direction` (`in`/`out`), `user_id`, `number` (الرقم نفسه بأي حالة أحرف، وإلا ما يحتويه: أحدث 200 من كل نوع), `source_id` (أذون مستند؛ مع `source_type` لنوع واحد، و`pos_shift` لوردية مجمّعة), `shift_id` (مبيعات وردية، إذنًا لكل عملية), `lines` (مع `source_id` فقط), `limit` (1..500، الافتراضي 50), `after`. مفتاح غير معروف خطأ لا يُتجاهل.
 - **نقطة البيع:** مبيعات الوردية من مستودع واحد صف واحد (`source_type: 'pos_shift'`)، عرض فقط. إلغاء عملية، وعملية لم تُعرف ورديتها بعد: كل منهما صف مستقل.
 - **الجواب:** `{rows:[{at, direction, source, source_type, source_id, reversal, number, doc_date, warehouse_id, warehouse_name, warehouse_name_en, branch_id, items, documents, created_by, users, party, shift [, value] [, lines]}], from, to, cost_visible, truncated, next}`. `value` (للإذن وللسطر) لمن يملك `inventory.cost.view` وحده، وإلا فالمفتاح غائب. اسم المورد لمن يقرأ الموردين أو يعمل في المخزن؛ لغيرهما `party` فارغ.
-- **الأداء:** تُقرأ الفترة من آخرها على نوافذ (يومان، 8، 32...) حتى تمتلئ الصفحة؛ الفهارس القائمة تكفي (`stock_moves_branch_idx`, `stock_moves_item_date_idx`, `stock_moves_source_idx`, `sales_invoices_shift_idx`).
+- **الأداء:** تُقرأ الفترة من آخرها على نوافذ (يومان، 4، 8...) حتى تمتلئ الصفحة؛ الفهارس القائمة تكفي (`stock_moves_branch_idx`, `stock_moves_item_date_idx`, `stock_moves_source_idx`, `sales_invoices_shift_idx`).
 
 ### 10.2 تقارير المبيعات ولوحة المالك (T004 Task 9، migration 20270112000007)
 
