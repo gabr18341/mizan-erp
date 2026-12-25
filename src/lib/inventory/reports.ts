@@ -218,7 +218,7 @@ const has = (o: Record<string, unknown>, k: string) => Object.prototype.hasOwnPr
 
 export type BalanceRow = { key: string; code: string; name: string; warehouse: string; batch: string | null; expiry: string | null; qty: string; baseUnit: string; displayQty: string; displayUnit: string };
 export type ValuationRow = { key: string; code: string; name: string; qty: string; avgCost: string; value: string };
-export type CardRow = { key: string; date: string; moveType: string; warehouse: string; batch: string | null; qty: string; balance: string; sourceType: string;
+export type CardRow = { key: string; date: string; moveType: string; warehouse: string; batch: string | null; qty: string; balance: string; sourceType: string; sourceId: string;
   cost?: { unitCost: string | null; amount: string | null; diff: string | null; rounding: string | null } };
 export type LowRow = { key: string; code: string; name: string; level: "item" | "warehouse"; warehouse: string | null; min: string; qty: string; shortage: string };
 export type ExpiryRow = { key: string; code: string; name: string; batch: string; warehouse: string; qty: string; expiry: string; status: "expired" | "near"; daysLeft: number };
@@ -270,7 +270,7 @@ export function toView(kind: InventoryReport, raw: unknown, costView: boolean): 
         item: { code: txt(it.code), name: txt(it.name_ar), baseUnit: txt(it.base_unit) },
         totals: { in: plainNum(tt.in ?? 0), out: plainNum(tt.out ?? 0), closing: plainNum(tt.closing ?? 0) },
         rows: rows.map((r) => ({ key: txt(r.move_id), date: txt(r.move_date), moveType: txt(r.move_type), warehouse: txt(r.warehouse_code), batch: r.batch_no ? txt(r.batch_no) : null,
-          qty: plainNum(r.qty), balance: plainNum(r.balance), sourceType: txt(r.source_type),
+          qty: plainNum(r.qty), balance: plainNum(r.balance), sourceType: txt(r.source_type), sourceId: txt(r.source_id),
           ...(costVisible && has(r, "cost_amount") ? { cost: { unitCost: str(r.unit_cost_base), amount: str(r.cost_amount), diff: str(r.cost_diff_amount), rounding: str(r.rounding_amount) } } : {}) })) };
     }
     case "low-stock":

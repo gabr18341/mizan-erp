@@ -18,6 +18,8 @@ import { CSV_LIST_LIMIT, CSV_ROWS_CAP, LIST_LIMIT, REPORT_DEFS, SCREEN_LIMIT, rp
 import type { InventoryReport, ReportQuery, ReportView } from "@/lib/inventory/reports";
 import type { DocNames, WarehouseOption } from "@/types/stock";
 import type { VoucherDetail, VoucherDirection, VoucherFilters, VoucherList, VoucherReason } from "@/types/voucher";
+import { readSlips, slipRpcFilters } from "./slip-read";
+import type { SlipFilters, SlipKey, SlipList, SlipRow } from "@/types/slip";
 import { readVoucherDetail, readVoucherList, readVoucherReasons } from "./voucher-read";
 import type {
   BarcodeInput, BranchPriceInput, BulkPriceInput, CategoryInput, ImportApplyInput, ImportValidateInput, ItemImageInput, ItemInput, PriceListInput, UnitInput,
@@ -431,6 +433,20 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
       const d = readVoucherDetail(res.data);
       return d ? ok(d) : fail("NOT_FOUND");
     },
+    /** T011: the stock slips under these filters (the list, a document's own, one slip with its lines, a shift's sales). */
+    async slips(companyId: string, f: SlipFilters): Promise<ActionResult<SlipList>> {
+      const res = await repo.slips(companyId, slipRpcFilters(f));
+      return res.ok ? ok(readSlips(res.data)) : res;
+    },
+    /** One slip with its lines; NOT_FOUND when there is none, or it is in a warehouse the member does not see. */
+    async slip(companyId: string, k: SlipKey): Promise<ActionResult<SlipRow>> {
+      const res = await repo.slips(companyId, slipRpcFilters({ sourceId: k.sourceId, sourceType: k.sourceType, warehouseId: k.warehouseId, direction: k.direction, lines: true, limit: 1 }));
+      if (!res.ok) return res;
+      const row = readSlips(res.data).rows[0];
+      return row ? ok(row) : fail("NOT_FOUND");
+    },
+    /** Who may have recorded a slip, by user id. */
+    people: (companyId: string) => repo.people(companyId),
     async voucherReasons(companyId: string, f: { direction?: VoucherDirection; activeOnly?: boolean } = {}): Promise<ActionResult<VoucherReason[]>> {
       const res = await repo.voucherReasonList(companyId, compact({ direction: f.direction, active_only: f.activeOnly }));
       return res.ok ? ok(readVoucherReasons(res.data)) : res;

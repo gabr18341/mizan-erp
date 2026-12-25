@@ -32,6 +32,7 @@ import { hrefWithBranch } from "@/lib/branch/current-branch";
 import { categoryOptions } from "@/lib/inventory/category-tree";
 import { REPORT_DEFS, WRITE_OFF_REASONS, reportsFor } from "@/lib/inventory/reports";
 import type { InventoryReport, ReportQuery, ReportView } from "@/lib/inventory/reports";
+import { slipHref, slipId } from "@/lib/inventory/slips";
 import type { CategoryRow } from "@/types/inventory";
 import type { WarehouseOption } from "@/types/stock";
 import { fmtIsoDate, fmtWhen, nameOf, unbroken } from "../stock/stock-format";
@@ -123,7 +124,7 @@ export async function ReportScreenView({ kind, ctx, query, errors, raw = {}, rea
       {read === null ? null : read.status === "needItem" ? <EmptyState>{t("filters.needItem")}</EmptyState>
         : read.status === "itemNotFound" ? <Alert tone="warning">{t("filters.itemNotFound", { code: read.code })}</Alert>
         : read.status === "error" ? <Alert tone="error">{read.message}</Alert>
-        : read.status === "ok" ? <Body view={read.view} ctx={ctx} t={t} tc={tc} item={read.item} /> : null}
+        : read.status === "ok" ? <Body view={read.view} ctx={ctx} t={t} tc={tc} item={read.item} warehouses={warehouses} /> : null}
       {read?.status === "ok" && REPORT_DEFS[kind].paged ? <Row noPrint><Pagination label={t("states.pages")} firstHref={firstHref} nextHref={nextHref} firstLabel={t("states.first")} nextLabel={t("states.next")} /></Row> : null}
       <PrintReportHeader {...letterhead} title={title} scope={[...printScope(t, tp("period"), ctx, query, read, warehouses, categories), ...(nextHref || firstHref ? [{ term: tp("part"), value: tp("partValue") }] : []), { term: tp("printedAt"), value: <bdi dir="ltr">{printedAt}</bdi> }]} />
     </Stack>
@@ -238,7 +239,7 @@ function Note({ children }: { children: ReactNode }) {
   return <Text variant="meta">{children}</Text>;
 }
 
-function Body({ view, ctx, t, tc, item }: { view: ReportView; ctx: ReportScreenCtx; t: T; tc: TC | null; item: { code: string; nameAr: string; nameEn: string | null } | null }) {
+function Body({ view, ctx, t, tc, item, warehouses }: { view: ReportView; ctx: ReportScreenCtx; t: T; tc: TC | null; warehouses: WarehouseOption[]; item: { code: string; nameAr: string; nameEn: string | null } | null }) {
   const col = (k: string) => t(`columns.${k}`);
   const empty = view.rows.length === 0 ? <EmptyState>{t(`empty.${view.kind}`)}</EmptyState> : null;
   const label = t(`kinds.${view.kind}.title`);
@@ -279,9 +280,14 @@ function Body({ view, ctx, t, tc, item }: { view: ReportView; ctx: ReportScreenC
       );
     case "item-card": {
       const cost = view.costVisible && tc;
+      // T011: each move leads to its slip (its document, its warehouse, its direction)
+      const wh = Object.fromEntries(warehouses.map((w) => [w.code, w.id]));
+      const slipOf = (r: (typeof view.rows)[number]) => (r.sourceId && wh[r.warehouse]
+        ? hrefWithBranch(slipHref(ctx.companyId, slipId({ sourceType: r.sourceType, sourceId: r.sourceId, warehouseId: wh[r.warehouse], direction: r.qty.startsWith("-") ? "out" : "in" })), ctx.branchId) : null);
+      const moveWord = (r: (typeof view.rows)[number]) => (t.has(`moveTypes.${r.moveType}`) ? t(`moveTypes.${r.moveType}`) : r.moveType);
       const columns: Column<(typeof view.rows)[number]>[] = [
         { key: "date", header: col("date"), cell: (r) => fmtWhen(r.date) ?? "" },
-        { key: "move", header: col("moveType"), kind: "name", cell: (r) => (t.has(`moveTypes.${r.moveType}`) ? t(`moveTypes.${r.moveType}`) : r.moveType) },
+        { key: "move", header: col("moveType"), kind: "name", cell: (r) => { const to = slipOf(r); return to ? <Link href={to}>{moveWord(r)}</Link> : moveWord(r); } },
         { key: "warehouse", header: col("warehouse"), cell: (r) => code(r.warehouse) },
         { key: "batch", header: col("batch"), cell: (r) => (r.batch ? code(r.batch) : "—") },
         { key: "qty", header: col("qty"), kind: "num", cell: (r) => <Q v={r.qty} /> },

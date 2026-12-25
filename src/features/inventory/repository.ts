@@ -807,6 +807,8 @@ export const stockRepo = {
     call((db) => db.rpc("stock_voucher_post", { p_company_id: companyId, p_voucher_id: id, p_request_id: requestId })),
   voucherCancel: (companyId: string, id: string, reason: string | null) =>
     call((db) => db.rpc("stock_voucher_cancel", { p_company_id: companyId, p_voucher_id: id, ...(reason ? { p_reason: reason } : {}) })),
+  /** T011: the stock slips; the RPC scopes the branches and gives a value only to a holder of inventory.cost.view. */
+  slips: (companyId: string, filters: Json) => call((db) => db.rpc("report_stock_slips", { p_company_id: companyId, p_filters: filters })),
   voucherReasonList: (companyId: string, filters: Json) => call((db) => db.rpc("stock_voucher_reason_list", { p_company_id: companyId, p_filters: filters })),
   voucherReasonUpsert: (companyId: string, reason: Json) => call((db) => db.rpc("stock_voucher_reason_upsert", { p_company_id: companyId, p_reason: reason })),
   /** Whether the caller holds one permission (my_effective_permissions): the cost route asks before reading a cost table. */
