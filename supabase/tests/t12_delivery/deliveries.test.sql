@@ -185,9 +185,9 @@ returns setof text language plpgsql as $t$
 declare
   r jsonb := tests.dld_new('dld3@x.test'); c uuid := tests.tr_k(r, 'company'); y uuid := tests.tr_k(r, 'y'); w uuid := tests.tr_k(r, 'w'); b1 uuid; b2 uuid; b3 uuid; o jsonb; inv uuid; n jsonb; v jsonb; k uuid;
 begin
-  insert into public.batches (company_id, item_id, batch_no, expiry_date) values (c, y, 'B1', current_date + 30) returning id into b1;
-  insert into public.batches (company_id, item_id, batch_no, expiry_date) values (c, y, 'B2', current_date + 60) returning id into b2;
-  insert into public.batches (company_id, item_id, batch_no, expiry_date) values (c, y, 'B3', current_date + 90) returning id into b3;
+  insert into public.batches (company_id, item_id, batch_no, expiry_date) values (c, y, 'B1', tests.dd_today() + 30) returning id into b1;
+  insert into public.batches (company_id, item_id, batch_no, expiry_date) values (c, y, 'B2', tests.dd_today() + 60) returning id into b2;
+  insert into public.batches (company_id, item_id, batch_no, expiry_date) values (c, y, 'B3', tests.dd_today() + 90) returning id into b3;
   r := tests.dld_base(r);
   perform tests.tr_stock(r, 'w', 'y', 10, 12.5, b1); perform tests.tr_stock(r, 'w', 'y', 10, 12.5, b2);
   return next is(tests.sinv_serr(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(y, 1, 20, jsonb_build_object('batch_id', b1))), null, '{"delivery_mode":"later"}')) #> '{detail,errors}',
@@ -247,6 +247,7 @@ declare
   r jsonb := tests.dld_new('dld5@x.test'); c uuid := tests.tr_k(r, 'company'); x uuid := tests.tr_k(r, 'x'); d date := tests.dd_today(); o jsonb; inv uuid; n jsonb; e jsonb; p uuid; k uuid; last_m date := date_trunc('month', d)::date - 1;
 begin
   perform tests.tr_stock(r, 'w', 'x', 50, 100);
+  perform tests.dd_cover(c, last_m - 1);                 -- in January the month before is of a year the company does not have yet
   o := tests.dld_sell(r, '[["x",20,150]]', jsonb_build_object('invoice_date', last_m)); inv := (o ->> 'id')::uuid;
   return next is(tests.dld_nerr(r, 'user', tests.dld_pl(r, inv, '[[1,1]]', jsonb_build_object('note_date', last_m - 1))) #> '{detail,errors}',
     jsonb_build_array(jsonb_build_object('field', 'note_date', 'code', 'before_invoice', 'invoice_date', last_m)), 'not before its invoice');
@@ -325,7 +326,7 @@ returns setof text language plpgsql as $t$
 declare
   r jsonb := tests.dld_new('dld7@x.test'); c uuid := tests.tr_k(r, 'company'); inv uuid; imm uuid; p jsonb; a jsonb; b jsonb; e jsonb; req uuid := gen_random_uuid(); y uuid := tests.tr_k(r, 'y'); b1 uuid;
 begin
-  insert into public.batches (company_id, item_id, batch_no, expiry_date) values (c, y, 'E1', current_date - 1) returning id into b1;
+  insert into public.batches (company_id, item_id, batch_no, expiry_date) values (c, y, 'E1', tests.dd_today() - 1) returning id into b1;
   perform tests.tr_stock(r, 'w', 'x', 50, 100); perform tests.tr_stock(r, 'w', 'y', 9, 10, b1);
   inv := (tests.dld_sell(r, '[["x",20,150],["y",5,10],["bi",2,480]]') ->> 'id')::uuid;
   p := tests.dld_pl(r, inv, '[[1,5]]');
@@ -461,6 +462,7 @@ returns setof text language plpgsql as $t$
 declare r jsonb := tests.dld_new('dld11@x.test', false); c uuid := tests.tr_k(r, 'company'); inv uuid; imm uuid; v jsonb; n jsonb; e jsonb; today date := tests.dd_today();
 begin
   perform tests.tr_stock(r, 'w', 'x', 50, 100);
+  perform tests.dd_cover(c, today - 3);
   inv := (tests.dld_sell(r, '[["x",20,150],["bi",2,480,{}]]', jsonb_build_object('invoice_date', today - 3)) ->> 'id')::uuid;
   imm := (tests.dld_sell(r, '[["x",3,150]]', '{"delivery_mode":"immediate"}') ->> 'id')::uuid;
   e := tests.inv_err(format('select tests.dld_sell(%L::jsonb, ''[["x",28,150]]'')', r));

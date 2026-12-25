@@ -92,8 +92,8 @@ begin
   e := tests.inv_err(format('select private.reservation_move(%L, %L, ''deliver'', 10, ''dle_test'', gen_random_uuid(), null, now())', c, l[1]));
   return next is((e ->> 'code') || (e #>> '{detail,available}'), 'INSUFFICIENT_STOCK9', 'a delivery is judged on the goods');
   -- a tracked item: 10 + 10 in two batches, 12 reserved
-  insert into public.batches (company_id, item_id, batch_no, expiry_date) values (c, t, 'DLB1', current_date + 30) returning id into b1;
-  insert into public.batches (company_id, item_id, batch_no, expiry_date) values (c, t, 'DLB2', current_date + 60) returning id into b2;
+  insert into public.batches (company_id, item_id, batch_no, expiry_date) values (c, t, 'DLB1', tests.dd_today() + 30) returning id into b1;
+  insert into public.batches (company_id, item_id, batch_no, expiry_date) values (c, t, 'DLB2', tests.dd_today() + 60) returning id into b2;
   perform tests.stk_doc(c, m, w, t, 10, 5, b1, 'purchase_receipt'); perform tests.stk_doc(c, m, w, t, 10, 5, b2, 'purchase_receipt');
   l := tests.dle_lines(r, '[["t",12]]');
   perform tests.dle_mv(r, l[1], 'reserve', 12);

@@ -109,7 +109,7 @@ create or replace function tests.test_dlx_05_all_expired()
 returns setof text language plpgsql as $t$
 declare r jsonb := tests.dld_new('dlx5@x.test', false); c uuid := tests.tr_k(r, 'company'); y uuid := tests.tr_k(r, 'y'); b1 uuid; b2 uuid; v jsonb; inv uuid;
 begin
-  insert into public.batches (company_id, item_id, batch_no, expiry_date) values (c, y, 'OLD', current_date - 3) returning id into b1;
+  insert into public.batches (company_id, item_id, batch_no, expiry_date) values (c, y, 'OLD', tests.dd_today() - 3) returning id into b1;
   perform tests.tr_stock(r, 'w', 'y', 10, 10, b1); perform tests.tr_stock(r, 'w', 'x', 10, 10);
   update public.companies set settings = settings || '{"expired_batch_policy":"warn"}' where id = c;
   v := tests.dld_sell(r, '[["y",1,30]]');
@@ -119,7 +119,7 @@ begin
   return next is(v ->> 'status', 'posted', 'one that blocks them: the later invoice is posted');
   return next is(v -> 'warnings', jsonb_build_array(jsonb_build_object('code', 'STOCK_EXPIRED', 'line', 2, 'detail', jsonb_build_object('item_id', y, 'warehouse_id', r -> 'w'))), 'and says that all of the item here has expired');
   return next is(tests.dld_nerr(r, 'user', tests.dld_pl(r, inv, '[[2,4]]')) ->> 'code', 'EXPIRED_BATCH', 'its delivery is still refused');
-  insert into public.batches (company_id, item_id, batch_no, expiry_date) values (c, y, 'NEW', current_date + 30) returning id into b2;
+  insert into public.batches (company_id, item_id, batch_no, expiry_date) values (c, y, 'NEW', tests.dd_today() + 30) returning id into b2;
   perform tests.tr_stock(r, 'w', 'y', 1, 10, b2);
   v := tests.dld_sell(r, '[["y",2,30]]');
   return next is(v -> 'warnings', '[]'::jsonb, 'some of it still good: nothing to say');

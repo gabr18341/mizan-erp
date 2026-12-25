@@ -101,7 +101,7 @@ returns jsonb language plpgsql as $$
 declare r jsonb := tests.dld_new(p_email, p_negative); c uuid := tests.tr_k(r, 'company');
 begin
   update public.customers set credit_limit = 100000000 where id = tests.tr_k(r, 'cc');
-  insert into public.batches (company_id, item_id, batch_no, expiry_date) select c, tests.tr_k(r, 'y'), 'R' || n, current_date + 30 * n from generate_series(1, 3) n;
+  insert into public.batches (company_id, item_id, batch_no, expiry_date) select c, tests.tr_k(r, 'y'), 'R' || n, tests.dd_today() + 30 * n from generate_series(1, 3) n;
   return tests.dld_base(r);
 end $$;
 

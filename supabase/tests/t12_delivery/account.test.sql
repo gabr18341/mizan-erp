@@ -25,7 +25,7 @@ declare
   so constant jsonb := '[{"field":"account_id","code":"system_only"}]';
 begin
   perform tests.set_claims((select user_id from public.company_members where company_id = c and role = 'owner'));
-  e := tests.inv_err(format($q$select public.journal_save_draft(%L, %L::jsonb)$q$, c, jsonb_build_object('entry_date', current_date, 'branch_id', (select id from public.branches where company_id = c limit 1),
+  e := tests.inv_err(format($q$select public.journal_save_draft(%L, %L::jsonb)$q$, c, jsonb_build_object('entry_date', tests.dd_today(), 'branch_id', (select id from public.branches where company_id = c limit 1),
          'lines', jsonb_build_array(jsonb_build_object('account_id', k, 'credit', 5), jsonb_build_object('account_id', tests.acc_id(c, 'cash'), 'debit', 5)))));
   return next ok(e -> 'detail' -> 'errors' @> '[{"field":"account_id","code":"control_account"}]', 'no manual line: ' || e::text);
   e := public.opening_balances_validate(c, jsonb_build_array(jsonb_build_object('account_code', '1143', 'credit', 50)));
