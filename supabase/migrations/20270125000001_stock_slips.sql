@@ -12,7 +12,8 @@ set local lock_timeout = '5s';
 --   source      sales_invoice, pos, sales_return, purchase_invoice, purchase_return, stock_transfer, stock_count, write_off, opening, manual_issue,
 --               manual_receipt, other (a source_type this function does not know);
 --   direction   'in' | 'out';   user_id  who recorded the moves;
---   number      a document's number: the exact number (any case), else the numbers that contain it (the 200 newest of each kind);
+--   number      a document's number: the exact number (any case), else the numbers that contain it: of each kind of document the 200 newest that have a
+--               slip under the other filters; number_cut says there are more, and that more of the number must be typed;
 --   source_id   the slips of one document (with source_type: only that type; source_type 'pos_shift' = the grouped slip of a POS shift);
 --   shift_id    the sales of one POS shift, one slip each;
 --   lines       true: each slip carries its lines (with source_id only);
@@ -28,14 +29,20 @@ set local lock_timeout = '5s';
 -- Order: at descending, then the slip's key; `next` is that pair.
 --
 -- Result {rows:[{at, direction, source, source_type, source_id, reversal, number, doc_date, warehouse_id, warehouse_name, warehouse_name_en, branch_id,
---   items, documents, created_by, users, party:{kind, name, name_en}|null, shift:{terminal_code, opened_at, closed_at, cashier_id}|null [, value]
+--   items, documents, created_by, users, cancelled, party:{kind, name, name_en}|null, shift:{terminal_code [, opened_at, closed_at, cashier_id]}|null [, value]
 --   [, lines:[{item_id, code, name_ar, name_en, batch_no, expiry_date, qty, unit_ar, unit_en, base_qty, base_unit_ar, base_unit_en [, value]}]]}],
---   from, to, cost_visible, truncated, next}.
+--   from, to, cost_visible, number_cut, truncated, next}.
 --   reversal: the slip undoes an earlier one (a cancelled document, a reversed write-off, an undone opening stock).
 --   value (the slip's and a line's): what the document posted to stock for these moves, positive; ONLY for inventory.cost.view, else the key is absent.
 --   qty / unit: the unit of the document's line when the quantity is whole in it (or has three decimals at most and the unit allows fractions), else the
 --   base unit; a shift's lines are in the base unit.
---   party.name of a supplier: for who reads suppliers or keeps stock (the slip he signs names him); others get null.
+--   cancelled: the slip's document was cancelled, reversed or undone after it; the slip that undid it is the reversal.
+--   Who gets which name, and why:
+--     the customer's: who reads sales documents (sales_invoices_select), and who keeps stock: he hands the goods over and the sheet names who takes them;
+--     the supplier's: who reads suppliers (suppliers_select), and who keeps stock: he signs for the supplier's goods (the owner, 2026-12-25). The name only;
+--     a shift's times and cashier: who reads shifts (pos_shifts_select: pos.use, pos.sync.resolve), and who keeps stock; others get the till's code;
+--     anybody else (hr) gets neither name.
+-- A shift that sells while someone pages moves to the top: he may miss its row until he opens the first page again.
 -- Indexes: stock_moves_branch_idx (company, branch, move_date) serves the list, the period, the direction, the source and the user: the period is read
 -- backwards in windows of 2, 4, 8... days until the page is full, so a page never reads the whole year; stock_moves_item_date_idx (company, item,
 -- move_date) or stock_moves_warehouse_idx the item; stock_moves_source_idx (company, source_type, source_id) a document, a number and every total of a
@@ -71,10 +78,15 @@ declare
   v_a_key text;
   v_types text[];
   v_ids uuid[];                  -- the documents asked for; null = all
+  v_exact boolean;
+  v_cut boolean := false;        -- more documents match the part of a number than were read
   v_one boolean;                 -- a few named documents: one read, no windows
   v_group boolean;               -- the sales of a shift as one row
   v_cost boolean;
+  v_keeps boolean;               -- works in the warehouse
   v_supplier boolean;
+  v_customer boolean;
+  v_shifts boolean;
   v_from_ts timestamptz := '-infinity';
   v_to_ts timestamptz := 'infinity';
   v_hi timestamptz;
@@ -147,6 +159,7 @@ begin
       if coalesce(jsonb_typeof(v_f #> '{after,at}'), '') <> 'string' or coalesce(jsonb_typeof(v_f #> '{after,key}'), '') <> 'string' then raise exception 'x'; end if;
       v_a_at := (v_f #>> '{after,at}')::timestamptz;
       v_a_key := v_f #>> '{after,key}';
+      if v_a_at not between timestamptz '1900-01-01' and timestamptz '2999-12-31' then raise exception 'x'; end if;
     exception when others then
       v_errs := v_errs || jsonb_build_object('field', 'after', 'code', 'invalid');
     end;
@@ -159,10 +172,14 @@ begin
   select * into v_a from private.inv_report_args(p_company_id, v_member,
     (select coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb) from jsonb_each(v_f) e where e.key in ('branch_ids', 'warehouse_ids', 'item_id', 'from', 'to')), 'cnt');
   v_cost := private.has_permission(p_company_id, 'inventory.cost.view');
-  -- who reads suppliers (suppliers_select), and who keeps stock
-  v_supplier := exists (select 1 from unnest(array['purchases.suppliers.manage', 'purchases.invoice.post', 'purchases.order.create', 'purchases.payment.post',
-                          'purchases.return.post', 'inventory.voucher', 'inventory.voucher.post', 'inventory.transfer', 'inventory.count']) p
-                         where private.has_permission(p_company_id, p));
+  -- who gets a name (see the function's comment)
+  v_keeps := exists (select 1 from unnest(array['inventory.voucher', 'inventory.voucher.post', 'inventory.transfer', 'inventory.count', 'inventory.count.post',
+                                                'inventory.adjust']) p where private.has_permission(p_company_id, p));
+  v_supplier := v_keeps or exists (select 1 from unnest(array['purchases.suppliers.manage', 'purchases.invoice.post', 'purchases.order.create',
+                                                'purchases.payment.post', 'purchases.return.post']) p where private.has_permission(p_company_id, p));
+  v_customer := v_keeps or exists (select 1 from unnest(array['sales.invoice.create', 'sales.invoice.post', 'sales.invoice.cancel', 'sales.receipt.post',
+                                                'sales.return.post', 'pos.use', 'reports.profit.view']) p where private.has_permission(p_company_id, p));
+  v_shifts := v_keeps or private.has_permission(p_company_id, 'pos.use') or private.has_permission(p_company_id, 'pos.sync.resolve');
 
   v_one := v_doc is not null or v_shift is not null or v_number is not null;
   v_group := not v_one;
@@ -191,29 +208,39 @@ begin
     v_ids := coalesce((select array_agg(i.id) from public.sales_invoices i where i.company_id = p_company_id and i.shift_id = v_shift), '{}');
     v_types := array['sales_invoice'];
   elsif v_number is not null then
-    with n as (
-      select i.id, i.number, i.created_at, 1 as t from public.sales_invoices i where i.company_id = p_company_id and i.number in (v_number, upper(v_number))
-      union all select d.id, d.number, d.created_at, 2 from public.sales_returns d where d.company_id = p_company_id and d.number in (v_number, upper(v_number))
-      union all select d.id, d.number, d.created_at, 3 from public.purchase_invoices d where d.company_id = p_company_id and d.number in (v_number, upper(v_number))
-      union all select d.id, d.number, d.created_at, 4 from public.purchase_returns d where d.company_id = p_company_id and d.number in (v_number, upper(v_number))
-      union all select d.id, d.number, d.created_at, 5 from public.stock_transfers d where d.company_id = p_company_id and d.number in (v_number, upper(v_number))
-      union all select d.id, d.number, d.created_at, 6 from public.stock_counts d where d.company_id = p_company_id and d.number in (v_number, upper(v_number))
-      union all select d.id, d.number, d.created_at, 7 from public.stock_adjustments d where d.company_id = p_company_id and d.number in (v_number, upper(v_number))
-      union all select d.id, d.number, d.created_at, 8 from public.stock_vouchers d where d.company_id = p_company_id and d.number in (v_number, upper(v_number)))
-    select array_agg(n.id) into v_ids from n;
-    if v_ids is null then
-      with n as (
-        select i.id, i.number, i.created_at, 1 as t from public.sales_invoices i where i.company_id = p_company_id
-        union all select d.id, d.number, d.created_at, 2 from public.sales_returns d where d.company_id = p_company_id
-        union all select d.id, d.number, d.created_at, 3 from public.purchase_invoices d where d.company_id = p_company_id
-        union all select d.id, d.number, d.created_at, 4 from public.purchase_returns d where d.company_id = p_company_id
-        union all select d.id, d.number, d.created_at, 5 from public.stock_transfers d where d.company_id = p_company_id
-        union all select d.id, d.number, d.created_at, 6 from public.stock_counts d where d.company_id = p_company_id
-        union all select d.id, d.number, d.created_at, 7 from public.stock_adjustments d where d.company_id = p_company_id
-        union all select d.id, d.number, d.created_at, 8 from public.stock_vouchers d where d.company_id = p_company_id),
-      h as (select n.id, row_number() over (partition by n.t order by n.created_at desc, n.id) as rn from n where position(upper(v_number) in upper(n.number)) > 0)
-      select coalesce(array_agg(h.id), '{}') into v_ids from h where h.rn <= 200;
-    end if;
+    -- the exact number first, else a part of it. Only documents with a slip under every OTHER filter count, so the cut never drops a match for one
+    -- that the caller's branches, the period or a filter would leave out: the newest are tried until 200 of a kind are found
+    foreach v_exact in array array[true, false] loop
+      with found as (
+        select d.id, d.rn
+          from (values (1, array['sales_invoice']), (2, array['sales_return']), (3, array['purchase_invoice']), (4, array['purchase_return']),
+                       (5, array['stock_transfer', 'stock_transfer_cancel']), (6, array['stock_count']),
+                       (7, array['stock_adjustment', 'stock_adjustment_reversal']), (8, array['stock_voucher'])) k(t, types)
+         cross join lateral (
+           select o.id, row_number() over () as rn
+             from (select n.id
+                     from (select i.id, i.number, i.created_at, i.origin = 'pos' as pos from public.sales_invoices i where k.t = 1 and i.company_id = p_company_id
+                           union all select r.id, r.number, r.created_at, false from public.sales_returns r where k.t = 2 and r.company_id = p_company_id
+                           union all select r.id, r.number, r.created_at, false from public.purchase_invoices r where k.t = 3 and r.company_id = p_company_id
+                           union all select r.id, r.number, r.created_at, false from public.purchase_returns r where k.t = 4 and r.company_id = p_company_id
+                           union all select r.id, r.number, r.created_at, false from public.stock_transfers r where k.t = 5 and r.company_id = p_company_id
+                           union all select r.id, r.number, r.created_at, false from public.stock_counts r where k.t = 6 and r.company_id = p_company_id
+                           union all select r.id, r.number, r.created_at, false from public.stock_adjustments r where k.t = 7 and r.company_id = p_company_id
+                           union all select r.id, r.number, r.created_at, false from public.stock_vouchers r where k.t = 8 and r.company_id = p_company_id) n
+                    where ((v_exact and n.number in (v_number, upper(v_number))) or (not v_exact and position(upper(v_number) in upper(n.number)) > 0))
+                      and (v_source is distinct from 'pos' or n.pos) and (v_source is distinct from 'sales_invoice' or not n.pos)
+                    order by n.created_at desc, n.id offset 0) o
+            where exists (select 1 from public.stock_moves m
+                           where m.company_id = p_company_id and m.source_type = any (k.types) and m.source_id = o.id
+                             and m.branch_id = any (v_a.o_branches) and m.warehouse_id = any (v_a.o_wh) and m.move_date >= v_from_ts and m.move_date < v_to_ts
+                             and (v_types is null or m.source_type = any (v_types)) and (v_a.o_item is null or m.item_id = v_a.o_item)
+                             and (v_user is null or m.created_by = v_user) and (v_dir is null or (m.qty > 0) = v_dir)
+                             and (v_source is null or v_source not in ('manual_issue', 'manual_receipt') or (m.qty > 0) = (v_source = 'manual_receipt')))
+            limit 201) d
+         where (v_types is null or k.types && v_types) and v_source is distinct from 'other')
+      select coalesce(array_agg(f.id) filter (where f.rn <= 200), '{}'), coalesce(bool_or(f.rn > 200), false) into v_ids, v_cut from found f;
+      exit when cardinality(v_ids) > 0;
+    end loop;
     v_types := coalesce(v_types, c_known);
   end if;
 
@@ -282,13 +309,18 @@ begin
         'source_type', k.st, 'source_id', k.sid,
         'reversal', k.st in ('stock_transfer_cancel', 'stock_adjustment_reversal', 'opening_stock_undo') or (k.st = 'sales_invoice' and k.inn)
                     or (k.st = 'purchase_invoice' and not k.inn),
+        -- its document was cancelled, reversed or undone since: the goods of this slip came back by another one (which is the reversal, and stands)
+        'cancelled', coalesce(d.status in ('cancelled', 'reversed', 'undone'), false)
+                     and not (k.st in ('stock_transfer_cancel', 'stock_adjustment_reversal', 'opening_stock_undo') or (k.st = 'sales_invoice' and k.inn)
+                              or (k.st = 'purchase_invoice' and not k.inn)),
         'number', d.number, 'doc_date', d.doc_date,
         'warehouse_id', k.wh, 'warehouse_name', w.name_ar, 'warehouse_name_en', w.name_en, 'branch_id', w.branch_id,
         'items', t.items, 'documents', t.documents, 'created_by', case when t.users = 1 then t.created_by end, 'users', t.users,
-        'party', case when d.party_kind = 'supplier' and not v_supplier then null
+        'party', case when (d.party_kind = 'supplier' and not v_supplier) or (d.party_kind = 'customer' and not v_customer) then null
                       when d.party is not null then jsonb_build_object('kind', d.party_kind, 'name', d.party, 'name_en', d.party_en) end,
-        'shift', case when sh.id is not null then jsonb_build_object('terminal_code', pt.code, 'opened_at', sh.opened_at, 'closed_at', sh.closed_at,
-                                                                     'cashier_id', sh.cashier_member_id) end)
+        'shift', case when sh.id is not null then jsonb_build_object('terminal_code', pt.code)
+                      || case when v_shifts then jsonb_build_object('opened_at', sh.opened_at, 'closed_at', sh.closed_at, 'cashier_id', sh.cashier_member_id)
+                              else '{}'::jsonb end end)
       || case when v_cost then jsonb_build_object('value', case when k.inn then t.cost else - t.cost end) else '{}'::jsonb end
       || case when v_lines then jsonb_build_object('lines', l.lines) else '{}'::jsonb end
       order by k.at desc, k.key collate "C"), '[]'::jsonb)
@@ -299,24 +331,26 @@ begin
     left join public.pos_shifts sh on k.st = 'pos_shift' and sh.company_id = p_company_id and sh.id = k.sid
     left join public.pos_terminals pt on pt.company_id = p_company_id and pt.id = sh.terminal_id
     left join lateral (
-      select x.number, x.doc_date, x.party_kind, coalesce(x.party, cu.name, su.name, ow.name_ar) as party, coalesce(cu.name_en, ow.name_en) as party_en
-        from (select si.number, si.invoice_date as doc_date, 'customer' as party_kind, si.party_snapshot ->> 'name' as party, si.customer_id as cust,
+      select x.number, x.doc_date, x.status, x.party_kind, coalesce(x.party, cu.name, su.name, ow.name_ar) as party, 
+             -- the English name of today only beside the Arabic name of today: the document keeps the one it was issued with
+             coalesce(case when x.party is null or x.party = cu.name then cu.name_en end, ow.name_en) as party_en
+        from (select si.number, si.invoice_date as doc_date, si.status, 'customer' as party_kind, si.party_snapshot ->> 'name' as party, si.customer_id as cust,
                      null::uuid as supp, null::uuid as other_wh where si.id is not null
-              union all select r.number, r.return_date, 'customer', r.party_snapshot ->> 'name', r.customer_id, null, null
+              union all select r.number, r.return_date, r.status, 'customer', r.party_snapshot ->> 'name', r.customer_id, null, null
                           from public.sales_returns r where k.st = 'sales_return' and r.company_id = p_company_id and r.id = k.sid
-              union all select r.number, r.invoice_date, 'supplier', r.party_snapshot ->> 'name', null, r.supplier_id, null
+              union all select r.number, r.invoice_date, r.status, 'supplier', r.party_snapshot ->> 'name', null, r.supplier_id, null
                           from public.purchase_invoices r where k.st = 'purchase_invoice' and r.company_id = p_company_id and r.id = k.sid
-              union all select r.number, r.return_date, 'supplier', r.party_snapshot ->> 'name', null, r.supplier_id, null
+              union all select r.number, r.return_date, r.status, 'supplier', r.party_snapshot ->> 'name', null, r.supplier_id, null
                           from public.purchase_returns r where k.st = 'purchase_return' and r.company_id = p_company_id and r.id = k.sid
-              union all select r.number, r.doc_date, 'warehouse', null, null, null, case when k.wh = r.source_warehouse_id then r.dest_warehouse_id else r.source_warehouse_id end
+              union all select r.number, r.doc_date, r.status, 'warehouse', null, null, null, case when k.wh = r.source_warehouse_id then r.dest_warehouse_id else r.source_warehouse_id end
                           from public.stock_transfers r where k.st in ('stock_transfer', 'stock_transfer_cancel') and r.company_id = p_company_id and r.id = k.sid
-              union all select r.number, null, null, null, null, null, null
+              union all select r.number, null, r.status, null, null, null, null, null
                           from public.stock_counts r where k.st = 'stock_count' and r.company_id = p_company_id and r.id = k.sid
-              union all select r.number, r.doc_date, null, null, null, null, null
+              union all select r.number, r.doc_date, r.status, null, null, null, null, null
                           from public.stock_adjustments r where k.st in ('stock_adjustment', 'stock_adjustment_reversal') and r.company_id = p_company_id and r.id = k.sid
-              union all select r.number, r.doc_date, null, null, null, null, null
+              union all select r.number, r.doc_date, r.status, null, null, null, null, null
                           from public.stock_vouchers r where k.st = 'stock_voucher' and r.company_id = p_company_id and r.id = k.sid
-              union all select null, r.entry_date, null, null, null, null, null
+              union all select null, r.entry_date, r.status, null, null, null, null, null
                           from public.stock_openings r where k.st in ('opening_stock', 'opening_stock_undo') and r.company_id = p_company_id and r.id = k.sid) x
         left join public.customers cu on cu.company_id = p_company_id and cu.id = x.cust
         left join public.suppliers su on su.company_id = p_company_id and su.id = x.supp
@@ -369,7 +403,7 @@ begin
         left join public.units bu on bu.company_id = p_company_id and bu.id = i.base_unit_id) l on v_lines;
 
   return jsonb_build_object('rows', v_rows, 'from', case when v_from_ts > '-infinity' then v_a.o_from end, 'to', case when v_to_ts < 'infinity' then v_a.o_to end,
-    'cost_visible', v_cost, 'truncated', v_trunc, 'next', case when v_trunc then jsonb_build_object('at', v_last -> 'at', 'key', v_last -> 'key') end);
+    'cost_visible', v_cost, 'number_cut', v_cut, 'truncated', v_trunc, 'next', case when v_trunc then jsonb_build_object('at', v_last -> 'at', 'key', v_last -> 'key') end);
 end $$;
 revoke execute on function public.report_stock_slips(uuid, jsonb) from public, anon;
 grant execute on function public.report_stock_slips(uuid, jsonb) to authenticated;
