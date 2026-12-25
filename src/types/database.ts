@@ -4243,6 +4243,9 @@ isOneToOne: false
 "report_stock_balances":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
+"report_stock_slips":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
 "report_stock_valuation":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
