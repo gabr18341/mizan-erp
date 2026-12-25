@@ -143,8 +143,6 @@ textarea.mz-field__input { min-height: 88px; }
 /* Secondary table columns appear from desktop width; the primary columns stay readable on a phone. */
 @media (max-width: 1023px) { .mz-hide-sm { display: none; } }
 .mz-col-name { min-width: 170px; }
-/* a select with words in a grid of lines (the warehouse of a sale line): its choice is read whole */
-@media (min-width: 600px) { .mz-table:not(.mz-table--edit) td.mz-col--l select { min-width: 10rem; } }
 @media (max-width: 599px) { .mz-col-name { min-width: 130px; } }
 .mz-banner .mz-btn { white-space: nowrap; flex: none; }
 @media (min-width: 1024px) { .mz-line__label:not(.is-first) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
@@ -1486,6 +1484,8 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
 .mz-pd__label { color: #444; font-size: 8.5pt; font-weight: 600; }
 .mz-pd__body { display: flex; flex-direction: column; gap: 3mm; }
 .mz-pd__close { display: flex; flex-direction: column; gap: 4mm; }
+/* a select with words in a grid of lines (the warehouse of a sale line): its choice is read whole */
+@media (min-width: 600px) { .mz-table:not(.mz-table--edit) td.mz-col--l select { min-width: 10rem; } }
 .mz-papers { display: grid; gap: var(--space-6, 24px); }
 @media print { .mz-papers { display: block; } .mz-papers > .mz-pd + .mz-pd { break-before: page; } }
 .mz-pd__heading { font-weight: 700; font-size: 10pt; margin-block-start: 2mm; break-after: avoid; }
