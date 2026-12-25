@@ -69,6 +69,25 @@ select public.report_low_stock(perf.k('company'), '{}');
 -- @check report_slow_moving | as=owner | budget_ms=3000 | kind=report
 select public.report_slow_moving(perf.k('company'), '{}');
 
+-- the stock slips (T011): the first page, one item, filters that find little or nothing in the whole year, and a part of a number
+-- @check stock_slips_first_page | as=owner | budget_ms=3000 | kind=list
+select public.report_stock_slips(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date));
+
+-- @check stock_slips_item | as=mgr | budget_ms=3000 | kind=list
+select public.report_stock_slips(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date, 'item_id', perf.k('busy_item'), 'limit', 500));
+
+-- @check stock_slips_rare_source | as=owner | budget_ms=3000 | kind=list
+select public.report_stock_slips(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date, 'source', 'write_off'));
+
+-- @check stock_slips_user_without_moves | as=owner | budget_ms=3000 | kind=list
+select public.report_stock_slips(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date, 'user_id', perf.k('cs')));
+
+-- @check stock_slips_till_shifts | as=owner | budget_ms=3000 | kind=list
+select public.report_stock_slips(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date, 'source', 'pos'));
+
+-- @check stock_slips_number_part | as=owner | budget_ms=3000 | kind=list
+select public.report_stock_slips(perf.k('company'), '{"number": "00123"}');
+
 -- ============================================================== sales
 -- @check sales_invoices_list | as=owner | budget_ms=3000 | kind=list
 select id, number, status, customer_id, invoice_date, total, balance_due from public.sales_invoices

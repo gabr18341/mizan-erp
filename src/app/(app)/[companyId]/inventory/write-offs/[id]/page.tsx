@@ -4,6 +4,7 @@ import { NoPermission } from "@/components/NoPermission";
 import { WriteOffDocView } from "@/features/inventory/components/stock/views-writeoff-doc";
 import { stockService } from "@/features/inventory/service";
 import { isUuid, stockCtx } from "../../stock-ctx";
+import { WithSlips } from "../../../with-slips";
 import { companyLetterhead } from "../../../print-letterhead";
 import { RouteSkeleton } from "@/components/Loaders";
 
@@ -31,5 +32,5 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
     doc.status === "draft" ? stockService.warehouses(companyId) : Promise.resolve([]),
     needApprovers ? stockService.approvers(companyId, doc.branchId, exclude) : Promise.resolve([]),
   ]);
-  return <WriteOffDocView ctx={loaded.ctx} doc={doc} names={names} warehouses={warehouses} approvers={approvers} letterhead={letterhead} />;
+  return <WithSlips companyId={companyId} sp={sp} sourceId={id} moved={doc.status !== "draft"}><WriteOffDocView ctx={loaded.ctx} doc={doc} names={names} warehouses={warehouses} approvers={approvers} letterhead={letterhead} /></WithSlips>;
 }

@@ -7,6 +7,7 @@ import { customerHref, phoneFix } from "@/features/sales/components/customer-lin
 import { ReturnView } from "@/features/sales/components/SalesDocuments";
 import { salesService } from "@/features/sales/service";
 import { canReadReturns } from "@/lib/nav/sections";
+import { WithSlips } from "../../../with-slips";
 import { getShell } from "../../../shell-data";
 import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 
@@ -27,7 +28,7 @@ async function Return({ params, searchParams }: { params: Promise<{ companyId: s
   if (!doc) notFound();
   const here = hrefWithBranch(`/${companyId}/sales/returns/${id}`, currentBranchId(sp, shell.branches));
   const canOpenCustomer = shell.can.customersView || !!shell.can.customersManage;
-  return <ReturnView branch={currentBranchId(sp, shell.branches)} companyId={companyId} doc={doc} saved={sp.saved === "1"} template={templates.sales_return}
+  return <WithSlips companyId={companyId} sp={sp} sourceId={id} moved><ReturnView branch={currentBranchId(sp, shell.branches)} companyId={companyId} doc={doc} saved={sp.saved === "1"} template={templates.sales_return}
     phoneFix={phoneFix(companyId, { id: doc.customerId, isCash: doc.customerIsCash, phoneIs: doc.customerPhoneIs }, !!shell.can.customersManage, here)}
-    customerHref={canOpenCustomer && !doc.customerIsCash ? customerHref(companyId, doc.customerId, { back: here }) : undefined} />;
+    customerHref={canOpenCustomer && !doc.customerIsCash ? customerHref(companyId, doc.customerId, { back: here }) : undefined} /></WithSlips>;
 }

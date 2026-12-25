@@ -5,6 +5,7 @@ import { NoPermission } from "@/components/NoPermission";
 import { CountDocView } from "@/features/inventory/components/stock/views-counts";
 import { inventoryService, stockService } from "@/features/inventory/service";
 import { isUuid, stockCtx } from "../../stock-ctx";
+import { WithSlips } from "../../../with-slips";
 import { companyLetterhead } from "../../../print-letterhead";
 import { RouteSkeleton } from "@/components/Loaders";
 
@@ -25,5 +26,5 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
     // R46: the differences the post will make, read again every time the review opens
     doc.status === "submitted" ? stockService.countPreview(companyId, doc.id) : Promise.resolve(undefined),
   ]);
-  return <WithReturn companyId={companyId} sp={sp}><CountDocView ctx={loaded.ctx} doc={doc} names={names} categories={categories} expectation={expectation} letterhead={letterhead} /></WithReturn>;
+  return <WithReturn companyId={companyId} sp={sp}><WithSlips companyId={companyId} sp={sp} sourceId={id} moved={doc.status === "posted"}><CountDocView ctx={loaded.ctx} doc={doc} names={names} categories={categories} expectation={expectation} letterhead={letterhead} /></WithSlips></WithReturn>;
 }

@@ -14,10 +14,14 @@ import type { Json } from "@/types/database";
 import type { Currency, ItemCursor, ItemDetail, ItemFilters, ItemKind, ItemsPage, ItemWarehouseBalance, LookupItem, LookupResult, LookupUse, PriceListRow } from "@/types/inventory";
 import { OVERRIDABLE_PERMISSIONS, inventoryRepo, reportRepo, settingsRepo, stockRepo } from "./repository";
 import type { InventoryRepo, ReportRepo, SettingsRepo, StockRepo } from "./repository";
+import { latinDigits, slipQuery } from "@/lib/inventory/slips";
+import type { SlipFilterKey } from "@/lib/inventory/slips";
 import { CSV_LIST_LIMIT, CSV_ROWS_CAP, LIST_LIMIT, REPORT_DEFS, SCREEN_LIMIT, rpcFilters, toView } from "@/lib/inventory/reports";
 import type { InventoryReport, ReportQuery, ReportView } from "@/lib/inventory/reports";
 import type { DocNames, WarehouseOption } from "@/types/stock";
 import type { VoucherDetail, VoucherDirection, VoucherFilters, VoucherList, VoucherReason } from "@/types/voucher";
+import { readSlips, slipRpcFilters } from "./slip-read";
+import type { SlipFilters, SlipKey, SlipList, SlipRow } from "@/types/slip";
 import { readVoucherDetail, readVoucherList, readVoucherReasons } from "./voucher-read";
 import type {
   BarcodeInput, BranchPriceInput, BulkPriceInput, CategoryInput, ImportApplyInput, ImportValidateInput, ItemImageInput, ItemInput, PriceListInput, UnitInput,
@@ -431,6 +435,20 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
       const d = readVoucherDetail(res.data);
       return d ? ok(d) : fail("NOT_FOUND");
     },
+    /** T011: the stock slips under these filters (the list, a document's own, one slip with its lines, a shift's sales). */
+    async slips(companyId: string, f: SlipFilters): Promise<ActionResult<SlipList>> {
+      const res = await repo.slips(companyId, slipRpcFilters(f));
+      return res.ok ? ok(readSlips(res.data)) : res;
+    },
+    /** One slip with its lines; NOT_FOUND when there is none, or it is in a warehouse the member does not see. */
+    async slip(companyId: string, k: SlipKey): Promise<ActionResult<SlipRow>> {
+      const res = await repo.slips(companyId, slipRpcFilters({ sourceId: k.sourceId, sourceType: k.sourceType, warehouseId: k.warehouseId, direction: k.direction, lines: true, limit: 1 }));
+      if (!res.ok) return res;
+      const row = readSlips(res.data).rows[0];
+      return row ? ok(row) : fail("NOT_FOUND");
+    },
+    /** Who may have recorded a slip, by user id. */
+    people: (companyId: string) => repo.people(companyId),
     async voucherReasons(companyId: string, f: { direction?: VoucherDirection; activeOnly?: boolean } = {}): Promise<ActionResult<VoucherReason[]>> {
       const res = await repo.voucherReasonList(companyId, compact({ direction: f.direction, active_only: f.activeOnly }));
       return res.ok ? ok(readVoucherReasons(res.data)) : res;
@@ -572,11 +590,33 @@ export function makeReportService(repo: ReportRepo) {
       return { status: "ok", view: { ...view, truncated: last.truncated } as ReportView, item: first.item, capped: last.truncated };
     },
     negativeStockAllowed: (companyId: string) => repo.negativeStockAllowed(companyId),
+    /** The item of a code typed in a filter: as stored, else with its digits made Latin. */
+    itemByCode: async (companyId: string, code: string) => (await repo.itemByCode(companyId, code)) ?? (latinDigits(code) !== code ? repo.itemByCode(companyId, latinDigits(code)) : null),
   };
 }
 
 export const reportService = makeReportService(reportRepo);
 export type ReportService = typeof reportService;
+
+/** Why a filter of the slips list is refused; its words are inventory.slips.filters.<code>. */
+export type SlipRefusal = "invalid" | "toBeforeFrom" | "otherWarehouse" | "noItem";
+/**
+ * What the address of the stock slips list asks for, checked the same way for the page and for its Excel file: `filters` is what stockService.slips
+ * takes; with anything in `refused` nothing may be read. The warehouses are those of the shell's branch.
+ */
+export async function askSlips(companyId: string, sp: Record<string, string | string[] | undefined>, branchId: string | null) {
+  const { query, errors, raw, filtered } = slipQuery(sp);
+  const [all, item] = await Promise.all([stockService.warehousesWithInactive(companyId), query.itemCode ? reportService.itemByCode(companyId, query.itemCode) : Promise.resolve(null)]);
+  const warehouses = all.filter((w) => !branchId || w.branchId === branchId);
+  const refused: Partial<Record<SlipFilterKey | "after", SlipRefusal>> = { ...errors };
+  if (errors.to && query.to) refused.to = "toBeforeFrom";
+  if (query.warehouseId && !warehouses.some((w) => w.id === query.warehouseId)) refused.warehouse = "otherWarehouse";
+  if (query.itemCode && !item) refused.item = "noItem";
+  const { itemCode: _code, ...asked } = query;
+  void _code;
+  const filters: SlipFilters = { ...asked, itemId: item?.id, branchId };
+  return { query, raw, filtered, refused, filters, warehouses };
+}
 
 // ====================================================================== inventory settings (T003 9c)
 /** Which roles each overridable permission may be set for (role_override_set: never the owner; items/prices manage for branch managers only). */

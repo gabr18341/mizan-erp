@@ -162,7 +162,7 @@ Plural and count sentences: ICU `plural` in the i18n messages (Arabic has zero/o
   uploaded, legal name, English name, tax no. / CR, address, phone, e-mail) facing the title with its number under it and the status, then two
   facing boxes `{ title, rows }`: `data` (the document's own: the number is added before its rows, the issuing branch and the status after) and
   `party` (whom or what it concerns: `partyRows(role, {name, …}, labels)`; none = one box across the page), the body (a `PrintTable`), the totals with the amount in words (`amountWords`), notes, what follows from the totals (`after`: the
-  payments), who did what (`trail`), signature lines and the footer. A `status` of tone `void` or `draft` is drawn across every sheet. Paper
+  payments), who did what (`trail`), signature lines (with `signFields`, e.g. name and date, each signature is a box with a line for each) and the footer. A `status` of tone `void` or `draft` is drawn across every sheet. Paper
   only by default (pair it with `NoPrint` around the screen and `PrintAction scope="document"`); `screen` shows it on screen too (the share
   pages in a `PaperFrame`). A body that is a table of lines is a function, `{(close) => <PrintTable close={close} … />}`: the totals and
   signatures then stand in one unbreakable group with the last two lines. `PrintReportHeader { company, logo, labels, title, scope?, scopeTitle?, party? }` heads a

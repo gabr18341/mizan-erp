@@ -3,6 +3,10 @@
 import type { CsvCell } from "@/lib/export/csv";
 import type { Tr } from "@/lib/export/route";
 import type { ItemListRow } from "@/types/inventory";
+import { COMPANY_TZ, todayIso } from "@/lib/date/dates";
+import { slipDocument } from "@/lib/inventory/slips";
+import type { SlipRow } from "@/types/slip";
+import type { Person } from "@/types/stock";
 import { IMPORT_KEYS, HEADERS } from "./components/import-columns";
 import { nameOf } from "./components/format";
 
@@ -42,6 +46,37 @@ export function itemsTable(rows: ItemListRow[], ctx: { locale: string; categorie
     ...(cost ? [r.cost?.avg ?? null, r.cost?.last ?? null] : []),
     w.items(r.isActive ? "status.active" : "status.inactive"),
     ...(more && r.more ? ((cells) => MORE_KEYS.map((k) => cells[k]))(moreCells(r.more)) : []),
+  ]);
+  return { header, rows: out };
+}
+
+/** The most stock slips one file holds (T011); more = the file says so and ends. */
+export const SLIPS_EXPORT_CAP = 5_000;
+export const SLIPS_EXPORT_PAGE = 500;
+/** The till's slips are whole shifts, of thousands of sales each: fewer in one read, so it stays inside the RPC's time limit. Not lower: a full file must stay within the RPC's 30 reads a minute. */
+export const SLIPS_EXPORT_TILL_PAGE = 200;
+
+/** The Excel (CSV) table of the stock slips list: a row for a row, its columns. The value exists only when EVERY read carried it (`cost`: the RPC's own cost_visible). */
+export function slipsTable(rows: SlipRow[], ctx: { locale: string; people: Person[]; cost: boolean; words: { slips: Tr; cost: Tr | null; roles: Tr } }) {
+  const { slips: t, roles } = ctx.words;
+  const name = (ar: string, en: string | null) => nameOf({ nameAr: ar, nameEn: en }, ctx.locale);
+  const by = new Map(ctx.people.map((p) => [p.userId, p]));
+  const who = (s: SlipRow) => {
+    if (s.users > 1) return t("several", { count: s.users });
+    if (!s.createdBy) return "";
+    const p = by.get(s.createdBy);
+    return p ? p.email ?? (roles.has(p.role) ? roles(p.role) : p.role) : t("someone");
+  };
+  const source = (s: SlipRow) => {
+    const beside = [s.reversal ? t("reversal") : null, s.cancelled ? t("cancelled") : null, s.shift ? t("sales", { count: s.documents }) : null].filter(Boolean);
+    return `${t(`source.${s.source}`)}${beside.length ? ` (${beside.join(ctx.locale === "en" ? ", " : "، ")})` : ""}`;
+  };
+  // a document without a number (opening stock) is called by its day: written as the date column writes one, so Excel reads both alike
+  const number = (s: SlipRow): CsvCell => (!s.shift && !s.number && s.docDate ? s.docDate.slice(0, 10) : { text: slipDocument(s, t) ?? "" });
+  const header = [...["columns.date", "columns.kind", "columns.source", "paper.number", "columns.warehouse", "columns.items"].map((k) => t(k)), ...(ctx.cost && ctx.words.cost ? [ctx.words.cost("value")] : []), t("columns.by")];
+  const out: CsvCell[][] = rows.map((s) => [
+    todayIso(COMPANY_TZ, new Date(s.at)), t(`direction.${s.direction}`), source(s), number(s), name(s.warehouseNameAr, s.warehouseNameEn), s.items,
+    ...(ctx.cost && ctx.words.cost ? [s.value ?? null] : []), who(s),
   ]);
   return { header, rows: out };
 }

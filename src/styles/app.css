@@ -1508,6 +1508,11 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
 .mz-pd__total--grand dt { color: #000; }
 .mz-pd__sign { display: grid; grid-template-columns: repeat(auto-fit, minmax(40mm, 1fr)); gap: 8mm; margin-block-start: 8mm; break-inside: avoid; }
 .mz-pd__sign-line { border-block-start: 1px solid #000; padding-block-start: 1.5mm; text-align: center; font-size: 8.5pt; color: #333; }
+/* a signature with what the signer writes beside it: the name of the role over a boxed space, then a labelled line for each field */
+.mz-pd__sign-box { border: 1px solid #000; padding: 2mm 3mm 3mm; display: flex; flex-direction: column; gap: 3mm; }
+.mz-pd__sign-box .mz-pd__sign-line { border: 0; padding: 0 0 13mm; text-align: start; font-weight: 700; color: #000; }
+.mz-pd__sign-field { display: flex; align-items: baseline; gap: 2mm; font-size: 8.5pt; color: #333; }
+.mz-pd__sign-field::after { content: ""; flex: 1; border-block-end: 1px dotted #000; }
 /* who did what and when, above the signature lines */
 .mz-pd__trail { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5mm 6mm; font-size: 8.5pt; color: #333; break-inside: avoid; }
 /* the status of a document that is not in force, across every sheet (a fixed box repeats on each printed page); outlined, so the figures under it stay readable */
@@ -1588,7 +1593,7 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
    screen is in NoPrint, so only its PrintDocument prints */
 @media print {
   html.mz-print-doc .mz-trail, html.mz-print-report .mz-trail { display: none; }
-  html.mz-print-doc .mz-main > .mz-stack > .mz-banner { display: none; }
+  html.mz-print-doc .mz-main > .mz-stack > .mz-banner, html.mz-print-doc .mz-main > .mz-stack > .mz-stack > .mz-banner { display: none; }
   /* the app's space under a page (.mz-app .mz-main, above) outranks the print rule at the top of this file: on paper it was a blank last sheet */
   .mz-app .mz-main { padding: 0; }
 }

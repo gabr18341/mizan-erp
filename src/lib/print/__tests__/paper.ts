@@ -27,6 +27,7 @@ function from(table: string) {
   b.eq = (c: string, v: unknown) => { tests.push((r) => !(c in r) || r[c] === v); return b; };
   b.neq = (c: string, v: unknown) => { tests.push((r) => !(c in r) || r[c] !== v); return b; };
   b.in = (c: string, v: unknown[]) => { tests.push((r) => !(c in r) || v.includes(r[c])); return b; };
+  b.ilike = (c: string, v: string) => { tests.push((r) => !(c in r) || String(r[c]).toLowerCase() === v.toLowerCase()); return b; };
   const rows = () => (db.tables[table] ?? []).filter((r) => tests.every((t) => t(r)));
   const answer = (one: boolean): Answer => (fails ? { data: null, error: broken } : { data: one ? rows()[0] ?? null : rows(), error: null });
   b.maybeSingle = b.single = () => Promise.resolve(answer(true));

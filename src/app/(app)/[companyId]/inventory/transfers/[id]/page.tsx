@@ -2,8 +2,10 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { TransferDocView } from "@/features/inventory/components/stock/views-transfer-doc";
+import { transferShortages } from "@/lib/inventory/slips";
 import { stockService } from "@/features/inventory/service";
 import { isUuid, stockCtx } from "../../stock-ctx";
+import { WithSlips } from "../../../with-slips";
 import { companyLetterhead } from "../../../print-letterhead";
 import { RouteSkeleton } from "@/components/Loaders";
 
@@ -29,5 +31,5 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   ]);
   const destinations = doc.status === "draft" ? read : [];
   const allNames = loaded.ctx.can.transfer ? stockService.withDestinationNames(names, read) : names;
-  return <TransferDocView ctx={loaded.ctx} doc={doc} names={allNames} warehouses={warehouses} destinations={destinations} approvers={approvers} letterhead={letterhead} />;
+  return <WithSlips companyId={companyId} sp={sp} sourceId={id} moved={doc.status !== "draft"} shortages={transferShortages(doc, allNames)}><TransferDocView ctx={loaded.ctx} doc={doc} names={allNames} warehouses={warehouses} destinations={destinations} approvers={approvers} letterhead={letterhead} /></WithSlips>;
 }

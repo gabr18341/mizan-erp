@@ -30,7 +30,7 @@ export type PrintStep = { key: string; label: string; who?: string; when?: strin
 
 export function PrintDocument({
   company, logo, labels, title, number, numberTerm, data, party, status, notice, children, totals = [], words = [], notes = [], after,
-  trail = [], signatures = [], footer, screen = false, testId,
+  trail = [], signatures = [], signFields = [], footer, screen = false, testId,
 }: {
   company: PrintCompany;
   /** the company's logo (a signed URL or a data URL); null or absent = the name alone */
@@ -60,6 +60,8 @@ export function PrintDocument({
   trail?: PrintStep[];
   /** the signature lines, by role («المستلم», «المحاسب»...) */
   signatures?: ReactNode[];
+  /** what each signer writes beside his signature («الاسم», «التاريخ»): a labelled line each, under every signature */
+  signFields?: ReactNode[];
   footer?: ReactNode;
   screen?: boolean;
   testId?: string;
@@ -82,7 +84,12 @@ export function PrintDocument({
         </ul>
       ) : null}
       {signatures.length > 0 ? (
-        <div className="mz-pd__sign">{signatures.map((s, i) => <p key={i} className="mz-pd__sign-line">{s}</p>)}</div>
+        <div className="mz-pd__sign">{signatures.map((s, i) => signFields.length === 0 ? <p key={i} className="mz-pd__sign-line">{s}</p> : (
+          <div key={i} className="mz-pd__sign-box">
+            <p className="mz-pd__sign-line">{s}</p>
+            {signFields.map((f, n) => <p key={n} className="mz-pd__sign-field">{f}</p>)}
+          </div>
+        ))}</div>
       ) : null}
       {footer ? <footer className="mz-pd__foot">{footer}</footer> : null}
     </>

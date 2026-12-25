@@ -132,6 +132,8 @@ export function inventorySections(companyId: string, c: ShellPermissions): NavSe
     s("priceLists", "price-lists", "tag"),
     s("labels", "labels", "barcode"),
     ...(c.itemsManage ? [s("import", "items/import", "upload")] : []),
+    // T011: everything that entered or left the warehouses, for every inventory member (the RPC keeps his branches)
+    s("slips", "slips", "swap"),
     // stock documents (T003 9b)
     ...(canOpenStock(c, "transfers") ? [s("transfers", "transfers", "truck"), s("writeOffs", "write-offs", "trash")] : []),
     // manual stock vouchers (side task SV)
