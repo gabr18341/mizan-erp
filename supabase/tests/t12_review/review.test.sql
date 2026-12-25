@@ -1,6 +1,7 @@
 -- T012, what the two reviews of the first build found; every number is the reviewers' own.
 --   dlx_01 nothing reserved: a warehouse with a batch below zero sells and transfers what its other batch holds, as before T012 (M1); something reserved: it does not
 --   dlx_02 an item with batches sold before it ever was in the warehouse is in the three reports, like any other item (M3)
+--   dlx_03 no note, and no cancelled rest, is dated before the day a note of its lines was reversed (M2); a date out of any range is a coded error (S2)
 --   dlx_04 a third of 100.00 delivered and the rest cancelled in two parts: no cent on 1141 (L1)
 --   dlx_05 a later sale of goods that have all expired is posted and says so (owner's decision, S4)
 -- Helpers: deliveries.test.sql.
@@ -59,6 +60,31 @@ begin
   k := (public.stock_count_start(c, tests.tr_k(r, 'w'), jsonb_build_object('item_ids', jsonb_build_array(r -> 'y'))) ->> 'id')::uuid;
   perform tests.as_postgres();
   return next is((select string_agg(coalesce(x.batch_no, 'none'), ',') from public.stock_count_lines l left join public.batches x on x.id = l.batch_id where l.count_id = k), 'B1', 'a count sheet has the batch alone');
+end $t$;
+
+create or replace function tests.test_dlx_03_dates()
+returns setof text language plpgsql as $t$
+declare r jsonb := tests.dld_new('dlx3@x.test'); c uuid := tests.tr_k(r, 'company'); d date := tests.dd_today(); inv uuid; n jsonb; e jsonb; x text;
+begin
+  perform tests.dd_cover(c, d - 4); perform tests.tr_stock(r, 'w', 'x', 50, 100);
+  inv := (tests.dld_sell(r, '[["x",20,150]]', jsonb_build_object('invoice_date', d - 1)) ->> 'id')::uuid;
+  n := tests.dld_note(r, 'user', tests.dld_pl(r, inv, '[[1,20]]', jsonb_build_object('note_date', d - 1)));
+  perform tests.dld_rev(r, 'user', (n ->> 'id')::uuid);
+  e := tests.dld_nerr(r, 'user', tests.dld_pl(r, inv, '[[1,20]]', jsonb_build_object('note_date', d - 1)));
+  return next is(e #> '{detail,errors}', jsonb_build_array(jsonb_build_object('field', 'note_date', 'code', 'before_reversal', 'reverse_date', d)), 'delivered yesterday, reversed today: not delivered yesterday again');
+  e := tests.inv_err(format('select tests.dld_ret(%L::jsonb, %L, ''[[1,20,150]]'', true, %L::jsonb)', r, inv, jsonb_build_object('return_date', d - 1)));
+  perform tests.as_postgres();
+  return next is(e #> '{detail,errors}', jsonb_build_array(jsonb_build_object('field', 'return_date', 'code', 'before_reversal', 'reverse_date', d)), 'nor is its rest cancelled yesterday');
+  return next is((select sum(l.debit - l.credit) from public.journal_lines l join public.journal_entries j on j.id = l.entry_id join public.accounts a on a.id = l.account_id
+                   where l.company_id = c and a.system_key = 'inventory_undelivered' and j.entry_date <= d - 1), 0::numeric, '1143 as of yesterday: 0, not a debit of 2,000');
+  return next lives_ok(format('select tests.dld_note(%L::jsonb, ''user'', %L::jsonb)', r, tests.dld_pl(r, inv, '[[1,5]]')), 'today it is delivered');
+  foreach x in array array['0001-01-01', '9999-12-31', '0000-01-01', '2026-02-30', '99999-01-01'] loop
+    e := tests.dld_nerr(r, 'user', tests.dld_pl(r, inv, '[[1,1]]', jsonb_build_object('note_date', x)));
+    return next is(e ->> 'code' || ' ' || (e #>> '{detail,errors,0,code}'), 'VALIDATION_FAILED ' || case x when '0001-01-01' then 'before_invoice' when '9999-12-31' then 'future' else 'invalid' end, x || ': a coded error');
+  end loop;
+  e := tests.dld_nerr(r, 'user', tests.dld_pl(r, inv, '[[1,99999999999999]]'));
+  return next is(e #>> '{detail,errors,0,code}', 'exceeds_remaining', 'the largest quantity too');
+  return query select * from tests.dld_ties(r, 'the end');
 end $t$;
 
 create or replace function tests.test_dlx_04_thirds_of_a_rest()

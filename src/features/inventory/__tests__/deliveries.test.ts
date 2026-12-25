@@ -72,6 +72,7 @@ describe.each([["ar", ar], ["en", en]] as const)("the refusals (%s)", (locale, m
     expect(say(fail("INSUFFICIENT_STOCK", { item_id: "i", available: "3.000000", requested: "5.500000" })).form).toMatch(/ITEM.*3.*5\.5/);
     expect(say(fail("VALIDATION_FAILED", { errors: [{ line: 1, field: "note_date", code: "before_count", count_number: "CNT-1", count_date: "2026-12-22" }] })).fields.doc_date).toContain("CNT-1");
     expect(say(fail("IN_USE", { reason: "has_returns" })).form).toBeTruthy();
+    expect(say(fail("VALIDATION_FAILED", { errors: [{ field: "note_date", code: "before_reversal", reverse_date: "2026-12-23" }] })).fields.doc_date).toContain("23/12/2026");
   });
 });
 

@@ -10,7 +10,10 @@
 --     closed. A note is dated today or earlier, never before its invoice, nor on or before a posted count of the item in the warehouse.
 --  E. Reversing puts the goods back into the warehouse and into the reservation, dated today, at exactly what the note took. It is refused when a return already
 --     took back goods of the note, and for an immediate note (its goods are the invoice's: cancel or return that).
---  F. Lock order, as the sales invoice: the invoice row, the items ascending, the period, the engine, the sequences (dn before journal, in file 7 too).
+--  F. Lock order, as the sales invoice: the invoice row, the items ascending, the period, the engine, the sequences: journal before dn, in file 7 too. The engine
+--     may already hold the journal's sequence row (a rounding entry), so dn is always the last one asked for; a note takes the journal's row before its own number.
+--  G. No note is dated before the day an earlier note of one of its lines was reversed (before_reversal): the reversal is dated the day it was made, so on the days
+--     between the two both notes would count and 1143 would give out the same goods twice.
 set local lock_timeout = '5s';
 
 -- ================================================================ private.delivery_reader
@@ -68,7 +71,7 @@ end $$;
 -- Result: private.delivery_note_json + warnings [NEGATIVE_STOCK, EXPIRED_BATCH, INVOICE_UNPAID {amount?, currency?}], + replayed on a repeat of the same request.
 -- Errors: INSUFFICIENT_PERMISSION, BRANCH_OUT_OF_SCOPE, NOT_FOUND (the invoice), DUPLICATE {request_id} (another user's request), VALIDATION_FAILED {errors}: request_id
 -- (required | invalid | conflict), invoice_id (required | invalid | not_posted {status} | not_later), warehouse_id (required | invalid | not_in_invoice), note_date (invalid | future |
--- before_invoice | before_count | before_opening | no_fiscal_period), lines (invalid | too_many_lines), per line invoice_line_id (invalid | not_found | duplicate | other_warehouse),
+-- before_invoice | before_reversal {reverse_date} | before_count | before_opening | no_fiscal_period), lines (invalid | too_many_lines), per line invoice_line_id (invalid | not_found | duplicate | other_warehouse),
 -- qty (invalid | fractions | exceeds_remaining {sold, delivered, cancelled, remaining}), batches (invalid | duplicate | not_found | not_tracked | sum_mismatch); INSUFFICIENT_STOCK,
 -- EXPIRED_BATCH, PERIOD_CLOSED.
 create or replace function public.delivery_note_post(p_company_id uuid, p_note jsonb)
@@ -93,6 +96,8 @@ declare
   v_at timestamptz := now();
   v_today date;
   v_date date;
+  v_dok boolean;
+  v_rd date;                   -- the last day a note of these lines was reversed
   v_mat timestamptz;
   v_line jsonb;
   v_x jsonb;
@@ -290,7 +295,13 @@ begin
 
   -- ---------------------------------------------------------------- the items (ascending), the dates of the warehouse, the period
   perform private.lock_items((select array_agg(distinct (x ->> 'item_id')::uuid) from jsonb_array_elements(v_rows) x));
-  if v_date < v_today then
+  v_dok := not exists (select 1 from jsonb_array_elements(v_errors) e where e ->> 'field' = 'note_date');       -- a date already refused is not looked up
+  if v_dok and v_date < v_today then
+    select max(n.reverse_date) into v_rd from public.delivery_notes n join public.delivery_note_lines l on l.company_id = n.company_id and l.note_id = n.id
+     where n.company_id = p_company_id and n.invoice_id = v_inv.id and n.status = 'reversed' and l.invoice_line_id = any (v_seen);
+    if v_date < v_rd then
+      v_errors := v_errors || jsonb_build_object('field', 'note_date', 'code', 'before_reversal', 'reverse_date', v_rd);
+    end if;
     select v_errors || coalesce(jsonb_agg((e - 'field') || jsonb_build_object('field', 'note_date')), '[]'::jsonb) into v_errors
       from jsonb_array_elements(private.stock_doc_date_errors(p_company_id, v_wh, v_date,
              (select coalesce(jsonb_agg(jsonb_build_object('line', (x ->> 'n')::int, 'item_id', x -> 'item_id')), '[]'::jsonb) from jsonb_array_elements(v_rows) x))) e;

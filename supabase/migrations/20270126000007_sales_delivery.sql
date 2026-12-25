@@ -2197,6 +2197,7 @@ declare
 /*T12>*/  v_und boolean := false;    -- cancels goods never delivered: no stock
   v_expl boolean := false;   -- the caller named the return's warehouse
   v_later boolean := false;  -- the line is of an invoice delivered by notes
+  v_rd date;                 -- the last day a note of the cancelled lines was reversed
   v_res public.sales_line_reservations%rowtype;
   v_lwh uuid;
   v_mode text;
@@ -3063,7 +3064,15 @@ begin
         from (select (x ->> 'warehouse_id')::uuid as wh, jsonb_agg(jsonb_build_object('line', (x ->> 'line_no')::int, 'item_id', (x ->> 'item_id')::uuid) order by (x ->> 'line_no')::int) as ls
                 from jsonb_array_elements(v_rows) x where x ->> 'kind' = 'stock' and (x ->> 'warehouse_id')::uuid <> v_wh.id group by 1 order by 1) w,
              jsonb_array_elements(private.stock_doc_date_errors(p_company_id, w.wh, v_date, w.ls)) e
-       where e ->> 'code' <> 'no_fiscal_period';/*<T12*/
+       where e ->> 'code' <> 'no_fiscal_period';
+      -- goods cancelled before their delivery leave 1143, as a delivery does: not before the day a note of the line was reversed (file 6, G)
+      if v_und and v_date < v_today then
+        select max(n.reverse_date) into v_rd from public.delivery_notes n join public.delivery_note_lines l on l.company_id = n.company_id and l.note_id = n.id
+         where n.company_id = p_company_id and n.invoice_id = v_inv.id and n.status = 'reversed' and l.invoice_line_id in (select (x ->> 'original_line_id')::uuid from jsonb_array_elements(v_rows) x);
+        if v_date < v_rd then
+          v_errors := v_errors || jsonb_build_object('field', 'return_date', 'code', 'before_reversal', 'reverse_date', v_rd);
+        end if;
+      end if;/*<T12*/
     end if;
     if v_has_inv and v_cash > 0 then
       -- a cash refund is never larger than what the invoice was paid (net of the cash refunded by its earlier returns): decision G
