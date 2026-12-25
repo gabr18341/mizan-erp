@@ -21,7 +21,7 @@ export function paperOf(slip: SlipRow): PaperSlip {
 /** What every sheet says beside its page number: the slip's kind and its document. */
 export async function paperRunning(slip: SlipRow): Promise<string> {
   const w = await slipWords();
-  return [w.kind(slip), w.document(slip)].filter(Boolean).join(" · ");
+  return [slip.cancelled ? w.t("cancelled") : null, w.kind(slip), w.document(slip)].filter(Boolean).join(" · ");
 }
 
 export async function SlipPaper({ slip: given, letterhead, branchName, screen = false }: { slip: SlipRow; letterhead: Letterhead; branchName?: string; /** the sheet itself on screen (its print page) */ screen?: boolean }) {
@@ -50,6 +50,9 @@ export async function SlipPaper({ slip: given, letterhead, branchName, screen = 
         ...(branchName ? [{ term: letterhead.labels.branch, value: <bdi>{branchName}</bdi> }] : []),
         ...(party && slip.party ? [{ term: t(slip.party.kind === "warehouse" ? (out ? "paper.toWarehouse" : "paper.fromWarehouse") : `paper.${slip.party.kind}`), value: <bdi>{party}</bdi> }] : []),
       ] }}
+      // a slip of a document that was cancelled since is not in force: the word stands across the sheet, as on the document's own paper
+      status={slip.cancelled ? { label: t("cancelled"), tone: "void" } : undefined}
+      notice={slip.cancelled ? t("cancelledNotice") : null}
       signatures={out ? [tp("sign.storekeeper"), tp("sign.receiver")] : [tp("sign.storekeeper"), tp("sign.deliverer")]}
       signFields={[t("paper.signName"), t("paper.signDate")]}
       footer={letterhead.footer}

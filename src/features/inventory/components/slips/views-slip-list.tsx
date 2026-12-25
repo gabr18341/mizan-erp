@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
 import { DateFilter } from "@/components/ui/DateFilter";
+import { DownloadLink } from "@/components/ui/DownloadLink";
 import { Form } from "@/components/ui/Form";
 import { CodeInput, HiddenInput, Select } from "@/components/ui/inputs";
 import { FilterBar, Row, Stack } from "@/components/ui/layout";
@@ -27,9 +28,9 @@ import type { SlipCtx, SlipWords } from "./slip-words";
 type Errors = Partial<Record<SlipFilterKey | "after", string>>;
 export type SlipFilterState = { query: SlipQuery; errors: Errors; raw: Partial<Record<SlipFilterKey, string>>; filtered: boolean; /** the page's search, the key of the form */ search: string };
 
-export async function SlipListView({ ctx, scope, list, problem, filters, warehouses, members, nextHref, firstHref }: {
+export async function SlipListView({ ctx, scope, list, problem, filters, warehouses, members, csvHref, nextHref, firstHref }: {
   ctx: SlipCtx; scope: BranchScope | null; /** null: nothing was read (a refused filter, or `problem`) */ list: SlipList | null; problem?: string | null;
-  filters: SlipFilterState; warehouses: WarehouseOption[]; members: Person[]; nextHref: string | null; firstHref: string | null;
+  filters: SlipFilterState; warehouses: WarehouseOption[]; members: Person[]; /** the Excel file of this list; null when nothing was read */ csvHref: string | null; nextHref: string | null; firstHref: string | null;
 }) {
   const w = await slipWords();
   const { t } = w;
@@ -44,8 +45,9 @@ export async function SlipListView({ ctx, scope, list, problem, filters, warehou
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("title")} intro={t("intro")} actions={create} />
       <BranchNote scope={scope} />
-      <Filters ctx={ctx} w={w} state={filters} warehouses={warehouses} members={members} />
+      <Filters ctx={ctx} w={w} state={filters} warehouses={warehouses} members={members} csvHref={csvHref} />
       {filters.errors.after ? <Alert tone="warning">{t("badAfter")}</Alert> : null}
+      {list?.numberCut ? <Alert tone="info">{t("numberCut")}</Alert> : null}
       {problem ? <Alert tone="error">{problem}</Alert> : null}
       {list ? (
         <Card>
@@ -77,7 +79,7 @@ const Empty = ({ scope, filtered, create, children }: { scope: BranchScope | nul
 );
 
 /** A plain GET form: it works before JavaScript, and the address is the state (the reports' filters do the same). */
-function Filters({ ctx, w, state, warehouses, members }: { ctx: SlipCtx; w: SlipWords; state: SlipFilterState; warehouses: WarehouseOption[]; members: Person[] }) {
+function Filters({ ctx, w, state, warehouses, members, csvHref }: { ctx: SlipCtx; w: SlipWords; state: SlipFilterState; warehouses: WarehouseOption[]; members: Person[]; csvHref: string | null }) {
   const { t, locale } = w;
   const { query: q, errors, raw } = state;
   const person = (p: Person) => w.personName(p);
@@ -110,6 +112,7 @@ function Filters({ ctx, w, state, warehouses, members }: { ctx: SlipCtx; w: Slip
         <Text variant="meta">{t("filters.hint")}</Text>
         <Row>
           <Button type="submit" variant="primary">{t("filters.show")}</Button>
+          {csvHref ? <DownloadLink href={csvHref} variant="button">{t("download")}</DownloadLink> : null}
           {state.filtered ? <Button variant="ghost" href={link(ctx, "inventory/slips")}>{t("filters.clear")}</Button> : null}
         </Row>
       </Form>

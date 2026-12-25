@@ -9,7 +9,7 @@ const at = (d: string) => `${d}:00+02:00`;
 const wh = (w: string) => { const x = sampleWarehouses.find((y) => y.id === w)!; return { warehouse_id: w, warehouse_name: x.nameAr, warehouse_name_en: x.nameEn, branch_id: x.branchId }; };
 type Row = Record<string, unknown>;
 const row = (day: string, direction: "in" | "out", source: string, source_type: string, source_id: string, w: string, items: number, value: number, over: Row = {}): Row => ({
-  at: at(day), direction, source, source_type, source_id, reversal: false, number: null, doc_date: day.slice(0, 10), ...wh(w), items, documents: 1, created_by: PEOPLE.store, users: 1, party: null, shift: null, value, ...over,
+  at: at(day), direction, source, source_type, source_id, reversal: false, cancelled: false, number: null, doc_date: day.slice(0, 10), ...wh(w), items, documents: 1, created_by: PEOPLE.store, users: 1, party: null, shift: null, value, ...over,
 });
 const customer = { kind: "customer", name: "مطعم النيل الأزرق", name_en: "Blue Nile Restaurant" }, supplier = { kind: "supplier", name: "شركة كنانة للسكر", name_en: null };
 const facing = (w: string) => ({ kind: "warehouse", name: wh(w).warehouse_name, name_en: wh(w).warehouse_name_en });
@@ -18,6 +18,7 @@ const shift = { terminal_code: "MAIN1", opened_at: at("2026-12-24T08:02"), close
 const ROWS: Row[] = [
   row("2026-12-24T16:31", "out", "pos", "pos_shift", SLIP_DOCS.shift, W.main, 5, 418350, { doc_date: null, documents: 4, shift }),
   row("2026-12-24T14:10", "in", "sales_invoice", "sales_invoice", SLIP_DOCS.cancelled, W.main, 1, 26500, { number: "INV-MAIN-000149", reversal: true, party: customer, created_by: PEOPLE.owner }),
+  row("2026-12-24T11:45", "out", "sales_invoice", "sales_invoice", SLIP_DOCS.cancelled, W.main, 1, 26500, { number: "INV-MAIN-000149", cancelled: true, party: customer, created_by: PEOPLE.owner }),
   row("2026-12-24T11:20", "out", "sales_invoice", "sales_invoice", SLIP_DOCS.sale, W.main, 3, 611900, { number: "INV-MAIN-000150", party: customer, created_by: PEOPLE.owner }),
   row("2026-12-23T15:05", "in", "purchase_invoice", "purchase_invoice", SLIP_DOCS.purchase, W.main, 2, 2650000, { number: "PINV-MAIN-000031", party: supplier, created_by: PEOPLE.manager }),
   row("2026-12-23T10:05", "in", "stock_transfer", "stock_transfer", SLIP_DOCS.transfer, W.kh, 2, 354000, { number: "TRF-MAIN-000014", party: facing(W.main) }),
@@ -49,14 +50,14 @@ const strip = (r: Row, cost: boolean): Row => {
   const { value, lines, ...rest } = r;
   return { ...rest, ...(cost ? { value } : {}), ...(Array.isArray(lines) ? { lines: lines.map((l) => strip(l as Row, cost)) } : {}) };
 };
-const answer = (rows: Row[], cost: boolean, over: Row = {}): Json => ({ rows: rows.map((r) => strip(r, cost)), from: "2026-01-01", to: "2026-12-25", cost_visible: cost, truncated: false, next: null, ...over }) as Json;
+const answer = (rows: Row[], cost: boolean, over: Row = {}): Json => ({ rows: rows.map((r) => strip(r, cost)), from: "2026-01-01", to: "2026-12-25", cost_visible: cost, number_cut: false, truncated: false, next: null, ...over }) as Json;
 
 /** The list; `warehouses` = the ones the member sees (the RPC keeps his branches). */
-export const sampleSlips = (cost: boolean, warehouses: string[] = Object.values(W), more = false): Json =>
-  answer(ROWS.filter((r) => warehouses.includes(String(r.warehouse_id))), cost, more ? { truncated: true, next: { at: at("2026-01-01T12:00"), key: "x" } } : {});
+export const sampleSlips = (cost: boolean, warehouses: string[] = Object.values(W), more = false, over: Row = {}): Json =>
+  answer(ROWS.filter((r) => warehouses.includes(String(r.warehouse_id))), cost, more ? { truncated: true, next: { at: at("2026-01-01T12:00"), key: "x" } } : over);
 export const noSlips = (cost: boolean): Json => answer([], cost);
 /** The slips of one document. */
 export const documentSlips = (doc: string, cost: boolean): Json => answer(ROWS.filter((r) => r.source_id === doc), cost, { from: null, to: null });
 /** One slip with its lines. */
-export const sampleSlip = (doc: string, cost: boolean): Json => answer(ROWS.filter((r) => r.source_id === doc).slice(0, 1).map((r) => ({ ...r, lines: LINES[doc] ?? [line(I.sugar, 1, PIECE, 1, 2200)] })), cost, { from: null, to: null });
+export const sampleSlip = (doc: string, cost: boolean, direction?: "in" | "out"): Json => answer(ROWS.filter((r) => r.source_id === doc && (!direction || r.direction === direction)).slice(0, 1).map((r) => ({ ...r, lines: LINES[doc] ?? [line(I.sugar, 1, PIECE, 1, 2200)] })), cost, { from: null, to: null });
 export const shiftSales = (cost: boolean): Json => answer(SALES, cost, { from: null, to: null });

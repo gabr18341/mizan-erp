@@ -110,7 +110,7 @@ describe("the list", () => {
     const { html, errors } = await route(ListPage, { companyId: C });
     expect(errors).toEqual([]);
     const all = rows(html);
-    expect(all).toHaveLength(15);
+    expect(all).toHaveLength(16);
     const sale = all.find((r) => r.id.includes(SLIP_DOCS.sale))!;
     expect(sale.html).toContain(`href="/${C}/sales/invoices/${SLIP_DOCS.sale}"`);
     expect(sale.html).toContain(`href="/${C}/inventory/slips/${sale.id}"`);

@@ -3497,7 +3497,15 @@
         "fromWarehouse": "From warehouse",
         "signName": "Name",
         "signDate": "Date"
-      }
+      },
+      "cancelled": "Cancelled",
+      "cancelledNotice": "The document of this slip was cancelled or reversed after it was issued, so it is not in force.",
+      "shiftTill": "Shift {terminal}",
+      "unreadable": "The stock slips of this document could not be read. The document itself is fine: refresh the page in a moment.",
+      "numberCut": "Many documents match what you typed, so only the newest are shown (200 of each kind). Type more of the number.",
+      "shortage": "Less arrived than was sent, and the difference was written off on the way: {lines}.",
+      "shortageLine": "{item}: {sent} sent, {received} received, {missing} {unit} missing",
+      "download": "Download Excel (CSV)"
     }
   },
   "ui": {

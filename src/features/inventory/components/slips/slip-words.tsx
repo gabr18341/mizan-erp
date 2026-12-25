@@ -6,11 +6,11 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Tag } from "@/components/ui/Tag";
 import { Text } from "@/components/ui/text";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
-import { sourceHref } from "@/lib/inventory/slips";
+import { slipDocument, sourceHref } from "@/lib/inventory/slips";
 import type { ShellPermissions } from "@/types/platform";
 import type { SlipKey, SlipRow } from "@/types/slip";
 import type { Me, Person } from "@/types/stock";
-import { fmtIsoDate, fmtWhen, nameOf, unbroken } from "../stock/stock-format";
+import { nameOf, unbroken } from "../stock/stock-format";
 
 /** What the slip pages know of the member and his company. */
 export type SlipCtx = {
@@ -35,8 +35,7 @@ export async function slipWords() {
     party: (s: SlipRow) => (s.party ? inOrder(s.party) : null),
     name: inOrder,
     /** what the document is called: its number, a shift's till and opening time, the day of a document that has no number */
-    document: (s: SlipRow): string | null => (s.shift ? t("shiftOf", { terminal: s.shift.terminalCode ?? "—", at: fmtWhen(s.shift.openedAt) ?? "" })
-      : s.number ? unbroken(s.number) : s.docDate ? fmtIsoDate(s.docDate) : null),
+    document: (s: SlipRow): string | null => { const d = slipDocument(s, t); return d && s.number && !s.shift ? unbroken(d) : d; },
     /** who recorded it: his e-mail, else his role; several people in one shift are said to be several */
     person: (ctx: SlipCtx, s: SlipRow): string => {
       if (s.users > 1) return t("several", { count: s.users });
@@ -63,6 +62,7 @@ export function SourceOf({ slip, ctx, w, extra }: { slip: SlipRow; ctx: SlipCtx;
     <Text as="span">
       {w.source(slip)}{name ? <>{slip.shift ? " · " : " "}{to ? <Link href={to}><bdi>{name}</bdi></Link> : <bdi>{name}</bdi>}</> : null}
       {slip.reversal ? <>{" "}<Tag>{w.t("reversal")}</Tag></> : null}
+      {slip.cancelled ? <>{" "}<Tag>{w.t("cancelled")}</Tag></> : null}
       {slip.shift ? <>{" "}<Text as="span" variant="meta">{w.t("sales", { count: slip.documents })}</Text></> : null}
       {extra}
     </Text>

@@ -27,16 +27,16 @@ export function readSlips(data: Json | null): SlipList {
     const party = r.party ? o(r.party) : null;
     const shift = r.shift ? o(r.shift) : null;
     return {
-      ...key, id: slipId(key), at: s(r.at), source: (SLIP_SOURCES as readonly string[]).includes(s(r.source)) ? (r.source as SlipSource) : "other", reversal: r.reversal === true,
+      ...key, id: slipId(key), at: s(r.at), source: (SLIP_SOURCES as readonly string[]).includes(s(r.source)) ? (r.source as SlipSource) : "other", reversal: r.reversal === true, cancelled: r.cancelled === true,
       number: sn(r.number), docDate: sn(r.doc_date), warehouseNameAr: s(r.warehouse_name), warehouseNameEn: sn(r.warehouse_name_en), branchId: s(r.branch_id),
       items: Number(r.items ?? 0), documents: Number(r.documents ?? 0), createdBy: sn(r.created_by), users: Number(r.users ?? 0),
       party: party && party.name ? { kind: party.kind === "supplier" || party.kind === "warehouse" ? party.kind : "customer", nameAr: s(party.name), nameEn: sn(party.name_en) } : null,
-      shift: shift ? { terminalCode: sn(shift.terminal_code), openedAt: s(shift.opened_at), closedAt: sn(shift.closed_at), cashierId: sn(shift.cashier_id) } : null,
+      shift: shift ? { terminalCode: sn(shift.terminal_code), openedAt: sn(shift.opened_at), closedAt: sn(shift.closed_at), cashierId: sn(shift.cashier_id) } : null,
       ...(cost && "value" in r ? { value: plainNum(r.value) ?? "0" } : {}),
       ...(Array.isArray(r.lines) ? { lines: arr(r.lines).map((l, i) => line(l, i, cost)) } : {}),
     };
   });
-  return { rows, from: sn(d.from), to: sn(d.to), costVisible: cost, next: d.truncated === true ? d.next ?? null : null };
+  return { rows, from: sn(d.from), to: sn(d.to), costVisible: cost, numberCut: d.number_cut === true, next: d.truncated === true ? d.next ?? null : null };
 }
 
 /** The RPC's names of the filters; what is not asked for is not sent. */

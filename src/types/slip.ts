@@ -24,6 +24,8 @@ export type SlipRow = SlipKey & {
   at: string; source: SlipSource;
   /** it undoes an earlier slip: a cancelled document, a reversed write-off, an undone opening stock */
   reversal: boolean;
+  /** its document was cancelled, reversed or undone since: this slip is not in force */
+  cancelled: boolean;
   number: string | null; docDate: string | null;
   warehouseNameAr: string; warehouseNameEn: string | null; branchId: string;
   items: number; documents: number;
@@ -31,10 +33,13 @@ export type SlipRow = SlipKey & {
   createdBy: string | null; users: number;
   party: { kind: "customer" | "supplier" | "warehouse"; nameAr: string; nameEn: string | null } | null;
   /** the sales of one POS shift as one slip */
-  shift: { terminalCode: string | null; openedAt: string; closedAt: string | null; cashierId: string | null } | null;
+  /** the times and the cashier only for who reads shifts or keeps stock */
+  shift: { terminalCode: string | null; openedAt: string | null; closedAt: string | null; cashierId: string | null } | null;
   value?: string; lines?: SlipLine[];
 };
-export type SlipList = { rows: SlipRow[]; from: string | null; to: string | null; costVisible: boolean; next: unknown | null };
+export type SlipList = { rows: SlipRow[]; from: string | null; to: string | null; costVisible: boolean; next: unknown | null;
+  /** a part of a number matches more documents than were read: only the newest are here */
+  numberCut: boolean };
 /** The filters of a read, as the service sends them (the RPC's names). */
 export type SlipFilters = {
   branchId?: string | null; warehouseId?: string; itemId?: string; from?: string; to?: string; source?: SlipSource; direction?: SlipDirection; userId?: string; number?: string;

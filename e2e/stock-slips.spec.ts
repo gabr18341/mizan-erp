@@ -11,7 +11,7 @@ const MONEY = /611[,.]?900|433[,.]?400|123[,.]?000|418[,.]?350|القيمة|ال
 test("the list: every source with its filters, the document's link, the slip's button and the two ways to create", async ({ page }) => {
   await page.goto(at("list"));
   await expect(page.getByRole("heading", { level: 1, name: "الأذون المخزنية" })).toBeVisible();
-  await expect(page.getByTestId(/^slip-/)).toHaveCount(15);
+  await expect(page.getByTestId(/^slip-/)).toHaveCount(16);
   await expect(page.getByRole("link", { name: "INV‑MAIN‑000150" })).toHaveAttribute("href", /\/sales\/invoices\//);
   await expect(page.getByRole("columnheader", { name: "القيمة" })).toBeVisible();
   for (const label of ["المصدر", "رقم المستند", "النوع", "رمز الصنف", "من", "إلى"]) await expect(page.getByLabel(label, { exact: true }).first()).toBeVisible();

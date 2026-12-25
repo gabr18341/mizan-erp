@@ -2,7 +2,10 @@
 import { canOpenStock, canReadReturns } from "@/lib/nav/sections";
 import type { ShellPermissions } from "@/types/platform";
 import { SLIP_DIRECTIONS, SLIP_SOURCES } from "@/types/slip";
-import type { SlipDirection, SlipFilters, SlipKey, SlipSource } from "@/types/slip";
+import type { SlipDirection, SlipFilters, SlipKey, SlipRow, SlipSource } from "@/types/slip";
+import { dayTime, isoToDisplay } from "@/lib/date/dates";
+import { sumDecimal } from "@/lib/money/decimal-sum";
+import type { DocNames, TransferDetail } from "@/types/stock";
 import { decodeAfter, filterDate } from "./reports";
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -40,6 +43,25 @@ export function sourceHref(companyId: string, k: Pick<SlipKey, "sourceType" | "s
     case "stock_voucher": return to(canOpenStock(c, "vouchers"), k.direction === "in" ? "inventory/receipt-vouchers" : "inventory/issue-vouchers");
     default: return null;
   }
+}
+
+/** What a slip's document is called: its number, a shift's till (and when it opened, for who may know), the day of a document that has no number. */
+export function slipDocument(s: Pick<SlipRow, "shift" | "number" | "docDate">, t: (key: "shiftOf" | "shiftTill", values: Record<string, string>) => string): string | null {
+  if (!s.shift) return s.number ?? (s.docDate ? isoToDisplay(s.docDate.slice(0, 10)) : null);
+  const terminal = s.shift.terminalCode ?? "—";
+  return s.shift.openedAt ? t("shiftOf", { terminal, at: dayTime(new Date(s.shift.openedAt)) }) : t("shiftTill", { terminal });
+}
+
+/** A line of a transfer that received less than was sent: the difference was written off on the way, from the transit store, so no slip shows it. */
+export type TransferShortage = { nameAr: string; nameEn: string | null; unitAr: string; unitEn: string | null; sent: string; received: string; missing: string };
+export function transferShortages(doc: Pick<TransferDetail, "status" | "lines">, names: DocNames): TransferShortage[] {
+  if (doc.status !== "received") return [];
+  return doc.lines.flatMap((l) => {
+    const missing = l.qtyReceived === null ? null : sumDecimal([l.qty, `-${l.qtyReceived}`]);
+    if (missing === null || missing === "0" || missing.startsWith("-")) return [];
+    const item = names.items[l.itemId], unit = names.units[l.unitId];
+    return [{ nameAr: item?.nameAr ?? "—", nameEn: item?.nameEn ?? null, unitAr: unit?.nameAr ?? "", unitEn: unit?.nameEn ?? null, sent: l.qty, received: l.qtyReceived ?? "0", missing }];
+  });
 }
 
 type Sp = Record<string, string | string[] | undefined>;

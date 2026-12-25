@@ -1,5 +1,6 @@
 // One stock slip (T011): what it is, its lines and, for a POS shift, the sales it groups; its paper prints from here (server view).
 import { getTranslations } from "next-intl/server";
+import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
@@ -49,6 +50,7 @@ export async function SlipView({ ctx, slip, letterhead, sales }: {
               { label: t("columns.by"), value: <bdi>{w.person(ctx, slip)}</bdi> },
             ]} />
           </Card>
+          {slip.cancelled ? <Alert tone="warning">{t("cancelledNotice")}</Alert> : null}
           {sales ? (
             <Card>
               <Stack>
