@@ -82,6 +82,9 @@ select public.report_stock_slips(perf.k('company'), jsonb_build_object('from', c
 -- @check stock_slips_user_without_moves | as=owner | budget_ms=3000 | kind=list
 select public.report_stock_slips(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date, 'user_id', perf.k('cs')));
 
+-- @check stock_slips_till_shifts | as=owner | budget_ms=3000 | kind=list
+select public.report_stock_slips(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date, 'source', 'pos'));
+
 -- @check stock_slips_number_part | as=owner | budget_ms=3000 | kind=list
 select public.report_stock_slips(perf.k('company'), '{"number": "00123"}');
 

@@ -369,3 +369,78 @@ begin
                  'one carton taken from two batches: each batch in pieces');
   return next is((select count(*)::int from jsonb_array_elements(tests.sl(r, 'user', '{"limit":500}') -> 'rows') e where e ? 'lines'), 0, 'the list carries no lines');
 end $$;
+
+-- ------------------------------------------------------------------ 07 a part of a number is cut after the filters, and says so (review M1)
+create or replace function tests.test_sl_07_number_cut()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.tr_new('sl07@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a'); v jsonb; f jsonb;
+begin
+  perform tests.as_postgres();
+  -- 205 counts of the main warehouse, made after one of B and one of forty days ago: each takes one piece in and one out, so no balance changes
+  create temp table sl_n on commit drop as
+    select gen_random_uuid() as id, 'ZZ-' || g as number, tests.tr_k(r, 'w') as wh, tests.tr_k(r, 'main') as br, now() as at, now() + make_interval(secs => g) as made from generate_series(1, 205) g
+    union all select gen_random_uuid(), 'ZZ-OLD-B', tests.tr_k(r, 'wb'), tests.tr_k(r, 'b'), now(), now() - interval '1 day'
+    union all select gen_random_uuid(), 'ZZ-PAST', tests.tr_k(r, 'w'), tests.tr_k(r, 'main'), now() - interval '40 days', now() - interval '40 days';
+  insert into public.stock_counts (id, company_id, number, warehouse_id, branch_id, scope, status, started_at, submitted_at, posted_at, created_at)
+    select id, c, number, wh, br, '{"kind":"all"}', 'posted', made, made, made, made from sl_n;
+  insert into public.stock_moves (company_id, branch_id, warehouse_id, item_id, move_date, qty, move_type, source_type, source_id)
+    select c, br, wh, a, at, q, 'count_adjust', 'stock_count', id from sl_n, (values (1), (-1)) x(q);
+  insert into public.stock_move_costs (move_id, company_id, unit_cost_base) select m.id, c, 0 from public.stock_moves m join sl_n on sl_n.id = m.source_id;
+  v := tests.sl(r, 'user', '{"number":"zz-","limit":500}');
+  return next is(jsonb_build_array(jsonb_array_length(v -> 'rows'), v -> 'number_cut'), '[400, true]', '207 documents match: the 200 newest, and the answer says there are more');
+  return next is(tests.sl(r, 'user', '{"number":"ZZ-1","limit":500}') -> 'number_cut', 'false', 'an exact number is never cut');
+  v := tests.sl(r, 'kb_u', '{"number":"ZZ"}');
+  return next is(jsonb_build_array((select jsonb_agg(distinct e -> 'number') from jsonb_array_elements(v -> 'rows') e), v -> 'number_cut'), '[["ZZ-OLD-B"], false]', 'the storekeeper of B finds his own, though 200 newer ones match elsewhere');
+  f := jsonb_build_object('number', 'ZZ', 'from', tests.dd_today() - 60, 'to', tests.dd_today() - 30);
+  v := tests.sl(r, 'user', f);
+  return next is(jsonb_build_array((select jsonb_agg(distinct e -> 'number') from jsonb_array_elements(v -> 'rows') e), v -> 'number_cut'), '[["ZZ-PAST"], false]', 'a past month finds its document');
+  return next is(jsonb_array_length(tests.sl(r, 'user', f || '{"source":"stock_count"}') -> 'rows'), 2, '... with its source too');
+  v := tests.sl(r, 'user', '{"number":"ZZ","source":"write_off"}');
+  return next is(jsonb_build_array(v -> 'rows', v -> 'number_cut'), '[[], false]', 'another source: nothing, and nothing cut');
+  v := tests.sl(r, 'user', jsonb_build_object('number', 'ZZ', 'warehouse_ids', jsonb_build_array(r -> 'wb')));
+  return next is(jsonb_array_length(v -> 'rows'), 2, 'a warehouse');
+end $$;
+
+-- ------------------------------------------------------------------ 08 names and shift facts by role (review M2), one name for one customer (L1)
+create or replace function tests.test_sl_08_names()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.sl_world('sl08@x.test'); c uuid := tests.tr_k(r, 'company'); x record; v jsonb; s jsonb;
+begin
+  r := r || jsonb_build_object('hr_u', tests.create_user('hr.sl08@x.test'), 'ac_u', tests.create_user('ac.sl08@x.test'));
+  perform tests.add_member(c, tests.tr_k(r, 'hr_u'), 'hr', null);
+  perform tests.add_member(c, tests.tr_k(r, 'ac_u'), 'accountant', null);
+  for x in select * from (values ('user', true, true, true), ('mgr_u', true, true, true), ('km_u', true, true, true), ('ac_u', true, true, true), ('cash_u', true, false, true), ('hr_u', false, false, false))
+             t(u, customer, supplier, shift) loop
+    return next is(tests.sl(r, x.u, jsonb_build_object('source_id', r -> 'si')) #> '{rows,0,party}' <> 'null', x.customer, x.u || ': the customer''s name');
+    return next is(tests.sl(r, x.u, jsonb_build_object('source_id', r -> 'pi')) #> '{rows,0,party}' <> 'null', x.supplier, x.u || ': the supplier''s name');
+    s := tests.sl(r, x.u, jsonb_build_object('source_id', r -> 'sh', 'source_type', 'pos_shift')) #> '{rows,0,shift}';
+    return next is(jsonb_build_array(s ? 'opened_at', s ? 'closed_at', s ? 'cashier_id', s ->> 'terminal_code'), jsonb_build_array(x.shift, x.shift, x.shift, 'MAIN1'), x.u || ': the shift''s times and cashier');
+  end loop;
+  -- the other warehouse of a transfer is no person's name: hr sees it as anyone does
+  return next is(tests.sl(r, 'hr_u', jsonb_build_object('source_id', r -> 'tr2')) #>> '{rows,0,party,kind}', 'warehouse', 'a transfer''s other warehouse is not guarded');
+  -- a customer renamed after the sale: the slip keeps the invoice's name, and does not set today's English name beside it
+  perform tests.as_postgres();
+  update public.customers set name_en = 'Walk-in' where company_id = c and id = (select customer_id from public.sales_invoices where id = tests.tr_k(r, 'si'));
+  v := tests.sl(r, 'user', jsonb_build_object('source_id', r -> 'si')) #> '{rows,0,party}';
+  return next is(v ->> 'name_en', 'Walk-in', 'the same customer: both names');
+  update public.customers set name = 'اسم آخر', name_en = 'Another' where company_id = c and id = (select customer_id from public.sales_invoices where id = tests.tr_k(r, 'si'));
+  return next is(tests.sl(r, 'user', jsonb_build_object('source_id', r -> 'si')) #> '{rows,0,party}', v || '{"name_en": null}', 'renamed: the name of the invoice alone');
+end $$;
+
+-- ------------------------------------------------------------------ 09 the slip of a cancelled document (review M3); a page's place out of range (L4)
+create or replace function tests.test_sl_09_cancelled()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.sl_world('sl09@x.test'); v jsonb := tests.sl(r, 'user', '{"limit":500}');
+begin
+  return next is((select string_agg(k || ' ' || (e ->> 'direction') || case when (e ->> 'reversal')::boolean then ' r' else '' end, ', ' order by k, e ->> 'direction')
+                    from jsonb_array_elements(v -> 'rows') e join unnest(array['sic', 'pic', 'tr3', 'wo', 'wor', 'op', 'op2', 'si', 'pi', 'p3']) k on r ->> k = e ->> 'source_id' where (e ->> 'cancelled')::boolean),
+                 'op in, pic in, sic out, tr3 out, wo out', 'the first slip of each document that was cancelled, reversed or undone; never the one that undid it');
+  return next is((select count(*)::int from jsonb_array_elements(v -> 'rows') e where jsonb_typeof(e -> 'cancelled') <> 'boolean'), 0, 'said on every row');
+  v := tests.sl(r, 'user', jsonb_build_object('shift_id', r -> 'sh', 'direction', 'out'));
+  return next is((select string_agg(e ->> 'number', ' ') from jsonb_array_elements(v -> 'rows') e where (e ->> 'cancelled')::boolean), 'MAIN1-000003', 'a cancelled sale of a shift is marked among its sales');
+  return next is((select string_agg(distinct tests.sl_err(r, 'user', f || jsonb_build_object('after', jsonb_build_object('at', t, 'key', 'x'))) #>> '{detail,errors,0,field}', ' ')
+                    from unnest(array['294276-12-31T23:59:59.999999Z', 'infinity', '-infinity', '4713-01-01 BC']) t, (values ('{}'::jsonb), ('{"number":"1"}')) y(f)), 'after', 'a page''s place out of range is refused, never an error of the database');
+end $$;

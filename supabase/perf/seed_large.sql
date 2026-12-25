@@ -21,6 +21,7 @@
 --      tables' user triggers off (the guards and audit triggers; the deferred balance checks would only re-prove the template's balance) and
 --      the template's audit rows are copied for the first :audit_k clones (copying them all would need ~6 GB; the report measures audit size
 --      per 1000 documents on the template documents, which went through the RPCs).
+--   3a. The sales to the cash customer become till sales in shifts (T011).
 --   3b. A small SECOND company through the RPCs (2,000 sales invoices, 102 purchase invoices, ~90 receipts): scripts/perf-check.ts flags a
 --      read of a big table that is not bound to the caller's company (fix round 1, I3).
 --   4. VACUUM ANALYZE.
@@ -429,6 +430,33 @@ begin
    where l.company_id = perf.k('company');
   get diagnostics n = row_count;
   insert into perf.log (step, took) values ('clone audit.log (' || n || ' rows)', clock_timestamp() - t0);
+end $$;
+
+-- ======================================================================= 3a. the till (T011)
+-- The sales to the cash customer become till sales, so the reads that group a shift are measured: branches MAIN and B close a shift every day; branch C
+-- leaves one open for a month at a time (the largest shifts a careless shop makes). Straight into the tables, as the clones.
+do $$
+declare c uuid := perf.k('company'); v_m uuid; t0 timestamptz := clock_timestamp(); n bigint;
+begin
+  select id into v_m from public.company_members where company_id = c and user_id = perf.k('cs');
+  insert into public.pos_terminals (id, company_id, branch_id, code, name, status, approved_at)
+  select perf.u(b.id, -1), c, b.id, b.code || '9', 'جهاز ' || b.code, 'active', now() - interval '400 days' from public.branches b where b.company_id = c;
+  create temp table till as
+    select i.id, i.branch_id, case when b.code = 'C' then date_trunc('month', i.invoice_date)::date else i.invoice_date end as day
+      from public.sales_invoices i join public.branches b on b.id = i.branch_id join public.customers u on u.id = i.customer_id and u.is_cash_customer
+     where i.company_id = c and i.status = 'posted';
+  insert into public.pos_shifts (id, company_id, branch_id, terminal_id, cash_account_id, cashier_member_id, status, opened_at, opening_cash, closed_at, counted_cash, expected_cash)
+  select md5(t.branch_id::text || t.day)::uuid, c, t.branch_id, perf.u(t.branch_id, -1),
+         (select x.id from public.cash_accounts x where x.company_id = c and x.branch_id = t.branch_id and x.kind = 'cash' and x.currency = 'SDG' order by x.created_at limit 1),
+         v_m, 'closed', t.day, 0, t.day + 1, 0, 0
+    from till t group by t.branch_id, t.day;
+  alter table public.sales_invoices disable trigger user;
+  update public.sales_invoices i set origin = 'pos', terminal_id = perf.u(t.branch_id, -1), shift_id = md5(t.branch_id::text || t.day)::uuid, cashier_member_id = v_m, client_created_at = i.posted_at
+    from till t where t.id = i.id;
+  get diagnostics n = row_count;
+  alter table public.sales_invoices enable trigger user;
+  drop table pg_temp.till;
+  insert into perf.log (step, took) values ('till sales (' || n || ' rows)', clock_timestamp() - t0);
 end $$;
 
 -- ======================================================================= 3b. a small second company (fix round 1, I3)

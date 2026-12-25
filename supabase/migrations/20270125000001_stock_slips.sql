@@ -92,6 +92,8 @@ declare
   v_hi timestamptz;
   v_lo timestamptz;
   v_span interval := interval '2 days';
+  v_later boolean;               -- there are moves after the first window: a slip found here may end there
+  v_seen text[] := '{}';         -- the keys of the windows already read
   v_found jsonb := '[]'::jsonb;
   v_more jsonb;
   v_rows jsonb;
@@ -247,6 +249,8 @@ begin
   -- ---------------------------------------------------------------- the page: the period backwards, a window at a time, until it is full
   v_hi := v_to_ts;
   if v_a_at is not null and v_a_at < v_hi then v_hi := v_a_at + interval '1 microsecond'; end if;
+  v_later := v_a_at is not null
+             or exists (select 1 from public.stock_moves m where m.company_id = p_company_id and m.branch_id = any (v_a.o_branches) and m.move_date >= v_hi);
   while v_hi > v_from_ts and jsonb_array_length(v_found) <= v_limit loop
     v_lo := case when v_one then v_from_ts else greatest(v_hi - v_span, v_from_ts) end;
     with m as (
@@ -266,7 +270,9 @@ begin
       select case when s.sh then 'pos_shift' else m.source_type end as st, case when s.sh then i.shift_id else m.source_id end as sid,
              m.warehouse_id as wh, m.inn, max(m.at) as at
         from m
-        left join public.sales_invoices i on m.source_type = 'sales_invoice' and i.company_id = p_company_id and i.id = m.source_id
+        -- offset 0: each window looks up its own invoices by id; joined freely, every window read all the company's invoices
+        left join lateral (select x.shift_id, x.origin from public.sales_invoices x
+                            where m.source_type = 'sales_invoice' and x.company_id = p_company_id and x.id = m.source_id offset 0) i on true
        cross join lateral (select v_group and not m.inn and i.shift_id is not null as sh) s
        where (v_source is distinct from 'pos' or i.origin = 'pos') and (v_source is distinct from 'sales_invoice' or i.origin <> 'pos')
          and (v_type is distinct from 'pos_shift' or s.sh)
@@ -278,17 +284,19 @@ begin
       from (
         select k.* from k
          where (v_a_at is null or k.at < v_a_at or (k.at = v_a_at and k.key collate "C" > v_a_key collate "C"))
-           -- the slip's own last move is the one found: otherwise it belongs to an earlier page, or ends after the period
-           and not exists (
+           -- the slip's own last move is the one found: otherwise it belongs to an earlier window or page, or ends after the period. With nothing after
+           -- the first window the keys already seen say it (the first page of a till with large shifts), else the slip's moves are asked
+           and case when not v_later then k.key <> all (v_seen) else not exists (
              select 1 from (select k.st as t, k.sid as id where k.st <> 'pos_shift'
                             union all
                             select 'sales_invoice', i.id from public.sales_invoices i where k.st = 'pos_shift' and i.company_id = p_company_id and i.shift_id = k.sid) d
                join public.stock_moves x on x.company_id = p_company_id and x.source_type = d.t and x.source_id = d.id
               where x.warehouse_id = k.wh and (x.qty > 0) = k.inn and x.move_date > k.at
-                and (v_a.o_item is null or x.item_id = v_a.o_item) and (v_user is null or x.created_by = v_user))
+                and (v_a.o_item is null or x.item_id = v_a.o_item) and (v_user is null or x.created_by = v_user)) end
          order by k.at desc, k.key collate "C"
          limit v_limit + 1 - jsonb_array_length(v_found)) p;
     v_found := v_found || coalesce(v_more, '[]'::jsonb);
+    v_seen := v_seen || array(select e ->> 'key' from jsonb_array_elements(v_more) e);
     v_hi := v_lo;
     v_span := v_span * 2;
   end loop;
