@@ -530,6 +530,23 @@
 - **الأداء:** تُقرأ الفترة من آخرها على نوافذ (يومان، 4، 8...) حتى تمتلئ الصفحة؛ الفهارس القائمة تكفي (`stock_moves_branch_idx`, `stock_moves_item_date_idx`, `stock_moves_source_idx`, `sales_invoices_shift_idx`).
 - **ملف Excel:** `GET /api/inventory/slips/export` بفلاتر الصفحة نفسها، حتى 5,000 سطر (`docs/exports.md`).
 
+### 10.1c التسليم المنفصل عن الفاتورة (T012، migrations 20270126000001 إلى 20270126000007)
+
+الفاتورة «تسليم لاحق» تُرحَّل بإيرادها وتكلفتها كاملة، وبضاعتها تبقى في المخزن محجوزة للعميل (الحساب 1143 `inventory_undelivered` دائن بتكلفتها)، ثم تخرج بأذون تسليم مرقّمة `DN-<الفرع>-000001`. قراءة حالتها وأذونها لمن يملك `inventory.delivery.post` أو يقرأ فواتير الفرع، وليس في أي جواب منها سعر أو تكلفة.
+
+| الدالة | الإذن | ما تفعله |
+|---|---|---|
+| `delivery_note_post(p_company_id, p_note jsonb)` | `inventory.delivery.post` في فرع الفاتورة | إذن من مخزن واحد: `{request_id, invoice_id, warehouse_id, note_date?, receiver_name?, notes?, lines:[{invoice_line_id, qty, batches?:[{batch_id, qty}]}]}`. بلا `batches`: الأقرب انتهاءً أولاً. القيد: مدين 1143 دائن 1141 بتكلفة الفاتورة المجمّدة. `qty/exceeds_remaining {sold, delivered, cancelled, remaining}`. التنبيهات: `NEGATIVE_STOCK`, `EXPIRED_BATCH`, `INVOICE_UNPAID` |
+| `delivery_note_reverse(p_company_id, p_note_id, p_reason, p_request_id)` | نفسه | تعود البضاعة إلى المخزن وإلى حجز العميل بتاريخ اليوم وبالمبلغ نفسه. `IN_USE {has_returns}`؛ وإذن الفاتورة الفورية لا يُعكس وحده (`note_id/immediate`) |
+| `delivery_load(p_company_id, p_invoice_id)` | القراءة أعلاه | الباقي من الفاتورة لكل مخزن، مع التشغيلات الموجودة، و`unpaid` |
+| `report_undelivered_sales(p_company_id, p_filters)` | القراءة أعلاه | «مبيعات لم تُسلَّم»: الأقدم أولاً. الفلاتر `branch_ids, warehouse_ids, item_id, customer_id, min_days, limit, after` |
+
+- **مفاتيح جديدة في دوال قائمة (التواقيع كما هي):** `sales_invoice_save_draft {delivery_mode: immediate|later, lines[].warehouse_id}`، `sales_quote_save {lines[].warehouse_id}`، `sales_return_post {undelivered, lines[].warehouse_id}`. المفتاح `delivery_mode` الغائب عند إعادة حفظ مسودة يُبقي المخزَّن. مخزن السطر من فرع المستند (`warehouse_id/branch_mismatch`)، ولا تُسمّى تشغيلة في التسليم اللاحق (`batch_id/later_delivery`).
+- **إلغاء الباقي:** `sales_return_post {undelivered: true}` إشعار دائن لا يحرّك بضاعة ويفك الحجز (`qty/exceeds_undelivered`, `undelivered/not_later`)، و`document_view` يعطي `document.undelivered = true` فيقول الورق ذلك.
+- **إلغاء الفاتورة:** لا يُقبل وقد سُلِّم منها شيء (`IN_USE {has_deliveries}`): تُعكس أذونها أولاً.
+- **المحجوز والمتاح:** تضيفهما `report_stock_balances`, `report_stock_valuation`, `report_item_card` (`now`), `report_negative_stock`؛ وتحكم على المتاح: `report_low_stock`, `alerts_counts`, `purchase_order_from_shortages`, `pos_bootstrap`. القيمة في التقييم قيمة المتاح، و`totals.reserved_value` ما يحمله 1143.
+- **الأذون المخزنية:** المصدر `delivery_note`، والمفتاح `note {id, number, kind, invoice_id, invoice_number, receiver_name}`، و`remaining` للسطر. و`source_id` لفاتورة لاحقة يعطي أذونها.
+
 ### 10.2 تقارير المبيعات ولوحة المالك (T004 Task 9، migration 20270112000007)
 
 أربع دوال قراءة `VOLATILE security definer` بمهلة 15 ث وحد `rpc:report_*` و`p_write = false`. النطاق فروع المستدعي مقاطعةً مع `branch_ids` (`private.sales_report_scope`). المرشحات `from`/`to` بصيغة `YYYY-MM-DD` (`to` افتراضياً اليوم، و`from` أول شهره)؛ مفتاح غير معروف `filters/unknown_key {key}`؛ `from` بعد `to` ⇒ `from/after_to`.

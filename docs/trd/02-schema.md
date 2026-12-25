@@ -260,6 +260,15 @@ private.pos_item_touches company_id, item_id, touched_at   -- pk(company_id, ite
 - **المبيعات ونقطة البيع في company_members [T004]:** الأعمدة `pos_pin_hash` و`pos_pin_failed_count` (≥ 0) و`pos_pin_locked_until` (migration 20270112000006) رمز بيع **منفصل** عن رمز الاعتماد (`pin_hash` وعدّاده): خطأ الرمز الحالي في `pos_pin_set` يزيد عدّاد رمز البيع وحده.
 - **إعدادات T004 (بلا أعمدة جديدة، كلها داخل `settings jsonb`):** (1) `companies.settings.allow_negative_stock`: **القرار O37** (migration 20270113000001) الافتراضي «غير مسموح»؛ `onboarding_create_company` يكتب `false` للشركة الجديدة، وBACKFILL N5-1 كتب `false` للشركات التي يغيب مفتاحها (من لها المفتاح لا يُمَس)، فلم يعد غياب المفتاح يعني «مسموح» في البيانات. (2) `branches.settings.max_discount_pct`: حد خصم الفرع، رقم JSON من 0 إلى 100 بخانتين عشريتين كحد أقصى، يكتبه `branch_upsert` (migration 20270113000003)؛ غيابه = 0؛ يقرؤه ترحيل المبيعات ونقطة البيع والجهاز (من `branch.settings` في bootstrap/delta). (3) `companies.settings` يكتب `company_update_settings` (migration 20270113000004، إذن `settings.manage`) ثلاثة مفاتيح: `whatsapp_template {invoice?, sales_return?, customer_receipt?, statement?, reminder?}` (نص 1..1000 حرف بمتغيرات محدودة)، و`scale_barcode {prefixes?, item_code_length?, value_kind?, decimals?}`، و`receipt {width? (58|80), footer? (≤ 300)}`؛ كل مفتاح يستبدل قيمته كاملة، وnull يحذفه.
 
+### 3.x التسليم (T012، migration 20270126000002)
+
+- أعمدة: `sales_invoices.delivery_mode` (`immediate`|`later`)، `warehouse_id` في سطور الفاتورة وعرض السعر والمرتجع (فارغ = مخزن المستند)، `sales_returns.undelivered`.
+- `stock_reserved` (مخزن، صنف): المحجوز بالوحدة الأساسية؛ المتاح = الرصيد − المحجوز.
+- `sales_line_reservations`: لكل سطر فاتورة لاحقة المبيع والمسلَّم والملغى والباقي (عمود محسوب)، و`sales_line_reservation_costs` تكلفته المجمّدة (لمن يملك `inventory.cost.view`).
+- `stock_reservation_moves` و`stock_reservation_move_costs`: سجل الحجز وفكّه، للإضافة فقط. الحجز ليس حركة مخزنية، و`stock_moves` تبقى سجل ما يدخل المخزن ويخرج منه.
+- `delivery_notes` و`delivery_note_lines`: الأذون المرقّمة (`later`، و`immediate` لورقة الفاتورة الفورية). `sales_invoice_deliveries`: حالة تسليم الفاتورة (`none`|`partial`|`done`).
+- كلها تُقرأ تحت RLS وتكتبها الدوال وحدها.
+
 ## 4. المشتريات (PRD 05)
 
 ```text
