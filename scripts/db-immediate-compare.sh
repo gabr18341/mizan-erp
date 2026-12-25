@@ -15,5 +15,5 @@ run() { # tree url name
          -e 's/"note": (null|\{[^}]*\}), //g' "$out/$3.raw" > "$out/$3.txt"
 }
 run "$BASE_TREE" "$BASE_DB_URL" base; run "$here" "$NEW_DB_URL" new
-echo "lines: $(wc -l < "$out/base.txt") before, $(wc -l < "$out/new.txt") after; $(grep -c '^[12] [0-9]* sell' "$out/new.txt") sales, $(grep -c '^[12] [0-9]* return' "$out/new.txt") returns, $(grep -c '^[12] [0-9]* cancel' "$out/new.txt") cancels, $(grep -c '^[12] [0-9]* refused' "$out/new.txt") refused, $(grep -c '^move' "$out/new.txt") moves, $(grep -c '^entry' "$out/new.txt") entry lines, $(grep -c '^report' "$out/new.txt") reports"
+echo "lines: $(wc -l < "$out/base.txt") before, $(wc -l < "$out/new.txt") after; $(grep -c '^[123] [0-9m.]* sell' "$out/new.txt") sales, $(grep -c '^[123] [0-9m.]* return' "$out/new.txt") returns, $(grep -c '^[123] [0-9m.]* cancel' "$out/new.txt") cancels, $(grep -c '^[123] [0-9m.]* refused' "$out/new.txt") refused, $(grep -c '^move' "$out/new.txt") moves, $(grep -c '^entry' "$out/new.txt") entry lines, $(grep -c '^report' "$out/new.txt") reports"
 if diff "$out/base.txt" "$out/new.txt" > "$out/diff.txt"; then echo "immediate invoices: no difference"; else echo "DIFFERENT ($out/diff.txt):"; cut -c1-600 "$out/diff.txt" | head -20; exit 1; fi

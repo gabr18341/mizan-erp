@@ -10,7 +10,8 @@
 --                                   no stock move and no cost row are written: private.reservation_move keeps the record. No batch is asked for.
 --       delivery, delivery_reversal PHYSICAL ONLY: the balance, the move and its cost row; Q, A, V and the last cost stay. The amount is the caller's.
 --  C. allow_negative_stock = false judges the AVAILABLE of the warehouse (and, for a batch, what the batch holds as before). A delivery is judged on the
---     physical alone: its own goods are out of the available already. The same for the NEGATIVE_STOCK warning.
+--     physical alone: its own goods are out of the available already. The same for the NEGATIVE_STOCK warning. Both are asked only where something of the item
+--     is reserved in that warehouse, or is being reserved: any other issue is judged and warned of exactly as before.
 --  D. THE FROZEN COST. A part d of the r units still reserved takes round(reserved_value x d / r, 2) from 1143; the last part takes all that is left, so a
 --     finished line leaves 0 there whatever the order. A reversed note puts back exactly what it took.
 --  E. private.reservation_move is the only writer of stock_reserved, sales_line_reservations (+ costs) and the reservation ledger. Its callers hold the
@@ -31,7 +32,7 @@ $$;
 
 -- ================================================================ private.assert_available
 -- For a caller that splits a quantity over batches: the whole quantity against the available, so that the refusal names both. Nothing when the company
--- allows negative stock. The caller holds the item lock.
+-- allows negative stock, nor when nothing of the item is reserved in the warehouse: then the split alone judges, as before T012. The caller holds the item lock.
 create or replace function private.assert_available(p_company uuid, p_warehouse uuid, p_item uuid, p_base_qty numeric)
 returns void
 language plpgsql security definer set search_path = ''
@@ -39,7 +40,8 @@ as $$
 declare
   v_avail numeric;
 begin
-  if (select coalesce(c.settings -> 'allow_negative_stock' = 'false'::jsonb, false) from public.companies c where c.id = p_company) then
+  if exists (select 1 from public.stock_reserved sr where sr.warehouse_id = p_warehouse and sr.item_id = p_item and sr.company_id = p_company and sr.qty > 0)
+     and (select coalesce(c.settings -> 'allow_negative_stock' = 'false'::jsonb, false) from public.companies c where c.id = p_company) then
     v_avail := private.stock_available(p_company, p_warehouse, p_item);
     if v_avail < p_base_qty then
       raise exception using errcode = 'P0001', message = 'INSUFFICIENT_STOCK',
@@ -95,6 +97,7 @@ declare
 /*T12>*/  v_pool boolean := coalesce(p_move_type in ('reserve', 'release'), false);               -- the average and value alone: the goods stay where they are
   v_phys boolean := coalesce(p_move_type in ('delivery', 'delivery_reversal'), false);    -- the goods alone: they left the average at their invoice
   v_resv numeric := 0;   -- what is reserved of the item: company-wide
+  v_here boolean := false;       -- an issue from a warehouse where some of the item is sold and not delivered
   v_left numeric;        -- the available of the warehouse/*<T12*/
 begin
   -- ---------------------------------------------------------------- shape
@@ -299,8 +302,10 @@ begin
     end if;
   end if;
 
-/*T12>*/  -- what is sold and still here is not for sale: the warehouse's available must cover the issue too
-  if v_strict and not v_in and not v_transit and p_move_type not in ('count_adjust', 'opening_reversal', 'delivery') then
+/*T12>*/  -- what is sold and still here is not for sale: the warehouse's available must cover the issue too. Asked only where something of the item is reserved (or is
+  -- being reserved): elsewhere an issue is judged on its own balance alone, as before T012, whatever the item's other batches hold (one may be below zero)
+  v_here := not v_in and not v_transit and exists (select 1 from public.stock_reserved sr where sr.warehouse_id = p_warehouse and sr.item_id = p_item and sr.company_id = p_company and sr.qty > 0);
+  if v_strict and (v_here or p_move_type = 'reserve') and p_move_type not in ('count_adjust', 'opening_reversal', 'delivery') then
     v_left := private.stock_available(p_company, p_warehouse, p_item);
     if v_left - v_n < 0 then
       raise exception using errcode = 'P0001', message = 'INSUFFICIENT_STOCK',
@@ -515,7 +520,7 @@ begin
   end if;
 
 /*T12>*/  -- below the available (a delivery and a count are judged on the goods themselves)
-  if not v_in and not v_transit and p_move_type not in ('count_adjust', 'delivery') and (v_pool or v_resv > 0) then
+  if (v_here or p_move_type = 'reserve') and p_move_type not in ('count_adjust', 'delivery') then
     v_left := private.stock_available(p_company, p_warehouse, p_item) - case when v_pool then v_n else 0 end;
     if v_left < 0 then
       v_warnings := v_warnings || jsonb_build_object('code', 'NEGATIVE_STOCK',

@@ -1,6 +1,7 @@
 -- T012: what immediate invoices write and what the reports say of them, as text without ids and clocks, so that two databases can be compared:
 -- scripts/db-immediate-compare.sh runs it on one migrated up to T011 and on one with T012. The same documents, by a fixed seed, through the RPCs: purchases, sales
--- in cash, on credit and in dollars, with discounts, a tax, cartons and batches; returns; cancels; transfers; counts; write-offs; with negative stock refused, then allowed.
+-- in cash, on credit and in dollars, with discounts, a tax, cartons and batches; returns; cancels; transfers; counts; write-offs; with negative stock refused, then allowed,
+-- then allowed and refused later, a batch being below zero (review M1: what the other batches hold is still sold and transferred).
 -- Needs the test helpers of the groups sales_returns (its bundle holds sales and inventory too). Everything is rolled back.
 create table tests.cmp_log (n serial, w text);
 create or replace function tests.cmp_pick(p int) returns int language sql volatile as $$ select 1 + floor(random() * p)::int $$;
@@ -43,9 +44,9 @@ begin
   end if;
 end $$;
 do $$
-declare r jsonb; i int; h int; w text; c uuid; m text;
+declare r jsonb; i int; h int; w text; c uuid; m text; b1 uuid; b2 uuid; d uuid; v jsonb;
 begin
-  for h in 1 .. 2 loop
+  for h in 1 .. 3 loop
     -- an invoice's lines move by the ids of their items: the fixture again until the ids are in the order of the codes, so both databases post in one order
     loop
       begin
@@ -56,11 +57,37 @@ begin
       end;
     end loop;
     c := tests.tr_k(r, 'company');
-    perform tests.stk_neg_off(c, (h = 2)::text);
+    perform tests.stk_neg_off(c, (h > 1)::text);
     update public.customers set credit_limit = 100000000 where company_id = c and not is_cash_customer;
     update public.items set min_stock = 30 where company_id = c and code in ('A1', 'B1');
     insert into public.batches (id, company_id, item_id, batch_no, expiry_date) select format('00000000-0000-4000-8000-000000000%s0%s', h, n)::uuid, c, tests.tr_k(r, 't'), 'R' || n, date '2031-01-01' + 30 * n from generate_series(1, 3) n;
     perform tests.sinv_itax(r, 'bi', (select id from public.taxes where company_id = c order by name_ar limit 1));
+    if h = 3 then
+      b1 := tests.stk_batch(c, tests.tr_k(r, 't'), 'NEG', '2030-01-01'); b2 := tests.stk_batch(c, tests.tr_k(r, 't'), 'POS', '2030-02-01');
+      perform tests.stk_doc(c, tests.tr_k(r, 'main'), tests.tr_k(r, 'w'), tests.tr_k(r, 't'), -5, null, b1, 'write_off');
+      perform tests.tr_stock(r, 'w', 't', 10, 20, b2);
+      perform tests.as_user(tests.tr_k(r, 'user'));
+      perform public.company_update_settings(c, '{"allow_negative_stock":false}');
+      perform tests.as_postgres();
+      for i in 1 .. 3 loop
+        begin
+          if i < 3 then
+            d := tests.sinv_draft(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(tests.tr_k(r, 't'), 8, 30, case when i = 2 then jsonb_build_object('batch_id', b2) else '{}'::jsonb end)), jsonb_build_array(tests.sinv_p('cash', 240))));
+            v := tests.sinv_post(r, 'user', d);
+            w := 'sell ' || (v ->> 'number') || ' of eight, the batches at -5 and 10 ' || (v -> 'warnings')::text;
+          else
+            d := tests.tr_draft(r, 'user', 'w', 'w2', jsonb_build_array(tests.tr_line(tests.tr_k(r, 't'), tests.tr_k(r, 'piece'), 8, jsonb_build_object('batch_id', b2))));
+            v := tests.dd_send(r, 'user', d);
+            w := 'transfer of eight, the batches at -5 and 10 ' || (v ->> 'status');
+          end if;
+        exception when sqlstate 'P0001' then
+          get stacked diagnostics m = pg_exception_detail; w := 'refused ' || sqlerrm || ' ' || m;
+        end;
+        perform tests.as_postgres();
+        insert into tests.cmp_log (w) values (h || ' m1.' || i || ' ' || w);
+        perform tests.tr_stock(r, 'w', 't', 8, 20, b2);
+      end loop;
+    end if;
     perform setseed(0.3 * h);
     for i in 1 .. 260 loop
       begin
