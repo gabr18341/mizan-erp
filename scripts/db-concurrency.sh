@@ -2816,7 +2816,7 @@ end $$;
 SQL
 dl_item() { "${P[@]}" -c "select id from public.items where company_id = '$TC' and code = 'DL$1'"; }
 dl_draft() { # item qty mode -> a draft of the owner
-  "${P[@]}" -c "begin; $TCLAIMS select (public.sales_invoice_save_draft('$TC', jsonb_build_object('warehouse_id','$TW','delivery_mode','$3','lines',jsonb_build_array(jsonb_build_object('item_id','$(dl_item $1)','qty',$2,'unit_price',10)),'payments',jsonb_build_array(jsonb_build_object('method','cash','amount',$2 * 10,'currency','SDG')))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$'
+  "${P[@]}" -c "begin; $TCLAIMS select (public.sales_invoice_save_draft('$TC', jsonb_build_object('warehouse_id','$TW','delivery_mode','$3','lines',jsonb_build_array(jsonb_build_object('item_id','$(dl_item $1)','qty',$2,'unit_price',10)),'payments',jsonb_build_array(jsonb_build_object('method','cash','amount',$2::numeric * 10,'currency','SDG')))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$'
 }
 dl_run() { "${P[@]}" -c "begin; $TCLAIMS select ($1)::text; commit;" | tail -1; }
 dl_sell() { local v; v=$(dl_draft "$1" "$2" later) || return 1; dl_run "$(si_post_e "$v")" >/dev/null || return 1; echo "$v"; }   # item qty -> a POSTED later invoice
