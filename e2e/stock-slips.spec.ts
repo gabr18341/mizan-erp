@@ -66,6 +66,30 @@ test("a document's section: a line for each warehouse, each with its slip and it
   await expect(lines.first()).toBeHidden();
 });
 
+for (const lang of ["ar", "en"] as const) {
+  test(`the slip of a cancelled invoice (${lang}): void across the sheet`, async ({ page }) => {
+    if (lang === "en") await english(page);
+    await page.goto(`${at("print")}?cancelled=1`);
+    await page.emulateMedia({ media: "print" });
+    await expect(page.locator(".mz-pd__mark")).toBeVisible();
+    await expect(page.locator(".mz-pd__mark")).toHaveText(lang === "en" ? "Cancelled" : "ملغى");
+    await page.goto(at("print"));
+    await expect(page.locator(".mz-pd__mark")).toHaveCount(0);
+  });
+}
+
+test("every control of the list that a person or a screen reader can reach has a name", async ({ page }) => {
+  await page.goto(at("list"));
+  await expect(page.getByTestId(/^slip-/).first()).toBeVisible();
+  // what is hidden from assistive technology (the arrow drawn beside a named combobox, the native picker under a named calendar button) is no control
+  const unnamed = await page.locator("main").evaluate((main) => [...main.querySelectorAll<HTMLElement>("button, input:not([type=hidden]), select, a")]
+    .filter((e) => !e.closest("[aria-hidden=true]") && !(e as HTMLInputElement).labels?.length && !e.getAttribute("aria-label") && !e.getAttribute("aria-labelledby") && !e.textContent?.trim())
+    .map((e) => e.outerHTML.slice(0, 160)));
+  expect(unnamed).toEqual([]);
+  // and what is hidden cannot be reached with the keyboard either
+  expect(await page.locator("main [aria-hidden=true]:is(button, input)").evaluateAll((els) => els.filter((e) => (e as HTMLElement).tabIndex !== -1).length)).toBe(0);
+});
+
 test("on a phone nothing scrolls sideways", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   for (const lang of ["ar", "en"]) {

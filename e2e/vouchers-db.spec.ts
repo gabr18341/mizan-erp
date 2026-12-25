@@ -193,6 +193,14 @@ test.describe("stock vouchers with the database", () => {
     await page.goto(`${w.url}/inventory/slips?direction=out`);
     await expect(page.getByTestId(/^slip-/)).toContainText("29,401", { timeout: 20_000 });
 
+    // the Excel file of the list: the same three slips, the value for the owner alone
+    const file = async (p: Page) => (await (await p.request.get(`${w.url.replace(/\/[0-9a-f-]{36}$/, "")}/api/inventory/slips/export?company=${w.companyId}`)).text()).trim().split("\r\n");
+    const [mine, his] = [await file(page), await file(store)];
+    expect([mine.length, his.length]).toEqual([4, 4]);
+    expect(mine[0]).toContain("القيمة");
+    expect(mine.join("\n")).toContain("29401");
+    expect(his.join("\n")).not.toMatch(/القيمة|29401/);
+
     // 3. no cost for him: on the list, the editor and the posted voucher, and in every response
     // the list opens on the drafts tab; the owner's receipt is posted, so the posted tab is where the storekeeper sees it
     await store.goto(`${w.url}/inventory/receipt-vouchers?tab=posted`);

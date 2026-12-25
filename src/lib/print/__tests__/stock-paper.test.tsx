@@ -13,6 +13,7 @@ import ReceiptPage from "@/app/(app)/[companyId]/inventory/receipt-vouchers/[id]
 import TransferPage from "@/app/(app)/[companyId]/inventory/transfers/[id]/page";
 import WriteOffPage from "@/app/(app)/[companyId]/inventory/write-offs/[id]/page";
 import { sampleShell } from "@/app/design/sample";
+import { SLIP_DOCS, documentSlips } from "@/app/design/slips-sample";
 import { ownerCtx, sampleNames } from "@/app/design/stock-sample";
 import { sampleVoucher } from "@/app/design/voucher-sample";
 import { VoucherDocView } from "@/features/inventory/components/stock/views-voucher-doc";
@@ -232,5 +233,15 @@ describe("a read that fails stops the page", () => {
       // a refused RPC is a sentence on the page, a broken table read an error: in both there is no paper
       expect({ name, drawn: r.html.includes('class="mz-pd ') }).toEqual({ name, drawn: false });
     }
+  });
+});
+
+describe("a transfer's page and its slips (T011)", () => {
+  it("received less than it sent: the page says so under its slips, not on the paper", async () => {
+    db.rpc.report_stock_slips = documentSlips(SLIP_DOCS.transfer, true);
+    const r = await open(TransferPage);
+    expect(r.errors).toEqual([]);
+    expect(text(/data-testid="transfer-shortage"[^>]*>(.*?)<\/p>/.exec(r.html)![1])).toBe("وصل أقل مما أُرسل، وشُطب الفرق في الطريق: أسمنت: أُرسل 40 ووصل 38، والفرق 2 كيس.");
+    expect(/<article class="mz-pd .*?<\/article>/.exec(r.html)![0]).not.toContain("وشُطب الفرق");
   });
 });

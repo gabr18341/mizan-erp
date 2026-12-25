@@ -12,8 +12,9 @@ import SlipPrintPage from "@/app/(app)/[companyId]/inventory/slips/[slip]/print/
 import { WithSlips } from "@/app/(app)/[companyId]/with-slips";
 import { sampleShell } from "@/app/design/sample";
 import { SLIP_DOCS, documentSlips, noSlips, sampleSlip, sampleSlips, shiftSales } from "@/app/design/slips-sample";
-import { sampleNames, W } from "@/app/design/stock-sample";
+import { sampleNames, sampleTransferReceived, W } from "@/app/design/stock-sample";
 import { readSlips } from "@/features/inventory/slip-read";
+import { transferShortages } from "@/lib/inventory/slips";
 import type { Json } from "@/types/database";
 import { at, db, draw, paperOf, reset, route, text } from "./paper";
 
@@ -70,6 +71,18 @@ describe("the printed slip", () => {
     expect([p.title, p.signs]).toEqual(["إذن إضافة", ["أمين المخزن", "المسلِّم"]]);
     expect(p.boxes[1]).toContain("من مخزن: المخزن الرئيسي");
     expect([...r.html.matchAll(/mz-pd__sign-field">(.*?)<\/p>/g)].map((m) => m[1])).toEqual(["الاسم", "التاريخ", "الاسم", "التاريخ"]);
+  });
+  it.each([["ar", "ملغى", /أُلغي مستند هذا الإذن أو عُكس/], ["en", "Cancelled", /was cancelled or reversed/]] as const)("the issue slip of an invoice cancelled since is void on paper and said on screen (%s); the slip that brought the goods back is not", async (lang, word, notice) => {
+    at.locale = lang;
+    const of = (direction: "in" | "out") => { answer = () => sampleSlip(SLIP_DOCS.cancelled, true, direction); return { companyId: C, slip: readSlips(answer({})).rows[0].id }; };
+    for (const Page of [SlipPage, SlipPrintPage]) {
+      const p = paperOf(await route(Page, of("out")));
+      expect([p.status, p.mark]).toEqual([word, word]);
+      expect(p.notice).toMatch(notice);
+      expect(paperOf(await route(Page, of("in"))).mark).toBeNull();
+    }
+    const { html } = await route(SlipPage, of("out"));
+    expect(text(html.replace(/<article.*<\/article>/, ""))).toMatch(notice);
   });
   it("in English", async () => {
     at.locale = "en";
@@ -132,6 +145,28 @@ describe("the list", () => {
     const leaked = { ...(sampleSlips(true) as Record<string, Json>), cost_visible: false } as Json;
     expect(JSON.stringify(readSlips(leaked))).not.toContain('"value"');
   });
+  it("tags the slip of a cancelled document and its reversal", async () => {
+    const both = rows((await route(ListPage, { companyId: C })).html).filter((r) => r.id.includes(SLIP_DOCS.cancelled));
+    expect(both.map((r) => [r.id.split(".").at(-1), /mz-tag">([^<]+)</.exec(r.html)?.[1]])).toEqual([["in", "إلغاء"], ["out", "ملغى"]]);
+  });
+  it("a part of a number with more matches than are read: it says so, and never «nothing» alone", async () => {
+    expect((await route(ListPage, { companyId: C }, { number: "INV" })).html).not.toContain("اكتب جزءاً أطول من الرقم");
+    answer = () => sampleSlips(true, undefined, false, { number_cut: true });
+    expect((await route(ListPage, { companyId: C }, { number: "INV" })).html).toContain("اكتب جزءاً أطول من الرقم");
+  });
+  it("offers the Excel file of what is shown: its filters and branch, not its place in the list; none when nothing was read", async () => {
+    const B = sampleShell.branches[0].id;
+    const { html } = await route(ListPage, { companyId: C }, { source: "pos", branch: B, after: "eyJhdCI6IngifQ" });
+    expect(html).toContain(`href="/api/inventory/slips/export?source=pos&amp;branch=${B}&amp;company=${C}"`);
+    expect((await route(ListPage, { companyId: C }, { source: "x" })).html).not.toContain("slips/export");
+  });
+  it("a shift for who may not know its times: the till alone", async () => {
+    const all = sampleSlips(true) as { rows: { shift: object | null }[] };
+    answer = () => ({ ...all, rows: all.rows.map((r) => ({ ...r, shift: r.shift ? { terminal_code: "MAIN1" } : null })) }) as Json;
+    const { html, errors } = await route(ListPage, { companyId: C });
+    expect(errors).toEqual([]);
+    expect(rows(html)[0].text).toMatch(/نقطة البيع · وردية MAIN1 ?4 عمليات/);
+  });
   it("sends the filters it was given, the item by its id", async () => {
     await route(ListPage, { companyId: C }, { source: "pos", direction: "out", item: "SUG1", from: "2026-12-01", number: "٠٠٠٥" });
     expect(askedSlips()).toEqual([{ source: "pos", direction: "out", item_id: "i1", from: "2026-12-01", number: "0005", limit: 50 }]);
@@ -174,6 +209,15 @@ describe("the slips inside a document", () => {
     db.fail.add("report_stock_slips");
     const { html, errors } = await section();
     expect(errors).toEqual([]);
-    expect(text(html)).toMatch(/^doc.+/);
+    expect(text(html), "under the section's heading, naming what failed").toMatch(/^doc ?الأذون المخزنية ?تعذّرت قراءة الأذون المخزنية لهذا المستند/);
+  });
+  it("a transfer that arrived short says sent, received and the difference in one line; a whole one says nothing", async () => {
+    const short = transferShortages(sampleTransferReceived, sampleNames);
+    expect(short.map((x) => [x.sent, x.received, x.missing])).toEqual([["40", "38", "2"]]);
+    const { html } = await draw(<WithSlips companyId={C} sp={{}} sourceId={SLIP_DOCS.transfer} moved shortages={short}>doc</WithSlips>);
+    expect(text(/data-testid="transfer-shortage"[^>]*>(.*?)<\/p>/.exec(html)![1])).toMatch(/^وصل أقل مما أُرسل، وشُطب الفرق في الطريق: .+: أُرسل 40 ووصل 38، والفرق 2 .+\.$/);
+    expect(transferShortages({ ...sampleTransferReceived, lines: sampleTransferReceived.lines.map((l) => ({ ...l, qtyReceived: l.qty })) }, sampleNames)).toEqual([]);
+    expect(transferShortages({ ...sampleTransferReceived, status: "sent" }, sampleNames)).toEqual([]);
+    expect((await section()).html).not.toContain("transfer-shortage");
   });
 });

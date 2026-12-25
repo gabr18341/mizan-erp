@@ -29,6 +29,7 @@ bank data or another company's rows. Cost columns only with `inventory.cost.view
 |---|---|---|---|---|
 | Inventory reports (10: balances, valuation, item card, low stock, expiry, negative stock, in transit, slow moving, count differences, write-offs) | `GET /api/inventory/reports/<report>?format=csv` | `inventory` + the report RPC | cost and value columns: `inventory.cost.view` AND returned by the RPC | none |
 | Items list | `GET /api/inventory/items/export?category=&kind=&status=&branch=` | `inventory` (a till user has it) | average and last cost: `inventory.cost.view`; the stock follows the shell's branch; up to 20,000 items | none (added by T15) |
+| Stock slips («الأذون المخزنية», T011) | `GET /api/inventory/slips/export?source=&number=&direction=&warehouse=&item=&user=&from=&to=&branch=` | `inventory` | value: only when the RPC says the caller holds `inventory.cost.view`; up to 5,000 slips | none |
 | Item page, stock table | none | | | later — owner decision |
 | Categories, units, warehouses, price lists | none | | | later — owner decision |
 | Transfers, receipt and issue vouchers, write-offs, counts, opening (lists and documents) | none (print only) | | | later — owner decision |
