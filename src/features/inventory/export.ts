@@ -5,6 +5,7 @@ import type { Tr } from "@/lib/export/route";
 import type { ItemListRow } from "@/types/inventory";
 import { COMPANY_TZ, todayIso } from "@/lib/date/dates";
 import { slipDocument } from "@/lib/inventory/slips";
+import type { UndeliveredRow } from "@/types/delivery";
 import type { SlipRow } from "@/types/slip";
 import type { Person } from "@/types/stock";
 import { IMPORT_KEYS, HEADERS } from "./components/import-columns";
@@ -55,6 +56,21 @@ export const SLIPS_EXPORT_CAP = 5_000;
 export const SLIPS_EXPORT_PAGE = 500;
 /** The till's slips are whole shifts, of thousands of sales each: fewer in one read, so it stays inside the RPC's time limit. Not lower: a full file must stay within the RPC's 30 reads a minute. */
 export const SLIPS_EXPORT_TILL_PAGE = 200;
+
+/** The most lines one file of «مبيعات لم تُسلَّم» holds (T012). */
+export const UNDELIVERED_EXPORT_CAP = 5_000;
+export const UNDELIVERED_EXPORT_PAGE = 500;
+
+/** The Excel (CSV) table of «مبيعات لم تُسلَّم»: the page's columns and what was delivered and cancelled of each line. Quantities only. */
+export function undeliveredTable(rows: UndeliveredRow[], ctx: { locale: string; t: Tr }) {
+  const col = (k: string) => ctx.t(`columns.${k}`);
+  const name = (nameAr: string, nameEn: string | null) => nameOf({ nameAr, nameEn }, ctx.locale);
+  return {
+    header: ["customer", "invoice", "date", "days", "code", "item", "warehouse", "unit", "sold", "delivered", "cancelled", "remaining"].map(col),
+    rows: rows.map((r): CsvCell[] => [r.customer, { text: r.invoiceNumber }, r.invoiceDate, r.days, { text: r.code }, name(r.nameAr, r.nameEn), name(r.warehouseAr, r.warehouseEn), name(r.unitAr, r.unitEn),
+      r.sold, r.delivered, r.cancelled, r.remaining]),
+  };
+}
 
 /** The Excel (CSV) table of the stock slips list: a row for a row, its columns. The value exists only when EVERY read carried it (`cost`: the RPC's own cost_visible). */
 export function slipsTable(rows: SlipRow[], ctx: { locale: string; people: Person[]; cost: boolean; words: { slips: Tr; cost: Tr | null; roles: Tr } }) {

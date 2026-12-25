@@ -5,6 +5,7 @@ import { createServerClient } from "@/lib/supabase/server";
 import { recordedAs, recordedUnder } from "@/lib/supabase/recorded";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
+import type { DeliveryNote } from "@/types/delivery";
 import type { Database, Json } from "@/types/database";
 import type { ReportRpc } from "@/lib/inventory/reports";
 import { isAbsent, ITEM_IMAGE_BUCKET, itemImageExtension } from "@/lib/inventory/item-image";
@@ -331,26 +332,52 @@ export const inventoryRepo = {
   },
 
   /**
+   * T012: what is sold and still to be delivered of each given item in each warehouse of the scope (stock_reserved under RLS, base unit): item id -> warehouse
+   * id -> quantity. The available is the balance less this. Read as `onHand` reads the balances; nothing reserved = absent.
+   */
+  async reserved(companyId: string, itemIds: string[], scope: WarehouseScope): Promise<Map<string, Map<string, string>>> {
+    const out = new Map<string, Map<string, string>>();
+    const ids = [...new Set(itemIds)];
+    if (ids.length === 0 || scope.warehouses.size === 0) return out;
+    const db = await createServerClient();
+    const batches = Array.from({ length: Math.ceil(ids.length / 200) }, (_, i) => ids.slice(i * 200, (i + 1) * 200));
+    const parts = await Promise.all(batches.map((batch) => allPages((from, to) => db.from("stock_reserved").select("item_id,warehouse_id,qty").eq("company_id", companyId).in("item_id", batch)
+      .gt("qty", 0).order("warehouse_id").order("item_id").range(from, to), "stock_reserved")));
+    for (const rows of parts) for (const r of rows) {
+      if (!scope.warehouses.has(r.warehouse_id)) continue;
+      const of = out.get(r.item_id) ?? new Map<string, string>();
+      of.set(r.warehouse_id, plain(r.qty) ?? "0");
+      out.set(r.item_id, of);
+    }
+    return out;
+  },
+
+  /**
    * T007 Task 6: the item page's stock table in the scope's warehouses. The scope's warehouses and the item's balances (`qty <> 0`) are
    * read side by side, under RLS. Batches are added up per warehouse, a net zero is dropped, an inactive warehouse is kept (isActive
    * false: the page marks it). Ordered by warehouse code in code-unit order (collate "C"). Quantities only: no cost column anywhere.
    */
   async itemWarehouseBalances(companyId: string, itemId: string, branchId: string | null): Promise<ItemWarehouseBalance[]> {
     const db = await createServerClient();
-    const [scope, rows] = await Promise.all([
-      inventoryRepo.warehouseScope(companyId, branchId),
+    const place = inventoryRepo.warehouseScope(companyId, branchId);
+    const [scope, held, rows] = await Promise.all([
+      place, place.then((s) => inventoryRepo.reserved(companyId, [itemId], s)),
       allPages((from, to) => db.from("stock_balances").select("warehouse_id,qty").eq("company_id", companyId)
         .eq("item_id", itemId).neq("qty", 0).order("id").range(from, to), "stock_balances"),
     ]);
     const byWh = new Map<string, string[]>();
     for (const b of rows) if (scope.warehouses.has(b.warehouse_id)) byWh.set(b.warehouse_id, [...(byWh.get(b.warehouse_id) ?? []), plain(b.qty) ?? "0"]);
+    const kept = held.get(itemId) ?? new Map<string, string>();
+    // a warehouse with nothing in it and something sold from it (sold below zero) is a row too
+    for (const w of kept.keys()) if (!byWh.has(w)) byWh.set(w, ["0"]);
     const out: ItemWarehouseBalance[] = [];
     for (const [w, values] of byWh) {
       const sum = sumDecimal(values);
       if (sum === null) readFailed("stock_balances", { code: "qty_not_decimal" });
-      if (sum === "0") continue;
+      const reserved = kept.get(w) ?? "0";
+      if (sum === "0" && reserved === "0") continue;
       const wh = scope.warehouses.get(w)!;
-      out.push({ warehouseId: w, code: wh.code, nameAr: wh.nameAr, nameEn: wh.nameEn, isActive: wh.isActive !== false, qty: sum });
+      out.push({ warehouseId: w, code: wh.code, nameAr: wh.nameAr, nameEn: wh.nameEn, isActive: wh.isActive !== false, qty: sum, reserved });
     }
     return out.sort((x, y) => (x.code < y.code ? -1 : x.code > y.code ? 1 : 0));
   },
@@ -480,6 +507,27 @@ export const stockRepo = {
   recordedUnder,
   recordedAs,
   // ------------------------------------------------------------------ RPCs
+  // T012: deliveries
+  deliveryNotePost: (companyId: string, note: Json) => call((db) => db.rpc("delivery_note_post", { p_company_id: companyId, p_note: note })),
+  deliveryNoteReverse: (companyId: string, noteId: string, reason: string, requestId: string) =>
+    call((db) => db.rpc("delivery_note_reverse", { p_company_id: companyId, p_note_id: noteId, p_reason: reason, p_request_id: requestId })),
+  deliveryLoad: (companyId: string, invoiceId: string) => call((db) => db.rpc("delivery_load", { p_company_id: companyId, p_invoice_id: invoiceId })),
+  undelivered: (companyId: string, filters: Json) => call((db) => db.rpc("report_undelivered_sales", { p_company_id: companyId, p_filters: filters })),
+  /** Delivery notes under RLS (who delivers in the branch, or reads its invoices): one by its id, or those of an invoice, the newest first. */
+  async deliveryNotes(companyId: string, by: { id: string } | { invoiceId: string }): Promise<DeliveryNote[]> {
+    const db = await createServerClient();
+    const read = db.from("delivery_notes").select("id,number,kind,status,invoice_id,branch_id,warehouse_id,note_date,receiver_name,notes,created_by,reverse_date,reverse_reason,reversed_by,warehouses(name_ar,name_en)")
+      .eq("company_id", companyId);
+    const { data, error } = await ("id" in by ? read.eq("id", by.id) : read.eq("invoice_id", by.invoiceId)).order("number", { ascending: false }).limit(200);
+    if (error) readFailed("delivery notes", error);
+    return (data ?? []).map((n) => {
+      const w = n.warehouses as { name_ar: string; name_en: string | null } | null;
+      return { id: n.id, number: n.number, kind: n.kind === "later" ? "later" : "immediate", status: n.status === "reversed" ? "reversed" : "posted", invoiceId: n.invoice_id, branchId: n.branch_id,
+        warehouseId: n.warehouse_id, warehouse: { nameAr: w?.name_ar ?? "", nameEn: w?.name_en ?? null }, noteDate: n.note_date, receiverName: n.receiver_name, notes: n.notes, createdBy: n.created_by,
+        reverseDate: n.reverse_date, reverseReason: n.reverse_reason, reversedBy: n.reversed_by };
+    });
+  },
+
   openingStockValidate: (companyId: string, rows: Json) => call((db) => db.rpc("opening_stock_validate", { p_company_id: companyId, p_rows: rows })),
   openingStockApply: (companyId: string, rows: Json) => call((db) => db.rpc("opening_stock_apply", { p_company_id: companyId, p_rows: rows })),
   openingStockUndo: (companyId: string, openingId: string, reason: string) =>

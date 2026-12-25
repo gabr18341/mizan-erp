@@ -119,7 +119,7 @@ export async function SharedDocumentView({ doc: shared, both = false, logo = nul
       <PrintDocument
         screen
         {...letterhead}
-        title={t(`kind.${doc.type}`)}
+        title={t(doc.type === "sales_return" && doc.document.undelivered ? "kind.sales_return_undelivered" : `kind.${doc.type}`)}
         number={d.number}
         data={{ title: tp(box[doc.type]), rows: meta }}
         party={party}

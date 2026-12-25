@@ -42,7 +42,8 @@ export const saleSchema = z.object({
   discount: decimalText(2, true).optional(),
   expectedTotal: z.string().regex(/^\d{1,13}(\.\d{1,4})?$/).optional(),
   usdRate: z.string().regex(/^\d{1,12}(\.\d{1,8})?$/).optional(),
-  lines: z.array(z.object({ itemId: z.uuid(), itemUnitId: z.uuid(), qty: decimalText(6), unitPrice: decimalText(4, true) })).min(1).max(500),
+  deliveryMode: z.enum(["immediate", "later"]).optional(),
+  lines: z.array(z.object({ itemId: z.uuid(), itemUnitId: z.uuid(), qty: decimalText(6), unitPrice: decimalText(4, true), warehouseId: z.uuid().optional() })).min(1).max(500),
   payments: z.array(z.object({
     method,
     amount: decimalText(2), // the save takes at most 2 decimals (payments/amount_invalid)
@@ -86,7 +87,11 @@ export const returnSchema = z.object({
     qty: decimalText(6),
     /** the split of a line sold from several batches (qty in the line's unit, M-2) */
     batches: z.array(z.object({ batchId: z.uuid(), qty: decimalText(6) })).min(1).max(50).optional(),
+    /** T012: where the goods come back to; absent = where the line was sold from */
+    warehouseId: z.uuid().optional(),
   })).min(1).max(500),
+  /** T012: these goods were never delivered: the credit note cancels them, and no stock moves */
+  undelivered: z.boolean().optional(),
   // the refund is paid in the invoice's currency: sales_return_post refuses a payment without one (payments/currency_invalid)
   refund: z.object({ method: z.enum(["cash", "bank", "credit"]), cashAccountId: z.uuid().optional(), amount: decimalText(4), currency: z.enum(["SDG", "USD"]) }),
   notes: z.string().trim().max(400).optional(),
@@ -227,7 +232,7 @@ export const quoteSchema = z.object({
   discount: decimalText(2, true).optional(),
   notes: z.string().trim().max(400).optional(),
   customerPoNumber: poNumber,
-  lines: z.array(z.object({ itemId: z.uuid(), itemUnitId: z.uuid(), qty: decimalText(6), unitPrice: decimalText(4, true) })).min(1).max(200),
+  lines: z.array(z.object({ itemId: z.uuid(), itemUnitId: z.uuid(), qty: decimalText(6), unitPrice: decimalText(4, true), warehouseId: z.uuid().optional() })).min(1).max(200),
 });
 
 export const quoteStatusSchema = z.object({ companyId: z.uuid(), id: z.uuid(), status: z.enum(["sent", "accepted", "rejected"]) });

@@ -32,7 +32,7 @@ async function Invoice({ params, searchParams }: { params: Promise<{ companyId: 
   // the WhatsApp hint's «أضف رقم الهاتف» opens the customer's phone and comes back here (nav round N1)
   const here = hrefWithBranch(`/${companyId}/sales/invoices/${id}`, currentBranchId(sp, shell.branches));
   const canOpenCustomer = shell.can.customersView || !!shell.can.customersManage;
-  return <WithSlips companyId={companyId} sp={sp} sourceId={inv.id} moved={inv.status !== "draft"}><InvoiceView branch={currentBranchId(sp, shell.branches)} template={templates.invoice} companyId={companyId} inv={inv} saved={sp.saved === "again" ? "again" : sp.saved === "1"} warnings={warnings} canReturn={shell.can.returnPost}
+  return <WithSlips companyId={companyId} sp={sp} sourceId={inv.id} moved={inv.status !== "draft"}><InvoiceView branch={currentBranchId(sp, shell.branches)} template={templates.invoice} companyId={companyId} inv={inv} saved={sp.saved === "again" ? "again" : sp.saved === "1"} warnings={warnings} canDeliver={!!shell.can.deliveryPost} canReturn={shell.can.returnPost}
     attachments={{ files, ...attachmentRights({ type: "sales", status: inv.status, mine: !!inv.mine }, { write: shell.can.salesCreate, cancel: shell.can.salesCancel }) }}
     reviewHref={reviewId ? hrefWithBranch(`/${companyId}/sales/pos-review/${reviewId}`, currentBranchId(sp, shell.branches)) : undefined}
     phoneFix={phoneFix(companyId, { id: inv.customerId, isCash: inv.customerIsCash, phoneIs: inv.customerPhoneIs }, !!shell.can.customersManage, here)}

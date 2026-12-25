@@ -216,13 +216,14 @@ const txt = (v: unknown): string => (v === null || v === undefined ? "" : String
 const arr = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? (v as Record<string, unknown>[]) : []);
 const has = (o: Record<string, unknown>, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 
-export type BalanceRow = { key: string; code: string; name: string; warehouse: string; batch: string | null; expiry: string | null; qty: string; baseUnit: string; displayQty: string; displayUnit: string };
-export type ValuationRow = { key: string; code: string; name: string; qty: string; avgCost: string; value: string };
+export type BalanceRow = { key: string; code: string; name: string; warehouse: string; batch: string | null; expiry: string | null; qty: string; baseUnit: string; displayQty: string; displayUnit: string;
+  /** T012: of the item in the warehouse, the same on the rows of its batches */ reserved: string; available: string };
+export type ValuationRow = { key: string; code: string; name: string; qty: string; reserved: string; available: string; avgCost: string; value: string };
 export type CardRow = { key: string; date: string; moveType: string; warehouse: string; batch: string | null; qty: string; balance: string; sourceType: string; sourceId: string;
   cost?: { unitCost: string | null; amount: string | null; diff: string | null; rounding: string | null } };
 export type LowRow = { key: string; code: string; name: string; level: "item" | "warehouse"; warehouse: string | null; min: string; qty: string; shortage: string };
 export type ExpiryRow = { key: string; code: string; name: string; batch: string; warehouse: string; qty: string; expiry: string; status: "expired" | "near"; daysLeft: number };
-export type NegativeRow = { key: string; code: string; name: string; warehouse: string; batch: string | null; qty: string; warehouseQty: string };
+export type NegativeRow = { key: string; code: string; name: string; warehouse: string; batch: string | null; qty: string; warehouseQty: string; reserved: string; available: string };
 export type TransitRow = { key: string; number: string; from: string; to: string; sentAt: string; days: number; lines: { code: string; name: string; batch: string | null; qty: string }[] };
 export type SlowRow = { key: string; code: string; name: string; qty: string; lastSale: string | null; daysSince: number | null };
 export type CountDiffRow = { key: string; number: string; postedAt: string; warehouse: string; code: string; name: string; batch: string | null; book: string; movesAfter: string;
@@ -232,8 +233,8 @@ export type WriteOffRow = { key: string; date: string; number: string; kind: "wr
 
 export type ReportView =
   | { kind: "balances"; rows: BalanceRow[]; truncated: boolean; next: unknown }
-  | { kind: "valuation"; rows: ValuationRow[]; truncated: boolean; next: unknown; exact: boolean; totals: { value: string; items: number; inTransit: string | null } }
-  | { kind: "item-card"; item: { code: string; name: string; baseUnit: string }; from: string; to: string; opening: string; rows: CardRow[];
+  | { kind: "valuation"; rows: ValuationRow[]; truncated: boolean; next: unknown; exact: boolean; totals: { value: string; items: number; inTransit: string | null; /** T012: sold and not delivered: outside the value */ reserved: string | null } }
+  | { kind: "item-card"; item: { code: string; name: string; baseUnit: string }; from: string; to: string; opening: string; /** T012: the balance of this moment */ now: { physical: string; reserved: string; available: string } | null; rows: CardRow[];
       totals: { in: string; out: string; closing: string }; costVisible: boolean; truncated: boolean; next: unknown }
   | { kind: "low-stock"; itemLevel: boolean; rows: LowRow[]; truncated: boolean }
   | { kind: "expiry"; days: number | null; rows: ExpiryRow[]; truncated: boolean }
@@ -255,18 +256,21 @@ export function toView(kind: InventoryReport, raw: unknown, costView: boolean): 
       return { kind, truncated, next: d.next ?? null, rows: rows.map((r, i) => ({
         key: `${txt(r.item_id)}:${txt(r.warehouse_id)}:${txt(r.batch_id)}:${i}`, code: txt(r.code), name: txt(r.name_ar), warehouse: txt(r.warehouse_code),
         batch: r.batch_no ? txt(r.batch_no) : null, expiry: r.expiry_date ? txt(r.expiry_date) : null, qty: plainNum(r.qty), baseUnit: txt(r.base_unit),
-        displayQty: plainNum(r.display_qty), displayUnit: txt(r.display_unit) })) };
+        displayQty: plainNum(r.display_qty), displayUnit: txt(r.display_unit), reserved: plainNum(r.reserved ?? 0), available: plainNum(r.available ?? r.qty) })) };
     case "valuation": {
       const t = (d.totals ?? {}) as Record<string, unknown>;
       return { kind, truncated, next: d.next ?? null, exact: d.exact === true,
-        rows: costView ? rows.map((r) => ({ key: txt(r.item_id), code: txt(r.code), name: txt(r.name_ar), qty: plainNum(r.qty), avgCost: plainNum(r.avg_cost_base), value: plainNum(r.value) })) : [],
-        totals: { value: costView ? plainNum(t.value ?? 0) : "", items: Number(t.items ?? 0), inTransit: costView && has(t, "in_transit_value") ? plainNum(t.in_transit_value) : null } };
+        rows: costView ? rows.map((r) => ({ key: txt(r.item_id), code: txt(r.code), name: txt(r.name_ar), qty: plainNum(r.qty), reserved: plainNum(r.reserved ?? 0), available: plainNum(r.available ?? r.qty), avgCost: plainNum(r.avg_cost_base), value: plainNum(r.value) })) : [],
+        totals: { value: costView ? plainNum(t.value ?? 0) : "", items: Number(t.items ?? 0), inTransit: costView && has(t, "in_transit_value") ? plainNum(t.in_transit_value) : null,
+          reserved: costView && has(t, "reserved_value") ? plainNum(t.reserved_value) : null } };
     }
     case "item-card": {
       const it = (d.item ?? {}) as Record<string, unknown>;
       const tt = (d.totals ?? {}) as Record<string, unknown>;
       const costVisible = costView && d.cost_visible === true;
+      const now = d.now ? (d.now as Record<string, unknown>) : null;
       return { kind, truncated, next: d.next ?? null, costVisible, from: txt(d.from), to: txt(d.to), opening: plainNum(((d.opening ?? {}) as Record<string, unknown>).qty ?? 0),
+        now: now && { physical: plainNum(now.physical ?? 0), reserved: plainNum(now.reserved ?? 0), available: plainNum(now.available ?? 0) },
         item: { code: txt(it.code), name: txt(it.name_ar), baseUnit: txt(it.base_unit) },
         totals: { in: plainNum(tt.in ?? 0), out: plainNum(tt.out ?? 0), closing: plainNum(tt.closing ?? 0) },
         rows: rows.map((r) => ({ key: txt(r.move_id), date: txt(r.move_date), moveType: txt(r.move_type), warehouse: txt(r.warehouse_code), batch: r.batch_no ? txt(r.batch_no) : null,
@@ -281,7 +285,7 @@ export function toView(kind: InventoryReport, raw: unknown, costView: boolean): 
         batch: txt(r.batch_no), warehouse: txt(r.warehouse_code), qty: plainNum(r.qty), expiry: txt(r.expiry_date), status: r.status === "expired" ? "expired" : "near", daysLeft: Number(r.days_left ?? 0) })) };
     case "negative-stock":
       return { kind, truncated, rows: rows.map((r, i) => ({ key: `${txt(r.item_id)}:${txt(r.warehouse_code)}:${txt(r.batch_no)}:${i}`, code: txt(r.code), name: txt(r.name_ar),
-        warehouse: txt(r.warehouse_code), batch: r.batch_no ? txt(r.batch_no) : null, qty: plainNum(r.qty), warehouseQty: plainNum(r.warehouse_qty) })) };
+        warehouse: txt(r.warehouse_code), batch: r.batch_no ? txt(r.batch_no) : null, qty: plainNum(r.qty), warehouseQty: plainNum(r.warehouse_qty), reserved: plainNum(r.reserved ?? 0), available: plainNum(r.available ?? r.warehouse_qty) })) };
     case "in-transit":
       return { kind, truncated, rows: arr(d.transfers).map((r) => ({ key: txt(r.id), number: txt(r.number), from: txt(r.source_warehouse_code), to: txt(r.dest_warehouse_code), sentAt: txt(r.sent_at),
         days: Number(r.days_in_transit ?? 0), lines: arr(r.lines).map((l) => ({ code: txt(l.code), name: txt(l.name_ar), batch: l.batch_no ? txt(l.batch_no) : null, qty: plainNum(l.base_qty) })) })),
@@ -332,12 +336,12 @@ const day = (iso: string) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${is
 export function toTable(v: ReportView, w: CsvWords, dayOf: (ts: string) => string): CsvTable {
   switch (v.kind) {
     case "balances":
-      return { columns: ["code", "item", "warehouse", "batch", "expiry", "qty", "baseUnit", "displayQty", "displayUnit"].map((key) => ({ key })),
-        rows: v.rows.map((r) => [r.code, r.name, r.warehouse, r.batch, r.expiry ? day(r.expiry) : null, r.qty, r.baseUnit, r.displayQty, r.displayUnit]), totals: [] };
+      return { columns: ["code", "item", "warehouse", "batch", "expiry", "qty", "baseUnit", "displayQty", "displayUnit", "reserved", "available"].map((key) => ({ key })),
+        rows: v.rows.map((r) => [r.code, r.name, r.warehouse, r.batch, r.expiry ? day(r.expiry) : null, r.qty, r.baseUnit, r.displayQty, r.displayUnit, r.reserved, r.available]), totals: [] };
     case "valuation":
-      return { columns: [{ key: "code" }, { key: "item" }, { key: "qty" }, { key: "avgCost", cost: true }, { key: "value", cost: true }],
-        rows: v.rows.map((r) => [r.code, r.name, r.qty, r.avgCost, r.value]),
-        totals: [[null, null, null, null, v.totals.value]] };
+      return { columns: [{ key: "code" }, { key: "item" }, { key: "qty" }, { key: "reserved" }, { key: "available" }, { key: "avgCost", cost: true }, { key: "value", cost: true }],
+        rows: v.rows.map((r) => [r.code, r.name, r.qty, r.reserved, r.available, r.avgCost, r.value]),
+        totals: [[null, null, null, null, null, null, v.totals.value]] };
     case "item-card": {
       const cost = v.costVisible;
       const columns: CsvColumn[] = [{ key: "date" }, { key: "moveType" }, { key: "warehouse" }, { key: "batch" }, { key: "qty" }, { key: "balance" },
@@ -356,8 +360,8 @@ export function toTable(v: ReportView, w: CsvWords, dayOf: (ts: string) => strin
       return { columns: ["code", "item", "batch", "warehouse", "qty", "expiry", "status", "daysLeft"].map((key) => ({ key })),
         rows: v.rows.map((r) => [r.code, r.name, r.batch, r.warehouse, r.qty, day(r.expiry), w.status(r.status), String(r.daysLeft)]), totals: [] };
     case "negative-stock":
-      return { columns: ["code", "item", "warehouse", "batch", "qty", "warehouseQty"].map((key) => ({ key })),
-        rows: v.rows.map((r) => [r.code, r.name, r.warehouse, r.batch, r.qty, r.warehouseQty]), totals: [] };
+      return { columns: ["code", "item", "warehouse", "batch", "qty", "warehouseQty", "reserved", "available"].map((key) => ({ key })),
+        rows: v.rows.map((r) => [r.code, r.name, r.warehouse, r.batch, r.qty, r.warehouseQty, r.reserved, r.available]), totals: [] };
     case "in-transit":
       return { columns: ["number", "from", "to", "sentAt", "daysInTransit", "code", "item", "batch", "qty"].map((key) => ({ key })),
         rows: v.rows.flatMap((r) => r.lines.map((l) => [r.number, r.from, r.to, dayOf(r.sentAt), String(r.days), l.code, l.name, l.batch, l.qty])),

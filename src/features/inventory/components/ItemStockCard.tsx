@@ -7,6 +7,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { EmptyState } from "@/components/ui/states";
 import { Heading, Text } from "@/components/ui/text";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
+import { availableOf } from "@/lib/inventory/available";
 import { sumDecimal } from "@/lib/money/decimal-sum";
 import type { ItemWarehouseBalance } from "@/types/inventory";
 import { fmtNum, nameOf } from "./format";
@@ -32,6 +33,7 @@ export async function ItemStockCard({ companyId, itemCode, unitName, rows, scope
   const [t, locale] = await Promise.all([getTranslations("inventory.item.stock"), getLocale()]);
   const qty = (v: string) => <Text variant="num" as="span">{fmtNum(v)}</Text>;
   const total = sumDecimal(rows.map((r) => r.qty)) ?? "0";
+  const reserved = sumDecimal(rows.map((r) => r.reserved)) ?? "0";
   const cardHref = hrefWithBranch(`/${companyId}/inventory/reports/item-card?item=${encodeURIComponent(itemCode)}`, branchId);
   return (
     <Card>
@@ -53,12 +55,15 @@ export async function ItemStockCard({ companyId, itemCode, unitName, rows, scope
                   cell: (r) => <>{nameOf(r, locale)}{r.isActive ? null : <> <StatusBadge tone="cancelled">{t("inactive")}</StatusBadge></>}</>,
                 },
                 { key: "qty", header: t("qty"), kind: "num", cell: (r) => <>{qty(r.qty)} {unitName}</>, cellTestId: () => "item-stock-qty" },
+                { key: "reserved", header: t("reserved"), kind: "num", cell: (r) => qty(r.reserved), cellTestId: () => "item-stock-reserved" },
+                { key: "available", header: t("available"), kind: "num", cell: (r) => qty(availableOf(r.qty, r.reserved)), cellTestId: () => "item-stock-available" },
               ]}
-              footer={{ warehouse: t("total"), qty: <span data-testid="item-stock-total">{qty(total)} {unitName}</span> }}
+              footer={{ warehouse: t("total"), qty: <span data-testid="item-stock-total">{qty(total)} {unitName}</span>, reserved: qty(reserved), available: qty(availableOf(total, reserved)) }}
             />
           )}
           <Text variant="meta" testId="item-stock-scope">{t("scope", { scope: scopeLabel })}</Text>
           <Text variant="meta">{t("transitNote")}</Text>
+          {reserved !== "0" ? <Text variant="meta">{t("reservedNote")}</Text> : null}
           <Link href={cardHref} tap>{t("itemCard")}</Link>
         </Stack>
       </section>

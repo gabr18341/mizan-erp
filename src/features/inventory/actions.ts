@@ -9,7 +9,7 @@ import {
   barcodeSchema, branchPriceSchema, bulkPriceSchema, categorySchema, importApplySchema, importValidateSchema, itemSchema, priceListSchema, unitSchema, negativeStockSchema, permissionOverrideSchema,
 } from "./schemas";
 import {
-  adjustmentCancelSchema, adjustmentPostSchema, adjustmentReverseSchema, adjustmentSaveSchema, approvalRequestSchema, countCancelSchema, countIdSchema,
+  deliveryNoteSchema, deliveryReverseSchema, adjustmentCancelSchema, adjustmentPostSchema, adjustmentReverseSchema, adjustmentSaveSchema, approvalRequestSchema, countCancelSchema, countIdSchema,
   countRecordSchema, countStartSchema, openingApplySchema, openingUndoSchema, openingValidateSchema, transferCancelSchema, transferSendSchema,
   transferReceiveSchema, transferSaveSchema, voucherCancelSchema, voucherPostSchema, voucherReasonSchema, voucherSaveSchema,
 } from "./schemas";
@@ -53,6 +53,14 @@ export async function validateImportAction(input: z.input<typeof importValidateS
 }
 export async function importItemsAction(input: z.input<typeof importApplySchema>) {
   return run(importApplySchema, input, inventoryService.applyImport);
+}
+
+// ---------------------------------------------------------------- deliveries (T012)
+export async function postDeliveryAction(input: z.input<typeof deliveryNoteSchema>) {
+  return run(deliveryNoteSchema, input, stockService.postDelivery);
+}
+export async function reverseDeliveryAction(input: z.input<typeof deliveryReverseSchema>) {
+  return run(deliveryReverseSchema, input, stockService.reverseDelivery);
 }
 
 // ---------------------------------------------------------------- stock documents (T003 Task 9b)

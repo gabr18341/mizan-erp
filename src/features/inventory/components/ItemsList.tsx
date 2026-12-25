@@ -15,6 +15,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
+import { availableOf } from "@/lib/inventory/available";
 import { categoryOptions } from "@/lib/inventory/category-tree";
 import type { ActionResult } from "@/lib/actions/result";
 import type { CategoryRow, CostLabels, ItemListRow, LookupResult, UnitRow } from "@/types/inventory";
@@ -58,6 +59,8 @@ export function ItemsList({
   brands?: string[];
 }) {
   const t = useTranslations("inventory.items");
+  // T012: something of this page is sold and not delivered: the balance is then said in three figures
+  const held = rows.some((r) => r.reserved !== undefined && r.reserved !== "0");
   const l = useTranslations("inventory.lookup");
   const locale = useLocale();
   const ui = useUiMessages();
@@ -174,6 +177,8 @@ export function ItemsList({
                       <th scope="col">{t("columns.category")}</th>
                       <th scope="col">{t("columns.unit")}</th>
                       <th scope="col" className="mz-num">{t("columns.onHand")}</th>
+                      {held ? <th scope="col" className="mz-num">{t("columns.reserved")}</th> : null}
+                      {held ? <th scope="col" className="mz-num">{t("columns.available")}</th> : null}
                       <th scope="col" className="mz-num">{t("columns.price")}</th>
                       {showCost ? <th scope="col" className="mz-num">{costLabels.avgColumn}</th> : null}
                       {showCost ? <th scope="col" className="mz-num">{costLabels.lastColumn}</th> : null}
@@ -200,6 +205,8 @@ export function ItemsList({
                         <td data-label={t("columns.onHand")} className="mz-num" data-testid="item-on-hand">
                           {r.onHand === null ? "—" : <>{fmtNum(r.onHand)} {unitName.get(r.baseUnitId) ?? ""}</>}
                         </td>
+                        {held ? <td data-label={t("columns.reserved")} className="mz-num" data-testid="item-reserved">{r.onHand === null ? "—" : fmtNum(r.reserved ?? "0")}</td> : null}
+                        {held ? <td data-label={t("columns.available")} className="mz-num" data-testid="item-available">{r.onHand === null ? "—" : fmtNum(availableOf(r.onHand, r.reserved))}</td> : null}
                         <td data-label={t("columns.price")} className="mz-num">
                           {r.basePrice !== null ? <Amount value={fmtNum(r.basePrice)} currency={r.priceCurrency} /> : "—"}
                         </td>

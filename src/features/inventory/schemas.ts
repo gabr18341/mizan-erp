@@ -289,6 +289,16 @@ export type OpeningApplyInput = z.infer<typeof openingApplySchema>;
 export const openingUndoSchema = z.object({ companyId: z.uuid(), openingId: z.uuid(), reason: z.string().trim().min(1).max(400) });
 export type OpeningUndoInput = z.infer<typeof openingUndoSchema>;
 
+// ---------------------------------------------------------------- deliveries (T012)
+const deliveredQty = z.string().regex(/^\d{1,14}(\.\d{1,6})?$/);
+export const deliveryNoteSchema = z.object({
+  companyId: z.uuid(), requestId: z.uuid(), invoiceId: z.uuid(), warehouseId: z.uuid(), noteDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  receiverName: z.string().trim().max(120).optional().transform((s) => s || undefined), notes: z.string().trim().max(400).optional().transform((s) => s || undefined),
+  lines: z.array(z.object({ invoiceLineId: z.uuid(), qty: deliveredQty, batches: z.array(z.object({ batchId: z.uuid(), qty: deliveredQty })).min(1).max(50).optional() })).min(1).max(200),
+});
+export const deliveryReverseSchema = z.object({ companyId: z.uuid(), noteId: z.uuid(), reason: z.string().trim().min(1).max(400), requestId: z.uuid() });
+export const availableQuerySchema = z.object({ company: z.uuid(), items: z.array(z.uuid()).min(1).max(200), warehouses: z.array(z.uuid()).min(1).max(20) });
+
 export const itemStockQuerySchema = z.object({ company: z.uuid(), item: z.uuid(), warehouse: z.uuid() });
 
 // ---------------------------------------------------------------- inventory settings (T003 9c)

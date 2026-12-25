@@ -24,13 +24,13 @@ type Warehouse = { id: string; code: string; name_ar: string; name_en: string | 
  * A fake PostgREST: every `from(table)` records its chain; awaiting it answers from the fixture, filtered by the recorded eq/in calls
  * (so a batch of item ids gets only those items' balances, as the real index lookup would).
  */
-function fakeDb(fixture: { balances: Balance[]; warehouses: Warehouse[]; balancePage?: (from: number, to: number) => Balance[] }) {
+function fakeDb(fixture: { balances: Balance[]; warehouses: Warehouse[]; reserved?: { item_id: string; warehouse_id: string; qty: number | string }[]; balancePage?: (from: number, to: number) => Balance[] }) {
   const reads: { table: string; calls: Call[] }[] = [];
   db.from.mockImplementation((table: string) => {
     const calls: Call[] = [];
     reads.push({ table, calls });
     const answer = () => {
-      let rows: Record<string, unknown>[] = table === "stock_balances" ? fixture.balances : table === "warehouses" ? fixture.warehouses : [];
+      let rows: Record<string, unknown>[] = table === "stock_balances" ? fixture.balances : table === "warehouses" ? fixture.warehouses : table === "stock_reserved" ? fixture.reserved ?? [] : [];
       const range = calls.find((c) => c[0] === "range");
       if (table === "stock_balances" && fixture.balancePage && range) return { data: fixture.balancePage(range[1] as number, range[2] as number), error: null };
       for (const [m, col, v] of calls) {
@@ -116,14 +116,17 @@ describe("inventoryRepo.itemWarehouseBalances: the item page's table", () => {
         { item_id: "i1", warehouse_id: WT, batch_id: null, qty: "9" }, // transit: not a warehouse of the table
         { item_id: "i2", warehouse_id: W1, batch_id: null, qty: "100" },
       ],
+      reserved: [{ item_id: "i1", warehouse_id: W2, qty: "2.000000" }, { item_id: "i1", warehouse_id: W3, qty: 1.5 }, { item_id: "i2", warehouse_id: W1, qty: "7" }],
     });
     const rows = await inventoryRepo.itemWarehouseBalances(C, "i1", null);
     expect(rows).toEqual([
-      { warehouseId: W2, code: "A1", nameAr: "مخزن A1", nameEn: "Old store", isActive: false, qty: "5" },
-      { warehouseId: W1, code: "B2", nameAr: "مخزن B2", nameEn: null, isActive: true, qty: "5" },
+      { warehouseId: W2, code: "A1", nameAr: "مخزن A1", nameEn: "Old store", isActive: false, qty: "5", reserved: "2" },
+      { warehouseId: W1, code: "B2", nameAr: "مخزن B2", nameEn: null, isActive: true, qty: "5", reserved: "0" },
+      // T012: nothing is in it, and something was sold from it and is not delivered
+      { warehouseId: W3, code: "C3", nameAr: "مخزن C3", nameEn: null, isActive: true, qty: "0", reserved: "1.5" },
     ]);
-    // two reads side by side: the scope's warehouses and the balances of THIS item (zero rows not read)
-    expect(reads.map((r) => r.table).sort()).toEqual(["stock_balances", "warehouses"]);
+    // three reads side by side: the scope's warehouses and the balances of THIS item (zero rows not read)
+    expect(reads.map((r) => r.table).sort()).toEqual(["stock_balances", "stock_reserved", "warehouses"]);
     const bal = reads.find((r) => r.table === "stock_balances")!;
     expect(bal.calls).toContainEqual(["eq", "item_id", "i1"]);
     expect(bal.calls).toContainEqual(["neq", "qty", 0]);
@@ -161,7 +164,7 @@ describe("branch scope (fix round 1: the shell's branch, as the inventory report
     const bal = reads.filter((r) => r.table === "stock_balances").pop()!;
     expect(bal.calls).toContainEqual(["in", "warehouse_id", [W2]]);
     expect(await inventoryRepo.itemWarehouseBalances(C, "i1", BR2)).toEqual([
-      { warehouseId: W2, code: "KH", nameAr: "مخزن KH", nameEn: null, isActive: true, qty: "3" },
+      { warehouseId: W2, code: "KH", nameAr: "مخزن KH", nameEn: null, isActive: true, qty: "3", reserved: "0" },
     ]);
   });
 
@@ -212,6 +215,7 @@ describe("itemsPage fills onHand", () => {
         ({ rows: page, next: null, ...(o.alongside ? { extra: await o.alongside(page.map((r) => ({ id: r.id, kind: r.kind }))) } : {}) })),
       itemCosts: vi.fn(async () => new Map()),
       onHand: vi.fn(async () => onHand),
+      reserved: vi.fn(async () => new Map<string, Map<string, string>>()),
       warehouseScope: vi.fn(async (_c: string, branchId: string | null) => ({ branchId, warehouses: new Map() })),
     } as unknown as InventoryRepo;
   }

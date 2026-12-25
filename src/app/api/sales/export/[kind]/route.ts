@@ -25,7 +25,7 @@ async function categoryNames(list: PartyCategory[]): Promise<Map<string, string>
 //   ar-aging   ?city=&category=&branch=                                                                  (the debts page)
 //   statement  ?customer=<id>&from=&to=                                                                   (a customer's statement page)
 //   customers  ?q=&status=active|inactive|all&city=&category=&branch=                                                      (the customers list)
-//   invoices   ?tab=drafts&q=&branch=                                                                     (the invoices list)
+//   invoices   ?tab=drafts|undelivered&q=&branch=                                                                     (the invoices list)
 //   quotes     ?status=&q=&branch=                                                                        (the quotes list)
 // The Excel (CSV) export of those pages: the same permission as the page, the same service call (the RPC authorizes and scopes the
 // branches under the member's session), the same current branch; the cost columns of the profitability only for a member holding
@@ -118,10 +118,11 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/sales/ex
     if (kind === "invoices") {
       // the drafts are the page's own tab, for who writes invoices
       const drafts = sp.get("tab") === "drafts" && !!shell.can.salesCreate;
-      const list = await salesService.invoicesAll(companyId, { ...of, ...(drafts ? { status: "draft" } : {}) });
-      table = invoicesTable(list.rows, { invoices: loose(await getTranslations("sales.invoices")), status: loose(await getTranslations("sales.status")), sale, exports: loose(te) });
+      const undelivered = sp.get("tab") === "undelivered";
+      const list = await salesService.invoicesAll(companyId, { ...of, ...(drafts ? { status: "draft" } : {}), ...(undelivered ? { undelivered } : {}) });
+      table = invoicesTable(list.rows, { invoices: loose(await getTranslations("sales.invoices")), status: loose(await getTranslations("sales.status")), sale, exports: loose(te), state: loose(await getTranslations("inventory.deliveries.state")) });
       cut = list.cut;
-      name = drafts ? "sales-drafts" : "sales-invoices";
+      name = drafts ? "sales-drafts" : undelivered ? "sales-undelivered" : "sales-invoices";
     } else {
       const status = sp.get("status") || undefined;
       if (status && !QUOTE_STATUSES.includes(status)) return refuseFields({ status: "invalid" });

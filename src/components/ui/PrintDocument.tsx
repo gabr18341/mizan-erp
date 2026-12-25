@@ -137,6 +137,11 @@ export function PrintDocument({
   );
 }
 
+/** Several documents printed together (T012): each starts a sheet of its own. */
+export function PrintPapers({ children }: { children: ReactNode }) {
+  return <div className="mz-papers">{children}</div>;
+}
+
 /** The status word fits the sheet corner to corner, «منتهي الصلاحية» as «ملغاة». */
 const markSize = (mark: ReactNode) => Math.min(84, Math.floor(800 / (typeof mark === "string" ? mark.length : 16)));
 

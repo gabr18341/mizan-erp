@@ -19,8 +19,12 @@ export type SaleLine = {
   min?: string | null;
   /** T009: the item's units, when it has several and was picked here: the line may change to another */
   units?: SaleUnit[];
+  /** base units in one of the line's unit, and a service, which has no stock (T012: for what is available beside the quantity) */
+  factor?: string; service?: boolean;
+  /** T012: the warehouse this line is sold from; absent = the invoice's */
+  warehouseId?: string;
 };
-export type SaleUnit = { itemUnitId: string; name: string; price: string | null; priceIssue: "noPrice" | "noRate" | null; min?: string | null };
+export type SaleUnit = { itemUnitId: string; name: string; price: string | null; priceIssue: "noPrice" | "noRate" | null; min?: string | null; factor?: string };
 export type SalePayment = { key: string; method: PaymentMethod; amount: string; auto: boolean; cashAccountId: string; reference: string; attachmentPath: string | null };
 /** A tax as the form needs it: percent rate as text ("15", "12.5"), inclusive or not, active or stopped. */
 export type TaxRef = { rate: string; inclusive: boolean; active: boolean };
@@ -278,9 +282,10 @@ export function rebox(payments: SalePayment[], boxes: CashBoxRef[], branchId: st
     : { ...p, cashAccountId: boxesFor(p.method, boxes, branchId, invoiceCurrency)[0]?.id ?? "" }));
 }
 
-/** Adds an item, or one more of it when the same unit is already on the invoice (a second scan). */
+/** Adds an item, or one more of it when the same unit is already on the invoice from its own warehouse (a second scan). A line given another warehouse is
+ *  left as it is (T012): picking the item again sells it from the invoice's warehouse too. */
 export function addLine(lines: SaleLine[], line: Omit<SaleLine, "key" | "qty">, key: string): SaleLine[] {
-  const same = lines.find((l) => l.itemId === line.itemId && l.itemUnitId === line.itemUnitId);
+  const same = lines.find((l) => l.itemId === line.itemId && l.itemUnitId === line.itemUnitId && !l.warehouseId);
   if (same) return lines.map((l) => (l === same ? { ...l, qty: sumDecimal([num(l.qty) ?? "0", "1"], 12) ?? "1" } : l));
   return [...lines, { ...line, key, qty: "1" }];
 }

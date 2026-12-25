@@ -16,7 +16,9 @@ import { CUSTOMERS_EXPORT_CAP, SALES_DOCS_EXPORT_CAP } from "./export";
 import { asciiDigits, identityTerm } from "@/lib/search/identity-term";
 import { dropHidden } from "@/lib/search/number-term";
 import { partyShown } from "@/types/party";
-import type { PostedSale, AttachmentRef, CashBoxRef, CustomerDetail, CustomerType, CustomerOpening, ReceiptDetail, ReceiptListRow, ReturnDetail, ReturnListRow, CustomerListRow, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, QuoteDetail, QuoteRow, QuoteStatus, SaleApprover, SaleDraft, SalePriceList, SaleTax, SendsTo, ShareDocType, WarehouseRef } from "@/types/sales";
+import { inLineUnit } from "@/lib/inventory/deliveries";
+import { sumDecimal } from "@/lib/money/decimal-sum";
+import type { DeliveryState, PostedSale, AttachmentRef, CashBoxRef, CustomerDetail, CustomerType, CustomerOpening, ReceiptDetail, ReceiptListRow, ReturnDetail, ReturnListRow, CustomerListRow, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, QuoteDetail, QuoteRow, QuoteStatus, SaleApprover, SaleDraft, SalePriceList, SaleTax, SendsTo, ShareDocType, WarehouseRef } from "@/types/sales";
 
 type Db = SupabaseClient<Database>;
 type Rpc = { data: Json | null; error: PostgrestError | null; status?: number };
@@ -58,6 +60,38 @@ async function openAmounts(db: Db, companyId: string, ids: string[]): Promise<Ma
   return out;
 }
 
+type StateRow = { status: string; sold_qty: number; delivered_qty: number; cancelled_qty: number };
+/** T012: how far an invoice delivered later has come, from the row beside it; none = its goods left with it. */
+function deliveryState(row: unknown): DeliveryState | null {
+  const d = (Array.isArray(row) ? row[0] : row) as StateRow | null | undefined;
+  return d ? { status: d.status as DeliveryState["status"], sold: String(d.sold_qty), delivered: String(d.delivered_qty), cancelled: String(d.cancelled_qty) } : null;
+}
+
+/** T012: what is delivered, cancelled and left of each line of an invoice delivered later (base unit), and the batches its standing notes took. */
+async function lineDeliveries(db: Db, companyId: string, invoiceId: string): Promise<{ lines: Map<string, { delivered: string; cancelled: string; remaining: string }>; batches: Map<string, InvoiceLineBatch[]> }> {
+  const [res, notes] = await Promise.all([
+    db.from("sales_line_reservations").select("line_id,delivered_qty,cancelled_qty,reserved_qty").eq("company_id", companyId).eq("invoice_id", invoiceId),
+    db.from("delivery_note_lines").select("invoice_line_id,batch_id,base_qty,batches(batch_no,expiry_date),delivery_notes!inner(invoice_id,status)").eq("company_id", companyId)
+      .eq("delivery_notes.invoice_id", invoiceId).eq("delivery_notes.status", "posted").not("batch_id", "is", null),
+  ]);
+  if (res.error) readFailed("line deliveries", res.error);
+  if (notes.error) readFailed("delivered batches", notes.error);
+  const batches = new Map<string, InvoiceLineBatch[]>();
+  for (const n of notes.data ?? []) {
+    if (!n.batch_id) continue;
+    const b = n.batches as { batch_no: string | null; expiry_date: string | null } | null;
+    const list = batches.get(n.invoice_line_id) ?? [];
+    const same = list.find((x) => x.batchId === n.batch_id);
+    if (same) same.baseQty = sumDecimal([same.baseQty, String(n.base_qty)], 6) ?? same.baseQty;
+    else list.push({ batchId: n.batch_id, baseQty: String(n.base_qty), batchNo: b?.batch_no ?? null, expiry: b?.expiry_date ?? null });
+    batches.set(n.invoice_line_id, list);
+  }
+  for (const list of batches.values()) list.sort(batchOrder);
+  return { lines: new Map((res.data ?? []).map((r) => [r.line_id, { delivered: String(r.delivered_qty), cancelled: String(r.cancelled_qty), remaining: String(r.reserved_qty ?? 0) }])), batches };
+}
+// the server's own order: earlier expiry first, then batch number
+const batchOrder = (a: InvoiceLineBatch, b: InvoiceLineBatch) => (a.expiry ?? "\uffff").localeCompare(b.expiry ?? "\uffff") || (a.batchNo ?? "").localeCompare(b.batchNo ?? "");
+
 /** The company's time zone (its calendar day for dates without one). */
 async function companyZone(db: Db, companyId: string): Promise<string> {
   const { data } = await db.from("companies").select("timezone").eq("id", companyId).maybeSingle();
@@ -83,8 +117,7 @@ async function lineBatches(db: Db, companyId: string, invoiceId: string): Promis
     list.push({ batchId: r.batch_id, baseQty: String(r.base_qty), batchNo: b?.batch_no ?? null, expiry: b?.expiry_date ?? null });
     out.set(r.line_id, list);
   }
-  // the server's own order: earlier expiry first, then batch number
-  for (const list of out.values()) list.sort((a, b) => (a.expiry ?? "\uffff").localeCompare(b.expiry ?? "\uffff") || (a.batchNo ?? "").localeCompare(b.batchNo ?? ""));
+  for (const list of out.values()) list.sort(batchOrder);
   return out;
 }
 
@@ -246,15 +279,17 @@ async function allPages<T extends { id: string }>(read: (from: number, to: numbe
   return { rows: out.slice(0, SALES_DOCS_EXPORT_CAP), cut: out.length > SALES_DOCS_EXPORT_CAP };
 }
 
-type InvoiceListFilters = { status?: string; customerId?: string; branchId?: string | null; /** a part of the customer's order number, or the invoice's number */ q?: string };
+type InvoiceListFilters = { status?: string; customerId?: string; branchId?: string | null; /** a part of the customer's order number, or the invoice's number */ q?: string;
+  /** T012: only those with goods still to deliver */ undelivered?: boolean };
 /** The invoices list's rows `from`..`to`; without a status: everything but the drafts. */
 async function invoiceListRows(db: Db, companyId: string, opts: InvoiceListFilters, from: number, to: number): Promise<InvoiceListRow[]> {
   // drafts only on their own tab (I-2: a draft a refused sale left is listed there, to continue or cancel), newest first (R1-m-4)
   const drafts = opts.status === "draft";
   const list = (po?: string) => {
     let q = (po === undefined ? db.from("sales_invoices") : db.rpc("sales_invoices_by_po", { p_company_id: companyId, p_q: po }))
-      .select("id,number,invoice_date,status,customer_id,currency,total,origin,posted_at,created_at,created_by,customer_po_number,customers(name)")
+      .select("id,number,invoice_date,status,customer_id,currency,total,origin,posted_at,created_at,created_by,customer_po_number,customers(name),sales_invoice_deliveries(status,sold_qty,delivered_qty,cancelled_qty)")
       .eq("company_id", companyId);
+    if (opts.undelivered) q = q.eq("status", "posted").in("sales_invoice_deliveries.status", ["none", "partial"]).not("sales_invoice_deliveries", "is", null);
     q = opts.status ? q.eq("status", opts.status) : q.neq("status", "draft");
     if (opts.customerId) q = q.eq("customer_id", opts.customerId);
     if (opts.branchId) q = q.eq("branch_id", opts.branchId);
@@ -271,7 +306,7 @@ async function invoiceListRows(db: Db, companyId: string, opts: InvoiceListFilte
   return data.map((i) => ({
     id: i.id, number: i.number, date: i.invoice_date ?? (i.status === "draft" ? todayIso(zone, new Date(i.created_at)) : null),
     ...(drafts ? { createdBy: i.created_by, creatorName: i.created_by ? people.get(i.created_by) ?? null : null } : {}), status: i.status as InvoiceListRow["status"], customerId: i.customer_id,
-    customerName: (i.customers as { name: string } | null)?.name ?? "", currency: i.currency as InvoiceListRow["currency"], customerPoNumber: i.customer_po_number,
+    customerName: (i.customers as { name: string } | null)?.name ?? "", currency: i.currency as InvoiceListRow["currency"], customerPoNumber: i.customer_po_number, delivery: deliveryState(i.sales_invoice_deliveries),
     total: String(i.total), openAmount: open.get(i.id)?.open ?? null, origin: i.origin as InvoiceListRow["origin"],
   }));
 }
@@ -599,8 +634,8 @@ export const salesRepo = {
   async postedSale(companyId: string, id: string): Promise<PostedSale | null> {
     const db = await createServerClient();
     const [inv, lines, pays] = await Promise.all([
-      db.from("sales_invoices").select("warehouse_id,customer_id,currency,invoice_discount,total,notes,customer_po_number").eq("company_id", companyId).eq("id", id).maybeSingle(),
-      db.from("sales_invoice_lines").select("item_id,item_unit_id,qty,unit_price").eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
+      db.from("sales_invoices").select("warehouse_id,customer_id,currency,invoice_discount,total,notes,customer_po_number,delivery_mode").eq("company_id", companyId).eq("id", id).maybeSingle(),
+      db.from("sales_invoice_lines").select("item_id,item_unit_id,qty,unit_price,warehouse_id").eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
       db.from("document_payments").select("method,currency,amount,cash_account_id,reference").eq("company_id", companyId).eq("document_type", "sales_invoice").eq("document_id", id).order("line_no"),
     ]);
     if (inv.error) readFailed("posted sale", inv.error);
@@ -608,8 +643,8 @@ export const salesRepo = {
     if (pays.error) readFailed("posted sale payments", pays.error);
     const i = inv.data;
     return i && {
-      warehouseId: i.warehouse_id, customerId: i.customer_id, currency: i.currency, discount: String(i.invoice_discount), total: String(i.total), notes: i.notes, customerPoNumber: i.customer_po_number,
-      lines: (lines.data ?? []).map((l) => ({ itemId: l.item_id, itemUnitId: l.item_unit_id, qty: String(l.qty), unitPrice: String(l.unit_price) })),
+      warehouseId: i.warehouse_id, customerId: i.customer_id, currency: i.currency, discount: String(i.invoice_discount), total: String(i.total), notes: i.notes, customerPoNumber: i.customer_po_number, deliveryMode: i.delivery_mode,
+      lines: (lines.data ?? []).map((l) => ({ itemId: l.item_id, itemUnitId: l.item_unit_id, qty: String(l.qty), unitPrice: String(l.unit_price), warehouseId: l.warehouse_id })),
       payments: (pays.data ?? []).map((p) => ({ method: p.method, currency: p.currency, amount: String(p.amount), cashAccountId: p.cash_account_id, reference: p.reference })),
     };
   },
@@ -618,9 +653,9 @@ export const salesRepo = {
   async draft(companyId: string, id: string): Promise<SaleDraft | null> {
     const db = await createServerClient();
     const [inv, lines] = await Promise.all([
-      db.from("sales_invoices").select("id,status,warehouse_id,customer_id,invoice_discount,notes,customer_po_number,draft_payments,created_by,updated_at")
+      db.from("sales_invoices").select("id,status,warehouse_id,customer_id,invoice_discount,notes,customer_po_number,draft_payments,created_by,updated_at,delivery_mode")
         .eq("company_id", companyId).eq("id", id).maybeSingle(),
-      db.from("sales_invoice_lines").select("line_no,item_id,item_unit_id,qty,unit_price,tax_id,items(code,name_ar),item_units(units(name_ar))")
+      db.from("sales_invoice_lines").select("line_no,item_id,item_unit_id,qty,unit_price,tax_id,warehouse_id,factor,items(code,name_ar,kind),item_units(units(name_ar))")
         .eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
     ]);
     if (inv.error) readFailed("draft", inv.error);
@@ -629,12 +664,12 @@ export const salesRepo = {
     if (!d || d.status !== "draft") return null;
     const pays = Array.isArray(d.draft_payments) ? (d.draft_payments as Record<string, unknown>[]) : [];
     return {
-      id: d.id, updatedAt: d.updated_at, createdBy: d.created_by, warehouseId: d.warehouse_id, customerId: d.customer_id, discount: String(d.invoice_discount ?? 0), notes: d.notes ?? "", customerPoNumber: d.customer_po_number ?? "",
+      id: d.id, updatedAt: d.updated_at, createdBy: d.created_by, warehouseId: d.warehouse_id, customerId: d.customer_id, discount: String(d.invoice_discount ?? 0), notes: d.notes ?? "", customerPoNumber: d.customer_po_number ?? "", deliveryMode: d.delivery_mode === "later" ? "later" : "immediate",
       lines: (lines.data ?? []).map((l) => {
-        const item = l.items as { code: string; name_ar: string } | null;
+        const item = l.items as { code: string; name_ar: string; kind: string } | null;
         const unit = (l.item_units as { units: { name_ar: string } | null } | null)?.units;
         return { itemId: l.item_id, itemUnitId: l.item_unit_id, qty: String(l.qty), price: String(l.unit_price), taxId: l.tax_id,
-          code: item?.code ?? "", name: item?.name_ar ?? "", unitName: unit?.name_ar ?? "" };
+          code: item?.code ?? "", name: item?.name_ar ?? "", unitName: unit?.name_ar ?? "", warehouseId: l.warehouse_id, factor: String(l.factor), ...(item?.kind === "service" ? { service: true } : {}) };
       }),
       payments: pays.filter((p) => typeof p.method === "string").map((p) => ({
         method: p.method as PaymentMethod, amount: String(p.amount ?? ""), cashAccountId: typeof p.cash_account_id === "string" ? p.cash_account_id : "",
@@ -702,9 +737,9 @@ export const salesRepo = {
     const db = await createServerClient();
     const [inv, lines, pays] = await Promise.all([
       db.from("sales_invoices")
-        .select("id,number,invoice_date,due_date,status,branch_id,warehouse_id,customer_id,currency,total,paid_amount,balance_due,origin,notes,customer_po_number,created_by,party_snapshot,customers(name,name_en,phone,whatsapp,is_cash_customer,tax_number,commercial_registration)")
+        .select("id,number,invoice_date,due_date,status,branch_id,warehouse_id,customer_id,currency,total,paid_amount,balance_due,origin,notes,customer_po_number,created_by,party_snapshot,delivery_mode,customers(name,name_en,phone,whatsapp,is_cash_customer,tax_number,commercial_registration),sales_invoice_deliveries(status,sold_qty,delivered_qty,cancelled_qty),warehouses(id,name_ar,name_en)")
         .eq("company_id", companyId).eq("id", id).maybeSingle(),
-      db.from("sales_invoice_lines").select("id,line_no,qty,factor,unit_price,line_total,item_id,items(name_ar,track_batches)")
+      db.from("sales_invoice_lines").select("id,line_no,qty,factor,unit_price,line_total,item_id,items(name_ar,track_batches,kind),warehouses(id,name_ar,name_en)")
         .eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
       db.from("document_payments").select("line_no,method,currency,amount,reference,attachment_path")
         .eq("company_id", companyId).eq("document_type", "sales_invoice").eq("document_id", id).order("line_no"),
@@ -714,7 +749,13 @@ export const salesRepo = {
     if (pays.error) readFailed("invoice payments", pays.error);
     const i = inv.data;
     if (!i) return null;
-    const [open, batches, me] = await Promise.all([openAmounts(db, companyId, [i.id]), lineBatches(db, companyId, i.id), salesRepo.currentUserId()]);
+    const later = i.delivery_mode === "later";
+    // an invoice delivered later was sold from no batch: its notes took them
+    const [open, sold, delivered, me] = await Promise.all([openAmounts(db, companyId, [i.id]), later ? null : lineBatches(db, companyId, i.id),
+      later && i.status !== "draft" ? lineDeliveries(db, companyId, i.id) : null, salesRepo.currentUserId()]);
+    const batches = sold ?? delivered?.batches;
+    type Wh = { id: string; name_ar: string; name_en: string | null } | null;
+    const place = (l: Wh, kind: string | undefined) => { const w = l ?? (i.warehouses as Wh); return w && kind !== "service" ? { id: w.id, nameAr: w.name_ar, nameEn: w.name_en } : null; };
     const o = open.get(i.id);
     const cust = i.customers as { name: string; name_en: string | null; phone: string | null; whatsapp: string | null; is_cash_customer: boolean; tax_number: string | null; commercial_registration: string | null } | null;
     return {
@@ -722,9 +763,11 @@ export const salesRepo = {
       customerId: i.customer_id, ...docCustomer(i.party_snapshot, cust), ...sendsTo(cust), customerIsCash: cust?.is_cash_customer ?? false, currency: i.currency as InvoiceDetail["currency"],
       warehouseId: i.warehouse_id, total: String(i.total), paidAmount: String(i.paid_amount), balanceDue: String(i.balance_due),
       allocated: o?.allocated ?? null, openAmount: o?.open ?? null, origin: i.origin as InvoiceDetail["origin"], notes: i.notes, customerPoNumber: i.customer_po_number, mine: me !== null && i.created_by === me,
+      deliveryMode: later ? "later" : "immediate", delivery: deliveryState(i.sales_invoice_deliveries),
       lines: (lines.data ?? []).map((l) => ({ id: l.id, lineNo: l.line_no, itemName: (l.items as { name_ar: string } | null)?.name_ar ?? "",
         qty: String(l.qty), unitPrice: String(l.unit_price), lineTotal: String(l.line_total), factor: String(l.factor),
-        batches: batches.get(l.id) ?? [] })),
+        batches: batches?.get(l.id) ?? [], warehouse: place(l.warehouses as Wh, (l.items as { kind?: string } | null)?.kind),
+        ...((d) => (d ? { delivery: { delivered: inLineUnit(d.delivered, String(l.factor)), cancelled: inLineUnit(d.cancelled, String(l.factor)), remaining: inLineUnit(d.remaining, String(l.factor)) } } : {}))(delivered?.lines.get(l.id)) })),
       payments: (pays.data ?? []).map((p) => ({ lineNo: p.line_no, method: p.method as PaymentMethod, currency: p.currency as InvoiceDetail["currency"], amount: String(p.amount),
         reference: p.reference, hasAttachment: !!p.attachment_path })),
     };
@@ -769,7 +812,7 @@ export const salesRepo = {
       db.from("sales_quotes")
         .select("id,number,quote_date,valid_until,status,branch_id,customer_id,currency,total,subtotal,discount_total,tax_total,invoice_discount,price_list_id,notes,customer_po_number,created_by,party_snapshot,customers(name,name_en,phone,whatsapp,is_cash_customer,is_active,tax_number,commercial_registration)")
         .eq("company_id", companyId).eq("id", id).maybeSingle(),
-      db.from("sales_quote_lines").select("line_no,item_id,item_unit_id,qty,unit_price,list_price,tax_id,line_total,items(code,name_ar),item_units(units(name_ar))")
+      db.from("sales_quote_lines").select("line_no,item_id,item_unit_id,qty,unit_price,list_price,tax_id,line_total,warehouse_id,items(code,name_ar),item_units(units(name_ar))")
         .eq("company_id", companyId).eq("quote_id", id).order("line_no"),
       db.from("sales_invoices").select("id,number,status").eq("company_id", companyId).eq("quote_id", id).maybeSingle(),
       salesRepo.companyToday(companyId),
@@ -788,7 +831,7 @@ export const salesRepo = {
         const item = l.items as { code: string; name_ar: string } | null;
         const unit = (l.item_units as { units: { name_ar: string } | null } | null)?.units;
         return { lineNo: l.line_no, itemId: l.item_id, itemUnitId: l.item_unit_id, code: item?.code ?? "", name: item?.name_ar ?? "", unitName: unit?.name_ar ?? "",
-          qty: String(l.qty), price: String(l.unit_price), listPrice: l.list_price === null ? null : String(l.list_price), taxId: l.tax_id, lineTotal: String(l.line_total) };
+          qty: String(l.qty), price: String(l.unit_price), listPrice: l.list_price === null ? null : String(l.list_price), taxId: l.tax_id, lineTotal: String(l.line_total), warehouseId: l.warehouse_id };
       }),
       invoice: inv.data ? { id: inv.data.id, number: inv.data.number, status: inv.data.status as "draft" | "posted" | "cancelled" } : null,
     };
@@ -798,7 +841,7 @@ export const salesRepo = {
   /** Posted and cancelled returns, newest first (RLS: sales_returns_select). */
   async returns(companyId: string, opts: { customerId?: string; branchId?: string | null; limit?: number } = {}): Promise<ReturnListRow[]> {
     const db = await createServerClient();
-    let q = db.from("sales_returns").select("id,number,return_date,status,customer_id,currency,total,original_invoice_id,customers(name)").eq("company_id", companyId);
+    let q = db.from("sales_returns").select("id,number,return_date,status,customer_id,currency,total,original_invoice_id,undelivered,customers(name)").eq("company_id", companyId);
     if (opts.customerId) q = q.eq("customer_id", opts.customerId);
     if (opts.branchId) q = q.eq("branch_id", opts.branchId);
     const { data, error } = await q.order("return_date", { ascending: false }).order("created_at", { ascending: false }).limit(opts.limit ?? 100);
@@ -807,13 +850,13 @@ export const salesRepo = {
     const numbers = await invoiceNumbers(db, companyId, invIds);
     return (data ?? []).map((r) => ({ id: r.id, number: r.number, date: r.return_date, status: r.status as ReturnListRow["status"], customerId: r.customer_id,
       customerName: (r.customers as { name: string } | null)?.name ?? "", currency: r.currency as ReturnListRow["currency"], total: String(r.total),
-      invoiceId: r.original_invoice_id, invoiceNumber: r.original_invoice_id ? numbers.get(r.original_invoice_id) ?? null : null }));
+      invoiceId: r.original_invoice_id, invoiceNumber: r.original_invoice_id ? numbers.get(r.original_invoice_id) ?? null : null, undelivered: r.undelivered }));
   },
 
   async returnDoc(companyId: string, id: string): Promise<ReturnDetail | null> {
     const db = await createServerClient();
     const [ret, lines, pays] = await Promise.all([
-      db.from("sales_returns").select("id,number,return_date,status,customer_id,currency,total,subtotal,discount_total,tax_total,cash_refund,balance_credit,notes,original_invoice_id,party_snapshot,customers(name,name_en,phone,whatsapp,is_cash_customer,tax_number,commercial_registration)")
+      db.from("sales_returns").select("id,number,return_date,status,customer_id,currency,total,subtotal,discount_total,tax_total,cash_refund,balance_credit,notes,original_invoice_id,undelivered,party_snapshot,customers(name,name_en,phone,whatsapp,is_cash_customer,tax_number,commercial_registration)")
         .eq("company_id", companyId).eq("id", id).maybeSingle(),
       db.from("sales_return_lines").select("line_no,qty,unit_price,line_total,items(name_ar)").eq("company_id", companyId).eq("return_id", id).order("line_no"),
       db.from("document_payments").select("line_no,method,currency,amount").eq("company_id", companyId).eq("document_type", "sales_return").eq("document_id", id).order("line_no"),
@@ -828,7 +871,7 @@ export const salesRepo = {
     return { id: r.id, number: r.number, date: r.return_date, status: r.status as ReturnDetail["status"], customerId: r.customer_id, ...docCustomer(r.party_snapshot, cust),
       ...sendsTo(cust), customerIsCash: cust?.is_cash_customer ?? false, currency: r.currency as ReturnDetail["currency"], total: String(r.total),
       subtotal: String(r.subtotal), discountTotal: String(r.discount_total), taxTotal: String(r.tax_total), cashRefund: String(r.cash_refund), balanceCredit: String(r.balance_credit),
-      notes: r.notes, invoiceId: r.original_invoice_id, invoiceNumber: r.original_invoice_id ? numbers.get(r.original_invoice_id) ?? null : null,
+      notes: r.notes, undelivered: r.undelivered, invoiceId: r.original_invoice_id, invoiceNumber: r.original_invoice_id ? numbers.get(r.original_invoice_id) ?? null : null,
       lines: (lines.data ?? []).map((l) => ({ lineNo: l.line_no, itemName: (l.items as { name_ar: string } | null)?.name_ar ?? "", qty: String(l.qty), unitPrice: String(l.unit_price), lineTotal: String(l.line_total) })),
       refunds: (pays.data ?? []).map((p) => ({ method: p.method as PaymentMethod, currency: p.currency as ReturnDetail["currency"], amount: String(p.amount) })) };
   },

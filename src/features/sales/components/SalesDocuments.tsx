@@ -7,6 +7,7 @@ import { FactGrid } from "@/components/ui/FactGrid";
 import { Link } from "@/components/ui/Link";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Stack } from "@/components/ui/layout";
+import { Tag } from "@/components/ui/Tag";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { ReceiptDetail, ReceiptListRow, ReturnDetail, ReturnListRow } from "@/types/sales";
@@ -33,7 +34,7 @@ export async function ReturnList({ companyId, rows, canStart, branch, scope }: {
   }
   return (
     <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `return-${r.number}` })} columns={[
-      { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={hrefWithBranch(`/${companyId}/sales/returns/${r.id}`, branch)}><bdi dir="ltr">{r.number}</bdi></Link> },
+      { key: "number", header: t("number"), kind: "name", cell: (r) => <><Link href={hrefWithBranch(`/${companyId}/sales/returns/${r.id}`, branch)}><bdi dir="ltr">{r.number}</bdi></Link>{r.undelivered ? <> <Tag>{t("undelivered")}</Tag></> : null}</> },
       { key: "date", header: t("date"), cell: (r) => <bdi dir="ltr">{day(r.date)}</bdi> },
       { key: "customer", header: t("customer"), cell: (r) => <bdi>{r.customerName}</bdi> },
       { key: "invoice", header: t("invoice"), cell: (r) => (r.invoiceId && r.invoiceNumber ? <Link href={hrefWithBranch(`/${companyId}/sales/invoices/${r.invoiceId}`, branch)}><bdi dir="ltr">{r.invoiceNumber}</bdi></Link> : "—") },
@@ -73,9 +74,9 @@ export async function ReturnView({ companyId, branch, doc, saved, customerHref, 
   const cur = doc.currency;
   return (
     <Stack gap="lg">
-      <PageHeader eyebrow={te("eyebrow")} title={t("docTitle", { number: doc.number })}
+      <PageHeader eyebrow={te("eyebrow")} title={t(doc.undelivered ? "docTitleUndelivered" : "docTitle", { number: doc.number })}
         actions={<StatusBadge tone={badge(doc.status)}>{ts(doc.status)}</StatusBadge>} />
-      {saved ? <Alert tone="success">{t("saved")}</Alert> : null}
+      {saved ? <Alert tone="success">{t(doc.undelivered ? "savedUndelivered" : "saved")}</Alert> : null}
       <FactGrid columns={3} items={[
         { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(doc.date)}</bdi> },
         { label: t("customer"), icon: "user", value: customerHref ? <Link href={customerHref}><bdi>{doc.customerName}</bdi></Link> : <bdi>{doc.customerName}</bdi>,
@@ -87,8 +88,8 @@ export async function ReturnView({ companyId, branch, doc, saved, customerHref, 
         { label: t("balanceCredit"), icon: "wallet", value: <bdi dir="ltr">{money(doc.balanceCredit, cur)}</bdi> },
       ]} />
       <Stack>
-        <Heading>{t("linesLabel")}</Heading>
-        <DataTable label={t("linesLabel")} rows={doc.lines} rowKey={(l) => String(l.lineNo)} columns={[
+        <Heading>{t(doc.undelivered ? "linesUndelivered" : "linesLabel")}</Heading>
+        <DataTable label={t(doc.undelivered ? "linesUndelivered" : "linesLabel")} rows={doc.lines} rowKey={(l) => String(l.lineNo)} columns={[
           { key: "item", header: te("sale.item"), kind: "name", cell: (l) => <bdi>{l.itemName}</bdi> },
           { key: "qty", header: te("sale.qty"), kind: "num", cell: (l) => <bdi dir="ltr">{qty(l.qty)}</bdi> },
           { key: "price", header: te("sale.price"), kind: "num", cell: (l) => <bdi dir="ltr">{money(l.unitPrice, cur)}</bdi> },

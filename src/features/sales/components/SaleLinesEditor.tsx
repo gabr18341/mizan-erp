@@ -11,7 +11,9 @@ import { CellInput, Select } from "@/components/ui/inputs";
 import { useItemSearch } from "@/features/inventory/components/stock/doc-client";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { LookupItem } from "@/types/inventory";
-import { money } from "./format";
+import { inLineUnit } from "@/lib/inventory/deliveries";
+import { money, qty as fmtQty } from "./format";
+import { useAvailable } from "./use-available";
 import { belowMinimum } from "./min-price";
 import { addLine, changeUnit, lineProblemKey, pickedLine, saleFigures } from "./sale-lines-model";
 import { typedPriceProblem } from "./typed-price";
@@ -31,6 +33,9 @@ export type SaleLinesEditorProps = {
   canOverridePrice: boolean;
   /** null = a quote: no warehouse, no batch column, no stock hint (the sale editor shows neither today: there is nothing to hide yet) */
   warehouseId: string | null;
+  /** T012: the warehouses a line may be sold from (those of the document's branch); one or none = no such column. `defaultLabel`: what a line without its own
+   *  says, when the document has no warehouse (a quote) */
+  lineWarehouses?: { id: string; name: string }[]; defaultWarehouseLabel?: string;
   /** the server's line errors by line key (lineErrorsByKey of salesErrorsOf's `lines`) */
   errors: Record<string, string>;
   disabled?: boolean;
@@ -49,7 +54,7 @@ export type SaleLinesEditorProps = {
  * empty search, and the line grid (quantity, price, tax, line total, remove) with each line's problem. The reprice after a customer or
  * currency change stays with the form (it must run even when this part's code has not arrived); this part only shows the lines it gets.
  */
-export function SaleLinesEditor({ companyId, lines, onChange, currency, priceListId, usdRate, taxes, canOverridePrice, errors, disabled, branchId, customerId, discount = "", total, warehouseId }: SaleLinesEditorProps): JSX.Element {
+export function SaleLinesEditor({ companyId, lines, onChange, currency, priceListId, usdRate, taxes, canOverridePrice, errors, disabled, branchId, customerId, discount = "", total, warehouseId, lineWarehouses = [], defaultWarehouseLabel = "" }: SaleLinesEditorProps): JSX.Element {
   const t = useTranslations("sales.sale");
   const ui = useUiMessages();
   const pickerInput = useRef<HTMLInputElement>(null);
@@ -59,6 +64,9 @@ export function SaleLinesEditor({ companyId, lines, onChange, currency, priceLis
   const fmt = (v: string) => money(v, currency);
   const figures = saleFigures(lines, { discount, taxes });
   const low = belowMinimum(lines, figures);
+  const several = lineWarehouses.length > 1;
+  // T012: what may be sold of each line's item in its warehouse, beside the quantity (a hint: the post judges); a quote has no stock
+  const available = useAvailable(companyId, warehouseId === null ? [] : lines.filter((l) => !l.service).map((l) => ({ itemId: l.itemId, warehouseId: l.warehouseId ?? warehouseId })));
   const { setQuery } = search;
   const lastCustomer = useRef(customerId);
   useEffect(() => {
@@ -119,6 +127,15 @@ export function SaleLinesEditor({ companyId, lines, onChange, currency, priceLis
           { key: "qty", header: t("qty"), kind: "num", size: "s",
             cell: (l) => <CellInput label={`${t("qty")} ${l.name}`} inputMode="decimal" dir="ltr" value={l.qty} disabled={disabled}
               onChange={(e) => onChange((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: e.target.value } : x)))} /> },
+          { key: "warehouse", header: t("lineWarehouse"), hidden: !several, cell: (l) => (l.service ? "—" :
+            <Select label={t("warehouseOf", { item: l.name })} labelHidden value={l.warehouseId ?? warehouseId ?? ""} disabled={disabled}
+              onChange={(e) => { const w = e.target.value; onChange((ls) => ls.map((x) => (x.key === l.key ? { ...x, warehouseId: w && w !== warehouseId ? w : undefined } : x))); }}
+              options={[...(warehouseId === null ? [{ value: "", label: defaultWarehouseLabel }] : []), ...lineWarehouses.map((w) => ({ value: w.id, label: w.name }))]} />
+          ) },
+          { key: "available", header: t("availableColumn"), kind: "num", hidden: warehouseId === null || available.size === 0, cell: (l) => {
+            const a = available.get(`${l.itemId}:${l.warehouseId ?? warehouseId}`);
+            return a === undefined ? "—" : <bdi dir="ltr" data-testid="line-available">{fmtQty(l.factor ? inLineUnit(a, l.factor) : a)}</bdi>;
+          } },
           { key: "price", header: t("price"), kind: "num", cell: (l) => (canOverridePrice
             ? <CellInput label={`${t("price")} ${l.name}`} inputMode="decimal" dir="ltr" value={l.price ?? ""} disabled={disabled} invalid={priceBad(l)}
                 onChange={(e) => onChange((ls) => ls.map((x) => (x.key === l.key ? { ...x, price: e.target.value, priceIssue: null } : x)))} />

@@ -29,7 +29,8 @@ export async function slipWords() {
   const inOrder = (x: { nameAr: string; nameEn: string | null }) => nameOf(x, locale);
   return {
     t, locale, personName,
-    kind: (s: Pick<SlipRow, "direction">) => t(`kind.${s.direction}`),
+    /** «إذن صرف», «إذن إضافة»; the paper of goods sold before is a delivery note (T012) */
+    kind: (s: Pick<SlipRow, "direction"> & Partial<Pick<SlipRow, "source">>) => t(s.source === "delivery_note" && s.direction === "out" ? "kind.delivery" : `kind.${s.direction}`),
     source: (s: Pick<SlipRow, "source">) => t(`source.${s.source}`),
     warehouse: (s: SlipRow) => inOrder({ nameAr: s.warehouseNameAr, nameEn: s.warehouseNameEn }),
     party: (s: SlipRow) => (s.party ? inOrder(s.party) : null),
@@ -61,6 +62,7 @@ export function SourceOf({ slip, ctx, w, extra }: { slip: SlipRow; ctx: SlipCtx;
   return (
     <Text as="span">
       {w.source(slip)}{name ? <>{slip.shift ? " · " : " "}{to ? <Link href={to}><bdi>{name}</bdi></Link> : <bdi>{name}</bdi>}</> : null}
+      {slip.note?.kind === "immediate" ? <>{" "}<Text as="span" variant="meta"><bdi dir="ltr">{slip.note.number}</bdi></Text></> : null}
       {slip.reversal ? <>{" "}<Tag>{w.t("reversal")}</Tag></> : null}
       {slip.cancelled ? <>{" "}<Tag>{w.t("cancelled")}</Tag></> : null}
       {slip.shift ? <>{" "}<Text as="span" variant="meta">{w.t("sales", { count: slip.documents })}</Text></> : null}

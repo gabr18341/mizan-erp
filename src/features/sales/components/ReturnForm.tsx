@@ -39,7 +39,13 @@ const NO_ENTRY: ReturnEntry = { qty: "", batches: {} };
  * goes back (cash, Bankak, or off the customer's account). The refund method starts from what is still owed (sales_invoice_open); when
  * that cannot be read the user chooses (E4-C2). The server's codes are said on their line (E4-I2).
  */
-function ReturnFormBody({ companyId, inv, boxes }: { companyId: string; inv: InvoiceDetail; boxes: CashBoxRef[] }) {
+function ReturnFormBody({ companyId, inv, boxes, rest = false, warehouses = [] }: {
+  companyId: string; inv: InvoiceDetail; boxes: CashBoxRef[];
+  /** T012 «ألغِ الباقي»: the same credit note, for goods that were never delivered; nothing comes back to a warehouse */
+  rest?: boolean;
+  /** T012: the active warehouses of the invoice's branch; with several, each line says where its goods come back to */
+  warehouses?: { id: string; name: string }[];
+}) {
   const t = useTranslations("sales.return");
   const ts = useTranslations("sales.errors");
   const te = useTranslations("errors");
@@ -51,7 +57,13 @@ function ReturnFormBody({ companyId, inv, boxes }: { companyId: string; inv: Inv
   const busy = useRef(false);
   const ui = useUiMessages();
   const [sent, setSent] = useState(false);
-  const [entries, setEntries] = useState<Record<string, ReturnEntry>>({});
+  // an invoice delivered later: only what was delivered comes back, and only what was not is cancelled (which starts at all of it)
+  const lines = inv.lines.filter((l) => (rest ? !!l.delivery && l.delivery.remaining !== "0" : !l.delivery || l.delivery.delivered !== "0"));
+  const later = inv.deliveryMode === "later";
+  const [entries, setEntries] = useState<Record<string, ReturnEntry>>(() => (rest ? Object.fromEntries(lines.map((l) => [l.id, { qty: l.delivery!.remaining, batches: {} }])) : {}));
+  const [places, setPlaces] = useState<Record<string, string>>({});
+  const [touched, setTouched] = useState(false);
+  const byBatch = (l: InvoiceDetail["lines"][number]) => !rest && asksBatches(l);
   const [method, setMethod] = useState<Method | "">(defaultRefundMethod(inv.openAmount));
   const boxesOf = (m: Method | "") => boxes.filter((b) => b.branchId === inv.branchId && b.currency === inv.currency && (m === "bank" ? b.kind === "bank" : b.kind === "cash"));
   const options = boxesOf(method);
@@ -60,11 +72,15 @@ function ReturnFormBody({ companyId, inv, boxes }: { companyId: string; inv: Inv
   const [errors, setErrors] = useState<SalesErrors>(NO_SALES_ERRORS);
   const [sentLines, setSentLines] = useState<string[]>([]);
 
-  const picked = inv.lines.map((l) => returnLine(l, entries[l.id])).filter((x): x is NonNullable<typeof x> => x !== null);
+  const picked = lines.flatMap((l) => {
+    const x = returnLine(rest ? { ...l, batches: [] } : l, entries[l.id]);
+    return x ? [{ ...x, ...(!rest && places[l.id] && places[l.id] !== l.warehouse?.id ? { warehouseId: places[l.id] } : {}) }] : [];
+  });
   const total = refundTotal(inv.lines, picked);
 
   function edit(lineId: string, patch: Partial<ReturnEntry>) {
     setErrors(NO_SALES_ERRORS);
+    setTouched(true);
     setEntries((all) => ({ ...all, [lineId]: { ...(all[lineId] ?? NO_ENTRY), ...patch } }));
   }
 
@@ -72,11 +88,12 @@ function ReturnFormBody({ companyId, inv, boxes }: { companyId: string; inv: Inv
     e.preventDefault();
     if (busy.current) return;
     setProblem(null);
-    if (picked.length === 0) return setProblem(t("none"));
+    if (picked.length === 0) return setProblem(t(rest ? "restNone" : "none"));
     if (!method) return setProblem(t("chooseMethod"));
     const body = {
       companyId, invoiceId: inv.id,
       lines: picked,
+      ...(rest ? { undelivered: true } : {}),
       refund: { method, amount: total, currency: inv.currency, ...(method !== "credit" && box ? { cashAccountId: box } : {}) },
     };
     busy.current = true;
@@ -106,17 +123,22 @@ function ReturnFormBody({ companyId, inv, boxes }: { companyId: string; inv: Inv
   return (
     <>
     <Form onSubmit={submit} gap="lg">
-      <LeaveGuard when={picked.length > 0 && !form.pending && !sent} messages={ui.leave} />
-      <Text>{t("intro")}</Text>
+      <LeaveGuard when={(rest ? touched : picked.length > 0) && !form.pending && !sent} messages={ui.leave} />
+      <Text>{t(rest ? "restIntro" : later ? "introLater" : "intro")}</Text>
       {problem ? <Alert tone="error">{problem}</Alert> : null}
       <RecordedBefore answer={requestIds.earlier} list={`/${companyId}/sales/returns`} open={(id) => `/${companyId}/sales/returns/${id}`} />
       {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
       {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
-      <DataTable label={t("title", { number: inv.number ?? "" })} rows={inv.lines} rowKey={(l) => l.id} editable gridFrom="md"
+      <DataTable label={t(rest ? "restTitle" : "title", { number: inv.number ?? "" })} rows={lines} rowKey={(l) => l.id} editable gridFrom="md"
         rowError={(l) => lineError(l.id)} errorSummary={ui.tableErrors} columns={[
         { key: "item", header: t("item"), kind: "name", cell: (l) => <bdi>{l.itemName}</bdi> },
         { key: "sold", header: t("sold"), kind: "num", cell: (l) => <bdi dir="ltr">{fmtQty(l.qty)}</bdi> },
-        { key: "qty", header: t("qty"), kind: "num", size: "s", cell: (l) => (asksBatches(l) ? (
+        { key: "delivered", header: t(rest ? "remaining" : "delivered"), kind: "num", hidden: !later, cell: (l) => (l.delivery ? <bdi dir="ltr">{fmtQty(rest ? l.delivery.remaining : l.delivery.delivered)}</bdi> : "—") },
+        { key: "warehouse", header: t("warehouse"), hidden: rest || warehouses.length < 2, cell: (l) => (l.warehouse ? (
+          <Select label={`${t("warehouse")} ${l.itemName}`} labelHidden value={places[l.id] ?? l.warehouse.id} onChange={(e) => { const v = e.target.value; setErrors(NO_SALES_ERRORS); setPlaces((p) => ({ ...p, [l.id]: v })); }}
+            options={[...(warehouses.some((w) => w.id === l.warehouse!.id) ? [] : [{ value: l.warehouse.id, label: l.warehouse.nameAr }]), ...warehouses.map((w) => ({ value: w.id, label: w.name }))]} />
+        ) : "—") },
+        { key: "qty", header: t(rest ? "restQty" : "qty"), kind: "num", size: "s", cell: (l) => (byBatch(l) ? (
           <Stack>
             {l.batches.map((b) => {
               const label = t("batchQty", { batch: b.batchNo ?? "—", expiry: b.expiry ? day(b.expiry) : "—", sold: fmtQty(soldFromBatch(b.baseQty, l.factor)) });
@@ -130,7 +152,7 @@ function ReturnFormBody({ companyId, inv, boxes }: { companyId: string; inv: Inv
             })}
           </Stack>
         ) : (
-          <CellInput label={`${t("qty")} ${l.itemName}`} inputMode="decimal" dir="ltr" value={entries[l.id]?.qty ?? ""}
+          <CellInput label={`${t(rest ? "restQty" : "qty")} ${l.itemName}`} inputMode="decimal" dir="ltr" value={entries[l.id]?.qty ?? ""}
             onChange={(e) => edit(l.id, { qty: e.target.value })} />
         )) },
       ]} />
@@ -145,10 +167,10 @@ function ReturnFormBody({ companyId, inv, boxes }: { companyId: string; inv: Inv
           {/* E5 (nav N3): no box of the invoice's currency in its branch for this refund method: the boxes page, or who adds one */}
           {method && method !== "credit" && options.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "cash" }} />}>{t("noRefundBox")}</Alert> : null}
           {inv.openAmount === null ? <Text variant="meta">{t("openUnknown")}</Text> : null}
-          <Text>{t("total")}: <bdi dir="ltr">{money(total, inv.currency)}</bdi></Text>
+          <Text>{t(rest ? "restTotal" : "total")}: <bdi dir="ltr">{money(total, inv.currency)}</bdi></Text>
         </Stack>
       </Card>
-      <Button variant="primary" type="submit" block pending={form.pending}>{t("submit")}</Button>
+      <Button variant="primary" type="submit" block pending={form.pending}>{t(rest ? "restSubmit" : "submit")}</Button>
     </Form>
     {cash.dialog}
     </>

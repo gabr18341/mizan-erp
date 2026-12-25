@@ -69,6 +69,8 @@ export type ItemListRow = {
    * warehouses of the member's branches; the transit warehouse is not on hand). Decimal text, may be negative (D2). null: a service item.
    */
   onHand: string | null;
+  /** T012: sold and not delivered yet, in the same warehouses; absent = nothing. The available is `onHand` less this. */
+  reserved?: string;
   /** T009: shown on the list. */
   brand?: string | null;
   isSellable?: boolean;
@@ -79,7 +81,8 @@ export type ItemListRow = {
 };
 
 /** One warehouse of the item page's stock table (T007 Task 6): batches added up, quantities only (stock_balances has no cost column). */
-export type ItemWarehouseBalance = { warehouseId: string; code: string; nameAr: string; nameEn: string | null; isActive: boolean; qty: string };
+export type ItemWarehouseBalance = { warehouseId: string; code: string; nameAr: string; nameEn: string | null; isActive: boolean; qty: string;
+  /** T012: sold and not delivered yet, of `qty`; the rest is available */ reserved: string };
 
 /** Keyset cursor of the items list: the last row's (name, id). */
 export type ItemCursor = { name: string; id: string };

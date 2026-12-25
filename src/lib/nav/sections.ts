@@ -275,7 +275,7 @@ export function activeNav(areas: NavArea[], pathname: string): { area: string | 
 export type Crumb = { href: string; label: string };
 
 /** Last steps the menu does not name: a new document, a return, a customer's statement (anything else is a record or a report). */
-const EXTRA_CRUMB: Record<string, string> = { new: "shell.crumbNew", return: "shell.crumbReturn", statement: "shell.crumbStatement", categories: "shell.crumbCategories" };
+const EXTRA_CRUMB: Record<string, string> = { new: "shell.crumbNew", return: "shell.crumbReturn", "cancel-rest": "shell.crumbCancelRest", print: "shell.crumbPrint", statement: "shell.crumbStatement", categories: "shell.crumbCategories" };
 
 /**
  * The trail shown above every page: Home, then the area and the section of the menu the path lies under, then what lies
