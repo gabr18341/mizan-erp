@@ -329,6 +329,9 @@ begin
   end loop;
 
   -- ---------------------------------------------------------------- the number, the entry, the note
+  if v_total > 0 then              -- the journal's sequence row first (decision F); an invoice posted in this branch has made it
+    perform 1 from public.document_sequences s where s.company_id = p_company_id and s.branch_id = v_inv.branch_id and s.doc_type = 'journal' for update;
+  end if;
   v_number := private.next_number(p_company_id, v_inv.branch_id, 'dn');
   if v_total > 0 then
     v_entry := private.post_journal(p_company_id, v_inv.branch_id, v_date, 'delivery_note', v_id, 'إذن تسليم ' || v_number || ' - فاتورة ' || v_inv.number,

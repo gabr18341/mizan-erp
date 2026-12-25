@@ -1826,9 +1826,6 @@ begin
 
   -- ---------------------------------------------------------------- the number (late: the sequence row is held to the end), then the entries
   v_number := coalesce(p_pos ->> 'number', private.next_number(p_company_id, v_doc.branch_id, 'sales_invoice'));   -- a device invoice keeps its device number
-/*T12>*/  if p_pos is null and not v_later then
-    perform private.delivery_note_issue(p_company_id, v_doc.id, v_date);              -- the papers of the goods that just left, before the journal's own number
-  end if;/*<T12*/
   v_desc := 'فاتورة مبيعات ' || v_number;
   v_fx := case when v_cur = 'USD' then jsonb_build_object('currency', 'USD', 'exchange_rate', v_rate) else jsonb_build_object('currency', 'SDG') end;
   for v_p in select e from jsonb_array_elements(v_prows) e where e ->> 'method' in ('cash', 'bank') loop
@@ -1883,6 +1880,9 @@ begin
                         /*T12 was "jsonb_build_object('account_key', 'inventory', 'branch_id', v_doc.branch_id, 'credit', v_cost_total, 'memo', v_desc)"*/jsonb_build_object('account_key', case when v_later then 'inventory_undelivered' else 'inventory' end, 'branch_id', v_doc.branch_id, 'credit', v_cost_total, 'memo', v_desc)/*<T12*/));
   end if;
 
+/*T12>*/  if p_pos is null and not v_later then
+    perform private.delivery_note_issue(p_company_id, v_doc.id, v_date);     -- the papers of the goods that just left; dn's sequence row after the journal's (file 6, F)
+  end if;/*<T12*/
   -- ---------------------------------------------------------------- the payment rows and the document
   for v_p in select e from jsonb_array_elements(v_prows) e loop
     insert into public.document_payments (company_id, branch_id, document_type, document_id, line_no, method, cash_account_id, currency, amount, rate, amount_base,

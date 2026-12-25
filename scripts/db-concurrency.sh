@@ -2806,6 +2806,12 @@ begin
     insert into public.item_units (company_id, item_id, unit_id, factor) values (v_c, v_i, v_u, 1);
     perform private.apply_stock_move(v_c, v_b, v_w, v_i, null, 10, 12.3456, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());
   end loop;
+  for i in 6..7 loop                        -- 37g: so many units that selling them whole leaves a cent for the engine's rounding entry
+    v_i := gen_random_uuid();
+    insert into public.items (id, company_id, code, name_ar, base_unit_id) values (v_i, v_c, 'DL' || i, 'DL' || i, v_u);
+    insert into public.item_units (company_id, item_id, unit_id, factor) values (v_c, v_i, v_u, 1);
+    perform private.apply_stock_move(v_c, v_b, v_w, v_i, null, 300000000, null, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now(), 1000000.01);
+  end loop;
 end $$;
 SQL
 dl_item() { "${P[@]}" -c "select id from public.items where company_id = '$TC' and code = 'DL$1'"; }
@@ -2890,4 +2896,21 @@ N=$("${P[@]}" -c "select id from public.delivery_notes where company_id = '$TC' 
 aj_two "$TO" "$(dl_rev_e $N $(sr_uuid))" "$TO" "$(dl_note_e $V 5 $(sr_uuid))"
 [ $r1 -eq 0 ] && [ $r2 -eq 0 ] && [ "$(dl_res $V)" = "6/5/0/1" ] && [ "$(dl_bal 5)" = "5" ] || fail "37f: the reversal first, then 5 of 6 (line $(dl_res $V), balance $(dl_bal 5)): $(cat "$T"/t*.err)"
 dl_ties "37f"
-echo "ok - 37: deliveries from two sessions: two notes of one line (one exceeds_remaining), one request id twice (one note, one replay), the last available units beside reserved ones (one INSUFFICIENT_STOCK, the reserved goods still deliverable), a delivery vs the cancel of the rest and of the invoice in both orders, two reversals of one note; sold = delivered + cancelled + reserved, the stock value = 1141 - 1143, no gap in the notes' numbers"
+# 37g. an immediate sale whose engine posts a rounding entry (it holds the journal's sequence row before it asks for its paper's number) beside a note of the same
+# branch, both orders, the windows held open: the note takes the journal's row before its own number, so neither waits for the other in a circle
+"${P[@]}" <<'SQL' >/dev/null || fail "37g trigger"
+create or replace function public.zz_seq_pause() returns trigger language plpgsql as $f$ begin perform pg_sleep(1); return null; end $f$;
+create trigger zz_seq_pause after update on public.document_sequences for each row when (new.doc_type in ('journal', 'dn')) execute function public.zz_seq_pause();
+SQL
+V=$(dl_sell 4 4) || fail "37g sale"
+RND0=$("${P[@]}" -c "select count(*) from public.journal_entries where company_id = '$TC' and source_type = 'stock_rounding'")
+for i in 6 7; do
+  V1=$(dl_draft $i 300000000 immediate) || fail "37g draft $i"
+  if [ $i = 6 ]; then aj_two "$TO" "$(si_post_e $V1)" "$TO" "$(dl_note_e $V 1 $(sr_uuid))"; else aj_two "$TO" "$(dl_note_e $V 1 $(sr_uuid))" "$TO" "$(si_post_e $V1)"; fi
+  [ $r1 -eq 0 ] && [ $r2 -eq 0 ] && [ "$(si_status $V1)" = "posted" ] && [ "$(dl_bal $i)" = "0" ] && [ "$(dl_notes $V1)" = "1" ] || fail "37g item $i: both post (exit $r1, $r2): $(cat "$T"/t*.err)"
+done
+[ "$(dl_res $V)" = "4/2/0/2" ] || fail "37g: two notes of one each (line $(dl_res $V))"
+[ "$("${P[@]}" -c "select count(*) from public.journal_entries where company_id = '$TC' and source_type = 'stock_rounding'")" = "$((RND0 + 2))" ] || fail "37g: each sale made its rounding entry"
+"${P[@]}" -c "drop trigger zz_seq_pause on public.document_sequences; drop function public.zz_seq_pause()" >/dev/null || fail "37g cleanup"
+dl_ties "37g"
+echo "ok - 37: deliveries from two sessions: two notes of one line (one exceeds_remaining), one request id twice (one note, one replay), the last available units beside reserved ones (one INSUFFICIENT_STOCK, the reserved goods still deliverable), a delivery vs the cancel of the rest and of the invoice in both orders, two reversals of one note, a sale with a rounding entry beside a note in both orders (no deadlock); sold = delivered + cancelled + reserved, the stock value = 1141 - 1143, no gap in the notes' numbers"
