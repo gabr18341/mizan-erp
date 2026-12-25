@@ -1788,6 +1788,13 @@ begin
         v_warn := v_warn || jsonb_build_object('code', v_w ->> 'code', 'line', r.line_no, 'detail', v_w -> 'detail');
       end loop;
       v_cost_total := v_cost_total + (v_rm ->> 'cost_amount')::numeric;
+      -- the owner, 2026-12: posted and said, not refused. The delivery itself stays refused from an expired batch
+      if r.track_batches and exists (select 1 from public.companies c where c.id = p_company_id and c.settings ->> 'expired_batch_policy' = 'block')
+         and exists (select 1 from public.stock_balances sb where sb.company_id = p_company_id and sb.warehouse_id = r.wh and sb.item_id = r.item_id and sb.qty > 0)
+         and not exists (select 1 from public.stock_balances sb left join public.batches b on b.company_id = sb.company_id and b.id = sb.batch_id
+                          where sb.company_id = p_company_id and sb.warehouse_id = r.wh and sb.item_id = r.item_id and sb.qty > 0 and (b.expiry_date is null or b.expiry_date >= v_today)) then
+        v_warn := v_warn || jsonb_build_object('code', 'STOCK_EXPIRED', 'line', r.line_no, 'detail', jsonb_build_object('item_id', r.item_id, 'warehouse_id', r.wh));
+      end if;
       continue;
     end if;/*<T12*/
     if r.batch_id is null and r.track_batches then

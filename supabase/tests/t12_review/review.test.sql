@@ -2,6 +2,7 @@
 --   dlx_01 nothing reserved: a warehouse with a batch below zero sells and transfers what its other batch holds, as before T012 (M1); something reserved: it does not
 --   dlx_02 an item with batches sold before it ever was in the warehouse is in the three reports, like any other item (M3)
 --   dlx_04 a third of 100.00 delivered and the rest cancelled in two parts: no cent on 1141 (L1)
+--   dlx_05 a later sale of goods that have all expired is posted and says so (owner's decision, S4)
 -- Helpers: deliveries.test.sql.
 
 create or replace function tests.test_dlx_01_nothing_reserved()
@@ -76,4 +77,24 @@ begin
   v := tests.dld_ret(r, inv, '[[1,1,50]]');
   return next is(tests.dld_st(r, 'x'), '3/0/3 A=33.3333333333 1141=100 1143=0 V=100 5111=0', 'the delivered one comes back: nothing is left on the cost of sales');
   return query select * from tests.dld_ties(r, 'the end');
+end $t$;
+
+create or replace function tests.test_dlx_05_all_expired()
+returns setof text language plpgsql as $t$
+declare r jsonb := tests.dld_new('dlx5@x.test', false); c uuid := tests.tr_k(r, 'company'); y uuid := tests.tr_k(r, 'y'); b1 uuid; b2 uuid; v jsonb; inv uuid;
+begin
+  insert into public.batches (company_id, item_id, batch_no, expiry_date) values (c, y, 'OLD', current_date - 3) returning id into b1;
+  perform tests.tr_stock(r, 'w', 'y', 10, 10, b1); perform tests.tr_stock(r, 'w', 'x', 10, 10);
+  update public.companies set settings = settings || '{"expired_batch_policy":"warn"}' where id = c;
+  v := tests.dld_sell(r, '[["y",1,30]]');
+  return next is(v -> 'warnings', '[]'::jsonb, 'a company that lets expired goods go: nothing to say');
+  update public.companies set settings = settings || '{"expired_batch_policy":"block"}' where id = c;
+  v := tests.dld_sell(r, '[["x",1,30],["y",4,30]]'); inv := (v ->> 'id')::uuid;
+  return next is(v ->> 'status', 'posted', 'one that blocks them: the later invoice is posted');
+  return next is(v -> 'warnings', jsonb_build_array(jsonb_build_object('code', 'STOCK_EXPIRED', 'line', 2, 'detail', jsonb_build_object('item_id', y, 'warehouse_id', r -> 'w'))), 'and says that all of the item here has expired');
+  return next is(tests.dld_nerr(r, 'user', tests.dld_pl(r, inv, '[[2,4]]')) ->> 'code', 'EXPIRED_BATCH', 'its delivery is still refused');
+  insert into public.batches (company_id, item_id, batch_no, expiry_date) values (c, y, 'NEW', current_date + 30) returning id into b2;
+  perform tests.tr_stock(r, 'w', 'y', 1, 10, b2);
+  v := tests.dld_sell(r, '[["y",2,30]]');
+  return next is(v -> 'warnings', '[]'::jsonb, 'some of it still good: nothing to say');
 end $t$;

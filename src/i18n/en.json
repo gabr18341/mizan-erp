@@ -3663,7 +3663,8 @@
         "note_date": {
           "before_invoice": "The delivery date is before the invoice date ({invoice_date}).",
           "future": "The delivery date is after today.",
-          "invalid": "Not a valid date."
+          "invalid": "Not a valid date.",
+          "before_reversal": "A delivery note for one of these items was reversed on {reverse_date}. Use that day or a later one."
         },
         "qty": {
           "exceeds_remaining": "More than remains: {sold} sold, {delivered} delivered, {cancelled} cancelled, so {remaining} remain. Refresh the page.",
@@ -5136,7 +5137,8 @@
       },
       "return_date": {
         "future": "The return date is after today — correct it",
-        "before_invoice": "The return date is before the invoice date ({invoice_date})"
+        "before_invoice": "The return date is before the invoice date ({invoice_date})",
+        "before_reversal": "A delivery note for one of these items was reversed on {reverse_date} — use that day or a later one"
       },
       "invoice_id": {
         "not_posted": "The invoice is no longer posted (it may have been cancelled) — refresh the page"
@@ -5231,7 +5233,8 @@
         "RATE_MISSING": "There is no dollar rate for today",
         "other": "The document was posted with a notice — check it",
         "BELOW_MIN_PRICE": "It has an item below its lowest sale price — an invoice at this price is posted only with a manager’s approval, which is recorded",
-        "BELOW_RESERVED": "Some items now have less in stock than was sold and not delivered. See “Sales not delivered”."
+        "BELOW_RESERVED": "Some items now have less in stock than was sold and not delivered. See “Sales not delivered”.",
+        "STOCK_EXPIRED": "The current stock of some items has expired and cannot be delivered from. The invoice is posted; good stock is needed before the delivery."
       },
       "customer_po_number": {
         "invalid": "The customer's PO number is one line of at most 60 characters"
