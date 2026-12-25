@@ -569,6 +569,36 @@ begin
 end $$;
 
 -- fingerprint of everything the backfill writes (compared by the job before and after a second run)
+-- T010 (20270124000001): the invitation that was open before the release has its record, its link opens the page and joins. Undone at the end.
+do $$
+declare
+  v_tok constant text := repeat('u', 43);
+  v_u uuid := gen_random_uuid();
+  v_s uuid := gen_random_uuid();
+  v jsonb;
+begin
+  if (select count(*) from private.member_invite_tokens where token_hash = encode(extensions.digest(v_tok, 'sha256'), 'hex') and result = 'open') <> 1 then
+    raise exception 'upgrade: the open invitation has no record of its link';
+  end if;
+  begin
+    insert into auth.users (id, instance_id, aud, role, email, email_confirmed_at, created_at, updated_at)
+    values (v_u, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'invited@upgrade.test', now(), now(), now());
+    insert into auth.sessions (id, user_id, created_at, updated_at) values (v_s, v_u, now(), now());
+    update auth.users set encrypted_password = '$2a$10$chosen after the code' where id = v_u;
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', v_u::text, 'role', 'authenticated', 'session_id', v_s,
+      'amr', jsonb_build_array(jsonb_build_object('method', 'otp', 'timestamp', floor(extract(epoch from now())))))::text, true);
+    v := public.member_invite_preview(v_tok);
+    if v ->> 'state' <> 'open' or v ->> 'viewer' <> 'invited' or v ->> 'inviter_name' <> 'owner@upgrade.test' then
+      raise exception 'upgrade: the open invitation reads %', v;
+    end if;
+    if not (public.member_accept_invite(v_tok)) ? 'company_id' then
+      raise exception 'upgrade: the open invitation does not join';
+    end if;
+    raise exception using errcode = 'MZ001', message = 'undo';
+  exception when sqlstate 'MZ001' then null;
+  end;
+end $$;
+
 select md5(coalesce((select string_agg(id::text || code || coalesce(parent_id::text, '') || name_ar || is_control::text || is_cost_sensitive::text, ',' order by id)
                        from public.accounts), '')
            || coalesce((select string_agg(id::text || coalesce(branch_id::text, '') || key || account_id::text, ',' order by id)

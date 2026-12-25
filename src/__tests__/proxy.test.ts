@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const ssr = vi.hoisted(() => ({ rotate: false, claims: null as unknown }));
+const ssr = vi.hoisted(() => ({ rotate: false, claims: null as unknown, error: null as unknown }));
 const NO_CACHE = {
   "Cache-Control": "private, no-cache, no-store, must-revalidate, max-age=0",
   Expires: "0",
@@ -20,7 +20,7 @@ vi.mock("@supabase/ssr", async (importOriginal) => ({
         if (ssr.rotate) {
           opts.cookies.setAll([{ name: "sb-token", value: "rotated", options: { path: "/" } }], NO_CACHE);
         }
-        return { data: ssr.claims, error: null };
+        return { data: ssr.claims, error: ssr.error };
       },
     },
   }),
@@ -40,6 +40,7 @@ const req = (path: string, method = "GET", cookie?: string) =>
 beforeEach(() => {
   ssr.rotate = false;
   ssr.claims = null;
+  ssr.error = null;
 });
 
 describe("proxy", () => {
@@ -61,6 +62,55 @@ describe("proxy", () => {
     expect(res.cookies.get("sb-token")?.value).toBe("rotated");
     expect(res.headers.get("cache-control")).toBe(NO_CACHE["Cache-Control"]);
     expect(res.headers.get("expires")).toBe("0");
+  });
+
+  it("T010: a session that is over is said on the sign-in page; a visitor without one, or a server that did not answer, is not told so", async () => {
+    const to = async (path: string, cookie?: string) => { const u = new URL((await proxy(req(path, "GET", cookie))).headers.get("location")!); return u.pathname + u.search; };
+    expect(await to("/co/sales?q=1", sessionCookie(false))).toBe("/login?closed=1&next=%2Fco%2Fsales%3Fq%3D1");
+    expect(await to("/co/sales")).toBe("/login?next=%2Fco%2Fsales");
+    ssr.error = { name: "AuthRetryableFetchError" };
+    expect(await to("/co/sales", sessionCookie(false))).toBe("/login?next=%2Fco%2Fsales");
+  });
+
+  it("T010: requests beside each other: the first answer takes the dead session away and leaves a mark, so the next, which has none, is told why; the sign-in page takes the mark back once it is on the screen", async () => {
+    const first = await proxy(req("/api/alerts/counts", "GET", sessionCookie(false)));
+    expect([first.status, first.cookies.get("mz_closed")?.value]).toEqual([401, "1"]);
+    const next = await proxy(req("/co/sales", "GET", "mz_closed=1"));
+    expect(new URL(next.headers.get("location")!).search).toBe("?closed=1&next=%2Fco%2Fsales");
+    const seen = req("/login?closed=1", "GET", "mz_closed=1");
+    seen.headers.set("sec-fetch-dest", "document");
+    expect((await proxy(seen)).cookies.get("mz_closed")?.value).toBe("");
+    expect((await proxy(req("/login?closed=1", "GET", "mz_closed=1"))).cookies.get("mz_closed")).toBeUndefined();
+    ssr.error = { name: "AuthRetryableFetchError" };
+    expect((await proxy(req("/api/alerts/counts", "GET", sessionCookie(false)))).cookies.get("mz_closed")).toBeUndefined();
+  });
+
+  it("T010: a pressed form stays on its page: its action runs, signed out, and the answer says why; the till's upload is led away as before (it asks for itself)", async () => {
+    const press = (path: string, cookie?: string) => { const r = req(path, "POST", cookie); r.headers.set("next-action", "a1"); return proxy(r); };
+    for (const cookie of [sessionCookie(false), undefined]) {
+      const res = await press("/co/settings/pos-pin", cookie);
+      expect([res.status, res.headers.get("x-middleware-next"), res.headers.get("x-mz-closed"), res.headers.get("location")]).toEqual([200, "1", "1", null]);
+    }
+    expect((await press("/pos/t1?company=c1", sessionCookie(false))).status).toBe(307);
+    ssr.claims = { claims: { sub: "u", aal: "aal1" } };
+    expect((await press("/co/settings/pos-pin", sessionCookie(false))).headers.get("x-mz-closed")).toBeNull();
+  });
+
+  it("T010: a token that still reads well while the API refuses it: the mark leads the next page to /auth/closed, never an /api call, a POST or a public page", async () => {
+    ssr.claims = { claims: { sub: "u", aal: "aal1" } };
+    const marked = `${sessionCookie(false)}; mz_closed=1`;
+    const u = new URL((await proxy(req("/co/sales?q=1", "GET", marked))).headers.get("location")!);
+    expect(u.pathname + u.search).toBe("/auth/closed?next=%2Fco%2Fsales%3Fq%3D1");
+    for (const r of [req("/api/alerts/counts", "GET", marked), req("/co/sales", "POST", marked), req("/login", "GET", marked), req("/auth/closed", "GET", marked), req("/co/sales", "GET", sessionCookie(false))]) {
+      expect((await proxy(r)).headers.get("x-middleware-next"), r.url).toBe("1");
+    }
+  });
+
+  it("T010: the page's own path goes to the server's reads, whatever the browser sent under that name", async () => {
+    ssr.claims = { claims: { sub: "u", aal: "aal1" } };
+    const r = req("/co/sales?q=1");
+    r.headers.set("x-mz-path", "//evil.example");
+    expect((await proxy(r)).headers.get("x-middleware-request-x-mz-path")).toBe("/co/sales?q=1");
   });
 
   it("returns 401 JSON for signed-out /api requests instead of redirecting", async () => {

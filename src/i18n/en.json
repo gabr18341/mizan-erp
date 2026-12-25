@@ -19,7 +19,8 @@
     "balance1": "Arranging your accounts…",
     "balance2": "Balancing stock and sales…",
     "balance3": "Getting your figures ready…",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "listComma": ", "
   },
   "locale": {
     "switchTo": "العربية",
@@ -531,6 +532,12 @@
       },
       "image": {
         "invalid": "This image is not accepted — choose a JPG, PNG or WebP image"
+      },
+      "password": {
+        "too_small": "The password is too short: at least 8 characters",
+        "too_big": "The password is too long: at most 72 English or 36 Arabic letters",
+        "weak": "This password is easy to guess or was leaked. Choose a longer, less common one",
+        "same": "Choose a password different from the old one"
       }
     },
     "voucher": {
@@ -630,7 +637,14 @@
     "periodClosedDate": "The accounting period of {date} is closed — the owner reopens it",
     "dateClock": "Today's date is before the document's date — check the clock or time zone, then try again",
     "staleVersion": "The app was updated after you opened this page — reload the page, then try again.",
-    "MFA_REQUIRED": "This needs two-step verification — complete the second step, then try again"
+    "MFA_REQUIRED": "This needs two-step verification — complete the second step, then try again",
+    "rateLimited": {
+      "emails": "The code was not sent: messages reached their limit for this hour. Your invitation is safe; try again in an hour from the same link.",
+      "invites_hour": "You sent {max} invitations in one hour, which is the limit. Continue in an hour; the earlier ones work.",
+      "invites_day": "You sent {max} invitations in one day, which is the limit. Continue tomorrow; the earlier ones work.",
+      "recipient_day": "This address reached today's limit of messages, so we issued no new link. The one you have works: send it yourself. If you lost it, cancel the invitation and invite again."
+    },
+    "reauthenticate": "You signed in a long time ago. Ask for a new link or code, then choose the password."
   },
   "fields": {
     "email": "Email",
@@ -671,7 +685,9 @@
       "linkInvalidReset": "Reset your password",
       "linkInvalidResend": "Resend the confirmation email",
       "lead": "Welcome back. Sign in to pick up where you left off.",
-      "submitting": "Signing in…"
+      "submitting": "Signing in…",
+      "closed": "Your session on this device was closed. Sign in again to carry on.",
+      "invalidInvited": "Signed up while you were invited to a company? The password typed before your email was confirmed was not kept. Choose one from “Forgot your password?” or open the invitation link."
     },
     "signup": {
       "title": "Create your account",
@@ -697,7 +713,7 @@
     },
     "reset": {
       "title": "Choose a new password",
-      "intro": "At least 8 characters. You will be signed in right after.",
+      "intro": "At least 8 characters. You will be signed in right after, and signed out of every other device.",
       "submit": "Save the password",
       "done": "Your password was changed. Taking you to your account…",
       "window": "The link works for {minutes} minutes after you open it, so save the new password before then."
@@ -754,16 +770,116 @@
     "submit": "Create company"
   },
   "invite": {
-    "title": "Invitation to join a company",
-    "signedInAs": "You are signed in as {email}",
-    "signedIn": "You are signed in",
-    "intro": "Accept the invitation if this is the email it was sent to.",
-    "needLogin": "Sign in or create an account with the invited email to accept.",
-    "accept": "Accept invitation",
-    "switchAccount": "Use another account",
-    "invalid": "There is no open invitation for this account. Sign in with the email the invitation was sent to, or ask the owner for a new one if it has expired.",
-    "login": "Sign in",
-    "signup": "Create one"
+    "meta": "Invitation to a company on Mizan",
+    "title": "Join <company></company>",
+    "by": "This invitation is from <name></name>.",
+    "role": "Your role",
+    "email": "Invited email",
+    "until": "Valid until",
+    "emailFixed": "The invitation is for this email only, so it cannot be changed here",
+    "enter": "Enter your company",
+    "retry": "Try again",
+    "send": {
+      "lead": "To join, we send a code to <email>{address}</email>, to be sure this email is yours.",
+      "submit": "Send me the code",
+      "pending": "Sending the code…"
+    },
+    "signup": {
+      "name": "Your name",
+      "nameHint": "As your colleagues know you",
+      "newPassword": "New password",
+      "nameMissing": "Write your name"
+    },
+    "code": {
+      "sent": "We sent a code to your email <email>{address}</email>. Type it here to join.",
+      "label": "The code in the message",
+      "hint": "Not there? Look in spam.",
+      "invalid": "The code is wrong or has expired. Type the last code you received, or ask for a new one.",
+      "submit": "Confirm the code",
+      "pending": "Checking the code…",
+      "resend": "Resend the code",
+      "resendIn": "Resend the code in {seconds} s",
+      "resent": "We sent a new code to <email>{address}</email>. Use the latest one.",
+      "before": "A message from us reached <email>{address}</email> less than a minute ago, so we did not send another. If it has a code, type it here; if not, ask for one when the countdown ends.",
+      "beforeOver": "A message from us reached <email>{address}</email> earlier. If it has a code, type it here; if not, ask for a new one."
+    },
+    "join": {
+      "submit": "Join",
+      "pending": "Taking you into the company…",
+      "refused": "We could not add you with this invitation. Try again; if it happens again, ask the company's manager for a new invitation.",
+      "newPassword": "Your email is confirmed. What is left is your name and a password to sign in with from now on.",
+      "dropped": "Your email is confirmed. The password typed before that was not kept, so choose one to sign in with from now on.",
+      "existing": "This email has a Mizan account. Choose a new password for it.",
+      "twoStepNotMine": "You did not turn this step on yourself? Then the account belonged to whoever used this email before you, and it cannot be skipped here: ask the company's manager to contact the Mizan team.",
+      "existingWhy": "So that nobody who knew the old one enters this company. Your other devices, a till among them, will ask you to sign in again; sales a till has not uploaded stay on it.",
+      "ready": "Your password is saved. All that is left is to join.",
+      "otherDevices": "Your other devices, a till among them, will ask you to sign in again; sales a till has not uploaded stay on it.",
+      "othersOpen": "Your password was changed, but your other devices are still signed in and you have not joined yet. Press “Join” again.",
+      "codeOld": "The hour of the code you typed is over. Ask for a new code to join.",
+      "passwordAgain": "Choose a new password to join.",
+      "othersHourOver": "Your password was changed, but your other devices are still signed in and the hour of the code is over. Ask for a new code, then choose a password to join."
+    },
+    "other": {
+      "text": "This invitation is for <email>{invited}</email> and you are signed in as <email>{address}</email>.",
+      "textNoEmail": "This invitation is for <email>{invited}</email> and you are signed in with another account.",
+      "submit": "Switch account",
+      "note": "We sign you out of the current account and you stay on this page to finish the invitation."
+    },
+    "member": {
+      "text": "You are a member of this company."
+    },
+    "end": {
+      "company": "Invitation to <company></company>",
+      "expired": {
+        "title": "This invitation has expired",
+        "next": "Ask the company's manager to send a new one."
+      },
+      "cancelled": {
+        "title": "The company's manager cancelled this invitation",
+        "next": "Ask the company's manager to send a new one."
+      },
+      "replaced": {
+        "title": "A newer invitation was sent to you",
+        "next": "Use the latest link you received. If you cannot find it, ask the company's manager for it.",
+        "own": "Show my invitations"
+      },
+      "accepted": {
+        "title": "This invitation was already accepted"
+      },
+      "unknown": {
+        "title": "This link is not right",
+        "next": "Copy all of it from the message, then open it again."
+      },
+      "missing": {
+        "title": "Open the invitation from its link",
+        "next": "Go back to the message you received and press “Join the company”. Or sign in to see your invitations.",
+        "signIn": "Sign in to see your invitations"
+      }
+    },
+    "own": {
+      "title": "Invitation to <company></company>",
+      "by": "Sent by <name></name> <email></email>",
+      "one": "You have an invitation",
+      "many": "You have invitations",
+      "lead": "Join if you know who invited you, or create your own company.",
+      "leadNoOwn": "Join if you know who invited you.",
+      "joinOne": "Join <company></company>",
+      "needCode": "We first send a code to your email, to be sure it is still yours.",
+      "sendCode": "Send me a code to join",
+      "setPassword": "Choose your password",
+      "continue": "Continue",
+      "createTitle": "A new company",
+      "createText": "Your books start from zero and you are the owner.",
+      "create": "Create my company",
+      "later": "Not now",
+      "gone": "The invitation to <company></company> is no longer open. Ask its manager for a new one.",
+      "noneTitle": "No open invitation for your email",
+      "noneText": "When somebody invites you, a message brings you its link.",
+      "home": "Continue to your account",
+      "codeOld": "The hour of the code you typed is over. Ask for a new code to join."
+    },
+    "joined": "You joined the company. From now on this account's password is the one you have just chosen.",
+    "joinedOk": "OK"
   },
   "shell": {
     "company": "Company",
@@ -789,7 +905,15 @@
     "foldMenu": "Collapse menu",
     "unfoldMenu": "Expand menu",
     "foldShortcut": "Ctrl B",
-    "crumbCategories": "Categories"
+    "crumbCategories": "Categories",
+    "signOut": {
+      "title": "Sign out",
+      "here": "Sign out of this device",
+      "hereNote": "You stay signed in on your other devices.",
+      "all": "Sign out of all devices",
+      "allNote": "For a phone you lost, or a device you no longer have. A page open on it may last up to an hour. A till stops until you sign in on it again; sales it has not uploaded stay on it.",
+      "allOver": "No device was signed out, because your session on this device is over. Press “Sign out of this device”, sign in again, then press “Sign out of all devices” once more."
+    }
   },
   "nav": {
     "home": "Home",
@@ -1034,13 +1158,12 @@
     },
     "members": {
       "title": "Users",
-      "invite": "Invite a user",
       "inviteTitle": "New invitation",
-      "send": "Create invite link",
+      "send": "Send the invitation",
       "branchesLabel": "Allowed branches",
       "branchesHint": "Pick at least one branch. Accountants see all branches.",
-      "inviteReady": "Invitation ready — send the link to {email}",
-      "linkLabel": "Invite link (expires in 7 days)",
+      "inviteReady": "The invitation for <email></email> is ready",
+      "linkLabel": "Invitation link (expires in 7 days)",
       "whatsapp": "Send on WhatsApp",
       "whatsappText": "Invitation to join {company} on Mizan: {link}",
       "suspend": "Suspend",
@@ -1049,18 +1172,10 @@
       "you": "You",
       "unknownUser": "User",
       "allBranches": "All branches",
-      "empty": "No users yet",
-      "columns": {
-        "user": "User",
-        "role": "Role",
-        "branches": "Branches",
-        "status": "Status"
-      },
       "clearPosPin": "Clear POS PIN",
       "clearPosPinConfirm": "This member's POS PIN is cleared: they cannot sell or approve offline until they set a new one in their account. Sure?",
       "clearPosPinDone": "The POS PIN is cleared. The member sets a new one in their account.",
       "clearPosPinNone": "This member had no POS PIN.",
-      "invitedHint": "(The invite link is shown once, when it is created. If it is lost, invite the same email again after the seven days have passed.)",
       "edit": {
         "action": "Edit",
         "title": "Edit the role and branches of {who}",
@@ -1090,13 +1205,12 @@
         "selfDemoteConfirm": "Yes, give up the owner role"
       },
       "act": {
-        "expires": "The invite expires on {date}.",
-        "expired": "The invite has expired — re-issue or cancel it.",
-        "reissue": "Re-issue the invite",
-        "reissued": "A new invite link, valid for seven days, was issued; the old link no longer works. Send the new one below.",
-        "cancel": "Cancel the invite",
-        "cancelConfirm": "The invite is cancelled and its link stops working. Sure?",
-        "cancelled": "The invite was cancelled.",
+        "expires": "The invitation expires on {date}.",
+        "reissue": "Resend",
+        "reissued": "The invitation was sent again with a new link, valid for seven days; the old link no longer works.",
+        "cancel": "Cancel the invitation",
+        "cancelConfirm": "The invitation is cancelled and its link stops working. Sure?",
+        "cancelled": "The invitation was cancelled.",
         "reactivate": "Reactivate the member",
         "reactivated": "The member was reactivated; they sign in with their account as before.",
         "clearPin": "Clear the approval PIN",
@@ -1104,7 +1218,7 @@
         "pinCleared": "The approval PIN was cleared. The member sets a new one on «My approval PIN».",
         "pinNone": "This member had no approval PIN.",
         "errors": {
-          "notInvited": "This is no longer an open invite — refresh the page.",
+          "notInvited": "This is no longer an open invitation — refresh the page.",
           "notSuspended": "This member is not suspended — refresh the page.",
           "self": "Do not clear your own PIN here — change it on the approval PIN page with your current PIN.",
           "ownerOnly": "Only an owner may do this to an owner.",
@@ -1112,8 +1226,51 @@
           "notFound": "We could not find this member — refresh the page.",
           "other": "The request could not be completed. Try again."
         },
-        "reissueConfirm": "A new link is issued and the old one stops working at once. Sure?"
-      }
+        "reissueConfirm": "We email a new link and the old one stops working at once. Sure?",
+        "reissuedNoMail": "A new link was issued, valid for seven days; the old one no longer works. The email could not be sent, so copy the link and send it.",
+        "reissueNo": "Not now",
+        "cancelNo": "Keep it"
+      },
+      "sending": "Sending the invitation…",
+      "sendHint": "We email them the invitation link; you can also copy the link and send it yourself.",
+      "mailSent": "We emailed the invitation. You can also copy the link and send it on WhatsApp.",
+      "mailFailed": "The email could not be sent. The invitation stands: copy the link and send it yourself.",
+      "copyLink": "Copy the link",
+      "copied": "Link copied",
+      "copyFailed": "We could not copy it. Select the link and copy it.",
+      "invitesTitle": "Invitations",
+      "invitesLead": "How far each invited person got. A link works for seven days, and only with the invited email.",
+      "progress": {
+        "sent": "Email sent",
+        "failed": "The email could not be sent",
+        "opened": "Opened the link",
+        "signup": "Asked for the code",
+        "expired": "Expired",
+        "unsent": "No email was sent",
+        "confirmed": "Confirmed the email",
+        "sending": "Sending…",
+        "capped": "No email was sent"
+      },
+      "progressHint": {
+        "sent": "Has not opened the link yet",
+        "failed": "The link you have works. Press “Resend” to send a new one, which you can also copy",
+        "opened": "Has not finished joining",
+        "signup": "Has not typed it yet",
+        "expired": "Seven days passed without an answer",
+        "unsent": "Resend to email them a new link",
+        "confirmed": "Still has to choose a password and join",
+        "capped": "This address reached today's limit of messages. Send the link yourself",
+        "sentCapped": "Has not opened the link yet, and this address reached today's limit of messages. If they cannot find the email, send the link yourself"
+      },
+      "joinedOn": "Accepted the invitation on {date}",
+      "lastSeen": "Last sign-in: {date}",
+      "notEntered": "Has not entered yet",
+      "usersTitle": "Company members",
+      "resending": "Sending the invitation to <email></email> again…",
+      "inviteJump": "Invite someone",
+      "alreadyInvited": "This email is already invited. Press “Resend” beside it in the list of invitations.",
+      "alreadyMember": "This email is already a member of the company.",
+      "mailCapped": "The invitation stands, but we did not email it: this address reached today's limit of invitation messages. Copy the link and send it yourself."
     },
     "terminals": {
       "title": "POS devices",
@@ -7823,5 +7980,14 @@
       "path_not_found": "The file did not arrive whole — choose it and send it again.",
       "path_removed": "This file was removed before — choose it again to add it."
     }
+  },
+  "closedSession": {
+    "title": "Your session on this device was closed",
+    "text": "Nothing was saved, and what you typed is still on this page. Sign in in a new tab, then come back here and press save again.",
+    "signIn": "Sign in in a new tab",
+    "stay": "Stay on the page",
+    "backTitle": "You are signed in again",
+    "backText": "What you typed is still here. Press save again.",
+    "goOn": "Carry on"
   }
 }

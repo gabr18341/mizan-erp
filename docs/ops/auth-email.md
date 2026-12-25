@@ -16,6 +16,7 @@ The local stack (`supabase start`) already uses the same templates through `supa
    `mz_recovery`, which `/auth/confirm` sets only after a successful recovery verify and which must equal the session's `session_id`.
    The security comes from two facts: only the owner of the mailbox can obtain a fresh `otp` session, and "Secure password change" forces any older session
    to re-authenticate. A fresh ordinary session could still call the Supabase API directly to change its password; that is a Supabase limit.
+   Keep "Require current password" OFF, and Phone, Google, every other provider, manual linking and passkeys OFF (T010: why, in `docs/tasks/T010-owner-steps.md` §2).
 6. Supabase, Authentication > Email Templates: paste the three templates and subjects (below). Send yourself a sign-up and a reset to check them.
 7. Vercel project env: confirm `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` point at the same project you just configured.
 8. CAPTCHA, last (section "CAPTCHA"): both sides together, or sign-in breaks.
@@ -61,24 +62,26 @@ Supabase's built-in mailer is limited to a handful of messages per hour and only
     `https://*.vercel.app/**` or `https://*-<team>.vercel.app/**`: anyone could name a project to match it and read links built for other people.
   - Dev project only: explicit entries for the preview hosts you use (`https://<project>-git-<branch>-<team>.vercel.app/**`) and `http://localhost:3000/**`.
 
-The app sends `emailRedirectTo = <origin><landing path>` (for example `https://<domain>/invite/<token>`) for sign-up and resend, and
+The app sends `emailRedirectTo = <origin><landing path>` (for example `https://<domain>/invite`; since T010 an invitation's token is never in it) for sign-up and resend, and
 `redirectTo = <origin>/auth/confirm?type=recovery&next=/reset-password` for recovery. Both must match this list; otherwise Supabase falls back to the Site URL, which still works (`/` routes to onboarding).
 
 ## Email templates
 
 Paste each file's contents into the matching template. Files live in `supabase/templates/`.
-The links are `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=<type>&next=<path>` (token-hash flow). The host is always `{{ .SiteURL }}`; for sign-up `next` is `{{ .RedirectTo }}`, which keeps an invitation through confirmation. `/auth/confirm` accepts `next` as a relative path or an absolute URL of its own origin and reduces it to a safe path.
+The links are `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=<type>&next=<path>` (token-hash flow). The host is always `{{ .SiteURL }}`; for sign-up `next` is `{{ .RedirectTo }}`. An invited person gets a code and no link (T010). `/auth/confirm` accepts `next` as a relative path or an absolute URL of its own origin and reduces it to a safe path.
 
 A GET on the link only opens a page with one button (`تأكيد`); the button POSTs to `/auth/confirm`, which verifies the token. This keeps mail scanners and link pre-fetchers from spending the one-time token. Links already sent keep working.
 
 | Dashboard template | File | Subject (paste exactly) | `type` / `next` |
 | --- | --- | --- | --- |
-| Confirm sign up | `confirmation.html` | `أكّد بريدك الإلكتروني في ميزان · Confirm your email` | `signup` / `{{ .RedirectTo }}` |
+| Confirm sign up | `confirmation.html` | the one line of `docs/tasks/T010-owner-steps.md` §1 (two subjects, chosen as the body is) | `signup` / `{{ .RedirectTo }}` |
 | Reset password | `recovery.html` | `استعد كلمة المرور في ميزان · Reset your password` | `recovery` / `/reset-password` |
 | Change email address | `email_change.html` | `أكّد تغيير بريدك في ميزان · Confirm your new email` | `email_change` / `/` |
 
-Leave "Invite user" and "Magic link" untouched for now (not used: invitations are in-app links, there is no magic-link sign-in).
-Do not add images or tracking pixels. If you edit a file, keep the three `{{ ... }}` variables; the local stack picks the change up on `supabase stop && supabase start`.
+Leave "Invite user" untouched for now (not used: invitations are in-app links). "Magic link or OTP" (older dashboards: "Magic Link") is `magic_link.html`, subject `رمزك في ميزان · Your Mizan code` (T010): the code of the
+invitation page, with no link in it; there is no magic-link sign-in.
+`confirmation.html` holds two messages (T010): the ordinary one with its link, and, when the request came from `/invite` (`{{ .RedirectTo }}` is `<Site URL>/invite`), the code alone. Supabase sends this
+template to a new or unconfirmed address that asks for a code, and "Magic link or OTP" to a confirmed account: both are needed. Email OTP length must be 8 and its expiry 3600 seconds (`docs/tasks/T010-owner-steps.md`). Do not add images or tracking pixels. If you edit a file, keep its `{{ ... }}` variables; the local stack picks the change up on `supabase stop && supabase start`.
 
 After pasting, send yourself a sign-up from an invitation link and check the rendered link in the mail: `next=` must hold a full URL without `&` or `#` (the app falls back to onboarding when a path would contain them). Check the same on the local stack's mail UI first.
 

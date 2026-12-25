@@ -5,7 +5,7 @@ import type { Locator, Page } from "@playwright/test";
 import { clickHydrated } from "./hydration";
 import { recordAnyway } from "./negative-cash-dialog";
 import { pickOption, selectField } from "./search-select";
-import { SUPABASE_URL, dbSkipReason, probeSupabase, readBody } from "./support";
+import { SUPABASE_URL, dbSkipReason, probeSupabase, readBody, joinByInvite } from "./support";
 
 // T009 A against a real database (CI: local stack; elsewhere it names why it skips): the party and company fields typed on their screens, read back on the
 // page, on the paper beside their own label, and in the exported file; the categories' round trip from a form and back; the credit notice before a post
@@ -232,16 +232,11 @@ test.describe("party and company fields (T009)", () => {
     await page.getByLabel("البريد الإلكتروني").fill(email);
     await page.getByLabel("الدور").selectOption("branch_manager");
     await page.getByRole("checkbox", { name: "الفرع الرئيسي" }).check();
-    await page.getByRole("button", { name: "أنشئ رابط الدعوة" }).click();
+    await page.getByRole("button", { name: "أرسل الدعوة" }).click();
     const invite = await page.getByLabel("رابط الدعوة (ينتهي بعد 7 أيام)").inputValue();
     const context = await browser.newContext();
     const manager = await context.newPage();
-    await manager.goto(invite);
-    await manager.getByRole("link", { name: "أنشئ حساباً" }).click();
-    await manager.getByLabel("البريد الإلكتروني").fill(email);
-    await manager.getByLabel("كلمة المرور").fill(PASSWORD);
-    await manager.getByRole("button", { name: "أنشئ الحساب" }).click();
-    await manager.getByRole("button", { name: "اقبل الدعوة" }).click();
+    await joinByInvite(manager, invite, PASSWORD);
     await expect(manager.getByRole("heading", { name: "صباح الخير" })).toBeVisible({ timeout: 20_000 });
     const bodies: Promise<{ text: string }>[] = [];
     manager.on("response", (r) => { if (r.url().includes(w.companyId)) bodies.push(readBody(r, context)); });

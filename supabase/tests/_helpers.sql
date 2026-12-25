@@ -94,6 +94,33 @@ begin
          else jsonb_build_object('sub', p_user::text, 'role', 'authenticated')::text end, true);
 end $$;
 
+-- T010: the account's one live session (every other is signed out), written into its claims. The claims stay those of the last tests.set_claims.
+create or replace function tests.open_session(p_user uuid)
+returns uuid
+language plpgsql
+as $$
+declare v uuid := gen_random_uuid();
+begin
+  delete from auth.sessions where user_id = p_user;
+  insert into auth.sessions (id, user_id, created_at, updated_at) values (v, p_user, now(), now());
+  perform set_config('request.jwt.claims', (current_setting('request.jwt.claims')::jsonb || jsonb_build_object('session_id', v))::text, true);
+  return v;
+end $$;
+
+-- T010: all that joining by an invitation asks for: the one session of the account, opened just now by a code from its mailbox (Supabase's amr «otp»), and a
+-- password set in it.
+create or replace function tests.set_claims_code(p_user uuid)
+returns void
+language plpgsql
+as $$
+begin
+  perform tests.set_claims(p_user);
+  perform set_config('request.jwt.claims', (current_setting('request.jwt.claims')::jsonb
+    || jsonb_build_object('amr', jsonb_build_array(jsonb_build_object('method', 'otp', 'timestamp', floor(extract(epoch from now()))))))::text, true);
+  perform tests.open_session(p_user);
+  insert into private.account_password_set as s (user_id, set_at) values (p_user, clock_timestamp()) on conflict (user_id) do update set set_at = excluded.set_at;
+end $$;
+
 -- T005 Task 13b (two-step verification): a platform admin's RPCs need an aal2 session. These two put the claim `aal: aal2` next to
 -- sub and role (as_user / set_claims carry no aal claim: a password-only session). Use them for every platform-admin call.
 create or replace function tests.as_admin(p_user uuid)

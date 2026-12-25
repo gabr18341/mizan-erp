@@ -4,6 +4,10 @@ import { isLogoPath, logoProblem } from "./logo";
 
 // Light UX-level validation, shared by forms and Actions. The RPCs remain the authority (TRD 08 §2).
 const text = (max: number) => z.string().trim().min(1).max(max);
+/** A password to be: 8 characters at least, 72 BYTES at most (what Supabase keeps; an Arabic letter is two). Said before anything is sent. */
+const newPassword = z.string().min(8).superRefine((s, ctx) => {
+  if (new TextEncoder().encode(s).length > 72) ctx.addIssue({ code: "too_big", maximum: 72, origin: "string", inclusive: true, input: s });
+});
 const optionalText = (max: number) => z.string().trim().max(max).optional();
 
 export const createCompanySchema = z.object({
@@ -27,6 +31,16 @@ export type InviteMemberInput = z.infer<typeof inviteMemberSchema>;
 
 export const acceptInviteSchema = z.object({ token: text(200) });
 export type AcceptInviteInput = z.infer<typeof acceptInviteSchema>;
+/** T010: joining from the invitations of one's own e-mail, without the link. */
+export const acceptInvitationSchema = z.object({ memberId: z.uuid() });
+export type AcceptInvitationInput = z.infer<typeof acceptInvitationSchema>;
+
+/** T010: any text is a question («is this link right?»), so a cut or wrong one is asked too and gets the same answer as an unknown one. */
+export const previewInviteSchema = z.object({ token: z.string().max(200), codeAsked: z.boolean().optional() });
+export type PreviewInviteInput = z.infer<typeof previewInviteSchema>;
+
+/** T010: his name and the password he will sign in with (the e-mail is the invited one, never typed). */
+export const inviteSignupSchema = z.object({ name: text(120), password: newPassword });
 
 export const upsertBranchSchema = z.object({
   requestId: z.uuid().optional(),
@@ -127,7 +141,7 @@ export type LoginInput = z.infer<typeof loginSchema>;
 
 export const signupSchema = z.object({
   email: z.email().max(254),
-  password: z.string().min(8).max(72),
+  password: newPassword,
 });
 export type SignupInput = z.infer<typeof signupSchema>;
 
@@ -136,7 +150,7 @@ export type EmailOnlyInput = z.infer<typeof emailOnlySchema>;
 
 // New password (min 8, same bounds as sign-up) typed twice; a mismatch is reported on the `confirm` field.
 export const resetPasswordSchema = z
-  .object({ password: z.string().min(8).max(72), confirm: z.string() })
+  .object({ password: newPassword, confirm: z.string() })
   .refine((v) => v.password === v.confirm, { path: ["confirm"], message: "mismatch" });
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 
@@ -212,6 +226,7 @@ export const companyLogoUploadSchema = z.object({
 });
 export type CompanyLogoUploadInput = z.infer<typeof companyLogoUploadSchema>;
 export const companyRefSchema = z.object({ companyId: z.uuid() });
+export type CompanyRefInput = z.infer<typeof companyRefSchema>;
 /** The till downloads the logo the bootstrap names (only an object of the company's own logo folder). */
 export const companyLogoReadSchema = z.object({ companyId: z.uuid(), path: z.string().max(200) })
   .refine((v) => isLogoPath(v.companyId, v.path), { message: "invalid", path: ["path"] });

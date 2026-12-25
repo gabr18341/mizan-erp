@@ -1,15 +1,11 @@
 import "server-only";
+import { readFailed } from "@/lib/supabase/read-failed";
 import { createServerClient } from "@/lib/supabase/server";
 import { recordedAs } from "@/lib/supabase/recorded";
 import { ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import type { Json } from "@/types/database";
 import type { PartyCategory, PartyCategoryKind } from "@/types/party";
-
-function readFailed(what: string, error: { code?: string }): never {
-  console.error("read failed", { what, code: error.code });
-  throw new Error(`read failed: ${what}`);
-}
 
 export const partiesRepo = {
   recordedAs,

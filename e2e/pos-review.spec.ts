@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
-import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
+import { SUPABASE_URL, dbSkipReason, probeSupabase, joinByInvite } from "./support";
 
 // The POS review board «مراجعة نقطة البيع» (fix wave 6) against a real database (CI: local stack, E2E_REQUIRE_SUPABASE=1; elsewhere it
 // names why it skips). The till's documents are uploaded straight through pos_sync (the device protocol of TRD 04 §5), so each case
@@ -82,15 +82,10 @@ async function invite(ownerPage: Page, browser: Browser, w: World, role: string)
   await ownerPage.getByLabel("البريد الإلكتروني").fill(email);
   await ownerPage.getByLabel("الدور").selectOption(role);
   await ownerPage.getByRole("checkbox", { name: "الفرع الرئيسي" }).check();
-  await ownerPage.getByRole("button", { name: "أنشئ رابط الدعوة" }).click();
+  await ownerPage.getByRole("button", { name: "أرسل الدعوة" }).click();
   const link = await ownerPage.getByLabel("رابط الدعوة (ينتهي بعد 7 أيام)").inputValue();
   const page = await (await browser.newContext()).newPage();
-  await page.goto(link);
-  await page.getByRole("link", { name: "أنشئ حساباً" }).click();
-  await page.getByLabel("البريد الإلكتروني").fill(email);
-  await page.getByLabel("كلمة المرور").fill(PASSWORD);
-  await page.getByRole("button", { name: "أنشئ الحساب" }).click();
-  await page.getByRole("button", { name: "اقبل الدعوة" }).click();
+  await joinByInvite(page, link, PASSWORD);
   await expect(page.getByRole("heading", { name: "صباح الخير" })).toBeVisible({ timeout: 20_000 });
   const db = await signIn(email);
   const m = must(await w.owner.from("company_members").select("id").eq("company_id", w.companyId).eq("invited_email", email).single(), "member") as { id: string };

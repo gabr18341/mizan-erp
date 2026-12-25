@@ -165,7 +165,7 @@ begin
   perform tests.as_postgres();
   v_inv := tests.create_user('pl5x@x.test');
   update auth.users set email_confirmed_at = now() where id = v_inv;
-  perform tests.set_claims(v_inv);
+  perform tests.set_claims_code(v_inv);
   perform public.member_accept_invite(v_again ->> 'invite_token');
   return next is((select status from public.company_members where id = v_old), 'active', 'accept works at the limit (slot reserved at invite time)');
 end $$;

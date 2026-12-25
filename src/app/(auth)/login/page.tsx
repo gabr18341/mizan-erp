@@ -22,7 +22,8 @@ async function Login({ searchParams }: { searchParams: Promise<Record<string, st
   const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
   const next = safeNext(first(params.next));
   const linkInvalid = first(params.error) === "link_invalid";
-  if (await platformService.currentUserId()) redirect(next);
+  const closed = first(params.closed) === "1";
+  if (await platformService.currentUserId()) redirect(await platformService.goOn(next));
   const t = await getTranslations("auth.login");
   return (
     <Card>
@@ -31,6 +32,7 @@ async function Login({ searchParams }: { searchParams: Promise<Record<string, st
           <h1 className="mz-h-page">{t("title")}</h1>
           <p className="mz-meta">{t("lead")}</p>
         </div>
+        {closed && !linkInvalid ? <Banner tone="info">{t("closed")}</Banner> : null}
         {linkInvalid ? (
           // /auth/confirm sends an expired, used or malformed link here: say so and offer the two ways to get a new one.
           <Banner

@@ -1,9 +1,9 @@
-import type { HTMLAttributes, ReactNode } from "react";
+import type { HTMLAttributes, ReactNode, Ref } from "react";
 
 type Plain<T extends HTMLElement = HTMLDivElement> = Omit<HTMLAttributes<T>, "className" | "style">;
 
 /** Vertical rhythm: children stacked with the standard gap. `lg` separates the sections of a page. */
-export function Stack({ gap = "md", noPrint, children, ...rest }: { gap?: "md" | "lg"; noPrint?: boolean; children: ReactNode } & Plain) {
+export function Stack({ gap = "md", noPrint, children, ...rest }: { gap?: "md" | "lg"; noPrint?: boolean; children: ReactNode; ref?: Ref<HTMLDivElement> } & Plain) {
   const cls = ["mz-stack", gap === "lg" ? "mz-stack--lg" : "", noPrint ? "mz-no-print" : ""].filter(Boolean).join(" ");
   return <div className={cls} {...rest}>{children}</div>;
 }

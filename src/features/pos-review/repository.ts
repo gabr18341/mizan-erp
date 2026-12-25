@@ -1,4 +1,5 @@
 import "server-only";
+import { readFailed } from "@/lib/supabase/read-failed";
 import { createServerClient } from "@/lib/supabase/server";
 import { ok } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
@@ -9,11 +10,6 @@ import type { IssueCounts, IssueDetail, IssueDocType, IssueKind, IssueNames, Iss
 
 // The POS sync issues under RLS: sync_issues_select lets a member read the issues of the branches they cover while holding
 // pos.sync.resolve (migration 20270112000006); everyone else reads none. Only the board's columns are read; the device payload holds no cost.
-
-function readFailed(what: string, error: { code?: string }): never {
-  console.error("read failed", { what, code: error.code });
-  throw new Error(`read failed: ${what}`);
-}
 
 const ISSUE_COLUMNS = "id,branch_id,terminal_id,doc_type,client_uuid,kind,status,error_code,error_detail,payload,device_payload,uploader_member_id,invoice_id,created_at,resolved_at,resolved_by_member_id,resolution,resolution_note";
 

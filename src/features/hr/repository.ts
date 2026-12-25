@@ -2,6 +2,7 @@ import "server-only";
 import { checkedPost } from "@/lib/actions/negative-cash";
 import type { CashConfirm } from "@/lib/actions/negative-cash";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
+import { leaveIfClosed, readFailed } from "@/lib/supabase/read-failed";
 import { createServerClient } from "@/lib/supabase/server";
 import { madeSince, recordedAs, recordedUnder } from "@/lib/supabase/recorded";
 import { fail, ok, toActionError } from "@/lib/actions/result";
@@ -21,6 +22,7 @@ async function call(run: (db: Db) => PromiseLike<Rpc>): Promise<ActionResult<Jso
   const db = await createServerClient();
   const { data, error, status } = await run(db);
   if (error) {
+    leaveIfClosed(error);
     const mapped = toActionError({ ...error, status });
     // never log arguments or details: they hold names, phones and pay
     if (mapped.code === "UNKNOWN") console.error("rpc failed", { code: error.code, status });
@@ -31,11 +33,6 @@ async function call(run: (db: Db) => PromiseLike<Rpc>): Promise<ActionResult<Jso
     ? raw.filter((w): w is { code: string } => !!w && typeof (w as { code?: unknown }).code === "string").map((w) => ({ code: w.code, detail: w }))
     : [];
   return ok(data ?? null, warnings);
-}
-
-function readFailed(what: string, error: { code?: string }): never {
-  console.error("read failed", { what, code: error.code });
-  throw new Error(`read failed: ${what}`);
 }
 
 const n = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));

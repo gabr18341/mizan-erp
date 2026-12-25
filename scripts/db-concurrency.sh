@@ -2718,5 +2718,73 @@ A1=$(att_path); A2=$(att_path); att_put "$A1"; att_put "$A2"
 two_cash "$(att_add "$A1")" "$(att_add "$A2")"
 [ $r1 -eq 0 ] && [ $r2 -ne 0 ] && grep -q '"too_many"' "$T/c2.err" && [ "$(att_live)" = "5" ] || fail "35: five and a refusal: $(att_live) (exit $r1, $r2) $(cat "$T"/c*.err)"
 echo "ok - 35: two attachments added at once to a document of four: the second waits and is refused, five in all; one file sent twice at once is one row"
+# 36. (T010, 20270124000002) one invitation accepted from two sessions at once (two tabs, a double press): one joins, the other is refused NOT_FOUND
+#     once it has the row; one member, the link recorded as accepted once, no deadlock. And an acceptance beside a new link, in both orders: the
+#     acceptance first and the new link is refused (not_invited), or the new link first and the old one accepts nothing.
+IU=$(cat /proc/sys/kernel/random/uuid)
+"${P[@]}" -c "insert into auth.users (id, instance_id, aud, role, email, email_confirmed_at, created_at, updated_at) values ('$IU', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'zz36@x.test', now(), now(), now())" >/dev/null || fail "36: the account"
+# a session that a code of the mailbox opened, the account's only one, and a password set in it: joining asks for them
+IS=$(cat /proc/sys/kernel/random/uuid)
+"${P[@]}" -c "insert into auth.sessions (id, user_id, created_at, updated_at) values ('$IS', '$IU', now(), now()); update auth.users set encrypted_password = '\$2a\$10\$new' where id = '$IU'" >/dev/null || fail "36: the session"
+ICL="set local \"request.jwt.claims\" = '{\"sub\":\"$IU\",\"role\":\"authenticated\",\"session_id\":\"$IS\",\"amr\":[{\"method\":\"otp\",\"timestamp\":$(( $(date +%s) + 600 ))}]}';"
+inv_two() { # <claims 1> <sql 1> <claims 2> <sql 2>: the first holds its locks for a second
+  "${P[@]}" -c "begin; $1 select $2::text; select pg_sleep(1); commit;" >"$T/i1.out" 2>"$T/i1.err" & local p1=$!
+  sleep 0.3
+  "${P[@]}" -c "begin; $3 select $4::text; commit;" >"$T/i2.out" 2>"$T/i2.err"; i2=$?
+  wait $p1; i1=$?
+}
+inv_new() { "${P[@]}" -c "begin; delete from private.rate_hits where key = 'c:$CC:invite'; delete from public.company_members where company_id = '$CC' and (user_id = '$IU' or invited_email = 'zz36@x.test'); $CCL select (public.member_invite('$CC', 'zz36@x.test', 'accountant', null))::text; commit;" | grep invite_token; }
+inv_get() { sed -E "s/.*\"$2\": \"([^\"]+)\".*/\1/" <<<"$1"; }
+IR=$(inv_new); IT=$(inv_get "$IR" invite_token); IM=$(inv_get "$IR" member_id); [ ${#IT} -eq 43 ] || fail "36: the invitation"
+inv_two "$ICL" "public.member_accept_invite('$IT')" "$ICL" "public.member_accept_invite('$IT')"
+[ $i1 -eq 0 ] && [ $i2 -ne 0 ] && grep -q 'NOT_FOUND' "$T/i2.err" || fail "36: one joins (exit $i1, $i2): $(cat "$T"/i*.err)"
+[ "$("${P[@]}" -c "select (select count(*) from public.company_members where company_id = '$CC' and user_id = '$IU') || ' ' || (select string_agg(result, ',') from private.member_invite_tokens where member_id = '$IM')")" = "1 accepted" ] || fail "36: one member, one accepted link"
+IR=$(inv_new); IT=$(inv_get "$IR" invite_token); IM=$(inv_get "$IR" member_id)
+inv_two "$ICL" "public.member_accept_invite('$IT')" "$CCL" "public.member_invite_reissue('$CC', '$IM')"
+[ $i1 -eq 0 ] && [ $i2 -ne 0 ] && grep -q 'not_invited' "$T/i2.err" || fail "36: accepted, then a new link (exit $i1, $i2): $(cat "$T"/i*.err)"
+IR=$(inv_new); IT=$(inv_get "$IR" invite_token); IM=$(inv_get "$IR" member_id)
+inv_two "$CCL" "public.member_invite_reissue('$CC', '$IM')" "$ICL" "public.member_accept_invite('$IT')"
+[ $i1 -eq 0 ] && [ $i2 -ne 0 ] && grep -q 'NOT_FOUND' "$T/i2.err" || fail "36: a new link, then the old one (exit $i1, $i2): $(cat "$T"/i*.err)"
+[ "$("${P[@]}" -c "select string_agg(result, ',' order by result) from private.member_invite_tokens where member_id = '$IM'")" = "open,replaced" ] || fail "36: the old link replaced, the new one open"
+# the way without a link (20270124000006)
+IR=$(inv_new); IT=$(inv_get "$IR" invite_token); IM=$(inv_get "$IR" member_id)
+inv_two "$ICL" "public.member_accept_invitation('$IM')" "$ICL" "public.member_accept_invitation('$IM')"
+[ $i1 -eq 0 ] && [ $i2 -ne 0 ] && grep -q 'NOT_FOUND' "$T/i2.err" || fail "36: by the id twice (exit $i1, $i2): $(cat "$T"/i*.err)"
+IR=$(inv_new); IT=$(inv_get "$IR" invite_token); IM=$(inv_get "$IR" member_id)
+inv_two "$ICL" "public.member_accept_invite('$IT')" "$ICL" "public.member_accept_invitation('$IM')"
+[ $i1 -eq 0 ] && [ $i2 -ne 0 ] && grep -q 'NOT_FOUND' "$T/i2.err" || fail "36: by the link, then by the id (exit $i1, $i2): $(cat "$T"/i*.err)"
+[ "$("${P[@]}" -c "select (select count(*) from public.company_members where company_id = '$CC' and user_id = '$IU') || ' ' || (select string_agg(result, ',') from private.member_invite_tokens where member_id = '$IM')")" = "1 accepted" ] || fail "36: by the link and the id: one member"
+IR=$(inv_new); IM=$(inv_get "$IR" member_id)
+inv_two "$CCL" "public.member_invite_cancel('$CC', '$IM')" "$ICL" "public.member_accept_invitation('$IM')"
+[ $i1 -eq 0 ] && [ $i2 -ne 0 ] && grep -q 'NOT_FOUND' "$T/i2.err" || fail "36: cancelled, then by the id (exit $i1, $i2): $(cat "$T"/i*.err)"
+IR=$(inv_new); IM=$(inv_get "$IR" member_id)
+inv_two "$ICL" "public.member_accept_invitation('$IM')" "$CCL" "public.member_invite_reissue('$CC', '$IM')"
+[ $i1 -eq 0 ] && [ $i2 -ne 0 ] && grep -q 'not_invited' "$T/i2.err" || fail "36: by the id, then a new link (exit $i1, $i2): $(cat "$T"/i*.err)"
+# a former holder's sign-in that is under way while the invited person joins: the join waits for it and is refused
+inv_raw() { # <plain sql held for a second> <sql of the join>
+  "${P[@]}" -c "begin; $1; select pg_sleep(1); commit;" >"$T/i1.out" 2>"$T/i1.err" & local p1=$!
+  sleep 0.3
+  "${P[@]}" -c "begin; $ICL select $2::text; commit;" >"$T/i2.out" 2>"$T/i2.err"; i2=$?
+  wait $p1; i1=$?
+}
+IR=$(inv_new); IM=$(inv_get "$IR" member_id); ID=$(cat /proc/sys/kernel/random/uuid)
+inv_raw "insert into auth.sessions (id, user_id, created_at, updated_at) values ('$ID', '$IU', now(), now())" "public.member_accept_invitation('$IM')"
+[ $i1 -eq 0 ] && [ $i2 -ne 0 ] && grep -q '"others"' "$T/i2.err" || fail "36: a sign-in under way, then the join (exit $i1, $i2): $(cat "$T"/i*.err)"
+"${P[@]}" -c "delete from auth.sessions where id = '$ID'" >/dev/null
+# one link mailed from two presses at once: one of them sends
+IX=$("${P[@]}" -c "select invite_expires_at from public.company_members where id = '$IM'")
+inv_two "$CCL" "public.member_invite_mail_mark('$CC', '$IM', '$IX')" "$CCL" "public.member_invite_mail_mark('$CC', '$IM', '$IX')"
+[ $i1 -eq 0 ] && [ $i2 -eq 0 ] && [ "$(cat "$T/i1.out" "$T/i2.out" | grep -c '"send": true')" = "1" ] || fail "36: one e-mail of a link: $(cat "$T"/i*.out "$T"/i*.err)"
+echo "ok - 36: a sign-in under way is waited for and the join refused; two presses send one e-mail of a link"
+# second steps enrolled at the same moment (Supabase Auth counts them before its transaction): the trigger mz_factor_name_limit counts them one after the other
+for n in $(seq 1 24); do
+  "${P[@]}" -c "begin; insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at) values (gen_random_uuid(), '$IU', 'zz$n', 'totp', 'unverified', now(), now()); select pg_sleep(0.05); commit;" >/dev/null 2>"$T/f$n.err" &
+  fp[n]=$!
+done
+for n in $(seq 1 24); do wait "${fp[n]}" || grep -q 'TOO_MANY_FACTORS' "$T/f$n.err" || fail "36: a second step: $(cat "$T/f$n.err")"; done
+[ "$("${P[@]}" -c "select count(*) from auth.mfa_factors where user_id = '$IU'")" = "10" ] || fail "36: twenty-four second steps at once: ten stay"
+"${P[@]}" -c "delete from auth.mfa_factors where user_id = '$IU'" >/dev/null
+echo "ok - 36: twenty-four second steps enrolled at once: ten are stored, the others refused"
+echo "ok - 36: one invitation accepted twice at once: one member; by the link beside the id, a cancellation or a new link beside the id: one of the two holds; an acceptance beside a new link, both orders: one of the two holds, no deadlock"
 "${P[@]}" -c "drop function public.zz_cash_draft(text, numeric); drop function public.zz_cash_set(int, numeric); drop table public.zz_cash" >/dev/null
 echo "ok - 34: two payers of one box at once, in both orders: the second waits, sees what the first took and is asked with the new figures (an earlier yes does not cover them), posted once confirmed; entries over two boxes in opposite orders, eight at once: no deadlock; a till's upload beside a checked payment, both orders: no deadlock, the upload never refused"

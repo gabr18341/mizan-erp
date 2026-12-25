@@ -34,8 +34,16 @@
 | `report_*` لكل مستخدم | 30/دقيقة | التقارير أثقل |
 | `import_*_apply` لكل شركة | 10/ساعة | |
 | `member_invite` لكل شركة | 30/ساعة | يمنع إساءة إرسال الدعوات |
+| `member_invite` و`member_invite_reissue` لكل **مستخدم** في كل شركاته | 30/ساعة و100/يوم | T010؛ `private.invite_quota` يعدّ `private.member_invite_tokens`، والرفض `RATE_LIMITED` بسبب `invites_hour`/`invites_day` |
 | `public_document_view` (anon) لكل رمز | 120/دقيقة | الحد لكل IP في Vercel Firewall (§1.6) |
-| أي RPC أخرى لدور `anon` | ممنوعة | `anon` لا يملك `execute` إلا على `public_document_view` |
+| `member_invite_preview` (anon والمسجّل) لكل رابط صادر | 3000/دقيقة من الجميع معاً | T010؛ يحدّ ما يُكتب من صفوف. لا تمييز بالعنوان: التطبيق يقرأ عن الجميع من عنوان خادمه، وما يقوله المتصل عن نفسه لا يُصدَّق. الرمز غير المعروف لا يُكتب عنه شيء |
+| رسائل الدعوة لكل **بريد مدعو** | 5/يوم، تُحسب قبل إرسالها وتبقى، ولا يُحسب من داعٍ آخر أكثر من 2 | T010؛ `private.invite_mail_capped`: `member_invite_mail_mark` بلا نتيجة يحسبها أو يرفضها، والدعوة تصدر برابطها؛ وإعادة إصدار دعوة مفتوحة تُرفض `RATE_LIMITED` `recipient_day` |
+| جلسة أُغلقت، لحساب قبل دعوة خلال 7 أيام | تُرفض كل طلباته | T010؛ `private.session_live`: من `private.check_request` لكل طلب (`NOT_AUTHENTICATED`، 401)، ومن السياسة المقيِّدة `live_session` على `storage.objects` لكل ملف |
+| بعد الانضمام بربع ساعة | كلمة مرور لا تترك جلسة، وتغيير البريد أو الهاتف: مرفوضة | T010؛ مشغّلا `mz_password_of_live_session` و`mz_joined_address_stays` على `auth.users`: طلب بدأ قبل الانضمام ووصل بعده |
+| كلمة مرور جديدة، لأي حساب | تنهي كل دخول بدأ من رسالة ولم يكتمل | T010؛ `private.note_password_set` يحذف صفوف الحساب من `auth.flow_state` |
+| الكلمات على الحساب (`raw_user_meta_data`) واسم خطوة التحقق | الاسم 512 بايت، والعلامات نعم أو لا، والباقي معاً 1,024؛ واسم الخطوة 100، وعشر خطوات للحساب | T010؛ `mz_metadata_limit` و`mz_factor_name_limit`: تدخل الجلسة، والطويل منها يمنع كل صفحة (431) |
+| الانضمام بدعوة | رمز عمره أقل من ساعة، وكلمة مرور بعده، وجلسة واحدة | T010؛ `private.require_mailbox_proof` في البابين |
+| أي RPC أخرى لدور `anon` | ممنوعة | `anon` لا يملك `execute` إلا على `public_document_view` و`member_invite_preview` (اختبار `t10_09`) |
 | موافقة PIN (`verify_approval`) لكل مشرف | 5 محاولات خاطئة ⇒ قفل 5 دقائق | تُسجّل في التدقيق |
 | `approval_request` (إرث، بلا سياق) لكل مستخدم | 20/دقيقة | `rpc:approval_request` |
 | `approval_request_v2` (بسياق المستند) لكل مستخدم | 20/دقيقة | `rpc:approval_request_v2`، حدّ مستقل عن الإرث؛ العدّاد والقفل الخاصان بالـ PIN مشتركان بينهما |
@@ -82,7 +90,7 @@
 ### 2.2 الفحوص الآلية (تُفشل CI)
 - استعلام على `pg_class` يفشل إذا وُجد جدول في `public` بدون `relrowsecurity` و`relforcerowsecurity`.
 - استعلام يفشل إذا وُجدت سياسة `to public` أو `to anon`.
-- استعلام يفشل إذا وُجدت دالة `security definer` في `public` لا تحتوي نصها على `private.authorize(` (باستثناء قائمة صريحة: `public_document_view`, `onboarding_create_company`, `member_accept_invite`, `member_set_pin`).
+- استعلام يفشل إذا وُجدت دالة `security definer` في `public` لا تحتوي نصها على `private.authorize(` (باستثناء قائمة صريحة: `public_document_view`, `onboarding_create_company`, `member_accept_invite`, `member_set_pin`, `member_invite_preview`, `my_invitations`, `member_accept_invitation`).
 - استعلام يفشل إذا وُجد view بدون `security_invoker`.
 - اختبار العزل (TRD 06 §2): لكل جدول، مستخدم شركة A لا يرى صفوف شركة B، والكاشير لا يرى فرعاً آخر.
 - **مستشار الأمان في Supabase** (Security Advisor): صفر أخطاء قبل أي نشر.

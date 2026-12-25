@@ -1,5 +1,6 @@
 import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
+import { leaveIfClosed } from "@/lib/supabase/read-failed";
 import { createServerClient } from "@/lib/supabase/server";
 import { signFailure } from "@/features/sales/attachment";
 import { fail, ok, toActionError } from "@/lib/actions/result";
@@ -22,6 +23,7 @@ async function call(run: (db: Db) => PromiseLike<Rpc>): Promise<ActionResult<Jso
   const db = await createServerClient();
   const { data, error, status } = await run(db);
   if (error) {
+    leaveIfClosed(error);
     const mapped = toActionError({ ...error, status });
     if (mapped.code === "UNKNOWN") console.error("rpc failed", { code: error.code, status });
     return fail(mapped.code, mapped.detail);

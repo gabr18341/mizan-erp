@@ -147,8 +147,9 @@ begin
   return next throws_ok(format($q$select public.member_set_pin(%L, '4321')$q$, v_c),
     'P0001', 'NOT_A_MEMBER', 'invitee is not a member before accepting');
 
+  perform tests.set_claims_code(v_u);
   r2 := public.member_accept_invite(v_tok);
-  return next is(r2, jsonb_build_object('company_id', v_c, 'member_id', v_mid), 'accept returns company and member');
+  return next is(r2, jsonb_build_object('company_id', v_c, 'member_id', v_mid, 'branch_id', v_b1), 'accept returns company and member, and (T010) his one branch');
   perform tests.set_claims(null); perform tests.as_postgres();
   return next is((select status || '|' || user_id::text || '|' || (invite_token_hash is null)::text || '|' || (invite_expires_at is null)::text
                     from public.company_members where id = v_mid),
@@ -179,7 +180,7 @@ begin
     'P0001', 'NOT_FOUND', 'unconfirmed email => NOT_FOUND');
   perform tests.set_claims(v_o);
   update auth.users set email_confirmed_at = now() where id = v_un;
-  perform tests.set_claims(v_un);
+  perform tests.set_claims_code(v_un);
   return next lives_ok(format($q$select public.member_accept_invite(%L)$q$, r3 ->> 'invite_token'), 'same token works once confirmed');
 
   perform tests.set_claims(v_w);
@@ -660,7 +661,7 @@ begin
   r := public.member_invite(v_c, 'm18u@x.test', 'accountant', null);
   v_tok := r ->> 'invite_token'; v_mid := (r ->> 'member_id')::uuid;
   v_hash := encode(extensions.digest(v_tok, 'sha256'), 'hex');
-  perform tests.set_claims(v_u);
+  perform tests.set_claims_code(v_u);
   perform public.member_accept_invite(v_tok);
   select * into v_log from audit.log where company_id = v_c and table_name = 'company_members' and record_id = v_mid and action = 'update'
    order by id desc limit 1;

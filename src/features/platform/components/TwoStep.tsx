@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
@@ -45,6 +45,9 @@ function CodeForm({ label, onCode, pending, error, testId }: {
   label: string; onCode: (code: string) => void; pending: boolean; error?: string; testId: string;
 }) {
   const t = useTranslations("twoStep");
+  const box = useRef<HTMLDivElement>(null);
+  // the field was off, or emptied, while the code was looked at: after a refusal he goes on typing where he was
+  useEffect(() => { if (error && !pending) box.current?.querySelector("input")?.focus(); }, [error, pending]);
   function send(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
@@ -53,7 +56,7 @@ function CodeForm({ label, onCode, pending, error, testId }: {
     onCode(code);
   }
   return (
-    <Stack data-testid={testId}>
+    <Stack ref={box} data-testid={testId}>
       <Form onSubmit={send}>
         <Field label={t("code")} name="code" inputMode="numeric" autoComplete="one-time-code" dir="ltr" maxLength={12} required error={error} />
         <Button variant="primary" type="submit" block pending={pending} pendingLabel={t("verifying")}>{label}</Button>
@@ -97,8 +100,8 @@ function Enroll({ onDone }: { onDone: () => void }) {
   );
 }
 
-/** The challenge of a verified authenticator: the code makes this session aal2. */
-function Challenge({ factorId, onDone }: { factorId: string; onDone: () => void }) {
+/** The challenge of a verified authenticator: the code makes this session aal2. `label`: the button, where the code also does what comes next (T010). */
+export function Challenge({ factorId, onDone, label }: { factorId: string; onDone: () => void; label?: string }) {
   const t = useTranslations("twoStep");
   const fail = useFailure();
   const [state, setState] = useState<{ pending: boolean; field?: string; banner?: string }>({ pending: false });
@@ -110,7 +113,7 @@ function Challenge({ factorId, onDone }: { factorId: string; onDone: () => void 
   return (
     <Stack>
       {state.banner ? <Banner tone="error">{state.banner}</Banner> : null}
-      <CodeForm label={t("verify")} onCode={verify} pending={state.pending} error={state.field} testId="two-step-challenge" />
+      <CodeForm label={label ?? t("verify")} onCode={verify} pending={state.pending} error={state.field} testId="two-step-challenge" />
     </Stack>
   );
 }

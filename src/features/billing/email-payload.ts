@@ -1,6 +1,10 @@
 // The e-mail to the platform team when a company submits a subscription request (owner decision 6b). Pure: built and tested without
 // any network; src/features/billing/mailer.ts sends it.
 
+import { APP_HOST } from "@/lib/app-origin";
+
+export { APP_HOST };
+
 export type RequestEmailInput = {
   requestId: string;
   number: string;
@@ -24,8 +28,6 @@ export type RequestEmailInput = {
   creditEarned?: number;
 };
 
-/** The app's production host (docs/ops/auth-email.md: Site URL https://app.mizan-erp-sd.com). */
-export const APP_HOST = "app.mizan-erp-sd.com";
 const ALLOWED_HOSTS: readonly string[] = [APP_HOST];
 
 /**

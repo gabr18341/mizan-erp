@@ -2,8 +2,10 @@ import { combineChunks, createServerClient, stringFromBase64URL } from "@supabas
 import type { CookieOptions } from "@supabase/ssr";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { oldInviteTarget } from "@/lib/actions/invite-link";
 import { safeNext } from "@/lib/actions/safe-next";
 import { designPreviewBlocked } from "@/lib/design-preview";
+import { authSilent, CLOSED_COOKIE, CLOSED_HEADER, closedHref, isAuthCookie, PATH_HEADER, renewalBusy } from "@/lib/actions/closed-session";
 import { needsChallenge, twoStepHref } from "@/lib/actions/two-step";
 import type { Database } from "@/types/database";
 
@@ -11,6 +13,7 @@ import type { Database } from "@/types/database";
 // signed-out visitors to /login. Optimistic only: authorization lives in the database (RPCs + RLS).
 //  - /auth/verify + /auth/confirm: emailed links arrive signed out; the page asks for one click, the POST handler verifies
 //    the token hash and sets the session.
+//  - /auth/closed (T010): clears what is left of a session that was closed elsewhere, and only of such a one.
 //  - /forgot-password, /check-email: reachable without a session by design.
 //  - /reset-password: needs the RECOVERY session /auth/confirm just created. The page checks the `amr` claim
 //    server-side; it stays public so a visitor without one is sent to /forgot-password (the useful place) rather than
@@ -21,8 +24,8 @@ const PUBLIC = [
   /^\/forgot-password(\/|$)/,
   /^\/reset-password(\/|$)/,
   /^\/check-email(\/|$)/,
-  /^\/auth\/(confirm|verify)(\/|$)/,
-  /^\/invite\//,
+  /^\/auth\/(confirm|verify|closed)(\/|$)/,
+  /^\/invite(\/|$)/,
   /^\/share\//,
   /^\/design(\/|$)/,
   // the POS service worker script (no data; it must load for an expired session too)
@@ -34,25 +37,40 @@ export async function proxy(request: NextRequest) {
   if (/^\/design(\/|$)/.test(request.nextUrl.pathname) && designPreviewBlocked(process.env)) {
     return new NextResponse(null, { status: 404 });
   }
+  // T010: a link of the earlier shape, /invite/<token>, moves its secret behind «#» before anything else sees it (no session read, no page, no
+  // log of ours); the browser keeps that part to itself from here on. No store: the answer names the token.
+  const invite = oldInviteTarget(request.nextUrl.pathname);
+  if (invite !== null) {
+    return new NextResponse(null, { status: 307, headers: { Location: new URL(invite, request.url).toString(), "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" } });
+  }
+  // T010: the page this request belongs to, for the server's reads (closed-session.ts); whatever the browser sent under this name is replaced
+  request.headers.set(PATH_HEADER, safeNext(request.nextUrl.pathname + request.nextUrl.search));
+  const hadSession = request.cookies.getAll().some((c) => isAuthCookie(c.name));
   let response = NextResponse.next({ request });
   // Cookies and no-cache headers @supabase/ssr hands to setAll when it rotates the session.
   let rotated: { name: string; value: string; options?: CookieOptions }[] = [];
   let noCache: Record<string, string> = {};
 
   // Auth responses must never be cached by a CDN (one user's session could leak to another).
+  let ended = false;
   const applySession = (res: NextResponse) => {
+    // several requests of one page run beside each other, and the first answer already takes the dead session's cookies away: the mark lets the next one still say why
+    if (ended) res.cookies.set(CLOSED_COOKIE, "1", { httpOnly: true, sameSite: "lax", path: "/", maxAge: 600 });
     rotated.forEach(({ name, value, options }) => res.cookies.set(name, value, options));
     Object.entries(noCache).forEach(([k, v]) => res.headers.set(k, v));
     return res;
   };
 
+  let busy = false;
   const supabase = createServerClient<Database>(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
     {
+      global: { fetch: async (input: RequestInfo | URL, init?: RequestInit) => { const res = await fetch(input, init); busy ||= renewalBusy(input, res); return res; } },
       cookies: {
         getAll: () => request.cookies.getAll(),
         setAll: (toSet, headers) => {
+          if (busy) return;
           rotated = [...rotated, ...toSet];
           noCache = { ...noCache, ...headers };
           toSet.forEach(({ name, value }) => request.cookies.set(name, value));
@@ -64,8 +82,10 @@ export async function proxy(request: NextRequest) {
   );
 
   // getClaims validates the JWT and refreshes an expired session (writing cookies via setAll).
-  const { data } = await supabase.auth.getClaims();
+  const { data, error } = await supabase.auth.getClaims();
   const { pathname } = request.nextUrl;
+  // T010: the browser brought a session and it is over. Not when Supabase Auth did not answer: nobody knows then
+  ended = !data?.claims && hadSession && !authSilent(error);
 
   if (!data?.claims && !PUBLIC.some((re) => re.test(pathname))) {
     // Route Handlers get a JSON auth error (a fetch would otherwise follow the redirect and parse HTML).
@@ -78,8 +98,25 @@ export async function proxy(request: NextRequest) {
     url.pathname = "/login";
     // Keep where the visitor was going; safeNext allows same-origin relative paths only (no open redirect).
     const next = safeNext(pathname + request.nextUrl.search, "");
-    url.search = next && next !== "/" ? `?next=${encodeURIComponent(next)}` : "";
+    const search = new URLSearchParams({ ...(ended || (!hadSession && request.cookies.has(CLOSED_COOKIE)) ? { closed: "1" } : {}), ...(next && next !== "/" ? { next } : {}) });
+    url.search = search.size > 0 ? `?${search}` : "";
+    // T010: a form that was pressed stays with what was typed in it: its action runs (and refuses: nobody is signed in) and the answer says why (closed-watch.ts). A
+    // redirect would throw the page away. Not the till: it asks /api/pos/session and says it itself (terminal.ts)
+    if (request.method === "POST" && request.headers.has("next-action") && !pathname.startsWith("/pos/")) {
+      response.headers.set(CLOSED_HEADER, "1");
+      return applySession(response);
+    }
     return applySession(NextResponse.redirect(url));
+  }
+  // the sentence is on his screen: said once (a page fetched ahead of a click is on nobody's screen)
+  if (pathname === "/login" && request.nextUrl.searchParams.has("closed") && request.headers.get("sec-fetch-dest") === "document") {
+    ended = false;
+    response.cookies.delete(CLOSED_COOKIE);
+    return response;
+  }
+  // T010: a route handler heard from the API that this session was closed elsewhere. /auth/closed asks once more before it clears anything
+  if (data?.claims && request.method === "GET" && request.cookies.has(CLOSED_COOKIE) && !PUBLIC.some((re) => re.test(pathname)) && !pathname.startsWith("/api/")) {
+    return applySession(NextResponse.redirect(new URL(closedHref(pathname + request.nextUrl.search), request.url)));
   }
   // T005 Task 13b: a password-only session (aal1) of an account with a verified authenticator answers the code before any page. The
   // cheap test first (claims only); the account's factors then come from the session cookie (no network round trip, and not through
@@ -97,7 +134,7 @@ export async function proxy(request: NextRequest) {
       }
     }
   }
-  return response;
+  return ended ? applySession(response) : response;
 }
 
 /**

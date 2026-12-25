@@ -192,7 +192,8 @@ begin
   v := public.member_invites(c);
   return next is(jsonb_array_length(v -> 'invites'), 2, 'the owner lists the two open invites');
   return next is((select x - 'created_at' from jsonb_array_elements(v -> 'invites') x where x ->> 'member_id' = i1 ->> 'member_id'), jsonb_build_object('member_id', i1 -> 'member_id', 'invited_email', 'acc.n514@x.test', 'role', 'accountant',
-                   'all_branches', true, 'branch_ids', '[]'::jsonb, 'expires_at', i1 -> 'expires_at', 'expired', false), '... with the expiry, never a token');
+                   'all_branches', true, 'branch_ids', '[]'::jsonb, 'expires_at', i1 -> 'expires_at', 'expired', false,
+                   'email_status', 'none', 'email_at', null, 'opened_at', null, 'code_at', null, 'proved_at', null, 'email_capped', false), '... with the expiry (T010: and how far he got), never a token');
   return next is((select x -> 'branch_ids' from jsonb_array_elements(v -> 'invites') x where x ->> 'member_id' = i2 ->> 'member_id'), jsonb_build_array(r -> 'b1'), '... and the branches of a limited one');
   -- re-issue: a new token, the old one dead
   n := public.member_invite_reissue(c, (i1 ->> 'member_id')::uuid);
@@ -200,7 +201,7 @@ begin
   perform tests.as_postgres();
   v_u := tests.create_user('acc.n514@x.test');
   update auth.users set email_confirmed_at = now() where id = v_u;
-  perform tests.set_claims(v_u);
+  perform tests.set_claims_code(v_u);
   return next is(tests.n5p_err(format($q$select public.member_accept_invite(%L)$q$, i1 ->> 'invite_token')) ->> 'code', 'NOT_FOUND', 'the old link is dead');
   return next is(public.member_accept_invite(n ->> 'invite_token') ->> 'member_id', i1 ->> 'member_id', 'the new link works');
   perform tests.set_claims(tests.n5p_k(r, 'o'));

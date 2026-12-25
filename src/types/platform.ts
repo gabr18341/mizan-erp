@@ -43,6 +43,48 @@ export type MemberRow = {
   branchIds: string[];
 };
 
+/** How far the person of an open invite got (member_invites, members.manage; T010). Times are ISO. */
+export type InviteProgress = {
+  expiresAt: string | null; expired: boolean;
+  /** «none»: no e-mail was sent for this link (one issued before T010) */
+  emailStatus: "none" | "sent" | "failed"; emailAt: string | null;
+  openedAt: string | null;
+  /** the page of this link asked for a code for him */
+  codeAt: string | null;
+  /** he read this link with his mailbox proved, and has not joined yet */
+  provedAt: string | null;
+  /** the address had its invitation e-mails of the day: a new link would go without one */
+  capped: boolean;
+};
+/** What is known of a member's entry (member_invites, members.manage; T010). `acceptedAt`: null for who joined before T010 or never by an invite. */
+export type MemberEntry = { /** the name he gave (profiles.full_name) */ name: string | null; acceptedAt: string | null; firstSeenAt: string | null; lastSignInAt: string | null };
+
+/** member_invite_preview: what the holder of an invitation's link is told (T010). */
+export type InvitePreview =
+  | { state: "unknown" }
+  | { state: "expired" | "cancelled" | "replaced"; companyName: string }
+  /** `companyId`: only to a member of that company */
+  | { state: "accepted"; companyName: string; companyId?: string }
+  | {
+      state: "open"; companyName: string; role: string; invitedEmail: string; inviterName: string | null; expiresAt: string;
+      viewer: "none" | "invited" | "other" | "member"; companyId?: string;
+      /**
+       * only to the invited person himself (viewer «invited»): has his account a password that he chose, his name, and whether a code of this mailbox opened his
+       * session after the invitation was sent and within the hour
+       */
+      hasPassword?: boolean; name?: string | null; proved?: boolean;
+      /** his password was set in this very session, after that proof: nothing is left to ask */
+      passwordFresh?: boolean;
+      /** no password, because the one typed on another page before the mailbox was proved was not kept */
+      passwordDropped?: boolean;
+    };
+
+/** my_invitations: the open invitations of the signed-in person's own confirmed e-mail, with no link (T010). */
+export type OwnInvitation = { memberId: string; companyName: string; role: string; invitedEmail: string; inviterName: string | null; inviterEmail: string | null; expiresAt: string;
+  /** a code or a link of this mailbox opened this session after the invitation was sent, and within the hour */
+  proved: boolean };
+export type OwnInvitations = { invitations: OwnInvitation[]; hasPassword: boolean; /** set in this very session: see InvitePreview */ passwordFresh: boolean; passwordDropped: boolean; name: string | null };
+
 export type TerminalRow = {
   id: string;
   code: string;
@@ -101,6 +143,8 @@ export type ShellData = {
   can: ShellPermissions;
   /** true when the effective permissions could not be read: every hint is false (the most restrictive menu) and the shell says so */
   permissionsUnavailable?: true;
+  /** T010: he accepted an invitation and opens the company for the first time: the shell says so once (member_first_seen) */
+  firstVisit?: true;
 };
 
 /** Permission hints from the caller's EFFECTIVE permissions (role defaults + company overrides; UX only, the RPCs authorize every call). */

@@ -22,7 +22,7 @@ export default function SignupPage({ searchParams }: PageProps<"/signup">) {
 async function Signup({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const raw = (await searchParams).next;
   const next = safeNext(Array.isArray(raw) ? raw[0] : raw);
-  if (await platformService.currentUserId()) redirect(next);
+  if (await platformService.currentUserId()) redirect(await platformService.goOn(next));
   const t = await getTranslations("auth.signup");
   return (
     <Card>

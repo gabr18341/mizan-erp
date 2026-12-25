@@ -6,9 +6,8 @@ import { useLocale, useTranslations } from "next-intl";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, lazy, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
-import { logoutAction } from "@/features/platform/actions";
+import { lazyRetry } from "@/components/ui/lazy-retry";
 import { AudienceProvider } from "@/lib/hooks/useAudience";
-import { useActionMutation } from "@/lib/hooks/useActionMutation";
 import { RATE_DIALOG_EVENT } from "@/lib/nav/rate-dialog";
 import type { ShellData } from "@/types/platform";
 import type { RateInfo } from "@/types/accounting";
@@ -49,6 +48,9 @@ const noSubscribe = () => () => {};
  * with a menu button opens the same menu as a drawer over the page (no bottom bar: the areas no longer fit in one).
  * `can.*` only decides which links appear; every action is authorized again by the RPCs.
  */
+// fetched when «اخرج» is pressed
+const SignOutDialog = lazyRetry(() => import("./SignOutDialog").then((m) => m.SignOutDialog));
+
 export function AppShell({
   data,
   rate = null,
@@ -68,7 +70,7 @@ export function AppShell({
   const t = useTranslations();
   const locale = useLocale();
   const router = useRouter();
-  const logout = useActionMutation(logoutAction);
+  const [leaving, setLeaving] = useState(false);
   const [rateOpen, setRateOpen] = useState(false);
   // a screen's «أدخل سعر الدولار اليوم» (nav round N1) opens the shell's own rate dialog
   const canRates = data.can.rates;
@@ -282,17 +284,7 @@ export function AppShell({
             <button
               type="button"
               className="mz-btn"
-              onClick={async () => {
-                // Leave only once signOut succeeded; otherwise stay and say so.
-                const res = await logout.mutateAsync(undefined).catch(() => null);
-                if (res?.ok) {
-                  // a sale kept for the round trip belongs to this member (review N3 I-1): the next one on this tab never sees it
-                  dropSales(window.sessionStorage);
-                  forgetTillSession(window.localStorage);
-                  // a document load, not the router: its cache may hold this session's redirects for the next account (final fix wave 2)
-                  leaveByDocument("/login", window.location);
-                }
-              }}
+              onClick={() => { setMenuOpen(false); setLeaving(true); }}
             >
               <Icon name="logout" />
               <span className="mz-sidebar__foot-text">{t("auth.logout")}</span>
@@ -304,11 +296,19 @@ export function AppShell({
             {tip.text}{tip.keys ? <kbd>{tip.keys}</kbd> : null}
           </span>
         ) : null}
+        {leaving ? (
+          <SignOutDialog onClose={() => setLeaving(false)} onOut={() => {
+            // a sale kept for the round trip belongs to this member (review N3 I-1): the next one on this tab never sees it
+            dropSales(window.sessionStorage);
+            forgetTillSession(window.localStorage);
+            // a document load, not the router: its cache may hold this session's redirects for the next account (final fix wave 2)
+            leaveByDocument("/login", window.location);
+          }} />
+        ) : null}
         <main id="main" className="mz-main" inert={menuOpen}>
           <div className="mz-stack mz-stack--lg">
             {/* back to the step before, and where this page sits (every page of the app) */}
             <PageTrail areas={navAreas(data)} branchId={scope.current} />
-            {logout.isError || (logout.data && !logout.data.ok) ? <Banner noPrint tone="error">{t("shell.logoutFailed")}</Banner> : null}
             {/* the trial's days are a reminder: it closes itself; a status that blocks work (ended, suspended…) stays */}
             {renewal ? (
               // fix round 1: a suspended company is told to contact Mizan, with no pay link (m5); the link carries the way back (m11)

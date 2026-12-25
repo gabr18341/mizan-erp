@@ -4,7 +4,7 @@ import type { Browser, Page } from "@playwright/test";
 import { fingerprintRows } from "../src/features/accounting/components/opening-import";
 import { recordAnyway } from "./negative-cash-dialog";
 import { openOptions, pickOption, selectField } from "./search-select";
-import { dbSkipReason, probeSupabase } from "./support";
+import { dbSkipReason, probeSupabase, joinByInvite } from "./support";
 
 // The rows the opening flow below pastes, as the screen sends them (for the saved-import fingerprint).
 const SENT = [
@@ -54,16 +54,11 @@ async function accountantOf(owner: Page, browser: Browser, companyUrl: string): 
   await owner.getByLabel("البريد الإلكتروني").fill(email);
   await owner.getByLabel("الدور").selectOption("accountant");
   await owner.getByRole("checkbox", { name: "الفرع الرئيسي" }).check();
-  await owner.getByRole("button", { name: "أنشئ رابط الدعوة" }).click();
+  await owner.getByRole("button", { name: "أرسل الدعوة" }).click();
   const link = await owner.getByLabel("رابط الدعوة (ينتهي بعد 7 أيام)").inputValue();
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
-  await page.goto(link);
-  await page.getByRole("link", { name: "أنشئ حساباً" }).click();
-  await page.getByLabel("البريد الإلكتروني").fill(email);
-  await page.getByLabel("كلمة المرور").fill(PASSWORD);
-  await page.getByRole("button", { name: "أنشئ الحساب" }).click();
-  await page.getByRole("button", { name: "اقبل الدعوة" }).click();
+  await joinByInvite(page, link, PASSWORD);
   await expect(page.getByRole("heading", { name: "صباح الخير" })).toBeVisible({ timeout: 20_000 });
   return page;
 }

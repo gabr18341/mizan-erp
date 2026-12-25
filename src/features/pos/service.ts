@@ -10,6 +10,7 @@ import { posRepo } from "./repository";
 // This layer only gives the answers their device-side types.
 export const posService = {
   currentUserId: () => posRepo.currentUserId(),
+  sessionClosed: () => posRepo.sessionClosed(),
   bootstrap: (companyId: string, terminalId: string) =>
     posRepo.bootstrap(companyId, terminalId) as Promise<ActionResult<PosBootstrap>>,
   delta: (companyId: string, terminalId: string, since: string) =>

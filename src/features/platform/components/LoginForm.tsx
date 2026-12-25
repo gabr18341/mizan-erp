@@ -57,6 +57,7 @@ export function LoginForm({ next }: { next: string }) {
   return (
     <form onSubmit={onSubmit} className="mz-stack">
       {error ? <Banner tone="error">{error}</Banner> : null}
+      {failed?.code === "NOT_AUTHENTICATED" && reason !== "email_not_confirmed" ? <p className="mz-meta">{t("invalidInvited")}</p> : null}
       {reason === "email_not_confirmed" ? (
         <p className="mz-meta">
           <Link className="mz-link mz-link--tap" href="/check-email" onClick={() => writePending({ email: email.trim(), next })}>

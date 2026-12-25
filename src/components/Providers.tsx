@@ -6,8 +6,9 @@ import type { ReactNode } from "react";
 // Loaded here on purpose: what the root layout loads is not packed again into the shell's and each page's files (3.6 KB a page:
 // the button, its icon and spinner, and next/link under them).
 import "@/components/ui/Button";
+import { ClosedSession } from "./ClosedSession";
 
 export function Providers({ children }: { children: ReactNode }) {
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: 2, staleTime: 30_000 } } }));
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  return <QueryClientProvider client={client}>{children}<ClosedSession /></QueryClientProvider>;
 }

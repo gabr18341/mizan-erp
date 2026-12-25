@@ -1,6 +1,9 @@
 import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { createAnonClient } from "@/lib/supabase/anon";
+import { authSilent, isClosed } from "@/lib/actions/closed-session";
+import { leaveIfClosed, readFailed } from "@/lib/supabase/read-failed";
+import { forgetSession } from "@/lib/supabase/forget-session";
 import { createServerClient } from "@/lib/supabase/server";
 import { madeSince, recordedAs, recordedUnder } from "@/lib/supabase/recorded";
 import { recoveryGate } from "@/lib/actions/auth-recovery";
@@ -42,6 +45,7 @@ async function call(run: (db: Db) => PromiseLike<Rpc>): Promise<ActionResult<Jso
   const db = await createServerClient();
   const { data, error, status } = await run(db);
   if (error) {
+    leaveIfClosed(error);
     const mapped = toActionError({ ...error, status });
     // Never log details, hint or arguments: they can hold PINs, invite tokens or emails.
     if (mapped.code === "UNKNOWN") console.error("rpc failed", { code: error.code, status });
@@ -52,11 +56,6 @@ async function call(run: (db: Db) => PromiseLike<Rpc>): Promise<ActionResult<Jso
 
 // Reads go through the user's session client, so RLS decides which rows exist for them.
 // A failed read throws a generic error (the route's error boundary shows it); nothing sensitive is logged.
-function readFailed(what: string, error: { code?: string }): never {
-  console.error("read failed", { what, code: error.code });
-  throw new Error(`read failed: ${what}`);
-}
-
 /** A paper waits this long for its logo's link: storage that does not answer never holds a document back. */
 const LOGO_SIGN_MS = 2500;
 
@@ -82,6 +81,19 @@ export const platformRepo = {
     const { data, error } = await db.auth.getClaims();
     return error || !data?.claims.sub ? null : data.claims.sub;
   },
+
+  /** T010: has the session of this browser been closed elsewhere, though its token still reads well? (one small read; any other answer is «no») */
+  async sessionClosed(): Promise<boolean> {
+    const { error } = await (await createServerClient()).from("companies").select("id").limit(1);
+    return isClosed(error);
+  },
+  /** T010: what this browser holds: a session that lives, none or one that is over, or nobody can say (Supabase Auth does not answer): then nothing is cleared. */
+  async sessionHere(): Promise<"live" | "over" | "unknown"> {
+    const { data, error } = await (await createServerClient()).auth.getClaims();
+    if (data?.claims.sub) return (await platformRepo.sessionClosed()) ? "over" : "live";
+    return authSilent(error) ? "unknown" : "over";
+  },
+  forgetSession,
 
   /**
    * The signed-in account (verified claims): id and email, or null when signed out. The invite page shows the email, because an invite
@@ -295,6 +307,34 @@ export const platformRepo = {
   memberAcceptInvite: (token: string) =>
     call((db) => db.rpc("member_accept_invite", { p_token: token })),
 
+  // T010. The token goes in the body of the call only; `call` never logs arguments.
+  /** `codeAsked`: the page has just asked for a code for this link: a step the inviter is shown. */
+  memberInvitePreview: (token: string, codeAsked = false) => call((db) => db.rpc("member_invite_preview", { p_token: token, ...(codeAsked ? { p_code_asked: true } : {}) })),
+  /** «I am about to send it»: counted for the address from now on. send: false = nothing may be sent. */
+  memberInviteMailClaim: (companyId: string, memberId: string, expiresAt: string) =>
+    call((db) => db.rpc("member_invite_mail_mark", { p_company_id: companyId, p_member_id: memberId, p_expires_at: expiresAt })),
+  memberInviteMailMark: (companyId: string, memberId: string, expiresAt: string, sent: boolean) =>
+    call((db) => db.rpc("member_invite_mail_mark", { p_company_id: companyId, p_member_id: memberId, p_expires_at: expiresAt, p_sent: sent })),
+  myInvitations: () => call((db) => db.rpc("my_invitations")),
+  memberAcceptInvitation: (memberId: string) => call((db) => db.rpc("member_accept_invitation", { p_member_id: memberId })),
+  memberFirstSeen: (companyId: string) => call((db) => db.rpc("member_first_seen", { p_company_id: companyId })),
+
+  /** What the invitation e-mail says besides its link, read with the inviter's session; null when the invite is not readable (any more). */
+  async inviteMailFacts(companyId: string, memberId: string): Promise<{ email: string; role: string; companyName: string; lang: "ar" | "en"; inviterName: string | null; inviterEmail: string | null } | null> {
+    const db = await createServerClient();
+    const me = await platformRepo.currentAccount();
+    if (!me) return null;
+    const [member, company, profile] = await Promise.all([
+      db.from("company_members").select("invited_email,role").eq("company_id", companyId).eq("id", memberId).eq("status", "invited").maybeSingle(),
+      db.from("companies").select("name,print_lang:settings->print_lang").eq("id", companyId).maybeSingle(),
+      db.from("profiles").select("full_name").eq("user_id", me.id).maybeSingle(),
+    ]);
+    if (member.error || company.error) console.error("read failed", { what: "invite mail", code: (member.error ?? company.error)?.code });
+    if (!member.data?.invited_email || !company.data) return null;
+    return { email: member.data.invited_email, role: member.data.role, companyName: company.data.name,
+      lang: (company.data as { print_lang?: unknown }).print_lang === "en" ? "en" : "ar", inviterName: profile.data?.full_name?.trim() || null, inviterEmail: me.email };
+  },
+
   // a member forgot their POS PIN: members.manage clears it (never sets or reads one); the member then sets a new one
   memberClearPosPin: (companyId: string, memberId: string) =>
     call((db) => db.rpc("member_clear_pos_pin", { p_company_id: companyId, p_member_id: memberId })),
@@ -453,9 +493,19 @@ export const platformRepo = {
     return ok({ sessionId: data?.claims.session_id ?? null });
   },
 
-  async signOut(): Promise<ActionResult<Json>> {
+  /**
+   * This device only (T010). Supabase's own default closes every session of the account: signing out of a phone then closed the laptop, and a till in the middle of
+   * its sales. What must close the others says so itself: «sign out of all devices» (`global`), a new password (browser-auth.ts), and joining by an invitation.
+   * On a session that is over Supabase Auth closes nothing and auth-js hides the refusal: «all devices» asks first, and does not say done when nothing was.
+   */
+  async signOut(scope: "local" | "global" = "local"): Promise<ActionResult<Json>> {
+    if (scope === "global") {
+      // his cookies stay: an action that writes them draws the page anew, and the sentence that tells him what to do would go with the dialog
+      const { error } = await (await createServerClient({ keep: true })).auth.getUser();
+      if (error) return authSilent(error) ? fail(toActionError(error).code) : fail("NOT_AUTHENTICATED");
+    }
     const db = await createServerClient();
-    const { error } = await db.auth.signOut();
+    const { error } = await db.auth.signOut({ scope });
     return error ? fail(toActionError(error).code) : ok(null);
   },
 
@@ -490,6 +540,7 @@ export const platformRepo = {
     const perms = await db.rpc("my_effective_permissions", { p_company_id: companyId });
     if (perms.error) console.error("read failed", { what: "permissions", code: perms.error.code });
     const keys = perms.error ? [] : (perms.data as { permissions?: unknown } | null)?.permissions;
+    const firstVisit = !perms.error && (perms.data as { first_visit?: unknown } | null)?.first_visit === true;
     const has = new Set(Array.isArray(keys) ? keys.filter((k): k is string => typeof k === "string") : []);
     return {
       userId,
@@ -558,6 +609,7 @@ export const platformRepo = {
         hrPayrollPost: has.has("hr.payroll.post"),
       },
       ...(perms.error ? { permissionsUnavailable: true as const } : {}),
+      ...(firstVisit ? { firstVisit: true as const } : {}),
     };
   },
 

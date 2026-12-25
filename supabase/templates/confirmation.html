@@ -1,4 +1,40 @@
-<!doctype html>
+{{ if eq .RedirectTo (printf "%s/invite" .SiteURL) }}<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>رمزك في ميزان</title>
+  </head>
+  <body style="margin:0;padding:0;background:#f7f3ec;">
+    <!-- Mizan auth email. No images and no tracking pixels: the wordmark is text. Arabic first, one English line under it. -->
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f7f3ec;">
+      <tr>
+        <td align="center" style="padding:24px 12px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border:1px solid #e4dacb;border-radius:8px;">
+            <tr>
+              <td style="padding:20px 24px;background:#0f3d3e;border-radius:8px 8px 0 0;font-family:Tahoma,'Segoe UI',Arial,sans-serif;font-size:22px;font-weight:600;color:#ffffff;text-align:right;">
+                ميزان
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:24px;font-family:Tahoma,'Segoe UI',Arial,sans-serif;color:#0a0f14;text-align:right;">
+                <h1 style="margin:0 0 12px;font-size:20px;line-height:1.4;font-weight:600;color:#0a0f14;">رمزك للانضمام إلى الشركة</h1>
+                <p style="margin:0 0 12px;font-size:16px;line-height:1.7;color:#2a4045;">عُد إلى صفحة الدعوة التي فتحتها، واكتب فيها هذا الرمز:</p>
+                <p dir="ltr" style="margin:0 0 20px;padding:14px 8px;background:#eef5f5;border:1px solid #ddebec;font-size:32px;line-height:40px;font-weight:700;letter-spacing:6px;color:#0f3d3e;text-align:center;">{{ .Token }}</p>
+                <p style="margin:0 0 20px;font-size:14px;line-height:1.7;color:#4a6366;">يصلح الرمز ساعة واحدة ولمرة واحدة. إن أغلقت الصفحة فافتح رابط الدعوة من جديد.</p>
+                <p style="margin:0;font-size:13px;line-height:1.6;color:#4a6366;">الرمز لك وحدك، فلا ترسله إلى أحد، ولو قال إنه من ميزان أو من الشركة. وإن لم تطلبه فتجاهل هذه الرسالة ولن يتغير شيء.</p>
+                <hr style="margin:20px 0;border:0;border-top:1px solid #e4dacb;" />
+                <p dir="ltr" style="margin:0;font-size:13px;line-height:1.6;color:#4a6366;text-align:left;">Go back to the invitation page and type the code above. It works once, for one hour. Never share it. If you did not ask for it, ignore this message.</p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>
+{{ else }}<!doctype html>
 <html lang="ar" dir="rtl">
   <head>
     <meta charset="utf-8" />
@@ -43,3 +79,4 @@
     </table>
   </body>
 </html>
+{{ end }}

@@ -7,13 +7,14 @@ const at = vi.hoisted(() => ({ loggedOut: false }));
 vi.mock("next-intl", async (real) => ({ ...(await real<object>()), ...(await import("@/lib/print/__tests__/paper-intl")).intl }));
 vi.mock("next-intl/server", async () => (await import("@/lib/print/__tests__/paper")).mocks.intlServer);
 vi.mock("next/navigation", () => ({ useRouter: () => ({}), usePathname: () => "/33333333-3333-4333-8333-333333333333/sales/invoices", useSearchParams: () => new URLSearchParams() }));
-vi.mock("@/features/platform/actions", () => ({ logoutAction: vi.fn(), setLocaleAction: vi.fn() }));
+vi.mock("@/features/platform/actions", () => ({ logoutAction: vi.fn(), logoutEverywhereAction: vi.fn(), setLocaleAction: vi.fn() }));
 vi.mock("@/features/accounting/actions", () => ({ setExchangeRateAction: vi.fn() }));
 vi.mock("@/features/alerts/actions", () => ({ alertCountsAction: vi.fn() }));
 vi.mock("@/lib/hooks/useActionMutation", () => ({ useActionMutation: () => ({ isError: at.loggedOut }) }));
 
 import "@/lib/print/__tests__/paper"; // the Arabic catalog
 import { AppShell } from "@/components/AppShell";
+import { SignOutDialog } from "@/components/SignOutDialog";
 import { Alert } from "@/components/ui/Alert";
 import { ReturnBanner } from "@/components/ReturnBanner";
 import { sampleShell } from "@/app/design/sample";
@@ -54,9 +55,10 @@ describe("only the page is on paper", () => {
   });
   it("a sign-out that failed", () => {
     at.loggedOut = true;
-    const html = shell({});
-    expect(html).toContain("mz-banner--error");
-    expect(onPaper(html)).toBe("الورقة");
+    // it is said in the dialog of «اخرج» (T010), never by the shell on the page
+    const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><SignOutDialog onClose={() => {}} onOut={() => {}} /></QueryClientProvider>);
+    expect(html).toMatch(/class="mz-banner mz-banner--error mz-no-print"/);
+    expect(shell({})).not.toContain("mz-banner--error");
   });
   it("the page's own notice stays on its paper (a partial statement says so)", () => {
     expect(onPaper(shell({}, null, <Alert>كشف جزئي</Alert>))).toBe("كشف جزئي");

@@ -14,8 +14,10 @@ export function PasswordField({
   hint,
   error,
   showLabel,
+  visible = false,
   ...rest
-}: { label: string; hint?: string; error?: string; /** The toggle's accessible name, e.g. «أظهر الحروف». */ showLabel: string } & Omit<
+}: { label: string; hint?: string; error?: string; /** The toggle's accessible name, e.g. «أظهر الحروف». */ showLabel: string;
+  /** a password being chosen: it stands readable, so that a slip of the finger does not become a password nobody knows (T010); the button hides it */ visible?: boolean } & Omit<
   InputHTMLAttributes<HTMLInputElement>,
   "id" | "type"
 >) {
@@ -24,7 +26,7 @@ export function PasswordField({
   const note = error ?? hint;
   // a caller's own aria-describedby stays: the note is added to it (E5-M8)
   const described = [rest["aria-describedby"], note ? noteId : undefined].filter(Boolean).join(" ") || undefined;
-  const [shown, setShown] = useState(false);
+  const [shown, setShown] = useState(visible);
   return (
     <div className={`mz-field${error ? " mz-field--error" : ""}`}>
       <label htmlFor={id} className="mz-field__label">

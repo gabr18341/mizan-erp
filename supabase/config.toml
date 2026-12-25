@@ -31,10 +31,12 @@ enable_signup = true
 
 [auth.rate_limit]
 # Local only: the e2e mailbox specs send up to three auth emails per run; the stack's low default would answer 429.
-email_sent = 30
+email_sent = 60
 # Local/CI stack only (N-6): the DB-backed e2e specs sign up and sign in about 25 times from one IP within a few minutes; the CLI's default
 # is 30 per 5 minutes (Supabase CLI config reference, [auth.rate_limit] sign_in_sign_ups). Hosted projects keep their own setting.
 sign_in_sign_ups = 300
+# Local/CI stack only (T010): e2e/invite.spec.ts types about 25 e-mail codes from one IP; the CLI's default is 30 per 5 minutes.
+token_verifications = 300
 
 # T005 Task 13b: two-step verification with an authenticator app (TOTP): mandatory for platform admins (the admin_* RPCs need aal2),
 # optional for members. Production: Supabase dashboard > Authentication > Multi-Factor > "Authenticator app (TOTP)" enabled
@@ -49,15 +51,27 @@ verify_enabled = true
 [auth.email]
 enable_signup = true
 # The e2e specs sign up through the UI and expect to land on /onboarding without opening a confirmation link.
+# The job e2e-invite turns it on, as in production (T010).
 enable_confirmations = false
+# The code of the confirmation e-mail, typed on the invitation page (T010): eight digits, valid for an hour, as the hosted project must have them
+# (docs/tasks/T010-owner-steps.md).
+otp_length = 8
+otp_expiry = 3600
 # A new password needs a recent sign-in: the recovery session qualifies, a stale stolen session does not.
 secure_password_change = true
 
 # Arabic-first auth emails (same files as the hosted dashboard; see docs/ops/auth-email.md for the subjects).
 # Links point at <site_url>/auth/confirm (token_hash flow), handled by src/app/auth/confirm/route.ts.
 [auth.email.template.confirmation]
-subject = "أكّد بريدك الإلكتروني في ميزان · Confirm your email"
+# as the body does: whoever asked on the invitation page gets a code, and its subject says so
+subject = '{{ if eq .RedirectTo (printf "%s/invite" .SiteURL) }}رمزك في ميزان · Your Mizan code{{ else }}أكّد بريدك الإلكتروني في ميزان · Confirm your email{{ end }}'
 content_path = "./supabase/templates/confirmation.html"
+
+# T010: the invitation page asks for a code (signInWithOtp). Supabase sends it with this template to a confirmed account that has no password, and with
+# «confirmation» to a new or unconfirmed address: that template shows the same code-only message when the request came from /invite.
+[auth.email.template.magic_link]
+subject = "رمزك في ميزان · Your Mizan code"
+content_path = "./supabase/templates/magic_link.html"
 
 [auth.email.template.recovery]
 subject = "استعد كلمة المرور في ميزان · Reset your password"

@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { pickOption, selectField } from "./search-select";
-import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
+import { SUPABASE_URL, dbSkipReason, probeSupabase, joinByInvite } from "./support";
 
 // Nav round N4a: the screens built from the N5 / N6 contracts, against a real database (CI: local stack). NOT RUN in the implementer's
 // environment (no Supabase stack): every locator was read against the components' accessible names.
@@ -284,34 +284,30 @@ test.describe("nav round N4a screens", () => {
       await page.getByLabel("البريد الإلكتروني").fill(email);
       await page.getByLabel("الدور").selectOption("cashier");
       await page.getByRole("checkbox", { name: "الفرع الرئيسي" }).check();
-      await page.getByRole("button", { name: "أنشئ رابط الدعوة" }).click();
-      await expect(page.getByLabel("رابط الدعوة (ينتهي بعد 7 أيام)")).toBeVisible({ timeout: 20_000 });
+      await page.getByRole("button", { name: "أرسل الدعوة" }).click();
+      // the card names whose link it is: the one before stays until this one is there
+      await expect(page.getByTestId("invite-link").getByRole("heading")).toContainText(email, { timeout: 20_000 });
     }
     const link = await page.getByLabel("رابط الدعوة (ينتهي بعد 7 أيام)").inputValue();
     const ctx = await browser.newContext();
     const member = await ctx.newPage();
-    await member.goto(link);
-    await member.getByRole("link", { name: "أنشئ حساباً" }).click();
-    await member.getByLabel("البريد الإلكتروني").fill(memberEmail);
-    await member.getByLabel("كلمة المرور").fill(PASSWORD);
-    await member.getByRole("button", { name: "أنشئ الحساب" }).click();
-    await member.getByRole("button", { name: "اقبل الدعوة" }).click();
+    await joinByInvite(member, link, PASSWORD);
     await expect(member.getByRole("heading", { name: "صباح الخير" })).toBeVisible({ timeout: 20_000 });
     await ctx.close();
 
     await page.goto(`/${w.companyId}/settings/members`);
-    const invitedRow = page.getByRole("row", { name: new RegExp(invitedEmail.replace(/[.+]/g, "\\$&")) });
+    const invitedRow = page.getByRole("list", { name: "الدعوات" }).getByRole("listitem").filter({ hasText: invitedEmail });
     await expect(invitedRow.getByText(/تنتهي الدعوة في/)).toBeVisible();
-    await invitedRow.getByRole("button", { name: "أعد إصدار الدعوة" }).click();
-    await invitedRow.getByRole("button", { name: "أكّد" }).click();
-    await expect(page.getByText(/صدر رابط دعوة جديد صالح سبعة أيام/)).toBeVisible({ timeout: 20_000 });
+    await invitedRow.getByRole("button", { name: "أعد الإرسال" }).click();
+    await invitedRow.getByRole("button", { name: "أعد الإرسال", exact: true }).click();
+    await expect(page.getByText(/صدر رابط جديد صالح سبعة أيام/)).toBeVisible({ timeout: 20_000 });
     await invitedRow.getByRole("button", { name: "ألغِ الدعوة" }).click();
-    await invitedRow.getByRole("button", { name: "أكّد" }).click();
+    await invitedRow.getByRole("button", { name: "ألغِ الدعوة", exact: true }).click();
     await expect(page.getByText("أُلغيت الدعوة.")).toBeVisible({ timeout: 20_000 });
 
     // one «امسح رمز الموافقات»: the other active member's; never on the owner's own row
     await expect(page.getByRole("button", { name: "امسح رمز الموافقات" })).toHaveCount(1);
-    const memberRow = page.getByRole("row", { name: new RegExp(memberEmail.replace(/[.+]/g, "\\$&")) });
+    const memberRow = page.getByRole("list", { name: "أعضاء الشركة" }).getByRole("listitem").filter({ hasText: memberEmail });
     await memberRow.getByRole("button", { name: "امسح رمز الموافقات" }).click();
     await memberRow.getByRole("button", { name: "أكّد" }).click();
     await expect(page.getByText("لم يكن لهذا العضو رمز موافقات.")).toBeVisible({ timeout: 20_000 });
