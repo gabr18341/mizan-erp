@@ -17,6 +17,7 @@ import { readDeliveryLoad, readUndelivered } from "@/features/inventory/delivery
 import { readSlips } from "@/features/inventory/slip-read";
 import { InvoiceList } from "@/features/sales/components/InvoiceList";
 import { InvoiceView } from "@/features/sales/components/InvoiceView";
+import { QuoteForm } from "@/features/sales/components/QuoteForm";
 import { ReturnForm } from "@/features/sales/components/ReturnForm";
 import { SaleForm } from "@/features/sales/components/SaleForm";
 import { ReturnView } from "@/features/sales/components/SalesDocuments";
@@ -29,14 +30,14 @@ import { undeliveredQuery } from "@/lib/inventory/deliveries";
 import type { ShellData } from "@/types/platform";
 import type { SharedReturn } from "@/types/share";
 import { sampleRate } from "../../accounting-sample";
-import { INVOICE, NOTES, creditPaper, noteSlips, sampleCredit, sampleCustomers, sampleDraft, sampleInvoice, sampleInvoices, sampleItemStock, sampleLoad, sampleNote, sampleUndelivered } from "../../deliveries-sample";
+import { INVOICE, NOTES, creditPaper, noteSlips, sampleCredit, sampleCustomers, sampleDraft, sampleInvoice, sampleInvoices, sampleItemStock, sampleLoad, sampleNote, sampleQuote, sampleUndelivered } from "../../deliveries-sample";
 import { sampleBoxes } from "../../print/office-sample";
 import { sampleCompany, sampleLogo, sampleShared } from "../../print-sample";
 import { sampleShell } from "../../sample";
 import { I, ownerCtx, sampleNames, sampleWarehouses, storeCtx } from "../../stock-sample";
 
 /**
- * The deliveries on sample data (T012): sale, invoice, invoices, form (?error=1: a refusal), note (?saved=1, ?reversed=1, ?reverse=1), papers, report, rest, return, credit, credit-paper,
+ * The deliveries on sample data (T012): sale, quote, invoice, invoices, form (?error=1: a refusal), note (?saved=1, ?reversed=1, ?reverse=1), papers, report, rest, return, credit, credit-paper,
  * item. ?as=store: the storekeeper, who opens no invoice and sees no price.
  */
 export default function DeliveriesPreview({ params, searchParams }: PageProps<"/design/deliveries/[screen]">) {
@@ -62,6 +63,8 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
   const SCREENS: Record<string, () => ReactNode | Promise<ReactNode>> = {
     sale: () => page(ts("sale.title"), <SaleForm companyId={companyId} warehouses={warehouses} customers={sampleCustomers} boxes={sampleBoxes} taxes={[]} priceLists={[]} usd={null} draft={sampleDraft} initialWarehouseId={warehouses[0].id}
       place={documentPlace(sampleShell.branches, branch, "ar")} canCancelDraft canManageCustomers canCollect />),
+    quote: () => page(ts("quotes.form.titleEdit", { number: sampleQuote.number ?? "" }), <QuoteForm companyId={companyId} warehouses={warehouses} branches={sampleShell.branches.map((b) => ({ id: b.id, name: b.nameAr }))} initialBranchId={main} customers={sampleCustomers}
+      taxes={[]} priceLists={[]} usdRate={null} today="2026-12-25" canOverridePrice quote={sampleQuote} />),
     invoice: async () => <Stack gap="lg">{await InvoiceView({ companyId, branch, inv: sampleInvoice, saved: sp.saved === "1", canReturn: true, canDeliver: true })}<DocumentSlips companyId={companyId} branch={branch} slips={slips()} /></Stack>,
     invoices: () => page(ts("invoices.title"), <InvoiceList companyId={companyId} rows={sampleInvoices} branch={branch} canSell />),
     form: () => page(t("form.title", { number: load.number ?? "" }), <DeliveryForm companyId={companyId} load={load} today="2026-12-25" preview={sp.error === "1" ? fail("VALIDATION_FAILED", { errors: [{ line: 1, field: "qty", code: "exceeds_remaining", sold: 20, delivered: 15, cancelled: 0, remaining: 5 }] }) : undefined} />, t("eyebrow")),

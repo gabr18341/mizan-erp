@@ -155,3 +155,25 @@ test("sold 20 from two warehouses, delivered in parts, reversed, the rest cancel
   const stock = must(await w.db.from("stock_balances").select("qty").eq("company_id", w.id), "balances") as { qty: number }[];
   expect(stock.reduce((s, r) => s + Number(r.qty), 0)).toBe(147);
 });
+
+test("a line of a price quote names its warehouse, and the sale it becomes sells it from there", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(120_000);
+  const w = await world(page);
+  await page.goto(`/${w.id}/sales/quotes/new`);
+  await pickOption(selectField(page, "العميل"), w.customer.code, w.customer.name);
+  const picker = page.getByRole("combobox", { name: "أضف صنفاً (الاسم أو الكود أو الباركود)" });
+  await picker.fill(w.code);
+  await picker.press("Enter");
+  await page.getByLabel("مخزن أرز النيل").selectOption(w.back);
+  await clickHydrated(page.getByRole("button", { name: "احفظ العرض" }));
+  await expect(page).toHaveURL(/\/sales\/quotes\/[0-9a-f-]{36}/, { timeout: 20_000 });
+  await page.getByRole("button", { name: "قبله العميل" }).click();
+  await expect(page.getByText("مقبول").first()).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("button", { name: "حوّله إلى فاتورة" }).click();
+  await expect(page).toHaveURL(/\/sales\/new\?draft=[0-9a-f-]{36}$/, { timeout: 20_000 });
+  await expect(page.getByLabel("مخزن أرز النيل")).toHaveValue(w.back, { timeout: 20_000 });
+  await expect(page.getByTestId("line-available")).toHaveText("50", { timeout: 15_000 });
+  const line = must(await w.db.from("sales_invoice_lines").select("warehouse_id").eq("company_id", w.id).single(), "line") as { warehouse_id: string };
+  expect(line.warehouse_id).toBe(w.back);
+});

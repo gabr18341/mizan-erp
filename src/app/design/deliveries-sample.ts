@@ -3,7 +3,7 @@
 import type { ItemWarehouseBalance } from "@/types/inventory";
 import type { Json } from "@/types/database";
 import type { DeliveryNote } from "@/types/delivery";
-import type { CustomerRow, InvoiceDetail, InvoiceListRow, ReturnDetail, SaleDraft } from "@/types/sales";
+import type { CustomerRow, InvoiceDetail, InvoiceListRow, QuoteDetail, ReturnDetail, SaleDraft } from "@/types/sales";
 import type { SharedReturn } from "@/types/share";
 import { BT, I, PEOPLE, W, sampleNames, sampleWarehouses } from "./stock-sample";
 import { sampleShell } from "./sample";
@@ -94,6 +94,13 @@ export const sampleCredit: ReturnDetail = {
   id: id(3), number: "RET-MAIN-000011", date: "2026-12-25", status: "posted", customerId: id(50), customerName: customer, currency: "SDG", total: "232000", invoiceId: INVOICE, invoiceNumber: "INV-MAIN-000151", undelivered: true,
   customerPhone: "+249912345678", customerIsCash: false, subtotal: "232000", discountTotal: "0", taxTotal: "0", cashRefund: "0", balanceCredit: "232000", notes: null,
   lines: [{ lineNo: 1, itemName: sampleNames.items[I.sugar].nameAr, qty: "8", unitPrice: "29000", lineTotal: "232000" }], refunds: [{ method: "credit", currency: "SDG", amount: "232000" }],
+};
+/** A price quote whose last line will be sold from the other warehouse. */
+export const sampleQuote: QuoteDetail = {
+  id: id(4), number: "QUO-MAIN-000007", status: "draft", date: "2026-12-25", validUntil: "2027-01-08", expired: false, customerId: id(50), customerName: customer, currency: "SDG", total: "865000", branchId: sampleShell.branches[0].id,
+  customerPhone: "+249912345678", customerIsCash: false, customerActive: true, priceListId: null, discount: "0", subtotal: "865000", discountTotal: "0", taxTotal: "0", notes: null, createdBy: sampleShell.userId, invoice: null,
+  lines: sampleDraft.lines.map((l, n) => ({ lineNo: n + 1, itemId: l.itemId, itemUnitId: l.itemUnitId, code: l.code ?? "", name: l.name, unitName: l.unitName, qty: l.qty, price: l.price ?? "", listPrice: l.price ?? null, taxId: null,
+    lineTotal: String(Number(l.qty) * Number(l.price)), warehouseId: l.warehouseId })),
 };
 /** The credit note as document_view gives it, on the company of another printed sample. */
 export const creditPaper = (like: SharedReturn): SharedReturn => ({ ...like, document: { ...like.document, number: sampleCredit.number, date: sampleCredit.date, original_number: "INV-MAIN-000151", undelivered: true } });

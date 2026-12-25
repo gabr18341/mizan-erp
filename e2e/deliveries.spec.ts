@@ -16,6 +16,14 @@ test("the sale: delivered later, each line from its own warehouse", async ({ pag
   await expect(page.getByText("تخرج البضاعة من المخزن مع الفاتورة.")).toBeVisible();
 });
 
+test("the price quote: each line from its own warehouse, or the branch's", async ({ page }) => {
+  await page.goto(at("quote"));
+  await expect(page.getByLabel(/^مخزن أرز/)).toHaveValue(/02$/);
+  await expect(page.getByLabel(/^مخزن سكر/)).toHaveValue("");
+  await page.getByLabel(/^مخزن سكر/).selectOption({ index: 2 });
+  await expect(page.getByLabel(/^مخزن سكر/)).toHaveValue(/02$/);
+});
+
 test("the invoice: how far it has come, deliver, return, cancel the rest, its notes", async ({ page }) => {
   await page.goto(at("invoice"));
   await expect(page.getByTestId("invoice-delivery")).toHaveText("سُلِّمت جزئياً (12 من 75)");
@@ -84,7 +92,7 @@ test("cancel the rest starts at all of it; its credit note says so on the page a
 for (const width of [320, 390]) {
   test(`no screen runs off a phone ${width} wide`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
-    for (const s of ["sale", "invoice", "invoices", "form", "note", "report", "rest", "return", "item"]) {
+    for (const s of ["sale", "quote", "invoice", "invoices", "form", "note", "report", "rest", "return", "item"]) {
       await page.goto(at(s));
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), s).toBeLessThanOrEqual(0);
