@@ -1044,7 +1044,8 @@ begin
     left join public.pos_terminals pt on pt.company_id = p_company_id and pt.id = sh.terminal_id
 /*T12>*/    -- the delivery note: a slip of its own for a later delivery (with its invoice), the paper's number for an invoice that delivered at once
     left join lateral (
-      select jsonb_build_object('id', n.id, 'number', n.number, 'kind', n.kind, 'invoice_id', n.invoice_id, 'invoice_number', i.number, 'receiver_name', n.receiver_name) as note
+      select jsonb_build_object('id', n.id, 'number', n.number, 'kind', n.kind, 'invoice_id', n.invoice_id, 'invoice_number', i.number)
+               || case when v_customer then jsonb_build_object('receiver_name', n.receiver_name) else '{}'::jsonb end as note     -- a person's name: to whom a customer's is given
         from public.delivery_notes n join public.sales_invoices i on i.company_id = n.company_id and i.id = n.invoice_id
        where n.company_id = p_company_id
          and ((k.st = 'delivery_note' and n.id = k.sid) or (k.st = 'sales_invoice' and not k.inn and n.kind = 'immediate' and n.invoice_id = k.sid and n.warehouse_id = k.wh))) dn on true/*<T12*/
