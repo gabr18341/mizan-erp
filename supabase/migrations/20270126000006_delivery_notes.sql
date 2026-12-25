@@ -419,7 +419,7 @@ end $$;
 -- ================================================================ delivery_load: what is left of an invoice, by warehouse, for the delivery form
 create or replace function public.delivery_load(p_company_id uuid, p_invoice_id uuid)
 returns jsonb
-language plpgsql stable security definer set search_path = ''
+language plpgsql security definer set search_path = ''
 as $$
 declare
   v_i public.sales_invoices%rowtype;
@@ -467,7 +467,7 @@ end $$;
 -- unit_ar, unit_en, sold, delivered, cancelled, remaining}], totals {lines, invoices}, truncated, next}. No amount.
 create or replace function public.report_undelivered_sales(p_company_id uuid, p_filters jsonb default '{}'::jsonb)
 returns jsonb
-language plpgsql stable security definer set search_path = '' set statement_timeout = '15s'
+language plpgsql security definer set search_path = '' set statement_timeout = '15s'
 as $$
 declare
   c_uuid constant text := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';

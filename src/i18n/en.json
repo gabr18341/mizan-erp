@@ -1358,6 +1358,10 @@
           "inventory_voucher_post": {
             "label": "Post issue and receipt vouchers",
             "desc": "Post stock vouchers (issue and receipt); the owner can withdraw it from a role."
+          },
+          "inventory_delivery_post": {
+            "label": "Deliver sold goods",
+            "desc": "Hand over the goods of deliver-later invoices against a numbered note, and reverse a note."
           }
         }
       },
@@ -1385,7 +1389,8 @@
           "inventory_items_manage": "Manage items",
           "inventory_prices_manage": "Manage prices",
           "inventory_voucher": "Prepare issue and receipt vouchers",
-          "inventory_voucher_post": "Post issue and receipt vouchers"
+          "inventory_voucher_post": "Post issue and receipt vouchers",
+          "inventory_delivery_post": "Deliver sold goods"
         }
       },
       "reasons": {
@@ -2438,7 +2443,9 @@
       "receiptVouchers": "Receipt vouchers",
       "receiptVouchersDesc": "Add stock without an invoice: surplus and adjustments.",
       "slips": "Stock slips",
-      "slipsDesc": "Everything that entered or left the warehouses, from any document, printed for signing."
+      "slipsDesc": "Everything that entered or left the warehouses, from any document, printed for signing.",
+      "deliveries": "Sales not delivered",
+      "deliveriesDesc": "What was sold and is still to be handed over: deliver it with a numbered note."
     },
     "lookup": {
       "title": "Search results",
@@ -3425,6 +3432,7 @@
         "opening": "Opening stock",
         "manual_issue": "Manual issue",
         "manual_receipt": "Manual receipt",
+        "delivery_note": "Delivery note",
         "other": "Another source"
       },
       "reversal": "Reversal",

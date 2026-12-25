@@ -41,7 +41,7 @@ export type SettingsData = {
 const key = (p: string) => p.replace(/\./g, "_");
 /** every inventory permission, in the order «صلاحياتك في المخزون» lists them, each with granted / not granted */
 const INVENTORY_PERMS = ["inventory.transfer", "inventory.count", "inventory.count.post", "inventory.adjust", "inventory.opening", "inventory.cost.view",
-  "inventory.items.manage", "inventory.prices.manage", "inventory.voucher", "inventory.voucher.post"] as const;
+  "inventory.items.manage", "inventory.prices.manage", "inventory.voucher", "inventory.voucher.post", "inventory.delivery.post"] as const;
 const without = <T,>(o: Record<string, T>, id: string) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== id)) as Record<string, T>;
 
 /**

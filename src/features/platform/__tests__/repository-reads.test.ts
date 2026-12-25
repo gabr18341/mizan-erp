@@ -81,7 +81,7 @@ describe("platformRepo.shellData", () => {
       settings: false, members: false, terminals: false, posUse: true, posSyncResolve: false, auditView: false, discountApprove: false, creditOverride: false, priceOverride: false, accounts: false, journal: false, periods: false,
       accountingSettings: false, opening: false, vouchers: false, expense: false, rates: false, reports: false,
       inventory: true, itemsManage: false, pricesManage: false, costView: false, // the cashier (pos.use) may open the catalog, without cost
-      stockTransfer: false, stockCount: false, stockCountPost: false, stockAdjust: false, stockOpening: false, stockVoucher: false, stockVoucherPost: false,
+      stockTransfer: false, stockCount: false, stockCountPost: false, stockAdjust: false, stockOpening: false, stockVoucher: false, stockVoucherPost: false, deliveryPost: false,
       salesCreate: false, salesPost: false, receiptPost: false, returnPost: false, customersView: false, customersManage: false, salesCancel: false,
       // T005 Task 11: a cashier holds no purchases right
       suppliersManage: false, purchaseInvoice: false, purchaseOrder: false, purchasePayment: false, purchaseReturn: false, purchaseRate: false,

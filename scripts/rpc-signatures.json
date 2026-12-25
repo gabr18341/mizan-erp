@@ -246,6 +246,24 @@
     "security_definer": true
   },
   {
+    "name": "delivery_load",
+    "args": "p_company_id uuid, p_invoice_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "delivery_note_post",
+    "args": "p_company_id uuid, p_note jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "delivery_note_reverse",
+    "args": "p_company_id uuid, p_note_id uuid, p_reason text, p_request_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "department_upsert",
     "args": "p_company_id uuid, p_department jsonb",
     "returns": "jsonb",
@@ -907,6 +925,12 @@
   },
   {
     "name": "report_trial_balance",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_undelivered_sales",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
     "security_definer": true

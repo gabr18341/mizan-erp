@@ -888,7 +888,7 @@ export type ReportRepo = typeof reportRepo;
 
 // ====================================================================== inventory settings (T003 9c)
 /** The permissions a company may override per role (role_override_set's whitelist, owner only). */
-export const OVERRIDABLE_PERMISSIONS = ["inventory.cost.view", "inventory.items.manage", "inventory.prices.manage", "pos.price.override", "sales.discount.approve", "inventory.voucher.post"] as const;
+export const OVERRIDABLE_PERMISSIONS = ["inventory.cost.view", "inventory.items.manage", "inventory.prices.manage", "pos.price.override", "sales.discount.approve", "inventory.voucher.post", "inventory.delivery.post"] as const;
 
 export const settingsRepo = {
   /**

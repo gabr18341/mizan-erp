@@ -37,6 +37,11 @@ export function posEntry(companyId: string, c: ShellPermissions): NavSection | n
   return c.posUse ? { key: "pos", href: `/${companyId}/pos`, icon: "terminal", label: "nav.pos", desc: "sales.hub.posDesc" } : null;
 }
 
+/** Who reads the deliveries (private.delivery_reader, delivery_notes_select): who hands goods over, or reads the branch's sales invoices (T012). */
+export function canReadDeliveries(c: ShellPermissions): boolean {
+  return !!(c.deliveryPost || c.salesCreate || c.salesPost || c.salesCancel || c.receiptPost || c.posUse || c.reports);
+}
+
 /** Who reads the returns (sales_returns_select: a sales permission in the branch); nav round N4 item 3. */
 export function canReadReturns(c: ShellPermissions): boolean {
   return !!(c.returnPost || c.salesCreate || c.salesPost || c.salesCancel || c.receiptPost);
@@ -134,6 +139,8 @@ export function inventorySections(companyId: string, c: ShellPermissions): NavSe
     ...(c.itemsManage ? [s("import", "items/import", "upload")] : []),
     // T011: everything that entered or left the warehouses, for every inventory member (the RPC keeps his branches)
     s("slips", "slips", "swap"),
+    // T012: what was sold and is still in the warehouses; a cashier alone reads it from an invoice, not from the menu
+    ...(c.deliveryPost || c.salesCreate || c.salesPost ? [s("deliveries", "deliveries", "truck")] : []),
     // stock documents (T003 9b)
     ...(canOpenStock(c, "transfers") ? [s("transfers", "transfers", "truck"), s("writeOffs", "write-offs", "trash")] : []),
     // manual stock vouchers (side task SV)
