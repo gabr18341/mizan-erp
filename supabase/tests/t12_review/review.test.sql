@@ -1,5 +1,6 @@
 -- T012, what the two reviews of the first build found; every number is the reviewers' own.
 --   dlx_01 nothing reserved: a warehouse with a batch below zero sells and transfers what its other batch holds, as before T012 (M1); something reserved: it does not
+--   dlx_02 an item with batches sold before it ever was in the warehouse is in the three reports, like any other item (M3)
 -- Helpers: deliveries.test.sql.
 
 create or replace function tests.test_dlx_01_nothing_reserved()
@@ -30,4 +31,30 @@ begin
       return next is((select trim_scale(qty) from public.stock_balances where warehouse_id = tests.tr_k(r, 'w') and batch_id = b2), 2::numeric, how || ': two are left');
     end if;
   end loop;
+end $t$;
+
+create or replace function tests.test_dlx_02_batches_never_here()
+returns setof text language plpgsql as $t$
+declare r jsonb := tests.dld_new('dlx2@x.test'); c uuid := tests.tr_k(r, 'company'); f text; v text; b uuid; k uuid;
+begin
+  perform tests.dld_sell(r, '[["y",5,50],["x",5,50]]');
+  foreach f in array array['report_stock_balances', 'report_negative_stock', 'report_stock_valuation'] loop
+    perform tests.as_user(tests.tr_k(r, 'user'));
+    execute format('select string_agg(concat_ws('' '', e ->> ''code'', trim_scale((e ->> ''qty'')::numeric), trim_scale((e ->> ''reserved'')::numeric), trim_scale((e ->> ''available'')::numeric)), '', '' order by e ->> ''code'') from jsonb_array_elements(public.%I(%L, ''{}'') -> ''rows'') e where e ->> ''code'' in (''X1'', ''Y1'')', f, c) into v;
+    perform tests.as_postgres();
+    return next is(v, 'X1 0 5 -5, Y1 0 5 -5', f || ': five reserved of each, five short');
+  end loop;
+  -- its goods come: the row without a batch is not shown beside them, and no count or sale meets it
+  b := tests.stk_batch(c, tests.tr_k(r, 'y'), 'B1', '2031-01-01');
+  perform tests.tr_stock(r, 'w', 'y', 3, 20, b);
+  foreach f in array array['report_stock_balances', 'report_negative_stock'] loop
+    perform tests.as_user(tests.tr_k(r, 'user'));
+    execute format('select string_agg(concat_ws('' '', e ->> ''batch_no'', trim_scale((e ->> ''qty'')::numeric), trim_scale((e ->> ''reserved'')::numeric), trim_scale((e ->> ''available'')::numeric)), '', '') from jsonb_array_elements(public.%I(%L, ''{}'') -> ''rows'') e where e ->> ''code'' = ''Y1''', f, c) into v;
+    perform tests.as_postgres();
+    return next is(v, 'B1 3 5 -2', f || ': three came in a batch: one row, two short');
+  end loop;
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  k := (public.stock_count_start(c, tests.tr_k(r, 'w'), jsonb_build_object('item_ids', jsonb_build_array(r -> 'y'))) ->> 'id')::uuid;
+  perform tests.as_postgres();
+  return next is((select string_agg(coalesce(x.batch_no, 'none'), ',') from public.stock_count_lines l left join public.batches x on x.id = l.batch_id where l.count_id = k), 'B1', 'a count sheet has the batch alone');
 end $t$;

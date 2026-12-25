@@ -54,7 +54,7 @@ begin
            where iu.company_id = sb.company_id and iu.item_id = sb.item_id and iu.factor <= abs(sb.qty)
            order by iu.factor desc, iu.id limit 1) d on true
        where sb.company_id = p_company_id and sb.warehouse_id = any (v_a.o_wh)
-         and (v_a.o_zero or sb.qty <> 0/*T12>*/ or (rs.q > 0 and (sb.batch_id is null or not exists (select 1 from public.stock_balances x3 where x3.company_id = sb.company_id and x3.warehouse_id = sb.warehouse_id and x3.item_id = sb.item_id and x3.qty <> 0)))/*<T12*/)
+         and (v_a.o_zero or sb.qty <> 0/*T12>*/ or (rs.q > 0 and not exists (select 1 from public.stock_balances x3 where x3.company_id = sb.company_id and x3.warehouse_id = sb.warehouse_id and x3.item_id = sb.item_id and (x3.qty <> 0 or (sb.batch_id is null and x3.id <> sb.id))))/*<T12*/)
          and (v_a.o_item is null or sb.item_id = v_a.o_item)
          and (v_a.o_cats is null or i.category_id = any (v_a.o_cats))/*T9-B>*/ and (v_brand is null or lower(i.brand) = v_brand)/*<T9-B*/
          and (v_a.o_after is null
@@ -592,7 +592,8 @@ begin
         join public.items i on i.company_id = sb.company_id and i.id = sb.item_id
         join public.warehouses w on w.company_id = sb.company_id and w.id = sb.warehouse_id
         left join public.batches b on b.company_id = sb.company_id and b.item_id = sb.item_id and b.id = sb.batch_id
-       where sb.company_id = p_company_id and /*T12 was "sb.warehouse_id = any (v_a.o_wh) and sb.qty < 0"*/sb.warehouse_id = any (v_a.o_wh) and (sb.qty < 0 or (rs.q > 0 and wq.q < rs.q))/*<T12*/
+       where sb.company_id = p_company_id and /*T12 was "sb.warehouse_id = any (v_a.o_wh) and sb.qty < 0"*/sb.warehouse_id = any (v_a.o_wh) and (sb.qty < 0 or (rs.q > 0 and wq.q < rs.q
+              and (sb.batch_id is not null or not exists (select 1 from public.stock_balances x3 where x3.company_id = sb.company_id and x3.warehouse_id = sb.warehouse_id and x3.item_id = sb.item_id and x3.id <> sb.id))))/*<T12*/
          and (v_a.o_item is null or sb.item_id = v_a.o_item) and (v_a.o_cats is null or i.category_id = any (v_a.o_cats))/*T9-B>*/ and (v_brand is null or lower(i.brand) = v_brand)/*<T9-B*/
        order by i.code, w.code, coalesce(b.batch_no, '')
        limit v_a.o_limit + 1) x;

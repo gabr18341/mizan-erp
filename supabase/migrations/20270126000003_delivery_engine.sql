@@ -600,9 +600,11 @@ begin
     insert into public.sales_line_reservations (line_id, company_id, invoice_id, branch_id, warehouse_id, item_id, sold_qty)
     values (p_line, p_company, v_l.invoice_id, v_l.branch_id, v_l.warehouse_id, v_l.item_id, p_qty) returning * into v_r;
     insert into public.sales_line_reservation_costs (line_id, company_id, cost_amount, reserved_value) values (p_line, p_company, v_cost, v_x);
-    -- an item sold before it ever was in the warehouse: a balance of 0, so the reports of balances know it
+    -- an item sold before it ever was in the warehouse: a balance of 0, so the reports of balances know it. An item with batches too: its row names no batch (none
+    -- is chosen yet), holds 0 for ever and is shown only while the warehouse has no other row of the item
     insert into public.stock_balances (company_id, warehouse_id, item_id, batch_id, qty)
-    select p_company, v_r.warehouse_id, v_r.item_id, null, 0 from public.items i where i.company_id = p_company and i.id = v_r.item_id and not i.track_batches
+    select p_company, v_r.warehouse_id, v_r.item_id, null, 0
+     where not exists (select 1 from public.stock_balances sb where sb.warehouse_id = v_r.warehouse_id and sb.item_id = v_r.item_id and sb.company_id = p_company)
     on conflict (warehouse_id, item_id, batch_id) do nothing;
   else
     select * into strict v_r from public.sales_line_reservations r where r.company_id = p_company and r.line_id = p_line for update;
