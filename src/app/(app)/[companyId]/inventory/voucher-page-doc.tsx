@@ -5,6 +5,7 @@ import { VoucherDocView } from "@/features/inventory/components/stock/views-vouc
 import { stockService } from "@/features/inventory/service";
 import type { VoucherDirection } from "@/types/voucher";
 import { isUuid, stockCtx } from "./stock-ctx";
+import { WithSlips } from "../with-slips";
 import { companyLetterhead } from "../print-letterhead";
 
 import { refused } from "./voucher-pages-common";
@@ -32,5 +33,5 @@ export async function VoucherDocPage({ companyId, id, sp, direction }: { company
   if (reasons && !reasons.ok) return refused(reasons);
   // the editor offers the active reasons of the direction, and the voucher's own reason even when it has been stopped since
   const offered = (reasons?.data ?? []).filter((r) => r.isActive || r.id === doc.reasonId);
-  return <WithReturn companyId={companyId} sp={sp}><VoucherDocView ctx={loaded.ctx} doc={doc} names={names} warehouses={warehouses} reasons={offered} averages={averages} letterhead={letterhead} /></WithReturn>;
+  return <WithReturn companyId={companyId} sp={sp}><WithSlips companyId={companyId} sp={sp} sourceId={doc.id} moved={doc.status === "posted"}><VoucherDocView ctx={loaded.ctx} doc={doc} names={names} warehouses={warehouses} reasons={offered} averages={averages} letterhead={letterhead} /></WithSlips></WithReturn>;
 }

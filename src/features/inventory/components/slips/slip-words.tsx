@@ -25,9 +25,10 @@ export const docHref = (ctx: SlipCtx, k: Pick<SlipKey, "sourceType" | "sourceId"
 
 export async function slipWords() {
   const [t, roles, locale] = await Promise.all([getTranslations("inventory.slips"), getTranslations("roles"), getLocale()]);
+  const personName = (p: Person) => p.email ?? (roles.has(p.role) ? roles(p.role) : p.role);
   const inOrder = (x: { nameAr: string; nameEn: string | null }) => nameOf(x, locale);
   return {
-    t, locale,
+    t, locale, personName,
     kind: (s: Pick<SlipRow, "direction">) => t(`kind.${s.direction}`),
     source: (s: Pick<SlipRow, "source">) => t(`source.${s.source}`),
     warehouse: (s: SlipRow) => inOrder({ nameAr: s.warehouseNameAr, nameEn: s.warehouseNameEn }),
@@ -37,13 +38,13 @@ export async function slipWords() {
     document: (s: SlipRow): string | null => (s.shift ? t("shiftOf", { terminal: s.shift.terminalCode ?? "—", at: fmtWhen(s.shift.openedAt) ?? "" })
       : s.number ? unbroken(s.number) : s.docDate ? fmtIsoDate(s.docDate) : null),
     /** who recorded it: his e-mail, else his role; several people in one shift are said to be several */
-    person: (ctx: SlipCtx, s: SlipRow, paper = false): string => {
+    person: (ctx: SlipCtx, s: SlipRow): string => {
       if (s.users > 1) return t("several", { count: s.users });
       const id = s.shift?.cashierId && !s.createdBy ? s.shift.cashierId : s.createdBy;
       if (!id) return "—";
-      if (!paper && ctx.me && (id === ctx.me.userId || id === ctx.me.memberId)) return t("you");
+      if (ctx.me && (id === ctx.me.userId || id === ctx.me.memberId)) return t("you");
       const p = ctx.people[id];
-      return p ? p.email ?? (roles.has(p.role) ? roles(p.role) : p.role) : t("someone");
+      return p ? personName(p) : t("someone");
     },
   };
 }

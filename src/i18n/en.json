@@ -2435,7 +2435,9 @@
       "issueVouchers": "Issue vouchers",
       "issueVouchersDesc": "Take stock out without an invoice: internal use, samples and damaged goods.",
       "receiptVouchers": "Receipt vouchers",
-      "receiptVouchersDesc": "Add stock without an invoice: surplus and adjustments."
+      "receiptVouchersDesc": "Add stock without an invoice: surplus and adjustments.",
+      "slips": "Stock slips",
+      "slipsDesc": "Everything that entered or left the warehouses, from any document, printed for signing."
     },
     "lookup": {
       "title": "Search results",
@@ -3388,6 +3390,113 @@
           "allWarehouses": "All warehouses"
         },
         "docDate": "Voucher date"
+      }
+    },
+    "slips": {
+      "eyebrow": "Inventory",
+      "title": "Stock slips",
+      "intro": "Everything that entered or left the warehouses, from any document. Open a slip to see its items and print it for signing.",
+      "newReceipt": "Receipt slip",
+      "newIssue": "Issue slip",
+      "all": "All slips",
+      "print": "Print",
+      "open": "Open",
+      "openShift": "Open the sales",
+      "backToSlip": "Back to the slip",
+      "lines": "Items",
+      "kind": {
+        "in": "Receipt slip",
+        "out": "Issue slip"
+      },
+      "direction": {
+        "in": "In",
+        "out": "Out"
+      },
+      "source": {
+        "sales_invoice": "Sales invoice",
+        "pos": "Point of sale",
+        "sales_return": "Sales return",
+        "purchase_invoice": "Purchase invoice",
+        "purchase_return": "Purchase return",
+        "stock_transfer": "Transfer",
+        "stock_count": "Stock count",
+        "write_off": "Write-off",
+        "opening": "Opening stock",
+        "manual_issue": "Manual issue",
+        "manual_receipt": "Manual receipt",
+        "other": "Another source"
+      },
+      "reversal": "Reversal",
+      "shiftOf": "Shift {terminal} · {at}",
+      "sales": "{count, plural, =0 {no sales} one {1 sale} other {# sales}}",
+      "itemCount": "{count, plural, =0 {no items} one {1 item} other {# items}}",
+      "several": "{count, plural, one {1 person} other {# people}}",
+      "you": "You",
+      "someone": "A former member",
+      "shiftSales": "Sales of the shift ({count})",
+      "columns": {
+        "date": "Date",
+        "time": "Time",
+        "kind": "Type",
+        "source": "Source",
+        "warehouse": "Warehouse",
+        "items": "Items",
+        "by": "Recorded by",
+        "open": "Open the slip",
+        "item": "Item",
+        "unit": "Unit",
+        "qty": "Quantity",
+        "baseQty": "In the base unit",
+        "batch": "Batch",
+        "expiry": "Expiry"
+      },
+      "facts": {
+        "otherWarehouse": "Other warehouse",
+        "lastSale": "The shift's last sale"
+      },
+      "period": "From {from} to {to}",
+      "empty": "Nothing moved in this period.",
+      "emptyFiltered": "No slip matches these filters in this period.",
+      "pages": "Pages of slips",
+      "newest": "Newest",
+      "older": "Older",
+      "badAfter": "This page link no longer works: clear the filters or start from the newest.",
+      "filters": {
+        "source": "Source",
+        "allSources": "All sources",
+        "number": "Document number",
+        "direction": "Type",
+        "allDirections": "In and out",
+        "warehouse": "Warehouse",
+        "allWarehouses": "All warehouses",
+        "stopped": "{name} (stopped)",
+        "item": "Item code",
+        "user": "Recorded by",
+        "allUsers": "Everyone",
+        "from": "From",
+        "to": "To",
+        "hint": "No dates: from the start of the fiscal year to today. A document number is searched in all dates.",
+        "show": "Show",
+        "clear": "Clear the filters",
+        "invalid": "Not a valid value: correct it or clear it.",
+        "toBeforeFrom": "The period ends before it starts.",
+        "otherWarehouse": "Not a warehouse of the current branch: pick from the list or change the branch.",
+        "noItem": "No item has this code."
+      },
+      "paper": {
+        "source": "Source",
+        "number": "Document number",
+        "document": "Document",
+        "shift": "Shift",
+        "date": "Date",
+        "docDate": "Document date",
+        "warehouse": "Warehouse",
+        "customer": "Customer",
+        "supplier": "Supplier",
+        "toWarehouse": "To warehouse",
+        "fromWarehouse": "From warehouse",
+        "signName": "Name",
+        "signDate": "Date"
       }
     }
   },

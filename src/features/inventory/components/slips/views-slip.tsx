@@ -36,7 +36,7 @@ export async function SlipView({ ctx, slip, letterhead, sales }: {
       <NoPrint>
         <Stack gap="lg">
           <PageHeader eyebrow={t("title")} title={[w.kind(slip), w.document(slip)].filter(Boolean).join(" · ")}
-            actions={<Row><PrintAction label={t("print")} paper="a4" scope="document" running={await paperRunning(slip)} /><Button variant="ghost" href={link(ctx, "inventory/slips")}>{t("all")}</Button></Row>} />
+            actions={<><PrintAction label={t("print")} paper="a4" scope="document" running={await paperRunning(slip)} /><Button variant="ghost" href={link(ctx, "inventory/slips")}>{t("all")}</Button></>} />
           <Card>
             <FactGrid items={[
               { label: t("columns.kind"), value: <KindBadge slip={slip} w={w} /> },

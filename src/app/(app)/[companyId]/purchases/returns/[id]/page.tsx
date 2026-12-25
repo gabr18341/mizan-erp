@@ -4,6 +4,7 @@ import { z } from "zod";
 import { RouteSkeleton } from "@/components/Loaders";
 import { ReturnView } from "@/features/purchases/components/ReturnView";
 import { purchasesService } from "@/features/purchases/service";
+import { WithSlips } from "../../../with-slips";
 import { purchaseShell } from "../../purchases-ctx";
 import { companyLetterhead } from "../../../print-letterhead";
 import { currentBranchId } from "@/lib/branch/current-branch";
@@ -24,5 +25,5 @@ async function Return({ params, searchParams }: { params: Promise<{ companyId: s
   const doc = await purchasesService.returnDoc(companyId, id);
   if (!doc) notFound();
   const letterhead = await companyLetterhead(companyId, { branchId: doc.branchId });
-  return <ReturnView companyId={companyId} branch={currentBranchId(sp, shell.branches)} doc={doc} saved={sp.saved === "1"} letterhead={letterhead} />;
+  return <WithSlips companyId={companyId} sp={sp} sourceId={id} moved><ReturnView companyId={companyId} branch={currentBranchId(sp, shell.branches)} doc={doc} saved={sp.saved === "1"} letterhead={letterhead} /></WithSlips>;
 }

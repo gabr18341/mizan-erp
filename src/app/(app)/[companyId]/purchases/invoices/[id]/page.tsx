@@ -8,6 +8,7 @@ import { PurchaseInvoiceView } from "@/features/purchases/components/PurchaseInv
 import { purchasesService } from "@/features/purchases/service";
 import { todayIso } from "@/lib/date/dates";
 import { salesService } from "@/features/sales/service";
+import { WithSlips } from "../../../with-slips";
 import { purchaseShell } from "../../purchases-ctx";
 import { companyLetterhead } from "../../../print-letterhead";
 import { currentBranchId } from "@/lib/branch/current-branch";
@@ -30,8 +31,8 @@ async function Invoice({ params, searchParams }: { params: Promise<{ companyId: 
   if (!inv) notFound();
   const [letterhead, owed] = await Promise.all([companyLetterhead(companyId, { branchId: inv.branchId }), purchasesService.invoiceOpen(companyId, inv)]);
   const c = shell.can;
-  return <PurchaseInvoiceView companyId={companyId} branch={currentBranchId(sp, shell.branches)} inv={inv} owed={owed} saved={sp.saved === "1"} usdRate={usdRate} today={todayIso(zone)} letterhead={letterhead}
+  return <WithSlips companyId={companyId} sp={sp} sourceId={inv.id} moved={inv.status !== "draft"}><PurchaseInvoiceView companyId={companyId} branch={currentBranchId(sp, shell.branches)} inv={inv} owed={owed} saved={sp.saved === "1"} usdRate={usdRate} today={todayIso(zone)} letterhead={letterhead}
     attachments={{ files, ...attachmentRights({ type: "purchase", status: inv.status, mine: !!me && inv.createdBy === me }, { write: !!(c.purchaseInvoice || c.purchaseOrder), cancel: !!c.purchaseInvoice }) }}
     can={{ post: !!c.purchaseInvoice, cancel: !!c.purchaseInvoice || (inv.status === "draft" && !!c.purchaseOrder), prices: c.pricesManage, items: c.itemsManage,
-      returns: !!c.purchaseReturn, pay: !!c.purchasePayment }} />;
+      returns: !!c.purchaseReturn, pay: !!c.purchasePayment }} /></WithSlips>;
 }

@@ -2435,7 +2435,9 @@
       "issueVouchers": "أذون الصرف",
       "issueVouchersDesc": "صرف من المخزن بلا فاتورة: استخدام داخلي وعينات وتالف.",
       "receiptVouchers": "أذون الإضافة",
-      "receiptVouchersDesc": "إضافة إلى المخزن بلا فاتورة: فائض وتسوية."
+      "receiptVouchersDesc": "إضافة إلى المخزن بلا فاتورة: فائض وتسوية.",
+      "slips": "الأذون المخزنية",
+      "slipsDesc": "كل ما دخل المخازن وخرج منها من أي مستند، وطباعته للتوقيع."
     },
     "lookup": {
       "title": "نتائج البحث",
@@ -3390,7 +3392,114 @@
         "docDate": "تاريخ الإذن"
       }
     },
-    "reports": {}
+    "reports": {},
+    "slips": {
+      "eyebrow": "المخزون",
+      "title": "الأذون المخزنية",
+      "intro": "كل ما دخل المخازن وخرج منها، ومن أي مستند. افتح إذناً لترى أصنافه وتطبعه للتوقيع.",
+      "newReceipt": "إذن إضافة",
+      "newIssue": "إذن صرف",
+      "all": "كل الأذون",
+      "print": "اطبع",
+      "open": "افتح",
+      "openShift": "افتح العمليات",
+      "backToSlip": "ارجع إلى الإذن",
+      "lines": "الأصناف",
+      "kind": {
+        "in": "إذن إضافة",
+        "out": "إذن صرف"
+      },
+      "direction": {
+        "in": "إضافة",
+        "out": "صرف"
+      },
+      "source": {
+        "sales_invoice": "فاتورة مبيعات",
+        "pos": "نقطة البيع",
+        "sales_return": "مرتجع مبيعات",
+        "purchase_invoice": "فاتورة مشتريات",
+        "purchase_return": "مرتجع مشتريات",
+        "stock_transfer": "تحويل",
+        "stock_count": "جرد",
+        "write_off": "إتلاف",
+        "opening": "مخزون افتتاحي",
+        "manual_issue": "إذن صرف يدوي",
+        "manual_receipt": "إذن إضافة يدوي",
+        "other": "مصدر آخر"
+      },
+      "reversal": "إلغاء",
+      "shiftOf": "وردية {terminal} · {at}",
+      "sales": "{count, plural, =0 {بلا عمليات} one {عملية واحدة} two {عمليتان} few {# عمليات} many {# عملية} other {# عملية}}",
+      "itemCount": "{count, plural, =0 {بلا أصناف} one {صنف واحد} two {صنفان} few {# أصناف} many {# صنفاً} other {# صنف}}",
+      "several": "{count, plural, one {شخص واحد} two {شخصان} few {# أشخاص} many {# شخصاً} other {# شخص}}",
+      "you": "أنت",
+      "someone": "عضو سابق",
+      "shiftSales": "عمليات الوردية ({count})",
+      "columns": {
+        "date": "التاريخ",
+        "time": "الوقت",
+        "kind": "النوع",
+        "source": "المصدر",
+        "warehouse": "المخزن",
+        "items": "عدد الأصناف",
+        "by": "سجّله",
+        "open": "افتح الإذن",
+        "item": "الصنف",
+        "unit": "الوحدة",
+        "qty": "الكمية",
+        "baseQty": "بالوحدة الأساسية",
+        "batch": "التشغيلة",
+        "expiry": "الانتهاء"
+      },
+      "facts": {
+        "otherWarehouse": "المخزن المقابل",
+        "lastSale": "آخر عملية في الوردية"
+      },
+      "period": "من {from} إلى {to}",
+      "empty": "لا حركات في هذه الفترة.",
+      "emptyFiltered": "لا إذن بهذه التصفية في هذه الفترة.",
+      "pages": "صفحات الأذون",
+      "newest": "الأحدث",
+      "older": "الأقدم",
+      "badAfter": "رابط الصفحة هذا لم يعد صالحاً: امسح التصفية أو ابدأ من الأحدث.",
+      "filters": {
+        "source": "المصدر",
+        "allSources": "كل المصادر",
+        "number": "رقم المستند",
+        "direction": "النوع",
+        "allDirections": "إضافة وصرف",
+        "warehouse": "المخزن",
+        "allWarehouses": "كل المخازن",
+        "stopped": "{name} (موقوف)",
+        "item": "رمز الصنف",
+        "user": "من سجّله",
+        "allUsers": "الكل",
+        "from": "من",
+        "to": "إلى",
+        "hint": "بلا تاريخ: من بداية السنة المالية حتى اليوم. رقم المستند يُبحث عنه في كل التواريخ.",
+        "show": "اعرض",
+        "clear": "امسح التصفية",
+        "invalid": "قيمة غير صالحة: صحّحها أو امسحها.",
+        "toBeforeFrom": "نهاية الفترة قبل بدايتها.",
+        "otherWarehouse": "ليس من مخازن الفرع الحالي: اختر من القائمة أو غيّر الفرع.",
+        "noItem": "لا صنف بهذا الرمز."
+      },
+      "paper": {
+        "source": "المصدر",
+        "number": "رقم المستند",
+        "document": "المستند",
+        "shift": "الوردية",
+        "date": "التاريخ",
+        "docDate": "تاريخ المستند",
+        "warehouse": "المخزن",
+        "customer": "العميل",
+        "supplier": "المورد",
+        "toWarehouse": "إلى مخزن",
+        "fromWarehouse": "من مخزن",
+        "signName": "الاسم",
+        "signDate": "التاريخ"
+      }
+    }
   },
   "ui": {
     "place": {

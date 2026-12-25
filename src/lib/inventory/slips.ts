@@ -48,7 +48,8 @@ const one = (sp: Sp, k: string): string | undefined => {
   return (Array.isArray(v) ? v[0] : v)?.trim() || undefined;
 };
 const DIGITS = "٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹";
-const latin = (s: string) => s.replace(/[٠-٩۰-۹]/g, (d) => String(DIGITS.indexOf(d) % 10));
+/** «٠١٥» typed on an Arabic keypad -> «015». */
+export const latinDigits = (s: string) => s.replace(/[٠-٩۰-۹]/g, (d) => String(DIGITS.indexOf(d) % 10));
 
 export const SLIP_FILTERS = ["source", "number", "direction", "warehouse", "item", "user", "from", "to"] as const;
 export type SlipFilterKey = (typeof SLIP_FILTERS)[number];
@@ -65,7 +66,7 @@ export function slipQuery(sp: Sp): { query: SlipQuery; errors: Partial<Record<Sl
   const direction = one(sp, "direction");
   if (direction) { if ((SLIP_DIRECTIONS as readonly string[]).includes(direction)) query.direction = direction as SlipDirection; else bad("direction", direction); }
   const number = one(sp, "number");
-  if (number) { if (number.length <= 60) query.number = latin(number); else bad("number", number); }
+  if (number) { if (number.length <= 60) query.number = latinDigits(number); else bad("number", number); }
   const item = one(sp, "item");
   if (item) query.itemCode = item.slice(0, 60);
   for (const [k, out] of [["warehouse", "warehouseId"], ["user", "userId"]] as const) {

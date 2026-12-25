@@ -80,7 +80,7 @@ const Empty = ({ scope, filtered, create, children }: { scope: BranchScope | nul
 function Filters({ ctx, w, state, warehouses, members }: { ctx: SlipCtx; w: SlipWords; state: SlipFilterState; warehouses: WarehouseOption[]; members: Person[] }) {
   const { t, locale } = w;
   const { query: q, errors, raw } = state;
-  const person = (p: Person) => p.email ?? w.person(ctx, { users: 1, createdBy: p.userId, shift: null } as never);
+  const person = (p: Person) => w.personName(p);
   const path = `/${ctx.companyId}/inventory/slips`;
   const kept = (value: string | undefined, options: { value: string; label: string }[]) => (value && !options.some((o) => o.value === value) ? [...options, { value, label: value }] : options);
   return (

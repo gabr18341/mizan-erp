@@ -1593,7 +1593,7 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
    screen is in NoPrint, so only its PrintDocument prints */
 @media print {
   html.mz-print-doc .mz-trail, html.mz-print-report .mz-trail { display: none; }
-  html.mz-print-doc .mz-main > .mz-stack > .mz-banner { display: none; }
+  html.mz-print-doc .mz-main > .mz-stack > .mz-banner, html.mz-print-doc .mz-main > .mz-stack > .mz-stack > .mz-banner { display: none; }
   /* the app's space under a page (.mz-app .mz-main, above) outranks the print rule at the top of this file: on paper it was a blank last sheet */
   .mz-app .mz-main { padding: 0; }
 }

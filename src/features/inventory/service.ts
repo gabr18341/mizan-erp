@@ -14,6 +14,7 @@ import type { Json } from "@/types/database";
 import type { Currency, ItemCursor, ItemDetail, ItemFilters, ItemKind, ItemsPage, ItemWarehouseBalance, LookupItem, LookupResult, LookupUse, PriceListRow } from "@/types/inventory";
 import { OVERRIDABLE_PERMISSIONS, inventoryRepo, reportRepo, settingsRepo, stockRepo } from "./repository";
 import type { InventoryRepo, ReportRepo, SettingsRepo, StockRepo } from "./repository";
+import { latinDigits } from "@/lib/inventory/slips";
 import { CSV_LIST_LIMIT, CSV_ROWS_CAP, LIST_LIMIT, REPORT_DEFS, SCREEN_LIMIT, rpcFilters, toView } from "@/lib/inventory/reports";
 import type { InventoryReport, ReportQuery, ReportView } from "@/lib/inventory/reports";
 import type { DocNames, WarehouseOption } from "@/types/stock";
@@ -588,6 +589,8 @@ export function makeReportService(repo: ReportRepo) {
       return { status: "ok", view: { ...view, truncated: last.truncated } as ReportView, item: first.item, capped: last.truncated };
     },
     negativeStockAllowed: (companyId: string) => repo.negativeStockAllowed(companyId),
+    /** The item of a code typed in a filter: as stored, else with its digits made Latin. */
+    itemByCode: async (companyId: string, code: string) => (await repo.itemByCode(companyId, code)) ?? (latinDigits(code) !== code ? repo.itemByCode(companyId, latinDigits(code)) : null),
   };
 }
 
