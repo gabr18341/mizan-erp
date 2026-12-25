@@ -324,18 +324,18 @@ $$;
 
 -- clones the template rows of one table (p_key: the column that holds the row id of perf.trow) for k in 1 .. the kind's clone count
 create or replace function perf.clone(p_tbl text, p_key text, p_kind text, p_n int) returns bigint language plpgsql as $$
-declare v_cols text; v_n bigint;
+declare v_cols text; v_from text; v_n bigint;   -- a generated column is in neither list (x.* gave it a value: purchase_invoices.known_due_date)
 begin
-  select string_agg(quote_ident(a.attname), ', ' order by a.attnum) into v_cols
+  select string_agg(quote_ident(a.attname), ', ' order by a.attnum), string_agg('x.' || quote_ident(a.attname), ', ' order by a.attnum) into v_cols, v_from
     from pg_attribute a where a.attrelid = ('public.' || p_tbl)::regclass and a.attnum > 0 and not a.attisdropped and a.attidentity = '' and a.attgenerated = '';
   execute format($q$
     insert into public.%1$I (%2$s)
-    select x.* from public.%1$I t
+    select %7$s from public.%1$I t
       join perf.trow r on r.tbl = %3$L and r.row_id = t.%4$I
       join perf.tdoc d on d.doc_id = r.doc_id and d.kind = %5$L
       cross join generate_series(1, %6$s) g(k)
       cross join lateral jsonb_populate_record(null::public.%1$I, perf.remap(to_jsonb(t), g.k, d.age - (d.age + 37 * g.k) %% 365)) x$q$,
-    p_tbl, v_cols, p_tbl, p_key, p_kind, p_n);
+    p_tbl, v_cols, p_tbl, p_key, p_kind, p_n, v_from);
   get diagnostics v_n = row_count;
   return v_n;
 end $$;
