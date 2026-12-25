@@ -251,6 +251,8 @@ describe("a document that is not in force says so", () => {
 });
 
 describe("what is still owed to the supplier (C1)", () => {
+  // what the invoice asks for its figures; its stock slips are another read, under the page (T011: slip-paper.test.tsx)
+  const askedForFigures = () => db.asked.filter((a) => a.name !== "report_stock_slips");
   // the answers of report_ap_aging after each step, as the real function gave them for an invoice of 1,000 (balance_due stays 1,000)
   const step = (owed: number | null, open = owed) => { db.rpc.report_ap_aging = { branch_scoped: false, rows: owed === null ? [] : [{ supplier_id: "s1", items: [{ kind: "invoice", invoice_id: D, owed, open }] }] }; };
   const owes = async () => { const r = await open(InvoicePage); return { paper: paperOf(r).totals["باقٍ للمورد الآن"], since: paperOf(r).totals["سُدّد أو خُصم بعد التسجيل"], screen: text(/data-testid="pinv-owed"[^>]*>(.*?)</.exec(r.html)![1]) }; };
@@ -265,7 +267,7 @@ describe("what is still owed to the supplier (C1)", () => {
   ] as const)("%s", async (_n, owed, left, paper, since) => {
     step(owed, left);
     expect(await owes()).toEqual({ paper, since, screen: paper });
-    expect(db.asked).toEqual([{ name: "report_ap_aging", args: { p_company_id: C, p_filters: { supplier_id: "s1" } } }]);
+    expect(askedForFigures()).toEqual([{ name: "report_ap_aging", args: { p_company_id: C, p_filters: { supplier_id: "s1" } } }]);
   });
   it("in dollars", async () => {
     Object.assign(first("purchase_invoices"), { currency: "USD", exchange_rate: 3500, total_base: 3500000 });
@@ -299,7 +301,7 @@ describe("what is still owed to the supplier (C1)", () => {
       expect(text(/data-testid="pinv-owed">(.*?)<\/span>/.exec(r.html)![1])).toBe("تعذّر حساب المتبقي الآن");
       expect(text(r.html)).toContain("حدّث الصفحة بعد دقيقة.");
       expect(r.html).toContain("/purchases/payments/new?supplier=s1");
-      expect(db.asked, "asked once in one opening").toHaveLength(1);
+      expect(askedForFigures(), "asked once in one opening").toHaveLength(1);
     }
   });
   it("a return set against an older debt: a line says where it went, only when this invoice did not fall by it", async () => {
@@ -323,7 +325,7 @@ describe("what is still owed to the supplier (C1)", () => {
       first("purchase_invoices").status = status;
       expect((await paper(InvoicePage)).totals).not.toHaveProperty("باقٍ للمورد الآن");
     }
-    expect(db.asked).toEqual([]);
+    expect(askedForFigures()).toEqual([]);
   });
 });
 
