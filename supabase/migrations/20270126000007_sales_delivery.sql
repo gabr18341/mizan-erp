@@ -86,6 +86,9 @@ begin
   v_segq := array[v_seg, p_qty - v_seg];
   v_segc := array[v_cost1, v_cost - v_cost1];
   if p_undelivered then
+    if v_cq = 0 then             -- nothing sold below zero was covered since: the cost is the frozen part itself, to the cent what 1143 gives up, and 1141 takes no part
+      return jsonb_build_object('alloc', jsonb_build_array(jsonb_build_object('batch_id', null, 'seg', 1, 'base_qty', p_qty, 'cost', null)));
+    end if;
     for v_i in 1 .. 2 loop
       if v_segq[v_i] > 0 then
         v_out := v_out || jsonb_build_object('batch_id', null, 'seg', v_i, 'base_qty', v_segq[v_i],

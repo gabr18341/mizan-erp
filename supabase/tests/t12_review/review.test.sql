@@ -1,6 +1,7 @@
 -- T012, what the two reviews of the first build found; every number is the reviewers' own.
 --   dlx_01 nothing reserved: a warehouse with a batch below zero sells and transfers what its other batch holds, as before T012 (M1); something reserved: it does not
 --   dlx_02 an item with batches sold before it ever was in the warehouse is in the three reports, like any other item (M3)
+--   dlx_04 a third of 100.00 delivered and the rest cancelled in two parts: no cent on 1141 (L1)
 -- Helpers: deliveries.test.sql.
 
 create or replace function tests.test_dlx_01_nothing_reserved()
@@ -57,4 +58,22 @@ begin
   k := (public.stock_count_start(c, tests.tr_k(r, 'w'), jsonb_build_object('item_ids', jsonb_build_array(r -> 'y'))) ->> 'id')::uuid;
   perform tests.as_postgres();
   return next is((select string_agg(coalesce(x.batch_no, 'none'), ',') from public.stock_count_lines l left join public.batches x on x.id = l.batch_id where l.count_id = k), 'B1', 'a count sheet has the batch alone');
+end $t$;
+
+create or replace function tests.test_dlx_04_thirds_of_a_rest()
+returns setof text language plpgsql as $t$
+declare r jsonb := tests.dld_base(tests.dld_new('dlx4@x.test', false)); c uuid := tests.tr_k(r, 'company'); inv uuid; v jsonb;
+begin
+  perform tests.tr_stock(r, 'w', 'x', 3, 33.3333333333);
+  inv := (tests.dld_sell(r, '[["x",3,50]]') ->> 'id')::uuid;
+  v := tests.dld_note(r, 'user', tests.dld_pl(r, inv, '[[1,1]]'));
+  return next is(tests.sinv_lines(tests.sinv_entry(c, (v ->> 'id')::uuid, 'delivery_note')), 'inventory:C:33.33 inventory_undelivered:D:33.33', 'one delivered: 33.33');
+  v := tests.dld_ret(r, inv, '[[1,1,50]]', true);
+  return next is(tests.sinv_lines(tests.sinv_entry(c, (v ->> 'id')::uuid, 'sales_return_cogs')), 'cogs:C:33.34 inventory_undelivered:D:33.34', 'one cancelled: 33.34, and nothing on inventory');
+  v := tests.dld_ret(r, inv, '[[1,1,50]]', true);
+  return next is(tests.sinv_lines(tests.sinv_entry(c, (v ->> 'id')::uuid, 'sales_return_cogs')), 'cogs:C:33.33 inventory_undelivered:D:33.33', 'the last: 33.33');
+  return next is(tests.dld_st(r, 'x'), '2/0/2 A=33.335 1141=66.67 1143=0 V=66.67 5111=33.33', 'the end');
+  v := tests.dld_ret(r, inv, '[[1,1,50]]');
+  return next is(tests.dld_st(r, 'x'), '3/0/3 A=33.3333333333 1141=100 1143=0 V=100 5111=0', 'the delivered one comes back: nothing is left on the cost of sales');
+  return query select * from tests.dld_ties(r, 'the end');
 end $t$;
