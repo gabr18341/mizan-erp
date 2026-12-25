@@ -17,7 +17,7 @@ the repository: **139 before, 146 after**, when T009, T010 and T011 are all appl
 | 02 | `20270126000002_delivery_tables.sql` | `880cf1067afa90640b965d322a6a5c49` | 6 columns, 8 tables with their policies, the permission `inventory.delivery.post` for three roles; 2 functions |
 | 03 | `20270126000003_delivery_engine.sql` | `3da84a08ac34ec7f9fbb0b8675f55b8d` | the stock engine knows reserved goods; 1 function, 5 private helpers |
 | 04 | `20270126000004_delivery_guards.sql` | `24c7427f922205501f3eecc6382d502c` | purchases, openings, items, units, warehouses, vouchers and counts respect what is reserved; 8 functions |
-| 05 | `20270126000005_delivery_reports.sql` | `80626d032cf259d9573f7f3b65512405` | reports, alerts, the till and the slips register say reserved and available; 11 functions |
+| 05 | `20270126000005_delivery_reports.sql` | `4b2ab2b260969e705f7e195249969902` | reports, alerts, the till and the slips register say reserved and available; 11 functions |
 | 06 | `20270126000006_delivery_notes.sql` | `9a76768c628e795aa3fdadf6e08dd996` | 4 new RPCs and 3 private helpers |
 | 07 | `20270126000007_sales_delivery.sql` | `c8ea242555dadb0fdbee9f64e63f4a0b` | sales, quotes, returns; from here an invoice can be delivered later; the paper of the credit note; the backfill again; 8 functions, 2 private helpers |
 
@@ -38,7 +38,8 @@ is the latest body with its additions marked `/*T12>*/ … /*<T12*/`; `scripts/_
 5. **Files 02 and 07 need a quiet moment** (nobody confirming a sale, a return, a quote or a stock document).
    - **File 02** adds a column to `sales_invoices`, `sales_invoice_lines`, `sales_quote_lines`, `sales_return_lines` and `sales_returns`, and replaces a check on `stock_moves`. On the three
      line tables it also adds a foreign key (`warehouse_id` to `warehouses`), checked at once, and builds an index. It is one transaction: those six tables are locked, **for reading too**, from the statement that touches
-     each to the end of the file. Screens of sales and stock wait and then go on; nothing is lost. Measured on the local year of data (102,000 invoices, 910,000 lines, 1,040,000 stock
+     each to the end of the file. **Writing also waits**, reading does not, on the tables the new foreign keys point at: `warehouses`, `branches`, `companies`, `customers`, `items`,
+     `batches` and `journal_entries`; so no document of any kind is saved during those moments. Screens of sales and stock wait and then go on; nothing is lost. Measured on the local year of data (102,000 invoices, 910,000 lines, 1,040,000 stock
      moves): 0.7 s for the whole file.
    - **File 03** validates the new check on `stock_moves`: it reads the whole table once (0.3 s there), and reading and writing go on beside it.
    - **File 07**: from it on, every back-office invoice also gets a delivery note number.
@@ -124,7 +125,7 @@ second Run, an altered or cut text, and a wrong order.
 node scripts/ops/build-apply-files.mjs --glob 'supabase/migrations/20270126*.sql' --prev 20270125000001 --out /path/outside/the/repo/t012-apply --label T012
 ```
 
-Expect exactly 7 lines with the md5 of the table above. Run each WHOLE, in its own Run: `Success. No rows returned`. Their sizes are about 19, 27, 49, 163, 84, 43 and 241 KB. If the
+Expect exactly 7 lines with the md5 of the table above. Run each WHOLE, in its own Run: `Success. No rows returned`. Their sizes are about 19, 27, 49, 163, 86, 43 and 241 KB. If the
 editor refuses the size of 04 or 07, run that same file with `psql -v ON_ERROR_STOP=1 -f`; do not cut it. If an RPC answers PGRST202 afterwards: `notify pgrst, 'reload schema';`.
 
 **If it stops between two files**, do not repeat §1. A file that failed left nothing of itself. Read `select count(*), max(version) from supabase_migrations.schema_migrations;`, find
@@ -137,9 +138,9 @@ the row, and check the rest of it. The whole row agrees: run the next file. Any 
 | 02 | 141, `…02` | 361 `c017a6df6084895bbd9edd41bd2989ac` | 1848 `91b902e0779165addc49be66bbd613b6` | 389 `4e9ddb8a61a1b2c37f60fff4ccce1792` |
 | 03 | 142, `…03` | 366 `d15e41b15ec56a94cfecf895fa9d462e` | the same | the same |
 | 04 | 143, `…04` | 366 `6293f1cf43f67d002b5550c5431d8f72` | the same | the same |
-| 05 | 144, `…05` | 366 `260d6f0b71ec79b34f1ae20c27bc4a72` | the same | the same |
-| 06 | 145, `…06` | 373 `11bb7e6b52e47171ffd46d3fea033fba` | the same | the same |
-| 07 | 146, `…07` | 375 `26671ce4e390b570d58ee2295e7c5845` | the same | the same |
+| 05 | 144, `…05` | 366 `5436e6653a0e7cd81cd2abbc832f8119` | the same | the same |
+| 06 | 145, `…06` | 373 `9677b686b53b7ab4cd6f08ea27e23d47` | the same | the same |
+| 07 | 146, `…07` | 375 `c299b73b3c6fd8cfe85402fb04965493` | the same | the same |
 
 Rehearsed on the local harness with these very files: file 02 first is refused, an altered text is refused, the seven applied in order (under 0.2 s each on an empty database), a second Run is
 refused, and the fingerprint equals a database migrated normally.
@@ -165,13 +166,13 @@ select x.file, x.fn, x.expected, md5(p.prosrc) as found
   ('4', 'warehouse_upsert(uuid,jsonb)', '3280df880abed2e882470005d821f26b'),
   ('4', 'stock_voucher_post(uuid,uuid,uuid)', 'b854522c7800378037dec2d6bce11376'),
   ('4', 'stock_count_post(uuid,uuid)', '045663863674991d05ec7fdba282532f'),
-  ('5', 'report_stock_balances(uuid,jsonb)', 'bab72eed80fc776ea0a22c1e9d8c66a7'),
-  ('5', 'report_stock_valuation(uuid,jsonb)', '2f7bbc562071bbbcd6655dd05b340600'),
+  ('5', 'report_stock_balances(uuid,jsonb)', 'e24a53618bf15a37f01bb182009c4953'),
+  ('5', 'report_stock_valuation(uuid,jsonb)', '5bf14e53187ba264a19e3a5038fd15ea'),
   ('5', 'report_item_card(uuid,jsonb)', 'b3378d8e8913af0a71a45f964cfb4ba9'),
   ('5', 'report_low_stock(uuid,jsonb)', 'd2f0a7ce2262ee82bd3ae6ad462d3517'),
   ('5', 'alerts_counts(uuid,jsonb)', '8100c6976a4c41457641a1d19b08536a'),
   ('5', 'purchase_order_from_shortages(uuid,uuid)', '993b5fa8536d79438fbe133165ba9d70'),
-  ('5', 'report_negative_stock(uuid,jsonb)', 'ea7be03208623f5b45a18590c0d725ae'),
+  ('5', 'report_negative_stock(uuid,jsonb)', '7da576a379cfd5f00bbee3a73c49b797'),
   ('5', 'report_item_profitability(uuid,jsonb)', '6bd8c966c5704f1109e1bc5ffd6cae64'),
   ('5', 'report_slow_moving(uuid,jsonb)', 'dabf6a786556a2f6a43b332dfa118c66'),
   ('5', 'pos_bootstrap(uuid,uuid)', '2dad54310105b6a2fa9056c5da5f67c3'),
@@ -223,8 +224,8 @@ select r.company_id, r.held, coalesce(b.bal, 0) as account
 ## 5. Known limits and rollback
 
 - **Where selling below zero is allowed (P5)**, an immediate sale, a transfer or a voucher may take goods reserved for a customer; it says so. The delivery then takes the balance below zero.
-- **The cost of a cancelled rest that was sold below zero** goes back at its real cost, as a return does (the owner's question Q1). The choice is one expression, marked «Q1» in
-  `private.later_return_alloc`; the other answer is a one-line migration.
+- **The cost of a cancelled rest that was sold below zero** goes back at its real cost, as every return does. Closed: the accountant's decision of 25 December 2026 (question Q1). The
+  invoice's cost instead would not be a change of this place alone: the return of an immediate sale would have to change with it, or the same goods would come back at two costs.
 - **A till sale has no numbered note**; its shift slip stands for it. The note of an invoice delivered at once is not reversed alone: cancel or return the invoice.
 - **Returns recorded while an item is below zero** can leave a small residue on the cost of sales. It is older than this release and the same for immediate sales. Since what is reserved
   counts as sold, «cancel the rest» can meet it too while the goods are still in the warehouse: ten here and twelve sold for later is «two below zero» to the cost, though nothing left.
