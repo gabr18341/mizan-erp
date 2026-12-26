@@ -250,3 +250,11 @@ begin
           now(), now());
   return v_id;
 end $$;
+
+-- A test is one transaction, so every call of it writes the audit log at one moment, and audit_log_list reads one moment of one user as ONE operation (T014-5):
+-- without a right, nothing of an operation that holds a hidden document is listed. A test of what stays listed beside hidden rows gives each row a moment
+-- of its own first, as calls of their own would have.
+create or replace function tests.audit_apart(p_company uuid)
+returns void language sql as $$
+  update audit.log l set occurred_at = l.occurred_at - x.n * interval '1 millisecond'
+    from (select id, row_number() over (order by id desc) as n from audit.log where company_id = p_company) x where x.id = l.id $$;

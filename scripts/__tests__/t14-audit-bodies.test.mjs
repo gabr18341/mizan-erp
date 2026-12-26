@@ -22,13 +22,16 @@ function definition(text, name) {
 }
 const undo = (s) => s.replace(/^\/\*T14-5>\*\/[\s\S]*?\/\*<T14-5\*\/\n/gm, "").replace(/\/\*T14-5>\*\/[\s\S]*?\/\*<T14-5\*\//g, "");
 const text = read(FILE);
+/** The one list of what is hidden as a main document, in its order. */
+const hidden = () => Object.values(JSON.parse(/c_hidden constant jsonb := '(\{[\s\S]*?\})';/.exec(text)[1])).flat();
 const names = [...text.matchAll(/^create (?:or replace )?function ([a-z_]+\.\w+)\(/gm)].map((m) => m[1]);
 
 test("it defines this function and no other", () => assert.deepEqual([...names].sort(), COPIED));
-test("outside it stand the lock timeout and two indexes: no table, column, policy, row or right changes", () => {
+test("outside it stand the lock timeout and three indexes: no table, column, policy, row or right changes", () => {
   const rest = names.reduce((s, n) => s.replace(definition(s, n), () => ""), text).replace(/--[^\n]*/g, "").replace(/\s+/g, " ").split(";").map((x) => x.trim()).filter(Boolean);
   assert.deepEqual(rest, ["set local lock_timeout = '5s'", "create index log_company_user_idx on audit.log (company_id, user_id, occurred_at desc, id desc)",
-    "create index log_company_number_idx on audit.log (company_id, occurred_at desc) include (document_number) where document_number is not null"]);
+    "create index log_company_number_idx on audit.log (company_id, occurred_at desc) include (document_number, table_name, action, record_id, user_id, id) where document_number is not null",
+    `create index log_company_hidden_idx on audit.log (company_id, occurred_at, table_name) include (user_id) where table_name in (${hidden().map((t) => `'${t}'`).join(", ")})`]);
 });
 for (const name of COPIED) {
   test(`${name} is its latest earlier body with only the marked parts added`, () => {
@@ -49,7 +52,16 @@ test("both views read the log through the one statement: every condition it adds
     assert.match(top.trim(), /^and /);
     assert.doesNotMatch(top, /\bor\b/);
   }
-  // the only other read of the log picks moments, never a row: its result is the filter `v_at`
-  assert.equal(now.match(/from audit\.log/g).length, 2);
-  assert.match(now, /v_at := array\(select m\.at from \(select distinct l\.occurred_at as at from audit\.log l/);
+  // the other reads of the log: the choice of the moments, and lookups that give no row: is a hidden document in it, which kind has an attachment, does another row
+  // lead, when was an opening applied, the lowest id of an operation
+  assert.equal(now.match(/from audit\.log l\b/g).length, 2);
+  assert.match(now, /v_at := array\(\s*select c\.at\s+from \(select l\.occurred_at as at, l\.user_id as u,/);
+  assert.deepEqual([...now.matchAll(/(?:from|join) audit\.log (\w)\b/g)].map((m) => m[1]).sort(), ["b", "d", "l", "l", "x", "x", "x", "x"]);
+});
+test("the names of the hidden main documents are the same in the list, in the index and in the two places that ask it", () => {
+  const names = hidden().map((t) => `'${t}'`).join(", ");
+  assert.ok(hidden().length > 15 && new Set(hidden()).size === hidden().length);
+  assert.equal(text.split(`x.table_name in (${names})`).length - 1, 2);
+  assert.equal(text.split(` where table_name in (${names});`).length - 1, 1);
+  assert.equal(text.match(/table_name = any \(v_no\)/g).length, 2);
 });

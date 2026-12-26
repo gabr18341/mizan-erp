@@ -9,20 +9,25 @@
 --     old_data and new_data (the record before and after the whole call), notes, also, documents (five at most), documents_count, first_id}.
 --  C. HIDING FIRST, GROUPING AFTER: the statement that decides what a caller may read is the one text both views run; the new view folds the rows it gave and
 --     never looks at another. What leads is chosen among them: an event of the business, else the change of a main table. Rows of other tables (lines, moves,
---     balances) never lead, so an operation whose main rows are hidden is not listed at all: no line, no count, no gap.
---  D. Purchase orders, invoices and returns, and the payments, allocations and attachments that name them, are listed only with inventory.cost.view, in BOTH views:
---     their images carry totals and unit costs, which the tables' own policies already refuse to such a member. So a member who posts
---     vouchers and reads the log cannot work out from it what a supplier is owed: the suppliers' opening balances and their entries are hidden by the same rule,
---     and a supplier's voucher is listed without the documents its draft named (draft_allocations) and without surplus_confirmed (T014-3), a hint at the debt.
---     A customer's allocations stay as they were.
+--     balances) never lead. The cursor names an operation by its moment and its lowest row in the log, so one larger than a reading (4,000 rows) is given once.
+--  D. What a reader without a right gets of a document that right shows, in BOTH views (security review of 26 Dec: lists of what is hidden and of what may stay, no
+--     list of keys to remove):
+--       c_hidden: the main documents hidden by a missing right (purchases and suppliers' openings; payroll; advances; a restricted opening). NOTHING of an operation
+--         that holds a row of one is listed: not its entry, its stock, its batches or its count.
+--       c_supplier: all that stays of a supplier's voucher, its events and its entry without inventory.cost.view: who, when, from where, the payment's own amount and
+--         currency. No rate is among them: the amount is in the box's own currency, and a rate or a difference beside it gives the invoice away.
+--       c_customer: an allocation, a payment or an attachment of any other document is a supplier's and is not listed; nor is a supplier's line of an entry.
+--     So a member who posts vouchers and reads the log cannot work out from it what a supplier is owed. The search by number and by kind looks only at what he may
+--     read: a hidden number answers, and takes, what a number that was never given does.
 --  E. A till's sign of life (last_seen_at, last_sync_at) and an invitation's own marks are nobody's operation: the new view leaves them out.
 -- Redefined, same security and grants: public.audit_log_list (its additions between the marks T14-5, scripts/__tests__/t14-audit-bodies.test.mjs).
--- New: two indexes, so that one member's page and the search of a number do not walk the whole log (1,640 and 1,710 ms on a year of 1.2 million rows; 19 and
--- 342 ms with them). They are the only change to the table.
+-- New: three indexes: one member's page and the search of a number do not walk the whole log (1,640 and 1,710 ms on a year of 1.2 million rows without
+-- them), and whether an operation holds a hidden document is asked of the few rows of such documents. They are the only change to the table.
 set local lock_timeout = '5s';
 
 create index log_company_user_idx on audit.log (company_id, user_id, occurred_at desc, id desc);
-create index log_company_number_idx on audit.log (company_id, occurred_at desc) include (document_number) where document_number is not null;
+create index log_company_number_idx on audit.log (company_id, occurred_at desc) include (document_number, table_name, action, record_id, user_id, id) where document_number is not null;
+create index log_company_hidden_idx on audit.log (company_id, occurred_at, table_name) include (user_id) where table_name in ('purchase_orders', 'purchase_order_lines', 'purchase_invoices', 'purchase_invoice_lines', 'purchase_invoice_extra_costs', 'purchase_returns', 'purchase_return_lines', 'supplier_openings', 'supplier_opening_lines', 'payroll_runs', 'payroll_lines', 'payroll_adjustments', 'payroll_payments', 'payroll_payment_lines', 'employee_advances', 'advance_installments', 'opening_import_batches');
 
 -- ================================================================ public.audit_log_list (latest earlier body: 20270123000002_customer_fields.sql)
 create or replace function public.audit_log_list(p_company_id uuid, p_filters jsonb default '{}'::jsonb)
@@ -46,7 +51,28 @@ declare
   v_cnid boolean;   -- M5
   v_bank boolean;   -- M6 (merged wave 2 after M5's v_cnid)
 /*T9-A>*/  v_ect boolean;/*<T9-A*/
-/*T14-5>*/  v_sop uuid[] := '{}';      -- the entries of the suppliers' openings, and of their undoing
+/*T14-5>*/  -- WHAT IS HIDDEN AS A MAIN DOCUMENT, by the right that shows it. An operation (one moment, one user) that holds a row of one of these tables is a call that
+  -- made or changed such a document: without the right the reader gets nothing of it, in either view. A row that is hidden beside a document he may read
+  -- (an allocation, a salary in an import of employees, a bank account, the pay components a new company
+  -- begins with) is not here: it has its own condition in the statement
+  c_hidden constant jsonb := '{
+    "inventory.cost.view": ["purchase_orders", "purchase_order_lines", "purchase_invoices", "purchase_invoice_lines", "purchase_invoice_extra_costs",
+                            "purchase_returns", "purchase_return_lines", "supplier_openings", "supplier_opening_lines"],
+    "hr.payroll.view":     ["payroll_runs", "payroll_lines", "payroll_adjustments", "payroll_payments", "payroll_payment_lines"],
+    "hr.advances.manage":  ["employee_advances", "advance_installments"],
+    "accounting.opening of a restricted opening": ["opening_import_batches"]}';
+  -- WHAT IS LEFT OF A SUPPLIER'S VOUCHER (its rows, its events, its entry) without inventory.cost.view: who, when, from where and the payment's own amount.
+  -- Every other key is removed: what it settled, how many documents, a rate, a difference, a discount, a yes to a surplus or a note may tell what is owed
+  c_supplier constant text[] := array['id', 'company_id', 'branch_id', 'type', 'status', 'was', 'number', 'voucher_date', 'entry_date', 'cash_account_id', 'to_cash_account_id',
+    'cash_account_name', 'party_type', 'party_id', 'supplier_id', 'party_snapshot', 'amount', 'currency', 'created_at', 'created_by', 'updated_at', 'updated_by', 'posted_at', 'posted_by',
+    'cancelled_at', 'cancelled_by', 'cancel_reason', 'reason'];
+  -- the documents of customers: an allocation, a payment or an attachment of any other kind is a supplier's
+  c_customer constant text[] := array['sales_invoice', 'sales_return', 'sales_quote', 'customer_debit'];
+  v_no text[] := '{}';       -- the tables of c_hidden this reader may not read
+  v_noopen boolean := false;
+  v_opened timestamptz[] := '{}';   -- the moments a hidden opening was applied
+  v_ces uuid[] := '{}';      -- the entries that carry cost
+  v_after_at timestamptz; v_after_id bigint;   -- the last operation of the page before
   v_ops boolean := false;    -- the view of operations: one item per transaction
   v_cap int; v_type text; v_num text; v_at timestamptz[]; v_edge timestamptz; v_whole boolean; v_fold jsonb; v_out jsonb := '[]'::jsonb;
   c_events constant text[] := array['insert', 'update', 'delete'];
@@ -62,7 +88,7 @@ declare
     'account_mappings', 'taxes', 'opening_import_batches', 'items', 'item_prices', 'branch_item_prices', 'item_units', 'item_barcodes', 'item_warehouse_settings', 'batches',
     'item_categories', 'units', 'price_lists', 'stock_voucher_reasons', 'customers', 'customer_branches', 'party_categories', 'sales_invoices', 'sales_invoice_deliveries',
     'suppliers', 'supplier_bank', 'employees', 'employee_salary', 'employee_components', 'employee_identity', 'employee_contact', 'employee_advances', 'departments',
-    'pay_components', 'hr_settings', 'leave_types', 'leave_balances', 'document_attachments', 'import_jobs'];
+    'pay_components', 'hr_settings', 'leave_types', 'leave_balances', 'document_attachments', 'import_jobs', 'sync_issues'];
   -- a till's sign of life and an invitation's own marks: a change of these alone is nobody's operation
   c_beat constant text[] := array['last_seen_at', 'last_sync_at', 'first_seen_at', 'invite_opened_at', 'invite_code_at', 'invite_proved_at', 'updated_at'];/*<T14-5*/
 begin
@@ -114,29 +140,62 @@ begin
         jsonb_build_object('field', v_field, 'code', 'invalid')))::text;
   end;
 
-/*T14-5>*/  if not v_cost then
-    v_sop := array(select e.id from public.supplier_openings o cross join lateral (values (o.journal_entry_id), (o.undo_entry_id)) e(id)
-                    where o.company_id = p_company_id and e.id is not null);
+/*T14-5>*/  v_noopen := private.opening_cost_restricted(p_company_id);
+  v_no := array(select jsonb_array_elements_text(h.value) from jsonb_each(c_hidden) h
+                 where case h.key when 'inventory.cost.view' then not v_cost when 'hr.payroll.view' then not v_pay when 'hr.advances.manage' then not v_adv else v_noopen end);
+  if v_noopen then
+    v_opened := array(select x.occurred_at from public.journal_entries e join audit.log x on x.company_id = e.company_id and x.table_name = 'journal_entries' and x.record_id = e.id
+                       where e.company_id = p_company_id and e.source_type = 'opening' and x.action = 'opening_apply');
   end if;
   if v_ops then
     v_cap := v_limit; v_limit := 800; v_type := v_table; v_table := null;
-  end if;
-  -- a type this reader never gets: answered at once (the moments of every purchase would be looked at to say the same)
-  if v_ops and not v_cost and v_type in ('purchase_orders', 'purchase_invoices', 'purchase_returns', 'supplier_openings') then
-    return jsonb_build_object('view', 'operations', 'items', '[]'::jsonb, 'next_cursor', null);
+    -- a kind he may not read is answered as one that has no rows, without looking for any
+    if v_type = any (v_no) then
+      return jsonb_build_object('view', 'operations', 'items', '[]'::jsonb, 'next_cursor', null);
+    end if;
+    -- the cursor names an operation by its moment and its lowest row; its moment is read again (another user may share it), and what was given is left out below
+    v_after_at := v_cur_at; v_after_id := v_cur_id; v_cur_id := 9223372036854775807;
+    if not v_cost and (v_num is not null or v_type = 'journal_entries') then
+      v_ces := array(select distinct jl.entry_id from public.journal_lines jl
+                      where jl.company_id = p_company_id
+                        and jl.account_id in (select a.id from public.accounts a where a.company_id = p_company_id and a.is_cost_sensitive));
+    end if;
   end if;
   loop
     if v_ops and (v_type is not null or v_num is not null) then
-      -- the moments that may answer, the latest first; the statement below decides what of them the caller may read
-      v_at := array(select m.at from (select distinct l.occurred_at as at from audit.log l
-                                       where l.company_id = p_company_id
-                                         and (v_type is null or l.table_name = v_type)
-                                         and (v_num is null or strpos(upper(l.document_number), v_num) > 0)
-                                         and (v_user is null or l.user_id = v_user)
-                                         and (v_from is null or l.occurred_at >= v_from)
-                                         and (v_to is null or l.occurred_at <= v_to)
-                                         and (v_cur_at is null or (l.occurred_at, l.id) < (v_cur_at, v_cur_id))
-                                       order by 1 desc limit 100) m order by m.at desc);
+      -- the moments that answer, the latest first. HIDING BEFORE SEARCHING: a row he may not read is not looked at for its number, so a hidden number costs and
+      -- answers what one that was never given does. For a kind: only where a row of it leads
+      v_at := array(
+        select c.at
+          from (select l.occurred_at as at, l.user_id as u, min(case when l.action = any (c_aside) then null
+                       when l.action = any (c_whole) then 0
+                       when l.action <> all (c_events) then case when l.table_name = 'journal_entries' then case l.action when 'reverse' then 3 else 4 end
+                                                            when l.action in ('post', 'cancel') then 2 else 1 end
+                       else 10 + array_position(c_main, l.table_name) end) as rk
+                  from audit.log l
+                 where l.company_id = p_company_id
+                   and l.table_name <> all (v_no)
+                   and (v_cost or l.table_name <> 'journal_entries' or l.record_id <> all (v_ces))
+                   and (v_type is null or l.table_name = v_type)
+                   and (v_num is null or strpos(upper(l.document_number), v_num) > 0)
+                   and (v_cost or l.table_name <> 'document_attachments'
+                        or exists (select 1 from audit.log d where d.company_id = p_company_id and d.id = l.id and coalesce(d.new_data, d.old_data) ->> 'document_type' = any (c_customer)))
+                   and (v_user is null or l.user_id = v_user)
+                   and (v_from is null or l.occurred_at >= v_from)
+                   and (v_to is null or l.occurred_at <= v_to)
+                   and (v_cur_at is null or (l.occurred_at, l.id) < (v_cur_at, v_cur_id))
+                 group by l.occurred_at, l.user_id) c
+         where not exists (select 1 from audit.log x
+                 where x.company_id = p_company_id and x.occurred_at = c.at and x.user_id is not distinct from c.u and x.table_name = any (v_no)
+                   and x.table_name in ('purchase_orders', 'purchase_order_lines', 'purchase_invoices', 'purchase_invoice_lines', 'purchase_invoice_extra_costs', 'purchase_returns', 'purchase_return_lines', 'supplier_openings', 'supplier_opening_lines', 'payroll_runs', 'payroll_lines', 'payroll_adjustments', 'payroll_payments', 'payroll_payment_lines', 'employee_advances', 'advance_installments', 'opening_import_batches'))
+           and (v_type is null or c.rk <= 1
+                or c.rk is not null and not exists (select 1 from audit.log b where b.company_id = p_company_id and b.occurred_at = c.at and b.user_id is not distinct from c.u
+                                                                               and case when b.action = any (c_aside) then null
+                       when b.action = any (c_whole) then 0
+                       when b.action <> all (c_events) then case when b.table_name = 'journal_entries' then case b.action when 'reverse' then 3 else 4 end
+                                                            when b.action in ('post', 'cancel') then 2 else 1 end
+                       else 10 + array_position(c_main, b.table_name) end < c.rk))
+         order by c.at desc limit 100);
       exit when cardinality(v_at) = 0;
     end if;/*<T14-5*/
   -- M5 (decision H): a row of customers is listed as before, but its images carry national_id only for a caller who may read it
@@ -146,9 +205,22 @@ begin
                                          and not (v_cnid and private.customer_visible(p_company_id, t.record_id))
                                     then jsonb_build_object('old_data', t.old_data - 'national_id'/*T9-A>*/ - 'passport_no'/*<T9-A*/, 'new_data', t.new_data - 'national_id'/*T9-A>*/ - 'passport_no'/*<T9-A*/)
                                     else '{}'::jsonb end
-/*T14-5>*/                            -- a supplier's payment: the documents a draft names with their amounts, and that a yes to a surplus came with it (T014-3)
-                            || case when not v_cost and t.table_name = 'vouchers' and (t.new_data ? 'surplus_confirmed' or coalesce(t.new_data, t.old_data) ->> 'party_type' = 'supplier')
-                                    then jsonb_build_object('old_data', t.old_data - 'draft_allocations', 'new_data', t.new_data - 'draft_allocations' - 'surplus_confirmed')
+/*T14-5>*/                            -- a supplier's voucher, its events, its entry and their undoing: only the keys of c_supplier
+                            -- (either image may be the supplier's: a draft can change its party; an event that is not known to be another party's is reduced too)
+                            || case when not v_cost and case when t.table_name = 'vouchers' and t.action = any (c_events) then
+                                                                  'supplier' in (coalesce(t.old_data ->> 'party_type', ''), coalesce(t.new_data ->> 'party_type', ''))
+                                                             when t.table_name = 'vouchers' then
+                                                                  not exists (select 1 from public.vouchers v where v.company_id = p_company_id and v.id = t.record_id and v.party_type is distinct from 'supplier')
+                                                             when t.table_name in ('journal_entries', 'journal_lines') then
+                                                                  exists (select 1 from (select case t.table_name when 'journal_entries' then t.record_id
+                                                                                                else (coalesce(t.new_data, t.old_data) ->> 'entry_id')::uuid end as id) e
+                                                                           where exists (select 1 from public.vouchers v where v.company_id = p_company_id and v.journal_entry_id = e.id and v.party_type = 'supplier')
+                                                                              or exists (select 1 from public.vouchers v where v.company_id = p_company_id and v.reversal_entry_id = e.id and v.party_type = 'supplier'))
+                                                             else false end
+                                    then (select jsonb_build_object('old_data', jsonb_object_agg(k.key, t.old_data -> k.key) filter (where t.old_data ? k.key),
+                                                                    'new_data', coalesce(jsonb_object_agg(k.key, t.new_data -> k.key) filter (where t.new_data ? k.key),
+                                                                                         case when t.new_data is not null then '{}'::jsonb end))
+                                            from unnest(c_supplier) k(key))
                                     else '{}'::jsonb end/*<T14-5*/
                             order by t.occurred_at desc, t.id desc), '[]'::jsonb), count(*)
     into v_rows, v_count
@@ -208,17 +280,18 @@ begin
                                          where e.company_id = p_company_id
                                            and e.id = (coalesce(l.new_data, l.old_data) ->> 'employee_id')::uuid
                                            and private.can_access_branch(e.company_id, e.branch_id))))/*<T9-A*/
-/*T14-5>*/             -- T14-5: purchase documents say what goods cost and what a supplier is owed (q8): their rows and events, the payments, allocations and
-             -- attachments that name them, and the suppliers' opening balances with their entries, only with inventory.cost.view, as their own tables'
-             -- policies have it
+/*T14-5>*/             -- T14-5: nothing of an operation that holds a hidden main document (c_hidden; the names again are the condition of the index that answers it)
+             and (cardinality(v_no) = 0
+                  or not exists (select 1 from audit.log x
+                                  where x.company_id = p_company_id and x.occurred_at = l.occurred_at and x.user_id is not distinct from l.user_id and x.table_name = any (v_no)
+                                    and x.table_name in ('purchase_orders', 'purchase_order_lines', 'purchase_invoices', 'purchase_invoice_lines', 'purchase_invoice_extra_costs', 'purchase_returns', 'purchase_return_lines', 'supplier_openings', 'supplier_opening_lines', 'payroll_runs', 'payroll_lines', 'payroll_adjustments', 'payroll_payments', 'payroll_payment_lines', 'employee_advances', 'advance_installments', 'opening_import_batches')))
+             and l.occurred_at <> all (v_opened)
+             -- beside a document he may read: what a payment settled, a purchase's picture, a supplier's line of an entry (a general opening names him too)
              and (v_cost
-                  or not (l.table_name in ('purchase_orders', 'purchase_order_lines', 'purchase_invoices', 'purchase_invoice_lines', 'purchase_invoice_extra_costs',
-                                           'purchase_returns', 'purchase_return_lines', 'supplier_openings', 'supplier_opening_lines')
-                          or (l.table_name = 'journal_entries' and l.record_id = any (v_sop))
-                          or (l.table_name = 'journal_lines' and (coalesce(l.new_data, l.old_data) ->> 'entry_id')::uuid = any (v_sop))
-                          or l.action = 'purchase_order_from_shortages'
+                  or not (l.action = 'purchase_order_from_shortages'
                           or (l.table_name in ('document_payments', 'voucher_allocations', 'document_attachments')
-                              and coalesce(coalesce(l.new_data, l.old_data) ->> 'document_type', '') in ('purchase_invoice', 'purchase_return', 'supplier_credit'))))
+                              and coalesce(coalesce(l.new_data, l.old_data) ->> 'document_type', '') <> all (c_customer))
+                          or (l.table_name = 'journal_lines' and 'supplier' in (coalesce(l.old_data ->> 'party_type', ''), coalesce(l.new_data ->> 'party_type', '')))))
              and (v_at is null or l.occurred_at = any (v_at))
              and not (v_ops and l.action = 'update' and l.table_name in ('pos_terminals', 'company_members') and l.old_data - c_beat = l.new_data - c_beat)/*<T14-5*/
            order by l.occurred_at desc, l.id desc
@@ -249,7 +322,9 @@ begin
         from r),
     h as (select distinct on (k.at, k.u) k.* from k where k.rk is not null order by k.at, k.u, k.rk, k.id),
     o as (
-      select h.at, min(g.id) as first_id,
+      select h.at,
+             -- the lowest row of the operation in the log, not of the 4,000 read: the cursor must stand below the whole of it
+             (select x.id from audit.log x where x.company_id = p_company_id and x.occurred_at = h.at and x.user_id is not distinct from h.u order by x.id limit 1) as first_id,
              jsonb_build_object('id', h.id, 'occurred_at', h.e -> 'occurred_at', 'user_id', h.e -> 'user_id', 'member_id', h.e -> 'member_id', 'approved_by', h.e -> 'approved_by',
                'branch_id', h.e -> 'branch_id', 'terminal_id', h.e -> 'terminal_id', 'action', h.a, 'table_name', h.t, 'record_id', h.rid, 'document_number', h.num,
                'data', case when h.a <> all (c_events) then h.e -> 'new_data' end,
@@ -267,7 +342,8 @@ begin
        group by h.at, h.u, h.id, h.a, h.t, h.rid, h.num, h.e
       having (v_type is null or h.t = v_type or bool_or(g.rk = 1 and g.t = v_type))
          and (v_num is null or bool_or(strpos(upper(g.num), v_num) > 0)))
-    select coalesce(jsonb_agg(o.j || jsonb_build_object('first_id', o.first_id) order by o.at desc, o.first_id desc), '[]'::jsonb) into v_fold from o;
+    select coalesce(jsonb_agg(o.j || jsonb_build_object('first_id', o.first_id) order by o.at desc, o.first_id desc), '[]'::jsonb) into v_fold from o
+     where v_after_at is null or (o.at, o.first_id) < (v_after_at, v_after_id);
     v_out := v_out || v_fold;
     exit when jsonb_array_length(v_out) > v_cap;
     if v_edge is not null then

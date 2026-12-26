@@ -25,10 +25,6 @@ end $$;
 create or replace function tests.aop_names(p jsonb)
 returns text[] language sql immutable as $$
   select coalesce(array_agg(concat_ws(' ', e ->> 'action', e ->> 'table_name', e ->> 'document_number') order by n), '{}') from jsonb_array_elements(p -> 'items') with ordinality x(e, n) $$;
--- the items without ids, hashes and instants: a figure looked for must not be found in four digits of one of those
-create or replace function tests.aop_plain(p jsonb)
-returns text language sql immutable as $$
-  select regexp_replace((p -> 'items')::text, '[0-9a-f]{8}-[0-9a-f-]{27}|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.+-]+|"(id|first_id)": [0-9]+|"[a-z_]*hash": "[0-9a-f]+"', '#', 'g') $$;
 -- a row of the log written by hand; p_min minutes ago
 create or replace function tests.aop_row(p_company uuid, p_user uuid, p_min numeric, p_action text, p_table text, p_number text default null, p_old jsonb default null, p_new jsonb default '{}'::jsonb, p_record uuid default null)
 returns void language plpgsql as $$
