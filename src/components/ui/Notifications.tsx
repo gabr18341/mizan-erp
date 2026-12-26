@@ -73,9 +73,9 @@ function NoteCard({ note, place, closeLabel }: { note: Note; place: number; clos
   const held = pointed || focused;
   useEffect(() => {
     if (kind !== "success" || held) return;
-    const timer = window.setTimeout(() => close(key), link ? LINK_GOES_AFTER_MS : GOES_AFTER_MS);
+    const timer = window.setTimeout(() => close(key), link || doc?.href ? LINK_GOES_AFTER_MS : GOES_AFTER_MS);
     return () => window.clearTimeout(timer);
-  }, [kind, link, key, held]);
+  }, [kind, link, doc?.href, key, held]);
   return (
     <div className={`mz-note mz-note--${kind}`} data-note={key} data-kind={kind} data-testid="note" data-newest={place ? undefined : ""} style={{ order: place }}
       onPointerEnter={() => setPointed(true)} onPointerLeave={() => setPointed(false)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>

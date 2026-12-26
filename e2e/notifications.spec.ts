@@ -283,3 +283,12 @@ test("a page read again that answers after the note: the note goes", async ({ pa
   await expectNotice(page, "warning", "تعذّر تحديث الصفحة", { timeout: 20_000 });
   await expect(notices(page)).toHaveCount(0, { timeout: 15_000 });
 });
+
+test("a success that names its document by a link stays 9 seconds, as every note with a link", async ({ page }) => {
+  await page.goto("/design/notes/cases");
+  await press(page, "نجاح بمستند");
+  await page.mouse.move(600, 700);
+  await page.waitForTimeout(7_500);
+  await expect(notices(page, "success")).toBeVisible();
+  await expect(notices(page, "success")).toHaveCount(0, { timeout: 4_000 });
+});

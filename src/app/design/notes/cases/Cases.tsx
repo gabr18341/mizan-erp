@@ -106,6 +106,7 @@ export function Cases({ next }: { next: string }) {
         <PlainButton /><AfterDialog /><Lost /><UnderDialog /><Several /><Settles />
         <Button onClick={() => router.push(next)}>إلى الصفحة الأخرى</Button>
         {[1, 2, 3, 4, 5].map((n) => <Button key={n} onClick={() => notify.warnings(lines, doc(n), { op: "post" })}>{`تحذيرات ${n}`}</Button>)}
+        <Button onClick={() => notify.success("سُجّلت.", { doc: doc(9) })}>نجاح بمستند</Button>
         <Button onClick={() => notify.warnings(["جواب أحدث للفاتورة الأولى."], doc(1), { op: "post" })}>تحذير أحدث 1</Button>
       </Row>
       <FilePick />
