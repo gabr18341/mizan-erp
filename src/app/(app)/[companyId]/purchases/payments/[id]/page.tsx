@@ -4,12 +4,14 @@ import { Suspense } from "react";
 import { z } from "zod";
 import { RouteSkeleton } from "@/components/Loaders";
 import { DataTable } from "@/components/ui/DataTable";
+import { Alert } from "@/components/ui/Alert";
 import { FactGrid } from "@/components/ui/FactGrid";
 import { Link } from "@/components/ui/Link";
 import { NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
+import { PaymentCancel } from "@/features/purchases/components/PaymentCancel";
 import { PaymentImageLink } from "@/features/purchases/components/PaymentImageLink";
 import { PaymentPrint } from "@/features/purchases/components/PaymentPrint";
 import { day, money } from "@/features/purchases/components/format";
@@ -44,6 +46,7 @@ async function Payment({ params, searchParams }: { params: Promise<{ companyId: 
     <Stack gap="lg">
       <PageHeader title={t("titleOf", { number: p.number ?? "" })}
         actions={<><StatusBadge tone={p.status === "posted" ? "posted" : "cancelled"}>{ts(p.status)}</StatusBadge><PrintAction label={t("print")} paper="a4" scope="document" running={[p.status === "posted" ? null : ts(p.status), p.number].filter(Boolean).join(" · ")} /></>} />
+      {p.status === "cancelled" && p.cancelReason ? <Alert tone="warning"><span data-testid="payment-cancel-reason">{t("cancel.because", { reason: p.cancelReason })}</span></Alert> : null}
       <FactGrid columns={3} items={[
         { label: t("supplier"), icon: "user", value: <Link href={hrefWithBranch(`/${companyId}/purchases/suppliers/${p.supplierId}`, currentBranchId(sp, shell.branches))}><bdi>{p.supplierName}</bdi></Link>,
           hint: hasPartyIdentity(p.partyIdentity) ? <PartyIdentityHint identity={p.partyIdentity} /> : undefined },
@@ -65,6 +68,7 @@ async function Payment({ params, searchParams }: { params: Promise<{ companyId: 
         )}
       </Stack>
       {p.notes ? <Text variant="meta">{p.notes}</Text> : null}
+      {p.status === "posted" && shell.can.vouchers ? <PaymentCancel companyId={companyId} voucherId={p.id} /> : null}
     </Stack>
       </NoPrint>
       <PaymentPrint payment={p} letterhead={letterhead} />

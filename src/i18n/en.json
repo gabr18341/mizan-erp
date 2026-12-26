@@ -6965,7 +6965,16 @@
       "onAccount": "An advance on the supplier's account.",
       "document": "Document",
       "opening": "Opening balance",
-      "invoiceHidden": "Purchase invoice (its number is not shown to you)"
+      "invoiceHidden": "Purchase invoice (its number is not shown to you)",
+      "cancel": {
+        "button": "Cancel the payment",
+        "back": "Go back",
+        "title": "Cancel the payment",
+        "warning": "The money goes back to the box or bank, and what it settled is owed to the supplier again. This cannot be undone.",
+        "detail": "The voucher stays in the records as cancelled, with the reason.",
+        "reason": "Reason",
+        "because": "This payment was cancelled: {reason}"
+      }
     },
     "payables": {
       "title": "Owed to suppliers",

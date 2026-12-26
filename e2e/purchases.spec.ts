@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
+import { clickHydrated } from "./hydration";
 import { recordAnyway } from "./negative-cash-dialog";
 import { SUPABASE_URL, dbSkipReason, probeSupabase, joinByInvite } from "./support";
 
@@ -196,6 +197,22 @@ test.describe("purchases", () => {
     await page.getByRole("link", { name: "مورد النيل" }).click();
     await page.getByRole("link", { name: "كشف الحساب" }).click();
     await expect(page.getByTestId("statement-closing")).toHaveText(/^0/);
+
+    // 7. the payment was a mistake: cancelled from its own page, with a reason; he is owed the 30,000 again
+    const paid = must(await w.owner.from("vouchers").select("id").eq("company_id", w.companyId).eq("reference", "BK-778899").single(), "payment") as { id: string };
+    await page.goto(`/${w.companyId}/purchases/payments/${paid.id}`);
+    await clickHydrated(page.getByRole("button", { name: "ألغِ السداد" }));
+    const ask = page.getByRole("dialog", { name: "إلغاء السداد" });
+    await expect(ask.getByRole("button", { name: "ألغِ السداد" })).toBeDisabled();
+    await ask.getByRole("button", { name: "تراجع" }).last().click();
+    await expect(ask).toHaveCount(0);
+    await page.getByRole("button", { name: "ألغِ السداد" }).click();
+    await ask.getByLabel("سبب الإلغاء").fill("سداد مكرر");
+    await ask.getByRole("button", { name: "ألغِ السداد" }).click();
+    await expect(page.getByTestId("payment-cancel-reason")).toHaveText("أُلغي هذا السداد: سداد مكرر", { timeout: 20_000 });
+    await expect(page.getByRole("button", { name: "ألغِ السداد" })).toHaveCount(0);
+    await page.goto(`/${w.companyId}/purchases/payables`);
+    await expect(page.getByTestId("payables-total-SDG")).toContainText("30,000");
   });
 
   test("a return of a batch the sales took part of is refused with the batch's figures and the item's page (Review Focus 3)", async ({ page }) => {
