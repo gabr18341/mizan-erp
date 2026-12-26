@@ -4,7 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Form } from "@/components/ui/Form";
@@ -12,6 +12,9 @@ import { TextInput } from "@/components/ui/inputs";
 import { Row } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { FormDialog } from "@/components/ui/dialogs";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { changePinAction, setPinAction } from "../actions";
 import { APPROVAL_PIN, approvalPinMessage, asciiDigits, changePinMessage } from "./approval-pin-model";
 
@@ -27,21 +30,24 @@ export function ApprovalPinSettings({ companyId, back, status }: {
   status: { hasApprovalPin: boolean; lockedUntil: string | null } | null;
 }) {
   const t = useTranslations("settings.approvalPin");
+  const c = useTranslations("common");
   const locale = useLocale();
   const router = useRouter();
-  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const notify = useNotify();
+  const [error, setError] = useErrorState<string | null>(null);
+  const setMsg = ({ text, ok }: { text: string; ok: boolean }) => {
+    setError(ok ? null : text);
+    if (ok) notify.success(text, { key: "approval-pin", link: back ? { label: t("returnBack"), href: back } : undefined });
+  };
   const [pending, setPending] = useState(false);
   const [hasPin, setHasPin] = useState(!!status?.hasApprovalPin);
-  // «احذف رمزي» asks once before it acts (review M13): the second press sends
+  // «احذف رمزي» asks first, and the current PIN is typed in the question itself
   const [confirmClear, setConfirmClear] = useState(false);
   const when = (iso: string) => new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "ar-SD-u-nu-latn", { dateStyle: "short", timeStyle: "short" }).format(new Date(iso));
 
-  async function send(e: FormEvent<HTMLFormElement>) {
+  async function send(e: FormEvent<HTMLFormElement>, clear = false) {
     e.preventDefault();
     const form = e.currentTarget;
-    const clear = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "clear";
-    if (clear && !confirmClear) { setConfirmClear(true); return; }
-    setConfirmClear(false);
     const data = new FormData(form);
     const current = asciiDigits(String(data.get("current") ?? ""));
     const pin = asciiDigits(String(data.get("pin") ?? ""));
@@ -51,12 +57,12 @@ export function ApprovalPinSettings({ companyId, back, status }: {
     if (!clear && !APPROVAL_PIN.test(pin)) return setMsg({ text: t("errors.invalid"), ok: false });
     if (!clear && pin !== again) return setMsg({ text: t("mismatch"), ok: false });
     setPending(true);
-    setMsg(null);
+    setError(null);
     try {
       if (hasPin) {
         const m = changePinMessage(await changePinAction({ companyId, currentPin: current, newPin: clear ? null : pin }));
         setMsg({ text: m.lockedUntil ? t(m.key, { until: when(m.lockedUntil) }) : t(m.key), ok: m.ok });
-        if (m.ok && m.key === "cleared") { setHasPin(false); router.refresh(); }
+        if (m.ok && m.key === "cleared") { setConfirmClear(false); setHasPin(false); router.refresh(); }
       } else {
         const m = approvalPinMessage(await setPinAction({ companyId, pin }));
         setMsg({ text: t(m.key), ok: m.ok });
@@ -75,25 +81,25 @@ export function ApprovalPinSettings({ companyId, back, status }: {
 
   return (
     <Card>
-      <Form onSubmit={send}>
+      <Form onSubmit={(e) => void send(e)}>
         <Text>{t("description")}</Text>
         <Text variant="meta" testId="approval-pin-state">{hasPin ? t("stateSet") : t("stateNone")}</Text>
         {status?.lockedUntil && new Date(status.lockedUntil) > new Date() ? <Alert tone="warning">{t("errors.locked", { until: when(status.lockedUntil) })}</Alert> : null}
-        {msg ? (
-          <Alert tone={msg.ok ? "success" : "error"} action={msg.ok && back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : undefined}>
-            {msg.text}
-          </Alert>
-        ) : null}
-        {confirmClear ? <Alert tone="warning">{t("clearWarning")}</Alert> : null}
+        <ErrorAlert error={confirmClear ? null : error} />
         {hasPin ? <TextInput name="current" label={t("current")} {...secret} /> : null}
         <TextInput name="pin" label={t("pin")} hint={hasPin ? t("pinHintChange") : undefined} {...secret} />
         <TextInput name="again" label={t("confirm")} {...secret} />
         <Row>
           <Button type="submit" variant="primary" pending={pending}>{hasPin ? t("submitChange") : t("submit")}</Button>
-          {hasPin ? <Button type="submit" variant={confirmClear ? "danger" : "ghost"} value="clear" disabled={pending}>{confirmClear ? t("clearConfirm") : t("clear")}</Button> : null}
+          {hasPin ? <Button variant="ghost" disabled={pending} onClick={() => { setError(null); setConfirmClear(true); }}>{t("clear")}</Button> : null}
           {back ? <Button variant="ghost" href={back}>{t("cancelBack")}</Button> : null}
         </Row>
       </Form>
+      <FormDialog open={confirmClear} title={t("clear")} tone="danger" onClose={() => { setConfirmClear(false); setError(null); }} submitLabel={t("clearConfirm")} cancelLabel={c("cancel")}
+        onSubmit={(e) => void send(e, true)} pending={pending} error={error}>
+        <Text>{t("clearWarning")}</Text>
+        <TextInput name="current" label={t("current")} {...secret} data-autofocus />
+      </FormDialog>
     </Card>
   );
 }

@@ -5,8 +5,8 @@ import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useLocale, useTranslations } from "next-intl";
 import { useRefusalError } from "@/lib/hooks/useRefusalError";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { Alert, ErrorAlert } from "@/components/ui/Alert";
+import { useEffect, useState } from "react";
+import { Alert, ErrorAlert, PageState } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
@@ -18,7 +18,6 @@ import { ConfirmDialog } from "@/components/ui/dialogs";
 import { quantityMessage, QuantityInput } from "@/components/ui/QuantityInput";
 import { CodeInput, TextInput } from "@/components/ui/inputs";
 import { SearchSelect } from "@/components/ui/SearchSelect";
-import { Link } from "@/components/ui/Link";
 import { Row, Stack, StickyBar } from "@/components/ui/layout";
 import { Heading, SrOnly, Text } from "@/components/ui/text";
 import type { DocumentPlace } from "@/lib/branch/document-default";
@@ -27,9 +26,9 @@ import { hrefWithBranch } from "@/lib/branch/current-branch";
 import { fieldMessage } from "@/lib/actions/error-message";
 import type { QuantityProblem } from "@/lib/money/numerals";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
-import type { Warning } from "@/lib/actions/result";
+import { useNotify } from "@/lib/hooks/useNotify";
 import { applyOpeningAction, validateOpeningAction } from "../../actions";
-import { DocWarnings, useDocErrors, valuesOf } from "./doc-client";
+import { useDocErrors, useSayWarnings, valuesOf } from "./doc-client";
 import { OPENING_COST_DECIMALS, OPENING_QTY_DECIMALS, OPENING_ROWS_CAP, openingClientErrors, openingRowsPayload } from "./stock-model";
 import type { OpeningDraft } from "./stock-model";
 import { fmtIsoDate, fmtNum, unbroken } from "./stock-format";
@@ -79,9 +78,19 @@ export function OpeningEntry({ companyId, warehouseCodes, defaultWarehouseCode: 
   const [pending, setPending] = useState(false);
   const [error, setError, refusal] = useRefusalError();
   const [confirm, setConfirm] = useState(false);
-  const [done, setDone] = useState<{ id: string; rows: number; value: string; data?: unknown; warnings?: Warning[] } | null>(
-    preview?.applied ? { ...preview.applied, data: preview.applied.replayed ? { replayed: true, warnings: null } : {} } : null,
-  );
+  const notify = useNotify();
+  const sayWarnings = useSayWarnings();
+  /** an opening has no number of its own: the way to it is its page */
+  const openingDoc = (id: string) => ({ id, label: t("openDocument"), href: hrefWithBranch(`/${companyId}/inventory/opening/${id}`, null) });
+  const applied = (id: string, count: number, value: string) => notify.success(`${t("applied", { rows: count })} ${cost.value.replace("{value}", fmtNum(value))}`,
+    { key: "opening", doc: openingDoc(id) });
+  // design previews: what an answer said
+  useEffect(() => {
+    if (!preview?.applied) return;
+    applied(preview.applied.id, preview.applied.rows, preview.applied.value);
+    if (preview.applied.replayed) sayWarnings({ replayed: true, warnings: null }, [], openingDoc(preview.applied.id), "apply");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const requestId = useDocumentRequestId();
   const payload = openingRowsPayload(rows);
   const signature = JSON.stringify(payload);
@@ -128,7 +137,8 @@ export function OpeningEntry({ companyId, warehouseCodes, defaultWarehouseCode: 
       requestId.reset();
       const d = res.data as { id: string; rows: number; value: number | string };
       setConfirm(false);
-      setDone({ id: d.id, rows: d.rows, value: String(d.value ?? "0"), data: res.data, warnings: res.warnings });
+      applied(d.id, d.rows, String(d.value ?? "0"));
+      sayWarnings(res.data, res.warnings, openingDoc(d.id), "apply");
       // back to an empty grid: a file applied is done with (m-i)
       setRows([blank(first)]); setCheck(null); setFromFile(null); setFileName(null); setFileProblems([]);
       router.refresh();
@@ -211,11 +221,6 @@ export function OpeningEntry({ companyId, warehouseCodes, defaultWarehouseCode: 
 
   return (
     <Stack gap="lg">
-      {done ? (
-        <Alert tone="success" action={<Link href={hrefWithBranch(`/${companyId}/inventory/opening/${done.id}`, null)}>{t("openDocument")}</Link>}>
-          {t("applied", { rows: done.rows })} {cost.value.replace("{value}", fmtNum(done.value))}
-        </Alert>
-      ) : null}
       <Card>
         <Stack>
           <Heading>{t("fromFile")}</Heading>
@@ -225,11 +230,10 @@ export function OpeningEntry({ companyId, warehouseCodes, defaultWarehouseCode: 
           </Row>
           <FileInput messages={ui.file} label={t("fileLabel")} buttonLabel={t("chooseFile")} statusText={reading ? t("reading") : fileName ?? t("noFile")} loadingHint={t("fileLoading")}
             accept=".csv,.xlsx" disabled={reading || pending} onFile={(f) => void readFile(f)} />
-          {fileProblems.map((p) => <Alert key={p} tone="error">{p}</Alert>)}
+          {fileProblems.map((p) => <PageState key={p} tone="error">{p}</PageState>)}
           {fromFile ? <Alert tone="info">{t("readRows", { count: rows.length })}</Alert> : null}
         </Stack>
       </Card>
-      {done ? <DocWarnings data={done.data} warnings={done.warnings} /> : null}
       <Card>
         <Stack>
           <Heading>{t("entryTitle")}</Heading>
@@ -271,9 +275,9 @@ export function OpeningEntry({ companyId, warehouseCodes, defaultWarehouseCode: 
             <Row><Button onClick={addRow} disabled={rows.length >= OPENING_ROWS_CAP}>{t("addRow")}</Button></Row>
           )}
           {check?.signature === signature && check.valid ? (
-            <Alert tone="success">{t("valid", { rows: check.rows, items: check.items })} {check.entryDate ? `(${fmtIsoDate(check.entryDate)})` : ""}</Alert>
+            <PageState tone="success">{t("valid", { rows: check.rows, items: check.items })} {check.entryDate ? `(${fmtIsoDate(check.entryDate)})` : ""}</PageState>
           ) : null}
-          {check?.signature === signature && !check.valid && check.count > 0 ? <Alert tone="error">{t("invalid", { count: check.count })}</Alert> : null}
+          {check?.signature === signature && !check.valid && check.count > 0 ? <PageState tone="error">{t("invalid", { count: check.count })}</PageState> : null}
           {check?.truncated ? <Text variant="meta">{t("truncated")}</Text> : null}
           {!checked ? <Text variant="meta">{t("validateFirst")}</Text> : null}
           <RecordedBefore answer={requestId.earlier} open={(id) => `/${companyId}/inventory/opening/${id}`} />

@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { FormEvent } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { FactGrid } from "@/components/ui/FactGrid";
@@ -26,6 +26,8 @@ import type { TerminalRow } from "@/types/platform";
 import { approveTerminalAction, findTerminalAction, registerTerminalAction } from "../actions";
 import { deviceState, registerBlockedBy, registeredRow, terminalErrorKey, tillPath, withKnown } from "./terminal-model";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
+import { useErrorState } from "@/lib/hooks/useErrorState";
+import { useNotify } from "@/lib/hooks/useNotify";
 
 // The device's memory (local storage) read as one string: a stable snapshot for useSyncExternalStore; null while rendering on the server.
 const subscribe = (onChange: () => void) => {
@@ -55,6 +57,7 @@ export function PosEntry({ companyId, terminals, branches, canApprove, hasPosPin
 }) {
   const keepBranch = useKeepBranch();
   const t = useTranslations("posEntry");
+  const notify = useNotify();
   const te = useTranslations("settings.terminals.errors");
   const st = useTranslations("status.terminal");
   const ui = useUiMessages();
@@ -65,7 +68,7 @@ export function PosEntry({ companyId, terminals, branches, canApprove, hasPosPin
   const [leftovers, setLeftovers] = useState<TillLeftovers | null | undefined>(undefined);
   const [lookedUp, setLookedUp] = useState(false);
   const [again, setAgain] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useErrorState<string | null>(null);
   const [pending, setPending] = useState(false);
 
   const adopt = (row: TerminalRow) => {
@@ -159,7 +162,7 @@ export function PosEntry({ companyId, terminals, branches, canApprove, hasPosPin
     setPending(true); setMsg(null);
     try {
       const r = await approveTerminalAction({ companyId, terminalId });
-      if (r.ok) router.refresh();
+      if (r.ok) { notify.success(t("approvedHere")); router.refresh(); }
       else setMsg(errorText(r));
     } catch (err) {
       setMsg(errorText(undefined, err));
@@ -201,7 +204,7 @@ export function PosEntry({ companyId, terminals, branches, canApprove, hasPosPin
             <Heading>{t("register.title")}</Heading>
             <Text>{t("register.intro")}</Text>
             {unreadable}
-            {msg ? <Alert tone="error">{msg}</Alert> : null}
+            <ErrorAlert error={msg} />
             {blockedNotice ?? (open.length === 0 ? <Alert tone="warning">{t("register.noBranch")}</Alert> : (
               <>
                 <SearchSelect name="branch" label={t("register.branch")} messages={ui.select} defaultValue={open.length === 1 ? open[0].id : ""} required
@@ -237,7 +240,7 @@ export function PosEntry({ companyId, terminals, branches, canApprove, hasPosPin
           <Heading>{t(`${state.kind}.title`)}</Heading>
           {badge}
           {facts}
-          {msg ? <Alert tone="error">{msg}</Alert> : null}
+          <ErrorAlert error={msg} />
           {state.kind === "pending" ? (
             <>
               <Text>{canApprove ? t("pending.youApprove") : t("pending.whoApproves")}</Text>

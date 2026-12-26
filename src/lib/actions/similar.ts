@@ -14,7 +14,3 @@ export function similarFields(replayed: boolean, warnings: readonly Warning[] | 
     return field && (w.detail as { party_id?: unknown } | undefined)?.party_id === undefined ? [field] : [];
   });
 }
-
-/** The same through the address of the record's page (?similar=): known fields only, each once. */
-export const similarParam = (value: string | string[] | undefined): SimilarField[] =>
-  typeof value === "string" ? [...new Set(value.split(","))].filter((x): x is SimilarField => x === "tax_number" || x === "commercial_registration") : [];

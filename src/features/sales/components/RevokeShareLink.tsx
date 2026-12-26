@@ -2,12 +2,15 @@
 
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Row, Stack } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import type { ShareDocType } from "@/types/sales";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { ConfirmDialog } from "@/components/ui/dialogs";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { revokeShareAction } from "../actions";
 
 /**
@@ -16,17 +19,17 @@ import { revokeShareAction } from "../actions";
  */
 export function RevokeShareLink({ companyId, docType, docId }: { companyId: string; docType: ShareDocType; docId: string }) {
   const t = useTranslations("sales.share.revoke");
+  const notify = useNotify();
   const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState(false);
-  const [done, setDone] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorState<string | null>(null);
 
   async function revoke() {
     setPending(true);
     setError(null);
     try {
       const res = await revokeShareAction({ companyId, docType, docId });
-      if (res.ok) setDone(res.data.revoked);
+      if (res.ok) { if (res.data.revoked > 0) notify.success(t("done")); else notify.warning(t("none"), null); }
       else setError(res.code === "NOT_FOUND" ? t("notFound") : t("failed"));
     } catch (e) {
       setError(isStaleActionError(e) ? t("stale") : t("failed"));
@@ -38,22 +41,12 @@ export function RevokeShareLink({ companyId, docType, docId }: { companyId: stri
 
   return (
     <Stack>
-      {done !== null ? <Alert tone={done > 0 ? "success" : "info"}>{done > 0 ? t("done") : t("none")}</Alert> : null}
-      {error ? <Alert tone="error">{error}</Alert> : null}
-      {confirming ? (
-        <>
-          <Alert tone="warning">{t("confirm")}</Alert>
-          <Row>
-            <Button variant="danger" pending={pending} onClick={() => void revoke()}>{t("confirmButton")}</Button>
-            <Button onClick={() => setConfirming(false)} disabled={pending}>{t("cancel")}</Button>
-          </Row>
-        </>
-      ) : (
-        <>
-          <Text variant="meta">{t("hint")}</Text>
-          <Row><Button onClick={() => { setDone(null); setConfirming(true); }}>{t("button")}</Button></Row>
-        </>
-      )}
+      <ErrorAlert error={error} />
+      <Text variant="meta">{t("hint")}</Text>
+      <Row><Button onClick={() => setConfirming(true)}>{t("button")}</Button></Row>
+      <ConfirmDialog open={confirming} title={t("button")} tone="danger" onClose={() => setConfirming(false)} onConfirm={() => void revoke()} confirmLabel={t("confirmButton")} cancelLabel={t("cancel")} pending={pending}>
+        <Text>{t("confirm")}</Text>
+      </ConfirmDialog>
     </Stack>
   );
 }

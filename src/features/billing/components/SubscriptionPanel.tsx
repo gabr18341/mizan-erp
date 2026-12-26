@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
-import { Alert, ErrorAlert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert, FieldError } from "@/components/ui/Alert";
 import { Amount } from "@/components/ui/Amount";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -35,6 +35,7 @@ import { QuoteFacts } from "./QuoteFacts";
 import { RECEIPT_TYPES, receiptProblem } from "../receipt-file";
 import type { CreditMovement, RequestRow, SubscriptionOverview } from "../types";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
+import { useNotify } from "@/lib/hooks/useNotify";
 
 const money = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const day = (iso: string | null) => (iso ? isoToDisplay(iso.slice(0, 10)) : "—");
@@ -52,6 +53,7 @@ export function SubscriptionPanel({ companyId, data, today }: { companyId: strin
   const t = useTranslations("billing");
   const ui = useUiMessages();
   const router = useRouter();
+  const notify = useNotify();
   const { company, usage, plans, methods } = data;
   const pending = data.requests.find((r) => r.status === "pending") ?? null;
   const [planCode, setPlanCode] = useState(company.planCode && plans.some((p) => p.code === company.planCode) ? company.planCode : plans[0]?.code ?? "");
@@ -61,7 +63,6 @@ export function SubscriptionPanel({ companyId, data, today }: { companyId: strin
   const [amount, setAmount] = useState<string | null>(null);
   const [upload, setUpload] = useState<Upload>({ state: "none" });
   const request = useDocumentRequestId();
-  const [sent, setSent] = useState<{ number: string } | null>(null);
   const form = useActionForm(submitSubscriptionRequestAction);
 
   const plan = plans.find((p) => p.code === planCode) ?? null;
@@ -118,7 +119,7 @@ export function SubscriptionPanel({ companyId, data, today }: { companyId: strin
     // an earlier press is a request already, with other terms: the page read again shows it waiting
     if (request.refused(res)) router.refresh();
     if (res?.ok) {
-      setSent({ number: String((res.data as { number?: string } | null)?.number ?? "") });
+      notify.success(t("sent", { number: String((res.data as { number?: string } | null)?.number ?? "") }), { key: "subscription" });
       request.reset();
       router.refresh();
     }
@@ -160,7 +161,6 @@ export function SubscriptionPanel({ companyId, data, today }: { companyId: strin
         </Stack>
       </Card>
 
-      {sent ? <Alert tone="success">{t("sent", { number: sent.number })}</Alert> : null}
 
       <RecordedBefore answer={request.earlier} />
       {shown ? (
@@ -236,7 +236,7 @@ export function SubscriptionPanel({ companyId, data, today }: { companyId: strin
             <FileInput messages={ui.file} label={t("receipt")} buttonLabel={t("receiptButton")} loadingHint={t("receiptLoading")} accept={RECEIPT_TYPES.join(",")}
               statusTestId="receipt-status" disabled={upload.state === "uploading"} onFile={(f) => void onFile(f)}
               statusText={upload.state === "ready" ? t("receiptReady") : upload.state === "uploading" ? t("receiptUploading") : upload.state === "error" ? upload.message : t("receiptNone")} />
-            {form.fields.receiptPath ? <Alert tone="error">{form.fields.receiptPath}</Alert> : null}
+            <FieldError>{form.fields.receiptPath}</FieldError>
             </>)}
             {nothingDue ? <ErrorAlert error={form.error} refusal={form.refusal} /> : null}
             <Row>

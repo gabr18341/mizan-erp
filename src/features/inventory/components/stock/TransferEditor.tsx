@@ -11,7 +11,7 @@ import { useRef, useState, useTransition } from "react";
 import { usePendingStall } from "@/components/ui/use-pending-stall";
 import type { FormEvent } from "react";
 import { FixLink } from "@/components/ui/FixLink";
-import { Alert, ErrorAlert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert, WarningAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Form } from "@/components/ui/Form";
@@ -22,6 +22,8 @@ import { Heading, Text } from "@/components/ui/text";
 import type { DocumentPlace } from "@/lib/branch/document-default";
 import { carryBranch } from "@/lib/branch/current-branch";
 import type { WarehouseOption } from "@/types/stock";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { saveTransferAction } from "../../actions";
 import { DocDateField, useDefaultDay } from "./DocDateField";
 import { DocLinesEditor } from "./DocLinesEditor";
@@ -64,6 +66,7 @@ function TransferEditorBody({ companyId, today, warehouses, destinations, fracti
   const at = usePlace(place);
   const locale = useLocale();
   const router = useRouter();
+  const notify = useNotify();
   const docErrors = useDocErrors();
   const intent = useIntentKey();
   const formCreated = useFormCreated();
@@ -73,7 +76,7 @@ function TransferEditorBody({ companyId, today, warehouses, destinations, fracti
   const setV = (update: (cur: typeof v) => typeof v) => setState((cur) => update({ ...cur, sourceWarehouseId: cur.sourceWarehouseId ?? v.sourceWarehouseId }));
   const trackDay = useDefaultDay(today, v.docDate, (docDate) => setState((cur) => ({ ...cur, docDate })));
   const [problems, setProblems] = useState<Record<string, LineProblem>>(preview?.problems ?? {});
-  const [errors, setErrors] = useState<DocErrors>(preview?.errors ?? NO_ERRORS);
+  const [errors, setErrors] = useErrorState<DocErrors>(preview?.errors ?? NO_ERRORS);
   const [pending, setPending] = useState(false);
   // a NEW document that the server confirmed: it is saved even if the re-read that moves the page stalls, so leaving asks nothing (n1)
   const [created, setCreated] = useState(false);
@@ -129,7 +132,7 @@ function TransferEditorBody({ companyId, today, warehouses, destinations, fracti
       intent.reset();
       const d = res.data as { id: string; number: string };
       if (v.id) { own.saved(t("saved", { number: d.number })); startReread(() => router.refresh()); }
-      else { setCreated(true); formCreated(); startReread(() => router.push(carryBranch(`/${companyId}/inventory/transfers/${d.id}`, window.location.search))); }
+      else { setCreated(true); formCreated(); notify.success(t("saved", { number: d.number })); startReread(() => router.push(carryBranch(`/${companyId}/inventory/transfers/${d.id}`, window.location.search))); }
     } finally {
       setPending(false);
     }
@@ -169,7 +172,7 @@ function TransferEditorBody({ companyId, today, warehouses, destinations, fracti
         </Stack>
       </Card>
       <ErrorAlert error={errors.form} refusal={errors.refusal} />
-      {rereadStalled ? <Alert tone="warning" action={<Button variant="ghost" onClick={() => window.location.reload()}>{tc("reload")}</Button>}>{tc("rereadStalled")}</Alert> : null}
+      {rereadStalled ? <WarningAlert action={<Button variant="ghost" onClick={() => window.location.reload()}>{tc("reload")}</Button>}>{tc("rereadStalled")}</WarningAlert> : null}
       {canSave ? (
         <StickyBar>
           <Row>

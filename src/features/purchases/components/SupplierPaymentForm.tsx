@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useNegativeCash } from "@/components/NegativeCash";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
@@ -40,6 +40,8 @@ import { NO_PURCHASE_ERRORS, purchaseErrorsOf } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
 import { day, money } from "./format";
 import { AT_PARAM, carryBranch, withoutPlace } from "@/lib/branch/current-branch";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 // rare: fetched when a payment first needs it (the first-load budget)
 const SurplusDialog = lazyRetry(() => import("./SurplusDialog").then((m) => m.SurplusDialog));
@@ -73,6 +75,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
   const ui = useUiMessages();
   const at = usePlace(place);
   const router = useRouter();
+  const notify = useNotify();
   const ids = useDocumentRequestId();
   const busy = useRef(false);
   const first = suppliers.some((s) => s.id === initialSupplier) ? initialSupplier! : suppliers[0]?.id ?? "";
@@ -93,10 +96,11 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
   const [reference, setReference] = useState("");
   const [picked, setPicked] = useState<{ key: string; amount: string }[]>([]);
   const [upload, setUpload] = useState<Upload>({ state: "none" });
-  const [errors, setErrors] = useState<PurchaseErrors>(NO_PURCHASE_ERRORS);
+  const [errors, setErrors] = useErrorState<PurchaseErrors>(NO_PURCHASE_ERRORS);
   const [expected, setExpected] = useState<string | null>(null);
-  const [done, setDone] = useState<{ id: string; number: string; again: boolean; left: string | null } | null>(null);
   const [surplus, setSurplus] = useState<{ asked: Surplus; again: boolean; answer: (yes: boolean) => void } | null>(null);
+  /** something was paid here: the way back to where he came from stays on the page */
+  const [paid, setPaid] = useState(false);
   const [pending, setPending] = useState(false);
   const cash = useNegativeCash();
 
@@ -186,7 +190,10 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
       const d = res.data as { id?: string; number?: string; replayed?: boolean; unallocated?: number | string; currency?: Currency } | null;
       // what the server left unallocated, not the figure he was asked about: the debt may have changed while the question was open
       const left = yes && Number(d?.unallocated ?? 0) > 0 ? money(String(d!.unallocated), d!.currency ?? cur) : null;
-      setDone({ id: String(d?.id ?? ""), number: String(d?.number ?? ""), again: d?.replayed === true, left });
+      setPaid(true);
+      const doc = { id: String(d?.id ?? ""), label: String(d?.number ?? ""), href: d?.id ? carryBranch(`/${companyId}/purchases/payments/${d.id}`, window.location.search) : undefined };
+      if (d?.replayed === true) notify.warning(te("recorded.again", { number: String(d.number ?? "") }), doc, { op: "again", testId: "payment-done" });
+      else notify.success(left ? t("doneAdvance", { number: String(d?.number ?? ""), left }) : t("done", { number: String(d?.number ?? "") }), { doc, testId: "payment-done" });
       boxOf.release();
       setAmount(""); setDiscount(""); setReference(""); setPicked([]); setUpload({ state: "none" });
       void load(supplierId);
@@ -210,14 +217,9 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
     <Card>
       <Form onSubmit={submit}>
         <LeaveGuard when={(amount.trim() !== "" || picked.length > 0) && !pending} messages={ui.leave} />
-        {done ? (
-          <Alert tone="success" action={<>
-            {done.id ? <Button variant="ghost" href={carryBranch(`/${companyId}/purchases/payments/${done.id}`, window.location.search)}>{t("open")}</Button> : null}
-            {back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : null}
-          </>}><span data-testid="payment-done">{done.again ? te("recorded.again", { number: done.number }) : done.left ? t("doneAdvance", { number: done.number, left: done.left }) : t("done", { number: done.number })}</span></Alert>
-        ) : null}
+        {paid && back ? <Actions><Button href={back}>{t("returnBack")}</Button></Actions> : null}
         <RecordedBefore answer={ids.earlier} list={`/${companyId}/purchases/payments`} open={(id) => `/${companyId}/purchases/payments/${id}`} />
-        {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}><span data-testid="purchase-error">{errors.form}</span></Alert> : null}
+        <ErrorAlert error={errors.form} refusal={errors.refusal} testId="purchase-error" />
         <SearchSelect label={t("supplier")} options={suppliers.map((s) => ({ value: s.id, label: s.label }))} messages={ui.select} value={supplierId}
           onChange={chooseSupplier} error={errors.fields.supplier_id} />
         {bankChange ? (

@@ -1,16 +1,14 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
 import { ConfirmDialog } from "@/components/ui/dialogs";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
-import { FixLink } from "@/components/ui/FixLink";
 import { Form } from "@/components/ui/Form";
 import { CellInput, Select } from "@/components/ui/inputs";
 import { Actions, Stack } from "@/components/ui/layout";
@@ -20,6 +18,9 @@ import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { Currency, SupplierOpening as Opening } from "@/types/purchases";
+import { useErrorState } from "@/lib/hooks/useErrorState";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 import { setSupplierOpeningAction, undoSupplierOpeningAction } from "../actions";
 import { NO_PURCHASE_ERRORS, purchaseErrorsOf } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
@@ -45,13 +46,14 @@ export function SupplierOpening({ companyId, supplier, opening, canSet, isOwner,
   const te = useTranslations("errors");
   const c = useTranslations("common");
   const ui = useUiMessages();
-  const router = useRouter();
+  const { refresh, settling } = useSettledRefresh();
+  const notify = useNotify();
   const ids = useDocumentRequestId();
   const busy = useRef(false);
   const [lines, setLines] = useState<Line[]>([empty()]);
   const branchOf = useSettledChoice(defaultBranchId ?? "");
   const branchId = branchOf.value;
-  const [errors, setErrors] = useState<PurchaseErrors>(NO_PURCHASE_ERRORS);
+  const [errors, setErrors] = useErrorState<PurchaseErrors>(NO_PURCHASE_ERRORS);
   const [pending, setPending] = useState(false);
   const [undoOpen, setUndoOpen] = useState(false);
   const [reason, setReason] = useState("");
@@ -77,9 +79,9 @@ export function SupplierOpening({ companyId, supplier, opening, canSet, isOwner,
     const res = await setSupplierOpeningAction({ companyId, ...body, requestId: ids.get() }).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     busy.current = false;
     setPending(false);
-    if (res?.ok) { ids.reset(); branchOf.release(); setLines([empty()]); router.refresh(); return; }
+    if (res?.ok) { ids.reset(); branchOf.release(); setLines([empty()]); notify.success(t("saved")); refresh(); return; }
     // his opening is recorded already: the page read again shows it in place of the form
-    if (ids.refused(res)) { router.refresh(); return; }
+    if (ids.refused(res)) { refresh(); return; }
     setErrors(res ? purchaseErrorsOf(tp, te, res, { currency: cur }) : { ...NO_PURCHASE_ERRORS, form: te(stale ? "staleVersion" : "network") });
   }
   async function undo() {
@@ -90,7 +92,7 @@ export function SupplierOpening({ companyId, supplier, opening, canSet, isOwner,
     busy.current = false;
     setPending(false);
     setUndoOpen(false);
-    if (res?.ok) { router.refresh(); return; }
+    if (res?.ok) { notify.success(t("undone")); refresh(); return; }
     setErrors(res ? purchaseErrorsOf(tp, te, res, { currency: cur }) : { ...NO_PURCHASE_ERRORS, form: te("network") });
   }
 
@@ -99,7 +101,7 @@ export function SupplierOpening({ companyId, supplier, opening, canSet, isOwner,
       <Stack>
         <Heading>{t("title")}</Heading>
         {live ? null : <RecordedBefore answer={ids.earlier} />}
-        {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
+        <ErrorAlert error={errors.form} refusal={errors.refusal} />
         {live ? (
           <Stack>
             <Text testId="supplier-opening">{t("posted", { amount: money(live.amount, live.currency), date: day(live.entryDate) })}</Text>
@@ -108,7 +110,7 @@ export function SupplierOpening({ companyId, supplier, opening, canSet, isOwner,
               { key: "due", header: t("due"), cell: (l) => (l.dueDate ? <bdi dir="ltr">{day(l.dueDate)}</bdi> : t("dueTerms")) },
               { key: "amount", header: t("amount", { currency: live.currency }), kind: "num", cell: (l) => <bdi dir="ltr">{money(l.amount, live.currency)}</bdi> },
             ]} />
-            {isOwner ? <Actions><Button variant="danger" onClick={() => setUndoOpen(true)}>{t("undo")}</Button></Actions> : null}
+            {isOwner ? <Actions><Button variant="danger" pending={settling} onClick={() => setUndoOpen(true)}>{t("undo")}</Button></Actions> : null}
           </Stack>
         ) : !canSet ? <Text variant="meta">{t("who")}</Text> : !supplier.isActive ? <Text variant="meta">{t("inactive")}</Text> : (
           <Form onSubmit={submit}>
@@ -124,7 +126,7 @@ export function SupplierOpening({ companyId, supplier, opening, canSet, isOwner,
             ]} />
             <Actions>
               <Button type="button" variant="ghost" icon="plus" onClick={() => setLines((ls) => [...ls, empty()])}>{t("addLine")}</Button>
-              <Button variant="primary" type="submit" pending={pending}>{t("save")}</Button>
+              <Button variant="primary" type="submit" pending={pending || settling}>{t("save")}</Button>
             </Actions>
             <Text variant="meta">{t("dueHint")}</Text>
           </Form>

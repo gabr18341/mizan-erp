@@ -6,12 +6,11 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
 import { FormDialog } from "@/components/ui/dialogs";
-import { FixLink } from "@/components/ui/FixLink";
 import { Form } from "@/components/ui/Form";
 import { Checkbox, Select, TextInput } from "@/components/ui/inputs";
 import { Actions, Stack } from "@/components/ui/layout";
@@ -19,6 +18,8 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Heading, Text } from "@/components/ui/text";
 import type { ActionResult } from "@/lib/actions/result";
 import type { Department, HrSettings, LeaveType, PayComponent } from "@/types/hr";
+import { byName, useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { saveDepartmentAction, saveHrSettingsAction, saveLeaveTypeAction, savePayComponentAction } from "../actions";
 import { amountText, typed, wholeNumber } from "../hr-model";
 import { NO_HR_ERRORS, hrErrorsOf } from "./hr-errors";
@@ -43,6 +44,7 @@ export function HrSettingsForm({ companyId, settings, leaveTypes, departments, c
   const te = useTranslations("errors");
   const c = useTranslations("common");
   const router = useRouter();
+  const notify = useNotify();
   const busy = useRef(false);
   const [divisor, setDivisor] = useState(String(settings?.absenceDivisor ?? 30));
   const [overtime, setOvertime] = useState(String(settings?.overtimeRate ?? 1.5));
@@ -50,17 +52,14 @@ export function HrSettingsForm({ companyId, settings, leaveTypes, departments, c
   const [unit, setUnit] = useState<"minute" | "hour">(settings?.lateRule.unit ?? "minute");
   const once = useCreateOnce();
   /** the leave type or department just added was recorded by an earlier press */
-  const [again, setAgain] = useState(false);
-  const [errors, setErrors] = useState<HrErrors>(NO_HR_ERRORS);
-  const [saved, setSaved] = useState(false);
+  const [errors, setErrors] = useErrorState<HrErrors>(NO_HR_ERRORS);
   const [pending, setPending] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [dialogError, setDialogError] = useState<{ text: string | null; refusal?: ActionResult<unknown> }>({ text: null });
+  const [dialogError, setDialogError] = useErrorState<{ text: string | null; refusal?: ActionResult<unknown> }>({ text: null });
 
   async function saveValues(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy.current) return;
-    setSaved(false);
     const d = wholeNumber(divisor, 31);
     const g = wholeNumber(grace, 240);
     const o = amountText(overtime, 3);
@@ -74,7 +73,7 @@ export function HrSettingsForm({ companyId, settings, leaveTypes, departments, c
     const res = await saveHrSettingsAction({ companyId, absenceDivisor: d!, overtimeRate: o!, graceMinutes: g!, unit }).catch(() => undefined);
     busy.current = false;
     setPending(null);
-    if (res?.ok) { setErrors(NO_HR_ERRORS); setSaved(true); router.refresh(); return; }
+    if (res?.ok) { setErrors(NO_HR_ERRORS); notify.success(t("saved"), { key: "saved", testId: "settings-saved" }); router.refresh(); return; }
     setErrors(res ? hrErrorsOf(th, te, res, ["absence_divisor", "overtime_rate", "late_rule.grace_minutes", "late_rule.unit"]) : { ...NO_HR_ERRORS, form: te("network") });
   }
 
@@ -107,20 +106,18 @@ export function HrSettingsForm({ companyId, settings, leaveTypes, departments, c
     const named = !dialog.id && once.refused(res, dialog.kind);
     if (named || res?.ok || !res) router.refresh();
     if (named) return;
-    if (res?.ok) { setAgain(replayed(res)); setDialog(null); return; }
+    if (res?.ok) { notify.saved(t("saved"), replayed(res), byName("name" in dialog ? dialog.name.trim() : "")); setDialog(null); return; }
     setDialogError(res ? { text: hrErrorsOf(th, te, res).form, refusal: res } : { text: te("network") });
   }
-  const open = (d: Dialog) => { setAgain(false); setDialogError({ text: null }); setDialog(d); };
+  const open = (d: Dialog) => { setDialogError({ text: null }); setDialog(d); };
 
   return (
     <Stack gap="lg">
-      {again ? <Alert tone="success">{te("recorded.before")}</Alert> : null}
       <Alert tone="info">{t("appliesTo")}</Alert>
       <Card>
         <Form onSubmit={saveValues}>
           <Heading>{t("values")}</Heading>
-          {saved ? <Alert tone="success"><span data-testid="settings-saved">{t("saved")}</span></Alert> : null}
-          {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}><span data-testid="hr-error">{errors.form}</span></Alert> : null}
+          <ErrorAlert error={errors.form} refusal={errors.refusal} testId="hr-error" />
           <TextInput label={t("divisor")} hint={t("divisorHint")} inputMode="numeric" dir="ltr" value={divisor} onChange={(e) => setDivisor(e.target.value)}
             error={errors.fields.absence_divisor} disabled={!canPay} data-testid="settings-divisor" />
           <TextInput label={t("overtime")} hint={t("overtimeHint")} inputMode="decimal" dir="ltr" value={overtime} onChange={(e) => setOvertime(e.target.value)}

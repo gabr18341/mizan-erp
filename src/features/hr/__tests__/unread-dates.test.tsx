@@ -20,7 +20,7 @@ describe("ending a service while the hire date cannot be read", () => {
     const f = driveForm(<EmployeeForm contact={null} companyId="c" employee={{ id: "e", code: "1", name: "e", fullName: "سارة", hiredOn: "2026-01-01", endedOn: null, phone: null, branchId: "b", departmentId: null, jobTitle: null, memberId: null, payMethod: "cash", bankAccount: null, notes: null } as never}
       branches={[{ value: "b", label: "b" }]} departments={[]} members={[]} defaultBranchId="b" today="2026-12-22" canManage />);
     const dialog = () => f.elements().find((e) => "onConfirm" in e.props)!.props as { onConfirm: () => void; onClose: () => void };
-    const says = () => f.elements().some((e) => e.props.children === "endNoHire");
+    const says = () => f.elements().some((e) => e.props.error === "endNoHire");
     return { f, dialog, says };
   };
   it("the dialog says so and nothing is saved; corrected, it ends", async () => {

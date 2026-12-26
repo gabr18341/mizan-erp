@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { devices, expect, test } from "@playwright/test";
-import type { Browser, BrowserContext, BrowserContextOptions, Page } from "@playwright/test";
+import type { Browser, BrowserContext, BrowserContextOptions, Page, Request, Response } from "@playwright/test";
 import { SUPABASE_URL, codeIn, dbSkipReason, newestMail, probeSupabase, readBody, joinByInvite } from "./support";
 
 // The point of sale against a real database (CI: local stack, E2E_REQUIRE_SUPABASE=1; elsewhere it names why it skips), T004 Task 8:
@@ -230,8 +230,21 @@ test.describe("point of sale", () => {
 
     // offline: the page comes back from the service worker and keeps selling
     await c.context.setOffline(true);
+    // T014-2: the notification centre is on every page, the till too; its files are the worker's like the till's own
+    const failed: string[] = [];
+    const network: string[] = [];
+    const onFailed = (r: Request) => { if (r.url().includes("/_next/static/")) failed.push(r.url()); };
+    const onAnswer = (r: Response) => { if (r.url().includes("/_next/static/") && !r.fromServiceWorker()) network.push(r.url()); };
+    c.page.on("requestfailed", onFailed);
+    c.page.on("response", onAnswer);
     await c.page.reload();
     await expect(c.page.getByLabel(SCAN)).toBeVisible({ timeout: 30_000 });
+    await expect(c.page.locator(".mz-notes [aria-live=assertive]")).toBeAttached();
+    await expect(c.page.locator(".mz-notes [aria-live=polite]")).toBeAttached();
+    expect(await c.page.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toContain("/serwist/sw.js");
+    expect({ failed, network }).toEqual({ failed: [], network: [] });
+    c.page.off("requestfailed", onFailed);
+    c.page.off("response", onAnswer);
     for (let k = 0; k < 20; k++) await sellOne(c.page, w);
     await expect(c.page.getByText("بدون اتصال — 20 فاتورة في الانتظار")).toBeVisible();
 

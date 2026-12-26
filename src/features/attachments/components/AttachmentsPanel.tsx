@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { Fragment, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert, PageState } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { FileInput } from "@/components/ui/FileInput";
 import { Actions, Row, Stack } from "@/components/ui/layout";
@@ -18,6 +18,9 @@ import type { ActionResult } from "@/lib/actions/result";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { DOCUMENT_FILE_ACCEPT, DOCUMENT_FILE_MAX_BYTES, DOCUMENT_FILES_MAX, DOCUMENT_IMAGE_AIM_BYTES, DOCUMENT_IMAGE_READABLE, DOCUMENT_IMAGE_SIDE, fileSizeText } from "@/lib/inventory/document-file";
 import type { AttachmentDocType, DocumentAttachment } from "@/types/attachments";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { ConfirmDialog } from "@/components/ui/dialogs";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { attachmentLink, attachmentList, removeAttachment, sendAttachment } from "../requests";
 import { attachmentError } from "./attachments-model";
 
@@ -47,7 +50,8 @@ export function AttachmentsPanel({ companyId, docType, docId, files: given, canA
   const [busy, setBusy] = useState<"making" | "sending" | "removing" | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   /** said beside the chooser: what was added or removed, or why a file is not taken */
-  const [note, setNote] = useState<{ done: "added" | "removed" } | { error: string } | null>(null);
+  const notify = useNotify();
+  const [error, setError] = useErrorState<string | null>(null);
   /** said under one file's own line. On a phone the top of a long list is off the screen of who pressed. */
   const [about, setAbout] = useState<{ id: string; error: string } | null>(null);
   const [lost, setLost] = useState<Lost[]>([]);
@@ -82,41 +86,43 @@ export function AttachmentsPanel({ companyId, docType, docId, files: given, canA
 
   async function send(c: Chosen) {
     if (running.current) return;
-    setNote(null);
+    setError(null);
     setUnclear(null);
     const res = await call("sending", () => sendAttachment({ companyId, docType, docId, fileId: c.id, name: c.name, file: c.file }));
     const others = (l: Lost[]) => l.filter((x) => x.id !== c.id);
     if (!res || (!res.ok && res.code === "UNKNOWN")) {
       setLost((l) => [...others(l), { ...c, why: res ? attachmentError(t, te, res)! : te("network") }]);
-      await reread();
+      // only the answer was lost: the file is there
+      if ((await reread())?.some((x) => x.fileId === c.id)) notify.success(t("added"));
     } else {
       setLost(others);
-      setNote(res.ok ? { done: "added" } : { error: attachmentError(t, te, res)! });
+      if (res.ok) notify.success(t("added"));
+      else setError(attachmentError(t, te, res)!);
     }
   }
   async function choose(file: File) {
-    setNote(null);
+    setError(null);
     setUnclear(null);
     for (const l of lost) {
       if (!(await sameFile(l.from, file))) continue;
       if (missing.includes(l)) return send(l);
       setLost((x) => x.filter((y) => y.id !== l.id));
-      return setNote({ done: "added" }); // it arrived the first time
+      return void notify.success(t("added")); // it arrived the first time
     }
     // by its own first bytes: a phone may send a PDF without a type
     const pdf = (await file.slice(0, 5).text().catch(() => "")) === "%PDF-";
     if (!pdf) setBusy("making");
     const small = pdf ? { image: file, cutTo: null } : await shrinkTo(file, DOCUMENT_IMAGE_SIDE, DOCUMENT_IMAGE_AIM_BYTES, DOCUMENT_FILE_MAX_BYTES).catch(() => null);
     setBusy(null);
-    if (!small) return setNote({ error: t("unreadable") });
-    if (small.image.size > DOCUMENT_FILE_MAX_BYTES) return setNote({ error: t("error.file_size") });
+    if (!small) return setError(t("unreadable"));
+    if (small.image.size > DOCUMENT_FILE_MAX_BYTES) return setError(t("error.file_size"));
     const chosen = { id: crypto.randomUUID(), name: file.name, from: file, file: small.image };
     if (small.cutTo !== null && small.cutTo < DOCUMENT_IMAGE_READABLE) return setUnclear(chosen);
     await send(chosen);
   }
   async function remove(f: DocumentAttachment) {
     if (running.current) return;
-    setNote(null);
+    setError(null);
     setAbout(null);
     const res = await call("removing", () => removeAttachment({ companyId, id: f.id }));
     setAsking(null);
@@ -128,7 +134,7 @@ export function AttachmentsPanel({ companyId, docType, docId, files: given, canA
       setAbout((a) => (a?.id === f.id ? null : a)); // it was removed: only the answer was lost
     }
     setLost((l) => l.filter((x) => x.id !== f.fileId)); // chosen again after this, it is another file
-    setNote({ done: "removed" });
+    notify.success(t("removed"));
     if (shown?.id === f.id) setShown(null);
   }
   /** A picture opens here, under its line; a PDF in a new tab, opened inside the press (a browser refuses one opened later). */
@@ -147,8 +153,9 @@ export function AttachmentsPanel({ companyId, docType, docId, files: given, canA
     else if (!win.go(res.data.url)) setAbout({ id: f.id, error: t("blocked") });
   }
 
+  const asked = files.find((f) => f.id === asking);
   const full = files.length >= DOCUMENT_FILES_MAX;
-  const wrong = (error: string, action?: ReactNode) => <Alert tone="error" action={action}><span data-testid="attachment-error">{error}</span></Alert>;
+  const wrong = (error: string, action?: ReactNode) => <PageState tone="error" action={action}><span data-testid="attachment-error">{error}</span></PageState>;
   return (
     <Stack>
       {files.length > 0 ? (
@@ -164,14 +171,6 @@ export function AttachmentsPanel({ companyId, docType, docId, files: given, canA
                     {canRemove ? <Button variant="ghost" icon="trash" disabled={busy !== null} aria-label={t("removeOf", { name: f.name })} onClick={() => { setAbout(null); setAsking(f.id); }}>{t("remove")}</Button> : null}
                   </Actions>
                 </Row>
-                {asking === f.id ? (
-                  <Alert tone="warning" action={
-                    <Actions>
-                      <Button variant="danger" pending={busy === "removing"} onClick={() => void remove(f)}>{t("removeConfirm")}</Button>
-                      <Button variant="ghost" onClick={() => setAsking(null)}>{t("keep")}</Button>
-                    </Actions>
-                  }>{t("removeQuestion")}</Alert>
-                ) : null}
                 {about?.id === f.id ? wrong(about.error) : null}
                 {shown?.id === f.id ? <Thumb src={shown.url} alt={f.name} size="page" testId="attachment-image" /> : null}
               </Stack>
@@ -179,9 +178,12 @@ export function AttachmentsPanel({ companyId, docType, docId, files: given, canA
           ))}
         </List>
       ) : null}
+      <ConfirmDialog open={asked !== undefined} title={asked ? t("removeOf", { name: asked.name }) : ""} tone="danger" onClose={() => setAsking(null)} onConfirm={() => { if (asked) void remove(asked); }}
+        confirmLabel={t("removeConfirm")} cancelLabel={t("keep")} pending={busy === "removing"}>
+        <Text>{t("removeQuestion")}</Text>
+      </ConfirmDialog>
       {about && !files.some((f) => f.id === about.id) ? wrong(about.error) : null}
-      {!note && missing.length < lost.length ? <Alert tone="success">{t("added")}</Alert> : null}
-      {note ? ("done" in note ? <Alert tone="success">{t(note.done)}</Alert> : wrong(note.error)) : null}
+      <ErrorAlert error={error} testId="attachment-error" />
       {missing.map((l) => (
         <Fragment key={l.id}>
           {wrong(missing.length > 1 ? `${l.name}: ${l.why}` : l.why, canAdd && !full ? <Button disabled={busy !== null} onClick={() => void send(l)}>{t("retry")}</Button> : undefined)}

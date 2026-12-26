@@ -7,6 +7,7 @@ import { Banner } from "@/components/ui/Banner";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Text } from "@/components/ui/text";
+import { PageState } from "@/components/ui/Alert";
 import type {
   BranchBreakdown,
   CashReport,
@@ -572,5 +573,5 @@ function SignedAmount({ v, dashZero = false }: { v: unknown; dashZero?: boolean 
 
 /** A report RPC error in plain words (the shared errors.* messages). */
 export function ReportError({ text }: { text: string }) {
-  return <Banner tone="error">{text}</Banner>;
+  return <PageState tone="error">{text}</PageState>;
 }

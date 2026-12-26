@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ar from "@/i18n/ar.json";
 import { errorMessage } from "@/lib/actions/error-message";
+import { forget, snapshot, visible } from "@/components/ui/notify-store";
 import { driveForm, walk } from "@/lib/__tests__/form-driver";
 import { documentPlace } from "@/lib/branch/document-default";
 
@@ -78,7 +79,7 @@ const forms: Record<string, { open: () => Driven; press: (f: Driven) => unknown;
   "a purchase": { open: () => driveForm(<PurchaseInvoiceForm companyId="c" mode="full" suppliers={suppliers} warehouses={warehouses} defaultWarehouseId="w" place={place} boxes={[box]} taxes={[]} usdRate={null} today="2026-12-22"
       can={{ manageSuppliers: false, prices: false, itemsManage: false, rateOverride: false, openInvoice: true }} order={{ id: "o", number: "PO-1", status: "sent", supplierId: "p", warehouseId: "w", lines: [{ ...invLine, receivedQty: 0 }] } as never} />),
     press: submit, draft: (i: { invoice: { id: string; version: string } }) => [i.invoice.id, i.invoice.version] },
-  "a purchase draft": { open: () => driveForm(<InvoiceDocActions companyId="c" invoiceId="i" status="draft" supplierId="p" canPost canCancel canPrices={false} canItems={false} names={[]} usdRate={null} />), press: (f) => byText(f, ar.purchases.invoice.post)() },
+  "a purchase draft": { open: () => driveForm(<InvoiceDocActions companyId="c" invoiceId="i" number={null} status="draft" supplierId="p" canPost canCancel canPrices={false} canItems={false} names={[]} usdRate={null} />), press: (f) => byText(f, ar.purchases.invoice.post)() },
   "a sales return": { open: () => { const f = driveForm(<ReturnForm companyId="c" boxes={[box]} inv={{ id: "inv", number: "INV-1", branchId: A, currency: "SDG", openAmount: "0", lines: [{ id: "l", lineNo: 1, itemName: "سكر", qty: "5", unitPrice: "10", lineTotal: "50", factor: "1", batches: [] }] } as never} />);
       (f.elements().find((e) => typeof e.props.label === "string" && e.props.label.includes("سكر"))!.props.onChange as (e: unknown) => void)({ target: { value: "1" } }); return f; }, press: submit },
   "a sale paid in dollars": { open: () => sale(),
@@ -92,7 +93,7 @@ const refused = (after: number, more: object = {}) => ({ ok: false, code: "VALID
 const asked = (f: Driven) => f.elements().find((e) => "onAnswer" in e.props)?.props as { accounts: { figures: unknown }[]; again: boolean; onAnswer: (yes: boolean) => void } | undefined;
 const sent = () => act.send.mock.calls.map(([i]) => i as { cashConfirm?: unknown; requestId?: string; postRequestId?: string; invoice?: { requestId: string } });
 const id = (i: ReturnType<typeof sent>[number]) => i.requestId ?? i.invoice?.requestId;
-beforeEach(() => { act.send.mockReset(); act.last = undefined; act.first = undefined; typed.clear(); });
+beforeEach(() => { forget(); act.send.mockReset(); act.last = undefined; act.first = undefined; typed.clear(); });
 
 describe.each(Object.entries(forms))("%s", (name, c) => {
   /** «احفظ ورحّل» of a purchase answers ok, with the draft and why its posting was refused */
@@ -132,7 +133,7 @@ describe.each(Object.entries(forms))("%s", (name, c) => {
     expect(sent()).toHaveLength(1);
     expect(asked(f)).toBeUndefined();
     // that nothing was recorded, and that he can press again and confirm: on the form, or in the PIN's dialog, which shows what its press answers
-    const shown = [said, ...f.elements().flatMap((e) => Object.values(e.props).flat())];
+    const shown = [said, ...visible(snapshot()).map((n) => n.text), ...f.elements().flatMap((e) => Object.values(e.props).flat())];
     expect(shown).toContain(ar.errors.form.cash_account_id.balance_negative);
     void c.press(f);
     await tick();
@@ -173,7 +174,7 @@ describe("a supplier paid above what he is owed (T014-3)", () => {
     expect(sent().map((i) => [(i as { confirmSurplus?: string }).confirmSurplus, i.cashConfirm])).toEqual([[undefined, undefined], ["400.00", undefined], ["400.00", [{ cashAccountId: BOX, balanceAfter: -30 }]]]);
     expect(new Set(sent().map(id)).size).toBe(1);
     // the server's figure, not the 400 he was asked about
-    expect(JSON.stringify(f.elements().map((e) => e.props.children))).toContain("ومنه 450 ج.س");
+    expect(visible(snapshot()).map((n) => n.text).join(" ")).toContain("ومنه 450 ج.س"); // a note (T014-2)
   });
 
   it("«ارجع»: one press, and the amount says that nothing was recorded", async () => {
@@ -185,7 +186,8 @@ describe("a supplier paid above what he is owed (T014-3)", () => {
     await done;
     await tick();
     expect(sent()).toHaveLength(1);
-    expect(f.elements().find((e) => typeof e.props.error === "string")?.props.error).toContain("لم يُسجَّل شيء");
+    // the amount's own error, not the general one drawn above it (ErrorAlert, T014-2)
+    expect(f.elements().filter((e) => "label" in e.props && typeof e.props.error === "string").map((e) => e.props.error).join(" ")).toContain("لم يُسجَّل شيء");
   });
 });
 

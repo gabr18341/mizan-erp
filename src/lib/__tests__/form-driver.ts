@@ -66,7 +66,7 @@ export function driveForm(element: ReactElement, { effects = false, memo = false
       if (!kept.deps || !deps || deps.some((d, i) => !Object.is(d, kept.deps![i]))) Object.assign(kept, { value: f(), deps });
       return kept.value;
     },
-    useCallback: (f: unknown) => f, useId: () => "id",
+    useCallback: (f: unknown) => f, useEffectEvent: (f: unknown) => f, useId: () => "id",
     useEffect: (run: () => void | (() => void), deps?: unknown[]) => { const i = at; slot(() => null); if (effects) queued.set(i, { run, deps }); },
     useLayoutEffect: () => {}, useDebugValue: () => {},
   };

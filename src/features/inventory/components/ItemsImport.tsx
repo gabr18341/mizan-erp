@@ -23,6 +23,9 @@ import { IMPORT_MAX_ROWS, buildTemplateCsv, fileLineOfRow, readImportFile, table
 import type { TableProblem } from "./import-parser";
 import { fmtNum } from "./format";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { ErrorAlert, PageState } from "@/components/ui/Alert";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 type Loaded = { fileName: string; rows: ImportRow[]; lines: number[] };
 type Done = { items: number; categories: number; units: number; barcodes: number; prices: number };
@@ -40,6 +43,7 @@ const KEYS = new Set<string>(IMPORT_KEYS);
 export function ItemsImport({ companyId, canManage, preview }: { companyId: string; canManage: boolean; preview?: ImportPreview }) {
   const keepBranch = useKeepBranch();
   const t = useTranslations("inventory.import");
+  const notify = useNotify();
   const te = useTranslations("errors");
   const c = useTranslations("common");
   const locale = useLocale();
@@ -52,10 +56,10 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
 
   const [loaded, setLoaded] = useState<Loaded | null>(preview ? { fileName: preview.fileName, rows: preview.rows, lines: preview.lines } : null);
   const [problems, setProblems] = useState<TableProblem[]>([]);
-  const [readError, setReadError] = useState<string | null>(null);
+  const [readError, setReadError] = useErrorState<string | null>(null);
   const [validation, setValidation] = useState<ImportValidation | null>(preview?.validation ?? null);
   const [capErrors, setCapErrors] = useState<ImportRowError[]>([]);
-  const [validateError, setValidateError] = useState<string | null>(null);
+  const [validateError, setValidateError] = useErrorState<string | null>(null);
   const [done, setDone] = useState<Done | null>(preview?.done ?? null);
   const [reading, setReading] = useState(false);
   const [picked, setPicked] = useState<string | null>(preview?.fileName ?? null);
@@ -118,7 +122,7 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
   async function onApply() {
     if (!loaded || !validation?.valid) return;
     const res = await apply.submit({ companyId, rows: loaded.rows, fileName: loaded.fileName, requestId: ids.get() });
-    if (res?.ok) { setDone(res.data as Done); ids.reset(); }
+    if (res?.ok) { setDone(res.data as Done); notify.success(t("done", { items: (res.data as Done).items })); ids.reset(); }
     else ids.refused(res);
   }
 
@@ -147,7 +151,7 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
     return (
       <Card>
         <div className="mz-stack" data-testid="import-done">
-          <Banner tone="info">{t("done", { items: done.items })}</Banner>
+          <p className="mz-body">{t("done", { items: done.items })}</p>
           <p className="mz-body">{t("doneDetail", { categories: done.categories, units: done.units, barcodes: done.barcodes, prices: done.prices })}</p>
           <div className="mz-row">
             <Button variant="primary" href={keepBranch(`/${companyId}/inventory/items`)}>{t("toItems")}</Button>
@@ -180,18 +184,18 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
           ) : <Banner tone="info">{t("noPermission")}</Banner>}
           {reading || validate.pending ? <p className="mz-body" role="status">{t("checking")}</p> : null}
           {fileProblem ? (
-            <Banner tone="error">
+            <PageState tone="error">
               {fileProblem.code === "too_large" ? t("problem.tooLarge", { max: fileProblem.max }) : fileProblem.code === "wrong_type" ? t("problem.wrongType") : t("problem.empty")}
-            </Banner>
+            </PageState>
           ) : null}
-          {readError ? <Banner tone="error">{readError}</Banner> : null}
+          {readError ? <PageState tone="error">{readError}</PageState> : null}
           {problems.length > 0 ? (
-            <Banner tone="error"><ul className="mz-list">{problems.map((p, i) => <li key={i}>{problemText(p)}</li>)}</ul></Banner>
+            <PageState tone="error"><ul className="mz-list">{problems.map((p, i) => <li key={i}>{problemText(p)}</li>)}</ul></PageState>
           ) : null}
           {capErrors.length > 0 ? (
-            <Banner tone="error"><ul className="mz-list">{capErrors.map((er, i) => <li key={i}>{fieldMessage(te, "rows", er.code, { max: IMPORT_MAX_ROWS })}</li>)}</ul></Banner>
+            <PageState tone="error"><ul className="mz-list">{capErrors.map((er, i) => <li key={i}>{fieldMessage(te, "rows", er.code, { max: IMPORT_MAX_ROWS })}</li>)}</ul></PageState>
           ) : null}
-          {validateError ? <Banner tone="error">{validateError}</Banner> : null}
+          <ErrorAlert error={validateError} />
           <RecordedBefore answer={ids.earlier} list={`/${companyId}/inventory/items`} />
         </div>
       </Card>
@@ -204,9 +208,9 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
               <Banner tone="info">{t("clean", { rows: validation.rows, items: validation.items })}</Banner>
             ) : (
               // C40 (nav N3): a price column with no list of that kind: «أنشئ قائمة الأسعار» for the holders
-              <Banner tone="error" action={(validation?.errors ?? []).some((er) => er.code === "no_price_list") ? <FixLink fix={{ id: "priceLists" }} /> : undefined}>
+              <PageState tone="error" action={(validation?.errors ?? []).some((er) => er.code === "no_price_list") ? <FixLink fix={{ id: "priceLists" }} /> : undefined}>
                 {t("hasErrors", { count: badCount })}
-              </Banner>
+              </PageState>
             )}
             {validation.truncated ? <Banner tone="info">{t("truncated")}</Banner> : null}
             <div className="mz-table-wrap">
@@ -244,7 +248,7 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
                 </tbody>
               </table>
             </div>
-            {apply.error && !ids.earlier ? <Banner tone="error">{apply.error}</Banner> : null}
+            <ErrorAlert error={apply.error && !ids.earlier ? apply.error : null} />
             <div className="mz-row">
               <Button variant="primary" onClick={onApply} disabled={!clean || apply.pending || !canManage}>{apply.pending ? c("loading") : t("apply")}</Button>
               <Button onClick={reset} disabled={apply.pending}>{c("cancel")}</Button>

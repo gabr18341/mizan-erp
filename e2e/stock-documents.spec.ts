@@ -8,6 +8,7 @@ import { cutBoxes } from "./box-checks";
 import { SUPABASE_URL, dbSkipReason, probeSupabase, readBody, joinByInvite } from "./support";
 import { clickHydrated, hydrated } from "./hydration";
 import { openOptions, pickOption, selectField } from "./search-select";
+import { expectNotice } from "./notice";
 
 // T003 Task 9b: the stock document screens. DB-backed flows (CI, local Supabase, E2E_REQUIRE_SUPABASE=1) and preview flows (no DB).
 const PASSWORD = "E2e-pass-" + Date.now();
@@ -151,7 +152,10 @@ test.describe("stock documents with the database", () => {
     const transferUrl = page.url().split("?")[0];
     await page.getByRole("button", { name: "أرسل التحويل" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "أرسل التحويل" }).click();
-    await expect(page.getByText("أُرسل التحويل وهو الآن في الطريق.")).toBeVisible({ timeout: 20_000 });
+    await expectNotice(page, "success", "أُرسل التحويل وهو الآن في الطريق.", { timeout: 20_000 });
+    // the next step is there without opening the page again (T014, defect 8): the owner may receive it himself
+    await expect(page.getByRole("button", { name: "استلم التحويل" })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("button", { name: "أرسل التحويل" })).toHaveCount(0);
 
     // the storekeeper sees only Khartoum's warehouse for a new document, and the incoming transfer
     await store.goto(`${w.url}/inventory/transfers/new`);
@@ -189,7 +193,8 @@ test.describe("stock documents with the database", () => {
     expect(bodies.length).toBeGreaterThan(1000);
     expect(bodies).toContain("سكر الأمل"); // the capture really read the pages (Arabic decoded)
     expect(bodies).not.toMatch(COST_LEAK);
-    expect(bodies).not.toContain(PIN);
+    // a random id may hold the same four digits; the ids themselves are taken out, everything else is searched
+    expect(bodies.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "")).not.toContain(PIN);
   });
 
   test("write-off: the storekeeper's draft needs another approver; a token for a version that changed is refused and asked again; the owner then reverses it from his own session", async ({ page, browser }) => {
@@ -226,14 +231,17 @@ test.describe("stock documents with the database", () => {
     await expect(store.getByRole("dialog").getByText("النسخة 2")).toBeVisible();
     await store.getByRole("dialog").getByLabel("رمز PIN للمعتمِد").fill(PIN);
     await store.getByRole("dialog").getByRole("button", { name: "وافق" }).click();
-    await expect(store.getByText("نُفّذ الإتلاف.")).toBeVisible({ timeout: 20_000 });
+    await expectNotice(store, "success", "نُفّذ الإتلاف.", { timeout: 20_000 });
+    // the reversal is offered at once, without opening the page again (T014, defect 32)
+    await expect(store.getByRole("button", { name: "اعكس الإتلاف" })).toBeEnabled({ timeout: 20_000 });
 
     // the owner reverses from his own session (O16): a separate reversal document, linked both ways
     await page.goto(`${w.url}/inventory/write-offs/${adjId}`);
     await page.getByRole("button", { name: "اعكس الإتلاف" }).click();
     await page.getByRole("dialog").getByLabel("سبب العكس").fill("سُجّلت بالخطأ");
     await page.getByRole("dialog").getByRole("button", { name: "اعكس الإتلاف" }).click();
-    await expect(page.getByText(/عُكس الإتلاف: ADR-/)).toBeVisible({ timeout: 20_000 });
+    await expectNotice(page, "success", /عُكس الإتلاف: ADR-/, { timeout: 20_000 });
+    await expect(page.getByRole("button", { name: "اعكس الإتلاف" })).toHaveCount(0, { timeout: 20_000 });
     await page.getByRole("link", { name: /مستند العكس ADR-/ }).first().click();
     await expect(page.getByRole("link", { name: /عكس للمستند ADJ-/ })).toBeVisible();
 
@@ -282,7 +290,8 @@ test.describe("stock documents with the database", () => {
     await expect(page.getByRole("columnheader", { name: "الفرق عند الاعتماد" })).toBeVisible();
     await page.getByRole("button", { name: "اعتمد الجرد" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "اعتمد الجرد" }).click();
-    await expect(page.getByText("اعتُمد الجرد: تغيّر رصيد سطر واحد.")).toBeVisible({ timeout: 20_000 });
+    await expectNotice(page, "success", "اعتُمد الجرد: تغيّر رصيد سطر واحد.", { timeout: 20_000 });
+    await expect(page.getByRole("button", { name: "اعتمد الجرد" })).toHaveCount(0, { timeout: 20_000 });
   });
 
   test("opening stock: check then apply (a double tap records once), then the owner undoes it; a storekeeper is not offered the screen", async ({ page, browser }) => {
@@ -309,7 +318,8 @@ test.describe("stock documents with the database", () => {
     await expect(page.getByRole("dialog").getByRole("button", { name: "تراجع عن هذا المخزون الافتتاحي" })).toBeDisabled(); // a reason is required
     await page.getByRole("dialog").getByLabel("سبب التراجع").fill("تكلفة خاطئة");
     await page.getByRole("dialog").getByRole("button", { name: "تراجع عن هذا المخزون الافتتاحي" }).click();
-    await expect(page.getByText("تم التراجع عن المخزون الافتتاحي.")).toBeVisible({ timeout: 20_000 });
+    await expectNotice(page, "success", "تم التراجع عن المخزون الافتتاحي.", { timeout: 20_000 });
+    await expect(page.getByRole("button", { name: "تراجع عن هذا المخزون الافتتاحي" })).toHaveCount(0, { timeout: 20_000 });
 
     const store = await storekeeperOf(page, browser, w, "الفرع الرئيسي");
     await store.goto(`${w.url}/inventory`);
@@ -379,7 +389,7 @@ test.describe("inventory reports, settings and effective permissions (T003 9c, d
     await expect(cell).not.toBeChecked({ timeout: 20_000 });
     // click (never check()/uncheck(): the control settles to the server's answer), then the status sentence, then the state
     await cell.click();
-    await expect(page.getByRole("status").filter({ hasText: /^مُنحت «رؤية التكلفة» لدور أمين مخزن\.$/ })).toHaveCount(1, { timeout: 20_000 });
+    await expectNotice(page, "success", /مُنحت «رؤية التكلفة» لدور أمين مخزن\./, { timeout: 20_000 });
     // the server-settled state, not the optimistic one: read the page again (N-1)
     await page.reload();
     await expect(cell).toBeChecked({ timeout: 20_000 });
@@ -388,11 +398,11 @@ test.describe("inventory reports, settings and effective permissions (T003 9c, d
     await expect(neg).not.toBeChecked();
     await expect(neg).toBeEnabled();
     await neg.click();   // by role: the switch itself (its accessible name is the label)
-    await expect(page.getByRole("status").filter({ hasText: /^صار الرصيد السالب مسموحاً\.$/ })).toHaveCount(1, { timeout: 20_000 });
+    await expectNotice(page, "success", /صار الرصيد السالب مسموحاً\./, { timeout: 20_000 });
     await page.reload();
     await expect(neg).toBeChecked({ timeout: 20_000 });
     await neg.click();
-    await expect(page.getByRole("status").filter({ hasText: /^صار الرصيد السالب غير مسموح\.$/ })).toHaveCount(1, { timeout: 20_000 });
+    await expectNotice(page, "success", /صار الرصيد السالب غير مسموح\./, { timeout: 20_000 });
     await page.reload();
     await expect(neg).not.toBeChecked({ timeout: 20_000 });
     // the storekeeper's shell reads my_effective_permissions: the valuation is offered now
@@ -418,7 +428,7 @@ test.describe("an override that REMOVES a permission (T003 9c fix round 1, datab
     const cell = page.getByRole("checkbox", { name: "رؤية التكلفة — مدير فرع", exact: true });
     await expect(cell).toBeChecked({ timeout: 20_000 });
     await cell.click();
-    await expect(page.getByRole("status").filter({ hasText: /^سُحبت «رؤية التكلفة» من دور مدير فرع\.$/ })).toHaveCount(1, { timeout: 20_000 });
+    await expectNotice(page, "success", /سُحبت «رؤية التكلفة» من دور مدير فرع\./, { timeout: 20_000 });
     await page.reload();
     await expect(cell).not.toBeChecked({ timeout: 20_000 });
     // the manager's shell reads his effective permissions again: no valuation in the menu, the page is restricted, the export refused

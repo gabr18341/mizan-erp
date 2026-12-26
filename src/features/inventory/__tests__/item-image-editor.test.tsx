@@ -14,12 +14,13 @@ vi.mock("@/lib/hooks/useActionForm", () => ({ useActionForm: (f: (i: unknown) =>
 } }));
 
 import { driveForm } from "@/lib/__tests__/form-driver";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { ItemImageEditor } from "../components/ItemImageEditor";
 
 const editor = () => {
   const f = driveForm(<ItemImageEditor companyId="c" itemId="i" has={false} />);
   const field = () => f.elements().find((e) => "onFile" in e.props)!.props as { onFile: (f: File) => void; disabled: boolean };
-  const alert = () => f.elements().find((e) => e.props.tone === "error")?.props as { children: string; action?: ReactElement<{ onClick: () => void; children: string }> } | undefined;
+  const alert = () => f.elements().find((e) => e.type === ErrorAlert && e.props.error)?.props as { error: string; action?: ReactElement<{ onClick: () => void; children: string }> } | undefined;
   return { field, alert, elements: f.elements };
 };
 const settled = () => new Promise((r) => setTimeout(r, 0));
@@ -33,7 +34,7 @@ describe("a picture saved while the network drops", () => {
     e.field().onFile(new File(["x"], "x.png"));
     await settled();
     expect(e.field().disabled).toBe(false);
-    expect(e.alert()).toMatchObject({ children: "network" });
+    expect(e.alert()).toMatchObject({ error: "network" });
     expect(e.alert()!.action!.props.children).toBe("again");
     e.alert()!.action!.props.onClick();
     await settled();
@@ -49,7 +50,7 @@ describe("a picture saved while the network drops", () => {
     e.field().onFile(new File(["x"], "x.png"));
     await settled();
     act.error = "refused";
-    expect(e.alert()).toMatchObject({ children: "refused", action: undefined });
+    expect(e.alert()).toMatchObject({ error: "refused", action: undefined });
   });
 });
 

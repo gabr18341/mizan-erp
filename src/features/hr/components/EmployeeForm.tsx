@@ -7,13 +7,12 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert, FieldError } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DateInput } from "@/components/ui/DateInput";
 import { stopAtUnreadDate } from "@/components/ui/unread-date";
 import { ConfirmDialog } from "@/components/ui/dialogs";
-import { FixLink } from "@/components/ui/FixLink";
 import { Form } from "@/components/ui/Form";
 import { RadioGroup, Textarea, TextInput } from "@/components/ui/inputs";
 import { Actions, Stack } from "@/components/ui/layout";
@@ -28,6 +27,8 @@ import { saveEmployeeAction } from "../actions";
 import { NO_HR_ERRORS, hrErrorsOf } from "./hr-errors";
 import type { HrErrors } from "./hr-errors";
 import { carryBranch } from "@/lib/branch/current-branch";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 type Opt = { value: string; label: string };
 const NEW_DEPT = "__new__";
@@ -53,6 +54,7 @@ function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = nul
   const c = useTranslations("common");
   const ui = useUiMessages();
   const router = useRouter();
+  const notify = useNotify();
   const busy = useRef(false);
   const e = employee;
   const [name, setName] = useState(e?.fullName ?? "");
@@ -70,10 +72,10 @@ function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = nul
   const [reach, setReach] = useState(contact ?? NO_CONTACT);
   const [ending, setEnding] = useState(false);
   /** the end was pressed while the hire date behind the dialog is empty or cannot be read */
-  const [noHire, setNoHire] = useState(false);
+  const [noHire, setNoHire] = useErrorState(false);
   const [endOn, setEndOn] = useState(today);
   const once = useCreateOnce();
-  const [errors, setErrors] = useState<HrErrors>(NO_HR_ERRORS);
+  const [errors, setErrors] = useErrorState<HrErrors>(NO_HR_ERRORS);
   const [pending, setPending] = useState(false);
   const [dirty, setDirty] = useState(false);
   const edit = <T,>(set: (v: T) => void) => (v: T) => { set(v); setDirty(true); setErrors(NO_HR_ERRORS); };
@@ -104,8 +106,9 @@ function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = nul
       // a new employee saved: the next «أضف موظفاً» opens empty (FreshForm; Next keeps the visited page alive but hidden)
       if (!e) created();
       const id = String((res.data as { id?: unknown } | null)?.id ?? e?.id ?? "");
+      notify.saved(t("saved"), replayed(res), { id, label: name.trim(), href: carryBranch(`/${companyId}/hr/employees/${id}`, window.location.search) });
       if (back) { router.push(back); return; }
-      router.push(carryBranch(`/${companyId}/hr/employees/${id}?saved=${replayed(res) ? "again" : "1"}`, window.location.search));
+      router.push(carryBranch(`/${companyId}/hr/employees/${id}`, window.location.search));
       router.refresh();
       return;
     }
@@ -126,7 +129,7 @@ function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = nul
       <Form onSubmit={submit}>
         <LeaveGuard when={dirty && !pending} messages={ui.leave} />
         <RecordedBefore answer={once.earlierOf()} open={(id) => `/${companyId}/hr/employees/${id}`} />
-        {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}><span data-testid="hr-error">{errors.form}</span></Alert> : null}
+        <ErrorAlert error={errors.form} refusal={errors.refusal} testId="hr-error" />
         {ended ? <Alert tone="info">{t("endedNotice", { date: e!.endedOn ?? "" })}</Alert> : null}
         <TextInput label={t("name")} value={name} onChange={(x) => edit(setName)(x.target.value)} maxLength={200} autoComplete="off" required error={errors.fields.full_name}
           disabled={!canManage} data-testid="employee-name" />
@@ -165,7 +168,7 @@ function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = nul
             {e && ended ? <Button type="button" disabled={pending} onClick={() => { if (!stopAtUnreadDate()) void save({ endedOn: null }); }}>{t("reactivate")}</Button> : null}
           </Actions>
         ) : <Text variant="meta">{t("readOnly")}</Text>}
-        {errors.fields.ended_on ? <Alert tone="error">{errors.fields.ended_on}</Alert> : null}
+        <FieldError>{errors.fields.ended_on}</FieldError>
       </Form>
       <ConfirmDialog open={ending} tone="warning" title={t("endTitle")} onClose={() => { setEnding(false); setNoHire(false); }}
         onConfirm={() => { if (!hired) setNoHire(true); else if (!stopAtUnreadDate()) void save({ endedOn: endOn }); }}
@@ -173,7 +176,7 @@ function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = nul
         <Stack>
           <Text>{t("endDetail")}</Text>
           {/* the field is on the page behind, which the dialog covers */}
-          {noHire ? <Alert tone="error">{t("endNoHire")}</Alert> : null}
+          <ErrorAlert error={noHire ? t("endNoHire") : null} />
           <DateInput label={t("endedOn")} value={endOn} onChange={setEndOn} messages={ui.date} required />
         </Stack>
       </ConfirmDialog>

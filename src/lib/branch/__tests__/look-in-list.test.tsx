@@ -8,10 +8,12 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/c/here", useSearchParam
 
 import { FixAction } from "@/components/ui/FixAction";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { InDialog } from "@/components/ui/Raised";
 import { FixScope } from "@/lib/nav/fix-scope";
 import type { FixId } from "@/lib/nav/fix-links";
 
-const hrefs = (el: ReactElement) => [...renderToStaticMarkup(el).matchAll(/href="([^"]*)"/g)].map((m) => m[1].replaceAll("&amp;", "&"));
+// in a dialog the message is drawn in place; on a page the same action goes with its note (T014-2)
+const hrefs = (el: ReactElement) => [...renderToStaticMarkup(<InDialog.Provider value={true}>{el}</InDialog.Provider>).matchAll(/href="([^"]*)"/g)].map((m) => m[1].replaceAll("&amp;", "&"));
 const answer = (recorded: object) => ({ ok: false, code: "DUPLICATE", detail: { recorded } }) as never;
 
 // The lists follow the shell's branch; the document he is sent to find may be another branch's.

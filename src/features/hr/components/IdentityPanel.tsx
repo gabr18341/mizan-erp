@@ -4,11 +4,10 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DateInput } from "@/components/ui/DateInput";
-import { FixLink } from "@/components/ui/FixLink";
 import { Form } from "@/components/ui/Form";
 import { Select, TextInput } from "@/components/ui/inputs";
 import { Actions } from "@/components/ui/layout";
@@ -18,6 +17,8 @@ import { day } from "@/features/sales/components/format";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { EmployeeIdentity, Gender, IdentityType } from "@/types/hr";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { saveIdentityAction } from "../actions";
 import { GENDERS, ID_TYPES, identityChanges, identityExpired, identityForm, identityProblems, latestBirthDay } from "../identity-model";
 import type { IdentityForm } from "../identity-model";
@@ -40,25 +41,26 @@ export function IdentityPanel({ companyId, employeeId, identity, hiredOn, today 
   const te = useTranslations("errors");
   const ui = useUiMessages();
   const router = useRouter();
+  const notify = useNotify();
   const busy = useRef(false);
   const stored = identityForm(identity);
   const [form, setForm] = useState<IdentityForm>(stored);
-  const [errors, setErrors] = useState<HrErrors>(NO_HR_ERRORS);
+  const [same, setSame] = useState(false);
+  const [errors, setErrors] = useErrorState<HrErrors>(NO_HR_ERRORS);
   const [pending, setPending] = useState(false);
-  const [note, setNote] = useState<"saved" | "unchanged" | null>(null);
   const changes = identityChanges(stored, form);
   const dirty = Object.keys(changes).length > 0;
-  const set = <K extends keyof IdentityForm>(k: K) => (v: IdentityForm[K]) => { setForm((f) => ({ ...f, [k]: v })); setErrors(NO_HR_ERRORS); setNote(null); };
+  const set = <K extends keyof IdentityForm>(k: K) => (v: IdentityForm[K]) => { setForm((f) => ({ ...f, [k]: v })); setErrors(NO_HR_ERRORS); };
 
   async function submit(ev: FormEvent<HTMLFormElement>) {
     ev.preventDefault();
     if (busy.current) return;
-    setNote(null);
     const problems = identityProblems(form, { today, hiredOn });
     if (problems.length) {
       return setErrors({ ...NO_HR_ERRORS, fields: Object.fromEntries(problems.map((p) => [p.field, th(`${p.field}.${p.code}`, { hired_on: day(hiredOn) })])) });
     }
-    if (!dirty) return setNote("unchanged");
+    setSame(!dirty);
+    if (!dirty) return;
     busy.current = true;
     setPending(true);
     let stale = false;
@@ -66,7 +68,7 @@ export function IdentityPanel({ companyId, employeeId, identity, hiredOn, today 
       .catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     busy.current = false;
     setPending(false);
-    if (res?.ok) { setErrors(NO_HR_ERRORS); setNote("saved"); router.refresh(); return; }
+    if (res?.ok) { setErrors(NO_HR_ERRORS); notify.success(t("saved")); router.refresh(); return; }
     setErrors(res ? hrErrorsOf(th, te, res, FIELDS) : { ...NO_HR_ERRORS, form: stale ? te("staleVersion") : t("lost") });
   }
 
@@ -78,9 +80,8 @@ export function IdentityPanel({ companyId, employeeId, identity, hiredOn, today 
         <LeaveGuard when={dirty && !pending} messages={ui.leave} />
         <Heading>{t("title")}</Heading>
         <Text variant="meta">{t("intro")}</Text>
-        {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}><span data-testid="identity-error">{errors.form}</span></Alert> : null}
-        {note === "saved" ? <Alert tone="success">{t("saved")}</Alert> : null}
-        {note === "unchanged" ? <Alert tone="info">{t("unchanged")}</Alert> : null}
+        {same && !dirty ? <Alert tone="info">{t("unchanged")}</Alert> : null}
+        <ErrorAlert error={errors.form} refusal={errors.refusal} testId="identity-error" />
         {identityExpired(stored, today) ? <Alert tone="warning">{t("expired", { date: day(stored.idExpiry) })}</Alert> : null}
         <Select label={t("idType")} value={form.idType} onChange={(e) => set("idType")(e.target.value as IdentityType | "")} options={typeOptions}
           error={errors.fields.id_type} data-testid="identity-type" />

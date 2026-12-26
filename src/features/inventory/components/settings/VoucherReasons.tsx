@@ -16,7 +16,6 @@ import { CodeInput, TextInput } from "@/components/ui/inputs";
 import { Stack } from "@/components/ui/layout";
 import { Restricted } from "@/components/ui/Restricted";
 import { SearchSelect } from "@/components/ui/SearchSelect";
-import { LiveStatus } from "@/components/ui/states";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Tag } from "@/components/ui/Tag";
 import { Heading, SrOnly, Text } from "@/components/ui/text";
@@ -26,6 +25,9 @@ import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { NO_REFUSAL, rowRefusalReducer } from "@/lib/hooks/row-refusal";
 import type { ActionResult } from "@/lib/actions/result";
 import type { VoucherDirection, VoucherReason } from "@/types/voucher";
+import { byName, useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 import { saveVoucherReasonAction } from "../../actions";
 import { reasonChanges } from "./settings-model";
 import type { ReasonAccountOption } from "./settings-model";
@@ -43,14 +45,13 @@ export function VoucherReasons({ companyId, reasons, accounts, canManage, previe
   companyId: string; reasons: VoucherReason[] | null; accounts: ReasonAccountOption[]; canManage: boolean; preview?: ReasonsPreview;
 }) {
   const t = useTranslations("settings.inventory.reasons");
-  const te = useTranslations("errors");
   const locale = useLocale();
-  const router = useRouter();
+  const { refresh, settling } = useSettledRefresh();
+  const notify = useNotify();
   const { message, network } = useErrorMessages();
   const once = useCreateOnce();
   const rowForm = useActionForm(saveVoucherReasonAction);
   const [row, dispatch] = useReducer(rowRefusalReducer, preview?.rowError ? { refused: preview.rowError, offline: false } : NO_REFUSAL);
-  const [status, setStatus] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(() => {
     if (preview?.adding) return { kind: "new", direction: preview.adding };
     const row = preview?.editing ? reasons?.find((r) => r.id === preview.editing) : undefined;
@@ -62,10 +63,10 @@ export function VoucherReasons({ companyId, reasons, accounts, canManage, previe
   const rowError = row.offline ? network : message(row.refused ?? undefined);
 
   async function toggle(r: VoucherReason) {
-    setStatus(null); dispatch({ type: "start" });
+    dispatch({ type: "start" });
     const res = await rowForm.submit({ companyId, id: r.id, isActive: !r.isActive });
     dispatch({ type: "done", result: res });
-    if (res?.ok) { setStatus(r.isActive ? t("stopped") : t("restarted")); router.refresh(); }
+    if (res?.ok) { notify.success(r.isActive ? t("stopped") : t("restarted")); refresh(); }
   }
 
   if (reasons === null) return <Restricted title={t("title")}>{t("restricted")}</Restricted>;
@@ -76,7 +77,6 @@ export function VoucherReasons({ companyId, reasons, accounts, canManage, previe
           <Heading>{t("title")}</Heading>
           <Text>{t("intro")}</Text>
           {!canManage ? <Text variant="meta">{t("readOnly")}</Text> : null}
-          <LiveStatus>{status}</LiveStatus>
           <ErrorAlert error={rowError} refusal={row.offline ? null : row.refused} />
         </Stack>
       </Card>
@@ -100,28 +100,28 @@ export function VoucherReasons({ companyId, reasons, accounts, canManage, previe
                       key: "actions", header: t("columns.actions"), kind: "actions", hidden: !canManage,
                       cell: (r) => (
                         <>
-                          <Button variant="ghost" onClick={() => { setStatus(null); dispatch({ type: "start" }); setEditing({ kind: "edit", row: r }); }}>{t("edit")}<SrOnly> {r.nameAr}</SrOnly></Button>
-                          <Button variant="ghost" disabled={rowForm.pending} onClick={() => void toggle(r)}>{r.isActive ? t("stop") : t("restart")}<SrOnly> {r.nameAr}</SrOnly></Button>
+                          <Button variant="ghost" onClick={() => { dispatch({ type: "start" }); setEditing({ kind: "edit", row: r }); }}>{t("edit")}<SrOnly> {r.nameAr}</SrOnly></Button>
+                          <Button variant="ghost" disabled={rowForm.pending || settling} onClick={() => void toggle(r)}>{r.isActive ? t("stop") : t("restart")}<SrOnly> {r.nameAr}</SrOnly></Button>
                         </>
                       ),
                     },
                   ]} />
               )}
-              {canManage ? <div><Button onClick={() => { setStatus(null); dispatch({ type: "start" }); setEditing({ kind: "new", direction: dir }); }}>{t("add")}<SrOnly> — {t(dir)}</SrOnly></Button></div> : null}
+              {canManage ? <div><Button onClick={() => { dispatch({ type: "start" }); setEditing({ kind: "new", direction: dir }); }}>{t("add")}<SrOnly> — {t(dir)}</SrOnly></Button></div> : null}
             </Stack>
           </Card>
         );
       })}
       {canManage ? (
         <ReasonDialog once={once} key={editing === null ? "closed" : editing.kind === "new" ? `new-${editing.direction}` : editing.row.id} companyId={companyId} editing={editing} accounts={accounts} preview={preview}
-          onClose={() => setEditing(null)} onSaved={(again) => { setEditing(null); dispatch({ type: "start" }); setStatus(again ? te("recorded.before") : t("saved")); router.refresh(); }} />
+          onClose={() => setEditing(null)} onSaved={(again, name) => { setEditing(null); dispatch({ type: "start" }); notify.saved(t("saved"), again, byName(name)); refresh(); }} />
       ) : null}
     </Stack>
   );
 }
 
 function ReasonDialog({ companyId, once, editing, accounts, onClose, onSaved, preview }: {
-  companyId: string; once: CreateOnce; editing: Editing | null; accounts: ReasonAccountOption[]; onClose: () => void; onSaved: (again: boolean) => void; preview?: ReasonsPreview;
+  companyId: string; once: CreateOnce; editing: Editing | null; accounts: ReasonAccountOption[]; onClose: () => void; onSaved: (again: boolean, name: string) => void; preview?: ReasonsPreview;
 }) {
   const t = useTranslations("settings.inventory.reasons");
   const e = useTranslations("errors");
@@ -135,7 +135,7 @@ function ReasonDialog({ companyId, once, editing, accounts, onClose, onSaved, pr
   const [nameAr, setNameAr] = useState(row?.nameAr ?? "");
   const [nameEn, setNameEn] = useState(row?.nameEn ?? "");
   const [accountId, setAccountId] = useState(row?.accountId ?? "");
-  const [result, setResult] = useState<ActionResult<unknown> | undefined>(editing ? preview?.dialogError : undefined);
+  const [result, setResult] = useErrorState<ActionResult<unknown> | undefined>(editing ? preview?.dialogError : undefined);
   const [local, setLocal] = useState<Record<string, string>>({});
   const server = result ? fieldErrors(result) : form.fields;
   const fields: Record<string, string> = { ...server, ...local };
@@ -163,7 +163,7 @@ function ReasonDialog({ companyId, once, editing, accounts, onClose, onSaved, pr
     }
     if (editing?.kind === "new" && (once.refused(res, editing.direction) || !res)) router.refresh();
     setResult(res);
-    if (res?.ok) onSaved(replayed(res));
+    if (res?.ok) onSaved(replayed(res), nameAr.trim());
   }
 
   return (

@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { recordAnyway } from "./negative-cash-dialog";
 import { hydrated } from "./hydration";
+import { closeNotices } from "./notice";
 import { pickOption, selectField } from "./search-select";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 
@@ -88,6 +89,8 @@ const HUB_TITLE = { "المبيعات": "المبيعات", "المخزون": "�
  * and Playwright looks its locator up again only when the element is detached.
  */
 async function openHub(page: Page, area: keyof typeof HUB_TITLE, card: string) {
+  // the note of what was done crosses to the next page for a few seconds (T014-2): closed here, so what is found later is the form's own or new
+  await closeNotices(page);
   const menu = page.getByRole("button", { name: "افتح القائمة" });
   if (await menu.isVisible()) await menu.click();
   await page.getByRole("navigation").getByRole("link", { name: area, exact: true }).filter({ visible: true }).first().click();
@@ -148,7 +151,7 @@ test.describe("«new» forms open empty after a save (T007 Task 7, database)", (
     await page.getByRole("combobox", { name: "طريقة الدفع" }).selectOption("credit");
     await expect(shown(page.getByTestId("sale-remaining"))).toHaveText("المدفوع يساوي الإجمالي");
     await page.getByRole("button", { name: "اعتمد البيع" }).click();
-    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}/, { timeout: 20_000 });
     // «فاتورة جديدة» again: no line of the last sale, and «اعتمد البيع» works (it reopened with the lines and the button blocked)
     await openHub(page, "المبيعات", "فاتورة جديدة");
     await expect(page.getByRole("combobox", { name: SALE_PICKER })).toBeEnabled({ timeout: 20_000 });
@@ -158,7 +161,7 @@ test.describe("«new» forms open empty after a save (T007 Task 7, database)", (
     await saleLine(page, w.itemCode, "2");
     await expect(shown(page.getByTestId("sale-total"))).toContainText("10,000");
     await page.getByRole("button", { name: "اعتمد البيع" }).click();
-    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}/, { timeout: 20_000 });
     const cashInvoiceId = page.url().split("?")[0].split("/").pop()!;
     const invoices = must(await w.db.from("sales_invoices").select("id,number,status").eq("company_id", w.companyId), "invoices") as { id: string; number: string; status: string }[];
     expect(invoices.map((i) => i.status)).toEqual(["posted", "posted"]);
@@ -170,7 +173,7 @@ test.describe("«new» forms open empty after a save (T007 Task 7, database)", (
     await shown(page.getByLabel(`الكمية المرتجعة ${ITEM}`)).fill("1");
     await shown(page.getByLabel("طريقة رد المبلغ")).selectOption("cash");
     await page.getByRole("button", { name: "سجّل المرتجع" }).click();
-    await expect(page).toHaveURL(/\/sales\/returns\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/returns\/[0-9a-f-]{36}$/, { timeout: 20_000 });
     await openHub(page, "المبيعات", "الفواتير");
     await shown(page.getByRole("link", { name: cashNumber })).first().click();
     await shown(page.getByRole("link", { name: "مرتجع من هذه الفاتورة" })).click();
@@ -179,7 +182,7 @@ test.describe("«new» forms open empty after a save (T007 Task 7, database)", (
     await shown(page.getByLabel(`الكمية المرتجعة ${ITEM}`)).fill("1");
     await shown(page.getByLabel("طريقة رد المبلغ")).selectOption("cash");
     await page.getByRole("button", { name: "سجّل المرتجع" }).click();
-    await expect(page).toHaveURL(/\/sales\/returns\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/returns\/[0-9a-f-]{36}$/, { timeout: 20_000 });
     const returns = must(await w.db.from("sales_returns").select("number").eq("company_id", w.companyId), "returns") as { number: string }[];
     expect(returns).toHaveLength(2);
     expect(new Set(numbers(returns)).size).toBe(2);
@@ -208,7 +211,7 @@ test.describe("«new» forms open empty after a save (T007 Task 7, database)", (
     await pickOption(selectField(page, "العميل"), w.customer.code, w.customer.name);
     await saleLine(page, w.itemCode, "2");
     await page.getByRole("button", { name: "احفظ العرض" }).click();
-    await expect(page).toHaveURL(/\/sales\/quotes\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/quotes\/[0-9a-f-]{36}$/, { timeout: 20_000 });
     await openHub(page, "المبيعات", "عروض الأسعار");
     await openNew(page, "عرض سعر جديد");
     await expect(page.getByRole("combobox", { name: SALE_PICKER })).toBeEnabled({ timeout: 20_000 });
@@ -216,7 +219,7 @@ test.describe("«new» forms open empty after a save (T007 Task 7, database)", (
     await expect(page.getByRole("button", { name: "احفظ العرض" })).toBeEnabled();
     await saleLine(page, w.itemCode, "1");
     await page.getByRole("button", { name: "احفظ العرض" }).click();
-    await expect(page).toHaveURL(/\/sales\/quotes\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/quotes\/[0-9a-f-]{36}$/, { timeout: 20_000 });
     const quotes = must(await w.db.from("sales_quotes").select("number").eq("company_id", w.companyId), "quotes") as { number: string }[];
     expect(quotes).toHaveLength(2);
     expect(new Set(numbers(quotes)).size).toBe(2);
@@ -227,7 +230,7 @@ test.describe("«new» forms open empty after a save (T007 Task 7, database)", (
     await shown(page.getByLabel("اسم العميل", { exact: true })).fill("سعاد علي");
     await shown(page.getByLabel("رقم الهاتف", { exact: true })).fill("0912 345 679");
     await page.getByRole("button", { name: "احفظ العميل" }).click();
-    await expect(page).toHaveURL(/\/sales\/customers\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/customers\/[0-9a-f-]{36}$/, { timeout: 20_000 });
     await openHub(page, "المبيعات", "العملاء");
     await openNew(page, "أضف عميلاً");
     await expect(page).toHaveURL(/\/sales\/customers\/new$/, { timeout: 20_000 });
@@ -359,7 +362,7 @@ test.describe("«new» forms open empty after a save (T007 Task 7, database)", (
     await shown(page.getByLabel("الاسم بالعربية")).fill("سكر النيل");
     await shown(page.getByLabel("الوحدة الأساسية")).selectOption({ label: "حبة" });
     await page.getByRole("button", { name: "احفظ الصنف" }).click();
-    await expect(page).toHaveURL(/\/inventory\/items\/[0-9a-f-]{36}\?saved=1/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/inventory\/items\/[0-9a-f-]{36}/, { timeout: 20_000 });
     await openHub(page, "المخزون", "الأصناف");
     await openNew(page, "صنف جديد");
     await expect(page).toHaveURL(/\/inventory\/items\/new/, { timeout: 20_000 });
@@ -384,7 +387,7 @@ test.describe("«new» forms open empty after a save (T007 Task 7, database)", (
       await page.getByRole("combobox", { name: "طريقة الدفع" }).selectOption("credit");
       await expect(shown(page.getByTestId("sale-remaining"))).toHaveText("المدفوع يساوي الإجمالي");
       await page.getByRole("button", { name: "اعتمد البيع" }).click();
-      await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1/, { timeout: 20_000 });
+      await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}/, { timeout: 20_000 });
     };
 
     // 1. A owes: a credit sale from «فاتورة جديدة» (no customer in the address)

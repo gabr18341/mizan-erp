@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { z } from "zod";
 import { RouteSkeleton } from "@/components/Loaders";
-import { Alert } from "@/components/ui/Alert";
 import { Card } from "@/components/ui/Card";
 import { Stack } from "@/components/ui/layout";
 import { Link } from "@/components/ui/Link";
@@ -37,7 +36,6 @@ async function Advance({ params, searchParams }: { params: Promise<{ companyId: 
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={<bdi dir="ltr">{a.number}</bdi>} intro={<StatusBadge tone={tone}>{t(`advStatus.${a.status}`)}</StatusBadge>} />
-      {sp.done === "1" ? <Alert tone="success"><span data-testid="advance-done">{t("done", { number: a.number })}</span></Alert> : null}
       <Card>
         <DescriptionList items={[
           { term: t("employee"), value: <Link href={hrefWithBranch(`/${companyId}/hr/employees/${a.employeeId}`, currentBranchId(sp, shell.branches))}><bdi>{a.employeeName}</bdi></Link> },

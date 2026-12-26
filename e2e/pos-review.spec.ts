@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
 import { SUPABASE_URL, dbSkipReason, probeSupabase, joinByInvite } from "./support";
+import { expectNotice } from "./notice";
 
 // The POS review board «مراجعة نقطة البيع» (fix wave 6) against a real database (CI: local stack, E2E_REQUIRE_SUPABASE=1; elsewhere it
 // names why it skips). The till's documents are uploaded straight through pos_sync (the device protocol of TRD 04 §5), so each case
@@ -153,7 +154,7 @@ test.describe("POS review board", () => {
     await expect(page.getByTestId("retry-line-1").getByText("معدَّل")).toBeVisible();
 
     await page.getByRole("button", { name: "أعد المحاولة" }).click();
-    await expect(page.getByText(/سُجّلت الفاتورة/)).toBeVisible({ timeout: 20_000 });
+    await expectNotice(page, "success", /سُجّلت الفاتورة/, { timeout: 20_000 });
     // the refreshed page links the invoice at its top and in the outcome card: either one (review I-3.3)
     await page.getByRole("link", { name: /افتح الفاتورة/ }).first().click();
     await expect(page.getByText(w.sugar.name)).toBeVisible();
@@ -198,7 +199,7 @@ test.describe("POS review board", () => {
     await manager.page.getByRole("button", { name: "اعتمد المراجعة" }).click();
     await manager.page.getByRole("dialog").getByLabel("ملاحظة (اختيارية)").fill("وافقت هاتفياً");
     await manager.page.getByRole("dialog").getByRole("button", { name: "اعتمد المراجعة" }).click();
-    await expect(manager.page.getByText("اعتُمدت المراجعة.")).toBeVisible({ timeout: 20_000 });
+    await expectNotice(manager.page, "success", "اعتُمدت المراجعة.", { timeout: 20_000 });
     await manager.page.goto(`/${w.companyId}/sales/pos-review?tab=review`);
     await expect(manager.page.getByTestId(`issue-${sold.issue_id}`)).toHaveCount(0);
     // the closed view says it was approved (never «استُبعد»)

@@ -2,11 +2,12 @@
 
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Stack } from "@/components/ui/layout";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { openPending } from "@/features/sales/components/wa-window";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { openSubscriptionReceiptAction } from "../actions";
 
 /**
@@ -17,7 +18,7 @@ export function ReceiptImageLink({ path }: { path: string }) {
   const t = useTranslations("sales.attachmentView");
   const te = useTranslations("errors");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorState<string | null>(null);
 
   async function open() {
     if (pending) return;
@@ -42,7 +43,7 @@ export function ReceiptImageLink({ path }: { path: string }) {
   return (
     <Stack>
       <Button type="button" icon="eye" pending={pending} pendingLabel={t("opening")} onClick={() => void open()}>{t("open")}</Button>
-      {error ? <Alert tone="error">{error}</Alert> : null}
+      <ErrorAlert error={error} />
     </Stack>
   );
 }

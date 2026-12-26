@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { clickHydrated } from "./hydration";
 import { selectField } from "./search-select";
+import { notices } from "./notice";
 
 // The warehouses screen (inventory section) from its /design preview: real components, fabricated data, no database.
 // Screenshots go to WAREHOUSES_SHOTS_DIR when set (never committed), else to Playwright's output dir.
@@ -111,26 +112,26 @@ test.describe("warehouses: add and edit", () => {
     await expect(page.getByRole("dialog").getByText(/لا يُوقَف المخزن الافتراضي للبيع/)).toBeVisible();
     await expect(page.getByRole("dialog").getByText(/المخزن الموقوف لا يكون افتراضياً للبيع/)).toBeVisible();
     await page.goto(`${P}?error=row`);
-    await expect(page.getByRole("alert").filter({ hasText: "لا يُوقَف المخزن الافتراضي للبيع" })).toBeVisible();
+    await expect(notices(page, "error").filter({ hasText: "لا يُوقَف المخزن الافتراضي للبيع" })).toBeVisible();
   });
 });
 
 test.describe("warehouses: stop refusals and the edit dialog fixes", () => {
   test("stopping a warehouse that holds stock: the sentence says what to do, as plain Arabic", async ({ page }) => {
     await page.goto(`${P}?error=stock`);
-    const alert = page.getByRole("alert").filter({ hasText: "رصيد أصناف" });
+    const alert = notices(page, "error").filter({ hasText: "رصيد أصناف" });
     await expect(alert).toContainText("انقل الرصيد بتحويل أو صحّحه بجرد ثم أوقفه");
     await expect(alert).not.toContainText("has_stock");
   });
 
   test("stopping a warehouse with open documents lists the documents", async ({ page }) => {
     await page.goto(`${P}?error=docs`);
-    await expect(page.getByRole("alert").filter({ hasText: "مستندات مفتوحة" })).toContainText("TRF-MAIN-0007, ADJ-MAIN-0012");
+    await expect(notices(page, "error").filter({ hasText: "مستندات مفتوحة" })).toContainText("TRF-MAIN-0007, ADJ-MAIN-0012");
   });
 
   test("a stale refusal is cleared when the person starts another action (M2)", async ({ page }) => {
     await page.goto(`${P}?error=stock`);
-    const alert = page.getByRole("alert").filter({ hasText: "رصيد أصناف" });
+    const alert = notices(page, "error").filter({ hasText: "رصيد أصناف" });
     await expect(alert).toBeVisible();
     await clickHydrated(page.getByTestId("warehouse-BACK").getByRole("button", { name: /^عدّل/ }));
     await expect(page.getByRole("dialog", { name: "تعديل المخزن" })).toBeVisible();

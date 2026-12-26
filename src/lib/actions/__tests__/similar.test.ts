@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { similarFields, similarParam } from "../similar";
+import { similarFields } from "../similar";
 
 describe("a number another party holds, said by a repeated create", () => {
   const nameless = { code: "TAX_NUMBER_IN_USE", detail: { code: "TAX_NUMBER_IN_USE", field: "tax_number" } };
@@ -8,10 +8,5 @@ describe("a number another party holds, said by a repeated create", () => {
     expect(similarFields(false, [nameless])).toEqual([]);
     expect(similarFields(true, [{ code: "TAX_NUMBER_IN_USE", detail: { party_id: "x" } }, { code: "OTHER" }])).toEqual([]);
     expect(similarFields(true, undefined)).toEqual([]);
-  });
-  it("the address carries known fields only, each once", () => {
-    expect(similarParam("tax_number,x,tax_number,commercial_registration")).toEqual(["tax_number", "commercial_registration"]);
-    expect(similarParam(["tax_number"])).toEqual([]);
-    expect(similarParam(undefined)).toEqual([]);
   });
 });

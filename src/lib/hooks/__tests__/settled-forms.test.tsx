@@ -2,6 +2,7 @@ import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { byDocumentBranch, documentPlace } from "@/lib/branch/document-default";
 import { keepSale, parseSale, stashKey } from "@/features/sales/components/sale-stash";
+import { forget, snapshot, visible } from "@/components/ui/notify-store";
 import { driveForm, walk } from "@/lib/__tests__/form-driver";
 
 const act = vi.hoisted(() => ({ receipt: vi.fn(), payment: vi.fn(), advance: vi.fn(), expense: vi.fn(), openS: vi.fn(), openC: vi.fn(), order: vi.fn(), buy: vi.fn(), buyDraft: vi.fn(), replace: vi.fn(), push: vi.fn(), cancel: vi.fn() }));
@@ -35,6 +36,12 @@ import { SupplierOpening } from "@/features/purchases/components/SupplierOpening
 import { SupplierPaymentForm } from "@/features/purchases/components/SupplierPaymentForm";
 import { CollectForm } from "@/features/sales/components/CollectForm";
 import { CustomerOpening } from "@/features/sales/components/CustomerOpening";
+
+/** the sentence an element shows: a refusal is an ErrorAlert, the rest their children; and what the notification centre says (T014-2) */
+const said = (e: { props: Record<string, unknown> }) => e.props.error ?? e.props.children;
+const notes = () => visible(snapshot()).map((n) => n.text);
+beforeEach(forget);
+
 
 const A = "b-a", B = "b-b";
 const branches = [{ id: A, code: "A", isActive: true, createdAt: "2026-12-01" }, { id: B, code: "B", isActive: true, createdAt: "2026-12-02" }];
@@ -441,7 +448,7 @@ describe("a sale is recorded once and never offered back once posted (T007c roun
     act.order.mockResolvedValue({ ok: false, code: "DOCUMENT_NOT_DRAFT", detail: { status: "posted", by: "changed", id: "D", number: "INV-7" } });
     await f.submit();
     expect(act.push).not.toHaveBeenCalled();
-    const alert = f.elements().find((e) => e.props.children === "code.postedChanged")!;
+    const alert = f.elements().find((e) => said(e) === "code.postedChanged")!;
     expect((alert.props.action as { props: { href: string } }).props.href).toContain("/sales/invoices/D");
     await f.submit();
     const all = act.order.mock.calls.map(([i]) => i as { requestId: string; draftId?: string });
@@ -460,7 +467,7 @@ describe("a sale is recorded once and never offered back once posted (T007c roun
     press(g, "stash.resume");
     act.order.mockResolvedValue({ ok: false, code: "DUPLICATE", detail: { field: "draft", draftId: "D", version: "v2", recorded: { id: "D", label: null, status: "colleague" } } });
     await g.submit();
-    const alert = g.elements().find((e) => e.props.children === "recorded.colleague")!;
+    const alert = g.elements().find((e) => said(e) === "recorded.colleague")!;
     expect(JSON.stringify(alert.props.action)).toContain("/sales/invoices/D");
     await g.submit();
     expect(act.order.mock.calls.map(([i]) => { const x = i as { draftId?: string; version?: string }; return [x.draftId, x.version]; })).toEqual([[undefined, undefined], ["D", "v1"], ["D", "v2"]]);
@@ -486,7 +493,7 @@ describe("a sale is recorded once and never offered back once posted (T007c roun
     (f.elements().find((e) => e.props.children === "draftKept")!.props.action as { props: { onClick: () => void } }).props.onClick();
     await vi.waitFor(() => expect(f.elements().some((e) => e.props.children === "draftKept")).toBe(false));
   };
-  const shows = (f: ReturnType<typeof open>, text: string) => f.elements().some((e) => e.props.children === text);
+  const shows = (f: ReturnType<typeof open>, text: string) => f.elements().some((e) => said(e) === text) || notes().includes(text);
   it("a draft opened by its address, posted with a lost answer, then «ألغِ المسودة»: the warning stays through edits, until the press it warns about", async () => {
     const g = driveForm(<SaleForm companyId="c" warehouses={warehouses} customers={customers} boxes={[box("a-sdg", A)]} taxes={[]} priceLists={[]} usd={null} canCancelDraft
       draft={{ id: "D", createdBy: "u", warehouseId: "w-a", customerId: "cash", discount: "0", notes: "", lines: [line], payments: [] }} {...on(A)} />);
@@ -531,7 +538,7 @@ describe("a sale is recorded once and never offered back once posted (T007c roun
     type(f);
     act.order.mockResolvedValue({ ok: false, code: "DUPLICATE", detail: { field: "draft", draftId: "D", recorded: { id: "D", label: null, status: "colleague" } } });
     await f.submit();
-    const alert = f.elements().find((e) => e.props.children === "recorded.colleague")!;
+    const alert = f.elements().find((e) => said(e) === "recorded.colleague")!;
     expect((alert.props.action as { props: { href: string } }).props.href).toContain("/sales/invoices/D");
     await f.submit();
     expect((sent() as { draftId?: string }[]).map((x) => x.draftId)).toEqual([undefined, "D"]);
@@ -561,8 +568,8 @@ describe("a sale is recorded once and never offered back once posted (T007c roun
     act.order.mockImplementation(async (i: SaleInput) => { if (first) return svc.confirmSale(i); first = i; return { ok: false, code: "INSUFFICIENT_STOCK", detail: { draftId: "D" } }; });
     return made;
   };
-  const link = (f: ReturnType<typeof open>, text: string) => [...walk(f.elements().find((e) => e.props.children === text)?.props.action as never)].find((e) => e.props.href)?.props.href;
-  const startNew = (f: ReturnType<typeof open>) => [...walk(f.elements().find((e) => String(e.props.children).startsWith("code.postedByOther"))?.props.action as never)].find((e) => e.props.children === "recorded.startNew")?.props.onClick as (() => void) | undefined;
+  const link = (f: ReturnType<typeof open>, text: string) => [...walk(f.elements().find((e) => said(e) === text)?.props.action as never)].find((e) => e.props.href)?.props.href;
+  const startNew = (f: ReturnType<typeof open>) => [...walk(f.elements().find((e) => String(said(e)).startsWith("code.postedByOther"))?.props.action as never)].find((e) => e.props.children === "recorded.startNew")?.props.onClick as (() => void) | undefined;
   it("a colleague posted this very sale: every further press is refused with his invoice, and nothing is recorded twice", async () => {
     const made = colleaguePosts((p) => p);
     const f = open(A);
@@ -663,12 +670,14 @@ describe("a sale is recorded once and never offered back once posted (T007c roun
     expect([last.draftId, last.requestId]).toEqual([undefined, sent()[0].requestId]);
   });
   it("a sale the server had already is opened as «recorded before», a new one as confirmed", async () => {
-    for (const [replayed, saved] of [[true, "again"], [undefined, "1"]] as const) {
+    for (const [replayed, told] of [[true, "savedAgain"], [undefined, "saved"]] as const) {
+      forget(); // an orange note stays until it is read: another sale does not take it away (T014-2 fix 1, ruling 2)
       const f = open(A);
       type(f);
       act.order.mockResolvedValue({ ok: true, data: { id: "inv", replayed }, warnings: [] });
       await f.submit();
-      expect(act.push).toHaveBeenLastCalledWith(`/c/sales/invoices/inv?saved=${saved}`);
+      expect(act.push).toHaveBeenLastCalledWith("/c/sales/invoices/inv");
+      expect(notes()).toEqual([told]);
     }
   });
   it("a sale left under A stays when a different one, opened for a customer under B, is posted", async () => {
@@ -785,7 +794,7 @@ describe("round 3: payments", () => {
     await f.submit();
     const done = { draft: { ...(draft as object), status: "posted", number: "P-1" } };
     f.reprops(done);
-    expect(f.elements().some((e) => e.props["data-testid"] === "purchase-posted")).toBe(true);
+    expect(f.elements().some((e) => e.props.testId === "purchase-posted")).toBe(true);
     const later = buy([box("a-sdg", A)], done);
     expect(later.elements().map((e) => e.props.children)).toEqual(expect.arrayContaining(["postedAgain"]));
     expect(later.elements().some((e) => "onSubmit" in e.props)).toBe(false);
@@ -864,5 +873,34 @@ describe("the supplier's invoice date (T009)", () => {
     expect(due(dated)).toContain("13/10/2026");
     expect(says(dated)).toBe(true);
     expect(says(pay([debt("A")]))).toBe(false);
+  });
+});
+
+describe("a note never carries the only copy of what is needed later (T014-2 fix 1, ruling 3)", () => {
+  const back = "/c/sales/invoices/i1";
+  const onward = (f: ReturnType<typeof driveForm>) => f.elements().filter((e) => e.props.href === back).length;
+  it("«ارجع إلى حيث كنت» is on the page once a customer paid or a supplier was paid, beside the note with the document", async () => {
+    const f = driveForm(<CollectForm companyId="c" debtors={[{ id: "c1", label: "c1", currency: "SDG" }]} {...shown(two, A)} back={back} canOpenReceipt />);
+    const g = driveForm(<SupplierPaymentForm companyId="c" suppliers={[{ id: "s", label: "s", currency: "SDG" }]} {...shown(two, A)} back={back} />);
+    act.receipt.mockResolvedValue(ok({ id: "r1", number: "REC-1" }));
+    act.payment.mockResolvedValue(ok({ id: "p1", number: "PAY-1" }));
+    for (const [form, doc] of [[f, "REC-1"], [g, "PAY-1"]] as const) {
+      const before = onward(form);
+      form.change("amount", "500");
+      await form.submit();
+      expect(onward(form)).toBe(before + 1);
+      expect(visible(snapshot()).find((n) => n.doc?.label === doc)?.doc?.href).toContain("/c/");
+    }
+  });
+  it("an expense paid from another branch's box: that the list below does not show it stays on the page until the list does", async () => {
+    act.expense.mockResolvedValue(ok({ number: "EXP-1" }));
+    const open = (shell: string) => driveForm(<ExpenseForm companyId="c" {...(shown(two, B) as { boxes: never[]; place: ReturnType<typeof place> })} listBranch={shell} kinds={[{ id: "k", code: "5221", nameAr: "إيجار", nameEn: null }] as never} />);
+    const away = (f: ReturnType<typeof driveForm>) => f.elements().some((e) => e.props["data-testid"] === "saved-elsewhere");
+    for (const [shell, told] of [[A, true], [B, false]] as const) {
+      const f = open(shell);
+      vi.stubGlobal("FormData", class { get(k: string) { return { amount: "5", kind: "k", box: "b-sdg" }[k] ?? ""; } });
+      try { await f.submit(); } finally { vi.unstubAllGlobals(); vi.stubGlobal("document", { querySelector: () => null, querySelectorAll: () => [] }); vi.stubGlobal("window", { location, sessionStorage, addEventListener() {}, removeEventListener() {}, requestIdleCallback: () => 0, cancelIdleCallback() {} }); }
+      expect(away(f), shell).toBe(told);
+    }
   });
 });

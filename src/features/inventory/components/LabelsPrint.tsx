@@ -3,7 +3,7 @@
 import { useLocale, useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, PageState } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
@@ -25,6 +25,7 @@ import { afterReprice, branchesFor, canPrint, labelSummaryKey, normalizeSigned, 
 import type { LabelEntry } from "./labels-model";
 import { fetchLookup } from "./lookup-client";
 import type { LabelData } from "@/components/ui/LabelSheet";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 export type { LabelEntry } from "./labels-model";
 
@@ -90,7 +91,7 @@ export function LabelsPrint({ companyId, priceLists, branches, defaultBranchId, 
   const [query, setQuery] = useState(preview?.found ? "SUG1" : "");
   const [found, setFound] = useState<ActionResult<LookupResult> | undefined>(preview?.found ? { ok: true, data: preview.found, warnings: [] } : undefined);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<string | null>(preview?.failed ?? null);
+  const [failed, setFailed] = useErrorState<string | null>(preview?.failed ?? null);
   // the list and branch the labels' prices were last fetched for: Print needs the selection to match it (R2-3)
   const [pricedFor, setPricedFor] = useState({ listId, branchId });
   const [missing, setMissing] = useState(0);
@@ -173,7 +174,7 @@ export function LabelsPrint({ companyId, priceLists, branches, defaultBranchId, 
       <Card>
         <Stack noPrint>
           <TextInput label={t("search")} type="search" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" dir="auto" />
-          {found && !found.ok ? <Alert tone="error">{message(found)}</Alert> : null}
+          {found && !found.ok ? <PageState tone="error">{message(found)}</PageState> : null}
           {found?.ok ? (
             found.data.items.length === 0 ? <Text>{t("none")}</Text> : (
               <List variant="results">
@@ -198,11 +199,11 @@ export function LabelsPrint({ companyId, priceLists, branches, defaultBranchId, 
         <Stack noPrint>
           {/* m3-8: after a failure the selection is back on what the labels are priced for; the banner names it */}
           {failed ? (
-            <Alert tone="error">
+            <PageState tone="error">
               {branch
                 ? t("repriceFailed", { reason: failed, list: listName ? nameOf(listName, locale) : "—", branch: nameOf(branch, locale) })
                 : t("repriceFailedList", { reason: failed, list: listName ? nameOf(listName, locale) : "—" })}
-            </Alert>
+            </PageState>
           ) : null}
           {entries.length === 0 ? <Text>{t("empty")}</Text> : (
             <DataTable

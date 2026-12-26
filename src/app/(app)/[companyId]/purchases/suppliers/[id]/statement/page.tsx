@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { z } from "zod";
 import { RouteSkeleton } from "@/components/Loaders";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, PageState } from "@/components/ui/Alert";
 import { DataTable } from "@/components/ui/DataTable";
 import { DownloadLink } from "@/components/ui/DownloadLink";
 import { Pair } from "@/components/ui/Pair";
@@ -51,7 +51,7 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
   if (!supplier) notFound();
   const here = hrefWithBranch(withReturn(`/${companyId}/purchases/suppliers/${id}/statement`, null, { ...(from ? { from } : {}), ...(to ? { to } : {}) }), currentBranchId(sp, shell.branches));
   const phoneHref = shell.can.suppliersManage ? hrefWithBranch(withReturn(`/${companyId}/purchases/suppliers/${id}`, here, { focus: "phone" }), currentBranchId(sp, shell.branches)) : null;
-  if (!res.ok) return <Alert tone="error">{purchaseMessage(tp, te, res)}</Alert>;
+  if (!res.ok) return <PageState tone="error">{purchaseMessage(tp, te, res)}</PageState>;
   const st = res.data;
   const cur = st.currency;
   const en = (await getLocale()) === "en";

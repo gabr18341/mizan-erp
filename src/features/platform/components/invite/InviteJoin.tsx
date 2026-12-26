@@ -18,6 +18,7 @@ import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import { useResendCooldown } from "@/lib/hooks/useResendCooldown";
 import { forgetTillSession } from "@/lib/pos/till-session";
 import type { InvitePreview } from "@/types/platform";
+import { forgetNotes } from "@/lib/hooks/useNotify";
 import { acceptInviteAction, logoutAction, previewInviteAction } from "../../actions";
 import { inviteSignupSchema } from "../../schemas";
 import { Challenge } from "../TwoStep";
@@ -238,6 +239,7 @@ function Invite({ token }: { token: string }) {
     const res = await logoutAction().catch(() => undefined);
     if (!res?.ok) return stop({ error: ts("logoutFailed") });
     // as the shell's sign-out leaves this device
+    forgetNotes();
     dropSales(window.sessionStorage);
     forgetTillSession(window.localStorage);
     dropCodeSent();

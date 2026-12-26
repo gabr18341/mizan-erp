@@ -20,6 +20,14 @@
     "balance2": "Balancing stock and sales…",
     "balance3": "Getting your figures ready…",
     "dismiss": "Dismiss",
+    "notes": {
+      "check": "Check now that it is done:",
+      "region": "Notifications",
+      "close": "Dismiss",
+      "more": "{count, plural, one {# more note} other {# more notes}}",
+      "stale": "The operation was done, but the page could not refresh, so what you see may not be the latest. Reload it before you go on.",
+      "reload": "Reload the page"
+    },
     "listComma": ", "
   },
   "locale": {
@@ -1319,7 +1327,8 @@
       "otherDevice": "Runs on its own device «{name}». To move it to another device: revoke it, then register the new device from «Point of sale».",
       "otherDeviceSeen": "Runs on its own device «{name}» (last online {at}). To move it to another device: revoke it, then register the new device from «Point of sale».",
       "reinstate": "Reinstate the device",
-      "shifts": "Device shifts and Z reports"
+      "shifts": "Device shifts and Z reports",
+      "reinstated": "The device was reinstated."
     },
     "warehouses": {
       "title": "Warehouses"
@@ -1502,7 +1511,7 @@
       "changed": "Your approval PIN was changed. Type the new one in the approval dialog.",
       "cleared": "Your approval PIN was removed. You cannot approve until you set a new one.",
       "clearConfirm": "Yes, remove my PIN",
-      "clearWarning": "Once your PIN is removed your approvals are refused until you set a new one. Type your current PIN and press «Yes, remove my PIN»."
+      "clearWarning": "Once your PIN is removed your approvals are refused until you set a new one. Type your current PIN to confirm."
     },
     "companyDesc": "WhatsApp texts, scale labels and the receipt",
     "company": {
@@ -3157,7 +3166,8 @@
           "more": "{count, plural, one {And one more item} other {And # more items}}.",
           "effect": "Their stock now shows less than what is on the shelf.",
           "correct": "Correct the count"
-        }
+        },
+        "started": "The count was started."
       },
       "writeOffs": {
         "eyebrow": "Inventory",
@@ -4835,7 +4845,8 @@
       "emptySearch": "No invoice with this number.",
       "undelivered": "Not delivered",
       "delivery": "Delivery",
-      "emptyUndelivered": "No invoice is waiting for delivery."
+      "emptyUndelivered": "No invoice is waiting for delivery.",
+      "draftCancelled": "The draft was cancelled."
     },
     "invoice": {
       "title": "Invoice {number}",
@@ -5802,7 +5813,7 @@
         "who": "A shift is closed by its cashier on their device, or by a branch supervisor (who holds POS review) here.",
         "counted": "Cash counted in the drawer",
         "button": "Close the shift",
-        "confirm": "This closes the shift under your name now; sales the device has not uploaded yet count after the close. Check the count, then press again.",
+        "confirm": "This closes the shift under your name now; sales the device has not uploaded yet count after the close. Check the count first.",
         "confirmButton": "Yes, close the shift",
         "errors": {
           "notCashier": "Only the shift's cashier or a branch supervisor closes it.",
@@ -5813,7 +5824,8 @@
           "periodClosed": "The close date falls in a closed period; the owner reopens it first.",
           "readOnly": "The subscription is read-only; renew it to close the shift.",
           "other": "Could not close the shift. Try again."
-        }
+        },
+        "done": "The shift was closed."
       },
       "pages": "Shift pages",
       "newest": "Newest",
@@ -5904,7 +5916,10 @@
         "newQuote": "New quote",
         "customerInactive": "Customer {name} was stopped after this quote was written, so it does not convert until he is active again.",
         "offList": "{count} line(s) of this quote are not at the list price ({items}). The price is kept on conversion only by a member who may change prices; if you convert it, the invoice is posted at the list price.",
-        "offListWho": "The owner and branch managers may change prices — ask one of them to convert the quote."
+        "offListWho": "The owner and branch managers may change prices — ask one of them to convert the quote.",
+        "markedSent": "The quote is now marked «sent».",
+        "markSentFailed": "The quote went on WhatsApp, but it could not be marked «sent» — reload the page and check its status.",
+        "convertedDone": "The quote became a draft invoice."
       },
       "errors": {
         "notDraft": {
@@ -6005,7 +6020,8 @@
       "text": "What the point of sale keeps on this device could not be read.",
       "retry": "Try again"
     },
-    "pinMissing": "You have not set your POS PIN yet — set it before you sell."
+    "pinMissing": "You have not set your POS PIN yet — set it before you sell.",
+    "approvedHere": "The device was approved."
   },
   "fix": {
     "rate": {
@@ -6529,7 +6545,9 @@
       "undoTitle": "Undo the opening balance",
       "undoWarning": "Its entry is reversed today, and the reversal cannot be undone.",
       "undoDetail": "Refused when anything was paid against it or a return was set off against it. You can then enter it again.",
-      "undoReason": "Reason"
+      "undoReason": "Reason",
+      "saved": "The opening balance was recorded.",
+      "undone": "The opening balance was undone."
     },
     "invoice": {
       "eyebrow": "Purchase invoice",
@@ -6678,7 +6696,10 @@
       "dueDateAutoSupplier": "Automatic: the supplier's invoice date + {days, plural, one {# day} other {# days}} (the supplier's payment terms). Change it for this invoice alone if you agreed otherwise.",
       "dueDateAutoSupplierDay": "Automatic: counted from the supplier's invoice date, so that day itself (he has no payment terms). Change it if you agreed on a term.",
       "dueDateAutoSupplierZero": "Automatic: counted from the supplier's invoice date, so that day itself (the supplier's payment terms are 0 days). Change it for this invoice alone if you agreed otherwise.",
-      "dueFromSupplier": "From the supplier's invoice date"
+      "dueFromSupplier": "From the supplier's invoice date",
+      "cancelled": "The purchase invoice was cancelled.",
+      "draftCancelled": "The draft was cancelled.",
+      "supplierAdded": "Supplier “{name}” was added and chosen for this invoice."
     },
     "invoices": {
       "title": "Purchase invoices",
@@ -6778,7 +6799,11 @@
       "cancelDraft": "Cancel the draft",
       "cancelDraftTitle": "Cancel the order draft",
       "cancelDraftDetail": "The draft is cancelled; the supplier sees so if its link was sent.",
-      "markSentFailed": "The order went on WhatsApp, but it could not be marked «sent» — reload the page and check its status."
+      "markSentFailed": "The order went on WhatsApp, but it could not be marked «sent» — reload the page and check its status.",
+      "supplierAdded": "Supplier “{name}” was added and chosen for this order.",
+      "closed": "The purchase order was closed.",
+      "draftCancelled": "The draft was cancelled.",
+      "markedSent": "The purchase order is now marked «sent»."
     },
     "shortages": {
       "title": "Turn shortages into orders",
@@ -6985,7 +7010,8 @@
         "warning": "The money goes back to the box or bank, and what it settled is owed to the supplier again. This cannot be undone.",
         "detail": "The voucher stays in the records as cancelled, with the reason.",
         "reason": "Reason",
-        "because": "This payment was cancelled: {reason}"
+        "because": "This payment was cancelled: {reason}",
+        "done": "The payment was cancelled."
       }
     },
     "payables": {
@@ -7534,7 +7560,9 @@
         "allowance": "Allowance",
         "deduction": "Deduction",
         "employer_contribution": "Employer contribution"
-      }
+      },
+      "salarySaved": "The salary was saved.",
+      "componentSaved": "The pay item was saved."
     },
     "attendance": {
       "title": "Today's attendance",
@@ -7703,7 +7731,9 @@
       "cancelDetailVoucher": "The payment voucher is cancelled and its entry reversed; the money is back in the box. Not possible once an installment was deducted by a run.",
       "cancelDetailConverted": "The conversion entry is reversed and the difference is owed on the payroll account again, to settle by hand. Not possible once an installment was deducted.",
       "cancelWho": "Advances are cancelled by the owner or the HR officer.",
-      "cancelWhoVoucher": "The advance's voucher is cancelled by whoever manages cash vouchers (the owner or the accountant)."
+      "cancelWhoVoucher": "The advance's voucher is cancelled by whoever manages cash vouchers (the owner or the accountant).",
+      "postponed": "The installment was postponed to the end of the schedule.",
+      "cancelled": "The advance was cancelled."
     },
     "payroll": {
       "title": "Payroll",
@@ -7731,7 +7761,8 @@
         "approved": "Approved",
         "paid": "Paid",
         "cancelled": "Cancelled"
-      }
+      },
+      "created": "The payroll run was created."
     },
     "run": {
       "lines": "Run lines",
@@ -7805,7 +7836,10 @@
       "recalcWho": "Recalculating is done by whoever prepares the run (the HR officer or the owner).",
       "payLost": "The answer did not arrive and the pay may have gone through. Refresh the page and check what was paid before trying again.",
       "draftNote": "The amounts are computed at approval — changing the settings or attendance after the review changes them.",
-      "noSalary": "{count, plural, =0 {} one {# employee has no salary and shows zero in the run. Set it on the card, then recalculate.} other {# employees have no salary and show zero in the run. Set it on their cards, then recalculate.}}"
+      "noSalary": "{count, plural, =0 {} one {# employee has no salary and shows zero in the run. Set it on the card, then recalculate.} other {# employees have no salary and show zero in the run. Set it on their cards, then recalculate.}}",
+      "adjustmentAdded": "The adjustment was added.",
+      "adjustmentRemoved": "The adjustment was removed.",
+      "correctionMade": "The correction run was created."
     },
     "payslip": {
       "send": "Send the payslip",

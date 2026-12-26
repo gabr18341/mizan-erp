@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { expectNotice } from "./notice";
 import { pickOption, selectField } from "./search-select";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 
@@ -70,7 +71,7 @@ async function postConvertedDraft(page: Page) {
   await page.getByRole("combobox", { name: "طريقة الدفع" }).selectOption("credit");
   await expect(page.getByTestId("sale-remaining")).toHaveText("المدفوع يساوي الإجمالي");
   await page.getByRole("button", { name: "اعتمد البيع" }).click();
-  await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+  await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}$/, { timeout: 20_000 });
 }
 
 test.describe("sales quotes", () => {
@@ -91,17 +92,20 @@ test.describe("sales quotes", () => {
     await qty.fill("2");
     await expect(page.getByTestId("sale-total")).toContainText("10,000");
     await page.getByRole("button", { name: "احفظ العرض" }).click();
-    await expect(page).toHaveURL(/\/sales\/quotes\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/quotes\/[0-9a-f-]{36}$/, { timeout: 20_000 });
+    const said = await expectNotice(page, "success", "حُفظ العرض.");
     const quoteUrl = page.url().split("?")[0];
     const quoteId = quoteUrl.split("/").pop()!;
     await expect(page.getByTestId("quote-total")).toContainText("10,000");
     const saved = must(await w.owner.from("sales_quotes").select("number,status").eq("id", quoteId).single(), "quote") as { number: string; status: string };
+    await expect(said.getByRole("link", { name: saved.number })).toHaveAttribute("href", new RegExp(quoteId));
     expect(saved.status).toBe("draft");
 
     // WhatsApp: the message carries the quote's link; a draft quote becomes «أُرسل»
     await page.context().route("https://wa.me/**", (r) => r.fulfill({ body: "whatsapp" }));
     const [popup] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "إرسال واتساب" }).click()]);
     await popup.waitForURL(/^https:\/\/wa\.me\//, { timeout: 20_000 });
+    await expectNotice(page, "success", "صارت حالة العرض «أُرسل».", { timeout: 20_000 });
     const text = new URL(popup.url()).searchParams.get("text") ?? "";
     expect(text).toContain(saved.number);
     const link = text.match(/https?:\/\/\S+\/share\/[A-Za-z0-9_-]+/)?.[0];

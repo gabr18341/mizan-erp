@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
@@ -34,6 +34,8 @@ import type { DocumentPlace } from "@/lib/branch/document-default";
 import { useItemSearch } from "./use-item-search";
 import { money, qty } from "./format";
 import { carryBranch } from "@/lib/branch/current-branch";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 type Kind = "goods" | "price_credit";
 type Batch = { id: string; batchNo: string; expiry: string | null; qty: number };
@@ -66,6 +68,7 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
   const ui = useUiMessages();
   const at = usePlace(place);
   const router = useRouter();
+  const notify = useNotify();
   const ids = useDocumentRequestId();
   const busy = useRef(false);
   const [kind, setKind] = useState<Kind>(initialKind);
@@ -83,7 +86,7 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
   const [notes, setNotes] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [pending, setPending] = useState(false);
-  const [errors, setErrors] = useState<PurchaseErrors>(NO_PURCHASE_ERRORS);
+  const [errors, setErrors] = useErrorState<PurchaseErrors>(NO_PURCHASE_ERRORS);
   const cur = invoice?.currency ?? suppliers.find((s) => s.id === supplierId)?.currency ?? "SDG";
   const withoutInvoice = !invoice && kind === "goods";
   // every typed number is read once through typed() (I-2)
@@ -156,7 +159,9 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
     if (res?.ok) {
       ids.reset();
       created();
-      router.push(carryBranch(`/${companyId}/purchases/returns/${String((res.data as { id?: string } | null)?.id ?? "")}?saved=1`, window.location.search));
+      const d = res.data as { id?: string; number?: string } | null;
+      notify.success(t("saved", { number: String(d?.number ?? "") }), { testId: "return-saved" });
+      router.push(carryBranch(`/${companyId}/purchases/returns/${String(d?.id ?? "")}`, window.location.search));
       return;
     }
     setPending(false);
@@ -181,7 +186,7 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
   return (
     <Form onSubmit={ask} gap="lg">
       <RecordedBefore answer={ids.earlier} list={`/${companyId}/purchases/returns`} open={(id) => `/${companyId}/purchases/returns/${id}`} />
-      {errors.form ? <Alert tone="error" action={<FixLink fix={fix} refusal={fix ? null : errors.refusal} />}><span data-testid="purchase-error">{errors.form}</span></Alert> : null}
+      <ErrorAlert error={errors.form} action={<FixLink fix={fix} refusal={fix ? null : errors.refusal} />} testId="purchase-error" />
       <Card>
         <Stack>
           <RadioGroup legend={t("kindLegend")} name="return-kind" value={kind} onChange={(v) => { setErrors(NO_PURCHASE_ERRORS); setKind(v as Kind); }}

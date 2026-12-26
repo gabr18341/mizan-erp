@@ -17,6 +17,6 @@ it("«saved» and «it is in another branch» are two sentences, in both languag
 it("every screen that says it joins it this way", () => {
   for (const f of ["accounting/components/CashAccountsManager", "accounting/components/VouchersManager", "accounting/components/ExpenseForm", "platform/components/WarehousesManager"]) {
     const src = readFileSync(new URL(`../../../features/${f}.tsx`, import.meta.url), "utf8");
-    expect(src.match(/tb\("elsewhere"/g)?.length, f).toBe(src.match(/andThen\(\w+, tb\("elsewhere"/g)?.length);
+    expect(src.match(/tb\("elsewhere"/g)?.length, f).toBe(src.match(/andThen\([\w.]+, tb\("elsewhere"/g)?.length);
   }
 });

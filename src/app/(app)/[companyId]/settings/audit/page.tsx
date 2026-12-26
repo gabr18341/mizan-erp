@@ -2,7 +2,7 @@ import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { RouteSkeleton } from "@/components/Loaders";
-import { Alert } from "@/components/ui/Alert";
+import { PageState } from "@/components/ui/Alert";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { AuditLog } from "@/features/audit/components/AuditLog";
@@ -36,7 +36,7 @@ async function Audit({ params, searchParams }: { params: Promise<{ companyId: st
       {page.ok ? (
         <AuditLog base={base} keep={branchKeep(branch)} rows={page.rows} form={form} invalid={invalid} people={people}
           firstHref={filters.cursor ? hrefWithBranch(auditHref(base, form, null), branch) : null} nextHref={page.next ? hrefWithBranch(auditHref(base, form, page.next), branch) : null} />
-      ) : <Alert tone="error">{page.code === "VALIDATION_FAILED" ? t("badFilter") : t("failed")}</Alert>}
+      ) : <PageState tone="error">{page.code === "VALIDATION_FAILED" ? t("badFilter") : t("failed")}</PageState>}
     </Stack>
   );
 }

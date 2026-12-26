@@ -93,7 +93,7 @@ test.describe("party and company fields (T009)", () => {
     await seen(page, "التصنيف").selectOption({ label: "مطاعم" });
     await seen(page, "رقم الجواز").fill("P7654321");
     await page.getByRole("button", { name: "احفظ العميل" }).filter({ visible: true }).click();
-    await expect(page).toHaveURL(/\/sales\/customers\/[0-9a-f-]{36}\?/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/customers\/[0-9a-f-]{36}$/, { timeout: 20_000 });
     const id = new URL(page.url()).pathname.split("/").pop()!;
     expect(must(await w.db.from("customers").select("city,phone2,whatsapp,name_en").eq("id", id).single(), "customer")).toEqual({ city: "كسلا", phone2: "+249155443322", whatsapp: "+249999888777", name_en: "Al Salam Restaurant" });
     await page.goto(`${base}/sales/customers/${id}`);

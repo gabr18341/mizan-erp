@@ -2,12 +2,13 @@
 
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Link } from "@/components/ui/Link";
 import { Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { phoneState, whatsappLink } from "@/lib/whatsapp";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { shareTokenAction } from "../actions";
 import { openPending } from "./wa-window";
 import { PhoneHint } from "./PhoneHint";
@@ -36,7 +37,7 @@ export function StatementSend({ companyId, customerId, linked: wantsLink, canLin
   const te = useTranslations("errors");
   const ts = useTranslations("sales.statement");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorState<string | null>(null);
   const [fallback, setFallback] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const state = phoneState(phone);
@@ -73,7 +74,7 @@ export function StatementSend({ companyId, customerId, linked: wantsLink, canLin
 
   return (
     <>
-      {error ? <Alert tone="error">{error}</Alert> : null}
+      <ErrorAlert error={error} />
       {note ? <Text variant="meta">{note}</Text> : null}
       <Button type="button" pending={pending} pendingLabel={t("preparing")} disabled={state !== "ok"} onClick={() => void send()}>{ts("send")}</Button>
       <PhoneHint state={state} fix={phoneFix} />

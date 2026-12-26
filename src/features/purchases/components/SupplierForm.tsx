@@ -9,11 +9,10 @@ import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert, WarningAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/dialogs";
-import { FixLink } from "@/components/ui/FixLink";
 import { Form } from "@/components/ui/Form";
 import { Fieldset, Select, Textarea, TextInput } from "@/components/ui/inputs";
 import { Actions, Row, Stack } from "@/components/ui/layout";
@@ -34,6 +33,9 @@ import { NO_PURCHASE_ERRORS, purchaseErrorsOf } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
 import { carryBranch } from "@/lib/branch/current-branch";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 
 const SHOWN = ["name", "code", "phone", "address", "currency", "payment_terms_days", "notes", "supplier_kind", "country", "category_id", "credit_limit", ...SUPPLIER_ID_FIELDS, ...SUPPLIER_BANK_FIELDS] as const;
 const ALL_EXTRA: readonly SupplierExtraField[] = [...SUPPLIER_ID_FIELDS, ...SUPPLIER_BANK_FIELDS];
@@ -75,6 +77,8 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
   const c = useTranslations("common");
   const roles = useTranslations("roles");
   const router = useRouter();
+  const { refresh, settling } = useSettledRefresh();
+  const notify = useNotify();
   const locale = useLocale();
   const [name, setName] = useState(supplier?.name ?? "");
   const [code, setCode] = useState(supplier?.code ?? "");
@@ -97,8 +101,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
   const [similar, setSimilar] = useState<SimilarField[]>([]);
   const [made, setMade] = useState<string | null>(null);
   const once = useCreateOnce();
-  const [errors, setErrors] = useState<PurchaseErrors>(NO_PURCHASE_ERRORS);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [errors, setErrors] = useErrorState<PurchaseErrors>(NO_PURCHASE_ERRORS);
   const [pending, setPending] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
   const phoneRef = useRef<HTMLInputElement>(null);
@@ -112,7 +115,6 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
     e.preventDefault();
     // made (a new supplier saved with a duplicate warning, M6): the form is done; another press would make a second supplier
     if (pending || !canManage || made) return;
-    setNotice(null);
     setDups([]);
     setSimilar([]);
     const fields: Record<string, string> = {};
@@ -150,21 +152,22 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
     if (res?.ok) {
       const found = supplierDuplicates(res.warnings), again = !supplier && replayed(res), like = similarFields(again, res.warnings);
       if (!supplier) created();
+      const doc = { id: res.data.id, label: name.trim(), href: keepBranch(`/${companyId}/purchases/suppliers/${res.data.id}`) };
       // a duplicate number is said before leaving the page: the person decides whether the two are one supplier
       if (found.length + like.length > 0) {
         setPending(false);
         setDups(found);
         setSimilar(like);
-        setNotice(again ? te("recorded.before") : t("saved"));
+        notify.saved(t("saved"), again, doc);
         if (!supplier) setMade(res.data.id);
-        else router.refresh();
+        else refresh();
         return;
       }
-      if (back) { setNotice(again ? te("recorded.before") : t("savedReturning")); router.push(back); return; }
+      if (back) { notify.saved(t("savedReturning"), again, doc); router.push(back); return; }
       setPending(false);
-      if (!supplier) return router.push(carryBranch(`/${companyId}/purchases/suppliers/${res.data.id}?saved=${again ? "again" : "1"}`, window.location.search));
-      setNotice(t("saved"));
-      router.refresh();
+      notify.saved(t("saved"), again, doc);
+      if (!supplier) return router.push(carryBranch(`/${companyId}/purchases/suppliers/${res.data.id}`, window.location.search));
+      refresh();
       return;
     }
     setPending(false);
@@ -175,7 +178,6 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
   async function setActive(active: boolean) {
     if (!supplier || pending) return;
     setConfirmStop(false);
-    setNotice(null);
     setErrors(NO_PURCHASE_ERRORS);
     setPending(true);
     let stale = false;
@@ -183,9 +185,9 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
       .catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     setPending(false);
     if (res?.ok) {
-      if (active && back) { setNotice(t("reactivatedReturning")); router.push(back); return; }
-      setNotice(active ? t("reactivated") : t("stopped"));
-      router.refresh();
+      if (active && back) { notify.success(t("reactivatedReturning")); router.push(back); return; }
+      notify.success(active ? t("reactivated") : t("stopped"), back ? { link: { label: t("returnBack"), href: back } } : undefined);
+      refresh();
     } else failed(res as Awaited<ReturnType<typeof saveSupplierAction>> | undefined, stale);
   }
 
@@ -198,25 +200,27 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
   // who last entered or changed the bank data: their e-mail, else their role (the owner has no e-mail), as the approval dialogs name them
   const changedBy = bank ? memberName(bank.changedByName, bank.changedByRole, (r) => (roles.has(r) ? roles(r) : r)) : null;
 
+  // saved with a number another supplier holds: the warning stays, with the way on
+  const onward = made ? <Button variant="ghost" href={keepBranch(`/${companyId}/purchases/suppliers/${made}`)}>{t("openNew")}</Button>
+    : back && !pending ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : undefined;
+
   return (
     <Form onSubmit={submit} gap="lg">
-      {notice ? <Alert tone="success" action={made ? <Button variant="ghost" href={keepBranch(`/${companyId}/purchases/suppliers/${made}?saved=1`)}>{t("openNew")}</Button>
-        : back && !pending ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : undefined}>{notice}</Alert> : null}
       {dups.length > 0 ? (
-        <Alert tone="warning">
-          <span data-testid="supplier-duplicates">{dups.map((d) => (
+        <WarningAlert testId="supplier-duplicates" action={onward}>
+          {dups.map((d) => (
             <span key={`${d.field}:${d.supplierId}`}>
               {t(d.field === "tax_number" ? "dupTax" : "dupCr", { name: d.supplierName, code: d.supplierCode })}{" "}
               <Link href={keepBranch(`/${companyId}/purchases/suppliers/${d.supplierId}`)}>{t("dupOpen")}</Link>{" "}
             </span>
-          ))}</span>
-        </Alert>
+          ))}
+        </WarningAlert>
       ) : null}
-      {similar.length > 0 ? <Alert tone="warning">{similar.map((x) => t(x === "tax_number" ? "dupTaxSome" : "dupCrSome")).join(" ")}</Alert> : null}
+      {similar.length > 0 ? <WarningAlert action={dups.length ? undefined : onward}>{similar.map((x) => t(x === "tax_number" ? "dupTaxSome" : "dupCrSome")).join(" ")}</WarningAlert> : null}
       <RecordedBefore answer={once.earlierOf()} open={(id) => `/${companyId}/purchases/suppliers/${id}`} />
-      {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
+      <ErrorAlert error={errors.form} refusal={errors.refusal} />
       {supplier && !supplier.isActive ? (
-        <Alert tone="warning" action={canManage ? <Button disabled={pending} onClick={() => void setActive(true)}>{t("reactivate")}</Button> : undefined}>{t("inactiveBanner")}</Alert>
+        <Alert tone="warning" action={canManage ? <Button disabled={pending || settling} onClick={() => void setActive(true)}>{t("reactivate")}</Button> : undefined}>{t("inactiveBanner")}</Alert>
       ) : null}
       {!canManage ? <Alert tone="info">{t("readOnly")}</Alert> : null}
       <Card>
@@ -294,7 +298,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
           {links?.newOrder ? <Button variant="ghost" icon="clipboard" href={links.newOrder}>{t("newOrder")}</Button> : null}
           {links?.pay ? <Button variant="ghost" icon="cash" href={links.pay}>{t("pay")}</Button> : null}
           {links?.statement ? <Button variant="ghost" icon="book" href={links.statement}>{t("statement")}</Button> : null}
-          {canManage && supplier?.isActive ? <Button variant="danger" disabled={pending} onClick={() => setConfirmStop(true)}>{t("stop")}</Button> : null}
+          {canManage && supplier?.isActive ? <Button variant="danger" disabled={pending || settling} onClick={() => setConfirmStop(true)}>{t("stop")}</Button> : null}
           {back ? <Button variant="ghost" href={back}>{c("back")}</Button> : null}
         </Actions>
       </Stack>

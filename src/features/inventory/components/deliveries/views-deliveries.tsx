@@ -1,7 +1,7 @@
 // «مبيعات لم تُسلَّم» and a delivery note's page (T012), server views: the pages read, the design preview passes samples. Quantities only, for everyone.
 import { getTranslations } from "next-intl/server";
 import { BranchEmpty, BranchNote } from "@/components/BranchNote";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, PageState } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
@@ -80,7 +80,7 @@ export async function UndeliveredView({ ctx, scope, list, problem, filters: f, w
         </Form>
       </Card></NoPrint>
       {f.errors.after ? <Alert tone="warning">{t("badAfter")}</Alert> : null}
-      {problem ? <Alert tone="error">{problem}</Alert> : null}
+      {problem ? <PageState tone="error">{problem}</PageState> : null}
       {list ? (
         <Card>
           <Stack>
@@ -109,8 +109,8 @@ export async function UndeliveredView({ ctx, scope, list, problem, filters: f, w
 }
 
 /** One delivery note: whose goods, from where, who took them; its paper prints from here. A note of an invoice that delivered at once is only a paper. */
-export async function DeliveryNoteView({ ctx, note, slip, letterhead, saved, warnings = [], moreToDeliver, reverseOpen }: {
-  ctx: SlipCtx; note: DeliveryNote; /** what left with it, as the slips register keeps it */ slip: SlipRow; letterhead: Letterhead; saved: boolean; warnings?: string[];
+export async function DeliveryNoteView({ ctx, note, slip, letterhead, moreToDeliver, reverseOpen }: {
+  ctx: SlipCtx; note: DeliveryNote; /** what left with it, as the slips register keeps it */ slip: SlipRow; letterhead: Letterhead;
   /** something of its invoice is still to deliver */ moreToDeliver: boolean; /** design previews */ reverseOpen?: boolean;
 }) {
   const [t, w] = await Promise.all([getTranslations("inventory.deliveries"), slipWords()]);
@@ -120,7 +120,6 @@ export async function DeliveryNoteView({ ctx, note, slip, letterhead, saved, war
   const number = <bdi dir="ltr">{slip.note?.invoiceNumber ?? "—"}</bdi>;
   const lines = slip.lines ?? [];
   const reversed = note.status === "reversed" || slip.cancelled;
-  const codes = [...new Set(warnings)];
   return (
     <Stack gap="lg">
       <NoPrint>
@@ -129,8 +128,6 @@ export async function DeliveryNoteView({ ctx, note, slip, letterhead, saved, war
             <StatusBadge tone={reversed ? "cancelled" : "posted"}>{t(reversed ? "note.status.reversed" : "note.status.posted")}</StatusBadge>
             <PrintAction label={t("note.print")} paper="a4" scope="document" running={await paperRunning(slip)} />
           </>} />
-          {saved ? <Alert tone="success">{t("note.saved")}</Alert> : null}
-          {saved ? codes.map((c) => <Alert key={c} tone="warning">{t(t.has(`warning.${c}`) ? `warning.${c}` : "warning.other")}</Alert>) : null}
           {reversed && note.reverseDate ? <Alert tone="warning">{t("note.reversedNotice", { date: fmtIsoDate(note.reverseDate), reason: note.reverseReason ?? "" })}</Alert> : null}
           <Card>
             <FactGrid items={[

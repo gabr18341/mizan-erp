@@ -12,7 +12,6 @@ import { ontoId, useNegativeCash } from "@/components/NegativeCash";
 import { useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Amount } from "@/components/ui/Amount";
-import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Field } from "@/components/ui/Field";
@@ -30,6 +29,9 @@ import { fmt, today } from "./format";
 import { errorsByKey, sentKeys } from "./line-index";
 import { ENGINE_ONLY_KEYS } from "./system-keys";
 import { carryBranch } from "@/lib/branch/current-branch";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { ErrorAlert } from "@/components/ui/Alert";
+import { SavedByButtons } from "@/components/ui/Form";
 
 type Line = { key: number; accountId: string; debit: string; credit: string; memo: string };
 type Branch = Pick<BranchRow, "id" | "nameAr" | "nameEn">;
@@ -65,6 +67,7 @@ function JournalEditorBody({
   const ui = useUiMessages();
   const locale = useLocale();
   const router = useRouter();
+  const notify = useNotify();
   const ids = useId();
   const save = useActionForm(saveJournalAction);
   const cash = useNegativeCash();
@@ -100,7 +103,6 @@ function JournalEditorBody({
     return src;
   });
   const [nextKey, setNextKey] = useState(lines.length);
-  const [notice, setNotice] = useState<string | null>(null);
 
   // Running totals in SDG (preview).
   const totals = useMemo(() => {
@@ -184,7 +186,6 @@ function JournalEditorBody({
   }
 
   async function onSave() {
-    setNotice(null);
     const res = await save.submit(payload());
     if (recordedBefore(res)) return;
     if (res?.ok) {
@@ -192,20 +193,20 @@ function JournalEditorBody({
       requestId.reset();
       if (!initial) created(); // a draft saved from «قيد جديد»: the next «قيد جديد» opens empty, not on this draft (T7-F)
       setDraftId(id);
-      if (status !== "posted") setNotice(t("draftSaved")); // else an earlier press posted it: its page says so
+      if (status !== "posted") notify.success(t("draftSaved")); // else an earlier press posted it: its page says so
       if (!initial) router.replace(carryBranch(`/${companyId}/accounting/journals/${id}`, window.location.search));
       else router.refresh();
     }
   }
 
   async function onPost() {
-    setNotice(null);
     const res = await post.submit(payload());
     if (res?.ok) {
       requestId.reset();
       if (!initial) created(); // posted from «قيد جديد»: never the same lines again under a new key (T7-F)
       const data = res.data as { id: string; number: string };
-      router.push(carryBranch(`/${companyId}/accounting/journals/${data.id}?posted=${encodeURIComponent(data.number)}`, window.location.search));
+      notify.success(t("posted", { number: data.number }));
+      router.push(carryBranch(`/${companyId}/accounting/journals/${data.id}`, window.location.search));
       router.refresh();
     } else if (res && !res.ok) {
       const d = draftOf(res);
@@ -222,11 +223,11 @@ function JournalEditorBody({
   const diffText = fmt(totals.difference.abs().toFixed(2));
 
   return (
+    <SavedByButtons>
     <div className="mz-stack mz-stack--lg">
       {cash.dialog}
       <RecordedBefore answer={requestId.earlier} onNew={onAnother} use={initial ? <Button variant="ghost" onClick={onAnother}>{te("recorded.theirs")}</Button> : undefined} list={`/${companyId}/accounting/journals`} open={(id) => `/${companyId}/accounting/journals/${id}`} />
-      {serverError ? <Banner tone="error">{serverError}</Banner> : null}
-      {notice ? <Banner tone="info">{notice}</Banner> : null}
+      <ErrorAlert error={serverError} />
       <Card>
         <div className="mz-filters">
           <Field label={t("date")} type="date" value={entryDate} onChange={(e) => setEntryDate(e.target.value)} required
@@ -306,8 +307,8 @@ function JournalEditorBody({
           </p>
           {!readOnly ? (
             <div className="mz-row" style={{ marginInlineStart: "auto" }}>
-              <Button onClick={onSave} disabled={save.pending || post.pending}>{t("saveDraft")}</Button>
-              <Button variant="primary" onClick={onPost} disabled={!totals.balanced || save.pending || post.pending}
+              <Button data-saves onClick={onSave} disabled={save.pending || post.pending}>{t("saveDraft")}</Button>
+              <Button variant="primary" data-saves onClick={onPost} disabled={!totals.balanced || save.pending || post.pending}
                 aria-describedby={`${ids}-hint`}>
                 {t("post")}
               </Button>
@@ -317,6 +318,7 @@ function JournalEditorBody({
         </div>
       </div>
     </div>
+    </SavedByButtons>
   );
 }
 

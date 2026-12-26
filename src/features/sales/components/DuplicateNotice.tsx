@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Alert } from "@/components/ui/Alert";
+import { WarningAlert } from "@/components/ui/Alert";
 import { Link } from "@/components/ui/Link";
 import { List, ListItem } from "@/components/ui/List";
 import type { DuplicateIdentity } from "@/types/sales";
@@ -16,7 +16,7 @@ export function DuplicateNotice({ companyId, duplicates, links = true }: { compa
   const keepBranch = useKeepBranch();
   const t = useTranslations("sales.customers.dup");
   return (
-    <Alert tone="warning">
+    <WarningAlert testId="customer-duplicates">
       {t("intro")}
       <List>
         {duplicates.map((d) => {
@@ -30,6 +30,6 @@ export function DuplicateNotice({ companyId, duplicates, links = true }: { compa
           );
         })}
       </List>
-    </Alert>
+    </WarningAlert>
   );
 }

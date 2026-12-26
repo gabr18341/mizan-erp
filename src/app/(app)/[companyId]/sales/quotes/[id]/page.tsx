@@ -28,7 +28,7 @@ async function Quote({ params, searchParams }: { params: Promise<{ companyId: st
   // the WhatsApp hint's «أضف رقم الهاتف» opens the customer's phone and comes back here (as on the invoice)
   const here = hrefWithBranch(`/${companyId}/sales/quotes/${id}`, currentBranchId(sp, shell.branches));
   const canOpenCustomer = shell.can.customersView || !!shell.can.customersManage;
-  return <QuoteView companyId={companyId} branch={currentBranchId(sp, shell.branches)} quote={quote} today={today} saved={sp.saved === "1"} canChange={shell.can.salesCreate} canOverridePrice={!!shell.can.priceOverride}
+  return <QuoteView companyId={companyId} branch={currentBranchId(sp, shell.branches)} quote={quote} today={today} canChange={shell.can.salesCreate} canOverridePrice={!!shell.can.priceOverride}
     can={{ salesCreate: shell.can.salesCreate, salesPost: shell.can.salesPost }}
     attachments={{ files, ...attachmentRights({ type: "quote", status: quote.status, mine: false }, { write: shell.can.salesCreate, cancel: shell.can.salesCancel }) }}
     phoneFix={phoneFix(companyId, { id: quote.customerId, isCash: quote.customerIsCash, phoneIs: quote.customerPhoneIs }, !!shell.can.customersManage, here)}

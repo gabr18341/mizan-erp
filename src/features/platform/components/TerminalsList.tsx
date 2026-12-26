@@ -1,8 +1,6 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useRouter } from "next/navigation";
-import { Banner } from "@/components/ui/Banner";
 import { FixLink } from "@/components/ui/FixLink";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -15,6 +13,9 @@ import { useState, useSyncExternalStore } from "react";
 import { terminalsOnDevice } from "@/pos/device-terminals";
 import { terminalErrorKey, tillPath } from "./terminal-model";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
+import { ErrorAlert } from "@/components/ui/Alert";
+import { byName, useNotify } from "@/lib/hooks/useNotify";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 
 const subscribe = (onChange: () => void) => {
   window.addEventListener("storage", onChange);
@@ -37,7 +38,8 @@ export function TerminalsList({
   const t = useTranslations("settings.terminals");
   const s = useTranslations("status.terminal");
   const c = useTranslations("common");
-  const router = useRouter();
+  const { refresh, settling } = useSettledRefresh();
+  const notify = useNotify();
   const approve = useActionForm(approveTerminalAction);
   const revoke = useActionForm(revokeTerminalAction);
   // a revoked device back to active (terminal_reinstate, nav round N4 item 7): same branch scope and plan rule as an approval
@@ -61,7 +63,7 @@ export function TerminalsList({
 
   return (
     <Card>
-      {error ? <Banner tone="error" action={reinstateBranchStopped ? <FixLink fix={{ id: "branches" }} /> : undefined}>{error}</Banner> : null}
+      <ErrorAlert error={error} action={reinstateBranchStopped ? <FixLink fix={{ id: "branches" }} /> : undefined} />
       {/* principle 3: the list's primary action in its header too, for a member who may register the device he is on */}
       {canUse && terminals.length > 0 ? (
         <div className="mz-row">
@@ -125,10 +127,10 @@ export function TerminalsList({
                       ) : null}
                       {term.status === "pending" ? (
                         <Button
-                          disabled={approve.pending}
+                          disabled={approve.pending || settling}
                           onClick={async () => {
                             const res = await approve.submit({ companyId, terminalId: term.id });
-                            if (res?.ok) router.refresh();
+                            if (res?.ok) { notify.success(t("approved"), { doc: byName(term.code) }); refresh(); }
                           }}
                         >
                           {t("approve")}
@@ -136,10 +138,10 @@ export function TerminalsList({
                       ) : null}
                       {term.status === "revoked" ? (
                         <Button
-                          disabled={reinstate.pending}
+                          disabled={reinstate.pending || settling}
                           onClick={async () => {
                             const res = await reinstate.submit({ companyId, terminalId: term.id });
-                            if (res?.ok) router.refresh();
+                            if (res?.ok) { notify.success(t("reinstated"), { doc: byName(term.code) }); refresh(); }
                           }}
                         >
                           {t("reinstate")}
@@ -151,11 +153,11 @@ export function TerminalsList({
                             <span className="mz-meta">{t("revokeConfirm")}</span>
                             <Button
                               variant="danger"
-                              disabled={revoke.pending}
+                              disabled={revoke.pending || settling}
                               onClick={async () => {
                                 const res = await revoke.submit({ companyId, terminalId: term.id });
                                 setConfirming(null);
-                                if (res?.ok) router.refresh();
+                                if (res?.ok) { notify.success(t("revoked"), { doc: byName(term.code) }); refresh(); }
                               }}
                             >
                               {c("confirm")}
@@ -163,7 +165,7 @@ export function TerminalsList({
                             <Button onClick={() => setConfirming(null)}>{c("cancel")}</Button>
                           </>
                         ) : (
-                          <Button variant="danger" onClick={() => setConfirming(term.id)}>
+                          <Button variant="danger" disabled={settling} onClick={() => setConfirming(term.id)}>
                             {t("revoke")}
                           </Button>
                         )

@@ -1,6 +1,5 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { moneyOn, paperCurrency } from "@/lib/print/money";
-import { Alert } from "@/components/ui/Alert";
 import { DataTable } from "@/components/ui/DataTable";
 import { FactGrid } from "@/components/ui/FactGrid";
 import { Link } from "@/components/ui/Link";
@@ -22,10 +21,10 @@ import { hrefWithBranch } from "@/lib/branch/current-branch";
  * One purchase return or credit note. A goods line taken after a price credit keeps its original price while its amount was netted
  * (20270120000005 D2): the line shows its own amount, never qty x price, and says why (carry 5).
  */
-export async function ReturnView({ companyId, branch, doc, saved, letterhead }: {
+export async function ReturnView({ companyId, branch, doc, letterhead }: {
   /** the shell's current branch, kept by the links (R42) */
   branch: string | null;
-  companyId: string; doc: ReturnDetail; saved: boolean;
+  companyId: string; doc: ReturnDetail;
   /** unified printing: the company's letterhead (identity and logo) on the printed return */
   letterhead: Letterhead;
 }) {
@@ -41,7 +40,6 @@ export async function ReturnView({ companyId, branch, doc, saved, letterhead }: 
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("titleOf", { kind: t(`kindName.${doc.kind}`), number: doc.number })}
         actions={<><StatusBadge tone="posted">{t("posted")}</StatusBadge><PrintAction label={t("print")} paper="a4" scope="document" running={doc.number} /></>} />
-      {saved ? <Alert tone="success"><span data-testid="return-saved">{t("saved", { number: doc.number })}</span></Alert> : null}
       <FactGrid columns={3} items={[
         { label: t("supplier"), icon: "user", value: <Link href={hrefWithBranch(`/${companyId}/purchases/suppliers/${doc.supplierId}`, branch)}><bdi>{doc.supplierName}</bdi></Link>,
           hint: hasPartyIdentity(doc.partyIdentity) ? <PartyIdentityHint identity={doc.partyIdentity} /> : undefined },

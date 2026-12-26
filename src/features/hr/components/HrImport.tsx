@@ -3,12 +3,11 @@
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert, PageState } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
 import { FileInput } from "@/components/ui/FileInput";
-import { FixLink } from "@/components/ui/FixLink";
 import { Actions, Stack } from "@/components/ui/layout";
 import { List, ListItem } from "@/components/ui/List";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -20,6 +19,8 @@ import { isStaleActionError } from "@/lib/actions/stale-action";
 import type { ActionResult } from "@/lib/actions/result";
 import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { applyEmployeesImportAction, importAttendanceAction, validateEmployeesImportAction } from "../actions";
 import { HR_COLUMNS, HR_MAX_ROWS, expiredIdentities, hrRows, hrTemplate } from "../hr-import-model";
 import type { ExpiredIdentity, HrImportKind, HrProblem, HrRow } from "../hr-import-model";
@@ -46,8 +47,9 @@ export function HrImport({ companyId, kind, listHref }: { companyId: string; kin
   const [problems, setProblems] = useState<string[]>([]);
   const [checked, setChecked] = useState<Checked | null>(null);
   const [busy, setBusy] = useState<"read" | "check" | "apply" | null>(null);
-  const [error, setError] = useState<{ text: string; refusal?: ActionResult<unknown> } | null>(null);
+  const [error, setError] = useErrorState<{ text: string; refusal?: ActionResult<unknown> } | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const notify = useNotify();
   const header = (key: string) => HR_COLUMNS[kind].find(([k]) => k === key)?.[lang === "ar" ? 1 : 2] ?? key;
 
   function reset() { setLoaded(null); setProblems([]); setChecked(null); setError(null); setDone(null); }
@@ -107,8 +109,10 @@ export function HrImport({ companyId, kind, listHref }: { companyId: string; kin
     setBusy(null);
     if (res?.ok) {
       const d = (res.data ?? {}) as Record<string, unknown>;
-      setDone(kind === "employees" ? t("done.employees", { count: Number(d.employees ?? 0), salaries: Number(d.salaries ?? 0), identities: Number(d.identities ?? 0) })
-        : t("done.attendance", { created: Number(d.created ?? 0), updated: Number(d.updated ?? 0), cleared: Number(d.cleared ?? 0) }));
+      const made = kind === "employees" ? t("done.employees", { count: Number(d.employees ?? 0), salaries: Number(d.salaries ?? 0), identities: Number(d.identities ?? 0) })
+        : t("done.attendance", { created: Number(d.created ?? 0), updated: Number(d.updated ?? 0), cleared: Number(d.cleared ?? 0) });
+      setDone(made);
+      notify.success(made);
       ids.reset();
       return;
     }
@@ -129,7 +133,7 @@ export function HrImport({ companyId, kind, listHref }: { companyId: string; kin
     return (
       <Card>
         <Stack>
-          <Alert tone="success"><span data-testid="import-done">{done}</span></Alert>
+          <Text testId="import-done">{done}</Text>
           <Actions><Button variant="primary" href={listHref}>{t(`toList.${kind}`)}</Button><Button onClick={reset}>{t("another")}</Button></Actions>
         </Stack>
       </Card>
@@ -146,9 +150,9 @@ export function HrImport({ companyId, kind, listHref }: { companyId: string; kin
           <FileInput messages={ui.file} label={t("file")} buttonLabel={t("choose")} accept=".xlsx,.csv" acceptHint={t("fileHint")} loadingHint={t("loading")}
             statusTestId="import-file-name" disabled={busy !== null} onFile={(f) => void onFile(f)} statusText={loaded ? loaded.fileName : ""} />
           {busy === "read" || busy === "check" ? <Text variant="meta">{t("checking")}</Text> : null}
-          {problems.length ? <Alert tone="error"><List>{problems.map((p, i) => <ListItem key={i}>{p}</ListItem>)}</List></Alert> : null}
+          {problems.length ? <PageState tone="error"><List>{problems.map((p, i) => <ListItem key={i}>{p}</ListItem>)}</List></PageState> : null}
           <RecordedBefore answer={ids.earlier} list={listHref} />
-          {error ? <Alert tone="error" action={<FixLink refusal={error.refusal} />}><span data-testid="import-error">{error.text}</span></Alert> : null}
+          <ErrorAlert error={error?.text} refusal={error?.refusal} testId="import-error" />
         </Stack>
       </Card>
       {loaded && checked ? (

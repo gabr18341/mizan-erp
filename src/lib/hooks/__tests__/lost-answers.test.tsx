@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { documentPlace } from "@/lib/branch/document-default";
 import { driveForm } from "@/lib/__tests__/form-driver";
@@ -242,7 +243,7 @@ const settings: Record<string, Case & { first: string }> = {
   branch: { form: () => <BranchesManager companyId="c" branches={[]} />, first: "B1", type: () => { typed.set("code", "B1").set("nameAr", "x"); }, edit: () => { typed.set("code", "B2"); } },
   "cash box": { form: () => <CashAccountsManager companyId="c" boxes={[]} branches={[]} canManage defaultBranchId={A} />, first: "خزينة", type: () => { typed.set("name", "خزينة").set("kind", "cash").set("branch", A).set("currency", "SDG"); }, edit: () => { typed.set("name", "خزينة 2"); } },
   "member invite": { form: () => <MembersManager companyId="c" companyName="c" currentUserId="u" members={[]} branches={[]} />, first: "a@example.com", type: () => { typed.set("email", "A@example.com").set("role", "cashier"); }, edit: () => { typed.set("email", "b@example.com"); } },
-  item: { form: () => <ItemForm companyId="c" detail={null} categories={[]} units={[{ id: "u", nameAr: "u", nameEn: null, isActive: true, allowsFractions: false }] as never} priceLists={[]} taxes={[]} branches={[]} canManage canPrices costVisible={false} costLabels={{} as never} justSaved={false} />,
+  item: { form: () => <ItemForm companyId="c" detail={null} categories={[]} units={[{ id: "u", nameAr: "u", nameEn: null, isActive: true, allowsFractions: false }] as never} priceLists={[]} taxes={[]} branches={[]} canManage canPrices costVisible={false} costLabels={{} as never} />,
     first: "S1", type: set("code", "S1"), edit: set("code", "S2") },
 };
 describe("a setting or an item is added once too", () => {
@@ -431,7 +432,7 @@ describe("what is held, and for whom", () => {
     const unit = (id: string, factor: string) => ({ itemUnitId: `iu-${id}`, unitId: id, factor, isBase: factor === "1", barcodes: [] });
     const f = driveForm(<ItemForm companyId="c" detail={{ id: "i", code: "S", nameAr: "s", nameEn: null, categoryId: null, kind: "stock", baseUnitId: "p", priceCurrency: "SDG", taxId: null, trackBatches: false, isWeighed: false, scaleCode: null, expiryAlertDays: null, minStock: null, isActive: true,
       units: [unit("p", "1"), unit("k", "12")], prices: [], branchPrices: [] } as never} categories={[]} units={[{ id: "p", nameAr: "p", nameEn: null, isActive: true, allowsFractions: false }, { id: "k", nameAr: "k", nameEn: null, isActive: true, allowsFractions: false }] as never}
-      priceLists={[]} taxes={[]} branches={[]} canManage canPrices costVisible={false} costLabels={{} as never} justSaved={false} />);
+      priceLists={[]} taxes={[]} branches={[]} canManage canPrices costVisible={false} costLabels={{} as never} />);
     const generate = async (n: number) => { (f.elements().filter((e) => e.props["data-testid"] === "generate-barcode" || (Array.isArray(e.props.children) ? e.props.children.includes("generate") : e.props.children === "generate")).filter((e) => "onClick" in e.props)[n].props.onClick as () => void)(); await settle(); };
     act.send.mockResolvedValue(undefined);
     await generate(0);
@@ -539,11 +540,12 @@ describe("saved in another branch than the one the list shows: the success says 
   const Z = "zz", boxes = [{ ...box, accountId: "x", code: "1", isActive: true }, { ...box, id: "boxZ", branchId: Z, accountId: "y", code: "2", isActive: true }] as never;
   const names = documentPlace([{ id: A, code: "A", nameAr: "A", isActive: true, createdAt: "2026-12-01" }, { id: Z, code: "Z", nameAr: "ز", isActive: true, createdAt: "2026-12-02" }], null, "ar");
   const scope = (branchId: string) => ({ branchId, nameAr: branchId, nameEn: null, every: "company" as const, allHref: "/c/accounting/vouchers" });
-  const said = (f: ReturnType<typeof driveForm>) => { act.said.length = 0; f.elements(); return act.said.filter((x) => (x as unknown[])[0] === "elsewhere"); };
+  const said = (f: ReturnType<typeof driveForm>) => { f.elements(); return act.said.splice(0).filter((x) => (x as unknown[])[0] === "elsewhere"); };
   it.each([["the list's own", A, []], ["another", Z, [["elsewhere", { branch: "A" }]]]] as const)("an expense paid from a box of %s branch", async (_w, listBranch, told) => {
     const f = driveForm(<ExpenseForm companyId="c" listBranch={listBranch} boxes={boxes} place={names} kinds={[{ id: "k", code: "5221", nameAr: "إيجار", nameEn: null }] as never} />);
     typed.set("amount", "5").set("kind", "k").set("box", "box");
     act.send.mockResolvedValue({ ok: true, data: { number: "EXP-1" }, warnings: [] });
+    act.said.length = 0;
     await f.submit();
     expect(said(f)).toEqual(told);
   });
@@ -557,6 +559,7 @@ describe("saved in another branch than the one the list shows: the success says 
         d.change("toBox", "boxZ", "value");
       }
       act.send.mockResolvedValue({ ok: true, data: { number: "V-1" }, warnings: [] });
+      act.said.length = 0;
       await d.submit();
       return m;
     };
@@ -622,7 +625,7 @@ describe("the version of a draft goes with every save onto it, so a colleague's 
 describe("a page older than the program", () => {
   it("a purchase says reload and check the list before entering it again, never «press again»", async () => {
     const f = driveForm(documents["purchase invoice"].form());
-    const text = () => f.elements().find((e) => e.props["data-testid"] === "purchase-error")!.props.children;
+    const text = () => f.elements().find((e) => e.props.testId === "purchase-error")!.props.error;
     act.send.mockRejectedValueOnce(new Error("offline"));
     await f.submit();
     expect(text()).toBe("network checkList");
@@ -645,7 +648,7 @@ describe("the journal form and the reversal", () => {
     await click("saveDraft")(f);
     expect(act.send.mock.lastCall![0]).toMatchObject({ id: "D" });
     expect(said(f)).toEqual([]);
-    expect(f.elements().filter((e) => e.props.tone === "error")).toHaveLength(1);
+    expect(f.elements().filter((e) => e.type === ErrorAlert && e.props.error)).toHaveLength(1);
   });
   it("«اعكس القيد» opens its dialog, which is loaded apart, sends the reason and closes", async () => {
     const page = driveForm(<ReverseJournal companyId="c" entryId="e" />);

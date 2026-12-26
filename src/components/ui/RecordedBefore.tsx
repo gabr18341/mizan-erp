@@ -6,12 +6,12 @@ import { recordedIn } from "@/lib/actions/recorded-read";
 import type { ActionResult } from "@/lib/actions/result";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
-import { Banner } from "./Banner";
 import { Button } from "./Button";
+import { Raised } from "./Raised";
 
 /**
  * «محاولتك السابقة سُجّلت برقم …»: an earlier press of this form, whose answer was lost, recorded something else than what is on the screen
- * (useDocumentRequestId, useCreateOnce). It says what was recorded, links to it, and says what the next press will do.
+ * (useDocumentRequestId, useCreateOnce): a warning note on a page, a line in a dialog. It says what was recorded, links to it, and says what the next press will do.
  */
 export function RecordedBefore({ answer, open, list, about, use, onNew }: {
   /** the refusal (`earlier` of the hook); null = nothing to say */
@@ -45,8 +45,8 @@ function Said({ answer, open, list, about, use, onNew }: Omit<Parameters<typeof 
   const href = was && open && was.status !== "hidden" ? open(was.id) : list;
   const link = href ? <Button variant="ghost" href={href === list ? hrefWithBranch(list, null) : keep(href)}>{href === list ? t("list") : t("open", { label })}</Button> : undefined;
   return (
-    <Banner tone="warn" action={key === "same" && onNew ? <>{link}<Button variant="ghost" onClick={onNew}>{t("startNew")}</Button></> : use ?? link}>
+    <Raised kind="warning" of={answer} action={key === "same" && onNew ? <>{link}<Button variant="ghost" onClick={onNew}>{t("startNew")}</Button></> : use ?? link}>
       <span data-testid="recorded-before">{t(key, { label, about: (about ?? was?.about) || "none" })}</span>
-    </Banner>
+    </Raised>
   );
 }

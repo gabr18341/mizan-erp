@@ -27,7 +27,7 @@ async function Receipt({ params, searchParams }: { params: Promise<{ companyId: 
   if (!doc) notFound();
   const here = hrefWithBranch(`/${companyId}/sales/receipts/${id}`, currentBranchId(sp, shell.branches));
   const canOpenCustomer = shell.can.customersView || !!shell.can.customersManage;
-  return <ReceiptView branch={currentBranchId(sp, shell.branches)} companyId={companyId} doc={doc} saved={sp.saved === "1"} template={templates.customer_receipt}
+  return <ReceiptView branch={currentBranchId(sp, shell.branches)} companyId={companyId} doc={doc} template={templates.customer_receipt}
     phoneFix={phoneFix(companyId, { id: doc.customerId, isCash: false, phoneIs: doc.customerPhoneIs }, !!shell.can.customersManage, here)}
     customerHref={canOpenCustomer ? customerHref(companyId, doc.customerId, { back: here }) : undefined} />;
 }

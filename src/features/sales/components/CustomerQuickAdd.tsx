@@ -10,7 +10,7 @@ import type { CreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Form } from "@/components/ui/Form";
@@ -19,6 +19,7 @@ import { RadioGroup, Select, TextInput } from "@/components/ui/inputs";
 import { Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import type { Currency, CustomerRow, CustomerType, DuplicateIdentity } from "@/types/sales";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { saveCustomerAction } from "../actions";
 import { checkCustomerPhone, checkLegalText, duplicateWarnings, legalFieldsShown } from "../customer-model";
 import { customerErrorsOf } from "./customer-errors";
@@ -55,7 +56,7 @@ export function CustomerQuickAdd({ companyId, once, doc, open, onClose, onAdded,
   const router = useRouter();
   /** the customer that was named, as he is stored: taking him never carries what was typed here */
   const found = recordedIn(once.earlierOf() ?? undefined)?.row as CustomerRow | undefined;
-  const [errors, setErrors] = useState<CustomerErrors>({ form: null, fields: {} });
+  const [errors, setErrors] = useErrorState<CustomerErrors>({ form: null, fields: {} });
   const check = checkCustomerPhone(phone);
   const taxShown = legalFieldsShown(customerType, { taxNumber }).includes("taxNumber");
 
@@ -108,7 +109,7 @@ export function CustomerQuickAdd({ companyId, once, doc, open, onClose, onAdded,
       <Form onSubmit={(e) => void submit(e)}>
         <Text variant="meta">{t("quick.hint")}</Text>
         <RecordedBefore answer={once.earlierOf()} use={found ? <Button type="button" onClick={() => { once.settle(); onAdded(found, true); }}>{t("quick.useFound")}</Button> : undefined} />
-        {errors.form ? <Alert tone="error">{errors.form}</Alert> : null}
+        <ErrorAlert error={errors.form} />
         <TextInput label={t("name")} value={name} onChange={(e) => setName(e.target.value)} maxLength={200} autoComplete="off" error={errors.fields.name} />
         <TextInput label={t("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" inputMode="tel" dir="ltr" autoComplete="off" maxLength={40}
           hint={check.value !== null && check.value !== phone.trim() ? t("phoneSaved", { phone: check.value }) : t("phoneHint")} error={errors.fields.phone} />

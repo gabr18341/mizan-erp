@@ -1,6 +1,7 @@
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { BrandLogo } from "./brand/BrandLogo";
+import { ForgetNotes } from "./ForgetNotes";
 import { LocaleToggle } from "./LocaleToggle";
 import { Icon } from "./ui/Icon";
 
@@ -16,6 +17,7 @@ export function AuthFrame({ children }: { children: ReactNode }) {
   const f = useTranslations("auth.frame");
   return (
     <main className="mz-auth">
+      <ForgetNotes />
       <section className="mz-auth__panel">
         <header className="mz-auth__top">
           <BrandLogo label={t("name")} className="mz-auth__logo" />
