@@ -44,7 +44,6 @@ function DeliveryFormBody({ companyId, load, today, warehouseId: asked, preview 
   const t = useTranslations("inventory.deliveries");
   const te = useTranslations("errors");
   const td = useTranslations("inventory.deliveries.errors");
-  const tc = useTranslations("inventory.stock.common");
   const locale = useLocale();
   const ui = useUiMessages();
   const router = useRouter();
@@ -92,10 +91,8 @@ function DeliveryFormBody({ companyId, load, today, warehouseId: asked, preview 
       if (res.ok) {
         requestIds.reset();
         created(); // the note exists: this invoice's delivery opens on what is left next time
-        const codes = [...new Set(res.warnings.map((w) => w.code))];
         notify.success(t("note.saved"));
-        const list = codes.map((c) => t(t.has(`warning.${c}`) ? `warning.${c}` : "warning.other"));
-        if (list.length) notify.warning(list.length > 1 ? tc("warningsHead") : list[0], list.length > 1 ? { list } : undefined);
+        notify.warnings(res.warnings.map((w) => t(t.has(`warning.${w.code}`) ? `warning.${w.code}` : "warning.other")));
         router.push(carryBranch(noteHref(companyId, res.data.id), window.location.search));
         return; // the button stays blocked while the page changes
       }

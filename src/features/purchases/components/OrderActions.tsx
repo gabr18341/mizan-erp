@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/dialogs";
 import { Actions, Stack } from "@/components/ui/layout";
@@ -86,7 +86,7 @@ export function OrderActions({ companyId, orderId, number, status, supplierName,
 
   return (
     <Stack>
-      {error ? <Alert tone="error">{error}</Alert> : null}
+      <ErrorAlert error={error} />
       {state !== "ok" ? (
         <Alert tone="warning" action={phoneHref ? <Button variant="ghost" href={phoneHref}>{t("addPhone")}</Button> : undefined}>
           {state === "missing" ? t("noPhone") : t("badPhone")}{phoneHref ? "" : ` ${t("phoneWho")}`}

@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { useNegativeCash } from "@/components/NegativeCash";
-import { Alert } from "@/components/ui/Alert";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/text";
 import { ConfirmDialog } from "@/components/ui/dialogs";
@@ -14,6 +14,7 @@ import { isStaleActionError } from "@/lib/actions/stale-action";
 import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import type { ActionResult } from "@/lib/actions/result";
 import type { PriceSuggestion } from "@/types/purchases";
+import { useNotify } from "@/lib/hooks/useNotify";
 import { cancelPurchaseAction, postPurchaseAction } from "../actions";
 import { purchaseErrorsOf, purchaseWarning, recordFix } from "./purchase-errors";
 import { PriceSuggestions } from "./PriceSuggestions";
@@ -32,6 +33,7 @@ export function InvoiceDocActions({ companyId, invoiceId, status, supplierId, ca
   const te = useTranslations("errors");
   const c = useTranslations("common");
   const router = useRouter();
+  const notify = useNotify();
   const ids = useDocumentRequestId();
   const busy = useRef(false);
   const [pending, setPending] = useState<"post" | "cancel" | null>(null);
@@ -39,7 +41,6 @@ export function InvoiceDocActions({ companyId, invoiceId, status, supplierId, ca
   const [confirm, setConfirm] = useState(false);
   const [reason, setReason] = useState("");
   const [suggestions, setSuggestions] = useState<PriceSuggestion[]>([]);
-  const [warnings, setWarnings] = useState<string[]>([]);
   const cash = useNegativeCash();
 
   function failed(res: ActionResult<unknown> | undefined, stale: boolean) {
@@ -58,7 +59,7 @@ export function InvoiceDocActions({ companyId, invoiceId, status, supplierId, ca
       ids.reset();
       const d = res.data as { price_suggestions?: PriceSuggestion[] } | null;
       setSuggestions(Array.isArray(d?.price_suggestions) ? d.price_suggestions : []);
-      setWarnings(res.warnings.map((w) => purchaseWarning(tp, w)));
+      notify.warnings(res.warnings.map((w) => purchaseWarning(tp, w)));
       router.refresh();
       return;
     }
@@ -82,8 +83,7 @@ export function InvoiceDocActions({ companyId, invoiceId, status, supplierId, ca
   return (
     <Stack>
       {cash.dialog}
-      {error ? <Alert tone="error" action={<FixLink fix={fix} refusal={fix ? null : error.refusal} />}><span data-testid="purchase-error">{error.text}</span></Alert> : null}
-      {warnings.map((w, i) => <Alert key={i} tone="warning">{w}</Alert>)}
+      <ErrorAlert error={error?.text} action={<FixLink fix={fix} refusal={fix ? null : error?.refusal} />} testId="purchase-error" />
       {canPrices && suggestions.length > 0 ? <PriceSuggestions companyId={companyId} suggestions={suggestions} canEdit={canItems} names={new Map(names)} usdRate={usdRate} /> : null}
       <Actions>
         {status === "draft" && canPost ? <Button variant="primary" pending={pending === "post"} pendingLabel={t("posting")} onClick={() => void post()}>{t("post")}</Button> : null}

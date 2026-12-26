@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useNegativeCash } from "@/components/NegativeCash";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
@@ -43,6 +43,7 @@ import { lazyRetry } from "@/components/ui/lazy-retry";
 import { useItemSearch } from "./use-item-search";
 import { money } from "./format";
 import { carryBranch, hrefWithBranch } from "@/lib/branch/current-branch";
+import { useNotify } from "@/lib/hooks/useNotify";
 
 // fetched when first needed (the 200 KB budget of this route): the price suggestions after a post, the supplier dialog when opened
 const PriceSuggestions = lazyRetry(() => import("./PriceSuggestions").then((m) => m.PriceSuggestions));
@@ -59,7 +60,7 @@ type Line = {
 };
 export type Extra = { key: string; description: string; amount: string; paidBy: "cash" | "supplier"; cashAccountId: string };
 type PayMode = "credit" | "paid" | "part";
-type Posted = { id: string; number: string; suggestions: PriceSuggestion[]; warnings: string[]; replayed: boolean };
+type Posted = { id: string; number: string; suggestions: PriceSuggestion[]; replayed: boolean };
 
 let seq = 0;
 const nextKey = () => `l${++seq}`;
@@ -100,6 +101,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   const ui = useUiMessages();
   const at = usePlace(place);
   const router = useRouter();
+  const notify = useNotify();
   /**
    * ONE request id for this invoice and one for its post, whatever is edited: after a lost answer the server finds what the earlier press
    * saved, and the press ends in one invoice with what is on the screen, or in a refusal that names the invoice recorded. An id per
@@ -149,7 +151,6 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   const [quickAdd, setQuickAdd] = useState(false);
   const addOnce = useCreateOnce();
   /** the supplier an earlier press of the quick add had recorded */
-  const [again, setAgain] = useState<string | null>(null);
   const [lost, setLost] = useState(false);
 
   const usableBoxes = boxes.filter((b) => b.branchId === branchId && b.currency === currency);
@@ -322,7 +323,9 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
       settled();
       setLost(false);
       setPosted({ id: String(p.id ?? res.data.draftId), number: String(p.number ?? ""), suggestions: Array.isArray(p.price_suggestions) ? p.price_suggestions : [],
-        warnings: res.warnings.map((w) => purchaseWarning(tp, w)), replayed: p.replayed === true });
+        replayed: p.replayed === true });
+      notify.success(p.replayed === true ? t("postedAgain", { number: String(p.number ?? "") }) : t("posted", { number: String(p.number ?? "") }));
+      notify.warnings(res.warnings.map((w) => purchaseWarning(tp, w)));
       router.refresh();
       return;
     }
@@ -347,7 +350,8 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
       created();
       const { id = "", status } = (res.data ?? {}) as { id?: string; status?: string };
       // an earlier press posted it: its page says so itself, never «the draft was saved»
-      router.push(carryBranch(`/${companyId}/purchases/invoices/${id}${status === "posted" ? "" : "?saved=1"}`, window.location.search));
+      if (status !== "posted") notify.success(t("draftSaved"));
+      router.push(carryBranch(`/${companyId}/purchases/invoices/${id}`, window.location.search));
       return;
     }
     failed(res, stale);
@@ -357,13 +361,11 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   if (posted) {
     return (
       <Stack gap="lg">
-        <Alert tone="success" action={<Actions>
+        <Text testId="purchase-posted">{posted.replayed ? t("postedAgain", { number: posted.number }) : t("posted", { number: posted.number })}</Text>
+        <Actions>
           {can.openInvoice ? <Button variant="ghost" href={carryBranch(`/${companyId}/purchases/invoices/${posted.id}`, window.location.search)}>{t("openInvoice")}</Button> : null}
           {back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : null}
-        </Actions>}>
-          <span data-testid="purchase-posted">{posted.replayed ? t("postedAgain", { number: posted.number }) : t("posted", { number: posted.number })}</span>
-        </Alert>
-        {posted.warnings.map((w, i) => <Alert key={i} tone="warning">{w}</Alert>)}
+        </Actions>
         {can.prices && posted.suggestions.length > 0 ? (
           <PriceSuggestions companyId={companyId} suggestions={posted.suggestions} canEdit={can.itemsManage} usdRate={usdRate}
             names={new Map(lines.map((l) => [`${l.itemId}:${l.unitId}`, `${l.itemName} — ${l.units.find((u) => u.unitId === l.unitId)?.name ?? ""}`]))} />
@@ -397,12 +399,8 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     <Form onSubmit={submit} gap="lg">
       <LeaveGuard when={dirty} messages={ui.leave} />
       <RecordedBefore answer={doc.earlier} onNew={onAnother} list={can.openInvoice ? `/${companyId}/purchases/invoices` : undefined} open={can.openInvoice ? (id) => `/${companyId}/purchases/invoices/${id}` : undefined} />
-      {errors.form ? (
-        <Alert tone="error" action={errors.refusal ? <FixLink fix={recordFix(errors.refusal, { supplierId })} refusal={recordFix(errors.refusal, { supplierId }) ? null : errors.refusal} />
-          : lost && can.openInvoice ? <Button variant="ghost" href={`/${companyId}/purchases/invoices`}>{t("openList")}</Button> /* branch-free: he looks for one invoice, whatever its branch */ : undefined}>
-          <span data-testid="purchase-error">{errors.form}</span>
-        </Alert>
-      ) : null}
+      <ErrorAlert testId="purchase-error" error={errors.form} action={errors.refusal ? <FixLink fix={recordFix(errors.refusal, { supplierId })} refusal={recordFix(errors.refusal, { supplierId }) ? null : errors.refusal} />
+          : lost && can.openInvoice ? <Button variant="ghost" href={`/${companyId}/purchases/invoices`}>{t("openList")}</Button> /* branch-free: he looks for one invoice, whatever its branch */ : undefined} />
       {supplier && !supplier.isActive ? <Alert tone="warning" action={<FixLink fix={{ id: "supplier", recordId: supplier.id }} />}>{t("supplierStopped")}</Alert> : null}
 
       <Card>
@@ -412,7 +410,6 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
           {can.manageSuppliers
             ? <Button type="button" variant="ghost" icon="plus" onClick={() => setQuickAdd(true)}>{ts("quickTitle")}</Button>
             : <Text variant="meta">{ts("whoCanAdd")}</Text>}
-          {again && again === supplierId ? <Alert tone="success">{te("recorded.before")}</Alert> : null}
           {suppliers.length === 0 && !can.manageSuppliers ? <Alert tone="info">{ts("none")}</Alert> : null}
           {warehouses.length > 1 || full || (warehouses.length > 0 && !warehouseId) ? (
             <Select label={t("warehouse")} value={warehouseId} onChange={(e) => { edited(); chooseWarehouse(e.target.value); }} error={errors.fields.warehouse_id}
@@ -517,7 +514,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
         <Button variant="primary" type="submit" block pending={pending === "post"} pendingLabel={t("posting")} disabled={pending !== null || lines.length === 0 || !supplierId}>
           {full ? t("post") : t("postQuick")}
         </Button>
-        {full ? <Button type="button" onClick={() => { if (!stopAtUnreadDate()) void saveDraft(); }} pending={pending === "draft"} disabled={pending !== null || lines.length === 0 || !supplierId}>{t("saveDraft")}</Button> : null}
+        {full ? <Button type="button" data-saves onClick={() => { if (!stopAtUnreadDate()) void saveDraft(); }} pending={pending === "draft"} disabled={pending !== null || lines.length === 0 || !supplierId}>{t("saveDraft")}</Button> : null}
         {back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : null}
       </Actions>
 
@@ -527,7 +524,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
           <form> lost the «أضف واختره» submit (the dialog closed, the supplier was not chosen; e2e purchases.spec) */}
       {can.manageSuppliers && quickAdd ? (
         <SupplierQuickAdd companyId={companyId} once={addOnce} open={quickAdd} onClose={() => setQuickAdd(false)}
-          onAdded={(s, before) => { setAgain(before ? s.id : null); setSuppliers((xs) => [...xs, s]); chooseSupplier(s.id, [...suppliers, s]); setQuickAdd(false); }} />
+          onAdded={(s, before) => { if (before) notify.saved("", true); setSuppliers((xs) => [...xs, s]); chooseSupplier(s.id, [...suppliers, s]); setQuickAdd(false); }} />
       ) : null}
     </>
   );

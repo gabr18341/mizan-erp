@@ -785,7 +785,7 @@ describe("round 3: payments", () => {
     await f.submit();
     const done = { draft: { ...(draft as object), status: "posted", number: "P-1" } };
     f.reprops(done);
-    expect(f.elements().some((e) => e.props["data-testid"] === "purchase-posted")).toBe(true);
+    expect(f.elements().some((e) => e.props.testId === "purchase-posted")).toBe(true);
     const later = buy([box("a-sdg", A)], done);
     expect(later.elements().map((e) => e.props.children)).toEqual(expect.arrayContaining(["postedAgain"]));
     expect(later.elements().some((e) => "onSubmit" in e.props)).toBe(false);

@@ -21,7 +21,7 @@ export function goToWrongField(root: ParentNode | null): boolean {
 
 /**
  * A form that is validated by the server (noValidate) and lays its children out as a stack. After a submit it moves to the first wrong field, as
- * soon as one is marked: at once for what the form itself refuses, after the answer for what the server does. It stops waiting when the person types.
+ * soon as one is marked (a button that saves without a submit says so with `data-saves`): at once for what the form itself refuses, after the answer for what the server does. It stops waiting when the person types.
  */
 export function Form({ onSubmit, action, gap = "md", native = false, onChange, formRef, children }: {
   onSubmit?: (e: FormEvent<HTMLFormElement>) => void;
@@ -36,18 +36,27 @@ export function Form({ onSubmit, action, gap = "md", native = false, onChange, f
   const form = useRef<HTMLFormElement>(null);
   const waiting = useRef(false);
   useImperativeHandle(formRef, () => form.current!);
+  const wait = () => {
+    waiting.current = true;
+    window.setTimeout(look); // pressed again on what is already marked: nothing is drawn again
+  };
   const look = () => {
     if (waiting.current && !form.current?.querySelector('[aria-busy="true"]') && goToWrongField(form.current)) waiting.current = false;
   };
   // after every render while it waits: the marks come with the answer, in a render of the form's owner
   useEffect(look);
+  useEffect(() => {
+    const el = form.current;
+    const onClick = (e: Event) => { if ((e.target as Element).closest("[data-saves]")) wait(); };
+    el?.addEventListener("click", onClick);
+    return () => el?.removeEventListener("click", onClick);
+  });
   return (
     <form ref={form} action={action} className={`mz-stack${gap === "lg" ? " mz-stack--lg" : ""}`} noValidate={!native} onChange={onChange}
       onInput={() => { waiting.current = false; }}
       onSubmit={(e) => {
-        waiting.current = true;
         onSubmit?.(e);
-        window.setTimeout(look); // pressed again on what is already marked: nothing is drawn again
+        wait();
       }}>
       {children}
     </form>

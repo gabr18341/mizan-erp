@@ -622,7 +622,7 @@ describe("the version of a draft goes with every save onto it, so a colleague's 
 describe("a page older than the program", () => {
   it("a purchase says reload and check the list before entering it again, never «press again»", async () => {
     const f = driveForm(documents["purchase invoice"].form());
-    const text = () => f.elements().find((e) => e.props["data-testid"] === "purchase-error")!.props.children;
+    const text = () => f.elements().find((e) => e.props.testId === "purchase-error")!.props.error;
     act.send.mockRejectedValueOnce(new Error("offline"));
     await f.submit();
     expect(text()).toBe("network checkList");

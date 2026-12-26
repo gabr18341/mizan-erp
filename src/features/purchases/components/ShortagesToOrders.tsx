@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { FixLink } from "@/components/ui/FixLink";
@@ -16,6 +16,7 @@ import type { DocumentPlace } from "@/lib/branch/document-default";
 import { usePlace } from "@/lib/hooks/usePlace";
 import type { ItemRef, ShortageResult } from "@/types/purchases";
 import type { WarehouseRef } from "@/types/sales";
+import { useNotify } from "@/lib/hooks/useNotify";
 import { itemFlagsAction, ordersFromShortagesAction } from "../actions";
 import { purchaseErrorsOf } from "./purchase-errors";
 
@@ -40,6 +41,7 @@ export function ShortagesToOrders({ companyId, warehouses, defaultWarehouseId, p
   const tp = useTranslations("purchases.errors");
   const te = useTranslations("errors");
   const router = useRouter();
+  const notify = useNotify();
   const at = usePlace(place);
   const busy = useRef(false);
   const [missing, setMissing] = useState(false);
@@ -62,6 +64,7 @@ export function ShortagesToOrders({ companyId, warehouses, defaultWarehouseId, p
       const ids = [...r.unassigned, ...r.on_order, ...(r.not_purchasable ?? [])];
       const names = ids.length ? await itemFlagsAction({ companyId, itemIds: ids.slice(0, 200) }).catch(() => null) : null;
       setResult({ ...r, names: new Map((names?.ok ? names.data : []).map((i) => [i.id, i])) });
+      if (r.orders.length) notify.success(t("made", { count: r.orders.length }));
       router.refresh();
     } else setError(res ? { text: purchaseErrorsOf(tp, te, res, {}).form ?? te("UNKNOWN"), refusal: res } : { text: te("network"), refusal: null });
     busy.current = false;
@@ -80,14 +83,14 @@ export function ShortagesToOrders({ companyId, warehouses, defaultWarehouseId, p
             options={[...(warehouseId ? [] : [{ value: "", label: at.chooseWarehouse }]), ...warehouses.map((w) => ({ value: w.id, label: at.label(w.name, w.branchId) }))]} />
         </Row>
         <Actions><Button variant="primary" icon="clipboard" pending={pending} pendingLabel={t("working")} disabled={warehouses.length === 0} onClick={() => void run()}>{t("run")}</Button></Actions>
-        {error ? <Alert tone="error" action={<FixLink refusal={error.refusal} />}>{error.text}</Alert> : null}
+        <ErrorAlert error={error?.text} refusal={error?.refusal} />
         {result ? (
           <Stack>
             {result.orders.length > 0 ? (
-              <Alert tone="success">
+              <Text>
                 <span data-testid="shortage-orders">{t("made", { count: result.orders.length })}</span>{" "}
                 {result.orders.map((o) => <Link key={o.id} href={hrefWithBranch(`/${companyId}/purchases/orders/${o.id}`, branch)}><bdi dir="ltr">{o.number}</bdi></Link>)}
-              </Alert>
+              </Text>
             ) : <Alert tone="info">{t("none")}</Alert>}
             {result.unassigned.length > 0 ? (
               <Alert tone="warning" action={<Button variant="ghost" href={hrefWithBranch(`/${companyId}/purchases/orders/new`, branch)}>{t("orderByHand")}</Button>}>

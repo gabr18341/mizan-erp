@@ -50,8 +50,7 @@ export function useSayWarnings() {
     const replayed = (data as { replayed?: boolean; warnings?: unknown } | null)?.replayed === true && (data as { warnings?: unknown }).warnings === null;
     const list = replayed ? [tc("warningsUnavailable")]
       : [...(more.lines ?? []), ...(warnings ?? []).map((w) => (tc.has(`warning.${w.code}`) ? tc(`warning.${w.code}`) : tc("warning.other", { code: w.code })))];
-    if (list.length === 1) notify.warning(list[0], { action: more.action });
-    else if (list.length) notify.warning(tc("warningsHead"), { list, action: more.action });
+    notify.warnings(list, { action: more.action });
   };
 }
 

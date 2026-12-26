@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
@@ -37,6 +37,7 @@ import { lazyRetry } from "@/components/ui/lazy-retry";
 import { useItemSearch } from "./use-item-search";
 import { badNumber, typed } from "../purchase-model";
 import { carryBranch } from "@/lib/branch/current-branch";
+import { useNotify } from "@/lib/hooks/useNotify";
 
 const SupplierQuickAdd = lazyRetry(() => import("./SupplierQuickAdd").then((m) => m.SupplierQuickAdd));
 
@@ -66,6 +67,7 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, def
   const ui = useUiMessages();
   const at = usePlace(place);
   const router = useRouter();
+  const notify = useNotify();
   const ids = useDocumentRequestId();
   const busy = useRef(false);
   const [suppliers, setSuppliers] = useState(initialSuppliers);
@@ -86,7 +88,6 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, def
   const [quickAdd, setQuickAdd] = useState(false);
   const addOnce = useCreateOnce();
   /** the supplier an earlier press of the quick add had recorded */
-  const [again, setAgain] = useState<string | null>(null);
   const branchId = warehouses.find((w) => w.id === warehouseId)?.branchId ?? null;
   const supplier = suppliers.find((s) => s.id === supplierId) ?? null;
 
@@ -123,7 +124,8 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, def
     if (res?.ok) {
       ids.reset();
       created();
-      router.push(carryBranch(`/${companyId}/purchases/orders/${String((res.data as { id?: string } | null)?.id ?? "")}?saved=1`, window.location.search));
+      notify.success(t("saved"));
+      router.push(carryBranch(`/${companyId}/purchases/orders/${String((res.data as { id?: string } | null)?.id ?? "")}`, window.location.search));
       return;
     }
     setPending(null);
@@ -137,13 +139,12 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, def
     <Form onSubmit={(e: FormEvent<HTMLFormElement>) => { e.preventDefault(); void save("sent"); }} gap="lg">
       <LeaveGuard when={lines.length > 0 && pending === null} messages={ui.leave} />
       <RecordedBefore answer={ids.earlier} list={`/${companyId}/purchases/orders`} open={(id) => `/${companyId}/purchases/orders/${id}`} />
-      {errors.form ? <Alert tone="error" action={<FixLink fix={fix} refusal={fix ? null : errors.refusal} />}><span data-testid="purchase-error">{errors.form}</span></Alert> : null}
+      <ErrorAlert error={errors.form} action={<FixLink fix={fix} refusal={fix ? null : errors.refusal} />} testId="purchase-error" />
       {supplier && !supplier.isActive ? <Alert tone="warning" action={<FixLink fix={{ id: "supplier", recordId: supplier.id }} />}>{ti("supplierStopped")}</Alert> : null}
       <Card>
         <Stack>
           <SearchSelect label={t("supplier")} options={suppliers.filter((s) => s.isActive || s.id === supplierId).map((s) => ({ value: s.id, label: s.name, hint: s.code }))}
             messages={ui.select} value={supplierId} placeholder={ti("supplierPick")} onChange={(v) => { edited(); setSupplierId(v); }} error={errors.fields.supplier_id} />
-          {again && again === supplierId ? <Alert tone="success">{te("recorded.before")}</Alert> : null}
           {canManageSuppliers ? <Button type="button" variant="ghost" icon="plus" onClick={() => setQuickAdd(true)}>{ts("quickTitle")}</Button> : <Text variant="meta">{ts("whoCanAdd")}</Text>}
           <Select label={t("warehouse")} value={warehouseId} onChange={(e) => { edited(); setWarehouseId(e.target.value); }} error={errors.fields.warehouse_id}
             hint={at.warehouseHint(warehouseId, warehouses)}
@@ -177,7 +178,7 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, def
       </Card>
       <Actions>
         <Button variant="primary" type="submit" pending={pending === "sent"} disabled={pending !== null}>{t("saveSent")}</Button>
-        <Button type="button" pending={pending === "draft"} disabled={pending !== null} onClick={() => { if (!stopAtUnreadDate()) void save("draft"); }}>{t("saveDraft")}</Button>
+        <Button type="button" data-saves pending={pending === "draft"} disabled={pending !== null} onClick={() => { if (!stopAtUnreadDate()) void save("draft"); }}>{t("saveDraft")}</Button>
         {back ? <Button variant="ghost" href={back}>{ti("returnBack")}</Button> : null}
       </Actions>
     </Form>
@@ -185,7 +186,7 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, def
           <form> lost the «أضف واختره» submit (the dialog closed, the supplier was not chosen; e2e purchases.spec) */}
       {canManageSuppliers && quickAdd ? (
         <SupplierQuickAdd companyId={companyId} once={addOnce} open={quickAdd} onClose={() => setQuickAdd(false)}
-          onAdded={(s, before) => { setAgain(before ? s.id : null); setSuppliers((xs) => [...xs, s]); setSupplierId(s.id); setQuickAdd(false); }} />
+          onAdded={(s, before) => { if (before) notify.saved("", true); setSuppliers((xs) => [...xs, s]); setSupplierId(s.id); setQuickAdd(false); }} />
       ) : null}
     </>
   );

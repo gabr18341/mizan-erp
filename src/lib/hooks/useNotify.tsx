@@ -28,14 +28,20 @@ export type NotifyMore = Omit<NoteInput, "kind" | "text" | "bound"> & { /** the 
 export function useNotify() {
   const inScope = useInScope();
   const te = useTranslations("errors");
+  const tn = useTranslations("common.notes");
   return useMemo(() => {
     const say = (kind: NoteKind) => (text: string, { refusal, action, ...more }: NotifyMore = {}) =>
       push({ ...more, kind, text, action: inScope(action ?? (refusal ? <FixLink refusal={refusal} /> : undefined)) });
     return {
       success: say("success"), warning: say("warning"), error: say("error"), dismiss: remove,
+      /** what to check after an operation: nothing for none, the sentence for one, one note with a line for each when there are several */
+      warnings: (list: readonly string[], more: NotifyMore = {}) => {
+        const each = [...new Set(list)];
+        if (each.length) say("warning")(each.length > 1 ? tn("check") : each[0], { ...more, list: each.length > 1 ? each : undefined });
+      },
       /** «حُفظ», or, when the server had this very record already (`again`), «مسجّل من قبل ولم يُسجَّل مرة أخرى», which stays. One takes the other's place. */
       saved: (text: string, again: boolean, more: NotifyMore = {}) =>
         (again ? say("warning")(te("recorded.before"), { key: "saved", ...more }) : say("success")(text, { key: "saved", ...more })),
     };
-  }, [inScope, te]);
+  }, [inScope, te, tn]);
 }

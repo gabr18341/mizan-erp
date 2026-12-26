@@ -3,7 +3,7 @@
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { List, ListItem } from "@/components/ui/List";
 import { Card } from "@/components/ui/Card";
@@ -19,6 +19,7 @@ import { isStaleActionError } from "@/lib/actions/stale-action";
 import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { ActionResult } from "@/lib/actions/result";
+import { useNotify } from "@/lib/hooks/useNotify";
 import { applyPartyImportAction, validatePartyImportAction } from "../actions";
 import { PARTY_COLUMNS, PARTY_MAX_OPENINGS, PARTY_MAX_ROWS, applyRowErrors, partyImportWarnings, partyRows, partyTemplate, shownWarningRows, unsendableNumbers } from "../party-import-model";
 import type { PartyImportWarning, PartyKind, PartyProblem, PartyRow } from "../party-import-model";
@@ -46,6 +47,7 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
   const [validation, setValidation] = useState<Validation | null>(null);
   const [busy, setBusy] = useState<"read" | "check" | "apply" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const notify = useNotify();
   const [done, setDone] = useState<{ count: number; openings: number } | null>(null);
   const header = (key: string) => PARTY_COLUMNS[kind].find(([k]) => k === key)?.[lang === "ar" ? 1 : 2] ?? key;
 
@@ -106,7 +108,9 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
     setBusy(null);
     if (res?.ok) {
       const d = res.data as Record<string, unknown>;
-      setDone({ count: Number(d[kind] ?? 0), openings: Number(d.openings ?? 0) });
+      const made = { count: Number(d[kind] ?? 0), openings: Number(d.openings ?? 0) };
+      setDone(made);
+      notify.success(t(`done.${kind}`, made));
       ids.reset();
       return;
     }
@@ -133,7 +137,7 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
     return (
       <Card>
         <Stack>
-          <Alert tone="success"><span data-testid="import-done">{t(`done.${kind}`, { count: done.count, openings: done.openings })}</span></Alert>
+          <Text testId="import-done">{t(`done.${kind}`, { count: done.count, openings: done.openings })}</Text>
           <Actions><Button variant="primary" href={listHref}>{t(`toList.${kind}`)}</Button><Button onClick={reset}>{t("another")}</Button></Actions>
         </Stack>
       </Card>
@@ -158,7 +162,7 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
           {busy === "read" || busy === "check" ? <Text variant="meta">{t("checking")}</Text> : null}
           {problems.length ? <Alert tone="error"><List>{problems.map((p, i) => <ListItem key={i}>{p}</ListItem>)}</List></Alert> : null}
           <RecordedBefore answer={ids.earlier} list={listHref} />
-          {error ? <Alert tone="error"><span data-testid="import-error">{error}</span></Alert> : null}
+          <ErrorAlert error={error} testId="import-error" />
         </Stack>
       </Card>
       {loaded && validation ? (

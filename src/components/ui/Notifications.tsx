@@ -32,7 +32,7 @@ export function Notifications() {
     };
     // pressed again with the same answer: the forms' notes still standing after the press are said again
     const again = (e: Event) => {
-      if (e.type === "submit" || (e.target as Element | null)?.closest?.("main .mz-btn--primary:not([type=submit])")) window.setTimeout(renew);
+      if (e.type === "submit" || (e.target as Element | null)?.closest?.("main .mz-btn--primary:not([type=submit]), main [data-saves]")) window.setTimeout(renew);
     };
     document.addEventListener("keydown", onKey);
     document.addEventListener("submit", again, true);

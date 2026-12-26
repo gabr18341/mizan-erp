@@ -4,13 +4,12 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
 import { ConfirmDialog } from "@/components/ui/dialogs";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
-import { FixLink } from "@/components/ui/FixLink";
 import { Form } from "@/components/ui/Form";
 import { CellInput, Select } from "@/components/ui/inputs";
 import { Actions, Stack } from "@/components/ui/layout";
@@ -99,7 +98,7 @@ export function SupplierOpening({ companyId, supplier, opening, canSet, isOwner,
       <Stack>
         <Heading>{t("title")}</Heading>
         {live ? null : <RecordedBefore answer={ids.earlier} />}
-        {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
+        <ErrorAlert error={errors.form} refusal={errors.refusal} />
         {live ? (
           <Stack>
             <Text testId="supplier-opening">{t("posted", { amount: money(live.amount, live.currency), date: day(live.entryDate) })}</Text>

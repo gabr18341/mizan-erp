@@ -21,6 +21,7 @@
     "balance3": "Getting your figures ready…",
     "dismiss": "Dismiss",
     "notes": {
+      "check": "Check now that it is done:",
       "region": "Notifications",
       "close": "Dismiss",
       "more": "{count, plural, one {# more} other {# more}}"
@@ -2908,7 +2909,6 @@
         "you": "You",
         "someone": "A former member",
         "empty": "No documents yet.",
-        "warningsHead": "Check now that it is done:",
         "warningsUnavailable": "The same request was sent again, so the saved result came back: its warnings are not available this time (this is not \"no warnings\").",
         "noWarehouse": "There is no warehouse in your branches you can work on.",
         "requestConflict": "Your previous attempt was saved {label, select, none {} other {as {label} }}with other content, and what is on this page was not saved. Check it in the list first: saving again makes another document.",
@@ -3906,6 +3906,7 @@
       "valuation": "No stock in this scope."
     },
     "notes": {
+      "check": "Check now that it is done:",
       "lowItemLevel": "An item's minimum is compared with the whole company's stock, so it shows for members who see every branch without a warehouse filter. A warehouse minimum shows in any scope.",
       "slowSales": "Sales are counted from sale movements: a cancelled or reversed sale invoice still counts as a sale here. Until sales start, every item in stock shows.",
       "transitItems": "The totals by item cover every sent, unreceived transfer in scope, not only the lines shown.",

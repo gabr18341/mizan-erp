@@ -339,7 +339,7 @@ describe("what is said of a repeated press is said of that press alone", () => {
     for (const k of net.kept.values()) (k.answer as Row).warnings = [warning];
     expect(await press("ok")).toMatchObject({ ok: true, data: { replayed: true } });
     if (what === "customer") return expect(net.push.mock.lastCall![0]).toContain("saved=again&similar=tax_number");
-    const texts = JSON.stringify([...(what === "supplier" ? m : d).elements()].map((e) => e.props.children).filter((x) => typeof x === "string"));
+    const texts = JSON.stringify([...notes(), ...(what === "supplier" ? m : d).elements().map((e) => e.props.children)].filter((x) => typeof x === "string"));
     expect(texts).toContain("recorded.before");
     expect(texts).toContain(what === "supplier" ? "dupTaxSome" : "dup.someTax");
     expect(net.added).not.toHaveBeenCalled();

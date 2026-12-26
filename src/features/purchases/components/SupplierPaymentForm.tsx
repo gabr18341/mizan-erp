@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useNegativeCash } from "@/components/NegativeCash";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
@@ -37,6 +37,7 @@ import { NO_PURCHASE_ERRORS, purchaseErrorsOf } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
 import { day, money } from "./format";
 import { AT_PARAM, carryBranch, withoutPlace } from "@/lib/branch/current-branch";
+import { useNotify } from "@/lib/hooks/useNotify";
 
 type Mode = "auto" | "pick" | "account";
 type Upload = { state: "none" } | { state: "uploading" } | { state: "ready"; path: string; name: string } | { state: "error"; message: string };
@@ -66,6 +67,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
   const ui = useUiMessages();
   const at = usePlace(place);
   const router = useRouter();
+  const notify = useNotify();
   const ids = useDocumentRequestId();
   const busy = useRef(false);
   const first = suppliers.some((s) => s.id === initialSupplier) ? initialSupplier! : suppliers[0]?.id ?? "";
@@ -88,7 +90,6 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
   const [upload, setUpload] = useState<Upload>({ state: "none" });
   const [errors, setErrors] = useState<PurchaseErrors>(NO_PURCHASE_ERRORS);
   const [expected, setExpected] = useState<string | null>(null);
-  const [done, setDone] = useState<{ id: string; number: string; again: boolean } | null>(null);
   const [pending, setPending] = useState(false);
   const cash = useNegativeCash();
 
@@ -170,7 +171,10 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
       ids.reset();
       created();
       const d = res.data as { id?: string; number?: string; replayed?: boolean } | null;
-      setDone({ id: String(d?.id ?? ""), number: String(d?.number ?? ""), again: d?.replayed === true });
+      const more = { testId: "payment-done", link: d?.id ? { label: t("open"), href: carryBranch(`/${companyId}/purchases/payments/${d.id}`, window.location.search) } : undefined,
+        action: back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : undefined };
+      if (d?.replayed === true) notify.warning(te("recorded.again", { number: String(d.number ?? "") }), more);
+      else notify.success(t("done", { number: String(d?.number ?? "") }), more);
       boxOf.release();
       setAmount(""); setDiscount(""); setReference(""); setPicked([]); setUpload({ state: "none" });
       void load(supplierId);
@@ -194,14 +198,8 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
     <Card>
       <Form onSubmit={submit}>
         <LeaveGuard when={(amount.trim() !== "" || picked.length > 0) && !pending} messages={ui.leave} />
-        {done ? (
-          <Alert tone="success" action={<>
-            {done.id ? <Button variant="ghost" href={carryBranch(`/${companyId}/purchases/payments/${done.id}`, window.location.search)}>{t("open")}</Button> : null}
-            {back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : null}
-          </>}><span data-testid="payment-done">{done.again ? te("recorded.again", { number: done.number }) : t("done", { number: done.number })}</span></Alert>
-        ) : null}
         <RecordedBefore answer={ids.earlier} list={`/${companyId}/purchases/payments`} open={(id) => `/${companyId}/purchases/payments/${id}`} />
-        {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}><span data-testid="purchase-error">{errors.form}</span></Alert> : null}
+        <ErrorAlert error={errors.form} refusal={errors.refusal} testId="purchase-error" />
         <SearchSelect label={t("supplier")} options={suppliers.map((s) => ({ value: s.id, label: s.label }))} messages={ui.select} value={supplierId}
           onChange={chooseSupplier} error={errors.fields.supplier_id} />
         {bankChange ? (
