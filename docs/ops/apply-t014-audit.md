@@ -64,7 +64,7 @@ F2 (1848 `91b902e0779165addc49be66bbd613b6`) and F3 (389 `4e9ddb8a61a1b2c37f60ff
 node scripts/ops/build-apply-files.mjs --glob 'supabase/migrations/20270128000002_*.sql' --prev 20270128000001 --out /path/outside/the/repo/t014-audit-apply --label T014-5
 ```
 
-Expect exactly 1 line with the md5 of the table above (about 36 KB). Run it WHOLE, in its own Run: `Success. No rows returned`. It sets
+Expect exactly 1 line with the md5 of the table above (about 39 KB). Run it WHOLE, in its own Run: `Success. No rows returned`. It sets
 `lock_timeout = '5s'`: if it fails on a lock, nothing was applied; run it again.
 
 Rehearsed on the local harness with this very file: an altered text is refused, it is applied whole, and a second Run is refused.
