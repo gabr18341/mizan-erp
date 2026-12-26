@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Icon } from "./Icon";
-import { close, renew, serverSnapshot, snapshot, subscribe, visible } from "./notify-store";
+import { close, leave, renew, serverSnapshot, snapshot, subscribe, visible } from "./notify-store";
 import type { Note } from "./notify-store";
 
 const ICON = { success: "checkCircle", error: "octagon", warning: "alert" } as const;
@@ -23,6 +24,8 @@ export function Notifications() {
   const state = useSyncExternalStore(subscribe, snapshot, serverSnapshot);
   const box = useRef<HTMLElement>(null);
   const [all, setAll] = useState(false);
+  const path = usePathname();
+  useEffect(() => leave, [path]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const first = e.key === "F8" ? box.current?.querySelector<HTMLElement>("a, button") : null;

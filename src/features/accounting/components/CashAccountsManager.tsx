@@ -8,7 +8,6 @@ import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
@@ -22,6 +21,9 @@ import type { CashAccountRow } from "@/types/accounting";
 import type { BranchRow } from "@/types/platform";
 import { upsertCashAccountAction } from "../actions";
 import { andThen } from "@/lib/text/and-then";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { ErrorAlert } from "@/components/ui/Alert";
+import { Form } from "@/components/ui/Form";
 
 type Branch = Pick<BranchRow, "id" | "nameAr" | "nameEn" | "isActive">;
 
@@ -41,17 +43,18 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
   const locale = useLocale();
   const ui = useUiMessages();
   const router = useRouter();
+  const notify = useNotify();
   const once = useCreateOnce();
   const form = useActionForm(upsertCashAccountAction);
   const toggle = useActionForm(upsertCashAccountAction);
   const [editing, setEditing] = useState<CashAccountRow | "new" | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   /** the branch of the new box `notice` tells of; judged as shown: the branch may change under it */
-  const [savedIn, setSavedIn] = useState<string | null>(null);
   const branchName = (id: string) => {
     const b = branches.find((x) => x.id === id);
     return b ? (locale === "en" && b.nameEn ? b.nameEn : b.nameAr) : "—";
   };
+
+  const where = (text: string, branch: string | null | undefined) => (scope && branch && branch !== scope.branchId ? andThen(text, tb("elsewhere", { branch: branchName(branch) })) : text);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -70,18 +73,17 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
     if (!current && (once.refused(res) || !res)) router.refresh();
     if (res?.ok) {
       setEditing(null);
-      setNotice(replayed(res) ? te("recorded.before") : t("saved"));
-      setSavedIn(input.branchId ?? null);
+      // the list shows the shell's branch only (R42): the success says when the box is in another
+      if (replayed(res)) notify.warning(where(te("recorded.before"), input.branchId), { key: "saved" });
+      else notify.success(where(t("saved"), input.branchId), { key: "saved" });
       router.refresh();
     }
   }
 
   async function setActive(b: CashAccountRow, isActive: boolean) {
-    setNotice(null);
-    setSavedIn(null);
     const res = await toggle.submit({ companyId, id: b.id, kind: b.kind, name: b.name, isActive });
     if (res?.ok) {
-      setNotice(t("saved"));
+      notify.saved(t("saved"), false);
       router.refresh();
     }
   }
@@ -90,11 +92,10 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
 
   return (
     <div className="mz-stack mz-stack--lg">
-      {notice ? <Banner tone="info">{scope && savedIn && savedIn !== scope.branchId ? andThen(notice, tb("elsewhere", { branch: branchName(savedIn) })) : notice}</Banner> : null}
-      {toggle.error ? <Banner tone="error">{toggle.error}</Banner> : null}
+      <ErrorAlert error={toggle.error} />
       {canManage ? (
         <div className="mz-row">
-          <Button variant="primary" onClick={() => { setNotice(null); setEditing("new"); }}>{t("add")}</Button>
+          <Button variant="primary" onClick={() => { setEditing("new"); }}>{t("add")}</Button>
         </div>
       ) : null}
       <Card>
@@ -130,7 +131,7 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
                     {canManage ? (
                       <td>
                         <div className="mz-actions">
-                          <Button variant="ghost" onClick={() => { setNotice(null); setEditing(b); }}>
+                          <Button variant="ghost" onClick={() => { setEditing(b); }}>
                             {c("edit")}<span className="mz-sr"> {b.name}</span>
                           </Button>
                           <Button variant="ghost" disabled={toggle.pending} onClick={() => setActive(b, !b.isActive)}>
@@ -148,9 +149,9 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
       </Card>
       {canManage ? (
         <Dialog open={editing !== null} onClose={() => setEditing(null)} title={current ? current.name : t("add")} closeLabel={c("cancel")}>
-          <form key={current?.id ?? "new"} onSubmit={onSubmit} className="mz-stack">
+          <Form key={current?.id ?? "new"} onSubmit={onSubmit} native>
             {current ? null : <RecordedBefore answer={once.earlierOf()} about={branches.find((b) => b.id === recordedIn(once.earlierOf() ?? undefined)?.of)?.nameAr} />}
-            {form.error && (current || !once.earlierOf()) ? <Banner tone="error">{form.error}</Banner> : null}
+            <ErrorAlert error={form.error && (current || !once.earlierOf()) ? form.error : null} />
             {!current ? (
               <div className="mz-grid-2">
                 <Field as="select" label={t("kind")} name="kind" defaultValue="cash" error={form.fields.kind}>
@@ -171,7 +172,7 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
             <div className="mz-row">
               <Button variant="primary" type="submit" disabled={form.pending}>{c("save")}</Button>
             </div>
-          </form>
+          </Form>
         </Dialog>
       ) : null}
     </div>

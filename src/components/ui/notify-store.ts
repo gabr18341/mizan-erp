@@ -66,6 +66,9 @@ export const close = (key: string) => put(state.notes.flatMap((n) => (n.key !== 
 /** He pressed again and the answer is the same: it is said again. */
 export const renew = () => { if (state.notes.some((n) => n.bound)) set({ notes: state.notes.map((n) => (n.bound ? { ...n, closed: false, id: next++ } : n)) }); };
 
+/** The person left the page: an error of it does not follow him (a form's own note is taken away by the form). */
+export const leave = () => { if (state.notes.some((n) => n.kind === "error" && !n.bound)) put(state.notes.filter((n) => n.kind !== "error" || n.bound)); };
+
 /** A modal dialog covers the page: a note could be neither read nor closed, so it waits. Returns how to end it. */
 export function cover(): () => void {
   set({ covered: state.covered + 1 });

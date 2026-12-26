@@ -18,6 +18,7 @@ import { Heading, Text } from "@/components/ui/text";
 import { day, money } from "@/features/sales/components/format";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { EmployeeComponent, PayComponent, SalaryRow } from "@/types/hr";
+import { useNotify } from "@/lib/hooks/useNotify";
 import { setComponentAction, setSalaryAction } from "../actions";
 import { amountText, badNumber, typed } from "../hr-model";
 import { hrMessage } from "./hr-errors";
@@ -34,6 +35,7 @@ export function PayPanel({ companyId, employeeId, salaries, components, catalog,
   const t = useTranslations("hr.pay");
   const th = useTranslations("hr.errors");
   const te = useTranslations("errors");
+  const notify = useNotify();
   const c = useTranslations("common");
   const ui = useUiMessages();
   const router = useRouter();
@@ -47,7 +49,6 @@ export function PayPanel({ companyId, employeeId, salaries, components, catalog,
   const [rate, setRate] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [again, setAgain] = useState(false);
   const byId = new Map(catalog.map((x) => [x.id, x]));
   const current = salaries[0] ?? null;
 
@@ -57,7 +58,6 @@ export function PayPanel({ companyId, employeeId, salaries, components, catalog,
   async function submit() {
     if (busy.current) return;
     setError(null);
-    setAgain(false);
     if (dialog === "salary" && amountText(basic) === null) return setError(t("basicInvalid"));
     if (dialog === "component" && badNumber(rate)) return setError(t("rateInvalid"));
     busy.current = true;
@@ -70,7 +70,7 @@ export function PayPanel({ companyId, employeeId, salaries, components, catalog,
     const named = once.refused(res, scope);
     if (named || res?.ok || !res) router.refresh();
     if (named) return;
-    if (res?.ok) { setAgain(replayed(res)); setDialog(null); setBasic(""); setRate(""); return; }
+    if (res?.ok) { if (replayed(res)) notify.saved("", true); else notify.dismiss("saved"); setDialog(null); setBasic(""); setRate(""); return; }
     setError(res ? hrMessage(th, te, res) : te("network"));
   }
   const unit = (p: PayComponent | undefined) => (p?.calc === "percent_of_basic" ? "%" : "");
@@ -79,7 +79,6 @@ export function PayPanel({ companyId, employeeId, salaries, components, catalog,
     <Card>
       <Stack>
         <Heading>{t("title")}</Heading>
-        {again ? <Alert tone="success">{te("recorded.before")}</Alert> : null}
         {current ? (
           <Text testId="salary-current">{t("current", { amount: money(current.basic, current.currency), date: day(current.effectiveFrom) })}</Text>
         ) : <Alert tone="warning">{t("noSalary")}</Alert>}

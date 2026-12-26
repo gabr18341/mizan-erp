@@ -12,8 +12,8 @@ import { amend, push, remove } from "./notify-store";
 /** true inside an open Dialog: what its form has to say is said in it, never behind it */
 export const InDialog = createContext(false);
 
-/** A field, or a line of a table, that says it is wrong. */
-export const WRONG = '[aria-invalid="true"], [data-wrong], .mz-table__error';
+/** A field, a line of a table or a group that says it is wrong. */
+export const WRONG = '[aria-invalid="true"], [data-wrong], .mz-field--error, .mz-roll__row--error, .mz-table__error';
 
 /**
  * What a form's state has to say as long as it stands: in a dialog a banner where it is drawn; on a page a note of the notification centre,

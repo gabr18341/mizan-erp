@@ -42,6 +42,14 @@ describe("what is on the screen", () => {
   });
 });
 
+it("leaving the page takes its errors away, never what was done or a warning, nor a note a form still holds", async () => {
+  const s = await page();
+  for (const kind of ["error", "warning", "success"] as const) s.push({ kind, text: kind });
+  s.push({ kind: "error", text: "form", bound: true });
+  s.leave();
+  expect(texts(s)).toEqual(["form", "warning", "success"]);
+});
+
 describe("a note that belongs to a form's state", () => {
   it("closed by the person, it comes back when he presses again and the error still stands", async () => {
     const s = await page();

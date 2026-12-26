@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ar from "@/i18n/ar.json";
 import { errorMessage } from "@/lib/actions/error-message";
+import { forget, snapshot, visible } from "@/components/ui/notify-store";
 import { driveForm, walk } from "@/lib/__tests__/form-driver";
 import { documentPlace } from "@/lib/branch/document-default";
 
@@ -92,7 +93,7 @@ const refused = (after: number, more: object = {}) => ({ ok: false, code: "VALID
 const asked = (f: Driven) => f.elements().find((e) => "onAnswer" in e.props)?.props as { accounts: { figures: unknown }[]; again: boolean; onAnswer: (yes: boolean) => void } | undefined;
 const sent = () => act.send.mock.calls.map(([i]) => i as { cashConfirm?: unknown; requestId?: string; postRequestId?: string; invoice?: { requestId: string } });
 const id = (i: ReturnType<typeof sent>[number]) => i.requestId ?? i.invoice?.requestId;
-beforeEach(() => { act.send.mockReset(); act.last = undefined; act.first = undefined; typed.clear(); });
+beforeEach(() => { forget(); act.send.mockReset(); act.last = undefined; act.first = undefined; typed.clear(); });
 
 describe.each(Object.entries(forms))("%s", (name, c) => {
   /** «احفظ ورحّل» of a purchase answers ok, with the draft and why its posting was refused */
@@ -132,7 +133,7 @@ describe.each(Object.entries(forms))("%s", (name, c) => {
     expect(sent()).toHaveLength(1);
     expect(asked(f)).toBeUndefined();
     // that nothing was recorded, and that he can press again and confirm: on the form, or in the PIN's dialog, which shows what its press answers
-    const shown = [said, ...f.elements().flatMap((e) => Object.values(e.props).flat())];
+    const shown = [said, ...visible(snapshot()).map((n) => n.text), ...f.elements().flatMap((e) => Object.values(e.props).flat())];
     expect(shown).toContain(ar.errors.form.cash_account_id.balance_negative);
     void c.press(f);
     await tick();

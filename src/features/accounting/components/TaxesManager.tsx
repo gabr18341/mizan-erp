@@ -7,7 +7,6 @@ import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
@@ -18,6 +17,9 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { AccountRow, TaxKind, TaxRow } from "@/types/accounting";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { Form } from "@/components/ui/Form";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { upsertTaxAction } from "../actions";
 import { accountOptions } from "./account-options";
 import { TAX_ACCOUNT_KEY } from "./system-keys";
@@ -37,20 +39,18 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
   const a = useTranslations("accounting");
   const c = useTranslations("common");
   const ui = useUiMessages();
-  const te = useTranslations("errors");
   const locale = useLocale();
   const router = useRouter();
+  const notify = useNotify();
   const once = useCreateOnce();
   const form = useActionForm(upsertTaxAction);
   const [editing, setEditing] = useState<TaxRow | "new" | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [correcting, setCorrecting] = useState<TaxRow | null>(null);
   const current = editing === "new" ? null : editing;
   // the kind and the rate typed for the standard kind live while the dialog is open; open() resets them for each tax
   const [kind, setKind] = useState<TaxKind>("standard");
   const [rate, setRate] = useState("");
   function open(x: TaxRow | "new") {
-    setNotice(null);
     setKind(x === "new" ? "standard" : x.kind);
     setRate(x === "new" ? "" : Number(x.rate).toString());
     setEditing(x);
@@ -82,14 +82,13 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
     if (!current && (once.refused(res) || !res)) router.refresh();
     if (res?.ok) {
       setEditing(null);
-      setNotice(replayed(res) ? te("recorded.before") : t("saved"));
+      notify.saved(t("saved"), replayed(res));
       router.refresh();
     }
   }
 
   return (
     <div className="mz-stack mz-stack--lg">
-      {notice ? <Banner tone="info">{notice}</Banner> : null}
       {canManage ? (
         <div className="mz-row">
           <Button variant="primary" onClick={() => open("new")}>{t("add")}</Button>
@@ -132,7 +131,7 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
                         <div className="mz-row">
                           <Button variant="ghost" onClick={() => open(x)}>{c("edit")}<span className="mz-sr"> {x.nameAr}</span></Button>
                           {canCorrectTaxKind(x) ? (
-                            <Button variant="ghost" onClick={() => { setNotice(null); setCorrecting(x); }}>
+                            <Button variant="ghost" onClick={() => { setCorrecting(x); }}>
                               {t("correct.open")}<span className="mz-sr"> {x.nameAr}</span>
                             </Button>
                           ) : null}
@@ -150,9 +149,9 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
       {!canManage && taxes.length > 0 ? <Text variant="meta">{t("whoAdds")}</Text> : null}
       {canManage ? (
         <Dialog open={editing !== null} onClose={() => setEditing(null)} title={current ? t("edit") : t("add")} closeLabel={c("cancel")}>
-          <form key={current?.id ?? "new"} onSubmit={onSubmit} className="mz-stack" noValidate>
+          <Form key={current?.id ?? "new"} onSubmit={onSubmit}>
             {current ? null : <RecordedBefore answer={once.earlierOf()} />}
-            {form.error && (current || !once.earlierOf()) ? <Banner tone="error">{form.error}</Banner> : null}
+            <ErrorAlert error={form.error && (current || !once.earlierOf()) ? form.error : null} />
             <Field label={t("name")} name="name" required maxLength={120} defaultValue={current?.nameAr} error={form.fields.nameAr} />
             <RadioGroup legend={t("kind")} name="kind" value={kind} onChange={(v) => setKind(v as TaxKind)}
               options={TAX_KINDS.map((k) => ({ value: k, label: t(`kinds.${k}`) }))} errors={[form.fields.kind]} />
@@ -178,12 +177,12 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
             <div className="mz-row">
               <Button variant="primary" type="submit" disabled={form.pending}>{c("save")}</Button>
             </div>
-          </form>
+          </Form>
         </Dialog>
       ) : null}
       {canManage && correcting ? (
         <TaxKindCorrect key={correcting.id} companyId={companyId} tax={correcting} open onClose={() => setCorrecting(null)}
-          onDone={() => { setCorrecting(null); setNotice(t("correct.done")); router.refresh(); }} />
+          onDone={() => { setCorrecting(null); notify.success(t("correct.done")); router.refresh(); }} />
       ) : null}
     </div>
   );

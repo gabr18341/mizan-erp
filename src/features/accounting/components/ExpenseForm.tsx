@@ -5,7 +5,7 @@ import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { ontoId, useNegativeCash } from "@/components/NegativeCash";
 import { FixLink } from "@/components/ui/FixLink";
@@ -23,6 +23,9 @@ import type { AccountRow, CashAccountRow } from "@/types/accounting";
 import { postExpenseAction } from "../actions";
 import { expenseLabel } from "./expense-kinds";
 import { andThen } from "@/lib/text/and-then";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { Form } from "@/components/ui/Form";
+import { ErrorAlert } from "@/components/ui/Alert";
 
 /**
  * «دفعت مصروف» for the merchant: amount, type and cash box (both searchable; the account number and name find a type but are
@@ -58,13 +61,9 @@ export function ExpenseForm({
   const at = usePlace(place);
   const locale = useLocale();
   const router = useRouter();
+  const notify = useNotify();
   const cash = useNegativeCash();
   const form = useActionForm(cash.ask(postExpenseAction, ontoId));
-  const [saved, setSaved] = useState<string | null>(null);
-  const [savedIn, setSavedIn] = useState<string | null>(null);
-  // T7-F fix 1: «سُجّل المصروف» belongs to the expense just recorded: it goes when the page is hidden (Next keeps it alive; the
-  // cleanup runs on hide, as in the preserving-ui-state guide) and on the first edit of the next one
-  useLayoutEffect(() => () => setSaved(null), []);
   const [draftId, setDraftId] = useState<string | undefined>();
   /** the version of that draft this form holds: a colleague's change after it is refused and said */
   const version = useRef<string | undefined>(undefined);
@@ -90,7 +89,6 @@ export function ExpenseForm({
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setSaved(null);
     boxOf.settle();
     if (!boxId) return setBoxMissing(true);
     const data = new FormData(e.currentTarget);
@@ -111,8 +109,10 @@ export function ExpenseForm({
     });
     if (res?.ok) {
       const d = res.data as { number?: string; replayed?: boolean } | null;
-      setSaved(d?.replayed ? te("recorded.again", { number: d.number ?? "" }) : t("saved"));
-      setSavedIn(boxes.find((b) => b.id === cashAccountId)?.branchId ?? null);
+      const paidIn = boxes.find((b) => b.id === cashAccountId)?.branchId;
+      const where = (text: string) => (listBranch && paidIn && paidIn !== listBranch ? andThen(text, tb("elsewhere", { branch: place.names[paidIn] ?? "—" })) : text);
+      if (d?.replayed) notify.warning(where(te("recorded.again", { number: d.number ?? "" })), { key: "expense" });
+      else notify.success(where(t("saved")), { key: "expense" });
       requestId.reset();
       blank();
       router.refresh();
@@ -126,17 +126,10 @@ export function ExpenseForm({
 
   return (
     <Card>
-      <form key={formKey} onSubmit={onSubmit} onChange={() => { if (saved) setSaved(null); }} className="mz-stack" noValidate>
+      <Form key={formKey} onSubmit={onSubmit}>
         <RecordedBefore answer={requestId.earlier} list={listBranch ? `/${companyId}/expense#recent-expenses` : "#recent-expenses"} onNew={() => { requestId.startOver(); blank(); }} />
-        {form.error && !requestId.earlier ? (
-          <Banner tone="error" action={<FixLink refusal={form.refusal} />}>
             {/* this form has no date: the generic PERIOD_CLOSED text ("choose a date") would send the merchant nowhere */}
-            {form.result && !form.result.ok && form.result.code === "PERIOD_CLOSED"
-              ? t("periodClosed")
-              : form.error}
-          </Banner>
-        ) : null}
-        {saved ? <Banner tone="info">{listBranch && savedIn && savedIn !== listBranch ? andThen(saved, tb("elsewhere", { branch: place.names[savedIn] ?? "—" })) : saved}</Banner> : null}
+        <ErrorAlert error={requestId.earlier ? null : form.result && !form.result.ok && form.result.code === "PERIOD_CLOSED" ? t("periodClosed") : form.error} refusal={form.refusal} />
         <Field
           label={`${t("amount")} (${t(`currency.${currency}`)})`}
           name="amount"
@@ -162,7 +155,7 @@ export function ExpenseForm({
         <Button variant="primary" type="submit" block disabled={form.pending}>
           {t("submit")}
         </Button>
-      </form>
+      </Form>
       {cash.dialog}
     </Card>
   );

@@ -28,8 +28,9 @@ import { hrErrorsOf } from "./hr-errors";
 import { PayslipShare } from "./PayslipShare";
 import { carryBranch, hrefWithBranch } from "@/lib/branch/current-branch";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
+import { useNotify } from "@/lib/hooks/useNotify";
 
-type Notice = { tone: "success" | "error" | "warning" | "info"; text: string; refusal?: ActionResult<unknown>; recalc?: boolean; advances?: boolean };
+type Notice = { tone: "success" | "error" | "warning"; text: string; refusal?: ActionResult<unknown>; recalc?: boolean; advances?: boolean };
 const KINDS: AdjustmentKind[] = ["bonus", "penalty", "end_of_service", "other"];
 
 /**
@@ -53,11 +54,11 @@ export function RunView({ companyId, run, branchNames, boxes, place, can, openCo
   const te = useTranslations("errors");
   const c = useTranslations("common");
   const router = useRouter();
+  const notify = useNotify();
   const at = usePlace(place);
   const busy = useRef(false);
   const [boxMissing, setBoxMissing] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
-  const [notice, setNotice] = useState<Notice | null>(null);
   const [adjust, setAdjust] = useState<PayrollLine | null>(null);
   const [adj, setAdj] = useState<{ kind: AdjustmentKind; amount: string; reason: string; error: string | null }>({ kind: "bonus", amount: "", reason: "", error: null });
   const once = useCreateOnce();
@@ -80,34 +81,43 @@ export function RunView({ companyId, run, branchNames, boxes, place, can, openCo
   // the run_create / recalculate warning no_salary, read from the lines themselves so it stays after a refresh (fix round 1)
   const noSalary = draft && !correction ? run.lines.filter((l) => l.salaryBasic === 0) : [];
 
+  // one note for the run: what the last press did or was refused for
+  const noteKey = `run:${run.id}`;
+  function say(n: Notice | null) {
+    if (!n) return notify.dismiss(noteKey);
+    const action = n.recalc && can.prepare ? <Button onClick={() => void recalc()}>{t("recalc")}</Button>
+      : n.advances ? <Button variant="ghost" href={hrefWithBranch(`/${companyId}/hr/advances`, null)}>{t("toAdvances")}</Button> : undefined;
+    notify[n.tone](n.text, { key: noteKey, testId: "run-notice", refusal: n.refusal, action });
+  }
+
   /** One step of the run. `lost`: what a lost answer says (the pay: refresh and check before trying again). true = done. */
   async function step<T>(name: string, call: () => Promise<ActionResult<T> | undefined>, ok: (res: Extract<ActionResult<T>, { ok: true }>) => Notice | null,
     lost?: string): Promise<boolean> {
     if (busy.current) return false;
     busy.current = true;
     setPending(name);
-    setNotice(null);
+    say(null);
     const res = await call().catch(() => undefined);
     busy.current = false;
     setPending(null);
     setConfirm(null);
-    if (res?.ok) { setNotice(ok(res as Extract<ActionResult<T>, { ok: true }>)); router.refresh(); return true; }
-    if (!res) { setNotice({ tone: "error", text: lost ?? te("network") }); return false; }
+    if (res?.ok) { say(ok(res as Extract<ActionResult<T>, { ok: true }>)); router.refresh(); return true; }
+    if (!res) { say({ tone: "error", text: lost ?? te("network") }); return false; }
     const changed = approveChanged(res);
     if (changed) {
       // an approver without hr.payroll.prepare cannot recalculate: he is told who can (fix round 1)
       const text = t("changed", { added: changed.added, removed: changed.removed, dropped: changed.adjustmentsDropped });
-      setNotice({ tone: "warning", text: can.prepare ? text : `${text} ${t("recalcWho")}`, recalc: can.prepare });
+      say({ tone: "warning", text: can.prepare ? text : `${text} ${t("recalcWho")}`, recalc: can.prepare });
       return false;
     }
     const errs = (res.detail as { errors?: { field?: string; code?: string; employee_id?: string }[] } | undefined)?.errors ?? [];
     const negative = errs.filter((e) => e.field === "net" && e.code === "negative");
     if (negative.length) {
       const names = negative.map((e) => run.lines.find((l) => l.employeeId === e.employee_id)?.fullName ?? "").filter(Boolean).join("، ");
-      setNotice({ tone: "error", text: t("negative", { names }) });
+      say({ tone: "error", text: t("negative", { names }) });
       return false;
     }
-    setNotice({ tone: "error", text: hrErrorsOf(th, te, res).form ?? te("UNKNOWN"), refusal: res });
+    say({ tone: "error", text: hrErrorsOf(th, te, res).form ?? te("UNKNOWN"), refusal: res });
     return false;
   }
 
@@ -127,11 +137,11 @@ export function RunView({ companyId, run, branchNames, boxes, place, can, openCo
   });
   async function pay() {
     if (!box) return setBoxMissing(true);
-    if (who === "pick" && picked.length === 0) return setNotice({ tone: "error", text: t("pickSomeone") });
+    if (who === "pick" && picked.length === 0) return say({ tone: "error", text: t("pickSomeone") });
     setPaying(false);
     const done = await step("pay", () => cash.ask(payRunAction)({ companyId, runId: run.id, cashAccountId: box, employeeIds: who === "all" ? null : picked }), (r) => {
       const d = (r.data ?? {}) as { amount?: number; offset?: number; voucher_number?: string | null; employees?: number };
-      if (!d.voucher_number) return { tone: "info", text: t("paidNoCash", { count: d.employees ?? 0 }) };
+      if (!d.voucher_number) return { tone: "success", text: t("paidNoCash", { count: d.employees ?? 0 }) };
       return { tone: "success", text: Number(d.offset ?? 0) > 0 ? t("paidNetted", { amount: money(d.amount ?? 0), offset: money(d.offset ?? 0), number: d.voucher_number })
         : t("paid", { amount: money(d.amount ?? 0), number: d.voucher_number }) };
     }, t("payLost"));
@@ -148,14 +158,14 @@ export function RunView({ companyId, run, branchNames, boxes, place, can, openCo
     }
     busy.current = true;
     setPending("adjust");
-    setNotice(null); // what was said of an earlier press is not true of this one
+    say(null); // what was said of an earlier press is not true of this one
     const res = await adjustLineAction(remove ? { companyId, lineId: adjust.id, id: remove, remove: true }
       : once.send({ companyId, lineId: adjust.id, kind: adj.kind, amount: typed(adj.amount), reason: adj.reason.trim() }, adjust.id)).catch(() => undefined);
     busy.current = false;
     setPending(null);
     if (!remove && (once.refused(res, adjust.id) || !res)) { router.refresh(); if (res) return; }
     // said, with which one it is: nothing was added by this press, and an equal second one is another press
-    if (replayed(res)) setNotice({ tone: "info", text: te("recorded.addition", { reason: adj.reason.trim(), amount: money(Number(typed(adj.amount))) }) });
+    if (replayed(res)) say({ tone: "warning", text: te("recorded.addition", { reason: adj.reason.trim(), amount: money(Number(typed(adj.amount))) }) });
     if (res?.ok) { setAdjust(null); setAdj({ kind: "bonus", amount: "", reason: "", error: null }); router.refresh(); return; }
     setAdj((x) => ({ ...x, error: res ? hrErrorsOf(th, te, res).form : te("network") }));
   }
@@ -164,12 +174,6 @@ export function RunView({ companyId, run, branchNames, boxes, place, can, openCo
   return (
     <Stack gap="lg">
       {cash.dialog}
-      {notice ? (
-        <Alert tone={notice.tone} action={notice.recalc && can.prepare ? <Button onClick={() => void recalc()} pending={pending === "recalc"}>{t("recalc")}</Button>
-          : notice.advances ? <Button variant="ghost" href={hrefWithBranch(`/${companyId}/hr/advances`, null)}>{t("toAdvances")}</Button> : <FixLink refusal={notice.refusal} />}>
-          <span data-testid="run-notice">{notice.text}</span>
-        </Alert>
-      ) : null}
       {correction ? <Alert tone="info">{t("correctionNotice")}</Alert> : null}
       {draft ? <Text variant="meta">{t("draftNote")}</Text> : null}
       {noSalary.length > 0 ? (

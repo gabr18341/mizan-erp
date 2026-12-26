@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { documentPlace } from "@/lib/branch/document-default";
 import { driveForm } from "@/lib/__tests__/form-driver";
@@ -539,11 +540,12 @@ describe("saved in another branch than the one the list shows: the success says 
   const Z = "zz", boxes = [{ ...box, accountId: "x", code: "1", isActive: true }, { ...box, id: "boxZ", branchId: Z, accountId: "y", code: "2", isActive: true }] as never;
   const names = documentPlace([{ id: A, code: "A", nameAr: "A", isActive: true, createdAt: "2026-12-01" }, { id: Z, code: "Z", nameAr: "ز", isActive: true, createdAt: "2026-12-02" }], null, "ar");
   const scope = (branchId: string) => ({ branchId, nameAr: branchId, nameEn: null, every: "company" as const, allHref: "/c/accounting/vouchers" });
-  const said = (f: ReturnType<typeof driveForm>) => { act.said.length = 0; f.elements(); return act.said.filter((x) => (x as unknown[])[0] === "elsewhere"); };
+  const said = (f: ReturnType<typeof driveForm>) => { f.elements(); return act.said.splice(0).filter((x) => (x as unknown[])[0] === "elsewhere"); };
   it.each([["the list's own", A, []], ["another", Z, [["elsewhere", { branch: "A" }]]]] as const)("an expense paid from a box of %s branch", async (_w, listBranch, told) => {
     const f = driveForm(<ExpenseForm companyId="c" listBranch={listBranch} boxes={boxes} place={names} kinds={[{ id: "k", code: "5221", nameAr: "إيجار", nameEn: null }] as never} />);
     typed.set("amount", "5").set("kind", "k").set("box", "box");
     act.send.mockResolvedValue({ ok: true, data: { number: "EXP-1" }, warnings: [] });
+    act.said.length = 0;
     await f.submit();
     expect(said(f)).toEqual(told);
   });
@@ -557,6 +559,7 @@ describe("saved in another branch than the one the list shows: the success says 
         d.change("toBox", "boxZ", "value");
       }
       act.send.mockResolvedValue({ ok: true, data: { number: "V-1" }, warnings: [] });
+      act.said.length = 0;
       await d.submit();
       return m;
     };
@@ -645,7 +648,7 @@ describe("the journal form and the reversal", () => {
     await click("saveDraft")(f);
     expect(act.send.mock.lastCall![0]).toMatchObject({ id: "D" });
     expect(said(f)).toEqual([]);
-    expect(f.elements().filter((e) => e.props.tone === "error")).toHaveLength(1);
+    expect(f.elements().filter((e) => e.type === ErrorAlert && e.props.error)).toHaveLength(1);
   });
   it("«اعكس القيد» opens its dialog, which is loaded apart, sends the reason and closes", async () => {
     const page = driveForm(<ReverseJournal companyId="c" entryId="e" />);

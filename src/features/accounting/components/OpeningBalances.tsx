@@ -13,6 +13,9 @@ import { Field } from "@/components/ui/Field";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import type { ActionResult } from "@/lib/actions/result";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { ErrorAlert, WarningAlert } from "@/components/ui/Alert";
+import { Form } from "@/components/ui/Form";
 import { applyOpeningAction, openingStateAction, undoOpeningAction, validateOpeningAction } from "../actions";
 import { keyOfSent, sentKeys } from "./line-index";
 import { parseOpeningText } from "./opening-text";
@@ -84,6 +87,7 @@ export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [
   const c = useTranslations("common");
   const ids = useId();
   const router = useRouter();
+  const notify = useNotify();
   const check = useActionForm(validateOpeningAction);
   const apply = useActionForm(applyOpeningAction);
   const { message } = useErrorMessages();
@@ -197,6 +201,7 @@ export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [
       saveImport(companyId, null);
       const data = out.last.data as { number?: string; warnings?: { code: string }[] };
       setPhase({ kind: "done", number: data.number ?? "", batchCount: plan.batchCount, warnings: data.warnings ?? [] });
+      notify.success(plan.batchCount > 1 ? t("appliedMany", { count: plan.batchCount, number: data.number ?? "" }) : t("applied", { number: data.number ?? "" }));
       router.refresh();
       return;
     }
@@ -266,7 +271,7 @@ export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [
   return (
     <div className="mz-stack mz-stack--lg">
       <p className="mz-body">{t("intro")}</p>
-      {serverError ? <Banner tone="error" action={<FixLink refusal={serverRefusal} />}>{serverError}</Banner> : null}
+      <ErrorAlert error={serverError} refusal={serverRefusal} />
       {prevBlock ? (
         <Banner tone="error" action={isOwner ? (
           <Button variant="danger" disabled={busy} onClick={() => void openUndo()}>{t("undo")}</Button>
@@ -282,26 +287,21 @@ export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [
           <span data-testid="opening-resume-blocked">{t("resumeBlocked")}</span>
         </Banner>
       ) : null}
-      {tooMany ? <Banner tone="error">{t("tooManyRows", { max: OPENING_MAX_BATCHES * (batchSize ?? OPENING_BATCH_SIZE) })}</Banner> : null}
+      <ErrorAlert error={tooMany ? t("tooManyRows", { max: OPENING_MAX_BATCHES * (batchSize ?? OPENING_BATCH_SIZE) }) : null} />
       {undone !== null ? (
-        <Banner tone="info">
-          <span data-testid="opening-undone">
+        <WarningAlert testId="opening-undone">
+          <>
             {undone.kind === "previous"
               ? (undone.remainingYear ? t("undonePreviousOnly", { year: undone.year, count: undone.count }) : t("undonePrevious", { year: undone.year, count: undone.count }))
               : t("undone", { count: undone.count })}
             {undone.differs ? <>{" "}{t("undoneDiffers", { year: undone.year })}</> : null}
             {undone.remainingYear ? <>{" "}{t("undoneAnotherRemains", { year: undone.remainingYear })}</> : null}
             {undone.kind === "previous" && !undone.remainingYear && hasOpening ? <>{" "}{t("undoneSecondNeeded")}</> : null}
-          </span>
-        </Banner>
-      ) : null}
-      {phase.kind === "done" ? (
-        <Banner tone="info">
-          {phase.batchCount > 1 ? t("appliedMany", { count: phase.batchCount, number: phase.number }) : t("applied", { number: phase.number })}
-        </Banner>
+          </>
+        </WarningAlert>
       ) : null}
       {phase.kind === "done" ? <OpeningWarning companyId={companyId} warnings={phase.warnings as never} /> : null}
-      {alreadyApplied ? <Banner tone="warn">{t("alreadyApplied")}</Banner> : null}
+      {alreadyApplied ? <WarningAlert>{t("alreadyApplied")}</WarningAlert> : null}
       {phase.kind === "checked" ? <OpeningChecked difference={phase.difference} /> : null}
       {phase.kind === "checked" ? <OpeningWarning companyId={companyId} warnings={phase.warnings as never} /> : null}
       {phase.kind === "checking" ? <Banner tone="info">{t("checking")}</Banner> : null}
@@ -432,7 +432,10 @@ export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [
         // the result names the year undone (an earlier one first); compare with what was announced and read again what
         // remains (another incomplete earlier import blocks the next opening); the page re-reads its state on refresh
         const remaining = await readPrevious();
-        setUndone(undoOutcome(announced, data, remaining ?? null, today()));
+        const out = undoOutcome(announced, data, remaining ?? null, today());
+        // plainly undone: said and gone; anything still to do stays until he closes it
+        if (out.kind !== "previous" && !out.differs && !out.remainingYear) notify.success(t("undone", { count: out.count }), { testId: "opening-undone" });
+        else setUndone(out);
         router.refresh();
       }} />
     </div>
@@ -459,21 +462,17 @@ function UndoDialog({ companyId, open, previousYear, onClose, onDone }: {
   return (
     <Dialog open={open} onClose={onClose} title={t("undo")} closeLabel={c("back")}>
       {open ? (
-        <form onSubmit={onSubmit} className="mz-stack">
-          {refusal ? (
-            <Banner tone="error" action={refusal.kind === "yearClosed" ? undefined : <FixLink fix={{ id: "reopen" }} />}>
-              <span data-testid="opening-undo-refused">
-                {refusal.kind === "yearClosed" ? t("undoYearClosed", { year: refusal.year }) : t("undoPeriodClosed", { year: refusal.year })}
-              </span>
-            </Banner>
-          ) : undo.error ? <Banner tone="error" action={<FixLink refusal={undo.refusal} />}>{undo.error}</Banner> : null}
+        <Form onSubmit={onSubmit} native>
+          <ErrorAlert testId={refusal ? "opening-undo-refused" : undefined} refusal={refusal ? null : undo.refusal}
+            error={refusal ? refusal.kind === "yearClosed" ? t("undoYearClosed", { year: refusal.year }) : t("undoPeriodClosed", { year: refusal.year }) : undo.error}
+            action={refusal && refusal.kind !== "yearClosed" ? <FixLink fix={{ id: "reopen" }} /> : undefined} />
           <Banner tone="warn">{previousYear ? t("undoWarningPrevious", { year: previousYear }) : t("undoWarning")}</Banner>
           <Field as="textarea" label={t("undoReason")} name="reason" required maxLength={500} hint={t("undoHint")}
             error={undo.fields.reason} />
           <div className="mz-row">
             <Button variant="danger" type="submit" disabled={undo.pending}>{t("undo")}</Button>
           </div>
-        </form>
+        </Form>
       ) : null}
     </Dialog>
   );

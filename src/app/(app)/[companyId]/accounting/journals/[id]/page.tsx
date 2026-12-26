@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { z } from "zod";
 import { NoPermission } from "@/components/NoPermission";
-import { Banner } from "@/components/ui/Banner";
 import { Eyebrow } from "@/components/ui/Eyebrow";
 import { NoPrint } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
@@ -17,19 +16,16 @@ import { getShell } from "../../../shell-data";
 import { companyLetterhead } from "../../../print-letterhead";
 import { RouteSkeleton } from "@/components/Loaders";
 
-export default function JournalPage({ params, searchParams }: PageProps<"/[companyId]/accounting/journals/[id]">) {
+export default function JournalPage({ params }: PageProps<"/[companyId]/accounting/journals/[id]">) {
   return (
     <Suspense fallback={<RouteSkeleton variant="detail" />}>
-      <Journal params={params} searchParams={searchParams} />
+      <Journal params={params} />
     </Suspense>
   );
 }
 
-async function Journal({ params, searchParams }: {
-  params: Promise<{ companyId: string; id: string }>;
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
-  const [{ companyId, id }, sp] = await Promise.all([params, searchParams]);
+async function Journal({ params }: { params: Promise<{ companyId: string; id: string }> }) {
+  const { companyId, id } = await params;
   const shell = await getShell(companyId);
   if (!shell?.can.journal) return <NoPermission />;
   if (!z.uuid().safeParse(id).success) notFound();
@@ -42,7 +38,6 @@ async function Journal({ params, searchParams }: {
     companyLetterhead(companyId),
   ]);
   if (!entry) notFound();
-  const posted = typeof sp.posted === "string" ? sp.posted : null;
   const tone = entry.status === "posted" ? "posted" : entry.status === "draft" ? "draft" : "cancelled";
   return (
     <div className="mz-stack mz-stack--lg">
@@ -64,7 +59,6 @@ async function Journal({ params, searchParams }: {
         </div>
       </div>
       </NoPrint>
-      {posted && entry.status === "posted" ? <NoPrint><Banner tone="info">{t("journals.posted", { number: posted })}</Banner></NoPrint> : null}
       {entry.status === "draft" ? (
         <JournalEditor companyId={companyId} accounts={accounts} branches={shell.branches.filter((b) => b.isActive)} rate={rate} initial={entry} />
       ) : (

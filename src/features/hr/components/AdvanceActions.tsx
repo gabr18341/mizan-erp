@@ -3,11 +3,10 @@
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
 import { ConfirmDialog } from "@/components/ui/dialogs";
-import { FixLink } from "@/components/ui/FixLink";
 import { Actions, Stack } from "@/components/ui/layout";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Text } from "@/components/ui/text";
@@ -57,7 +56,7 @@ export function AdvanceActions({ companyId, advance, canPostpone, canCancel }: {
 
   return (
     <Stack>
-      {error ? <Alert tone="error" action={<FixLink refusal={error.refusal} />}><span data-testid="hr-error">{error.text}</span></Alert> : null}
+      <ErrorAlert error={error?.text} refusal={error?.refusal} testId="hr-error" />
       <DataTable label={t("schedule")} rows={advance.schedule} rowKey={(i) => i.id} rowAttrs={(i) => ({ "data-testid": `inst-${i.seq}` })} columns={[
         { key: "seq", header: t("seq"), cell: (i) => <bdi dir="ltr">{i.seq}</bdi> },
         { key: "month", header: t("month"), cell: (i) => <bdi dir="ltr">{i.month.slice(0, 7)}</bdi> },

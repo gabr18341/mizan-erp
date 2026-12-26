@@ -2,14 +2,15 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
 import type { FormEvent } from "react";
-import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import type { RateInfo } from "@/types/accounting";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { Form } from "@/components/ui/Form";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { setExchangeRateAction } from "../actions";
 import { fmtDateTime, fmtRate } from "./format-lite";
 
@@ -33,16 +34,15 @@ export function RateWidget({
   const t = useTranslations("rate");
   const locale = useLocale();
   const router = useRouter();
+  const notify = useNotify();
   const form = useActionForm(setExchangeRateAction);
-  const [saved, setSaved] = useState(false);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setSaved(false);
     const value = String(new FormData(e.currentTarget).get("rate") ?? "");
     const res = await form.submit({ companyId, currency: "USD", rate: value });
     if (res?.ok) {
-      setSaved(true);
+      notify.success(t("saved"), { key: "rate" });
       onOpenChange(false);
       router.refresh();
     }
@@ -70,7 +70,6 @@ export function RateWidget({
           className="mz-btn mz-btn--ghost mz-rate__btn"
           aria-label={value ? `${t("update")}: ${value}` : t("update")}
           onClick={() => {
-            setSaved(false);
             onOpenChange(true);
           }}
         >
@@ -79,11 +78,10 @@ export function RateWidget({
       ) : (
         <span className="mz-rate">{label}</span>
       )}
-      {saved ? <span className="mz-sr" role="status">{t("saved")}</span> : null}
       {canEdit ? (
         <Dialog open={open} onClose={() => onOpenChange(false)} title={t("label")} closeLabel={t("close")}>
-          <form onSubmit={onSubmit} className="mz-stack" noValidate>
-            {form.error ? <Banner tone="error">{form.error}</Banner> : null}
+          <Form onSubmit={onSubmit}>
+            <ErrorAlert error={form.error} />
             {rate ? (
               <p className="mz-meta">{t("updatedAt", { when: fmtDateTime(rate.effectiveAt, locale) })}</p>
             ) : null}
@@ -102,7 +100,7 @@ export function RateWidget({
                 {t("submit")}
               </Button>
             </div>
-          </form>
+          </Form>
         </Dialog>
       ) : null}
     </div>

@@ -202,10 +202,10 @@ it("a box or a warehouse added to another branch than the one listed: the succes
   const branches = [{ id: A, code: "A", nameAr: "أ", nameEn: null, isActive: true }, { id: B, code: "B", nameAr: "ب", nameEn: null, isActive: true }] as never;
   const told = async (form: ReactElement, what: "cash box" | "warehouse") => {
     const { m, press } = start({ ...cases[what], form: () => form });
-    await press("ok");
     net.said.length = 0;
+    await press("ok");
     m.elements();
-    return net.said.filter((x) => (x as unknown[])[0] === "elsewhere");
+    return [...new Map(net.said.filter((x) => (x as unknown[])[0] === "elsewhere").map((x) => [JSON.stringify(x), x])).values()];
   };
   const scope = (branchId: string) => ({ branchId, nameAr: "", nameEn: null, every: "company" as const, allHref: "/" });
   const cash = (listed: string) => <CashAccountsManager companyId={C} boxes={[]} branches={branches} canManage defaultBranchId={A} scope={scope(listed)} />;
@@ -298,16 +298,14 @@ describe("what is said of a repeated press is said of that press alone", () => {
   it("a payslip addition: which one, and not as a success; an equal second one that IS recorded no longer shows it, so no third is added", async () => {
     const c = cases["payslip addition"];
     const { m, press } = start(c);
-    const notice = () => m.elements().find((e) => e.props["data-testid"] === "run-notice");
-    const tone = () => m.elements().find((e) => "tone" in e.props && (e.props.children as { props?: Row } | undefined)?.props?.["data-testid"] === "run-notice")?.props.tone;
     await press("lost");
     await press("ok");
-    expect([notice()!.props.children, tone()]).toEqual(["recorded.addition", "info"]);
+    expect(visible(snapshot()).map((n) => [n.text, n.kind])).toEqual([["recorded.addition", "warning"]]);
     expect(net.said).toContainEqual(["recorded.addition", { reason: "عيد", amount: expect.stringContaining("50") }]);
     c.open!(m); c.type(m);
     expect(await press("ok")).toMatchObject({ ok: true });
     expect(net.tables.payroll_adjustments).toHaveLength(2);
-    expect(notice()).toBeUndefined();
+    expect(notes()).toEqual([]);
   });
   it("an item saved again says «saved», not «not recorded again»", async () => {
     const detail = { id: id(30), code: "S", nameAr: "s", nameEn: null, categoryId: null, kind: "stock", baseUnitId: U, priceCurrency: "SDG", taxId: null, trackBatches: false, isWeighed: false, scaleCode: null, expiryAlertDays: null, minStock: null, isActive: true,

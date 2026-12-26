@@ -4,7 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
@@ -16,6 +16,7 @@ import { SrOnly, Text } from "@/components/ui/text";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { AccountRow, MappingRow } from "@/types/accounting";
+import { useNotify } from "@/lib/hooks/useNotify";
 import { setMappingAction } from "../actions";
 import { accountOptions } from "./account-options";
 import { mappingAccess, mappingCandidates, mappingRows } from "./mapping-model";
@@ -36,10 +37,10 @@ export function MappingsManager({ companyId, accounts, mappings, branches, isOwn
   const ui = useUiMessages();
   const locale = useLocale();
   const router = useRouter();
+  const notify = useNotify();
   const form = useActionForm(setMappingAction);
   const [editing, setEditing] = useState<{ key: string; branchId: string } | null>(null);
   const [accountId, setAccountId] = useState("");
-  const [notice, setNotice] = useState<string | null>(null);
   const byId = new Map(accounts.map((a) => [a.id, a]));
   const branchName = new Map(branches.map((b) => [b.id, b.name]));
   const label = (id: string | null) => {
@@ -57,7 +58,6 @@ export function MappingsManager({ companyId, accounts, mappings, branches, isOwn
   const error = ownerRefusal ? t("ownerOnly") : form.error;
 
   function open(key: string) {
-    setNotice(null);
     setEditing({ key, branchId: "" });
     setAccountId(rows.find((r) => r.key === key)?.company ?? "");
   }
@@ -74,7 +74,7 @@ export function MappingsManager({ companyId, accounts, mappings, branches, isOwn
     if (!editing || !accountId) return;
     const r = await form.submit({ companyId, key: editing.key, accountId, branchId: editing.branchId || null });
     if (r?.ok) {
-      setNotice(t("saved", { key: keyName(editing.key) }));
+      notify.success(t("saved", { key: keyName(editing.key) }));
       setEditing(null);
       router.refresh();
     }
@@ -82,7 +82,6 @@ export function MappingsManager({ companyId, accounts, mappings, branches, isOwn
 
   return (
     <Stack gap="lg">
-      {notice ? <Alert tone="success">{notice}</Alert> : null}
       <Card>
         {rows.length === 0 ? <Text>{t("empty")}</Text> : (
           <DataTable label={t("title")} rows={rows} rowKey={(r) => r.key} rowAttrs={(r) => ({ "data-testid": `mapping-${r.key}` })} columns={[
@@ -103,7 +102,7 @@ export function MappingsManager({ companyId, accounts, mappings, branches, isOwn
       {editing ? (
         <FormDialog open title={t("dialogTitle", { key: keyName(editing.key) })} onClose={() => setEditing(null)} onSubmit={submit}
           pending={form.pending} submitLabel={c("save")} cancelLabel={c("cancel")} submitDisabled={!accountId}>
-          {error ? <Alert tone="error" action={ownerRefusal ? undefined : <FixLink refusal={res} />}>{error}</Alert> : null}
+          <ErrorAlert error={error} action={ownerRefusal ? undefined : <FixLink refusal={res} />} />
           {branches.length > 0 ? (
             <SearchSelect label={t("scope")} messages={ui.select} value={editing.branchId} onChange={scope}
               options={[{ value: "", label: t("scopeCompany") }, ...branches.map((b) => ({ value: b.id, label: t("scopeBranch", { name: b.name }) }))]} />

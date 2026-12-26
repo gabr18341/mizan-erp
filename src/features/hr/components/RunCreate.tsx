@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { FixLink } from "@/components/ui/FixLink";
@@ -60,11 +60,7 @@ export function RunCreate({ companyId, month, branches }: { companyId: string; m
     <Card>
       <Form onSubmit={submit}>
         <RecordedBefore answer={once.earlier} about={named ? `${(named.about ?? "").slice(0, 7)} — ${named.of ? branches.find((b) => b.value === named.of)?.label ?? "" : t("allBranches")}` : undefined} open={(id) => `/${companyId}/hr/payroll/${id}`} />
-        {error ? (
-          <Alert tone="error" action={error.runId ? <Button variant="ghost" href={keepBranch(`/${companyId}/hr/payroll/${error.runId}`)}>{t("openExisting")}</Button> : <FixLink refusal={error.refusal} />}>
-            <span data-testid="hr-error">{error.text}</span>
-          </Alert>
-        ) : null}
+        <ErrorAlert testId="hr-error" error={error?.text} action={error?.runId ? <Button variant="ghost" href={keepBranch(`/${companyId}/hr/payroll/${error.runId}`)}>{t("openExisting")}</Button> : <FixLink refusal={error?.refusal} />} />
         <FilterBar>
           <Select label={t("month")} value={m} onChange={(e) => setM(e.target.value)} options={months.map((x) => ({ value: x, label: x }))} />
           <Select label={t("branch")} value={branch} onChange={(e) => setBranch(e.target.value)} options={[{ value: "", label: t("allBranches") }, ...branches]} />

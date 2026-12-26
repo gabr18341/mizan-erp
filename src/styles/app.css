@@ -1666,3 +1666,4 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
 /* what is wrong with a group of controls: it takes the focus as a field does */
 .mz-field-error:focus { outline: none; }
 .mz-field-error:focus-visible { box-shadow: var(--shadow-focus); }
+.mz-contents { display: contents; }

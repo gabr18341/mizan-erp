@@ -10,7 +10,6 @@ import { useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Amount } from "@/components/ui/Amount";
 import { FixLink } from "@/components/ui/FixLink";
-import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
@@ -30,6 +29,9 @@ import { accountOptions } from "./account-options";
 import { fmt, fmtDate, today } from "./format";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import { andThen } from "@/lib/text/and-then";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { ErrorAlert, WarningAlert } from "@/components/ui/Alert";
+import { Form } from "@/components/ui/Form";
 
 const TONE = { draft: "draft", posted: "posted", cancelled: "cancelled" } as const;
 
@@ -55,14 +57,12 @@ export function VouchersManager({ companyId, vouchers, boxes, place, accounts, c
   const a = useTranslations("accounting");
   const te = useTranslations("errors");
   const tb = useTranslations("branchScope");
+  const notify = useNotify();
   const locale = useLocale();
   const [open, setOpen] = useState(!!initialOpen);
   /** counts the vouchers started over in the dialog (its key) */
   const [dialog, setDialog] = useState(0);
   const [cancelling, setCancelling] = useState<VoucherRow | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  /** the branches of the voucher `notice` tells of; empty = nothing to say of them. Judged as shown: the branch may change under it */
-  const [savedIn, setSavedIn] = useState<string[]>([]);
   const [left, setLeft] = useState<string | null>(null);
   const boxById = useMemo(() => new Map(boxes.map((b) => [b.id, b])), [boxes]);
   const accById = useMemo(() => new Map(accounts.map((x) => [x.id, x])), [accounts]);
@@ -75,11 +75,10 @@ export function VouchersManager({ companyId, vouchers, boxes, place, accounts, c
 
   return (
     <div className="mz-stack mz-stack--lg">
-      {notice ? <Banner tone="info">{scope && savedIn[0] && !savedIn.includes(scope.branchId) ? andThen(notice, tb("elsewhere", { branch: place.names[savedIn[0]] ?? "—" })) : notice}</Banner> : null}
-      {left ? <Banner tone="warn" action={<Button variant="ghost" href={`${scope && !vouchers.some((v) => v.id === left) ? scope.allHref : ""}#voucher-${left}`}>{te("recorded.openDraft")}</Button>}>{te("recorded.leftDraft")}</Banner> : null}
+      {left ? <WarningAlert action={<Button variant="ghost" href={`${scope && !vouchers.some((v) => v.id === left) ? scope.allHref : ""}#voucher-${left}`}>{te("recorded.openDraft")}</Button>}>{te("recorded.leftDraft")}</WarningAlert> : null}
       {canPost ? (
         <div className="mz-row">
-          <Button variant="primary" onClick={() => { setNotice(null); setLeft(null); setOpen(true); }} disabled={boxes.length === 0}>{t("new")}</Button>
+          <Button variant="primary" onClick={() => { setLeft(null); setOpen(true); }} disabled={boxes.length === 0}>{t("new")}</Button>
           {boxes.length === 0 ? <><span className="mz-meta">{t("noBoxes")}</span><FixLink fix={{ id: "cash" }} /></> : null}
         </div>
       ) : null}
@@ -118,7 +117,7 @@ export function VouchersManager({ companyId, vouchers, boxes, place, accounts, c
                     <td><StatusBadge tone={TONE[v.status]}>{a(`status.${v.status}`)}</StatusBadge></td>
                     <td>
                       {v.status !== "cancelled" ? (
-                        <Button variant="ghost" onClick={() => { setNotice(null); setCancelling(v); }}>
+                        <Button variant="ghost" onClick={() => { setCancelling(v); }}>
                           {t("cancel")}<span className="mz-sr"> {v.number ?? ""}</span>
                         </Button>
                       ) : null}
@@ -134,11 +133,14 @@ export function VouchersManager({ companyId, vouchers, boxes, place, accounts, c
         <VoucherDialog key={`v-${dialog}`} onAnother={() => setDialog((n) => n + 1)} companyId={companyId} open={open} boxes={boxes} place={place} accounts={accounts} onClose={() => setOpen(false)}
           onPosted={(number, again, draft, branches) => {
             setOpen(false); setLeft(draft);
-            setSavedIn(branches); setNotice(again ? te("recorded.again", { number }) : t("posted", { number }));
+            
+            // the list shows the shell's branch only (R42): the success says when the voucher is in another
+            const where = (text: string) => (scope && branches[0] && !branches.includes(scope.branchId) ? andThen(text, tb("elsewhere", { branch: place.names[branches[0]] ?? "—" })) : text);
+            if (again) notify.warning(where(te("recorded.again", { number })), { key: "voucher" }); else notify.success(where(t("posted", { number })), { key: "voucher" });
           }} />
       ) : null}
       <CancelDialog key={`c-${cancelling?.id ?? ""}`} companyId={companyId} voucher={cancelling} onClose={() => setCancelling(null)}
-        onDone={() => { setCancelling(null); setLeft(null); setSavedIn([]); setNotice(t("cancelled")); }} />
+        onDone={() => { setCancelling(null); setLeft(null); notify.success(t("cancelled"), { key: "voucher" }); }} />
     </div>
   );
 }
@@ -231,9 +233,9 @@ function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPos
   return (
     <>
     <Dialog open={open} onClose={() => { boxOf.reset(); setBoxMissing(false); if (theirs) onAnother(); onClose(); }} title={t("new")} closeLabel={c("cancel")}>
-      <form onSubmit={onSubmit} className="mz-stack" noValidate>
+      <Form onSubmit={onSubmit}>
         <RecordedBefore answer={requestId.earlier} onNew={onAnother} />
-        {form.error && !requestId.earlier ? <Banner tone="error" action={<FixLink refusal={form.refusal} />}>{form.error}</Banner> : null}
+        <ErrorAlert error={form.error && !requestId.earlier ? form.error : null} refusal={form.refusal} />
         <fieldset className="mz-field" style={{ border: 0, padding: 0, margin: 0 }} disabled={!!draftId}>
           <legend className="mz-field__label">{t("type")}</legend>
           <div className="mz-seg">
@@ -269,7 +271,7 @@ function VoucherDialog({ companyId, open, boxes, place, accounts, onClose, onPos
         <div className="mz-row">
           <Button variant="primary" type="submit" disabled={form.pending}>{t("post")}</Button>
         </div>
-      </form>
+      </Form>
     </Dialog>
     {cash.dialog}
     </>
@@ -298,13 +300,13 @@ function CancelDialog({ companyId, voucher, onClose, onDone }: {
   return (
     <>
     <Dialog open={!!voucher} onClose={onClose} title={`${t("cancel")} ${voucher?.number ?? ""}`} closeLabel={c("back")}>
-      <form onSubmit={onSubmit} className="mz-stack">
-        {form.error ? <Banner tone="error" action={<FixLink refusal={form.refusal} />}>{form.error}</Banner> : null}
+      <Form onSubmit={onSubmit} native>
+        <ErrorAlert error={form.error} refusal={form.refusal} />
         <Field as="textarea" label={t("cancelReason")} name="reason" required maxLength={400} error={form.fields.reason} />
         <div className="mz-row">
           <Button variant="danger" type="submit" disabled={form.pending}>{t("cancel")}</Button>
         </div>
-      </form>
+      </Form>
     </Dialog>
     {cash.dialog}
     </>
