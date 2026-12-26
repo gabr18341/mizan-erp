@@ -89,6 +89,8 @@ const HUB_TITLE = { "المبيعات": "المبيعات", "المخزون": "�
  * and Playwright looks its locator up again only when the element is detached.
  */
 async function openHub(page: Page, area: keyof typeof HUB_TITLE, card: string) {
+  // the note of what was done crosses to the next page for a few seconds (T014-2): closed here, so what is found later is the form's own or new
+  await closeNotices(page);
   const menu = page.getByRole("button", { name: "افتح القائمة" });
   if (await menu.isVisible()) await menu.click();
   await page.getByRole("navigation").getByRole("link", { name: area, exact: true }).filter({ visible: true }).first().click();
@@ -191,7 +193,6 @@ test.describe("«new» forms open empty after a save (T007 Task 7, database)", (
     await amount().fill("1000");
     await page.getByRole("button", { name: "سجّل التحصيل" }).click();
     await expect(shown(page.getByText(/سُجّل التحصيل/))).toBeVisible({ timeout: 20_000 });
-    await closeNotices(page); // the note of what was done crosses to the next page for a few seconds (T014-2): what is left must not be the form's
     await openHub(page, "المبيعات", "تحصيل من عميل");
     await expect(page.getByRole("button", { name: "سجّل التحصيل" })).toBeEnabled({ timeout: 20_000 });
     await expect(shown(page.getByText(/سُجّل التحصيل/))).toHaveCount(0);

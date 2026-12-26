@@ -9,7 +9,8 @@ export const notices = (page: Page, kind?: NoticeKind): Locator => page.locator(
 /** The person closes every note on the screen (a success of the step before would still be there for a few seconds). */
 export async function closeNotices(page: Page): Promise<void> {
   const shut = notices(page).getByRole("button", { name: /^(أغلق|Close)/ });
-  while (await shut.count()) await shut.first().click();
+  // one that leaves by itself meanwhile is no failure
+  while (await shut.count()) await shut.first().click({ timeout: 1_000 }).catch(() => undefined);
 }
 
 /** One note of this kind says this; returns it, for its link or its action. */
