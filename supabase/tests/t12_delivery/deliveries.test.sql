@@ -293,7 +293,7 @@ begin
   v := public.delivery_load(c, inv);
   return next is(v #> '{warehouses,0,lines,0,remaining}', '19'::jsonb, 'he is told what is left');
   return next is((v ->> 'unpaid')::boolean, true, 'and that something is unpaid');
-  return next ok(v::text !~ 'price|total|cost|amount|150|3000', 'no price, total or cost');
+  return next ok(regexp_replace(v::text, '[0-9a-f]{8}-[0-9a-f-]{27}', '#', 'g') !~ 'price|total|cost|amount|150|3000', 'no price, total or cost');
   n := tests.dld_note(r, 'km_u', tests.dld_pl(r, inv, '[[1,2]]'));
   perform tests.as_user(tests.tr_k(r, 'km_u'));
   return next is((select w from jsonb_array_elements(n -> 'warnings') w where w ->> 'code' = 'INVOICE_UNPAID'), '{"code":"INVOICE_UNPAID","detail":{}}'::jsonb, 'delivering before the payment is allowed and said, without the amount');
