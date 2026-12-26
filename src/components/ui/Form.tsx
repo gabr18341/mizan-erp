@@ -8,28 +8,38 @@ import { FormMoves, WRONG } from "./Raised";
 const CONTROL = "input:not([type=hidden]), select, textarea, button";
 const usable = (e: HTMLElement | null | undefined): e is HTMLElement => !!e && !(e as HTMLInputElement).disabled && e.getClientRects().length > 0;
 
-/** Moves to the first wrong field (a line of a table that is wrong: its first field), focuses it and brings it to the middle of the screen. False: none. */
-export function goToWrongField(root: ParentNode | null): boolean {
+/** a field that is typed in or chosen from: keys pressed in it change what it holds */
+const editable = (e: Element | null): boolean => !!e && ((e as HTMLElement).isContentEditable
+  || e.matches("textarea, select, input:not([type=button], [type=submit], [type=reset], [type=image], [type=checkbox], [type=radio], [type=file])"));
+
+/** The first wrong field that can take the focus (a line of a table that is wrong: its first field). */
+function wrongField(root: ParentNode | null): HTMLElement | undefined {
   for (const e of root?.querySelectorAll<HTMLElement>(WRONG) ?? []) {
     // the line of a table says it in the row under it; a field's box and a person's row hold their controls
     const holder = e.matches(".mz-table__error") ? e.previousElementSibling : e.matches(".mz-field--error, .mz-roll__row--error") ? e : null;
     const at = holder ? [...holder.querySelectorAll<HTMLElement>(CONTROL)].find(usable) : e;
-    if (!usable(at)) continue;
-    at.focus({ preventScroll: true });
-    if (document.activeElement !== at) return false; // a dialog still open over it
-    at.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-    return true;
+    if (usable(at)) return at;
   }
-  return false;
+}
+
+/** Moves to the first wrong field, focuses it and brings it to the middle of the screen. False: none, or a dialog is still open over it. */
+export function goToWrongField(root: ParentNode | null): boolean {
+  const at = wrongField(root);
+  at?.focus({ preventScroll: true });
+  if (!at || document.activeElement !== at) return false;
+  at.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  return true;
 }
 
 /**
  * After a press that saves: moves to the first wrong field inside `root` when the refusal ARRIVES (the state that holds it is set: useErrorState,
  * useActionMutation), however slow the line is, and though the person clicked elsewhere or answered a dialog meanwhile. No clock and no look at how the
- * button waits. It does not when he has typed in the form since. `moved`: this refusal's field has the focus now (ErrorAlert asks it).
+ * button waits. It never takes the focus from someone who is writing (fix round 3): anything typed or pasted since, anywhere on the page, ends the wait, and
+ * so does a focus that stands in another field when the refusal comes; the refusal is then said. `moved`: this refusal's field has the focus now
+ * (ErrorAlert asks it).
  */
 function useWrongField(root: RefObject<HTMLElement | null>) {
-  const [{ look, wait, moved, typed, settle }] = useState(() => {
+  const [{ look, wait, moved, wrote, clicked, shown }] = useState(() => {
     let pressed = false;
     /** still inside the press itself: what the form refuses at once, whatever state it keeps it in */
     let now = false;
@@ -38,12 +48,21 @@ function useWrongField(root: RefObject<HTMLElement | null>) {
     let due = false;
     /** marked before the press and never cleared since: they say nothing about this answer */
     let old = new Set<Element>();
+    /** the dialogs that open now belong to this press (a question before it is sent, an approval), until another button of the page is pressed */
+    let own = true;
+    /** the page has just been shown again (it was left meanwhile): the browser puts its scroll back after us */
+    let back = false;
+    const inOwnDialog = (e: Element | null) => own && !!e?.closest("dialog") && e.closest("dialog") !== root.current?.closest("dialog");
+    const end = () => { pressed = has = due = false; };
     const marks = () => [...(root.current?.querySelectorAll(WRONG) ?? [])];
     const go = () => {
+      const at = document.activeElement;
+      if (!now && editable(at) && !inOwnDialog(at) && at !== wrongField(root.current)) return end();
       const fresh = marks().some((m) => !old.has(m));
       has = goToWrongField(root.current) && fresh;
       due = fresh && !has;
       if (has) pressed = false;
+      if (has && back) window.setTimeout(() => { if (document.activeElement === wrongField(root.current)) document.activeElement?.scrollIntoView({ block: "center" }); }, 100);
     };
     const look = () => {
       if (!pressed) return;
@@ -56,31 +75,41 @@ function useWrongField(root: RefObject<HTMLElement | null>) {
     return {
       look,
       wait: () => {
-        pressed = now = true;
+        pressed = now = own = true;
         has = due = false;
         old = new Set(marks());
         // pressed again on what is already marked: nothing is drawn again
         window.setTimeout(() => { now = false; if (pressed) goToWrongField(root.current); });
       },
       moved: () => { if (pressed && failing()) look(); return has; },
-      typed: () => { pressed = has = due = false; },
-      settle: () => { has = false; },
+      wrote: (e: Event) => { if (!inOwnDialog(e.target as Element)) end(); },
+      clicked: (e: Event) => {
+        has = false; // another button's refusal is said, not taken for this press's
+        const at = e.target as Element;
+        if (!at.closest("dialog") && at.closest("a, button, [role=button]")) own = false;
+      },
+      shown: () => { back = true; window.setTimeout(() => { back = false; }); },
     };
   });
+  useEffect(shown, [shown]);
   // after every render: the marks come with the answer, in a render of the form's owner
   useEffect(look);
   useEffect(() => {
     const el = root.current;
     const pressed = (e: Event) => {
       if (el?.contains(e.target as Node) && (e.target as Element).closest("[data-saves]")) wait();
-      else settle(); // another button's refusal is said, not taken for this press's
+      else clicked(e);
     };
-    // what is typed in a dialog over the form (an approval's PIN, a reason) belongs to the same press
-    const input = (e: Event) => { if ((e.target as Element).closest("dialog") === el?.closest("dialog")) typed(); };
-    el?.addEventListener("input", input);
+    // `input` is every edit: keys, paste, cut, a drop, a choice of a list
+    document.addEventListener("input", wrote, true);
+    document.addEventListener("compositionstart", wrote, true);
     document.addEventListener("click", pressed, true);
-    return () => { el?.removeEventListener("input", input); document.removeEventListener("click", pressed, true); };
-  }, [root, wait, typed, settle]);
+    return () => {
+      document.removeEventListener("input", wrote, true);
+      document.removeEventListener("compositionstart", wrote, true);
+      document.removeEventListener("click", pressed, true);
+    };
+  }, [root, wait, wrote, clicked]);
   return { wait, moved };
 }
 
