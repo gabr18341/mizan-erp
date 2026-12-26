@@ -105,6 +105,7 @@ test.describe("sales quotes", () => {
     await page.context().route("https://wa.me/**", (r) => r.fulfill({ body: "whatsapp" }));
     const [popup] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "إرسال واتساب" }).click()]);
     await popup.waitForURL(/^https:\/\/wa\.me\//, { timeout: 20_000 });
+    await expectNotice(page, "success", "صارت حالة العرض «أُرسل».", { timeout: 20_000 });
     const text = new URL(popup.url()).searchParams.get("text") ?? "";
     expect(text).toContain(saved.number);
     const link = text.match(/https?:\/\/\S+\/share\/[A-Za-z0-9_-]+/)?.[0];

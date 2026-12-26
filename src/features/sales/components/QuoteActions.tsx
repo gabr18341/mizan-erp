@@ -19,8 +19,9 @@ import { quoteFix } from "./quote-fix";
 import type { QuoteErrors } from "./quote-model";
 import { ShareActions } from "./ShareActions";
 import { carryBranch } from "@/lib/branch/current-branch";
-import { useNotify } from "@/lib/hooks/useNotify";
+import { ofThisPage, useNotify } from "@/lib/hooks/useNotify";
 import { useErrorState } from "@/lib/hooks/useErrorState";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 
 const NONE: QuoteErrors = { form: null, fields: {}, lines: {}, payments: {}, expired: false };
 const LABEL = { sent: "markSent", accepted: "markAccepted", rejected: "markRejected" } as const;
@@ -112,16 +113,27 @@ export function QuoteActions({ companyId, id, branchId, status, expired, today, 
 
 /**
  * WhatsApp and print for a quote (as for invoices; a print changes no status). A draft quote sent on WhatsApp becomes «sent» (Open decision
- * 3) through the same status save; a failed status save changes nothing else (the message was still sent).
+ * 3) through the same status save; a failed status save is said, for the message was sent all the same.
  */
 export function QuoteShare({ status, canChange, ...rest }: Omit<ComponentProps<typeof ShareActions>, "docType" | "onSent"> & {
   status: QuoteStatus;
   /** sales.invoice.create: only then is a draft marked sent (a post-only member's save would be refused) */
   canChange: boolean;
 }) {
-  const router = useRouter();
-  const onSent = status === "draft" && canChange ? () => {
-    void setQuoteStatusAction(rest.companyId, rest.docId, "sent").then((res) => { if (res.ok) router.refresh(); }, () => {});
+  const t = useTranslations("sales.quotes.view");
+  const tq = useTranslations("sales.quotes.errors");
+  const ts = useTranslations("sales.errors");
+  const te = useTranslations("errors");
+  const notify = useNotify();
+  const { refresh } = useSettledRefresh();
+  const [error, setError] = useErrorState<string | null>(null);
+  // the message went; the quote still reads «مسودة» when its save failed: said, with the reason when there is one (as the purchase order)
+  const onSent = status === "draft" && canChange ? async () => {
+    setError(null);
+    const res = await setQuoteStatusAction(rest.companyId, rest.docId, "sent").catch(() => undefined);
+    if (res?.ok) notify.success(t("markedSent"), { doc: ofThisPage(rest.docId, rest.vars.number) });
+    else setError(`${t("markSentFailed")}${res ? ` ${quoteErrorsOf(tq, ts, te, res).form ?? ""}` : ""}`);
+    refresh();
   } : undefined;
-  return <ShareActions {...rest} docType="sales_quote" onSent={onSent} />;
+  return <><ErrorAlert error={error} /><ShareActions {...rest} docType="sales_quote" onSent={onSent ? () => void onSent() : undefined} /></>;
 }
