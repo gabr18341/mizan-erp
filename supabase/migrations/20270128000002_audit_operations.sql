@@ -70,6 +70,7 @@ declare
     'cash_account_name', 'party_type', 'party_id', 'supplier_id', 'party_snapshot', 'amount', 'currency', 'created_at', 'created_by', 'updated_at', 'updated_by', 'posted_at', 'posted_by',
     'cancelled_at', 'cancelled_by', 'cancel_reason', 'reason'];
   -- the documents of customers: an allocation, a payment or an attachment of any other kind is a supplier's
+  c_supplier_line constant jsonpath := '$[*].party_type ? (@ != null && @ != "customer" && @ != "employee")';
   c_customer constant text[] := array['sales_invoice', 'sales_return', 'sales_quote', 'customer_debit'];
   -- the tables whose rows have a condition of their own in the statement
   c_beside constant text[] := array['employee_salary', 'employee_components', 'pay_components', 'employee_identity', 'employee_contact', 'supplier_bank', 'document_attachments'];
@@ -216,7 +217,10 @@ begin
                                          and not (v_cnid and private.customer_visible(p_company_id, t.record_id))
                                     then jsonb_build_object('old_data', t.old_data - 'national_id'/*T9-A>*/ - 'passport_no'/*<T9-A*/, 'new_data', t.new_data - 'national_id'/*T9-A>*/ - 'passport_no'/*<T9-A*/)
                                     else '{}'::jsonb end
-/*T14-5>*/                            -- a supplier's voucher, its events, its entry and their undoing: only the keys of c_supplier
+/*T14-5>*/                            -- the lines a draft entry holds: hidden with a supplier's line among them, as that line is in journal_lines (any party but these two is a supplier's)
+                            || case when not v_cost and t.table_name = 'journal_entries' and (jsonb_path_exists(coalesce(t.old_data -> 'draft_lines', '[]'), c_supplier_line) or jsonb_path_exists(coalesce(t.new_data -> 'draft_lines', '[]'), c_supplier_line))
+                                    then jsonb_build_object('old_data', t.old_data - 'draft_lines', 'new_data', t.new_data - 'draft_lines') else '{}'::jsonb end
+                            -- a supplier's voucher, its events, its entry and their undoing: only the keys of c_supplier
                             -- (either image may be the supplier's: a draft can change its party; an event that is not known to be another party's is reduced too)
                             || case when not v_cost and case when t.table_name = 'vouchers' and t.action = any (c_events) then
                                                                   'supplier' in (coalesce(t.old_data ->> 'party_type', ''), coalesce(t.new_data ->> 'party_type', ''))

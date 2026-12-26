@@ -101,3 +101,33 @@ begin
   return next ok(clock_timestamp() - d < interval '3 seconds', 'F2: found in ' || round(extract(epoch from clock_timestamp() - d) * 1000) || ' ms');
 end $$;
 
+create or replace function tests.test_aud_10_draft_lines()
+returns setof text language plpgsql as $$
+declare r jsonb := tests.ppay_new('aud10@x.test'); c uuid := tests.tr_k(r, 'company'); o uuid := tests.tr_k(r, 'user'); a uuid; s uuid := tests.ppay_sup(r, 'مورد'); e uuid; e2 uuid; v text; n int;
+  acc constant text := '2112';
+begin
+  a := tests.aud_reader(c, 'aud10r@x.test', array['inventory.cost.view']);
+  perform tests.as_user(o);
+  e := (public.journal_save_draft(c, jsonb_build_object('entry_date', r ->> 'today', 'branch_id', r ->> 'main', 'lines', jsonb_build_array(
+          jsonb_build_object('account_id', (select id from public.accounts where company_id = c and code = '1111'), 'debit', 71234),
+          jsonb_build_object('account_id', (select id from public.accounts where company_id = c and code = acc), 'credit', 71234, 'party_type', 'supplier', 'party_id', s)))) ->> 'id')::uuid;
+  perform public.journal_post(c, e);
+  e2 := (public.journal_save_draft(c, jsonb_build_object('entry_date', r ->> 'today', 'branch_id', r ->> 'main', 'lines', jsonb_build_array(
+          jsonb_build_object('account_id', (select id from public.accounts where company_id = c and code = '1111'), 'debit', 5005, 'memo', 'plain'),
+          jsonb_build_object('account_id', (select id from public.accounts where company_id = c and code = '3111'), 'credit', 5005)))) ->> 'id')::uuid;
+  v := (select string_agg(x::text, '') from tests.aud_walk(o, c, jsonb_build_object('record_id', e)) x);
+  return next ok(strpos(v, s::text) > 0 and strpos(v, 'draft_lines') > 0, 'the owner reads the supplier in the draft lines');
+  v := (select string_agg(x::text, '') from tests.aud_walk(a, c, jsonb_build_object('record_id', e)) x);
+  n := (select count(*)::int from tests.aud_walk(a, c, jsonb_build_object('record_id', e)) x);
+  return next ok(n >= 3, 'without the cost right: the rows of the entry are there');
+  return next is((strpos(v, s::text), v ~ '"party_type": "supplier"', v ~ '"draft_lines": \['), (0, false, false), '... without its lines, in either image');
+  v := (select string_agg(x::text, '') from tests.aud_walk(a, c, '{"view": "operations"}') x where x ->> 'record_id' = e::text);
+  return next is((v is not null, strpos(v, s::text), v ~ '"draft_lines": \['), (true, 0, false), '... and as an operation');
+  v := (select string_agg(x::text, '') from tests.aud_walk(a, c, jsonb_build_object('record_id', e2)) x);
+  return next ok(v ~ '"draft_lines": \[' and strpos(v, '5005') > 0, 'an entry without a supplier: its draft lines as before');
+  -- a party nobody has thought of is not shown either; a customer's and an employee's are
+  perform tests.as_postgres(); delete from audit.log where company_id = c;
+  perform tests.aop_row(c, o, m, 'update', 'journal_entries', 'JV-' || m, jsonb_build_object('draft_lines', jsonb_build_array(jsonb_build_object('party_type', p, 'credit', 1))), '{"draft_lines": null}') from (values (1, 'customer'), (2, 'employee'), (3, 'supplier'), (4, 'partner'), (5, null)) q(m, p);
+  return next is(array(select x ->> 'document_number' from tests.aud_walk(a, c, '{}') x where x -> 'old_data' ? 'draft_lines' order by 1), array['JV-1', 'JV-2', 'JV-5'], 'the lines of customers, of employees and of nobody');
+end $$;
+
