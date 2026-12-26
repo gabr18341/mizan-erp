@@ -47,3 +47,57 @@ begin
   end loop;
 end $$;
 
+create or replace function tests.test_aud_09_every_type()
+returns setof text language plpgsql as $$
+declare r jsonb := tests.aop_world('aud09@x.test'); c uuid := tests.tr_k(r, 'company'); o uuid := tests.tr_k(r, 'user'); who jsonb; k text; x uuid; t text; al jsonb[]; whole text[]; filt text[]; bad text[]; n int; seen int; ts text[]; d timestamptz;
+  life constant jsonb := '{"name": "T", "last_seen_at": "a"}'; later constant jsonb := '{"name": "T", "last_seen_at": "b"}';
+begin
+  perform tests.as_postgres();
+  who := jsonb_build_object('the owner', o);
+  insert into public.company_role_overrides (company_id, role_code, permission, granted) values
+    (c, 'accountant', 'inventory.cost.view', true), (c, 'accountant', 'hr.payroll.view', false), (c, 'accountant', 'hr.advances.manage', false), (c, 'accountant', 'audit.view', true),
+    (c, 'hr', 'audit.view', true), (c, 'hr', 'inventory.cost.view', false), (c, 'hr', 'hr.payroll.view', true)
+    on conflict (company_id, role_code, permission) do update set granted = excluded.granted;
+  who := who || jsonb_build_object('without cost, payroll, advances', r ->> 'aud', 'without payroll', r ->> 'acc_u');
+  x := tests.create_user('hr.aud09@x.test'); perform tests.add_member(c, x, 'hr', null); who := who || jsonb_build_object('without cost', x);
+  -- tills: signs of life alone, beside an upload that left documents to review, beside one that made a sale, beside a real change; an invitation's marks
+  for n in 1 .. 130 loop perform tests.aop_row(c, o, 300 + n, 'update', 'pos_terminals', null, life, later); end loop;
+  for n in 1 .. 4 loop
+    perform tests.aop_row(c, o, 200 + n, 'update', 'pos_terminals', null, life, later); perform tests.aop_row(c, o, 200 + n, 'insert', 'sync_batches'); perform tests.aop_row(c, o, 200 + n, 'insert', 'sync_issues');
+    perform tests.aop_row(c, o, 210 + n, 'update', 'pos_terminals', null, life, later); perform tests.aop_row(c, o, 210 + n, 'insert', 'sync_issues'); perform tests.aop_row(c, o, 210 + n, 'sales_invoice_post', 'sales_invoices', 'POS-' || n);
+    perform tests.aop_row(c, o, 500 + n, 'update', 'pos_terminals', null, life, '{"name": "U"}');
+    perform tests.aop_row(c, o, 220 + n, 'update', 'company_members', null, '{"invite_opened_at": 1}', '{"invite_opened_at": 2}');
+  end loop;
+  -- one operation of every kind of table beside every hidden or lesser row, and alone
+  ts := array(select distinct tgrelid::regclass::text from pg_trigger where tgname like 'audit_%' and not tgisinternal order by 1);
+  n := 600;
+  foreach t in array ts loop
+    n := n + 3;
+    perform tests.aop_row(c, o, n, 'insert', t, null, null, '{"document_type": "sales_invoice"}');
+    perform tests.aop_row(c, o, n + 1, 'insert', t, null, null, '{"document_type": "purchase_invoice"}'); perform tests.aop_row(c, o, n + 1, 'insert', 'employee_salary'); perform tests.aop_row(c, o, n + 1, 'insert', 'employee_identity', null, null, jsonb_build_object('employee_id', gen_random_uuid()));
+    perform tests.aop_row(c, o, n + 2, t || '_event', t, 'N-' || n, null, '{"document_type": "sales_invoice"}'); perform tests.aop_row(c, o, n + 2, 'insert', 'accounts');
+    -- the entry of the purchase invoice carries cost: the owner's lines are led by it, a reader without the right has the plain change
+    perform tests.aop_row(c, o, n + 2.5, 'insert', t); perform tests.aop_row(c, o, n + 2.5, 'post', 'journal_entries', null, null, '{}', (select e.id from public.journal_entries e where e.company_id = c and e.source_type = 'purchase_invoice' limit 1));
+  end loop;
+  analyze audit.log;
+  for k, x in select key, value::uuid from jsonb_each_text(who) order by 1 loop
+    al := array(select e from tests.aud_walk(x, c, '{"view": "operations", "limit": 50}') e);
+    bad := '{}'; seen := 0;
+    foreach t in array ts || array['no_such_table'] loop
+      whole := array(select e ->> 'id' from unnest(al) e where e ->> 'table_name' = t or exists (select 1 from jsonb_array_elements(e -> 'documents') y where y ->> 'table_name' = t) order by 1);
+      filt := array(select e ->> 'id' from tests.aud_walk(x, c, jsonb_build_object('view', 'operations', 'limit', 50, 'table_name', t)) e order by 1);
+      if whole is distinct from filt then bad := bad || format('%s: %s in the list, %s with the filter', t, cardinality(whole), cardinality(filt)); end if;
+      seen := seen + cardinality(whole);
+    end loop;
+    return next is(bad, '{}'::text[], format('%s: every kind, the same lines (%s of %s)', k, seen, cardinality(al)));
+  end loop;
+  return next is((select count(*)::int from tests.aud_walk(o, c, '{"view": "operations", "table_name": "sync_issues"}') e where e ->> 'action' = 'insert' and e ->> 'table_name' = 'sync_issues') >= 4, true, 'F1: the uploads that left documents to review');
+  -- F2: 20,000 signs of life and one change of a till's name
+  perform tests.as_postgres();
+  insert into audit.log (company_id, user_id, occurred_at, action, table_name, record_id, old_data, new_data) select c, o, now() - interval '40 days' - g * interval '20 min', 'update', 'pos_terminals', gen_random_uuid(), life, later from generate_series(1, 20000) g;
+  perform tests.aop_row(c, o, 60 * 24 * 400, 'update', 'pos_terminals', null, '{"name": "a"}', '{"name": "b"}');
+  analyze audit.log; perform tests.as_user(o); d := clock_timestamp();
+  return next is((select max(e ->> 'occurred_at')::timestamptz from jsonb_array_elements(public.audit_log_list(c, jsonb_build_object('view', 'operations', 'table_name', 'pos_terminals', 'to', now() - interval '39 days')) -> 'items') e), now() - interval '400 days', 'F2: the change behind 20,000 signs of life');
+  return next ok(clock_timestamp() - d < interval '3 seconds', 'F2: found in ' || round(extract(epoch from clock_timestamp() - d) * 1000) || ' ms');
+end $$;
+

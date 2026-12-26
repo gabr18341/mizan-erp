@@ -71,6 +71,8 @@ declare
     'cancelled_at', 'cancelled_by', 'cancel_reason', 'reason'];
   -- the documents of customers: an allocation, a payment or an attachment of any other kind is a supplier's
   c_customer constant text[] := array['sales_invoice', 'sales_return', 'sales_quote', 'customer_debit'];
+  -- the tables whose rows have a condition of their own in the statement
+  c_beside constant text[] := array['employee_salary', 'employee_components', 'pay_components', 'employee_identity', 'employee_contact', 'supplier_bank', 'document_attachments'];
   v_no text[] := '{}';       -- the tables of c_hidden this reader may not read
   v_noopen boolean := false;
   v_opened timestamptz[] := '{}';   -- the moments a hidden opening was applied
@@ -158,7 +160,7 @@ begin
     end if;
     -- the cursor names an operation by its moment and its lowest row; its moment is read again (another user may share it), and what was given is left out below
     v_after_at := v_cur_at; v_after_id := v_cur_id; v_cur_id := 9223372036854775807;
-    if not v_cost and (v_num is not null or v_type = 'journal_entries') then
+    if not v_cost and (v_num is not null or v_type is not null) then
       v_ces := array(select distinct jl.entry_id from public.journal_lines jl
                       where jl.company_id = p_company_id
                         and jl.account_id in (select a.id from public.accounts a where a.company_id = p_company_id and a.is_cost_sensitive));
@@ -179,7 +181,7 @@ begin
                  where l.company_id = p_company_id
                    and l.table_name <> all (v_no)
                    and (v_cost or l.table_name <> 'journal_entries' or l.record_id <> all (v_ces))
-                   and (v_type is null or l.table_name = v_type)
+                   and (v_type is null or l.table_name = v_type and not (l.action = 'update' and l.table_name in ('pos_terminals', 'company_members') and l.old_data - c_beat = l.new_data - c_beat))
                    and (v_num is null or strpos(upper(l.document_number), v_num) > 0)
                    and (v_cost or l.table_name <> 'document_attachments'
                         or exists (select 1 from audit.log d where d.company_id = p_company_id and d.id = l.id and coalesce(d.new_data, d.old_data) ->> 'document_type' = any (c_customer)))
@@ -193,6 +195,12 @@ begin
                    and x.table_name in ('purchase_orders', 'purchase_order_lines', 'purchase_invoices', 'purchase_invoice_lines', 'purchase_invoice_extra_costs', 'purchase_returns', 'purchase_return_lines', 'supplier_openings', 'supplier_opening_lines', 'payroll_runs', 'payroll_lines', 'payroll_adjustments', 'payroll_payments', 'payroll_payment_lines', 'employee_advances', 'advance_installments', 'opening_import_batches'))
            and (v_type is null or c.rk <= 1
                 or c.rk is not null and not exists (select 1 from audit.log b where b.company_id = p_company_id and b.occurred_at = c.at and b.user_id is not distinct from c.u
+                                                                               -- a row that leads instead is one he reads: not a sign of life, not an entry or a voucher hidden from him
+                                                                               -- (of the kinds that are hidden beside others none is counted: the statement below decides)
+                                                                               and not (b.action = 'update' and b.table_name in ('pos_terminals', 'company_members') and b.old_data - c_beat = b.new_data - c_beat)
+                                                                               and b.table_name <> all (c_beside)
+                                                                               and (b.table_name not in ('vouchers', 'journal_entries') or b.record_id <> all (v_hid))
+                                                                               and (v_cost or b.table_name <> 'journal_entries' or b.record_id <> all (v_ces))
                                                                                and case when b.action = any (c_aside) then null
                        when b.action = any (c_whole) then 0
                        when b.action <> all (c_events) then case when b.table_name = 'journal_entries' then case b.action when 'reverse' then 3 else 4 end
