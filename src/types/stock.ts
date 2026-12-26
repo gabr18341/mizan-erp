@@ -67,6 +67,16 @@ export type CountLine = {
   countedQty: string | null; movesAfterQty: string | null; diffQty: string | null;
 };
 
+/** What the post of a submitted count will do (stock_count_review), per counted line; base unit. */
+export type CountReviewLine = { lineId: string; /** the book now */ currentQty: string; /** what moved after this line was counted */ afterQty: string; diffQty: string; /** the balance the post leaves */ finalQty: string };
+/** What to know before the post: the tills that sell from the warehouse. Only for who may post. */
+export type CountTillWarning =
+  | { code: "TILL_NOT_SYNCED"; tills: { code: string; name: string; lastSyncAt: string | null }[] }
+  | { code: "TILL_SALES_WAITING"; count: number; numbers: string[] };
+export type CountReview = { lines: CountReviewLine[]; warnings: CountTillWarning[] };
+/** A posted count that till sales made before the counting reached afterwards (stock_count_late_sales). */
+export type LateCount = { countId: string; number: string; warehouseId: string; branchId: string; sales: number; soldFrom: string; soldTo: string; items: { itemId: string; qty: string }[] };
+
 export type CountDetail = CountRow & {
   note: string | null; startedBy: string | null; submittedAt: string | null; submittedBy: string | null; postedBy: string | null;
   cancelledBy: string | null; cancelReason: string | null;

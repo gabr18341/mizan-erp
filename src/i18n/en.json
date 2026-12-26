@@ -2922,7 +2922,9 @@
           "ZERO_COST": "Stock rose for an item that has no cost yet",
           "RATE_STALE": "The dollar rate is old",
           "other": "System warning: {code}",
-          "BELOW_RESERVED": "Some items now have less in stock than was sold and not delivered. See “Sales not delivered”."
+          "BELOW_RESERVED": "Some items now have less in stock than was sold and not delivered. See “Sales not delivered”.",
+          "TILL_NOT_SYNCED": "A till with an open shift has not uploaded its sales since the count",
+          "TILL_SALES_WAITING": "Till sales are waiting for review"
         },
         "saveFirst": "Save your changes first: what is on screen differs from the saved draft, and the action works on the saved one.",
         "otherBranchWarehouse": "A warehouse of another branch",
@@ -3042,7 +3044,7 @@
       "counts": {
         "eyebrow": "Inventory",
         "title": "Stock counts",
-        "intro": "Count what is on the shelves and record it from your phone. Posting the count makes the stock equal to what you counted.",
+        "intro": "Count what is on the shelves and record it from your phone. Posting the count makes the stock what you counted, less what left and plus what came after you counted it.",
         "new": "Start a count",
         "newTitle": "New count",
         "tabs": {
@@ -3084,7 +3086,7 @@
         "counted": "Counted",
         "book": "Book",
         "diff": "Difference",
-        "movesAfter": "Moves after start",
+        "movesAfter": "Moves from start to count",
         "progress": "{counted, plural, =0 {no line counted} one {one line counted} other {# lines counted}} of {total}",
         "notCounted": "Not counted",
         "zeroHint": "Zero means \"counted, found none\"; empty means \"not counted\".",
@@ -3098,7 +3100,7 @@
         "submitted": "The count was sent for review.",
         "post": "Post the count",
         "postTitle": "Post the count",
-        "postConfirm": "Each counted line's stock becomes what was counted, taking into account what was sold or received after the count started. This cannot be undone; correct it with a new count.",
+        "postConfirm": "Each counted line's stock becomes what was counted, less what left and plus what came after it was counted. This cannot be undone; correct it with a new count.",
         "posted": "The count was posted: {adjusted, plural, =0 {no stock changed} one {one line's stock changed} other {# lines' stock changed}}.",
         "cancel": "Cancel the count",
         "cancelTitle": "Cancel the count",
@@ -3120,19 +3122,39 @@
         "find": "Search the sheet",
         "showing": "{shown} of {total}",
         "submitBlocked": "Fix the refused numbers and save the count before sending: {items}",
-        "diffsChanged": "{count, plural, one {One line's difference} other {# lines' differences}} changed since you opened the page, because stock moved — the figures were refreshed; check them before posting.",
+        "diffsChanged": "{count, plural, one {One line's difference} other {# lines' differences}} changed since you opened the page, because a sale or document from before the count arrived — the figures were refreshed; check them before posting.",
         "bookAtStart": "Book at start",
         "bookNow": "Book now",
         "diffToPost": "Difference on posting",
-        "movedHeader": "Note",
-        "moved": "Stock moved since the count started",
-        "previewNote": "\"Difference on posting\" = counted − book now (it includes what was sold or received during the count). It is computed again at posting.",
+        "previewNote": "\"Difference on posting\" = counted − the book when the item was counted. It is computed again at posting.",
         "alreadyDone": {
           "submit": "This count was already sent for review — we refreshed the page.",
           "post": "This count was already posted — we refreshed the page.",
           "cancel": "This count was already cancelled — we refreshed the page."
         },
-        "recheckFailed": "The balances could not be checked again now — what is posted is computed at posting."
+        "recheckFailed": "The balances could not be checked again now — what is posted is computed at posting.",
+        "saveEach": "Each item saves by itself when you leave its box or press Enter, and that moment is the moment it was counted. So type the number as soon as you count the item, and enter today's documents before you start.",
+        "lineSaving": "Saving…",
+        "lineSaved": "Saved",
+        "movedAfter": "Moved after the count",
+        "finalQty": "Stock after posting",
+        "movedAfterNote": "What moved after the count keeps its effect on the stock. If it really happened before the count and was entered later, count the item again in a new count.",
+        "reviewFailed": "The differences could not be read now. Refresh the page before you post.",
+        "correcting": "We chose the warehouse and the items whose sales arrived after the count was posted. Count them again.",
+        "tills": {
+          "notSynced": "Till {till} has an open shift and has uploaded no sales since {time}.",
+          "neverSynced": "Till {till} has an open shift and has not uploaded any sales yet.",
+          "notSyncedDo": "If it sold offline, open it online until it uploads, then post the count. You can still post now.",
+          "waiting": "{count, plural, one {One till sale is} other {# till sales are}} not posted and waiting for review, and may change this count. Review them first.",
+          "waitingNumbers": "Numbers: {numbers}."
+        },
+        "late": {
+          "title": "Count {number} in {warehouse} needs correcting.",
+          "body": "{sales, plural, one {A sale} other {# sales}} made before the count on a till that was offline arrived after it was posted ({items}).",
+          "more": "{count, plural, one {And one more item} other {And # more items}}.",
+          "effect": "Their stock now shows less than what is on the shelf.",
+          "correct": "Correct the count"
+        }
       },
       "writeOffs": {
         "eyebrow": "Inventory",
@@ -3913,7 +3935,7 @@
       "balance": "Balance",
       "postedAt": "Posted",
       "book": "Book",
-      "movesAfter": "Moved after start",
+      "movesAfter": "Moved from start to count",
       "counted": "Counted",
       "diff": "Difference",
       "kind": "Type",
@@ -4444,7 +4466,8 @@
         "NEGATIVE_STOCK_SOLD": "A sale on the device took an item's stock below zero, which the company does not allow. The sale is recorded and a manager will review it (a count or a stock receipt).",
         "CASHIER_NOT_UPLOADER": "This document names a cashier other than the account that uploaded it, so it was refused and not recorded. A manager discards it with a reason; any money taken is entered as a normal back-office sale.",
         "MIN_PRICE_DEVICE_APPROVED": "A sale below the minimum price a supervisor approved on the device.",
-        "MIN_PRICE_UNAPPROVED": "A sale below the minimum price without approval."
+        "MIN_PRICE_UNAPPROVED": "A sale below the minimum price without approval.",
+        "SALE_BEFORE_COUNT": "The sale was made before its items were counted and arrived after the count was posted, so the quantity left the stock twice. The sale is recorded; a new count of these items corrects it."
       },
       "reviewed": "Reviewed by the manager",
       "outcome": {
@@ -5362,7 +5385,8 @@
         "closedAt": "Closed at",
         "openInvoice": "Open invoice {number}",
         "backToBoard": "Back to the review",
-        "invalidAmount": "not a valid amount, as the till sent it"
+        "invalidAmount": "not a valid amount, as the till sent it",
+        "correctCount": "Correct the count"
       },
       "act": {
         "title": "Decision",
@@ -5418,7 +5442,8 @@
         "discountApprove": "approve discounts",
         "creditOverride": "exceed the credit limit",
         "priceOverride": "change prices",
-        "stockAdjust": "Stock adjustment"
+        "stockAdjust": "Stock adjustment",
+        "stockCountPost": "posting stock counts"
       },
       "errors": {
         "action": {
@@ -5438,7 +5463,8 @@
           "invalid": "The corrected document does not match the issue.",
           "edit_not_allowed": "Only the item, unit, batch, customer and number may change."
         },
-        "acceptNeedsAdjust": "Accepting a sale that took stock below zero also needs the stock adjustment permission at this branch. The owner or the branch manager accepts it."
+        "acceptNeedsAdjust": "Accepting a sale that took stock below zero also needs the stock adjustment permission at this branch. The owner or the branch manager accepts it.",
+        "acceptNeedsCountPost": "Only someone who can post stock counts may close this alert without a new count. Count these items again, or ask someone who can post counts."
       },
       "cappedBranch": "Only the first {count} issues are shown.",
       "older": "Older",
@@ -8267,7 +8293,8 @@
       "ar_overdue": "Overdue customer debts",
       "ap_overdue": "Overdue supplier payables",
       "rate_stale": "The dollar rate is old — update it",
-      "subscription_ending": "The subscription ends soon"
+      "subscription_ending": "The subscription ends soon",
+      "count_late_sales": "Counts to correct (sales that arrived late)"
     },
     "daysLeft": "{days} days left",
     "ended": "Ended",

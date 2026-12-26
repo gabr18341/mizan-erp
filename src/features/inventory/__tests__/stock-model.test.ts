@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compareDecimal } from "@/lib/money/decimal-sum";
 import {
-  baseQtyIssue, countChunks, countKey, countProgress, linePayloads, openingClientErrors, openingRowsPayload, postPath, qtyDecimalsFor, receivePlan, reversePath,
+  baseQtyIssue, countChunks, countKey, countProgress, countRequestIds, linePayloads, openingClientErrors, openingRowsPayload, postPath, qtyDecimalsFor, receivePlan, reversePath,
   shortagePath, statusTone, writeOffContext,
 } from "../components/stock/stock-model";
 
@@ -102,13 +102,14 @@ describe("count entry", () => {
     expect(countKey("i", null)).toBe("i:");
     expect(countKey("i", "b")).toBe("i:b");
   });
-  it("only changed, valid entries are sent, at most 500 per call", () => {
+  it("typed, valid entries are sent, at most 500 per call; a number typed again is sent though it equals the saved one (T014: the line takes the new moment)", () => {
     const entries: Record<string, { itemId: string; batchId: string | null; text: string; saved: string | null }> = {};
     for (let i = 0; i < 1203; i++) entries[`i${i}:`] = { itemId: `i${i}`, batchId: null, text: String(i), saved: null };
     entries["same:"] = { itemId: "same", batchId: null, text: "5", saved: "5" };
     entries["blank:"] = { itemId: "blank", batchId: null, text: "", saved: null };
     const { chunks, problems } = countChunks(entries, () => 6);
-    expect(chunks.map((c) => c.length)).toEqual([500, 500, 203]);
+    expect(chunks.map((c) => c.length)).toEqual([500, 500, 204]);
+    expect(chunks[2].at(-1)).toEqual({ itemId: "same", countedQty: "5" });
     expect(chunks[0][0]).toEqual({ itemId: "i0", countedQty: "0" });
     expect(problems).toEqual({});
   });
@@ -116,6 +117,21 @@ describe("count entry", () => {
     const { chunks, problems } = countChunks({ "a:": { itemId: "a", batchId: null, text: "1,5", saved: null }, "b:b1": { itemId: "b", batchId: "b1", text: "2", saved: null } }, () => 6);
     expect(problems).toEqual({ "a:": "comma" });
     expect(chunks).toEqual([[{ itemId: "b", batchId: "b1", countedQty: "2" }]]);
+  });
+  it("request ids: 98, 97, then 98 are three saves; only a repeat after a lost answer keeps its id (T014)", () => {
+    let n = 0;
+    const ids = countRequestIds(() => `r${++n}`);
+    const of = (q: string) => [{ itemId: "i", countedQty: q }];
+    expect(ids.of(of("98"))).toBe("r1");
+    expect(ids.of(of("98"))).toBe("r1"); // no answer came: the same call again
+    ids.answered(of("98"));
+    expect(ids.of(of("97"))).toBe("r2"); ids.answered(of("97"));
+    expect(ids.of(of("98"))).toBe("r3");
+    // the answer of 98 was lost and the line was typed again: a new save, whatever was typed; other lines keep theirs
+    expect(ids.of([{ itemId: "j", batchId: "b", countedQty: "1" }])).toBe("r4");
+    ids.typed("i:");
+    expect(ids.of(of("98"))).toBe("r5");
+    expect(ids.of([{ itemId: "j", batchId: "b", countedQty: "1" }])).toBe("r4");
   });
   it("progress counts lines counted (zero counts) out of all", () => {
     expect(countProgress([{ countedQty: "0" }, { countedQty: null }, { countedQty: "3" }])).toEqual({ counted: 2, total: 3 });

@@ -102,6 +102,8 @@ export const REVIEW_CODES = [
   "STOCK_DATE_MOVED",
   // a device sale posted below zero stock in a company that forbids negative stock (nav N5 contract): reviewed by a stock holder
   "NEGATIVE_STOCK_SOLD",
+  // a sale made on the device before a posted count of its items was counted (T014): the sale stands, the count is corrected
+  "SALE_BEFORE_COUNT",
 ] as const;
 
 /** Warnings only (nothing for anyone to do). */

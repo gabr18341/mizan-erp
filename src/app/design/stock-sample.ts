@@ -1,7 +1,6 @@
 import type { StockCtx } from "@/features/inventory/components/stock/views-common";
 import type {
-  AdjustmentDetail, AdjustmentRow, ApproverOption, CountDetail, CountRow, DocNames, OpeningDetail, OpeningRow, TransferDetail, TransferRow, WarehouseOption,
-} from "@/types/stock";
+  AdjustmentDetail, AdjustmentRow, ApproverOption, CountDetail, CountRow, DocNames, OpeningDetail, OpeningRow, TransferDetail, TransferRow, WarehouseOption, CountReview, CountTillWarning, LateCount } from "@/types/stock";
 import { todayIso } from "@/lib/date/dates";
 import { CAT, U } from "./inventory-sample";
 import { sampleShell } from "./sample";
@@ -154,12 +153,21 @@ export const sampleOpening: OpeningDetail = {
   ],
 };
 
-/** The review preview of sampleCountSubmitted (R46): the sugar's book moved by -2 since the count started. */
-export const sampleCountExpectation = [
-  { lineId: id(401), currentQty: "238", diffQty: "-2", moved: true },
-  { lineId: id(402), currentQty: "3", diffQty: "-3", moved: false },
-  { lineId: id(403), currentQty: "18", diffQty: null, moved: false },
-  { lineId: id(404), currentQty: "12", diffQty: "0", moved: false },
-  { lineId: id(405), currentQty: "8", diffQty: "-0.75", moved: false },
-  { lineId: id(406), currentQty: "15", diffQty: null, moved: false },
+/** The review of sampleCountSubmitted (R46, T014): two of the sugar were sold after it was counted (236 of 240), so its difference is -4 and 234 are left. */
+export const sampleCountExpectation: CountReview = {
+  lines: [
+    { lineId: id(401), currentQty: "238", afterQty: "-2", diffQty: "-4", finalQty: "234" },
+    { lineId: id(402), currentQty: "3", afterQty: "0", diffQty: "-3", finalQty: "0" },
+    { lineId: id(404), currentQty: "12", afterQty: "0", diffQty: "0", finalQty: "12" },
+    { lineId: id(405), currentQty: "8", afterQty: "0", diffQty: "-0.75", finalQty: "7.25" },
+  ],
+  warnings: [],
+};
+export const sampleTills: CountTillWarning[] = [
+  { code: "TILL_NOT_SYNCED", tills: [{ code: "MAIN1", name: "كاشير المدخل", lastSyncAt: at("2026-12-01T17:20") }] },
+  { code: "TILL_SALES_WAITING", count: 2, numbers: ["MAIN2-000118", "MAIN2-000119"] },
+];
+/** A posted count that two offline sales reached afterwards. */
+export const sampleLateCounts: LateCount[] = [
+  { countId: id(302), number: "CNT-MAIN-000006", warehouseId: W.main, branchId: B1, sales: 2, soldFrom: at("2026-12-01T17:40"), soldTo: at("2026-12-01T17:55"), items: [{ itemId: I.sugar, qty: "5" }, { itemId: I.tea, qty: "0.5" }] },
 ];

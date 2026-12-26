@@ -140,7 +140,10 @@ export type CountEntry = { itemId: string; batchId: string | null; text: string;
 export type CountPayload = { itemId: string; batchId?: string; countedQty: string };
 export const RECORD_CHUNK = 500;
 
-/** The entries to save: changed and valid, in chunks of at most 500 (stock_count_record's limit). Malformed ones are problems. */
+/**
+ * The entries to save: typed and valid, in chunks of at most 500 (stock_count_record's limit). Malformed ones are problems. A number typed again that equals the
+ * saved one is sent too (T014): the item was counted again, and the line takes the new moment.
+ */
 export function countChunks(entries: Record<string, CountEntry>, decimalsOf: (itemId: string) => number): { chunks: CountPayload[][]; problems: Record<string, QtyIssue> } {
   const problems: Record<string, QtyIssue> = {};
   const all: CountPayload[] = [];
@@ -148,12 +151,29 @@ export function countChunks(entries: Record<string, CountEntry>, decimalsOf: (it
     if (e.text.trim() === "") continue;
     const q = parseQuantity(e.text, { decimals: decimalsOf(e.itemId) });
     if (!q.ok) { problems[key] = q.problem; continue; }
-    if (e.saved !== null && compareDecimal(q.value, e.saved) === 0) continue;
     all.push(e.batchId ? { itemId: e.itemId, batchId: e.batchId, countedQty: q.value } : { itemId: e.itemId, countedQty: q.value });
   }
   const chunks: CountPayload[][] = [];
   for (let i = 0; i < all.length; i += RECORD_CHUNK) chunks.push(all.slice(i, i + RECORD_CHUNK));
   return { chunks, problems };
+}
+
+/**
+ * The request id of each call of a count save: the same for a repeat after a lost answer, a new one for anything else (T014). Once a call is answered, or a line
+ * of it is typed again, its id is forgotten: 98, 97, then 98 are three saves, and the third is never taken for a repeat of the first.
+ */
+export function countRequestIds(newId: () => string) {
+  const ids = new Map<string, { id: string; keys: string[] }>();
+  return {
+    of(chunk: CountPayload[]): string {
+      const sig = JSON.stringify(chunk);
+      const known = ids.get(sig) ?? { id: newId(), keys: chunk.map((c) => countKey(c.itemId, c.batchId ?? null)) };
+      ids.set(sig, known);
+      return known.id;
+    },
+    answered(chunk: CountPayload[]) { ids.delete(JSON.stringify(chunk)); },
+    typed(key: string) { for (const [sig, v] of ids) if (v.keys.includes(key)) ids.delete(sig); },
+  };
 }
 
 export const countProgress = (lines: { countedQty: string | null }[]) => ({ counted: lines.filter((l) => l.countedQty !== null).length, total: lines.length });

@@ -124,22 +124,18 @@ describe("inventoryRepo reads", () => {
   });
 });
 
-describe("count review preview read (m-h at the query level)", () => {
-  it("reads the count's head first and no line (no book quantity) unless the count is submitted", async () => {
-    const calls: [string, ...unknown[]][] = [];
-    db.from.mockImplementation((table: string) => { calls.push(["from", table]); return query({ data: { warehouse_id: "w", status: "in_progress" }, error: null }, calls); });
-    expect(await stockRepo.countLinesForPreview(C, "22222222-2222-4222-8222-222222222222")).toBeNull();
-    expect(calls.filter((c) => c[0] === "from").map((c) => c[1])).toEqual(["stock_counts"]);
-    expect(JSON.stringify(calls)).not.toContain("book_qty_at_start");
+describe("the count's review and late sales (T014): the database's own figures", () => {
+  it("asks stock_count_review for the review, never the lines or the balances", async () => {
+    db.rpc.mockResolvedValue({ data: { lines: [], warnings: [] }, error: null });
+    expect(await stockRepo.countReview(C, "k")).toMatchObject({ ok: true });
+    expect(db.rpc).toHaveBeenLastCalledWith("stock_count_review", { p_company_id: C, p_count_id: "k" });
+    expect(db.from).not.toHaveBeenCalled();
   });
-});
-
-describe("stock balances for the count review preview (T007 Task 8 follow-up of the Task 6 re-review)", () => {
-  it("reads only non-zero balances: a missing key is already shown as 0, and zero rows would push a batch-heavy item past the read cap", async () => {
-    const calls: [string, ...unknown[]][] = [];
-    db.from.mockImplementation((table: string) => { calls.push(["from", table]); return query({ data: [{ item_id: "i1", batch_id: null, qty: "5" }], error: null }, calls); });
-    expect(await stockRepo.balances(C, "w", ["i1"])).toEqual([{ itemId: "i1", batchId: null, qty: "5" }]);
-    expect(calls).toContainEqual(["from", "stock_balances"]);
-    expect(calls).toContainEqual(["neq", "qty", 0]);
+  it("reads the late sales, and a refused read is a failed page, not «none»", async () => {
+    db.rpc.mockResolvedValue({ data: { counts: [{ count_id: "k", number: "CNT-1", warehouse_id: "w", branch_id: "b", sales: 2, sold_from: "t1", sold_to: "t2", items: [{ item_id: "i", qty: 5 }] }] }, error: null });
+    expect(await stockRepo.lateCounts(C)).toEqual([{ countId: "k", number: "CNT-1", warehouseId: "w", branchId: "b", sales: 2, soldFrom: "t1", soldTo: "t2", items: [{ itemId: "i", qty: "5" }] }]);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    db.rpc.mockResolvedValue({ data: null, error: { code: "42501", message: "x" } });
+    await expect(stockRepo.lateCounts(C)).rejects.toThrow("read failed: stock_count_late_sales");
   });
 });

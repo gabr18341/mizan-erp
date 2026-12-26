@@ -29,7 +29,7 @@ import { sampleCompany, sampleLogo } from "../../../print-sample";
 import {
   ownerCtx, sampleAdjustments, sampleApprovers, sampleCountOpen, sampleCountPosted, sampleCounts, sampleCountSubmitted, sampleNames, sampleOpening, sampleOpenings,
   sampleReversal, sampleTransferDraft, sampleTransferReceived, sampleTransfers, sampleTransferSent, sampleWarehouses, sampleWriteOffDraft, sampleWriteOffPosted,
-  sampleWriteOffReversed, storeCtx, storeWarehouses, W, sampleCountExpectation, sampleTransferDraftChanged, sampleWriteOffDraftChanged,
+  sampleWriteOffReversed, storeCtx, storeWarehouses, W, sampleCountExpectation, sampleLateCounts, sampleTills, sampleTransferDraftChanged, sampleWriteOffDraftChanged,
   sampleFractions, sampleDestinations, PREVIEW_TZ,
 } from "../../../stock-sample";
 import { branchScope } from "@/lib/branch/list-scope";
@@ -96,13 +96,16 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
       preview: { actions: { ...(sp.receiveDate === "past" ? { receiveDate: "2026-12-02" } : {}), ...(sp.refused === "period" ? { fail: { receive: closed } } : sp.refused === "count" ? { fail: { receive: countRefusal } } : sp.refused === "countToday" ? { fail: { receive: countToday } } : sp.refused === "beforeSend" ? { fail: { receive: beforeSend } } : {}), ...(sp.short ? { entries: { [sampleTransferSent.lines[0].id]: { text: "10", note: "" }, [sampleTransferSent.lines[1].id]: { text: "38", note: "كيسان ممزقان" }, [sampleTransferSent.lines[2].id]: { text: "", note: "" } }, tried: true, approval: sp.short === "approval" } : {}) } },
     }),
     "transfer-received": () => TransferDocView({ letterhead, ctx, doc: sampleTransferReceived, names: sampleNames, warehouses: [], destinations: [], approvers: [] }),
-    counts: () => CountListView({ ctx, rows: sampleCounts.filter(here), names: sampleNames, categories: sampleCategories, tab: "open" }),
+    counts: () => CountListView({ ctx, rows: sampleCounts.filter(here), names: sampleNames, categories: sampleCategories, tab: "open", late: sp.late === "1" ? sampleLateCounts : [] }),
     "count-new": () => CountNewView({ ctx, warehouses: as === "store" ? storeWarehouses : sampleWarehouses, categories: sampleCategories, defaultWarehouseId: as === "store" ? W.kh : W.main,
+      // ?correct=1: opened by «صحّح الجرد» (T014)
+      chosen: sp.correct === "1" ? sampleLateCounts[0].items.map((i) => ({ id: i.itemId, label: sampleNames.items[i.itemId].nameAr })) : undefined,
       preview: sp.error ? { scope: "category", errors: { form: null, fields: { scope: "في النطاق صنف على جرد آخر مفتوح في هذا المخزن — اعتمد ذلك الجرد أو ألغِه، أو غيّر النطاق" }, lines: {}, rows: {} } } : undefined }),
     "count-sheet": () => CountDocView({ letterhead, ctx: storeCtx, doc: sampleCountOpen, names: sampleNames, categories: sampleCategories,
       preview: sp.error ? { entries: { [`${sampleCountOpen.lines[4].itemId}:`]: "7,25" }, problems: true } : { entries: { [`${sampleCountOpen.lines[4].itemId}:`]: "7.250" }, slowSave: sp.slowSave === "1" } }),
-    "count-review": () => CountDocView({ letterhead, ctx, doc: sampleCountSubmitted, names: sampleNames, categories: sampleCategories, expectation: sampleCountExpectation }),
-    "count-posted": () => CountDocView({ letterhead, ctx, doc: sampleCountPosted, names: sampleNames, categories: sampleCategories }),
+    "count-review": () => CountDocView({ letterhead, ctx, doc: sampleCountSubmitted, names: sampleNames, categories: sampleCategories, // ?tills=1: what to check before the post; ?review=failed: the figures could not be read
+      expectation: sp.review === "failed" ? null : { ...sampleCountExpectation, warnings: sp.tills === "1" ? sampleTills : [] } }),
+    "count-posted": () => CountDocView({ letterhead, ctx, doc: sampleCountPosted, names: sampleNames, categories: sampleCategories, late: sp.late === "1" ? sampleLateCounts : [] }),
     "write-offs": () => WriteOffListView({ ctx, rows: sampleAdjustments.filter(here), names: sampleNames, tab: "all" }),
     "write-off-new": () => WriteOffNewView({ ctx, warehouses: sampleWarehouses, defaultWarehouseId: W.main,
       initial: { warehouseId: W.main, reason: "expired", note: "", docDate: dated ? PAST_DAY : ctx.today, lines: toEditorLines(sampleWriteOffDraft.lines, sampleNames, "ar", sampleFractions, "expired") },

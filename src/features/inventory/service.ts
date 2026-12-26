@@ -22,7 +22,8 @@ import { latinDigits, slipQuery } from "@/lib/inventory/slips";
 import type { SlipFilterKey } from "@/lib/inventory/slips";
 import { CSV_LIST_LIMIT, CSV_ROWS_CAP, LIST_LIMIT, REPORT_DEFS, SCREEN_LIMIT, rpcFilters, toView } from "@/lib/inventory/reports";
 import type { InventoryReport, ReportQuery, ReportView } from "@/lib/inventory/reports";
-import type { DocNames, WarehouseOption } from "@/types/stock";
+import { countReviewFromRpc } from "@/lib/inventory/counts";
+import type { CountReview, DocNames, WarehouseOption } from "@/types/stock";
 import type { VoucherDetail, VoucherDirection, VoucherFilters, VoucherList, VoucherReason } from "@/types/voucher";
 import { readDeliveryLoad, readUndelivered, undeliveredRpcFilters } from "./delivery-read";
 import type { DeliveryLoad, DeliveryNoteInput, UndeliveredFilters, UndeliveredList } from "@/types/delivery";
@@ -341,22 +342,15 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
     },
 
     /**
-     * The count review preview (R46): per line the current book of its key and the difference the post WILL make (counted − current,
-     * which is the RPC's counted − (book at start + moves after), since the balance is book at start plus those moves); `moved` says the
-     * book changed since the count started. Quantities only; the post computes the final figure again under its locks.
+     * The count review (R46, T014): the difference the post WILL make of each counted line, what moved after it was counted, and the tills to
+     * check first. Computed by the database with the post's own figures (stock_count_review); the post computes them again under its locks.
+     * Empty while counting is blind.
      */
-    async countPreview(companyId: string, countId: string): Promise<{ lineId: string; currentQty: string; diffQty: string | null; moved: boolean }[]> {
-      const doc = await repo.countLinesForPreview(companyId, countId);
-      // the book is shown once the count is sent for review: never while counting is blind (m-h)
-      if (!doc || doc.status !== "submitted") return [];
-      const bal = await repo.balances(companyId, doc.warehouseId, [...new Set(doc.lines.map((l) => l.itemId))]);
-      const now = new Map(bal.map((b) => [`${b.itemId}:${b.batchId ?? ""}`, b.qty]));
-      return doc.lines.map((l) => {
-        const current = now.get(`${l.itemId}:${l.batchId ?? ""}`) ?? "0";
-        const diff = l.countedQty === null ? null : new Decimal(l.countedQty).minus(current);
-        return { lineId: l.id, currentQty: plainDecimal(new Decimal(current)), diffQty: diff === null ? null : plainDecimal(diff), moved: !new Decimal(current).eq(l.bookQty) };
-      });
+    async countReview(companyId: string, countId: string): Promise<ActionResult<CountReview>> {
+      const r = await repo.countReview(companyId, countId);
+      return r.ok ? ok(countReviewFromRpc(r.data)) : r;
     },
+    lateCounts: repo.lateCounts,
     itemStock: (companyId: string, itemId: string, warehouseId: string) => repo.itemStock(companyId, itemId, warehouseId),
 
     transfers: repo.transfers, transfer: repo.transfer,

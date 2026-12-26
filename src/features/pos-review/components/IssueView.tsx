@@ -1,7 +1,9 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { FixLink } from "@/components/ui/FixLink";
 import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { correctCountPath } from "@/lib/inventory/counts";
 import { DataTable } from "@/components/ui/DataTable";
 import { FactGrid } from "@/components/ui/FactGrid";
 import type { Fact } from "@/components/ui/FactGrid";
@@ -62,6 +64,9 @@ export async function IssueView({ companyId, branch, issue, names, people, branc
   // the till's figures as it sent them: a malformed one is shown raw and flagged, never as 0 (round 1, I-2)
   const invalid = t("detail.invalidAmount");
   const sdg = (v: unknown) => <DeviceAmount value={v} invalidLabel={invalid} />;
+  // T014: the count this sale was made before, and the way to count its items again
+  const beforeCount = rec(list(rec(issue.errorDetail).warnings).find((w) => w.code === "SALE_BEFORE_COUNT")?.detail);
+  const lateItems = [...new Set(list(beforeCount.counts).flatMap((c) => list(c.items)).map((i) => str(i.item_id)).filter((i): i is string => !!i))];
   const objections = objectionSentences(tc, t, te, issue.kind, issue.codes, issue.errorDetail);
   const outcome = t(outcomeKey(issue));
 
@@ -173,7 +178,8 @@ export async function IssueView({ companyId, branch, issue, names, people, branc
         <Heading>{t("detail.objection")}</Heading>
         <Alert tone={issue.kind === "rejected" ? "error" : "warning"}
           // a device sale took stock below zero (NEGATIVE_STOCK_SOLD): the stock is put right with a receipt or a count (nav N3)
-          action={issue.codes.includes("NEGATIVE_STOCK_SOLD") ? <><FixLink fix={{ id: "stockIn" }} /><FixLink fix={{ id: "stockCount" }} /></> : undefined}>
+          action={lateItems.length && issue.status === "open" && !allowed.missing.includes("inventory.count.post") ? <Button variant="ghost" href={hrefWithBranch(`/${companyId}/${correctCountPath({ warehouseId: str(beforeCount.warehouse_id) ?? "", items: lateItems.map((itemId) => ({ itemId })) })}`, branch)}>{t("detail.correctCount")}</Button>
+            : issue.codes.includes("NEGATIVE_STOCK_SOLD") ? <><FixLink fix={{ id: "stockIn" }} /><FixLink fix={{ id: "stockCount" }} /></> : undefined}>
           {objections.join(" ")}
         </Alert>
       </Stack>

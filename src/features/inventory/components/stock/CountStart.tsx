@@ -33,8 +33,10 @@ import { nameOf } from "./stock-format";
 type Scope = "all" | "category" | "items";
 
 /** Starts a count of one warehouse (stock_count_start): all its stock, one category (and sub-categories) or chosen items. */
-function CountStartBody({ companyId, warehouses, branchNames, categories, defaultWarehouseId, place, preview }: {
+function CountStartBody({ companyId, warehouses, branchNames, categories, defaultWarehouseId, chosen, place, preview }: {
   companyId: string; warehouses: WarehouseOption[]; branchNames: Record<string, string>; categories: CategoryRow[]; defaultWarehouseId: string; place: DocumentPlace;
+  /** «صحّح الجرد» (T014): the items of the count to correct, chosen already */
+  chosen?: { id: string; label: string }[];
   preview?: { errors?: DocErrors; scope?: Scope };
 }) {
   const t = useTranslations("inventory.stock.counts");
@@ -50,9 +52,9 @@ function CountStartBody({ companyId, warehouses, branchNames, categories, defaul
   // follows the shell until the scope, an item or the note is edited (Next keeps this page alive)
   const whOf = useSettledChoice(defaultWarehouseId);
   const warehouseId = whOf.value;
-  const [scope, setScope] = useState<Scope>(preview?.scope ?? "all");
+  const [scope, setScope] = useState<Scope>(preview?.scope ?? (chosen ? "items" : "all"));
   const [categoryId, setCategoryId] = useState("");
-  const [items, setItems] = useState<{ id: string; label: string }[]>([]);
+  const [items, setItems] = useState<{ id: string; label: string }[]>(chosen ?? []);
   const [note, setNote] = useState("");
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<DocErrors>(preview?.errors ?? NO_ERRORS);
@@ -89,6 +91,7 @@ function CountStartBody({ companyId, warehouses, branchNames, categories, defaul
   return (
     <Card>
       <Form onSubmit={submit}>
+        {chosen ? <Alert tone="info">{t("correcting")}</Alert> : null}
         <SearchSelect label={tc("warehouse")} messages={ui.select} value={warehouseId} onChange={whOf.choose} onSame={whOf.choose} error={errors.fields.warehouse_id}
           placeholder={at.chooseWarehouse} hint={at.warehouseHint(warehouseId, warehouses)}
           options={warehouses.map((w) => ({ value: w.id, label: `${nameOf(w, locale)} — ${branchNames[w.branchId] ?? ""}` }))} />

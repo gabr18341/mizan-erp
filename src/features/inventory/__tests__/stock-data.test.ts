@@ -156,30 +156,15 @@ describe("stockService payloads", () => {
     // a reversal: the makers, the poster (user id) and the original approver (member id) took part
     expect((await svc(r).approvers(C, "b", { userIds: ["u1", "u3"], memberIds: ["m4"] })).map((a) => a.memberId)).toEqual(["m2"]);
   });
-  it("count review preview: per line the current book and the difference that WILL be posted (counted − current), and whether it moved (I-5)", async () => {
-    const r = repoWith({
-      countLinesForPreview: vi.fn(async () => ({ status: "submitted", warehouseId: "w", lines: [
-        { id: "l1", itemId: "i1", batchId: null, bookQty: "240", countedQty: "236" },
-        { id: "l2", itemId: "i2", batchId: "b1", bookQty: "3", countedQty: "0" },
-        { id: "l3", itemId: "i3", batchId: null, bookQty: "18", countedQty: null },
-        { id: "l4", itemId: "i4", batchId: null, bookQty: "8", countedQty: "7.25" },
-      ] })),
-      balances: vi.fn(async () => [
-        { itemId: "i1", batchId: null, qty: "238" }, { itemId: "i2", batchId: "b1", qty: "3" }, { itemId: "i4", batchId: null, qty: "8" },
-      ]),
-    });
-    expect(await svc(r).countPreview(C, T)).toEqual([
-      { lineId: "l1", currentQty: "238", diffQty: "-2", moved: true },
-      { lineId: "l2", currentQty: "3", diffQty: "-3", moved: false },
-      { lineId: "l3", currentQty: "0", diffQty: null, moved: true },
-      { lineId: "l4", currentQty: "8", diffQty: "-0.75", moved: false },
-    ]);
-  });
-  it("the review figures are read only once the count is submitted: never while counting is blind (m-h)", async () => {
-    const balances = vi.fn(async () => []);
-    const r = repoWith({ countLinesForPreview: vi.fn(async () => ({ status: "in_progress", warehouseId: "w", lines: [{ id: "l1", itemId: "i1", batchId: null, bookQty: "240", countedQty: "236" }] })), balances });
-    expect(await svc(r).countPreview(C, T)).toEqual([]);
-    expect(balances).not.toHaveBeenCalled();
+  it("count review: the figures are the database's, as text, and the tills to check (T014)", async () => {
+    const r = repoWith({ countReview: vi.fn(async () => ok({ status: "submitted", lines: [
+      { line_id: "l1", seen_qty: 0, after_qty: -21, diff_qty: -2, balance_qty: 79, final_qty: "77.000000" },
+      { line_id: "l2", seen_qty: 0, after_qty: 0, diff_qty: -0.75, balance_qty: 8, final_qty: 7.25 },
+    ], warnings: [{ code: "TILL_NOT_SYNCED", line: null, detail: { terminals: [{ id: "t", code: "MAIN1", name: "ك", last_sync_at: null }] } }, { code: "OTHER" }] })) });
+    expect(await svc(r).countReview(C, T)).toMatchObject({ ok: true, data: {
+      lines: [{ lineId: "l1", currentQty: "79", afterQty: "-21", diffQty: "-2", finalQty: "77" }, { lineId: "l2", currentQty: "8", afterQty: "0", diffQty: "-0.75", finalQty: "7.25" }],
+      warnings: [{ code: "TILL_NOT_SYNCED", tills: [{ code: "MAIN1", name: "ك", lastSyncAt: null }] }],
+    } });
   });
   it("send refuses a draft that changed since the page read it (another session saved it), before any send (m-e)", async () => {
     const r = repoWith({ transferUpdatedAt: vi.fn(async () => "2026-12-03T10:00:01Z") });
