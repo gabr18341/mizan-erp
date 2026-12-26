@@ -214,7 +214,7 @@ begin
     end loop;
     for g in 1 .. (n_spay * (365 - a) / 365 - n_spay * (364 - a) / 365) loop
       select id into s from public.suppliers where company_id = c and currency = 'SDG' order by code offset ((a * 29 + g) * 7) % 270 limit 1;
-      perform public.supplier_payment_post(c, jsonb_build_object('request_id', gen_random_uuid(), 'supplier_id', s, 'amount', 20000 + (a * 37) % 30000,
+      perform public.supplier_payment_post(c, jsonb_build_object('request_id', gen_random_uuid(), 'supplier_id', s, 'amount', 20000 + (a * 37) % 30000, 'confirm_surplus', 50000,   -- T014-3: some pay above the debt
         'currency', 'SDG', 'cash_account_id', (select box from perf.wh where code = 'MAIN'), 'payment_date', d));
     end loop;
     for g in 1 .. (n_exp * (365 - a) / 365 - n_exp * (364 - a) / 365) loop
