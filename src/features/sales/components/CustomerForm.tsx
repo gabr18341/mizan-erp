@@ -208,7 +208,7 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
       // a new customer: the button stays pending while the page changes (a second press then is another customer: this
       // one is settled; T7-F fix 1). FreshForm opens the form empty on the next visit.
       notify.saved(t("saved"), again);
-      notify.warnings(similar.map((x) => tc(x === "tax_number" ? "dup.someTax" : "dup.someCr")), { key: "similar" });
+      notify.warnings(similar.map((x) => t(x === "tax_number" ? "dup.someTax" : "dup.someCr")), { key: "similar" });
       if (!customer) {
         return router.push(carryBranch(withReturn(`/${companyId}/sales/customers/${res.data.id}`, back, found.length ? { dup: duplicatesParam(found) } : {}), window.location.search));
       }

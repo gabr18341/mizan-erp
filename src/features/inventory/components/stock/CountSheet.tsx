@@ -71,7 +71,7 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
   const [error, setError, refusal] = useRefusalError();
   const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
   // lines saved by leaving their field: the field says so, and the next press of «save» counts them in its note
-  const unsaid = useRef(0);
+  const unsaid = useRef(new Set<string>());
   const [moved, setMoved] = useState<string | null>(null);
   const [dialog, setDialog] = useState<"submit" | "post" | "cancel" | null>(null);
   const [reason, setReason] = useState("");
@@ -162,7 +162,7 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
       setSavedHere((cur) => ({ ...cur, ...Object.fromEntries(chunk.map((c, i) => [keys[i], c.countedQty])) }));
       setTexts((cur) => keepUnsent(cur, sent));
       setLineErrors((cur) => Object.fromEntries(Object.entries(cur).filter(([k]) => !keys.includes(k))));
-      unsaid.current += chunk.length;
+      keys.forEach((k) => unsaid.current.add(k));
     }
     return true;
   }
@@ -197,8 +197,8 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
           refresh();
           if (!sent) return false;
         }
-        if (unsaid.current) notify.success(t("savedN", { count: unsaid.current }), { key: `${count.id}:lines` });
-        unsaid.current = 0;
+        if (unsaid.current.size) notify.success(t("savedN", { count: unsaid.current.size }), { key: `${count.id}:lines` });
+        unsaid.current.clear();
         return true;
       });
     } finally {

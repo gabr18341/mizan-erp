@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { recordAnyway } from "./negative-cash-dialog";
 import { clickHydrated, hydrated } from "./hydration";
+import { closeNotices } from "./notice";
 import { pickOption, selectField } from "./search-select";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 
@@ -263,6 +264,7 @@ test.describe("full cycle: purchases and payroll against the written figures (T0
       await day.press("Tab");
       await expect(page).toHaveURL(new RegExp(`[?&]day=${w.month}-${d}`), { timeout: 20_000 });
       // the day's form is a fresh one (AttendanceToday is keyed on the day): no «saved» left from the day before
+      await closeNotices(page); // the first day's note stays a few seconds (T014-2)
       await expect(page.getByTestId("attendance-saved")).toHaveCount(0);
       await page.getByTestId(`absent-${w.e2Code}`).click();
       await page.getByTestId("attendance-save").click();

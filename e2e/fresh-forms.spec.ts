@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { recordAnyway } from "./negative-cash-dialog";
 import { hydrated } from "./hydration";
+import { closeNotices } from "./notice";
 import { pickOption, selectField } from "./search-select";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 
@@ -190,6 +191,7 @@ test.describe("«new» forms open empty after a save (T007 Task 7, database)", (
     await amount().fill("1000");
     await page.getByRole("button", { name: "سجّل التحصيل" }).click();
     await expect(shown(page.getByText(/سُجّل التحصيل/))).toBeVisible({ timeout: 20_000 });
+    await closeNotices(page); // the note of what was done crosses to the next page for a few seconds (T014-2): what is left must not be the form's
     await openHub(page, "المبيعات", "تحصيل من عميل");
     await expect(page.getByRole("button", { name: "سجّل التحصيل" })).toBeEnabled({ timeout: 20_000 });
     await expect(shown(page.getByText(/سُجّل التحصيل/))).toHaveCount(0);

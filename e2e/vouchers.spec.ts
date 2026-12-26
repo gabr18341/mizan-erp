@@ -98,7 +98,8 @@ test.describe("vouchers: the editor", () => {
     await page.goto(`${P}/receipt-voucher-new?error=line`);
     await expect(page.getByText("هذه الوحدة لا تقبل الكسور — اكتب عدداً صحيحاً")).toBeVisible();
     await expect(page.getByText(/هذا الصنف يتتبع التشغيلات — اكتب رقم التشغيلة/)).toBeVisible();
-    await expect(page.getByText("راجع الحقول المعلّمة وصحّحها")).toBeVisible();
+    // the lines say it: «check the marked fields» is not added to a screen with a marked field on it (T014-2)
+    await expect(page.getByText("راجع الحقول المعلّمة وصحّحها")).toHaveCount(0);
     await page.goto(`${P}/issue-voucher-new?error=header`);
     await expect(page.getByText(/هذا السبب غير مربوط بحساب، فلا يُرحَّل به إذن/).first()).toBeVisible();
     await expect(page.getByText(/هذا المخزن موقوف/).first()).toBeVisible();

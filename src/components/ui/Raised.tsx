@@ -37,7 +37,7 @@ export function Raised({ kind, of, action, testId, silent, children }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inside, kind, key, of, said]);
   useEffect(() => { if (!inside) amend(key, { text: children, action: inScope(action) }); });
-  return inside ? <Banner tone={kind === "error" ? "error" : "warn"} action={action}>{testId ? <span data-testid={testId}>{children}</span> : children}</Banner> : null;
+  return inside ? <Banner noPrint tone={kind === "error" ? "error" : "warn"} action={action}>{testId ? <span data-testid={testId}>{children}</span> : children}</Banner> : null;
 }
 
 /**

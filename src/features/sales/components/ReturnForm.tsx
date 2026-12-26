@@ -48,6 +48,7 @@ function ReturnFormBody({ companyId, inv, boxes, rest = false, warehouses = [] }
   warehouses?: { id: string; name: string }[];
 }) {
   const t = useTranslations("sales.return");
+  const tr = useTranslations("sales.returns");
   const ts = useTranslations("sales.errors");
   const te = useTranslations("errors");
   const router = useRouter();
@@ -107,7 +108,7 @@ function ReturnFormBody({ companyId, inv, boxes, rest = false, warehouses = [] }
       created(); // the return is posted: this invoice's return page opens empty next time, never the same lines under a new key (T7-F)
       setSent(true); // the edits are saved: leaving to the invoice is not a loss
       // the return's own document (nav round N4 item 3, B6): print it and send it on WhatsApp
-      notify.success(t(rest ? "savedUndelivered" : "saved"));
+      notify.success(tr(rest ? "savedUndelivered" : "saved"));
       const rid = (res.data as { id?: unknown } | null)?.id;
       router.push(carryBranch(typeof rid === "string" ? `/${companyId}/sales/returns/${rid}` : `/${companyId}/sales/invoices/${inv.id}`, window.location.search));
       return;
