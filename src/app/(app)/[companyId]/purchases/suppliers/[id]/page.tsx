@@ -4,7 +4,6 @@ import { Suspense } from "react";
 import { z } from "zod";
 import { RouteSkeleton } from "@/components/Loaders";
 import { Alert } from "@/components/ui/Alert";
-import { SavedBefore } from "@/components/ui/SavedBefore";
 import { FactGrid } from "@/components/ui/FactGrid";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
@@ -57,8 +56,6 @@ async function Supplier({ params, searchParams }: { params: Promise<{ companyId:
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={supplier.name} intro={supplier.code} />
-      {sp.saved === "1" ? <Alert tone="success">{t("saved")}</Alert> : null}
-      {sp.saved === "again" ? <SavedBefore /> : null}
       {credit ? (
         <FactGrid columns={3} items={[
           { label: t("creditLimit"), icon: "bank", value: <bdi dir="ltr">{money(credit.limit, supplier.currency)}</bdi> },

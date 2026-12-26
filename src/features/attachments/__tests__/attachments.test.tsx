@@ -25,6 +25,10 @@ import { attachmentError, attachmentRights } from "../components/attachments-mod
 import { DocumentAttachments } from "../components/DocumentAttachments";
 import { makeAttachmentsService } from "../service";
 import type { AttachmentsRepo } from "../repository";
+import { forget, snapshot, visible } from "@/components/ui/notify-store";
+
+/** what the notification centre says now (T014-2) */
+const notes = () => visible(snapshot()).map((n) => String(n.text));
 
 const C = "0b0e7a10-0000-4000-8000-000000000001", D = "0b0e7a10-0000-4000-8000-000000000002", F = "0b0e7a10-0000-4000-8000-000000000003";
 const PDF = new TextEncoder().encode("%PDF-1.7\n"), WEBP = new TextEncoder().encode("RIFF\0\0\0\0WEBPVP8 ");
@@ -104,14 +108,14 @@ describe("on the page", () => {
     return {
       all, button, chooser: () => all().find((e) => "onFile" in e.props),
       /** everything said in words on the panel */
-      said: () => all().flatMap((e) => [e.props.children]).flat(3).filter((c): c is string => typeof c === "string").join(" | "),
-      has: (testId: string) => all().filter((e) => e.props["data-testid"] === testId || e.props.testId === testId),
+      said: () => [...notes(), ...all().flatMap((e) => [e.props.children, e.props.error])].flat(3).filter((c): c is string => typeof c === "string").join(" | "),
+      has: (testId: string) => all().filter((e) => (e.props["data-testid"] === testId || e.props.testId === testId) && !("error" in e.props && !e.props.error)),
       press: async (name: string | RegExp) => { (button(name)!.props.onClick as () => void)(); await settled(); },
       pick: async (x: File) => { (all().find((e) => "onFile" in e.props)!.props.onFile as (x: File) => void)(x); await settled(); },
     };
   };
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.clearAllMocks(); forget();
     act3.sendAttachment.mockResolvedValue(ok(null)); act3.removeAttachment.mockResolvedValue(ok(null)); act3.attachmentLink.mockResolvedValue(ok({ url: "https://files.test/x" }));
     act3.attachmentList.mockRejectedValue(new TypeError("Failed to fetch"));
     shrinkTo.mockResolvedValue({ image: new Blob([WEBP as BlobPart], { type: "image/webp" }), cutTo: null });
@@ -186,8 +190,7 @@ describe("on the page", () => {
   });
   const confirmRemoval = async (p: ReturnType<typeof live>, name: string) => {
     await p.press(name);
-    const ask = p.all().find((e) => e.props.children === ar.attachments.removeQuestion)!.props.action as { props: { children: { props: { onClick: () => void } }[] } };
-    ask.props.children[0].props.onClick();
+    (p.all().find((e) => e.props.confirmLabel === ar.attachments.removeConfirm && e.props.open)!.props.onConfirm as () => void)();
     await new Promise((x) => setTimeout(x, 20));
   };
   it("no line at all: the page is never read again, the files, the message and «try again» stay, for adding and for removing", async () => {
@@ -244,14 +247,13 @@ describe("on the page", () => {
     await p.pick(photo());
     p.list.push(file("9", { fileId: p.ids()[0] }));
     await p.press("أزل ملف 9.webp");
-    const ask = p.all().find((e) => e.props.children === ar.attachments.removeQuestion)!.props.action as { props: { children: { props: { onClick: () => void; children: string } }[] } };
-    ask.props.children[0].props.onClick();
+    (p.all().find((e) => e.props.confirmLabel === ar.attachments.removeConfirm && e.props.open)!.props.onConfirm as () => void)();
     await new Promise((x) => setTimeout(x, 20));
     p.list.pop();
     await p.pick(photo());
     expect(p.ids()[1]).not.toBe(p.ids()[0]);
   });
-  it("while a file is on its way: another opens at once, nothing is removed, and «added» stands beside the chooser", async () => {
+  it("while a file is on its way: another opens at once, nothing is removed, and «added» is a note", async () => {
     const p = live([file("1")]);
     let arrive: (r: unknown) => void = () => {};
     act3.sendAttachment.mockReturnValueOnce(new Promise((x) => { arrive = x; }));
@@ -262,8 +264,7 @@ describe("on the page", () => {
     expect(p.has("attachment-image")).toHaveLength(1);
     arrive(ok(null));
     await new Promise((x) => setTimeout(x, 20));
-    const order = p.all().map((e) => ("onFile" in e.props ? "chooser" : e.props.tone === "success" ? "added" : e.props["data-testid"] === "attachment" ? "file" : null)).filter(Boolean);
-    expect(order).toEqual(["file", "added", "chooser"]);
+    expect(notes()).toEqual([ar.attachments.added]);
   });
   it("a picture that small cannot be read is said before it is added; added only when asked", async () => {
     const p = live([]);
@@ -285,7 +286,7 @@ describe("on the page", () => {
     const p = show([]);
     act3.sendAttachment.mockResolvedValueOnce(fail("VALIDATION_FAILED", { errors: [{ field: "attachments", code: "too_many" }] }));
     await p.pick(new File(["photo"], "x.png", { type: "image/png" }));
-    expect(p.has("attachment-error")[0].props.children).toBe(ar.attachments.error.attachments_too_many);
+    expect(p.has("attachment-error")[0].props.error).toBe(ar.attachments.error.attachments_too_many);
     expect(p.all().some((e) => e.props.tone === "error" && e.props.action)).toBe(false);
   });
   it("five: the chooser goes, and why", () => {
@@ -311,14 +312,14 @@ describe("on the page", () => {
     expect(p.said()).toContain(ar.attachments.gone);
     vi.unstubAllGlobals();
   });
-  it("a file that will not open says so under its own line; what was added is said beside the chooser, below the list", async () => {
+  it("a file that will not open says so under its own line; what was added is a note (T014-2)", async () => {
     const p = show([file("1"), file("2")]);
-    const order = (testId: string) => p.all().map((e) => e.props["data-testid"] ?? ("onFile" in e.props ? "chooser" : e.props.tone === "success" ? "done" : null)).filter((x) => x === testId || x === "attachment" || x === "chooser");
+    const order = (testId: string) => p.all().map((e) => e.props["data-testid"] ?? ("onFile" in e.props ? "chooser" : null)).filter((x) => x === testId || x === "attachment" || x === "chooser");
     act3.attachmentLink.mockResolvedValueOnce(fail("NOT_FOUND"));
     await p.press("اعرض ملف 1.webp");
     expect(order("attachment-error")).toEqual(["attachment", "attachment-error", "attachment", "chooser"]);
     await p.pick(new File(["photo"], "x.png", { type: "image/png" }));
-    expect(order("done")).toEqual(["attachment", "attachment", "done", "chooser"]);
+    expect(notes()).toEqual([ar.attachments.added]);
   });
   it("full, for who may not remove: the limit, and no advice they cannot follow", () => {
     const p = show(["1", "2", "3", "4", "5"].map((i) => file(i)), { canAdd: true, canRemove: false });
@@ -329,8 +330,7 @@ describe("on the page", () => {
     const p = show([file("1")]);
     await p.press("أزل ملف 1.webp");
     expect(act3.removeAttachment).not.toHaveBeenCalled();
-    const ask = p.all().find((e) => e.props.children === ar.attachments.removeQuestion)!.props.action as { props: { children: { props: { onClick: () => void; children: string } }[] } };
-    ask.props.children.find((b) => b.props.children === ar.attachments.removeConfirm)!.props.onClick();
+    (p.all().find((e) => e.props.confirmLabel === ar.attachments.removeConfirm && e.props.open)!.props.onConfirm as () => void)();
     await new Promise((r) => setTimeout(r, 20));
     expect(act3.removeAttachment).toHaveBeenCalledWith({ companyId: C, id: "1" });
     expect(p.said()).toContain(ar.attachments.removed);

@@ -8,7 +8,6 @@ import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
@@ -17,6 +16,10 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Switch } from "@/components/ui/inputs";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import type { UnitRow } from "@/types/inventory";
+import { byName, useNotify } from "@/lib/hooks/useNotify";
+import { ErrorAlert } from "@/components/ui/Alert";
+import { Form } from "@/components/ui/Form";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 import { saveUnitAction } from "../actions";
 import { nameOf } from "./format";
 
@@ -25,25 +28,22 @@ export function UnitsManager({ companyId, units, canManage, preview }: {
   companyId: string; units: UnitRow[]; canManage: boolean; preview?: { adding?: boolean };
 }) {
   const t = useTranslations("inventory.units");
-  const te = useTranslations("errors");
   const locale = useLocale();
-  const router = useRouter();
+  const { refresh, settling } = useSettledRefresh();
+  const notify = useNotify();
   const once = useCreateOnce();
   const toggle = useActionForm(saveUnitAction);
   const [editing, setEditing] = useState<UnitRow | "new" | null>(preview?.adding ? "new" : null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   async function setActive(u: UnitRow, isActive: boolean) {
-    setNotice(null);
     const res = await toggle.submit({ companyId, id: u.id, nameAr: u.nameAr, isActive });
-    if (res?.ok) { setNotice(isActive ? t("restarted") : t("stopped")); router.refresh(); }
+    if (res?.ok) { notify.success(isActive ? t("restarted") : t("stopped")); refresh(); }
   }
 
   return (
     <div className="mz-stack mz-stack--lg">
-      {notice ? <Banner tone="info">{notice}</Banner> : null}
-      {toggle.error ? <Banner tone="error">{toggle.error}</Banner> : null}
-      {canManage ? <div><Button variant="primary" onClick={() => { setNotice(null); setEditing("new"); }}>{t("add")}</Button></div> : null}
+      <ErrorAlert error={toggle.error} />
+      {canManage ? <div><Button variant="primary" onClick={() => { setEditing("new"); }}>{t("add")}</Button></div> : null}
       <Card>
         {units.length === 0 ? <>{/* D9 (nav N3): who adds them, for a member who reads only */}<p className="mz-body">{t("empty")}</p>{canManage ? null : <Text variant="meta">{t("whoAdds")}</Text>}</> : (
           <div className="mz-table-wrap">
@@ -65,8 +65,8 @@ export function UnitsManager({ companyId, units, canManage, preview }: {
                     {canManage ? (
                       <td className="mz-actions-cell">
                         <div className="mz-actions">
-                          <Button variant="ghost" onClick={() => { setNotice(null); setEditing(u); }}>{t("edit")}<span className="mz-sr"> {u.nameAr}</span></Button>
-                          <Button variant="ghost" disabled={toggle.pending} onClick={() => setActive(u, !u.isActive)}>
+                          <Button variant="ghost" onClick={() => { setEditing(u); }}>{t("edit")}<span className="mz-sr"> {u.nameAr}</span></Button>
+                          <Button variant="ghost" disabled={toggle.pending || settling} onClick={() => setActive(u, !u.isActive)}>
                             {u.isActive ? t("stop") : t("restart")}<span className="mz-sr"> {u.nameAr}</span>
                           </Button>
                         </div>
@@ -81,13 +81,13 @@ export function UnitsManager({ companyId, units, canManage, preview }: {
       </Card>
       {canManage ? (
         <UnitDialog once={once} key={editing === null ? "closed" : editing === "new" ? "new" : editing.id} companyId={companyId} editing={editing}
-          onClose={() => setEditing(null)} onSaved={(again) => { setEditing(null); setNotice(again ? te("recorded.before") : t("saved")); router.refresh(); }} />
+          onClose={() => setEditing(null)} onSaved={(again, name) => { setEditing(null); notify.saved(t("saved"), again, byName(name)); refresh(); }} />
       ) : null}
     </div>
   );
 }
 
-function UnitDialog({ companyId, once, editing, onClose, onSaved }: { companyId: string; once: CreateOnce; editing: UnitRow | "new" | null; onClose: () => void; onSaved: (again: boolean) => void }) {
+function UnitDialog({ companyId, once, editing, onClose, onSaved }: { companyId: string; once: CreateOnce; editing: UnitRow | "new" | null; onClose: () => void; onSaved: (again: boolean, name: string) => void }) {
   const t = useTranslations("inventory.units");
   const c = useTranslations("common");
   const router = useRouter();
@@ -106,13 +106,13 @@ function UnitDialog({ companyId, once, editing, onClose, onSaved }: { companyId:
     };
     const res = await form.submit(unit ? input : once.send(input));
     if (!unit && (once.refused(res) || !res)) router.refresh();
-    if (res?.ok) onSaved(replayed(res));
+    if (res?.ok) onSaved(replayed(res), nameAr.trim());
   }
   return (
     <Dialog open={editing !== null} onClose={onClose} title={unit ? t("editTitle") : t("addTitle")} closeLabel={c("cancel")}>
-      <form onSubmit={onSubmit} className="mz-stack" noValidate>
+      <Form onSubmit={onSubmit}>
         {unit ? null : <RecordedBefore answer={once.earlierOf()} />}
-        {form.error && (unit || !once.earlierOf()) ? <Banner tone="error">{form.error}</Banner> : null}
+        <ErrorAlert error={form.error && (unit || !once.earlierOf()) ? form.error : null} />
         <Field label={t("nameAr")} value={nameAr} onChange={(e) => setNameAr(e.target.value)} required error={form.fields.nameAr} maxLength={60} />
         <Field label={t("nameEn")} value={nameEn} onChange={(e) => setNameEn(e.target.value)} dir="ltr" error={form.fields.nameEn} maxLength={60} />
         <Switch label={t("allowsFractions")} hint={t("allowsFractionsHint")} checked={fractions} onChange={setFractions} />
@@ -120,7 +120,7 @@ function UnitDialog({ companyId, once, editing, onClose, onSaved }: { companyId:
           <Button variant="primary" type="submit" disabled={form.pending}>{c("save")}</Button>
           <Button onClick={onClose}>{c("cancel")}</Button>
         </div>
-      </form>
+      </Form>
     </Dialog>
   );
 }

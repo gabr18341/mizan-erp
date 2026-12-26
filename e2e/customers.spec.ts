@@ -75,7 +75,7 @@ test.describe("customers (nav round N1)", () => {
     await page.getByLabel("رقم الهاتف", { exact: true }).fill("0912 345 678");
     await expect(page.getByText("سيُحفظ بالشكل +249912345678.")).toBeVisible();
     await page.getByRole("button", { name: "احفظ العميل" }).click();
-    await expect(page).toHaveURL(/\/sales\/customers\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/customers\/[0-9a-f-]{36}$/, { timeout: 20_000 });
     await expect(page.getByText("حُفظ العميل.")).toBeVisible();
     // the new-customer page is kept alive but hidden (cacheComponents / Activity) with its own phone field: the visible one is this page's
     await expect(page.getByLabel("رقم الهاتف", { exact: true }).filter({ visible: true })).toHaveValue("+249912345678");
@@ -96,7 +96,7 @@ test.describe("customers (nav round N1)", () => {
     await picker.press("Enter");
     await expect(page.getByTestId("sale-total")).toContainText("5,000");
     await page.getByRole("button", { name: "اعتمد البيع" }).click();
-    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}$/, { timeout: 20_000 });
     const invoiceUrl = new URL(page.url());
 
     await expect(page.getByRole("button", { name: "إرسال واتساب" })).toBeDisabled();
@@ -125,7 +125,7 @@ test.describe("customers (nav round N1)", () => {
     await picker.press("Enter");
     await expect(page.getByTestId("sale-total")).toContainText("5,000");
     await page.getByRole("button", { name: "اعتمد البيع" }).click();
-    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}$/, { timeout: 20_000 });
     const invoiceUrl = new URL(page.url());
     await expect(page.getByRole("button", { name: "إرسال واتساب" })).toBeDisabled();
     await expect(page.getByText(/رقم واتساب المسجّل لهذا العميل لا يصلح/)).toBeVisible();

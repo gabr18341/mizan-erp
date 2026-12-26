@@ -169,7 +169,7 @@ test.describe("a payment that takes a cash box below zero", () => {
     await expect(page.getByTestId("sale-change")).toContainText("2,500");
     await page.getByRole("button", { name: "اعتمد البيع" }).click();
     await recordAnyway(page);
-    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}/, { timeout: 20_000 });
     expect(await boxHolds(w)).toBe(-2500);
     const invoice = new URL(page.url()).pathname.split("/").pop()!;
 
@@ -178,7 +178,7 @@ test.describe("a payment that takes a cash box below zero", () => {
     await page.getByLabel("طريقة رد المبلغ").selectOption("cash");
     await clickHydrated(page.getByRole("button", { name: "سجّل المرتجع" }));
     await recordAnyway(page);
-    await expect(page).toHaveURL(/\/sales\/returns\/[0-9a-f-]{36}\?saved=1/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/returns\/[0-9a-f-]{36}/, { timeout: 20_000 });
     expect(await boxHolds(w)).toBe(-7500);
     expect(must(await w.db.from("sales_invoices").select("status").eq("company_id", w.companyId), "sales")).toEqual([{ status: "posted" }]);
     expect(must(await w.db.from("sales_returns").select("status").eq("company_id", w.companyId), "returns")).toHaveLength(1);

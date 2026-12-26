@@ -39,10 +39,26 @@ All components are RTL-correct (logical CSS properties), keep 44 px touch target
 - `Heading { level?: "page"|"feature", id? }`, `Text { variant?: "body"|"meta"|"code"|"num"|"label", as?, testId? }`, `SrOnly`.
 - `Tag` (small label next to a name), `Link { href, tap?, onClick? }` (text link; for a button-looking link use `Button href`).
 
-## Messages (`Alert.tsx`)
-- `Alert { tone?: "info"|"success"|"warning"|"error", action? }` one component for every message. Errors are announced (`role="alert"`).
-- `ErrorAlert { error }` the form-level error line: renders nothing when `error` is empty. Field-level errors are the `error` prop of the inputs.
+## Messages (the owner's table, T014-2)
+| What is said | With | Where it appears |
+|---|---|---|
+| an operation succeeded | `useNotify().success(text, { link?, key? })` | green note, goes by itself; it survives `router.push` |
+| check something after it | `useNotify().warning(text, { list? })` | orange note, stays; several warnings = one note with a list |
+| the operation was refused | `<ErrorAlert error refusal? action? testId? />` in the form | red note, stays, leaves with its page; inside a `Dialog` it is a line of the dialog |
+| a field is wrong | the `error` prop of the input, `rowError` of a table | at the field; `Form` moves to the first one after a submit |
+| a question first | `ConfirmDialog` | dialog |
+| a group of fields is wrong (no input of its own to say it at) | `<FieldError>` | at the group; `Form` moves to it |
+| a lasting state of the page | `Alert { tone?, action? }`, `Banner`; in red or green `PageState { tone, action? }` (a list that could not be read, a file with wrong lines) | where it is drawn |
+
+- The app imports only `useNotify` and `ErrorAlert`; `Notifications` is mounted once in `Providers`, `notify-store` and `Raised` are its inside. The auth pages and the till's selling screen keep their messages in place.
+- The lint rule `mizan/messages` (`scripts/eslint/messages.mjs`) refuses `Alert` and `Banner` in the success or error tone, and the centre's inside, outside `eslint-inline-message-files.json`; that list only shrinks (`messages-rule.test.ts`).
+- An orange note crosses to other pages: `warning(text, doc, more?)`, `warnings(list, doc, { op })` and `saved(text, again, doc)` take the document (`{ id, label, href? }`; `ofThisPage(id, number)` on its own page, `byName(name)` for a record without a page, `null` when there is none). It is kept per document and operation. A figure, a way back or an instruction that is needed later stays on the page too, never only in a note.
+- What a screen refuses is kept in `useErrorState` (or `useRefusalError`, or comes from `useActionForm`), never in `useState`: each `set` is a new failure and is said again, also with the same sentence (`said-again.test.ts` reads every screen). Under an open dialog a red note is drawn inside it.
+- A page that saves without a `<form>` is wrapped in `SavedByButtons` (from `Form`), and a save button that is not the primary one carries `data-saves`: pressing it shows a closed refusal again.
+- `key`: the operation. A note of the same key takes the place of the one before it.
+- After an operation read the page with `useSettledRefresh()`: buttons are `pending` while `settling`, then follow the server's state; after 15 seconds without an answer they are given back, with an orange note that offers to load the page again. No `done` of the component's own.
 - Server error code to text: `useActionForm()` (`.error` for the form, `.fields` per field) and `useErrorMessages()`; never write error sentences in a component.
+- Tests: `e2e/notice.ts` (`expectNotice(page, kind, text)`); preview `/design/notes`.
 
 ```tsx
 const form = useActionForm(saveAction);
@@ -54,7 +70,7 @@ const form = useActionForm(saveAction);
 `Checkbox { label, error? }`, `RadioGroup { legend, name, value, options, onChange, errors? }`, `Fieldset { disabled?, gap? }`,
 `CellInput { label, invalid? }` (an input inside a table cell: the accessible name is required).
 All take `label`, `hint?`, `error?` plus the normal input attributes. `FileInput` (client): `{ label, buttonLabel, statusText, loadingHint, accept?, disabled?, onFile }`
-localized, disabled until hydrated with the hint shown. `Form { onSubmit, gap? }` (noValidate, stacked).
+localized, disabled until hydrated with the hint shown. `Form { onSubmit, gap?, native?, onChange?, formRef? }` (client; stacked, `noValidate` unless `native`; moves to the first wrong field after a submit).
 `Button` (existing; same props and look) gained `pending` and `pendingLabel`: disabled, `aria-busy`, no double submit.
 
 ## Cards, facts and waiting (`NavCard.tsx`, `FactGrid.tsx`, `KpiCard.tsx`, `Skeleton.tsx`, `BalanceLoader.tsx`, `Spinner.tsx`)

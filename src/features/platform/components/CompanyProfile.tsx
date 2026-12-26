@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Form } from "@/components/ui/Form";
@@ -14,6 +14,7 @@ import { Actions, Columns, Stack } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
+import { useNotify } from "@/lib/hooks/useNotify";
 import { updateCompanyProfileAction } from "../actions";
 import { PROFILE_FIELDS, PROFILE_MAX, profilePayload, profileProblem, serverProfileErrors, storedProfile } from "../company-profile";
 import type { ProfileField, ProfileForm } from "../company-profile";
@@ -29,10 +30,10 @@ export function CompanyProfile({ companyId, stored, taxEnabled }: {
   const t = useTranslations("settings.companyProfile");
   const ui = useUiMessages();
   const router = useRouter();
+  const notify = useNotify();
   const form = useActionForm(updateCompanyProfileAction);
   const [saved, setSaved] = useState<ProfileForm>(() => storedProfile(stored));
   const [f, setF] = useState<ProfileForm>(saved);
-  const [done, setDone] = useState(false);
   const payload = profilePayload(f, saved);
   const changed = Object.keys(payload).length > 0;
   const problems = Object.fromEntries(PROFILE_FIELDS.map((k) => [k, profileProblem(k, f[k])])) as Record<ProfileField, ReturnType<typeof profileProblem>>;
@@ -46,7 +47,7 @@ export function CompanyProfile({ companyId, stored, taxEnabled }: {
     if (server[k]) return k === "phone" || k === "email" ? t(`errors.${k}`) : t("errors.invalid");
     return undefined;
   };
-  const edit = (k: ProfileField, v: string) => { setDone(false); setF((x) => ({ ...x, [k]: v })); };
+  const edit = (k: ProfileField, v: string) => { setF((x) => ({ ...x, [k]: v })); };
   const field = (k: ProfileField, extra: { hint?: string; ltr?: boolean; type?: string; inputMode?: "tel" | "email"; autoComplete?: string } = {}) => (
     <TextInput label={t(fieldLabel(k))} value={f[k]} hint={extra.hint} error={errorOf(k)} maxLength={PROFILE_MAX[k] + 20}
       dir={extra.ltr ? "ltr" : undefined} type={extra.type} inputMode={extra.inputMode} autoComplete={extra.autoComplete ?? "off"}
@@ -56,14 +57,13 @@ export function CompanyProfile({ companyId, stored, taxEnabled }: {
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (blocked || !changed) return;
-    setDone(false);
     const res = await form.submit({ companyId, profile: payload });
     if (res?.ok) {
       const p = (res.data as { profile?: Partial<Record<ProfileField, string | null>> } | null)?.profile;
       const next = storedProfile(p ?? { ...saved, ...payload });
       setSaved(next);
       setF(next);
-      setDone(true);
+      notify.success(t("saved"), { key: "settings" });
       router.refresh();
     }
   }
@@ -74,8 +74,7 @@ export function CompanyProfile({ companyId, stored, taxEnabled }: {
         <LeaveGuard when={changed && !form.pending} messages={ui.leave} />
         <Text>{t("intro")}</Text>
         {taxMissing ? <Alert tone="warning">{t("taxNeeded")}</Alert> : null}
-        {done ? <Alert tone="success">{t("saved")}</Alert> : null}
-        {form.error && Object.keys(server).length === 0 ? <Alert tone="error">{form.error}</Alert> : null}
+        <ErrorAlert error={form.error} />
         <Stack>
           {field("legal_name", { hint: t("legalNameHint") })}
           {field("name_en", { hint: t("nameEnHint"), ltr: true })}

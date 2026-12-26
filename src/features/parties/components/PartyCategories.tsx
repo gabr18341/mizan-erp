@@ -1,7 +1,6 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useRouter } from "next/navigation";
 import { useReducer, useState } from "react";
 import type { FormEvent } from "react";
 import { ErrorAlert } from "@/components/ui/Alert";
@@ -12,7 +11,7 @@ import { FormDialog } from "@/components/ui/dialogs";
 import { CodeInput, TextInput } from "@/components/ui/inputs";
 import { Actions, Stack } from "@/components/ui/layout";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
-import { EmptyState, LiveStatus } from "@/components/ui/states";
+import { EmptyState } from "@/components/ui/states";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { SrOnly } from "@/components/ui/text";
 import type { ActionResult } from "@/lib/actions/result";
@@ -21,6 +20,9 @@ import { useActionForm } from "@/lib/hooks/useActionForm";
 import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import type { PartyCategory, PartyCategoryKind } from "@/types/party";
+import { byName, useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 import { savePartyCategoryAction } from "../actions";
 
 /**
@@ -29,20 +31,19 @@ import { savePartyCategoryAction } from "../actions";
  */
 export function PartyCategories({ companyId, kind, rows, back }: { companyId: string; kind: PartyCategoryKind; rows: PartyCategory[]; back: string | null }) {
   const t = useTranslations("party.categories");
-  const e = useTranslations("errors");
   const c = useTranslations("common");
   const locale = useLocale();
-  const router = useRouter();
+  const { refresh, settling } = useSettledRefresh();
+  const notify = useNotify();
   const once = useCreateOnce();
   const rowForm = useActionForm(savePartyCategoryAction);
   const form = useActionForm(savePartyCategoryAction);
   const { message, network, fieldErrors } = useErrorMessages();
   const [refusal, dispatch] = useReducer(rowRefusalReducer, NO_REFUSAL);
-  const [status, setStatus] = useState<string | null>(null);
   const [editing, setEditing] = useState<PartyCategory | "new" | null>(null);
   const [nameAr, setNameAr] = useState("");
   const [nameEn, setNameEn] = useState("");
-  const [result, setResult] = useState<ActionResult<unknown> | undefined>();
+  const [result, setResult] = useErrorState<ActionResult<unknown> | undefined>();
   const row = editing === "new" ? null : editing;
   const earlier = row ? null : once.earlierOf();
   const duplicate = !earlier && !!result && !result.ok && result.code === "DUPLICATE";
@@ -50,7 +51,6 @@ export function PartyCategories({ companyId, kind, rows, back }: { companyId: st
   const shown = (r: PartyCategory) => (locale === "en" && r.nameEn ? r.nameEn : r.nameAr);
 
   function open(r: PartyCategory | "new") {
-    setStatus(null);
     dispatch({ type: "start" });
     setResult(undefined);
     setNameAr(r === "new" ? "" : r.nameAr);
@@ -58,11 +58,10 @@ export function PartyCategories({ companyId, kind, rows, back }: { companyId: st
     setEditing(r);
   }
   async function toggle(r: PartyCategory) {
-    setStatus(null);
     dispatch({ type: "start" });
     const res = await rowForm.submit({ companyId, id: r.id, isActive: !r.isActive });
     dispatch({ type: "done", result: res });
-    if (res?.ok) { setStatus(r.isActive ? t("stopped") : t("restarted")); router.refresh(); }
+    if (res?.ok) { notify.success(r.isActive ? t("stopped") : t("restarted")); refresh(); }
   }
   async function save(ev: FormEvent<HTMLFormElement>) {
     ev.preventDefault();
@@ -71,14 +70,13 @@ export function PartyCategories({ companyId, kind, rows, back }: { companyId: st
     if (row && ar === row.nameAr && en === (row.nameEn ?? "")) return setEditing(null);
     setResult(undefined);
     const res = await form.submit(row ? { companyId, id: row.id, nameAr: ar, nameEn: en || null } : once.send({ companyId, kind, nameAr: ar, ...(en ? { nameEn: en } : {}) }));
-    if (!row && (once.refused(res) || !res)) router.refresh();
+    if (!row && (once.refused(res) || !res)) refresh();
     setResult(res);
-    if (res?.ok) { setEditing(null); setStatus(replayed(res) ? e("recorded.before") : t("saved")); router.refresh(); }
+    if (res?.ok) { setEditing(null); notify.saved(t("saved"), replayed(res), byName(ar)); refresh(); }
   }
 
   return (
     <Stack gap="lg">
-      <LiveStatus>{status}</LiveStatus>
       <ErrorAlert error={refusal.offline ? network : message(refusal.refused ?? undefined)} refusal={refusal.offline ? null : refusal.refused} />
       <Actions>
         <Button variant="primary" icon="plus" onClick={() => open("new")}>{t("add")}</Button>
@@ -92,7 +90,7 @@ export function PartyCategories({ companyId, kind, rows, back }: { companyId: st
             { key: "actions", header: t("actions"), kind: "actions", cell: (r) => (
               <>
                 <Button variant="ghost" onClick={() => open(r)}>{c("edit")}<SrOnly> {r.nameAr}</SrOnly></Button>
-                <Button variant="ghost" disabled={rowForm.pending} onClick={() => void toggle(r)}>{r.isActive ? t("stop") : t("restart")}<SrOnly> {r.nameAr}</SrOnly></Button>
+                <Button variant="ghost" disabled={rowForm.pending || settling} onClick={() => void toggle(r)}>{r.isActive ? t("stop") : t("restart")}<SrOnly> {r.nameAr}</SrOnly></Button>
               </>
             ) },
           ]} />

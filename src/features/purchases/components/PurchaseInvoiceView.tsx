@@ -24,12 +24,12 @@ import { hasPartyIdentity } from "@/types/party";
 import { AT_PARAM, hrefWithBranch } from "@/lib/branch/current-branch";
 
 /** One purchase invoice: its figures in its currency (and pounds), the items with their discount as a percent, the extra costs, the payments. */
-export async function PurchaseInvoiceView({ companyId, branch, inv, owed, saved, can, usdRate, today, letterhead, attachments }: {
+export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, usdRate, today, letterhead, attachments }: {
   /** the shell's current branch, kept by the links (R42) */
   branch: string | null;
   /** what is still owed on it now (purchasesService.invoiceOpen) */
   owed: InvoiceOpen;
-  companyId: string; inv: PurchaseInvoiceDetail; saved: boolean; usdRate: string | null;
+  companyId: string; inv: PurchaseInvoiceDetail; usdRate: string | null;
   /** today in the company's zone: an automatic draft without a date is due from the day of its post (with or without terms) */
   today: string;
   can: { post: boolean; cancel: boolean; prices: boolean; items: boolean; returns: boolean; pay: boolean };
@@ -63,7 +63,6 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, saved,
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={inv.number ? t("title", { number: inv.number }) : t("draftTitle")}
         actions={<><StatusBadge tone={inv.status === "posted" ? "posted" : inv.status === "cancelled" ? "cancelled" : "draft"}>{ts(inv.status)}</StatusBadge><PrintAction label={tp("print")} paper="a4" scope="document" running={running} /></>} />
-      {saved ? <Alert tone="success">{t("draftSaved")}</Alert> : null}
       {inv.status === "cancelled" ? <Alert tone="warning">{t("cancelledNotice", { reason: inv.cancelReason ?? "" })}</Alert> : null}
       <FactGrid columns={3} items={[
         { label: t("supplier"), icon: "user", value: <Link href={hrefWithBranch(`/${companyId}/purchases/suppliers/${inv.supplierId}`, branch)}><bdi>{inv.supplierName}</bdi></Link>,
@@ -124,7 +123,7 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, saved,
         {/* paid from a box of the invoice's own branch; the shell stays where the person is */}
         {inv.status === "posted" && can.pay && Number(open ?? inv.balanceDue) > 0 ? <Button icon="cash" href={hrefWithBranch(`/${companyId}/purchases/payments/new?supplier=${inv.supplierId}&${AT_PARAM}=${inv.branchId}`, branch)}>{t("pay")}</Button> : null}
       </Actions>
-      <InvoiceDocActions companyId={companyId} invoiceId={inv.id} status={inv.status} supplierId={inv.supplierId} canPost={can.post} canCancel={can.cancel}
+      <InvoiceDocActions companyId={companyId} number={inv.number} invoiceId={inv.id} status={inv.status} supplierId={inv.supplierId} canPost={can.post} canCancel={can.cancel}
         canPrices={can.prices} canItems={can.items} names={inv.lines.map((l) => [`${l.itemId}:${l.unitId}`, `${l.itemName} — ${l.unitName}`])} usdRate={usdRate} />
     </Stack>
       </NoPrint>

@@ -22,6 +22,7 @@ import { Heading, Text } from "@/components/ui/text";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { isoToDisplay } from "@/lib/date/dates";
 import { parseAmountInput } from "@/lib/money/parse";
+import { byName, useNotify } from "@/lib/hooks/useNotify";
 import {
   approveSubscriptionRequestAction, rejectSubscriptionRequestAction, setPlatformSettingsAction, upsertPaymentMethodAction, upsertPlanAction,
 } from "../actions";
@@ -43,29 +44,31 @@ export function AdminRequests({ items, pendingCount }: { items: AdminRequest[]; 
   const t = useTranslations("billing");
   const c = useTranslations("common");
   const router = useRouter();
+  const notify = useNotify();
   const approve = useActionForm(approveSubscriptionRequestAction);
   const reject = useActionForm(rejectSubscriptionRequestAction);
   const [open, setOpen] = useState<{ id: string; kind: "approve" | "reject" } | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+
+  const [moved, setMoved] = useState<{ number: string; text: string } | null>(null);
 
   async function onDecide(e: FormEvent<HTMLFormElement>, r: AdminRequest) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
-    setDone(null);
     if (open?.kind === "approve") {
       const res = await approve.submit({ requestId: r.id, note: textOrNull(fd.get("note")) });
       if (res?.ok) {
         const d = res.data as { receipt_number?: string; amount_due?: number; submitted_due?: number };
         // T005 Task 10c: the approval recomputes; say so when the due moved since the owner sent it
         const moved = d.amount_due !== undefined && d.submitted_due !== undefined && Number(d.amount_due) !== Number(d.submitted_due);
-        setDone(t("admin.approved", { number: r.number, receipt: String(d.receipt_number ?? "") })
-          + (moved ? ` ${t("admin.dueMoved", { submitted: money(Number(d.submitted_due)), due: money(Number(d.amount_due)), currency: r.currency })}` : ""));
+        notify.success(t("admin.approved", { number: r.number, receipt: String(d.receipt_number ?? "") }));
+        // to be checked with what was paid, so it stays on the page and not only in a note that goes
+        setMoved(moved ? { number: String(r.number), text: t("admin.dueMoved", { submitted: money(Number(d.submitted_due)), due: money(Number(d.amount_due)), currency: r.currency }) } : null);
       }
       if (!res?.ok) return;
     } else {
       const res = await reject.submit({ requestId: r.id, reason: String(fd.get("reason") ?? "") });
       if (!res?.ok) return;
-      setDone(t("admin.rejected"));
+      notify.success(t("admin.rejected"));
     }
     setOpen(null);
     router.refresh();
@@ -77,7 +80,7 @@ export function AdminRequests({ items, pendingCount }: { items: AdminRequest[]; 
         <Heading id="requests-title">{t("admin.requests")}</Heading>
         {pendingCount > 0 ? <StatusBadge tone="draft"><span data-testid="pending-count">{t("admin.pendingBadge", { count: pendingCount })}</span></StatusBadge> : null}
       </Row>
-      {done ? <Alert tone="success">{done}</Alert> : null}
+      {moved ? <Alert tone="warning"><span data-testid="due-moved"><bdi>{moved.number}</bdi>: {moved.text}</span></Alert> : null}
       {items.length === 0 ? <Text>{t("admin.noRequests")}</Text> : items.map((r) => {
         // T005 Task 10c: the calculation the admin acts on - the approved one, or what approving now gives, else the submitted one
         const shownQuote = r.approvedQuote ?? r.quoteNow ?? r.quote;
@@ -172,16 +175,14 @@ export function AdminPlans({ plans }: { plans: AdminPlan[] }) {
   const t = useTranslations("billing.admin");
   const c = useTranslations("common");
   const router = useRouter();
+  const notify = useNotify();
   const once = useCreateOnce();
   const save = useActionForm(upsertPlanAction);
   const [editing, setEditing] = useState<string | null>(null);
-  const te = useTranslations("errors");
-  const [saved, setSaved] = useState<string | null>(null);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
-    setSaved(null);
     const input = {
       code: String(fd.get("code") ?? ""), name: String(fd.get("name") ?? ""), nameEn: textOrNull(fd.get("nameEn")),
       maxBranches: numOf(fd.get("maxBranches")), maxUsers: numOrNull(fd.get("maxUsers")), maxTerminals: numOrNull(fd.get("maxTerminals")),
@@ -191,14 +192,13 @@ export function AdminPlans({ plans }: { plans: AdminPlan[] }) {
     };
     const res = await save.submit(editing === "new" ? once.send(input) : input);
     if (editing === "new" && (once.refused(res) || !res)) router.refresh();
-    if (res?.ok) { setSaved(replayed(res) ? te("recorded.before") : t("saved")); setEditing(null); router.refresh(); }
+    if (res?.ok) { notify.saved(t("saved"), replayed(res), byName(input.name)); setEditing(null); router.refresh(); }
   }
 
   const p = editing === "new" ? null : plans.find((x) => x.code === editing) ?? null;
   return (
     <Stack aria-labelledby="plans-title">
       <Heading id="plans-title">{t("plans")}</Heading>
-      {saved ? <Alert tone="success">{saved}</Alert> : null}
       <DataTable label={t("plans")} rows={plans} rowKey={(x) => x.code} rowState={(x) => (x.isActive ? undefined : "inactive")} columns={[
         { key: "name", header: t("planName"), kind: "name", cell: (x) => x.name + (x.isActive ? "" : ` (${t("inactive")})`) },
         { key: "limits", header: t("maxBranches"), kind: "num", cell: (x) => <Pair first={x.maxBranches} second={x.maxUsers ?? "∞"} /> },
@@ -249,16 +249,14 @@ export function AdminPlans({ plans }: { plans: AdminPlan[] }) {
 export function AdminMethods({ methods }: { methods: AdminMethod[] }) {
   const t = useTranslations("billing.admin");
   const router = useRouter();
+  const notify = useNotify();
   const once = useCreateOnce();
   const save = useActionForm(upsertPaymentMethodAction);
   const [editing, setEditing] = useState<string | null>(null);
-  const te = useTranslations("errors");
-  const [saved, setSaved] = useState<string | null>(null);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
-    setSaved(null);
     const input = {
       ...(editing && editing !== "new" ? { id: editing } : {}),
       nameAr: String(fd.get("nameAr") ?? ""), nameEn: textOrNull(fd.get("nameEn")), bankName: textOrNull(fd.get("bankName")),
@@ -268,14 +266,13 @@ export function AdminMethods({ methods }: { methods: AdminMethod[] }) {
     };
     const res = await save.submit(editing === "new" ? once.send(input) : input);
     if (editing === "new" && (once.refused(res) || !res)) router.refresh();
-    if (res?.ok) { setSaved(replayed(res) ? te("recorded.before") : t("saved")); setEditing(null); router.refresh(); }
+    if (res?.ok) { notify.saved(t("saved"), replayed(res), byName(input.nameAr)); setEditing(null); router.refresh(); }
   }
 
   const m = editing === "new" ? null : methods.find((x) => x.id === editing) ?? null;
   return (
     <Stack aria-labelledby="methods-title">
       <Heading id="methods-title">{t("methods")}</Heading>
-      {saved ? <Alert tone="success">{saved}</Alert> : null}
       {methods.map((x) => (
         <Row key={x.id}>
           <Text as="span">{x.nameAr} · {x.bankName ?? "—"} · <bdi dir="ltr">{x.accountNumber ?? "—"}</bdi>{x.isActive ? "" : ` (${t("inactive")})`}</Text>
@@ -309,18 +306,16 @@ export function AdminMethods({ methods }: { methods: AdminMethod[] }) {
 export function AdminPlatformSettings({ whatsappNumber }: { whatsappNumber: string | null }) {
   const t = useTranslations("billing.admin");
   const router = useRouter();
+  const notify = useNotify();
   const save = useActionForm(setPlatformSettingsAction);
-  const [saved, setSaved] = useState(false);
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setSaved(false);
     const res = await save.submit({ whatsappNumber: textOrNull(new FormData(e.currentTarget).get("whatsappNumber")) });
-    if (res?.ok) { setSaved(true); router.refresh(); }
+    if (res?.ok) { notify.success(t("saved")); router.refresh(); }
   }
   return (
     <Stack aria-labelledby="platform-settings-title">
       <Heading id="platform-settings-title">{t("settings")}</Heading>
-      {saved ? <Alert tone="success">{t("saved")}</Alert> : null}
       <Form onSubmit={(e) => void onSubmit(e)}>
         <ErrorAlert error={save.error} refusal={save.refusal} />
         <Field label={t("whatsappNumber")} name="whatsappNumber" defaultValue={whatsappNumber ?? ""} dir="ltr" inputMode="tel" maxLength={30} error={save.fields.whatsappNumber} />

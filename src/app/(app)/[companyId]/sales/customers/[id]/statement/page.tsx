@@ -5,7 +5,7 @@ import { paperCurrency } from "@/lib/print/money";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
-import { Alert } from "@/components/ui/Alert";
+import { PageState } from "@/components/ui/Alert";
 import { Card } from "@/components/ui/Card";
 import { DownloadLink } from "@/components/ui/DownloadLink";
 import { Actions, NoPrint, Stack } from "@/components/ui/layout";
@@ -63,7 +63,7 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
           <PrintReportHeader {...letterhead} title={t("title", { name: customer.name })} scope={printed} scopeTitle={tPrint("box.statement")}
             party={{ title: tPrint("box.customer"), rows: partyRows(tPrint("customer"), { ...customer, code: res.data.customer.code, name: paperName(res.data.customer.name, customer.nameEn, { en: (await getLocale()) === "en" }) }, { ...letterhead.labels, code: tPrint("code") }) }} />
         </>
-      ) : <Alert tone="error">{errorMessage(te, res)}</Alert>}
+      ) : <PageState tone="error">{errorMessage(te, res)}</PageState>}
     </Stack>
   );
 }

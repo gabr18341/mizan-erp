@@ -25,5 +25,5 @@ async function Return({ params, searchParams }: { params: Promise<{ companyId: s
   const doc = await purchasesService.returnDoc(companyId, id);
   if (!doc) notFound();
   const letterhead = await companyLetterhead(companyId, { branchId: doc.branchId });
-  return <WithSlips companyId={companyId} sp={sp} sourceId={id} moved><ReturnView companyId={companyId} branch={currentBranchId(sp, shell.branches)} doc={doc} saved={sp.saved === "1"} letterhead={letterhead} /></WithSlips>;
+  return <WithSlips companyId={companyId} sp={sp} sourceId={id} moved><ReturnView companyId={companyId} branch={currentBranchId(sp, shell.branches)} doc={doc} letterhead={letterhead} /></WithSlips>;
 }

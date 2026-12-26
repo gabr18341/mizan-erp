@@ -4,15 +4,15 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { useMemo, useRef, useState } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { DateInput } from "@/components/ui/DateInput";
 import { stopAtUnreadDate } from "@/components/ui/unread-date";
-import { FixLink } from "@/components/ui/FixLink";
 import { Select, TextInput } from "@/components/ui/inputs";
 import { Actions, Row, Stack, StickyBar } from "@/components/ui/layout";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { RollCall } from "@/components/ui/RollCall";
+import { SavedByButtons } from "@/components/ui/Form";
 import type { RollRow } from "@/components/ui/RollCall";
 import { EmptyState } from "@/components/ui/states";
 import { Text } from "@/components/ui/text";
@@ -20,6 +20,8 @@ import { isStaleActionError } from "@/lib/actions/stale-action";
 import type { ActionResult } from "@/lib/actions/result";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { AttendanceDay, LeaveType } from "@/types/hr";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { recordAttendanceAction } from "../actions";
 import { attendanceBatch, exceptionCount } from "../hr-model";
 import type { Mark, StoredDay } from "../hr-model";
@@ -45,6 +47,7 @@ export function AttendanceToday({ companyId, day, today, people, stored, leaveTy
   const te = useTranslations("errors");
   const ui = useUiMessages();
   const router = useRouter();
+  const notify = useNotify();
   const busy = useRef(false);
   const storedMap = useMemo(() => Object.fromEntries(stored.map((s) => [s.employeeId, { status: s.status, leaveTypeId: s.leaveTypeId, lateMinutes: s.lateMinutes, overtimeHours: s.overtimeHours, note: s.note } satisfies StoredDay])), [stored]);
   const initial = (): Record<string, Mark> => Object.fromEntries(stored.map((s) => [s.employeeId, {
@@ -52,9 +55,8 @@ export function AttendanceToday({ companyId, day, today, people, stored, leaveTy
   } satisfies Mark]));
   const [marks, setMarks] = useState<Record<string, Mark>>(initial);
   const [open, setOpen] = useState<Record<string, { late?: boolean; ot?: boolean }>>(() => Object.fromEntries(stored.map((s) => [s.employeeId, { late: s.lateMinutes > 0, ot: s.overtimeHours > 0 }])));
-  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
-  const [banner, setBanner] = useState<{ text: string; refusal?: ActionResult<unknown> } | null>(null);
-  const [saved, setSaved] = useState<number | null>(null);
+  const [rowErrors, setRowErrors] = useErrorState<Record<string, string>>({});
+  const [banner, setBanner] = useErrorState<{ text: string; refusal?: ActionResult<unknown> } | null>(null);
   const [pending, setPending] = useState(false);
   const leaves = leaveTypes.filter((l) => l.isActive);
   const batch = attendanceBatch(day, marks, storedMap);
@@ -62,7 +64,6 @@ export function AttendanceToday({ companyId, day, today, people, stored, leaveTy
   const dirty = batch.rows.length > 0;
 
   function set(id: string, m: Mark | null) {
-    setSaved(null);
     setBanner(null);
     setRowErrors((e) => { const n = { ...e }; delete n[id]; return n; });
     setMarks((all) => { const n = { ...all }; if (m) n[id] = m; else n[id] = { status: "present" }; return n; });
@@ -95,7 +96,7 @@ export function AttendanceToday({ companyId, day, today, people, stored, leaveTy
     busy.current = false;
     setPending(false);
     if (res?.ok) {
-      setSaved(batch.rows.length);
+      notify.success(t("saved", { count: batch.rows.length }), { testId: "attendance-saved" });
       setRowErrors({});
       router.refresh();
       return;
@@ -140,6 +141,7 @@ export function AttendanceToday({ companyId, day, today, people, stored, leaveTy
   });
 
   return (
+    <SavedByButtons>
     <Stack gap="lg">
       <LeaveGuard when={dirty && !pending} messages={ui.leave} />
       <Row>
@@ -154,16 +156,16 @@ export function AttendanceToday({ companyId, day, today, people, stored, leaveTy
         {reportHref ? <Button icon="chart" href={reportHref}>{t("report")}</Button> : null}
       </Row>
       <Text>{day === today ? t("defaultToday") : t("defaultDay")}</Text>
-      {saved !== null ? <Alert tone="success"><span data-testid="attendance-saved">{t("saved", { count: saved })}</span></Alert> : null}
-      {banner ? <Alert tone="error" action={<FixLink refusal={banner.refusal} />}><span data-testid="hr-error">{banner.text}</span></Alert> : null}
+      <ErrorAlert error={banner?.text} refusal={banner?.refusal} testId="hr-error" />
       {people.length === 0 ? empty ?? <EmptyState>{t("noEmployees")}</EmptyState> : <RollCall label={t("listLabel")} rows={rows} />}
       {leaves.length === 0 ? <Text variant="meta">{t("noLeaveTypes")}</Text> : null}
       <StickyBar>
         <Actions>
           <Text testId="attendance-count">{count === 0 ? t("allPresent") : t("exceptions", { count })}</Text>
-          <Button variant="primary" disabled={!dirty} pending={pending} pendingLabel={t("saving")} onClick={() => { if (!stopAtUnreadDate()) void save(); }} data-testid="attendance-save">{t("save")}</Button>
+          <Button variant="primary" data-saves disabled={!dirty} pending={pending} pendingLabel={t("saving")} onClick={() => { if (!stopAtUnreadDate()) void save(); }} data-testid="attendance-save">{t("save")}</Button>
         </Actions>
       </StickyBar>
     </Stack>
+    </SavedByButtons>
   );
 }

@@ -28,7 +28,7 @@ async function Return({ params, searchParams }: { params: Promise<{ companyId: s
   if (!doc) notFound();
   const here = hrefWithBranch(`/${companyId}/sales/returns/${id}`, currentBranchId(sp, shell.branches));
   const canOpenCustomer = shell.can.customersView || !!shell.can.customersManage;
-  return <WithSlips companyId={companyId} sp={sp} sourceId={id} moved><ReturnView branch={currentBranchId(sp, shell.branches)} companyId={companyId} doc={doc} saved={sp.saved === "1"} template={templates.sales_return}
+  return <WithSlips companyId={companyId} sp={sp} sourceId={id} moved><ReturnView branch={currentBranchId(sp, shell.branches)} companyId={companyId} doc={doc} template={templates.sales_return}
     phoneFix={phoneFix(companyId, { id: doc.customerId, isCash: doc.customerIsCash, phoneIs: doc.customerPhoneIs }, !!shell.can.customersManage, here)}
     customerHref={canOpenCustomer && !doc.customerIsCash ? customerHref(companyId, doc.customerId, { back: here }) : undefined} /></WithSlips>;
 }

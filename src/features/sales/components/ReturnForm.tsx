@@ -8,7 +8,7 @@ import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { FixLink } from "@/components/ui/FixLink";
 import { useNegativeCash } from "@/components/NegativeCash";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
@@ -30,6 +30,8 @@ import type { ReturnEntry } from "./return-model";
 import { NO_SALES_ERRORS, salesErrorsOf } from "./sales-errors";
 import type { SalesErrors } from "./sales-errors";
 import { carryBranch } from "@/lib/branch/current-branch";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 type Method = "cash" | "bank" | "credit";
 const NO_ENTRY: ReturnEntry = { qty: "", batches: {} };
@@ -47,9 +49,11 @@ function ReturnFormBody({ companyId, inv, boxes, rest = false, warehouses = [] }
   warehouses?: { id: string; name: string }[];
 }) {
   const t = useTranslations("sales.return");
+  const tr = useTranslations("sales.returns");
   const ts = useTranslations("sales.errors");
   const te = useTranslations("errors");
   const router = useRouter();
+  const notify = useNotify();
   const cash = useNegativeCash();
   const form = useActionForm(cash.ask(postReturnAction));
   const created = useFormCreated();
@@ -68,8 +72,8 @@ function ReturnFormBody({ companyId, inv, boxes, rest = false, warehouses = [] }
   const boxesOf = (m: Method | "") => boxes.filter((b) => b.branchId === inv.branchId && b.currency === inv.currency && (m === "bank" ? b.kind === "bank" : b.kind === "cash"));
   const options = boxesOf(method);
   const [box, setBox] = useState(method && method !== "credit" ? options[0]?.id ?? "" : "");
-  const [problem, setProblem] = useState<string | null>(null);
-  const [errors, setErrors] = useState<SalesErrors>(NO_SALES_ERRORS);
+  const [problem, setProblem] = useErrorState<string | null>(null);
+  const [errors, setErrors] = useErrorState<SalesErrors>(NO_SALES_ERRORS);
   const [sentLines, setSentLines] = useState<string[]>([]);
 
   const picked = lines.flatMap((l) => {
@@ -105,8 +109,9 @@ function ReturnFormBody({ companyId, inv, boxes, rest = false, warehouses = [] }
       created(); // the return is posted: this invoice's return page opens empty next time, never the same lines under a new key (T7-F)
       setSent(true); // the edits are saved: leaving to the invoice is not a loss
       // the return's own document (nav round N4 item 3, B6): print it and send it on WhatsApp
+      notify.success(tr(rest ? "savedUndelivered" : "saved"));
       const rid = (res.data as { id?: unknown } | null)?.id;
-      router.push(carryBranch(typeof rid === "string" ? `/${companyId}/sales/returns/${rid}?saved=1` : `/${companyId}/sales/invoices/${inv.id}`, window.location.search));
+      router.push(carryBranch(typeof rid === "string" ? `/${companyId}/sales/returns/${rid}` : `/${companyId}/sales/invoices/${inv.id}`, window.location.search));
       return;
     }
     if (requestIds.refused(res)) return;
@@ -125,10 +130,10 @@ function ReturnFormBody({ companyId, inv, boxes, rest = false, warehouses = [] }
     <Form onSubmit={submit} gap="lg">
       <LeaveGuard when={(rest ? touched : picked.length > 0) && !form.pending && !sent} messages={ui.leave} />
       <Text>{t(rest ? "restIntro" : later ? "introLater" : "intro")}</Text>
-      {problem ? <Alert tone="error">{problem}</Alert> : null}
+      <ErrorAlert error={problem} />
       <RecordedBefore answer={requestIds.earlier} list={`/${companyId}/sales/returns`} open={(id) => `/${companyId}/sales/returns/${id}`} />
-      {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
-      {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
+      <ErrorAlert error={form.requestFailed && form.error ? form.error : null} />
+      <ErrorAlert error={errors.form} refusal={errors.refusal} />
       <DataTable label={t(rest ? "restTitle" : "title", { number: inv.number ?? "" })} rows={lines} rowKey={(l) => l.id} editable gridFrom="md"
         rowError={(l) => lineError(l.id)} errorSummary={ui.tableErrors} columns={[
         { key: "item", header: t("item"), kind: "name", cell: (l) => <bdi>{l.itemName}</bdi> },

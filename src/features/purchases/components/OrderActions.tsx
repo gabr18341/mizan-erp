@@ -1,9 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/dialogs";
 import { Actions, Stack } from "@/components/ui/layout";
@@ -17,6 +16,9 @@ import { isStaleActionError } from "@/lib/actions/stale-action";
 import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { phoneState, whatsappLink } from "@/lib/whatsapp";
 import type { OrderStatus } from "@/types/purchases";
+import { useErrorState } from "@/lib/hooks/useErrorState";
+import { ofThisPage, useNotify } from "@/lib/hooks/useNotify";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 import { closeOrderAction, saveOrderAction } from "../actions";
 import { purchaseMessage } from "./purchase-errors";
 
@@ -34,11 +36,12 @@ export function OrderActions({ companyId, orderId, number, status, supplierName,
   const tp = useTranslations("purchases.errors");
   const te = useTranslations("errors");
   const c = useTranslations("common");
-  const router = useRouter();
+  const { refresh, settling } = useSettledRefresh();
+  const notify = useNotify();
   const ids = useDocumentRequestId();
   const busy = useRef(false);
   const [pending, setPending] = useState<"send" | "close" | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorState<string | null>(null);
   const [fallback, setFallback] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [reason, setReason] = useState("");
@@ -66,7 +69,8 @@ export function OrderActions({ companyId, orderId, number, status, supplierName,
         const saved = await saveOrderAction({ companyId, id: orderId, status: "sent", requestId: ids.get() }).catch(() => undefined);
         // the message went; the order still reads «مسودة» when its save failed (M-4): said, with the reason when there is one
         if (!saved?.ok) setError(`${t("markSentFailed")}${saved ? ` ${purchaseMessage(tp, te, saved) ?? ""}` : ""}`);
-        router.refresh();
+        else notify.success(t("markedSent"), { doc: ofThisPage(orderId, number) });
+        refresh();
       }
     } finally {
       setPending(null);
@@ -80,13 +84,13 @@ export function OrderActions({ companyId, orderId, number, status, supplierName,
     busy.current = false;
     setPending(null);
     setConfirm(false);
-    if (res?.ok) { router.refresh(); return; }
+    if (res?.ok) { notify.success(t(status === "draft" ? "draftCancelled" : "closed"), { doc: ofThisPage(orderId, number) }); refresh(); return; }
     setError(res ? purchaseMessage(tp, te, res) : te("network"));
   }
 
   return (
     <Stack>
-      {error ? <Alert tone="error">{error}</Alert> : null}
+      <ErrorAlert error={error} />
       {state !== "ok" ? (
         <Alert tone="warning" action={phoneHref ? <Button variant="ghost" href={phoneHref}>{t("addPhone")}</Button> : undefined}>
           {state === "missing" ? t("noPhone") : t("badPhone")}{phoneHref ? "" : ` ${t("phoneWho")}`}
@@ -95,7 +99,7 @@ export function OrderActions({ companyId, orderId, number, status, supplierName,
       <Actions>
         <Button variant="primary" icon="message" pending={pending === "send"} disabled={state !== "ok" || pending !== null} onClick={() => void send()}>{t("send")}</Button>
         <PrintInApp href={printHref(companyId, "purchase_order", orderId)} label={t("supplierPage")} icon="print" disabled={pending !== null} />
-        {canWrite && open ? <Button variant="danger" disabled={pending !== null} onClick={() => setConfirm(true)}>{status === "draft" ? t("cancelDraft") : t("close")}</Button> : null}
+        {canWrite && open ? <Button variant="danger" pending={settling} disabled={pending !== null} onClick={() => setConfirm(true)}>{status === "draft" ? t("cancelDraft") : t("close")}</Button> : null}
       </Actions>
       <Text variant="meta">{t("shareNote")}</Text>
       {fallback ? <Link href={fallback}>{t("openWhatsapp")}</Link> : null}

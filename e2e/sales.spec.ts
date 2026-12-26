@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { clickHydrated } from "./hydration";
+import { expectNotice, notices } from "./notice";
 import { pickOption, selectField } from "./search-select";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 
@@ -98,7 +99,7 @@ test.describe("sales", () => {
     const w = await world(page);
     await fillCreditSale(page, w);
     await page.getByRole("button", { name: "اعتمد البيع" }).click();
-    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}/, { timeout: 20_000 });
 
     await page.goto(`/${w.companyId}`);
     // this month by default: 10,000 sold, nothing the month before → no honest percentage, so «no comparison» and no arrow
@@ -135,6 +136,26 @@ test.describe("sales", () => {
     expect(width).toBeLessThanOrEqual(page.viewportSize()!.width);
   });
 
+  test("a posted sale says so with its invoice's link, and what it warned of names that invoice and outlives the next one (T014-2 fix 1)", async ({ page }) => {
+    const w = await world(page);
+    must(await w.owner.rpc("company_update_settings", { p_company_id: w.companyId, p_settings: { allow_negative_stock: true } }), "settings");
+    // 150 of the 100 in stock, then 2 more: both leave the item below zero
+    await fillCreditSale(page, w);
+    await page.getByLabel("الكمية أرز النيل 1 كيلو", { exact: true }).fill("150");
+    await expect(page.getByTestId("sale-total")).toContainText("750,000");
+    await page.getByRole("button", { name: "اعتمد البيع" }).click();
+    const done = await expectNotice(page, "success", "اعتُمدت الفاتورة.", { timeout: 20_000 });
+    await expect(done.getByRole("link")).toHaveText(/^INV-MAIN-\d+$/);
+    await expect(done.getByRole("link")).toHaveAttribute("href", /\/sales\/invoices\/[0-9a-f-]{36}/);
+    const first = (await done.getByRole("link").innerText()).trim();
+    const warned = notices(page, "warning").filter({ hasText: "صار رصيد بعض الأصناف سالباً" });
+    await expect(warned.getByRole("link", { name: first })).toBeVisible();
+    await fillCreditSale(page, w);
+    await page.getByRole("button", { name: "اعتمد البيع" }).click();
+    await expect(warned).toHaveCount(2, { timeout: 20_000 });
+    await expect(warned.filter({ hasText: first })).toHaveCount(1);
+  });
+
   test("a taxed item sold to a customer with his own price list posts at the server's total (E4-C1)", async ({ page }) => {
     const w = await world(page);
     const unit = must(await w.owner.from("units").select("id").eq("company_id", w.companyId).eq("name_ar", "حبة").single(), "unit") as { id: string };
@@ -165,7 +186,7 @@ test.describe("sales", () => {
     await expect(page.getByTestId("sale-total")).toContainText("4,600");
     await expect(page.getByText(/حسب قائمة أسعار هذا العميل/)).toBeVisible();
     await page.getByRole("button", { name: "اعتمد البيع" }).click();
-    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}/, { timeout: 20_000 });
     await expect(page.getByTestId("invoice-total")).toContainText("4,600");
     // nothing left behind: one posted invoice, no draft
     const docs = must(await w.owner.from("sales_invoices").select("status").eq("company_id", w.companyId), "invoices") as { status: string }[];
@@ -176,7 +197,7 @@ test.describe("sales", () => {
     const w = await world(page);
     await fillCreditSale(page, w);
     await page.getByRole("button", { name: "اعتمد البيع" }).dblclick();
-    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}$/, { timeout: 20_000 });
     await expect(page.getByTestId("invoice-total")).toContainText("10,000");
     const invoices = must(await w.owner.from("sales_invoices").select("id,number,status").eq("company_id", w.companyId), "invoices") as { id: string; number: string; status: string }[];
     expect(invoices).toHaveLength(1);
@@ -232,7 +253,7 @@ test.describe("sales", () => {
     await page.locator("input[type=file]").setInputFiles({ name: "bankak.png", mimeType: "image/png", buffer: png });
     await expect(page.getByText("أُرفقت الصورة")).toBeVisible({ timeout: 20_000 });
     await page.getByRole("button", { name: "اعتمد البيع" }).click();
-    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}$/, { timeout: 20_000 });
     const [popup] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "افتح الصورة" }).click()]);
     await popup.waitForURL(/\/storage\/v1\/object\/sign\/payment-attachments\//, { timeout: 20_000 });
   });

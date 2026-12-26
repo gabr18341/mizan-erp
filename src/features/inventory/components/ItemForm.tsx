@@ -11,7 +11,6 @@ import type { FormEvent } from "react";
 import { Amount } from "@/components/ui/Amount";
 import { FixLink } from "@/components/ui/FixLink";
 import { Banner } from "@/components/ui/Banner";
-import { SavedBefore } from "@/components/ui/SavedBefore";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Field } from "@/components/ui/Field";
@@ -28,6 +27,10 @@ import {
 } from "./item-form-model";
 import type { ItemFormState } from "./item-form-model";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { Form } from "@/components/ui/Form";
+import { ErrorAlert, FieldError } from "@/components/ui/Alert";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 type Branch = { id: string; nameAr: string; nameEn: string | null };
 export type SdgPrices = { prices: Record<string, { amount: string | null; source: "branch" | "list" }>; warnings: { code: string }[] };
@@ -38,7 +41,7 @@ export type SdgPrices = { prices: Record<string, { amount: string | null; source
  * and its answer is shown next to the field it concerns. For a member without inventory.items.manage the same page is read-only.
  */
 function ItemFormBody({
-  companyId, detail, categories, units, priceLists, taxes, branches, canManage, canPrices, costVisible, costLabels, sdg, justSaved, brands = [], suppliers = [],
+  companyId, detail, categories, units, priceLists, taxes, branches, canManage, canPrices, costVisible, costLabels, sdg, brands = [], suppliers = [],
 }: {
   companyId: string;
   /** null: a new item. */
@@ -54,7 +57,6 @@ function ItemFormBody({
   /** Only for a member who may see cost (read on the server; see CostLabels). */
   costLabels?: CostLabels;
   sdg?: SdgPrices;
-  justSaved?: boolean | "again";
   /** T009: the brands written before (suggestions), and the suppliers to prefer one of (none = the reader may not see suppliers: no such field). */
   brands?: string[];
   suppliers?: SupplierOption[];
@@ -66,6 +68,7 @@ function ItemFormBody({
   const locale = useLocale();
   const ui = useUiMessages();
   const router = useRouter();
+  const notify = useNotify();
   const form = useActionForm(saveItemAction);
   const created = useFormCreated();
   const once = useCreateOnce();
@@ -78,8 +81,7 @@ function ItemFormBody({
   const original = useMemo(() => (detail ? formFromDetail(detail) : null), [detail]);
   const [f, setF] = useState<ItemFormState>(() => original ?? emptyForm(defaultUnit?.id ?? ""));
   const [barcodeDraft, setBarcodeDraft] = useState<Record<string, string>>({});
-  const [saved, setSaved] = useState<boolean | "again">(justSaved ?? false);
-  const [genError, setGenError] = useState<string | null>(null);
+  const [genError, setGenError] = useErrorState<string | null>(null);
   const [factorsBlocked, setFactorsBlocked] = useState(false);
   // after a successful save the form takes the saved item (new unit rows get their ids, so "generate" works at once)
   const [seen, setSeen] = useState(detail);
@@ -95,7 +97,7 @@ function ItemFormBody({
   const lists = priceLists.filter((l) => l.isActive || detail?.prices.some((p) => p.priceListId === l.id));
   const editing = detail !== null;
   const baseName = unitLabel(f.baseUnitId);
-  const set = <K extends keyof ItemFormState>(key: K, value: ItemFormState[K]) => { setSaved(false); setF((s) => ({ ...s, [key]: value })); };
+  const set = <K extends keyof ItemFormState>(key: K, value: ItemFormState[K]) => { setF((s) => ({ ...s, [key]: value })); };
   const err = (...keys: string[]) => keys.map((k) => form.fields[k]).find(Boolean);
   // R52: a fractional factor on a whole-only base unit, said at the factor as it is typed (the server refuses it the same way)
   const fractional = new Set(fractionalFactorKeys(f, units));
@@ -103,12 +105,10 @@ function ItemFormBody({
   function addBarcode(key: string) {
     const v = (barcodeDraft[key] ?? "").trim();
     if (!v) return;
-    setSaved(false);
     setF((s) => ({ ...s, units: s.units.map((u) => (u.key === key && !u.barcodes.includes(v) ? { ...u, barcodes: [...u.barcodes, v] } : u)) }));
     setBarcodeDraft((d) => ({ ...d, [key]: "" }));
   }
   function removeBarcode(key: string, code: string) {
-    setSaved(false);
     setF((s) => ({ ...s, units: s.units.map((u) => (u.key === key ? { ...u, barcodes: u.barcodes.filter((b) => b !== code) } : u)) }));
   }
   async function generate(key: string, itemUnitId: string) {
@@ -127,7 +127,6 @@ function ItemFormBody({
     setF((s) => ({ ...s, units: [...s.units, { key: newUnitKey(), unitId: next?.id ?? "", factor: "", barcodes: [] }] }));
   }
   function changeCurrency(cur: Currency) {
-    setSaved(false);
     // the RPC wants every price re-entered in the new currency (it refuses the same numbers): start the cells empty
     setF((s) => {
       // T009: the lowest price is in the price currency too: 30 pounds are never 30 dollars
@@ -149,8 +148,9 @@ function ItemFormBody({
       const id = (res.data as { id?: string } | null)?.id;
       if (!editing && id) {
         created(); // a new item exists: «صنف جديد» opens empty next time, not on this item's code and units (T7-F)
-        router.push(keepBranch(carryReturn(`/${companyId}/inventory/items/${id}?saved=${replayed(res) ? "again" : "1"}`, window.location.search)));
-      } else { setSaved(true); setReseed(true); router.refresh(); }
+        notify.saved(t("saved"), replayed(res), { id, label: input.nameAr ?? f.nameAr, href: keepBranch(`/${companyId}/inventory/items/${id}`) });
+        router.push(keepBranch(carryReturn(`/${companyId}/inventory/items/${id}`, window.location.search)));
+      } else { notify.saved(t("saved"), false, detail ? { id: detail.id, label: f.nameAr } : null); setReseed(true); router.refresh(); }
     }
   }
 
@@ -176,10 +176,9 @@ function ItemFormBody({
 
   return (
     <>
-    <form onSubmit={onSubmit} className="mz-stack mz-stack--lg" noValidate>
-      {saved === "again" ? <SavedBefore /> : saved ? <Banner tone="info">{t("saved")}</Banner> : null}
+    <Form onSubmit={onSubmit} gap="lg">
       {editing ? null : <RecordedBefore answer={once.earlierOf()} open={(id) => `/${companyId}/inventory/items/${id}`} />}
-      {topError && (editing || !once.earlierOf()) ? <Banner tone="error">{topError}</Banner> : null}
+      <ErrorAlert error={topError && (editing || !once.earlierOf()) ? topError : null} />
       {!canManage ? <Banner tone="info">{t("readOnly")}</Banner> : null}
 
       <fieldset disabled={!canManage} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }} className="mz-stack mz-stack--lg">
@@ -233,12 +232,12 @@ function ItemFormBody({
           <div className="mz-stack">
             <h2 className="mz-h-feature">{t("units")}</h2>
             <p className="mz-body">{t("unitsIntro")}</p>
-            <Field as="select" label={t("baseUnit")} value={f.baseUnitId} onChange={(e) => { setSaved(false); setFactorsBlocked(false); setF((s) => setBaseUnit(s, e.target.value, original)); }}
+            <Field as="select" label={t("baseUnit")} value={f.baseUnitId} onChange={(e) => { setFactorsBlocked(false); setF((s) => setBaseUnit(s, e.target.value, original)); }}
               error={err("baseUnitId") ?? inUseAt("base_unit_id")} hint={original && f.baseUnitId !== original.baseUnitId
                 ? `${t("baseSwitchNote")}${amountsOfOldBase(f, original).length > 0 ? ` ${t("baseAmountsNote", { unit: unitLabel(original.baseUnitId) })}` : ""}` : undefined}>
               {activeUnits.concat(units.filter((u) => !u.isActive && u.id === f.baseUnitId)).map((u) => <option key={u.id} value={u.id}>{nameOf(u, locale)}</option>)}
             </Field>
-            {err("units") ? <Banner tone="error">{err("units")}</Banner> : null}
+            <FieldError>{err("units")}</FieldError>
             {f.units.map((u, i) => {
               const n = i + 1;
               const factorErr = err(`units[${i}].factor`, `units.${i}.factor`) ?? (fractional.has(u.key) ? te("fieldAt.units.factor.fraction_base") : undefined)
@@ -249,7 +248,7 @@ function ItemFormBody({
                   <div className="mz-row">
                     <strong>{i === 0 ? t("baseRow", { n, unit: unitLabel(u.unitId) }) : t("unitRow", { n })}</strong>
                     {i > 0 ? (
-                      <Button variant="ghost" onClick={() => { setSaved(false); setF((s) => ({ ...s, units: s.units.filter((x) => x.key !== u.key) })); }}>
+                      <Button variant="ghost" onClick={() => { setF((s) => ({ ...s, units: s.units.filter((x) => x.key !== u.key) })); }}>
                         {t("removeUnit", { n })}
                       </Button>
                     ) : null}
@@ -257,7 +256,7 @@ function ItemFormBody({
                   {i > 0 ? (
                     <div className="mz-grid-2">
                       <Field as="select" label={t("unitN", { n })} value={u.unitId} error={unitErr}
-                        onChange={(e) => { setSaved(false); setF((s) => ({ ...s, units: s.units.map((x) => (x.key === u.key ? { ...x, unitId: e.target.value } : x)) })); }}>
+                        onChange={(e) => { setF((s) => ({ ...s, units: s.units.map((x) => (x.key === u.key ? { ...x, unitId: e.target.value } : x)) })); }}>
                         <option value="">{t("chooseUnit")}</option>
                         {activeUnits.filter((x) => x.id !== f.baseUnitId && (x.id === u.unitId || !f.units.some((y) => y.unitId === x.id))).map((x) => (
                           <option key={x.id} value={x.id}>{nameOf(x, locale)}</option>
@@ -265,11 +264,11 @@ function ItemFormBody({
                       </Field>
                       <Field label={t("factorN", { n })} value={u.factor} inputMode="decimal" dir="ltr" error={factorErr}
                         hint={u.unitId && u.factor ? t("factorHint", { unit: unitLabel(u.unitId), factor: u.factor, base: baseName }) : t("factorBlank", { base: baseName })}
-                        onChange={(e) => { setSaved(false); setF((s) => ({ ...s, units: s.units.map((x) => (x.key === u.key ? { ...x, factor: e.target.value, suggested: undefined } : x)) })); }} />
+                        onChange={(e) => { setF((s) => ({ ...s, units: s.units.map((x) => (x.key === u.key ? { ...x, factor: e.target.value, suggested: undefined } : x)) })); }} />
                       {u.suggested && u.factor === "" ? (
                         <div className="mz-row">
                           <span className="mz-meta">{t("factorSuggest", { value: u.suggested })}</span>
-                          <Button variant="ghost" onClick={() => { setSaved(false); setF((s) => ({ ...s, units: s.units.map((x) => (x.key === u.key ? { ...x, factor: u.suggested ?? "", suggested: undefined } : x)) })); }}>
+                          <Button variant="ghost" onClick={() => { setF((s) => ({ ...s, units: s.units.map((x) => (x.key === u.key ? { ...x, factor: u.suggested ?? "", suggested: undefined } : x)) })); }}>
                             {t("factorApply")}<span className="mz-sr"> {unitLabel(u.unitId)}</span>
                           </Button>
                         </div>
@@ -307,7 +306,7 @@ function ItemFormBody({
                 </div>
               );
             })}
-            {genError ? <Banner tone="error">{genError === "network" ? t("generateNetwork") : t("generateFailed")}</Banner> : null}
+            <ErrorAlert error={genError ? genError === "network" ? t("generateNetwork") : t("generateFailed") : null} />
             <div><Button onClick={addUnit} disabled={f.units.length >= activeUnits.length}>{t("addUnit")}</Button></div>
           </div>
         </Card>
@@ -380,7 +379,7 @@ function ItemFormBody({
                           <input className="mz-field__input mz-price-input" dir="ltr" inputMode="decimal" aria-label={t("priceLabel", { list: nameOf(l, locale), unit: unitLabel(u.unitId) })}
                             aria-invalid={badCells.has(k) ? true : undefined}
                             value={f.prices[k] ?? ""}
-                            onChange={(e) => { setSaved(false); setF((s) => ({ ...s, prices: { ...s.prices, [k]: e.target.value } })); }} />
+                            onChange={(e) => { setF((s) => ({ ...s, prices: { ...s.prices, [k]: e.target.value } })); }} />
                         </td>
                       );
                     })}
@@ -390,7 +389,7 @@ function ItemFormBody({
             </table>
           </div>
           {lowPrices ? <Banner tone="warn">{t("more.pricesBelowMin")}</Banner> : null}
-          {Object.keys(form.fields).some((k) => k.startsWith("prices")) ? <Banner tone="error">{t("pricesInvalid")}</Banner> : null}
+          <FieldError>{Object.keys(form.fields).some((k) => k.startsWith("prices")) ? t("pricesInvalid") : null}</FieldError>
         </fieldset>
       </Card>
 
@@ -456,7 +455,7 @@ function ItemFormBody({
         <Link className="mz-link mz-link--tap" href={keepBranch(`/${companyId}/inventory/items`)}>{c("back")}</Link>
       )}
 
-    </form>
+    </Form>
     {editing && canPrices ? (
       <BranchPrices companyId={companyId} detail={detail!} priceLists={priceLists.filter((l) => l.isActive)} branches={branches} unitLabel={unitLabel} />
     ) : null}
@@ -472,20 +471,19 @@ function BranchPrices({ companyId, detail, priceLists, branches, unitLabel }: {
   const locale = useLocale();
   const ui = useUiMessages();
   const router = useRouter();
+  const notify = useNotify();
   const form = useActionForm(setBranchPriceAction);
   const [branchId, setBranchId] = useState(branches[0]?.id ?? "");
   const [listId, setListId] = useState(priceLists.find((l) => l.isDefault)?.id ?? priceLists[0]?.id ?? "");
   const [itemUnitId, setItemUnitId] = useState(detail.units[0]?.itemUnitId ?? "");
   const [price, setPrice] = useState("");
-  const [done, setDone] = useState<string | null>(null);
   const branchName = new Map(branches.map((b) => [b.id, nameOf(b, locale)]));
   const listName = new Map(priceLists.map((l) => [l.id, nameOf(l, locale)]));
   const unitOfItemUnit = new Map(detail.units.map((u) => [u.itemUnitId, u.unitId]));
 
   async function submit(next: { branchId: string; listId: string; itemUnitId: string; price: string }, message: string) {
-    setDone(null);
     const res = await form.submit({ companyId, branchId: next.branchId, priceListId: next.listId, itemUnitId: next.itemUnitId, price: next.price });
-    if (res?.ok) { setDone(message); setPrice(""); router.refresh(); }
+    if (res?.ok) { notify.success(message); setPrice(""); router.refresh(); }
   }
 
   return (
@@ -493,8 +491,7 @@ function BranchPrices({ companyId, detail, priceLists, branches, unitLabel }: {
       <div className="mz-stack" role="group" aria-label={t("branchPrices")}>
         <h2 className="mz-h-feature">{t("branchPrices")}</h2>
         <p className="mz-body">{t("branchPricesIntro", { currency: detail.priceCurrency })}</p>
-        {done ? <Banner tone="info">{done}</Banner> : null}
-        {form.error ? <Banner tone="error">{form.error}</Banner> : null}
+        <ErrorAlert error={form.error} />
         {detail.branchPrices.length ? (
           <ul className="mz-list">
             {detail.branchPrices.map((p) => (

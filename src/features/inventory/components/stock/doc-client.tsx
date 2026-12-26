@@ -5,10 +5,12 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { useNotify } from "@/lib/hooks/useNotify";
+import type { NoteDoc } from "@/lib/hooks/useNotify";
 import { recordedIn, requestConflict } from "@/lib/actions/recorded-read";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { PickerOption } from "@/components/ui/ItemPicker";
-import { Warnings } from "@/components/ui/Restricted";
 import type { LookupItem, LookupResult, LookupUse } from "@/types/inventory";
 import type { ItemStock } from "@/types/stock";
 import { optionPicture } from "../ItemThumb";
@@ -38,14 +40,19 @@ export function useSavedBefore() {
   };
 }
 
-/** The warnings of an RPC result. A replayed answer (`replayed: true`, warnings stored as null) shows "not available", never "none". */
-export function DocWarnings({ data, warnings }: { data: unknown; warnings: Warning[] | undefined }) {
+/**
+ * Says the warnings of an RPC's answer as ONE orange note, a line for each (T014-2). A replayed answer (`replayed: true`, warnings stored as
+ * null) says «not available», never «none». `lines`: sentences the screen words itself; `action`: the way to what they ask for.
+ */
+export function useSayWarnings() {
   const tc = useTranslations("inventory.stock.common");
-  const replayed = (data as { replayed?: boolean; warnings?: unknown } | null)?.replayed === true && (data as { warnings?: unknown }).warnings === null;
-  const list = replayed ? null : (warnings ?? []).map((w) => ({
-    code: w.code, message: tc.has(`warning.${w.code}`) ? tc(`warning.${w.code}`) : tc("warning.other", { code: w.code }),
-  }));
-  return <Warnings warnings={list} unavailable={tc("warningsUnavailable")} />;
+  const notify = useNotify();
+  return (data: unknown, warnings: Warning[] | undefined, doc: NoteDoc, op: string, more: { lines?: string[]; action?: ReactNode } = {}) => {
+    const replayed = (data as { replayed?: boolean; warnings?: unknown } | null)?.replayed === true && (data as { warnings?: unknown }).warnings === null;
+    const list = replayed ? [tc("warningsUnavailable")]
+      : [...(more.lines ?? []), ...(warnings ?? []).map((w) => (tc.has(`warning.${w.code}`) ? tc(`warning.${w.code}`) : tc("warning.other", { code: w.code })))];
+    notify.warnings(list, doc, { op, action: more.action });
+  };
 }
 
 /**

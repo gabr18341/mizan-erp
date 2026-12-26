@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { notices } from "./notice";
 import { pickOption, selectField } from "./search-select";
 import { SUPABASE_URL, dbSkipReason, probeSupabase, joinByInvite } from "./support";
 
@@ -84,7 +85,7 @@ test.describe("nav round N4a screens", () => {
     await page.getByLabel("المبلغ (SDG)", { exact: true }).fill("800");
     await expect(page.getByTestId("collect-reconcile")).toContainText("300");
     await page.getByRole("button", { name: "سجّل التحصيل" }).click();
-    await page.getByRole("link", { name: "افتح سند القبض" }).click({ timeout: 20_000 });
+    await notices(page, "success").getByRole("link", { name: /^RCV-/ }).click({ timeout: 20_000 }); // the note names its document by its number (T014-2 fix 1)
     await expect(page).toHaveURL(/\/sales\/receipts\/[0-9a-f-]{36}$/);
     // the collect page is kept alive but hidden (cacheComponents / Activity) and lists the same debt: the receipt's own lines are the visible ones
     await expect(page.getByText("رصيد افتتاحي — Q-17").filter({ visible: true })).toBeVisible();
@@ -179,12 +180,12 @@ test.describe("nav round N4a screens", () => {
     await picker.press("Enter");
     await expect(page.getByTestId("sale-total")).toContainText("5,000");
     await page.getByRole("button", { name: "اعتمد البيع" }).click();
-    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}$/, { timeout: 20_000 });
     await page.getByRole("link", { name: "مرتجع من هذه الفاتورة" }).click();
     await page.getByLabel("الكمية المرتجعة أرز النيل 1 كيلو").fill("1");
     await page.getByLabel("طريقة رد المبلغ").selectOption("cash");
     await page.getByRole("button", { name: "سجّل المرتجع" }).click();
-    await expect(page).toHaveURL(/\/sales\/returns\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/returns\/[0-9a-f-]{36}$/, { timeout: 20_000 });
     await expect(page.getByText("سُجّل المرتجع.")).toBeVisible();
     await expect(page.getByTestId("return-total")).toContainText("5,000");
     await expect(page.getByRole("button", { name: "اطبع A4" })).toBeVisible();
@@ -214,7 +215,7 @@ test.describe("nav round N4a screens", () => {
     await picker.fill(itemCode);
     await picker.press("Enter");
     await page.getByRole("button", { name: "اعتمد البيع" }).click();
-    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}$/, { timeout: 20_000 });
     // N4a re-review N1: never the live wa.me (it redirects to api.whatsapp.com and re-encodes the text; a runner may have no internet):
     // the address the app produced is caught and answered here, and asserted as the app built it
     let sent = "";

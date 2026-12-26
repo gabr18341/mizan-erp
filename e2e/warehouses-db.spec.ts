@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import { clickHydrated } from "./hydration";
 import { dbSkipReason, probeSupabase } from "./support";
 import { openOptions, selectField } from "./search-select";
+import { notices } from "./notice";
 
 // The warehouses screen against a real database (CI runs it on the local stack with E2E_REQUIRE_SUPABASE=1; elsewhere it names why it skips).
 // The owner adds a second warehouse, the stock documents offer it, a repeated code is refused in Arabic, the default warehouse cannot be stopped.
@@ -66,7 +67,7 @@ test("the owner adds a warehouse from the inventory section and the stock docume
   await page.goto(`${company}/inventory/warehouses`);
   const defaultRow = page.getByTestId("warehouse-MAIN");
   await clickHydrated(defaultRow.getByRole("button", { name: /^أوقف/ }));
-  await expect(page.getByRole("alert").filter({ hasText: "لا يُوقَف المخزن الافتراضي للبيع" })).toBeVisible();
+  await expect(notices(page, "error").filter({ hasText: "لا يُوقَف المخزن الافتراضي للبيع" })).toBeVisible();
 
   // making the new one the default, then stopping the old default, works
   await page.getByTestId("warehouse-WH2").getByRole("button", { name: /^اجعله افتراضياً للبيع/ }).click();

@@ -27,7 +27,6 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
     companyLetterhead(companyId), later ? stockService.deliveryLoad(companyId, note.invoiceId) : null,
   ]);
   if (!slip.ok) return refused(slip);
-  const warnings = typeof sp.warn === "string" ? sp.warn.split(".").filter((c) => /^[A-Z_]{3,40}$/.test(c)).slice(0, 10) : [];
-  return <DeliveryNoteView ctx={loaded.ctx} note={note} slip={slip.data} letterhead={letterhead} saved={sp.saved === "1"} warnings={warnings}
+  return <DeliveryNoteView ctx={loaded.ctx} note={note} slip={slip.data} letterhead={letterhead}
     moreToDeliver={!!load?.ok && load.data.status === "posted" && load.data.warehouses.length > 0} />;
 }

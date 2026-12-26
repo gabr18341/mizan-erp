@@ -4,7 +4,7 @@ import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { FileInput } from "@/components/ui/FileInput";
@@ -12,6 +12,9 @@ import { Actions, Stack } from "@/components/ui/layout";
 import { Heading, Text } from "@/components/ui/text";
 import type { ActionResult } from "@/lib/actions/result";
 import { useActionForm } from "@/lib/hooks/useActionForm";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { ConfirmDialog } from "@/components/ui/dialogs";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { removeCompanyLogoAction, uploadCompanyLogoAction } from "../actions";
 import { LOGO_TYPES, logoProblem } from "../logo";
 
@@ -34,17 +37,16 @@ export function CompanyLogo({ companyId, stored }: { companyId: string; stored: 
   const t = useTranslations("settings.company.logo");
   const ui = useUiMessages();
   const router = useRouter();
+  const notify = useNotify();
   const upload = useActionForm((form: FormData) => uploadCompanyLogoAction(companyId, form));
   const remove = useActionForm((id: string) => removeCompanyLogoAction(id));
-  const [local, setLocal] = useState<"size" | "type" | null>(null);
-  const [done, setDone] = useState<"uploaded" | "removed" | null>(null);
+  const [local, setLocal] = useErrorState<"size" | "type" | null>(null);
   const [confirming, setConfirming] = useState(false);
   const busy = upload.pending || remove.pending;
   const refused = fileProblem(upload.result);
   const problem = local ?? refused;
 
   async function onFile(file: File) {
-    setDone(null);
     setConfirming(false);
     const p = logoProblem(file);
     setLocal(p);
@@ -52,15 +54,14 @@ export function CompanyLogo({ companyId, stored }: { companyId: string; stored: 
     const form = new FormData();
     form.set("file", file);
     const res = await upload.submit(form);
-    if (res?.ok) { setDone("uploaded"); router.refresh(); }
+    if (res?.ok) { notify.success(t("uploaded")); router.refresh(); }
   }
 
   async function onRemove() {
-    setDone(null);
     setLocal(null);
     const res = await remove.submit(companyId);
     setConfirming(false);
-    if (res?.ok) { setDone("removed"); router.refresh(); }
+    if (res?.ok) { notify.success(t("removed")); router.refresh(); }
   }
 
   return (
@@ -68,10 +69,9 @@ export function CompanyLogo({ companyId, stored }: { companyId: string; stored: 
       <Stack>
         <Heading>{t("title")}</Heading>
         <Text>{t("intro")}</Text>
-        {done ? <Alert tone="success">{t(done)}</Alert> : null}
-        {problem ? <Alert tone="error">{t(`errors.${problem}`)}</Alert> : null}
-        {!problem && upload.error ? <Alert tone="error">{upload.error}</Alert> : null}
-        {remove.error ? <Alert tone="error">{remove.error}</Alert> : null}
+        <ErrorAlert error={problem ? t(`errors.${problem}`) : null} />
+        <ErrorAlert error={!problem && upload.error ? upload.error : null} />
+        <ErrorAlert error={remove.error} />
         {stored ? (
           stored.url ? (
             // a private object behind a short-lived signed link: next/image cannot optimise it, and the preview must show the file as uploaded
@@ -82,18 +82,10 @@ export function CompanyLogo({ companyId, stored }: { companyId: string; stored: 
         <FileInput messages={ui.file} label={stored ? t("replace") : t("upload")} buttonLabel={t("choose")} accept={LOGO_TYPES.join(",")} loadingHint={t("loading")}
           disabled={busy} statusText={upload.pending ? t("uploading") : ""} statusTestId="company-logo-status" onFile={(f) => void onFile(f)} />
         <Text variant="meta">{t("hint")}</Text>
-        {stored ? (
-          confirming ? (
-            <Alert tone="warning" action={
-              <Actions>
-                <Button variant="danger" pending={remove.pending} onClick={() => void onRemove()}>{t("removeConfirm")}</Button>
-                <Button variant="ghost" disabled={remove.pending} onClick={() => setConfirming(false)}>{t("keep")}</Button>
-              </Actions>
-            }>{t("removeQuestion")}</Alert>
-          ) : (
-            <Actions><Button variant="ghost" disabled={busy} onClick={() => { setDone(null); setConfirming(true); }}>{t("remove")}</Button></Actions>
-          )
-        ) : null}
+        {stored ? <Actions><Button variant="ghost" disabled={busy} onClick={() => setConfirming(true)}>{t("remove")}</Button></Actions> : null}
+        <ConfirmDialog open={confirming} title={t("remove")} tone="danger" onClose={() => setConfirming(false)} onConfirm={() => void onRemove()} confirmLabel={t("removeConfirm")} cancelLabel={t("keep")} pending={remove.pending}>
+          <Text>{t("removeQuestion")}</Text>
+        </ConfirmDialog>
       </Stack>
     </Card>
   );

@@ -14,10 +14,10 @@ beforeEach(() => { act.cancel.mockReset(); act.refresh.mockReset(); });
 const tick = () => new Promise((r) => setTimeout(r, 5));
 type Dialog = { open: boolean; confirmLabel: string; cancelLabel: string; onConfirm: () => void; reason: { value: string; required?: boolean; maxLength?: number; onChange: (v: string) => void } };
 const opened = () => {
-  const f = driveForm(<PaymentCancel companyId="c" voucherId="v" />);
+  const f = driveForm(<PaymentCancel companyId="c" voucherId="v" number="PAY-1" />);
   const dialog = () => f.elements().find((e) => "onConfirm" in e.props)!.props as Dialog;
   (f.elements().find((e) => e.props.variant === "danger")!.props.onClick as () => void)();
-  return { f, dialog, error: () => f.elements().find((e) => e.props["data-testid"] === "payment-cancel-error")?.props.children };
+  return { f, dialog, error: () => f.elements().find((e) => e.props.testId === "payment-cancel-error")?.props.error };
 };
 
 it("asks for a reason, sends it trimmed, once, and reads the page again", async () => {

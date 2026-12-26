@@ -8,6 +8,7 @@ import { Banner } from "@/components/ui/Banner";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { LookupResult } from "@/types/inventory";
+import { PageState } from "@/components/ui/Alert";
 import { fmtNum, itemHref, nameOf } from "./format";
 import { optionPicture } from "./ItemThumb";
 
@@ -25,7 +26,7 @@ export function LookupResults({ companyId, result, onPick, currentBranch = null 
   const warn = (c: string) => result.warnings.some((w) => w.code === c);
   return (
     <div className="mz-stack" data-testid="lookup-results">
-      {result.scaleRejected ? <Banner tone="error">{t("scaleRejected")}</Banner> : null}
+      {result.scaleRejected ? <PageState tone="error">{t("scaleRejected")}</PageState> : null}
       {result.scale ? (
         <Banner tone="info">{t(result.scale.kind === "weight" ? "scaleWeight" : "scalePrice", { value: fmtNum(result.scale.value) })}</Banner>
       ) : null}

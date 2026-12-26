@@ -13,6 +13,7 @@ import { FormDialog } from "@/components/ui/dialogs";
 import { Select, TextInput } from "@/components/ui/inputs";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import type { SupplierRow } from "@/types/purchases";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { saveSupplierAction } from "../actions";
 import { NO_PURCHASE_ERRORS, purchaseErrorsOf } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
@@ -37,7 +38,7 @@ export function SupplierQuickAdd({ companyId, once, open, onClose, onAdded }: {
   const router = useRouter();
   /** the supplier that was named, as he is stored */
   const found = recordedIn(once.earlierOf() ?? undefined)?.row as SupplierRow | undefined;
-  const [errors, setErrors] = useState<PurchaseErrors>(NO_PURCHASE_ERRORS);
+  const [errors, setErrors] = useErrorState<PurchaseErrors>(NO_PURCHASE_ERRORS);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();

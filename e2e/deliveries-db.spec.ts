@@ -5,6 +5,7 @@ import type { Page } from "@playwright/test";
 import { clickHydrated } from "./hydration";
 import { pickOption, selectField } from "./search-select";
 import { SUPABASE_URL, dbSkipReason, joinByInvite, probeSupabase } from "./support";
+import { expectNotice } from "./notice";
 
 // Deliveries (T012) against a real database (CI: local stack; elsewhere it names why it skips): a sale delivered later from two warehouses, a note, the
 // storekeeper's report, a reversal, the rest cancelled, and the figures of every screen on the way.
@@ -73,7 +74,7 @@ test("sold 20 from two warehouses, delivered in parts, reversed, the rest cancel
   await expect(page.getByTestId("sale-total")).toContainText("100,000");
   await page.getByRole("combobox", { name: "طريقة الدفع" }).selectOption("credit");
   await clickHydrated(page.getByRole("button", { name: "اعتمد البيع" }));
-  await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1/, { timeout: 20_000 });
+  await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}/, { timeout: 20_000 });
   const invoice = /invoices\/([0-9a-f-]{36})/.exec(page.url())![1];
   await expect(page.getByTestId("invoice-delivery")).toHaveText("لم تُسلَّم");
 
@@ -104,7 +105,9 @@ test("sold 20 from two warehouses, delivered in parts, reversed, the rest cancel
   await store.getByLabel(/الكمية المسلَّمة/).fill("5");
   await store.getByLabel("اسم المستلم (اختياري)").fill("عثمان");
   await clickHydrated(store.getByRole("button", { name: "سلِّم وأصدر الإذن" }));
-  await expect(store).toHaveURL(/\/inventory\/deliveries\/[0-9a-f-]{36}\?saved=1&warn=INVOICE_UNPAID/, { timeout: 20_000 });
+  await expect(store).toHaveURL(/\/inventory\/deliveries\/[0-9a-f-]{36}/, { timeout: 20_000 });
+  await expectNotice(store, "success", "صدر إذن التسليم");
+  await expectNotice(store, "warning", "لم تُسدَّد هذه الفاتورة بالكامل.");
   await expect(store.getByRole("heading", { level: 1 })).toContainText(/DN-/);
   await expect(store.getByTestId(`line-${w.code}`)).toContainText("7"); // what is left
 
@@ -123,7 +126,7 @@ test("sold 20 from two warehouses, delivered in parts, reversed, the rest cancel
   await page.goto(`/${w.id}/inventory/deliveries/new?invoice=${invoice}&warehouse=${w.main}`);
   await expect(page.getByLabel(/الكمية المسلَّمة/)).toHaveValue("7", { timeout: 20_000 });
   await clickHydrated(page.getByRole("button", { name: "سلِّم وأصدر الإذن" }));
-  await expect(page).toHaveURL(/\/inventory\/deliveries\/[0-9a-f-]{36}\?saved=1/, { timeout: 20_000 });
+  await expect(page).toHaveURL(/\/inventory\/deliveries\/[0-9a-f-]{36}/, { timeout: 20_000 });
   await page.goto(`/${w.id}/inventory/deliveries/print?invoice=${invoice}`);
   await expect(page.getByTestId("slip-paper")).toHaveCount(2, { timeout: 20_000 });
   await page.goBack();
@@ -138,11 +141,11 @@ test("sold 20 from two warehouses, delivered in parts, reversed, the rest cancel
   await page.goto(`/${w.id}/sales/invoices/${invoice}/return`);
   await page.getByLabel("الكمية المرتجعة أرز النيل").fill("2");
   await clickHydrated(page.getByRole("button", { name: "سجّل المرتجع" }));
-  await expect(page).toHaveURL(/\/sales\/returns\/[0-9a-f-]{36}\?saved=1/, { timeout: 20_000 });
+  await expect(page).toHaveURL(/\/sales\/returns\/[0-9a-f-]{36}/, { timeout: 20_000 });
   await page.goto(`/${w.id}/sales/invoices/${invoice}/cancel-rest`);
   await expect(page.getByText("75,000")).toBeVisible({ timeout: 20_000 });
   await clickHydrated(page.getByRole("button", { name: "ألغِ ما لم يُسلَّم" }));
-  await expect(page).toHaveURL(/\/sales\/returns\/[0-9a-f-]{36}\?saved=1/, { timeout: 20_000 });
+  await expect(page).toHaveURL(/\/sales\/returns\/[0-9a-f-]{36}/, { timeout: 20_000 });
   await expect(page.getByRole("heading", { level: 1 })).toContainText("إلغاء ما لم يُسلَّم");
   await page.goto(`/${w.id}/inventory/deliveries`);
   await expect(page.getByText("لا مبيعات تنتظر التسليم.")).toBeVisible({ timeout: 20_000 });

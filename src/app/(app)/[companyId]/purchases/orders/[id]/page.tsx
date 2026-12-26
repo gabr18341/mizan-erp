@@ -28,6 +28,6 @@ async function Order({ params, searchParams }: { params: Promise<{ companyId: st
   // «أضف الهاتف» (owner's navigation rule): the supplier's card with the phone focused, then back to this order
   const here = hrefWithBranch(`/${companyId}/purchases/orders/${id}`, currentBranchId(sp, shell.branches));
   const phoneHref = shell.can.suppliersManage ? hrefWithBranch(withReturn(`/${companyId}/purchases/suppliers/${order.supplierId}`, here, { focus: "phone" }), currentBranchId(sp, shell.branches)) : null;
-  return <OrderView companyId={companyId} branch={currentBranchId(sp, shell.branches)} order={order} saved={sp.saved === "1"} phoneHref={phoneHref}
+  return <OrderView companyId={companyId} branch={currentBranchId(sp, shell.branches)} order={order} phoneHref={phoneHref}
     can={{ write: !!shell.can.purchaseOrder, invoice: !!shell.can.purchaseInvoice }} letterhead={letterhead} />;
 }

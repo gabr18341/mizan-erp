@@ -72,7 +72,8 @@ async function attach(page: Page, file: { name: string; mimeType: string; buffer
   await field.setInputFiles(file);
   await expect(page.getByTestId("attachment").filter({ hasText: file.name.replace(/\.\w+$/, "") })).toBeVisible({ timeout: 30_000 });
 }
-const iso = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+// the company's day, not UTC's: from 22:00 UTC the company is in tomorrow already, and counts one day more
+const iso = (days: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Khartoum" }).format(new Date(Date.now() + days * 86_400_000));
 const shown = (day: string) => day.split("-").reverse().join("/");
 
 test.describe("document fields and attachments (T009)", () => {

@@ -10,6 +10,7 @@ import { Client } from "pg";
 import { codeIn, newestMail, probeSupabase, SUPABASE_URL } from "./support";
 import { pickOption, selectField } from "./search-select";
 import { challengeOnPage, enrolled, freshCode } from "./two-step";
+import { notices } from "./notice";
 
 // T010: the invitation, from the e-mail to inside the company, as production runs it: e-mail confirmation ON. Everybody who joins types a code of
 // the invited mailbox first and chooses a new password after it, also when his account has one. The attacks are tests of their own. The other database specs run with confirmation off (supabase/config.toml), so this file has a job of its own in CI
@@ -1030,7 +1031,7 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     await expect(row).toContainText("أرسل الرابط بنفسك");
     await row.getByRole("button", { name: "أعد الإرسال" }).click();
     await row.getByRole("button", { name: "أعد الإرسال", exact: true }).click();
-    await expect(row.getByRole("alert")).toContainText("والرابط الذي عندك يعمل", { timeout: 20_000 });
+    await expect(notices(page, "error")).toContainText("والرابط الذي عندك يعمل", { timeout: 20_000 });
     const p = await visitor(browser);
     await p.goto(link);
     await expect(p.getByRole("button", { name: "أرسل لي الرمز" })).toBeVisible({ timeout: 20_000 });
@@ -1076,7 +1077,7 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     await phone.getByLabel("البريد الإلكتروني").fill(lost);
     await phone.getByRole("checkbox", { name: "الفرع الرئيسي" }).check();
     await phone.getByRole("button", { name: "أرسل الدعوة" }).click();
-    await expect(phone.getByRole("alert").filter({ hasText: "تعذّر الاتصال" })).toBeVisible({ timeout: 5_000 });
+    await expect(notices(phone, "error").filter({ hasText: "تعذّر الاتصال" })).toBeVisible({ timeout: 5_000 });
     await expect(phone.getByTestId("invite-link")).toContainText(email);
     await ctx.setOffline(false);
     await phone.waitForTimeout(2000);

@@ -8,7 +8,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert, FieldError } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Form } from "@/components/ui/Form";
@@ -31,6 +31,10 @@ import { DuplicateNotice } from "./DuplicateNotice";
 import { customerErrorsOf } from "./customer-errors";
 import type { CustomerErrors } from "./customer-errors";
 import { carryBranch } from "@/lib/branch/current-branch";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { ConfirmDialog } from "@/components/ui/dialogs";
+import { useErrorState } from "@/lib/hooks/useErrorState";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 
 type Branch = { id: string; name: string };
 type PriceListOption = { id: string; name: string; isDefault: boolean; isActive: boolean };
@@ -81,6 +85,8 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
   const c = useTranslations("common");
   const ui = useUiMessages();
   const router = useRouter();
+  const { refresh, settling } = useSettledRefresh();
+  const notify = useNotify();
   const created = useFormCreated();
   const keepBranch = useKeepBranch();
   const locale = useLocale();
@@ -116,9 +122,8 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
     const next = withoutDupParam(window.location.pathname, window.location.search);
     if (next !== null) router.replace(next, { scroll: false });
   }, [router]);
-  const [errors, setErrors] = useState<CustomerErrors>(NO_ERRORS);
+  const [errors, setErrors] = useErrorState<CustomerErrors>(NO_ERRORS);
   const once = useCreateOnce();
-  const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const phoneCheck = checkCustomerPhone(phone), phone2Check = checkCustomerPhone(phone2), whatsappCheck = checkCustomerPhone(whatsapp);
   const showBranches = !isCash && branches.length > 1;
@@ -154,7 +159,6 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (pending || !canManage) return;
-    setNotice(null);
     const fields: Record<string, string> = {};
     const lim = parseCreditLimit(limit, currency);
     const days = parseTermsDays(terms);
@@ -186,7 +190,7 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
     const changes = customerChanges(before, after);
     if (customer && Object.keys(changes).length === 0) {
       if (back) return router.push(back);
-      return setNotice(t("saved"));
+      return void notify.success(t("saved"));
     }
     setErrors(NO_ERRORS);
     setPending(true);
@@ -198,21 +202,22 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
       if (!customer) created(); // a new customer exists: «عميل جديد» opens empty next time (T7-F); an edit is not a create
       const found = duplicateWarnings(res.warnings), again = !customer && replayed(res), similar = similarFields(again, res.warnings);
       setDups(found);
+      const doc = { id: res.data.id, label: name.trim(), href: keepBranch(`/${companyId}/sales/customers/${res.data.id}`) };
       // M5: a save another customer shares a number with is said before going anywhere: a new customer's page carries it, an edit stays
       if (back && found.length === 0 && similar.length === 0) {
-        setNotice(again ? te("recorded.before") : t("savedReturning"));
+        notify.saved(t("savedReturning"), again, doc);
         router.push(back);
         return;
       }
       // a new customer: the button stays pending while the page changes (a second press then is another customer: this
       // one is settled; T7-F fix 1). FreshForm opens the form empty on the next visit.
+      notify.saved(t("saved"), again, doc);
+      notify.warnings(similar.map((x) => t(x === "tax_number" ? "dup.someTax" : "dup.someCr")), doc, { op: "similar" });
       if (!customer) {
-        return router.push(carryBranch(withReturn(`/${companyId}/sales/customers/${res.data.id}`, back,
-          { saved: again ? "again" : "1", ...(similar.length ? { similar: similar.join(",") } : {}), ...(found.length ? { dup: duplicatesParam(found) } : {}) }), window.location.search));
+        return router.push(carryBranch(withReturn(`/${companyId}/sales/customers/${res.data.id}`, back, found.length ? { dup: duplicatesParam(found) } : {}), window.location.search));
       }
       setPending(false);
-      setNotice(t("saved"));
-      router.refresh();
+      refresh();
       return;
     }
     setPending(false);
@@ -222,10 +227,7 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
 
   async function setActive(active: boolean) {
     if (!customer || pending) return;
-    // stopping asks once more (review M7): the customer can no longer be sold to
-    if (!active && !confirmStop) return setConfirmStop(true);
     setConfirmStop(false);
-    setNotice(null);
     setErrors(NO_ERRORS);
     setPending(true);
     let stale = false;
@@ -233,8 +235,8 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
       .catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     setPending(false);
     if (res?.ok) {
-      setNotice(active ? t("reactivated") : t("stopped"));
-      router.refresh();
+      notify.success(active ? t("reactivated") : t("stopped"), back ? { link: { label: t("returnBack"), href: back } } : undefined);
+      refresh();
     } else fail(res, stale);
   }
 
@@ -250,11 +252,9 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
 
   return (
     <Form onSubmit={submit} gap="lg">
-      {notice ? <Alert tone="success" action={back && !pending ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : undefined}>{notice}</Alert> : null}
       <RecordedBefore answer={once.earlierOf()} open={(id) => `/${companyId}/sales/customers/${id}`} />
-      {errors.form ? <Alert tone="error">{errors.form}</Alert> : null}
+      <ErrorAlert error={errors.form} />
       {customer && !customer.isActive ? <Alert tone="warning">{t("inactiveBanner")}</Alert> : null}
-      {confirmStop ? <Alert tone="warning">{t("stopWarning")}</Alert> : null}
       {!canManage ? <Alert tone="info">{t("readOnly")}</Alert> : null}
       {isCash ? <Alert tone="info">{t("cashNote")}</Alert> : null}
       {dups.length ? <DuplicateNotice companyId={companyId} duplicates={dups} /> : null}
@@ -360,7 +360,7 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
             {!allBranches ? branches.map((b) => (
               <Checkbox key={b.id} label={b.name} checked={branchIds.includes(b.id)} onChange={(e) => toggleBranch(b.id, e.target.checked)} />
             )) : null}
-            {errors.fields.branchIds ? <Alert tone="error">{errors.fields.branchIds}</Alert> : null}
+            <FieldError>{errors.fields.branchIds}</FieldError>
           </Fieldset>
           </div>
         </Card>
@@ -378,12 +378,16 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
           {links?.newSale ? <Button variant="ghost" icon="plus" href={links.newSale}>{t("newSale")}</Button> : null}
           {canManage && customer && !isCash ? (
             customer.isActive
-              ? <Button variant="danger" disabled={pending} onClick={() => void setActive(false)}>{confirmStop ? t("stopConfirm") : t("stop")}</Button>
-              : <Button disabled={pending} onClick={() => void setActive(true)}>{t("reactivate")}</Button>
+              ? <Button variant="danger" disabled={pending || settling} onClick={() => setConfirmStop(true)}>{t("stop")}</Button>
+              : <Button disabled={pending || settling} onClick={() => void setActive(true)}>{t("reactivate")}</Button>
           ) : null}
           {back ? <Button variant="ghost" href={back}>{c("back")}</Button> : null}
         </Actions>
       </Stack>
+      {/* stopping asks once more (review M7): the customer can no longer be sold to */}
+      <ConfirmDialog open={confirmStop} title={t("stop")} tone="warning" onClose={() => setConfirmStop(false)} onConfirm={() => void setActive(false)} confirmLabel={t("stopConfirm")} cancelLabel={c("cancel")}>
+        <Text>{t("stopWarning")}</Text>
+      </ConfirmDialog>
     </Form>
   );
 }

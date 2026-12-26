@@ -1,7 +1,6 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Card } from "@/components/ui/Card";
@@ -10,7 +9,6 @@ import { CellCheckbox, Switch } from "@/components/ui/inputs";
 import { Row, Stack } from "@/components/ui/layout";
 import { DescriptionList } from "@/components/ui/List";
 import { Restricted } from "@/components/ui/Restricted";
-import { LiveStatus } from "@/components/ui/states";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Tag } from "@/components/ui/Tag";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
@@ -21,6 +19,8 @@ import type { Asked, ReasonAccountOption } from "./settings-model";
 import { VoucherReasons } from "./VoucherReasons";
 import type { ReasonsPreview } from "./VoucherReasons";
 import type { VoucherReason } from "@/types/voucher";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 
 export type MatrixCell = { role: string; permission: string; granted: boolean; byDefault: boolean; overridden: boolean };
 export type SettingsData = {
@@ -51,20 +51,21 @@ const without = <T,>(o: Record<string, T>, id: string) => Object.fromEntries(Obj
  */
 export function InventorySettings({ data, reasonsPreview }: { data: SettingsData; reasonsPreview?: ReasonsPreview }) {
   const t = useTranslations("settings.inventory");
-  const router = useRouter();
+  const { refresh, settling } = useSettledRefresh();
+  const notify = useNotify();
   const perm = useActionForm(setInventoryPermissionAction);
   const neg = useActionForm(setNegativeStockAction);
   // each control's asked value, kept until its own answer is on the page (N-3: two changes may be in flight; another control's refresh
   // never shows this one's old value); a refusal drops it, so the server's value shows again
   const [asked, setAsked] = useState<Record<string, Asked>>({});
-  const [status, setStatus] = useState<string | null>(null);
+  /** its answer is on the way, or the page that shows it is */
+  const waits = (id: string, server: boolean) => !!asked[id] && (asked[id].inFlight || (settling && asked[id].value !== server));
   const label = (p: string) => t(`permissions.perms.${key(p)}.label`);
 
   async function change(id: string, value: boolean, serverWas: boolean, send: () => Promise<{ ok: boolean } | undefined>, saved: () => string) {
-    setStatus(null);
     setAsked((a) => ({ ...a, [id]: { value, serverWas, inFlight: true } }));
     const res = await send();
-    if (res?.ok) { setAsked((a) => ({ ...a, [id]: { value, serverWas, inFlight: false } })); setStatus(saved()); router.refresh(); }
+    if (res?.ok) { setAsked((a) => ({ ...a, [id]: { value, serverWas, inFlight: false } })); notify.success(saved()); refresh(); }
     else setAsked((a) => without(a, id));
   }
   const toggle = (c: MatrixCell, role: string, granted: boolean) =>
@@ -79,12 +80,11 @@ export function InventorySettings({ data, reasonsPreview }: { data: SettingsData
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("title")} intro={t("intro")} />
       <Alert tone="info">{t("ownerOnly")}</Alert>
-      <LiveStatus>{status}</LiveStatus>
       <ErrorAlert error={perm.error ?? neg.error} refusal={perm.error ? perm.refusal : neg.refusal} />
       <Card>
         <Stack>
           <Heading>{t("negative.title")}</Heading>
-          <Switch label={t("negative.label")} hint={t("negative.hint")} checked={negShown} disabled={!data.isOwner} pending={Boolean(asked.negative?.inFlight)}
+          <Switch label={t("negative.label")} hint={t("negative.hint")} checked={negShown} disabled={!data.isOwner} pending={waits("negative", data.negativeAllowed)}
             onChange={(v) => void setNegative(v)} />
           <Text variant="meta">{data.negativeAllowed ? t("negative.on") : t("negative.off")}</Text>
         </Stack>
@@ -103,7 +103,7 @@ export function InventorySettings({ data, reasonsPreview }: { data: SettingsData
                   return (
                     <Row>
                       <CellCheckbox label={t("permissions.cell", { permission: label(p), role: r.name })} checked={shownValue(c.granted, asked[`${c.role}:${p}`])}
-                        disabled={!data.isOwner} pending={Boolean(asked[`${c.role}:${p}`]?.inFlight)} onChange={(v) => void toggle(c, r.name, v)} />
+                        disabled={!data.isOwner} pending={waits(`${c.role}:${p}`, c.granted)} onChange={(v) => void toggle(c, r.name, v)} />
                       {c.overridden ? <Tag>{t("permissions.changed")}</Tag> : null}
                     </Row>
                   );

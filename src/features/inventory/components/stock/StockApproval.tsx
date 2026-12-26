@@ -8,6 +8,7 @@ import { ApprovalDialog } from "@/components/ui/ApprovalDialog";
 import { Text } from "@/components/ui/text";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { ApproverOption } from "@/types/stock";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { requestApprovalAction } from "../../actions";
 import { useDocErrors } from "./doc-client";
 import { fmtTime } from "./stock-format";
@@ -34,7 +35,7 @@ export function StockApproval({ open, title, companyId, approvers, context, onTo
   const docErrors = useDocErrors();
   const [approver, setApprover] = useState(approvers[0]?.memberId ?? "");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorState<string | null>(null);
   const [pinError, setPinError] = useState<string | undefined>(undefined);
 
   const approverName = (id: string) => {

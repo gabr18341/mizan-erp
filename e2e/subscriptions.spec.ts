@@ -4,6 +4,7 @@ import type { Browser, Page } from "@playwright/test";
 import { Client } from "pg";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 import { enrollOnPage, verifyClient } from "./two-step";
+import { closeNotices, expectNotice } from "./notice";
 
 // T005 Task 10b: subscriptions and payment requests, the user's whole chain (common.md «سلسلة المستخدم»). The owner sees the renewal banner
 // on the dashboard, follows it to «الاشتراك», sends a request with the transfer receipt image; a platform admin approves it in /admin; the
@@ -83,7 +84,9 @@ test.describe("subscriptions (database)", () => {
     // final fix wave: the spec never set it, so the button it checks below was never there
     const settings = admin.locator("form").filter({ has: admin.getByLabel(/رقم واتساب المنصة/) });
     await settings.getByLabel(/رقم واتساب المنصة/).fill("0912345678");
+    await closeNotices(admin); // the payment method's «حُفظ» is not this one's
     await settings.getByRole("button", { name: "احفظ" }).click();
+    await expectNotice(admin, "success", "حُفظ", { timeout: 20_000 }); // a reload before the answer cancels the save
     await admin.reload();
     await expect(admin.getByLabel(/رقم واتساب المنصة/)).toHaveValue(/912345678$/, { timeout: 20_000 });
     const plan = await adminDb.rpc("admin_plan_upsert", { p_plan: { code: "dukkan", price_monthly: 12, extra_branch_monthly: 5 } });

@@ -4,7 +4,7 @@
 // are read only then. Nothing here sums a figure: totals are the RPC's (over the whole filtered set, not a capped page).
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, PageState } from "@/components/ui/Alert";
 import { Amount } from "@/components/ui/Amount";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -123,7 +123,7 @@ export async function ReportScreenView({ kind, ctx, query, errors, raw = {}, rea
       {errors.after ? <Alert tone="warning" action={firstHref ? <Link href={firstHref}>{t("states.first")}</Link> : undefined}>{t("states.badAfter")}</Alert> : null}
       {read === null ? null : read.status === "needItem" ? <EmptyState>{t("filters.needItem")}</EmptyState>
         : read.status === "itemNotFound" ? <Alert tone="warning">{t("filters.itemNotFound", { code: read.code })}</Alert>
-        : read.status === "error" ? <Alert tone="error">{read.message}</Alert>
+        : read.status === "error" ? <PageState tone="error">{read.message}</PageState>
         : read.status === "ok" ? <Body view={read.view} ctx={ctx} t={t} tc={tc} item={read.item} warehouses={warehouses} /> : null}
       {read?.status === "ok" && REPORT_DEFS[kind].paged ? <Row noPrint><Pagination label={t("states.pages")} firstHref={firstHref} nextHref={nextHref} firstLabel={t("states.first")} nextLabel={t("states.next")} /></Row> : null}
       <PrintReportHeader {...letterhead} title={title} scope={[...printScope(t, tp("period"), ctx, query, read, warehouses, categories), ...(nextHref || firstHref ? [{ term: tp("part"), value: tp("partValue") }] : []), { term: tp("printedAt"), value: <bdi dir="ltr">{printedAt}</bdi> }]} />

@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { FormEvent, SetStateAction } from "react";
 import { useNegativeCash } from "@/components/NegativeCash";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert, FieldError, WarningAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { FileInput } from "@/components/ui/FileInput";
@@ -43,7 +43,7 @@ import {
 } from "./sale-model";
 import type { SaleLine, SalePayment, TaxRef, UsdTender } from "./sale-model";
 import { lineErrorsByKey, markRepriceFailed, repriceCodes, repriceLines } from "./sale-lines-model";
-import { NO_SALES_ERRORS, salesErrorsOf } from "./sales-errors";
+import { NO_SALES_ERRORS, salesErrorsOf, salesWarningMessage } from "./sales-errors";
 import { dropPosted, dropSale, keepSale, parseSale, stashKey } from "./sale-stash";
 import { thawStash } from "./sale-stash-drop";
 import type { SaleStash, StashScope } from "./sale-stash";
@@ -52,6 +52,8 @@ import { lazyRetry } from "@/components/ui/lazy-retry";
 
 import type { SalesErrors } from "./sales-errors";
 import { carryBranch, hrefWithBranch } from "@/lib/branch/current-branch";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 const METHODS: PaymentMethod[] = ["cash", "bank", "credit", "cash_usd"];
 // «أضف عميلاً» opens rarely: its dialog is loaded on the first click, not with the form (review M12, bundle margin)
@@ -119,11 +121,13 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   const t = useTranslations("sales.sale");
   const tm = useTranslations("sales.methods");
   const ts = useTranslations("sales.errors");
+  const ti = useTranslations("sales.invoice");
   const tc = useTranslations("sales.customers");
   const te = useTranslations("errors");
   const ui = useUiMessages();
   const at = usePlace(place);
   const router = useRouter();
+  const notify = useNotify();
   const cash = useNegativeCash();
   const form = useActionForm(cash.ask(confirmSaleAction, (i, d) => ({ ...i, draftId: d.id, version: d.version })));
   const created = useFormCreated();
@@ -156,7 +160,6 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   /** the server's customer_id/branch_not_allowed: «افتح فروع العميل» for holders */
   const [branchFix, setBranchFix] = useState(false);
   /** the quick-add's «أُضيف العميل…»: its own line, so a repricing notice does not replace it (review M5) */
-  const [addedNotice, setAddedNotice] = useState<string | null>(null);
   const [needCustomer, setNeedCustomer] = useState(false);
   // null = not chosen yet: a new sale follows the shell's branch (Next keeps this page alive) until any edit (`edited`) or a choice
   const [pickedWarehouse, setWarehouseId] = useState<string | null>(draft?.warehouseId ?? null);
@@ -198,14 +201,15 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   const pricing = (cur: "SDG" | "USD") => ({ currency: cur, rate: usd?.rate ?? null });
   /** the total the server computed when it differs from the form's (a tax changed while the form was open): the payments cover it (I-3) */
   const [serverTotal, setServerTotal] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useErrorState<string | null>(null);
   // a reopened draft's payments come back as saved amounts (the draft does not record which one was filled by itself, R1-m-6)
-  const [notice, setNotice] = useState<string | null>(draft ? t("draftReopened") : null);
-  const [errors, setErrors] = useState<SalesErrors>(NO_SALES_ERRORS);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [reopened, setReopened] = useState(draft !== null && draft !== undefined);
+  const [errors, setErrors] = useErrorState<SalesErrors>(NO_SALES_ERRORS);
   /** the payments as sent with the last refusal (a payment error names the n-th payment SENT) */
   const [sentPayments, setSentPayments] = useState<string[]>([]);
   const [repricing, setRepricing] = useState(false);
-  const [repriceFailed, setRepriceFailed] = useState(false);
+  const [repriceFailed, setRepriceFailed] = useErrorState(false);
   const [draftId, setDraftId] = useState<string | null>(draft?.id ?? null);
   const [savedSig, setSavedSig] = useState<string | null>(null);
   const [markSaved, setMarkSaved] = useState(!!draft);
@@ -214,13 +218,13 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   /** …and it is this very sale (or could not be compared): every press is refused until he starts another */
   const [theirs, setTheirs] = useState(false);
   /** an earlier press may be an invoice already: said (what pressing does, the list) until he presses, whatever he edits meanwhile */
-  const [warned, setWarned] = useState(false);
+  const [warned, setWarned] = useErrorState(false);
   const [need, setNeed] = useState<SaleApprovalNeed | null>(null);
   /** a credit refusal's approval: the PIN dialog opens only when the user asks for it, so the banner's other ways stay reachable (N5) */
   const [creditNeed, setCreditNeed] = useState<SaleApprovalNeed | null>(null);
   const tokens = useRef<Tokens>({});
   const [uploading, setUploading] = useState<string | null>(null);
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useErrorState<string | null>(null);
   // the round trip (nav N1 review N6, nav N3): what is on screen is kept when the user leaves the form (a fix link, the menu) and offered
   // back when he returns to a blank form; a posted sale keeps nothing
   /** the invoice this sale became */
@@ -344,7 +348,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     setAdded((a) => [...a.filter((x) => x.id !== c.id), c]);
     setQuickAdd(false);
     chooseCustomer(c.id, list);
-    setAddedNotice(tc(known ? "quick.chosen" : "quick.added", { name: c.name, doc: "invoice" }));
+    notify.success(tc(known ? "quick.chosen" : "quick.added", { name: c.name, doc: "invoice" }), { key: "added" });
   }
 
   /** Every line priced again from `list`. A failure marks every line (submit is blocked) and offers to try again (review I-1). */
@@ -430,8 +434,11 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       posted.current = res.data.id;
       if (scopeUser && ids.current.saleId) dropPosted(window.sessionStorage, companyId, scopeUser, ids.current.saleId, res.data.id);
       created(); // the invoice exists: «فاتورة جديدة» opens empty next time (its lines, payments and lock were kept: T7-F)
-      const codes = [...new Set(res.warnings.map((w) => w.code).filter((c) => /^[A-Z_]{3,40}$/.test(c)))];
-      router.push(carryBranch(`/${companyId}/sales/invoices/${res.data.id}?saved=${res.data.replayed ? "again" : "1"}${codes.length ? `&warn=${codes.join(".")}` : ""}`, window.location.search));
+      const doc = { id: res.data.id, label: res.data.number ?? ti("saved"), href: carryBranch(`/${companyId}/sales/invoices/${res.data.id}`, window.location.search) };
+      if (res.data.replayed) notify.warning(ti("savedAgain", { number: res.data.number ?? "" }), doc, { op: "again" });
+      else notify.success(ti("saved"), { doc });
+      notify.warnings(res.warnings.map((w) => salesWarningMessage(ts, w.code)), doc, { op: "sale" });
+      router.push(doc.href);
       return true;
     }
     if (!res) {
@@ -510,7 +517,8 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       setErrors({ ...mapped, form: t("usdShort", { paid: money(String(totalErr.paid ?? 0)), total: money(String(totalErr.total ?? 0)) }) });
       return false;
     }
-    setErrors(mapped);
+    // the approval's dialog opens with the reason in it: the form says it once the dialog is closed without an approval, not behind it too
+    setErrors(res.code === "APPROVAL_REQUIRED" && d.context?.type === "sales_invoice" ? { ...mapped, form: null } : mapped);
     return false;
   }
 
@@ -539,6 +547,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     setCreditNeed(null);
     setBranchFix(false);
     setNotice(null);
+    setReopened(false);
     setElsewhere(null);
     setTheirs(false);
     setWarned(false);
@@ -627,7 +636,9 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       setDraftId(null);
       setSavedSig(null);
       ids.current.requestId = null;
-      setNotice(t("draftDiscarded"));
+      setNotice(null);
+      setReopened(false);
+      notify.success(t("draftDiscarded"));
     } else if (res?.code === "DOCUMENT_NOT_DRAFT") {
       // cancelled already (its only answer: sales_invoice_cancel): nothing of it stands, so nothing «may be recorded»
       setDraftId(null);
@@ -702,28 +713,18 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
           <Button type="button" variant="ghost" onClick={() => { if (stashScope) dropSale(window.sessionStorage, companyId, stashScope); setStashSeen(true); }}>{t("stash.discard")}</Button>
         </>}>{t("stash.found", { count: offer.lines.length })}</Alert>
       ) : null}
-      {problem ? (
-        <Alert tone="error" action={needCustomer && canManageCustomers ? <Button type="button" variant="ghost" icon="plus" onClick={() => setQuickAdd(true)}>{t("addCustomer")}</Button>
-          : plan.problem === "noRate" && problem === t("usdProblem.noRate") ? <FixLink fix={{ id: "rate" }} /> : undefined}>{problem}</Alert>
-      ) : null}
-      {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
-      {warned ? <Alert tone="warning" action={<Button variant="ghost" href={`/${companyId}/sales/invoices`}>{t("openList")}</Button>}>{t("maybeRecorded")}</Alert> : null}{/* branch-free: he looks for one sale, whatever its branch */}
-      {errors.form ? (
-        <Alert tone="error" action={elsewhere ? (theirs ? <>{toPosted}<Button type="button" variant="ghost" onClick={startNew}>{te("recorded.startNew")}</Button></> : toPosted)
-          : creditActions ?? <FixLink refusal={errors.refusal} />}>
-          {errors.form}
-        </Alert>
-      ) : null}
-      {notice ? <Alert tone="info">{notice}</Alert> : null}
-      {addedNotice ? <Alert tone="success">{addedNotice}</Alert> : null}
+      <ErrorAlert error={problem} action={needCustomer && canManageCustomers ? <Button type="button" variant="ghost" icon="plus" onClick={() => setQuickAdd(true)}>{t("addCustomer")}</Button>
+          : plan.problem === "noRate" && problem === t("usdProblem.noRate") ? <FixLink fix={{ id: "rate" }} /> : undefined} />
+      <ErrorAlert error={form.requestFailed && form.error ? form.error : null} />
+      {warned ? <WarningAlert action={<Button variant="ghost" href={`/${companyId}/sales/invoices`}>{t("openList")}</Button>}>{t("maybeRecorded")}</WarningAlert> : null}{/* branch-free: he looks for one sale, whatever its branch */}
+      <ErrorAlert error={errors.form} action={elsewhere ? (theirs ? <>{toPosted}<Button type="button" variant="ghost" onClick={startNew}>{te("recorded.startNew")}</Button></> : toPosted)
+          : creditActions ?? <FixLink refusal={errors.refusal} />} />
+      {reopened ? <Alert tone="info">{t("draftReopened")}</Alert> : null}
+      {notice ? <Alert tone="warning">{notice}</Alert> : null}
       {usd && lines.some((l) => l.priceIssue === "noRate") && !repricing ? (
         <Alert tone="info" action={<Button type="button" variant="ghost" onClick={() => void reprice(listId)}>{t("repriceNow")}</Button>}>{t("rateArrived")}</Alert>
       ) : null}
-      {repriceFailed ? (
-        <Alert tone="error" action={<Button type="button" variant="ghost" disabled={repricing} onClick={() => void reprice(listId)}>{t("repriceRetry")}</Button>}>
-          {t("repriceFailed")}
-        </Alert>
-      ) : null}
+      <ErrorAlert error={repriceFailed ? t("repriceFailed") : null} action={<Button type="button" variant="ghost" disabled={repricing} onClick={() => void reprice(listId)}>{t("repriceRetry")}</Button>} />
       {stopped ? <Alert tone="warning" action={<FixLink fix={{ id: "warehouseStopped" }} />}>{t("warehouseStopped", { name: stopped.name })}</Alert> : null}
       {draftId ? (
         <Alert tone="warning" action={canCancelDraft ? <Button type="button" variant="ghost" disabled={pending} onClick={() => void discardDraft()}>{t("discardDraft")}</Button> : undefined}>
@@ -736,7 +737,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
             <SearchSelect label={t("warehouse")} messages={ui.select} value={warehouseId} onChange={chooseWarehouse} error={errors.fields.warehouse_id}
               placeholder={at.chooseWarehouse} hint={at.warehouseHint(warehouseId, warehouses)}
               onSame={() => edited(false)} options={stopped ? [{ value: stopped.id, label: t("stoppedOption", { name: stopped.name }), disabled: true }, ...warehouseChoices] : warehouseChoices} />
-            <SearchSelect label={t("customer")} messages={ui.select} value={customerId} onChange={(v) => { setAddedNotice(null); void chooseCustomer(v); }}
+            <SearchSelect label={t("customer")} messages={ui.select} value={customerId} onChange={(v) => { void chooseCustomer(v); }}
               error={errors.fields.customer_id} disabled={repricing} options={customerChoices} />
             <Select label={t("delivery")} value={later ? "later" : "immediate"} hint={t(later ? "deliveryHint.later" : "deliveryHint.immediate")} onChange={(e) => { edited(false); setLater(e.target.value === "later"); }}
               options={(["immediate", "later"] as const).map((m) => ({ value: m, label: t(`deliveryModes.${m}`) }))} />
@@ -786,8 +787,8 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       <Card>
         <Stack>
           <Heading>{t("paymentsTitle")}</Heading>
-          {uploadError ? <Alert tone="error">{uploadError}</Alert> : null}
-          {errors.fields.payments ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.fields.payments}</Alert> : null}
+          <ErrorAlert error={uploadError} />
+          <FieldError action={<FixLink refusal={errors.refusal} />}>{errors.fields.payments}</FieldError>
           {!usd && currency === "SDG" ? <Row><Text variant="meta">{t("usdNoRate")}</Text><FixLink fix={{ id: "rate" }} /></Row> : null}
           {payments.map((p, i) => {
             const options = boxesFor(p.method, boxes, branchId, currency);
@@ -838,7 +839,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       <Button variant="primary" type="submit" block pending={pending} disabled={repricing} pendingLabel={t("submitting")}>{t("submit")}</Button>
       {branchId && need ? (
         <SaleApproval need={need} companyId={companyId} branchId={branchId} onToken={postApproved}
-          onClose={() => setNeed(null)} />
+          onClose={() => { if (need?.kind === "discount") setErrors((e) => ({ ...e, form: need.why })); setNeed(null); }} />
       ) : null}
     </Form>
     {cash.dialog}

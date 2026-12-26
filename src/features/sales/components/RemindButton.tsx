@@ -2,11 +2,13 @@
 
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Link } from "@/components/ui/Link";
 import { Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { phoneState, whatsappLink } from "@/lib/whatsapp";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { debtReminderAction } from "../actions";
 import { openPending } from "./wa-window";
 import { PhoneHint } from "./PhoneHint";
@@ -33,7 +35,7 @@ export function RemindButton({ companyId, customerId, name, phone, total, overdu
   const te = useTranslations("errors");
   const td = useTranslations("sales.debts");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorState<string | null>(null);
   const [fallback, setFallback] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const state = phoneState(phone);
@@ -69,7 +71,7 @@ export function RemindButton({ companyId, customerId, name, phone, total, overdu
     <>
       <Button type="button" pending={pending} pendingLabel={t("preparing")} disabled={state !== "ok"} onClick={() => void remind()}>{td("remindDebt")}</Button>
       <PhoneHint state={state} fix={phoneFix} />
-      {error ? <Text variant="meta">{error}</Text> : null}
+      <ErrorAlert error={error} />
       {note ? <Text variant="meta">{note}</Text> : null}
       {fallback ? <Link href={fallback}>{t("openWhatsapp")}</Link> : null}
     </>

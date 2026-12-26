@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useNegativeCash } from "@/components/NegativeCash";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert, WarningAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
@@ -30,6 +30,8 @@ import { addMonths, installmentSchedule, typed, wholeNumber } from "../hr-model"
 import { NO_HR_ERRORS, hrErrorsOf } from "./hr-errors";
 import type { HrErrors } from "./hr-errors";
 import { carryBranch } from "@/lib/branch/current-branch";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 /**
  * «اصرف سلفة» (PRD 06 §4, H6): paid now from a pound box (a payment voucher with the employee as party, Dr 1151), deducted from his
@@ -50,6 +52,7 @@ function AdvanceFormBody({ companyId, employees, boxes, place, month, initialEmp
   const ui = useUiMessages();
   const at = usePlace(place);
   const router = useRouter();
+  const notify = useNotify();
   const ids = useDocumentRequestId();
   const busy = useRef(false);
   const [employeeId, setEmployeeId] = useState(employees.some((e) => e.value === initialEmployee) ? initialEmployee! : "");
@@ -61,8 +64,8 @@ function AdvanceFormBody({ companyId, employees, boxes, place, month, initialEmp
   const boxOf = useSettledChoice(boxes.find((b) => b.branchId === place.branchId)?.value ?? "");
   const boxId = boxOf.value;
   const [notes, setNotes] = useState("");
-  const [errors, setErrors] = useState<HrErrors>(NO_HR_ERRORS);
-  const [lost, setLost] = useState(false);
+  const [errors, setErrors] = useErrorState<HrErrors>(NO_HR_ERRORS);
+  const [lost, setLost] = useErrorState(false);
   const [pending, setPending] = useState(false);
   const cash = useNegativeCash();
   const preview = installmentSchedule({ amount, startMonth: start, ...(mode === "count" ? { installments: count } : { installmentAmount: each }) });
@@ -91,7 +94,9 @@ function AdvanceFormBody({ companyId, employees, boxes, place, month, initialEmp
     if (res?.ok) {
       ids.reset();
       created();
-      router.push(carryBranch(`/${companyId}/hr/advances/${String((res.data as { id?: unknown } | null)?.id ?? "")}?done=1`, window.location.search));
+      const d = res.data as { id?: unknown; number?: unknown } | null;
+      notify.success(t("done", { number: String(d?.number ?? "") }), { testId: "advance-done" });
+      router.push(carryBranch(`/${companyId}/hr/advances/${String(d?.id ?? "")}`, window.location.search));
       return;
     }
     if (!res) { setLost(!stale); if (stale) setErrors({ ...NO_HR_ERRORS, form: te("staleVersion") }); return; }
@@ -104,8 +109,8 @@ function AdvanceFormBody({ companyId, employees, boxes, place, month, initialEmp
       <Form onSubmit={submit}>
         <LeaveGuard when={amount.trim() !== "" && !pending} messages={ui.leave} />
         <RecordedBefore answer={ids.earlier} list={`/${companyId}/hr/advances`} open={(id) => `/${companyId}/hr/advances/${id}`} />
-        {lost ? <Alert tone="warning"><span data-testid="lost-answer">{t("lost")}</span></Alert> : null}
-        {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}><span data-testid="hr-error">{errors.form}</span></Alert> : null}
+        {lost ? <WarningAlert testId="lost-answer">{t("lost")}</WarningAlert> : null}
+        <ErrorAlert error={errors.form} refusal={errors.refusal} testId="hr-error" />
         <SearchSelect label={t("employee")} options={employees} messages={ui.select} value={employeeId} onChange={(v) => { edited(); setEmployeeId(v); }}
           placeholder={t("pickEmployee")} error={errors.fields.employee_id} />
         <TextInput label={t("amount")} inputMode="decimal" dir="ltr" autoComplete="off" value={amount} onChange={(e) => { edited(); boxOf.settle(); setAmount(e.target.value); }}

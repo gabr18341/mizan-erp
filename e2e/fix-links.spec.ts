@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import { clickHydrated } from "./hydration";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
+import { notices } from "./notice";
 
 // Nav round N3 (review I-3): a message that sends the user elsewhere takes him there and brings him back. The common chain: a sale is
 // refused because the stock is short → «استلم مخزوناً» → the receipt voucher is saved and posted → «ارجع إلى حيث كنت» → the same sale
@@ -61,7 +62,7 @@ test.describe("fix links and the way back (nav round N3)", () => {
     await qty.fill("2");
     await expect(page.getByTestId("sale-total")).toContainText("10,000");
     await clickHydrated(page.getByRole("button", { name: "اعتمد البيع" }));
-    const fix = page.getByRole("alert").getByRole("link", { name: "استلم مخزوناً", exact: true });
+    const fix = notices(page, "error").getByRole("link", { name: "استلم مخزوناً", exact: true });
     await expect(fix).toBeVisible({ timeout: 20_000 });
     await expect(fix).toHaveAttribute("href", new RegExp(`^/${companyId}/inventory/receipt-vouchers/new\\?return=${encodeURIComponent(`/${companyId}/sales/new?draft=`)}`));
 

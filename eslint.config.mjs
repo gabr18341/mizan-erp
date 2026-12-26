@@ -4,10 +4,15 @@ import nextTs from "eslint-config-next/typescript";
 import boundaries from "eslint-plugin-boundaries";
 import jsxA11y from "eslint-plugin-jsx-a11y";
 import { readFileSync } from "node:fs";
+import { messages } from "./scripts/eslint/messages.mjs";
 
 // Files that predate the shared-component rule (see the rule below). Only ever remove lines from this file.
 const RAW = "button|input|select|textarea|table|thead|tbody|tfoot|tr|th|td|dialog|form|label|fieldset|legend|style";
 const legacyUiFiles = JSON.parse(readFileSync(new URL("./eslint-legacy-ui-files.json", import.meta.url), "utf8")).map((f) => f.replace(/[[\]]/g, "\\$&"));
+
+// Files whose messages stay in place by the owner's ruling (T014-2): the auth pages, the till, the shell
+// (it mounts the notification centre and draws the subscription's state) and the page of an unexpected error. Only ever remove lines.
+const inlineMessageFiles = JSON.parse(readFileSync(new URL("./eslint-inline-message-files.json", import.meta.url), "utf8")).map((f) => f.replace(/[[\]]/g, "\\$&"));
 
 const eslintConfig = defineConfig([
   ...nextVitals,
@@ -125,6 +130,13 @@ const eslintConfig = defineConfig([
         },
       ],
     },
+  },
+  // The owner's table of messages (T014-2): the notification centre says what an operation did or refused.
+  {
+    files: ["src/**/*.tsx"],
+    ignores: [...inlineMessageFiles, "src/components/ui/**", "src/lib/hooks/useNotify.tsx", "src/app/design/**", "**/__tests__/**"],
+    plugins: { mizan: { rules: { messages } } },
+    rules: { "mizan/messages": "error" },
   },
   // Override default ignores of eslint-config-next.
   globalIgnores([

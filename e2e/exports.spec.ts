@@ -80,7 +80,7 @@ async function creditSale(page: Page, w: World) {
   await page.getByRole("combobox", { name: "طريقة الدفع" }).selectOption("credit");
   await expect(page.getByTestId("sale-remaining")).toHaveText("المدفوع يساوي الإجمالي");
   await page.getByRole("button", { name: "اعتمد البيع" }).click();
-  await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+  await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}$/, { timeout: 20_000 });
 }
 
 /** A cashier (pos.use only: no customers, no cost) the owner invites on the main branch, signed up and accepted in a phone context of his own. */

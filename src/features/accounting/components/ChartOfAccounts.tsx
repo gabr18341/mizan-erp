@@ -19,6 +19,9 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { AccountRow } from "@/types/accounting";
+import { byName, useNotify } from "@/lib/hooks/useNotify";
+import { Form } from "@/components/ui/Form";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { createAccountAction, deactivateAccountAction, renameAccountAction } from "../actions";
 import { accountOptions } from "./account-options";
 import { codeFitsParent, suggestCode } from "./chart-codes";
@@ -43,7 +46,7 @@ export function ChartOfAccounts({
 }) {
   const t = useTranslations("accounting.accounts");
   const a = useTranslations("accounting");
-  const te = useTranslations("errors");
+  const notify = useNotify();
   const locale = useLocale();
   const [query, setQuery] = useState("");
   const [showInactive, setShowInactive] = useState(false);
@@ -54,7 +57,6 @@ export function ChartOfAccounts({
   const [addSeq, setAddSeq] = useState(0);
   const [renaming, setRenaming] = useState<AccountRow | null>(null);
   const [deactivating, setDeactivating] = useState<AccountRow | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -67,7 +69,6 @@ export function ChartOfAccounts({
 
   return (
     <div className="mz-stack mz-stack--lg">
-      {notice ? <Banner tone="info">{notice}</Banner> : null}
       <div className="mz-row">
         <div style={{ flex: "1 1 240px" }}>
           <Field label={t("search")} type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -77,7 +78,7 @@ export function ChartOfAccounts({
           <span>{t("showInactive")}</span>
         </label>
         {canManage ? (
-          <Button variant="primary" onClick={() => { setNotice(null); setAddSeq((n) => n + 1); setAdding(true); }}>
+          <Button variant="primary" onClick={() => { setAddSeq((n) => n + 1); setAdding(true); }}>
             {t("add")}
           </Button>
         ) : null}
@@ -122,12 +123,12 @@ export function ChartOfAccounts({
                     {canManage ? (
                       <td>
                         <div className="mz-actions">
-                          <Button variant="ghost" onClick={() => { setNotice(null); setRenaming(x); }}>
+                          <Button variant="ghost" onClick={() => { setRenaming(x); }}>
                             {t("rename")}
                             <span className="mz-sr"> {x.code}</span>
                           </Button>
                           {x.isActive && !x.systemKey && !x.isControl ? (
-                            <Button variant="ghost" onClick={() => { setNotice(null); setDeactivating(x); }}>
+                            <Button variant="ghost" onClick={() => { setDeactivating(x); }}>
                               {t("deactivate")}
                               <span className="mz-sr"> {x.code}</span>
                             </Button>
@@ -153,12 +154,12 @@ export function ChartOfAccounts({
             open={adding}
             initialParentCode={addSeq === 0 ? initialAdd?.parentCode : undefined}
             onClose={() => setAdding(false)}
-            onSaved={(again) => { setAdding(false); setNotice(again ? te("recorded.before") : t("saved")); }}
+            onSaved={(again, name) => { setAdding(false); notify.saved(t("saved"), again, byName(name)); }}
           />
           <RenameDialog key={`r-${renaming?.id ?? ""}`} companyId={companyId} account={renaming} onClose={() => setRenaming(null)}
-            onSaved={() => { setRenaming(null); setNotice(t("saved")); }} />
+            onSaved={() => { setRenaming(null); notify.success(t("saved")); }} />
           <DeactivateDialog key={`d-${deactivating?.id ?? ""}`} companyId={companyId} account={deactivating} onClose={() => setDeactivating(null)}
-            onDone={() => { setDeactivating(null); setNotice(t("deactivated")); }} />
+            onDone={() => { setDeactivating(null); notify.success(t("deactivated")); }} />
         </>
       ) : null}
     </div>
@@ -180,7 +181,7 @@ function AddAccountDialog({
   open: boolean;
   initialParentCode?: string;
   onClose: () => void;
-  onSaved: (again: boolean) => void;
+  onSaved: (again: boolean, name: string) => void;
 }) {
   const t = useTranslations("accounting.accounts");
   const a = useTranslations("accounting");
@@ -237,7 +238,7 @@ function AddAccountDialog({
     if (once.refused(res) || !res) router.refresh();
     if (res?.ok) {
       router.refresh();
-      onSaved(replayed(res));
+      onSaved(replayed(res), `${code.trim()} ${String(data.get("nameAr") ?? "")}`);
     }
   }
 
@@ -245,9 +246,9 @@ function AddAccountDialog({
 
   return (
     <Dialog open={open} onClose={onClose} title={t("addTitle")} closeLabel={c("cancel")}>
-      <form onSubmit={onSubmit} className="mz-stack" noValidate>
+      <Form onSubmit={onSubmit}>
         <RecordedBefore answer={once.earlierOf()} />
-        {form.error && !once.earlierOf() ? <Banner tone="error">{form.error}</Banner> : null}
+        <ErrorAlert error={form.error && !once.earlierOf() ? form.error : null} />
         <fieldset className="mz-field" style={{ border: 0, padding: 0, margin: 0 }}>
           <legend className="mz-field__label">{t("kind")}</legend>
           <div className="mz-seg">
@@ -305,7 +306,7 @@ function AddAccountDialog({
             {c("save")}
           </Button>
         </div>
-      </form>
+      </Form>
     </Dialog>
   );
 }
@@ -337,8 +338,8 @@ function RenameDialog({ companyId, account, onClose, onSaved }: {
   return (
     <Dialog open={!!account} onClose={onClose} title={account ? t("renameTitle", { code: account.code }) : ""} closeLabel={c("cancel")}>
       {account ? (
-        <form key={account.id} onSubmit={onSubmit} className="mz-stack">
-          {form.error ? <Banner tone="error">{form.error}</Banner> : null}
+        <Form key={account.id} onSubmit={onSubmit} native>
+          <ErrorAlert error={form.error} />
           {account.systemKey ? <Banner tone="info">{t("systemHint")}</Banner> : null}
           {account.isControl ? <Banner tone="info">{t("controlHint")}</Banner> : null}
           <Field label={t("nameAr")} name="nameAr" required maxLength={120} defaultValue={account.nameAr} error={form.fields.nameAr} />
@@ -346,7 +347,7 @@ function RenameDialog({ companyId, account, onClose, onSaved }: {
           <div className="mz-row">
             <Button variant="primary" type="submit" disabled={form.pending}>{c("save")}</Button>
           </div>
-        </form>
+        </Form>
       ) : null}
     </Dialog>
   );
@@ -365,7 +366,7 @@ function DeactivateDialog({ companyId, account, onClose, onDone }: {
     <Dialog open={!!account} onClose={onClose} title={t("deactivate")} closeLabel={c("cancel")}>
       {account ? (
         <div className="mz-stack">
-          {form.error ? <Banner tone="error">{form.error}</Banner> : null}
+          <ErrorAlert error={form.error} />
           <p className="mz-body">{t("deactivateConfirm", { code: account.code, name: nameOf(account, locale) })}</p>
           <div className="mz-row">
             <Button

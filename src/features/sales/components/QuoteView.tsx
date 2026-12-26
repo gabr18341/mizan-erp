@@ -29,10 +29,10 @@ export const quoteTone = (s: QuoteStatus): "posted" | "draft" | "cancelled" | "n
  * One quote: its figures and lines, WhatsApp and print (any status may be shared), its status buttons, «عدّل العرض» while it is a draft or
  * sent, «حوّله إلى فاتورة», and once converted the invoice it became.
  */
-export async function QuoteView({ companyId, branch, quote: q, today, saved, canChange, canOverridePrice, can, phoneFix, customerHref, attachments }: {
+export async function QuoteView({ companyId, branch, quote: q, today, canChange, canOverridePrice, can, phoneFix, customerHref, attachments }: {
   /** the shell's current branch, kept by the links (R42) */
   branch: string | null;
-  companyId: string; quote: QuoteDetail; today: string; saved: boolean;
+  companyId: string; quote: QuoteDetail; today: string;
   /** sales.invoice.create */
   canChange: boolean;
   /** pos.price.override: the quoted prices survive the conversion's save only for a holder (Task 9 fix round 1) */
@@ -52,7 +52,6 @@ export async function QuoteView({ companyId, branch, quote: q, today, saved, can
     <Stack gap="lg">
       <PageHeader eyebrow={tsales("eyebrow")} title={t("title", { number: q.number })}
         actions={<StatusBadge tone={quoteTone(q.status)}>{ts(q.status)}</StatusBadge>} />
-      {saved ? <Alert tone="success">{t("saved")}</Alert> : null}
       {q.expired ? <Alert tone="warning">{t("expiredNotice", { date: day(q.validUntil) })}</Alert> : null}
       {inv?.kind === "posted" ? (
         <Alert tone="info" action={<Button href={hrefWithBranch(inv.href, branch)}>{t("openInvoice")}</Button>}>{t("convertedTo", { number: q.invoice?.number ?? "" })}</Alert>

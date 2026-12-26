@@ -20,7 +20,7 @@ async function Payment() {
         { label: t("date"), icon: "calendar", value: <bdi dir="ltr">26/12/2026</bdi> },
         { label: t("amount"), icon: "cash", value: <bdi dir="ltr">45,000 ج.س</bdi> },
       ]} />
-      <PaymentCancel companyId={sampleShell.company.id} voucherId="d1111111-1111-4111-8111-111111111111" />
+      <PaymentCancel companyId={sampleShell.company.id} number="PAY-MAIN-000041" voucherId="d1111111-1111-4111-8111-111111111111" />
     </Stack>
   );
 }

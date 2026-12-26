@@ -11,7 +11,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import type { FormEvent } from "react";
 import { FixLink } from "@/components/ui/FixLink";
-import { Alert, ErrorAlert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert, WarningAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Form } from "@/components/ui/Form";
@@ -29,6 +29,8 @@ import { DocDateField, useDefaultDay } from "./DocDateField";
 import { DocLinesEditor } from "./DocLinesEditor";
 import type { EditorLine } from "./DocLinesEditor";
 import { recordedIn } from "@/lib/actions/recorded-read";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { isConflict, NO_ERRORS, previewSaved, useIntentKey, useSavedBefore } from "./doc-client";
 import { docDatePayload, withoutDateError } from "./doc-date";
 import { useDateRefusal, useOwnSave, useReportDraft } from "./draft-scope-ctx";
@@ -64,6 +66,7 @@ function VoucherEditorBody({ companyId, today, direction, warehouses, reasons, f
   const at = usePlace(place);
   const locale = useLocale();
   const router = useRouter();
+  const notify = useNotify();
   const voucherErrors = useVoucherErrors({ costVisible, today });
   const intent = useIntentKey();
   const formCreated = useFormCreated();
@@ -73,7 +76,7 @@ function VoucherEditorBody({ companyId, today, direction, warehouses, reasons, f
   const setV = (update: (cur: typeof v) => typeof v) => setState((cur) => update({ ...cur, warehouseId: cur.warehouseId ?? v.warehouseId }));
   const trackDay = useDefaultDay(today, v.docDate, (docDate) => setState((cur) => ({ ...cur, docDate })));
   const [problems, setProblems] = useState<Record<string, LineProblem>>(preview?.problems ?? {});
-  const [errors, setErrors] = useState<VoucherErrors>(preview?.errors ?? NO_ERRORS);
+  const [errors, setErrors] = useErrorState<VoucherErrors>(preview?.errors ?? NO_ERRORS);
   const [pending, setPending] = useState(false);
   // a NEW document that the server confirmed: it is saved even if the re-read that moves the page stalls, so leaving asks nothing (n1)
   const [created, setCreated] = useState(false);
@@ -120,7 +123,7 @@ function VoucherEditorBody({ companyId, today, direction, warehouses, reasons, f
       intent.reset();
       const d = res.data as { id: string; number: string };
       if (v.id) { own.saved(t("saved", { number: d.number })); startReread(() => router.refresh()); }
-      else { setCreated(true); formCreated(); startReread(() => router.push(carryReturn(carryBranch(`/${companyId}/inventory/${voucherPath(direction)}/${d.id}`, window.location.search), window.location.search))); }
+      else { setCreated(true); formCreated(); notify.success(t("saved", { number: d.number })); startReread(() => router.push(carryReturn(carryBranch(`/${companyId}/inventory/${voucherPath(direction)}/${d.id}`, window.location.search), window.location.search))); }
     } finally {
       setPending(false);
     }
@@ -163,8 +166,8 @@ function VoucherEditorBody({ companyId, today, direction, warehouses, reasons, f
         </Stack>
       </Card>
       <ErrorAlert error={errors.form} refusal={errors.refusal} />
-      {errors.quiet ? <Alert tone="info">{t("changedMeanwhile")}</Alert> : null}
-      {rereadStalled ? <Alert tone="warning" action={<Button variant="ghost" onClick={() => window.location.reload()}>{tc("reload")}</Button>}>{tc("rereadStalled")}</Alert> : null}
+      {errors.quiet ? <WarningAlert>{t("changedMeanwhile")}</WarningAlert> : null}
+      {rereadStalled ? <WarningAlert action={<Button variant="ghost" onClick={() => window.location.reload()}>{tc("reload")}</Button>}>{tc("rereadStalled")}</WarningAlert> : null}
       {canSave ? (
         <StickyBar>
           <Row><Button variant="primary" type="submit" pending={busy} pendingLabel={t("saving")} disabled={v.lines.length === 0 || v.reasonId === ""}>{t("save")}</Button></Row>

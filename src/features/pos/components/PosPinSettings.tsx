@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Form } from "@/components/ui/Form";
@@ -12,6 +12,8 @@ import { Row } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
 import type { ActionResult } from "@/lib/actions/result";
 import { isStaleActionError } from "@/lib/actions/stale-action";
+import { useErrorState } from "@/lib/hooks/useErrorState";
+import { useNotify } from "@/lib/hooks/useNotify";
 import { setPosPinAction } from "../actions";
 import type { PosPinResult } from "../schemas";
 
@@ -42,7 +44,12 @@ export function posPinMessage(r: ActionResult<PosPinResult>, nowMs: number): { k
  */
 export function PosPinSettings({ companyId, back = null }: { companyId: string; /** a validated `return` (nav round N2: «نقطة البيع» sent the member here) */ back?: string | null }) {
   const t = useTranslations("settings.posPin");
-  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const notify = useNotify();
+  const [error, setError] = useErrorState<string | null>(null);
+  const setMsg = ({ text, ok }: { text: string; ok: boolean }) => {
+    setError(ok ? null : text);
+    if (ok) notify.success(text, { key: "pos-pin", link: back ? { label: t("returnBack"), href: back } : undefined });
+  };
   const [pending, setPending] = useState(false);
 
   async function send(e: FormEvent<HTMLFormElement>) {
@@ -61,7 +68,7 @@ export function PosPinSettings({ companyId, back = null }: { companyId: string; 
       if (pin !== again) return setMsg({ text: t("mismatch"), ok: false });
     }
     setPending(true);
-    setMsg(null);
+    setError(null);
     try {
       const r = await setPosPinAction({ companyId, pin: clear ? null : pin, currentPin: current || null });
       const m = posPinMessage(r, Date.now());
@@ -80,11 +87,7 @@ export function PosPinSettings({ companyId, back = null }: { companyId: string; 
     <Card>
       <Form onSubmit={send}>
         <Text>{t("description")}</Text>
-        {msg ? (
-          <Alert tone={msg.ok ? "success" : "error"} action={msg.ok && back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : undefined}>
-            {msg.text}
-          </Alert>
-        ) : null}
+        <ErrorAlert error={error} />
         <TextInput name="current" label={t("current")} hint={t("currentHint")} {...secret} />
         <TextInput name="pin" label={t("pin")} {...secret} />
         <TextInput name="again" label={t("confirm")} {...secret} />

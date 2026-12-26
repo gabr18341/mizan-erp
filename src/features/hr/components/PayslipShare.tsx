@@ -5,11 +5,12 @@ import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Link } from "@/components/ui/Link";
 import { Row } from "@/components/ui/layout";
-import { Text } from "@/components/ui/text";
 import { openPending } from "@/features/sales/components/wa-window";
 import { phoneState, whatsappLink } from "@/lib/whatsapp";
 import { PrintInApp } from "@/features/sales/components/PrintInApp";
 import { payslipPrintHref } from "@/lib/print/in-app";
+import { useErrorState } from "@/lib/hooks/useErrorState";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { payslipTokenAction } from "../actions";
 
 /**
@@ -23,7 +24,7 @@ export function PayslipShare({ companyId, runId, lineId, name, month, phone, pho
 }) {
   const t = useTranslations("hr.payslip");
   const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useErrorState<string | null>(null);
   const [fallback, setFallback] = useState<string | null>(null);
   const state = phoneState(phone);
 
@@ -51,7 +52,7 @@ export function PayslipShare({ companyId, runId, lineId, name, month, phone, pho
         <Button icon="message" pending={pending} disabled={pending} onClick={() => void send()} data-testid={`slip-send-${lineId}`}>{t("send")}</Button>
       ) : <Button variant="ghost" href={phoneHref}>{t("addPhone")}</Button>}
       <PrintInApp href={payslipPrintHref(companyId, lineId, runId)} label={t("print")} icon="print" disabled={pending} testId={`slip-print-${lineId}`} />
-      {message ? <Text variant="meta">{message}</Text> : null}
+      <ErrorAlert error={message} />
       {fallback ? <Link href={fallback}>{t("open")}</Link> : null}
     </Row>
   );

@@ -18,6 +18,7 @@ import type { TwoStepEnrollment, TwoStepStatus } from "@/lib/auth/two-step-auth"
 import { useActionMutation } from "@/lib/hooks/useActionMutation";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import { forgetTillSession } from "@/lib/pos/till-session";
+import { forgetNotes } from "@/lib/hooks/useNotify";
 import { logoutAction } from "../actions";
 
 /**
@@ -162,7 +163,7 @@ export function TwoStepGate({ next, admin }: { next: string; admin: boolean }) {
       <Button type="button" block pending={logout.isPending} onClick={async () => {
         const res = await logout.mutateAsync(undefined).catch(() => null);
         // a document load, not the router: its cache may hold this session's «/ → /two-step» for the next account (final fix wave 2)
-        if (res?.ok) { forgetTillSession(window.localStorage); leaveByDocument("/login", window.location); }
+        if (res?.ok) { forgetNotes(); forgetTillSession(window.localStorage); leaveByDocument("/login", window.location); }
       }}>{t("signOut")}</Button>
     </Stack>
   );

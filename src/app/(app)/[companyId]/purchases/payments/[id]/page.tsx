@@ -68,7 +68,7 @@ async function Payment({ params, searchParams }: { params: Promise<{ companyId: 
         )}
       </Stack>
       {p.notes ? <Text variant="meta">{p.notes}</Text> : null}
-      {p.status === "posted" && shell.can.vouchers ? <PaymentCancel companyId={companyId} voucherId={p.id} /> : null}
+      {p.status === "posted" && shell.can.vouchers ? <PaymentCancel companyId={companyId} voucherId={p.id} number={p.number ?? ""} /> : null}
     </Stack>
       </NoPrint>
       <PaymentPrint payment={p} letterhead={letterhead} />
