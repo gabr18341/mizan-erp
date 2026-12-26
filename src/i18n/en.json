@@ -8493,6 +8493,7 @@
       "subscription_request_reject": "Subscription request {doc} rejected by Mizan"
     },
     "noun": {
+      "sync_issues": "a till document for review",
       "companies": "company details",
       "branches": "branch {name}",
       "warehouses": "warehouse {name}",

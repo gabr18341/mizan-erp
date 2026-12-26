@@ -8494,6 +8494,7 @@
       "subscription_request_reject": "رفض إدارة ميزان لطلب الاشتراك {doc}"
     },
     "noun": {
+      "sync_issues": "مستند من نقطة البيع ينتظر المراجعة",
       "companies": "بيانات الشركة",
       "branches": "الفرع {name}",
       "warehouses": "المخزن {name}",
