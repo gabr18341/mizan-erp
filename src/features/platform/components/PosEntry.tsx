@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { FormEvent } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { FactGrid } from "@/components/ui/FactGrid";
@@ -201,7 +201,7 @@ export function PosEntry({ companyId, terminals, branches, canApprove, hasPosPin
             <Heading>{t("register.title")}</Heading>
             <Text>{t("register.intro")}</Text>
             {unreadable}
-            {msg ? <Alert tone="error">{msg}</Alert> : null}
+            <ErrorAlert error={msg} />
             {blockedNotice ?? (open.length === 0 ? <Alert tone="warning">{t("register.noBranch")}</Alert> : (
               <>
                 <SearchSelect name="branch" label={t("register.branch")} messages={ui.select} defaultValue={open.length === 1 ? open[0].id : ""} required
@@ -237,7 +237,7 @@ export function PosEntry({ companyId, terminals, branches, canApprove, hasPosPin
           <Heading>{t(`${state.kind}.title`)}</Heading>
           {badge}
           {facts}
-          {msg ? <Alert tone="error">{msg}</Alert> : null}
+          <ErrorAlert error={msg} />
           {state.kind === "pending" ? (
             <>
               <Text>{canApprove ? t("pending.youApprove") : t("pending.whoApproves")}</Text>

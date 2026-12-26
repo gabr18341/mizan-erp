@@ -17,7 +17,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Checkbox, CodeInput, TextInput } from "@/components/ui/inputs";
 import { Stack } from "@/components/ui/layout";
 import { SearchSelect } from "@/components/ui/SearchSelect";
-import { EmptyState, LiveStatus } from "@/components/ui/states";
+import { EmptyState } from "@/components/ui/states";
 import { Heading, SrOnly, Text } from "@/components/ui/text";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
@@ -28,6 +28,7 @@ import type { BranchRow, WarehouseRow } from "@/types/platform";
 import { upsertWarehouseAction } from "../actions";
 import { changedWarehouseFields, CODE_PATTERN, groupByBranch, isDuplicateCode } from "./warehouses-model";
 import { andThen } from "@/lib/text/and-then";
+import { useNotify } from "@/lib/hooks/useNotify";
 
 type BranchRef = Pick<BranchRow, "id" | "code" | "nameAr" | "nameEn" | "isActive">;
 type Editing = { kind: "new"; branchId: string } | { kind: "edit"; row: WarehouseRow };
@@ -49,13 +50,11 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
   const tb = useTranslations("branchScope");
   const locale = useLocale();
   const router = useRouter();
+  const notify = useNotify();
   const { message, network } = useErrorMessages();
   const once = useCreateOnce();
   const rowForm = useActionForm(upsertWarehouseAction);
   const [row, dispatch] = useReducer(rowRefusalReducer, preview?.rowError ? { refused: preview.rowError, offline: false } : NO_REFUSAL);
-  const [notice, setNotice] = useState<string | null>(null);
-  /** the branch of the warehouse `notice` tells of; judged as shown: the branch may change under it */
-  const [savedIn, setSavedIn] = useState<BranchRef | null>(null);
   const [editing, setEditing] = useState<Editing | null>(() => {
     if (preview?.adding && defaultBranch) return { kind: "new", branchId: defaultBranch };
     const row = preview?.editing ? warehouses.find((w) => w.id === preview.editing) : undefined;
@@ -71,20 +70,17 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
   const rowError = row.offline ? network : message(row.refused ?? undefined);
 
   async function patch(w: WarehouseRow, body: { isActive?: boolean; isDefaultSales?: boolean }, done: string) {
-    setNotice(null);
-    setSavedIn(null);
     dispatch({ type: "start" });
     const res = await rowForm.submit({ companyId, id: w.id, ...body });
     dispatch({ type: "done", result: res });
-    if (res?.ok) { setNotice(done); router.refresh(); }
+    if (res?.ok) { notify.success(done, { key: "saved" }); router.refresh(); }
   }
 
-  const startAdd = (branchId: string) => { setNotice(null); dispatch({ type: "start" }); setEditing({ kind: "new", branchId }); };
+  const startAdd = (branchId: string) => { dispatch({ type: "start" }); setEditing({ kind: "new", branchId }); };
   const nameOfWarehouse = (w: WarehouseRow) => (locale === "en" && w.nameEn ? w.nameEn : w.nameAr);
 
   return (
     <Stack gap="lg">
-      <LiveStatus>{notice && current && savedIn && savedIn.id !== current ? andThen(notice, tb("elsewhere", { branch: branchName(savedIn) })) : notice}</LiveStatus>
       <ErrorAlert error={rowError} refusal={row.offline ? null : row.refused} />
       {canAdd && defaultBranch && !emptyCompany ? <div><Button variant="primary" onClick={() => startAdd(defaultBranch)}>{t("add")}</Button></div> : null}
       {!canManage ? <Text variant="meta">{t("readOnly")}</Text> : null}
@@ -119,7 +115,7 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
                     key: "actions", header: t("actions"), kind: "actions", hidden: !canManage,
                     cell: (w) => (
                       <>
-                        <Button variant="ghost" onClick={() => { setNotice(null); dispatch({ type: "start" }); setEditing({ kind: "edit", row: w }); }}>{t("edit")}<SrOnly> {w.nameAr}</SrOnly></Button>
+                        <Button variant="ghost" onClick={() => { dispatch({ type: "start" }); setEditing({ kind: "edit", row: w }); }}>{t("edit")}<SrOnly> {w.nameAr}</SrOnly></Button>
                         {w.isActive && !w.isDefaultSales ? (
                           <Button variant="ghost" disabled={rowForm.pending} onClick={() => patch(w, { isDefaultSales: true }, t("madeDefault", { name: nameOfWarehouse(w) }))}>
                             {t("setDefault")}<SrOnly> {w.nameAr}</SrOnly>
@@ -144,7 +140,10 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
           onClose={() => setEditing(null)}
           onSaved={(again, branchId) => {
             setEditing(null); dispatch({ type: "start" }); router.refresh();
-            setSavedIn(branches.find((b) => b.id === branchId) ?? null); setNotice(again ? te("recorded.before") : t("saved"));
+            // the list shows the shell's branch only (R42): the success says when the warehouse is in another
+            const at = branches.find((b) => b.id === branchId);
+            const where = (text: string) => (current && at && at.id !== current ? andThen(text, tb("elsewhere", { branch: branchName(at) })) : text);
+            if (again) notify.warning(where(te("recorded.before")), { key: "saved" }); else notify.success(where(t("saved")), { key: "saved" });
           }}
         />
       ) : null}

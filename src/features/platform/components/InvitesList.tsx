@@ -26,13 +26,11 @@ export function useMoment() {
 }
 
 /** The invitations not accepted yet (T010): one clear state for each, with its time, and «resend» for every one of them. */
-export function InvitesList({ invites, progress, branchesOf, pending, onResend, onCancel, onEdit, answer, gone, sendingId }: {
+export function InvitesList({ invites, progress, branchesOf, pending, onResend, onCancel, onEdit, answer, sendingId }: {
   invites: MemberRow[]; progress: Record<string, InviteProgress>; branchesOf: (m: MemberRow) => string; pending: boolean;
   onResend: (m: MemberRow) => void; onCancel: (m: MemberRow) => void; onEdit: (m: MemberRow) => void;
-  /** What the last press answered: on the row it was pressed on, or (its row is gone) at the head of the list. */
+  /** The link the last press issued, on the row it was pressed on. */
   answer?: (memberId: string) => ReactNode;
-  /** What the last press answered about an invitation that is no longer in the list. */
-  gone?: ReactNode;
   /** The one whose new link is on its way. */
   sendingId?: string | null;
 }) {
@@ -43,13 +41,12 @@ export function InvitesList({ invites, progress, branchesOf, pending, onResend, 
   const locale = useLocale();
   const day = (iso: string) => new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "ar-SD-u-nu-latn", { dateStyle: "long", timeZone: "Africa/Khartoum" }).format(new Date(iso));
   const [asking, setAsking] = useState<{ id: string; kind: "resend" | "cancel" } | null>(null);
-  if (invites.length === 0) return gone ?? null;
+  if (invites.length === 0) return null;
   return (
     <Card>
       <Stack>
         <Heading>{t("invitesTitle")}</Heading>
         <Text variant="meta">{t("invitesLead")}</Text>
-        {gone}
         <ProgressList label={t("invitesTitle")} rows={invites.map((m) => {
           const { state, at } = inviteState(progress[m.id] ?? NONE);
           const ask = asking?.id === m.id ? asking.kind : null;

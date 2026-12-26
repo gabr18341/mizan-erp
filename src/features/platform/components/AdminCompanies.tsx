@@ -2,14 +2,11 @@
 
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { endDay } from "@/lib/date/dates";
-import { recordedIn } from "@/lib/actions/recorded-read";
-import type { ActionResult } from "@/lib/actions/result";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { ErrorAlert } from "@/components/ui/Alert";
-import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Field } from "@/components/ui/Field";
@@ -20,6 +17,8 @@ import { ConfirmDialog } from "@/components/ui/dialogs";
 import { activationLoss } from "@/features/billing/activation-loss";
 import type { ActivationLoss } from "@/features/billing/activation-loss";
 import type { AdminCompanyRow, AdminMemberMatch, PlanRow } from "@/types/platform";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { Form } from "@/components/ui/Form";
 import { adminActivateAction, adminClearPinsAction, adminExtendAction, adminFindMemberAction, adminSuspendAction } from "../actions";
 
 type Kind = "activate" | "extend" | "suspend" | "pins";
@@ -35,15 +34,14 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
   const st = useTranslations("status.company");
   const c = useTranslations("common");
   const router = useRouter();
+  const notify = useNotify();
   const activate = useActionForm(adminActivateAction);
   const extend = useActionForm(adminExtendAction);
   const suspend = useActionForm(adminSuspendAction);
-  const te = useTranslations("errors");
   /** one id per company's extension: a press repeated after a lost answer never adds months twice */
   const once = useCreateOnce();
   const [open, setOpen] = useState<{ id: string; kind: Kind } | null>(null);
   const ofThis = open?.kind === "extend" ? once.earlierOf(open.id) : null;
-  const [done, setDone] = useState<string | null>(null);
   // fix round 1 (I1): a manual activation that would drop paid add-ons or paid days waits for this blocking confirmation
   const [confirm, setConfirm] = useState<{ input: { companyId: string; planCode: string; months: number; paymentNote?: string }; loss: ActivationLoss | null } | null>(null);
   const active = open?.kind === "activate" ? activate : open?.kind === "extend" ? extend : suspend;
@@ -54,7 +52,7 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
     const data = new FormData(e.currentTarget);
     const months = Number(data.get("months"));
     const paymentNote = String(data.get("paymentNote") ?? "").trim() || undefined;
-    setDone(null);
+   
     if (open.kind === "activate") {
       const co = companies.find((x) => x.id === open.id);
       const plan = plans.find((p) => p.code === String(data.get("planCode")));
@@ -75,7 +73,7 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
     // its end moved since this page was read (or no answer came): the page read again carries the end now, so the next press is an extension of its own
     if (open.kind === "extend" && (once.refused(res, open.id) || !res)) router.refresh();
     if (res?.ok) {
-      setDone(replayed(res) ? te("recorded.before") : t("done"));
+      notify.saved(t("done"), replayed(res));
       setOpen(null);
       router.refresh();
     }
@@ -83,7 +81,6 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
 
   return (
     <div className="mz-stack mz-stack--lg">
-      {done ? <Banner tone="info">{done}</Banner> : null}
       <Card>
         {companies.length === 0 ? (
           <p className="mz-body">{t("empty")}</p>
@@ -117,7 +114,7 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
                     <td>
                       <div className="mz-row">
                         {(["activate", "extend", "pins", "suspend"] as const).map((kind) => (
-                          <Button key={kind} variant={kind === "suspend" ? "danger" : "secondary"} onClick={() => { setOpen({ id: co.id, kind }); setDone(null); }}>
+                          <Button key={kind} variant={kind === "suspend" ? "danger" : "secondary"} onClick={() => { setOpen({ id: co.id, kind }); }}>
                             {t(kind)}
                           </Button>
                         ))}
@@ -137,7 +134,7 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
           notices={activate.error ? <ErrorAlert error={activate.error} refusal={activate.refusal} /> : null}
           onConfirm={async () => {
             const res = await activate.submit(confirm.input);
-            if (res?.ok) { setConfirm(null); setDone(t("done")); setOpen(null); router.refresh(); }
+            if (res?.ok) { setConfirm(null); notify.success(t("done")); setOpen(null); router.refresh(); }
           }}>
           {confirm.loss ? <p className="mz-body">{t("activateLoss", {
             branches: confirm.loss.branches,
@@ -153,10 +150,10 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
       ) : null}
 
       {open?.kind === "pins" ? (
-        <ClearPins key={open.id} companyId={open.id} onCancel={() => setOpen(null)} onDone={() => { setDone(t("done")); setOpen(null); }} />
+        <ClearPins key={open.id} companyId={open.id} onCancel={() => setOpen(null)} onDone={() => { notify.success(t("done")); setOpen(null); }} />
       ) : open ? (
         <Card>
-          <form key={`${open.id}-${open.kind}`} onSubmit={onSubmit} className="mz-stack">
+          <Form key={`${open.id}-${open.kind}`} onSubmit={onSubmit} native>
             <h2 className="mz-h-feature">{t(open.kind)}</h2>
             <RecordedBefore answer={ofThis} />
             <ErrorAlert error={ofThis ? null : active.error} refusal={active.refusal} />
@@ -183,7 +180,7 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
               </Button>
               <Button onClick={() => setOpen(null)}>{c("cancel")}</Button>
             </div>
-          </form>
+          </Form>
         </Card>
       ) : null}
     </div>
@@ -229,17 +226,17 @@ function ClearPins({ companyId, onCancel, onDone }: { companyId: string; onCance
     <Card>
       <div className="mz-stack">
         <h2 className="mz-h-feature">{t("pins")}</h2>
-        <form onSubmit={onFind} className="mz-stack">
+        <Form onSubmit={onFind} native>
           <ErrorAlert error={find.error} refusal={find.refusal} />
           <Field label={t("memberQuery")} name="query" dir="ltr" required maxLength={254} hint={t("memberQueryHint")} error={find.fields.query} />
           <div className="mz-row">
             <Button type="submit" disabled={find.pending}>{t("find")}</Button>
             <Button onClick={onCancel}>{c("cancel")}</Button>
           </div>
-        </form>
+        </Form>
         {matches && matches.length === 0 ? <p className="mz-body">{t("noMatch")}</p> : null}
         {matches && matches.length > 0 ? (
-          <form onSubmit={onClear} className="mz-stack">
+          <Form onSubmit={onClear} native>
             <ErrorAlert error={clear.error} refusal={clear.refusal} />
             <fieldset className="mz-stack">
               <legend className="mz-body">{t("pickMember")}</legend>
@@ -257,7 +254,7 @@ function ClearPins({ companyId, onCancel, onDone }: { companyId: string; onCance
             <div className="mz-row">
               <Button variant="danger" type="submit" disabled={!picked || clear.pending}>{t("clear")}</Button>
             </div>
-          </form>
+          </Form>
         ) : null}
       </div>
     </Card>

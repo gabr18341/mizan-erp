@@ -1,7 +1,6 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { forget } from "@/components/ui/notify-store";
 import { Stack } from "@/components/ui/layout";
@@ -9,6 +8,7 @@ import { dropSales } from "@/features/sales/components/sale-stash-drop";
 import { leaveByDocument } from "@/lib/actions/two-step";
 import { useActionMutation } from "@/lib/hooks/useActionMutation";
 import { forgetTillSession } from "@/lib/pos/till-session";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { logoutAction } from "../actions";
 
 /** Sign-out on the platform admin page (it has no app shell): the same steps as the shell's button. */
@@ -28,7 +28,7 @@ export function AdminSignOut() {
           leaveByDocument("/login", window.location);
         }
       }}>{t("auth.logout")}</Button>
-      {logout.isError || (logout.data && !logout.data.ok) ? <Banner tone="error">{t("shell.logoutFailed")}</Banner> : null}
+      <ErrorAlert error={logout.isError || (logout.data && !logout.data.ok) ? t("shell.logoutFailed") : null} />
     </Stack>
   );
 }

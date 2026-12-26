@@ -2,7 +2,6 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { Banner } from "@/components/ui/Banner";
 import { FixLink } from "@/components/ui/FixLink";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -15,6 +14,7 @@ import { useState, useSyncExternalStore } from "react";
 import { terminalsOnDevice } from "@/pos/device-terminals";
 import { terminalErrorKey, tillPath } from "./terminal-model";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
+import { ErrorAlert } from "@/components/ui/Alert";
 
 const subscribe = (onChange: () => void) => {
   window.addEventListener("storage", onChange);
@@ -61,7 +61,7 @@ export function TerminalsList({
 
   return (
     <Card>
-      {error ? <Banner tone="error" action={reinstateBranchStopped ? <FixLink fix={{ id: "branches" }} /> : undefined}>{error}</Banner> : null}
+      <ErrorAlert error={error} action={reinstateBranchStopped ? <FixLink fix={{ id: "branches" }} /> : undefined} />
       {/* principle 3: the list's primary action in its header too, for a member who may register the device he is on */}
       {canUse && terminals.length > 0 ? (
         <div className="mz-row">

@@ -6,13 +6,15 @@ import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Field } from "@/components/ui/Field";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import type { BranchRow } from "@/types/platform";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { Form } from "@/components/ui/Form";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { upsertBranchAction } from "../actions";
 
 // Blank optional field: clear it when editing (null), leave the key out when creating (undefined).
@@ -26,13 +28,12 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
   const s = useTranslations("status.branch");
   const f = useTranslations("fields");
   const c = useTranslations("common");
-  const te = useTranslations("errors");
   const locale = useLocale();
   const router = useRouter();
+  const notify = useNotify();
   const once = useCreateOnce();
   const form = useActionForm(upsertBranchAction);
   const [editing, setEditing] = useState<BranchRow | null>(null);
-  const [saved, setSaved] = useState<"saved" | "again" | null>(null);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -40,7 +41,6 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
     // router.refresh() (the list kept the old values after «حُفظ الفرع»)
     const formEl = e.currentTarget;
     const data = new FormData(formEl);
-    setSaved(null);
     const input = {
       companyId,
       id: editing?.id,
@@ -57,7 +57,7 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
     const res = await form.submit(editing ? input : once.send(input));
     if (!editing && (once.refused(res) || !res)) router.refresh();
     if (res?.ok) {
-      setSaved(replayed(res) ? "again" : "saved");
+      notify.saved(t("saved"), replayed(res));
       setEditing(null);
       formEl.reset();
       router.refresh();
@@ -97,7 +97,7 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
                       <StatusBadge tone={b.isActive ? "posted" : "neutral"}>{b.isActive ? s("active") : s("inactive")}</StatusBadge>
                     </td>
                     <td>
-                      <Button variant="ghost" onClick={() => { setEditing(b); setSaved(null); }}>
+                      <Button variant="ghost" onClick={() => { setEditing(b); }}>
                         {c("edit")}
                       </Button>
                     </td>
@@ -110,11 +110,10 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
       </Card>
 
       <Card>
-        <form key={editing?.id ?? "new"} onSubmit={onSubmit} className="mz-stack">
+        <Form key={editing?.id ?? "new"} onSubmit={onSubmit} native>
           <h2 className="mz-h-feature">{editing ? t("editTitle") : t("newTitle")}</h2>
           {editing ? null : <RecordedBefore answer={once.earlierOf()} />}
-          {form.error && (editing || !once.earlierOf()) ? <Banner tone="error">{form.error}</Banner> : null}
-          {saved ? <Banner tone="info">{saved === "again" ? te("recorded.before") : t("saved")}</Banner> : null}
+          <ErrorAlert error={form.error && (editing || !once.earlierOf()) ? form.error : null} />
           <div className="mz-grid-2">
             <Field label={f("nameAr")} name="nameAr" required maxLength={120} defaultValue={editing?.nameAr} error={form.fields.nameAr} />
             <Field label={f("nameEn")} name="nameEn" maxLength={120} dir="ltr" defaultValue={editing?.nameEn ?? ""} error={form.fields.nameEn} />
@@ -139,7 +138,7 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
             </Button>
             {editing ? <Button onClick={() => setEditing(null)}>{c("cancel")}</Button> : null}
           </div>
-        </form>
+        </Form>
       </Card>
     </div>
   );

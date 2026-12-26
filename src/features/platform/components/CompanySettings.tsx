@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Form } from "@/components/ui/Form";
@@ -13,6 +13,7 @@ import { Actions, Stack } from "@/components/ui/layout";
 import { Heading, Text } from "@/components/ui/text";
 import type { ActionResult } from "@/lib/actions/result";
 import { useActionForm } from "@/lib/hooks/useActionForm";
+import { useNotify } from "@/lib/hooks/useNotify";
 import { updateCompanySettingsAction } from "../actions";
 import { PrintSettings } from "./PrintSettings";
 import { CompanyLogo } from "./CompanyLogo";
@@ -53,9 +54,9 @@ function Templates({ companyId, stored }: { companyId: string; stored: Partial<R
   const t = useTranslations("settings.company");
   const ts = useTranslations("sales.share");
   const router = useRouter();
+  const notify = useNotify();
   const form = useActionForm(updateCompanySettingsAction);
   const [values, setValues] = useState<Partial<Record<TemplateKind, string>>>(stored);
-  const [done, setDone] = useState(false);
   const server = serverFields(form.result, "whatsapp_template");
   const sample = { customer_name: t("sample.customer"), number: "INV-000123", total: t("sample.total"), link: "https://mizan-erp-sd.com/share/…", date: t("sample.date") };
   const appText: Record<TemplateKind, string> = { invoice: ts("invoiceText"), sales_return: ts("returnText"), customer_receipt: ts("receiptText"), statement: ts("statementText"), reminder: ts("reminderBalanceText") };
@@ -65,9 +66,8 @@ function Templates({ companyId, stored }: { companyId: string; stored: Partial<R
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (blocked) return;
-    setDone(false);
     const res = await form.submit({ companyId, settings: { whatsapp_template: templatePayload(values) } });
-    if (res?.ok) { setDone(true); router.refresh(); }
+    if (res?.ok) { notify.success(t("saved"), { key: "settings" }); router.refresh(); }
   }
 
   return (
@@ -75,8 +75,7 @@ function Templates({ companyId, stored }: { companyId: string; stored: Partial<R
       <Form onSubmit={submit}>
         <Heading>{t("templates.title")}</Heading>
         <Text>{t("templates.intro")}</Text>
-        {done ? <Alert tone="success">{t("saved")}</Alert> : null}
-        {form.error && Object.keys(server).length === 0 ? <Alert tone="error">{form.error}</Alert> : null}
+        <ErrorAlert error={form.error && Object.keys(server).length === 0 ? form.error : null} />
         {TEMPLATE_KINDS.map((k) => {
           const p = problems[k];
           const text = (values[k] ?? "").trim() || appText[k];
@@ -85,7 +84,7 @@ function Templates({ companyId, stored }: { companyId: string; stored: Partial<R
             <Stack key={k}>
               <Textarea label={t(`templates.kinds.${k}`)} rows={3} maxLength={1000} value={values[k] ?? ""} placeholder={appText[k]}
                 hint={t("templates.placeholders", { list: PLACEHOLDERS[k].map((x) => `{${x}}`).join(" ") })} error={error}
-                onChange={(e) => { setDone(false); setValues((v) => ({ ...v, [k]: e.target.value })); }} />
+                onChange={(e) => { setValues((v) => ({ ...v, [k]: e.target.value })); }} />
               <Text variant="meta" testId={`preview-${k}`}>{t("templates.preview", { text: templatePreview(text, sample) })}</Text>
             </Stack>
           );
@@ -100,23 +99,22 @@ function Templates({ companyId, stored }: { companyId: string; stored: Partial<R
 function Scale({ companyId, stored, isSet }: { companyId: string; stored: ScaleForm; isSet: boolean }) {
   const t = useTranslations("settings.company");
   const router = useRouter();
+  const notify = useNotify();
   const form = useActionForm(updateCompanySettingsAction);
   const [f, setF] = useState<ScaleForm>(stored);
   const [label, setLabel] = useState("");
-  const [done, setDone] = useState(false);
   const local = scalePayload(f);
   const server = serverFields(form.result, "scale_barcode");
   const fieldError = (name: "prefixes" | "itemCodeLength" | "decimals", key: string) =>
     !local.ok && local.field === name ? t(`scale.errors.${name}`) : server[key] ? t(`scale.errors.${name}`) : undefined;
   const test = label.trim() ? testLabel(label, f) : null;
-  const edit = (patch: Partial<ScaleForm>) => { setDone(false); setF((x) => ({ ...x, ...patch })); };
+  const edit = (patch: Partial<ScaleForm>) => { setF((x) => ({ ...x, ...patch })); };
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!local.ok) return;
-    setDone(false);
     const res = await form.submit({ companyId, settings: { scale_barcode: local.value } });
-    if (res?.ok) { setDone(true); router.refresh(); }
+    if (res?.ok) { notify.success(t("saved"), { key: "settings" }); router.refresh(); }
   }
 
   return (
@@ -125,8 +123,7 @@ function Scale({ companyId, stored, isSet }: { companyId: string; stored: ScaleF
         <Heading>{t("scale.title")}</Heading>
         <Text>{t("scale.intro")}</Text>
         {isSet ? null : <Text variant="meta">{t("scale.defaults")}</Text>}
-        {done ? <Alert tone="success">{t("saved")}</Alert> : null}
-        {form.error && Object.keys(server).length === 0 ? <Alert tone="error">{form.error}</Alert> : null}
+        <ErrorAlert error={form.error && Object.keys(server).length === 0 ? form.error : null} />
         <TextInput label={t("scale.prefixes")} dir="ltr" value={f.prefixes} hint={t("scale.prefixesHint")}
           error={fieldError("prefixes", "prefixes")} onChange={(e) => edit({ prefixes: e.target.value })} />
         <TextInput label={t("scale.itemCodeLength")} dir="ltr" inputMode="numeric" value={f.itemCodeLength}
@@ -148,18 +145,17 @@ function Scale({ companyId, stored, isSet }: { companyId: string; stored: ScaleF
 function Receipt({ companyId, stored }: { companyId: string; stored: ReceiptForm }) {
   const t = useTranslations("settings.company");
   const router = useRouter();
+  const notify = useNotify();
   const form = useActionForm(updateCompanySettingsAction);
   const [f, setF] = useState<ReceiptForm>(stored);
-  const [done, setDone] = useState(false);
   const local = receiptPayload(f);
   const server = serverFields(form.result, "receipt");
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!local.ok) return;
-    setDone(false);
     const res = await form.submit({ companyId, settings: { receipt: local.value } });
-    if (res?.ok) { setDone(true); router.refresh(); }
+    if (res?.ok) { notify.success(t("saved"), { key: "settings" }); router.refresh(); }
   }
 
   return (
@@ -167,13 +163,12 @@ function Receipt({ companyId, stored }: { companyId: string; stored: ReceiptForm
       <Form onSubmit={submit}>
         <Heading>{t("receipt.title")}</Heading>
         <Text>{t("receipt.intro")}</Text>
-        {done ? <Alert tone="success">{t("saved")}</Alert> : null}
-        {form.error && Object.keys(server).length === 0 ? <Alert tone="error">{form.error}</Alert> : null}
-        <Select label={t("receipt.width")} value={f.width} onChange={(e) => { setDone(false); setF((x) => ({ ...x, width: e.target.value as ReceiptForm["width"] })); }}
+        <ErrorAlert error={form.error && Object.keys(server).length === 0 ? form.error : null} />
+        <Select label={t("receipt.width")} value={f.width} onChange={(e) => { setF((x) => ({ ...x, width: e.target.value as ReceiptForm["width"] })); }}
           options={[{ value: "80", label: t("receipt.w80") }, { value: "58", label: t("receipt.w58") }]} error={server.width ? t("errors.invalid", { bad: "" }) : undefined} />
         <Textarea label={t("receipt.footer")} rows={2} maxLength={300} value={f.footer} hint={t("receipt.footerHint")}
           error={!local.ok ? t(`errors.${local.code}`, { bad: "" }) : server.footer ? t("errors.invalid", { bad: "" }) : undefined}
-          onChange={(e) => { setDone(false); setF((x) => ({ ...x, footer: e.target.value })); }} />
+          onChange={(e) => { setF((x) => ({ ...x, footer: e.target.value })); }} />
         <Actions><Button variant="primary" type="submit" pending={form.pending} disabled={!local.ok}>{t("receipt.save")}</Button></Actions>
       </Form>
     </Card>
