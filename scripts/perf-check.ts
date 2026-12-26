@@ -13,7 +13,8 @@
 //     the Bitmap Index Scans under it) never name company_id, unless it is a lookup by a unique index with an Index Cond (a row by its
 //     id); or a scan node that reads (rows kept + rows removed by its filter, per loop) more rows than the caller company holds in that
 //     table. The seed holds a small SECOND company, so a read across companies shows up here, not only in the time;
-//   * a check over its budget (median of 3 timed runs after a warm-up; budget_ms in explain_checks.sql: report 3 s, payroll 5 s).
+//   * a check over its budget (median of 3 timed runs after a warm-up; budget_ms in explain_checks.sql: report 3 s, payroll 5 s; with `calls=9` nine
+//     calls in the one session, and the slower of the first three and the last three).
 // The fixture is ONE company (it owns ~all the rows of the big tables), so for a whole-year report the planner rightly reads a table whole:
 // a plain EXPLAIN cannot tell "no index can serve this statement" (the missing index the brief is after: in production, with many
 // companies, that statement reads every company's rows) from "the company's rows are the whole table here". So the timed runs use the
@@ -24,7 +25,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export type Check = { name: string; as: string; budgetMs: number; kind: string; sql: string };
+export type Check = { name: string; as: string; budgetMs: number; kind: string; sql: string; /** how often it is called in the one session (4 when absent) */ calls?: number };
 export type SeqScan = { relation: string; rows: number | null; query?: string; why?: "seq_scan" | "no_company" | "beyond_company"; pass?: "index" | "natural" };
 export type Result = { name: string; as: string; kind: string; budgetMs: number; ms: number; runs: number[]; seqScans: SeqScan[]; plans: number; ok: boolean };
 
@@ -69,7 +70,7 @@ export function findTenantLeaks(plan: unknown, companyRows: Record<string, numbe
 
 const HEADER = /^--\s*@check\s+(.+)$/;
 
-/** explain_checks.sql -> checks: a header `-- @check name | as=user | budget_ms=n | kind=k`, then one statement up to the next header. */
+/** explain_checks.sql -> checks: a header `-- @check name | as=user | budget_ms=n | kind=k [| calls=n]`, then one statement up to the next header. */
 export function parseChecks(text: string): Check[] {
   const out: Check[] = [];
   let cur: Omit<Check, "sql"> | null = null;
@@ -91,11 +92,13 @@ export function parseChecks(text: string): Check[] {
     const [name, ...opts] = m[1].split("|").map((s) => s.trim());
     const kv = Object.fromEntries(opts.map((o) => o.split("=").map((s) => s.trim())));
     const budgetMs = Number(kv.budget_ms);
+    const calls = kv.calls === undefined ? undefined : Number(kv.calls);
+    if (calls !== undefined && !(Number.isInteger(calls) && calls > 6)) throw new Error(`bad check header: ${line}`); // the sixth call is where a plan is first reused
     if (!/^[a-z0-9_]+$/.test(name) || !kv.as || !Number.isFinite(budgetMs) || budgetMs <= 0 || !kv.kind) {
       throw new Error(`bad check header: ${line}`);
     }
     if (out.some((c) => c.name === name)) throw new Error(`duplicate check ${name}`);
-    cur = { name, as: kv.as, budgetMs, kind: kv.kind };
+    cur = { name, as: kv.as, budgetMs, kind: kv.kind, ...(calls ? { calls } : {}) };
     body = [];
   }
   flush();
@@ -129,6 +132,9 @@ export function planOfNotice(message: string): unknown | null {
     return null;
   }
 }
+
+/** The first three runs or the last three, whichever is slower: PL/pgSQL keeps a plan from a session's sixth call on, and it may be a bad one. */
+export const slower = (runs: number[]): number => Math.max(median(runs.slice(0, 3)), median(runs.slice(-3)));
 
 export function median(xs: number[]): number {
   const s = [...xs].sort((a, b) => a - b);
@@ -210,7 +216,8 @@ export async function main(argv: string[]): Promise<number> {
       if (!user) throw new Error(`check ${c.name}: no user ${c.as} in perf.k`);
       await runOnce(client, c, user);
       const runs: number[] = [];
-      for (let i = 0; i < 3; i++) runs.push(await runOnce(client, c, user));
+      for (let i = 1; i < (c.calls ?? 4); i++) runs.push(await runOnce(client, c, user));
+      const ms = slower(runs);
       // the plans: counted and searched as they arrive (a loop inside a function can log thousands); written one per line with --plans
       const seqScans: SeqScan[] = [];
       let plans = 0;
@@ -238,7 +245,7 @@ export async function main(argv: string[]): Promise<number> {
         }
       }
       if (fd !== null) fs.closeSync(fd);
-      const r = { name: c.name, as: c.as, kind: c.kind, budgetMs: c.budgetMs, ms: Math.round(median(runs) * 10) / 10, runs, seqScans, plans };
+      const r = { name: c.name, as: c.as, kind: c.kind, budgetMs: c.budgetMs, ms: Math.round(ms * 10) / 10, runs, seqScans, plans };
       results.push({ ...r, ok: verdict(r) });
       const last = results[results.length - 1];
       const scans = [...new Set(seqScans.map((s) => `${s.pass}/${s.why}:${s.relation}(${s.rows ?? "?"})`))].join(" ");

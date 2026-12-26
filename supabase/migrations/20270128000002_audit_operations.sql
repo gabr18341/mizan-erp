@@ -20,7 +20,10 @@
 --     So a member who posts vouchers and reads the log cannot work out from it what a supplier is owed. The search by number and by kind looks only at what he may
 --     read: a hidden number answers, and takes, what a number that was never given does.
 --  E. A till's sign of life (last_seen_at, last_sync_at) and an invitation's own marks are nobody's operation: the new view leaves them out.
--- Redefined, same security and grants: public.audit_log_list (its additions between the marks T14-5, scripts/__tests__/t14-audit-bodies.test.mjs).
+--  F. plan_cache_mode = force_custom_plan, on the function alone: every filter and right is a parameter that is usually absent, and a plan made for any value cannot
+--     drop the absent ones. From the sixth call of a session PostgreSQL would take such a plan (sessions are reused): 9 to 40 s instead of 12 to 39 ms for a reader
+--     without a right in a company of 6,000 purchases. Planning again costs some milliseconds a call.
+-- Redefined, same owner, security and grants: public.audit_log_list (its additions between the marks T14-5, scripts/__tests__/t14-audit-bodies.test.mjs).
 -- New: three indexes: one member's page and the search of a number do not walk the whole log (1,640 and 1,710 ms on a year of 1.2 million rows without
 -- them), and whether an operation holds a hidden document is asked of the few rows of such documents. They are the only change to the table.
 set local lock_timeout = '5s';
@@ -32,7 +35,7 @@ create index log_company_hidden_idx on audit.log (company_id, (occurred_at - tim
 -- ================================================================ public.audit_log_list (latest earlier body: 20270123000002_customer_fields.sql)
 create or replace function public.audit_log_list(p_company_id uuid, p_filters jsonb default '{}'::jsonb)
 returns jsonb
-language plpgsql security definer set search_path = ''
+language plpgsql security definer set search_path = ''/*T14-5>*/ set plan_cache_mode = 'force_custom_plan'/*<T14-5*/
 as $$
 declare
   v_f jsonb := coalesce(p_filters, '{}'::jsonb);
