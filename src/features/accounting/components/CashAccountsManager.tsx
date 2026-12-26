@@ -5,7 +5,6 @@ import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { Text } from "@/components/ui/text";
 import { useLocale, useTranslations } from "next-intl";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
@@ -24,6 +23,7 @@ import { andThen } from "@/lib/text/and-then";
 import { byName, useNotify } from "@/lib/hooks/useNotify";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Form } from "@/components/ui/Form";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 
 type Branch = Pick<BranchRow, "id" | "nameAr" | "nameEn" | "isActive">;
 
@@ -42,7 +42,7 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
   const tb = useTranslations("branchScope");
   const locale = useLocale();
   const ui = useUiMessages();
-  const router = useRouter();
+  const { refresh, settling } = useSettledRefresh();
   const notify = useNotify();
   const once = useCreateOnce();
   const form = useActionForm(upsertCashAccountAction);
@@ -71,13 +71,13 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
       nameEn: String(d.get("nameEn") ?? "").trim() || undefined,
     };
     const res = await form.submit(current ? input : once.send(input));
-    if (!current && (once.refused(res) || !res)) router.refresh();
+    if (!current && (once.refused(res) || !res)) refresh();
     if (res?.ok) {
       setEditing(null);
       setAway(input.branchId ? { text: t("saved"), branch: input.branchId } : null);
       if (replayed(res)) notify.warning(te("recorded.before"), byName(input.name), { op: "before" });
       else notify.success(t("saved"));
-      router.refresh();
+      refresh();
     }
   }
 
@@ -85,7 +85,7 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
     const res = await toggle.submit({ companyId, id: b.id, kind: b.kind, name: b.name, isActive });
     if (res?.ok) {
       notify.success(t("saved"));
-      router.refresh();
+      refresh();
     }
   }
 
@@ -136,7 +136,7 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
                           <Button variant="ghost" onClick={() => { setEditing(b); }}>
                             {c("edit")}<span className="mz-sr"> {b.name}</span>
                           </Button>
-                          <Button variant="ghost" disabled={toggle.pending} onClick={() => setActive(b, !b.isActive)}>
+                          <Button variant="ghost" disabled={toggle.pending || settling} onClick={() => setActive(b, !b.isActive)}>
                             {b.isActive ? t("deactivate") : t("activate")}<span className="mz-sr"> {b.name}</span>
                           </Button>
                         </div>

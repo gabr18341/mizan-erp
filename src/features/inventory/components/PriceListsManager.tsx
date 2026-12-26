@@ -33,6 +33,7 @@ import { byName, useNotify } from "@/lib/hooks/useNotify";
 import { ErrorAlert } from "@/components/ui/Alert";
 import { Form } from "@/components/ui/Form";
 import { useErrorState } from "@/lib/hooks/useErrorState";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 
 const sessionStore = (): Storage | null => { try { return window.sessionStorage; } catch { return null; } };
 const GUARD_EVENT = "mizan-bulk-guard";
@@ -47,7 +48,7 @@ export function PriceListsManager({ companyId, lists, categories, canManage, pre
 }) {
   const t = useTranslations("inventory.priceLists");
   const locale = useLocale();
-  const router = useRouter();
+  const { refresh, settling } = useSettledRefresh();
   const notify = useNotify();
   const once = useCreateOnce();
   const toggle = useActionForm(savePriceListAction);
@@ -68,7 +69,7 @@ export function PriceListsManager({ companyId, lists, categories, canManage, pre
 
   async function patch(l: PriceListRow, body: { isDefault?: boolean; isActive?: boolean }, message: string) {
     const res = await toggle.submit({ companyId, id: l.id, nameAr: l.nameAr, ...body });
-    if (res?.ok) { notify.success(message); router.refresh(); }
+    if (res?.ok) { notify.success(message); refresh(); }
   }
 
   return (
@@ -101,8 +102,8 @@ export function PriceListsManager({ companyId, lists, categories, canManage, pre
                     <td className="mz-actions-cell">
                       <div className="mz-actions">
                         <Button variant="ghost" onClick={() => { setEditing(l); }}>{t("edit")}<span className="mz-sr"> {l.nameAr}</span></Button>
-                        {!l.isDefault && l.isActive ? <Button variant="ghost" disabled={toggle.pending} onClick={() => patch(l, { isDefault: true }, t("madeDefault"))}>{t("makeDefault")}<span className="mz-sr"> {l.nameAr}</span></Button> : null}
-                        {!l.isDefault ? <Button variant="ghost" disabled={toggle.pending} onClick={() => patch(l, { isActive: !l.isActive }, l.isActive ? t("stopped") : t("restarted"))}>{l.isActive ? t("stop") : t("restart")}<span className="mz-sr"> {l.nameAr}</span></Button> : null}
+                        {!l.isDefault && l.isActive ? <Button variant="ghost" disabled={toggle.pending || settling} onClick={() => patch(l, { isDefault: true }, t("madeDefault"))}>{t("makeDefault")}<span className="mz-sr"> {l.nameAr}</span></Button> : null}
+                        {!l.isDefault ? <Button variant="ghost" disabled={toggle.pending || settling} onClick={() => patch(l, { isActive: !l.isActive }, l.isActive ? t("stopped") : t("restarted"))}>{l.isActive ? t("stop") : t("restart")}<span className="mz-sr"> {l.nameAr}</span></Button> : null}
                       </div>
                     </td>
                   ) : null}
@@ -115,10 +116,10 @@ export function PriceListsManager({ companyId, lists, categories, canManage, pre
       {canManage ? (
         <>
           <ListDialog once={once} key={editing === null ? "closed" : editing === "new" ? "new" : editing.id} companyId={companyId} editing={editing}
-            onClose={() => setEditing(null)} onSaved={(again, name) => { setEditing(null); notify.saved(t("saved"), again, byName(name)); router.refresh(); }} />
+            onClose={() => setEditing(null)} onSaved={(again, name) => { setEditing(null); notify.saved(t("saved"), again, byName(name)); refresh(); }} />
           <BulkPriceDialog key={bulkOpen ? "open" : "shut"} companyId={companyId} lists={lists.filter((l) => l.isActive)} categories={categories} open={bulkOpen}
             initial={preview?.bulk} guard={guard} onLock={(id) => updateGuard((g) => lock(g, id))}
-            onReviewed={(id) => { updateGuard((g) => release(g, id)); router.refresh(); }} onClose={() => setBulkOpen(false)} onDone={(n, listId) => { updateGuard((g) => release(g, listId)); setBulkOpen(false); notify.success(t("bulkDone", { count: n })); router.refresh(); }} />
+            onReviewed={(id) => { updateGuard((g) => release(g, id)); refresh(); }} onClose={() => setBulkOpen(false)} onDone={(n, listId) => { updateGuard((g) => release(g, listId)); setBulkOpen(false); notify.success(t("bulkDone", { count: n })); refresh(); }} />
         </>
       ) : null}
     </div>

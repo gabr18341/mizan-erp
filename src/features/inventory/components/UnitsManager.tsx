@@ -19,6 +19,7 @@ import type { UnitRow } from "@/types/inventory";
 import { byName, useNotify } from "@/lib/hooks/useNotify";
 import { ErrorAlert } from "@/components/ui/Alert";
 import { Form } from "@/components/ui/Form";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 import { saveUnitAction } from "../actions";
 import { nameOf } from "./format";
 
@@ -28,7 +29,7 @@ export function UnitsManager({ companyId, units, canManage, preview }: {
 }) {
   const t = useTranslations("inventory.units");
   const locale = useLocale();
-  const router = useRouter();
+  const { refresh, settling } = useSettledRefresh();
   const notify = useNotify();
   const once = useCreateOnce();
   const toggle = useActionForm(saveUnitAction);
@@ -36,7 +37,7 @@ export function UnitsManager({ companyId, units, canManage, preview }: {
 
   async function setActive(u: UnitRow, isActive: boolean) {
     const res = await toggle.submit({ companyId, id: u.id, nameAr: u.nameAr, isActive });
-    if (res?.ok) { notify.success(isActive ? t("restarted") : t("stopped")); router.refresh(); }
+    if (res?.ok) { notify.success(isActive ? t("restarted") : t("stopped")); refresh(); }
   }
 
   return (
@@ -65,7 +66,7 @@ export function UnitsManager({ companyId, units, canManage, preview }: {
                       <td className="mz-actions-cell">
                         <div className="mz-actions">
                           <Button variant="ghost" onClick={() => { setEditing(u); }}>{t("edit")}<span className="mz-sr"> {u.nameAr}</span></Button>
-                          <Button variant="ghost" disabled={toggle.pending} onClick={() => setActive(u, !u.isActive)}>
+                          <Button variant="ghost" disabled={toggle.pending || settling} onClick={() => setActive(u, !u.isActive)}>
                             {u.isActive ? t("stop") : t("restart")}<span className="mz-sr"> {u.nameAr}</span>
                           </Button>
                         </div>
@@ -80,7 +81,7 @@ export function UnitsManager({ companyId, units, canManage, preview }: {
       </Card>
       {canManage ? (
         <UnitDialog once={once} key={editing === null ? "closed" : editing === "new" ? "new" : editing.id} companyId={companyId} editing={editing}
-          onClose={() => setEditing(null)} onSaved={(again, name) => { setEditing(null); notify.saved(t("saved"), again, byName(name)); router.refresh(); }} />
+          onClose={() => setEditing(null)} onSaved={(again, name) => { setEditing(null); notify.saved(t("saved"), again, byName(name)); refresh(); }} />
       ) : null}
     </div>
   );

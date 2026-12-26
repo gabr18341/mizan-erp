@@ -22,6 +22,7 @@ import type { CategoryRow } from "@/types/inventory";
 import { byName, useNotify } from "@/lib/hooks/useNotify";
 import { ErrorAlert } from "@/components/ui/Alert";
 import { Form } from "@/components/ui/Form";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 import { saveCategoryAction } from "../actions";
 import { nameOf } from "./format";
 
@@ -33,7 +34,7 @@ export function CategoriesManager({ companyId, categories, canManage, preview }:
 }) {
   const t = useTranslations("inventory.categories");
   const locale = useLocale();
-  const router = useRouter();
+  const { refresh, settling } = useSettledRefresh();
   const notify = useNotify();
   const once = useCreateOnce();
   const toggle = useActionForm(saveCategoryAction);
@@ -42,7 +43,7 @@ export function CategoriesManager({ companyId, categories, canManage, preview }:
 
   async function setActive(cat: CategoryRow, isActive: boolean) {
     const res = await toggle.submit({ companyId, id: cat.id, nameAr: cat.nameAr, isActive });
-    if (res?.ok) { notify.success(isActive ? t("restarted") : t("stopped")); router.refresh(); }
+    if (res?.ok) { notify.success(isActive ? t("restarted") : t("stopped")); refresh(); }
   }
 
   return (
@@ -62,7 +63,7 @@ export function CategoriesManager({ companyId, categories, canManage, preview }:
                   <div className="mz-actions">
                     <Button variant="ghost" onClick={() => { setEditing({ mode: "edit", cat }); }}>{t("edit")}<span className="mz-sr"> {cat.nameAr}</span></Button>
                     {cat.isActive ? <Button variant="ghost" onClick={() => { setEditing({ mode: "add", parentId: cat.id }); }}>{t("addChild")}<span className="mz-sr"> {cat.nameAr}</span></Button> : null}
-                    <Button variant="ghost" disabled={toggle.pending} onClick={() => setActive(cat, !cat.isActive)}>
+                    <Button variant="ghost" disabled={toggle.pending || settling} onClick={() => setActive(cat, !cat.isActive)}>
                       {cat.isActive ? t("stop") : t("restart")}<span className="mz-sr"> {cat.nameAr}</span>
                     </Button>
                   </div>
@@ -75,7 +76,7 @@ export function CategoriesManager({ companyId, categories, canManage, preview }:
       {canManage ? (
         <CategoryDialog once={once} key={editing ? (editing.mode === "edit" ? editing.cat.id : `new-${editing.parentId ?? ""}`) : "closed"}
           companyId={companyId} categories={categories} editing={editing} onClose={() => setEditing(null)}
-          onSaved={(again, name) => { setEditing(null); notify.saved(t("saved"), again, byName(name)); router.refresh(); }} />
+          onSaved={(again, name) => { setEditing(null); notify.saved(t("saved"), again, byName(name)); refresh(); }} />
       ) : null}
     </div>
   );

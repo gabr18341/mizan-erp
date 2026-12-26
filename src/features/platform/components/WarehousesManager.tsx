@@ -30,6 +30,7 @@ import { changedWarehouseFields, CODE_PATTERN, groupByBranch, isDuplicateCode } 
 import { andThen } from "@/lib/text/and-then";
 import { byName, useNotify } from "@/lib/hooks/useNotify";
 import { useErrorState } from "@/lib/hooks/useErrorState";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 
 type BranchRef = Pick<BranchRow, "id" | "code" | "nameAr" | "nameEn" | "isActive">;
 type Editing = { kind: "new"; branchId: string } | { kind: "edit"; row: WarehouseRow };
@@ -50,7 +51,7 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
   const te = useTranslations("errors");
   const tb = useTranslations("branchScope");
   const locale = useLocale();
-  const router = useRouter();
+  const { refresh, settling } = useSettledRefresh();
   const notify = useNotify();
   const { message, network } = useErrorMessages();
   const once = useCreateOnce();
@@ -76,7 +77,7 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
     dispatch({ type: "start" });
     const res = await rowForm.submit({ companyId, id: w.id, ...body });
     dispatch({ type: "done", result: res });
-    if (res?.ok) { notify.success(done); router.refresh(); }
+    if (res?.ok) { notify.success(done); refresh(); }
   }
 
   const awayIn = away && current && away.branch !== current ? branches.find((b) => b.id === away.branch) : undefined;
@@ -122,11 +123,11 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
                       <>
                         <Button variant="ghost" onClick={() => { dispatch({ type: "start" }); setEditing({ kind: "edit", row: w }); }}>{t("edit")}<SrOnly> {w.nameAr}</SrOnly></Button>
                         {w.isActive && !w.isDefaultSales ? (
-                          <Button variant="ghost" disabled={rowForm.pending} onClick={() => patch(w, { isDefaultSales: true }, t("madeDefault", { name: nameOfWarehouse(w) }))}>
+                          <Button variant="ghost" disabled={rowForm.pending || settling} onClick={() => patch(w, { isDefaultSales: true }, t("madeDefault", { name: nameOfWarehouse(w) }))}>
                             {t("setDefault")}<SrOnly> {w.nameAr}</SrOnly>
                           </Button>
                         ) : null}
-                        <Button variant="ghost" disabled={rowForm.pending} onClick={() => patch(w, { isActive: !w.isActive }, w.isActive ? t("stopped") : t("restarted"))}>
+                        <Button variant="ghost" disabled={rowForm.pending || settling} onClick={() => patch(w, { isActive: !w.isActive }, w.isActive ? t("stopped") : t("restarted"))}>
                           {w.isActive ? t("stop") : t("restart")}<SrOnly> {w.nameAr}</SrOnly>
                         </Button>
                       </>
@@ -144,7 +145,7 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
           companyId={companyId} editing={editing} branches={activeBranches} branchName={branchName} preview={preview}
           onClose={() => setEditing(null)}
           onSaved={(again, branchId, name) => {
-            setEditing(null); dispatch({ type: "start" }); router.refresh();
+            setEditing(null); dispatch({ type: "start" }); refresh();
             setAway({ text: t("saved"), branch: branchId });
             if (again) notify.warning(te("recorded.before"), byName(name), { op: "before" }); else notify.success(t("saved"));
           }}

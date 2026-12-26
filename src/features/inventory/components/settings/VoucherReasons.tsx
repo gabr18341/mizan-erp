@@ -27,6 +27,7 @@ import type { ActionResult } from "@/lib/actions/result";
 import type { VoucherDirection, VoucherReason } from "@/types/voucher";
 import { byName, useNotify } from "@/lib/hooks/useNotify";
 import { useErrorState } from "@/lib/hooks/useErrorState";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 import { saveVoucherReasonAction } from "../../actions";
 import { reasonChanges } from "./settings-model";
 import type { ReasonAccountOption } from "./settings-model";
@@ -45,7 +46,7 @@ export function VoucherReasons({ companyId, reasons, accounts, canManage, previe
 }) {
   const t = useTranslations("settings.inventory.reasons");
   const locale = useLocale();
-  const router = useRouter();
+  const { refresh, settling } = useSettledRefresh();
   const notify = useNotify();
   const { message, network } = useErrorMessages();
   const once = useCreateOnce();
@@ -65,7 +66,7 @@ export function VoucherReasons({ companyId, reasons, accounts, canManage, previe
     dispatch({ type: "start" });
     const res = await rowForm.submit({ companyId, id: r.id, isActive: !r.isActive });
     dispatch({ type: "done", result: res });
-    if (res?.ok) { notify.success(r.isActive ? t("stopped") : t("restarted")); router.refresh(); }
+    if (res?.ok) { notify.success(r.isActive ? t("stopped") : t("restarted")); refresh(); }
   }
 
   if (reasons === null) return <Restricted title={t("title")}>{t("restricted")}</Restricted>;
@@ -100,7 +101,7 @@ export function VoucherReasons({ companyId, reasons, accounts, canManage, previe
                       cell: (r) => (
                         <>
                           <Button variant="ghost" onClick={() => { dispatch({ type: "start" }); setEditing({ kind: "edit", row: r }); }}>{t("edit")}<SrOnly> {r.nameAr}</SrOnly></Button>
-                          <Button variant="ghost" disabled={rowForm.pending} onClick={() => void toggle(r)}>{r.isActive ? t("stop") : t("restart")}<SrOnly> {r.nameAr}</SrOnly></Button>
+                          <Button variant="ghost" disabled={rowForm.pending || settling} onClick={() => void toggle(r)}>{r.isActive ? t("stop") : t("restart")}<SrOnly> {r.nameAr}</SrOnly></Button>
                         </>
                       ),
                     },
@@ -113,7 +114,7 @@ export function VoucherReasons({ companyId, reasons, accounts, canManage, previe
       })}
       {canManage ? (
         <ReasonDialog once={once} key={editing === null ? "closed" : editing.kind === "new" ? `new-${editing.direction}` : editing.row.id} companyId={companyId} editing={editing} accounts={accounts} preview={preview}
-          onClose={() => setEditing(null)} onSaved={(again, name) => { setEditing(null); dispatch({ type: "start" }); notify.saved(t("saved"), again, byName(name)); router.refresh(); }} />
+          onClose={() => setEditing(null)} onSaved={(again, name) => { setEditing(null); dispatch({ type: "start" }); notify.saved(t("saved"), again, byName(name)); refresh(); }} />
       ) : null}
     </Stack>
   );

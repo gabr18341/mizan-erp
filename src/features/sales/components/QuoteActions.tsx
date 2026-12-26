@@ -51,6 +51,7 @@ export function QuoteActions({ companyId, id, branchId, status, expired, today, 
   const te = useTranslations("errors");
   const ui = useUiMessages();
   const router = useRouter();
+  const { refresh, settling } = useSettledRefresh();
   const notify = useNotify();
   const [pending, setPending] = useState<string | null>(null);
   const [errors, setErrors] = useErrorState<QuoteErrors>(NONE);
@@ -78,12 +79,12 @@ export function QuoteActions({ companyId, id, branchId, status, expired, today, 
   });
   const setStatus = (s: "sent" | "accepted" | "rejected") => act(s, () => setQuoteStatusAction(companyId, id, s), () => {
     notify.success(t("statusChanged"));
-    router.refresh();
+    refresh();
   });
   const extend = () => act("extend", () => extendQuoteAction(companyId, id, until), () => {
     setUntil("");
     notify.success(t("extended"));
-    router.refresh();
+    refresh();
   });
   const showExtend = (expired || errors.expired) && canConvert(status);
 
@@ -95,16 +96,16 @@ export function QuoteActions({ companyId, id, branchId, status, expired, today, 
           <Row>
             <DateInput label={t("extendLabel")} value={until} onChange={setUntil} messages={ui.date} min={today} required />
           </Row>
-          <Row><Button type="button" pending={pending === "extend"} disabled={!until || !!pending} onClick={() => void extend()}>{t("extend")}</Button></Row>
+          <Row><Button type="button" pending={pending === "extend" || settling} disabled={!until || !!pending} onClick={() => void extend()}>{t("extend")}</Button></Row>
         </Stack>
       ) : null}
       <Actions>
         {canConvert(status) ? (
-          <Button type="button" variant="primary" icon="receipt" pending={pending === "convert"} pendingLabel={t("converting")} disabled={!!pending}
+          <Button type="button" variant="primary" icon="receipt" pending={pending === "convert"} pendingLabel={t("converting")} disabled={!!pending || settling}
             onClick={() => void convert()}>{t("convert")}</Button>
         ) : null}
         {nextStatuses(status).map((s) => (
-          <Button key={s} type="button" pending={pending === s} disabled={!!pending} onClick={() => void setStatus(s)}>{t(LABEL[s])}</Button>
+          <Button key={s} type="button" pending={pending === s} disabled={!!pending || settling} onClick={() => void setStatus(s)}>{t(LABEL[s])}</Button>
         ))}
       </Actions>
     </Stack>

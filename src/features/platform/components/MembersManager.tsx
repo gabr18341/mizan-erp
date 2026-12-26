@@ -4,7 +4,6 @@ import { recordedIn } from "@/lib/actions/recorded-read";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { useLostName } from "@/lib/hooks/useLostName";
 import { useLocale, useTranslations } from "next-intl";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Button } from "@/components/ui/Button";
@@ -19,6 +18,7 @@ import type { BranchRow, InviteProgress, MemberEntry, MemberRow } from "@/types/
 import { byName, useNotify } from "@/lib/hooks/useNotify";
 import { ErrorAlert } from "@/components/ui/Alert";
 import { Form } from "@/components/ui/Form";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 import { cancelInviteAction, clearPinAction, clearPosPinAction, inviteMemberAction, reactivateMemberAction, reissueInviteAction, suspendMemberAction } from "../actions";
 import { InviteLinkCard, InvitesList, useMoment } from "./InvitesList";
 import type { IssuedLink } from "./InvitesList";
@@ -58,7 +58,7 @@ export function MembersManager({
   const te = useTranslations("errors");
   const { message } = useErrorMessages();
   const locale = useLocale();
-  const router = useRouter();
+  const { refresh, settling } = useSettledRefresh();
   const once = useLostName();
   const named = recordedIn(once.earlier ?? undefined);
   const formEmail = useRef<HTMLInputElement>(null);
@@ -105,7 +105,7 @@ export function MembersManager({
     } else if (kind === "clearPin") {
       say((res.data as { had_pin?: boolean }).had_pin ? t("act.pinCleared") : t("act.pinNone"), true);
     } else say(t(kind === "cancel" ? "act.cancelled" : "act.reactivated"), true);
-    router.refresh();
+    refresh();
   }
   const moment = useMoment();
   async function clearPos(m: MemberRow) {
@@ -116,7 +116,7 @@ export function MembersManager({
   async function stop(m: MemberRow) {
     const res = await suspend.submit({ companyId, memberId: m.id });
     setAsking(null);
-    if (res?.ok) { notify.success(t("suspended"), { key: "member", doc: byName(m.email ?? "") }); router.refresh(); }
+    if (res?.ok) { notify.success(t("suspended"), { key: "member", doc: byName(m.email ?? "") }); refresh(); }
   }
 
   // the member whose role and branches are being edited (member_update; nav round N2)
@@ -147,12 +147,12 @@ export function MembersManager({
       branchIds: data.getAll("branchIds").map(String),
     }));
     // unheard: the list is read again, it may have been made. Not without a connection: the refresh itself would fail and leave the browser's own «no internet» page
-    if (once.refused(res) || (!res && navigator.onLine)) router.refresh();
+    if (once.refused(res) || (!res && navigator.onLine)) refresh();
     if (res?.ok) {
       const d = res.data as { invite_token: string; email_sent?: boolean; email_capped?: boolean };
       setLink({ email, url: inviteUrl(window.location.origin, d.invite_token), mailed: d.email_sent === true, capped: d.email_capped === true });
       form.reset();
-      router.refresh();
+      refresh();
     }
   }
 
@@ -169,7 +169,7 @@ export function MembersManager({
       <div><Button icon="users" onClick={() => { formEmail.current?.scrollIntoView({ block: "center" }); formEmail.current?.focus({ preventScroll: true }); }}>{t("inviteJump")}</Button></div>
       <InvitesList sendingId={sendingId}
         answer={(id) => (link?.memberId === id ? <InviteLinkCard key={link.url} link={link} companyName={companyName} again quiet={answered || !!refusal} /> : null)}
-        invites={invites} progress={progress.invites} branchesOf={branchesOf} pending={act.pending || cancelInv.pending}
+        invites={invites} progress={progress.invites} branchesOf={branchesOf} pending={act.pending || cancelInv.pending || settling}
         onResend={(m) => void memberAct("reissue", m)} onCancel={(m) => void memberAct("cancel", m)} onEdit={(m) => { setEditing(m); }} />
       <Card>
         <ErrorAlert error={suspend.error} />
@@ -196,7 +196,7 @@ export function MembersManager({
             ) : (
               <>
                 <Button onClick={() => { setEditing(m); }}>{t("edit.action")}</Button>
-                {m.status === "suspended" ? <Button variant="ghost" disabled={reactivate.pending} onClick={() => void memberAct("reactivate", m)}>{t("act.reactivate")}</Button> : null}
+                {m.status === "suspended" ? <Button variant="ghost" disabled={reactivate.pending || settling} onClick={() => void memberAct("reactivate", m)}>{t("act.reactivate")}</Button> : null}
                 {/* the PINs of ANOTHER active member (member_clear_pin, member_clear_pos_pin); one's own is changed with the current PIN (N6: member_id/self) */}
                 {m.status === "active" && other ? (
                   <>
@@ -204,7 +204,7 @@ export function MembersManager({
                     <Button variant="ghost" onClick={() => setAsking({ id: m.id, kind: "clearPin" })}>{t("act.clearPin")}</Button>
                   </>
                 ) : null}
-                {m.status === "active" && m.role !== "owner" && other ? <Button variant="danger" onClick={() => setAsking({ id: m.id, kind: "suspend" })}>{t("suspend")}</Button> : null}
+                {m.status === "active" && m.role !== "owner" && other ? <Button variant="danger" disabled={settling} onClick={() => setAsking({ id: m.id, kind: "suspend" })}>{t("suspend")}</Button> : null}
               </>
             ),
           };
@@ -254,7 +254,7 @@ export function MembersManager({
       <MemberEditDialog companyId={companyId} member={editing} branches={branches} callerIsOwner={callerIsOwner}
         self={!!editing && editing.userId === currentUserId}
         who={editing ? (editing.userId === currentUserId ? t("you") : editing.email ?? t("unknownUser")) : ""}
-        onClose={() => setEditing(null)} onSaved={() => { setEditing(null); notify.success(t("edit.saved")); router.refresh(); }} />
+        onClose={() => setEditing(null)} onSaved={() => { setEditing(null); notify.success(t("edit.saved")); refresh(); }} />
     </div>
   );
 }

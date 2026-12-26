@@ -35,6 +35,7 @@ import { carryBranch } from "@/lib/branch/current-branch";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 import { useNotify } from "@/lib/hooks/useNotify";
 import { useErrorState } from "@/lib/hooks/useErrorState";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 
 const SHOWN = ["name", "code", "phone", "address", "currency", "payment_terms_days", "notes", "supplier_kind", "country", "category_id", "credit_limit", ...SUPPLIER_ID_FIELDS, ...SUPPLIER_BANK_FIELDS] as const;
 const ALL_EXTRA: readonly SupplierExtraField[] = [...SUPPLIER_ID_FIELDS, ...SUPPLIER_BANK_FIELDS];
@@ -76,6 +77,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
   const c = useTranslations("common");
   const roles = useTranslations("roles");
   const router = useRouter();
+  const { refresh, settling } = useSettledRefresh();
   const notify = useNotify();
   const locale = useLocale();
   const [name, setName] = useState(supplier?.name ?? "");
@@ -158,14 +160,14 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
         setSimilar(like);
         notify.saved(t("saved"), again, doc);
         if (!supplier) setMade(res.data.id);
-        else router.refresh();
+        else refresh();
         return;
       }
       if (back) { notify.saved(t("savedReturning"), again, doc); router.push(back); return; }
       setPending(false);
       notify.saved(t("saved"), again, doc);
       if (!supplier) return router.push(carryBranch(`/${companyId}/purchases/suppliers/${res.data.id}`, window.location.search));
-      router.refresh();
+      refresh();
       return;
     }
     setPending(false);
@@ -185,7 +187,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
     if (res?.ok) {
       if (active && back) { notify.success(t("reactivatedReturning")); router.push(back); return; }
       notify.success(active ? t("reactivated") : t("stopped"), back ? { link: { label: t("returnBack"), href: back } } : undefined);
-      router.refresh();
+      refresh();
     } else failed(res as Awaited<ReturnType<typeof saveSupplierAction>> | undefined, stale);
   }
 
@@ -218,7 +220,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
       <RecordedBefore answer={once.earlierOf()} open={(id) => `/${companyId}/purchases/suppliers/${id}`} />
       <ErrorAlert error={errors.form} refusal={errors.refusal} />
       {supplier && !supplier.isActive ? (
-        <Alert tone="warning" action={canManage ? <Button disabled={pending} onClick={() => void setActive(true)}>{t("reactivate")}</Button> : undefined}>{t("inactiveBanner")}</Alert>
+        <Alert tone="warning" action={canManage ? <Button disabled={pending || settling} onClick={() => void setActive(true)}>{t("reactivate")}</Button> : undefined}>{t("inactiveBanner")}</Alert>
       ) : null}
       {!canManage ? <Alert tone="info">{t("readOnly")}</Alert> : null}
       <Card>
@@ -296,7 +298,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
           {links?.newOrder ? <Button variant="ghost" icon="clipboard" href={links.newOrder}>{t("newOrder")}</Button> : null}
           {links?.pay ? <Button variant="ghost" icon="cash" href={links.pay}>{t("pay")}</Button> : null}
           {links?.statement ? <Button variant="ghost" icon="book" href={links.statement}>{t("statement")}</Button> : null}
-          {canManage && supplier?.isActive ? <Button variant="danger" disabled={pending} onClick={() => setConfirmStop(true)}>{t("stop")}</Button> : null}
+          {canManage && supplier?.isActive ? <Button variant="danger" disabled={pending || settling} onClick={() => setConfirmStop(true)}>{t("stop")}</Button> : null}
           {back ? <Button variant="ghost" href={back}>{c("back")}</Button> : null}
         </Actions>
       </Stack>

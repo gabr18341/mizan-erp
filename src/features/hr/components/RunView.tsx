@@ -30,6 +30,7 @@ import { carryBranch, hrefWithBranch } from "@/lib/branch/current-branch";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 import { ofThisPage, useNotify } from "@/lib/hooks/useNotify";
 import { useErrorState } from "@/lib/hooks/useErrorState";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 
 type Notice = { tone: "success" | "error" | "warning"; text: string; refusal?: ActionResult<unknown>; recalc?: boolean; advances?: boolean };
 const KINDS: AdjustmentKind[] = ["bonus", "penalty", "end_of_service", "other"];
@@ -55,6 +56,7 @@ export function RunView({ companyId, run, branchNames, boxes, place, can, openCo
   const te = useTranslations("errors");
   const c = useTranslations("common");
   const router = useRouter();
+  const { refresh, settling } = useSettledRefresh();
   const notify = useNotify();
   const at = usePlace(place);
   const busy = useRef(false);
@@ -109,7 +111,7 @@ export function RunView({ companyId, run, branchNames, boxes, place, can, openCo
     busy.current = false;
     setPending(null);
     setConfirm(null);
-    if (res?.ok) { { const n = ok(res as Extract<ActionResult<T>, { ok: true }>); if (n) say(n, name); } router.refresh(); return true; }
+    if (res?.ok) { { const n = ok(res as Extract<ActionResult<T>, { ok: true }>); if (n) say(n, name); } refresh(); return true; }
     if (!res) { say({ tone: "error", text: lost ?? te("network") }); return false; }
     const changed = approveChanged(res);
     if (changed) {
@@ -173,11 +175,11 @@ export function RunView({ companyId, run, branchNames, boxes, place, can, openCo
       : once.send({ companyId, lineId: adjust.id, kind: adj.kind, amount: typed(adj.amount), reason: adj.reason.trim() }, adjust.id)).catch(() => undefined);
     busy.current = false;
     setPending(null);
-    if (!remove && (once.refused(res, adjust.id) || !res)) { router.refresh(); if (res) return; }
+    if (!remove && (once.refused(res, adjust.id) || !res)) { refresh(); if (res) return; }
     // said, with which one it is: nothing was added by this press, and an equal second one is another press
     if (replayed(res)) say({ tone: "warning", text: te("recorded.addition", { reason: adj.reason.trim(), amount: money(Number(typed(adj.amount))) }) }, "adjust");
     else if (res?.ok) say({ tone: "success", text: t(remove ? "adjustmentRemoved" : "adjustmentAdded") });
-    if (res?.ok) { setAdjust(null); setAdj({ kind: "bonus", amount: "", reason: "", error: null }); router.refresh(); return; }
+    if (res?.ok) { setAdjust(null); setAdj({ kind: "bonus", amount: "", reason: "", error: null }); refresh(); return; }
     setAdj((x) => ({ ...x, error: res ? hrErrorsOf(th, te, res).form : te("network") }));
   }
 
@@ -199,12 +201,12 @@ export function RunView({ companyId, run, branchNames, boxes, place, can, openCo
       ) : null}
       {run.exchangeRate ? <Text variant="meta">{draft ? t("rateDraft", { rate: run.exchangeRate }) : t("rateApproved", { rate: run.exchangeRate })}</Text> : null}
       <Actions>
-        {draft && can.prepare ? <Button onClick={() => void recalc()} pending={pending === "recalc"} data-testid="run-recalc">{t("recalc")}</Button> : null}
-        {draft && can.post ? <Button variant="primary" onClick={() => setConfirm("approve")} data-testid="run-approve">{t("approve")}</Button> : null}
-        {done && can.post && owedLines.length > 0 ? <Button variant="primary" icon="cash" onClick={() => setPaying(true)} data-testid="run-pay">{t("pay")}</Button> : null}
-        {done && can.prepare && !correction && !openCorrection ? <Button onClick={() => { setReason(""); setConfirm("correct"); }} data-testid="run-correct">{t("correct")}</Button> : null}
+        {draft && can.prepare ? <Button onClick={() => void recalc()} pending={pending === "recalc" || settling} data-testid="run-recalc">{t("recalc")}</Button> : null}
+        {draft && can.post ? <Button variant="primary" pending={settling} onClick={() => setConfirm("approve")} data-testid="run-approve">{t("approve")}</Button> : null}
+        {done && can.post && owedLines.length > 0 ? <Button variant="primary" icon="cash" pending={settling} onClick={() => setPaying(true)} data-testid="run-pay">{t("pay")}</Button> : null}
+        {done && can.prepare && !correction && !openCorrection ? <Button disabled={settling} onClick={() => { setReason(""); setConfirm("correct"); }} data-testid="run-correct">{t("correct")}</Button> : null}
         {openCorrection ? <Button variant="ghost" href={keepBranch(`/${companyId}/hr/payroll/${openCorrection.id}`)}>{t("openCorrection", { number: openCorrection.number })}</Button> : null}
-        {draft && can.prepare ? <Button variant="danger" onClick={() => { setReason(""); setConfirm("cancel"); }}>{t("cancel")}</Button> : null}
+        {draft && can.prepare ? <Button variant="danger" disabled={settling} onClick={() => { setReason(""); setConfirm("cancel"); }}>{t("cancel")}</Button> : null}
       </Actions>
       {draft && !can.post ? <Text variant="meta">{t("approveWho")}</Text> : null}
       {payments.length > 0 ? <Alert tone="info"><Stack>{payments.map((x) => <Text key={x} testId="run-payment">{x}</Text>)}</Stack></Alert> : null}
@@ -220,7 +222,7 @@ export function RunView({ companyId, run, branchNames, boxes, place, can, openCo
         { key: "net", header: t("net"), kind: "num", cell: (l) => <bdi dir="ltr" data-testid={`net-${l.employeeCode}`}>{money(l.net)}</bdi> },
         { key: "paid", header: t("paidCol"), kind: "num", hidden: !done, cell: (l) => num(l.paidAmount) },
         { key: "act", header: t("actions"), kind: "actions", cell: (l) => (draft && can.prepare
-          ? <Button onClick={() => { setAdj({ kind: correction ? "other" : "bonus", amount: "", reason: "", error: null }); setAdjust(l); }} data-testid={`adjust-${l.employeeCode}`}>{t("adjust")}</Button>
+          ? <Button disabled={settling} onClick={() => { setAdj({ kind: correction ? "other" : "bonus", amount: "", reason: "", error: null }); setAdjust(l); }} data-testid={`adjust-${l.employeeCode}`}>{t("adjust")}</Button>
           : done ? <PayslipShare companyId={companyId} runId={run.id} lineId={l.id} name={l.fullName} month={month} phone={l.phone}
               phoneHref={keepBranch(withReturn(`/${companyId}/hr/employees/${l.employeeId}`, here))} /> : "") },
       ]} footer={{ name: t("total"), adj: <bdi dir="ltr">{money(sumMoney(run.lines.map((l) => l.adjustments)))}</bdi>,

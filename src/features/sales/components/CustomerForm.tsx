@@ -34,6 +34,7 @@ import { carryBranch } from "@/lib/branch/current-branch";
 import { useNotify } from "@/lib/hooks/useNotify";
 import { ConfirmDialog } from "@/components/ui/dialogs";
 import { useErrorState } from "@/lib/hooks/useErrorState";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 
 type Branch = { id: string; name: string };
 type PriceListOption = { id: string; name: string; isDefault: boolean; isActive: boolean };
@@ -84,6 +85,7 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
   const c = useTranslations("common");
   const ui = useUiMessages();
   const router = useRouter();
+  const { refresh, settling } = useSettledRefresh();
   const notify = useNotify();
   const created = useFormCreated();
   const keepBranch = useKeepBranch();
@@ -215,7 +217,7 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
         return router.push(carryBranch(withReturn(`/${companyId}/sales/customers/${res.data.id}`, back, found.length ? { dup: duplicatesParam(found) } : {}), window.location.search));
       }
       setPending(false);
-      router.refresh();
+      refresh();
       return;
     }
     setPending(false);
@@ -234,7 +236,7 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
     setPending(false);
     if (res?.ok) {
       notify.success(active ? t("reactivated") : t("stopped"), back ? { link: { label: t("returnBack"), href: back } } : undefined);
-      router.refresh();
+      refresh();
     } else fail(res, stale);
   }
 
@@ -376,8 +378,8 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
           {links?.newSale ? <Button variant="ghost" icon="plus" href={links.newSale}>{t("newSale")}</Button> : null}
           {canManage && customer && !isCash ? (
             customer.isActive
-              ? <Button variant="danger" disabled={pending} onClick={() => setConfirmStop(true)}>{t("stop")}</Button>
-              : <Button disabled={pending} onClick={() => void setActive(true)}>{t("reactivate")}</Button>
+              ? <Button variant="danger" disabled={pending || settling} onClick={() => setConfirmStop(true)}>{t("stop")}</Button>
+              : <Button disabled={pending || settling} onClick={() => void setActive(true)}>{t("reactivate")}</Button>
           ) : null}
           {back ? <Button variant="ghost" href={back}>{c("back")}</Button> : null}
         </Actions>
