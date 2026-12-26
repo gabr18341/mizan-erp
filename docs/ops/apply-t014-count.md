@@ -5,7 +5,7 @@ Owner/controller runbook for the one migration of branch `t014/count`. Modelled 
 
 | file | md5 of the migration | production before | production after |
 |---|---|---|---|
-| `20270127000001_count_at_counting.sql` | `da399b05cb7b8518d7aa420aada1e3c1` | `20270126000007` | `20270127000001` |
+| `20270127000001_count_at_counting.sql` | `20dfc5594364ff57a43cf8a5c8feadbc` | `20270126000007` | `20270127000001` |
 
 **Ledger counts.** The repository holds 145 migration files up to `20270126000007` and 146 with this one. Production has one old row, `20261215174432`, with no file in the repository:
 **146 before, 147 after.**
@@ -60,7 +60,7 @@ select a.company_id, a.system_key, round(sum(l.debit - l.credit), 2) as balance
 | | F1 functions | F2 columns | F3 policies and triggers |
 |---|---|---|---|
 | before | 375 `c299b73b3c6fd8cfe85402fb04965493` | 1848 `91b902e0779165addc49be66bbd613b6` | 389 `4e9ddb8a61a1b2c37f60fff4ccce1792` |
-| after | 379 `19872ad2b5a527602408a63c6f04743d` | the same | the same |
+| after | 379 `d2f3bf432b7cf21fe8241563e504f3c2` | the same | the same |
 
 ## 2. The apply (self-checking apply file)
 
@@ -71,7 +71,7 @@ text, and a wrong order.
 node scripts/ops/build-apply-files.mjs --glob 'supabase/migrations/20270127*.sql' --prev 20270126000007 --out /path/outside/the/repo/t014-apply --label T014
 ```
 
-Expect exactly 1 line with the md5 of the table above (about 68 KB). Run it WHOLE, in its own Run: `Success. No rows returned`. It sets `lock_timeout = '5s'`: if it fails on a lock, nothing
+Expect exactly 1 line with the md5 of the table above (about 74 KB). Run it WHOLE, in its own Run: `Success. No rows returned`. It sets `lock_timeout = '5s'`: if it fails on a lock, nothing
 was applied; run it again. If an RPC answers PGRST202 afterwards: `notify pgrst, 'reload schema';`.
 
 Rehearsed on the local harness with this very file on a database at `20270126000007`: an altered text is refused, it is applied in well under a second, a second Run is refused, and the
@@ -88,7 +88,7 @@ select x.fn, x.expected, md5(p.prosrc) as found
   from (values
   ('stock_count_record(uuid,uuid,jsonb)', '0c80a04e97ad3c7a4fc66034de120582'),
   ('stock_count_post(uuid,uuid)', '10f3b2a68337f773928f312ba0407c16'),
-  ('private.pos_doc_apply(uuid,public.pos_terminals,text,jsonb,uuid,uuid,uuid)', 'c9bea48a90c27a4e6adf4148b7c7e853'),
+  ('private.pos_doc_apply(uuid,public.pos_terminals,text,jsonb,uuid,uuid,uuid)', 'f892d08054d0c059c496c1e6ac0d920c'),
   ('sync_issue_resolve(uuid,uuid,text,jsonb,text)', '2b66048b7e5c224bba4fa7af149161f5'),
   ('alerts_counts(uuid,jsonb)', '9dd7376cca4862af06ed42f62abff9ab')) as x(fn, expected)
   left join pg_proc p on p.oid = to_regprocedure(x.fn)
@@ -99,7 +99,7 @@ select pronamespace::regnamespace as schema, proname, md5(prosrc), prosecdef, ha
   from pg_proc where proname in ('stock_count_review', 'stock_count_late_sales', 'stock_count_figures', 'stock_count_late') order by 1, 2;
 -- public   stock_count_late_sales  0d74ca9189262a946bb619d5f3379b98  t  t  f
 -- public   stock_count_review      3b02f7d350cbf18bf0d0ff87dc8fe4e8  t  t  f
--- private  stock_count_figures     3acb5ef729648224b873120bc2c9dceb  t  f  f
+-- private  stock_count_figures     a4b5a945875c383c7c51f4a28d7a8cb2  t  f  f
 -- private  stock_count_late        4401294fc948c53a1d5ba7e0c5c2e5ff  t  f  f
 
 -- A4 = P5 (plus what was posted meanwhile). A5 = the row «after» of the table in §1.
@@ -119,9 +119,22 @@ Take an item with 100 in the main warehouse (or read its balance and count 2 les
 ## 5. Known limits and rollback
 
 - **The moment of counting is the moment of saving.** A number typed long after the item was counted takes the later moment. The screen says so and saves each line by itself.
-- **Three cases the server cannot tell apart from their opposite**, pinned as they are in `supabase/tests/t14_count/count.test.sql` (`cnt_02`): a device clock set ahead with an *offline* sale made
-  before the counting; a device clock behind with a sale made after it (the till refuses to sell when its clock is more than 30 minutes behind the last server time it heard); goods already
-  on the shelf whose document is entered after the counting and dated the *same* day. The review shows what moved after each line was counted; the cure is to count the item again.
+- The cure of every wrong figure below is the same: count the item again in a new count. Those that a test can hold are pinned as they are in `supabase/tests/t14_count/count.test.sql`.
+- **Three cases the server cannot tell apart from their opposite** (`cnt_02`):
+  1. a device clock set ahead with an *offline* sale made before the counting (90 for a shelf of 95);
+  2. a device clock behind with a sale made after the counting and uploaded before the post (98 for a shelf of 77). The till refuses to sell when its clock is more than 30 minutes behind the
+     last server time it heard, so in practice this is a sale made within that many minutes after the line;
+  3. goods already on the shelf whose document is entered after the counting and dated the *same* day (120 for a shelf of 110). The review shows them under «تحرّك بعد العدّ».
+- **A cancellation or a reversal is a correction of the record** (owner, 26 Dec 2026): it takes the moment of what it cancels. So when an invoice is cancelled, or a delivery note, a transfer or a
+  write-off is reversed, *after* its item was counted and the goods **really came back** without a return document, the count is off by them (90 for a shelf of 100; `cnt_13`). The review names
+  these items before the post («أُلغيت حركة واحدة بعد عدّ أصنافها»). Goods that come back are recorded with a **return**, which keeps its own moment.
+- **A cancellation after the POST** of a document that was wrong on paper only: the count already took the error off, and the cancellation takes it off again (90 for a shelf of 100; `cnt_13`).
+  It is as it was before T014. Cancel wrong documents before the count is posted.
+- **A late till sale that is cancelled** keeps its alert until someone closes it or a new count is posted: whether its goods came back is for a person to see.
+- **A till clock a few minutes behind and the alert.** A sale made after a posted count is not reported when the till's own last uploads show how far its clock is behind (three of the last 20,
+  within a minute of each other, up to 30 minutes; `cnt_14`). A till with fewer uploads, or one whose clock has just changed, can still raise a false alert; closing it is enough. The other
+  way round, a real late sale can be missed only when it was made within the till's quickest upload time before the line was counted (seconds, for a till that is ever online), or within the
+  former lag when a slow clock was put right and nothing was uploaded since.
 - **A till that is online and sells nothing** uploads nothing, so it can be named before a post though nothing is missing. It is a warning, never a refusal.
 - **A shift opened offline** is unknown to the server, so its till is not named before the post; the alert after the upload covers it.
 - **The balance after a post can be below zero**: 8 counted, then more than 8 sold. The post says `NEGATIVE_STOCK`; the count or a sale is wrong.
