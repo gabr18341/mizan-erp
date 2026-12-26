@@ -156,6 +156,26 @@ test.describe("a failure is said every time it happens (ruling 1)", () => {
     }
   });
 
+  test("a new failure is said alone: what stands and was closed stays closed; a code the screen words itself is said each time", async ({ page }) => {
+    await page.goto(cases);
+    await press(page, "أخفق أولاً");
+    await expect(notices(page)).toHaveCount(2);
+    await notices(page).getByRole("button", { name: "أغلق التنبيه" }).first().click();
+    await close(page);
+    for (let i = 0; i < 2; i++) {
+      await press(page, "أخفق ثانياً");
+      await expectNotice(page, "error", "الخطأ الثاني.");
+      await expect(notices(page)).toHaveCount(1);
+      await close(page);
+    }
+    // a form sent on the same page does not bring them back either
+    await press(page, "أرسل ب");
+    await expectNotice(page, "error", "راجع الحقول المعلّمة");
+    await expect(notices(page)).toHaveCount(1);
+    await close(page);
+    for (let i = 0; i < 2; i++) { await press(page, "ملف كبير"); await expectNotice(page, "error", "الملف أكبر من المسموح."); await close(page); }
+  });
+
   test("count sheet, «أرسل للمراجعة» with a refused number: said at every press", async ({ page }) => {
     await page.goto("/design/inventory/stock/count-sheet");
     await expect(page.getByTestId("count-progress")).toBeVisible();

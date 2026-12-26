@@ -35,6 +35,6 @@ export function useActionMutation<I, T>(
     },
   });
   // each try is a new one, though it fails with the same sentence
-  useAttempt(mutation.submittedAt, mutation.isError || mutation.data?.ok === false);
+  useAttempt(mutation.submittedAt, mutation.isError || mutation.data?.ok === false, mutation.data);
   return mutation;
 }

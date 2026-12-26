@@ -9,7 +9,7 @@ export type NoteInput = Said & {
   action?: ReactNode;
   /** the operation it is about: the next note of the same key takes its place */
   key?: string;
-  /** it belongs to a form's state (Raised): the form takes it away, and a repeated press says it again */
+  /** it belongs to a form's state (Raised): the form takes it away, and a new failure says it again */
   bound?: boolean;
 };
 export type Note = NoteInput & { id: number; key: string; at: number; closed?: boolean; /** a red one raised under this open dialog: said inside it */ under?: symbol };
@@ -73,8 +73,6 @@ export const remove = (key: string) => { if (state.notes.some((n) => n.key === k
 /** Closed by the person. A form's own note is only put away: its error still stands. */
 export const close = (key: string) => put(state.notes.flatMap((n) => (n.key !== key ? [n] : n.bound ? [{ ...n, closed: true }] : [])));
 export const isClosed = (key: string) => state.notes.some((n) => n.key === key && n.closed);
-/** He pressed again and the answer is the same: it is said again. */
-export const renew = () => { if (state.notes.some((n) => n.bound)) set({ notes: state.notes.map((n) => (n.bound ? { ...n, closed: false, id: next++ } : n)) }); };
 
 /** The person left the page: an error of it does not follow him (a form's own note is taken away by the form). */
 export const leave = () => { if (state.notes.some((n) => n.kind === "error" && !n.bound)) put(state.notes.filter((n) => n.kind !== "error" || n.bound)); };

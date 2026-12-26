@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ErrorAlert } from "@/components/ui/Alert";
+import { ErrorAlert, WarningAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/dialogs";
@@ -73,6 +73,22 @@ function Refused({ name, marks = false }: { name: string; marks?: boolean }) {
     </Form>
   );
 }
+/** Two states of one screen, and a code that the screen words itself: a new failure of one is not a new failure of the others. */
+function Several() {
+  const [first, setFirst] = useErrorState<string | null>(null);
+  const [second, setSecond] = useErrorState<{ form: string | null }>({ form: null });
+  const [code, setCode] = useErrorState<"size" | null>(null);
+  const [lost, setLost] = useErrorState(false);
+  return (
+    <>
+      <ErrorAlert error={first} /><ErrorAlert error={second.form} /><ErrorAlert error={code ? "الملف أكبر من المسموح." : null} />
+      {lost ? <WarningAlert>لم يصل الجواب، فتأكد من السجل.</WarningAlert> : null}
+      <Button onClick={() => { setLost(true); setFirst("الخطأ الأول."); }}>أخفق أولاً</Button>
+      <Button onClick={() => setSecond({ form: "الخطأ الثاني." })}>أخفق ثانياً</Button>
+      <Button onClick={() => { setFirst(null); setLost(false); setSecond({ form: null }); setCode("size"); }}>ملف كبير</Button>
+    </>
+  );
+}
 function Settles() {
   const { refresh, settling } = useSettledRefresh();
   return <Button pending={settling} onClick={refresh}>اقرأ الصفحة</Button>;
@@ -87,7 +103,7 @@ export function Cases({ next }: { next: string }) {
     <Stack gap="lg">
       <PageHeader title="حالات التنبيهات" />
       <Row>
-        <PlainButton /><AfterDialog /><Lost /><UnderDialog /><Settles />
+        <PlainButton /><AfterDialog /><Lost /><UnderDialog /><Several /><Settles />
         <Button onClick={() => router.push(next)}>إلى الصفحة الأخرى</Button>
         {[1, 2, 3, 4, 5].map((n) => <Button key={n} onClick={() => notify.warnings(lines, doc(n), { op: "post" })}>{`تحذيرات ${n}`}</Button>)}
         <Button onClick={() => notify.warnings(["جواب أحدث للفاتورة الأولى."], doc(1), { op: "post" })}>تحذير أحدث 1</Button>

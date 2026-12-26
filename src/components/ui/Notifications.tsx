@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Icon } from "./Icon";
-import { close, leave, renew, serverSnapshot, snapshot, subscribe, visible } from "./notify-store";
+import { close, leave, serverSnapshot, snapshot, subscribe, visible } from "./notify-store";
 import type { Note } from "./notify-store";
 
 const ICON = { success: "checkCircle", error: "octagon", warning: "alert" } as const;
@@ -43,18 +43,9 @@ export function Notifications() {
       const at = e.key === "Escape" && box.current?.contains(e.target as Node) ? (e.target as HTMLElement).closest<HTMLElement>("[data-note]")?.dataset.note : undefined;
       if (at) { back(); close(at); }
     };
-    // pressed again and refused by what already stands, with nothing sent and no state set: the forms' notes are said again. What an answer refuses
-    // says itself again (useErrorState), when it comes.
-    const again = (e: Event) => {
-      if (e.type === "submit" || (e.target as Element | null)?.closest?.("main .mz-btn--primary:not([type=submit]), main [data-saves]")) window.setTimeout(() => { if (!document.querySelector('main [aria-busy="true"]')) renew(); });
-    };
     document.addEventListener("keydown", onKey);
-    document.addEventListener("submit", again, true);
-    document.addEventListener("click", again, true);
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.removeEventListener("submit", again, true);
-      document.removeEventListener("click", again, true);
     };
   }, []);
 

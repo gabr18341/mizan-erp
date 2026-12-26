@@ -92,27 +92,16 @@ it("leaving the page takes its errors away, never what was done or a warning, no
 });
 
 describe("a note that belongs to a form's state", () => {
-  it("closed by the person, it comes back when he presses again and the error still stands", async () => {
+  it("closed by the person it is put away, and only its own failure says it again (useErrorState); taken away with the state, it is gone", async () => {
     const s = await page();
     s.push({ kind: "error", text: "e", key: "k", bound: true });
-    s.close("k");
-    expect(texts(s)).toEqual([]);
-    s.renew();
+    s.push({ kind: "error", text: "other", key: "o", bound: true });
+    s.close("k"); s.close("o");
+    s.push({ kind: "error", text: "e", key: "k", bound: true });
     expect(texts(s)).toEqual(["e"]);
-    s.close("k");
+    expect(s.isClosed("o")).toBe(true);
     s.remove("k");
-    s.renew();
     expect(texts(s)).toEqual([]);
-  });
-  it("a repeated press says it again (a new id), a free note is not touched", async () => {
-    const s = await page();
-    s.push({ kind: "warning", text: "free" });
-    s.push({ kind: "error", text: "e", key: "k", bound: true });
-    const before = s.snapshot().notes;
-    s.renew();
-    const after = s.snapshot().notes;
-    expect(after[0].id).not.toBe(before[0].id);
-    expect(after[1].id).toBe(before[1].id);
   });
   it("amend changes what it holds without saying it again", async () => {
     const s = await page();

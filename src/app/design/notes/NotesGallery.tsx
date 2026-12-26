@@ -10,6 +10,7 @@ import { Form } from "@/components/ui/Form";
 import { TextInput } from "@/components/ui/inputs";
 import { Row, Stack } from "@/components/ui/layout";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { useNotify } from "@/lib/hooks/useNotify";
 import { fail } from "@/lib/actions/result";
 
@@ -20,7 +21,7 @@ export function NotesGallery() {
   const notify = useNotify();
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorState<string | null>(null);
   const [inDialog, setInDialog] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");

@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { createContext, useContext, useEffect, useId, useRef } from "react";
 import type { ReactNode } from "react";
 import type { ActionResult } from "@/lib/actions/result";
-import { failing } from "@/lib/hooks/useErrorState";
+import { saidOf } from "@/lib/hooks/useErrorState";
 import { useInScope } from "@/lib/hooks/useNotify";
 import { Banner } from "./Banner";
 import { FixLink } from "./FixLink";
@@ -45,6 +45,7 @@ export function Raised({ kind, of, action, testId, silent, children }: {
   };
   useEffect(() => {
     if (inside) return;
+    saidOf(said, of, null);
     raise();
     return () => remove(key);
     // what it holds is kept up to date below, without saying it again
@@ -52,8 +53,8 @@ export function Raised({ kind, of, action, testId, silent, children }: {
   }, [inside, kind, key, of, said]);
   useEffect(() => {
     if (inside) return;
-    if (failing() && (Date.now() - at.current > JUST_MS || isClosed(key))) raise();
-    else if (silent?.()) remove(key); // the marks came a render later, and the form has moved to one
+    saidOf(said, of, () => { if (Date.now() - at.current > JUST_MS || isClosed(key)) raise(); });
+    if (silent?.()) remove(key); // the marks came a render later, and the form has moved to one
     else amend(key, { text: children, action: inScope(action) });
   });
   return inside ? <Banner noPrint tone={kind === "error" ? "error" : "warn"} action={action}>{testId ? <span data-testid={testId}>{children}</span> : children}</Banner> : null;
