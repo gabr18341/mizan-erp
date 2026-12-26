@@ -254,7 +254,7 @@ test.describe("stock documents with the database", () => {
     // counting blind: wait for the sheet itself, then no book column (exact names: the blind hint «الأرصدة الدفترية…» is not one)
     await expect(phone.getByTestId("count-progress")).toBeVisible({ timeout: 20_000 });
     await expect(phone.getByText(/الأرصدة الدفترية تظهر بعد إرسال الجرد/)).toBeVisible();
-    for (const name of ["الدفتري", "الدفتري الآن", "الدفتري عند البدء", "الفرق عند الاعتماد"]) {
+    for (const name of ["الدفتري", "الرصيد بعد الاعتماد", "تحرّك بعد العدّ", "الدفتري عند البدء", "الفرق عند الاعتماد"]) {
       await expect(phone.getByRole("columnheader", { name, exact: true })).toHaveCount(0);
     }
     const wide = await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
