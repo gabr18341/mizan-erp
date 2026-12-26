@@ -57,7 +57,7 @@ export function FormDialog({ open, title, onClose, onSubmit, pending, error, ref
 }
 
 /** A reason the person must give before confirming (a reversal, a write-off). Whitespace does not count. */
-export type ConfirmReason = { label: string; value: string; onChange: (value: string) => void; required?: boolean; error?: string; hint?: string };
+export type ConfirmReason = { label: string; value: string; onChange: (value: string) => void; required?: boolean; error?: string; hint?: string; maxLength?: number };
 
 /**
  * Ask before something that cannot be undone: what will happen (children), the confirm button and a way back. The tone gives the
@@ -84,7 +84,7 @@ export function ConfirmDialog({ open, title, onClose, onConfirm, confirmLabel, c
         {stalled && stall ? <Alert tone="warning">{stall.message}</Alert> : null}
         {notices}
         {children}
-        {reason ? <Field as="textarea" label={reason.label} value={reason.value} onChange={(e) => reason.onChange(e.target.value)} error={reason.error} hint={reason.hint} required={reason.required} rows={3} /> : null}
+        {reason ? <Field as="textarea" label={reason.label} value={reason.value} onChange={(e) => reason.onChange(e.target.value)} error={reason.error} hint={reason.hint} required={reason.required} maxLength={reason.maxLength} rows={3} /> : null}
         <Row>
           <Button variant={tone === "danger" ? "danger" : "primary"} onClick={onConfirm} pending={pending} disabled={confirmDisabled || missingReason}>{confirmLabel}</Button>
           <Button onClick={onClose} disabled={locked}>{backLabel ?? cancelLabel}</Button>
