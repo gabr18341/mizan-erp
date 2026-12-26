@@ -1640,21 +1640,25 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
 
 /* ---- the notification centre (T014-2): what an operation did, warned of or refused. Under the phone's bar in the middle; on a desktop at the
    top of the end side, away from the menu (left in Arabic, right in English). Above every bar and list; the page beside it stays usable. ---- */
-.mz-notes { position: fixed; z-index: 70; inset-block-start: calc(56px + var(--space-3)); inset-inline: 0; margin-inline: auto; width: min(420px, calc(100vw - 24px)); pointer-events: none; }
-.mz-notes, .mz-notes__list { display: flex; flex-direction: column; gap: var(--space-2); }
-.mz-notes__list:empty { display: contents; }
+.mz-notes { position: fixed; z-index: 70; inset-block-start: calc(56px + var(--space-3)); inset-inline: 0; margin-inline: auto; width: min(420px, calc(100vw - 24px)); pointer-events: none;
+  max-height: calc(100dvh - 56px - var(--space-3) * 2 - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.mz-notes { display: flex; flex-direction: column; gap: var(--space-2); }
+.mz-notes__list { display: contents; }
+.mz-notes > *, .mz-note { flex: none; }
 .mz-notes .mz-note, .mz-notes__more { pointer-events: auto; }
 .mz-notes__more { align-self: center; background: var(--paper); }
-@media (min-width: 1024px) { .mz-notes { inset-block-start: var(--space-4); inset-inline: auto var(--space-4); margin-inline: 0; } }
+@media (min-width: 1024px) { .mz-notes { inset-block-start: var(--space-4); inset-inline: auto var(--space-4); margin-inline: 0; max-height: calc(100dvh - var(--space-4) * 2); } }
 .mz-note { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3); background: var(--paper); color: var(--ink); border: 1px solid var(--rule);
   border-inline-start: 4px solid var(--nile-link); box-shadow: var(--shadow-nav); font-size: 14px; line-height: 1.6; }
 .mz-note__icon { flex: none; display: grid; place-items: center; width: 32px; height: 32px; background: var(--tint); color: var(--nile); }
-.mz-note__body { flex: 1; min-width: 0; max-height: 40dvh; overflow-y: auto; padding-block: 4px; overflow-wrap: anywhere; }
+.mz-note__body { flex: 1; min-width: 0; padding-block: 4px; overflow-wrap: anywhere; }
 .mz-note__list { margin: var(--space-1) 0 0; padding-inline-start: 18px; }
+.mz-note__doc { display: block; width: fit-content; color: var(--nile-link); font-weight: 600; }
+a.mz-note__doc { text-decoration: underline; }
 .mz-note__link { display: block; width: fit-content; padding-block: var(--space-2); color: var(--nile-link); font-weight: 600; text-decoration: underline; }
 .mz-note__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .mz-note__close { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin: -6px; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
-.mz-note__close:focus-visible, .mz-note__link:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.mz-note__close:focus-visible, .mz-note__link:focus-visible, a.mz-note__doc:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
 .mz-note--error { border-inline-start-color: var(--danger); }
 .mz-note--error .mz-note__icon { background: var(--danger-tint); color: var(--danger); }
 .mz-note--warning { border-inline-start-color: var(--gold); }

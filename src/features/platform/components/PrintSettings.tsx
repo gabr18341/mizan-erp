@@ -13,6 +13,7 @@ import { Actions, Row, Stack } from "@/components/ui/layout";
 import { Heading, Text } from "@/components/ui/text";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { updateCompanySettingsAction } from "../actions";
 import { accountsPayload, footerPayload, NO_ACCOUNT, PRINT_ACCOUNTS_MAX, PRINT_FOOTER_MAX, storedPrint } from "./company-settings-model";
 import type { BankAccountForm } from "./company-settings-model";
@@ -58,7 +59,7 @@ function Accounts({ companyId, stored }: { companyId: string; stored: BankAccoun
   const notify = useNotify();
   const form = useActionForm(updateCompanySettingsAction);
   const [rows, setRows] = useState<BankAccountForm[]>(stored.length ? stored : [NO_ACCOUNT]);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useErrorState<Record<string, string>>({});
   const edit = (i: number, patch: Partial<BankAccountForm>) => { setErrors({}); setRows((xs) => xs.map((x, n) => (n === i ? { ...x, ...patch } : x))); };
 
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -80,7 +81,7 @@ function Accounts({ companyId, stored }: { companyId: string; stored: BankAccoun
       <Form onSubmit={submit}>
         <Heading>{t("bank.title")}</Heading>
         <Text>{t("bank.intro")}</Text>
-        <ErrorAlert error={form.error && Object.keys(errors).length === 0 ? form.error : null} />
+        <ErrorAlert error={form.error} />
         {rows.map((r, i) => (
           <Stack key={i}>
             {rows.length > 1 ? <Text variant="label">{t("bank.nth", { n: i + 1 })}</Text> : null}

@@ -21,7 +21,7 @@ import type { CashAccountRow } from "@/types/accounting";
 import type { BranchRow } from "@/types/platform";
 import { upsertCashAccountAction } from "../actions";
 import { andThen } from "@/lib/text/and-then";
-import { useNotify } from "@/lib/hooks/useNotify";
+import { byName, useNotify } from "@/lib/hooks/useNotify";
 import { ErrorAlert } from "@/components/ui/Alert";
 import { Form } from "@/components/ui/Form";
 
@@ -74,8 +74,8 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
     if (res?.ok) {
       setEditing(null);
       // the list shows the shell's branch only (R42): the success says when the box is in another
-      if (replayed(res)) notify.warning(where(te("recorded.before"), input.branchId), { key: "saved" });
-      else notify.success(where(t("saved"), input.branchId), { key: "saved" });
+      if (replayed(res)) notify.warning(where(te("recorded.before"), input.branchId), byName(input.name), { op: "before" });
+      else notify.success(where(t("saved"), input.branchId));
       router.refresh();
     }
   }
@@ -83,7 +83,7 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
   async function setActive(b: CashAccountRow, isActive: boolean) {
     const res = await toggle.submit({ companyId, id: b.id, kind: b.kind, name: b.name, isActive });
     if (res?.ok) {
-      notify.saved(t("saved"), false);
+      notify.success(t("saved"));
       router.refresh();
     }
   }

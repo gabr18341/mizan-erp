@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { nativeCloseAction } from "./dialog-model";
-import { cover } from "./notify-store";
+import { Banner } from "./Banner";
+import { cover, serverSnapshot, snapshot, subscribe, under } from "./notify-store";
 import { InDialog } from "./Raised";
 import { Icon } from "./Icon";
 import type { IconName } from "./Icon";
@@ -11,6 +12,12 @@ import type { IconName } from "./Icon";
 /** What a dialog is about, shown by its colour and icon: a question to confirm, a warning, a destructive act, a success or a note. */
 export type DialogTone = "confirm" | "warning" | "danger" | "success" | "info";
 const TONE_ICON: Record<DialogTone, IconName> = { confirm: "question", warning: "alert", danger: "octagon", success: "checkCircle", info: "info" };
+
+/** A refusal raised by the page under this dialog, or straight from an answer: the dialog says it, for the page cannot be read. */
+function SaidUnder({ dialog }: { dialog: symbol }) {
+  const state = useSyncExternalStore(subscribe, snapshot, serverSnapshot);
+  return under(state, dialog).map((n) => <Banner key={n.id} noPrint tone="error" action={n.action}><span data-testid={n.testId}>{n.text}</span></Banner>);
+}
 
 /**
  * Modal dialog on the native <dialog> element: the browser traps focus, Escape closes it and focus returns to the
@@ -68,7 +75,8 @@ export function Dialog({
   }, [open]);
 
   // the notes behind it wait until it closes (they could be neither read nor closed)
-  useLayoutEffect(() => (open ? cover() : undefined), [open]);
+  const [mine] = useState(() => Symbol());
+  useLayoutEffect(() => (open ? cover(mine) : undefined), [open, mine]);
 
   // Next keeps a visited page alive but hidden (cacheComponents / Activity) and cleans up its effects: a modal left in the top layer
   // would keep the next page inert. It is closed quietly (the parent is not told) and the effect above shows it again when the page
@@ -114,6 +122,7 @@ export function Dialog({
               </button>
             ) : null}
           </div>
+          <SaidUnder dialog={mine} />
           <InDialog.Provider value={true}>{children}</InDialog.Provider>
         </div>
       ) : null}

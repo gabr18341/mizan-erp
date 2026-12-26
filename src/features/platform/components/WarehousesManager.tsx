@@ -28,7 +28,8 @@ import type { BranchRow, WarehouseRow } from "@/types/platform";
 import { upsertWarehouseAction } from "../actions";
 import { changedWarehouseFields, CODE_PATTERN, groupByBranch, isDuplicateCode } from "./warehouses-model";
 import { andThen } from "@/lib/text/and-then";
-import { useNotify } from "@/lib/hooks/useNotify";
+import { byName, useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 type BranchRef = Pick<BranchRow, "id" | "code" | "nameAr" | "nameEn" | "isActive">;
 type Editing = { kind: "new"; branchId: string } | { kind: "edit"; row: WarehouseRow };
@@ -73,7 +74,7 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
     dispatch({ type: "start" });
     const res = await rowForm.submit({ companyId, id: w.id, ...body });
     dispatch({ type: "done", result: res });
-    if (res?.ok) { notify.success(done, { key: "saved" }); router.refresh(); }
+    if (res?.ok) { notify.success(done); router.refresh(); }
   }
 
   const startAdd = (branchId: string) => { dispatch({ type: "start" }); setEditing({ kind: "new", branchId }); };
@@ -138,12 +139,12 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
           key={editing === null ? "closed" : editing.kind === "new" ? `new-${editing.branchId}` : editing.row.id}
           companyId={companyId} editing={editing} branches={activeBranches} branchName={branchName} preview={preview}
           onClose={() => setEditing(null)}
-          onSaved={(again, branchId) => {
+          onSaved={(again, branchId, name) => {
             setEditing(null); dispatch({ type: "start" }); router.refresh();
             // the list shows the shell's branch only (R42): the success says when the warehouse is in another
             const at = branches.find((b) => b.id === branchId);
             const where = (text: string) => (current && at && at.id !== current ? andThen(text, tb("elsewhere", { branch: branchName(at) })) : text);
-            if (again) notify.warning(where(te("recorded.before")), { key: "saved" }); else notify.success(where(t("saved")), { key: "saved" });
+            if (again) notify.warning(where(te("recorded.before")), byName(name), { op: "before" }); else notify.success(where(t("saved")));
           }}
         />
       ) : null}
@@ -153,7 +154,7 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
 
 function WarehouseDialog({ companyId, once, editing, branches, branchName, onClose, onSaved, preview }: {
   companyId: string; once: CreateOnce; editing: Editing | null; branches: BranchRef[]; branchName: (b: Pick<BranchRef, "nameAr" | "nameEn">) => string;
-  onClose: () => void; onSaved: (again: boolean, branchId: string) => void; preview?: WarehousesPreview;
+  onClose: () => void; onSaved: (again: boolean, branchId: string, name: string) => void; preview?: WarehousesPreview;
 }) {
   const ui = useUiMessages();
   const t = useTranslations("inventory.warehouses");
@@ -170,7 +171,7 @@ function WarehouseDialog({ companyId, once, editing, branches, branchName, onClo
   const [address, setAddress] = useState(row?.address ?? "");
   const [isDefaultSales, setIsDefaultSales] = useState(row?.isDefaultSales ?? false);
   const [isActive, setIsActive] = useState(row?.isActive ?? true);
-  const [result, setResult] = useState<ActionResult<unknown> | undefined>(editing ? preview?.dialogError : undefined);
+  const [result, setResult] = useErrorState<ActionResult<unknown> | undefined>(editing ? preview?.dialogError : undefined);
   const [local, setLocal] = useState<Record<string, string>>({});
 
   const made = !row && once.earlierOf() !== null;
@@ -199,7 +200,7 @@ function WarehouseDialog({ companyId, once, editing, branches, branchName, onClo
       : once.send({ companyId, branchId, code: code.trim(), nameAr: nameAr.trim(), nameEn: nameEn.trim() || undefined, address: address.trim() || undefined, isDefaultSales, isActive }));
     if (!row && (once.refused(res) || !res)) router.refresh();
     setResult(res);
-    if (res?.ok) onSaved(replayed(res), row?.branchId ?? branchId);
+    if (res?.ok) onSaved(replayed(res), row?.branchId ?? branchId, nameAr.trim());
   }
 
   return (

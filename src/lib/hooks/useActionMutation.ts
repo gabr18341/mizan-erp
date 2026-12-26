@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { QueryKey } from "@tanstack/react-query";
 import type { ActionResult } from "@/lib/actions/result";
+import { useAttempt } from "./useErrorState";
 
 /**
  * Wraps a Server Action returning ActionResult<T>. The result (ok or not) is returned to the caller
@@ -21,7 +22,7 @@ export function useActionMutation<I, T>(
   } = {},
 ) {
   const queryClient = useQueryClient();
-  return useMutation({
+  const mutation = useMutation({
     mutationFn: action,
     ...(options.failOffline ? { networkMode: "always" as const } : {}),
     onSuccess: async (result) => {
@@ -33,4 +34,7 @@ export function useActionMutation<I, T>(
       );
     },
   });
+  // each try is a new one, though it fails with the same sentence
+  useAttempt(mutation.submittedAt, mutation.isError || mutation.data?.ok === false);
+  return mutation;
 }

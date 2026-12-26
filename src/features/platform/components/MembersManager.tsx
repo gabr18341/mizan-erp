@@ -16,7 +16,7 @@ import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import { inviteUrl } from "@/lib/actions/invite-link";
 import type { BranchRow, InviteProgress, MemberEntry, MemberRow } from "@/types/platform";
-import { useNotify } from "@/lib/hooks/useNotify";
+import { byName, useNotify } from "@/lib/hooks/useNotify";
 import { ErrorAlert } from "@/components/ui/Alert";
 import { Form } from "@/components/ui/Form";
 import { cancelInviteAction, clearPinAction, clearPosPinAction, inviteMemberAction, reactivateMemberAction, reissueInviteAction, suspendMemberAction } from "../actions";
@@ -116,7 +116,7 @@ export function MembersManager({
   async function stop(m: MemberRow) {
     const res = await suspend.submit({ companyId, memberId: m.id });
     setAsking(null);
-    if (res?.ok) router.refresh();
+    if (res?.ok) { notify.success(t("suspended"), { key: "member", doc: byName(m.email ?? "") }); router.refresh(); }
   }
 
   // the member whose role and branches are being edited (member_update; nav round N2)
@@ -137,6 +137,7 @@ export function MembersManager({
     const data = new FormData(form);
     const email = String(data.get("email"));
     setAnswered(false);
+    notify.dismiss("member");
     setFormSaid(true);
     setAsked(email.trim().toLowerCase());
     const res = await invite.submit(once.send(email.toLowerCase(), {

@@ -8,6 +8,7 @@ import { Link } from "@/components/ui/Link";
 import { Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { phoneState, whatsappLink } from "@/lib/whatsapp";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { shareTokenAction } from "../actions";
 import { openPending } from "./wa-window";
 import { PhoneHint } from "./PhoneHint";
@@ -36,7 +37,7 @@ export function StatementSend({ companyId, customerId, linked: wantsLink, canLin
   const te = useTranslations("errors");
   const ts = useTranslations("sales.statement");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorState<string | null>(null);
   const [fallback, setFallback] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const state = phoneState(phone);

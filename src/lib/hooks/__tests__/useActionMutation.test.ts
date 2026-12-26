@@ -12,6 +12,8 @@ vi.mock("@tanstack/react-query", () => ({
   },
 }));
 
+vi.mock("../useErrorState", () => ({ useAttempt: () => {} })); // says a failure again: said-again.test and e2e/notifications.spec
+
 import { useActionMutation } from "../useActionMutation";
 
 beforeEach(() => vi.clearAllMocks());

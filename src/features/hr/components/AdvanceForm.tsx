@@ -31,6 +31,7 @@ import { NO_HR_ERRORS, hrErrorsOf } from "./hr-errors";
 import type { HrErrors } from "./hr-errors";
 import { carryBranch } from "@/lib/branch/current-branch";
 import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 /**
  * «اصرف سلفة» (PRD 06 §4, H6): paid now from a pound box (a payment voucher with the employee as party, Dr 1151), deducted from his
@@ -63,7 +64,7 @@ function AdvanceFormBody({ companyId, employees, boxes, place, month, initialEmp
   const boxOf = useSettledChoice(boxes.find((b) => b.branchId === place.branchId)?.value ?? "");
   const boxId = boxOf.value;
   const [notes, setNotes] = useState("");
-  const [errors, setErrors] = useState<HrErrors>(NO_HR_ERRORS);
+  const [errors, setErrors] = useErrorState<HrErrors>(NO_HR_ERRORS);
   const [lost, setLost] = useState(false);
   const [pending, setPending] = useState(false);
   const cash = useNegativeCash();

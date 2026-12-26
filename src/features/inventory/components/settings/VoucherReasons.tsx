@@ -25,7 +25,8 @@ import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { NO_REFUSAL, rowRefusalReducer } from "@/lib/hooks/row-refusal";
 import type { ActionResult } from "@/lib/actions/result";
 import type { VoucherDirection, VoucherReason } from "@/types/voucher";
-import { useNotify } from "@/lib/hooks/useNotify";
+import { byName, useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { saveVoucherReasonAction } from "../../actions";
 import { reasonChanges } from "./settings-model";
 import type { ReasonAccountOption } from "./settings-model";
@@ -112,14 +113,14 @@ export function VoucherReasons({ companyId, reasons, accounts, canManage, previe
       })}
       {canManage ? (
         <ReasonDialog once={once} key={editing === null ? "closed" : editing.kind === "new" ? `new-${editing.direction}` : editing.row.id} companyId={companyId} editing={editing} accounts={accounts} preview={preview}
-          onClose={() => setEditing(null)} onSaved={(again) => { setEditing(null); dispatch({ type: "start" }); notify.saved(t("saved"), again); router.refresh(); }} />
+          onClose={() => setEditing(null)} onSaved={(again, name) => { setEditing(null); dispatch({ type: "start" }); notify.saved(t("saved"), again, byName(name)); router.refresh(); }} />
       ) : null}
     </Stack>
   );
 }
 
 function ReasonDialog({ companyId, once, editing, accounts, onClose, onSaved, preview }: {
-  companyId: string; once: CreateOnce; editing: Editing | null; accounts: ReasonAccountOption[]; onClose: () => void; onSaved: (again: boolean) => void; preview?: ReasonsPreview;
+  companyId: string; once: CreateOnce; editing: Editing | null; accounts: ReasonAccountOption[]; onClose: () => void; onSaved: (again: boolean, name: string) => void; preview?: ReasonsPreview;
 }) {
   const t = useTranslations("settings.inventory.reasons");
   const e = useTranslations("errors");
@@ -133,7 +134,7 @@ function ReasonDialog({ companyId, once, editing, accounts, onClose, onSaved, pr
   const [nameAr, setNameAr] = useState(row?.nameAr ?? "");
   const [nameEn, setNameEn] = useState(row?.nameEn ?? "");
   const [accountId, setAccountId] = useState(row?.accountId ?? "");
-  const [result, setResult] = useState<ActionResult<unknown> | undefined>(editing ? preview?.dialogError : undefined);
+  const [result, setResult] = useErrorState<ActionResult<unknown> | undefined>(editing ? preview?.dialogError : undefined);
   const [local, setLocal] = useState<Record<string, string>>({});
   const server = result ? fieldErrors(result) : form.fields;
   const fields: Record<string, string> = { ...server, ...local };
@@ -161,7 +162,7 @@ function ReasonDialog({ companyId, once, editing, accounts, onClose, onSaved, pr
     }
     if (editing?.kind === "new" && (once.refused(res, editing.direction) || !res)) router.refresh();
     setResult(res);
-    if (res?.ok) onSaved(replayed(res));
+    if (res?.ok) onSaved(replayed(res), nameAr.trim());
   }
 
   return (

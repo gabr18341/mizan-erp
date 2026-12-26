@@ -26,6 +26,7 @@ import type { TerminalRow } from "@/types/platform";
 import { approveTerminalAction, findTerminalAction, registerTerminalAction } from "../actions";
 import { deviceState, registerBlockedBy, registeredRow, terminalErrorKey, tillPath, withKnown } from "./terminal-model";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 // The device's memory (local storage) read as one string: a stable snapshot for useSyncExternalStore; null while rendering on the server.
 const subscribe = (onChange: () => void) => {
@@ -65,7 +66,7 @@ export function PosEntry({ companyId, terminals, branches, canApprove, hasPosPin
   const [leftovers, setLeftovers] = useState<TillLeftovers | null | undefined>(undefined);
   const [lookedUp, setLookedUp] = useState(false);
   const [again, setAgain] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useErrorState<string | null>(null);
   const [pending, setPending] = useState(false);
 
   const adopt = (row: TerminalRow) => {

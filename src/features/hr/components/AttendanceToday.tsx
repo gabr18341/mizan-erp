@@ -21,6 +21,7 @@ import type { ActionResult } from "@/lib/actions/result";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { AttendanceDay, LeaveType } from "@/types/hr";
 import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { recordAttendanceAction } from "../actions";
 import { attendanceBatch, exceptionCount } from "../hr-model";
 import type { Mark, StoredDay } from "../hr-model";
@@ -55,7 +56,7 @@ export function AttendanceToday({ companyId, day, today, people, stored, leaveTy
   const [marks, setMarks] = useState<Record<string, Mark>>(initial);
   const [open, setOpen] = useState<Record<string, { late?: boolean; ot?: boolean }>>(() => Object.fromEntries(stored.map((s) => [s.employeeId, { late: s.lateMinutes > 0, ot: s.overtimeHours > 0 }])));
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
-  const [banner, setBanner] = useState<{ text: string; refusal?: ActionResult<unknown> } | null>(null);
+  const [banner, setBanner] = useErrorState<{ text: string; refusal?: ActionResult<unknown> } | null>(null);
   const [pending, setPending] = useState(false);
   const leaves = leaveTypes.filter((l) => l.isActive);
   const batch = attendanceBatch(day, marks, storedMap);

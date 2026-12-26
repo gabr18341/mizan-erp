@@ -18,7 +18,8 @@ import { Heading, Text } from "@/components/ui/text";
 import { day, money } from "@/features/sales/components/format";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { EmployeeComponent, PayComponent, SalaryRow } from "@/types/hr";
-import { useNotify } from "@/lib/hooks/useNotify";
+import { byName, useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { setComponentAction, setSalaryAction } from "../actions";
 import { amountText, badNumber, typed } from "../hr-model";
 import { hrMessage } from "./hr-errors";
@@ -47,7 +48,7 @@ export function PayPanel({ companyId, employeeId, salaries, components, catalog,
   const [currency, setCurrency] = useState<"SDG" | "USD">(salaries[0]?.currency ?? "SDG");
   const [componentId, setComponentId] = useState(catalog.find((x) => x.isActive)?.id ?? "");
   const [rate, setRate] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorState<string | null>(null);
   const [pending, setPending] = useState(false);
   const byId = new Map(catalog.map((x) => [x.id, x]));
   const current = salaries[0] ?? null;
@@ -70,7 +71,7 @@ export function PayPanel({ companyId, employeeId, salaries, components, catalog,
     const named = once.refused(res, scope);
     if (named || res?.ok || !res) router.refresh();
     if (named) return;
-    if (res?.ok) { if (replayed(res)) notify.saved("", true); else notify.dismiss("saved"); setDialog(null); setBasic(""); setRate(""); return; }
+    if (res?.ok) { notify.saved(t(dialog === "salary" ? "salarySaved" : "componentSaved"), replayed(res), byName(dialog === "salary" ? t("salaryTitle") : byId.get(componentId)?.nameAr ?? "")); setDialog(null); setBasic(""); setRate(""); return; }
     setError(res ? hrMessage(th, te, res) : te("network"));
   }
   const unit = (p: PayComponent | undefined) => (p?.calc === "percent_of_basic" ? "%" : "");

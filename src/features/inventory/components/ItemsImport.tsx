@@ -25,6 +25,7 @@ import { fmtNum } from "./format";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 import { useNotify } from "@/lib/hooks/useNotify";
 import { ErrorAlert, PageState } from "@/components/ui/Alert";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 type Loaded = { fileName: string; rows: ImportRow[]; lines: number[] };
 type Done = { items: number; categories: number; units: number; barcodes: number; prices: number };
@@ -55,10 +56,10 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
 
   const [loaded, setLoaded] = useState<Loaded | null>(preview ? { fileName: preview.fileName, rows: preview.rows, lines: preview.lines } : null);
   const [problems, setProblems] = useState<TableProblem[]>([]);
-  const [readError, setReadError] = useState<string | null>(null);
+  const [readError, setReadError] = useErrorState<string | null>(null);
   const [validation, setValidation] = useState<ImportValidation | null>(preview?.validation ?? null);
   const [capErrors, setCapErrors] = useState<ImportRowError[]>([]);
-  const [validateError, setValidateError] = useState<string | null>(null);
+  const [validateError, setValidateError] = useErrorState<string | null>(null);
   const [done, setDone] = useState<Done | null>(preview?.done ?? null);
   const [reading, setReading] = useState(false);
   const [picked, setPicked] = useState<string | null>(preview?.fileName ?? null);

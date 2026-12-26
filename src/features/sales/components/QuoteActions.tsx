@@ -20,6 +20,7 @@ import type { QuoteErrors } from "./quote-model";
 import { ShareActions } from "./ShareActions";
 import { carryBranch } from "@/lib/branch/current-branch";
 import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 const NONE: QuoteErrors = { form: null, fields: {}, lines: {}, payments: {}, expired: false };
 const LABEL = { sent: "markSent", accepted: "markAccepted", rejected: "markRejected" } as const;
@@ -51,7 +52,7 @@ export function QuoteActions({ companyId, id, branchId, status, expired, today, 
   const router = useRouter();
   const notify = useNotify();
   const [pending, setPending] = useState<string | null>(null);
-  const [errors, setErrors] = useState<QuoteErrors>(NONE);
+  const [errors, setErrors] = useErrorState<QuoteErrors>(NONE);
   const [until, setUntil] = useState("");
   if (!canChange) return null;
 

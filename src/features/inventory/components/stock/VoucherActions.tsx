@@ -9,11 +9,12 @@ import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/dialogs";
 import { Row, Stack } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
-import { useNotify } from "@/lib/hooks/useNotify";
+import { ofThisPage, useNotify } from "@/lib/hooks/useNotify";
 import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { ActionResult } from "@/lib/actions/result";
 import type { VoucherDirection } from "@/types/voucher";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { cancelVoucherAction, postVoucherAction } from "../../actions";
 import { isConflict, useIntentKey, useSayWarnings } from "./doc-client";
 import { useClearOnDateSaved, useDraftDirty, useReportDateRefusal } from "./draft-scope-ctx";
@@ -55,15 +56,15 @@ export function VoucherActions({ companyId, today, docDate, doc, lines, canDraft
   // a second tap before the re-render that disables the button must not send a second request
   const inFlight = useRef(false);
   const [error, setError, refusal] = useRefusalError(preview?.error ? voucherErrors(preview.error, planCtx).form : null);
-  const [lineErrors, setLineErrors] = useState<string[]>(
+  const [lineErrors, setLineErrors] = useErrorState<string[]>(
     preview?.error ? refusals(voucherErrors(preview.error, planCtx)) : [],
   );
   const dirty = useDraftDirty();
   // design previews: the refusal that opens the dialog marks the open editor's date field like a real post would
   useClearOnDateSaved(docDate, () => { setError(null); setLineErrors([]); });
   useEffect(() => {
-    if (preview?.quiet) notify.warning(t("changedMeanwhile"));
-    if (preview?.replayed) { notify.success(t("posted")); sayWarnings({ replayed: true, warnings: null }, []); }
+    if (preview?.quiet) notify.warning(t("changedMeanwhile"), ofThisPage(doc.id, doc.number), { op: "changed" });
+    if (preview?.replayed) { notify.success(t("posted"), { doc: ofThisPage(doc.id, doc.number) }); sayWarnings({ replayed: true, warnings: null }, [], ofThisPage(doc.id, doc.number), "post"); }
     if (preview?.error) reportDateRefusal(voucherErrors(preview.error, planCtx).fields.doc_date ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -81,7 +82,7 @@ export function VoucherActions({ companyId, today, docDate, doc, lines, canDraft
       if (res && !res.ok) {
         if (isConflict(res)) postIntent.reset();
         // not a draft any more (posted or cancelled by someone else, or by this very request): close quietly and read the page again
-        if (plan.quiet) { setDialog(null); notify.warning(t("changedMeanwhile")); refresh(); return; }
+        if (plan.quiet) { setDialog(null); notify.warning(t("changedMeanwhile"), ofThisPage(doc.id, doc.number), { op: "changed" }); refresh(); return; }
         // the reasons the posting was refused are shown with their lines named (the dialog shows the lines)
         // a refusal about the draft's date is also marked on the open editor's date field
         reportDateRefusal(plan.fields.doc_date ?? null);
@@ -95,8 +96,8 @@ export function VoucherActions({ companyId, today, docDate, doc, lines, canDraft
       const data = res.data as { alreadyDone?: boolean } | null;
       if (kind === "post") postIntent.reset();
       setDialog(null);
-      if (data?.alreadyDone) notify.warning(t("changedMeanwhile"));
-      else { notify.success(kind === "post" ? t("posted") : t("cancelled"), { key: doc.id }); sayWarnings(res.data, res.warnings); }
+      if (data?.alreadyDone) notify.warning(t("changedMeanwhile"), ofThisPage(doc.id, doc.number), { op: "changed" });
+      else { notify.success(kind === "post" ? t("posted") : t("cancelled"), { key: doc.id, doc: ofThisPage(doc.id, doc.number) }); sayWarnings(res.data, res.warnings, ofThisPage(doc.id, doc.number), kind); }
       refresh();
     } finally {
       inFlight.current = false;
@@ -107,7 +108,7 @@ export function VoucherActions({ companyId, today, docDate, doc, lines, canDraft
   const draft = doc.status === "draft";
   const errorBox = <>
     <ErrorAlert error={error} refusal={refusal} />
-    <ErrorAlert error={lineErrors.join(" · ")} />
+    <ErrorAlert error={lineErrors.join("\n")} />
   </>;
   return (
     <Stack>

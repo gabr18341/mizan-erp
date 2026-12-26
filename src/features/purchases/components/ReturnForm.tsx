@@ -35,6 +35,7 @@ import { useItemSearch } from "./use-item-search";
 import { money, qty } from "./format";
 import { carryBranch } from "@/lib/branch/current-branch";
 import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 type Kind = "goods" | "price_credit";
 type Batch = { id: string; batchNo: string; expiry: string | null; qty: number };
@@ -85,7 +86,7 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
   const [notes, setNotes] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [pending, setPending] = useState(false);
-  const [errors, setErrors] = useState<PurchaseErrors>(NO_PURCHASE_ERRORS);
+  const [errors, setErrors] = useErrorState<PurchaseErrors>(NO_PURCHASE_ERRORS);
   const cur = invoice?.currency ?? suppliers.find((s) => s.id === supplierId)?.currency ?? "SDG";
   const withoutInvoice = !invoice && kind === "goods";
   // every typed number is read once through typed() (I-2)

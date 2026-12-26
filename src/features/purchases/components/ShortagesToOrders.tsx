@@ -17,6 +17,7 @@ import { usePlace } from "@/lib/hooks/usePlace";
 import type { ItemRef, ShortageResult } from "@/types/purchases";
 import type { WarehouseRef } from "@/types/sales";
 import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { itemFlagsAction, ordersFromShortagesAction } from "../actions";
 import { purchaseErrorsOf } from "./purchase-errors";
 
@@ -49,7 +50,7 @@ export function ShortagesToOrders({ companyId, warehouses, defaultWarehouseId, p
   const warehouseId = picked ?? (warehouses.some((w) => w.id === initialWarehouse) ? initialWarehouse! : defaultWarehouseId);
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<(ShortageResult & { names: Map<string, ItemRef> }) | null>(null);
-  const [error, setError] = useState<{ text: string; refusal: Parameters<typeof FixLink>[0]["refusal"] } | null>(null);
+  const [error, setError] = useErrorState<{ text: string; refusal: Parameters<typeof FixLink>[0]["refusal"] } | null>(null);
 
   async function run() {
     if (busy.current) return;

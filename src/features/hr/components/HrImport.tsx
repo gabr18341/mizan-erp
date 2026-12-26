@@ -20,6 +20,7 @@ import type { ActionResult } from "@/lib/actions/result";
 import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { applyEmployeesImportAction, importAttendanceAction, validateEmployeesImportAction } from "../actions";
 import { HR_COLUMNS, HR_MAX_ROWS, expiredIdentities, hrRows, hrTemplate } from "../hr-import-model";
 import type { ExpiredIdentity, HrImportKind, HrProblem, HrRow } from "../hr-import-model";
@@ -46,7 +47,7 @@ export function HrImport({ companyId, kind, listHref }: { companyId: string; kin
   const [problems, setProblems] = useState<string[]>([]);
   const [checked, setChecked] = useState<Checked | null>(null);
   const [busy, setBusy] = useState<"read" | "check" | "apply" | null>(null);
-  const [error, setError] = useState<{ text: string; refusal?: ActionResult<unknown> } | null>(null);
+  const [error, setError] = useErrorState<{ text: string; refusal?: ActionResult<unknown> } | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const notify = useNotify();
   const header = (key: string) => HR_COLUMNS[kind].find(([k]) => k === key)?.[lang === "ar" ? 1 : 2] ?? key;

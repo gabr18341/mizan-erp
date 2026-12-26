@@ -80,13 +80,15 @@ export function OpeningEntry({ companyId, warehouseCodes, defaultWarehouseCode: 
   const [confirm, setConfirm] = useState(false);
   const notify = useNotify();
   const sayWarnings = useSayWarnings();
+  /** an opening has no number of its own: the way to it is its page */
+  const openingDoc = (id: string) => ({ id, label: t("openDocument"), href: hrefWithBranch(`/${companyId}/inventory/opening/${id}`, null) });
   const applied = (id: string, count: number, value: string) => notify.success(`${t("applied", { rows: count })} ${cost.value.replace("{value}", fmtNum(value))}`,
-    { key: "opening", link: { label: t("openDocument"), href: hrefWithBranch(`/${companyId}/inventory/opening/${id}`, null) } });
+    { key: "opening", doc: openingDoc(id) });
   // design previews: what an answer said
   useEffect(() => {
     if (!preview?.applied) return;
     applied(preview.applied.id, preview.applied.rows, preview.applied.value);
-    if (preview.applied.replayed) sayWarnings({ replayed: true, warnings: null }, []);
+    if (preview.applied.replayed) sayWarnings({ replayed: true, warnings: null }, [], openingDoc(preview.applied.id), "apply");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const requestId = useDocumentRequestId();
@@ -136,7 +138,7 @@ export function OpeningEntry({ companyId, warehouseCodes, defaultWarehouseCode: 
       const d = res.data as { id: string; rows: number; value: number | string };
       setConfirm(false);
       applied(d.id, d.rows, String(d.value ?? "0"));
-      sayWarnings(res.data, res.warnings);
+      sayWarnings(res.data, res.warnings, openingDoc(d.id), "apply");
       // back to an empty grid: a file applied is done with (m-i)
       setRows([blank(first)]); setCheck(null); setFromFile(null); setFileName(null); setFileProblems([]);
       router.refresh();

@@ -9,6 +9,7 @@ import { Checkbox, Fieldset, Select } from "@/components/ui/inputs";
 import { Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import type { BranchRow, MemberRow } from "@/types/platform";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { updateMemberAction } from "../actions";
 import { INVITE_ROLES, editableRoles, mayHoldAllBranches, memberPatch, memberUpdateErrorKey } from "./member-edit-model";
 
@@ -40,7 +41,7 @@ function EditForm({ companyId, member, who, callerIsOwner, self, branches, onClo
   const [role, setRole] = useState(member.role);
   const [all, setAll] = useState(member.allBranches);
   const [ids, setIds] = useState<string[]>(member.branchIds);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [confirming, setConfirming] = useState(false);
   // giving up one's own owner role cannot be undone by oneself: the first press warns, the second saves

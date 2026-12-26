@@ -29,7 +29,7 @@ import { accountOptions } from "./account-options";
 import { fmt, fmtDate, today } from "./format";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import { andThen } from "@/lib/text/and-then";
-import { useNotify } from "@/lib/hooks/useNotify";
+import { byName, useNotify } from "@/lib/hooks/useNotify";
 import { ErrorAlert, WarningAlert } from "@/components/ui/Alert";
 import { Form } from "@/components/ui/Form";
 
@@ -133,14 +133,13 @@ export function VouchersManager({ companyId, vouchers, boxes, place, accounts, c
         <VoucherDialog key={`v-${dialog}`} onAnother={() => setDialog((n) => n + 1)} companyId={companyId} open={open} boxes={boxes} place={place} accounts={accounts} onClose={() => setOpen(false)}
           onPosted={(number, again, draft, branches) => {
             setOpen(false); setLeft(draft);
-            
             // the list shows the shell's branch only (R42): the success says when the voucher is in another
             const where = (text: string) => (scope && branches[0] && !branches.includes(scope.branchId) ? andThen(text, tb("elsewhere", { branch: place.names[branches[0]] ?? "—" })) : text);
-            if (again) notify.warning(where(te("recorded.again", { number })), { key: "voucher" }); else notify.success(where(t("posted", { number })), { key: "voucher" });
+            if (again) notify.warning(where(te("recorded.again", { number })), byName(number), { op: "again" }); else notify.success(where(t("posted", { number })));
           }} />
       ) : null}
       <CancelDialog key={`c-${cancelling?.id ?? ""}`} companyId={companyId} voucher={cancelling} onClose={() => setCancelling(null)}
-        onDone={() => { setCancelling(null); setLeft(null); notify.success(t("cancelled"), { key: "voucher" }); }} />
+        onDone={() => { setCancelling(null); setLeft(null); notify.success(t("cancelled"), { doc: cancelling?.number ? byName(cancelling.number) : undefined }); }} />
     </div>
   );
 }

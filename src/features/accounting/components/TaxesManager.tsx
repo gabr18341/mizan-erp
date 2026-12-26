@@ -17,7 +17,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { AccountRow, TaxKind, TaxRow } from "@/types/accounting";
-import { useNotify } from "@/lib/hooks/useNotify";
+import { byName, useNotify } from "@/lib/hooks/useNotify";
 import { Form } from "@/components/ui/Form";
 import { ErrorAlert } from "@/components/ui/Alert";
 import { upsertTaxAction } from "../actions";
@@ -82,7 +82,7 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
     if (!current && (once.refused(res) || !res)) router.refresh();
     if (res?.ok) {
       setEditing(null);
-      notify.saved(t("saved"), replayed(res));
+      notify.saved(t("saved"), replayed(res), byName(input.nameAr));
       router.refresh();
     }
   }

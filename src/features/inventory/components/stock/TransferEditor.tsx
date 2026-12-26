@@ -23,6 +23,7 @@ import type { DocumentPlace } from "@/lib/branch/document-default";
 import { carryBranch } from "@/lib/branch/current-branch";
 import type { WarehouseOption } from "@/types/stock";
 import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { saveTransferAction } from "../../actions";
 import { DocDateField, useDefaultDay } from "./DocDateField";
 import { DocLinesEditor } from "./DocLinesEditor";
@@ -75,7 +76,7 @@ function TransferEditorBody({ companyId, today, warehouses, destinations, fracti
   const setV = (update: (cur: typeof v) => typeof v) => setState((cur) => update({ ...cur, sourceWarehouseId: cur.sourceWarehouseId ?? v.sourceWarehouseId }));
   const trackDay = useDefaultDay(today, v.docDate, (docDate) => setState((cur) => ({ ...cur, docDate })));
   const [problems, setProblems] = useState<Record<string, LineProblem>>(preview?.problems ?? {});
-  const [errors, setErrors] = useState<DocErrors>(preview?.errors ?? NO_ERRORS);
+  const [errors, setErrors] = useErrorState<DocErrors>(preview?.errors ?? NO_ERRORS);
   const [pending, setPending] = useState(false);
   // a NEW document that the server confirmed: it is saved even if the re-read that moves the page stalls, so leaving asks nothing (n1)
   const [created, setCreated] = useState(false);

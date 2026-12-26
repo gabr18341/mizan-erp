@@ -38,6 +38,7 @@ import { useItemSearch } from "./use-item-search";
 import { badNumber, typed } from "../purchase-model";
 import { carryBranch } from "@/lib/branch/current-branch";
 import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 const SupplierQuickAdd = lazyRetry(() => import("./SupplierQuickAdd").then((m) => m.SupplierQuickAdd));
 
@@ -83,7 +84,7 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, def
     key: nextKey(), itemId: l.itemId, itemCode: l.itemCode, itemName: l.itemName, units: [{ unitId: l.unitId, name: l.unitName }], unitId: l.unitId,
     qty: String(l.qty), unitCost: l.unitCost === null ? "" : String(l.unitCost),
   })));
-  const [errors, setErrors] = useState<PurchaseErrors>(NO_PURCHASE_ERRORS);
+  const [errors, setErrors] = useErrorState<PurchaseErrors>(NO_PURCHASE_ERRORS);
   const [pending, setPending] = useState<"draft" | "sent" | null>(null);
   const [quickAdd, setQuickAdd] = useState(false);
   const addOnce = useCreateOnce();
@@ -186,7 +187,7 @@ function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, def
           <form> lost the «أضف واختره» submit (the dialog closed, the supplier was not chosen; e2e purchases.spec) */}
       {canManageSuppliers && quickAdd ? (
         <SupplierQuickAdd companyId={companyId} once={addOnce} open={quickAdd} onClose={() => setQuickAdd(false)}
-          onAdded={(s, before) => { if (before) notify.saved("", true); setSuppliers((xs) => [...xs, s]); setSupplierId(s.id); setQuickAdd(false); }} />
+          onAdded={(s, before) => { notify.saved(t("supplierAdded", { name: s.name }), !!before, { id: s.id, label: s.name, href: carryBranch(`/${companyId}/purchases/suppliers/${s.id}`, window.location.search) }); setSuppliers((xs) => [...xs, s]); setSupplierId(s.id); setQuickAdd(false); }} />
       ) : null}
     </>
   );

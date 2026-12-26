@@ -304,12 +304,12 @@ describe("what is said of a repeated press is said of that press alone", () => {
     c.open!(m); c.type(m);
     expect(await press("ok")).toMatchObject({ ok: true });
     expect(net.tables.payroll_adjustments).toHaveLength(2);
-    expect(notes()).toEqual([]);
+    expect(notes()).toEqual(["adjustmentAdded"]); // recorded, and said so (T014-2 fix 1, ruling 4)
   });
   it("an item saved again says «saved», not «not recorded again»", async () => {
     const detail = { id: id(30), code: "S", nameAr: "s", nameEn: null, categoryId: null, kind: "stock", baseUnitId: U, priceCurrency: "SDG", taxId: null, trackBatches: false, isWeighed: false, scaleCode: null, expiryAlertDays: null, minStock: null, isActive: true,
       units: [{ itemUnitId: id(31), unitId: U, factor: "1", isBase: true, barcodes: [] }], prices: [], branchPrices: [] } as never;
-    push({ kind: "warning", text: "recorded.before", key: "saved" }); // what the page he came from said
+    push({ kind: "warning", text: "recorded.before", key: `before:${id(30)}` }); // what the page he came from said
     const f = driveForm(<ItemForm companyId={C} detail={detail} categories={[]} units={[{ id: U, nameAr: "حبة", nameEn: null, isActive: true, allowsFractions: false }] as never} priceLists={[]} taxes={[]} branches={[]} canManage canPrices costVisible={false} costLabels={{} as never} />);
     f.change("nameAr", "شاي");
     net.mode = "ok";

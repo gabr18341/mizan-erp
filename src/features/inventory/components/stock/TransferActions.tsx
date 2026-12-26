@@ -16,11 +16,12 @@ import { List, ListItem } from "@/components/ui/List";
 import { Row, Stack } from "@/components/ui/layout";
 import { Heading, Text } from "@/components/ui/text";
 import { isoToDisplay } from "@/lib/date/dates";
-import { useNotify } from "@/lib/hooks/useNotify";
+import { ofThisPage, useNotify } from "@/lib/hooks/useNotify";
 import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { ActionResult } from "@/lib/actions/result";
 import type { ApproverOption, Me } from "@/types/stock";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { cancelTransferAction, receiveTransferAction, sendTransferAction } from "../../actions";
 import { DocDateField } from "./DocDateField";
 import { isConflict, useDocErrors, useIntentKey, useSayWarnings } from "./doc-client";
@@ -93,10 +94,10 @@ export function TransferActions({ companyId, today, transfer, me, canSend, canRe
   const [entries, setEntries] = useState<Record<string, { text: string; note: string }>>(preview?.entries ?? {});
   const [tried, setTried] = useState(preview?.tried ?? false);
   const [approval, setApproval] = useState(preview?.approval ?? false);
-  const [lineErrors, setLineErrors] = useState<Record<number, string>>({});
+  const [lineErrors, setLineErrors] = useErrorState<Record<number, string>>({});
   // the receive date (O32): "" until the field fills itself with today; only a past day is sent
   const [receiveDate, setReceiveDate] = useState(preview?.receiveDate ?? "");
-  const [dateError, setDateError] = useState<string | null>(null);
+  const [dateError, setDateError] = useErrorState<string | null>(null);
   useClearOnDateSaved(transfer.sendDate, () => { setError(null); setLineErrors({}); });
 
   const plan = receivePlan(rows.map((r) => ({ lineId: r.lineId, sent: r.sent, decimals: r.decimals })), entries);
@@ -119,8 +120,8 @@ export function TransferActions({ companyId, today, transfer, me, canSend, canRe
       }
       const d = res.data as { alreadyDone?: boolean; auto_received?: boolean };
       setDialog(null);
-      notify.success(d.alreadyDone ? t("alreadyDone") : kind === "cancel" ? t("cancelled") : d.auto_received ? t("autoReceived") : t("sent"), { key: transfer.id });
-      sayWarnings(res.data, res.warnings);
+      notify.success(d.alreadyDone ? t("alreadyDone") : kind === "cancel" ? t("cancelled") : d.auto_received ? t("autoReceived") : t("sent"), { key: transfer.id, doc: ofThisPage(transfer.id, transfer.number) });
+      sayWarnings(res.data, res.warnings, ofThisPage(transfer.id, transfer.number), kind);
       refresh();
     } finally {
       setPending(false);
@@ -151,8 +152,8 @@ export function TransferActions({ companyId, today, transfer, me, canSend, canRe
       intent.reset();
       setApproval(false);
       const d = res.data as { shortage?: boolean };
-      notify.success(d.shortage ? t("receivedShort", { lines: tc("lineCount", { count: shortRows.length }) }) : t("received"), { key: transfer.id });
-      sayWarnings(res.data, res.warnings);
+      notify.success(d.shortage ? t("receivedShort", { lines: tc("lineCount", { count: shortRows.length }) }) : t("received"), { key: transfer.id, doc: ofThisPage(transfer.id, transfer.number) });
+      sayWarnings(res.data, res.warnings, ofThisPage(transfer.id, transfer.number), "receive");
       refresh();
       return null;
     } finally {

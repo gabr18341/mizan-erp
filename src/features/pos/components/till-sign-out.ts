@@ -2,6 +2,7 @@
 // shift is closed and the queue uploaded, and by the screens a foreign queue or shift shows (where this member has nothing unsent). It
 // signs the session out, forgets what this tab kept for this member (the till's unlocked cashier, a kept sale of the back office), then
 // opens the sign-in page that brings the next account back to this till.
+import { forget } from "@/components/ui/notify-store";
 import { logoutAction } from "@/features/platform/actions";
 import { dropSales } from "@/features/sales/components/sale-stash-drop";
 import { forgetTillSession } from "@/lib/pos/till-session";
@@ -19,6 +20,7 @@ export async function signOutOfTill(terminalId: string, db: PosDb): Promise<bool
   if (!res?.ok) return false;
   await forgetSignedIn(db).catch(() => 0);
   forgetTillSession(window.localStorage);
+  forget();
   dropSales(window.sessionStorage);
   window.sessionStorage.removeItem(cashierKey(terminalId));
   // a full load on purpose: the session cookies are gone, and the till keeps no client state across accounts

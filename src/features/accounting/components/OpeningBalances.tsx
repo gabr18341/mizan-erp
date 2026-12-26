@@ -16,6 +16,7 @@ import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import { useNotify } from "@/lib/hooks/useNotify";
 import { ErrorAlert, PageState, WarningAlert } from "@/components/ui/Alert";
 import { Form } from "@/components/ui/Form";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { applyOpeningAction, openingStateAction, undoOpeningAction, validateOpeningAction } from "../actions";
 import { keyOfSent, sentKeys } from "./line-index";
 import { parseOpeningText } from "./opening-text";
@@ -102,10 +103,10 @@ export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [
   const [announced, setAnnounced] = useState<UndoTarget | null>(null);
   const stateRead = useActionForm(openingStateAction);
   const [rowErrors, setRowErrors] = useState<RowError[]>([]);
-  const [failure, setFailure] = useState<BatchResult | undefined>();
+  const [failure, setFailure] = useErrorState<BatchResult | undefined>(undefined);
   const [alreadyApplied, setAlreadyApplied] = useState(false);
-  const [tooMany, setTooMany] = useState(false);
-  const [phase, setPhase] = useState<OpeningPhase>(preview?.phase ?? { kind: "idle" });
+  const [tooMany, setTooMany] = useErrorState(false);
+  const [phase, setPhase] = useErrorState<OpeningPhase>(preview?.phase ?? { kind: "idle" });
   const [plan, setPlan] = useState<OpeningPlan<SentRow> | null>(null);
   const [resumed, setResumed] = useState(false);
   // the plan continues an import saved in this browser (its id was used before)

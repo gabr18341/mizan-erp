@@ -15,6 +15,7 @@ import { terminalsOnDevice } from "@/pos/device-terminals";
 import { terminalErrorKey, tillPath } from "./terminal-model";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 import { ErrorAlert } from "@/components/ui/Alert";
+import { byName, useNotify } from "@/lib/hooks/useNotify";
 
 const subscribe = (onChange: () => void) => {
   window.addEventListener("storage", onChange);
@@ -38,6 +39,7 @@ export function TerminalsList({
   const s = useTranslations("status.terminal");
   const c = useTranslations("common");
   const router = useRouter();
+  const notify = useNotify();
   const approve = useActionForm(approveTerminalAction);
   const revoke = useActionForm(revokeTerminalAction);
   // a revoked device back to active (terminal_reinstate, nav round N4 item 7): same branch scope and plan rule as an approval
@@ -128,7 +130,7 @@ export function TerminalsList({
                           disabled={approve.pending}
                           onClick={async () => {
                             const res = await approve.submit({ companyId, terminalId: term.id });
-                            if (res?.ok) router.refresh();
+                            if (res?.ok) { notify.success(t("approved"), { doc: byName(term.code) }); router.refresh(); }
                           }}
                         >
                           {t("approve")}
@@ -139,7 +141,7 @@ export function TerminalsList({
                           disabled={reinstate.pending}
                           onClick={async () => {
                             const res = await reinstate.submit({ companyId, terminalId: term.id });
-                            if (res?.ok) router.refresh();
+                            if (res?.ok) { notify.success(t("reinstated"), { doc: byName(term.code) }); router.refresh(); }
                           }}
                         >
                           {t("reinstate")}
@@ -155,7 +157,7 @@ export function TerminalsList({
                               onClick={async () => {
                                 const res = await revoke.submit({ companyId, terminalId: term.id });
                                 setConfirming(null);
-                                if (res?.ok) router.refresh();
+                                if (res?.ok) { notify.success(t("revoked"), { doc: byName(term.code) }); router.refresh(); }
                               }}
                             >
                               {c("confirm")}

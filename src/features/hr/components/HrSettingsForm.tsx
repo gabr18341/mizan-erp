@@ -18,7 +18,8 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Heading, Text } from "@/components/ui/text";
 import type { ActionResult } from "@/lib/actions/result";
 import type { Department, HrSettings, LeaveType, PayComponent } from "@/types/hr";
-import { useNotify } from "@/lib/hooks/useNotify";
+import { byName, useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { saveDepartmentAction, saveHrSettingsAction, saveLeaveTypeAction, savePayComponentAction } from "../actions";
 import { amountText, typed, wholeNumber } from "../hr-model";
 import { NO_HR_ERRORS, hrErrorsOf } from "./hr-errors";
@@ -51,10 +52,10 @@ export function HrSettingsForm({ companyId, settings, leaveTypes, departments, c
   const [unit, setUnit] = useState<"minute" | "hour">(settings?.lateRule.unit ?? "minute");
   const once = useCreateOnce();
   /** the leave type or department just added was recorded by an earlier press */
-  const [errors, setErrors] = useState<HrErrors>(NO_HR_ERRORS);
+  const [errors, setErrors] = useErrorState<HrErrors>(NO_HR_ERRORS);
   const [pending, setPending] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [dialogError, setDialogError] = useState<{ text: string | null; refusal?: ActionResult<unknown> }>({ text: null });
+  const [dialogError, setDialogError] = useErrorState<{ text: string | null; refusal?: ActionResult<unknown> }>({ text: null });
 
   async function saveValues(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -105,7 +106,7 @@ export function HrSettingsForm({ companyId, settings, leaveTypes, departments, c
     const named = !dialog.id && once.refused(res, dialog.kind);
     if (named || res?.ok || !res) router.refresh();
     if (named) return;
-    if (res?.ok) { notify.saved(t("saved"), replayed(res)); setDialog(null); return; }
+    if (res?.ok) { notify.saved(t("saved"), replayed(res), byName("name" in dialog ? dialog.name.trim() : "")); setDialog(null); return; }
     setDialogError(res ? { text: hrErrorsOf(th, te, res).form, refusal: res } : { text: te("network") });
   }
   const open = (d: Dialog) => { setDialogError({ text: null }); setDialog(d); };

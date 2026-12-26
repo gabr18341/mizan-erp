@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Stack } from "@/components/ui/layout";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import type { AttachmentRef } from "@/types/sales";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { openPaymentAttachmentAction } from "../actions";
 import { openPending } from "./wa-window";
 
@@ -19,7 +20,7 @@ export function AttachmentLink({ companyId, attachment }: { companyId: string; a
   const t = useTranslations("sales.attachmentView");
   const te = useTranslations("errors");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorState<string | null>(null);
 
   async function open() {
     if (pending) return;

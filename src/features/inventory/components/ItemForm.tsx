@@ -30,6 +30,7 @@ import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 import { useNotify } from "@/lib/hooks/useNotify";
 import { Form } from "@/components/ui/Form";
 import { ErrorAlert, FieldError } from "@/components/ui/Alert";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 type Branch = { id: string; nameAr: string; nameEn: string | null };
 export type SdgPrices = { prices: Record<string, { amount: string | null; source: "branch" | "list" }>; warnings: { code: string }[] };
@@ -80,7 +81,7 @@ function ItemFormBody({
   const original = useMemo(() => (detail ? formFromDetail(detail) : null), [detail]);
   const [f, setF] = useState<ItemFormState>(() => original ?? emptyForm(defaultUnit?.id ?? ""));
   const [barcodeDraft, setBarcodeDraft] = useState<Record<string, string>>({});
-  const [genError, setGenError] = useState<string | null>(null);
+  const [genError, setGenError] = useErrorState<string | null>(null);
   const [factorsBlocked, setFactorsBlocked] = useState(false);
   // after a successful save the form takes the saved item (new unit rows get their ids, so "generate" works at once)
   const [seen, setSeen] = useState(detail);
@@ -147,9 +148,9 @@ function ItemFormBody({
       const id = (res.data as { id?: string } | null)?.id;
       if (!editing && id) {
         created(); // a new item exists: «صنف جديد» opens empty next time, not on this item's code and units (T7-F)
-        notify.saved(t("saved"), replayed(res));
+        notify.saved(t("saved"), replayed(res), { id, label: input.nameAr ?? f.nameAr, href: keepBranch(`/${companyId}/inventory/items/${id}`) });
         router.push(keepBranch(carryReturn(`/${companyId}/inventory/items/${id}`, window.location.search)));
-      } else { notify.saved(t("saved"), false); setReseed(true); router.refresh(); }
+      } else { notify.saved(t("saved"), false, detail ? { id: detail.id, label: f.nameAr } : null); setReseed(true); router.refresh(); }
     }
   }
 

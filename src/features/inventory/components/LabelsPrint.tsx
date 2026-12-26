@@ -25,6 +25,7 @@ import { afterReprice, branchesFor, canPrint, labelSummaryKey, normalizeSigned, 
 import type { LabelEntry } from "./labels-model";
 import { fetchLookup } from "./lookup-client";
 import type { LabelData } from "@/components/ui/LabelSheet";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 export type { LabelEntry } from "./labels-model";
 
@@ -90,7 +91,7 @@ export function LabelsPrint({ companyId, priceLists, branches, defaultBranchId, 
   const [query, setQuery] = useState(preview?.found ? "SUG1" : "");
   const [found, setFound] = useState<ActionResult<LookupResult> | undefined>(preview?.found ? { ok: true, data: preview.found, warnings: [] } : undefined);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<string | null>(preview?.failed ?? null);
+  const [failed, setFailed] = useErrorState<string | null>(preview?.failed ?? null);
   // the list and branch the labels' prices were last fetched for: Print needs the selection to match it (R2-3)
   const [pricedFor, setPricedFor] = useState({ listId, branchId });
   const [missing, setMissing] = useState(0);

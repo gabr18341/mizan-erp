@@ -21,7 +21,8 @@ import { useActionForm } from "@/lib/hooks/useActionForm";
 import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import type { PartyCategory, PartyCategoryKind } from "@/types/party";
-import { useNotify } from "@/lib/hooks/useNotify";
+import { byName, useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { savePartyCategoryAction } from "../actions";
 
 /**
@@ -42,7 +43,7 @@ export function PartyCategories({ companyId, kind, rows, back }: { companyId: st
   const [editing, setEditing] = useState<PartyCategory | "new" | null>(null);
   const [nameAr, setNameAr] = useState("");
   const [nameEn, setNameEn] = useState("");
-  const [result, setResult] = useState<ActionResult<unknown> | undefined>();
+  const [result, setResult] = useErrorState<ActionResult<unknown> | undefined>();
   const row = editing === "new" ? null : editing;
   const earlier = row ? null : once.earlierOf();
   const duplicate = !earlier && !!result && !result.ok && result.code === "DUPLICATE";
@@ -71,7 +72,7 @@ export function PartyCategories({ companyId, kind, rows, back }: { companyId: st
     const res = await form.submit(row ? { companyId, id: row.id, nameAr: ar, nameEn: en || null } : once.send({ companyId, kind, nameAr: ar, ...(en ? { nameEn: en } : {}) }));
     if (!row && (once.refused(res) || !res)) router.refresh();
     setResult(res);
-    if (res?.ok) { setEditing(null); notify.saved(t("saved"), replayed(res)); router.refresh(); }
+    if (res?.ok) { setEditing(null); notify.saved(t("saved"), replayed(res), byName(ar)); router.refresh(); }
   }
 
   return (

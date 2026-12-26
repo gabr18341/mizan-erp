@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/dialogs";
 import { Row, Stack } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
-import { useNotify } from "@/lib/hooks/useNotify";
+import { ofThisPage, useNotify } from "@/lib/hooks/useNotify";
 import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
@@ -70,8 +70,8 @@ export function WriteOffActions({ companyId, today, docDate, lineItems, doc, me,
   const lastRefusal = useRef<ActionResult<unknown> | null>(null);
   // design previews: what an answer said
   useEffect(() => {
-    if (preview?.stale) notify.warning(ta("stale"));
-    if (preview?.replayed) { notify.success(t("posted")); sayWarnings({ replayed: true, warnings: null }, []); }
+    if (preview?.stale) notify.warning(ta("stale"), ofThisPage(doc.id, doc.number), { op: "changed" });
+    if (preview?.replayed) { notify.success(t("posted"), { doc: ofThisPage(doc.id, doc.number) }); sayWarnings({ replayed: true, warnings: null }, [], ofThisPage(doc.id, doc.number), "post"); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const dirty = useDraftDirty();
@@ -91,7 +91,7 @@ export function WriteOffActions({ companyId, today, docDate, lineItems, doc, me,
       if (!res.ok) {
         if (isStale(res)) {
           // the approver saw another version: start over from the new content (never re-send this token)
-          postIntent.reset(); setApproval(null); setDialog(null); notify.warning(ta("stale")); refresh(); return null;
+          postIntent.reset(); setApproval(null); setDialog(null); notify.warning(ta("stale"), ofThisPage(doc.id, doc.number), { op: "changed" }); refresh(); return null;
         }
         if (isConflict(res)) { (kind === "post" ? postIntent : reverseIntent).reset(); return tc("stepConflict"); }
         if (res.code === "APPROVAL_REQUIRED" && !token) { setDialog(null); setApproval(kind); return null; }
@@ -107,9 +107,9 @@ export function WriteOffActions({ companyId, today, docDate, lineItems, doc, me,
       setDialog(null); setApproval(null);
       const d = res.data as { id?: string; number?: string };
       const number = d.number ?? "";
-      if (kind === "post") notify.success(t("posted"), { key: doc.id });
+      if (kind === "post") notify.success(t("posted"), { key: doc.id, doc: ofThisPage(doc.id, doc.number) });
       else notify.success(t("reversed", { number }), { key: doc.id, link: d.id ? { label: t("reversedBy", { number }), href: hrefWithBranch(`${reverseLink.prefix}${d.id}`, reverseLink.branch) } : undefined });
-      sayWarnings(res.data, res.warnings);
+      sayWarnings(res.data, res.warnings, ofThisPage(doc.id, doc.number), kind);
       refresh();
       return null;
     } finally {
@@ -122,7 +122,7 @@ export function WriteOffActions({ companyId, today, docDate, lineItems, doc, me,
     try {
       const res = await cancelAdjustmentAction({ companyId, adjustmentId: doc.id, reason }).catch(() => undefined);
       if (!res || !res.ok) { setError(docErrors(res, !res).form, res); return; }
-      setDialog(null); notify.success(t("cancelled"), { key: doc.id }); refresh();
+      setDialog(null); notify.success(t("cancelled"), { key: doc.id, doc: ofThisPage(doc.id, doc.number) }); refresh();
     } finally {
       setPending(false);
     }

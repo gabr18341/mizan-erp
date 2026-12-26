@@ -17,6 +17,7 @@ import { printHref } from "@/lib/print/in-app";
 import type { InAppPaper } from "@/lib/print/in-app";
 import type { PhoneFix } from "./customer-links";
 import type { ShareDocType } from "@/types/sales";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 const TEXT = { sales_invoice: "invoiceText", sales_return: "returnText", customer_receipt: "receiptText", sales_quote: "quoteText", purchase_order: "purchaseOrderText", customer_statement: "statementText" } as const satisfies Record<ShareDocType, string>;
 
@@ -43,7 +44,7 @@ export function ShareActions({ companyId, docType, docId, phone, vars, phoneFix,
   const t = useTranslations("sales.share");
   const te = useTranslations("errors");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorState<string | null>(null);
   const [fallback, setFallback] = useState<string | null>(null);
   const [lang, setLang] = useState<"ar" | "both">("ar");
   const state = phoneState(phone);

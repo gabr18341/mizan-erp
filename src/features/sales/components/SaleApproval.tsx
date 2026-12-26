@@ -7,6 +7,7 @@ import { ApprovalDialog } from "@/components/ui/ApprovalDialog";
 import { Text } from "@/components/ui/text";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { SaleApprover } from "@/types/sales";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { requestSaleApprovalAction, saleApproversAction } from "../actions";
 
 /** What a refused post asks to be approved: the need, the context the token must carry (detail.context), and the sentence of the refusal. */
@@ -31,7 +32,7 @@ export function SaleApproval({ need, companyId, branchId, onToken, onClose }: {
   const [approvers, setApprovers] = useState<SaleApprover[]>([]);
   const [approver, setApprover] = useState("");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorState<string | null>(null);
   const [pinError, setPinError] = useState<string | undefined>(undefined);
   const kind = need?.kind;
 

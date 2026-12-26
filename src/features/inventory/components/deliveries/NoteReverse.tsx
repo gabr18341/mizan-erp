@@ -9,7 +9,7 @@ import { Row, Stack } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { useRefusalError } from "@/lib/hooks/useRefusalError";
-import { useNotify } from "@/lib/hooks/useNotify";
+import { ofThisPage, useNotify } from "@/lib/hooks/useNotify";
 import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { reverseDeliveryAction } from "../../actions";
@@ -41,8 +41,8 @@ export function NoteReverse({ companyId, noteId, number, warehouse, active, open
       if (res.ok) {
         intent.reset();
         setOpen(false);
-        if ((res.data as { alreadyDone?: boolean } | null)?.alreadyDone) notify.warning(t("changed"));
-        else notify.success(t("reversedNow"), { key: noteId });
+        if ((res.data as { alreadyDone?: boolean } | null)?.alreadyDone) notify.warning(t("changed"), ofThisPage(noteId, number), { op: "reverse" });
+        else notify.success(t("reversedNow"), { doc: ofThisPage(noteId, number) });
         refresh();
       } else setError(deliveryErrorsOf(td, te, res).form ?? te("UNKNOWN"), res);
     } catch (e) {

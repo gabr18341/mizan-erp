@@ -34,6 +34,7 @@ import type { PurchaseErrors } from "./purchase-errors";
 import { carryBranch } from "@/lib/branch/current-branch";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 const SHOWN = ["name", "code", "phone", "address", "currency", "payment_terms_days", "notes", "supplier_kind", "country", "category_id", "credit_limit", ...SUPPLIER_ID_FIELDS, ...SUPPLIER_BANK_FIELDS] as const;
 const ALL_EXTRA: readonly SupplierExtraField[] = [...SUPPLIER_ID_FIELDS, ...SUPPLIER_BANK_FIELDS];
@@ -98,7 +99,7 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
   const [similar, setSimilar] = useState<SimilarField[]>([]);
   const [made, setMade] = useState<string | null>(null);
   const once = useCreateOnce();
-  const [errors, setErrors] = useState<PurchaseErrors>(NO_PURCHASE_ERRORS);
+  const [errors, setErrors] = useErrorState<PurchaseErrors>(NO_PURCHASE_ERRORS);
   const [pending, setPending] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
   const phoneRef = useRef<HTMLInputElement>(null);
@@ -149,19 +150,20 @@ function SupplierFormBody({ companyId, supplier, canManage, back, focus, links, 
     if (res?.ok) {
       const found = supplierDuplicates(res.warnings), again = !supplier && replayed(res), like = similarFields(again, res.warnings);
       if (!supplier) created();
+      const doc = { id: res.data.id, label: name.trim(), href: keepBranch(`/${companyId}/purchases/suppliers/${res.data.id}`) };
       // a duplicate number is said before leaving the page: the person decides whether the two are one supplier
       if (found.length + like.length > 0) {
         setPending(false);
         setDups(found);
         setSimilar(like);
-        notify.saved(t("saved"), again);
+        notify.saved(t("saved"), again, doc);
         if (!supplier) setMade(res.data.id);
         else router.refresh();
         return;
       }
-      if (back) { notify.saved(t("savedReturning"), again); router.push(back); return; }
+      if (back) { notify.saved(t("savedReturning"), again, doc); router.push(back); return; }
       setPending(false);
-      notify.saved(t("saved"), again);
+      notify.saved(t("saved"), again, doc);
       if (!supplier) return router.push(carryBranch(`/${companyId}/purchases/suppliers/${res.data.id}`, window.location.search));
       router.refresh();
       return;

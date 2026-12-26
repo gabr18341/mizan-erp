@@ -30,8 +30,8 @@ export function NotesGallery() {
       <PageHeader title="التنبيهات" />
       <Row>
         <Button onClick={() => notify.success("سُجّل السداد PV-000118.", { key: "pay", link: { label: "افتح سند الصرف", href: "/design/components" } })}>نجاح</Button>
-        <Button onClick={() => notify.warning("راجع بعد الاعتماد:", { list: ["صار رصيد صنف سالباً", "خرجت كمية من تشغيلة منتهية"] })}>تحذيرات</Button>
-        <Button onClick={() => { for (let i = 1; i <= 7; i++) notify.warning(`تحذير رقم ${i}`); }}>سبعة تحذيرات</Button>
+        <Button onClick={() => notify.warning("راجع بعد الاعتماد:", { id: "inv-1", label: "INV-000151", href: "/design/components" }, { op: "post", list: ["صار رصيد صنف سالباً", "خرجت كمية من تشغيلة منتهية"] })}>تحذيرات</Button>
+        <Button onClick={() => { for (let i = 1; i <= 7; i++) notify.warning(`تحذير رقم ${i}`, null); }}>سبعة تحذيرات</Button>
         <Button onClick={() => { notify.success("حُفظ العميل."); router.push("/design/components"); }}>احفظ وانتقل</Button>
         <Button onClick={() => router.push("/design/components")}>غادر الصفحة</Button>
         <Button onClick={() => setOpen(true)}>اسأل</Button>
@@ -53,7 +53,7 @@ export function NotesGallery() {
         </Form>
       </Card>
       <ConfirmDialog open={open} title="هل تعكس الإتلاف؟" onClose={() => { setOpen(false); setInDialog(null); }} confirmLabel="اعكس" cancelLabel="عُد" tone="danger"
-        onConfirm={() => { notify.warning("تنبيه ينتظر إغلاق النافذة"); setInDialog("تعذّر العكس."); }} notices={<ErrorAlert error={inDialog} />}>
+        onConfirm={() => { notify.warning("تنبيه ينتظر إغلاق النافذة", null); setInDialog("تعذّر العكس."); }} notices={<ErrorAlert error={inDialog} />}>
         <Text>يعود المخزون كما كان.</Text>
       </ConfirmDialog>
     </Stack>

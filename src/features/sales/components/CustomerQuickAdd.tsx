@@ -19,6 +19,7 @@ import { RadioGroup, Select, TextInput } from "@/components/ui/inputs";
 import { Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import type { Currency, CustomerRow, CustomerType, DuplicateIdentity } from "@/types/sales";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { saveCustomerAction } from "../actions";
 import { checkCustomerPhone, checkLegalText, duplicateWarnings, legalFieldsShown } from "../customer-model";
 import { customerErrorsOf } from "./customer-errors";
@@ -55,7 +56,7 @@ export function CustomerQuickAdd({ companyId, once, doc, open, onClose, onAdded,
   const router = useRouter();
   /** the customer that was named, as he is stored: taking him never carries what was typed here */
   const found = recordedIn(once.earlierOf() ?? undefined)?.row as CustomerRow | undefined;
-  const [errors, setErrors] = useState<CustomerErrors>({ form: null, fields: {} });
+  const [errors, setErrors] = useErrorState<CustomerErrors>({ form: null, fields: {} });
   const check = checkCustomerPhone(phone);
   const taxShown = legalFieldsShown(customerType, { taxNumber }).includes("taxNumber");
 

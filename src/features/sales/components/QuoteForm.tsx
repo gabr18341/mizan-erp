@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, SetStateAction } from "react";
-import { Alert, ErrorAlert, WarningAlert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
@@ -40,6 +40,7 @@ import { lineErrorsByKey, markRepriceFailed, repriceCodes, repriceLines } from "
 import { typedPriceProblem } from "./typed-price";
 import { carryBranch } from "@/lib/branch/current-branch";
 import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 // the item picker and the line grid: the sale's own editor (Task 7), fetched as a part of its own; the lines show read-only meanwhile
 const SaleLinesEditor = lazyRetry(() => import("./SaleLinesEditor").then((m) => m.SaleLinesEditor));
@@ -125,11 +126,11 @@ function QuoteFormBody({ companyId, warehouses = [], branches, initialBranchId, 
   const [lines, setLines] = useState<SaleLine[]>(() => (quote?.lines ?? []).map((l) => ({
     key: nextKey(), itemId: l.itemId, itemUnitId: l.itemUnitId, name: l.name, unitName: l.unitName, qty: l.qty, price: l.price, code: l.code, taxId: l.taxId, priceIssue: null, warehouseId: l.warehouseId ?? undefined,
   })));
-  const [errors, setErrors] = useState<QuoteErrors>(NONE);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [errors, setErrors] = useErrorState<QuoteErrors>(NONE);
+  const [problem, setProblem] = useErrorState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [repricing, setRepricing] = useState(false);
-  const [repriceFailed, setRepriceFailed] = useState(false);
+  const [repriceFailed, setRepriceFailed] = useErrorState(false);
   const taxMap = useMemo(() => Object.fromEntries(taxes.map((x) => [x.id, { rate: x.rate, inclusive: x.inclusive, active: x.active } satisfies TaxRef])), [taxes]);
   const screenSig = JSON.stringify([branchId, customerId, listOverride, quoteDate, validUntil, discount, notes, po, lines.map((l) => [l.itemId, l.itemUnitId, l.qty, l.price, l.warehouseId])]);
   const [savedSig] = useState(screenSig);
@@ -172,7 +173,7 @@ function QuoteFormBody({ companyId, warehouses = [], branches, initialBranchId, 
       const { changed, apply } = repriceLines(lines, found, { currency: cur, rate: usdRate });
       setLines(apply);
       setRepriceFailed(false);
-      if (changed > 0) notify.success(tsale("repriced", { count: changed }), { key: "repriced" });
+      setNotice(changed > 0 ? tsale("repriced", { count: changed }) : null);
     } catch {
       setLines(markRepriceFailed);
       setRepriceFailed(true);
@@ -235,8 +236,9 @@ function QuoteFormBody({ companyId, warehouses = [], branches, initialBranchId, 
       if (res.ok) {
         requestIds.reset();
         if (!quote) created(); // a new quote exists: «عرض سعر جديد» opens empty next time (T7-F); an edit is not a create
-        notify.success(tv("saved"));
-        router.push(carryBranch(`/${companyId}/sales/quotes/${res.data.id}`, window.location.search));
+        const href = carryBranch(`/${companyId}/sales/quotes/${res.data.id}`, window.location.search);
+        notify.success(tv("saved"), { doc: res.data.number ? { id: res.data.id, label: res.data.number, href } : undefined });
+        router.push(href);
         return; // the button stays blocked while the page changes
       }
       if (requestIds.refused(res)) setErrors(NONE);
@@ -271,7 +273,7 @@ function QuoteFormBody({ companyId, warehouses = [], branches, initialBranchId, 
       <ErrorAlert error={problem} />
       <RecordedBefore answer={requestIds.earlier} list={`/${companyId}/sales/quotes`} open={(id) => `/${companyId}/sales/quotes/${id}`} />
       <ErrorAlert error={errors.form} refusal={errors.refusal} />
-      {notice ? <WarningAlert>{notice}</WarningAlert> : null}
+      {notice ? <Alert tone="warning">{notice}</Alert> : null}
       <ErrorAlert error={repriceFailed ? tsale("repriceFailed") : null} action={<Button type="button" variant="ghost" disabled={repricing} onClick={() => void reprice(listId, currency, branchId)}>{tsale("repriceRetry")}</Button>} />
       <Card>
         <Stack>

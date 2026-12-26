@@ -24,6 +24,7 @@ import { carryBranch } from "@/lib/branch/current-branch";
 import type { AdjustmentReason, WarehouseOption } from "@/types/stock";
 import { ADJUSTMENT_REASONS } from "@/types/stock";
 import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { saveAdjustmentAction } from "../../actions";
 import { DocDateField, useDefaultDay } from "./DocDateField";
 import { DocLinesEditor } from "./DocLinesEditor";
@@ -71,7 +72,7 @@ function WriteOffEditorBody({ companyId, today, warehouses, fractions, branchNam
   const setV = (update: (cur: typeof v) => typeof v) => setState((cur) => update({ ...cur, warehouseId: cur.warehouseId ?? v.warehouseId }));
   const trackDay = useDefaultDay(today, v.docDate, (docDate) => setState((cur) => ({ ...cur, docDate })));
   const [problems, setProblems] = useState<Record<string, LineProblem>>(preview?.problems ?? {});
-  const [errors, setErrors] = useState<DocErrors>(preview?.errors ?? NO_ERRORS);
+  const [errors, setErrors] = useErrorState<DocErrors>(preview?.errors ?? NO_ERRORS);
   const [pending, setPending] = useState(false);
   // a NEW document that the server confirmed: it is saved even if the re-read that moves the page stalls, so leaving asks nothing (n1)
   const [created, setCreated] = useState(false);

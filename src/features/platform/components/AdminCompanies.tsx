@@ -17,7 +17,7 @@ import { ConfirmDialog } from "@/components/ui/dialogs";
 import { activationLoss } from "@/features/billing/activation-loss";
 import type { ActivationLoss } from "@/features/billing/activation-loss";
 import type { AdminCompanyRow, AdminMemberMatch, PlanRow } from "@/types/platform";
-import { useNotify } from "@/lib/hooks/useNotify";
+import { byName, useNotify } from "@/lib/hooks/useNotify";
 import { Form } from "@/components/ui/Form";
 import { adminActivateAction, adminClearPinsAction, adminExtendAction, adminFindMemberAction, adminSuspendAction } from "../actions";
 
@@ -73,7 +73,7 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
     // its end moved since this page was read (or no answer came): the page read again carries the end now, so the next press is an extension of its own
     if (open.kind === "extend" && (once.refused(res, open.id) || !res)) router.refresh();
     if (res?.ok) {
-      notify.saved(t("done"), replayed(res));
+      notify.saved(t("done"), replayed(res), byName(companies.find((x) => x.id === open.id)?.name ?? ""));
       setOpen(null);
       router.refresh();
     }

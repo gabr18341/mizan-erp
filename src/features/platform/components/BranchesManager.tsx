@@ -12,7 +12,7 @@ import { Field } from "@/components/ui/Field";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import type { BranchRow } from "@/types/platform";
-import { useNotify } from "@/lib/hooks/useNotify";
+import { byName, useNotify } from "@/lib/hooks/useNotify";
 import { Form } from "@/components/ui/Form";
 import { ErrorAlert } from "@/components/ui/Alert";
 import { upsertBranchAction } from "../actions";
@@ -57,7 +57,7 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
     const res = await form.submit(editing ? input : once.send(input));
     if (!editing && (once.refused(res) || !res)) router.refresh();
     if (res?.ok) {
-      notify.saved(t("saved"), replayed(res));
+      notify.saved(t("saved"), replayed(res), byName(input.nameAr));
       setEditing(null);
       formEl.reset();
       router.refresh();

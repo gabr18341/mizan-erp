@@ -33,6 +33,7 @@ import type { CustomerErrors } from "./customer-errors";
 import { carryBranch } from "@/lib/branch/current-branch";
 import { useNotify } from "@/lib/hooks/useNotify";
 import { ConfirmDialog } from "@/components/ui/dialogs";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 type Branch = { id: string; name: string };
 type PriceListOption = { id: string; name: string; isDefault: boolean; isActive: boolean };
@@ -119,7 +120,7 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
     const next = withoutDupParam(window.location.pathname, window.location.search);
     if (next !== null) router.replace(next, { scroll: false });
   }, [router]);
-  const [errors, setErrors] = useState<CustomerErrors>(NO_ERRORS);
+  const [errors, setErrors] = useErrorState<CustomerErrors>(NO_ERRORS);
   const once = useCreateOnce();
   const [pending, setPending] = useState(false);
   const phoneCheck = checkCustomerPhone(phone), phone2Check = checkCustomerPhone(phone2), whatsappCheck = checkCustomerPhone(whatsapp);
@@ -187,7 +188,7 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
     const changes = customerChanges(before, after);
     if (customer && Object.keys(changes).length === 0) {
       if (back) return router.push(back);
-      return void notify.saved(t("saved"), false);
+      return void notify.success(t("saved"));
     }
     setErrors(NO_ERRORS);
     setPending(true);
@@ -199,16 +200,17 @@ function CustomerFormBody({ companyId, customer, priceLists, branches, canManage
       if (!customer) created(); // a new customer exists: «عميل جديد» opens empty next time (T7-F); an edit is not a create
       const found = duplicateWarnings(res.warnings), again = !customer && replayed(res), similar = similarFields(again, res.warnings);
       setDups(found);
+      const doc = { id: res.data.id, label: name.trim(), href: keepBranch(`/${companyId}/sales/customers/${res.data.id}`) };
       // M5: a save another customer shares a number with is said before going anywhere: a new customer's page carries it, an edit stays
       if (back && found.length === 0 && similar.length === 0) {
-        notify.saved(t("savedReturning"), again);
+        notify.saved(t("savedReturning"), again, doc);
         router.push(back);
         return;
       }
       // a new customer: the button stays pending while the page changes (a second press then is another customer: this
       // one is settled; T7-F fix 1). FreshForm opens the form empty on the next visit.
-      notify.saved(t("saved"), again);
-      notify.warnings(similar.map((x) => t(x === "tax_number" ? "dup.someTax" : "dup.someCr")), { key: "similar" });
+      notify.saved(t("saved"), again, doc);
+      notify.warnings(similar.map((x) => t(x === "tax_number" ? "dup.someTax" : "dup.someCr")), doc, { op: "similar" });
       if (!customer) {
         return router.push(carryBranch(withReturn(`/${companyId}/sales/customers/${res.data.id}`, back, found.length ? { dup: duplicatesParam(found) } : {}), window.location.search));
       }

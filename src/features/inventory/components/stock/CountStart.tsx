@@ -25,6 +25,7 @@ import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { categoryOptions } from "@/lib/inventory/category-tree";
 import type { CategoryRow } from "@/types/inventory";
 import type { WarehouseOption } from "@/types/stock";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { startCountAction } from "../../actions";
 import { isConflict, NO_ERRORS, useDocErrors, useIntentKey, useItemSearch, useSavedBefore } from "./doc-client";
 import type { DocErrors } from "./doc-client";
@@ -57,7 +58,7 @@ function CountStartBody({ companyId, warehouses, branchNames, categories, defaul
   const [items, setItems] = useState<{ id: string; label: string }[]>(chosen ?? []);
   const [note, setNote] = useState("");
   const [pending, setPending] = useState(false);
-  const [errors, setErrors] = useState<DocErrors>(preview?.errors ?? NO_ERRORS);
+  const [errors, setErrors] = useErrorState<DocErrors>(preview?.errors ?? NO_ERRORS);
   const wh = warehouses.find((w) => w.id === warehouseId);
   const search = useItemSearch(companyId, wh?.branchId ?? null);
 

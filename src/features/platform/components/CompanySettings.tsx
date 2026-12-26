@@ -75,7 +75,7 @@ function Templates({ companyId, stored }: { companyId: string; stored: Partial<R
       <Form onSubmit={submit}>
         <Heading>{t("templates.title")}</Heading>
         <Text>{t("templates.intro")}</Text>
-        <ErrorAlert error={form.error && Object.keys(server).length === 0 ? form.error : null} />
+        <ErrorAlert error={form.error} />
         {TEMPLATE_KINDS.map((k) => {
           const p = problems[k];
           const text = (values[k] ?? "").trim() || appText[k];
@@ -123,7 +123,7 @@ function Scale({ companyId, stored, isSet }: { companyId: string; stored: ScaleF
         <Heading>{t("scale.title")}</Heading>
         <Text>{t("scale.intro")}</Text>
         {isSet ? null : <Text variant="meta">{t("scale.defaults")}</Text>}
-        <ErrorAlert error={form.error && Object.keys(server).length === 0 ? form.error : null} />
+        <ErrorAlert error={form.error} />
         <TextInput label={t("scale.prefixes")} dir="ltr" value={f.prefixes} hint={t("scale.prefixesHint")}
           error={fieldError("prefixes", "prefixes")} onChange={(e) => edit({ prefixes: e.target.value })} />
         <TextInput label={t("scale.itemCodeLength")} dir="ltr" inputMode="numeric" value={f.itemCodeLength}
@@ -163,7 +163,7 @@ function Receipt({ companyId, stored }: { companyId: string; stored: ReceiptForm
       <Form onSubmit={submit}>
         <Heading>{t("receipt.title")}</Heading>
         <Text>{t("receipt.intro")}</Text>
-        <ErrorAlert error={form.error && Object.keys(server).length === 0 ? form.error : null} />
+        <ErrorAlert error={form.error} />
         <Select label={t("receipt.width")} value={f.width} onChange={(e) => { setF((x) => ({ ...x, width: e.target.value as ReceiptForm["width"] })); }}
           options={[{ value: "80", label: t("receipt.w80") }, { value: "58", label: t("receipt.w58") }]} error={server.width ? t("errors.invalid", { bad: "" }) : undefined} />
         <Textarea label={t("receipt.footer")} rows={2} maxLength={300} value={f.footer} hint={t("receipt.footerHint")}

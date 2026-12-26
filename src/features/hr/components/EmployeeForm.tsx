@@ -28,6 +28,7 @@ import { NO_HR_ERRORS, hrErrorsOf } from "./hr-errors";
 import type { HrErrors } from "./hr-errors";
 import { carryBranch } from "@/lib/branch/current-branch";
 import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 type Opt = { value: string; label: string };
 const NEW_DEPT = "__new__";
@@ -71,10 +72,10 @@ function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = nul
   const [reach, setReach] = useState(contact ?? NO_CONTACT);
   const [ending, setEnding] = useState(false);
   /** the end was pressed while the hire date behind the dialog is empty or cannot be read */
-  const [noHire, setNoHire] = useState(false);
+  const [noHire, setNoHire] = useErrorState(false);
   const [endOn, setEndOn] = useState(today);
   const once = useCreateOnce();
-  const [errors, setErrors] = useState<HrErrors>(NO_HR_ERRORS);
+  const [errors, setErrors] = useErrorState<HrErrors>(NO_HR_ERRORS);
   const [pending, setPending] = useState(false);
   const [dirty, setDirty] = useState(false);
   const edit = <T,>(set: (v: T) => void) => (v: T) => { set(v); setDirty(true); setErrors(NO_HR_ERRORS); };
@@ -105,7 +106,7 @@ function EmployeeFormBody({ companyId, employee, branches, defaultBranchId = nul
       // a new employee saved: the next «أضف موظفاً» opens empty (FreshForm; Next keeps the visited page alive but hidden)
       if (!e) created();
       const id = String((res.data as { id?: unknown } | null)?.id ?? e?.id ?? "");
-      notify.saved(t("saved"), replayed(res));
+      notify.saved(t("saved"), replayed(res), { id, label: name.trim(), href: carryBranch(`/${companyId}/hr/employees/${id}`, window.location.search) });
       if (back) { router.push(back); return; }
       router.push(carryBranch(`/${companyId}/hr/employees/${id}`, window.location.search));
       router.refresh();

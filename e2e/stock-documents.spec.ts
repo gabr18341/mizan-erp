@@ -193,7 +193,8 @@ test.describe("stock documents with the database", () => {
     expect(bodies.length).toBeGreaterThan(1000);
     expect(bodies).toContain("سكر الأمل"); // the capture really read the pages (Arabic decoded)
     expect(bodies).not.toMatch(COST_LEAK);
-    expect(bodies).not.toContain(PIN);
+    // a random id may hold the same four digits; the ids themselves are taken out, everything else is searched
+    expect(bodies.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "")).not.toContain(PIN);
   });
 
   test("write-off: the storekeeper's draft needs another approver; a token for a version that changed is refused and asked again; the owner then reverses it from his own session", async ({ page, browser }) => {

@@ -671,6 +671,7 @@ describe("a sale is recorded once and never offered back once posted (T007c roun
   });
   it("a sale the server had already is opened as «recorded before», a new one as confirmed", async () => {
     for (const [replayed, told] of [[true, "savedAgain"], [undefined, "saved"]] as const) {
+      forget(); // an orange note stays until it is read: another sale does not take it away (T014-2 fix 1, ruling 2)
       const f = open(A);
       type(f);
       act.order.mockResolvedValue({ ok: true, data: { id: "inv", replayed }, warnings: [] });

@@ -15,7 +15,7 @@ import { TextInput } from "@/components/ui/inputs";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Row, Stack, StickyBar } from "@/components/ui/layout";
 import { Heading, Text } from "@/components/ui/text";
-import { useNotify } from "@/lib/hooks/useNotify";
+import { ofThisPage, useNotify } from "@/lib/hooks/useNotify";
 import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { BatchOption } from "@/types/stock";
@@ -27,6 +27,7 @@ import { FixLink } from "@/components/ui/FixLink";
 import { TillWarnings, useTillWarningText } from "./TillWarnings";
 import { QTY_DECIMALS, countChunks, countKey, countProgress, countRequestIds, countStepMessage, keepUnsent, qtyDecimalsFor } from "./stock-model";
 import type { LookupItem } from "@/types/inventory";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import type { CountEntry, CountPayload } from "./stock-model";
 import { fmtIsoDate, fmtNum } from "./stock-format";
 
@@ -69,7 +70,7 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
   const [filter, setFilter] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError, refusal] = useRefusalError();
-  const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
+  const [lineErrors, setLineErrors] = useErrorState<Record<string, string>>({});
   // lines saved by leaving their field: the field says so, and the next press of «save» counts them in its note
   const unsaid = useRef(new Set<string>());
   const [moved, setMoved] = useState<string | null>(null);
@@ -191,15 +192,16 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
         const now = latest.current;
         const left = countChunks(now.entries, decimalsOf);
         if (Object.keys(left.problems).length) return false;
+        let sent = true;
         if (left.chunks.length) {
           setError(null);
-          const sent = await send(left.chunks, now.texts);
+          sent = await send(left.chunks, now.texts);
           refresh();
-          if (!sent) return false;
         }
+        // what was taken before a refusal is said beside it
         if (unsaid.current.size) notify.success(t("savedN", { count: unsaid.current.size }), { key: `${count.id}:lines` });
         unsaid.current.clear();
-        return true;
+        return sent;
       });
     } finally {
       setPending(false);
@@ -238,10 +240,10 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
       if (!res || !res.ok) { setError(docErrors(res, !res).form, res); return; }
       setDialog(null);
       const m = countStepMessage(kind, res.data as { alreadyDone?: boolean; adjusted?: number });
-      notify.success(t(m.key, m.values), { key: count.id });
+      notify.success(t(m.key, m.values), { key: count.id, doc: ofThisPage(count.id, count.number) });
       // the tills are said in full, the rest by their sentence
       const waiting = tillWarnings((res.data as { warnings?: unknown } | null)?.warnings);
-      sayWarnings(res.data, res.warnings.filter((w) => !w.code.startsWith("TILL_")), {
+      sayWarnings(res.data, res.warnings.filter((w) => !w.code.startsWith("TILL_")), ofThisPage(count.id, count.number), kind, {
         lines: waiting.map(tillText), action: waiting.some((w) => w.code !== "TILL_NOT_SYNCED") ? <FixLink fix={{ id: "posReview" }} /> : undefined,
       });
       if (kind === "post") setCheckTills([]);
@@ -309,7 +311,7 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
                   <Button variant="primary" onClick={() => void save()} pending={pending} pendingLabel={t("saving")} disabled={unsaved === 0}>{t("save")}</Button>
                   {unsaved ? <Text variant="meta" as="span">{t("unsaved", { count: unsaved })}</Text> : null}
                   {/* they wait for a save in flight: its result decides what is sent (minor 2) */}
-                  <Button onClick={askSubmit} disabled={pending || settling}>{t("submit")}</Button>
+                  <Button data-saves onClick={askSubmit} disabled={pending || settling}>{t("submit")}</Button>
                   <Button variant="danger" onClick={() => setDialog("cancel")} disabled={pending || settling}>{t("cancel")}</Button>
                 </Row>
               </StickyBar>

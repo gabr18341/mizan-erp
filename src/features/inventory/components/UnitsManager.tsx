@@ -16,7 +16,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Switch } from "@/components/ui/inputs";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import type { UnitRow } from "@/types/inventory";
-import { useNotify } from "@/lib/hooks/useNotify";
+import { byName, useNotify } from "@/lib/hooks/useNotify";
 import { ErrorAlert } from "@/components/ui/Alert";
 import { Form } from "@/components/ui/Form";
 import { saveUnitAction } from "../actions";
@@ -80,13 +80,13 @@ export function UnitsManager({ companyId, units, canManage, preview }: {
       </Card>
       {canManage ? (
         <UnitDialog once={once} key={editing === null ? "closed" : editing === "new" ? "new" : editing.id} companyId={companyId} editing={editing}
-          onClose={() => setEditing(null)} onSaved={(again) => { setEditing(null); notify.saved(t("saved"), again); router.refresh(); }} />
+          onClose={() => setEditing(null)} onSaved={(again, name) => { setEditing(null); notify.saved(t("saved"), again, byName(name)); router.refresh(); }} />
       ) : null}
     </div>
   );
 }
 
-function UnitDialog({ companyId, once, editing, onClose, onSaved }: { companyId: string; once: CreateOnce; editing: UnitRow | "new" | null; onClose: () => void; onSaved: (again: boolean) => void }) {
+function UnitDialog({ companyId, once, editing, onClose, onSaved }: { companyId: string; once: CreateOnce; editing: UnitRow | "new" | null; onClose: () => void; onSaved: (again: boolean, name: string) => void }) {
   const t = useTranslations("inventory.units");
   const c = useTranslations("common");
   const router = useRouter();
@@ -105,7 +105,7 @@ function UnitDialog({ companyId, once, editing, onClose, onSaved }: { companyId:
     };
     const res = await form.submit(unit ? input : once.send(input));
     if (!unit && (once.refused(res) || !res)) router.refresh();
-    if (res?.ok) onSaved(replayed(res));
+    if (res?.ok) onSaved(replayed(res), nameAr.trim());
   }
   return (
     <Dialog open={editing !== null} onClose={onClose} title={unit ? t("editTitle") : t("addTitle")} closeLabel={c("cancel")}>

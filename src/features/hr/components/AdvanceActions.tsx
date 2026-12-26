@@ -1,7 +1,6 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -13,6 +12,9 @@ import { Text } from "@/components/ui/text";
 import { money } from "@/features/sales/components/format";
 import type { ActionResult } from "@/lib/actions/result";
 import type { AdvanceDetail } from "@/types/hr";
+import { useErrorState } from "@/lib/hooks/useErrorState";
+import { ofThisPage, useNotify } from "@/lib/hooks/useNotify";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 import { cancelAdvanceAction, postponeInstallmentAction } from "../actions";
 import { hrMessage } from "./hr-errors";
 
@@ -29,13 +31,14 @@ export function AdvanceActions({ companyId, advance, canPostpone, canCancel }: {
   const th = useTranslations("hr.errors");
   const te = useTranslations("errors");
   const c = useTranslations("common");
-  const router = useRouter();
+  const { refresh, settling } = useSettledRefresh();
+  const notify = useNotify();
   const busy = useRef(false);
   const [postpone, setPostpone] = useState<string | null>(null);
   const [cancel, setCancel] = useState(false);
   const [reason, setReason] = useState("");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<{ text: string; refusal?: ActionResult<unknown> } | null>(null);
+  const [error, setError] = useErrorState<{ text: string; refusal?: ActionResult<unknown> } | null>(null);
   const active = advance.status === "active";
 
   async function act(kind: "postpone" | "cancel") {
@@ -50,7 +53,7 @@ export function AdvanceActions({ companyId, advance, canPostpone, canCancel }: {
     setPostpone(null);
     setCancel(false);
     setReason("");
-    if (res?.ok) { setError(null); router.refresh(); return; }
+    if (res?.ok) { setError(null); notify.success(t(kind === "postpone" ? "postponed" : "cancelled"), { doc: ofThisPage(advance.id, advance.number) }); refresh(); return; }
     setError({ text: res ? hrMessage(th, te, res) ?? te("UNKNOWN") : te("network"), refusal: res });
   }
 
@@ -64,10 +67,10 @@ export function AdvanceActions({ companyId, advance, canPostpone, canCancel }: {
         { key: "status", header: t("state"), cell: (i) => <StatusBadge tone={tone(i.status)}>{t(`instStatus.${i.status}`)}</StatusBadge> },
         { key: "note", header: t("reason"), cell: (i) => (i.postponeReason ? <bdi>{i.postponeReason}</bdi> : "") },
         { key: "act", header: t("actions"), kind: "actions", hidden: !(canPostpone && active), cell: (i) => (i.status === "scheduled"
-          ? <Button onClick={() => { setReason(""); setPostpone(i.id); }} data-testid={`postpone-${i.seq}`}>{t("postpone")}</Button> : "") },
+          ? <Button disabled={settling} onClick={() => { setReason(""); setPostpone(i.id); }} data-testid={`postpone-${i.seq}`}>{t("postpone")}</Button> : "") },
       ]} />
       {active && canCancel ? (
-        <Actions><Button variant="danger" onClick={() => { setReason(""); setCancel(true); }} data-testid="advance-cancel">{t("cancel")}</Button></Actions>
+        <Actions><Button variant="danger" pending={settling} onClick={() => { setReason(""); setCancel(true); }} data-testid="advance-cancel">{t("cancel")}</Button></Actions>
       ) : null}
       {active && !canCancel ? <Text variant="meta">{advance.voucherId ? t("cancelWhoVoucher") : t("cancelWho")}</Text> : null}
       <ConfirmDialog open={postpone !== null} tone="warning" title={t("postponeTitle")} onClose={() => setPostpone(null)} onConfirm={() => void act("postpone")}

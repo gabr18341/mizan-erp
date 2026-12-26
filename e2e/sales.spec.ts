@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { clickHydrated } from "./hydration";
+import { expectNotice, notices } from "./notice";
 import { pickOption, selectField } from "./search-select";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 
@@ -133,6 +134,25 @@ test.describe("sales", () => {
     await expect(page).toHaveURL(/\/sales\/reports\?group=day&from=(\d{4}-\d{2}-\d{2})&to=\1$/, { timeout: 15_000 });
     const width = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  });
+
+  test("a posted sale says so with its invoice's link, and what it warned of names that invoice and outlives the next one (T014-2 fix 1)", async ({ page }) => {
+    const w = await world(page);
+    // 150 of the 100 in stock, then 2 more: both leave the item below zero
+    await fillCreditSale(page, w);
+    await page.getByLabel("الكمية أرز النيل 1 كيلو", { exact: true }).fill("150");
+    await expect(page.getByTestId("sale-total")).toContainText("750,000");
+    await page.getByRole("button", { name: "اعتمد البيع" }).click();
+    const done = await expectNotice(page, "success", "اعتُمدت الفاتورة.", { timeout: 20_000 });
+    await expect(done.getByRole("link")).toHaveText(/^INV-MAIN-\d+$/);
+    await expect(done.getByRole("link")).toHaveAttribute("href", /\/sales\/invoices\/[0-9a-f-]{36}/);
+    const first = (await done.getByRole("link").innerText()).trim();
+    const warned = notices(page, "warning").filter({ hasText: "صار رصيد بعض الأصناف سالباً" });
+    await expect(warned.getByRole("link", { name: first })).toBeVisible();
+    await fillCreditSale(page, w);
+    await page.getByRole("button", { name: "اعتمد البيع" }).click();
+    await expect(warned).toHaveCount(2, { timeout: 20_000 });
+    await expect(warned.filter({ hasText: first })).toHaveCount(1);
   });
 
   test("a taxed item sold to a customer with his own price list posts at the server's total (E4-C1)", async ({ page }) => {

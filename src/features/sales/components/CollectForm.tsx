@@ -35,6 +35,7 @@ import { NO_SALES_ERRORS, salesErrorsOf } from "./sales-errors";
 import type { SalesErrors } from "./sales-errors";
 import { carryBranch } from "@/lib/branch/current-branch";
 import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 type Mode = "invoices" | "pick" | "account";
 
@@ -82,7 +83,9 @@ function CollectFormBody({ companyId, debtors, boxes, place, initialCustomer, in
   const [mode, setMode] = useState<Mode>("invoices");
   const [amount, setAmount] = useState("");
   const [reference, setReference] = useState("");
-  const [errors, setErrors] = useState<SalesErrors>(NO_SALES_ERRORS);
+  /** something was collected here: the way back to where he came from stays on the page */
+  const [collected, setCollected] = useState(false);
+  const [errors, setErrors] = useErrorState<SalesErrors>(NO_SALES_ERRORS);
   const [expected, setExpected] = useState<string | null>(null);
   const [items, setItems] = useState<{ customer: string; list: ArAgingItem[] | null | "loading" }>({ customer: first, list: initialItems === undefined ? null : initialItems });
   const [picked, setPicked] = useState<PickedDebt[]>([]);
@@ -143,12 +146,10 @@ function CollectFormBody({ companyId, debtors, boxes, place, initialCustomer, in
       requestIds.reset();
       created(); // the next visit starts over: the customer of ?customer= (not the last one paid for), no old «تم» (T7-F)
       const r = res.data as { id?: string; number?: string; replayed?: boolean } | null;
-      const more = {
-        link: typeof r?.id === "string" && canOpenReceipt ? { label: t("openReceipt"), href: carryBranch(`/${companyId}/sales/receipts/${r.id}`, window.location.search) } : undefined,
-        action: back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : undefined,
-      };
-      if (r?.replayed) notify.warning(te("recorded.again", { number: String(r.number ?? "") }), more);
-      else notify.success(t("done", { number: String(r?.number ?? "") }), more);
+      setCollected(true);
+      const doc = { id: String(r?.id ?? r?.number ?? ""), label: String(r?.number ?? ""), href: typeof r?.id === "string" && canOpenReceipt ? carryBranch(`/${companyId}/sales/receipts/${r.id}`, window.location.search) : undefined };
+      if (r?.replayed) notify.warning(te("recorded.again", { number: String(r.number ?? "") }), doc, { op: "again" });
+      else notify.success(t("done", { number: String(r?.number ?? "") }), { doc });
       setAmount("");
       boxOf.release();
       setReference("");
@@ -182,9 +183,10 @@ function CollectFormBody({ companyId, debtors, boxes, place, initialCustomer, in
     <Card>
       <Form onSubmit={submit}>
         <LeaveGuard when={(amount.trim() !== "" || reference.trim() !== "" || picked.length > 0) && !form.pending} messages={ui.leave} />
+        {collected && back ? <Actions><Button href={back}>{t("returnBack")}</Button></Actions> : null}
         <RecordedBefore answer={requestIds.earlier} list={canOpenReceipt ? `/${companyId}/sales/receipts` : undefined} open={canOpenReceipt ? (id) => `/${companyId}/sales/receipts/${id}` : undefined} />
         <ErrorAlert error={form.requestFailed && form.error ? form.error : null} />
-        <ErrorAlert error={errors.form && errors.form !== te("VALIDATION_FAILED") ? errors.form : null} refusal={errors.refusal} />
+        <ErrorAlert error={errors.form} refusal={errors.refusal} />
         <SearchSelect label={t("customer")} messages={ui.select} value={customerId} onChange={chooseCustomer} error={errors.fields.customer_id}
           options={debtors.map((d) => ({ value: d.id, label: d.label, hint: d.code, keywords: d.keywords }))} />
         <SearchSelect label={t("box")} messages={ui.select} value={box} onSame={boxOf.choose} placeholder={at.chooseBox} hint={at.boxHint(box, usable)} onChange={(v) => { edited(); boxOf.choose(v); }} error={errors.fields.cash_account_id}

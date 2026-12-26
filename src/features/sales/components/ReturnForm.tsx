@@ -31,6 +31,7 @@ import { NO_SALES_ERRORS, salesErrorsOf } from "./sales-errors";
 import type { SalesErrors } from "./sales-errors";
 import { carryBranch } from "@/lib/branch/current-branch";
 import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 type Method = "cash" | "bank" | "credit";
 const NO_ENTRY: ReturnEntry = { qty: "", batches: {} };
@@ -71,8 +72,8 @@ function ReturnFormBody({ companyId, inv, boxes, rest = false, warehouses = [] }
   const boxesOf = (m: Method | "") => boxes.filter((b) => b.branchId === inv.branchId && b.currency === inv.currency && (m === "bank" ? b.kind === "bank" : b.kind === "cash"));
   const options = boxesOf(method);
   const [box, setBox] = useState(method && method !== "credit" ? options[0]?.id ?? "" : "");
-  const [problem, setProblem] = useState<string | null>(null);
-  const [errors, setErrors] = useState<SalesErrors>(NO_SALES_ERRORS);
+  const [problem, setProblem] = useErrorState<string | null>(null);
+  const [errors, setErrors] = useErrorState<SalesErrors>(NO_SALES_ERRORS);
   const [sentLines, setSentLines] = useState<string[]>([]);
 
   const picked = lines.flatMap((l) => {

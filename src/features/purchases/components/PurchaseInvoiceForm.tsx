@@ -44,6 +44,7 @@ import { useItemSearch } from "./use-item-search";
 import { money } from "./format";
 import { carryBranch, hrefWithBranch } from "@/lib/branch/current-branch";
 import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 // fetched when first needed (the 200 KB budget of this route): the price suggestions after a post, the supplier dialog when opened
 const PriceSuggestions = lazyRetry(() => import("./PriceSuggestions").then((m) => m.PriceSuggestions));
@@ -142,7 +143,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   const [payBox, setPayBox] = useState<string | null>(draftPaid[0]?.cash_account_id ?? null);
   const [payAmount, setPayAmount] = useState(draftPaid[0] ? String(draftPaid[0].amount) : "");
   const [reference, setReference] = useState(draftPaid[0]?.reference ?? "");
-  const [errors, setErrors] = useState<PurchaseErrors>(NO_PURCHASE_ERRORS);
+  const [errors, setErrors] = useErrorState<PurchaseErrors>(NO_PURCHASE_ERRORS);
   const [pending, setPending] = useState<"post" | "draft" | null>(null);
   const [posted, setPosted] = useState<Posted | null>(null);
   const [draftId, setDraftId] = useState(draft?.id ?? "");
@@ -324,8 +325,9 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
       setLost(false);
       setPosted({ id: String(p.id ?? res.data.draftId), number: String(p.number ?? ""), suggestions: Array.isArray(p.price_suggestions) ? p.price_suggestions : [],
         replayed: p.replayed === true });
-      notify.success(p.replayed === true ? t("postedAgain", { number: String(p.number ?? "") }) : t("posted", { number: String(p.number ?? "") }));
-      notify.warnings(res.warnings.map((w) => purchaseWarning(tp, w)));
+      const doc = { id: String(p.id ?? res.data.draftId), label: String(p.number ?? ""), href: carryBranch(`/${companyId}/purchases/invoices/${p.id ?? res.data.draftId}`, window.location.search) };
+      notify.success(p.replayed === true ? t("postedAgain", { number: String(p.number ?? "") }) : t("posted", { number: String(p.number ?? "") }), { doc });
+      notify.warnings(res.warnings.map((w) => purchaseWarning(tp, w)), doc, { op: "post" });
       router.refresh();
       return;
     }
@@ -524,7 +526,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
           <form> lost the «أضف واختره» submit (the dialog closed, the supplier was not chosen; e2e purchases.spec) */}
       {can.manageSuppliers && quickAdd ? (
         <SupplierQuickAdd companyId={companyId} once={addOnce} open={quickAdd} onClose={() => setQuickAdd(false)}
-          onAdded={(s, before) => { if (before) notify.saved("", true); setSuppliers((xs) => [...xs, s]); chooseSupplier(s.id, [...suppliers, s]); setQuickAdd(false); }} />
+          onAdded={(s, before) => { notify.saved(t("supplierAdded", { name: s.name }), !!before, { id: s.id, label: s.name, href: carryBranch(`/${companyId}/purchases/suppliers/${s.id}`, window.location.search) }); setSuppliers((xs) => [...xs, s]); chooseSupplier(s.id, [...suppliers, s]); setQuickAdd(false); }} />
       ) : null}
     </>
   );

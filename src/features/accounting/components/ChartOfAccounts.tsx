@@ -19,7 +19,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { AccountRow } from "@/types/accounting";
-import { useNotify } from "@/lib/hooks/useNotify";
+import { byName, useNotify } from "@/lib/hooks/useNotify";
 import { Form } from "@/components/ui/Form";
 import { ErrorAlert } from "@/components/ui/Alert";
 import { createAccountAction, deactivateAccountAction, renameAccountAction } from "../actions";
@@ -154,10 +154,10 @@ export function ChartOfAccounts({
             open={adding}
             initialParentCode={addSeq === 0 ? initialAdd?.parentCode : undefined}
             onClose={() => setAdding(false)}
-            onSaved={(again) => { setAdding(false); notify.saved(t("saved"), again); }}
+            onSaved={(again, name) => { setAdding(false); notify.saved(t("saved"), again, byName(name)); }}
           />
           <RenameDialog key={`r-${renaming?.id ?? ""}`} companyId={companyId} account={renaming} onClose={() => setRenaming(null)}
-            onSaved={() => { setRenaming(null); notify.saved(t("saved"), false); }} />
+            onSaved={() => { setRenaming(null); notify.success(t("saved")); }} />
           <DeactivateDialog key={`d-${deactivating?.id ?? ""}`} companyId={companyId} account={deactivating} onClose={() => setDeactivating(null)}
             onDone={() => { setDeactivating(null); notify.success(t("deactivated")); }} />
         </>
@@ -181,7 +181,7 @@ function AddAccountDialog({
   open: boolean;
   initialParentCode?: string;
   onClose: () => void;
-  onSaved: (again: boolean) => void;
+  onSaved: (again: boolean, name: string) => void;
 }) {
   const t = useTranslations("accounting.accounts");
   const a = useTranslations("accounting");
@@ -238,7 +238,7 @@ function AddAccountDialog({
     if (once.refused(res) || !res) router.refresh();
     if (res?.ok) {
       router.refresh();
-      onSaved(replayed(res));
+      onSaved(replayed(res), `${code.trim()} ${String(data.get("nameAr") ?? "")}`);
     }
   }
 

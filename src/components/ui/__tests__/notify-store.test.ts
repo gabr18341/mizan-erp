@@ -20,14 +20,14 @@ describe("what is on the screen", () => {
     expect(texts(s)).toEqual(["خطأ"]);
     s.push({ kind: "error", text: "رُفض", key: "pay" });
     s.push({ kind: "success", text: "سُجّل", key: "pay" });
-    expect(texts(s)).toEqual(["خطأ", "سُجّل"]);
+    expect(texts(s)).toEqual(["سُجّل", "خطأ"]);
   });
-  it("errors and warnings stand before successes, the newest first", async () => {
+  it("the newest first, whatever its kind", async () => {
     const s = await page();
     s.push({ kind: "warning", text: "w" });
     s.push({ kind: "success", text: "s" });
     s.push({ kind: "error", text: "e" });
-    expect(texts(s)).toEqual(["e", "w", "s"]);
+    expect(texts(s)).toEqual(["e", "s", "w"]);
   });
   it("while a dialog covers the page nothing is shown; it waits for the last one to close", async () => {
     const s = await page();
@@ -42,12 +42,53 @@ describe("what is on the screen", () => {
   });
 });
 
+describe("fix round 1", () => {
+  it("a refusal under an open dialog is said in the top one; the rest wait, and it is on the page once the dialog closes", async () => {
+    const s = await page();
+    const [below, top] = [Symbol(), Symbol()];
+    const endBelow = s.cover(below);
+    const endTop = s.cover(top);
+    s.push({ kind: "error", text: "e" });
+    s.push({ kind: "warning", text: "w" });
+    expect(s.under(s.snapshot(), top).map((n) => n.text)).toEqual(["e"]);
+    expect(s.under(s.snapshot(), below)).toEqual([]);
+    expect(texts(s)).toEqual([]);
+    endTop(); endBelow();
+    expect(texts(s)).toEqual(["w", "e"]);
+  });
+  it("the same refusal pushed again after the person closed it stands again, with a new id: it is announced", async () => {
+    const s = await page();
+    s.push({ kind: "error", text: "e", key: "k", bound: true });
+    const first = s.snapshot().notes[0].id;
+    s.close("k");
+    expect(s.isClosed("k")).toBe(true);
+    s.push({ kind: "error", text: "e", key: "k", bound: true });
+    expect(texts(s)).toEqual(["e"]);
+    expect(s.snapshot().notes[0].id).not.toBe(first);
+  });
+  it("half a minute runs from when it was raised: reading it again does not start it over, and then it is out of the tab", async () => {
+    const a = await page();
+    a.enter("me:c");
+    a.push({ kind: "warning", text: "w", doc: { id: "1", label: "INV-1", href: "/c/1" } });
+    vi.advanceTimersByTime(20_000);
+    const b = await page();
+    b.enter("me:c");
+    expect(b.snapshot().notes[0].doc).toEqual({ id: "1", label: "INV-1", href: "/c/1" });
+    vi.advanceTimersByTime(11_000);
+    expect(kept.size).toBe(0);
+    expect(texts(b)).toEqual(["w"]); // it stays on the screen until it is closed
+    const late = await page();
+    late.enter("me:c");
+    expect(texts(late)).toEqual([]);
+  });
+});
+
 it("leaving the page takes its errors away, never what was done or a warning, nor a note a form still holds", async () => {
   const s = await page();
   for (const kind of ["error", "warning", "success"] as const) s.push({ kind, text: kind });
   s.push({ kind: "error", text: "form", bound: true });
   s.leave();
-  expect(texts(s)).toEqual(["form", "warning", "success"]);
+  expect(texts(s)).toEqual(["form", "success", "warning"]);
 });
 
 describe("a note that belongs to a form's state", () => {

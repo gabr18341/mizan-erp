@@ -19,7 +19,7 @@ import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { categoryOptions, flattenTree, subtreeIds } from "@/lib/inventory/category-tree";
 import type { CategoryRow } from "@/types/inventory";
-import { useNotify } from "@/lib/hooks/useNotify";
+import { byName, useNotify } from "@/lib/hooks/useNotify";
 import { ErrorAlert } from "@/components/ui/Alert";
 import { Form } from "@/components/ui/Form";
 import { saveCategoryAction } from "../actions";
@@ -75,14 +75,14 @@ export function CategoriesManager({ companyId, categories, canManage, preview }:
       {canManage ? (
         <CategoryDialog once={once} key={editing ? (editing.mode === "edit" ? editing.cat.id : `new-${editing.parentId ?? ""}`) : "closed"}
           companyId={companyId} categories={categories} editing={editing} onClose={() => setEditing(null)}
-          onSaved={(again) => { setEditing(null); notify.saved(t("saved"), again); router.refresh(); }} />
+          onSaved={(again, name) => { setEditing(null); notify.saved(t("saved"), again, byName(name)); router.refresh(); }} />
       ) : null}
     </div>
   );
 }
 
 function CategoryDialog({ companyId, once, categories, editing, onClose, onSaved }: {
-  companyId: string; once: CreateOnce; categories: CategoryRow[]; editing: Editing | null; onClose: () => void; onSaved: (again: boolean) => void;
+  companyId: string; once: CreateOnce; categories: CategoryRow[]; editing: Editing | null; onClose: () => void; onSaved: (again: boolean, name: string) => void;
 }) {
   const t = useTranslations("inventory.categories");
   const c = useTranslations("common");
@@ -104,7 +104,7 @@ function CategoryDialog({ companyId, once, categories, editing, onClose, onSaved
     };
     const res = await form.submit(cat ? input : once.send(input));
     if (!cat && (once.refused(res) || !res)) router.refresh();
-    if (res?.ok) onSaved(replayed(res));
+    if (res?.ok) onSaved(replayed(res), nameAr.trim());
   }
 
   return (

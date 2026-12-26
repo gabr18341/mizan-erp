@@ -23,7 +23,7 @@ import type { AccountRow, CashAccountRow } from "@/types/accounting";
 import { postExpenseAction } from "../actions";
 import { expenseLabel } from "./expense-kinds";
 import { andThen } from "@/lib/text/and-then";
-import { useNotify } from "@/lib/hooks/useNotify";
+import { byName, useNotify } from "@/lib/hooks/useNotify";
 import { Form } from "@/components/ui/Form";
 import { ErrorAlert } from "@/components/ui/Alert";
 
@@ -111,8 +111,8 @@ export function ExpenseForm({
       const d = res.data as { number?: string; replayed?: boolean } | null;
       const paidIn = boxes.find((b) => b.id === cashAccountId)?.branchId;
       const where = (text: string) => (listBranch && paidIn && paidIn !== listBranch ? andThen(text, tb("elsewhere", { branch: place.names[paidIn] ?? "—" })) : text);
-      if (d?.replayed) notify.warning(where(te("recorded.again", { number: d.number ?? "" })), { key: "expense" });
-      else notify.success(where(t("saved")), { key: "expense" });
+      if (d?.replayed) notify.warning(where(te("recorded.again", { number: d.number ?? "" })), byName(d.number ?? ""), { op: "again" });
+      else notify.success(where(t("saved")), { doc: d?.number ? byName(d.number) : undefined });
       requestId.reset();
       blank();
       router.refresh();

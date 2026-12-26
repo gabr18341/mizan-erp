@@ -22,7 +22,7 @@ import { Heading, Text } from "@/components/ui/text";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { isoToDisplay } from "@/lib/date/dates";
 import { parseAmountInput } from "@/lib/money/parse";
-import { useNotify } from "@/lib/hooks/useNotify";
+import { byName, useNotify } from "@/lib/hooks/useNotify";
 import {
   approveSubscriptionRequestAction, rejectSubscriptionRequestAction, setPlatformSettingsAction, upsertPaymentMethodAction, upsertPlanAction,
 } from "../actions";
@@ -49,6 +49,8 @@ export function AdminRequests({ items, pendingCount }: { items: AdminRequest[]; 
   const reject = useActionForm(rejectSubscriptionRequestAction);
   const [open, setOpen] = useState<{ id: string; kind: "approve" | "reject" } | null>(null);
 
+  const [moved, setMoved] = useState<{ number: string; text: string } | null>(null);
+
   async function onDecide(e: FormEvent<HTMLFormElement>, r: AdminRequest) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
@@ -58,8 +60,9 @@ export function AdminRequests({ items, pendingCount }: { items: AdminRequest[]; 
         const d = res.data as { receipt_number?: string; amount_due?: number; submitted_due?: number };
         // T005 Task 10c: the approval recomputes; say so when the due moved since the owner sent it
         const moved = d.amount_due !== undefined && d.submitted_due !== undefined && Number(d.amount_due) !== Number(d.submitted_due);
-        notify.success(t("admin.approved", { number: r.number, receipt: String(d.receipt_number ?? "") })
-          + (moved ? ` ${t("admin.dueMoved", { submitted: money(Number(d.submitted_due)), due: money(Number(d.amount_due)), currency: r.currency })}` : ""));
+        notify.success(t("admin.approved", { number: r.number, receipt: String(d.receipt_number ?? "") }));
+        // to be checked with what was paid, so it stays on the page and not only in a note that goes
+        setMoved(moved ? { number: String(r.number), text: t("admin.dueMoved", { submitted: money(Number(d.submitted_due)), due: money(Number(d.amount_due)), currency: r.currency }) } : null);
       }
       if (!res?.ok) return;
     } else {
@@ -77,6 +80,7 @@ export function AdminRequests({ items, pendingCount }: { items: AdminRequest[]; 
         <Heading id="requests-title">{t("admin.requests")}</Heading>
         {pendingCount > 0 ? <StatusBadge tone="draft"><span data-testid="pending-count">{t("admin.pendingBadge", { count: pendingCount })}</span></StatusBadge> : null}
       </Row>
+      {moved ? <Alert tone="warning"><span data-testid="due-moved"><bdi>{moved.number}</bdi>: {moved.text}</span></Alert> : null}
       {items.length === 0 ? <Text>{t("admin.noRequests")}</Text> : items.map((r) => {
         // T005 Task 10c: the calculation the admin acts on - the approved one, or what approving now gives, else the submitted one
         const shownQuote = r.approvedQuote ?? r.quoteNow ?? r.quote;
@@ -188,7 +192,7 @@ export function AdminPlans({ plans }: { plans: AdminPlan[] }) {
     };
     const res = await save.submit(editing === "new" ? once.send(input) : input);
     if (editing === "new" && (once.refused(res) || !res)) router.refresh();
-    if (res?.ok) { notify.saved(t("saved"), replayed(res)); setEditing(null); router.refresh(); }
+    if (res?.ok) { notify.saved(t("saved"), replayed(res), byName(input.name)); setEditing(null); router.refresh(); }
   }
 
   const p = editing === "new" ? null : plans.find((x) => x.code === editing) ?? null;
@@ -262,7 +266,7 @@ export function AdminMethods({ methods }: { methods: AdminMethod[] }) {
     };
     const res = await save.submit(editing === "new" ? once.send(input) : input);
     if (editing === "new" && (once.refused(res) || !res)) router.refresh();
-    if (res?.ok) { notify.saved(t("saved"), replayed(res)); setEditing(null); router.refresh(); }
+    if (res?.ok) { notify.saved(t("saved"), replayed(res), byName(input.nameAr)); setEditing(null); router.refresh(); }
   }
 
   const m = editing === "new" ? null : methods.find((x) => x.id === editing) ?? null;
@@ -307,7 +311,7 @@ export function AdminPlatformSettings({ whatsappNumber }: { whatsappNumber: stri
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const res = await save.submit({ whatsappNumber: textOrNull(new FormData(e.currentTarget).get("whatsappNumber")) });
-    if (res?.ok) { notify.saved(t("saved"), false); router.refresh(); }
+    if (res?.ok) { notify.success(t("saved")); router.refresh(); }
   }
   return (
     <Stack aria-labelledby="platform-settings-title">

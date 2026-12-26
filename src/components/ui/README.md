@@ -52,10 +52,11 @@ All components are RTL-correct (logical CSS properties), keep 44 px touch target
 
 - The app imports only `useNotify` and `ErrorAlert`; `Notifications` is mounted once in `Providers`, `notify-store` and `Raised` are its inside. The auth pages and the till's selling screen keep their messages in place.
 - The lint rule `mizan/messages` (`scripts/eslint/messages.mjs`) refuses `Alert` and `Banner` in the success or error tone, and the centre's inside, outside `eslint-inline-message-files.json`; that list only shrinks (`messages-rule.test.ts`).
-- `useNotify().saved(text, again?, more?)` for a record that may be the same one sent twice; `.warnings(list, more?)` for the server's `warnings`; `.dismiss(key)`.
+- An orange note crosses to other pages: `warning(text, doc, more?)`, `warnings(list, doc, { op })` and `saved(text, again, doc)` take the document (`{ id, label, href? }`; `ofThisPage(id, number)` on its own page, `byName(name)` for a record without a page, `null` when there is none). It is kept per document and operation. A figure, a way back or an instruction that is needed later stays on the page too, never only in a note.
+- What a screen refuses is kept in `useErrorState` (or `useRefusalError`, or comes from `useActionForm`), never in `useState`: each `set` is a new failure and is said again, also with the same sentence (`said-again.test.ts` reads every screen). Under an open dialog a red note is drawn inside it.
 - A page that saves without a `<form>` is wrapped in `SavedByButtons` (from `Form`), and a save button that is not the primary one carries `data-saves`: pressing it shows a closed refusal again.
 - `key`: the operation. A note of the same key takes the place of the one before it.
-- After an operation read the page with `useSettledRefresh()`: buttons are `pending` while `settling`, then follow the server's state. No `done` of the component's own.
+- After an operation read the page with `useSettledRefresh()`: buttons are `pending` while `settling`, then follow the server's state; after 15 seconds without an answer they are given back, with an orange note that offers to load the page again. No `done` of the component's own.
 - Server error code to text: `useActionForm()` (`.error` for the form, `.fields` per field) and `useErrorMessages()`; never write error sentences in a component.
 - Tests: `e2e/notice.ts` (`expectNotice(page, kind, text)`); preview `/design/notes`.
 

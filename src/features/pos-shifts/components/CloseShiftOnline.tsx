@@ -10,6 +10,8 @@ import { Stack } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
 import { parseAmountInput } from "@/lib/money/parse";
 import { ConfirmDialog } from "@/components/ui/dialogs";
+import { useErrorState } from "@/lib/hooks/useErrorState";
+import { useNotify } from "@/lib/hooks/useNotify";
 import { closeShiftOnlineAction } from "../actions";
 import { closeErrorKey } from "../model";
 
@@ -21,8 +23,9 @@ import { closeErrorKey } from "../model";
 export function CloseShiftOnline({ companyId, shiftId }: { companyId: string; shiftId: string }) {
   const t = useTranslations("sales.posShifts.close");
   const c = useTranslations("common");
+  const notify = useNotify();
   const [counted, setCounted] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [confirm, setConfirm] = useState(false);
 
@@ -37,7 +40,8 @@ export function CloseShiftOnline({ companyId, shiftId }: { companyId: string; sh
     setPending(true);
     try {
       const res = await closeShiftOnlineAction({ companyId, shiftId, counted: parseAmountInput(counted) ?? "" });
-      if (!res.ok) setError(t(`errors.${closeErrorKey(res)}`));
+      if (res.ok) notify.success(t("done"));
+      else setError(t(`errors.${closeErrorKey(res)}`));
     } catch {
       setError(t("errors.other"));
     } finally {

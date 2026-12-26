@@ -74,7 +74,7 @@ export function CompanyProfile({ companyId, stored, taxEnabled }: {
         <LeaveGuard when={changed && !form.pending} messages={ui.leave} />
         <Text>{t("intro")}</Text>
         {taxMissing ? <Alert tone="warning">{t("taxNeeded")}</Alert> : null}
-        <ErrorAlert error={form.error && Object.keys(server).length === 0 ? form.error : null} />
+        <ErrorAlert error={form.error} />
         <Stack>
           {field("legal_name", { hint: t("legalNameHint") })}
           {field("name_en", { hint: t("nameEnHint"), ltr: true })}

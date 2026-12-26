@@ -10,6 +10,7 @@ import { isStaleActionError } from "@/lib/actions/stale-action";
 import type { ShareDocType } from "@/types/sales";
 import { useNotify } from "@/lib/hooks/useNotify";
 import { ConfirmDialog } from "@/components/ui/dialogs";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { revokeShareAction } from "../actions";
 
 /**
@@ -21,14 +22,14 @@ export function RevokeShareLink({ companyId, docType, docId }: { companyId: stri
   const notify = useNotify();
   const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorState<string | null>(null);
 
   async function revoke() {
     setPending(true);
     setError(null);
     try {
       const res = await revokeShareAction({ companyId, docType, docId });
-      if (res.ok) { if (res.data.revoked > 0) notify.success(t("done")); else notify.warning(t("none")); }
+      if (res.ok) { if (res.data.revoked > 0) notify.success(t("done")); else notify.warning(t("none"), null); }
       else setError(res.code === "NOT_FOUND" ? t("notFound") : t("failed"));
     } catch (e) {
       setError(isStaleActionError(e) ? t("stale") : t("failed"));

@@ -29,9 +29,10 @@ import { afterApply, bulkReviewHref, classifyBulk } from "./bulk-model";
 import { fmtNum, nameOf } from "./format";
 import { useIntentKey } from "./stock/doc-client";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
-import { useNotify } from "@/lib/hooks/useNotify";
+import { byName, useNotify } from "@/lib/hooks/useNotify";
 import { ErrorAlert } from "@/components/ui/Alert";
 import { Form } from "@/components/ui/Form";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 const sessionStore = (): Storage | null => { try { return window.sessionStorage; } catch { return null; } };
 const GUARD_EVENT = "mizan-bulk-guard";
@@ -114,7 +115,7 @@ export function PriceListsManager({ companyId, lists, categories, canManage, pre
       {canManage ? (
         <>
           <ListDialog once={once} key={editing === null ? "closed" : editing === "new" ? "new" : editing.id} companyId={companyId} editing={editing}
-            onClose={() => setEditing(null)} onSaved={(again) => { setEditing(null); notify.saved(t("saved"), again); router.refresh(); }} />
+            onClose={() => setEditing(null)} onSaved={(again, name) => { setEditing(null); notify.saved(t("saved"), again, byName(name)); router.refresh(); }} />
           <BulkPriceDialog key={bulkOpen ? "open" : "shut"} companyId={companyId} lists={lists.filter((l) => l.isActive)} categories={categories} open={bulkOpen}
             initial={preview?.bulk} guard={guard} onLock={(id) => updateGuard((g) => lock(g, id))}
             onReviewed={(id) => { updateGuard((g) => release(g, id)); router.refresh(); }} onClose={() => setBulkOpen(false)} onDone={(n, listId) => { updateGuard((g) => release(g, listId)); setBulkOpen(false); notify.success(t("bulkDone", { count: n })); router.refresh(); }} />
@@ -124,7 +125,7 @@ export function PriceListsManager({ companyId, lists, categories, canManage, pre
   );
 }
 
-function ListDialog({ companyId, once, editing, onClose, onSaved }: { companyId: string; once: CreateOnce; editing: PriceListRow | "new" | null; onClose: () => void; onSaved: (again: boolean) => void }) {
+function ListDialog({ companyId, once, editing, onClose, onSaved }: { companyId: string; once: CreateOnce; editing: PriceListRow | "new" | null; onClose: () => void; onSaved: (again: boolean, name: string) => void }) {
   const t = useTranslations("inventory.priceLists");
   const c = useTranslations("common");
   const router = useRouter();
@@ -141,7 +142,7 @@ function ListDialog({ companyId, once, editing, onClose, onSaved }: { companyId:
     };
     const res = await form.submit(list ? input : once.send(input));
     if (!list && (once.refused(res) || !res)) router.refresh();
-    if (res?.ok) onSaved(replayed(res));
+    if (res?.ok) onSaved(replayed(res), nameAr.trim());
   }
   return (
     <Dialog open={editing !== null} onClose={onClose} title={list ? t("editTitle") : t("addTitle")} closeLabel={c("cancel")}>
@@ -182,12 +183,12 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, guard, o
   const [categoryId, setCategoryId] = useState(initial?.categoryId ?? "");
   const [percent, setPercent] = useState(initial?.percent ?? "");
   const [step, setStep] = useState<Step>(initial ? { kind: "confirm", count: initial.count } : { kind: "edit" });
-  const [countError, setCountError] = useState<string | null>(null);
+  const [countError, setCountError] = useErrorState<string | null>(null);
   // R40 / DB I-5: one request id per confirmation; after an unknown outcome the dialog keeps it, so «retry» is safe (the server answers the
   // first result). The per-list lock of the manager stays as the second line for a closed dialog, whose id is gone.
   const intent = useIntentKey();
   const [retry, setRetry] = useState(false);
-  const [notice, setNotice] = useState<"refused" | null>(null);
+  const [notice, setNotice] = useErrorState<"refused" | null>(null);
   const list = lists.find((l) => l.id === listId);
   const category = categories.find((x) => x.id === categoryId);
   const locked = isLocked(guard, listId);

@@ -18,6 +18,7 @@ import { isStaleActionError } from "@/lib/actions/stale-action";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { EmployeeIdentity, Gender, IdentityType } from "@/types/hr";
 import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { saveIdentityAction } from "../actions";
 import { GENDERS, ID_TYPES, identityChanges, identityExpired, identityForm, identityProblems, latestBirthDay } from "../identity-model";
 import type { IdentityForm } from "../identity-model";
@@ -44,7 +45,8 @@ export function IdentityPanel({ companyId, employeeId, identity, hiredOn, today 
   const busy = useRef(false);
   const stored = identityForm(identity);
   const [form, setForm] = useState<IdentityForm>(stored);
-  const [errors, setErrors] = useState<HrErrors>(NO_HR_ERRORS);
+  const [same, setSame] = useState(false);
+  const [errors, setErrors] = useErrorState<HrErrors>(NO_HR_ERRORS);
   const [pending, setPending] = useState(false);
   const changes = identityChanges(stored, form);
   const dirty = Object.keys(changes).length > 0;
@@ -57,7 +59,8 @@ export function IdentityPanel({ companyId, employeeId, identity, hiredOn, today 
     if (problems.length) {
       return setErrors({ ...NO_HR_ERRORS, fields: Object.fromEntries(problems.map((p) => [p.field, th(`${p.field}.${p.code}`, { hired_on: day(hiredOn) })])) });
     }
-    if (!dirty) return void notify.success(t("unchanged"), { key: "saved" });
+    setSame(!dirty);
+    if (!dirty) return;
     busy.current = true;
     setPending(true);
     let stale = false;
@@ -65,7 +68,7 @@ export function IdentityPanel({ companyId, employeeId, identity, hiredOn, today 
       .catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     busy.current = false;
     setPending(false);
-    if (res?.ok) { setErrors(NO_HR_ERRORS); notify.saved(t("saved"), false); router.refresh(); return; }
+    if (res?.ok) { setErrors(NO_HR_ERRORS); notify.success(t("saved")); router.refresh(); return; }
     setErrors(res ? hrErrorsOf(th, te, res, FIELDS) : { ...NO_HR_ERRORS, form: stale ? te("staleVersion") : t("lost") });
   }
 
@@ -77,6 +80,7 @@ export function IdentityPanel({ companyId, employeeId, identity, hiredOn, today 
         <LeaveGuard when={dirty && !pending} messages={ui.leave} />
         <Heading>{t("title")}</Heading>
         <Text variant="meta">{t("intro")}</Text>
+        {same && !dirty ? <Alert tone="info">{t("unchanged")}</Alert> : null}
         <ErrorAlert error={errors.form} refusal={errors.refusal} testId="identity-error" />
         {identityExpired(stored, today) ? <Alert tone="warning">{t("expired", { date: day(stored.idExpiry) })}</Alert> : null}
         <Select label={t("idType")} value={form.idType} onChange={(e) => set("idType")(e.target.value as IdentityType | "")} options={typeOptions}

@@ -4,7 +4,7 @@ import { leaveByDocument } from "@/lib/actions/two-step";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, lazy, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, lazy, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { lazyRetry } from "@/components/ui/lazy-retry";
 import { AudienceProvider } from "@/lib/hooks/useAudience";
@@ -99,7 +99,8 @@ export function AppShell({
   const userId = data.userId;
   useEffect(() => checkTillSession(window.localStorage, userId), [userId]);
   // the notes belong to this member in this company: another's are never shown (T014-2)
-  useEffect(() => enter(`${userId}:${company.id}`), [userId, company.id]);
+  // before the pages' own effects: a note raised while the new company's page opens is not taken for the old one's
+  useLayoutEffect(() => enter(`${userId}:${company.id}`), [userId, company.id]);
   // the fix actions of the pages' messages (nav round N3) read the company and the member's flags from here
   const fixScope = useMemo(() => ({ companyId: company.id, can: data.can, owner: data.role === "owner" }), [company.id, data.can, data.role]);
 

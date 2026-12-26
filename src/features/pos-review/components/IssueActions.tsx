@@ -27,7 +27,7 @@ import type { BatchOption } from "@/types/stock";
 import { resolveIssueAction } from "../actions";
 import { codeText, isNotOpen, resolveMessage, retryWarningCodes } from "./review-messages";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
-import { useNotify } from "@/lib/hooks/useNotify";
+import { ofThisPage, useNotify } from "@/lib/hooks/useNotify";
 
 /** One line of a rejected invoice as the retry form starts it (the device's item, unit and batch, with their names). */
 export type RetryLine = {
@@ -157,9 +157,10 @@ export function IssueActions(props: {
       setOutcome(action === "retry" ? { kind: "retried", invoiceId: d.invoice_id ?? null, number: d.invoice_number ?? null, reviewId: d.review_issue_id ?? null, warnings }
         : action === "accept" ? { kind: "closed" } : { kind: "discarded" });
       if (action === "retry") {
+        const doc = d.invoice_id && d.invoice_number && props.canOpenInvoice ? { id: d.invoice_id, label: d.invoice_number, href: keepBranch(`/${companyId}/sales/invoices/${d.invoice_id}`) } : ofThisPage(issueId, d.invoice_number ?? t("act.openReview"));
         notify.success(d.invoice_number ? t("act.retriedInvoice", { number: d.invoice_number }) : t("act.retried"));
-        if (warnings.length) notify.warning(t("act.retryWarnings", { list: warnings.map((c) => codeText(tc, c, true)).join(" ") }));
-        if (d.review_issue_id) notify.warning(t("act.retriedReview"), { link: { label: t("act.openReview"), href: keepBranch(`/${companyId}/sales/pos-review/${d.review_issue_id}`) } });
+        if (warnings.length) notify.warning(t("act.retryWarnings", { list: warnings.map((c) => codeText(tc, c, true)).join(" ") }), doc, { op: "retry" });
+        if (d.review_issue_id) notify.warning(t("act.retriedReview"), doc, { op: "review", link: { label: t("act.openReview"), href: keepBranch(`/${companyId}/sales/pos-review/${d.review_issue_id}`) } });
       } else notify.success(action === "accept" ? t("act.closed") : t("act.discarded"));
       closeDialog();
       return;

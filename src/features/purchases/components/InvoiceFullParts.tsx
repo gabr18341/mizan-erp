@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { ErrorAlert } from "@/components/ui/Alert";
+import { FieldError } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DateInput } from "@/components/ui/DateInput";
@@ -69,7 +69,7 @@ export function ExtrasCard({ extras, onChange, boxes, newKey, shares, error }: {
       <Stack>
         <Heading>{t("extras")}</Heading>
         <Text variant="meta">{t("extrasIntro")}</Text>
-        <ErrorAlert error={error} />
+        <FieldError>{error}</FieldError>
         {extras.map((x, i) => (
           <Row key={x.key}>
             <TextInput label={t("extraDescription")} value={x.description} maxLength={200} onChange={(e) => set(x.key, { description: e.target.value })} />

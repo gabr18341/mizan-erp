@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { expectNotice } from "./notice";
 import { pickOption, selectField } from "./search-select";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 
@@ -92,10 +93,12 @@ test.describe("sales quotes", () => {
     await expect(page.getByTestId("sale-total")).toContainText("10,000");
     await page.getByRole("button", { name: "احفظ العرض" }).click();
     await expect(page).toHaveURL(/\/sales\/quotes\/[0-9a-f-]{36}$/, { timeout: 20_000 });
+    const said = await expectNotice(page, "success", "حُفظ العرض.");
     const quoteUrl = page.url().split("?")[0];
     const quoteId = quoteUrl.split("/").pop()!;
     await expect(page.getByTestId("quote-total")).toContainText("10,000");
     const saved = must(await w.owner.from("sales_quotes").select("number,status").eq("id", quoteId).single(), "quote") as { number: string; status: string };
+    await expect(said.getByRole("link", { name: saved.number })).toHaveAttribute("href", new RegExp(quoteId));
     expect(saved.status).toBe("draft");
 
     // WhatsApp: the message carries the quote's link; a draft quote becomes «أُرسل»

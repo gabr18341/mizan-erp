@@ -14,6 +14,7 @@ import type { ActionResult } from "@/lib/actions/result";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useNotify } from "@/lib/hooks/useNotify";
 import { ConfirmDialog } from "@/components/ui/dialogs";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { removeCompanyLogoAction, uploadCompanyLogoAction } from "../actions";
 import { LOGO_TYPES, logoProblem } from "../logo";
 
@@ -39,7 +40,7 @@ export function CompanyLogo({ companyId, stored }: { companyId: string; stored: 
   const notify = useNotify();
   const upload = useActionForm((form: FormData) => uploadCompanyLogoAction(companyId, form));
   const remove = useActionForm((id: string) => removeCompanyLogoAction(id));
-  const [local, setLocal] = useState<"size" | "type" | null>(null);
+  const [local, setLocal] = useErrorState<"size" | "type" | null>(null);
   const [confirming, setConfirming] = useState(false);
   const busy = upload.pending || remove.pending;
   const refused = fileProblem(upload.result);

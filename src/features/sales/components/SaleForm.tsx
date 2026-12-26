@@ -53,6 +53,7 @@ import { lazyRetry } from "@/components/ui/lazy-retry";
 import type { SalesErrors } from "./sales-errors";
 import { carryBranch, hrefWithBranch } from "@/lib/branch/current-branch";
 import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 const METHODS: PaymentMethod[] = ["cash", "bank", "credit", "cash_usd"];
 // «أضف عميلاً» opens rarely: its dialog is loaded on the first click, not with the form (review M12, bundle margin)
@@ -200,15 +201,15 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   const pricing = (cur: "SDG" | "USD") => ({ currency: cur, rate: usd?.rate ?? null });
   /** the total the server computed when it differs from the form's (a tax changed while the form was open): the payments cover it (I-3) */
   const [serverTotal, setServerTotal] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useErrorState<string | null>(null);
   // a reopened draft's payments come back as saved amounts (the draft does not record which one was filled by itself, R1-m-6)
   const [notice, setNotice] = useState<string | null>(null);
   const [reopened, setReopened] = useState(draft !== null && draft !== undefined);
-  const [errors, setErrors] = useState<SalesErrors>(NO_SALES_ERRORS);
+  const [errors, setErrors] = useErrorState<SalesErrors>(NO_SALES_ERRORS);
   /** the payments as sent with the last refusal (a payment error names the n-th payment SENT) */
   const [sentPayments, setSentPayments] = useState<string[]>([]);
   const [repricing, setRepricing] = useState(false);
-  const [repriceFailed, setRepriceFailed] = useState(false);
+  const [repriceFailed, setRepriceFailed] = useErrorState(false);
   const [draftId, setDraftId] = useState<string | null>(draft?.id ?? null);
   const [savedSig, setSavedSig] = useState<string | null>(null);
   const [markSaved, setMarkSaved] = useState(!!draft);
@@ -223,7 +224,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   const [creditNeed, setCreditNeed] = useState<SaleApprovalNeed | null>(null);
   const tokens = useRef<Tokens>({});
   const [uploading, setUploading] = useState<string | null>(null);
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useErrorState<string | null>(null);
   // the round trip (nav N1 review N6, nav N3): what is on screen is kept when the user leaves the form (a fix link, the menu) and offered
   // back when he returns to a blank form; a posted sale keeps nothing
   /** the invoice this sale became */
@@ -366,7 +367,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       // a line picked while the prices were read is priced already from the new list: left as it is (R1-m-2, the found.has guard in apply)
       setLines(apply);
       setRepriceFailed(false);
-      if (changed > 0) notify.success(t("repriced", { count: changed }), { key: "repriced" });
+      setNotice(changed > 0 ? t("repriced", { count: changed }) : null);
     } catch {
       setLines(markRepriceFailed);
       setRepriceFailed(true);
@@ -433,10 +434,11 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       posted.current = res.data.id;
       if (scopeUser && ids.current.saleId) dropPosted(window.sessionStorage, companyId, scopeUser, ids.current.saleId, res.data.id);
       created(); // the invoice exists: «فاتورة جديدة» opens empty next time (its lines, payments and lock were kept: T7-F)
-      if (res.data.replayed) notify.warning(ti("savedAgain", { number: res.data.number ?? "" }), { key: "sale" });
-      else notify.success(ti("saved"), { key: "sale" });
-      notify.warnings(res.warnings.map((w) => salesWarningMessage(ts, w.code)), { key: "sale-warnings" });
-      router.push(carryBranch(`/${companyId}/sales/invoices/${res.data.id}`, window.location.search));
+      const doc = { id: res.data.id, label: res.data.number ?? ti("saved"), href: carryBranch(`/${companyId}/sales/invoices/${res.data.id}`, window.location.search) };
+      if (res.data.replayed) notify.warning(ti("savedAgain", { number: res.data.number ?? "" }), doc, { op: "again" });
+      else notify.success(ti("saved"), { doc });
+      notify.warnings(res.warnings.map((w) => salesWarningMessage(ts, w.code)), doc, { op: "sale" });
+      router.push(doc.href);
       return true;
     }
     if (!res) {
@@ -717,7 +719,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       <ErrorAlert error={errors.form} action={elsewhere ? (theirs ? <>{toPosted}<Button type="button" variant="ghost" onClick={startNew}>{te("recorded.startNew")}</Button></> : toPosted)
           : creditActions ?? <FixLink refusal={errors.refusal} />} />
       {reopened ? <Alert tone="info">{t("draftReopened")}</Alert> : null}
-      {notice ? <WarningAlert>{notice}</WarningAlert> : null}
+      {notice ? <Alert tone="warning">{notice}</Alert> : null}
       {usd && lines.some((l) => l.priceIssue === "noRate") && !repricing ? (
         <Alert tone="info" action={<Button type="button" variant="ghost" onClick={() => void reprice(listId)}>{t("repriceNow")}</Button>}>{t("rateArrived")}</Alert>
       ) : null}

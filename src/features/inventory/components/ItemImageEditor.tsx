@@ -13,6 +13,7 @@ import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { Text } from "@/components/ui/text";
 import { useNotify } from "@/lib/hooks/useNotify";
 import { ConfirmDialog } from "@/components/ui/dialogs";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { shrinkImage } from "./shrink-image";
 
 /** about 100 KB: a minute is enough on the slowest line that works at all */
@@ -31,7 +32,7 @@ export function ItemImageEditor({ companyId, itemId, has }: { companyId: string;
   /** the picture that did not reach the server: «try again» sends it, already made small */
   const [unsent, setUnsent] = useState<FormData | null>(null);
   const [making, setMaking] = useState(false);
-  const [unreadable, setUnreadable] = useState(false);
+  const [unreadable, setUnreadable] = useErrorState(false);
   const [confirming, setConfirming] = useState(false);
   const busy = making || upload.pending || remove.pending;
 

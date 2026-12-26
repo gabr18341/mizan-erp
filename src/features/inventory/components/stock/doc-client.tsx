@@ -7,6 +7,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useNotify } from "@/lib/hooks/useNotify";
+import type { NoteDoc } from "@/lib/hooks/useNotify";
 import { recordedIn, requestConflict } from "@/lib/actions/recorded-read";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { PickerOption } from "@/components/ui/ItemPicker";
@@ -46,11 +47,11 @@ export function useSavedBefore() {
 export function useSayWarnings() {
   const tc = useTranslations("inventory.stock.common");
   const notify = useNotify();
-  return (data: unknown, warnings: Warning[] | undefined, more: { lines?: string[]; action?: ReactNode } = {}) => {
+  return (data: unknown, warnings: Warning[] | undefined, doc: NoteDoc, op: string, more: { lines?: string[]; action?: ReactNode } = {}) => {
     const replayed = (data as { replayed?: boolean; warnings?: unknown } | null)?.replayed === true && (data as { warnings?: unknown }).warnings === null;
     const list = replayed ? [tc("warningsUnavailable")]
       : [...(more.lines ?? []), ...(warnings ?? []).map((w) => (tc.has(`warning.${w.code}`) ? tc(`warning.${w.code}`) : tc("warning.other", { code: w.code })))];
-    notify.warnings(list, { action: more.action });
+    notify.warnings(list, doc, { op, action: more.action });
   };
 }
 

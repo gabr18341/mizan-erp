@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
 
@@ -59,8 +60,28 @@ describe("the lint rule mizan/messages", () => {
     expect(await found('import { useNotify } from "@/lib/hooks/useNotify";\nexport const a = useNotify;\n')).toEqual([]);
   }, 60_000);
 
+  it("refuses the ways round it: another name, a namespace, a dynamic import, an export, a value, plain text", async () => {
+    expect(await found('import * as UI from "@/components/ui/Alert";\nexport const P = () => <UI.Alert tone="error">x</UI.Alert>;\n')).toEqual(["roundabout"]);
+    expect(await found('import { Alert } from "@/components/ui/Alert";\nconst X = Alert;\nexport const P = () => <X tone="error">x</X>;\n')).toEqual(["roundabout"]);
+    expect(await found('export const p = () => import("@/components/ui/notify-store");\n')).toEqual(["inside"]);
+    expect(await found('export * from "@/components/ui/notify-store";\nexport { Banner } from "@/components/ui/Banner";\n')).toEqual(["inside", "roundabout"]);
+    expect(await found('export const P = ({ error }: { error: string }) => <p>{error}</p>;\n')).toEqual(["plain"]);
+    expect(await found('export const P = ({ error }: { error: { text: string } }) => <span role="alert">{error.text}</span>;\n')).toEqual([]);
+  }, 60_000);
+
   it("leaves the auth pages and the till as they are", async () => {
     expect(await found(alert('<Alert tone="error">x</Alert>'), "src/features/pos/components/PosTill.tsx")).toEqual([]);
     expect(await found(alert('<Alert tone="error">x</Alert>'), "src/app/(auth)/login/page.tsx")).toEqual([]);
   }, 60_000);
+});
+
+describe("what the rule cannot judge is counted: these numbers may only go down", () => {
+  const sources = (dir: string): string[] => readdirSync(dir).flatMap((f) => {
+    const p = join(dir, f);
+    return statSync(p).isDirectory() ? (f === "__tests__" ? [] : sources(p)) : /\.tsx?$/.test(f) ? [p] : [];
+  });
+  const count = (what: RegExp, dirs: string[]) => dirs.flatMap(sources).reduce((n, f) => n + (readFileSync(f, "utf8").match(what)?.length ?? 0), 0);
+  it("nobody switches it off", () => expect(count(/eslint-disable[^\n]*mizan\/messages/g, ["src"])).toBe(0));
+  // red or green in place: what the page itself is (a list that could not be read, a file with wrong lines), never the result of a press
+  it("PageState", () => expect(count(/<PageState\b/g, ["src/features", "src/app/(app)", "src/app/admin"])).toBeLessThanOrEqual(39));
 });

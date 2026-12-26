@@ -26,6 +26,7 @@ import { deliveriesHref, deliveryLine, firstEntry, inLineUnit, noteHref } from "
 import type { DeliveryEntry } from "@/lib/inventory/deliveries";
 import type { DeliveryLine, DeliveryLoad } from "@/types/delivery";
 import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { postDeliveryAction } from "../../actions";
 import { fmtIsoDate, fmtNum, nameOf, unbroken } from "../stock/stock-format";
 import { NO_ERRORS } from "../stock/doc-errors";
@@ -57,12 +58,12 @@ function DeliveryFormBody({ companyId, load, today, warehouseId: asked, preview 
   const [date, setDate] = useState(today);
   const [receiver, setReceiver] = useState("");
   const [notes, setNotes] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useErrorState<string | null>(null);
   const items = new Map(load.warehouses.flatMap((w) => w.lines.map((l) => [l.itemId, nameOf(l, locale)] as const)));
   const say = (res: ActionResult<unknown>, sent: string[]) => deliveryErrorsOf(td, te, res, { today, item: (id) => items.get(id), line: (n) => { const l = all.find((x) => x.invoiceLineId === sent[n - 1]); return l && nameOf(l, locale); } });
   const all = load.warehouses.flatMap((w) => w.lines);
   const lines = load.warehouses.find((w) => w.warehouseId === warehouseId)!.lines;
-  const [errors, setErrors] = useState<DocErrors>(() => (preview ? say(preview, lines.map((l) => l.invoiceLineId)) : NO_ERRORS));
+  const [errors, setErrors] = useErrorState<DocErrors>(() => (preview ? say(preview, lines.map((l) => l.invoiceLineId)) : NO_ERRORS));
   /** the lines as sent with the last refusal: an error names the n-th of them */
   const [sent, setSent] = useState<string[]>(() => (preview ? lines.map((l) => l.invoiceLineId) : []));
   const entry = (l: DeliveryLine) => entries[l.invoiceLineId] ?? firstEntry(l);
@@ -91,9 +92,10 @@ function DeliveryFormBody({ companyId, load, today, warehouseId: asked, preview 
       if (res.ok) {
         requestIds.reset();
         created(); // the note exists: this invoice's delivery opens on what is left next time
-        notify.success(t("note.saved"));
-        notify.warnings(res.warnings.map((w) => t(t.has(`warning.${w.code}`) ? `warning.${w.code}` : "warning.other")));
-        router.push(carryBranch(noteHref(companyId, res.data.id), window.location.search));
+        const doc = { id: res.data.id, label: res.data.number, href: carryBranch(noteHref(companyId, res.data.id), window.location.search) };
+        notify.success(t("note.saved"), { doc });
+        notify.warnings(res.warnings.map((w) => t(t.has(`warning.${w.code}`) ? `warning.${w.code}` : "warning.other")), doc, { op: "post" });
+        router.push(doc.href);
         return; // the button stays blocked while the page changes
       }
       setSent(going.map((g) => g.invoiceLineId));

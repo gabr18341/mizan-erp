@@ -30,6 +30,7 @@ import { DocLinesEditor } from "./DocLinesEditor";
 import type { EditorLine } from "./DocLinesEditor";
 import { recordedIn } from "@/lib/actions/recorded-read";
 import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { isConflict, NO_ERRORS, previewSaved, useIntentKey, useSavedBefore } from "./doc-client";
 import { docDatePayload, withoutDateError } from "./doc-date";
 import { useDateRefusal, useOwnSave, useReportDraft } from "./draft-scope-ctx";
@@ -75,7 +76,7 @@ function VoucherEditorBody({ companyId, today, direction, warehouses, reasons, f
   const setV = (update: (cur: typeof v) => typeof v) => setState((cur) => update({ ...cur, warehouseId: cur.warehouseId ?? v.warehouseId }));
   const trackDay = useDefaultDay(today, v.docDate, (docDate) => setState((cur) => ({ ...cur, docDate })));
   const [problems, setProblems] = useState<Record<string, LineProblem>>(preview?.problems ?? {});
-  const [errors, setErrors] = useState<VoucherErrors>(preview?.errors ?? NO_ERRORS);
+  const [errors, setErrors] = useErrorState<VoucherErrors>(preview?.errors ?? NO_ERRORS);
   const [pending, setPending] = useState(false);
   // a NEW document that the server confirmed: it is saved even if the re-read that moves the page stalls, so leaving asks nothing (n1)
   const [created, setCreated] = useState(false);

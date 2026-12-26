@@ -19,6 +19,7 @@ import { startUnit } from "@/lib/inventory/start-unit";
 import type { LookupItem } from "@/types/inventory";
 import type { QuickButton } from "@/types/platform";
 import { useNotify } from "@/lib/hooks/useNotify";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { setQuickButtonsAction } from "../actions";
 import { MAX_QUICK_BUTTONS, moveButton, quickErrorsOf } from "./terminal-model";
 
@@ -43,7 +44,7 @@ export function QuickButtonsEditor({ companyId, branches, buttons, canRead }: {
   const form = useActionForm(setQuickButtonsAction);
   const [branchId, setBranchId] = useState(branches[0]?.id ?? "");
   const [list, setList] = useState<Edit[]>((buttons[branches[0]?.id ?? ""] ?? []).map(toEdit));
-  const [errors, setErrors] = useState<{ form: string | null; lines: Record<number, string> }>({ form: null, lines: {} });
+  const [errors, setErrors] = useErrorState<{ form: string | null; lines: Record<number, string> }>({ form: null, lines: {} });
   const search = useItemSearch(companyId, branchId || null, undefined, "sale");
 
   if (!canRead) return <Card><Stack><Heading>{t("title")}</Heading><Text variant="meta">{t("cannotRead")}</Text></Stack></Card>;

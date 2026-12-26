@@ -20,6 +20,7 @@ import { DOCUMENT_FILE_ACCEPT, DOCUMENT_FILE_MAX_BYTES, DOCUMENT_FILES_MAX, DOCU
 import type { AttachmentDocType, DocumentAttachment } from "@/types/attachments";
 import { useNotify } from "@/lib/hooks/useNotify";
 import { ConfirmDialog } from "@/components/ui/dialogs";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { attachmentLink, attachmentList, removeAttachment, sendAttachment } from "../requests";
 import { attachmentError } from "./attachments-model";
 
@@ -50,7 +51,7 @@ export function AttachmentsPanel({ companyId, docType, docId, files: given, canA
   const [opening, setOpening] = useState<string | null>(null);
   /** said beside the chooser: what was added or removed, or why a file is not taken */
   const notify = useNotify();
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorState<string | null>(null);
   /** said under one file's own line. On a phone the top of a long list is off the screen of who pressed. */
   const [about, setAbout] = useState<{ id: string; error: string } | null>(null);
   const [lost, setLost] = useState<Lost[]>([]);

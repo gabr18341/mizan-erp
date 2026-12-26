@@ -20,6 +20,7 @@ import { recordedIn } from "@/lib/actions/recorded-read";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { useLostName } from "@/lib/hooks/useLostName";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 
 /**
  * «أنشئ مسير الشهر» (payroll_run_create): a month (this one or an earlier one) and a branch or all of them. A regular run of the month that
@@ -37,7 +38,7 @@ export function RunCreate({ companyId, month, branches }: { companyId: string; m
   const [pending, setPending] = useState(false);
   const once = useLostName();
   const named = recordedIn(once.earlier ?? undefined);
-  const [error, setError] = useState<{ text: string; runId?: string; refusal?: ActionResult<unknown> } | null>(null);
+  const [error, setError] = useErrorState<{ text: string; runId?: string; refusal?: ActionResult<unknown> } | null>(null);
   const months = Array.from({ length: 13 }, (_, k) => addMonths(month, -k));
 
   async function submit(e: FormEvent<HTMLFormElement>) {
