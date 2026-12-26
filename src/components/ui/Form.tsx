@@ -35,7 +35,7 @@ export function goToWrongField(root: ParentNode | null): boolean {
  * After a press that saves: moves to the first wrong field inside `root` when the refusal ARRIVES (the state that holds it is set: useErrorState,
  * useActionMutation), however slow the line is, and though the person clicked elsewhere or answered a dialog meanwhile. No clock and no look at how the
  * button waits. It never takes the focus from someone who is writing (fix round 3): anything typed or pasted since, anywhere on the page, ends the wait, and
- * so does a focus that stands in another field when the refusal comes; the refusal is then said. `moved`: this refusal's field has the focus now
+ * so does a focus that stands, when the refusal comes, in another field than at the send (Enter sends from a field); the refusal is then said. `moved`: this refusal's field has the focus now
  * (ErrorAlert asks it).
  */
 function useWrongField(root: RefObject<HTMLElement | null>) {
@@ -50,6 +50,8 @@ function useWrongField(root: RefObject<HTMLElement | null>) {
     let old = new Set<Element>();
     /** the dialogs that open now belong to this press (a question before it is sent, an approval), until another button of the page is pressed */
     let own = true;
+    /** where the focus stood when it was sent */
+    let from: Element | null = null;
     /** the page has just been shown again (it was left meanwhile): the browser puts its scroll back after us */
     let back = false;
     const inOwnDialog = (e: Element | null) => own && !!e?.closest("dialog") && e.closest("dialog") !== root.current?.closest("dialog");
@@ -57,7 +59,7 @@ function useWrongField(root: RefObject<HTMLElement | null>) {
     const marks = () => [...(root.current?.querySelectorAll(WRONG) ?? [])];
     const go = () => {
       const at = document.activeElement;
-      if (!now && editable(at) && !inOwnDialog(at) && at !== wrongField(root.current)) return end();
+      if (!now && editable(at) && at !== from && !inOwnDialog(at) && at !== wrongField(root.current)) return end();
       const fresh = marks().some((m) => !old.has(m));
       has = goToWrongField(root.current) && fresh;
       due = fresh && !has;
@@ -77,6 +79,7 @@ function useWrongField(root: RefObject<HTMLElement | null>) {
       wait: () => {
         pressed = now = own = true;
         has = due = false;
+        from = document.activeElement;
         old = new Set(marks());
         // pressed again on what is already marked: nothing is drawn again
         window.setTimeout(() => { now = false; if (pressed) goToWrongField(root.current); });
@@ -137,10 +140,19 @@ export function Form({ onSubmit, action, gap = "md", native = false, onChange, f
   const form = useRef<HTMLFormElement>(null);
   const { wait, moved } = useWrongField(form);
   useImperativeHandle(formRef, () => form.current!);
+  // the screen empties its form when the answer comes (form.reset()): what the person has written since he sent it is of the next record, and stays
+  const since = useRef<Set<HTMLInputElement> | null>(null);
   return (
     <form ref={form} action={action} className={`mz-stack${gap === "lg" ? " mz-stack--lg" : ""}`} noValidate={!native} onChange={onChange}
+      onInput={(e) => since.current?.add(e.target as HTMLInputElement)}
+      onReset={() => {
+        const kept = [...since.current ?? []].filter((el) => el.type !== "file").map((el) => [el, el.value, el.checked] as const);
+        since.current = null;
+        queueMicrotask(() => kept.forEach(([el, value, checked]) => { if (/^(checkbox|radio)$/.test(el.type)) el.checked = checked; else el.value = value; }));
+      }}
       onSubmit={(e) => {
         wait();
+        since.current = new Set();
         onSubmit?.(e);
       }}>
       <FormMoves.Provider value={moved}>{children}</FormMoves.Provider>
