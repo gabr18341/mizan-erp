@@ -1,19 +1,26 @@
 -- T014-3: paying a supplier more than he is owed needs an explicit yes, asked for by the database.
 -- Before: 9,000 paid on a debt of 1,000 was posted without a word, and 8,000 stayed on his account.
 -- Decisions (owner, 26 Dec 2026):
---  A. Owed = the supplier's whole net open balance now: open invoices and opening balances, less returns, credit notes and earlier advances
---     (private.supplier_open_items, the rule of the payables aging and of the payment form), in the payer's branches, each invoice at most what no payment has
---     taken yet (an invoice paid from another branch's box is not open to a payer who does not see that payment). Every date counts: a payment dated back is
---     judged by today's debt. surplus = amount + earned discount - owed.
+--  A. Owed = the lesser of two sums of the supplier's open items now (private.supplier_open_items, the rule of the payables aging and of the payment form:
+--     open invoices and opening balances, less returns, credit notes and earlier advances):
+--       in the payer's branches, each invoice at most what no payment has taken yet; and
+--       in the whole company, so that what another branch's box has paid (an opening, an advance, part of a returned invoice) is not paid twice by a payer
+--       who does not see that payment. Such a payer may learn from the refusal that the company owes less than his branches show; that is its purpose.
+--     Every date counts: a payment dated back is judged by today's debt. surplus = amount + earned discount - owed.
+--     Pounds paid to a dollar supplier settle only the documents they name: owed = the value of the named dollars at the payment's rate, and of no more
+--     dollars than he is owed in net. An invoice can be open while nothing is owed (a return or an advance against it), so naming it is not enough.
 --  B. A surplus is refused with VALIDATION_FAILED {field: 'amount', code: 'exceeds_owed', currency, owed, surplus} unless the call carries `confirm_surplus`, the
---     surplus he was shown; a larger one by then (a colleague paid meanwhile) is asked again. `allocations: []` (an advance on his account) is itself the yes.
---     Pounds paid to a dollar supplier must still equal his named invoices (not_fully_allocated); confirm_surplus does not open that.
+--     surplus he was shown. The yes covers up to its figure: a larger one than the surplus is accepted, a surplus grown past it (a colleague paid meanwhile) is
+--     asked about again. `allocations: []` (an advance on his account) is itself the yes. supplier_payment_post still wants pounds paid to a dollar supplier to
+--     equal the invoices they take (not_fully_allocated), and confirm_surplus does not open that; when they do equal, the rule here is judged as well.
 --  C. One check for both ways, in private.voucher_post_core. supplier_payment_post takes the key in p_payment, outside the hash of its request (a lost answer sent
 --     again without it is the same payment); voucher_post has no JSON of its own, so its yes travels in the args of cash_checked_post, and a direct
 --     voucher_post above what is owed is always refused. The yes reaches the core in a setting of the transaction, as mizan.named_debit_voucher does.
 --  D. A caller of voucher_post without purchases.payment.post or inventory.cost.view may not learn the debt: every payment of his to a supplier is refused with
 --     {field: 'amount', code: 'surplus_unconfirmed'}, no figure, until a yes comes with it, whatever is owed.
---  E. The money, the accounts and the place of the surplus (his account) do not change. The voucher's `post` audit row says the surplus when there is one.
+--  E. The money, the accounts and the place of the surplus (his account) do not change. The voucher's `post` audit row says only that
+--     a yes came with the payment ({surplus_confirmed: true}); it depends on what was sent, never on the debt, and holds no figure: the row is read with
+--     audit.view alone. Who may read the supplier's account finds the figure in the voucher, as what it left unallocated.
 -- Redefined, same signature, security and grants; what is added stands between the marks T14-3 (scripts/__tests__/t14-overpay-bodies.test.mjs).
 set local lock_timeout = '5s';
 
@@ -52,7 +59,7 @@ declare
   v_disc_acc uuid;   -- T5-6 (C): 4214 «خصم مكتسب»
   v_payroll boolean;  -- T5-8 (G)
 /*T14-3>*/  v_sup public.suppliers%rowtype;
-  v_yes text;             -- the surplus he said yes to; 'advance' = all of it; empty = nothing was said
+  v_yes text;             -- the surplus he said yes to, a larger one than there is included; 'advance' = all of it; empty = nothing was said
   v_paid numeric; v_owed numeric; v_surplus numeric := 0;/*<T14-3*/
 begin
   -- the caller holds the voucher row FOR UPDATE and has judged permission, scope and status
@@ -120,21 +127,23 @@ begin
 /*T14-3>*/  -- a payment to a supplier above what he is owed waits for a yes (the header, A to D)
   if v_sup.id is not null then
     v_paid := v.amount + v.discount_amount;
+    -- the lesser of what is open to him in his branches and what the whole company owes the supplier: a payment, a return or an advance of a branch
+    -- he does not see has already settled his part of it
+    select least(
+             (select coalesce(sum(case when o.kind = 'invoice' then greatest(least(o.owed, i.balance_due - private.document_allocated(p_company_id, 'purchase_invoice', i.id)), 0)
+                                       else o.owed end), 0)
+                from private.supplier_open_items(p_company_id, v_sup.id, array(select b.id from public.branches b where b.company_id = p_company_id
+                                                                                                                   and private.can_access_branch(p_company_id, b.id))) o
+                left join public.purchase_invoices i on o.kind = 'invoice' and i.company_id = p_company_id and i.id = o.doc_id
+               where o.kind in ('invoice', 'credit')),
+             (select coalesce(sum(o.owed), 0) from private.supplier_open_items(p_company_id, v_sup.id) o where o.kind in ('invoice', 'credit')))
+      into v_owed;
     if v.currency = 'SDG' and v_sup.currency = 'USD' then
-      -- pounds settle only the documents they name
-      select coalesce(private.round_money(v_susd * v_rpay), 0) + coalesce(sum(al.amount), 0) into v_owed
+      -- pounds settle only the documents they name, and of the dollar ones no more than the net dollars owed
+      select coalesce(private.round_money(least(v_susd, v_owed) * v_rpay), 0) + coalesce(sum(al.amount), 0) into v_owed
         from public.voucher_allocations al where al.company_id = p_company_id and al.voucher_id = v.id and al.currency = 'SDG';
-    else
-      select coalesce(sum(case when o.kind = 'invoice' then greatest(least(o.owed, i.balance_due - private.document_allocated(p_company_id, 'purchase_invoice', i.id)), 0)
-                               else o.owed end), 0)
-        into v_owed
-        from private.supplier_open_items(p_company_id, v_sup.id, array(select b.id from public.branches b where b.company_id = p_company_id
-                                                                                                           and private.can_access_branch(p_company_id, b.id))) o
-        left join public.purchase_invoices i on o.kind = 'invoice' and i.company_id = p_company_id and i.id = o.doc_id
-       where o.kind in ('invoice', 'credit');
-      if v.currency <> v_sup.currency then
-        v_paid := private.round_money(v_paid * v_rate);                -- dollars paid to a pound supplier
-      end if;
+    elsif v.currency <> v_sup.currency then
+      v_paid := private.round_money(v_paid * v_rate);                  -- dollars paid to a pound supplier
     end if;
     v_surplus := greatest(v_paid - v_owed, 0);
     v_yes := coalesce(current_setting('mizan.supplier_surplus', true), '');
@@ -145,6 +154,7 @@ begin
           raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
             detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'amount', 'code', 'surplus_unconfirmed')))::text;
         end if;
+      -- a yes covers any surplus up to its figure; a surplus that has grown past it is asked about again
       elsif v_surplus > coalesce(nullif(v_yes, '')::numeric, 0) then
         raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
           detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'amount', 'code', 'exceeds_owed', 'currency', case v.currency when 'SDG' then 'SDG' else v_sup.currency end,
@@ -240,7 +250,7 @@ begin
 
   perform private.audit_event(p_company_id, 'post', 'vouchers', v.id, v_number,
     jsonb_build_object('type', v.type, 'amount', v.amount, 'currency', v.currency, 'exchange_rate', v_rate,
-                       'entry_id', v_entry, 'fx_diff_base', v_d, 'discount_amount', v.discount_amount)/*T14-3>*/ || case when v_surplus > 0 then jsonb_build_object('surplus', v_surplus) else '{}'::jsonb end/*<T14-3*/);   -- T5-6 (C)
+                       'entry_id', v_entry, 'fx_diff_base', v_d, 'discount_amount', v.discount_amount)/*T14-3>*/ || case when v_yes <> '' then jsonb_build_object('surplus_confirmed', true) else '{}'::jsonb end/*<T14-3*/);   -- T5-6 (C)
 
   if v.currency <> 'SDG' then
     v_age := private.rate_age_minutes(p_company_id, v.currency, v_at);

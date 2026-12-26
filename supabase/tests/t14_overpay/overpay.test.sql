@@ -7,6 +7,9 @@
 --   ovp_06 a voucher: refused directly whatever is sent, its yes in the args of cash_checked_post, together with the box below zero
 --   ovp_07 a member who may not know the debt is asked every time and told no figure
 --   ovp_08 a payment within the debt is what it was
+--   ovp_09 a payer who sees one branch: what another branch's box has settled is not owed again (the company-wide net)
+--   ovp_10 pounds for a dollar supplier: a named invoice is worth no more than the net dollars owed
+--   ovp_11 whatever the debt is, a member who may not know it reads the same everywhere he can read his payment
 -- Helpers: purchases_payments/payments.test.sql (tests.ppay_*), cash_negative/helpers.test.sql (tests.ccp, tests.ccp_yes).
 
 -- the one error of a refused payment, or the whole answer
@@ -87,7 +90,7 @@ end $$;
 
 create or replace function tests.test_ovp_03_the_yes()
 returns setof text language plpgsql as $$
-declare r jsonb := tests.ppay_new('ovp03@x.test'); c uuid := tests.tr_k(r, 'company'); s uuid := tests.ppay_sup(r, 'مورد'); s2 uuid := tests.ppay_sup(r, 'مورد ب'); p jsonb; x text;
+declare r jsonb := tests.ppay_new('ovp03@x.test'); c uuid := tests.tr_k(r, 'company'); s uuid := tests.ppay_sup(r, 'مورد'); s2 uuid := tests.ppay_sup(r, 'مورد ب'); s3 uuid; p jsonb; x text;
 begin
   perform tests.ppay_inv(r, s, 10, 100);
   return next is(tests.ovp_e(tests.ppay_err(r, 'acc_u', tests.ovp_pl(r, s, 9000, '{"confirm_surplus": 7999.99}'))), tests.ovp_ask(1000, 8000), 'a yes to less than the surplus of now: asked again');
@@ -98,9 +101,15 @@ begin
   p := tests.ppay_pay(r, 'acc_u', tests.ovp_pl(r, s, 9000, '{"confirm_surplus": 8000}'));
   return next is((p ->> 'unallocated', tests.ppay_bal(c, s)), ('8000.0000'::text, -8000::numeric), 'a yes to 8,000: posted, 8,000 on his account');
   return next is(tests.ppay_lines(c, (p ->> 'id')::uuid), '2111:D:9000.00 1111:C:9000.00', 'the same entry as before: nothing on 1153');
-  return next is((select l.new_data ->> 'surplus' from audit.log l where l.record_id = (p ->> 'id')::uuid and l.action = 'post'), '8000.0000', 'the log keeps the surplus');
+  return next is((select l.new_data - 'entry_id' from audit.log l where l.record_id = (p ->> 'id')::uuid and l.action = 'post'),
+    '{"type": "payment", "amount": 9000, "currency": "SDG", "exchange_rate": 1, "fx_diff_base": 0, "discount_amount": 0, "surplus_confirmed": true}'::jsonb, 'the log says that he confirmed it, not how much it was');
   perform tests.ppay_inv(r, s, 90, 100);
   return next is(tests.ppay_pay(r, 'acc_u', tests.ovp_pl(r, s, 1500, '{"confirm_surplus": 8000}')) ->> 'number' is not null, true, 'a yes to more than the surplus covers it (9,000 bought, 8,000 in advance, 1,500 paid)');
+  -- up to its figure: owed 1,000, paid 1,200.50
+  s3 := tests.ppay_sup(r, 'مورد ج'); perform tests.ppay_inv(r, s3, 10, 100);
+  return next is(tests.ovp_e(tests.ppay_err(r, 'acc_u', tests.ovp_pl(r, s3, 1200.50, '{"confirm_surplus": 200.49}'))), tests.ovp_ask(1000, 200.50), 'a hundredth less than the surplus of 200.50: asked again');
+  p := tests.ppay_pay(r, 'acc_u', tests.ovp_pl(r, s3, 1200.50, '{"confirm_surplus": 200.51}'));
+  return next is((p ->> 'unallocated', tests.ppay_bal(c, s3)), ('200.5000'::text, -200.50::numeric), 'a hundredth more: accepted, and 200.50 is what stays on his account');
   -- an advance on his account
   p := tests.ppay_pay(r, 'acc_u', tests.ovp_pl(r, s2, 400, '{"allocations": []}'));
   return next is((p ->> 'unallocated', tests.ppay_bal(c, s2)), ('400.0000'::text, -400::numeric), 'allocations []: the yes itself');
@@ -195,7 +204,7 @@ begin
   perform tests.ppay_inv(r, s, 10, 100);
   p := tests.ppay_pay(r, 'acc_u', tests.ovp_pl(r, s, 400));
   return next is((p ->> 'unallocated', p -> 'warnings', tests.ppay_bal(c, s)), ('0.0000'::text, '[]'::jsonb, 600::numeric), '400 of 1,000: not asked');
-  return next is((select l.new_data ? 'surplus' from audit.log l where l.record_id = (p ->> 'id')::uuid and l.action = 'post'), false, '... and no surplus in the log');
+  return next is((select l.new_data ? 'surplus_confirmed' from audit.log l where l.record_id = (p ->> 'id')::uuid and l.action = 'post'), false, '... and no yes in the log');
   d := tests.ovp_draft(r, 'acc_u', s, 600);
   perform public.voucher_post(c, d);
   return next is(tests.ppay_bal(c, s), 0::numeric, 'a voucher for the exact rest: not asked');
@@ -203,4 +212,105 @@ begin
   perform tests.as_user(tests.tr_k(r, 'user'));
   return next ok(public.customer_receipt_post(c, jsonb_build_object('request_id', gen_random_uuid(), 'customer_id', r ->> 'cc', 'cash_account_id', r ->> 'box', 'amount', 50)) ? 'number', 'a customer''s receipt is not judged');
   return query select * from tests.ppay_ties(c, 'ovp_08: ');
+end $$;
+
+create or replace function tests.test_ovp_09_other_branches()
+returns setof text language plpgsql as $$
+declare r jsonb := tests.ppay_new('ovp09@x.test'); c uuid := tests.tr_k(r, 'company'); s uuid; i jsonb; k int; ln uuid;
+begin
+  -- B's opening of 700, paid from the main box: on account, then naming the opening's line
+  for k in 1 .. 2 loop
+    s := tests.ppay_sup(r, 'افتتاحي ' || k);
+    perform public.supplier_opening_set(c, jsonb_build_object('request_id', gen_random_uuid(), 'supplier_id', s, 'branch_id', r ->> 'b', 'lines', '[{"amount": 700}]'::jsonb));
+    perform tests.as_postgres();
+    select l.id into ln from public.journal_lines l where l.company_id = c and l.party_id = s and l.credit = 700;
+    return next is(tests.ovp_e(tests.ppay_err(r, 'accb_u', tests.ovp_pl(r, s, 701, jsonb_build_object('cash_account_id', r ->> 'boxb')))), tests.ovp_ask(700, 1), k || ': before it is paid, 700 is owed');
+    perform tests.ppay_pay(r, 'acc_u', tests.ovp_pl(r, s, 700, case k when 1 then '{}' else jsonb_build_object('allocations', jsonb_build_array(jsonb_build_object('document_type', 'supplier_credit', 'document_id', ln, 'amount', 700))) end));
+    return next is(tests.ovp_e(tests.ppay_err(r, 'accb_u', tests.ovp_pl(r, s, 700, jsonb_build_object('cash_account_id', r ->> 'boxb')))), tests.ovp_ask(0, 700), k || ': paid from the main box, B is asked before it pays it twice');
+    return next is(tests.ovp_verr(r, 'accb_u', tests.ovp_draft(r, 'accb_u', s, 700, jsonb_build_object('cash_account_id', r ->> 'boxb'))), tests.ovp_ask(0, 700), k || ': ... by a voucher too');
+    return next is(tests.ppay_bal(c, s), 0::numeric, k || ': nothing is owed and nothing was paid twice');
+  end loop;
+  -- B's invoice of 1,000, covered by a payment on account from the main box
+  s := tests.ppay_sup(r, 'مقدّم'); perform tests.ppay_inv(r, s, 10, 100, '{}', 'wb');
+  perform tests.ppay_pay(r, 'acc_u', tests.ovp_pl(r, s, 1000, '{"allocations": []}'));
+  return next is(tests.ovp_e(tests.ppay_err(r, 'accb_u', tests.ovp_pl(r, s, 1000, jsonb_build_object('cash_account_id', r ->> 'boxb')))), tests.ovp_ask(0, 1000), 'an invoice covered by an advance of the main box');
+  -- B's invoice of 1,000 less 300 returned, 400 of it paid from the main box: 300 are owed
+  s := tests.ppay_sup(r, 'مرتجع'); i := tests.ppay_inv(r, s, 10, 100, '{}', 'wb');
+  perform public.purchase_return_post(c, jsonb_build_object('kind', 'price_credit', 'invoice_id', i ->> 'id', 'amount', 300), gen_random_uuid());
+  perform tests.ppay_pay(r, 'acc_u', tests.ovp_pl(r, s, 400, jsonb_build_object('allocations', jsonb_build_array(jsonb_build_object('document_type', 'purchase_invoice', 'document_id', i ->> 'id', 'amount', 400)))));
+  return next is(tests.ovp_e(tests.ppay_err(r, 'accb_u', tests.ovp_pl(r, s, 600, jsonb_build_object('cash_account_id', r ->> 'boxb')))), tests.ovp_ask(300, 300), 'an invoice returned in part and paid in part: 600 is 300 too much');
+  return next is((tests.ppay_pay(r, 'accb_u', tests.ovp_pl(r, s, 300, jsonb_build_object('cash_account_id', r ->> 'boxb'))) ->> 'unallocated', tests.ppay_bal(c, s)), ('0.0000'::text, 0::numeric), '... and 300 is paid without a question');
+  return query select * from tests.ppay_ties(c, 'ovp_09: ');
+end $$;
+
+create or replace function tests.test_ovp_10_net_dollars()
+returns setof text language plpgsql as $$
+declare r jsonb := tests.ppay_new('ovp10@x.test'); c uuid := tests.tr_k(r, 'company'); s uuid; i jsonb; a jsonb; p jsonb;
+begin
+  -- the rate is 2,650; an invoice of 100 USD with 100 USD in advance: open to be named, and nothing owed
+  s := tests.ppay_sup(r, 'دولار أ', 'USD'); i := tests.ppay_inv(r, s, 1, 100);
+  a := jsonb_build_object('allocations', jsonb_build_array(jsonb_build_object('document_type', 'purchase_invoice', 'document_id', i ->> 'id', 'amount', 100)));
+  perform tests.ppay_pay(r, 'acc_u', tests.ovp_pl(r, s, 100, jsonb_build_object('cash_account_id', r ->> 'usdbox', 'allocations', '[]'::jsonb)));
+  return next is(tests.ovp_e(tests.ppay_err(r, 'acc_u', tests.ovp_pl(r, s, 265000, a))), tests.ovp_ask(0, 265000), '100 USD named, 100 USD in advance: all of the 265,000 pounds is a surplus');
+  return next is(tests.ovp_verr(r, 'acc_u', tests.ovp_draft(r, 'acc_u', s, 265000, a)), tests.ovp_ask(0, 265000), '... by a voucher too');
+  return next is(tests.ppay_bal(c, s), 0::numeric, '... and nothing was paid');
+  -- an invoice of 100 USD less a credit note of 30: 70 USD, 185,500 pounds
+  s := tests.ppay_sup(r, 'دولار ب', 'USD'); i := tests.ppay_inv(r, s, 1, 100);
+  perform public.purchase_return_post(c, jsonb_build_object('kind', 'price_credit', 'invoice_id', i ->> 'id', 'amount', 30), gen_random_uuid());
+  a := jsonb_build_object('allocations', jsonb_build_array(jsonb_build_object('document_type', 'purchase_invoice', 'document_id', i ->> 'id', 'amount', 100)));
+  return next is(tests.ovp_e(tests.ppay_err(r, 'acc_u', tests.ovp_pl(r, s, 265000, a))), tests.ovp_ask(185500, 79500), '100 USD named on a net debt of 70: 79,500 pounds too much');
+  p := tests.ppay_pay(r, 'acc_u', tests.ovp_pl(r, s, 265000, a || '{"confirm_surplus": 79500}'));
+  return next is((p ->> 'unallocated', tests.ppay_bal(c, s)), ('0.0000'::text, -30::numeric), 'after a yes: posted as named, 30 USD on his account');
+  -- the net dollars exactly, and a part of them
+  s := tests.ppay_sup(r, 'دولار ج', 'USD'); i := tests.ppay_inv(r, s, 1, 100);
+  perform public.purchase_return_post(c, jsonb_build_object('kind', 'price_credit', 'invoice_id', i ->> 'id', 'amount', 30), gen_random_uuid());
+  perform tests.ppay_pay(r, 'acc_u', tests.ovp_pl(r, s, 53000));
+  return next is(tests.ppay_bal(c, s), 50::numeric, '20 of the 70 USD: not asked');
+  perform tests.ppay_pay(r, 'acc_u', tests.ovp_pl(r, s, 132500));
+  return next is(tests.ppay_bal(c, s), 0::numeric, 'the other 50: not asked');
+  return query select * from tests.ppay_ties(c, 'ovp_10: ');
+end $$;
+
+-- the general ledger of the suppliers' account, as the user of the moment
+create or replace function tests.ovp_gl(r jsonb)
+returns jsonb language sql as $$
+  select public.report_general_ledger(tests.tr_k(r, 'company'), jsonb_build_object('account_id', (select id from public.accounts where company_id = tests.tr_k(r, 'company') and code = '2111'),
+           'from', (r ->> 'today')::date - 30, 'to', r ->> 'today')) $$;
+
+create or replace function tests.test_ovp_11_nothing_to_read()
+returns setof text language plpgsql as $$
+declare r jsonb := tests.ppay_new('ovp11@x.test'); c uuid := tests.tr_k(r, 'company'); s uuid; d uuid; v_seen text[] := '{}'; v_all text; v_debt int; x jsonb;
+begin
+  perform tests.ccp_fund(r, 'box', 50000);
+  perform tests.as_postgres();
+  -- cash.vouchers.post and audit.view, without inventory.cost.view
+  insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'accountant', 'inventory.cost.view', false), (c, 'accountant', 'audit.view', true);
+  foreach v_debt in array array[1000, 20000] loop      -- 9,000 is 8,000 too much for the one and within the debt of the other
+    s := tests.ppay_sup(r, 'مورد'); perform tests.ppay_inv(r, s, v_debt / 100, 100);
+    d := tests.ovp_draft(r, 'acc_u', s, 9000);
+    v_all := tests.ovp_verr(r, 'acc_u', d)::text;
+    x := tests.ccp(r, 'acc_u', 'voucher_post', jsonb_build_object('voucher_id', d, 'confirm_surplus', 0));
+    return next is(x ->> 'status', 'posted', format('owed %s: 9,000 posted after his yes', v_debt));
+    v_all := v_all || x::text;
+    perform tests.as_user(tests.tr_k(r, 'acc_u'));
+    x := public.audit_log_list(c, jsonb_build_object('record_id', d));
+    return next is((select (e -> 'new_data') - 'entry_id' from jsonb_array_elements(x -> 'items') e where e ->> 'action' = 'post'),
+      '{"type": "payment", "amount": 9000, "currency": "SDG", "exchange_rate": 1, "fx_diff_base": 0, "discount_amount": 0, "surplus_confirmed": true}'::jsonb, format('owed %s: the row of the log holds no debt', v_debt));
+    v_all := v_all || (x -> 'items')::text
+             || (select jsonb_agg(e - 'balance')::text from jsonb_array_elements(tests.ovp_gl(r) -> 'rows') e where e ->> 'party_id' = s::text);
+    perform set_config('role', 'authenticated', true);
+    v_all := v_all || (select jsonb_agg(to_jsonb(v))::text from public.vouchers v where v.id = d) || (select count(*)::text from public.voucher_allocations a where a.voucher_id = d)
+             || (select jsonb_agg(to_jsonb(l) order by l.line_no)::text from public.journal_lines l where l.company_id = c and l.party_id = s)
+             || (select jsonb_agg(to_jsonb(e))::text from public.journal_entries e where e.company_id = c and e.source_id = d);
+    perform tests.as_postgres();
+    -- ids, numbers, codes and instants are of the document, not of the debt
+    v_seen := v_seen || regexp_replace(v_all, '[0-9a-f]{8}-[0-9a-f-]{27}|[A-Z]+-MAIN-[0-9]+|S[0-9]{5}|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.+-]+|"id": [0-9]+', '#', 'g');
+  end loop;
+  perform tests.as_user(tests.tr_k(r, 'acc_u'));
+  return next is((tests.ovp_gl(r) -> 'totals') - 'opening', '{"debit": 18000, "credit": 0, "closing": -18000}'::jsonb, 'the ledger of the suppliers'' account adds up his two payments and no invoice');
+  return next is(v_seen[1], v_seen[2], 'his refusal, the answer, the log, the voucher, its entry and the ledger read the same whatever is owed');
+  perform tests.as_user(tests.tr_k(r, 'acc_u'));
+  return next is(tests.inv_err(format('select public.supplier_statement(%L, %L, %L, %L)', c, s, (r ->> 'today')::date - 30, r ->> 'today')) ->> 'code', 'INSUFFICIENT_PERMISSION', 'the statement is closed to him');
+  return next is(tests.inv_err(format('select public.report_ap_aging(%L, ''{}'')', c)) ->> 'code', 'INSUFFICIENT_PERMISSION', '... the aging');
+  return next is(tests.inv_err(format('select public.report_trial_balance(%L, %L)', c, jsonb_build_object('from', (r ->> 'today')::date - 30, 'to', r ->> 'today'))) ->> 'code', 'INSUFFICIENT_PERMISSION', '... and the trial balance');
 end $$;
