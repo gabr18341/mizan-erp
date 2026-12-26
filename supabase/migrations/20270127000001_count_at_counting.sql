@@ -7,6 +7,10 @@
 --     and uploaded after it was seen by the counter; a device clock set ahead never moves a sale past its arrival); a document dated before the day it was
 --     entered = its own date (the end of that day: its goods were on the shelf, or gone, when the line was counted; the reason of O33); anything else, a
 --     delivery note and its reversal included = its creation. stock_count_lines.moves_after_qty holds that sum: book + moves + difference = counted, as before.
+--  A2. (owner, 26 Dec) a cancellation or a reversal is a correction of the record: it takes the clock of the move it reverses, so the two are zero together in
+--     the eyes of the count (cancelled invoices, reversed write-offs and delivery notes, cancelled transfers, an undone opening balance; NOT the return
+--     documents, which are goods that moved). Its accepted cost: goods that really came back with no return document are missing from the count;
+--     stock_count_review tells how many such corrections came after each line was counted (corrected_moves, corrected_qty).
 --  B. counted_at is read AFTER the locks of a stock move on all the items of the call, so "before" and "after" are well ordered. A line saved again takes the
 --     new moment; a replay of a request writes nothing. Lock order: count row -> the warehouse's claim -> items ascending -> period -> engine -> journal.
 --  C. What the rule cannot know: a device clock ahead with an offline sale made before the counting, a device clock behind with a sale made after it, and
@@ -15,6 +19,7 @@
 --     server refused and nobody decided. Both before the post (stock_count_review) and in its result; neither refuses it.
 --  E. SALE_BEFORE_COUNT: a till sale that arrives after the post of a count that counted its item later than the sale. The sale is always accepted; a review
 --     issue (sync_issues, the existing board) keeps it, the bell tells the owner and who posted the count, and a new posted count of the items ends it.
+--     A till whose clock is known to run behind (its own uploads show it) is measured by the corrected time, so a sale made after the counting is not told.
 --     Closing it without a new count needs inventory.count.post, and is audited (sync_issue_resolve, action accept, with its warnings).
 --  F. Counts already posted are not touched. A count in progress goes on: its lines carry the start of the request that saved them, which is after the counting
 --     and before the write. No table, column, policy, permission or row changes here.
@@ -24,7 +29,8 @@
 set local lock_timeout = '5s';
 
 -- ================================================================ private.stock_count_figures (new): what the post and its review read, in one place
--- {lines:[{line_id, seen_qty, after_qty, diff_qty, balance_qty}] (counted lines only), warnings:[{code, line, detail}]}. Quantities only.
+-- {lines:[{line_id, seen_qty, after_qty, corrected_qty, corrected_moves, diff_qty, balance_qty}] (counted lines only), warnings:[{code, line, detail}]}.
+-- corrected_*: the cancellations and reversals made after the line was counted, of moves the counter had seen (they are part of seen_qty). Quantities only.
 -- The caller has authorized the user. stock_count_post calls it under the item locks; the review screen without them (the post reads again).
 create or replace function private.stock_count_figures(p_company uuid, p_count uuid)
 returns jsonb
@@ -42,20 +48,40 @@ begin
   select coalesce(c.timezone, 'Africa/Khartoum') into v_tz from public.companies c where c.id = p_company;
   select max(l.counted_at) into v_last from public.stock_count_lines l where l.company_id = p_company and l.count_id = p_count and l.counted_qty is not null;
 
-  -- the clock of a move (decision A). "Not in the book at the start" is decided by its arrival alone (created_at > started_at)
-  select coalesce(jsonb_agg(jsonb_build_object('line_id', l.id, 'seen_qty', x.seen, 'after_qty', x.aft, 'diff_qty', l.counted_qty - (l.book_qty_at_start + x.seen),
+  -- the clock of a move (decision A); a cancellation or a reversal takes the clock of the move it reverses (decision A2), found by the link of its document: k is
+  -- that link, o the move. Every move of a document has the document's clock, so its item, batch and warehouse are enough. A reversal is never reversed itself.
+  -- "Not in the book at the start" is decided by the arrival alone (created_at > started_at)
+  select coalesce(jsonb_agg(jsonb_build_object('line_id', l.id, 'seen_qty', x.seen, 'after_qty', x.aft, 'corrected_qty', x.cor, 'corrected_moves', x.n_cor, 'diff_qty', l.counted_qty - (l.book_qty_at_start + x.seen),
            'balance_qty', coalesce((select sum(sb.qty) from public.stock_balances sb where sb.company_id = p_company and sb.warehouse_id = v_k.warehouse_id and sb.item_id = l.item_id
                                                                                  and sb.batch_id is not distinct from l.batch_id), 0)) order by l.line_no), '[]'::jsonb)
     into v_lines
     from public.stock_count_lines l
     cross join lateral (
-      select coalesce(sum(y.qty) filter (where y.at <= l.counted_at), 0) as seen, coalesce(sum(y.qty) filter (where y.at > l.counted_at), 0) as aft
-        from (select m.qty,
-                     case when i.id is not null then least(i.client_created_at, m.created_at)                                   -- a till sale
-                          when (m.move_date at time zone v_tz)::date < (m.created_at at time zone v_tz)::date then m.move_date    -- a document dated before the day it was entered
-                          else m.created_at end as at
+      select coalesce(sum(y.qty) filter (where y.at <= l.counted_at), 0) as seen, coalesce(sum(y.qty) filter (where y.at > l.counted_at), 0) as aft,
+             coalesce(sum(y.qty) filter (where y.reverses and y.at <= l.counted_at and y.created_at > l.counted_at), 0) as cor,
+             count(*) filter (where y.reverses and y.at <= l.counted_at and y.created_at > l.counted_at) as n_cor
+        from (select m.qty, m.created_at, o.id is not null as reverses,
+                     case when i.id is not null then least(i.client_created_at, e.created_at)                                   -- a till sale
+                          when (e.move_date at time zone v_tz)::date < (e.created_at at time zone v_tz)::date then e.move_date    -- a document dated before the day it was entered
+                          else e.created_at end as at
                 from public.stock_moves m
-                left join public.sales_invoices i on m.move_type = 'sale' and m.source_type = 'sales_invoice' and i.company_id = m.company_id and i.id = m.source_id and i.origin = 'pos'
+                left join public.stock_adjustments v on m.move_type = 'write_off_reversal' and m.source_type = 'stock_adjustment_reversal' and v.company_id = m.company_id and v.id = m.source_id
+                left join (values ('sale_return', 'sales_invoice', 'sale', 'sales_invoice'),                                  -- sales_invoice_cancel (a RETURN has the source sales_return)
+                                  ('purchase_return', 'purchase_invoice', 'purchase_receipt', 'purchase_invoice'),            -- purchase_invoice_cancel (likewise)
+                                  ('delivery_reversal', 'delivery_note', 'delivery', 'delivery_note'),                        -- delivery_note_reverse
+                                  ('transfer_in', 'stock_transfer_cancel', 'transfer_out', 'stock_transfer'),                 -- stock_transfer_cancel, back in the warehouse it left
+                                  ('write_off_reversal', 'stock_adjustment_reversal', 'write_off', 'stock_adjustment')        -- stock_adjustment_reverse
+                          ) k(move_type, source_type, o_type, o_source) on k.move_type = m.move_type and k.source_type = m.source_type
+                left join lateral (select p.id, p.move_type, p.source_type, p.source_id, p.move_date, p.created_at from public.stock_moves p
+                                    where p.company_id = m.company_id and p.source_type = k.o_source and p.source_id = coalesce(v.reverses_id, m.source_id) and p.move_type = k.o_type
+                                      and p.item_id = m.item_id and p.warehouse_id = m.warehouse_id and p.batch_id is not distinct from m.batch_id
+                                   union all                                                                                    -- opening_stock_undo: the line of the reversal is the move
+                                   select p.id, p.move_type, p.source_type, p.source_id, p.move_date, p.created_at from public.stock_moves p
+                                    where m.move_type = 'opening_reversal' and p.company_id = m.company_id and p.id = m.source_line_id
+                                   limit 1) o on true
+                cross join lateral (select coalesce(o.move_type, m.move_type) as move_type, coalesce(o.source_type, m.source_type) as source_type, coalesce(o.source_id, m.source_id) as source_id,
+                                           coalesce(o.move_date, m.move_date) as move_date, coalesce(o.created_at, m.created_at) as created_at) e
+                left join public.sales_invoices i on e.move_type = 'sale' and e.source_type = 'sales_invoice' and i.company_id = m.company_id and i.id = e.source_id and i.origin = 'pos'
                where m.company_id = p_company and m.item_id = l.item_id and m.warehouse_id = v_k.warehouse_id
                  and m.batch_id is not distinct from l.batch_id and m.created_at > v_k.started_at) y) x
    where l.company_id = p_company and l.count_id = p_count and l.counted_qty is not null;
@@ -108,7 +134,8 @@ $$;
 revoke execute on function private.stock_count_late(uuid) from public, anon, authenticated;
 
 -- ================================================================ public.stock_count_review (new)
--- What the post of a SUBMITTED count will do, before it is asked: {id, status, lines:[{line_id, seen_qty, after_qty, diff_qty, balance_qty, final_qty}],
+-- What the post of a SUBMITTED count will do, before it is asked: {id, status, lines:[{line_id, seen_qty, after_qty, corrected_qty, corrected_moves, diff_qty,
+-- balance_qty, final_qty}],
 -- warnings:[{code, line, detail}]}. Any other status: both lists empty (a count in progress stays blind). Any active member of the count's branch, as the lines
 -- themselves; the warnings name tills and sales, so they are only for who may post. Quantities only. Errors: NOT_FOUND, BRANCH_OUT_OF_SCOPE.
 create or replace function public.stock_count_review(p_company_id uuid, p_count_id uuid)
@@ -594,7 +621,8 @@ declare
   v_named uuid;
   v_sid uuid;
   v_owner uuid;
-/*T14>*/  v_late jsonb;         -- the posted counts this sale was made before/*<T14*/
+/*T14>*/  v_late jsonb;         -- the posted counts this sale was made before
+  v_lag interval;       -- how far the till's clock is known to run behind/*<T14*/
 begin
   -- N6 (owner O41): the cashier of every device document is the member whose session uploads it (on a resolver retry: the ORIGINAL uploader, so a
   -- retry cannot change it). The cashier an invoice or a shift names, and the cashier of the known shift a sale, a drawer movement or a close
@@ -651,6 +679,24 @@ begin
     -- who posted the count are told (the bell, private.stock_count_late). By item, not by batch: the upload picks the batch, which may be another than the one sold.
     -- The item locks are held, so a count posting at this moment is either seen here or has not read its moves yet
     v_id := (v_r ->> 'id')::uuid;
+    -- the till's clock may run behind (the till sells up to 30 minutes behind the last server time it heard), and a sale made after the counting would look
+    -- made before it. What its uploads before this one show: no sale can reach the server sooner than the clock is behind, and one made online arrives in
+    -- seconds; so when the quickest of its last 20 uploads and two more took the same time within a minute, that time is the clock's. Anything less sure is 0:
+    -- the alert stays, for a real late sale must be told. Read only when a posted count is in question: almost no sale
+    v_lag := null;
+    if exists (select 1 from public.stock_moves m join public.stock_count_lines cl on cl.company_id = m.company_id and cl.item_id = m.item_id
+                 join public.stock_counts kk on kk.company_id = cl.company_id and kk.id = cl.count_id and kk.warehouse_id = m.warehouse_id and kk.status = 'posted'
+                where m.company_id = p_company and m.source_type = 'sales_invoice' and m.source_id = v_id and m.move_type = 'sale'
+                  and cl.counted_at >= least(m.created_at, private.pos_ts(p_doc -> 'client_created_at'))) then
+    select min(d.took) into v_lag
+      from (select u.took, min(u.took) over () as best
+              from (select i.created_at - max(i.client_created_at) as took from public.sales_invoices i
+                     where i.company_id = p_company and i.terminal_id = p_term.id and i.origin = 'pos' and i.created_at < now() and i.created_at > now() - interval '7 days'
+                     group by i.created_at order by i.created_at desc limit 20) u) d
+     where d.took <= d.best + interval '1 minute'
+    having count(*) >= 3 and min(d.took) between interval '0' and interval '30 minutes';
+    end if;
+    v_lag := coalesce(v_lag, interval '0');
     select jsonb_build_object('sold_at', min(g.at), 'warehouse_id', (array_agg(g.warehouse_id))[1],
              'counts', jsonb_agg(jsonb_build_object('count_id', g.count_id, 'number', g.number, 'items', g.items) order by g.number))
       into v_late
@@ -661,7 +707,7 @@ begin
                      group by m.item_id, m.warehouse_id) s
               cross join lateral (select kk.id, kk.number
                                     from public.stock_count_lines cl join public.stock_counts kk on kk.company_id = cl.company_id and kk.id = cl.count_id
-                                   where cl.company_id = p_company and cl.item_id = s.item_id and cl.counted_at >= s.at and kk.warehouse_id = s.warehouse_id and kk.status = 'posted'
+                                   where cl.company_id = p_company and cl.item_id = s.item_id and cl.counted_at >= s.at and cl.counted_at >= s.at + v_lag and kk.warehouse_id = s.warehouse_id and kk.status = 'posted'
                                    order by kk.posted_at desc, kk.id desc limit 1) k
              group by k.id, k.number, s.warehouse_id) g;
     if v_late -> 'counts' is not null and jsonb_typeof(v_late -> 'counts') = 'array' then
