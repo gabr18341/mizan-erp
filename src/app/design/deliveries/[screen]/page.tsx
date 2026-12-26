@@ -65,7 +65,7 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
       place={documentPlace(sampleShell.branches, branch, "ar")} canCancelDraft canManageCustomers canCollect />),
     quote: () => page(ts("quotes.form.titleEdit", { number: sampleQuote.number ?? "" }), <QuoteForm companyId={companyId} warehouses={warehouses} branches={sampleShell.branches.map((b) => ({ id: b.id, name: b.nameAr }))} initialBranchId={main} customers={sampleCustomers}
       taxes={[]} priceLists={[]} usdRate={null} today="2026-12-25" canOverridePrice quote={sampleQuote} />),
-    invoice: async () => <Stack gap="lg">{await InvoiceView({ companyId, branch, inv: sampleInvoice, saved: sp.saved === "1", canReturn: true, canDeliver: true })}<DocumentSlips companyId={companyId} branch={branch} slips={slips()} /></Stack>,
+    invoice: async () => <Stack gap="lg">{await InvoiceView({ companyId, branch, inv: sampleInvoice, canReturn: true, canDeliver: true })}<DocumentSlips companyId={companyId} branch={branch} slips={slips()} /></Stack>,
     invoices: () => page(ts("invoices.title"), <InvoiceList companyId={companyId} rows={sampleInvoices} branch={branch} canSell />),
     form: () => page(t("form.title", { number: load.number ?? "" }), <DeliveryForm companyId={companyId} load={load} today="2026-12-25" preview={sp.error === "1" ? fail("VALIDATION_FAILED", { errors: [{ line: 1, field: "qty", code: "exceeds_remaining", sold: 20, delivered: 15, cancelled: 0, remaining: 5 }] }) : undefined} />, t("eyebrow")),
     note: () => DeliveryNoteView({ ctx, note: sampleNote(note), slip: slips(NOTES[note])[0], letterhead, moreToDeliver: note === "second", reverseOpen: sp.reverse === "1" }),
@@ -74,7 +74,7 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
       filters: { ...asked, errors: {}, raw: {}, search: "" }, warehouses: sampleWarehouses, customers: store ? [] : sampleCustomers, csvHref: "/api/inventory/deliveries/export?company=preview", nextHref: null, firstHref: null }); },
     rest: () => page(ts("return.restTitle", { number: sampleInvoice.number ?? "" }), <ReturnForm companyId={companyId} inv={sampleInvoice} boxes={sampleBoxes} rest />),
     return: () => page(ts("return.title", { number: sampleInvoice.number ?? "" }), <ReturnForm companyId={companyId} inv={sampleInvoice} boxes={sampleBoxes} warehouses={warehouses.filter((w) => w.branchId === main)} />),
-    credit: () => ReturnView({ companyId, branch, doc: sampleCredit, saved: true }),
+    credit: () => ReturnView({ companyId, branch, doc: sampleCredit }),
     "credit-paper": () => <SharedDocumentView doc={creditPaper(sampleShared.return as SharedReturn)} logo={sampleLogo} />,
     item: () => page(sampleNames.items[I.sugar].nameAr, <ItemStockCard companyId={companyId} itemCode="SUG1" unitName="حبة" rows={sampleItemStock} scopeLabel={sampleShell.company.name} branchId={branch} />, t("eyebrow")),
   };

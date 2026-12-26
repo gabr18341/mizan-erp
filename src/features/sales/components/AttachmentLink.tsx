@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Stack } from "@/components/ui/layout";
 import { isStaleActionError } from "@/lib/actions/stale-action";
@@ -45,7 +45,7 @@ export function AttachmentLink({ companyId, attachment }: { companyId: string; a
   return (
     <Stack>
       <Button type="button" icon="eye" pending={pending} pendingLabel={t("opening")} onClick={() => void open()}>{t("open")}</Button>
-      {error ? <Alert tone="error">{error}</Alert> : null}
+      <ErrorAlert error={error} />
     </Stack>
   );
 }

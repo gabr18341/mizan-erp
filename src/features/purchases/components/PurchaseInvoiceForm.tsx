@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useNegativeCash } from "@/components/NegativeCash";
-import { Alert, ErrorAlert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert, FieldError } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
@@ -488,7 +488,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
               </Row>
             )
           ) : <Text variant="meta">{t("creditNote")}</Text>}
-          {errors.fields.payment && payMode !== "part" ? <Alert tone="error">{errors.fields.payment}</Alert> : null}
+          <FieldError>{payMode !== "part" ? errors.fields.payment : null}</FieldError>
           {full ? <TextInput label={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} /> : null}
         </Stack>
       </Card>

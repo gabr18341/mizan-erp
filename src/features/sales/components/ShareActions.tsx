@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/inputs";
 import { Actions, Stack } from "@/components/ui/layout";
@@ -76,7 +76,7 @@ export function ShareActions({ companyId, docType, docId, phone, vars, phoneFix,
 
   return (
     <Stack>
-      {error ? <Alert tone="error">{error}</Alert> : null}
+      <ErrorAlert error={error} />
       <Select label={t("langLabel")} value={lang} onChange={(e) => setLang(e.target.value as "ar" | "both")}
         options={[{ value: "ar", label: t("langAr") }, { value: "both", label: t("langBoth") }]} />
       <Actions>

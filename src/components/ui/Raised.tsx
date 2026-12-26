@@ -13,7 +13,7 @@ import { amend, push, remove } from "./notify-store";
 export const InDialog = createContext(false);
 
 /** A field, or a line of a table, that says it is wrong. */
-export const WRONG = '[aria-invalid="true"], .mz-table__error';
+export const WRONG = '[aria-invalid="true"], [data-wrong], .mz-table__error';
 
 /**
  * What a form's state has to say as long as it stands: in a dialog a banner where it is drawn; on a page a note of the notification centre,
@@ -60,4 +60,10 @@ function OnPage(say: Parameters<typeof Raised>[0]) {
 /** A warning about what an operation did or met, held in the screen's state: an orange note while it is drawn; in a dialog a line of the dialog. */
 export function WarningAlert({ action, testId, children }: { action?: ReactNode; testId?: string; children: ReactNode }) {
   return <Raised kind="warning" of={null} action={action} testId={testId}>{children}</Raised>;
+}
+
+/** What is wrong with a group of controls that has no field of its own to say it (the branches of a customer, the payments of a sale): said at
+ *  the group, and the form moves to it as to a wrong field. */
+export function FieldError({ action, children }: { action?: ReactNode; children: ReactNode }) {
+  return children ? <div tabIndex={-1} data-wrong className="mz-field-error"><Banner tone="error" action={action}>{children}</Banner></div> : null;
 }

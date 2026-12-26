@@ -12,4 +12,4 @@ export function Alert({ tone = "info", action, children }: { tone?: keyof typeof
 }
 
 // the general error of an operation, and a warning it left in the screen's state: a note on a page, a line in a dialog
-export { ErrorAlert, WarningAlert } from "./Raised";
+export { ErrorAlert, FieldError, WarningAlert } from "./Raised";

@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { ComponentProps } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { DateInput } from "@/components/ui/DateInput";
 import { FixLink } from "@/components/ui/FixLink";
@@ -19,6 +19,7 @@ import { quoteFix } from "./quote-fix";
 import type { QuoteErrors } from "./quote-model";
 import { ShareActions } from "./ShareActions";
 import { carryBranch } from "@/lib/branch/current-branch";
+import { useNotify } from "@/lib/hooks/useNotify";
 
 const NONE: QuoteErrors = { form: null, fields: {}, lines: {}, payments: {}, expired: false };
 const LABEL = { sent: "markSent", accepted: "markAccepted", rejected: "markRejected" } as const;
@@ -48,9 +49,9 @@ export function QuoteActions({ companyId, id, branchId, status, expired, today, 
   const te = useTranslations("errors");
   const ui = useUiMessages();
   const router = useRouter();
+  const notify = useNotify();
   const [pending, setPending] = useState<string | null>(null);
   const [errors, setErrors] = useState<QuoteErrors>(NONE);
-  const [notice, setNotice] = useState<string | null>(null);
   const [until, setUntil] = useState("");
   if (!canChange) return null;
 
@@ -58,7 +59,6 @@ export function QuoteActions({ companyId, id, branchId, status, expired, today, 
     if (pending) return;
     setPending(key);
     setErrors(NONE);
-    setNotice(null);
     try {
       const res = await call();
       if (res.ok) done(res);
@@ -75,20 +75,19 @@ export function QuoteActions({ companyId, id, branchId, status, expired, today, 
     router.push(carryBranch(afterConvertHref(companyId, (res.data as { invoiceId: string }).invoiceId, can, branchId), window.location.search));
   });
   const setStatus = (s: "sent" | "accepted" | "rejected") => act(s, () => setQuoteStatusAction(companyId, id, s), () => {
-    setNotice(t("statusChanged"));
+    notify.success(t("statusChanged"));
     router.refresh();
   });
   const extend = () => act("extend", () => extendQuoteAction(companyId, id, until), () => {
     setUntil("");
-    setNotice(t("extended"));
+    notify.success(t("extended"));
     router.refresh();
   });
   const showExtend = (expired || errors.expired) && canConvert(status);
 
   return (
     <Stack>
-      {errors.form ? <Alert tone="error" action={<FixLink fix={quoteFix(errors.refusal, { customerId, lines })} />}>{errors.form}</Alert> : null}
-      {notice ? <Alert tone="success">{notice}</Alert> : null}
+      <ErrorAlert error={errors.form} action={<FixLink fix={quoteFix(errors.refusal, { customerId, lines })} />} />
       {showExtend ? (
         <Stack>
           <Row>

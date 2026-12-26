@@ -29,7 +29,7 @@ import type { ItemFormState } from "./item-form-model";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 import { useNotify } from "@/lib/hooks/useNotify";
 import { Form } from "@/components/ui/Form";
-import { ErrorAlert } from "@/components/ui/Alert";
+import { ErrorAlert, FieldError } from "@/components/ui/Alert";
 
 type Branch = { id: string; nameAr: string; nameEn: string | null };
 export type SdgPrices = { prices: Record<string, { amount: string | null; source: "branch" | "list" }>; warnings: { code: string }[] };
@@ -236,7 +236,7 @@ function ItemFormBody({
                 ? `${t("baseSwitchNote")}${amountsOfOldBase(f, original).length > 0 ? ` ${t("baseAmountsNote", { unit: unitLabel(original.baseUnitId) })}` : ""}` : undefined}>
               {activeUnits.concat(units.filter((u) => !u.isActive && u.id === f.baseUnitId)).map((u) => <option key={u.id} value={u.id}>{nameOf(u, locale)}</option>)}
             </Field>
-            {err("units") ? <Banner tone="error">{err("units")}</Banner> : null}
+            <FieldError>{err("units")}</FieldError>
             {f.units.map((u, i) => {
               const n = i + 1;
               const factorErr = err(`units[${i}].factor`, `units.${i}.factor`) ?? (fractional.has(u.key) ? te("fieldAt.units.factor.fraction_base") : undefined)
@@ -388,7 +388,7 @@ function ItemFormBody({
             </table>
           </div>
           {lowPrices ? <Banner tone="warn">{t("more.pricesBelowMin")}</Banner> : null}
-          {Object.keys(form.fields).some((k) => k.startsWith("prices")) ? <Banner tone="error">{t("pricesInvalid")}</Banner> : null}
+          <FieldError>{Object.keys(form.fields).some((k) => k.startsWith("prices")) ? t("pricesInvalid") : null}</FieldError>
         </fieldset>
       </Card>
 

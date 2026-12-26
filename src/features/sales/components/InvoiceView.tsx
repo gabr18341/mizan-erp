@@ -14,7 +14,6 @@ import type { DocumentAttachment } from "@/types/attachments";
 import type { InvoiceDetail } from "@/types/sales";
 import { day, money, qty } from "./format";
 import { openFigure } from "./open-amount";
-import { salesWarningMessage } from "./sales-errors";
 import { RevokeShareLink } from "./RevokeShareLink";
 import { AttachmentLink } from "./AttachmentLink";
 import { ShareActions } from "./ShareActions";
@@ -25,12 +24,10 @@ import { hasPartyIdentity } from "@/types/party";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 
 /** One sales invoice after «اعتمد البيع»: figures, items, payments, and the WhatsApp / print / return actions. */
-export async function InvoiceView({ companyId, branch, inv, saved, warnings = [], canReturn, canDeliver = false, reviewHref, phoneFix, customerHref, template, attachments }: { /** the shell's current branch, kept by the links (R42) */ branch: string | null;
-  companyId: string; inv: InvoiceDetail; /** just confirmed; "again": an earlier press had recorded it, this one recorded nothing */ saved: boolean | "again";
+export async function InvoiceView({ companyId, branch, inv, canReturn, canDeliver = false, reviewHref, phoneFix, customerHref, template, attachments }: { /** the shell's current branch, kept by the links (R42) */ branch: string | null;
+  companyId: string; inv: InvoiceDetail;
   /** the company's own WhatsApp text (whatsapp_template.invoice, nav round N4) */
   template?: string | null;
-  /** the codes of the post's warnings (NEGATIVE_STOCK, PRICE_RATE_CHANGED…), carried from the form in the address (E4-I3) */
-  warnings?: string[];
   canReturn: boolean;
   /** T012, inventory.delivery.post: «سلِّم» on an invoice with something left */
   canDeliver?: boolean;
@@ -43,7 +40,7 @@ export async function InvoiceView({ companyId, branch, inv, saved, warnings = []
   /** the customer's page, for a member who may open it (nav round N1, B2) */
   customerHref?: string;
 }) {
-  const [t, ts, tm, te, terr] = await Promise.all([getTranslations("sales.invoice"), getTranslations("sales.status"), getTranslations("sales.methods"), getTranslations("sales"), getTranslations("sales.errors")]);
+  const [t, ts, tm, te] = await Promise.all([getTranslations("sales.invoice"), getTranslations("sales.status"), getTranslations("sales.methods"), getTranslations("sales")] );
   const cur = inv.currency;
   const open = openFigure(inv.openAmount);
   const locale = await getLocale();
@@ -56,9 +53,7 @@ export async function InvoiceView({ companyId, branch, inv, saved, warnings = []
     <Stack gap="lg">
       <PageHeader eyebrow={te("eyebrow")} title={t("title", { number: inv.number ?? "—" })}
         actions={<StatusBadge tone={inv.status === "posted" ? "posted" : inv.status === "cancelled" ? "cancelled" : "draft"}>{ts(inv.status)}</StatusBadge>} />
-      {saved === "again" ? <Alert tone="warning">{t("savedAgain", { number: inv.number ?? "" })}</Alert> : saved ? <Alert tone="success">{t("saved")}</Alert> : null}
       {reviewHref ? <Alert tone="warning" action={<Button href={reviewHref}>{t("openReview")}</Button>}>{t("review")}</Alert> : null}
-      {saved ? [...new Set(warnings.map((w) => salesWarningMessage(terr, w)))].map((text) => <Alert key={text} tone="warning">{text}</Alert>) : null}
       <FactGrid columns={3} items={[
         { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(inv.date)}</bdi> },
         { label: t("customer"), icon: "user", value: customerHref ? <Link href={customerHref}><bdi>{inv.customerName}</bdi></Link> : <bdi>{inv.customerName}</bdi>,

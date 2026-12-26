@@ -1663,3 +1663,6 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
   .mz-note { animation: mz-note-in 180ms ease-out; }
   @keyframes mz-note-in { from { opacity: 0; } }
 }
+/* what is wrong with a group of controls: it takes the focus as a field does */
+.mz-field-error:focus { outline: none; }
+.mz-field-error:focus-visible { box-shadow: var(--shadow-focus); }

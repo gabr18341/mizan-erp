@@ -27,6 +27,7 @@ import type { BatchOption } from "@/types/stock";
 import { resolveIssueAction } from "../actions";
 import { codeText, isNotOpen, resolveMessage, retryWarningCodes } from "./review-messages";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
+import { useNotify } from "@/lib/hooks/useNotify";
 
 /** One line of a rejected invoice as the retry form starts it (the device's item, unit and batch, with their names). */
 export type RetryLine = {
@@ -63,6 +64,7 @@ export function IssueActions(props: {
   const { open, companyId, issueId, docType, kind, branchId, allowed } = props;
   const keepBranch = useKeepBranch();
   const t = useTranslations("sales.posReview");
+  const notify = useNotify();
   const te = useTranslations("errors");
   const tc = useTranslations("pos.sync.codes");
   const ui = useUiMessages();
@@ -154,6 +156,11 @@ export function IssueActions(props: {
       const warnings = retryWarningCodes(Array.isArray(d.warnings) ? d.warnings.map((w) => (w && typeof w === "object" ? (w as { code?: unknown }).code : null)) : [], { costView: props.canViewCost });
       setOutcome(action === "retry" ? { kind: "retried", invoiceId: d.invoice_id ?? null, number: d.invoice_number ?? null, reviewId: d.review_issue_id ?? null, warnings }
         : action === "accept" ? { kind: "closed" } : { kind: "discarded" });
+      if (action === "retry") {
+        notify.success(d.invoice_number ? t("act.retriedInvoice", { number: d.invoice_number }) : t("act.retried"));
+        if (warnings.length) notify.warning(t("act.retryWarnings", { list: warnings.map((c) => codeText(tc, c, true)).join(" ") }));
+        if (d.review_issue_id) notify.warning(t("act.retriedReview"), { link: { label: t("act.openReview"), href: keepBranch(`/${companyId}/sales/pos-review/${d.review_issue_id}`) } });
+      } else notify.success(action === "accept" ? t("act.closed") : t("act.discarded"));
       closeDialog();
       return;
     }
@@ -169,14 +176,11 @@ export function IssueActions(props: {
         <Stack>
           {outcome.kind === "retried" ? (
             <>
-              <Alert tone="success">{outcome.number ? t("act.retriedInvoice", { number: outcome.number }) : t("act.retried")}</Alert>
-              {outcome.warnings.length > 0 ? <Alert tone="warning">{t("act.retryWarnings", { list: outcome.warnings.map((c) => codeText(tc, c, true)).join(" ") })}</Alert> : null}
+              <Text>{outcome.number ? t("act.retriedInvoice", { number: outcome.number }) : t("act.retried")}</Text>
               {outcome.invoiceId && props.canOpenInvoice ? <Link tap href={keepBranch(`/${companyId}/sales/invoices/${outcome.invoiceId}`)}>{t("detail.openInvoice", { number: outcome.number ?? "" })}</Link> : null}
-              {outcome.reviewId ? (
-                <Alert tone="warning" action={<Button href={keepBranch(`/${companyId}/sales/pos-review/${outcome.reviewId}`)}>{t("act.openReview")}</Button>}>{t("act.retriedReview")}</Alert>
-              ) : null}
+              {outcome.reviewId ? <Link tap href={keepBranch(`/${companyId}/sales/pos-review/${outcome.reviewId}`)}>{t("act.openReview")}</Link> : null}
             </>
-          ) : <Alert tone="success">{outcome.kind === "closed" ? t("act.closed") : t("act.discarded")}</Alert>}
+          ) : <Text>{outcome.kind === "closed" ? t("act.closed") : t("act.discarded")}</Text>}
           <Actions><Button href={props.boardHref}>{t("detail.backToBoard")}</Button></Actions>
         </Stack>
       </Card>

@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, SetStateAction } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert, WarningAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
@@ -39,6 +39,7 @@ import type { SaleLine, TaxRef } from "./sale-model";
 import { lineErrorsByKey, markRepriceFailed, repriceCodes, repriceLines } from "./sale-lines-model";
 import { typedPriceProblem } from "./typed-price";
 import { carryBranch } from "@/lib/branch/current-branch";
+import { useNotify } from "@/lib/hooks/useNotify";
 
 // the item picker and the line grid: the sale's own editor (Task 7), fetched as a part of its own; the lines show read-only meanwhile
 const SaleLinesEditor = lazyRetry(() => import("./SaleLinesEditor").then((m) => m.SaleLinesEditor));
@@ -78,12 +79,14 @@ function QuoteFormBody({ companyId, warehouses = [], branches, initialBranchId, 
 }) {
   const t = useTranslations("sales.quotes.form");
   const tsale = useTranslations("sales.sale");
+  const tv = useTranslations("sales.quotes.view");
   const tq = useTranslations("sales.quotes.errors");
   const ts = useTranslations("sales.errors");
   const tc = useTranslations("sales.customers");
   const te = useTranslations("errors");
   const ui = useUiMessages();
   const router = useRouter();
+  const notify = useNotify();
   const created = useFormCreated();
   const requestIds = useDocumentRequestId();
   const inFlight = useRef(false);
@@ -125,7 +128,6 @@ function QuoteFormBody({ companyId, warehouses = [], branches, initialBranchId, 
   const [errors, setErrors] = useState<QuoteErrors>(NONE);
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [addedNotice, setAddedNotice] = useState<string | null>(null);
   const [repricing, setRepricing] = useState(false);
   const [repriceFailed, setRepriceFailed] = useState(false);
   const taxMap = useMemo(() => Object.fromEntries(taxes.map((x) => [x.id, { rate: x.rate, inclusive: x.inclusive, active: x.active } satisfies TaxRef])), [taxes]);
@@ -170,7 +172,7 @@ function QuoteFormBody({ companyId, warehouses = [], branches, initialBranchId, 
       const { changed, apply } = repriceLines(lines, found, { currency: cur, rate: usdRate });
       setLines(apply);
       setRepriceFailed(false);
-      setNotice(changed > 0 ? tsale("repriced", { count: changed }) : null);
+      if (changed > 0) notify.success(tsale("repriced", { count: changed }), { key: "repriced" });
     } catch {
       setLines(markRepriceFailed);
       setRepriceFailed(true);
@@ -207,7 +209,7 @@ function QuoteFormBody({ companyId, warehouses = [], branches, initialBranchId, 
     setAdded((a) => [...a.filter((x) => x.id !== c.id), c]);
     setQuickAdd(false);
     chooseCustomer(c.id, list);
-    setAddedNotice(tc(known ? "quick.chosen" : "quick.added", { name: c.name, doc: "quote" }));
+    notify.success(tc(known ? "quick.chosen" : "quick.added", { name: c.name, doc: "quote" }), { key: "added" });
   }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -233,7 +235,8 @@ function QuoteFormBody({ companyId, warehouses = [], branches, initialBranchId, 
       if (res.ok) {
         requestIds.reset();
         if (!quote) created(); // a new quote exists: «عرض سعر جديد» opens empty next time (T7-F); an edit is not a create
-        router.push(carryBranch(`/${companyId}/sales/quotes/${res.data.id}?saved=1`, window.location.search));
+        notify.success(tv("saved"));
+        router.push(carryBranch(`/${companyId}/sales/quotes/${res.data.id}`, window.location.search));
         return; // the button stays blocked while the page changes
       }
       if (requestIds.refused(res)) setErrors(NONE);
@@ -265,22 +268,17 @@ function QuoteFormBody({ companyId, warehouses = [], branches, initialBranchId, 
     <>
     <Form onSubmit={submit} gap="lg">
       <LeaveGuard when={(lines.length > 0 || notes.trim() !== "") && hasEdits(screenSig, savedSig, pending)} messages={ui.leave} />
-      {problem ? <Alert tone="error">{problem}</Alert> : null}
+      <ErrorAlert error={problem} />
       <RecordedBefore answer={requestIds.earlier} list={`/${companyId}/sales/quotes`} open={(id) => `/${companyId}/sales/quotes/${id}`} />
-      {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
-      {notice ? <Alert tone="info">{notice}</Alert> : null}
-      {addedNotice ? <Alert tone="success">{addedNotice}</Alert> : null}
-      {repriceFailed ? (
-        <Alert tone="error" action={<Button type="button" variant="ghost" disabled={repricing} onClick={() => void reprice(listId, currency, branchId)}>{tsale("repriceRetry")}</Button>}>
-          {tsale("repriceFailed")}
-        </Alert>
-      ) : null}
+      <ErrorAlert error={errors.form} refusal={errors.refusal} />
+      {notice ? <WarningAlert>{notice}</WarningAlert> : null}
+      <ErrorAlert error={repriceFailed ? tsale("repriceFailed") : null} action={<Button type="button" variant="ghost" disabled={repricing} onClick={() => void reprice(listId, currency, branchId)}>{tsale("repriceRetry")}</Button>} />
       <Card>
         <Stack>
           <Row>
             <SearchSelect label={t("branch")} messages={ui.select} value={branchId} onChange={chooseBranch} onSame={branchOf.choose} error={errors.fields.branch_id} disabled={repricing}
               options={branches.map((b) => ({ value: b.id, label: b.name }))} />
-            <SearchSelect label={t("customer")} messages={ui.select} value={customerId} onChange={(v) => { setAddedNotice(null); chooseCustomer(v); }}
+            <SearchSelect label={t("customer")} messages={ui.select} value={customerId} onChange={(v) => { chooseCustomer(v); }}
               error={errors.fields.customer_id} disabled={repricing}
               options={customerChoices} />
           </Row>

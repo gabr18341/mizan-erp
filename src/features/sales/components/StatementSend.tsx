@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Link } from "@/components/ui/Link";
 import { Text } from "@/components/ui/text";
@@ -73,7 +73,7 @@ export function StatementSend({ companyId, customerId, linked: wantsLink, canLin
 
   return (
     <>
-      {error ? <Alert tone="error">{error}</Alert> : null}
+      <ErrorAlert error={error} />
       {note ? <Text variant="meta">{note}</Text> : null}
       <Button type="button" pending={pending} pendingLabel={t("preparing")} disabled={state !== "ok"} onClick={() => void send()}>{ts("send")}</Button>
       <PhoneHint state={state} fix={phoneFix} />

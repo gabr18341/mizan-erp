@@ -5,11 +5,10 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
-import { FixLink } from "@/components/ui/FixLink";
 import { Form } from "@/components/ui/Form";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { ConfirmDialog } from "@/components/ui/dialogs";
@@ -23,6 +22,7 @@ import { usePlace } from "@/lib/hooks/usePlace";
 import { useSettledChoice } from "@/lib/hooks/useSettledChoice";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { Currency, CustomerOpening as Opening } from "@/types/sales";
+import { useNotify } from "@/lib/hooks/useNotify";
 import { setCustomerOpeningAction, undoCustomerOpeningAction } from "../actions";
 import { EMPTY_OPENING_LINE, MAX_OPENING_LINES, amountProblem, errorsOnRows, openingErrorsOf, openingLines, openingTotal, sentRows } from "../opening-model";
 import type { OpeningErrors, OpeningLine } from "../opening-model";
@@ -58,6 +58,7 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
   const at = usePlace();
   const [branchMissing, setBranchMissing] = useState(false);
   const router = useRouter();
+  const notify = useNotify();
   const form = useActionForm(setCustomerOpeningAction);
   const undo = useActionForm(undoCustomerOpeningAction);
   const requestIds = useDocumentRequestId();
@@ -66,7 +67,6 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
   const branchOf = useSettledChoice(defaultBranchId ?? "");
   const branchId = branchOf.value;
   const [errors, setErrors] = useState<OpeningErrors>(NONE);
-  const [done, setDone] = useState<string | null>(null);
   const [undoOpen, setUndoOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [undoErrors, setUndoErrors] = useState<OpeningErrors>(NONE);
@@ -80,12 +80,13 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
     setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   }
 
+  const onward = back ? { link: { label: t("returnBack"), href: back } } : undefined;
+
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy.current) return;
     branchOf.settle();
     if (!branchId && branches.length > 0) return setBranchMissing(true);
-    setDone(null);
     const sent = openingLines(lines);
     if (sent.length === 0) return setErrors({ form: t("noLines"), lines: {} });
     // to the cent (the server refuses more); the rows are those on screen
@@ -102,7 +103,7 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
       branchOf.release();
       setLines([{ ...EMPTY_OPENING_LINE }]);
       setErrors(NONE);
-      setDone(t("saved"));
+      notify.success(t("saved"), onward);
       router.refresh();
       return;
     }
@@ -120,7 +121,7 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
       setUndoOpen(false);
       setReason("");
       setUndoErrors(NONE);
-      setDone(t("undone"));
+      notify.success(t("undone"), onward);
       router.refresh();
       return;
     }
@@ -134,7 +135,6 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
     <Card>
       <Stack>
         <Heading>{t("title")}</Heading>
-        {done ? <Alert tone="success" action={back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : undefined}>{done}</Alert> : null}
         {opening ? (
           <>
             <Text>{t("posted", { date: day(opening.entryDate), amount: money(opening.amount, opening.currency) })}</Text>
@@ -148,8 +148,7 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
             ) : <Text variant="meta">{t("ownerUndoes")}</Text>}
             <ConfirmDialog open={undoOpen} title={t("undoTitle")} onClose={() => setUndoOpen(false)} onConfirm={() => void confirmUndo()}
               confirmLabel={t("undoConfirm")} cancelLabel={c("cancel")} tone="danger" pending={undo.pending}
-              notices={undoErrors.form || (undo.requestFailed && undo.error) ? (
-                <Alert tone="error" action={<FixLink refusal={undoErrors.refusal} />}>{undoErrors.form ?? undo.error}</Alert>) : null}
+              notices={<ErrorAlert error={undoErrors.form ?? (undo.requestFailed ? undo.error : null)} refusal={undoErrors.refusal} />}
               reason={{ label: t("undoReason"), value: reason, onChange: setReason, required: true, error: undoErrors.reason }}>
               <Text>{t("undoWarning")}</Text>
             </ConfirmDialog>
@@ -164,8 +163,8 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
               <Text variant="meta">{t("dateNote")} {termsHint} {cur === "USD" ? t("usdNote") : ""}</Text>
               <Text variant="meta">{t("creditNote")}</Text>
               <RecordedBefore answer={requestIds.earlier} />
-              {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
-              {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
+              <ErrorAlert error={form.requestFailed && form.error ? form.error : null} />
+              <ErrorAlert error={errors.form} refusal={errors.refusal} />
               {branches.length > 1 ? (
                 <SearchSelect label={t("branch")} messages={ui.select} onSame={branchOf.choose} value={branchId} onChange={(v) => { setErrors(NONE); setBranchMissing(false); branchOf.choose(v); }}
                   placeholder={at.chooseBranch} error={branchMissing && !branchId ? at.chooseBranch : undefined}

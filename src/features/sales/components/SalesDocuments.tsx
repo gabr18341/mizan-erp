@@ -67,8 +67,8 @@ export async function ReceiptList({ companyId, rows, canCollect, branch, scope }
   );
 }
 
-export async function ReturnView({ companyId, branch, doc, saved, customerHref, phoneFix, template }: { /** the shell's current branch, kept by the links (R42) */ branch: string | null;
-  companyId: string; doc: ReturnDetail; saved: boolean; customerHref?: string; phoneFix?: PhoneFix; template?: string | null;
+export async function ReturnView({ companyId, branch, doc, customerHref, phoneFix, template }: { /** the shell's current branch, kept by the links (R42) */ branch: string | null;
+  companyId: string; doc: ReturnDetail; customerHref?: string; phoneFix?: PhoneFix; template?: string | null;
 }) {
   const [t, ts, tm, te] = await Promise.all([getTranslations("sales.returns"), getTranslations("sales.status"), getTranslations("sales.methods"), getTranslations("sales")]);
   const cur = doc.currency;
@@ -76,7 +76,6 @@ export async function ReturnView({ companyId, branch, doc, saved, customerHref, 
     <Stack gap="lg">
       <PageHeader eyebrow={te("eyebrow")} title={t(doc.undelivered ? "docTitleUndelivered" : "docTitle", { number: doc.number })}
         actions={<StatusBadge tone={badge(doc.status)}>{ts(doc.status)}</StatusBadge>} />
-      {saved ? <Alert tone="success">{t(doc.undelivered ? "savedUndelivered" : "saved")}</Alert> : null}
       <FactGrid columns={3} items={[
         { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(doc.date)}</bdi> },
         { label: t("customer"), icon: "user", value: customerHref ? <Link href={customerHref}><bdi>{doc.customerName}</bdi></Link> : <bdi>{doc.customerName}</bdi>,
@@ -119,8 +118,8 @@ export async function ReturnView({ companyId, branch, doc, saved, customerHref, 
   );
 }
 
-export async function ReceiptView({ companyId, branch, doc, saved, customerHref, phoneFix, template }: { /** the shell's current branch, kept by the links (R42) */ branch: string | null;
-  companyId: string; doc: ReceiptDetail; saved: boolean; customerHref?: string; phoneFix?: PhoneFix; template?: string | null;
+export async function ReceiptView({ companyId, branch, doc, customerHref, phoneFix, template }: { /** the shell's current branch, kept by the links (R42) */ branch: string | null;
+  companyId: string; doc: ReceiptDetail; customerHref?: string; phoneFix?: PhoneFix; template?: string | null;
 }) {
   const [t, ts, te] = await Promise.all([getTranslations("sales.receipts"), getTranslations("sales.status"), getTranslations("sales")]);
   const cur = doc.currency;
@@ -141,7 +140,6 @@ export async function ReceiptView({ companyId, branch, doc, saved, customerHref,
     <Stack gap="lg">
       <PageHeader eyebrow={te("eyebrow")} title={t("docTitle", { number: doc.number ?? "—" })}
         actions={<StatusBadge tone={badge(doc.status)}>{ts(doc.status)}</StatusBadge>} />
-      {saved ? <Alert tone="success">{t("saved")}</Alert> : null}
       {doc.status === "cancelled" ? <Alert tone="warning">{doc.cancelReason ? t("cancelledWhy", { reason: doc.cancelReason }) : t("cancelled")}</Alert> : null}
       <FactGrid columns={3} items={[
         { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(doc.date)}</bdi> },
