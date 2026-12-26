@@ -52,7 +52,7 @@ select id, number, type, voucher_date, status, amount from public.vouchers
 -- @check audit_log_list | as=owner | budget_ms=3000 | kind=list | calls=9
 select public.audit_log_list(perf.k('company'), '{}');
 
--- T014-5: the log as operations, with budgets of its own (measured on two cores: 128, 514, 385, 47 ms; the hidden number 468, the absent one 505, a hidden kind 53, entries 1,369 and 8 ms)
+-- T014-5: the log as operations, with budgets of its own (measured on two cores after nine calls: 36, 138, 262, 46 ms; the hidden number 345, the absent one 324, a hidden kind 37, entries 2,000 to 2,700, 6 ms)
 -- @check audit_operations | as=owner | budget_ms=1000 | kind=list | calls=9
 select public.audit_log_list(perf.k('company'), '{"view": "operations"}');
 
