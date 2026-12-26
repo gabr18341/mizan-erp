@@ -167,7 +167,7 @@ select public.supplier_statement(perf.k('company'),
   perf.k('busy_supplier'), current_date - 364, current_date);
 
 -- @check supplier_payment_auto_allocation | as=owner | budget_ms=3000 | kind=write
-select public.supplier_payment_post(perf.k('company'), jsonb_build_object('request_id', gen_random_uuid(), 'currency', 'SDG', 'amount', 2000000,
+select public.supplier_payment_post(perf.k('company'), jsonb_build_object('request_id', gen_random_uuid(), 'currency', 'SDG', 'amount', 2000000, 'confirm_surplus', 2000000,
   'cash_account_id', perf.k('box'),
   'supplier_id', perf.k('busy_supplier')));
 

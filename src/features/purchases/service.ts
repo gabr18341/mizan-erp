@@ -121,6 +121,7 @@ export function paymentPayload(i: Omit<PaymentInput, "companyId">): Json {
   return compact({
     request_id: i.requestId, supplier_id: i.supplierId, cash_account_id: i.cashAccountId, amount: Number(i.amount), payment_date: i.paymentDate,
     reference: i.reference, notes: i.notes, attachment_path: i.attachmentPath, discount_earned: i.discountEarned === undefined ? undefined : Number(i.discountEarned),
+    confirm_surplus: i.confirmSurplus === undefined ? undefined : Number(i.confirmSurplus),
     allocations: i.allocations?.map((a) => ({ document_type: a.documentType, document_id: a.documentId, amount: Number(a.amount) })),
   });
 }

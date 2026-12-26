@@ -2131,13 +2131,26 @@ sp_ties() {
   [ "$("${P[@]}" -c "select count(*) from public.purchase_invoices i where i.company_id = '$TC' and i.supplier_id = '$SP_SUP' and (select coalesce(sum(a.amount), 0) from public.voucher_allocations a join public.vouchers v on v.id = a.voucher_id where a.document_id = i.id and v.status = 'posted') > i.balance_due")" = "0" ] \
     || fail "$1: an invoice is over-allocated"
 }
-# 27a. two automatic payments of 100 at once, one invoice of 100: both succeed, the invoice allocated exactly 100, the second on account
+# 27a. two automatic payments of 100 at once, one invoice of 100: the first pays it; the second waits for it, sees that nothing is owed any more and is refused
+# (T014-3: it was posted as an advance without a word). With a yes to the surplus he was shown the second is an advance.
 V=$(sp_inv) || fail "27a invoice"
 aj_two "$TO" "$(sp_e $(uuid) 100)" "$TO" "$(sp_e $(uuid) 100)"
-[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "27a: both payments succeed: $(cat "$T"/t*.err)"
+tr_one_wins exceeds_owed "27a"
+grep -hq '"owed": 0[.0]*, "field": "amount", "surplus": 100[.0]*' "$T"/t*.err || fail "27a: the second is told that nothing is owed: $(cat "$T"/t*.err)"
 [ "$(sp_alloc $V)" = "100.0000" ] || fail "27a: the invoice is allocated exactly 100 (allocated $(sp_alloc $V))"
-grep -q '"unallocated": 100' "$T/t2.out" || fail "27a: the second payment found nothing open and went on account: $(cat "$T/t2.out")"
+"${P[@]}" -c "begin; $TCLAIMS select $(sp_e $(uuid) 100 | sed "s/'amount',100/'amount',100,'confirm_surplus',100/")::text; commit;" | grep -q '"unallocated": 100' || fail "27a: with a yes it goes on account"
 sp_ties "27a"
+# 27a2. a payment voucher (the accounting way) and a payment of the same debt at once, both orders: voucher_post queues on the supplier too
+for ORDER in voucher payment; do
+  SP_DUE=$("${P[@]}" -c "select coalesce(sum(case when kind = 'advance' then -owed else owed end), 0) from private.supplier_open_items('$TC', '$SP_SUP')")
+  V=$(sp_inv) || fail "27a2 invoice"
+  SP_DUE=$(awk -v d="$SP_DUE" 'BEGIN { printf "%.2f", d + 100 }')
+  if [ "$(awk -v d="$SP_DUE" 'BEGIN { print (d > 0) ? "y" : "n" }')" = "n" ]; then V=$(sp_inv) || fail "27a2 second invoice"; SP_DUE=$(awk -v d="$SP_DUE" 'BEGIN { printf "%.2f", d + 100 }'); fi
+  D=$("${P[@]}" -c "begin; $TCLAIMS select (public.voucher_save_draft('$TC', jsonb_build_object('type','payment','cash_account_id','$RC_BOX','party_type','supplier','party_id','$SP_SUP','amount',$SP_DUE)) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "27a2 draft"
+  VE="public.voucher_post('$TC', '$D')"; PE=$(sp_e $(uuid) $SP_DUE)
+  if [ "$ORDER" = "voucher" ]; then aj_two "$TO" "$VE" "$TO" "$PE"; else aj_two "$TO" "$PE" "$TO" "$VE"; fi
+  tr_one_wins exceeds_owed "27a2 $ORDER first"
+done
 # 27b. a payment naming an invoice vs its cancel, both orders
 V=$(sp_inv) || fail "27b invoice"
 aj_two "$TO" "$(sp_e $(uuid) 100 $V)" "$TO" "$(sp_cancel_e $V)"
@@ -2162,7 +2175,7 @@ cat "$T"/t*.err | grep -qi "deadlock\|40P01" && fail "27c: a deadlock: $(cat "$T
 grep -q has_settlements "$T/t2.err" || fail "27c: the cancel says has_settlements: $(cat "$T/t2.err")"
 [ "$(pi_status $V)" = "posted" ] && [ "$(sp_alloc $V)" = "100.0000" ] || fail "27c: the invoice stays posted and allocated 100"
 sp_ties "27c"
-echo "ok - 27: supplier payments from two sessions: two automatic payments of one supplier (queued; the invoice allocated once, the second on account), a payment vs the cancel of its invoice in both orders (has_settlements / not_open), the payment-holds-the-supplier interleaving (no deadlock: the cancel locks the supplier before the invoice); one entry per voucher, the supplier's ledger ties, never over-allocated"
+echo "ok - 27: supplier payments from two sessions: two automatic payments of one supplier (queued; the first pays the invoice, the second is refused: nothing is owed; on account with a yes), a payment voucher against a payment in both orders (one wins), a payment vs the cancel of its invoice in both orders (has_settlements / not_open), the payment-holds-the-supplier interleaving (no deadlock: the cancel locks the supplier before the invoice); one entry per voucher, the supplier's ledger ties, never over-allocated"
 
 # ---------------------------------------------------------------- 28. (T005 Task 7) attendance leave balances and employee advances from two sessions
 HR_EMP=$("${P[@]}" -c "begin; $TCLAIMS select (public.employee_upsert('$TC', jsonb_build_object('full_name','موظف التزامن','branch_id','$TB','hired_on','2020-01-01')) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "28 employee"

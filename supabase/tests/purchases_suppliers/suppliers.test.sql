@@ -42,15 +42,19 @@ begin
   return public.supplier_upsert(tests.tr_k(r, 'company'), p_supplier);
 end $$;
 
--- a posted payment voucher to a supplier from a box (as a user); returns the voucher id
-create or replace function tests.sup_pay(r jsonb, p_user text, p_supplier uuid, p_amount numeric, p_box text default 'box')
+-- a posted payment voucher to a supplier from a box (as a user); returns the voucher id. p_surplus: his yes to a payment above the debt (T014-3)
+create or replace function tests.sup_pay(r jsonb, p_user text, p_supplier uuid, p_amount numeric, p_box text default 'box', p_surplus numeric default null)
 returns uuid language plpgsql as $$
 declare v uuid;
 begin
   perform tests.as_user(tests.tr_k(r, p_user));
   v := (public.voucher_save_draft(tests.tr_k(r, 'company'), jsonb_build_object('type', 'payment', 'cash_account_id', r ->> p_box,
           'party_type', 'supplier', 'party_id', p_supplier, 'amount', p_amount)) ->> 'id')::uuid;
-  perform public.voucher_post(tests.tr_k(r, 'company'), v);
+  if p_surplus is null then
+    perform public.voucher_post(tests.tr_k(r, 'company'), v);
+  else
+    perform tests.vc_post_yes(tests.tr_k(r, 'company'), v, p_surplus);
+  end if;
   return v;
 end $$;
 
@@ -173,7 +177,7 @@ begin
   perform tests.sup_up(r, 'acc_u', jsonb_build_object('id', s, 'currency', 'SDG'));
   perform tests.as_postgres();
   return next is((select currency from public.suppliers where id = s), 'SDG', 'without an entry the currency may change');
-  perform tests.sup_pay(r, 'user', s, 1500);
+  perform tests.sup_pay(r, 'user', s, 1500, p_surplus => 1500);   -- nothing is owed
   e := tests.sup_err(r, 'acc_u', format($q$select public.supplier_upsert(%L, %L)$q$, c, jsonb_build_object('id', s, 'currency', 'USD')));
   return next is(e, '{"code":"IN_USE","detail":{"field":"currency","reason":"has_entries"}}'::jsonb,
                  'after a payment the currency is fixed: IN_USE {currency, has_entries}');
@@ -244,7 +248,7 @@ begin
   return next is(e -> 'detail' -> 'errors', '[{"field":"party_id","code":"not_found"}]'::jsonb, '... and a supplier given as a customer');
   perform tests.as_postgres();
   return next is((select count(*)::int from public.vouchers where company_id = c), n0, 'nothing was saved');
-  v := tests.sup_pay(r, 'user', s, 100);
+  v := tests.sup_pay(r, 'user', s, 100, p_surplus => 100);   -- nothing is owed
   perform tests.as_postgres();
   return next is((select a.code || ':' || l.party_type || ':' || (l.party_id = s) from public.vouchers x
                     join public.journal_lines l on l.entry_id = x.journal_entry_id and l.debit > 0

@@ -14,7 +14,7 @@ export type PurchaseErrors = { form: string | null; fields: Record<string, strin
 export const NO_PURCHASE_ERRORS: PurchaseErrors = { form: null, fields: {}, lines: {}, payments: {} };
 
 type FieldErr = { field: string; code: string; line?: number } & Record<string, unknown>;
-const MONEY = new Set(["total", "paid", "max", "expected", "balance", "open", "allocated"]);
+const MONEY = new Set(["total", "paid", "max", "expected", "balance", "open", "allocated", "owed", "surplus"]);
 const QTY = new Set(["available", "requested", "returned", "returnable", "received", "ordered", "awaited"]);
 
 /** The extra keys of an error as message values: money formatted in the document's currency, quantities grouped, the rest as it is. */

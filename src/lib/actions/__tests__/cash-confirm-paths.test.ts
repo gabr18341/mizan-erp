@@ -59,3 +59,8 @@ it("a manager's approval goes with it", async () => {
   await sales.postSaleDraftAction({ companyId, invoiceId: U, approval: { credit_token: "0123456789" }, cashConfirm });
   expect(posted()[0].p_args).toMatchObject({ approval: { credit_token: "0123456789" } });
 });
+
+it("a supplier paid above the debt: his yes to the surplus travels in the payment, beside his yes to the box", async () => {
+  await purchases.postSupplierPaymentAction({ companyId, requestId, supplierId: U, cashAccountId, amount: "9000", confirmSurplus: "8000.00", cashConfirm } as never);
+  expect(posted()).toEqual([expect.objectContaining({ p_args: { payment: expect.objectContaining({ amount: 9000, confirm_surplus: 8000 }) }, p_options: YES })]);
+});

@@ -34,6 +34,13 @@ begin
   return v_id;
 end $$;
 
+-- T014-3: a voucher that pays a supplier above what he is owed, with the yes (cash_checked_post carries it; the box may go below zero)
+create or replace function tests.vc_post_yes(p_company uuid, p_voucher uuid, p_surplus numeric)
+returns jsonb language sql as $$
+  select public.cash_checked_post(p_company, 'voucher_post', jsonb_build_object('voucher_id', p_voucher, 'confirm_surplus', p_surplus),
+           jsonb_build_object('confirm_negative_cash', true, 'accounts', (select jsonb_agg(jsonb_build_object('cash_account_id', v.cash_account_id, 'balance_after', -999999999999))
+                                                                            from public.vouchers v where v.id = p_voucher))) $$;
+
 -- a plain SDG expense payload
 create or replace function tests.vc_expense(p_box uuid, p_category uuid, p_amount numeric, p_extra jsonb default '{}'::jsonb)
 returns jsonb language sql immutable as $$
@@ -885,7 +892,8 @@ begin
             'amount', 100, 'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_purchase_doc', 'document_id', v_doc, 'amount', 100))));
   return next is(tests.vc_lines(v_id), '2111:D:240000 2111:D:10000 1113:C:240000 4211:C:10000', 'USD box, rate down: signs flip');
   -- a payment without allocations: the payable is debited as paid, in the box currency
-  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'payment', 'cash_account_id', v_usd ->> 'id', 'party_type', 'supplier', 'party_id', v_sup, 'amount', 10));
+  v_id := tests.vc_save(v_c, jsonb_build_object('type', 'payment', 'cash_account_id', v_usd ->> 'id', 'party_type', 'supplier', 'party_id', v_sup, 'amount', 10));
+  perform tests.vc_post_yes(v_c, v_id, 10);   -- T014-3: nothing is owed, his yes to 10
   return next is(tests.vc_lines(v_id), '2111:D:24000 1113:C:24000', 'no allocations: no fx line');
   return next is((select count(*)::int from public.journal_lines l where l.entry_id = (select journal_entry_id from public.vouchers where id = v_id) and l.currency = 'USD'), 2,
     'no allocations: the party line keeps the USD amount like the box line');
