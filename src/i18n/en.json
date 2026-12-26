@@ -3124,7 +3124,6 @@
         "submitBlocked": "Fix the refused numbers and save the count before sending: {items}",
         "diffsChanged": "{count, plural, one {One line's difference} other {# lines' differences}} changed since you opened the page, because a sale or document from before the count arrived — the figures were refreshed; check them before posting.",
         "bookAtStart": "Book at start",
-        "bookNow": "Book now",
         "diffToPost": "Difference on posting",
         "previewNote": "\"Difference on posting\" = counted − the book when the item was counted. It is computed again at posting.",
         "alreadyDone": {

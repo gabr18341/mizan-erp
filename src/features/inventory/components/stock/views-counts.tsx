@@ -130,7 +130,6 @@ export async function CountDocView({ ctx, doc, names, categories, expectation, l
               { key: "diff", header: doc.status === "posted" ? t("diff") : t("diffToPost"), kind: "num", cell: (l) => qtyOf(diffOf(l), l.itemId) },
               // T014: what moved after THIS line was counted stays as it is; a document entered late shows here
               { key: "moved", header: t("movedAfter"), kind: "num", hidden: doc.status !== "submitted", cell: (l) => { const m = exp.get(l.id)?.afterQty; return m === undefined || m === "0" ? "—" : qtyOf(m, l.itemId); } },
-              { key: "now", header: t("bookNow"), kind: "num", hidden: doc.status !== "submitted", cell: (l) => qtyOf(exp.get(l.id)?.currentQty ?? null, l.itemId) },
               { key: "final", header: t("finalQty"), kind: "num", hidden: doc.status !== "submitted", cell: (l) => qtyOf(exp.get(l.id)?.finalQty ?? null, l.itemId) },
             ]} />
           </Stack>

@@ -277,8 +277,8 @@ test.describe("stock documents with the database", () => {
     expect(bodies).not.toMatch(COST_LEAK);
 
     await page.goto(countUrl);
-    // the review shows the book now and the difference that will be posted (I-5), re-read when it opens
-    await expect(page.getByRole("columnheader", { name: "الدفتري الآن" })).toBeVisible();
+    // the review shows the balance the post leaves and the difference that will be posted (I-5), re-read when it opens
+    await expect(page.getByRole("columnheader", { name: "الرصيد بعد الاعتماد" })).toBeVisible();
     await expect(page.getByRole("columnheader", { name: "الفرق عند الاعتماد" })).toBeVisible();
     await page.getByRole("button", { name: "اعتمد الجرد" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "اعتمد الجرد" }).click();
@@ -766,7 +766,7 @@ test.describe("stock documents (previews, no database)", () => {
   test("count review shows the difference that will be posted, what moved after each line was counted and what is left (I-5, T014)", async ({ page }) => {
     await page.goto("/design/inventory/stock/count-review");
     await expect(page.getByRole("columnheader", { name: "الفرق عند الاعتماد" })).toBeVisible();
-    await expect(page.getByRole("columnheader", { name: "الدفتري الآن" })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "الرصيد بعد الاعتماد" })).toBeVisible();
     // 236 counted of 240, then two were sold: the difference is -4, not -2, and 234 are left
     await expect(page.getByRole("columnheader", { name: "تحرّك بعد العدّ" })).toBeVisible();
     const sugar = page.getByRole("row", { name: /سكر/ });
@@ -780,7 +780,7 @@ test.describe("stock documents (previews, no database)", () => {
     await clickHydrated(page.getByRole("button", { name: "اعتمد الجرد" }));
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByText(/كاشير المدخل \(MAIN1\) عليه وردية مفتوحة/)).toBeVisible();
-    await expect(dialog.getByText(/MAIN2-000118/)).toBeVisible();
+    await expect(dialog.getByText(/MAIN2.000118/)).toBeVisible();
     await expect(dialog.getByRole("button", { name: "اعتمد الجرد" })).toBeEnabled();
   });
 
