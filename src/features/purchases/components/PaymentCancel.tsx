@@ -12,6 +12,7 @@ import { Text } from "@/components/ui/text";
 import { cancelVoucherAction } from "@/features/accounting/actions";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import type { ActionResult } from "@/lib/actions/result";
+import { day } from "./format";
 import { purchaseErrorsOf } from "./purchase-errors";
 
 /**
@@ -42,6 +43,9 @@ export function PaymentCancel({ companyId, voucherId }: { companyId: string; vou
     setOpen(false);
     const gone = res && !res.ok && res.code === "DOCUMENT_NOT_DRAFT" && (res.detail as { status?: unknown } | undefined)?.status === "cancelled";
     if (res?.ok || gone) { router.refresh(); return; }
+    // the cancel is dated today and has no date to change: name the closed day and who opens it
+    const closed = res && !res.ok && res.code === "PERIOD_CLOSED" ? (res.detail as { date?: unknown } | undefined)?.date : undefined;
+    if (typeof closed === "string") { setError({ text: te("periodClosedDate", { date: day(closed) }), refusal: res ?? null }); return; }
     setError(res ? { text: purchaseErrorsOf(tp, te, res).form ?? te("UNKNOWN"), refusal: res } : { text: te(stale ? "staleVersion" : "network"), refusal: null });
   }
 
@@ -50,7 +54,7 @@ export function PaymentCancel({ companyId, voucherId }: { companyId: string; vou
       {error ? <Alert tone="error" action={<FixLink refusal={error.refusal} />}><span data-testid="payment-cancel-error">{error.text}</span></Alert> : null}
       <Actions><Button variant="danger" onClick={() => setOpen(true)}>{t("button")}</Button></Actions>
       <ConfirmDialog open={open} tone="danger" title={t("title")} description={t("warning")} onClose={() => setOpen(false)} onConfirm={() => void cancel()}
-        confirmLabel={t("button")} cancelLabel={t("back")} pending={pending} reason={{ label: t("reason"), value: reason, onChange: setReason, required: true }}>
+        confirmLabel={t("button")} cancelLabel={t("back")} pending={pending} reason={{ label: t("reason"), value: reason, onChange: setReason, required: true, maxLength: 400 }}>
         <Text>{t("detail")}</Text>
       </ConfirmDialog>
     </Stack>

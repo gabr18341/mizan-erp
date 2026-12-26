@@ -12,7 +12,7 @@ import { PaymentCancel } from "../components/PaymentCancel";
 
 beforeEach(() => { act.cancel.mockReset(); act.refresh.mockReset(); });
 const tick = () => new Promise((r) => setTimeout(r, 5));
-type Dialog = { open: boolean; confirmLabel: string; cancelLabel: string; onConfirm: () => void; reason: { value: string; required?: boolean; onChange: (v: string) => void } };
+type Dialog = { open: boolean; confirmLabel: string; cancelLabel: string; onConfirm: () => void; reason: { value: string; required?: boolean; maxLength?: number; onChange: (v: string) => void } };
 const opened = () => {
   const f = driveForm(<PaymentCancel companyId="c" voucherId="v" />);
   const dialog = () => f.elements().find((e) => "onConfirm" in e.props)!.props as Dialog;
@@ -24,7 +24,7 @@ it("asks for a reason, sends it trimmed, once, and reads the page again", async 
   let answer: (v: unknown) => void = () => {};
   act.cancel.mockReturnValue(new Promise((r) => { answer = r; }));
   const { dialog } = opened();
-  expect(dialog()).toMatchObject({ open: true, confirmLabel: "ألغِ السداد", cancelLabel: "تراجع", reason: { required: true, value: "" } });
+  expect(dialog()).toMatchObject({ open: true, confirmLabel: "ألغِ السداد", cancelLabel: "تراجع", reason: { required: true, value: "", maxLength: 400 } });
   dialog().reason.onChange("  سداد مكرر ");
   dialog().onConfirm();
   dialog().onConfirm();
@@ -44,12 +44,12 @@ it("cancelled by a colleague meanwhile: the page is read again, no error", async
 });
 
 it("refused, or no answer: said on the page, and the reason he wrote is kept", async () => {
-  act.cancel.mockResolvedValueOnce({ ok: false, code: "PERIOD_CLOSED" }).mockRejectedValueOnce(new Error("offline"));
+  act.cancel.mockResolvedValueOnce({ ok: false, code: "PERIOD_CLOSED", detail: { date: "2026-12-26" } }).mockRejectedValueOnce(new Error("offline"));
   const { dialog, error } = opened();
   dialog().reason.onChange("خطأ");
   dialog().onConfirm();
   await tick();
-  expect(error()).toBe(ar.purchases.errors.code.periodClosed);
+  expect(error()).toBe("الفترة المحاسبية لتاريخ 26/12/2026 مقفلة — يعيد المالك فتحها");
   dialog().onConfirm();
   await tick();
   expect(error()).toBe(ar.errors.network);
