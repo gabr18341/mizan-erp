@@ -1,7 +1,7 @@
 "use server";
 
 import type { z } from "zod";
-import { fail, ok, validationFailed } from "@/lib/actions/result";
+import { fail, validationFailed } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import type { Json } from "@/types/database";
 import { inventoryService, settingsService, stockService } from "./service";
@@ -130,9 +130,9 @@ export async function applyOpeningAction(input: z.input<typeof openingApplySchem
 export async function undoOpeningAction(input: z.input<typeof openingUndoSchema>) {
   return run(openingUndoSchema, input, stockService.undoOpening);
 }
-/** The count review preview (R46): what the post will change, read again just before posting. Quantities only. */
-export async function countPreviewAction(input: z.input<typeof countIdSchema>) {
-  return run(countIdSchema, input, async (i) => ok(await stockService.countPreview(i.companyId, i.countId)));
+/** The count review (R46, T014): what the post will change and which tills to check, read again just before posting. Quantities only. */
+export async function countReviewAction(input: z.input<typeof countIdSchema>) {
+  return run(countIdSchema, input, (i) => stockService.countReview(i.companyId, i.countId));
 }
 
 // ---------------------------------------------------------------- inventory settings (T003 9c): owner only, the RPCs decide and audit

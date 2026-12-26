@@ -60,6 +60,10 @@ describe("countsFromRpc", () => {
     expect(countsFromRpc(null)).toBeNull();
     expect(countsFromRpc([])).toBeNull();
     expect(countsFromRpc({ low_stock: 1 })).toBeNull();
+    // T014: a posted count that late till sales reached; first, and to the counts list in the current branch
+    const late = countsFromRpc({ as_of: "t", count_late_sales: 1, low_stock: 2 });
+    expect(late).toEqual({ asOf: "t", countLateSales: 1, lowStock: 2 });
+    expect(alertItems({ companyId: C, branchId: B, counts: late, rateStale: false, canRates: false, subscriptionDaysLeft: null, canSettings: false })[0]).toEqual({ kind: "count_late_sales", count: 1, href: `/${C}/inventory/counts?branch=${B}` });
     expect(countsFromRpc({ as_of: "t", low_stock: "1" })).toEqual({ asOf: "t" });
     expect(countsFromRpc({ as_of: "t", low_stock: -1 })).toEqual({ asOf: "t" });
   });

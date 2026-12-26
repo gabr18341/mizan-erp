@@ -27,8 +27,8 @@
 #      violation); (f) (T003 Task AP) one bound approval token spent from two sessions at once: exactly one verify_approval succeeds,
 #      the token is consumed and audited once.
 #  11. (T003 Task 6) stock counts: (a) two posts of one submitted count, (b) post vs cancel in both orders, (c) a post waiting on a sale
-#      that holds the item: the difference is computed AFTER the item lock (counted - (book + the sale)), the balance ends at the counted
-#      quantity, (d) two starts of one warehouse on the same item: one wins, the other item_in_open_count, and (g) on disjoint items: both win, (e) a start waiting on an in-flight sale: the snapshot
+#      that holds the item, made after the counting: the difference does not see it (T014: counted - book), the balance ends at the
+#      counted quantity less the sale, (d) two starts of one warehouse on the same item: one wins, the other item_in_open_count, and (g) on disjoint items: both win, (e) a start waiting on an in-flight sale: the snapshot
 #      holds the committed balance, (f) one record request_id from two sessions: recorded once, the other replays.
 #  12. (T003 Task 7, round 2) stock write-offs: (a) two posts of one draft, (b) one post request_id from two sessions, (c) the last unit
 #      posted from two drafts (allow_negative_stock = false), (d) post vs cancel in both orders, (e) two reversals of one posted write-off,
@@ -133,6 +133,11 @@
 #      sales, immediate and later: one posts, the other INSUFFICIENT_STOCK, and the goods reserved for the first customer are still deliverable; (d) a
 #      delivery vs the cancel of the rest, both orders; (e) a delivery vs the cancel of the invoice, both orders; (f) a delivery vs its own reversal, and two
 #      reversals of one note. Every case: sold = delivered + cancelled + reserved, balance = sum(moves), V = 1141 - 1143, no gap in the numbers of the notes.
+#  38. (T014) a count line and what moves beside it: (a) a save that waits for a sale of the item, and a sale that waits for a save: what was first is in the
+#      difference, what was second is not; (b) a save that waits for a till's upload of a sale made before it: seen; (c) a post and a till's upload of a sale made
+#      before the counting, both orders: uploaded first it is in the difference, posted first the upload waits, is accepted and raises SALE_BEFORE_COUNT, so it is
+#      never lost between the two; (d) a save of [A, B], B being new on the sheet, beside an upload of [B, A], both orders: no deadlock; (e) a save beside a session
+#      that wants the item FOR UPDATE, as an item's edit does: no deadlock. Every case: balance = sum(moves).
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -914,7 +919,8 @@ for order in pc cp; do
   cn_ties "11b-$order"
 done
 echo "ok - 11b: post vs cancel in both orders: the first wins, the other DOCUMENT_NOT_DRAFT, a cancel moves nothing, the ledger ties"
-# 11c. a post that waits for a sale holding the item: the difference is computed after the item lock
+# 11c. a post that waits for a sale holding the item: the sale was made after the line was counted, so it leaves the balance and the difference does not see it (T014;
+# before 20270127000001 the difference took the sale in: +1 and a balance of 8)
 X=$(cn_prep 4 8) || fail "11c prep"          # book 10 at the start, counted 8
 SALE4() { echo "begin; select private.apply_stock_move('$TC', '$TB', '$TW', '$(cn_item 4)', null, -3, null, 'sale', 'conc', gen_random_uuid(), null, now())::text; select pg_sleep(1.5); commit;"; }
 rm -f "$T"/t*.err "$T"/t*.out
@@ -923,11 +929,11 @@ sleep 0.4
 "${P[@]}" -c "$(tr_call "public.stock_count_post('$TC', '$X')")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
 wait $p1; r1=$?; wait $p2; r2=$?
 [ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "11c: both sessions should succeed (exit $r1/$r2): $(cat "$T"/t*.err)"
-[ "$(cn_bal 4)" = "8.000000" ] || fail "11c: the balance must be the counted 8 (the difference is computed after the sale), is $(cn_bal 4)"
-[ "$("${P[@]}" -c "select diff_qty from public.stock_count_lines where count_id = '$X'")" = "1.000000" ] || fail "11c: the difference is 8 - (10 - 3) = +1"
-[ "$("${P[@]}" -c "select moves_after_qty from public.stock_count_lines where count_id = '$X'")" = "-3.000000" ] || fail "11c: moves after the start: -3"
+[ "$(cn_bal 4)" = "5.000000" ] || fail "11c: the balance must be the counted 8 less the 3 sold after it, is $(cn_bal 4)"
+[ "$("${P[@]}" -c "select diff_qty from public.stock_count_lines where count_id = '$X'")" = "-2.000000" ] || fail "11c: the difference is 8 - 10 = -2"
+[ "$("${P[@]}" -c "select moves_after_qty from public.stock_count_lines where count_id = '$X'")" = "0.000000" ] || fail "11c: nothing moved up to the counting"
 cn_ties "11c" nogap
-echo "ok - 11c: a post waiting for an in-flight sale: the difference includes the sale (+1), the balance ends at the counted quantity"
+echo "ok - 11c: a post waiting for an in-flight sale: the sale came after the counting, the difference is -2 and the balance 8 - 3"
 # 11d. (fix round 1, I-1) two starts of one warehouse with OVERLAPPING scopes (the same item): one wins, the other item_in_open_count
 STARTI() { echo "begin; $TCLAIMS select (public.stock_count_start('$TC', '$TW', jsonb_build_object('item_ids', jsonb_build_array('$(cn_item $1)'))) ->> 'id')::text; ${2:+select pg_sleep($2);} commit;"; }
 rm -f "$T"/t*.err "$T"/t*.out
@@ -2914,3 +2920,98 @@ done
 "${P[@]}" -c "drop trigger zz_seq_pause on public.document_sequences; drop function public.zz_seq_pause()" >/dev/null || fail "37g cleanup"
 dl_ties "37g"
 echo "ok - 37: deliveries from two sessions: two notes of one line (one exceeds_remaining), one request id twice (one note, one replay), the last available units beside reserved ones (one INSUFFICIENT_STOCK, the reserved goods still deliverable), a delivery vs the cancel of the rest and of the invoice in both orders, two reversals of one note, a sale with a rounding entry beside a note in both orders (no deadlock); sold = delivered + cancelled + reserved, the stock value = 1141 - 1143, no gap in the notes' numbers"
+
+# ---------------------------------------------------------------- 38. (T014) the moment a line is counted, from two sessions
+"${P[@]}" <<'SQL' || fail "38 fixture"
+do $$
+declare v_c uuid; v_b uuid; v_w uuid; v_u uuid; i int; v_i uuid;
+begin
+  select company, b, w, u into v_c, v_b, v_w, v_u from public.zz_tr;
+  update public.companies set settings = settings || '{"allow_negative_stock": true}'::jsonb where id = v_c;
+  for i in 1..12 loop
+    v_i := gen_random_uuid();
+    insert into public.items (id, company_id, code, name_ar, base_unit_id) values (v_i, v_c, 'CM' || i, 'CM' || i, v_u);
+    insert into public.item_units (company_id, item_id, unit_id, factor) values (v_c, v_i, v_u, 1);
+    perform private.apply_stock_move(v_c, v_b, v_w, v_i, null, 10, 5, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());
+  end loop;
+end $$;
+SQL
+cm_item() { "${P[@]}" -c "select id from public.items where company_id = '$TC' and code = 'CM$1'"; }
+cm_run() { "${P[@]}" -c "begin; $TCLAIMS select $1::text; commit;"; }
+cm_start() { cm_run "(public.stock_count_start('$TC', '$TW', jsonb_build_object('item_ids', jsonb_build_array('$(cm_item $1)'))) ->> 'id')" | grep -E '^[0-9a-f-]{36}$'; }
+cm_rec() { # count, item, qty [item, qty]
+  echo "public.stock_count_record('$TC', '$1', jsonb_build_array(jsonb_build_object('item_id','$(cm_item $2)','counted_qty',$3)${4:+, jsonb_build_object('item_id','$(cm_item $4)','counted_qty',$5)}))"; }
+cm_post() { cm_run "public.stock_count_submit('$TC', '$1')" >/dev/null && cm_run "public.stock_count_post('$TC', '$1')" >/dev/null; }
+cm_move() { echo "private.apply_stock_move('$TC', '$TB', '$TW', '$(cm_item $1)', null, $2, null, 'sale', 'conc', gen_random_uuid(), null, now())"; }
+cm_bal() { "${P[@]}" -c "select trim_scale(coalesce(sum(qty), 0)) from public.stock_balances where company_id = '$TC' and warehouse_id = '$TW' and item_id = '$(cm_item $1)'"; }
+cm_line() { "${P[@]}" -c "select trim_scale(moves_after_qty) || '/' || trim_scale(diff_qty) from public.stock_count_lines where count_id = '$1' and item_id = '$(cm_item $2)'"; }
+CMN=700
+cm_doc() { # client uuid, moment, item, qty [item, qty] -> a till's sale of CT1
+  CMN=$((CMN + 1)); local l="jsonb_build_object('item_id','$(cm_item $3)','qty',$4,'unit_price',10)" q=$4
+  [ -n "${5:-}" ] && { l="$l, jsonb_build_object('item_id','$(cm_item $5)','qty',$6,'unit_price',10)"; q=$((q + $6)); }
+  CMD="public.pos_sync('$TC', '$PT1', jsonb_build_object('docs', jsonb_build_array(jsonb_build_object('kind','invoice','seq',$CMN,'payload',jsonb_build_object('client_uuid','$1','number','CT1-'||lpad('$CMN',6,'0'),'cashier_member_id','$PM','client_created_at','$2'::timestamptz,'customer_id',null,'currency','SDG','lines',jsonb_build_array($l),'totals',jsonb_build_object('total',$q * 10),'payments',jsonb_build_array(jsonb_build_object('method','cash','amount',$q * 10,'currency','SDG')))))))"
+}
+cm_now() { "${P[@]}" -c "select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')"; }
+cm_two() { # first statement (then it holds its locks 1.5 s), second statement; MS2 = how long the second took
+  rm -f "$T"/t*.err "$T"/t*.out
+  "${P[@]}" -c "begin; $TCLAIMS select $1::text; select pg_sleep(1.5); commit;" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+  sleep 0.5
+  local t0; t0=$(date +%s%N)
+  "${P[@]}" -c "begin; $TCLAIMS select $2::text; commit;" >"$T/t2.out" 2>"$T/t2.err"; r2=$?
+  MS2=$(( ($(date +%s%N) - t0) / 1000000 )); wait $p1; r1=$?
+}
+cm_ok() { [ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "$1: both sessions must succeed (exit $r1/$r2): $(cat "$T"/t*.err)"; }
+# 38a. the sale first (not committed): the save waits for it, so the counter saw it. Then the save first: the sale waits, and came after it
+X=$(cm_start 1) || fail "38a start"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "begin; select $(cm_move 1 -3)::text; select pg_sleep(1.5); commit;" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.5; t0=$(date +%s%N); cm_run "$(cm_rec $X 1 7)" >"$T/t2.out" 2>"$T/t2.err"; r2=$?; MS2=$(( ($(date +%s%N) - t0) / 1000000 )); wait $p1; r1=$?
+cm_ok "38a"; [ $MS2 -ge 600 ] || fail "38a: the save must wait for the sale's item lock (took $MS2 ms)"
+cm_post $X || fail "38a post"
+[ "$(cm_line $X 1)" = "-3/0" ] && [ "$(cm_bal 1)" = "7" ] || fail "38a: 3 sold, then 7 counted: no difference (line $(cm_line $X 1), balance $(cm_bal 1))"
+X=$(cm_start 2) || fail "38a start 2"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "begin; $TCLAIMS select $(cm_rec $X 2 10)::text; select pg_sleep(1.5); commit;" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.5; t0=$(date +%s%N); "${P[@]}" -c "select $(cm_move 2 -3)::text" >"$T/t2.out" 2>"$T/t2.err"; r2=$?; MS2=$(( ($(date +%s%N) - t0) / 1000000 )); wait $p1; r1=$?
+cm_ok "38a (save first)"; [ $MS2 -ge 600 ] || fail "38a: the sale must wait for the save's item lock (took $MS2 ms)"
+cm_post $X || fail "38a post 2"
+[ "$(cm_line $X 2)" = "0/0" ] && [ "$(cm_bal 2)" = "7" ] || fail "38a: 10 counted, then 3 sold: no difference (line $(cm_line $X 2), balance $(cm_bal 2))"
+# 38b. a save that waits for a till's upload
+X=$(cm_start 3) || fail "38b start"; cm_doc $(sr_uuid) "$(cm_now)" 3 4
+cm_two "$CMD" "$(cm_rec $X 3 6)"; cm_ok "38b"; [ $MS2 -ge 600 ] || fail "38b: the save must wait for the upload (took $MS2 ms)"
+grep -q '"status": "posted"' "$T/t1.out" || fail "38b: the sale is posted: $(cat "$T/t1.out")"
+cm_post $X || fail "38b post"
+[ "$(cm_line $X 3)" = "-4/0" ] && [ "$(cm_bal 3)" = "6" ] || fail "38b: 4 sold, 6 counted: no difference (line $(cm_line $X 3), balance $(cm_bal 3))"
+# 38c. a post beside the upload of a sale made before the counting, both orders
+cm_late() { "${P[@]}" -c "select count(*) from public.sync_issues where company_id = '$TC' and client_uuid = '$1' and error_code = 'SALE_BEFORE_COUNT' and status = 'open'"; }
+X=$(cm_start 4) || fail "38c start"; U=$(sr_uuid); cm_doc $U "$(cm_now)" 4 4
+cm_run "$(cm_rec $X 4 6)" >/dev/null && cm_run "public.stock_count_submit('$TC', '$X')" >/dev/null || fail "38c save"
+cm_two "$CMD" "public.stock_count_post('$TC', '$X')"; cm_ok "38c (upload first)"
+[ "$(cm_line $X 4)" = "-4/0" ] && [ "$(cm_bal 4)" = "6" ] && [ "$(cm_late $U)" = "0" ] || fail "38c: uploaded first: in the difference, no alert (line $(cm_line $X 4), balance $(cm_bal 4), alerts $(cm_late $U))"
+X=$(cm_start 5) || fail "38c start 2"; U=$(sr_uuid); cm_doc $U "$(cm_now)" 5 4
+cm_run "$(cm_rec $X 5 6)" >/dev/null && cm_run "public.stock_count_submit('$TC', '$X')" >/dev/null || fail "38c save 2"
+cm_two "public.stock_count_post('$TC', '$X')" "$CMD"; cm_ok "38c (post first)"; [ $MS2 -ge 600 ] || fail "38c: the upload must wait for the post (took $MS2 ms)"
+[ "$(cm_line $X 5)" = "0/-4" ] && [ "$(cm_bal 5)" = "2" ] && [ "$(cm_late $U)" = "1" ] || fail "38c: posted first: the sale is accepted and told (line $(cm_line $X 5), balance $(cm_bal 5), alerts $(cm_late $U))"
+# 38d. a save of two items, the second one new on the sheet, beside an upload of the same two in the other order
+for o in save upload; do
+  if [ $o = save ]; then A=6; B=7; else A=8; B=9; fi
+  X=$(cm_run "(public.stock_count_start('$TC', '$TW', jsonb_build_object('item_ids', jsonb_build_array('$(cm_item $A)','$(cm_item $B)'))) ->> 'id')" | grep -E '^[0-9a-f-]{36}$') || fail "38d start"
+  "${P[@]}" -c "delete from public.stock_count_lines where count_id = '$X' and item_id = '$(cm_item $B)'; delete from public.stock_count_open_items where count_id = '$X' and item_id = '$(cm_item $B)'" >/dev/null || fail "38d sheet"
+  # saved first: the sale is made after the counting (a till's clock ahead: its arrival is the moment); uploaded first: before it
+  [ $o = save ] && M="2099-01-01T00:00:00Z" || M="$(cm_now)"
+  cm_doc $(sr_uuid) "$M" $B 1 $A 1
+  if [ $o = save ]; then cm_two "$(cm_rec $X $A 10 $B 10)" "$CMD"; else cm_two "$CMD" "$(cm_rec $X $A 9 $B 9)"; fi
+  cm_ok "38d ($o first)"
+  cm_post $X || fail "38d post"
+  [ "$(cm_bal $A)" = "9" ] && [ "$(cm_bal $B)" = "9" ] || fail "38d ($o first): 9 of each (balances $(cm_bal $A), $(cm_bal $B); lines $(cm_line $X $A), $(cm_line $X $B))"
+done
+# 38e. a save beside a session that wants the item FOR UPDATE
+X=$(cm_start 10) || fail "38e start"; E10="(select i.id from public.items i where i.id = '$(cm_item 10)' for update)"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "begin; select $E10; select pg_sleep(1.5); commit;" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.5; cm_run "$(cm_rec $X 10 9)" >"$T/t2.out" 2>"$T/t2.err"; r2=$?; wait $p1; r1=$?; cm_ok "38e (edit first)"
+"${P[@]}" -c "begin; $TCLAIMS select $(cm_rec $X 10 9)::text; select pg_sleep(1.5); commit;" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.5; "${P[@]}" -c "select $E10" >"$T/t2.out" 2>"$T/t2.err"; r2=$?; wait $p1; r1=$?; cm_ok "38e (save first)"
+cm_post $X || fail "38e post"; [ "$(cm_bal 10)" = "9" ] || fail "38e: 9 counted"
+cn_ties "38" nogap
+echo "ok - 38: a count line beside what moves: a save and a sale of the item in both orders (each waits; the first is in the difference, the second is not), a save that waits for a till's upload, a post beside the upload of a sale made before the counting in both orders (in the difference, or accepted with SALE_BEFORE_COUNT), a save beside an upload of the same items in the other order and beside an item's edit (no deadlock); balance = sum(moves)"

@@ -254,7 +254,7 @@ test.describe("stock documents with the database", () => {
     // counting blind: wait for the sheet itself, then no book column (exact names: the blind hint «الأرصدة الدفترية…» is not one)
     await expect(phone.getByTestId("count-progress")).toBeVisible({ timeout: 20_000 });
     await expect(phone.getByText(/الأرصدة الدفترية تظهر بعد إرسال الجرد/)).toBeVisible();
-    for (const name of ["الدفتري", "الدفتري الآن", "الدفتري عند البدء", "الفرق عند الاعتماد"]) {
+    for (const name of ["الدفتري", "الرصيد بعد الاعتماد", "تحرّك بعد العدّ", "الدفتري عند البدء", "الفرق عند الاعتماد"]) {
       await expect(phone.getByRole("columnheader", { name, exact: true })).toHaveCount(0);
     }
     const wide = await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -277,8 +277,8 @@ test.describe("stock documents with the database", () => {
     expect(bodies).not.toMatch(COST_LEAK);
 
     await page.goto(countUrl);
-    // the review shows the book now and the difference that will be posted (I-5), re-read when it opens
-    await expect(page.getByRole("columnheader", { name: "الدفتري الآن" })).toBeVisible();
+    // the review shows the balance the post leaves and the difference that will be posted (I-5), re-read when it opens
+    await expect(page.getByRole("columnheader", { name: "الرصيد بعد الاعتماد" })).toBeVisible();
     await expect(page.getByRole("columnheader", { name: "الفرق عند الاعتماد" })).toBeVisible();
     await page.getByRole("button", { name: "اعتمد الجرد" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "اعتمد الجرد" }).click();
@@ -763,11 +763,62 @@ test.describe("stock documents (previews, no database)", () => {
     await expect(page.getByText("صحّح الأرقام المرفوضة ثم احفظ العدّ قبل الإرسال: شاي سائب")).toBeVisible();
   });
 
-  test("count review shows the difference that will be posted and says when the book moved since the start (I-5)", async ({ page }) => {
+  test("count review shows the difference that will be posted, what moved after each line was counted and what is left (I-5, T014)", async ({ page }) => {
     await page.goto("/design/inventory/stock/count-review");
     await expect(page.getByRole("columnheader", { name: "الفرق عند الاعتماد" })).toBeVisible();
-    await expect(page.getByRole("columnheader", { name: "الدفتري الآن" })).toBeVisible();
-    await expect(page.getByText("تغيّر الرصيد منذ بدء الجرد").first()).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "الرصيد بعد الاعتماد" })).toBeVisible();
+    // 236 counted of 240, then two were sold: the difference is -4, not -2, and 234 are left
+    await expect(page.getByRole("columnheader", { name: "تحرّك بعد العدّ" })).toBeVisible();
+    const sugar = page.getByRole("row", { name: /سكر/ });
+    for (const v of ["-2", "-4", "234"]) await expect(sugar.getByText(new RegExp(`^${v} `))).toBeVisible();
+    await expect(page.getByText(/يبقى أثره على الرصيد/)).toBeVisible();
+  });
+
+  test("a cancellation after the counting is said apart from what moved, with what to do if the goods came back (T014)", async ({ page }) => {
+    await page.goto("/design/inventory/stock/count-review?corrected=1");
+    const note = page.getByText(/أُلغيت حركة واحدة بعد عدّ أصنافها/);
+    await expect(note).toBeVisible();
+    await expect(note).toContainText("أرز");
+    await expect(note).toContainText("+2");
+    await expect(note).toContainText("فأعد عدّ الصنف في جرد جديد");
+    await page.goto("/design/inventory/stock/count-review");
+    await expect(page.getByRole("columnheader", { name: "تحرّك بعد العدّ" })).toBeVisible();
+    await expect(page.getByText(/بعد عدّ أصنافها/)).toHaveCount(0);
+  });
+
+  test("before a count is posted: the till that did not upload and the sales waiting are said on the page and in the dialog, and posting stays possible (T014)", async ({ page }) => {
+    await page.goto("/design/inventory/stock/count-review?tills=1");
+    await expect(page.getByText(/كاشير المدخل \(MAIN1\) عليه وردية مفتوحة ولم يرفع مبيعات منذ/)).toBeVisible();
+    await clickHydrated(page.getByRole("button", { name: "اعتمد الجرد" }));
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText(/كاشير المدخل \(MAIN1\) عليه وردية مفتوحة/)).toBeVisible();
+    await expect(dialog.getByText(/MAIN2.000118/)).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "اعتمد الجرد" })).toBeEnabled();
+  });
+
+  test("count: a line saves itself when it is left and says so (T014)", async ({ page }) => {
+    await page.goto("/design/inventory/stock/count-sheet?slowSave=1");
+    await expect(page.getByText(/كل صنف يُحفظ وحده/)).toBeVisible();
+    const flour = page.getByLabel(/^المعدود — دقيق 25 كيلو/);
+    await hydrated(flour);
+    await flour.fill("4");
+    await flour.press("Enter");
+    await expect(page.getByText("يُحفظ…")).toBeVisible();
+    await expect(page.getByText("حُفظ", { exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("count-progress")).toHaveText("عُدّت 4 أسطر من 6");
+  });
+
+  test("a posted count that late sales reached: said on the list and on the count, and «correct the count» opens it with its items (T014)", async ({ page }) => {
+    for (const screen of ["counts", "count-posted"]) {
+      await page.goto(`/design/inventory/stock/${screen}?late=1`);
+      const alert = page.getByRole("status").or(page.getByRole("alert")).filter({ hasText: "يحتاج تصحيحاً" });
+      await expect(alert).toContainText("وصلت بعد اعتماده عمليتا بيع");
+      await expect(alert.getByRole("link", { name: "صحّح الجرد" })).toHaveAttribute("href", /\/inventory\/counts\/new\?warehouse=[0-9a-f-]{36}&items=[0-9a-f-]{36}(,|%2C)[0-9a-f-]{36}/);
+    }
+    await page.goto("/design/inventory/stock/count-new?correct=1");
+    await expect(page.getByRole("radio", { name: "أصناف أختارها" })).toBeChecked();
+    await expect(page.getByRole("button", { name: /^احذف / })).toHaveCount(2);
+    await expect(page.getByRole("button", { name: "ابدأ الجرد" })).toBeEnabled();
   });
 
   test("two fast scans before the first item's batches arrive keep both lines and the batches (I-6)", async ({ page }) => {

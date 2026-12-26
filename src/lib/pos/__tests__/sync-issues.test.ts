@@ -36,6 +36,8 @@ describe("who may close a review (sync_issue_resolve round 2, R-3)", () => {
 
   it("a device sale below zero stock (NEGATIVE_STOCK_SOLD, nav N3) also needs inventory.adjust; with a discount, both", () => {
     expect(closePermissions(["NEGATIVE_STOCK_SOLD"])).toEqual([RESOLVE, "inventory.adjust"]);
+    // T014: a sale made before a posted count is closed without a new count only by who may post counts
+    expect(closePermissions(["SALE_BEFORE_COUNT", "STOCK_DATE_MOVED"])).toEqual([RESOLVE, "inventory.count.post"]);
     expect(closePermissions(["DISCOUNT_UNAPPROVED", "NEGATIVE_STOCK_SOLD"])).toEqual([RESOLVE, "sales.discount.approve", "inventory.adjust"]);
     const review = { kind: "review" as const, status: "open" as const, docType: "invoice" as const, errorCode: "NEGATIVE_STOCK_SOLD", codes: ["NEGATIVE_STOCK_SOLD"] };
     // the accountant (pos.sync.resolve only) is shown what is missing; the branch manager accepts

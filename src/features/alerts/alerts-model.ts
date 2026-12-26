@@ -2,16 +2,18 @@
 // age, the subscription's end). Pure: safe in the browser and on the server, and small, because it ships in the shell's bundle.
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 
-export type AlertKind = "low_stock" | "expiry" | "ar_overdue" | "ap_overdue" | "rate_stale" | "subscription_ending";
+export type AlertKind = "count_late_sales" | "low_stock" | "expiry" | "ar_overdue" | "ap_overdue" | "rate_stale" | "subscription_ending";
 
 /** alerts_counts in the app's words. An ABSENT count means the member may not see it (never "0 because not allowed"). */
-export type AlertCounts = { asOf: string; lowStock?: number; expiry?: number; arOverdue?: number; apOverdue?: number };
+export type AlertCounts = { asOf: string; /** posted counts that late till sales reached (T014) */ countLateSales?: number; lowStock?: number; expiry?: number; arOverdue?: number; apOverdue?: number };
 
 /** One line of the bell's panel. href null: an action of the shell (rate_stale opens the rate dialog). */
 export type AlertItem = { kind: AlertKind; count: number | null; href: string | null };
 
 /** The page each counted alert opens (the page whose right and branch scope gate the count). */
 const PAGES = {
+  // first: the stock of these items is wrong until they are counted again
+  count_late_sales: "/inventory/counts",
   low_stock: "/inventory/reports/low-stock",
   expiry: "/inventory/reports/expiry",
   ar_overdue: "/sales/debts",
@@ -19,6 +21,7 @@ const PAGES = {
 } as const;
 
 const COUNT_KEYS = [
+  ["count_late_sales", "countLateSales"],
   ["low_stock", "lowStock"],
   ["expiry", "expiry"],
   ["ar_overdue", "arOverdue"],

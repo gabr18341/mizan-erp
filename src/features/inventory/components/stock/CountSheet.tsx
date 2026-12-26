@@ -4,7 +4,7 @@ import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { useLocale, useTranslations } from "next-intl";
 import { useRefusalError } from "@/lib/hooks/useRefusalError";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -19,11 +19,14 @@ import { Heading, Text } from "@/components/ui/text";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { Warning } from "@/lib/actions/result";
 import type { BatchOption } from "@/types/stock";
-import { cancelCountAction, countPreviewAction, postCountAction, recordCountAction, submitCountAction } from "../../actions";
+import { cancelCountAction, countReviewAction, postCountAction, recordCountAction, submitCountAction } from "../../actions";
 import { DocWarnings, fetchItemStock, isConflict, PREVIEW_SAVE_MS, useDocErrors, useItemSearch } from "./doc-client";
-import { QTY_DECIMALS, countChunks, countKey, countProgress, countStepMessage, keepUnsent, qtyDecimalsFor } from "./stock-model";
+import { tillWarnings } from "@/lib/inventory/counts";
+import type { CountTillWarning } from "@/types/stock";
+import { TillWarnings } from "./TillWarnings";
+import { QTY_DECIMALS, countChunks, countKey, countProgress, countRequestIds, countStepMessage, keepUnsent, qtyDecimalsFor } from "./stock-model";
 import type { LookupItem } from "@/types/inventory";
-import type { CountEntry } from "./stock-model";
+import type { CountEntry, CountPayload } from "./stock-model";
 import { fmtIsoDate, fmtNum } from "./stock-format";
 
 export type SheetLine = { key: string; itemId: string; batchId: string | null; item: string; code: string; batch: string | null; unit: string; decimals: number; counted: string | null };
@@ -32,11 +35,12 @@ const SHOWN = 100;
 
 /**
  * The count sheet (aggregated entry): find a line by scanning or searching and type the TOTAL counted in the base unit; the last value
- * typed is the one saved (stock_count_record, last value wins). Saving sends only what changed, in calls of at most 500 lines, each
- * with its own request id (safe to retry). Book quantities are not shown while counting. An item in the count's scope but not on the
+ * typed is the one saved (stock_count_record, last value wins). The moment of the save is the moment of the count (T014), so a line saves
+ * itself when its field is left or Enter is pressed; «save» sends what is left (a refused line, a lost answer), in calls of at most 500 lines,
+ * each with its own request id (safe to retry). Saves go one after another. Book quantities are not shown while counting. An item in the count's scope but not on the
  * sheet can be added; the server decides whether it belongs.
  */
-export function CountSheet({ companyId, fractions, count, lines, canCount, canPost, expected, preview }: {
+export function CountSheet({ companyId, fractions, count, lines, canCount, canPost, expected, tills, preview }: {
   companyId: string;
   /** O22: unit id -> allows_fractions; a count is entered in the item's base unit. */
   fractions: Record<string, boolean>;
@@ -44,8 +48,10 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
   lines: SheetLine[]; canCount: boolean; canPost: boolean;
   /** At review: the difference per line the page showed (counted − current book); checked again when posting is asked (R46). */
   expected?: Record<string, string | null>;
+  /** At review, for who may post: the tills to check first, as the page read them; read again when posting is asked. */
+  tills?: CountTillWarning[];
   /** Design previews: sample entries, and `slowSave` answers a save with «saved» after PREVIEW_SAVE_MS (3 s, no server). */
-  preview?: { entries?: Record<string, string>; problems?: boolean; done?: string; slowSave?: boolean };
+  preview?: { entries?: Record<string, string>; problems?: boolean; done?: string; slowSave?: boolean; tills?: CountTillWarning[] };
 }) {
   const t = useTranslations("inventory.stock.counts");
   const tc = useTranslations("inventory.stock.common");
@@ -66,18 +72,32 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
   const [moved, setMoved] = useState<string | null>(null);
   const [dialog, setDialog] = useState<"submit" | "post" | "cancel" | null>(null);
   const [reason, setReason] = useState("");
-  const ids = useRef(new Map<string, string>());
+  const [ids] = useState(() => countRequestIds(() => crypto.randomUUID()));
+  // what this page saved since the sheet was read: shown and counted at once, without reading the whole sheet again for each line
+  const [savedHere, setSavedHere] = useState<Record<string, string>>({});
+  // the lines on their way now, and the saves, one after another: a line's save never overtakes an earlier one of the same line
+  const [sending, setSending] = useState<Record<string, string>>({});
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const [checkTills, setCheckTills] = useState<CountTillWarning[] | null>(null);
+  const tillsNow = checkTills ?? preview?.tills ?? tills ?? [];
   const inputs = useRef(new Map<string, HTMLDivElement | null>());
 
   // an off-sheet line saved and re-read is on the sheet now: the sheet's copy wins
-  const all = useMemo(() => { const onSheet = new Set(lines.map((l) => l.key)); return [...lines, ...extra.filter((x) => !onSheet.has(x.key))]; }, [lines, extra]);
+  const all = useMemo(() => {
+    const onSheet = new Set(lines.map((l) => l.key));
+    return [...lines, ...extra.filter((x) => !onSheet.has(x.key))].map((l) => (savedHere[l.key] === undefined ? l : { ...l, counted: savedHere[l.key] }));
+  }, [lines, extra, savedHere]);
   const entries: Record<string, CountEntry> = {};
   for (const l of all) if (texts[l.key] !== undefined) entries[l.key] = { itemId: l.itemId, batchId: l.batchId, text: texts[l.key], saved: l.counted };
   const decimalsOf = (itemId: string) => all.find((l) => l.itemId === itemId)?.decimals ?? QTY_DECIMALS;
   const { chunks, problems } = countChunks(entries, decimalsOf);
+  // the saves run later than the render that asked for them: they read what is typed then
+  const latest = useRef({ entries, texts });
+  useEffect(() => { latest.current = { entries, texts }; });
   const unsaved = chunks.reduce((n, c) => n + c.length, 0);
   // saved lines only: a typed entry counts once it is saved, a refused one never (I-2)
-  const progress = countProgress(lines.map((l) => ({ countedQty: l.counted })));
+  const sheetKeys = new Set(lines.map((l) => l.key));
+  const progress = countProgress(all.filter((l) => sheetKeys.has(l.key) || l.counted !== null).map((l) => ({ countedQty: l.counted })));
   const refused = all.filter((l) => problems[l.key]);
   const q = filter.trim().toLowerCase();
   const matching = q ? all.filter((l) => l.item.toLowerCase().includes(q) || l.code.toLowerCase().includes(q) || (l.batch ?? "").toLowerCase().includes(q)) : all;
@@ -110,44 +130,72 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
     });
   }
 
+  const inTurn = <T,>(run: () => Promise<T>): Promise<T> => {
+    const mine = queue.current.then(run, run);
+    queue.current = mine.catch(() => undefined);
+    return mine;
+  };
+
+  /** Sends these entries; only what was sent is cleared once acknowledged (N-2). True when every call was taken. */
+  async function send(calls: CountPayload[][], typed: Record<string, string>): Promise<boolean> {
+    let saved = 0;
+    for (const chunk of calls) {
+      const keys = chunk.map((c) => countKey(c.itemId, c.batchId ?? null));
+      const requestId = ids.of(chunk);
+      const call = preview?.slowSave
+        ? new Promise<{ ok: true; data: unknown }>((ready) => setTimeout(() => ready({ ok: true, data: {} }), PREVIEW_SAVE_MS))
+        : recordCountAction({ companyId, countId: count.id, requestId, lines: chunk });
+      const res = await call.catch(() => undefined);
+      if (!res) { setError(docErrors(undefined, true).form); return false; }
+      if (!res.ok) {
+        if (isConflict(res)) ids.answered(chunk);
+        const e = docErrors(res);
+        // a line error names the line of this call: map it back to the sheet line
+        setLineErrors((cur) => ({ ...cur, ...Object.fromEntries(Object.entries(e.lines).map(([n, m]) => [keys[Number(n) - 1], m])) }));
+        setError(e.form, res);
+        return false;
+      }
+      ids.answered(chunk);
+      const sent = Object.fromEntries(keys.map((k) => [k, typed[k]]));
+      setSavedHere((cur) => ({ ...cur, ...Object.fromEntries(chunk.map((c, i) => [keys[i], c.countedQty])) }));
+      setTexts((cur) => keepUnsent(cur, sent));
+      setLineErrors((cur) => Object.fromEntries(Object.entries(cur).filter(([k]) => !keys.includes(k))));
+      saved += chunk.length;
+      setSavedNote(t("savedN", { count: saved }));
+    }
+    return true;
+  }
+
+  /** The line's field was left, or Enter was pressed in it: what was typed is saved now, its moment is the moment of the count (T014). */
+  function commitLine(key: string) {
+    const typed = texts[key];
+    if (!editable || typed === undefined || typed.trim() === "" || problems[key] || key.endsWith(":?") || sending[key] === typed) return;
+    setSending((cur) => ({ ...cur, [key]: typed }));
+    void inTurn(async () => {
+      const entry = latest.current.entries[key];
+      // typed further since: that text saves itself when its field is left
+      if (!entry || entry.text !== typed) return;
+      setError(null); setSavedNote(null);
+      await send(countChunks({ [key]: entry }, () => QTY_DECIMALS).chunks, { [key]: typed });
+    }).finally(() => setSending((cur) => { const { [key]: mine, ...rest } = cur; return mine === typed ? rest : cur; }));
+  }
+
+  /** What is typed and not saved yet: a line whose save was refused or lost, or one still being typed. */
   async function save(): Promise<boolean> {
-    setError(null); setSavedNote(null);
     if (Object.keys(problems).length) return false;
     if (extra.some((l) => l.key.endsWith(":?"))) { setError(tc("problems.batch")); return false; }
-    const textsAtStart = texts;
     setPending(true);
-    // what this save sends, by sheet line: only those entries are cleared once acknowledged (N-2)
-    const sent: Record<string, string> = {};
-    // (an off-sheet line stays in `extra` until the re-read brings it as a sheet line, which then wins in `all`)
-    const clearAcknowledged = () => setTexts((cur) => keepUnsent(cur, sent));
     try {
-      let saved = 0;
-      for (const chunk of chunks) {
-        const sig = JSON.stringify(chunk);
-        let requestId = ids.current.get(sig);
-        if (!requestId) { requestId = crypto.randomUUID(); ids.current.set(sig, requestId); }
-        const call = preview?.slowSave
-          ? new Promise<{ ok: true; data: unknown }>((done) => setTimeout(() => done({ ok: true, data: {} }), PREVIEW_SAVE_MS))
-          : recordCountAction({ companyId, countId: count.id, requestId, lines: chunk });
-        const res = await call.catch(() => undefined);
-        if (!res) { if (saved) { clearAcknowledged(); router.refresh(); } setError(docErrors(undefined, true).form); return false; }
-        if (!res.ok) {
-          if (isConflict(res)) ids.current.delete(sig);
-          const e = docErrors(res);
-          // a line error names the line of this call: map it back to the sheet line
-          setLineErrors(Object.fromEntries(Object.entries(e.lines).map(([n, m]) => { const c = chunk[Number(n) - 1]; return [countKey(c.itemId, c.batchId ?? null), m]; })));
-          setError(e.form, res);
-          if (saved) { clearAcknowledged(); router.refresh(); }
-          return false;
-        }
-        for (const c of chunk) { const k = countKey(c.itemId, c.batchId ?? null); sent[k] = textsAtStart[k]; }
-        saved += chunk.length;
-      }
-      setLineErrors({});
-      if (saved) setSavedNote(t("savedN", { count: saved }));
-      clearAcknowledged();
-      router.refresh();
-      return true;
+      return await inTurn(async () => {
+        const now = latest.current;
+        const left = countChunks(now.entries, decimalsOf);
+        if (Object.keys(left.problems).length) return false;
+        if (left.chunks.length === 0) return true;
+        setError(null); setSavedNote(null);
+        const done = await send(left.chunks, now.texts);
+        router.refresh();
+        return done;
+      });
     } finally {
       setPending(false);
     }
@@ -161,21 +209,22 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
     setDialog("submit");
   }
 
-  /** Before posting, the differences are read again: if the book moved since the page was read, the page shows the new ones. */
+  /** Before posting, the review is read again: the tills to check are said before the confirmation, and if a difference changed the page shows the new ones. */
   async function askPost() {
     setError(null); setMoved(null);
-    const res = await countPreviewAction({ companyId, countId: count.id }).catch(() => undefined);
+    const res = await countReviewAction({ companyId, countId: count.id }).catch(() => undefined);
     // the figures could not be read again now: say so; the post computes them under its locks anyway (m-g)
     if (!res?.ok) setMoved(t("recheckFailed"));
-    else if (expected) {
-      const changed = res.data.filter((p) => (expected[p.lineId] ?? null) !== p.diffQty).length;
+    else {
+      setCheckTills(res.data.warnings);
+      const changed = expected ? res.data.lines.filter((p) => (expected[p.lineId] ?? null) !== p.diffQty).length : 0;
       if (changed) { setMoved(t("diffsChanged", { count: changed })); router.refresh(); }
     }
     setDialog("post");
   }
 
   async function step(kind: "submit" | "post" | "cancel") {
-    if (kind === "submit" && unsaved > 0 && !(await save())) { setDialog(null); return; }
+    if (kind === "submit" && !(await save())) { setDialog(null); return; }
     setPending(true); setError(null);
     try {
       const call = kind === "submit" ? submitCountAction({ companyId, countId: count.id })
@@ -185,6 +234,7 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
       setDialog(null);
       const m = countStepMessage(kind, res.data as { alreadyDone?: boolean; adjusted?: number });
       setDone({ text: t(m.key, m.values), data: res.data, warnings: res.warnings });
+      if (kind === "post") setCheckTills([]);
       router.refresh();
     } finally {
       setPending(false);
@@ -200,7 +250,9 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
     <Stack>
       <LeaveGuard when={unsaved > 0 && !pending && !done} messages={ui.leave} />
       {done ? <Alert tone="success">{done.text}</Alert> : null}
-      {done ? <DocWarnings data={done.data} warnings={done.warnings} /> : null}
+      {/* the tills' warnings are said in full by their own component; the rest by their sentence */}
+      {done ? <TillWarnings warnings={tillWarnings((done.data as { warnings?: unknown } | null)?.warnings)} /> : null}
+      {done ? <DocWarnings data={done.data} warnings={done.warnings?.filter((w) => !w.code.startsWith("TILL_"))} /> : null}
       {savedNote && !done ? <Alert tone="success">{savedNote}</Alert> : null}
       {count.status === "in_progress" ? (
         <Card>
@@ -208,6 +260,7 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
             <Heading>{t("entry")}</Heading>
             <Text>{t("entryIntro")}</Text>
             <Text variant="meta">{t("zeroHint")} {t("blind")}</Text>
+            {editable ? <Alert tone="info">{t("saveEach")}</Alert> : null}
             <Text testId="count-progress">{t("progress", { counted: progress.counted, total: progress.total })}</Text>
             {editable ? (
               <ItemPicker label={tc("addItem")} hint={tc("pickHint")} query={search.query} onQueryChange={search.setQuery} options={search.options}
@@ -237,8 +290,9 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
                   key: "counted", header: t("counted"), size: "l", cell: (l) => editable ? (
                     <div ref={(el) => { inputs.current.set(l.key, el); }}>
                       <QuantityInput labelHidden label={`${t("counted")} — ${l.item}${l.batch ? ` ${l.batch}` : ""}`} value={texts[l.key] ?? l.counted ?? ""} unit={l.unit}
-                        decimals={l.decimals} messages={ui.quantity} hint={l.counted === null && texts[l.key] === undefined ? t("notCounted") : undefined}
-                        onChange={(v) => setTexts((cur) => ({ ...cur, [l.key]: v }))} />
+                        decimals={l.decimals} messages={ui.quantity} onCommit={() => commitLine(l.key)}
+                        hint={sending[l.key] !== undefined ? t("lineSaving") : texts[l.key] !== undefined ? undefined : l.counted === null ? t("notCounted") : savedHere[l.key] !== undefined ? t("lineSaved") : undefined}
+                        onChange={(v) => { ids.typed(l.key); setTexts((cur) => ({ ...cur, [l.key]: v })); }} />
                     </div>
                   ) : <Text variant="num" as="span">{l.counted === null ? t("notCounted") : `${fmtNum(l.counted)} ${l.unit}`}</Text>,
                 },
@@ -258,6 +312,7 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
           </Stack>
         </Card>
       ) : null}
+      {count.status === "submitted" && canPost && !done ? <TillWarnings warnings={tillsNow} /> : null}
       {count.status === "submitted" && canPost && !done ? (
         <Row>
           <Button variant="primary" onClick={() => void askPost()}>{t("post")}</Button>
@@ -273,6 +328,7 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
       </ConfirmDialog>
       <ConfirmDialog open={dialog === "post"} title={t("postTitle")} onClose={() => setDialog(null)} onConfirm={() => void step("post")} confirmLabel={t("post")}
         cancelLabel={tc("back")} pending={pending} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} refusal={refusal} />}>
+        <TillWarnings warnings={tillsNow} />
         {moved ? <Alert tone="warning">{moved}</Alert> : null}
         <Text>{t("postConfirm")}</Text>
       </ConfirmDialog>

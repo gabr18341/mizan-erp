@@ -15,10 +15,12 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   const loaded = await stockCtx(companyId, sp, "counts");
   if (!loaded) return <NoPermission />;
   const tab = tabOf(sp, ["open", "done"] as const, "open");
-  const [rows, names, categories] = await Promise.all([
+  const [rows, every, categories] = await Promise.all([
     stockService.counts(companyId, { branchId: loaded.ctx.branch ?? undefined, status: tab === "open" ? ["in_progress", "submitted"] : ["posted", "cancelled"], limit: STOCK_LIST_CAP }),
-    stockService.names(companyId, { itemIds: [], batchIds: [] }),
+    stockService.lateCounts(companyId),
     inventoryService.listCategories(companyId),
   ]);
-  return <CountListView ctx={listCtx(loaded, sp, "counts")} rows={rows} names={names} categories={categories} tab={tab} />;
+  const late = every.filter((c) => !loaded.ctx.branch || c.branchId === loaded.ctx.branch);
+  const names = await stockService.names(companyId, { itemIds: late.flatMap((c) => c.items.map((i) => i.itemId)), batchIds: [] });
+  return <CountListView late={late} ctx={listCtx(loaded, sp, "counts")} rows={rows} names={names} categories={categories} tab={tab} />;
 }

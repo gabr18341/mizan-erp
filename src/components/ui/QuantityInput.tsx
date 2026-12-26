@@ -23,11 +23,12 @@ export function quantityMessage(problem: QuantityProblem, m: QuantityMessages, d
  * characters are refused, never reshaped; `decimals` is how many decimal places the unit allows (0 for pieces, 3 for kg). Each problem
  * shows its field error from `messages` (useUiMessages().quantity).
  */
-export function QuantityInput({ label, value, onChange, unit, units, unitValue, onUnitChange, unitLabel, hint, error: serverError, disabled, decimals, messages, labelHidden }: {
+export function QuantityInput({ label, value, onChange, unit, units, unitValue, onUnitChange, unitLabel, hint, error: serverError, disabled, decimals, messages, labelHidden, onCommit }: {
   label: string; value: string; onChange: (value: string) => void;
   unit?: string; units?: { value: string; label: string }[]; unitValue?: string; onUnitChange?: (unit: string) => void; unitLabel?: string;
   hint?: string; error?: string; disabled?: boolean; decimals?: number; messages: QuantityMessages;
   /** Screen-reader-only label (inside a table cell, whose column header shows it). */ labelHidden?: boolean;
+  /** The number is finished: the field was left, or Enter was pressed in it. */ onCommit?: () => void;
 }) {
   const id = useId();
   const error = serverError ?? quantityMessage(quantityProblem(value, decimals), messages, decimals);
@@ -38,7 +39,8 @@ export function QuantityInput({ label, value, onChange, unit, units, unitValue, 
       <div className={units ? "mz-qty__row mz-qty__row--units" : "mz-qty__row"}>
         <input id={id} className="mz-field__input" inputMode="decimal" dir="ltr" autoComplete="off" value={value} disabled={disabled}
           aria-invalid={error ? true : undefined} aria-describedby={note ? `${id}-note` : undefined}
-          onChange={(e) => onChange(normalizeQuantity(e.target.value))} />
+          onChange={(e) => onChange(normalizeQuantity(e.target.value))} onBlur={onCommit}
+          onKeyDown={onCommit ? (e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); onCommit(); } } : undefined} />
         {units ? (
           <select className="mz-field__input mz-qty__unit" aria-label={unitLabel ?? label} value={unitValue} disabled={disabled} onChange={(e) => onUnitChange?.(e.target.value)}>
             {units.map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}

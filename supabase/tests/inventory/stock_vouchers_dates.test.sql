@@ -33,6 +33,17 @@ begin
   end loop;
 end $$;
 
+-- T014: it is midday in the company, whatever the hour of the run: its time zone becomes the whole-hour one where it is now between 12:00 and 13:00, so the
+-- test's documents of «today» and the moment they are entered never fall on two days, and the company's day is the UTC day (its periods cover it)
+create or replace function tests.dd_noon(p_company uuid)
+returns void language plpgsql as $$
+declare v_off int := 12 - extract(hour from now() at time zone 'UTC')::int;
+begin
+  perform tests.dd_cover(p_company, (now() at time zone 'UTC')::date - 3);
+  perform tests.as_postgres();
+  update public.companies set timezone = case when v_off = 0 then 'Etc/GMT' when v_off > 0 then 'Etc/GMT-' || v_off else 'Etc/GMT+' || (- v_off) end where id = p_company;
+end $$;
+
 -- the distinct move dates (company time) of a document's moves, comma separated, ascending
 create or replace function tests.dd_mdates(p_company uuid, p_source text, p_doc uuid, p_type text default null)
 returns text language plpgsql as $$

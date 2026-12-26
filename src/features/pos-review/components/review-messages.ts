@@ -61,6 +61,8 @@ export function resolveMessage(tr: ErrorsTranslator, te: ErrorsTranslator, tc: E
   if (result.code === "VALIDATION_FAILED" && errors.length > 0) return fieldSentences(tr, te, errors).join(" · ");
   // accepting a device sale below zero stock also needs inventory.adjust at the branch (NEGATIVE_STOCK_SOLD, nav N5 contract)
   if (result.code === "INSUFFICIENT_PERMISSION" && (result.detail as { permission?: unknown } | undefined)?.permission === "inventory.adjust") return tr("errors.acceptNeedsAdjust");
+  // closing a late sale without a new count also needs the right to post counts (SALE_BEFORE_COUNT, T014)
+  if (result.code === "INSUFFICIENT_PERMISSION" && (result.detail as { permission?: unknown } | undefined)?.permission === "inventory.count.post") return tr("errors.acceptNeedsCountPost");
   return errorMessage(te, result) ?? te("UNKNOWN");
 }
 
@@ -78,20 +80,21 @@ export function personText(people: Record<string, IssuePerson>, id: string | nul
 }
 
 /** The shell's permission hints as the permission keys sync_issue_resolve checks. */
-export function heldPermissions(can: { posSyncResolve?: boolean; discountApprove?: boolean; creditOverride?: boolean; priceOverride?: boolean; stockAdjust?: boolean }): string[] {
+export function heldPermissions(can: { posSyncResolve?: boolean; discountApprove?: boolean; creditOverride?: boolean; priceOverride?: boolean; stockAdjust?: boolean; stockCountPost?: boolean }): string[] {
   return [
     ...(can.posSyncResolve ? ["pos.sync.resolve"] : []),
     ...(can.discountApprove ? ["sales.discount.approve"] : []),
     ...(can.creditOverride ? ["sales.credit.override"] : []),
     ...(can.priceOverride ? ["pos.price.override"] : []),
     ...(can.stockAdjust ? ["inventory.adjust"] : []),
+    ...(can.stockCountPost ? ["inventory.count.post"] : []),
   ];
 }
 
 /** The message key (sales.posReview.perm.<key>) of a permission. */
 export const PERMISSION_KEY: Record<string, string> = {
   "pos.sync.resolve": "posSyncResolve", "sales.discount.approve": "discountApprove", "sales.credit.override": "creditOverride", "pos.price.override": "priceOverride",
-  "inventory.adjust": "stockAdjust",
+  "inventory.adjust": "stockAdjust", "inventory.count.post": "stockCountPost",
 };
 
 /** How an issue ended, as a message key of sales.posReview: its resolution when known, else its status. */
