@@ -24,6 +24,8 @@
 --   3a. The sales to the cash customer become till sales in shifts (T011).
 --   3b. A small SECOND company through the RPCs (2,000 sales invoices, 102 purchase invoices, ~90 receipts): scripts/perf-check.ts flags a
 --      read of a big table that is not bound to the caller's company (fix round 1, I3).
+--   3c. Sales for later delivery through the RPCs (T012): 1,000 of 1-4 lines over the last 60 days, a third untouched, a third half
+--      delivered, a third delivered whole, and one invoice of 60 lines (perf.k later_invoice) for the form and the note.
 --   4. VACUUM ANALYZE.
 -- Defaults (the brief): 1,000 + 99,000 sales invoices = 100,000; 500 + 4,500 purchase invoices = 5,000; ~1,000,000 stock moves.
 -- The fixture's identities (company, users) are kept in perf.k for explain_checks.sql. No real e-mail address: the users are <role>@perf.invalid.
@@ -545,6 +547,36 @@ begin
   drop table pg_temp.c2item;
   perform set_config('request.jwt.claims', '', false);
   insert into perf.log (step, took) values ('second company', clock_timestamp() - t0);
+end $$;
+
+-- ======================================================================= 3c. sales for later delivery (T012)
+do $$
+declare
+  c uuid := perf.k('company'); t0 timestamptz := clock_timestamp(); w uuid; ln jsonb; tot numeric; r jsonb; v uuid; cu uuid; cus uuid[]; d date; k int;
+begin
+  perform perf.as_('owner');
+  select warehouse_id into w from perf.wh where branch_id = perf.k('main');
+  select array_agg(x.id order by x.code) into cus from (select id, code from public.customers where company_id = c and not is_cash_customer and currency = 'SDG' order by code limit 200) x;
+  update public.customers set credit_limit = 1000000000000 where id = any (cus);
+  for i in 0 .. 1000 loop
+    d := (now() at time zone 'Africa/Khartoum')::date - (60 - i * 60 / 1000);     -- the company's day, whatever the server's
+    k := case when i = 0 then 60 else 1 + i % 4 end;
+    cu := cus[1 + i % 200];
+    select jsonb_agg(jsonb_build_object('item_id', x.id, 'qty', 2, 'unit_price', x.price) order by x.n), round(sum(2 * x.price), 2) into ln, tot
+      from perf.item x where x.n in (select 1 + (i * 37 + j * 101) % (select count(*) from perf.item) from generate_series(1, k) j);
+    r := public.sales_invoice_save_draft(c, jsonb_build_object('warehouse_id', w, 'customer_id', cu, 'invoice_date', d, 'delivery_mode', 'later', 'lines', ln,
+           'payments', jsonb_build_array(jsonb_build_object('method', 'credit', 'amount', tot, 'currency', 'SDG'))));
+    v := (r ->> 'id')::uuid;
+    perform public.sales_invoice_post(c, v, null);
+    if i = 0 then
+      insert into perf.k values ('later_invoice', v), ('main_wh', w);
+    elsif i % 3 > 0 then
+      perform public.delivery_note_post(c, jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', v, 'warehouse_id', w, 'note_date', d, 'lines', (
+        select jsonb_agg(jsonb_build_object('invoice_line_id', s.line_id, 'qty', i % 3)) from public.sales_line_reservations s where s.company_id = c and s.invoice_id = v)));
+    end if;
+  end loop;
+  perform set_config('request.jwt.claims', '', false);
+  insert into perf.log (step, took) values ('later deliveries', clock_timestamp() - t0);
 end $$;
 
 -- ======================================================================= 4. statistics

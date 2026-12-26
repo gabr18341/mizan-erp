@@ -35,7 +35,7 @@ import type { InventoryReport, ReportQuery, ReportView } from "@/lib/inventory/r
 import { slipHref, slipId } from "@/lib/inventory/slips";
 import type { CategoryRow } from "@/types/inventory";
 import type { WarehouseOption } from "@/types/stock";
-import { fmtIsoDate, fmtWhen, nameOf, unbroken } from "../stock/stock-format";
+import { fmtIsoDate, fmtNum, fmtWhen, nameOf, unbroken } from "../stock/stock-format";
 
 /** What a report screen needs besides the answer. */
 export type ReportScreenCtx = {
@@ -235,6 +235,9 @@ function Filters({ keepReturn, kind, ctx, query, errors, raw, warehouses, catego
 function Capped({ show, count, t, paged }: { show: boolean; count: number; t: T; paged?: boolean }) {
   return show ? <Alert tone="info">{t(paged ? "states.pagedCapped" : "states.capped", { count })}</Alert> : null;
 }
+/** Something of these rows is sold and not delivered (T012): only then do the lists say how much is reserved. */
+const held = (rows: { reserved: string }[]) => rows.some((r) => r.reserved !== "0");
+
 function Note({ children }: { children: ReactNode }) {
   return <Text variant="meta">{children}</Text>;
 }
@@ -255,8 +258,11 @@ function Body({ view, ctx, t, tc, item, warehouses }: { view: ReportView; ctx: R
               { key: "batch", header: col("batch"), cell: (r) => (r.batch ? <>{code(r.batch)}{r.expiry ? <Text variant="meta" as="span"> {fmtIsoDate(r.expiry)}</Text> : null}</> : "—") },
               { key: "qty", header: col("qty"), kind: "num", cell: (r) => <QU v={r.qty} unit={r.baseUnit} /> },
               { key: "display", header: col("displayQty"), kind: "num", cell: (r) => <QU v={r.displayQty} unit={r.displayUnit} /> },
+              { key: "reserved", header: col("reserved"), kind: "num", cell: (r) => <Q v={r.reserved} /> },
+              { key: "available", header: col("available"), kind: "num", cell: (r) => <Q v={r.available} /> },
             ]} /></Card>
           )}
+          <Note>{t("notes.three")}</Note>
         </Stack>
       );
     case "valuation":
@@ -271,11 +277,14 @@ function Body({ view, ctx, t, tc, item, warehouses }: { view: ReportView; ctx: R
               columns={[
                 { key: "item", header: col("item"), kind: "name", cell: (r) => nameCode(r.name, r.code) },
                 { key: "qty", header: col("qty"), kind: "num", cell: (r) => <Q v={r.qty} /> },
+                { key: "reserved", header: col("reserved"), kind: "num", hidden: !held(view.rows), cell: (r) => <Q v={r.reserved} /> },
+                { key: "available", header: col("available"), kind: "num", hidden: !held(view.rows), cell: (r) => <Q v={r.available} /> },
                 { key: "avg", header: tc("avgCost"), kind: "num", cell: (r) => <Amount value={fmtRate(r.avgCost)} /> },
                 { key: "value", header: tc("value"), kind: "num", cell: (r) => <M v={r.value} /> },
               ]} /></Card>
           )}
           {view.totals.inTransit !== null ? <Note>{tc.rich("inTransitValue", { value: () => <M v={view.totals.inTransit!} /> })}</Note> : null}
+          {view.totals.reserved !== null && Number(view.totals.reserved) !== 0 ? <Note>{tc.rich("reservedValue", { value: () => <M v={view.totals.reserved!} /> })}</Note> : null}
         </Stack>
       );
     case "item-card": {
@@ -308,6 +317,8 @@ function Body({ view, ctx, t, tc, item, warehouses }: { view: ReportView; ctx: R
               { term: t("totals.in"), value: <Q v={view.totals.in} /> },
               { term: t("totals.out"), value: <Q v={view.totals.out} /> },
               { term: t("totals.closing"), value: <Q v={view.totals.closing} /> },
+              // T012: the balance of this moment, and how much of it is sold and not delivered
+              ...(view.now ? [{ term: t("totals.now"), value: t("totals.nowThree", { physical: fmtNum(view.now.physical), reserved: fmtNum(view.now.reserved), available: fmtNum(view.now.available) }) }] : []),
             ]} />
           </Card>
           <Capped show={view.truncated} count={view.rows.length} t={t} paged />
@@ -326,7 +337,7 @@ function Body({ view, ctx, t, tc, item, warehouses }: { view: ReportView; ctx: R
               { key: "item", header: col("item"), kind: "name", cell: (r) => nameCode(r.name, r.code) },
               { key: "level", header: col("level"), cell: (r) => (r.level === "item" ? t("values.levelItem") : <Text as="span">{t("values.levelWarehouse")} {r.warehouse ? code(r.warehouse) : null}</Text>) },
               { key: "min", header: col("minStock"), kind: "num", cell: (r) => <Q v={r.min} /> },
-              { key: "qty", header: col("qty"), kind: "num", cell: (r) => <Q v={r.qty} /> },
+              { key: "qty", header: col("available"), kind: "num", cell: (r) => <Q v={r.qty} /> },
               { key: "shortage", header: col("shortage"), kind: "num", cell: (r) => <Q v={r.shortage} /> },
             ]} /></Card>
           )}
@@ -361,6 +372,8 @@ function Body({ view, ctx, t, tc, item, warehouses }: { view: ReportView; ctx: R
               { key: "batch", header: col("batch"), cell: (r) => (r.batch ? code(r.batch) : "—") },
               { key: "qty", header: col("qty"), kind: "num", cell: (r) => <Q v={r.qty} /> },
               { key: "wqty", header: col("warehouseQty"), kind: "num", cell: (r) => <Q v={r.warehouseQty} /> },
+              { key: "reserved", header: col("reserved"), kind: "num", hidden: !held(view.rows), cell: (r) => <Q v={r.reserved} /> },
+              { key: "available", header: col("available"), kind: "num", hidden: !held(view.rows), cell: (r) => <Q v={r.available} /> },
             ]} /></Card>
           )}
         </Stack>

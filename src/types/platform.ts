@@ -205,6 +205,8 @@ export type ShellPermissions = {
   stockVoucher: boolean;
   /** inventory.voucher.post: carries a voucher out (overridable per role in the inventory settings) */
   stockVoucherPost: boolean;
+  /** inventory.delivery.post: hands sold goods over against a numbered note, and reverses one (T012; overridable per role) */
+  deliveryPost?: boolean;
   /** T004 sales: prepare an invoice, post it, collect from customers, take returns, read customers and their debts. */
   salesCreate: boolean;
   salesPost: boolean;

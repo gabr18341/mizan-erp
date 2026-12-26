@@ -4,7 +4,7 @@
 
 /** What a slip comes from; the values of the RPC's `source`, in the order the filter lists them. `other` = a source this version does not know. */
 export const SLIP_SOURCES = ["sales_invoice", "pos", "sales_return", "purchase_invoice", "purchase_return", "stock_transfer", "stock_count", "write_off", "opening",
-  "manual_issue", "manual_receipt", "other"] as const;
+  "manual_issue", "manual_receipt", "delivery_note", "other"] as const;
 export type SlipSource = (typeof SLIP_SOURCES)[number];
 export const SLIP_DIRECTIONS = ["in", "out"] as const;
 export type SlipDirection = (typeof SLIP_DIRECTIONS)[number];
@@ -16,6 +16,8 @@ export type SlipLine = {
   key: string; itemId: string; code: string; nameAr: string; nameEn: string | null; batchNo: string | null; expiryDate: string | null;
   /** in the unit of the document's line when it is whole in it, else in the base unit */
   qty: string; unitAr: string; unitEn: string | null; baseQty: string; baseUnitAr: string; baseUnitEn: string | null;
+  /** a delivery note's line (T012): what was left of the invoice line after it, in the line's unit */
+  remaining?: string;
   value?: string;
 };
 export type SlipRow = SlipKey & {
@@ -35,6 +37,8 @@ export type SlipRow = SlipKey & {
   /** the sales of one POS shift as one slip */
   /** the times and the cashier only for who reads shifts or keeps stock */
   shift: { terminalCode: string | null; openedAt: string | null; closedAt: string | null; cashierId: string | null } | null;
+  /** the numbered delivery note this slip is, or the one an invoice that delivered at once was given (T012) */
+  note?: { id: string; number: string; kind: "immediate" | "later"; invoiceId: string; invoiceNumber: string | null; receiverName: string | null } | null;
   value?: string; lines?: SlipLine[];
 };
 export type SlipList = { rows: SlipRow[]; from: string | null; to: string | null; costVisible: boolean; next: unknown | null;

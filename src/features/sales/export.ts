@@ -1,5 +1,6 @@
 // The Excel (CSV) tables of the sales screens (T007 Task 14): each one is the table its page shows, from the same answer the page reads,
 // with the page's own header words. Pure: the route reads, this shapes. Numbers are numbers, codes and phones are {text}.
+import { deliveredOf } from "@/lib/inventory/deliveries";
 import type { CsvCell } from "@/lib/export/csv";
 import type { Tr } from "@/lib/export/route";
 import type { ArAging, CustomerListRow, CustomerStatement, InvoiceListRow, ItemProfitability, QuoteRow, SalesSummary, SummaryGroup } from "@/types/sales";
@@ -24,9 +25,12 @@ const isoDay = (v: string | null | undefined) => (v ? (/^\d{4}-\d{2}-\d{2}/.test
 const side = (n: number) => (n > 0 ? n : null);
 
 /** The invoices list, or its drafts (T009): the page's columns, with the customer's order number and the currency. No open figure: an empty cell, as the page's «—». */
-export function invoicesTable(rows: InvoiceListRow[], w: { invoices: Tr; status: Tr; sale: Tr; exports: Tr }): ExportTable {
-  const header = [w.invoices("number"), w.invoices("date"), w.invoices("customer"), w.sale("customerPo"), w.exports("currency"), w.invoices("total"), w.invoices("due"), w.invoices("status")];
-  return { header, rows: rows.map((r): CsvCell[] => [{ text: r.number ?? "" }, isoDay(r.date), r.customerName, { text: r.customerPoNumber ?? "" }, r.currency, r.total, r.status === "draft" ? null : r.openAmount,
+export function invoicesTable(rows: InvoiceListRow[], w: { invoices: Tr; status: Tr; sale: Tr; exports: Tr; /** the words of the delivery column (T012) */ state?: Tr }): ExportTable {
+  // T012: a column only when one of them is delivered later, as on the page
+  const later = !!w.state && rows.some((r) => r.delivery);
+  const state = (d: InvoiceListRow["delivery"]) => (d ? w.state!(d.status === "done" && Number(d.delivered) === 0 ? "over" : d.status, deliveredOf(d)) : "");
+  const header = [w.invoices("number"), w.invoices("date"), w.invoices("customer"), w.sale("customerPo"), w.exports("currency"), w.invoices("total"), w.invoices("due"), ...(later ? [w.invoices("delivery")] : []), w.invoices("status")];
+  return { header, rows: rows.map((r): CsvCell[] => [{ text: r.number ?? "" }, isoDay(r.date), r.customerName, { text: r.customerPoNumber ?? "" }, r.currency, r.total, r.status === "draft" ? null : r.openAmount, ...(later ? [state(r.status === "posted" ? r.delivery : null)] : []),
     `${w.status(r.status)}${r.origin === "pos" ? ` · ${w.invoices("pos")}` : ""}`]) };
 }
 

@@ -56,9 +56,11 @@ export type QuoteFormList = { id: string; name: string; isDefault: boolean; isAc
  * A quote (عرض سعر, PRD 04 §3): its branch, customer (the cash customer by default, as the server), date and «صالح حتى», the lines with
  * the sale's editor and prices from the customer's list (a holder of pos.price.override may type a price or choose another list), a
  * discount and notes. «احفظ العرض» is sales_quote_save with a request id per content: a retry after a lost answer finds the same quote.
- * There is no warehouse, no stock and no batch: a quote moves nothing (the warehouse is chosen by the conversion).
+ * There is no stock and no batch: a quote moves nothing. A line may name the warehouse it will be sold from (T012); the others take the branch's at the conversion.
  */
-function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes, priceLists, usdRate, today, canOverridePrice, canManageCustomers = false, quote = null, ownCustomer = null, defaultCustomerType = "individual" }: {
+function QuoteFormBody({ companyId, warehouses = [], branches, initialBranchId, customers, taxes, priceLists, usdRate, today, canOverridePrice, canManageCustomers = false, quote = null, ownCustomer = null, defaultCustomerType = "individual" }: {
+  /** T012: every active warehouse, for the lines of a branch with several */
+  warehouses?: { id: string; name: string; branchId: string }[];
   companyId: string; branches: QuoteFormBranch[]; initialBranchId: string | null; customers: CustomerRow[]; taxes: SaleTax[]; priceLists: QuoteFormList[];
   /** the dollar rate in force (null = none: a dollar-priced item has no price on a pound quote) */
   usdRate: string | null;
@@ -118,7 +120,7 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
   /** T009: the number of the customer's own purchase order */
   const [po, setPo] = useState(quote?.customerPoNumber ?? "");
   const [lines, setLines] = useState<SaleLine[]>(() => (quote?.lines ?? []).map((l) => ({
-    key: nextKey(), itemId: l.itemId, itemUnitId: l.itemUnitId, name: l.name, unitName: l.unitName, qty: l.qty, price: l.price, code: l.code, taxId: l.taxId, priceIssue: null,
+    key: nextKey(), itemId: l.itemId, itemUnitId: l.itemUnitId, name: l.name, unitName: l.unitName, qty: l.qty, price: l.price, code: l.code, taxId: l.taxId, priceIssue: null, warehouseId: l.warehouseId ?? undefined,
   })));
   const [errors, setErrors] = useState<QuoteErrors>(NONE);
   const [problem, setProblem] = useState<string | null>(null);
@@ -127,7 +129,7 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
   const [repricing, setRepricing] = useState(false);
   const [repriceFailed, setRepriceFailed] = useState(false);
   const taxMap = useMemo(() => Object.fromEntries(taxes.map((x) => [x.id, { rate: x.rate, inclusive: x.inclusive, active: x.active } satisfies TaxRef])), [taxes]);
-  const screenSig = JSON.stringify([branchId, customerId, listOverride, quoteDate, validUntil, discount, notes, po, lines.map((l) => [l.itemId, l.itemUnitId, l.qty, l.price])]);
+  const screenSig = JSON.stringify([branchId, customerId, listOverride, quoteDate, validUntil, discount, notes, po, lines.map((l) => [l.itemId, l.itemUnitId, l.qty, l.price, l.warehouseId])]);
   const [savedSig] = useState(screenSig);
 
   useEffect(() => {
@@ -196,6 +198,7 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
   function chooseBranch(id: string) {
     edited();
     branchOf.choose(id);
+    setLines((ls) => ls.map((l) => (l.warehouseId ? { ...l, warehouseId: undefined } : l))); // a warehouse belongs to its branch
     void reprice(listId, currency, id); // a branch may have its own prices
   }
 
@@ -221,7 +224,7 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
       ...(quote ? { id: quote.id } : {}), branchId, customerId: customerId || undefined, currency, quoteDate: quoteDate || undefined,
       validUntil, ...(canOverridePrice && listOverride ? { priceListId: listOverride } : {}),
       discount: discount.trim() || undefined, notes: notes.trim() || undefined, customerPoNumber: po.trim() || undefined,
-      lines: lines.map((l) => ({ itemId: l.itemId, itemUnitId: l.itemUnitId, qty: l.qty, unitPrice: l.price ?? "" })),
+      lines: lines.map((l) => ({ itemId: l.itemId, itemUnitId: l.itemUnitId, qty: l.qty, unitPrice: l.price ?? "", ...(l.warehouseId ? { warehouseId: l.warehouseId } : {}) })),
     };
     inFlight.current = true;
     setPending(true);
@@ -309,7 +312,7 @@ function QuoteFormBody({ companyId, branches, initialBranchId, customers, taxes,
             <Alert tone="warning" action={<FixLink fix={{ id: "taxes" }} />}>{tsale("lineProblem.taxInactive")}</Alert>
           ) : null}
           <SaleLinesEditor fallback={linesReadOnly} companyId={companyId} lines={lines} onChange={editLines} currency={currency} priceListId={listId}
-            usdRate={usdRate} taxes={taxMap} canOverridePrice={canOverridePrice} warehouseId={null} errors={lineErrorsByKey(lines, errors.lines)}
+            usdRate={usdRate} taxes={taxMap} canOverridePrice={canOverridePrice} warehouseId={null} lineWarehouses={warehouses.filter((w) => w.branchId === branchId)} defaultWarehouseLabel={t("lineWarehouseDefault")} errors={lineErrorsByKey(lines, errors.lines)}
             branchId={branchId || null} customerId={customerId} discount={discount} disabled={pending} />
           <Row>
             <TextInput label={t("discount")} hint={tsale("discountHint")} inputMode="decimal" dir="ltr" autoComplete="off" value={discount}

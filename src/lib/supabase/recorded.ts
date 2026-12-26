@@ -10,7 +10,7 @@ const BY_REQUEST = {
   sales_quotes: ["client_request_id", "number"], employee_advances: ["request_id", "number"], stock_openings: ["client_request_id", null],
   customer_openings: ["client_request_id", null], supplier_openings: ["client_request_id", null], stock_vouchers: ["client_request_id", "number"],
   stock_transfers: ["client_request_id", "number"], stock_adjustments: ["client_request_id", "number"], stock_counts: ["client_request_id", "number"],
-  import_jobs: ["client_request_id", "file_name"],
+  import_jobs: ["client_request_id", "file_name"], delivery_notes: ["client_request_id", "number"],
 } as const;
 /** The records that are no documents: what the form names one by, its label, what tells it from another of that name, and what it is of. */
 const BY_NAME = {

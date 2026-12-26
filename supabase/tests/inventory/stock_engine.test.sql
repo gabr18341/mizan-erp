@@ -190,12 +190,12 @@ create or replace function tests.stk_codes(p_result jsonb)
 returns text language sql immutable as
 $$ select coalesce(string_agg(w ->> 'code', ',' order by w ->> 'code' collate "C"), '') from jsonb_array_elements(p_result -> 'warnings') w $$;
 
--- balance of the inventory account in the posted journals (debit - credit)
+-- balance of the inventory account in the posted journals (debit - credit), less what customers have bought and not taken (T012: 1141 - 1143)
 create or replace function tests.stk_ledger(p_company uuid)
 returns numeric language sql stable as $$
   select coalesce(sum(l.debit - l.credit), 0)
     from public.journal_lines l join public.accounts a on a.company_id = l.company_id and a.id = l.account_id
-   where l.company_id = p_company and a.system_key = 'inventory' $$;
+   where l.company_id = p_company and a.system_key in ('inventory', 'inventory_undelivered') $$;
 
 -- the engine's money value of the stock: sum of item_costs.stock_value_base
 create or replace function tests.stk_value(p_company uuid)
@@ -255,11 +255,11 @@ begin
   update public.companies set settings = settings || jsonb_build_object('allow_negative_stock', p_value::jsonb) where id = p_company;
 end $$;
 
--- Q for cost: the quantity in the normal warehouses (the transit warehouse is quantity only, R19)
+-- Q for cost: the quantity in the normal warehouses (the transit warehouse is quantity only, R19), less what is reserved (T012)
 create or replace function tests.stk_qty(p_company uuid, p_item uuid)
 returns numeric language sql stable as
-$$ select coalesce(sum(sb.qty), 0) from public.stock_balances sb join public.warehouses w on w.company_id = sb.company_id and w.id = sb.warehouse_id
-    where sb.company_id = p_company and sb.item_id = p_item and w.kind <> 'transit' $$;
+$$ select (select coalesce(sum(sb.qty), 0) from public.stock_balances sb join public.warehouses w on w.company_id = sb.company_id and w.id = sb.warehouse_id
+    where sb.company_id = p_company and sb.item_id = p_item and w.kind <> 'transit') - (select coalesce(sum(sr.qty), 0) from public.stock_reserved sr where sr.company_id = p_company and sr.item_id = p_item) $$;
 
 create or replace function tests.stk_avg(p_item uuid)
 returns numeric language sql stable as $$ select avg_cost_base from public.item_costs where item_id = p_item $$;
@@ -293,6 +293,16 @@ begin
                    where tests.stk_qty(ic.company_id, ic.item_id) > 0
                      and abs(ic.stock_value_base - tests.stk_qty(ic.company_id, ic.item_id) * ic.avg_cost_base) > 0.01), 0,
     'stock: with stock on hand, |value - Q x average| <= 0.01');
+  -- T012: what is reserved, said three ways (the total, the lines, the ledger), and its cost twice
+  return next is((select count(*)::int from (select warehouse_id, item_id, sum(a) as a, sum(b) as b, sum(c) as c from (
+                      select warehouse_id, item_id, qty as a, 0 as b, 0 as c from public.stock_reserved
+                      union all select warehouse_id, item_id, 0, reserved_qty, 0 from public.sales_line_reservations
+                      union all select warehouse_id, item_id, 0, 0, qty from public.stock_reservation_moves) u group by 1, 2) x where a <> b or a <> c), 0,
+    'stock: the reserved total = the open lines = the reservation ledger');
+  return next is((select count(*)::int from public.sales_line_reservation_costs k join public.sales_line_reservations l on l.line_id = k.line_id
+                   where k.reserved_value <> (select sum(c.reserved_value) from public.stock_reservation_moves m join public.stock_reservation_move_costs c on c.move_id = m.id where m.line_id = k.line_id)
+                      or (l.reserved_qty = 0 and k.reserved_value <> 0)), 0,
+    'stock: the reserved value of a line = its ledger, and 0 when nothing is left');
 end $$;
 
 create or replace function tests.teardown_stock_invariants()

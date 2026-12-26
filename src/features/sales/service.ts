@@ -34,7 +34,9 @@ export function salePayload(i: SaleInput): Json {
     // cleared on a draft: said, since a key that is not sent keeps what is stored
     ...(i.customerPoNumber ? { customer_po_number: i.customerPoNumber } : i.draftId ? { customer_po_number: null } : {}),
     ...(i.discount && Number(i.discount) > 0 ? { discount: i.discount } : {}),
-    lines: i.lines.map((l) => ({ item_id: l.itemId, item_unit_id: l.itemUnitId, qty: Number(l.qty), unit_price: Number(l.unitPrice) })),
+    // T012: said on a draft too, since a key that is not sent keeps what is stored
+    ...(i.deliveryMode === "later" ? { delivery_mode: "later" } : i.draftId ? { delivery_mode: "immediate" } : {}),
+    lines: i.lines.map((l) => ({ item_id: l.itemId, item_unit_id: l.itemUnitId, qty: Number(l.qty), unit_price: Number(l.unitPrice), ...(l.warehouseId ? { warehouse_id: l.warehouseId } : {}) })),
     payments: i.payments.map((p) => ({
       method: p.method,
       amount: Number(p.amount),
@@ -65,7 +67,7 @@ export function quotePayload(i: QuoteInput): Json {
     ...(i.discount && Number(i.discount) > 0 ? { discount: i.discount } : {}),
     ...(i.notes ? { notes: i.notes } : i.id ? { notes: null } : {}),
     ...(i.customerPoNumber ? { customer_po_number: i.customerPoNumber } : i.id ? { customer_po_number: null } : {}),
-    lines: i.lines.map((l) => ({ item_id: l.itemId, item_unit_id: l.itemUnitId, qty: Number(l.qty), unit_price: Number(l.unitPrice) })),
+    lines: i.lines.map((l) => ({ item_id: l.itemId, item_unit_id: l.itemUnitId, qty: Number(l.qty), unit_price: Number(l.unitPrice), ...(l.warehouseId ? { warehouse_id: l.warehouseId } : {}) })),
   };
 }
 
@@ -170,7 +172,7 @@ export function sameContent(saved: SavedDraft, posted: PostedInvoice, sent?: Sen
 }
 
 /**
- * The sale the form sends IS the posted invoice: the same customer, warehouse, lines, discount, total, payments, notes and the customer's order number. What only the
+ * The sale the form sends IS the posted invoice: the same customer, warehouse, delivery, lines (each from its warehouse), discount, total, payments, notes and the customer's order number. What only the
  * server decides counts only when the form said it (no customer = the cash one, no box = the branch's own). The receipt image is left out:
  * a form reopened after a reload no longer has it.
  */
@@ -179,7 +181,9 @@ export function sameSale(i: SaleInput, p: PostedSale): boolean {
   const text = (a?: string | null) => (a ?? "").trim();
   return said(i.warehouseId, p.warehouseId) && said(i.customerId, p.customerId) && (i.currency ?? "SDG") === p.currency
     && sameNumber(i.discount ?? "0", p.discount) && (i.expectedTotal === undefined || sameNumber(i.expectedTotal, p.total)) && text(i.notes) === text(p.notes) && text(i.customerPoNumber) === text(p.customerPoNumber)
+    && (i.deliveryMode ?? "immediate") === (p.deliveryMode ?? "immediate")
     && i.lines.length === p.lines.length && i.lines.every((l, n) => said(l.itemId, p.lines[n].itemId) && said(l.itemUnitId, p.lines[n].itemUnitId)
+      && (l.warehouseId ?? i.warehouseId).toLowerCase() === (p.lines[n].warehouseId ?? p.warehouseId).toLowerCase()
       && sameNumber(l.qty, p.lines[n].qty) && sameNumber(l.unitPrice, p.lines[n].unitPrice))
     && i.payments.length === p.payments.length && i.payments.every((x, n) => {
       const y = p.payments[n];

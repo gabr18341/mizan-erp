@@ -128,6 +128,11 @@
 #      (c) two entries over the same two boxes, lines in opposite orders, eight times at once: all post, no deadlock; (d) a till's upload of money out
 #      of the drawer and a checked payment of the same box at once, both orders: no deadlock, the upload is never refused, and a payment that
 #      waited for it sees it.
+#  37. (T012) an invoice delivered later: (a) two delivery notes of 6 of a line of 10 at once: one posts, the other qty/exceeds_remaining; (b) one request id
+#      from two sessions: one note, the other replays it; (c) the last available units under allow_negative_stock = false, while others are reserved: two
+#      sales, immediate and later: one posts, the other INSUFFICIENT_STOCK, and the goods reserved for the first customer are still deliverable; (d) a
+#      delivery vs the cancel of the rest, both orders; (e) a delivery vs the cancel of the invoice, both orders; (f) a delivery vs its own reversal, and two
+#      reversals of one note. Every case: sold = delivered + cancelled + reserved, balance = sum(moves), V = 1141 - 1143, no gap in the numbers of the notes.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -2788,3 +2793,124 @@ echo "ok - 36: twenty-four second steps enrolled at once: ten are stored, the ot
 echo "ok - 36: one invitation accepted twice at once: one member; by the link beside the id, a cancellation or a new link beside the id: one of the two holds; an acceptance beside a new link, both orders: one of the two holds, no deadlock"
 "${P[@]}" -c "drop function public.zz_cash_draft(text, numeric); drop function public.zz_cash_set(int, numeric); drop table public.zz_cash" >/dev/null
 echo "ok - 34: two payers of one box at once, in both orders: the second waits, sees what the first took and is asked with the new figures (an earlier yes does not cover them), posted once confirmed; entries over two boxes in opposite orders, eight at once: no deadlock; a till's upload beside a checked payment, both orders: no deadlock, the upload never refused"
+
+# ---------------------------------------------------------------- 37. (T012) deliveries from two sessions
+"${P[@]}" <<'SQL' || fail "37 fixture"
+do $$
+declare v_c uuid; v_b uuid; v_w uuid; v_u uuid; i int; v_i uuid;
+begin
+  select company, b, w, u into v_c, v_b, v_w, v_u from public.zz_tr;
+  for i in 1..5 loop
+    v_i := gen_random_uuid();
+    insert into public.items (id, company_id, code, name_ar, base_unit_id) values (v_i, v_c, 'DL' || i, 'DL' || i, v_u);
+    insert into public.item_units (company_id, item_id, unit_id, factor) values (v_c, v_i, v_u, 1);
+    perform private.apply_stock_move(v_c, v_b, v_w, v_i, null, 10, 12.3456, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());
+  end loop;
+  for i in 6..7 loop                        -- 37g: so many units that selling them whole leaves a cent for the engine's rounding entry
+    v_i := gen_random_uuid();
+    insert into public.items (id, company_id, code, name_ar, base_unit_id) values (v_i, v_c, 'DL' || i, 'DL' || i, v_u);
+    insert into public.item_units (company_id, item_id, unit_id, factor) values (v_c, v_i, v_u, 1);
+    perform private.apply_stock_move(v_c, v_b, v_w, v_i, null, 300000000, null, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now(), 1000000.01);
+  end loop;
+end $$;
+SQL
+dl_item() { "${P[@]}" -c "select id from public.items where company_id = '$TC' and code = 'DL$1'"; }
+dl_draft() { # item qty mode -> a draft of the owner
+  "${P[@]}" -c "begin; $TCLAIMS select (public.sales_invoice_save_draft('$TC', jsonb_build_object('warehouse_id','$TW','delivery_mode','$3','lines',jsonb_build_array(jsonb_build_object('item_id','$(dl_item $1)','qty',$2,'unit_price',10)),'payments',jsonb_build_array(jsonb_build_object('method','cash','amount',$2::numeric * 10,'currency','SDG')))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$'
+}
+dl_run() { "${P[@]}" -c "begin; $TCLAIMS select ($1)::text; commit;" | tail -1; }
+dl_sell() { local v; v=$(dl_draft "$1" "$2" later) || return 1; dl_run "$(si_post_e "$v")" >/dev/null || return 1; echo "$v"; }   # item qty -> a POSTED later invoice
+dl_note_e() { echo "public.delivery_note_post('$TC', jsonb_build_object('request_id','$3','invoice_id','$1','warehouse_id','$TW','lines',jsonb_build_array(jsonb_build_object('invoice_line_id','$(sr_line $1)','qty',$2))))"; }   # invoice qty request
+dl_rest_e() { echo "$(sr_e "$1" "$(sr_line "$1")" "$2" "$(sr_uuid)" | sed "s/jsonb_build_object('request_id'/jsonb_build_object('undelivered',true,'request_id'/")"; }   # invoice qty: cancel the rest
+dl_rev_e() { echo "public.delivery_note_reverse('$TC', '$1', 'سبب', '$2')"; }
+dl_res() { "${P[@]}" -c "select trim_scale(sold_qty) || '/' || trim_scale(delivered_qty) || '/' || trim_scale(cancelled_qty) || '/' || trim_scale(reserved_qty) from public.sales_line_reservations where company_id = '$TC' and invoice_id = '$1'"; }
+dl_bal() { "${P[@]}" -c "select trim_scale(coalesce(sum(qty), 0)) from public.stock_balances where company_id = '$TC' and warehouse_id = '$TW' and item_id = '$(dl_item $1)'"; }
+dl_notes() { "${P[@]}" -c "select count(*) from public.delivery_notes where company_id = '$TC' and invoice_id = '$1'"; }
+dl_gap() { "${P[@]}" -c "select round((select coalesce(sum(stock_value_base), 0) from public.item_costs where company_id = '$TC') - (select coalesce(sum(l.debit - l.credit), 0) from public.journal_lines l join public.accounts a on a.company_id = l.company_id and a.id = l.account_id where l.company_id = '$TC' and a.system_key in ('inventory', 'inventory_undelivered')), 2)"; }
+DLG=$(dl_gap)
+dl_ties() {
+  [ "$(dl_gap)" = "$DLG" ] || fail "$1: the stock value is not 1141 - 1143 any more: $DLG -> $(dl_gap)"
+  bad=$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id, sum(qty) from public.stock_moves where company_id = '$TC' group by 1, 2, 3
+                       except select item_id, warehouse_id, batch_id, qty from public.stock_balances where company_id = '$TC') x")
+  [ "$bad" = "0" ] || fail "$1: balance != sum(moves)"
+  bad=$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, sum(reserved_qty) as q from public.sales_line_reservations where company_id = '$TC' group by 1, 2) r
+                       left join public.stock_reserved s on s.company_id = '$TC' and s.item_id = r.item_id and s.warehouse_id = r.warehouse_id where coalesce(s.qty, 0) <> r.q")
+  [ "$bad" = "0" ] || fail "$1: the reserved of a warehouse is not the sum of its lines"
+  gap=$("${P[@]}" -c "select count(*) from (select branch_id from public.delivery_notes where company_id = '$TC' group by branch_id having max(right(number, 6)::int) <> count(*)) x")
+  [ "$gap" = "0" ] || fail "$1: the numbers of the notes have a gap"
+}
+# 37a. two notes of 6 of the same 10
+V=$(dl_sell 1 10) || fail "37a sale"
+aj_two "$TO" "$(dl_note_e $V 6 $(sr_uuid))" "$TO" "$(dl_note_e $V 6 $(sr_uuid))"
+tr_one_wins exceeds_remaining "37a"
+[ "$(dl_res $V)" = "10/6/0/4" ] && [ "$(dl_notes $V)" = "1" ] && [ "$(dl_bal 1)" = "4" ] || fail "37a: one note of 6 (line $(dl_res $V), notes $(dl_notes $V), balance $(dl_bal 1))"
+dl_ties "37a"
+# 37b. one request id twice
+R=$(sr_uuid)
+aj_two "$TO" "$(dl_note_e $V 1 $R)" "$TO" "$(dl_note_e $V 1 $R)"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] && [ "$(cat "$T"/t*.out | grep -c replayed)" = "1" ] && [ "$(dl_res $V)" = "10/7/0/3" ] || fail "37b: one note, one replay (line $(dl_res $V)): $(cat "$T"/t*.err)"
+dl_ties "37b"
+# 37c. the last available units, 7 of the 10 being reserved for another customer
+"${P[@]}" -c "update public.companies set settings = settings || '{\"allow_negative_stock\": false}'::jsonb where id = '$TC'" >/dev/null || fail "37c setting"
+V=$(dl_sell 2 7) || fail "37c sale"
+V1=$(dl_draft 2 3 immediate) || fail "37c draft 1"; V2=$(dl_draft 2 2 later) || fail "37c draft 2"
+aj_two "$TO" "$(si_post_e $V1)" "$TO" "$(si_post_e $V2)"
+tr_one_wins INSUFFICIENT_STOCK "37c immediate first"
+[ $r1 -eq 0 ] && [ "$(dl_bal 2)" = "7" ] && [ "$(si_status $V2)" = "draft" ] || fail "37c: the immediate sale won, 7 stay (balance $(dl_bal 2))"
+dl_run "$(dl_note_e $V 7 $(sr_uuid))" >/dev/null || fail "37c: the reserved goods are deliverable"
+[ "$(dl_bal 2)" = "0" ] || fail "37c: all of it left (balance $(dl_bal 2))"
+V=$(dl_sell 3 7) || fail "37c sale 2"
+V1=$(dl_draft 3 3 later) || fail "37c draft 3"; V2=$(dl_draft 3 3 immediate) || fail "37c draft 4"
+aj_two "$TO" "$(si_post_e $V1)" "$TO" "$(si_post_e $V2)"
+tr_one_wins INSUFFICIENT_STOCK "37c later first"
+[ $r1 -eq 0 ] && [ "$(dl_bal 3)" = "10" ] && [ "$(dl_res $V1)" = "3/0/0/3" ] && [ "$(si_status $V2)" = "draft" ] || fail "37c: the later sale won, nothing left the warehouse (balance $(dl_bal 3))"
+dl_ties "37c"
+"${P[@]}" -c "update public.companies set settings = settings - 'allow_negative_stock' where id = '$TC'" >/dev/null || fail "37c setting reset"
+# 37d. a delivery of 2 of 3 vs the cancel of the 3 not delivered (V1), then the other order (7 of V)
+aj_two "$TO" "$(dl_note_e $V1 2 $(sr_uuid))" "$TO" "$(dl_rest_e $V1 3)"
+tr_one_wins exceeds_undelivered "37d delivery first"
+[ $r1 -eq 0 ] && [ "$(dl_res $V1)" = "3/2/0/1" ] && [ "$(sr_count $V1)" = "0" ] || fail "37d: the delivery won (line $(dl_res $V1))"
+aj_two "$TO" "$(dl_rest_e $V 7)" "$TO" "$(dl_note_e $V 1 $(sr_uuid))"
+tr_one_wins exceeds_remaining "37d cancel of the rest first"
+[ $r1 -eq 0 ] && [ "$(dl_res $V)" = "7/0/7/0" ] && [ "$(dl_notes $V)" = "0" ] || fail "37d: the rest was cancelled, no note (line $(dl_res $V))"
+dl_ties "37d"
+# 37e. a delivery vs the cancel of the invoice
+V=$(dl_sell 4 4) || fail "37e sale"
+aj_two "$TO" "$(dl_note_e $V 1 $(sr_uuid))" "$TO" "$(si_cancel_e $V)"
+tr_one_wins has_deliveries "37e delivery first"
+[ $r1 -eq 0 ] && [ "$(si_status $V)" = "posted" ] || fail "37e: the delivery won, the invoice stands (status $(si_status $V))"
+V=$(dl_sell 4 4) || fail "37e sale 2"
+aj_two "$TO" "$(si_cancel_e $V)" "$TO" "$(dl_note_e $V 1 $(sr_uuid))"
+tr_one_wins not_posted "37e cancel first"
+[ $r1 -eq 0 ] && [ "$(si_status $V)" = "cancelled" ] && [ "$(dl_notes $V)" = "0" ] || fail "37e: the cancel won, no note (status $(si_status $V))"
+dl_ties "37e"
+# 37f. two reversals of one note; then a reversal beside a second delivery of the same line: both stand, one after the other
+V=$(dl_sell 5 6) || fail "37f sale"
+dl_run "$(dl_note_e $V 4 $(sr_uuid))" >/dev/null || fail "37f note"
+N=$("${P[@]}" -c "select id from public.delivery_notes where company_id = '$TC' and invoice_id = '$V'")
+aj_two "$TO" "$(dl_rev_e $N $(sr_uuid))" "$TO" "$(dl_rev_e $N $(sr_uuid))"
+tr_one_wins DOCUMENT_NOT_DRAFT "37f"
+[ "$(dl_res $V)" = "6/0/0/6" ] && [ "$(dl_bal 5)" = "10" ] || fail "37f: reversed once (line $(dl_res $V), balance $(dl_bal 5))"
+dl_run "$(dl_note_e $V 4 $(sr_uuid))" >/dev/null || fail "37f note 2"
+N=$("${P[@]}" -c "select id from public.delivery_notes where company_id = '$TC' and invoice_id = '$V' and status = 'posted'")
+aj_two "$TO" "$(dl_rev_e $N $(sr_uuid))" "$TO" "$(dl_note_e $V 5 $(sr_uuid))"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] && [ "$(dl_res $V)" = "6/5/0/1" ] && [ "$(dl_bal 5)" = "5" ] || fail "37f: the reversal first, then 5 of 6 (line $(dl_res $V), balance $(dl_bal 5)): $(cat "$T"/t*.err)"
+dl_ties "37f"
+# 37g. an immediate sale whose engine posts a rounding entry (it holds the journal's sequence row before it asks for its paper's number) beside a note of the same
+# branch, both orders, the windows held open: the note takes the journal's row before its own number, so neither waits for the other in a circle
+"${P[@]}" <<'SQL' >/dev/null || fail "37g trigger"
+create or replace function public.zz_seq_pause() returns trigger language plpgsql as $f$ begin perform pg_sleep(1); return null; end $f$;
+create trigger zz_seq_pause after update on public.document_sequences for each row when (new.doc_type in ('journal', 'dn')) execute function public.zz_seq_pause();
+SQL
+V=$(dl_sell 4 4) || fail "37g sale"
+RND0=$("${P[@]}" -c "select count(*) from public.journal_entries where company_id = '$TC' and source_type = 'stock_rounding'")
+for i in 6 7; do
+  V1=$(dl_draft $i 300000000 immediate) || fail "37g draft $i"
+  if [ $i = 6 ]; then aj_two "$TO" "$(si_post_e $V1)" "$TO" "$(dl_note_e $V 1 $(sr_uuid))"; else aj_two "$TO" "$(dl_note_e $V 1 $(sr_uuid))" "$TO" "$(si_post_e $V1)"; fi
+  [ $r1 -eq 0 ] && [ $r2 -eq 0 ] && [ "$(si_status $V1)" = "posted" ] && [ "$(dl_bal $i)" = "0" ] && [ "$(dl_notes $V1)" = "1" ] || fail "37g item $i: both post (exit $r1, $r2): $(cat "$T"/t*.err)"
+done
+[ "$(dl_res $V)" = "4/2/0/2" ] || fail "37g: two notes of one each (line $(dl_res $V))"
+[ "$("${P[@]}" -c "select count(*) from public.journal_entries where company_id = '$TC' and source_type = 'stock_rounding'")" = "$((RND0 + 2))" ] || fail "37g: each sale made its rounding entry"
+"${P[@]}" -c "drop trigger zz_seq_pause on public.document_sequences; drop function public.zz_seq_pause()" >/dev/null || fail "37g cleanup"
+dl_ties "37g"
+echo "ok - 37: deliveries from two sessions: two notes of one line (one exceeds_remaining), one request id twice (one note, one replay), the last available units beside reserved ones (one INSUFFICIENT_STOCK, the reserved goods still deliverable), a delivery vs the cancel of the rest and of the invoice in both orders, two reversals of one note, a sale with a rounding entry beside a note in both orders (no deadlock); sold = delivered + cancelled + reserved, the stock value = 1141 - 1143, no gap in the notes' numbers"

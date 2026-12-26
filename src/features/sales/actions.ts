@@ -61,7 +61,9 @@ export async function postReturnAction(input: z.input<typeof returnSchema>) {
       lines: d.lines.map((l) => ({
         original_line_id: l.originalLineId, qty: Number(l.qty),
         ...(l.batches ? { batches: l.batches.map((b) => ({ batch_id: b.batchId, qty: Number(b.qty) })) } : {}),
+        ...(l.warehouseId ? { warehouse_id: l.warehouseId } : {}),
       })),
+      ...(d.undelivered ? { undelivered: true } : {}),
       payments: [{ method: d.refund.method, amount: Number(d.refund.amount), currency: d.refund.currency, ...(d.refund.cashAccountId ? { cash_account_id: d.refund.cashAccountId } : {}) }],
       ...(d.notes ? { notes: d.notes } : {}),
     } as Json, d.cashConfirm));

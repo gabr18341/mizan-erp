@@ -204,7 +204,8 @@
       "is_weighed": {
         "has_moves": "The item has stock movements, so it cannot stop being weighed (its balance may hold fractions its base unit does not take)",
         "open_documents": "The item is on open documents: {documents} — it cannot stop being weighed until they are posted or cancelled"
-      }
+      },
+      "has_deliveries": "Some of this invoice was delivered: reverse its delivery notes first."
     },
     "form": {
       "request_id": {
@@ -913,7 +914,9 @@
       "all": "Sign out of all devices",
       "allNote": "For a phone you lost, or a device you no longer have. A page open on it may last up to an hour. A till stops until you sign in on it again; sales it has not uploaded stay on it.",
       "allOver": "No device was signed out, because your session on this device is over. Press “Sign out of this device”, sign in again, then press “Sign out of all devices” once more."
-    }
+    },
+    "crumbCancelRest": "Cancel the rest",
+    "crumbPrint": "Print"
   },
   "nav": {
     "home": "Home",
@@ -1358,6 +1361,10 @@
           "inventory_voucher_post": {
             "label": "Post issue and receipt vouchers",
             "desc": "Post stock vouchers (issue and receipt); the owner can withdraw it from a role."
+          },
+          "inventory_delivery_post": {
+            "label": "Deliver sold goods",
+            "desc": "Hand over the goods of deliver-later invoices against a numbered note, and reverse a note."
           }
         }
       },
@@ -1385,7 +1392,8 @@
           "inventory_items_manage": "Manage items",
           "inventory_prices_manage": "Manage prices",
           "inventory_voucher": "Prepare issue and receipt vouchers",
-          "inventory_voucher_post": "Post issue and receipt vouchers"
+          "inventory_voucher_post": "Post issue and receipt vouchers",
+          "inventory_delivery_post": "Deliver sold goods"
         }
       },
       "reasons": {
@@ -2339,6 +2347,7 @@
         "ar": "Customers (receivables)",
         "inventory": "Inventory",
         "goods_in_transit": "Goods in transit",
+        "inventory_undelivered": "Goods sold, not yet delivered",
         "employee_advances": "Employee advances",
         "tax_input": "Purchase tax",
         "interbranch": "Inter-branch current account",
@@ -2389,7 +2398,8 @@
       "gainValue": "Gain value",
       "lossValue": "Loss value",
       "netValue": "Net",
-      "woValue": "Net written-off value"
+      "woValue": "Net written-off value",
+      "reservedValue": "Sold and not delivered (outside this value): <value></value>"
     },
     "vouchers": {
       "unitCost": "Unit cost",
@@ -2437,7 +2447,9 @@
       "receiptVouchers": "Receipt vouchers",
       "receiptVouchersDesc": "Add stock without an invoice: surplus and adjustments.",
       "slips": "Stock slips",
-      "slipsDesc": "Everything that entered or left the warehouses, from any document, printed for signing."
+      "slipsDesc": "Everything that entered or left the warehouses, from any document, printed for signing.",
+      "deliveries": "Sales not delivered",
+      "deliveriesDesc": "What was sold and is still to be handed over: deliver it with a numbered note."
     },
     "lookup": {
       "title": "Search results",
@@ -2475,7 +2487,9 @@
         "unit": "Unit",
         "onHand": "On hand",
         "price": "Retail price",
-        "status": "Status"
+        "status": "Status",
+        "reserved": "Reserved",
+        "available": "Available"
       },
       "filters": {
         "category": "Category",
@@ -2589,7 +2603,10 @@
         "scope": "Covers the warehouses of: {scope}",
         "transitNote": "Goods sent in a transfer and not yet received are not counted here.",
         "itemCard": "Item card",
-        "label": "The item's stock in each warehouse"
+        "label": "The item's stock in each warehouse",
+        "reserved": "Reserved",
+        "available": "Available",
+        "reservedNote": "Reserved: sold and not delivered yet. Available is what can be sold."
       },
       "more": {
         "title": "Selling, buying and other details",
@@ -2904,7 +2921,8 @@
           "EXPIRED_BATCH": "Stock left from an expired batch",
           "ZERO_COST": "Stock rose for an item that has no cost yet",
           "RATE_STALE": "The dollar rate is old",
-          "other": "System warning: {code}"
+          "other": "System warning: {code}",
+          "BELOW_RESERVED": "Some items now have less in stock than was sold and not delivered. See “Sales not delivered”."
         },
         "saveFirst": "Save your changes first: what is on screen differs from the saved draft, and the action works on the saved one.",
         "otherBranchWarehouse": "A warehouse of another branch",
@@ -3406,7 +3424,8 @@
       "lines": "Items",
       "kind": {
         "in": "Receipt slip",
-        "out": "Issue slip"
+        "out": "Issue slip",
+        "delivery": "Delivery note"
       },
       "direction": {
         "in": "In",
@@ -3424,6 +3443,7 @@
         "opening": "Opening stock",
         "manual_issue": "Manual issue",
         "manual_receipt": "Manual receipt",
+        "delivery_note": "Delivery note",
         "other": "Another source"
       },
       "reversal": "Reversal",
@@ -3448,7 +3468,8 @@
         "qty": "Quantity",
         "baseQty": "In the base unit",
         "batch": "Batch",
-        "expiry": "Expiry"
+        "expiry": "Expiry",
+        "remaining": "Remaining"
       },
       "facts": {
         "otherWarehouse": "Other warehouse",
@@ -3496,7 +3517,10 @@
         "toWarehouse": "To warehouse",
         "fromWarehouse": "From warehouse",
         "signName": "Name",
-        "signDate": "Date"
+        "signDate": "Date",
+        "invoice": "Invoice",
+        "note": "Note number",
+        "receiver": "Received by"
       },
       "cancelled": "Cancelled",
       "cancelledNotice": "The document of this slip was cancelled or reversed after it was issued, so it is not in force.",
@@ -3505,7 +3529,172 @@
       "numberCut": "Many documents match what you typed, so only the newest are shown (200 of each kind). Type more of the number.",
       "shortage": "Less arrived than was sent, and the difference was written off on the way: {lines}.",
       "shortageLine": "{item}: {sent} sent, {received} received, {missing} {unit} missing",
-      "download": "Download Excel (CSV)"
+      "download": "Download Excel (CSV)",
+      "printAll": "Print all notes"
+    },
+    "deliveries": {
+      "title": "Sales not delivered",
+      "eyebrow": "Inventory",
+      "intro": "Items that were sold and are still in the warehouses. Deliver each against a numbered note, at once or in parts.",
+      "total": "{lines, plural, =0 {No items} one {1 item} other {# items}} on {invoices, plural, =0 {no invoices} one {1 invoice} other {# invoices}}",
+      "empty": "No sale is waiting for delivery.",
+      "emptyFiltered": "No sale waiting for delivery matches these filters.",
+      "pages": "Pages of the report",
+      "first": "From the start",
+      "next": "Next",
+      "badAfter": "This page link no longer works: clear the filters or start from the beginning.",
+      "download": "Download Excel (CSV)",
+      "deliver": "Deliver",
+      "all": "All not delivered",
+      "columns": {
+        "customer": "Customer",
+        "invoice": "Invoice",
+        "date": "Invoice date",
+        "item": "Item",
+        "code": "Code",
+        "warehouse": "Warehouse",
+        "unit": "Unit",
+        "sold": "Sold",
+        "delivered": "Delivered",
+        "cancelled": "Cancelled",
+        "remaining": "Remaining",
+        "days": "Days waiting",
+        "actions": "Delivery",
+        "now": "Deliver now"
+      },
+      "filters": {
+        "warehouse": "Warehouse",
+        "allWarehouses": "All warehouses",
+        "customer": "Customer",
+        "allCustomers": "All customers",
+        "item": "Item code",
+        "days": "Waiting for",
+        "anyDays": "Any time",
+        "daysMore": "{days} days or more",
+        "show": "Show",
+        "clear": "Clear the filters",
+        "invalid": "Not a valid value: correct it or clear it.",
+        "otherWarehouse": "Not a warehouse of the current branch: pick from the list or change the branch.",
+        "noItem": "No item has this code."
+      },
+      "state": {
+        "none": "Not delivered",
+        "partial": "Partly delivered ({delivered} of {sold})",
+        "done": "Delivered",
+        "over": "Delivery cancelled"
+      },
+      "form": {
+        "title": "Deliver invoice {number}",
+        "intro": "Enter what leaves the warehouse now. The rest is delivered with another note.",
+        "warehouse": "Deliver from",
+        "warehouseHint": "Each warehouse has its own note.",
+        "unpaid": "This invoice is not fully paid. You can deliver, but check first.",
+        "qty": "Quantity delivered",
+        "batch": "Batch {batch} · expires {expiry} · on hand {qty}",
+        "noExpiry": "no date",
+        "onHand": "On hand {qty}",
+        "lineTotal": "Total {qty}",
+        "date": "Delivery date",
+        "receiver": "Received by (optional)",
+        "notes": "Note (optional)",
+        "submit": "Deliver and issue the note",
+        "submitting": "Issuing the note…",
+        "none": "Enter a quantity for at least one item.",
+        "fix": "Correct the marked lines first.",
+        "invalid": "Not a valid quantity: enter a positive number.",
+        "over": "More than remains ({remaining}): enter less.",
+        "nothing": "Nothing is left to deliver on this invoice.",
+        "notLater": "The goods of this invoice left with it, so there is no separate delivery.",
+        "notPosted": "This invoice is cancelled, so nothing of it is delivered.",
+        "openInvoice": "Open the invoice"
+      },
+      "note": {
+        "title": "Delivery note {number}",
+        "saved": "The delivery note is issued. Print it for the receiver to sign.",
+        "reversedNow": "The note is reversed; the goods are back in the warehouse, reserved for the customer.",
+        "status": {
+          "posted": "In force",
+          "reversed": "Reversed"
+        },
+        "print": "Print the note",
+        "printAll": "Print all notes",
+        "invoice": "Invoice",
+        "customer": "Customer",
+        "warehouse": "Warehouse",
+        "date": "Delivery date",
+        "receiver": "Received by",
+        "notes": "Note",
+        "by": "Recorded by",
+        "lines": "Items delivered",
+        "slip": "Open the stock slip",
+        "deliverRest": "Deliver the rest",
+        "reversedNotice": "This note was reversed on {date}: {reason}",
+        "reverse": "Reverse the note",
+        "reverseTitle": "Reverse delivery note {number}",
+        "reverseConfirm": "The goods go back to “{warehouse}” and stay reserved for the customer; they can be delivered with a new note. The customer’s account does not change.",
+        "reason": "Reason",
+        "back": "Back",
+        "immediate": "This note belongs to an invoice whose goods left with it: cancel the invoice or record a return.",
+        "changed": "This note changed in the meantime; this is how it stands now.",
+        "noPapers": "This invoice has no delivery note in force.",
+        "backToInvoice": "Back to the invoice"
+      },
+      "warning": {
+        "NEGATIVE_STOCK": "Some items are now below zero in this warehouse. Check the stock.",
+        "EXPIRED_BATCH": "The note holds an expired batch.",
+        "INVOICE_UNPAID": "This invoice is not fully paid.",
+        "other": "The note was issued with a warning. Check it."
+      },
+      "errors": {
+        "stock": "Not enough “{item}” in this warehouse: {available} on hand, {requested} needed.",
+        "expired": "This batch has expired ({date}): choose another.",
+        "hasReturns": "Some goods of this note were returned, so it cannot be reversed.",
+        "invoice_id": {
+          "not_posted": "This invoice is no longer in force. Refresh the page.",
+          "not_later": "The goods of this invoice left with it.",
+          "required": "Choose the invoice.",
+          "invalid": "We could not find this invoice."
+        },
+        "warehouse_id": {
+          "not_in_invoice": "Nothing of this invoice is in this warehouse. Refresh the page.",
+          "required": "Choose the warehouse.",
+          "invalid": "Choose the warehouse."
+        },
+        "note_date": {
+          "before_invoice": "The delivery date is before the invoice date ({invoice_date}).",
+          "future": "The delivery date is after today.",
+          "invalid": "Not a valid date.",
+          "before_reversal": "A delivery note for one of these items was reversed on {reverse_date}. Use that day or a later one."
+        },
+        "qty": {
+          "exceeds_remaining": "More than remains: {sold} sold, {delivered} delivered, {cancelled} cancelled, so {remaining} remain. Refresh the page.",
+          "invalid": "Not a valid quantity."
+        },
+        "batches": {
+          "sum_mismatch": "The batches do not add up to the quantity.",
+          "not_found": "We could not find this batch. Refresh the page.",
+          "invalid": "The batch quantities are not valid.",
+          "duplicate": "The batch is repeated.",
+          "not_tracked": "This item does not track batches."
+        },
+        "invoice_line_id": {
+          "not_found": "We could not find this line on the invoice. Refresh the page.",
+          "other_warehouse": "This item was sold from another warehouse.",
+          "duplicate": "The line is repeated.",
+          "invalid": "We could not find this line on the invoice. Refresh the page."
+        },
+        "note_id": {
+          "immediate": "This note belongs to an invoice whose goods left with it: cancel the invoice or record a return."
+        },
+        "reason": {
+          "required": "Enter the reason.",
+          "invalid": "The reason is too long: 400 characters at most."
+        },
+        "lines": {
+          "invalid": "Enter a quantity for at least one item.",
+          "too_many_lines": "More than {max} items: use two notes."
+        }
+      }
     }
   },
   "ui": {
@@ -3692,7 +3881,8 @@
       "countWindow": "The period is by the day the count was posted.",
       "writeOffPair": "A reversed write-off names its reversal; a reversal names the write-off it reverses.",
       "negativeBatch": "“In warehouse” is the item's total there: a negative batch of an item whose total is positive means a sale was booked to the wrong batch.",
-      "baseUnit": "Quantities are in the item's base unit."
+      "baseUnit": "Quantities are in the item's base unit.",
+      "three": "Quantity: what is in the warehouse. Reserved: sold and not delivered yet; it is of the whole item in the warehouse, so its batches repeat it. Available: what can be sold."
     },
     "columns": {
       "code": "Code",
@@ -3731,7 +3921,9 @@
       "pairNumber": "Counterpart",
       "writtenOff": "Written off",
       "reversed": "Reversed",
-      "period": "Period"
+      "period": "Period",
+      "reserved": "Reserved",
+      "available": "Available"
     },
     "values": {
       "levelItem": "Item (company)",
@@ -3763,7 +3955,9 @@
       "opening_reversal": "Opening undone",
       "write_off_reversal": "Write-off reversed",
       "manual_issue": "Issue voucher",
-      "manual_receipt": "Receipt voucher"
+      "manual_receipt": "Receipt voucher",
+      "delivery": "Sales delivery",
+      "delivery_reversal": "Delivery reversed"
     },
     "totals": {
       "label": "Total",
@@ -3781,7 +3975,9 @@
       "items": "{count, plural, =0 {No items} one {One item} other {# items}}",
       "gainsShort": "Gains",
       "lossesShort": "Losses",
-      "net": "Net"
+      "net": "Net",
+      "now": "Now",
+      "nowThree": "{physical} in stock, {reserved} of it reserved, {available} available"
     },
     "window": "From {from} to {to}"
   },
@@ -3792,7 +3988,8 @@
       "sales_return": "Sales return",
       "customer_receipt": "Receipt",
       "sales_quote": "Quote",
-      "purchase_order": "Purchase order"
+      "purchase_order": "Purchase order",
+      "sales_return_undelivered": "Credit note: undelivered goods cancelled"
     },
     "cancelled": "Cancelled",
     "cancelledNotice": "This document was cancelled after it was issued and is no longer valid.",
@@ -4574,7 +4771,19 @@
       "belowMinNote": "— selling for less than the lowest price needs a manager’s approval when the invoice is posted.",
       "belowMinQuote": "— the quote is saved; its invoice will need a manager’s approval at this price.",
       "customerPo": "Customer's PO number",
-      "customerPoField": "Customer's PO number (optional)"
+      "customerPoField": "Customer's PO number (optional)",
+      "delivery": "Delivery",
+      "deliveryModes": {
+        "immediate": "Deliver now",
+        "later": "Deliver later"
+      },
+      "deliveryHint": {
+        "immediate": "The goods leave the warehouse with the invoice.",
+        "later": "The goods stay in the warehouse, reserved for the customer, and are delivered against numbered notes."
+      },
+      "lineWarehouse": "Warehouse",
+      "warehouseOf": "Warehouse of {item}",
+      "availableColumn": "Available"
     },
     "invoices": {
       "title": "Sales invoices",
@@ -4597,7 +4806,10 @@
       "creator": "Created by",
       "othersDraft": "{who}'s draft",
       "new": "New invoice",
-      "emptySearch": "No invoice with this number."
+      "emptySearch": "No invoice with this number.",
+      "undelivered": "Not delivered",
+      "delivery": "Delivery",
+      "emptyUndelivered": "No invoice is waiting for delivery."
     },
     "invoice": {
       "title": "Invoice {number}",
@@ -4616,7 +4828,14 @@
       "collected": "Collected since",
       "openUnknown": "You cannot see collections, so the open amount is not shown — ask the accountant.",
       "review": "This invoice waits for a manager's review (posted from a till).",
-      "openReview": "Open the review"
+      "openReview": "Open the review",
+      "delivery": "Delivery",
+      "deliver": "Deliver",
+      "cancelRest": "Cancel the rest",
+      "deliveredColumn": "Delivered",
+      "remainingColumn": "Remaining",
+      "warehouseColumn": "Warehouse",
+      "cancelledPart": "{qty} cancelled"
     },
     "attachmentView": {
       "open": "Open the image",
@@ -4695,7 +4914,19 @@
       "chooseMethod": "Choose how the money goes back",
       "batchQty": "Batch {batch} (expires {expiry}) — sold from it {sold}",
       "openUnknown": "You cannot see collections, so we cannot tell whether the customer still owes on this invoice — choose the refund method yourself.",
-      "noRefundBox": "There is no cash box or bank account in the invoice's currency in its branch for this refund method. Add one or choose credit."
+      "noRefundBox": "There is no cash box or bank account in the invoice's currency in its branch for this refund method. Add one or choose credit.",
+      "delivered": "Delivered",
+      "remaining": "Not delivered",
+      "introLater": "Enter what comes back of the delivered goods. What was not delivered yet is not returned: use “Cancel the rest” on the invoice.",
+      "nothingDelivered": "Nothing of this invoice was delivered, so there is nothing to return. To cancel what was not delivered use “Cancel the rest”.",
+      "warehouse": "Goes back to",
+      "restTitle": "Cancel what was not delivered of invoice {number}",
+      "restIntro": "A credit note is issued for what you cancel, and its reservation is released. No goods move.",
+      "restQty": "Quantity cancelled",
+      "restTotal": "Value cancelled",
+      "restSubmit": "Cancel what was not delivered",
+      "restNone": "Enter a quantity to cancel for at least one item.",
+      "restNothing": "Nothing on this invoice is waiting for delivery."
     },
     "collect": {
       "title": "Collect from a customer",
@@ -4906,14 +5137,16 @@
       },
       "return_date": {
         "future": "The return date is after today — correct it",
-        "before_invoice": "The return date is before the invoice date ({invoice_date})"
+        "before_invoice": "The return date is before the invoice date ({invoice_date})",
+        "before_reversal": "A delivery note for one of these items was reversed on {reverse_date} — use that day or a later one"
       },
       "invoice_id": {
         "not_posted": "The invoice is no longer posted (it may have been cancelled) — refresh the page"
       },
       "qty": {
         "exceeds_returnable": "More than can be returned: sold {sold}, returned {returned}, so {returnable} left",
-        "invalid": "The quantity is not valid — a positive number"
+        "invalid": "The quantity is not valid — a positive number",
+        "exceeds_undelivered": "More than is still undelivered. Refresh the page and check what remains."
       },
       "batches": {
         "exceeds_returnable": "More than can go back to this batch: sold from it {sold}, returned {returned}, so {returnable} left",
@@ -4924,12 +5157,15 @@
         "invalid": "The batch quantities are not valid"
       },
       "batch_id": {
-        "not_original": "This batch is not one the sale left from — refresh the page"
+        "not_original": "This batch is not one the sale left from — refresh the page",
+        "later_delivery": "With later delivery the batch is chosen at the delivery."
       },
       "warehouse_id": {
         "inactive": "The warehouse is stopped — choose an active one",
         "required": "Choose the warehouse",
-        "not_found": "We could not find the warehouse — refresh the page"
+        "not_found": "We could not find the warehouse — refresh the page",
+        "branch_mismatch": "This warehouse belongs to another branch: choose one of the invoice’s branch.",
+        "transit": "The in-transit warehouse is not one you sell from."
       },
       "exchange_rate": {
         "missing": "There is no dollar rate for today — enter today's rate first",
@@ -4996,10 +5232,19 @@
         "CUSTOMER_LIST_INACTIVE": "The customer's price list is stopped, so the invoice was priced from the default list",
         "RATE_MISSING": "There is no dollar rate for today",
         "other": "The document was posted with a notice — check it",
-        "BELOW_MIN_PRICE": "It has an item below its lowest sale price — an invoice at this price is posted only with a manager’s approval, which is recorded"
+        "BELOW_MIN_PRICE": "It has an item below its lowest sale price — an invoice at this price is posted only with a manager’s approval, which is recorded",
+        "BELOW_RESERVED": "Some items now have less in stock than was sold and not delivered. See “Sales not delivered”.",
+        "STOCK_EXPIRED": "The current stock of some items has expired and cannot be delivered from. The invoice is posted; good stock is needed before the delivery."
       },
       "customer_po_number": {
         "invalid": "The customer's PO number is one line of at most 60 characters"
+      },
+      "undelivered": {
+        "not_later": "The goods of this invoice left with it, so there is no rest to cancel.",
+        "invalid": "The rest could not be cancelled. Refresh the page."
+      },
+      "delivery_mode": {
+        "invalid": "Choose how the goods are delivered."
       }
     },
     "approval": {
@@ -5439,7 +5684,12 @@
       "cashRefund": "Refunded",
       "balanceCredit": "Taken off his account",
       "linesLabel": "Returned items",
-      "refundsLabel": "Refund"
+      "refundsLabel": "Refund",
+      "undelivered": "Undelivered goods cancelled",
+      "docTitleUndelivered": "Credit note {number}: undelivered goods cancelled",
+      "savedUndelivered": "The credit note is issued and the goods are no longer reserved.",
+      "linesUndelivered": "Items cancelled",
+      "totalUndelivered": "Value cancelled"
     },
     "receipts": {
       "title": "Receipts",
@@ -5591,7 +5841,8 @@
         "openQuote": "Open the quote",
         "customerInactive": "This quote's customer is stopped — reactivate him from his page and save, or choose another customer. A quote is not saved for a stopped customer.",
         "stopped": "stopped",
-        "notesHint": "The customer sees this text in the quote's link and printout"
+        "notesHint": "The customer sees this text in the quote's link and printout",
+        "lineWarehouseDefault": "The sales warehouse"
       },
       "view": {
         "title": "Quote {number}",
@@ -7975,7 +8226,8 @@
       "describes": "About the entry",
       "describesRun": "About the run",
       "payer": "Payer",
-      "boxes": "Cash boxes"
+      "boxes": "Cash boxes",
+      "creditNote": "Credit note details"
     },
     "customer": "Customer",
     "journalMaybe": "This is the total of your branches' lines alone: the entry may hold lines of other branches that are not here.",

@@ -9,6 +9,7 @@ import { List, ListItem } from "@/components/ui/List";
 import { Tag } from "@/components/ui/Tag";
 import { Heading, Text } from "@/components/ui/text";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
+import { noteHref, notesPrintHref } from "@/lib/inventory/deliveries";
 import { slipHref, slipPrintHref } from "@/lib/inventory/slips";
 import type { TransferShortage } from "@/lib/inventory/slips";
 import type { SlipRow } from "@/types/slip";
@@ -19,18 +20,25 @@ export async function DocumentSlips({ companyId, branch, slips, shortages = [] }
 }) {
   if (slips?.length === 0) return null;
   const w = await slipWords();
+  // the papers of a sale that stand: printed together, a sheet each
+  const all = slips?.filter((s) => s.note && s.direction === "out" && !s.cancelled).length ?? 0;
   return (
     <NoPrint>
       <Card>
         <Stack>
           <Heading id="document-slips">{w.t("title")}</Heading>
+          {all > 1 ? <Row><Button icon="print" href={hrefWithBranch(notesPrintHref(companyId, slips!.find((s) => s.note)!.note!.invoiceId), branch)}>{w.t("printAll")}</Button></Row> : null}
           {slips === null ? <Alert tone="warning">{w.t("unreadable")}</Alert> : (
           <List>
             {slips.map((s) => (
               <ListItem key={s.id}>
                 <Row>
                   <KindBadge slip={s} w={w} />
-                  <Link href={hrefWithBranch(slipHref(companyId, s.id), branch)}>{w.warehouse(s)}</Link>
+                  {/* a delivery note is called by its number, and has a page of its own (T012) */}
+                  {s.note?.kind === "later" && s.direction === "out"
+                    ? <><Link href={hrefWithBranch(noteHref(companyId, s.note.id), branch)}><bdi dir="ltr">{s.note.number}</bdi></Link><Text as="span">{w.warehouse(s)}</Text></>
+                    : <Link href={hrefWithBranch(slipHref(companyId, s.id), branch)}>{w.warehouse(s)}</Link>}
+                  {s.note?.kind === "immediate" ? <Text as="span" variant="meta"><bdi dir="ltr">{s.note.number}</bdi></Text> : null}
                   {s.reversal ? <Tag>{w.t("reversal")}</Tag> : null}
                   {s.cancelled ? <Tag>{w.t("cancelled")}</Tag> : null}
                   <Text as="span" variant="meta">{w.t("itemCount", { count: s.items })}</Text>

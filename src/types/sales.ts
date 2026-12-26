@@ -1,6 +1,10 @@
 import type { CashConfirm } from "@/lib/actions/negative-cash";
 // Shapes of the sales RPCs and reads (T004). Figures are JSON numbers of numeric columns: shown through src/lib/money, never added as floats.
 export type Currency = "SDG" | "USD";
+/** T012: the goods leave with the invoice, or later against numbered notes. */
+export type DeliveryMode = "immediate" | "later";
+/** How far an invoice delivered later has come (sales_invoice_deliveries): the quantities of its lines added up in their own units. */
+export type DeliveryState = { status: "none" | "partial" | "done"; sold: string; delivered: string; cancelled: string };
 export type PaymentMethod = "cash" | "bank" | "credit" | "cash_usd";
 /** The documents a share link (share_link_create / share_link_revoke) may name; quotes since migration 20270113000021. */
 export type ShareDocType = "sales_invoice" | "sales_return" | "customer_receipt" | "sales_quote" | "purchase_order" | "customer_statement";
@@ -120,7 +124,9 @@ export type SaleDraft = {
   id: string; createdBy: string | null; warehouseId: string; customerId: string; discount: string; notes: string;
   /** T009: the number of the customer's own purchase order ("" = none) */
   customerPoNumber?: string;
-  lines: { itemId: string; itemUnitId: string; qty: string; price: string; taxId: string | null; code: string; name: string; unitName: string }[];
+  /** T012 */
+  deliveryMode?: DeliveryMode;
+  lines: { itemId: string; itemUnitId: string; qty: string; price: string; taxId: string | null; code: string; name: string; unitName: string; /** T012: null = the invoice's own */ warehouseId?: string | null; factor?: string; service?: boolean }[];
   payments: { method: PaymentMethod; amount: string; cashAccountId: string; reference: string; attachmentPath: string | null }[];
 };
 
@@ -176,6 +182,8 @@ export type InvoiceListRow = {
   currency: Currency; total: string; openAmount: string | null; origin: "backoffice" | "pos";
   /** T009: the number of the customer's own purchase order */
   customerPoNumber?: string | null;
+  /** T012: an invoice delivered later; null = its goods left with it */
+  delivery?: DeliveryState | null;
   /** drafts only: the user who made it and his e-mail (only one's own draft is continued, R1-I-1) */
   createdBy?: string | null; creatorName?: string | null;
 };
@@ -194,14 +202,18 @@ export type InvoiceDetail = InvoiceListRow & {
   partyIdentity?: DocPartyIdentity;
   /** customerPhone: where a WhatsApp message to him goes (his WhatsApp number, else his phone), here and on the documents below */
   branchId: string; warehouseId: string; customerPhone: string | null; customerPhoneIs?: "whatsapp"; customerIsCash: boolean; paidAmount: string; balanceDue: string; allocated: string | null; dueDate: string | null; notes: string | null;
-  lines: { id: string; lineNo: number; itemName: string; qty: string; factor: string; unitPrice: string; lineTotal: string; batches: InvoiceLineBatch[] }[];
+  deliveryMode?: DeliveryMode;
+  /** T012: `warehouse` = where the line was sold from; `delivery` = of an invoice delivered later, in the line's unit (`returned`: what came back of the delivered).
+   *  The batches of such an invoice are those its notes took. */
+  lines: { id: string; lineNo: number; itemName: string; qty: string; factor: string; unitPrice: string; lineTotal: string; batches: InvoiceLineBatch[];
+    warehouse?: { id: string; nameAr: string; nameEn: string | null } | null; delivery?: { delivered: string; cancelled: string; remaining: string } }[];
   payments: { lineNo: number; method: PaymentMethod; currency: Currency; amount: string; reference: string | null; hasAttachment: boolean }[];
 };
 
 /** What a posted invoice holds, as far as the sale form decides it (repository.postedSale). */
 export type PostedSale = {
-  warehouseId: string; customerId: string; currency: string; discount: string; total: string; notes: string | null; customerPoNumber?: string | null;
-  lines: { itemId: string; itemUnitId: string; qty: string; unitPrice: string }[];
+  warehouseId: string; customerId: string; currency: string; discount: string; total: string; notes: string | null; customerPoNumber?: string | null; deliveryMode?: string;
+  lines: { itemId: string; itemUnitId: string; qty: string; unitPrice: string; warehouseId?: string | null }[];
   payments: { method: string; currency: string; amount: string; cashAccountId: string | null; reference: string | null }[];
 };
 
@@ -226,7 +238,9 @@ export type SaleInput = {
   expectedTotal?: string;
   /** the dollar rate a cash_usd payment was valued at: a different rate in force is not posted (review C-1) */
   usdRate?: string;
-  lines: { itemId: string; itemUnitId: string; qty: string; unitPrice: string }[];
+  /** T012: absent = now */
+  deliveryMode?: DeliveryMode;
+  lines: { itemId: string; itemUnitId: string; qty: string; unitPrice: string; /** T012: absent = the invoice's */ warehouseId?: string }[];
   payments: { method: PaymentMethod; amount: string; cashAccountId?: string; reference?: string; attachmentPath?: string }[];
   /** the boxes he was shown below zero and said yes to (cash_checked_post) */
   cashConfirm?: CashConfirm;
@@ -242,6 +256,8 @@ export type CustomerOpening = {
 export type ReturnListRow = {
   id: string; number: string; date: string; status: "posted" | "cancelled"; customerId: string; customerName: string; currency: Currency; total: string;
   invoiceId: string | null; invoiceNumber: string | null;
+  /** T012: the credit note cancels goods that were never delivered; nothing came back */
+  undelivered?: boolean;
 };
 /** One sales return's document page: header, lines, refund rows. cashRefund / balanceCredit are the frozen split of its total. */
 export type ReturnDetail = ReturnListRow & {
@@ -291,7 +307,7 @@ export type QuoteDetail = QuoteRow & {
   subtotal: string; discountTotal: string; taxTotal: string; notes: string | null; createdBy: string | null;
   lines: { lineNo: number; itemId: string; itemUnitId: string; code: string; name: string; unitName: string; qty: string; price: string;
     /** the list price resolved at the save (null = the list had none): a price other than it converts only for a holder of pos.price.override */
-    listPrice: string | null; taxId: string | null; lineTotal: string }[];
+    listPrice: string | null; taxId: string | null; lineTotal: string; /** T012: null = the invoice's own, when it becomes one */ warehouseId?: string | null }[];
   invoice: { id: string; number: string | null; status: "draft" | "posted" | "cancelled" } | null;
 };
 
@@ -312,5 +328,5 @@ export type QuoteInput = {
   priceListId?: string;
   discount?: string;
   notes?: string;
-  lines: { itemId: string; itemUnitId: string; qty: string; unitPrice: string }[];
+  lines: { itemId: string; itemUnitId: string; qty: string; unitPrice: string; /** T012: absent = the branch's sales warehouse at the conversion */ warehouseId?: string }[];
 };

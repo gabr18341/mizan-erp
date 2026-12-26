@@ -30,7 +30,8 @@ export type Result = { name: string; as: string; kind: string; budgetMs: number;
 
 /** The large tables a plan must never read whole. `log` is audit.log (auto_explain names the relation without its schema). */
 export const BIG_TABLES = new Set(["journal_lines", "stock_moves", "sales_invoices", "purchase_invoices", "log",
-  "stock_move_costs", "sales_invoice_lines", "purchase_invoice_lines", "document_payments"]);
+  "stock_move_costs", "sales_invoice_lines", "purchase_invoice_lines", "document_payments",
+  "sales_line_reservations", "stock_reservation_moves", "delivery_notes", "delivery_note_lines"]);
 
 const SCANS = new Set(["Seq Scan", "Index Scan", "Index Only Scan", "Bitmap Heap Scan"]);
 

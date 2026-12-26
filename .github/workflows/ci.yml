@@ -201,6 +201,9 @@ jobs:
           # the guard (also between markers) finds nothing to report on the upgraded data
           sed -n '/^-- ==== BEGIN GUARD T003-CA ====$/,/^-- ==== END GUARD T003-CA ====$/p' \
             "$RUNNER_TEMP/later/20261218000002_acc_control_accounts.sql" > "$RUNNER_TEMP/guard-t003-ca.sql"
+          # T012: 1143 is a control account of its own key, which this guard is older than; every other key on a control account still fails it
+          sed -i "s/^\( *\)case when m.key not in ('ar', 'ap', 'inventory') then m.key$/\1case when m.key = 'inventory_undelivered' and a.system_key = m.key then null when m.key not in ('ar', 'ap', 'inventory') then m.key/" "$RUNNER_TEMP/guard-t003-ca.sql"
+          grep -q "inventory_undelivered" "$RUNNER_TEMP/guard-t003-ca.sql"
           grep -q '^do \$\$$' "$RUNNER_TEMP/guard-t003-ca.sql"
           psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/guard-t003-ca.sql"
           # T003 Task CC: the cost-flag backfill of 20261218000005 is one UPDATE between its own markers, run again alone
@@ -255,6 +258,11 @@ jobs:
             "$RUNNER_TEMP/later/20270123000001_party_categories.sql" > "$RUNNER_TEMP/backfill-t9a-cat.sql"
           grep -q '^do \$\$$' "$RUNNER_TEMP/backfill-t9a-cat.sql"
           psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/backfill-t9a-cat.sql"
+          # T012: the account of the goods sold and not delivered (20270126000001): every company has it, so a second run inserts none
+          sed -n '/^-- ==== BEGIN BACKFILL T12-1143 ====$/,/^-- ==== END BACKFILL T12-1143 ====$/p' \
+            "$RUNNER_TEMP/later/20270126000001_delivery_account.sql" > "$RUNNER_TEMP/backfill-t12-1143.sql"
+          grep -q '^do \$\$$' "$RUNNER_TEMP/backfill-t12-1143.sql"
+          psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/backfill-t12-1143.sql"
           # T010: the record of the links of the open invitations (20270124000001): every one has its row, so a second run closes and inserts none
           sed -n '/^-- ==== BEGIN BACKFILL T10-TOKENS ====$/,/^-- ==== END BACKFILL T10-TOKENS ====$/p' \
             "$RUNNER_TEMP/later/20270124000001_member_invite_tokens.sql" > "$RUNNER_TEMP/backfill-t10-tokens.sql"

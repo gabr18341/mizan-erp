@@ -22,17 +22,18 @@ async function NewQuote({ params, searchParams }: { params: Promise<{ companyId:
   const [{ companyId }, sp] = await Promise.all([params, searchParams]);
   const [t, shell] = await Promise.all([getTranslations("sales"), getShell(companyId)]);
   if (!shell?.can.salesCreate) return <NoPermission />;
-  const [customers, taxes, lists, rate, today, customerType] = await Promise.all([
+  const [customers, taxes, lists, rate, today, customerType, warehouses] = await Promise.all([
     salesService.customers(companyId), salesService.taxes(companyId), salesService.priceListOptions(companyId), salesService.usdRate(companyId),
     salesService.companyToday(companyId),
     // M5: the type a customer added from the quote starts with
     shell.can.customersManage ? salesService.customerTypeDefault(companyId) : null,
+    salesService.warehouses(companyId),
   ]);
   const branches = shell.branches.filter((b) => b.isActive).map((b) => ({ id: b.id, name: b.nameAr }));
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("quotes.form.titleNew")} />
-      <QuoteForm companyId={companyId} branches={branches} initialBranchId={documentBranchId(currentBranchId(sp, shell.branches), shell.branches)}
+      <QuoteForm companyId={companyId} warehouses={warehouses} branches={branches} initialBranchId={documentBranchId(currentBranchId(sp, shell.branches), shell.branches)}
         customers={customers} taxes={taxes} priceLists={lists} usdRate={rate} today={today} canOverridePrice={!!shell.can.priceOverride}
         canManageCustomers={!!shell.can.customersManage} defaultCustomerType={customerType ?? undefined} />
     </Stack>

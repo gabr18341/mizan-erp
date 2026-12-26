@@ -37,6 +37,11 @@ export function posEntry(companyId: string, c: ShellPermissions): NavSection | n
   return c.posUse ? { key: "pos", href: `/${companyId}/pos`, icon: "terminal", label: "nav.pos", desc: "sales.hub.posDesc" } : null;
 }
 
+/** Who reads the deliveries (private.delivery_reader, delivery_notes_select): who hands goods over, or reads the branch's sales invoices (T012). */
+export function canReadDeliveries(c: ShellPermissions): boolean {
+  return !!(c.deliveryPost || c.salesCreate || c.salesPost || c.salesCancel || c.receiptPost || c.posUse || c.reports);
+}
+
 /** Who reads the returns (sales_returns_select: a sales permission in the branch); nav round N4 item 3. */
 export function canReadReturns(c: ShellPermissions): boolean {
   return !!(c.returnPost || c.salesCreate || c.salesPost || c.salesCancel || c.receiptPost);
@@ -134,6 +139,8 @@ export function inventorySections(companyId: string, c: ShellPermissions): NavSe
     ...(c.itemsManage ? [s("import", "items/import", "upload")] : []),
     // T011: everything that entered or left the warehouses, for every inventory member (the RPC keeps his branches)
     s("slips", "slips", "swap"),
+    // T012: what was sold and is still in the warehouses; a cashier alone reads it from an invoice, not from the menu
+    ...(c.deliveryPost || c.salesCreate || c.salesPost ? [s("deliveries", "deliveries", "truck")] : []),
     // stock documents (T003 9b)
     ...(canOpenStock(c, "transfers") ? [s("transfers", "transfers", "truck"), s("writeOffs", "write-offs", "trash")] : []),
     // manual stock vouchers (side task SV)
@@ -268,7 +275,7 @@ export function activeNav(areas: NavArea[], pathname: string): { area: string | 
 export type Crumb = { href: string; label: string };
 
 /** Last steps the menu does not name: a new document, a return, a customer's statement (anything else is a record or a report). */
-const EXTRA_CRUMB: Record<string, string> = { new: "shell.crumbNew", return: "shell.crumbReturn", statement: "shell.crumbStatement", categories: "shell.crumbCategories" };
+const EXTRA_CRUMB: Record<string, string> = { new: "shell.crumbNew", return: "shell.crumbReturn", "cancel-rest": "shell.crumbCancelRest", print: "shell.crumbPrint", statement: "shell.crumbStatement", categories: "shell.crumbCategories" };
 
 /**
  * The trail shown above every page: Home, then the area and the section of the menu the path lies under, then what lies

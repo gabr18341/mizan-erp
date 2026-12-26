@@ -30,9 +30,12 @@ async function Invoices({ params, searchParams }: { params: Promise<{ companyId:
   if (!shell?.can.salesCreate && !shell?.can.salesPost) return <NoPermission />;
   // «مسودات» (review I-2): drafts a refused or abandoned sale left are listed (RLS: the member's branches), to continue or cancel
   const drafts = shell.can.salesCreate && sp.tab === "drafts";
+  // T012: the invoices with goods still to deliver
+  const undelivered = sp.tab === "undelivered";
+  const tab = drafts ? "drafts" : undelivered ? "undelivered" : null;
   const branch = currentBranchId(sp, shell.branches);
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 60) : "";
-  const [found, me] = await Promise.all([salesService.invoices(companyId, { limit: q ? 201 : 200, branchId: branch, ...(q ? { q } : {}), ...(drafts ? { status: "draft" } : {}) }), salesService.currentUserId()]);
+  const [found, me] = await Promise.all([salesService.invoices(companyId, { limit: q ? 201 : 200, branchId: branch, ...(q ? { q } : {}), ...(drafts ? { status: "draft" } : {}), ...(undelivered ? { undelivered } : {}) }), salesService.currentUserId()]);
   const rows = found.slice(0, 200);
   const base = `/${companyId}/sales/invoices`;
   const scope = branchScope(shell, sp, base);
@@ -48,19 +51,20 @@ async function Invoices({ params, searchParams }: { params: Promise<{ companyId:
           <Actions>
             {canSell ? <Button variant="primary" icon="plus" href={hrefWithBranch(`/${companyId}/sales/new`, branch)}>{t("invoices.new")}</Button> : null}
             {/* the Excel (CSV) of this list: the same tab, search and branch */}
-            {rows.length > 0 ? <NoPrint><DownloadLink variant="button" href={hrefWithBranch(`/api/sales/export/invoices?${new URLSearchParams({ company: companyId, ...(drafts ? { tab: "drafts" } : {}), ...(q ? { q } : {}) })}`, branch)}>{te("download")}</DownloadLink></NoPrint> : null}
+            {rows.length > 0 ? <NoPrint><DownloadLink variant="button" href={hrefWithBranch(`/api/sales/export/invoices?${new URLSearchParams({ company: companyId, ...(tab ? { tab } : {}), ...(q ? { q } : {}) })}`, branch)}>{te("download")}</DownloadLink></NoPrint> : null}
           </Actions>
         )} />
       {/* opened from «قائمة المسودات» on the sale form (review N3 I-3): the way back */}
       <ReturnBanner companyId={companyId} searchParams={sp} />
       <BranchNote scope={scope} landed={at} />
-      {shell.can.salesCreate ? (
-        <Tabs label={t("invoices.tabsLabel")} active={drafts ? "drafts" : "posted"}
-          items={[{ id: "posted", label: t("invoices.posted"), href: hrefWithBranch(base, branch) }, { id: "drafts", label: t("invoices.drafts"), href: hrefWithBranch(`${base}?tab=drafts`, branch) }]} />
-      ) : null}
-      {rows.length > 0 || q ? <DocumentSearch action={base} q={q} keep={{ tab: drafts ? "drafts" : null, [BRANCH_PARAM]: branch }} /> : null}
+      <Tabs label={t("invoices.tabsLabel")} active={tab ?? "posted"} items={[
+        { id: "posted", label: t("invoices.posted"), href: hrefWithBranch(base, branch) },
+        { id: "undelivered", label: t("invoices.undelivered"), href: hrefWithBranch(`${base}?tab=undelivered`, branch) },
+        ...(shell.can.salesCreate ? [{ id: "drafts", label: t("invoices.drafts"), href: hrefWithBranch(`${base}?tab=drafts`, branch) }] : []),
+      ]} />
+      {rows.length > 0 || q ? <DocumentSearch action={base} q={q} keep={{ tab, [BRANCH_PARAM]: branch }} /> : null}
       {found.length > 200 ? <Text variant="meta" testId="search-more">{t("docSearch.more", { n: 200 })}</Text> : null}
-      <InvoiceList searched={q !== ""} companyId={companyId} rows={rows} branch={branch} scope={scope} canSell={canSell}
+      <InvoiceList undelivered={undelivered} searched={q !== ""} companyId={companyId} rows={rows} branch={branch} scope={scope} canSell={canSell}
         drafts={drafts ? { canContinue: shell.can.salesCreate && shell.can.salesPost, canCancel: shell.can.salesCancel, me } : undefined} />
     </Stack>
   );

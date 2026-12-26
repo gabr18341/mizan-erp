@@ -12,7 +12,7 @@ const it = (i: number) => ({ item_id: ITEMS[i].id, code: ITEMS[i].code, name_ar:
 
 const RAW: Record<InventoryReport, unknown> = {
   balances: { truncated: false, next: null, rows: [
-    { ...it(0), warehouse_id: "w1", warehouse_code: "MAIN", warehouse_name: "المخزن الرئيسي", batch_id: null, batch_no: null, expiry_date: null, qty: 264, base_unit: "حبة", display_unit: "كرتونة", display_qty: 11 },
+    { ...it(0), warehouse_id: "w1", warehouse_code: "MAIN", warehouse_name: "المخزن الرئيسي", batch_id: null, batch_no: null, expiry_date: null, qty: 264, base_unit: "حبة", display_unit: "كرتونة", display_qty: 11, reserved: 192, available: 72 },
     { ...it(0), warehouse_id: "w3", warehouse_code: "KH", warehouse_name: "مخزن الخرطوم", batch_id: null, batch_no: null, expiry_date: null, qty: 30, base_unit: "حبة", display_unit: "كرتونة", display_qty: 1.25 },
     { ...it(1), warehouse_id: "w1", warehouse_code: "MAIN", warehouse_name: "المخزن الرئيسي", batch_id: null, batch_no: null, expiry_date: null, qty: 40, base_unit: "حبة", display_unit: "حبة", display_qty: 40 },
     { ...it(3), warehouse_id: "w1", warehouse_code: "MAIN", warehouse_name: "المخزن الرئيسي", batch_id: "b1", batch_no: "LB-2611", expiry_date: "2027-03-31", qty: 60, base_unit: "حبة", display_unit: "كرتونة", display_qty: 2.5 },

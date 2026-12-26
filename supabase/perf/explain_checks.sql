@@ -53,11 +53,16 @@ select id, number, type, voucher_date, status, amount from public.vouchers
 select public.audit_log_list(perf.k('company'), '{}');
 
 -- ============================================================== stock
--- @check report_stock_balances | as=owner | budget_ms=3000 | kind=report
+-- balances, valuation and negative stock have budgets of their own (T012 fix round 2): the brief's 3 s let them grow from 180, 90 and 2 ms to 1,050, 650 and 630 ms unseen.
+-- About three times what they take on the harness, below what they took then; the negative-stock one is small and gets more room
+-- @check report_stock_balances | as=owner | budget_ms=600 | kind=report
 select public.report_stock_balances(perf.k('company'), '{}');
 
--- @check report_stock_valuation | as=owner | budget_ms=3000 | kind=report
+-- @check report_stock_valuation | as=owner | budget_ms=300 | kind=report
 select public.report_stock_valuation(perf.k('company'), '{}');
+
+-- @check report_negative_stock | as=owner | budget_ms=100 | kind=report
+select public.report_negative_stock(perf.k('company'), '{}');
 
 -- @check report_item_card | as=owner | budget_ms=3000 | kind=report
 select public.report_item_card(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date,
@@ -87,6 +92,23 @@ select public.report_stock_slips(perf.k('company'), jsonb_build_object('from', c
 
 -- @check stock_slips_number_part | as=owner | budget_ms=3000 | kind=list
 select public.report_stock_slips(perf.k('company'), '{"number": "00123"}');
+
+-- the deliveries (T012): a thousand sales for later delivery, two thirds of them open; the form and the note are of an invoice of 60 lines
+-- @check report_undelivered_sales | as=owner | budget_ms=3000 | kind=report
+select public.report_undelivered_sales(perf.k('company'), '{"limit":500}');
+
+-- @check report_undelivered_sales_item | as=mgr | budget_ms=3000 | kind=report
+select public.report_undelivered_sales(perf.k('company'), jsonb_build_object('item_id', perf.k('busy_item')));
+
+-- @check delivery_load | as=mgr | budget_ms=3000 | kind=list
+select public.delivery_load(perf.k('company'), perf.k('later_invoice'));
+
+-- @check delivery_note_post_60_lines | as=owner | budget_ms=3000 | kind=write
+select public.delivery_note_post(perf.k('company'), jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', perf.k('later_invoice'), 'warehouse_id', perf.k('main_wh'),
+  'lines', (select jsonb_agg(jsonb_build_object('invoice_line_id', l.id, 'qty', 1)) from public.sales_invoice_lines l where l.company_id = perf.k('company') and l.invoice_id = perf.k('later_invoice'))));
+
+-- @check stock_slips_delivery_notes | as=owner | budget_ms=3000 | kind=list
+select public.report_stock_slips(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date, 'source', 'delivery_note'));
 
 -- ============================================================== sales
 -- @check sales_invoices_list | as=owner | budget_ms=3000 | kind=list

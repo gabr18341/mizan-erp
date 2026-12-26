@@ -17,7 +17,7 @@ const priceOf = (unit: Unit | undefined) => (unit?.price ? { amount: unit.price.
 /** A unit as a line shows it: its price, and its lowest price converted the same way (a floor that cannot be converted now is left to the server). */
 function saleUnit(u: Unit, pricing: InvoicePricing): SaleUnit {
   const min = u.minPrice ? unitPrice(u.minPrice, pricing).price : null;
-  return { itemUnitId: u.itemUnitId, name: u.nameAr, ...unitPrice(priceOf(u), pricing), ...(min !== null ? { min } : {}) };
+  return { itemUnitId: u.itemUnitId, name: u.nameAr, factor: String(u.factor), ...unitPrice(priceOf(u), pricing), ...(min !== null ? { min } : {}) };
 }
 /** What a line keeps of its item's units: the lowest price of its own, and the choice when there is one. */
 function unitsOf(item: LookupItem, itemUnitId: string, pricing: InvoicePricing): Pick<SaleLine, "min" | "units"> {
@@ -31,13 +31,13 @@ export function pickedLine(item: LookupItem, pricing: InvoicePricing): Omit<Sale
   const unit = startUnit(item, "sale");
   if (!unit) return null;
   const p = unitPrice(priceOf(unit), pricing);
-  return { itemId: item.id, itemUnitId: unit.itemUnitId, name: item.nameAr, unitName: unit.nameAr, code: item.code, taxId: item.taxId ?? null, ...p, ...unitsOf(item, unit.itemUnitId, pricing) };
+  return { itemId: item.id, itemUnitId: unit.itemUnitId, name: item.nameAr, unitName: unit.nameAr, code: item.code, taxId: item.taxId ?? null, factor: String(unit.factor), ...(item.kind === "service" ? { service: true } : {}), ...p, ...unitsOf(item, unit.itemUnitId, pricing) };
 }
 
 /** The line in another of its units: that unit's price, and its lowest one. */
 export function changeUnit(l: SaleLine, itemUnitId: string): SaleLine {
   const u = l.units?.find((x) => x.itemUnitId === itemUnitId);
-  return u ? { ...l, itemUnitId, unitName: u.name, price: u.price, priceIssue: u.priceIssue, min: u.min ?? null } : l;
+  return u ? { ...l, itemUnitId, unitName: u.name, price: u.price, priceIssue: u.priceIssue, min: u.min ?? null, ...(u.factor ? { factor: u.factor } : {}) } : l;
 }
 
 /** The item codes to look up again when the lines are priced from another list (each once). */

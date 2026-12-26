@@ -26,14 +26,14 @@ const PAIRS: [string, string][] = [
   ["payments", "cash_account_currency"], ["payments", "change_box_missing"], ["unit_price", "not_list_price"], ["price_list_id", "not_customer_list"],
   ["tax_id", "not_item_tax"], ["tax_id", "item_tax_inactive"], ["customer_id", "branch_not_allowed"], ["customer_id", "cash_customer"],
   ["discount", "exceeds"], ["total", "not_positive"], ["invoice_date", "future"], ["receipt_date", "future"], ["return_date", "future"],
-  ["return_date", "before_invoice"], ["invoice_id", "not_posted"], ["qty", "exceeds_returnable"], ["batches", "exceeds_returnable"],
+  ["return_date", "before_invoice"], ["return_date", "before_reversal"], ["invoice_id", "not_posted"], ["qty", "exceeds_returnable"], ["batches", "exceeds_returnable"],
   ["batches", "not_original"], ["batches", "sum_mismatch"], ["batch_id", "not_original"],
   ["amount", "not_fully_allocated"], ["currency", "usd_required_for_opening_balance"], ["allocations", "before_invoice"], ["allocations", "currency_mismatch"],
 ];
 
 describe("sales errors: every server code has its own sentence (E4-I2)", () => {
   it.each(PAIRS)("%s/%s", (field, code) => {
-    const text = salesFieldMessage(ts, te, { field, code, list_price: 25, total: 1150, paid: 1000, max: 10, sold: 3, returned: 1, returnable: 2, expected: 299999.81, invoice_date: "2027-01-10" });
+    const text = salesFieldMessage(ts, te, { field, code, list_price: 25, total: 1150, paid: 1000, max: 10, sold: 3, returned: 1, returnable: 2, expected: 299999.81, invoice_date: "2027-01-10", reverse_date: "2027-01-12" });
     expect(text).not.toBe(ar.errors.field.invalid);
     expect(text).not.toMatch(/[a-z]+_[a-z]+/); // no raw code
     expect(text).not.toMatch(/\{\w+\}/); // every figure filled
@@ -67,6 +67,7 @@ describe("sales errors: every server code has its own sentence (E4-I2)", () => {
 
   it("says a success warning by its code, never the raw code", () => {
     expect(salesWarningMessage(ts, "NEGATIVE_STOCK")).toBe(ar.sales.errors.warning.NEGATIVE_STOCK);
+    expect(salesWarningMessage(ts, "STOCK_EXPIRED")).toMatch(/منتهي الصلاحية.*لا يمكن التسليم منه/);
     expect(salesWarningMessage(ts, "SOMETHING_NEW")).toBe(ar.sales.errors.warning.other);
   });
 });

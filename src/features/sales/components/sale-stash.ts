@@ -18,6 +18,8 @@ export type SaleStash = {
   lines: Omit<SaleLine, "key">[]; payments: Omit<SalePayment, "key">[]; discount: string; notes: string;
   /** T009: the customer's order number (absent from a copy kept before it) */
   po?: string;
+  /** T012: delivered later (absent = with the invoice) */
+  later?: boolean;
 };
 
 /** Whose sale it is: the signed-in member and the branch the shell shows ("all" = no branch chosen). */
@@ -90,7 +92,7 @@ export function parseSale(raw: string | null, now: number, userId: string): Sale
     if (!s.lines.every((l) => l && typeof l.itemId === "string" && typeof l.itemUnitId === "string" && typeof l.qty === "string")) return null;
     if (!s.payments.every((p) => p && typeof p.method === "string" && typeof p.amount === "string")) return null;
     // a copy kept by the version before the sale ids (deployed under an open sale) is a sale like any other
-    return { ...s, saleId: typeof s.saleId === "string" ? s.saleId : crypto.randomUUID(), maybe: s.maybe === true, version: typeof s.version === "string" ? s.version : undefined, requestId: typeof s.requestId === "string" ? s.requestId : null, discount: typeof s.discount === "string" ? s.discount : "", notes: typeof s.notes === "string" ? s.notes : "", po: typeof s.po === "string" ? s.po : "",
+    return { ...s, saleId: typeof s.saleId === "string" ? s.saleId : crypto.randomUUID(), maybe: s.maybe === true, version: typeof s.version === "string" ? s.version : undefined, requestId: typeof s.requestId === "string" ? s.requestId : null, discount: typeof s.discount === "string" ? s.discount : "", notes: typeof s.notes === "string" ? s.notes : "", po: typeof s.po === "string" ? s.po : "", later: s.later === true,
       draftId: typeof s.draftId === "string" ? s.draftId : null, payments: s.payments.map((p) => ({ ...p, attachmentPath: null })) };
   } catch {
     return null;

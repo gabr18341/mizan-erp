@@ -76,6 +76,8 @@ export type SharedReturn = Common & {
     number: string; date: string; status: SharedStatus; original_number: string | null; currency: Currency;
     subtotal: number; discount_total: number; tax_total: number; total: number;
     cash_refund: number; balance_credit: number; notes: string | null;
+    /** T012: the credit note of goods that were never delivered; absent = a return */
+    undelivered?: boolean;
   };
   lines: SharedLine[];
   payments: SharedPayment[];

@@ -42,16 +42,16 @@ begin
     raise exception 'upgrade: the chart differs from the template';
   end if;
 
-  -- 25 system keys once each, 25 company-level mappings each on its own system account
+  -- 26 system keys once each, 26 company-level mappings each on its own system account
   select count(*), count(distinct system_key) into v_n, v_m from public.accounts where company_id = v_c and system_key is not null;
-  if v_n <> 25 or v_m <> 25 then
-    raise exception 'upgrade: % system accounts / % distinct keys (expected 25)', v_n, v_m;
+  if v_n <> 26 or v_m <> 26 then
+    raise exception 'upgrade: % system accounts / % distinct keys (expected 26)', v_n, v_m;
   end if;
   select count(*) into v_n from public.account_mappings m
     join public.accounts a on a.company_id = m.company_id and a.id = m.account_id and a.system_key = m.key
    where m.company_id = v_c and m.branch_id is null;
-  if v_n <> 25 or (select count(*) from public.account_mappings where company_id = v_c and branch_id is null) <> 25 then
-    raise exception 'upgrade: % company-level mappings on their system accounts (expected 25)', v_n;
+  if v_n <> 26 or (select count(*) from public.account_mappings where company_id = v_c and branch_id is null) <> 26 then
+    raise exception 'upgrade: % company-level mappings on their system accounts (expected 26)', v_n;
   end if;
 
   -- 12 open monthly periods for the current year (company time zone)
@@ -166,16 +166,16 @@ begin
   -- company (supermarket template): 1131 / 1141 / 2111 (the system accounts ar / inventory / ap), no 1133. The wholesale
   -- company (request b2): the same three plus 1133 under 113.
   if (select string_agg(a.code, ',' order by a.code) from public.accounts a where a.company_id = v_c and a.is_control)
-       is distinct from '1131,1141,2111'
-     or (select count(*) from public.accounts a where a.company_id = v_c and a.is_control and a.system_key in ('ar', 'inventory', 'ap')) <> 3 then
-    raise exception 'upgrade: control accounts of the other company are not exactly 1131, 1141, 2111';
+       is distinct from '1131,1141,1143,2111'
+     or (select count(*) from public.accounts a where a.company_id = v_c and a.is_control and a.system_key in ('ar', 'inventory', 'ap', 'inventory_undelivered')) <> 4 then
+    raise exception 'upgrade: control accounts of the other company are not exactly 1131, 1141, 1143, 2111';
   end if;
   v_w := (select company_id from private.onboarding_requests where request_id = '00000000-0000-4000-8000-0000000000b2');
   if v_w is null or (select activity_type from public.companies where id = v_w) <> 'wholesale' then
     raise exception 'upgrade: the seeded wholesale company is missing';
   end if;
   if (select string_agg(a.code, ',' order by a.code) from public.accounts a where a.company_id = v_w and a.is_control)
-       is distinct from '1131,1133,1139,1141,1143,2111,2113'   -- + the accounts its ar / ap / inventory mappings pointed at before the upgrade (R12)
+       is distinct from '1131,1133,1139,1141,1143,1145,2111,2113'   -- + the accounts its ar / ap / inventory mappings pointed at before the upgrade (R12)
      or not exists (select 1 from public.accounts a join public.accounts p on p.company_id = a.company_id and p.id = a.parent_id
                      where a.company_id = v_w and a.code = '1133' and a.is_control and p.code = '113' and not a.is_group) then
     raise exception 'upgrade: control accounts of the wholesale company are not exactly the template rows + the re-mapped targets';
@@ -191,7 +191,7 @@ begin
     raise exception 'upgrade: an ar / ap / inventory mapping target is not a control account';
   end if;
   if exists (select 1 from public.account_mappings m join public.accounts a on a.company_id = m.company_id and a.id = m.account_id
-              where m.key not in ('ar', 'ap', 'inventory') and a.is_control)
+              where m.key not in ('ar', 'ap', 'inventory', 'inventory_undelivered') and a.is_control)
      or exists (select 1 from public.taxes t join public.accounts a on a.company_id = t.company_id and a.id in (t.account_in, t.account_out)
                  where a.is_control) then
     raise exception 'upgrade: a non-party key or a tax points at a control account';
@@ -203,7 +203,7 @@ begin
                                                and t.code = a.code
              where a.is_control is distinct from (coalesce(t.is_control, false)
                      or exists (select 1 from public.account_mappings m where m.company_id = a.company_id and m.account_id = a.id
-                                 and m.key in ('ar', 'ap', 'inventory')))) then
+                                 and m.key in ('ar', 'ap', 'inventory', 'inventory_undelivered')))) then
     raise exception 'upgrade: an account differs from its template row in is_control';
   end if;
   -- the rule is live on the upgraded database: a manual line on 1141 is refused for the existing company
@@ -304,23 +304,23 @@ begin
     raise exception 'upgrade: the seeded supermarket company is missing';
   end if;
   if (select string_agg(code, ',' order by code) from public.accounts where company_id = v_c and is_cost_sensitive)
-       is distinct from '1141,1142,5111,5113,5114'
+       is distinct from '1141,1142,1143,5111,5113,5114'
      or (select string_agg(code, ',' order by code) from public.accounts where company_id = v_w and is_cost_sensitive)
-       is distinct from '1141,1142,1143,1144,5111,5113,5114'
+       is distinct from '1141,1142,1143,1144,1145,5111,5113,5114'
      or (select string_agg(code, ',' order by code) from public.accounts where company_id = v_s and is_cost_sensitive)
-       is distinct from '1141,1142,5111,5113,5114,5118,5119' then
+       is distinct from '1141,1142,1143,5111,5113,5114,5118,5119' then
     raise exception 'upgrade: cost-sensitive accounts are not the template rows of the five cost keys plus the re-mapped targets';
   end if;
   if exists (select 1 from public.accounts a
               where a.is_cost_sensitive is distinct from (
-                      coalesce(a.system_key in ('inventory', 'cogs', 'goods_in_transit', 'inventory_loss', 'inventory_adjust'), false)
+                      coalesce(a.system_key in ('inventory', 'cogs', 'goods_in_transit', 'inventory_loss', 'inventory_adjust', 'inventory_undelivered'), false)
                       or exists (select 1 from public.account_mappings m where m.company_id = a.company_id and m.account_id = a.id
                                   and m.key in ('inventory', 'cogs', 'goods_in_transit', 'inventory_loss', 'inventory_adjust')))) then
     raise exception 'upgrade: an account differs from its cost keys in is_cost_sensitive';
   end if;
-  if (select count(*) from private.coa_templates where is_cost_sensitive) <> 10
+  if (select count(*) from private.coa_templates where is_cost_sensitive) <> 12
      or exists (select 1 from private.coa_templates t where t.is_cost_sensitive is distinct from
-                  coalesce(t.system_key in ('inventory', 'cogs', 'goods_in_transit', 'inventory_loss', 'inventory_adjust'), false)) then
+                  coalesce(t.system_key in ('inventory', 'cogs', 'goods_in_transit', 'inventory_loss', 'inventory_adjust', 'inventory_undelivered'), false)) then
     raise exception 'upgrade: the template flags are not the five keys of each chart';
   end if;
   -- the backfill is silent: no audit row of an update of accounts carries the new column, and no cost_flag_set event exists
@@ -563,6 +563,18 @@ begin
               where (select count(*) from public.party_categories p where p.company_id = c.id and p.kind = 'customer') <> 3
                  or (select count(*) from public.party_categories p where p.company_id = c.id and p.kind = 'supplier') <> 3) then
     raise exception 'upgrade: a company has no first party categories after the T9A-CAT backfill';
+  end if;
+
+  -- T012 (20270126000001): the goods sold and not delivered. The wholesale company had accounts of its own under 1143 and 1144 (remap-before-ca / -cc):
+  -- they are as they were, and ours took 1145; the others got 1143
+  if (select string_agg(c.activity_type || ':' || a.code || ':' || a.normal_balance || ':' || p.code, ',' order by c.activity_type) from public.accounts a
+        join public.companies c on c.id = a.company_id join public.accounts p on p.company_id = a.company_id and p.id = a.parent_id
+        join public.account_mappings m on m.company_id = a.company_id and m.account_id = a.id and m.key = a.system_key and m.branch_id is null
+       where a.system_key = 'inventory_undelivered' and a.company_id in (v_c, v_w, v_s))
+       is distinct from 'other:1143:credit:114,supermarket:1143:credit:114,wholesale:1145:credit:114'
+     or (select string_agg(a.code || a.name_ar, ',' order by a.code) from public.accounts a where a.company_id = v_w and a.code in ('1143', '1144'))
+       is distinct from '1143مخزن مخصص,1144بضاعة في الطريق مخصص' then
+    raise exception 'upgrade: the account of the goods sold and not delivered';
   end if;
 
   raise notice 'upgrade checks passed for company %', v_c;

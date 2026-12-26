@@ -7,6 +7,7 @@ export function myInventoryPermissions(can: ShellPermissions): string[] {
     [can.stockAdjust, "inventory.adjust"], [can.stockOpening, "inventory.opening"], [can.costView, "inventory.cost.view"],
     [can.itemsManage, "inventory.items.manage"], [can.pricesManage, "inventory.prices.manage"],
     [can.stockVoucher, "inventory.voucher"], [can.stockVoucherPost, "inventory.voucher.post"],
+    [!!can.deliveryPost, "inventory.delivery.post"],
   ];
   return pairs.filter(([on]) => on).map(([, k]) => k);
 }

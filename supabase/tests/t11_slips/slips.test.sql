@@ -406,7 +406,7 @@ end $$;
 create or replace function tests.test_sl_08_names()
 returns setof text language plpgsql as $$
 declare
-  r jsonb := tests.sl_world('sl08@x.test'); c uuid := tests.tr_k(r, 'company'); x record; v jsonb; s jsonb;
+  r jsonb := tests.sl_world('sl08@x.test'); c uuid := tests.tr_k(r, 'company'); x record; v jsonb; s jsonb; d uuid;
 begin
   r := r || jsonb_build_object('hr_u', tests.create_user('hr.sl08@x.test'), 'ac_u', tests.create_user('ac.sl08@x.test'));
   perform tests.add_member(c, tests.tr_k(r, 'hr_u'), 'hr', null);
@@ -417,6 +417,20 @@ begin
     return next is(tests.sl(r, x.u, jsonb_build_object('source_id', r -> 'pi')) #> '{rows,0,party}' <> 'null', x.supplier, x.u || ': the supplier''s name');
     s := tests.sl(r, x.u, jsonb_build_object('source_id', r -> 'sh', 'source_type', 'pos_shift')) #> '{rows,0,shift}';
     return next is(jsonb_build_array(s ? 'opened_at', s ? 'closed_at', s ? 'cashier_id', s ->> 'terminal_code'), jsonb_build_array(x.shift, x.shift, x.shift, 'MAIN1'), x.u || ': the shift''s times and cashier');
+  end loop;
+  -- a delivery note names who took the goods (T012): a person's name, given to whom the customer's is; the note's and the invoice's numbers are given to all
+  d := (tests.sinv_save(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(tests.tr_k(r, 'a'), 1, 100)), jsonb_build_array(tests.sinv_p('cash', 100)), '{"delivery_mode":"later"}')) ->> 'id')::uuid;
+  perform tests.sinv_post(r, 'user', d);
+  s := jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', d, 'warehouse_id', r -> 'w', 'receiver_name', 'SECRET RECEIVER', 'notes', 'SECRET NOTE',
+          'lines', jsonb_build_array(jsonb_build_object('invoice_line_id', tests.sret_lid(d, 1), 'qty', 1)));
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  d := (public.delivery_note_post(c, s) ->> 'id')::uuid;
+  perform tests.as_postgres();
+  for x in select * from (values ('user', true), ('mgr_u', true), ('km_u', true), ('ac_u', true), ('cash_u', true), ('hr_u', false)) t(u, named) loop
+    v := tests.sl(r, x.u, jsonb_build_object('source_id', d)) #> '{rows,0}';
+    return next is(v #>> '{note,receiver_name}', case when x.named then 'SECRET RECEIVER' end, x.u || ': who took the goods');
+    return next is((select string_agg(k, ',' order by k) from jsonb_object_keys(v -> 'note') k), 'id,invoice_id,invoice_number,kind,number' || case when x.named then ',receiver_name' else '' end, x.u || ': what is said of the note');
+    return next ok(v::text !~ 'SECRET NOTE', x.u || ': its text is in no slip');
   end loop;
   -- the other warehouse of a transfer is no person's name: hr sees it as anyone does
   return next is(tests.sl(r, 'hr_u', jsonb_build_object('source_id', r -> 'tr2')) #>> '{rows,0,party,kind}', 'warehouse', 'a transfer''s other warehouse is not guarded');

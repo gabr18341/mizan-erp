@@ -2,9 +2,9 @@
 // account_mapping_set (latest body 20261218000005) is the authority; these rules only keep the picker honest and say who can before a refusal.
 import type { AccountRow, MappingRow } from "@/types/accounting";
 
-/** The 25 system keys in the order of the chart (accounts.system_key check). */
+/** The 26 system keys in the order of the chart (accounts.system_key check). */
 export const MAPPING_KEYS = [
-  "cash", "bank_default", "ar", "inventory", "goods_in_transit", "employee_advances", "tax_input", "interbranch",
+  "cash", "bank_default", "ar", "inventory", "goods_in_transit", "inventory_undelivered", "employee_advances", "tax_input", "interbranch",
   "ap", "tax_output", "salaries_payable", "opening_balance", "retained_earnings", "current_year_earnings",
   "sales", "sales_returns", "sales_discount", "fx_gain", "rounding", "cash_over_short",
   "cogs", "inventory_loss", "inventory_adjust", "fx_loss", "salaries_expense",
@@ -14,8 +14,8 @@ export const MAPPING_KEYS = [
 export const OWNER_KEYS: ReadonlySet<string> = new Set(["ar", "ap", "inventory"]);
 /** CC (R23): a cost key is mapped only by a holder of inventory.cost.view. */
 export const COST_KEYS: ReadonlySet<string> = new Set(["inventory", "cogs", "goods_in_transit", "inventory_loss", "inventory_adjust"]);
-/** The engine's own inter-branch account never moves. */
-export const FIXED_KEYS: ReadonlySet<string> = new Set(["interbranch"]);
+/** The engine's own accounts never move: between branches, and the goods sold and not delivered (T012). */
+export const FIXED_KEYS: ReadonlySet<string> = new Set(["interbranch", "inventory_undelivered"]);
 
 export type MappingAccess = "ok" | "owner" | "cost" | "fixed";
 

@@ -171,7 +171,9 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   const currency = customer?.currency ?? "SDG";
   const fmt = (v: string) => money(v, currency);
   const listId = customerListId(customer?.priceListId, priceLists) ?? undefined;
-  const [lines, setLines] = useState<SaleLine[]>(() => (draft?.lines ?? []).map((l) => ({ ...l, key: nextKey(), priceIssue: null })));
+  const [lines, setLines] = useState<SaleLine[]>(() => (draft?.lines ?? []).map((l) => ({ ...l, key: nextKey(), priceIssue: null, warehouseId: l.warehouseId && l.warehouseId !== draft?.warehouseId ? l.warehouseId : undefined })));
+  /** T012: the goods stay, reserved, and leave against delivery notes */
+  const [later, setLater] = useState(draft?.deliveryMode === "later");
   const [payments, setPayments] = useState<SalePayment[]>(() => (draft && draft.payments.length > 0
     ? draft.payments.map((p) => ({ ...p, key: nextKey(), auto: false }))
     : [{ key: nextKey(), method: "cash" as const, amount: "", auto: true, cashAccountId: boxesFor("cash", boxes, branchId, currency)[0]?.id ?? "", reference: "", attachmentPath: null }]));
@@ -240,7 +242,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     return () => window.clearTimeout(id);
   }, []);
   useEffect(() => {
-    onScreen.current = { warehouseId, customerId, draftId, discount, notes, po, lines, payments };
+    onScreen.current = { warehouseId, customerId, draftId, discount, notes, po, later, lines, payments };
   });
   useEffect(() => {
     if (!scopeUser) return;
@@ -330,6 +332,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     setDiscount(k.discount);
     setNotes(k.notes);
     setPo(k.po ?? "");
+    setLater(k.later === true);
     version.current = k.version;
     setDraftId(k.draftId); // none too: under another sale's draft its own request id would not count
     if (k.maybe) setWarned(true);
@@ -555,7 +558,8 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
     const body = {
       companyId, warehouseId, customerId: customerId || undefined, currency, notes: notes.trim() || undefined, customerPoNumber: po.trim() || undefined, discount: discount.trim() || undefined,
       draftId: draftId ?? undefined, version: draftId ? version.current : undefined, expectedTotal: total, ...(hasUsd && usd ? { usdRate: usd.rate } : {}),
-      lines: lines.map((l) => ({ itemId: l.itemId, itemUnitId: l.itemUnitId, qty: l.qty, unitPrice: l.price ?? "" })),
+      ...(later ? { deliveryMode: "later" as const } : {}),
+      lines: lines.map((l) => ({ itemId: l.itemId, itemUnitId: l.itemUnitId, qty: l.qty, unitPrice: l.price ?? "", ...(l.warehouseId ? { warehouseId: l.warehouseId } : {}) })),
       payments: kept.map(({ p, amount }) => ({
         method: p.method, amount,
         ...(p.method !== "credit" && p.cashAccountId ? { cashAccountId: p.cashAccountId } : {}),
@@ -647,9 +651,10 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   }
 
   const pending = form.pending || locked;
+  const branchWarehouses = warehouses.filter((w) => w.branchId === branchId);
   // the sale as its draft holds it (a refusal saved it, or it was reopened): leaving then loses nothing, so a fix link of the refusal
   // («استلم مخزوناً»…) is not asked about (CI e2e fix-links:26); an edit after that is unsaved again
-  const screenSig = JSON.stringify([warehouseId, customerId, discount, notes, po, lines, payments]);
+  const screenSig = JSON.stringify([warehouseId, customerId, discount, notes, po, later, lines, payments]);
   if (markSaved) {
     setMarkSaved(false);
     setSavedSig(screenSig);
@@ -733,6 +738,8 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
               onSame={() => edited(false)} options={stopped ? [{ value: stopped.id, label: t("stoppedOption", { name: stopped.name }), disabled: true }, ...warehouseChoices] : warehouseChoices} />
             <SearchSelect label={t("customer")} messages={ui.select} value={customerId} onChange={(v) => { setAddedNotice(null); void chooseCustomer(v); }}
               error={errors.fields.customer_id} disabled={repricing} options={customerChoices} />
+            <Select label={t("delivery")} value={later ? "later" : "immediate"} hint={t(later ? "deliveryHint.later" : "deliveryHint.immediate")} onChange={(e) => { edited(false); setLater(e.target.value === "later"); }}
+              options={(["immediate", "later"] as const).map((m) => ({ value: m, label: t(`deliveryModes.${m}`) }))} />
           </Row>
           {canManageCustomers ? (
             <Row><Button type="button" variant="ghost" icon="plus" disabled={repricing || pending} onClick={() => setQuickAdd(true)}>{t("addCustomer")}</Button></Row>
@@ -759,7 +766,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
             <Alert tone="warning" action={<FixLink fix={{ id: "taxes" }} />}>{t("lineProblem.taxInactive")}</Alert>
           ) : null}
           <SaleLinesEditor fallback={linesReadOnly} companyId={companyId} lines={lines} onChange={editLines} currency={currency} priceListId={listId ?? null}
-            usdRate={usd?.rate ?? null} taxes={taxMap} canOverridePrice={false} warehouseId={warehouseId} errors={lineErrorsByKey(lines, errors.lines)}
+            usdRate={usd?.rate ?? null} taxes={taxMap} canOverridePrice={false} warehouseId={warehouseId} lineWarehouses={branchWarehouses} errors={lineErrorsByKey(lines, errors.lines)}
             branchId={branchId} disabled={!warehouseId} customerId={customerId} discount={discount} total={total} />
           <Row>
             <TextInput label={t("discount")} hint={t("discountHint")} inputMode="decimal" dir="ltr" autoComplete="off" value={discount}

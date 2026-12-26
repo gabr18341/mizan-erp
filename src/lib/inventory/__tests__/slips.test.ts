@@ -35,7 +35,7 @@ describe("the page's filters", () => {
   });
 });
 
-/** Every source_type a migration gives private.apply_stock_move: the 9th argument, the word after the move type. */
+/** Every source_type a migration gives private.apply_stock_move (the 9th argument, the word after the move type) or, since T012, private.reservation_move. */
 function writtenSources(): string[] {
   const dir = path.resolve("supabase/migrations");
   const out = new Set<string>();
@@ -43,8 +43,15 @@ function writtenSources(): string[] {
     const sql = fs.readFileSync(path.join(dir, f), "utf8");
     for (const m of sql.matchAll(/:=\s*private\.apply_stock_move\(|perform private\.apply_stock_move\(/g)) {
       const call = sql.slice(m.index, m.index + 700);
+      if (/'(?:reserve|release)', p_source_type|p_source_type, p_source_id/.test(call)) continue; // reservation_move's own calls: its callers name the source, read below
       const words = /'([a-z_]+)',\s*'([a-z_]+)',\s*v_/.exec(call);
       expect(words, `${f}: ${call.slice(0, 200)}`).not.toBeNull();
+      out.add(words![2]);
+    }
+    // a reservation (reserve, release) is no slip; what is delivered, and what is put back, is
+    for (const m of sql.matchAll(/:=\s*private\.reservation_move\(|perform private\.reservation_move\(/g)) {
+      const words = /'(reserve|release|deliver|undeliver)',[^']*'([a-z_]+)'/.exec(sql.slice(m.index, m.index + 300));
+      expect(words, `${f}: ${sql.slice(m.index, m.index + 200)}`).not.toBeNull();
       out.add(words![2]);
     }
   }
@@ -57,10 +64,11 @@ describe("each source leads to its document", () => {
   const PAGES: Record<string, string> = {
     opening_stock: "inventory/opening", opening_stock_undo: "inventory/opening", purchase_invoice: "purchases/invoices", purchase_return: "purchases/returns", sales_invoice: "sales/invoices", sales_return: "sales/returns",
     stock_adjustment: "inventory/write-offs", stock_adjustment_reversal: "inventory/write-offs", stock_count: "inventory/counts", stock_transfer: "inventory/transfers", stock_transfer_cancel: "inventory/transfers", stock_voucher: "inventory/issue-vouchers",
+    delivery_note: "inventory/deliveries",
   };
   it("the sources the migrations write are the ones known here and in report_stock_slips: a new one must be decided", () => {
     expect(writtenSources()).toEqual(Object.keys(PAGES).sort());
-    const known = /c_known constant text\[\] := array\[([^\]]+)\]/.exec(fs.readFileSync(path.resolve("supabase/migrations/20270125000001_stock_slips.sql"), "utf8"))![1];
+    const known = /c_known constant text\[\] := array\[([^\]]+)\]/.exec(fs.readFileSync(path.resolve("supabase/migrations/20270126000005_delivery_reports.sql"), "utf8").replace(/\/\*[\s\S]*?\*\//g, ""))![1];
     expect([...known.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort()).toEqual(Object.keys(PAGES).sort());
   });
   it.each(Object.entries({ ...PAGES, pos_shift: "sales/pos-shifts" }))("%s", (sourceType, page) => {

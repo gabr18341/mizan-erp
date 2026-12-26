@@ -2,6 +2,7 @@ import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
+import { Alert } from "@/components/ui/Alert";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { ReturnForm } from "@/features/sales/components/ReturnForm";
@@ -21,12 +22,15 @@ async function Return({ params }: { params: Promise<{ companyId: string; id: str
   const { companyId, id } = await params;
   const [t, shell] = await Promise.all([getTranslations("sales"), getShell(companyId)]);
   if (!shell?.can.returnPost) return <NoPermission />;
-  const [inv, boxes] = await Promise.all([salesService.invoice(companyId, id), salesService.cashBoxes(companyId)]);
+  const [inv, boxes, warehouses] = await Promise.all([salesService.invoice(companyId, id), salesService.cashBoxes(companyId), salesService.warehouses(companyId)]);
   if (!inv || inv.status !== "posted") notFound();
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("return.title", { number: inv.number ?? "" })} />
-      <ReturnForm companyId={companyId} inv={inv} boxes={boxes} />
+      {inv.lines.length > 0 && inv.lines.every((l) => l.delivery && l.delivery.delivered === "0")
+        // T012: nothing left the warehouse, so nothing comes back
+        ? <Alert tone="info">{t("return.nothingDelivered")}</Alert>
+        : <ReturnForm companyId={companyId} inv={inv} boxes={boxes} warehouses={warehouses.filter((w) => w.branchId === inv.branchId)} />}
     </Stack>
   );
 }

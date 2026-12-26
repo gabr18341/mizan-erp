@@ -4,6 +4,7 @@ import { fail, ok } from "@/lib/actions/result";
 import { todayIso } from "@/lib/date/dates";
 /** the zone a company falls back to when its stored zone name is not valid */
 const DEFAULT_COMPANY_TZ = "Africa/Khartoum";
+import { sumDecimal } from "@/lib/money/decimal-sum";
 import { parseQuantity } from "@/lib/money/numerals";
 import type { ActionResult } from "@/lib/actions/result";
 import { nameKept, nameRecorded } from "@/lib/actions/recorded";
@@ -14,12 +15,17 @@ import type { Json } from "@/types/database";
 import type { Currency, ItemCursor, ItemDetail, ItemFilters, ItemKind, ItemsPage, ItemWarehouseBalance, LookupItem, LookupResult, LookupUse, PriceListRow } from "@/types/inventory";
 import { OVERRIDABLE_PERMISSIONS, inventoryRepo, reportRepo, settingsRepo, stockRepo } from "./repository";
 import type { InventoryRepo, ReportRepo, SettingsRepo, StockRepo } from "./repository";
+import { undeliveredQuery } from "@/lib/inventory/deliveries";
+import type { UndeliveredFilterKey } from "@/lib/inventory/deliveries";
+import { availableOf } from "@/lib/inventory/available";
 import { latinDigits, slipQuery } from "@/lib/inventory/slips";
 import type { SlipFilterKey } from "@/lib/inventory/slips";
 import { CSV_LIST_LIMIT, CSV_ROWS_CAP, LIST_LIMIT, REPORT_DEFS, SCREEN_LIMIT, rpcFilters, toView } from "@/lib/inventory/reports";
 import type { InventoryReport, ReportQuery, ReportView } from "@/lib/inventory/reports";
 import type { DocNames, WarehouseOption } from "@/types/stock";
 import type { VoucherDetail, VoucherDirection, VoucherFilters, VoucherList, VoucherReason } from "@/types/voucher";
+import { readDeliveryLoad, readUndelivered, undeliveredRpcFilters } from "./delivery-read";
+import type { DeliveryLoad, DeliveryNoteInput, UndeliveredFilters, UndeliveredList } from "@/types/delivery";
 import { readSlips, slipRpcFilters } from "./slip-read";
 import type { SlipFilters, SlipKey, SlipList, SlipRow } from "@/types/slip";
 import { readVoucherDetail, readVoucherList, readVoucherReasons } from "./voucher-read";
@@ -139,11 +145,13 @@ export function makeInventoryService(repo: InventoryRepo) {
         alongside: (page) => Promise.all([
           scope.then((sc) => repo.onHand(companyId, page.filter((r) => r.kind !== "service").map((r) => r.id), sc)),
           opts.costVisible ? repo.itemCosts(companyId, page.map((r) => r.id)) : Promise.resolve(null),
+          scope.then((sc) => repo.reserved(companyId, page.filter((r) => r.kind !== "service").map((r) => r.id), sc)),
         ]),
       });
       if (!extra) throw new Error("listItems did not run alongside");
-      const [onHand, costs] = extra;
-      const rows = listed.map((r) => ({ ...r, onHand: r.kind === "service" ? null : onHand.get(r.id) ?? "0" }));
+      const [onHand, costs, reserved] = extra;
+      const held = (id: string) => { const of = reserved.get(id); return of ? { reserved: sumDecimal([...of.values()]) ?? "0" } : {}; };
+      const rows = listed.map((r) => ({ ...r, onHand: r.kind === "service" ? null : onHand.get(r.id) ?? "0", ...held(r.id) }));
       if (!costs) return { rows, next, costVisible: false };
       return { rows: rows.map((r) => ({ ...r, cost: costs.get(r.id) ?? null })), next, costVisible: true };
     },
@@ -151,6 +159,18 @@ export function makeInventoryService(repo: InventoryRepo) {
     /** T007 Task 6: the item page's stock table (quantities only) in the shell's branch, or every warehouse of the member for null. */
     itemWarehouseBalances: (companyId: string, itemId: string, branchId: string | null): Promise<ItemWarehouseBalance[]> =>
       repo.itemWarehouseBalances(companyId, itemId, branchId),
+
+    /** T012: what the lines of a sale may take: the available (balance less reserved, base unit) of each item in each warehouse, read under RLS. */
+    async available(companyId: string, itemIds: string[], warehouseIds: string[]): Promise<{ itemId: string; warehouseId: string; available: string }[]> {
+      const all = await repo.warehouseScope(companyId, null);
+      const out: { itemId: string; warehouseId: string; available: string }[] = [];
+      await Promise.all(warehouseIds.filter((w) => all.warehouses.has(w)).map(async (w) => {
+        const one = { branchId: "one", warehouses: new Map([[w, all.warehouses.get(w)!]]) }; // narrowed to this warehouse
+        const [onHand, reserved] = await Promise.all([repo.onHand(companyId, itemIds, one), repo.reserved(companyId, itemIds, one)]);
+        for (const id of itemIds) out.push({ itemId: id, warehouseId: w, available: availableOf(onHand.get(id) ?? "0", reserved.get(id)?.get(w)) });
+      }));
+      return out;
+    },
 
     getItem: (companyId: string, id: string, opts: { costVisible: boolean }): Promise<ItemDetail | null> =>
       repo.getItem(companyId, id, opts.costVisible),
@@ -447,6 +467,34 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
       const row = readSlips(res.data).rows[0];
       return row ? ok(row) : fail("NOT_FOUND");
     },
+    // ---------------------------------------------------------------- deliveries (T012)
+    /** What is left of an invoice, by warehouse. */
+    async deliveryLoad(companyId: string, invoiceId: string): Promise<ActionResult<DeliveryLoad>> {
+      const res = await repo.deliveryLoad(companyId, invoiceId);
+      if (!res.ok) return res;
+      const d = readDeliveryLoad(res.data);
+      return d ? ok(d) : fail("NOT_FOUND");
+    },
+    async undelivered(companyId: string, f: UndeliveredFilters): Promise<ActionResult<UndeliveredList>> {
+      const res = await repo.undelivered(companyId, undeliveredRpcFilters(f));
+      return res.ok ? ok(readUndelivered(res.data)) : res;
+    },
+    deliveryNote: async (companyId: string, id: string) => (await repo.deliveryNotes(companyId, { id }))[0] ?? null,
+    invoiceNotes: (companyId: string, invoiceId: string) => repo.deliveryNotes(companyId, { invoiceId }),
+    /** delivery_note_post: {id, number}; a repeat after a lost answer is the first note. */
+    async postDelivery(i: DeliveryNoteInput): Promise<ActionResult<{ id: string; number: string }>> {
+      const res = await nameRecorded(await repo.deliveryNotePost(i.companyId, compact({
+        request_id: i.requestId, invoice_id: i.invoiceId, warehouse_id: i.warehouseId, note_date: i.noteDate, receiver_name: i.receiverName, notes: i.notes,
+        lines: i.lines.map((l) => compact({ invoice_line_id: l.invoiceLineId, qty: l.qty, batches: l.batches?.map((b) => ({ batch_id: b.batchId, qty: b.qty })) })),
+      })), () => repo.recordedUnder("delivery_notes", i.companyId, i.requestId));
+      if (!res.ok) return res;
+      const d = res.data as { id: string; number: string };
+      return ok({ id: d.id, number: d.number }, res.warnings);
+    },
+    // a retry after a lost answer finds the note already reversed: that is done, not an error
+    reverseDelivery: async (i: { companyId: string; noteId: string; reason: string; requestId: string }): Res =>
+      doneIf(await repo.deliveryNoteReverse(i.companyId, i.noteId, i.reason, i.requestId), i.noteId, ["reversed"]),
+
     /** Who may have recorded a slip, by user id. */
     people: (companyId: string) => repo.people(companyId),
     async voucherReasons(companyId: string, f: { direction?: VoucherDirection; activeOnly?: boolean } = {}): Promise<ActionResult<VoucherReason[]>> {
@@ -618,6 +666,20 @@ export async function askSlips(companyId: string, sp: Record<string, string | st
   return { query, raw, filtered, refused, filters, warehouses };
 }
 
+/** What the address of «مبيعات لم تُسلَّم» asks for, checked the same way for the page and for its Excel file, as askSlips. */
+export async function askUndelivered(companyId: string, sp: Record<string, string | string[] | undefined>, branchId: string | null) {
+  const { query, errors, filtered } = undeliveredQuery(sp);
+  const [all, item] = await Promise.all([stockService.warehousesWithInactive(companyId), query.itemCode ? reportService.itemByCode(companyId, query.itemCode) : Promise.resolve(null)]);
+  const warehouses = all.filter((w) => !branchId || w.branchId === branchId);
+  const refused: Partial<Record<UndeliveredFilterKey | "after", Exclude<SlipRefusal, "toBeforeFrom">>> = { ...errors };
+  if (query.warehouseId && !warehouses.some((w) => w.id === query.warehouseId)) refused.warehouse = "otherWarehouse";
+  if (query.itemCode && !item) refused.item = "noItem";
+  const first = (k: string) => { const v = sp[k]; return (Array.isArray(v) ? v[0] : v)?.trim() || undefined; };
+  const raw = { warehouse: first("warehouse"), customer: first("customer"), item: first("item"), days: first("days") };
+  const filters: UndeliveredFilters = { branchId, warehouseId: query.warehouseId, customerId: query.customerId, itemId: item?.id, minDays: query.minDays, after: query.after };
+  return { query, raw, filtered, refused, filters, warehouses };
+}
+
 // ====================================================================== inventory settings (T003 9c)
 /** Which roles each overridable permission may be set for (role_override_set: never the owner; items/prices manage for branch managers only). */
 export const OVERRIDE_ROLES: Record<(typeof OVERRIDABLE_PERMISSIONS)[number], readonly string[]> = {
@@ -628,6 +690,7 @@ export const OVERRIDE_ROLES: Record<(typeof OVERRIDABLE_PERMISSIONS)[number], re
   "sales.discount.approve": ["branch_manager", "cashier", "storekeeper", "accountant", "external_accountant", "hr"],
   // side task SV: any role but the owner, like the cost permission (role_override_set)
   "inventory.voucher.post": ["branch_manager", "cashier", "storekeeper", "accountant", "external_accountant", "hr"],
+  "inventory.delivery.post": ["branch_manager", "cashier", "storekeeper", "accountant", "external_accountant", "hr"],
 };
 export type PermissionCell = { role: string; permission: string; granted: boolean; byDefault: boolean; overridden: boolean };
 
