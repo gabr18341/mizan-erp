@@ -1652,6 +1652,7 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
   border-inline-start: 4px solid var(--nile-link); box-shadow: var(--shadow-nav); font-size: 14px; line-height: 1.6; }
 .mz-note__icon { flex: none; display: grid; place-items: center; width: 32px; height: 32px; background: var(--tint); color: var(--nile); }
 .mz-note__body { flex: 1; min-width: 0; padding-block: 4px; overflow-wrap: anywhere; }
+.mz-note__body > span, .mz-dialog .mz-banner > span { white-space: pre-line; } /* several refused lines: one under the other */
 .mz-note__list { margin: var(--space-1) 0 0; padding-inline-start: 18px; }
 .mz-note__doc { display: block; width: fit-content; color: var(--nile-link); font-weight: 600; }
 a.mz-note__doc { text-decoration: underline; }

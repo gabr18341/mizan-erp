@@ -3166,7 +3166,8 @@
           "more": "{count, plural, one {And one more item} other {And # more items}}.",
           "effect": "Their stock now shows less than what is on the shelf.",
           "correct": "Correct the count"
-        }
+        },
+        "started": "The count was started."
       },
       "writeOffs": {
         "eyebrow": "Inventory",
@@ -5917,7 +5918,8 @@
         "offList": "{count} line(s) of this quote are not at the list price ({items}). The price is kept on conversion only by a member who may change prices; if you convert it, the invoice is posted at the list price.",
         "offListWho": "The owner and branch managers may change prices — ask one of them to convert the quote.",
         "markedSent": "The quote is now marked «sent».",
-        "markSentFailed": "The quote went on WhatsApp, but it could not be marked «sent» — reload the page and check its status."
+        "markSentFailed": "The quote went on WhatsApp, but it could not be marked «sent» — reload the page and check its status.",
+        "convertedDone": "The quote became a draft invoice."
       },
       "errors": {
         "notDraft": {
@@ -6018,7 +6020,8 @@
       "text": "What the point of sale keeps on this device could not be read.",
       "retry": "Try again"
     },
-    "pinMissing": "You have not set your POS PIN yet — set it before you sell."
+    "pinMissing": "You have not set your POS PIN yet — set it before you sell.",
+    "approvedHere": "The device was approved."
   },
   "fix": {
     "rate": {
@@ -7758,7 +7761,8 @@
         "approved": "Approved",
         "paid": "Paid",
         "cancelled": "Cancelled"
-      }
+      },
+      "created": "The payroll run was created."
     },
     "run": {
       "lines": "Run lines",
@@ -7834,7 +7838,8 @@
       "draftNote": "The amounts are computed at approval — changing the settings or attendance after the review changes them.",
       "noSalary": "{count, plural, =0 {} one {# employee has no salary and shows zero in the run. Set it on the card, then recalculate.} other {# employees have no salary and show zero in the run. Set it on their cards, then recalculate.}}",
       "adjustmentAdded": "The adjustment was added.",
-      "adjustmentRemoved": "The adjustment was removed."
+      "adjustmentRemoved": "The adjustment was removed.",
+      "correctionMade": "The correction run was created."
     },
     "payslip": {
       "send": "Send the payslip",

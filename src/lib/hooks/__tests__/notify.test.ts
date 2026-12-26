@@ -14,7 +14,6 @@ const inv = (n: number) => ({ id: `i${n}`, label: `INV-${n}`, href: `/c/sales/in
 
 describe("an orange note says its document and is never lost unread (ruling 2)", () => {
   it("another document's warnings do not replace it; the same document's next answer to the same operation does", () => {
-    // eslint-disable-next-line react-hooks/rules-of-hooks -- the hook's own hooks are stubbed above
     const notify = useNotify();
     notify.warnings(["a", "b"], inv(1), { op: "post" });
     notify.warnings(["c", "d"], inv(2), { op: "post" });
@@ -24,7 +23,6 @@ describe("an orange note says its document and is never lost unread (ruling 2)",
     expect(shown()).toEqual([["INV-1", "z"], ["INV-1", "e"], ["INV-2", ["c", "d"]]]);
   });
   it("«recorded before» of one record outlives a save of another, and ends with a save of its own", () => {
-    // eslint-disable-next-line react-hooks/rules-of-hooks -- as above
     const notify = useNotify();
     notify.saved("saved", true, inv(1));
     notify.saved("saved", false, inv(2));
@@ -103,7 +101,6 @@ it("every operation that reads the page again says what it did (ruling 4), funct
     "platform/components/ApprovalPinSettings.tsx: send",
     "platform/components/LoginForm.tsx: onSubmit",
     "platform/components/PosEntry.tsx: adopt",
-    "platform/components/PosEntry.tsx: approve",
     "platform/components/PosEntry.tsx: inline",
     "platform/components/PosEntry.tsx: onVisible",
     "platform/components/SignupForm.tsx: onSubmit",

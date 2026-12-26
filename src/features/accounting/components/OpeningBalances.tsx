@@ -106,7 +106,7 @@ export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [
   const [failure, setFailure] = useErrorState<BatchResult | undefined>(undefined);
   const [alreadyApplied, setAlreadyApplied] = useState(false);
   const [tooMany, setTooMany] = useErrorState(false);
-  const [phase, setPhase] = useErrorState<OpeningPhase>(preview?.phase ?? { kind: "idle" });
+  const [phase, setPhase] = useErrorState<OpeningPhase>(preview?.phase ?? { kind: "idle" }, (p) => p.kind === "stopped");
   const [plan, setPlan] = useState<OpeningPlan<SentRow> | null>(null);
   const [resumed, setResumed] = useState(false);
   // the plan continues an import saved in this browser (its id was used before)

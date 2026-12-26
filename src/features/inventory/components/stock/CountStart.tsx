@@ -26,6 +26,7 @@ import { categoryOptions } from "@/lib/inventory/category-tree";
 import type { CategoryRow } from "@/types/inventory";
 import type { WarehouseOption } from "@/types/stock";
 import { useErrorState } from "@/lib/hooks/useErrorState";
+import { useNotify } from "@/lib/hooks/useNotify";
 import { startCountAction } from "../../actions";
 import { isConflict, NO_ERRORS, useDocErrors, useIntentKey, useItemSearch, useSavedBefore } from "./doc-client";
 import type { DocErrors } from "./doc-client";
@@ -41,6 +42,7 @@ function CountStartBody({ companyId, warehouses, branchNames, categories, defaul
   preview?: { errors?: DocErrors; scope?: Scope };
 }) {
   const t = useTranslations("inventory.stock.counts");
+  const notify = useNotify();
   const tc = useTranslations("inventory.stock.common");
   const savedBefore = useSavedBefore();
   const locale = useLocale();
@@ -80,7 +82,10 @@ function CountStartBody({ companyId, warehouses, branchNames, categories, defaul
       }
       intent.reset();
       created(); // the count exists: «جرد جديد» opens on the default warehouse and scope next time (T7-F)
-      router.push(carryReturn(carryBranch(`/${companyId}/inventory/counts/${(res.data as { id: string }).id}`, window.location.search), window.location.search));
+      const made = res.data as { id: string; number?: string };
+      const href = carryReturn(carryBranch(`/${companyId}/inventory/counts/${made.id}`, window.location.search), window.location.search);
+      notify.success(t("started"), { doc: made.number ? { id: made.id, label: made.number, href } : undefined });
+      router.push(href);
     } finally {
       setPending(false);
     }

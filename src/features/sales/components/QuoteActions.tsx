@@ -75,6 +75,7 @@ export function QuoteActions({ companyId, id, branchId, status, expired, today, 
   }
 
   const convert = () => act("convert", () => convertQuoteAction(companyId, id), (res) => {
+    notify.success(t("convertedDone"));
     router.push(carryBranch(afterConvertHref(companyId, (res.data as { invoiceId: string }).invoiceId, can, branchId), window.location.search));
   });
   const setStatus = (s: "sent" | "accepted" | "rejected") => act(s, () => setQuoteStatusAction(companyId, id, s), () => {

@@ -27,6 +27,7 @@ import { approveTerminalAction, findTerminalAction, registerTerminalAction } fro
 import { deviceState, registerBlockedBy, registeredRow, terminalErrorKey, tillPath, withKnown } from "./terminal-model";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 import { useErrorState } from "@/lib/hooks/useErrorState";
+import { useNotify } from "@/lib/hooks/useNotify";
 
 // The device's memory (local storage) read as one string: a stable snapshot for useSyncExternalStore; null while rendering on the server.
 const subscribe = (onChange: () => void) => {
@@ -56,6 +57,7 @@ export function PosEntry({ companyId, terminals, branches, canApprove, hasPosPin
 }) {
   const keepBranch = useKeepBranch();
   const t = useTranslations("posEntry");
+  const notify = useNotify();
   const te = useTranslations("settings.terminals.errors");
   const st = useTranslations("status.terminal");
   const ui = useUiMessages();
@@ -160,7 +162,7 @@ export function PosEntry({ companyId, terminals, branches, canApprove, hasPosPin
     setPending(true); setMsg(null);
     try {
       const r = await approveTerminalAction({ companyId, terminalId });
-      if (r.ok) router.refresh();
+      if (r.ok) { notify.success(t("approvedHere")); router.refresh(); }
       else setMsg(errorText(r));
     } catch (err) {
       setMsg(errorText(undefined, err));

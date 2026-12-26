@@ -142,6 +142,7 @@ export function RunView({ companyId, run, branchNames, boxes, place, can, openCo
   const cancel = () => step("cancel", () => cancelRunAction({ companyId, runId: run.id, reason: reason.trim() }), () => ({ tone: "success", text: t("cancelled") }));
   const correct = () => step("correct", () => correctRunAction({ companyId, runId: run.id, reason: reason.trim() }), (r) => {
     const id = String((r.data as { id?: unknown } | null)?.id ?? "");
+    notify.success(t("correctionMade"));
     router.push(carryBranch(`/${companyId}/hr/payroll/${id}`, window.location.search));
     return null;
   });

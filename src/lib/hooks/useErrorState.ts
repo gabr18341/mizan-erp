@@ -67,10 +67,11 @@ export function useAttempt(attempt: unknown, failed: boolean, what: unknown) {
  * a new failure; one with a function edits what stands (a field typed in clears its own mark) and is new only when nothing was refused before.
  */
 export function useErrorState<T>(): readonly [T | undefined, (next: SetStateAction<T | undefined>) => void];
-export function useErrorState<T>(initial: T | (() => T)): readonly [T, (next: SetStateAction<T>) => void];
-export function useErrorState<T>(initial?: T | (() => T)) {
+/** `refuses`: for a state that is not always a refusal (the phases of an import): when it is one. */
+export function useErrorState<T>(initial: T | (() => T), refuses?: (v: T) => boolean): readonly [T, (next: SetStateAction<T>) => void];
+export function useErrorState<T>(initial?: T | (() => T), refuses: (v: T) => boolean = says) {
   const [box, setBox] = useState<{ v: T; n: number }>(() => ({ v: typeof initial === "function" ? (initial as () => T)() : initial as T, n: 0 }));
-  useAttempt(box.n, says(box.v), box.v);
+  useAttempt(box.n, refuses(box.v), box.v);
   const set = useCallback((next: SetStateAction<T>) => setBox((b) => {
     if (typeof next !== "function") return { v: next, n: b.n + 1 };
     const v = (next as (v: T) => T)(b.v);

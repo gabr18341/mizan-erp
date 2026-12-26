@@ -517,7 +517,8 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       setErrors({ ...mapped, form: t("usdShort", { paid: money(String(totalErr.paid ?? 0)), total: money(String(totalErr.total ?? 0)) }) });
       return false;
     }
-    setErrors(mapped);
+    // the approval's dialog opens with the reason in it: the form says it once the dialog is closed without an approval, not behind it too
+    setErrors(res.code === "APPROVAL_REQUIRED" && d.context?.type === "sales_invoice" ? { ...mapped, form: null } : mapped);
     return false;
   }
 
@@ -838,7 +839,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
       <Button variant="primary" type="submit" block pending={pending} disabled={repricing} pendingLabel={t("submitting")}>{t("submit")}</Button>
       {branchId && need ? (
         <SaleApproval need={need} companyId={companyId} branchId={branchId} onToken={postApproved}
-          onClose={() => setNeed(null)} />
+          onClose={() => { if (need?.kind === "discount") setErrors((e) => ({ ...e, form: need.why })); setNeed(null); }} />
       ) : null}
     </Form>
     {cash.dialog}
