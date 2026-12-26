@@ -12,6 +12,12 @@ begin
   return next ok(cardinality(array_remove(e, null)) >= 3 and (r ->> 'run_entry')::uuid = any (e), 'the payroll''s entry, the advances'' and the undoing of one');
   return next ok((select count(*) from tests.aud_walk(tests.pay_k(r, 'user'), c, '{"limit": 200}') i where (i ->> 'record_id')::uuid = any (e) or (i #>> '{new_data,entry_id}')::uuid = any (e)) > 0, 'the owner reads their rows');
   return next is((select count(*)::int from tests.aud_walk(a, c, '{"limit": 200}') i where (i ->> 'record_id')::uuid = any (e) or (i #>> '{new_data,entry_id}')::uuid = any (e)), 0, 'without the rights: no row of them');
+  -- each right shows its own: the advances without the payroll, and the payroll (which holds the advances' instalments) with both
+  a := tests.aud_reader(c, 'aud04b@x.test', array['hr.payroll.view']);
+  insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'external_accountant', 'hr.advances.manage', true);
+  return next is(array(select distinct i ->> 'table_name' from tests.aud_walk(a, c, '{"limit": 200}') i where i ->> 'table_name' in ('employee_advances', 'payroll_runs', 'payroll_lines') order by 1), array['employee_advances'],
+                 'with the advances'' right alone: the advances, and nothing of a payroll');
+  a := tests.aud_reader(c, 'aud04c@x.test', array['hr.payroll.view', 'hr.advances.manage']);
   foreach u in array array[tests.uid_of(r, 'e1'), tests.uid_of(r, 'e2')] loop
     return next is((select count(*)::int from tests.aud_walk(a, c, '{"limit": 200, "table_name": "journal_lines"}') i where i::text like '%' || u || '%'), 0, 'no line names the employee');
   end loop;

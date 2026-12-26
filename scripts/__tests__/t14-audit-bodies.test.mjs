@@ -65,3 +65,13 @@ test("the names of the hidden main documents are the same in the list, in the in
   assert.equal(text.split(` where table_name in (${names});`).length - 1, 1);
   assert.equal(text.match(/table_name = any \(v_no\)/g).length, 2);
 });
+test("the search for the moments leaves out what the reader may not read and a till's sign of life, by itself: the statement after it would only make it slow", () => {
+  const now = definition(text, COPIED[0]);
+  const search = now.slice(now.indexOf("v_at := array("), now.indexOf("exit when cardinality(v_at) = 0;"));
+  const beat = (l) => `${l}.action = 'update' and ${l}.table_name in ('pos_terminals', 'company_members') and ${l}.old_data - c_beat = ${l}.new_data - c_beat`;
+  for (const part of ["and l.table_name <> all (v_no)", "and (v_cost or l.table_name <> 'journal_entries' or l.record_id <> all (v_ces))", `not (${beat("l")})`, `not (${beat("b")})`]) assert.ok(search.includes(part), part);
+  assert.ok(now.includes(`and not (v_ops and ${beat("l")})`), "the statement uses the same text");
+});
+test("every call is planned for its own filters and rights: a kept plan took 9 to 40 s from a session's sixth call on", () => {
+  assert.match(definition(text, COPIED[0]), /set search_path = ''\/\*T14-5>\*\/ set plan_cache_mode = 'force_custom_plan'\/\*<T14-5\*\//);
+});

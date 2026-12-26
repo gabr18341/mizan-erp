@@ -5,11 +5,11 @@ Owner/controller runbook for the one migration of branch `t014/audit-lines`. Mod
 
 | file | md5 of the migration | production before | production after |
 |---|---|---|---|
-| `20270128000002_audit_operations.sql` | `56197f5f3a62d87a3404d4e84867ce80` | `20270128000001` | `20270128000002` |
+| `20270128000002_audit_operations.sql` | `f9c2cea0bd181356d991303b59362fd7` | `20270128000001` | `20270128000002` |
 
 **Ledger counts.** Production has one old row, `20261215174432`, with no file in the repository: **148 before, 149 after**.
 
-What it does: it gives **one existing function a new body with the same signature, security and grants** (`audit_log_list`) and adds **three indexes** to `audit.log`. The body is the latest one with
+What it does: it gives **one existing function a new body with the same signature, owner, security and grants** (`audit_log_list`; one setting is new on it, `plan_cache_mode = force_custom_plan`, so that a reused session does not slow down from its sixth call on) and adds **three indexes** to `audit.log`. The body is the latest one with
 its additions marked `/*T14-5>*/ … /*<T14-5*/`; `scripts/__tests__/t14-audit-bodies.test.mjs` proves that no hiding rule moved, that what is added to the statement can only narrow it, and that
 the file holds nothing else. **No column, policy, permission or new function, and no row is written or changed.**
 
@@ -19,15 +19,15 @@ The apply file wants the ledger's last version to be the one before it (T014-3, 
 
 1. CI green on the final commit. Then a dump (`docs/ops/backup-restore.md` §1).
 2. §1 on production, §2, §3, then the Vercel deploy.
-3. The three indexes are built inside the transaction and hold back writes to the log, so every write of the application, while they are built: 3 seconds on a log of 1.2 million rows, far less on
-   today's (P3 gives its size).
+3. The three indexes are built inside the transaction and hold back writes to the log, so every write of the application, while they are built: 3.6 seconds in all (117 MB) on a log of 1.2 million
+   rows, far less on today's. **P3 gives its size: above 1 million rows, run it outside working hours.**
 4. **Between the apply and the deploy the app of today goes on working**: without `{"view": "operations"}` a reader with every right gets what he got, row for row (88 filters on four
    companies: no difference). A reader without a right gets less, on purpose, and never more:
    - an operation that holds a document he may not read (a purchase, a supplier's opening balance; a payroll; an advance; a restricted opening) is not there at all: not its entry, its stock,
      its batches or its picture;
    - without the cost view, a supplier's voucher, its events and its entry keep who, when, from where and the payment's own amount, and nothing else: no allocation or count of them, no rate,
      no difference, no discount, no note, no yes to a surplus;
-   - nor is a supplier's line of any entry listed. A customer's allocations are as they were.
+   - nor is a supplier's line of any entry listed, nor the draft lines of an entry that holds one. A customer's allocations are as they were.
 5. The new app on a database without this migration shows one line per row; nothing breaks.
 
 ## 1. Before the apply (read-only)
@@ -54,7 +54,7 @@ select c.name, o.role_code from public.company_role_overrides o join public.comp
 | F1 functions | |
 |---|---|
 | before | 379 `6371320bb0c3f54a5a9655334c5ead72` |
-| after | 379 `3eb3197c6b8005913ea7c2c153140010` |
+| after | 379 `52ff2d366742b7e6fbc19e4bbc72b3e0` |
 
 F2 (1848 `91b902e0779165addc49be66bbd613b6`) and F3 (389 `4e9ddb8a61a1b2c37f60fff4ccce1792`) are the same before and after.
 
@@ -76,15 +76,15 @@ Rehearsed on the local harness with this very file: an altered text is refused, 
 select count(*), max(version) from supabase_migrations.schema_migrations;   -- 149, '20270128000002'
 
 -- A2 the function: the new body, and the same rights
-select md5(prosrc), prosecdef, has_function_privilege('authenticated', oid, 'EXECUTE') as auth, has_function_privilege('anon', oid, 'EXECUTE') as anon
-  from pg_proc where oid = 'public.audit_log_list(uuid,jsonb)'::regprocedure;   -- a7a3177d298c2dadde50800e43c3ccf3  t  t  f
+select md5(prosrc), proconfig, prosecdef, has_function_privilege('authenticated', oid, 'EXECUTE') as auth, has_function_privilege('anon', oid, 'EXECUTE') as anon
+  from pg_proc where oid = 'public.audit_log_list(uuid,jsonb)'::regprocedure;   -- 32b3adbc55481829a2118cedc9ac5fdb  {search_path="",plan_cache_mode=force_custom_plan}  t  t  f
 
 -- A3 the indexes: 3, valid
 select count(*) from pg_index i join pg_class c on c.oid = i.indexrelid where c.relname in ('log_company_user_idx', 'log_company_number_idx', 'log_company_hidden_idx') and i.indisvalid;   -- 3
 -- A4 = the row «after» of P5
 ```
 
-Then, in a Run of its own, `analyze audit.log;`: one of the new indexes is on an expression, and the planner knows nothing of it before. It locks out no reader or writer. The same after a restore or
+Then, in a Run of its own, `analyze audit.log;`: one of the new indexes is on an expression, and the planner knows nothing of it before. It locks out no reader or writer. It is not part of the migration. The same after a restore or
 a major upgrade of the database, which lose the statistics: until then a reader without a right waits long for the log (it is right, only slow).
 
 ## 4. Smoke test after the deploy (owner, production, the test merchant account, never a real company)

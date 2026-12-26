@@ -153,12 +153,12 @@ begin
     v_opened := array(select x.occurred_at from public.journal_entries e join audit.log x on x.company_id = e.company_id and x.table_name = 'journal_entries' and x.record_id = e.id
                        where e.company_id = p_company_id and e.source_type = 'opening' and x.action = 'opening_apply');
   end if;
+  -- a kind he may not read is answered as one that has no rows, without looking for any
+  if v_table = any (v_no) or not v_pay and v_table in ('employee_salary', 'employee_components', 'pay_components') then
+    return case when v_ops then '{"view": "operations"}'::jsonb else '{}'::jsonb end || jsonb_build_object('items', '[]'::jsonb, 'next_cursor', null);
+  end if;
   if v_ops then
     v_cap := v_limit; v_limit := 800; v_type := v_table; v_table := null;
-    -- a kind he may not read is answered as one that has no rows, without looking for any
-    if v_type = any (v_no) then
-      return jsonb_build_object('view', 'operations', 'items', '[]'::jsonb, 'next_cursor', null);
-    end if;
     -- the cursor names an operation by its moment and its lowest row; its moment is read again (another user may share it), and what was given is left out below
     v_after_at := v_cur_at; v_after_id := v_cur_id; v_cur_id := 9223372036854775807;
     if not v_cost and (v_num is not null or v_type is not null) then

@@ -131,3 +131,35 @@ begin
   return next is(array(select x ->> 'document_number' from tests.aud_walk(a, c, '{}') x where x -> 'old_data' ? 'draft_lines' order by 1), array['JV-1', 'JV-2', 'JV-5'], 'the lines of customers, of employees and of nobody');
 end $$;
 
+create or replace function tests.test_aud_11_the_mutants()
+returns setof text language plpgsql as $$
+declare r jsonb := tests.ppay_new('aud11@x.test'); c uuid := tests.tr_k(r, 'company'); o uuid := tests.tr_k(r, 'user'); a uuid; s uuid := tests.ppay_sup(r, 'مورد'); p jsonb; rev uuid; x text; e uuid; seen text[];
+begin
+  a := tests.aud_reader(c, 'aud11r@x.test', array['inventory.cost.view']);
+  -- every document a supplier's payment can name, from the table that lists them
+  perform tests.as_postgres();
+  foreach x in array array(select document_type from private.settlement_sources where party_type = 'supplier') loop
+    perform tests.aop_row(c, o, 5, 'insert', 'voucher_allocations', x, null, jsonb_build_object('document_type', x, 'amount', 1));
+    return next is((select count(*)::int from tests.aud_walk(a, c, '{"table_name": "voucher_allocations"}') i where i ->> 'document_number' = x), 0, 'an allocation to a ' || x || ' is not listed');
+  end loop;
+  perform tests.as_postgres();
+  foreach x in array array(select document_type from private.settlement_sources where party_type = 'customer') loop
+    perform tests.aop_row(c, o, 5, 'insert', 'voucher_allocations', x, null, jsonb_build_object('document_type', x, 'amount', 1));
+    return next is((select count(*)::int from tests.aud_walk(a, c, '{"table_name": "voucher_allocations"}') i where i ->> 'document_number' = x), 1, 'an allocation to a ' || x || ' is');
+  end loop;
+  -- a supplier's payment cancelled: its undoing entry too is reduced to the allowed keys
+  perform tests.ppay_inv(r, s, 10, 100); p := tests.ppay_pay(r, 'user', jsonb_build_object('supplier_id', s, 'cash_account_id', r ->> 'box', 'amount', 400)); perform tests.aop_cut(c, 30);
+  perform tests.as_user(o); perform public.voucher_cancel(c, (p ->> 'id')::uuid, 'خطأ'); perform tests.aop_cut(c, 20);
+  rev := (select reversal_entry_id from public.vouchers where id = (p ->> 'id')::uuid);
+  seen := array(select distinct k from tests.aud_walk(a, c, jsonb_build_object('record_id', rev)) i, jsonb_object_keys(case when jsonb_typeof(i -> 'new_data') = 'object' then i -> 'new_data' else '{}' end) k);
+  return next ok(cardinality(seen) > 3 and not seen && array['total', 'description', 'source_type', 'source_id', 'reversal_of'], 'the undoing of a supplier''s payment: ' || array_to_string(seen, ' '));
+  return next is((select count(*)::int from tests.aud_walk(a, c, '{"table_name": "journal_lines"}') i where i -> 'new_data' ?| array['debit', 'credit', 'amount_currency']
+                    and exists (select 1 from public.journal_lines l where l.id = (i ->> 'record_id')::uuid and l.entry_id = rev)), 0, '... and no amount of its lines');
+  -- a restricted opening (a line on an account that carries cost): the whole operation
+  e := gen_random_uuid(); perform tests.as_postgres();
+  perform tests.as_user(o);
+  perform public.opening_balances_apply(c, jsonb_build_array(tests.ob_row('5111', 'debit', 98765)));
+  perform tests.aop_cut(c, 10); perform tests.aop_row(c, o, 10, 'insert', 'accounts', null, null, '{"name_ar": "beside the opening"}');
+  return next ok((select count(*) from tests.aud_walk(o, c, '{}') i where i ->> 'action' = 'opening_apply') = 1, 'the owner reads the opening');
+  return next is((select count(*)::int from tests.aud_walk(a, c, '{}') i where i::text like '%beside the opening%' or i ->> 'action' = 'opening_apply'), 0, 'a restricted opening: nothing of the call that applied it');
+end $$;
