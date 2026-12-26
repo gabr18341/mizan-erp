@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { dbSkipReason, probeSupabase, joinByInvite } from "./support";
-import { notices } from "./notice";
+import { closeNotices, notices } from "./notice";
 
 // Flows that need Supabase (signup, onboarding, invites, RLS) skip themselves, with the reason named, when the instance
 // behind NEXT_PUBLIC_SUPABASE_URL is unreachable or requires email confirmation (see e2e/support.ts: a hosted project
@@ -209,6 +209,7 @@ test.describe("platform flows (need the database)", () => {
       await page.getByLabel("الرمز").fill(code);
       await page.getByRole("button", { name: "احفظ" }).click();
       await expect(page.getByText("حُفظ الفرع")).toBeVisible();
+      await closeNotices(page); // or the next branch would find this one's note and go on before its own answer
     }
     await page.getByLabel("الاسم بالعربية").fill("فرع بحري");
     await page.getByLabel("الرمز").fill("BH");
