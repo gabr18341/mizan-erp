@@ -9,6 +9,10 @@ describe("what the refusal asks about", () => {
     const e = toActionError({ message: "VALIDATION_FAILED", code: "P0001", details: '{"errors": [{"code": "exceeds_owed", "owed": 1000.00, "field": "amount", "surplus": 8000.0000, "currency": "SDG"}]}' });
     expect(surplusOf(fail(e.code, e.detail))).toEqual({ owed: "1000.00", paid: "9000.00", surplus: "8000.00", currency: "SDG" });
   });
+  it("a surplus of four decimals (dollars settled by pounds) is rounded up: the yes covers it", () => {
+    expect(surplusOf(refusal(62.2667, 37.7333))).toEqual({ owed: "62.26", paid: "100.00", surplus: "37.74", currency: "SDG" });
+    expect(surplusOf(refusal(0, 0.0001))).toMatchObject({ surplus: "0.01" });
+  });
   it("nothing for any other answer, nor beside another refusal, nor without figures", () => {
     const one = { field: "amount", code: "exceeds_owed", currency: "SDG", owed: 0, surplus: 5 };
     for (const r of [undefined, ok({}), fail("NOT_FOUND", { errors: [one] }), fail("VALIDATION_FAILED"), fail("VALIDATION_FAILED", { errors: [one, { field: "reference", code: "invalid" }] }),

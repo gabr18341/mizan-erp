@@ -6943,7 +6943,7 @@
       "bankConfirm": "Confirm the account with the supplier directly, on a number you know, before you transfer.",
       "bankNow": "The account now: {bank}",
       "bankNowNone": "No account is recorded now.",
-      "doneAdvance": "Payment {number} was recorded, {left} of it as an advance on the supplier's account.",
+      "doneAdvance": "Payment {number} was recorded, {left} of it on the supplier's account, not matched to an invoice.",
       "surplus": {
         "title": "More than we owe the supplier",
         "question": "Is the extra {surplus} an advance?",

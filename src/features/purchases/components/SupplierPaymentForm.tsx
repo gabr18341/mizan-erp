@@ -171,11 +171,10 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
     busy.current = true;
     setPending(true);
     let stale = false;
-    let left: string | null = null;
+    let yes = false;
     const ask = async (asked: Surplus, again: boolean) => {
-      const yes = await new Promise<boolean>((answer) => setSurplus({ asked, again, answer }));
+      yes = await new Promise<boolean>((answer) => setSurplus({ asked, again, answer }));
       setSurplus(null);
-      left = yes ? money(asked.surplus, asked.currency) : null;
       return yes;
     };
     const res = await askSurplus(cash.ask(postSupplierPaymentAction), ask)({ companyId, ...body, requestId: ids.get() }).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
@@ -184,7 +183,9 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
     if (res?.ok) {
       ids.reset();
       created();
-      const d = res.data as { id?: string; number?: string; replayed?: boolean } | null;
+      const d = res.data as { id?: string; number?: string; replayed?: boolean; unallocated?: number | string; currency?: Currency } | null;
+      // what the server left unallocated, not the figure he was asked about: the debt may have changed while the question was open
+      const left = yes && Number(d?.unallocated ?? 0) > 0 ? money(String(d!.unallocated), d!.currency ?? cur) : null;
       setDone({ id: String(d?.id ?? ""), number: String(d?.number ?? ""), again: d?.replayed === true, left });
       boxOf.release();
       setAmount(""); setDiscount(""); setReference(""); setPicked([]); setUpload({ state: "none" });

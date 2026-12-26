@@ -219,7 +219,7 @@ test.describe("purchases", () => {
     await pay.click();
     await dialog.getByRole("button", { name: "نعم، دفعة مقدمة" }).click();
     await recordAnyway(page); // then the box, which is empty
-    await expect(page.getByTestId("payment-done")).toContainText("ومنه 8,000 ج.س دفعة مقدمة على حساب المورد", { timeout: 20_000 });
+    await expect(page.getByTestId("payment-done")).toContainText("ومنه 8,000 ج.س على حساب المورد دون ربطها بفاتورة", { timeout: 20_000 });
     expect([await posted(), await closing()]).toEqual([[9000], -8000]);
     // an advance on his account is the yes itself: only the box is asked about
     await page.getByLabel(/^المبلغ/).fill("500");

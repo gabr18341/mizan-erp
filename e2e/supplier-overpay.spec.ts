@@ -9,7 +9,7 @@ const refusal = (owed: number, surplus: number) => ({ ok: false, code: "VALIDATI
 for (const width of [1280, 390]) {
   test(`paying above the debt: asked, asked again when the debt fell, taken back, and recorded with a yes only (${width}px)`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
-    const answers = [refusal(1000000, 8000), refusal(600000, 408000), refusal(600000, 408000), { ok: true, data: { id: "d1111111-1111-4111-8111-111111111111", number: "PAY-MAIN-000041" }, warnings: [] }];
+    const answers = [refusal(1000000, 8000), refusal(600000, 408000), refusal(600000, 408000), { ok: true, data: { id: "d1111111-1111-4111-8111-111111111111", number: "PAY-MAIN-000041", unallocated: 409500, currency: "SDG" }, warnings: [] }];
     const sent: Record<string, unknown>[] = [];
     await page.route("**/design/supplier-payment", async (route) => {
       if (route.request().method() !== "POST") return route.continue();
@@ -40,7 +40,8 @@ for (const width of [1280, 390]) {
     // again, with a yes
     await pay.click();
     await dialog.getByRole("button", { name: "نعم، دفعة مقدمة" }).click();
-    await expect(page.getByTestId("payment-done")).toHaveText("سُجّل السداد PAY-MAIN-000041، ومنه 408,000 ج.س دفعة مقدمة على حساب المورد.");
+    // what the server left on his account, not the 408,000 he was asked about
+    await expect(page.getByTestId("payment-done")).toHaveText("سُجّل السداد PAY-MAIN-000041، ومنه 409,500 ج.س على حساب المورد دون ربطها بفاتورة.");
     expect(sent.map((s) => s.confirmSurplus)).toEqual([undefined, "8000.00", undefined, "408000.00"]);
     expect(new Set(sent.map((s) => s.requestId)).size, "one request id").toBe(1);
   });

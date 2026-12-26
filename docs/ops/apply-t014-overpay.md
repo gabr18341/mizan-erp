@@ -5,7 +5,7 @@ release order (CI, apply, merge, deploy, smoke) is `docs/ops/production-deploy.m
 
 | file | md5 of the migration | production before | production after |
 |---|---|---|---|
-| `20270128000001_supplier_overpay.sql` | `ca8bde9775d78aba449240bae1087c28` | `20270127000001` | `20270128000001` |
+| `20270128000001_supplier_overpay.sql` | `7a241dc0962e40a110af41e459cf0d74` | `20270127000001` | `20270128000001` |
 
 **Ledger counts.** Production has one old row, `20261215174432`, with no file in the repository: **147 before, 148 after.**
 
@@ -51,7 +51,7 @@ select count(*) from public.vouchers where status = 'draft' and type = 'payment'
 | | F1 functions | F2 columns | F3 policies and triggers |
 |---|---|---|---|
 | before | 379 `d2f3bf432b7cf21fe8241563e504f3c2` | 1848 `91b902e0779165addc49be66bbd613b6` | 389 `4e9ddb8a61a1b2c37f60fff4ccce1792` |
-| after | 379 `e33c9cc02eaecc20a116fb2695d3ac5d` | the same | the same |
+| after | 379 `6371320bb0c3f54a5a9655334c5ead72` | the same | the same |
 
 ## 2. The apply (self-checking apply file)
 
@@ -59,7 +59,7 @@ select count(*) from public.vouchers where status = 'draft' and type = 'payment'
 node scripts/ops/build-apply-files.mjs --glob 'supabase/migrations/20270128000001_*.sql' --prev 20270127000001 --out /path/outside/the/repo/t014-overpay-apply --label T014-3
 ```
 
-Expect exactly 1 line with the md5 of the table above (about 57 KB). Run it WHOLE, in its own Run: `Success. No rows returned`. It sets `lock_timeout = '5s'`: if it fails on a lock, nothing
+Expect exactly 1 line with the md5 of the table above (about 59 KB). Run it WHOLE, in its own Run: `Success. No rows returned`. It sets `lock_timeout = '5s'`: if it fails on a lock, nothing
 was applied; run it again.
 
 Rehearsed on the local harness with this very file on a database at `20270127000001`: an altered text is refused, it is applied in well under a second, a second Run is refused, and the
@@ -76,7 +76,7 @@ select pronamespace::regnamespace as schema, proname, md5(prosrc), prosecdef, ha
   from pg_proc where proname in ('voucher_post_core', 'supplier_payment_post', 'cash_checked_post') order by 2;
 -- public   cash_checked_post      02ad4eb6abe2e9fc479463445c29c3bd  t  t  f
 -- public   supplier_payment_post  c17e7aa6e08f90052eec56ed4d2e35d8  t  t  f
--- private  voucher_post_core      8cf797d8430090df356329bbede7e00a  t  f  f
+-- private  voucher_post_core      ffbb7f88e9093b6d7f6861ef7eead44c  t  f  f
 -- A3 = the row «after» of P4
 ```
 
@@ -84,13 +84,19 @@ select pronamespace::regnamespace as schema, proname, md5(prosrc), prosecdef, ha
 
 1. Post a purchase of 1,000 on credit from a test supplier. Open «سدّد» for him and write 9,000: the question says «علينا له الآن 1,000», «الزيادة 8,000 دفعة مقدمة؟».
 2. «ارجع»: nothing is recorded, 9,000 stays in the box, and the sentence under it says why.
-3. «سدّد» again, then «نعم، دفعة مقدمة»: recorded, and the message names the 8,000. His statement closes at -8,000.
+3. «سدّد» again, then «نعم، دفعة مقدمة»: recorded, and the message names the 8,000 that stayed on his account (the figure the server answered with). His statement closes at -8,000.
 4. Choose «مقدّم على حسابه» with 500: no question about a surplus.
 5. Cancel the two vouchers in Accounts > Vouchers.
 
 ## 5. Known limits and rollback
 
-- **What is owed is what the payer may see**: the debts of his branches. A member of one branch who pays a debt of another is asked, though the company owes it.
+- **What is owed is the lesser of two figures**: what is open in the payer's branches, and what the whole company owes the supplier in net. So a member of one branch who pays a debt of
+  another is asked, though the company owes it; and one who pays a debt of his own branch that another branch's box has already settled (an opening, an invoice covered by an advance, an
+  invoice returned in part) is asked before it is paid twice. The question then tells him that the company owes less than his branch shows, not why.
+- **Pounds paid to a dollar supplier** (API or a voucher that names the invoices; the form does not name them): the named dollars count up to the net dollars owed. $100 named with $30
+  returned is a debt of $70, 185,500 pounds at 2,650, and 265,000 is 79,500 too much.
+- **A yes covers any surplus up to its figure.** `confirm_surplus` 200.51 on a surplus of 200.50 is accepted, 200.49 is asked again. What is recorded is the payment, never the figure of the yes.
+- **The log says that a yes was given, not how much**: the `post` row of the voucher carries `surplus_confirmed: true`. Who may read the supplier's account finds the figure in the voucher.
 - **A customer's receipt above his debt is not asked about** (owner, 26 Dec 2026: later).
 - **A member without the cost view or without the right to pay suppliers**, who posts a payment voucher to a supplier, is asked every time and told no figure. No screen of the app writes such a
   voucher; it is the API's way.

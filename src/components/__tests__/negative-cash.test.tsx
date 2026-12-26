@@ -158,9 +158,9 @@ describe("a supplier paid above what he is owed (T014-3)", () => {
   const question = (f: Driven) => f.elements().find((e) => "onAnswer" in e.props && "asked" in e.props)?.props as { asked: { owed: string; paid: string; surplus: string }; again: boolean; onAnswer: (yes: boolean) => void } | undefined;
   const boxAsked = (f: Driven) => f.elements().find((e) => "onAnswer" in e.props && "accounts" in e.props)?.props as { onAnswer: (yes: boolean) => void } | undefined;
 
-  it("asked about the surplus, then about the box; the last press carries both, under one request id, and the form says what became an advance", async () => {
+  it("asked about the surplus, then about the box; the last press carries both, under one request id, and the form says what the server left on his account", async () => {
     const f = forms["a supplier paid"].open();
-    act.send.mockResolvedValueOnce(above(100, 400)).mockResolvedValueOnce(refused(-30)).mockResolvedValue({ ok: true, data: { id: "x", number: "PAY-1" }, warnings: [] });
+    act.send.mockResolvedValueOnce(above(100, 400)).mockResolvedValueOnce(refused(-30)).mockResolvedValue({ ok: true, data: { id: "x", number: "PAY-1", unallocated: 450, currency: "SDG" }, warnings: [] });
     const done = f.submit();
     await tick();
     expect(question(f)).toMatchObject({ asked: { owed: "100.00", paid: "500.00", surplus: "400.00" }, again: false });
@@ -172,7 +172,8 @@ describe("a supplier paid above what he is owed (T014-3)", () => {
     await done;
     expect(sent().map((i) => [(i as { confirmSurplus?: string }).confirmSurplus, i.cashConfirm])).toEqual([[undefined, undefined], ["400.00", undefined], ["400.00", [{ cashAccountId: BOX, balanceAfter: -30 }]]]);
     expect(new Set(sent().map(id)).size).toBe(1);
-    expect(JSON.stringify(f.elements().map((e) => e.props.children))).toContain("ومنه");
+    // the server's figure, not the 400 he was asked about
+    expect(JSON.stringify(f.elements().map((e) => e.props.children))).toContain("ومنه 450 ج.س");
   });
 
   it("«ارجع»: one press, and the amount says that nothing was recorded", async () => {

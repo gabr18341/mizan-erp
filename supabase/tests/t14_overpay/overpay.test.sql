@@ -268,6 +268,12 @@ begin
   return next is(tests.ppay_bal(c, s), 50::numeric, '20 of the 70 USD: not asked');
   perform tests.ppay_pay(r, 'acc_u', tests.ovp_pl(r, s, 132500));
   return next is(tests.ppay_bal(c, s), 0::numeric, 'the other 50: not asked');
+  -- pounds settle dollars to four decimals, a yes has two: the form rounds it up
+  s := tests.ppay_sup(r, 'دولار د', 'USD'); perform tests.ppay_inv(r, s, 1, 100);
+  perform tests.ppay_pay(r, 'acc_u', tests.ovp_pl(r, s, 99993.25));
+  a := jsonb_build_object('cash_account_id', r ->> 'usdbox');
+  return next is(tests.ovp_e(tests.ppay_err(r, 'acc_u', tests.ovp_pl(r, s, 100, a || '{"confirm_surplus": 37.73}'))), tests.ovp_ask(62.2667, 37.7333, 'USD'), '99,993.25 pounds settled 37.7333 USD: 37.73 does not cover the surplus');
+  return next is(tests.ppay_pay(r, 'acc_u', tests.ovp_pl(r, s, 100, a || '{"confirm_surplus": 37.74}')) ->> 'unallocated', '37.7333', '... 37.74 does');
   return query select * from tests.ppay_ties(c, 'ovp_10: ');
 end $$;
 
