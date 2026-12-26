@@ -1,7 +1,7 @@
 "use server";
 
 import type { z } from "zod";
-import { fail, ok, validationFailed } from "@/lib/actions/result";
+import { fail, validationFailed } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import type { Json } from "@/types/database";
 import { inventoryService, settingsService, stockService } from "./service";

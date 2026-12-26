@@ -552,9 +552,6 @@ function doneIf(res: ActionResult<Json>, id: string, statuses: string[]): Action
   return res;
 }
 
-/** A decimal as plain text without trailing zeros: 240.000000 -> "240", -0.750 -> "-0.75". */
-const plainDecimal = (d: Decimal) => d.toFixed().replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
-
 /** Empty optional cells are left out (the RPC reads a present key as given). */
 /**
  * R47: opening quantities keep 3 decimals for every unit until O22 (the RPC itself allows 6). Only that rule is checked here,
