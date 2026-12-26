@@ -30,7 +30,7 @@ import { fmt, fmtDate, today } from "./format";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import { andThen } from "@/lib/text/and-then";
 import { byName, useNotify } from "@/lib/hooks/useNotify";
-import { ErrorAlert, WarningAlert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert, WarningAlert } from "@/components/ui/Alert";
 import { Form } from "@/components/ui/Form";
 
 const TONE = { draft: "draft", posted: "posted", cancelled: "cancelled" } as const;
@@ -63,6 +63,8 @@ export function VouchersManager({ companyId, vouchers, boxes, place, accounts, c
   /** counts the vouchers started over in the dialog (its key) */
   const [dialog, setDialog] = useState(0);
   const [cancelling, setCancelling] = useState<VoucherRow | null>(null);
+  /** the last one saved is in another branch than the list below shows: why it is not there (R42), as long as that is so */
+  const [away, setAway] = useState<{ text: string; branch: string } | null>(null);
   const [left, setLeft] = useState<string | null>(null);
   const boxById = useMemo(() => new Map(boxes.map((b) => [b.id, b])), [boxes]);
   const accById = useMemo(() => new Map(accounts.map((x) => [x.id, x])), [accounts]);
@@ -76,6 +78,7 @@ export function VouchersManager({ companyId, vouchers, boxes, place, accounts, c
   return (
     <div className="mz-stack mz-stack--lg">
       {left ? <WarningAlert action={<Button variant="ghost" href={`${scope && !vouchers.some((v) => v.id === left) ? scope.allHref : ""}#voucher-${left}`}>{te("recorded.openDraft")}</Button>}>{te("recorded.leftDraft")}</WarningAlert> : null}
+      {away && scope && away.branch !== scope.branchId ? <Alert tone="info"><span data-testid="saved-elsewhere">{andThen(away.text, tb("elsewhere", { branch: place.names[away.branch] ?? "—" }))}</span></Alert> : null}
       {canPost ? (
         <div className="mz-row">
           <Button variant="primary" onClick={() => { setLeft(null); setOpen(true); }} disabled={boxes.length === 0}>{t("new")}</Button>
@@ -133,9 +136,9 @@ export function VouchersManager({ companyId, vouchers, boxes, place, accounts, c
         <VoucherDialog key={`v-${dialog}`} onAnother={() => setDialog((n) => n + 1)} companyId={companyId} open={open} boxes={boxes} place={place} accounts={accounts} onClose={() => setOpen(false)}
           onPosted={(number, again, draft, branches) => {
             setOpen(false); setLeft(draft);
-            // the list shows the shell's branch only (R42): the success says when the voucher is in another
-            const where = (text: string) => (scope && branches[0] && !branches.includes(scope.branchId) ? andThen(text, tb("elsewhere", { branch: place.names[branches[0]] ?? "—" })) : text);
-            if (again) notify.warning(where(te("recorded.again", { number })), byName(number), { op: "again" }); else notify.success(where(t("posted", { number })));
+            // a transfer is in the paying box's branch and in the receiving one's
+            setAway(scope && branches[0] && !branches.includes(scope.branchId) ? { text: t("posted", { number }), branch: branches[0] } : null);
+            if (again) notify.warning(te("recorded.again", { number }), byName(number), { op: "again" }); else notify.success(t("posted", { number }));
           }} />
       ) : null}
       <CancelDialog key={`c-${cancelling?.id ?? ""}`} companyId={companyId} voucher={cancelling} onClose={() => setCancelling(null)}

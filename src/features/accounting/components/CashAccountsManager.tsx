@@ -22,7 +22,7 @@ import type { BranchRow } from "@/types/platform";
 import { upsertCashAccountAction } from "../actions";
 import { andThen } from "@/lib/text/and-then";
 import { byName, useNotify } from "@/lib/hooks/useNotify";
-import { ErrorAlert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Form } from "@/components/ui/Form";
 
 type Branch = Pick<BranchRow, "id" | "nameAr" | "nameEn" | "isActive">;
@@ -54,7 +54,8 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
     return b ? (locale === "en" && b.nameEn ? b.nameEn : b.nameAr) : "—";
   };
 
-  const where = (text: string, branch: string | null | undefined) => (scope && branch && branch !== scope.branchId ? andThen(text, tb("elsewhere", { branch: branchName(branch) })) : text);
+  /** the last one saved is in another branch than the list below shows: why it is not there (R42), as long as that is so */
+  const [away, setAway] = useState<{ text: string; branch: string } | null>(null);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -73,9 +74,9 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
     if (!current && (once.refused(res) || !res)) router.refresh();
     if (res?.ok) {
       setEditing(null);
-      // the list shows the shell's branch only (R42): the success says when the box is in another
-      if (replayed(res)) notify.warning(where(te("recorded.before"), input.branchId), byName(input.name), { op: "before" });
-      else notify.success(where(t("saved"), input.branchId));
+      setAway(input.branchId ? { text: t("saved"), branch: input.branchId } : null);
+      if (replayed(res)) notify.warning(te("recorded.before"), byName(input.name), { op: "before" });
+      else notify.success(t("saved"));
       router.refresh();
     }
   }
@@ -93,6 +94,7 @@ export function CashAccountsManager({ companyId, boxes, branches, defaultBranchI
   return (
     <div className="mz-stack mz-stack--lg">
       <ErrorAlert error={toggle.error} />
+      {away && scope && away.branch !== scope.branchId ? <Alert tone="info"><span data-testid="saved-elsewhere">{andThen(away.text, tb("elsewhere", { branch: branchName(away.branch) }))}</span></Alert> : null}
       {canManage ? (
         <div className="mz-row">
           <Button variant="primary" onClick={() => { setEditing("new"); }}>{t("add")}</Button>

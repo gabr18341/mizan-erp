@@ -354,7 +354,8 @@ test.describe("accounting flows (need the database)", () => {
     const confirm = page.getByRole("dialog", { name: "طبّق" });
     await expect(confirm).toContainText("على دفعتين");
     await confirm.getByRole("button", { name: "طبّق" }).click();
-    await expect(page.getByText(/طُبّقت الأرصدة الافتتاحية في قيدين/)).toBeVisible({ timeout: 30_000 });
+    // on the page, for its number is named nowhere else, and in the note (T014-2 fix 2)
+    await expect(page.getByTestId("opening-applied")).toContainText("طُبّقت الأرصدة الافتتاحية في قيدين", { timeout: 30_000 });
     await expect(page.getByTestId("opening-warning")).toContainText("300.00");
 
     // checking the same rows again: the year already has its opening balances
@@ -453,7 +454,7 @@ test.describe("accounting flows (need the database)", () => {
     await page.unroute("**/*");
     await page.getByRole("button", { name: "تابع الاستيراد" }).click();
     // the screen reports the end of the import (its count is the plan's, not server data)
-    await expect(page.getByText(/طُبّقت الأرصدة الافتتاحية/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("opening-applied")).toContainText("طُبّقت الأرصدة الافتتاحية", { timeout: 30_000 });
     // server data: batch 1 (1111, 3111) is in the books ONCE (replayed, not posted twice) and batch 2 (2112) once
     await page.goto(`${companyUrl}/accounting/reports/trial-balance`);
     await expect(page.getByText("الميزان متوازن")).toBeVisible({ timeout: 20_000 });

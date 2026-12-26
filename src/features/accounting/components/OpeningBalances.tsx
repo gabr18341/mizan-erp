@@ -56,7 +56,7 @@ export type OpeningPhase =
   | { kind: "checked"; difference: string; warnings: OpeningWarningData[]; nextBatch: number }
   | { kind: "applying"; batchNo: number; batchCount: number }
   | { kind: "stopped"; nextBatch: number; batchCount: number; failure?: BatchResult }
-  | { kind: "done"; number: string; batchCount: number; warnings: { code: string }[] };
+  | { kind: "done"; /** «applied in entry N»: the only place that names it */ text: string; warnings: { code: string }[] };
 
 /**
  * Opening balances (accountant): type or paste rows (account code, branch code, debit, credit); «افحص» validates every
@@ -201,8 +201,9 @@ export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [
     if (out.status === "done") {
       saveImport(companyId, null);
       const data = out.last.data as { number?: string; warnings?: { code: string }[] };
-      setPhase({ kind: "done", number: data.number ?? "", batchCount: plan.batchCount, warnings: data.warnings ?? [] });
-      notify.success(plan.batchCount > 1 ? t("appliedMany", { count: plan.batchCount, number: data.number ?? "" }) : t("applied", { number: data.number ?? "" }));
+      const text = plan.batchCount > 1 ? t("appliedMany", { count: plan.batchCount, number: data.number ?? "" }) : t("applied", { number: data.number ?? "" });
+      setPhase({ kind: "done", text, warnings: data.warnings ?? [] });
+      notify.success(text);
       router.refresh();
       return;
     }
@@ -301,6 +302,7 @@ export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [
           </>
         </WarningAlert>
       ) : null}
+      {phase.kind === "done" ? <Banner tone="info"><span data-testid="opening-applied">{phase.text}</span></Banner> : null}
       {phase.kind === "done" ? <OpeningWarning companyId={companyId} warnings={phase.warnings as never} /> : null}
       {alreadyApplied ? <WarningAlert>{t("alreadyApplied")}</WarningAlert> : null}
       {phase.kind === "checked" ? <OpeningChecked difference={phase.difference} /> : null}

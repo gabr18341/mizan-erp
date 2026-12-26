@@ -25,7 +25,7 @@ import { expenseLabel } from "./expense-kinds";
 import { andThen } from "@/lib/text/and-then";
 import { byName, useNotify } from "@/lib/hooks/useNotify";
 import { Form } from "@/components/ui/Form";
-import { ErrorAlert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
 
 /**
  * «دفعت مصروف» for the merchant: amount, type and cash box (both searchable; the account number and name find a type but are
@@ -68,6 +68,8 @@ export function ExpenseForm({
   /** the version of that draft this form holds: a colleague's change after it is refused and said */
   const version = useRef<string | undefined>(undefined);
   const [formKey, setFormKey] = useState(0);
+  /** the last one saved is in another branch than the list below shows: why it is not there (R42), as long as that is so */
+  const [away, setAway] = useState<{ text: string; branch: string } | null>(null);
   const requestId = useDocumentRequestId();
   const boxOf = useSettledChoice(boxes.find((b) => b.branchId === place.branchId)?.id ?? "");
   const [boxMissing, setBoxMissing] = useState(false);
@@ -110,9 +112,9 @@ export function ExpenseForm({
     if (res?.ok) {
       const d = res.data as { number?: string; replayed?: boolean } | null;
       const paidIn = boxes.find((b) => b.id === cashAccountId)?.branchId;
-      const where = (text: string) => (listBranch && paidIn && paidIn !== listBranch ? andThen(text, tb("elsewhere", { branch: place.names[paidIn] ?? "—" })) : text);
-      if (d?.replayed) notify.warning(where(te("recorded.again", { number: d.number ?? "" })), byName(d.number ?? ""), { op: "again" });
-      else notify.success(where(t("saved")), { doc: d?.number ? byName(d.number) : undefined });
+      setAway(paidIn ? { text: t("saved"), branch: paidIn } : null);
+      if (d?.replayed) notify.warning(te("recorded.again", { number: d.number ?? "" }), byName(d.number ?? ""), { op: "again" });
+      else notify.success(t("saved"), { doc: d?.number ? byName(d.number) : undefined });
       requestId.reset();
       blank();
       router.refresh();
@@ -127,6 +129,7 @@ export function ExpenseForm({
   return (
     <Card>
       <Form key={formKey} onSubmit={onSubmit}>
+        {away && listBranch && away.branch !== listBranch ? <Alert tone="info"><span data-testid="saved-elsewhere">{andThen(away.text, tb("elsewhere", { branch: place.names[away.branch] ?? "—" }))}</span></Alert> : null}
         <RecordedBefore answer={requestId.earlier} list={listBranch ? `/${companyId}/expense#recent-expenses` : "#recent-expenses"} onNew={() => { requestId.startOver(); blank(); }} />
             {/* this form has no date: the generic PERIOD_CLOSED text ("choose a date") would send the merchant nowhere */}
         <ErrorAlert error={requestId.earlier ? null : form.result && !form.result.ok && form.result.code === "PERIOD_CLOSED" ? t("periodClosed") : form.error} refusal={form.refusal} />

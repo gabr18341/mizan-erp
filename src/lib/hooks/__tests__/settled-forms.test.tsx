@@ -892,4 +892,15 @@ describe("a note never carries the only copy of what is needed later (T014-2 fix
       expect(visible(snapshot()).find((n) => n.doc?.label === doc)?.doc?.href).toContain("/c/");
     }
   });
+  it("an expense paid from another branch's box: that the list below does not show it stays on the page until the list does", async () => {
+    act.expense.mockResolvedValue(ok({ number: "EXP-1" }));
+    const open = (shell: string) => driveForm(<ExpenseForm companyId="c" {...(shown(two, B) as { boxes: never[]; place: ReturnType<typeof place> })} listBranch={shell} kinds={[{ id: "k", code: "5221", nameAr: "إيجار", nameEn: null }] as never} />);
+    const away = (f: ReturnType<typeof driveForm>) => f.elements().some((e) => e.props["data-testid"] === "saved-elsewhere");
+    for (const [shell, told] of [[A, true], [B, false]] as const) {
+      const f = open(shell);
+      vi.stubGlobal("FormData", class { get(k: string) { return { amount: "5", kind: "k", box: "b-sdg" }[k] ?? ""; } });
+      try { await f.submit(); } finally { vi.unstubAllGlobals(); vi.stubGlobal("document", { querySelector: () => null, querySelectorAll: () => [] }); vi.stubGlobal("window", { location, sessionStorage, addEventListener() {}, removeEventListener() {}, requestIdleCallback: () => 0, cancelIdleCallback() {} }); }
+      expect(away(f), shell).toBe(told);
+    }
+  });
 });

@@ -56,6 +56,8 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
   const once = useCreateOnce();
   const rowForm = useActionForm(upsertWarehouseAction);
   const [row, dispatch] = useReducer(rowRefusalReducer, preview?.rowError ? { refused: preview.rowError, offline: false } : NO_REFUSAL);
+  /** the last one saved is in another branch than the list below shows: why it is not there (R42), as long as that is so */
+  const [away, setAway] = useState<{ text: string; branch: string } | null>(null);
   const [editing, setEditing] = useState<Editing | null>(() => {
     if (preview?.adding && defaultBranch) return { kind: "new", branchId: defaultBranch };
     const row = preview?.editing ? warehouses.find((w) => w.id === preview.editing) : undefined;
@@ -77,12 +79,14 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
     if (res?.ok) { notify.success(done); router.refresh(); }
   }
 
+  const awayIn = away && current && away.branch !== current ? branches.find((b) => b.id === away.branch) : undefined;
   const startAdd = (branchId: string) => { dispatch({ type: "start" }); setEditing({ kind: "new", branchId }); };
   const nameOfWarehouse = (w: WarehouseRow) => (locale === "en" && w.nameEn ? w.nameEn : w.nameAr);
 
   return (
     <Stack gap="lg">
       <ErrorAlert error={rowError} refusal={row.offline ? null : row.refused} />
+      {away && awayIn ? <Alert tone="info"><span data-testid="saved-elsewhere">{andThen(away.text, tb("elsewhere", { branch: branchName(awayIn) }))}</span></Alert> : null}
       {canAdd && defaultBranch && !emptyCompany ? <div><Button variant="primary" onClick={() => startAdd(defaultBranch)}>{t("add")}</Button></div> : null}
       {!canManage ? <Text variant="meta">{t("readOnly")}</Text> : null}
       {emptyCompany ? (
@@ -141,10 +145,8 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
           onClose={() => setEditing(null)}
           onSaved={(again, branchId, name) => {
             setEditing(null); dispatch({ type: "start" }); router.refresh();
-            // the list shows the shell's branch only (R42): the success says when the warehouse is in another
-            const at = branches.find((b) => b.id === branchId);
-            const where = (text: string) => (current && at && at.id !== current ? andThen(text, tb("elsewhere", { branch: branchName(at) })) : text);
-            if (again) notify.warning(where(te("recorded.before")), byName(name), { op: "before" }); else notify.success(where(t("saved")));
+            setAway({ text: t("saved"), branch: branchId });
+            if (again) notify.warning(te("recorded.before"), byName(name), { op: "before" }); else notify.success(t("saved"));
           }}
         />
       ) : null}
