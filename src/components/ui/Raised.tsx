@@ -56,3 +56,8 @@ function OnPage(say: Parameters<typeof Raised>[0]) {
   const te = useTranslations("errors");
   return <Raised {...say} silent={() => say.children === te("VALIDATION_FAILED") && document.querySelector(`main form :is(${WRONG})`) !== null} />;
 }
+
+/** A warning about what an operation did or met, held in the screen's state: an orange note while it is drawn; in a dialog a line of the dialog. */
+export function WarningAlert({ action, testId, children }: { action?: ReactNode; testId?: string; children: ReactNode }) {
+  return <Raised kind="warning" of={null} action={action} testId={testId}>{children}</Raised>;
+}

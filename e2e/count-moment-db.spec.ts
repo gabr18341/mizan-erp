@@ -5,6 +5,7 @@ import type { Page } from "@playwright/test";
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 
 import { clickHydrated } from "./hydration";
+import { expectNotice } from "./notice";
 
 // T014-1 against a real database (CI: local stack): a count line is compared with the book at the moment it was counted.
 //  - the owner's case on the screens: 98 counted of 100 (typed 98, 97, then 98 again), 21 sold, posted: -2 and 77;
@@ -118,14 +119,15 @@ async function count(page: Page, w: World, item: Item, qty: string) {
 async function sendForReview(page: Page) {
   await page.getByRole("button", { name: "أرسل للمراجعة" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "أرسل للمراجعة" }).click();
-  await expect(page.getByText("أُرسل الجرد للمراجعة.")).toBeVisible({ timeout: 20_000 });
-  await page.reload();
+  await expectNotice(page, "success", "أُرسل الجرد للمراجعة.", { timeout: 20_000 });
+  // the review's buttons are there without opening the page again (T014, defect 8)
   await expect(page.getByRole("button", { name: "اعتمد الجرد" })).toBeVisible({ timeout: 20_000 });
 }
 async function post(page: Page, said: string) {
   await clickHydrated(page.getByRole("button", { name: "اعتمد الجرد" }));
   await page.getByRole("dialog").getByRole("button", { name: "اعتمد الجرد" }).click();
-  await expect(page.getByText(said)).toBeVisible({ timeout: 20_000 });
+  await expectNotice(page, "success", said, { timeout: 20_000 });
+  await expect(page.getByRole("button", { name: "اعتمد الجرد" })).toHaveCount(0, { timeout: 20_000 });
 }
 
 test.describe("the moment of the count, with the database", () => {

@@ -2,21 +2,21 @@
 
 import { useTranslations } from "next-intl";
 import { useRefusalError } from "@/lib/hooks/useRefusalError";
-import { useRouter } from "next/navigation";
-import { Suspense, lazy, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/dialogs";
-import { Link } from "@/components/ui/Link";
 import { Row, Stack } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
-import type { ActionResult, Warning } from "@/lib/actions/result";
+import type { ActionResult } from "@/lib/actions/result";
 import type { ApproverOption, Me } from "@/types/stock";
 import { cancelAdjustmentAction, postAdjustmentAction, reverseAdjustmentAction } from "../../actions";
-import { DocWarnings, isConflict, useDocErrors, useIntentKey } from "./doc-client";
+import { isConflict, useDocErrors, useIntentKey, useSayWarnings } from "./doc-client";
 import { approvalRefusal, postPath, reversePath, writeOffContext } from "./stock-model";
 import { useClearOnDateSaved, useDraftDirty, useReportDateRefusal } from "./draft-scope-ctx";
 import { isolated } from "./stock-format";
@@ -54,7 +54,9 @@ export function WriteOffActions({ companyId, today, docDate, lineItems, doc, me,
   const tc = useTranslations("inventory.stock.common");
   const ta = useTranslations("inventory.stock.approval");
   const ui = useUiMessages();
-  const router = useRouter();
+  const notify = useNotify();
+  const { refresh, settling } = useSettledRefresh();
+  const sayWarnings = useSayWarnings();
   const docErrors = useDocErrors();
   const reportDateRefusal = useReportDateRefusal();
   const postIntent = useIntentKey();
@@ -66,10 +68,12 @@ export function WriteOffActions({ companyId, today, docDate, lineItems, doc, me,
   const [error, setError, refusal] = useRefusalError();
   /** the server's refusal behind the sentence run() returns (its fix action, nav N3) */
   const lastRefusal = useRef<ActionResult<unknown> | null>(null);
-  const [notice, setNotice] = useState<string | null>(preview?.stale ? ta("stale") : null);
-  const [done, setDone] = useState<{ text: ReactNode; data?: unknown; warnings?: Warning[] } | null>(
-    preview?.replayed ? { text: t("posted"), data: { replayed: true, warnings: null }, warnings: [] } : null,
-  );
+  // design previews: what an answer said
+  useEffect(() => {
+    if (preview?.stale) notify.warning(ta("stale"));
+    if (preview?.replayed) { notify.success(t("posted")); sayWarnings({ replayed: true, warnings: null }, []); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const dirty = useDraftDirty();
   useClearOnDateSaved(docDate, () => setError(null));
   const post = me ? postPath(me, doc, canAdjust) : "approval";
@@ -87,7 +91,7 @@ export function WriteOffActions({ companyId, today, docDate, lineItems, doc, me,
       if (!res.ok) {
         if (isStale(res)) {
           // the approver saw another version: start over from the new content (never re-send this token)
-          postIntent.reset(); setApproval(null); setDialog(null); setNotice(ta("stale")); router.refresh(); return null;
+          postIntent.reset(); setApproval(null); setDialog(null); notify.warning(ta("stale")); refresh(); return null;
         }
         if (isConflict(res)) { (kind === "post" ? postIntent : reverseIntent).reset(); return tc("stepConflict"); }
         if (res.code === "APPROVAL_REQUIRED" && !token) { setDialog(null); setApproval(kind); return null; }
@@ -100,12 +104,13 @@ export function WriteOffActions({ companyId, today, docDate, lineItems, doc, me,
         return e.form;
       }
       (kind === "post" ? postIntent : reverseIntent).reset();
-      setDialog(null); setApproval(null); setNotice(null);
+      setDialog(null); setApproval(null);
       const d = res.data as { id?: string; number?: string };
-      setDone(kind === "post"
-        ? { text: t("posted"), data: res.data, warnings: res.warnings }
-        : { text: <>{t("reversed", { number: d.number ?? "" })} {d.id ? <Link href={hrefWithBranch(`${reverseLink.prefix}${d.id}`, reverseLink.branch)}>{t("reversedBy", { number: d.number ?? "" })}</Link> : null}</>, data: res.data, warnings: res.warnings });
-      router.refresh();
+      const number = d.number ?? "";
+      if (kind === "post") notify.success(t("posted"), { key: doc.id });
+      else notify.success(t("reversed", { number }), { key: doc.id, link: d.id ? { label: t("reversedBy", { number }), href: hrefWithBranch(`${reverseLink.prefix}${d.id}`, reverseLink.branch) } : undefined });
+      sayWarnings(res.data, res.warnings);
+      refresh();
       return null;
     } finally {
       setPending(false);
@@ -117,7 +122,7 @@ export function WriteOffActions({ companyId, today, docDate, lineItems, doc, me,
     try {
       const res = await cancelAdjustmentAction({ companyId, adjustmentId: doc.id, reason }).catch(() => undefined);
       if (!res || !res.ok) { setError(docErrors(res, !res).form, res); return; }
-      setDialog(null); setDone({ text: t("cancelled") }); router.refresh();
+      setDialog(null); notify.success(t("cancelled"), { key: doc.id }); refresh();
     } finally {
       setPending(false);
     }
@@ -127,23 +132,20 @@ export function WriteOffActions({ companyId, today, docDate, lineItems, doc, me,
   const reversible = doc.status === "posted" && doc.kind === "write_off";
   return (
     <Stack>
-      {notice ? <Alert tone="warning">{notice}</Alert> : null}
-      {done ? <Alert tone="success">{done.text}</Alert> : null}
-      {done ? <DocWarnings data={done.data} warnings={done.warnings} /> : null}
-      {!done && draft && canDraft ? (
+      {draft && canDraft ? (
         <Stack>
           {post === "approval" ? <Text variant="meta">{t("approvalNeeded")}</Text> : null}
           {dirty ? <Alert tone="warning">{tc("saveFirst")}</Alert> : null}
           <Row>
             {post === "self"
-              ? <Button variant="primary" disabled={dirty} onClick={() => { setError(null); setDialog("post"); }}>{t("post")}</Button>
-              : <Button variant="primary" disabled={dirty} onClick={() => { setError(null); setApproval("post"); }}>{t("askApproval")}</Button>}
-            <Button variant="danger" onClick={() => { setError(null); setDialog("cancel"); }}>{t("cancel")}</Button>
+              ? <Button variant="primary" pending={settling} disabled={dirty} onClick={() => { setError(null); setDialog("post"); }}>{t("post")}</Button>
+              : <Button variant="primary" pending={settling} disabled={dirty} onClick={() => { setError(null); setApproval("post"); }}>{t("askApproval")}</Button>}
+            <Button variant="danger" disabled={settling} onClick={() => { setError(null); setDialog("cancel"); }}>{t("cancel")}</Button>
           </Row>
         </Stack>
       ) : null}
-      {!done && reversible && canDraft ? (
-        <Row><Button variant="danger" onClick={() => { setError(null); setDialog("reverse"); }}>{t("reverse")}</Button></Row>
+      {reversible && canDraft ? (
+        <Row><Button variant="danger" pending={settling} onClick={() => { setError(null); setDialog("reverse"); }}>{t("reverse")}</Button></Row>
       ) : null}
       <ErrorAlert error={dialog || approval ? null : error} refusal={refusal} />
 

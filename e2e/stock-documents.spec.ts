@@ -8,6 +8,7 @@ import { cutBoxes } from "./box-checks";
 import { SUPABASE_URL, dbSkipReason, probeSupabase, readBody, joinByInvite } from "./support";
 import { clickHydrated, hydrated } from "./hydration";
 import { openOptions, pickOption, selectField } from "./search-select";
+import { expectNotice } from "./notice";
 
 // T003 Task 9b: the stock document screens. DB-backed flows (CI, local Supabase, E2E_REQUIRE_SUPABASE=1) and preview flows (no DB).
 const PASSWORD = "E2e-pass-" + Date.now();
@@ -151,7 +152,10 @@ test.describe("stock documents with the database", () => {
     const transferUrl = page.url().split("?")[0];
     await page.getByRole("button", { name: "أرسل التحويل" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "أرسل التحويل" }).click();
-    await expect(page.getByText("أُرسل التحويل وهو الآن في الطريق.")).toBeVisible({ timeout: 20_000 });
+    await expectNotice(page, "success", "أُرسل التحويل وهو الآن في الطريق.", { timeout: 20_000 });
+    // the next step is there without opening the page again (T014, defect 8): the owner may receive it himself
+    await expect(page.getByRole("button", { name: "استلم التحويل" })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("button", { name: "أرسل التحويل" })).toHaveCount(0);
 
     // the storekeeper sees only Khartoum's warehouse for a new document, and the incoming transfer
     await store.goto(`${w.url}/inventory/transfers/new`);
@@ -226,14 +230,17 @@ test.describe("stock documents with the database", () => {
     await expect(store.getByRole("dialog").getByText("النسخة 2")).toBeVisible();
     await store.getByRole("dialog").getByLabel("رمز PIN للمعتمِد").fill(PIN);
     await store.getByRole("dialog").getByRole("button", { name: "وافق" }).click();
-    await expect(store.getByText("نُفّذ الإتلاف.")).toBeVisible({ timeout: 20_000 });
+    await expectNotice(store, "success", "نُفّذ الإتلاف.", { timeout: 20_000 });
+    // the reversal is offered at once, without opening the page again (T014, defect 32)
+    await expect(store.getByRole("button", { name: "اعكس الإتلاف" })).toBeEnabled({ timeout: 20_000 });
 
     // the owner reverses from his own session (O16): a separate reversal document, linked both ways
     await page.goto(`${w.url}/inventory/write-offs/${adjId}`);
     await page.getByRole("button", { name: "اعكس الإتلاف" }).click();
     await page.getByRole("dialog").getByLabel("سبب العكس").fill("سُجّلت بالخطأ");
     await page.getByRole("dialog").getByRole("button", { name: "اعكس الإتلاف" }).click();
-    await expect(page.getByText(/عُكس الإتلاف: ADR-/)).toBeVisible({ timeout: 20_000 });
+    await expectNotice(page, "success", /عُكس الإتلاف: ADR-/, { timeout: 20_000 });
+    await expect(page.getByRole("button", { name: "اعكس الإتلاف" })).toHaveCount(0, { timeout: 20_000 });
     await page.getByRole("link", { name: /مستند العكس ADR-/ }).first().click();
     await expect(page.getByRole("link", { name: /عكس للمستند ADJ-/ })).toBeVisible();
 
@@ -282,7 +289,8 @@ test.describe("stock documents with the database", () => {
     await expect(page.getByRole("columnheader", { name: "الفرق عند الاعتماد" })).toBeVisible();
     await page.getByRole("button", { name: "اعتمد الجرد" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "اعتمد الجرد" }).click();
-    await expect(page.getByText("اعتُمد الجرد: تغيّر رصيد سطر واحد.")).toBeVisible({ timeout: 20_000 });
+    await expectNotice(page, "success", "اعتُمد الجرد: تغيّر رصيد سطر واحد.", { timeout: 20_000 });
+    await expect(page.getByRole("button", { name: "اعتمد الجرد" })).toHaveCount(0, { timeout: 20_000 });
   });
 
   test("opening stock: check then apply (a double tap records once), then the owner undoes it; a storekeeper is not offered the screen", async ({ page, browser }) => {
@@ -309,7 +317,8 @@ test.describe("stock documents with the database", () => {
     await expect(page.getByRole("dialog").getByRole("button", { name: "تراجع عن هذا المخزون الافتتاحي" })).toBeDisabled(); // a reason is required
     await page.getByRole("dialog").getByLabel("سبب التراجع").fill("تكلفة خاطئة");
     await page.getByRole("dialog").getByRole("button", { name: "تراجع عن هذا المخزون الافتتاحي" }).click();
-    await expect(page.getByText("تم التراجع عن المخزون الافتتاحي.")).toBeVisible({ timeout: 20_000 });
+    await expectNotice(page, "success", "تم التراجع عن المخزون الافتتاحي.", { timeout: 20_000 });
+    await expect(page.getByRole("button", { name: "تراجع عن هذا المخزون الافتتاحي" })).toHaveCount(0, { timeout: 20_000 });
 
     const store = await storekeeperOf(page, browser, w, "الفرع الرئيسي");
     await store.goto(`${w.url}/inventory`);

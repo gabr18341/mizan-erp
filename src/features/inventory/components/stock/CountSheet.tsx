@@ -3,7 +3,6 @@
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { useLocale, useTranslations } from "next-intl";
 import { useRefusalError } from "@/lib/hooks/useRefusalError";
-import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -16,14 +15,16 @@ import { TextInput } from "@/components/ui/inputs";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Row, Stack, StickyBar } from "@/components/ui/layout";
 import { Heading, Text } from "@/components/ui/text";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
-import type { Warning } from "@/lib/actions/result";
 import type { BatchOption } from "@/types/stock";
 import { cancelCountAction, countReviewAction, postCountAction, recordCountAction, submitCountAction } from "../../actions";
-import { DocWarnings, fetchItemStock, isConflict, PREVIEW_SAVE_MS, useDocErrors, useItemSearch } from "./doc-client";
+import { fetchItemStock, isConflict, PREVIEW_SAVE_MS, useDocErrors, useItemSearch, useSayWarnings } from "./doc-client";
 import { tillWarnings } from "@/lib/inventory/counts";
 import type { CountTillWarning } from "@/types/stock";
-import { TillWarnings } from "./TillWarnings";
+import { FixLink } from "@/components/ui/FixLink";
+import { TillWarnings, useTillWarningText } from "./TillWarnings";
 import { QTY_DECIMALS, countChunks, countKey, countProgress, countRequestIds, countStepMessage, keepUnsent, qtyDecimalsFor } from "./stock-model";
 import type { LookupItem } from "@/types/inventory";
 import type { CountEntry, CountPayload } from "./stock-model";
@@ -57,7 +58,10 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
   const tc = useTranslations("inventory.stock.common");
   const locale = useLocale();
   const ui = useUiMessages();
-  const router = useRouter();
+  const notify = useNotify();
+  const { refresh, settling } = useSettledRefresh();
+  const sayWarnings = useSayWarnings();
+  const tillText = useTillWarningText();
   const docErrors = useDocErrors();
   const search = useItemSearch(companyId, count.branchId);
   const [extra, setExtra] = useState<(SheetLine & { batches?: BatchOption[] })[]>([]);
@@ -66,9 +70,8 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
   const [pending, setPending] = useState(false);
   const [error, setError, refusal] = useRefusalError();
   const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
-  const [done, setDone] = useState<{ text: string; data?: unknown; warnings?: Warning[] } | null>(preview?.done ? { text: preview.done } : null);
-  // what the last save did; unlike `done` it does not end the counting
-  const [savedNote, setSavedNote] = useState<string | null>(null);
+  // lines saved by leaving their field: the field says so, and the next press of «save» counts them in its note
+  const unsaid = useRef(0);
   const [moved, setMoved] = useState<string | null>(null);
   const [dialog, setDialog] = useState<"submit" | "post" | "cancel" | null>(null);
   const [reason, setReason] = useState("");
@@ -102,7 +105,7 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
   const q = filter.trim().toLowerCase();
   const matching = q ? all.filter((l) => l.item.toLowerCase().includes(q) || l.code.toLowerCase().includes(q) || (l.batch ?? "").toLowerCase().includes(q)) : all;
   const shown = matching.slice(0, SHOWN);
-  const editable = count.status === "in_progress" && canCount && !done;
+  const editable = count.status === "in_progress" && canCount;
 
   /**
    * A scanned or picked item: its sheet line(s) come first; an item not on the sheet gets a new line (per batch for a tracked one: a
@@ -138,7 +141,6 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
 
   /** Sends these entries; only what was sent is cleared once acknowledged (N-2). True when every call was taken. */
   async function send(calls: CountPayload[][], typed: Record<string, string>): Promise<boolean> {
-    let saved = 0;
     for (const chunk of calls) {
       const keys = chunk.map((c) => countKey(c.itemId, c.batchId ?? null));
       const requestId = ids.of(chunk);
@@ -160,8 +162,7 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
       setSavedHere((cur) => ({ ...cur, ...Object.fromEntries(chunk.map((c, i) => [keys[i], c.countedQty])) }));
       setTexts((cur) => keepUnsent(cur, sent));
       setLineErrors((cur) => Object.fromEntries(Object.entries(cur).filter(([k]) => !keys.includes(k))));
-      saved += chunk.length;
-      setSavedNote(t("savedN", { count: saved }));
+      unsaid.current += chunk.length;
     }
     return true;
   }
@@ -175,7 +176,7 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
       const entry = latest.current.entries[key];
       // typed further since: that text saves itself when its field is left
       if (!entry || entry.text !== typed) return;
-      setError(null); setSavedNote(null);
+      setError(null);
       await send(countChunks({ [key]: entry }, () => QTY_DECIMALS).chunks, { [key]: typed });
     }).finally(() => setSending((cur) => { const { [key]: mine, ...rest } = cur; return mine === typed ? rest : cur; }));
   }
@@ -190,11 +191,15 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
         const now = latest.current;
         const left = countChunks(now.entries, decimalsOf);
         if (Object.keys(left.problems).length) return false;
-        if (left.chunks.length === 0) return true;
-        setError(null); setSavedNote(null);
-        const done = await send(left.chunks, now.texts);
-        router.refresh();
-        return done;
+        if (left.chunks.length) {
+          setError(null);
+          const sent = await send(left.chunks, now.texts);
+          refresh();
+          if (!sent) return false;
+        }
+        if (unsaid.current) notify.success(t("savedN", { count: unsaid.current }), { key: `${count.id}:lines` });
+        unsaid.current = 0;
+        return true;
       });
     } finally {
       setPending(false);
@@ -218,7 +223,7 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
     else {
       setCheckTills(res.data.warnings);
       const changed = expected ? res.data.lines.filter((p) => (expected[p.lineId] ?? null) !== p.diffQty).length : 0;
-      if (changed) { setMoved(t("diffsChanged", { count: changed })); router.refresh(); }
+      if (changed) { setMoved(t("diffsChanged", { count: changed })); refresh(); }
     }
     setDialog("post");
   }
@@ -233,9 +238,14 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
       if (!res || !res.ok) { setError(docErrors(res, !res).form, res); return; }
       setDialog(null);
       const m = countStepMessage(kind, res.data as { alreadyDone?: boolean; adjusted?: number });
-      setDone({ text: t(m.key, m.values), data: res.data, warnings: res.warnings });
+      notify.success(t(m.key, m.values), { key: count.id });
+      // the tills are said in full, the rest by their sentence
+      const waiting = tillWarnings((res.data as { warnings?: unknown } | null)?.warnings);
+      sayWarnings(res.data, res.warnings.filter((w) => !w.code.startsWith("TILL_")), {
+        lines: waiting.map(tillText), action: waiting.some((w) => w.code !== "TILL_NOT_SYNCED") ? <FixLink fix={{ id: "posReview" }} /> : undefined,
+      });
       if (kind === "post") setCheckTills([]);
-      router.refresh();
+      refresh();
     } finally {
       setPending(false);
     }
@@ -248,12 +258,7 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
 
   return (
     <Stack>
-      <LeaveGuard when={unsaved > 0 && !pending && !done} messages={ui.leave} />
-      {done ? <Alert tone="success">{done.text}</Alert> : null}
-      {/* the tills' warnings are said in full by their own component; the rest by their sentence */}
-      {done ? <TillWarnings warnings={tillWarnings((done.data as { warnings?: unknown } | null)?.warnings)} /> : null}
-      {done ? <DocWarnings data={done.data} warnings={done.warnings?.filter((w) => !w.code.startsWith("TILL_"))} /> : null}
-      {savedNote && !done ? <Alert tone="success">{savedNote}</Alert> : null}
+      <LeaveGuard when={editable && unsaved > 0 && !pending && !settling} messages={ui.leave} />
       {count.status === "in_progress" ? (
         <Card>
           <Stack>
@@ -304,19 +309,19 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
                   <Button variant="primary" onClick={() => void save()} pending={pending} pendingLabel={t("saving")} disabled={unsaved === 0}>{t("save")}</Button>
                   {unsaved ? <Text variant="meta" as="span">{t("unsaved", { count: unsaved })}</Text> : null}
                   {/* they wait for a save in flight: its result decides what is sent (minor 2) */}
-                  <Button onClick={askSubmit} disabled={pending}>{t("submit")}</Button>
-                  <Button variant="danger" onClick={() => setDialog("cancel")} disabled={pending}>{t("cancel")}</Button>
+                  <Button onClick={askSubmit} disabled={pending || settling}>{t("submit")}</Button>
+                  <Button variant="danger" onClick={() => setDialog("cancel")} disabled={pending || settling}>{t("cancel")}</Button>
                 </Row>
               </StickyBar>
             ) : null}
           </Stack>
         </Card>
       ) : null}
-      {count.status === "submitted" && canPost && !done ? <TillWarnings warnings={tillsNow} /> : null}
-      {count.status === "submitted" && canPost && !done ? (
+      {count.status === "submitted" && canPost ? <TillWarnings warnings={tillsNow} /> : null}
+      {count.status === "submitted" && canPost ? (
         <Row>
-          <Button variant="primary" onClick={() => void askPost()}>{t("post")}</Button>
-          <Button variant="danger" onClick={() => setDialog("cancel")}>{t("cancel")}</Button>
+          <Button variant="primary" pending={settling} onClick={() => void askPost()}>{t("post")}</Button>
+          <Button variant="danger" disabled={settling} onClick={() => setDialog("cancel")}>{t("cancel")}</Button>
         </Row>
       ) : null}
       {count.status === "submitted" ? <ErrorAlert error={dialog ? null : error} refusal={refusal} /> : null}

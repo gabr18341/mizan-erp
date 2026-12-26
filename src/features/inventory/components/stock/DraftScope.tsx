@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Alert } from "@/components/ui/Alert";
+import { WarningAlert } from "@/components/ui/Alert";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { LiveStatus } from "@/components/ui/states";
@@ -61,7 +61,7 @@ export function DraftScope({ version, children }: { version: string; children: R
   return (
     <Ctx.Provider value={value}>
       <LeaveGuard when={dirty} messages={ui.leave} />
-      {discarded ? <Alert tone="warning">{tc("editsDiscarded")}</Alert> : null}
+      {discarded ? <WarningAlert>{tc("editsDiscarded")}</WarningAlert> : null}
       {children}
     </Ctx.Provider>
   );

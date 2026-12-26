@@ -2,7 +2,6 @@
 
 import { useTranslations } from "next-intl";
 import { useRefusalError } from "@/lib/hooks/useRefusalError";
-import { useRouter } from "next/navigation";
 import { Suspense, lazy, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
@@ -17,12 +16,14 @@ import { List, ListItem } from "@/components/ui/List";
 import { Row, Stack } from "@/components/ui/layout";
 import { Heading, Text } from "@/components/ui/text";
 import { isoToDisplay } from "@/lib/date/dates";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
-import type { ActionResult, Warning } from "@/lib/actions/result";
+import type { ActionResult } from "@/lib/actions/result";
 import type { ApproverOption, Me } from "@/types/stock";
 import { cancelTransferAction, receiveTransferAction, sendTransferAction } from "../../actions";
 import { DocDateField } from "./DocDateField";
-import { DocWarnings, isConflict, useDocErrors, useIntentKey } from "./doc-client";
+import { isConflict, useDocErrors, useIntentKey, useSayWarnings } from "./doc-client";
 import { docDatePayload, receiveMin, rowAtPosition } from "./doc-date";
 import { approvalRefusal, baseQtyIssue, receivePlan, shortageContext, shortagePath } from "./stock-model";
 import { useClearOnDateSaved, useDraftDirty, useReportDateRefusal } from "./draft-scope-ctx";
@@ -74,7 +75,9 @@ export function TransferActions({ companyId, today, transfer, me, canSend, canRe
     const issue = baseQtyIssue({ isWeighed: r.base.isWeighed, baseUnitId: "base" }, "line", r.base.factor, text, { base: false });
     return issue ? te("field.fraction_base_qty", { qty: text, unit: r.unit, base_qty: issue.baseQty, base_unit: r.base.unit }) : undefined;
   };
-  const router = useRouter();
+  const notify = useNotify();
+  const { refresh, settling } = useSettledRefresh();
+  const sayWarnings = useSayWarnings();
   const docErrors = useDocErrors();
   const reportDateRefusal = useReportDateRefusal();
   // a send names the document's lines by number; a receipt by the 1-based position in the lines it sent (the receipt lists every row, in order)
@@ -87,7 +90,6 @@ export function TransferActions({ companyId, today, transfer, me, canSend, canRe
   const [error, setError, refusal] = useRefusalError();
   /** the server's refusal behind the sentence receive() returns (its fix action, nav N3) */
   const lastRefusal = useRef<ActionResult<unknown> | null>(null);
-  const [done, setDone] = useState<{ text: string; data?: unknown; warnings?: Warning[] } | null>(null);
   const [entries, setEntries] = useState<Record<string, { text: string; note: string }>>(preview?.entries ?? {});
   const [tried, setTried] = useState(preview?.tried ?? false);
   const [approval, setApproval] = useState(preview?.approval ?? false);
@@ -109,7 +111,7 @@ export function TransferActions({ companyId, today, transfer, me, canSend, canRe
       if (!res) { setError(docErrors(undefined, true).form); return; }
       if (!res.ok) {
         // the draft was saved in another session after this page read it: re-read and let the person look again (m-e)
-        if (stale(res)) { setDialog(null); setError(t("changed")); router.refresh(); return; }
+        if (stale(res)) { setDialog(null); setError(t("changed")); refresh(); return; }
         // a send is judged on the draft's date: its refusals name the date, which the open editor marks too
         const e = docErrors(res, false, kind === "send" ? { dateEditable: true, lineItem, today, warehouse } : undefined);
         if (kind === "send") reportDateRefusal(e.fields.doc_date ?? null);
@@ -117,8 +119,9 @@ export function TransferActions({ companyId, today, transfer, me, canSend, canRe
       }
       const d = res.data as { alreadyDone?: boolean; auto_received?: boolean };
       setDialog(null);
-      setDone({ text: d.alreadyDone ? t("alreadyDone") : kind === "cancel" ? t("cancelled") : d.auto_received ? t("autoReceived") : t("sent"), data: res.data, warnings: res.warnings });
-      router.refresh();
+      notify.success(d.alreadyDone ? t("alreadyDone") : kind === "cancel" ? t("cancelled") : d.auto_received ? t("autoReceived") : t("sent"), { key: transfer.id });
+      sayWarnings(res.data, res.warnings);
+      refresh();
     } finally {
       setPending(false);
     }
@@ -148,8 +151,9 @@ export function TransferActions({ companyId, today, transfer, me, canSend, canRe
       intent.reset();
       setApproval(false);
       const d = res.data as { shortage?: boolean };
-      setDone({ text: d.shortage ? t("receivedShort", { lines: tc("lineCount", { count: shortRows.length }) }) : t("received"), data: res.data, warnings: res.warnings });
-      router.refresh();
+      notify.success(d.shortage ? t("receivedShort", { lines: tc("lineCount", { count: shortRows.length }) }) : t("received"), { key: transfer.id });
+      sayWarnings(res.data, res.warnings);
+      refresh();
       return null;
     } finally {
       setPending(false);
@@ -160,7 +164,7 @@ export function TransferActions({ companyId, today, transfer, me, canSend, canRe
     e.preventDefault();
     setTried(true); setError(null); setDateError(null);
     // an empty or unfinished date is refused by the field itself (it shows its problem when the form is submitted)
-    if (!plan.ok || pending || receiveDate === "") return;
+    if (!plan.ok || pending || settling || receiveDate === "") return;
     if (plan.short.length > 0 && path === "approval") { setApproval(true); return; }
     lastRefusal.current = null;
     const said = await receive();
@@ -176,19 +180,17 @@ export function TransferActions({ companyId, today, transfer, me, canSend, canRe
 
   return (
     <Stack>
-      {done ? <Alert tone="success">{done.text}</Alert> : null}
-      {done ? <DocWarnings data={done.data} warnings={done.warnings} /> : null}
-      {!done && transfer.status === "draft" && canSend && dirty ? <Alert tone="warning">{tc("saveFirst")}</Alert> : null}
-      {!done && transfer.status === "draft" && canSend ? (
+      {transfer.status === "draft" && canSend && dirty ? <Alert tone="warning">{tc("saveFirst")}</Alert> : null}
+      {transfer.status === "draft" && canSend ? (
         <Row>
-          <Button variant="primary" disabled={dirty} onClick={() => { setError(null); setDialog("send"); }}>{t("send")}</Button>
-          <Button variant="danger" onClick={() => { setError(null); setDialog("cancel"); }}>{t("cancel")}</Button>
+          <Button variant="primary" pending={settling} disabled={dirty} onClick={() => { setError(null); setDialog("send"); }}>{t("send")}</Button>
+          <Button variant="danger" disabled={settling} onClick={() => { setError(null); setDialog("cancel"); }}>{t("cancel")}</Button>
         </Row>
       ) : null}
-      {!done && transfer.status === "sent" && canSend ? <Row><Button variant="danger" onClick={() => setDialog("cancel")}>{t("cancel")}</Button></Row> : null}
-      {!done && transfer.status === "sent" && !canReceive ? <Text variant="meta">{t("waitingReceive", { to: transfer.to })}</Text> : null}
+      {transfer.status === "sent" && canSend ? <Row><Button variant="danger" disabled={settling} onClick={() => setDialog("cancel")}>{t("cancel")}</Button></Row> : null}
+      {transfer.status === "sent" && !canReceive ? <Text variant="meta">{t("waitingReceive", { to: transfer.to })}</Text> : null}
 
-      {!done && transfer.status === "sent" && canReceive ? (
+      {transfer.status === "sent" && canReceive ? (
         <Card>
           <Form onSubmit={submitReceipt}>
             <Heading>{t("receiveTitle")}</Heading>
@@ -224,7 +226,7 @@ export function TransferActions({ companyId, today, transfer, me, canSend, canRe
             <Text variant="meta">{tc("retrySafe")}</Text>
             {/* the date's own refusal is under the date field; the banner would only say it twice */}
             <ErrorAlert error={error && error !== dateError ? error : null} refusal={refusal} />
-            <Row><Button variant="primary" type="submit" pending={pending} pendingLabel={t("receiving")}>{t("receive")}</Button></Row>
+            <Row><Button variant="primary" type="submit" pending={pending || settling} pendingLabel={t("receiving")}>{t("receive")}</Button></Row>
           </Form>
         </Card>
       ) : null}

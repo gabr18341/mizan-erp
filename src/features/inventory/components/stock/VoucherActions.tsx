@@ -2,7 +2,6 @@
 
 import { useTranslations } from "next-intl";
 import { useRefusalError } from "@/lib/hooks/useRefusalError";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
@@ -10,11 +9,13 @@ import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/dialogs";
 import { Row, Stack } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
-import type { ActionResult, Warning } from "@/lib/actions/result";
+import type { ActionResult } from "@/lib/actions/result";
 import type { VoucherDirection } from "@/types/voucher";
 import { cancelVoucherAction, postVoucherAction } from "../../actions";
-import { DocWarnings, isConflict, useIntentKey } from "./doc-client";
+import { isConflict, useIntentKey, useSayWarnings } from "./doc-client";
 import { useClearOnDateSaved, useDraftDirty, useReportDateRefusal } from "./draft-scope-ctx";
 import { useVoucherErrors } from "./voucher-client";
 import { dialogRefusals } from "./voucher-model";
@@ -40,7 +41,9 @@ export function VoucherActions({ companyId, today, docDate, doc, lines, canDraft
   const t = useTranslations("inventory.stock.vouchers");
   const tc = useTranslations("inventory.stock.common");
   const ui = useUiMessages();
-  const router = useRouter();
+  const notify = useNotify();
+  const { refresh, settling } = useSettledRefresh();
+  const sayWarnings = useSayWarnings();
   const voucherErrors = useVoucherErrors({ costVisible, today });
   const reportDateRefusal = useReportDateRefusal();
   const postIntent = useIntentKey();
@@ -55,14 +58,12 @@ export function VoucherActions({ companyId, today, docDate, doc, lines, canDraft
   const [lineErrors, setLineErrors] = useState<string[]>(
     preview?.error ? refusals(voucherErrors(preview.error, planCtx)) : [],
   );
-  const [notice, setNotice] = useState<string | null>(preview?.quiet ? t("changedMeanwhile") : null);
-  const [done, setDone] = useState<{ text: string; data?: unknown; warnings?: Warning[] } | null>(
-    preview?.replayed ? { text: t("posted"), data: { replayed: true, warnings: null }, warnings: [] } : null,
-  );
   const dirty = useDraftDirty();
   // design previews: the refusal that opens the dialog marks the open editor's date field like a real post would
   useClearOnDateSaved(docDate, () => { setError(null); setLineErrors([]); });
   useEffect(() => {
+    if (preview?.quiet) notify.warning(t("changedMeanwhile"));
+    if (preview?.replayed) { notify.success(t("posted")); sayWarnings({ replayed: true, warnings: null }, []); }
     if (preview?.error) reportDateRefusal(voucherErrors(preview.error, planCtx).fields.doc_date ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -80,7 +81,7 @@ export function VoucherActions({ companyId, today, docDate, doc, lines, canDraft
       if (res && !res.ok) {
         if (isConflict(res)) postIntent.reset();
         // not a draft any more (posted or cancelled by someone else, or by this very request): close quietly and read the page again
-        if (plan.quiet) { setDialog(null); setNotice(t("changedMeanwhile")); router.refresh(); return; }
+        if (plan.quiet) { setDialog(null); notify.warning(t("changedMeanwhile")); refresh(); return; }
         // the reasons the posting was refused are shown with their lines named (the dialog shows the lines)
         // a refusal about the draft's date is also marked on the open editor's date field
         reportDateRefusal(plan.fields.doc_date ?? null);
@@ -93,10 +94,10 @@ export function VoucherActions({ companyId, today, docDate, doc, lines, canDraft
       if (!res) { setError(plan.form); return; }
       const data = res.data as { alreadyDone?: boolean } | null;
       if (kind === "post") postIntent.reset();
-      setDialog(null); setNotice(null);
-      if (data?.alreadyDone) setNotice(t("changedMeanwhile"));
-      else setDone({ text: kind === "post" ? t("posted") : t("cancelled"), data: res.data, warnings: res.warnings });
-      router.refresh();
+      setDialog(null);
+      if (data?.alreadyDone) notify.warning(t("changedMeanwhile"));
+      else { notify.success(kind === "post" ? t("posted") : t("cancelled"), { key: doc.id }); sayWarnings(res.data, res.warnings); }
+      refresh();
     } finally {
       inFlight.current = false;
       setPending(false);
@@ -110,16 +111,13 @@ export function VoucherActions({ companyId, today, docDate, doc, lines, canDraft
   </>;
   return (
     <Stack>
-      {notice ? <Alert tone="info">{notice}</Alert> : null}
-      {done ? <Alert tone="success">{done.text}</Alert> : null}
-      {done ? <DocWarnings data={done.data} warnings={done.warnings} /> : null}
-      {!done && draft && (canPost || canDraft) ? (
+      {draft && (canPost || canDraft) ? (
         <Stack>
           {!canPost ? <Text variant="meta">{t("cannotPost")}</Text> : null}
           {dirty ? <Alert tone="warning">{tc("saveFirst")}</Alert> : null}
           <Row>
-            {canPost ? <Button variant="primary" disabled={dirty} onClick={() => { setError(null); setLineErrors([]); setDialog("post"); }}>{t(`${doc.direction}.post`)}</Button> : null}
-            {canDraft ? <Button variant="danger" onClick={() => { setError(null); setLineErrors([]); setDialog("cancel"); }}>{t("cancel")}</Button> : null}
+            {canPost ? <Button variant="primary" pending={settling} disabled={dirty} onClick={() => { setError(null); setLineErrors([]); setDialog("post"); }}>{t(`${doc.direction}.post`)}</Button> : null}
+            {canDraft ? <Button variant="danger" disabled={settling} onClick={() => { setError(null); setLineErrors([]); setDialog("cancel"); }}>{t("cancel")}</Button> : null}
           </Row>
         </Stack>
       ) : null}

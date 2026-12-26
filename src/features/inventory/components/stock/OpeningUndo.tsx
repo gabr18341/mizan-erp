@@ -2,13 +2,14 @@
 
 import { useTranslations } from "next-intl";
 import { useRefusalError } from "@/lib/hooks/useRefusalError";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Alert, ErrorAlert } from "@/components/ui/Alert";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/dialogs";
 import { Row, Stack } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { undoOpeningAction } from "../../actions";
 import { useDocErrors } from "./doc-client";
@@ -21,13 +22,13 @@ export function OpeningUndo({ companyId, openingId, entryDate, preview }: { comp
   const t = useTranslations("inventory.stock.opening");
   const tc = useTranslations("inventory.stock.common");
   const ui = useUiMessages();
-  const router = useRouter();
+  const notify = useNotify();
+  const { refresh, settling } = useSettledRefresh();
   const docErrors = useDocErrors();
   const [open, setOpen] = useState(preview?.open ?? false);
   const [reason, setReason] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError, refusal] = useRefusalError(preview?.error ?? null);
-  const [done, setDone] = useState(false);
 
   async function undo() {
     setPending(true); setError(null);
@@ -42,7 +43,7 @@ export function OpeningUndo({ companyId, openingId, entryDate, preview }: { comp
         else setError(docErrors(res).form, res);
         return;
       }
-      setOpen(false); setDone(true); router.refresh();
+      setOpen(false); notify.success(t("undone"), { key: openingId }); refresh();
     } finally {
       setPending(false);
     }
@@ -50,9 +51,7 @@ export function OpeningUndo({ companyId, openingId, entryDate, preview }: { comp
 
   return (
     <Stack>
-      {done ? <Alert tone="success">{t("undone")}</Alert> : (
-        <Row><Button variant="danger" onClick={() => { setError(null); setOpen(true); }}>{t("undo")}</Button></Row>
-      )}
+      <Row><Button variant="danger" pending={settling} onClick={() => { setError(null); setOpen(true); }}>{t("undo")}</Button></Row>
       <ConfirmDialog open={open} title={t("undoTitle")} onClose={() => { setOpen(false); setReason(""); }} onConfirm={() => void undo()} confirmLabel={t("undo")}
         cancelLabel={tc("back")} tone="danger" pending={pending} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} refusal={refusal} />}
         reason={{ label: t("undoReason"), value: reason, onChange: setReason, required: true }}>
