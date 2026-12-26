@@ -1,16 +1,13 @@
-// «سجل التدقيق» (nav N4b item 10): the audit log read through public.audit_log_list (audit.view; latest body 20261218000005, which also
-// hides cost-bearing rows from a reader without inventory.cost.view). The page's filters are GET parameters; this module turns them into
-// the RPC's filters (a day in the company's zone → an instant), pages by the RPC's cursor, and says what a row changed. Pure.
+// «سجل التدقيق» (nav N4b item 10): the audit log read through public.audit_log_list (audit.view; latest body 20270128000002: one item per operation, and what
+// the reader may not see left out). The page's filters are GET parameters; this module turns them into the RPC's filters (a day in the company's zone → an
+// instant) and pages by the RPC's cursor. The words of an operation: operations.ts. Pure.
+import { operationOf } from "./operations";
+import type { Operation } from "./operations";
 
-/** 50 rows a page (the RPC's default) */
+/** 50 operations a page (the RPC's default) */
 export const AUDIT_PAGE = 50;
 
-export type AuditRow = {
-  id: number; occurredAt: string; userId: string | null; memberId: string | null; action: string; table: string | null;
-  recordId: string | null; documentNumber: string | null; changed: string[]; approvedBy: string | null;
-};
-
-export type AuditForm = { table: string; action: string; user: string; from: string; to: string };
+export type AuditForm = { table: string; number: string; user: string; from: string; to: string };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -36,15 +33,16 @@ export function zonedMidnight(day: string, timeZone: string, addDays = 0): strin
 export function auditFilters(sp: Record<string, string | string[] | undefined>, timeZone: string): {
   filters: Record<string, unknown>; form: AuditForm; invalid: (keyof AuditForm)[];
 } {
-  const form: AuditForm = { table: one(sp.table), action: one(sp.action), user: one(sp.user), from: one(sp.from), to: one(sp.to) };
-  const filters: Record<string, unknown> = { limit: AUDIT_PAGE };
+  const form: AuditForm = { table: one(sp.table), number: one(sp.number), user: one(sp.user), from: one(sp.from), to: one(sp.to) };
+  const filters: Record<string, unknown> = { view: "operations", limit: AUDIT_PAGE };
   const invalid: (keyof AuditForm)[] = [];
   const take = (ok: boolean, key: keyof AuditForm, set: () => void) => {
     if (ok) set();
     else invalid.push(key);
   };
   if (form.table) take(NAME.test(form.table), "table", () => { filters.table_name = form.table; });
-  if (form.action) take(NAME.test(form.action), "action", () => { filters.action = form.action; });
+  // a number typed with Arabic digits is the stored one
+  if (form.number) take(form.number.length <= 60, "number", () => { filters.number = form.number.replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) & 15)); });
   if (form.user) take(UUID.test(form.user), "user", () => { filters.user_id = form.user; });
   if (form.from) take(DAY.test(form.from) && !Number.isNaN(Date.parse(form.from)), "from", () => { filters.from = zonedMidnight(form.from, timeZone); });
   if (form.to) {
@@ -59,27 +57,12 @@ export function auditFilters(sp: Record<string, string | string[] | undefined>, 
   return { filters, form, invalid };
 }
 
-/** The fields an update changed (keys whose old and new values differ), or the keys an insert / delete carried; bookkeeping keys left out. */
-export function changedFields(oldData: unknown, newData: unknown): string[] {
-  const o = oldData && typeof oldData === "object" && !Array.isArray(oldData) ? (oldData as Record<string, unknown>) : null;
-  const n = newData && typeof newData === "object" && !Array.isArray(newData) ? (newData as Record<string, unknown>) : null;
-  const skip = new Set(["id", "company_id", "created_at", "created_by", "updated_at", "updated_by"]);
-  const keys = [...new Set([...Object.keys(o ?? {}), ...Object.keys(n ?? {})])].filter((k) => !skip.has(k));
-  if (o && n) return keys.filter((k) => JSON.stringify(o[k]) !== JSON.stringify(n[k]));
-  return keys;
-}
-
-/** audit_log_list's answer: its rows and the next page's cursor */
-export function auditPage(raw: unknown): { rows: AuditRow[]; next: { occurredAt: string; id: number } | null } {
+/** audit_log_list's answer: its operations and the next page's cursor */
+export function auditPage(raw: unknown): { operations: Operation[]; next: { occurredAt: string; id: number } | null } {
   const r = (raw ?? {}) as { items?: unknown; next_cursor?: { occurred_at?: unknown; id?: unknown } | null };
   const items = Array.isArray(r.items) ? r.items.filter((x): x is Record<string, unknown> => !!x && typeof x === "object") : [];
-  const s = (v: unknown) => (typeof v === "string" ? v : null);
   return {
-    rows: items.map((x) => ({
-      id: Number(x.id), occurredAt: String(x.occurred_at), userId: s(x.user_id), memberId: s(x.member_id), action: String(x.action ?? ""),
-      table: s(x.table_name), recordId: s(x.record_id), documentNumber: s(x.document_number), changed: changedFields(x.old_data, x.new_data),
-      approvedBy: s(x.approved_by),
-    })),
+    operations: items.map(operationOf),
     next: r.next_cursor && typeof r.next_cursor.occurred_at === "string" && r.next_cursor.id !== undefined
       ? { occurredAt: r.next_cursor.occurred_at, id: Number(r.next_cursor.id) } : null,
   };

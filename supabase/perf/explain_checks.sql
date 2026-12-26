@@ -52,6 +52,22 @@ select id, number, type, voucher_date, status, amount from public.vouchers
 -- @check audit_log_list | as=owner | budget_ms=3000 | kind=list
 select public.audit_log_list(perf.k('company'), '{}');
 
+-- T014-5: the log as operations, with budgets of its own (measured on two loaded cores: 175, 563, 96, 342 and 19 ms)
+-- @check audit_operations | as=owner | budget_ms=1000 | kind=list
+select public.audit_log_list(perf.k('company'), '{"view": "operations"}');
+
+-- @check audit_operations_restricted | as=ext | budget_ms=2000 | kind=list
+select public.audit_log_list(perf.k('company'), '{"view": "operations"}');
+
+-- @check audit_operations_type | as=owner | budget_ms=1000 | kind=list
+select public.audit_log_list(perf.k('company'), '{"view": "operations", "table_name": "purchase_invoices"}');
+
+-- @check audit_operations_number | as=owner | budget_ms=1500 | kind=list
+select public.audit_log_list(perf.k('company'), jsonb_build_object('view', 'operations', 'number', (select min(number) from public.sales_invoices where company_id = perf.k('company'))));
+
+-- @check audit_operations_member_without_rows | as=owner | budget_ms=500 | kind=list
+select public.audit_log_list(perf.k('company'), '{"view": "operations", "user_id": "00000000-0000-4000-8000-000000000001"}');
+
 -- ============================================================== stock
 -- balances, valuation and negative stock have budgets of their own (T012 fix round 2): the brief's 3 s let them grow from 180, 90 and 2 ms to 1,050, 650 and 630 ms unseen.
 -- About three times what they take on the harness, below what they took then; the negative-stock one is small and gets more room

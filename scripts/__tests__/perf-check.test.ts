@@ -16,8 +16,9 @@ describe("perf-check: explain_checks.sql", () => {
       expect(names).toContain(n);
     }
     expect(checks.length).toBeGreaterThanOrEqual(25);
-    // tighter than the brief, never wider: three reports that grew many times over under 3 s (T012)
-    const tighter: Record<string, number> = { report_stock_balances: 600, report_stock_valuation: 300, report_negative_stock: 100 };
+    // tighter than the brief, never wider: three reports that grew many times over under 3 s (T012), the audit log as operations (T014-5)
+    const tighter: Record<string, number> = { report_stock_balances: 600, report_stock_valuation: 300, report_negative_stock: 100, audit_operations: 1000, audit_operations_restricted: 2000,
+      audit_operations_type: 1000, audit_operations_number: 1500, audit_operations_member_without_rows: 500 };
     for (const n of Object.keys(tighter)) expect(names).toContain(n);
     for (const c of checks) expect(c.budgetMs, c.name).toBe(tighter[c.name] ?? (c.kind === "payroll" ? 5000 : 3000));
   });

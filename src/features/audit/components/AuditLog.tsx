@@ -2,52 +2,70 @@ import { getTranslations } from "next-intl/server";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { DataTable } from "@/components/ui/DataTable";
 import { DateFilter } from "@/components/ui/DateFilter";
 import { Form } from "@/components/ui/Form";
-import { HiddenInput, Select } from "@/components/ui/inputs";
+import { HiddenInput, Select, TextInput } from "@/components/ui/inputs";
 import { FilterBar, Stack } from "@/components/ui/layout";
 import { Pagination } from "@/components/ui/Pagination";
 import { EmptyState } from "@/components/ui/states";
 import { fmtWhen } from "@/features/inventory/components/stock/stock-format";
-import type { AuditForm, AuditRow } from "../model";
+import type { AuditForm } from "../model";
+import { auditLine } from "../operations";
+import type { AuditNames, Operation, Part, Words } from "../operations";
+import { OperationList } from "@/components/ui/OperationList";
+import type { OperationRow } from "@/components/ui/OperationList";
 
-/** The tables the filter offers (the ones the app's operations audit); any other still shows in the list, by its own name. */
-export const AUDIT_TABLES = [
-  "sales_invoices", "sales_returns", "sales_quotes", "vouchers", "journal_entries", "accounts", "fiscal_years", "fiscal_periods", "customers",
-  "customer_openings", "items", "price_lists", "stock_transfers", "stock_adjustments", "stock_counts", "stock_vouchers", "stock_openings",
-  "company_members", "pos_terminals", "pos_shifts", "pos_quick_buttons", "sync_issues", "import_jobs",
-] as const;
-const ACTIONS = ["insert", "update", "delete", "post", "cancel", "reverse", "approve", "login"] as const;
+/** What the filter offers, each with the right that shows it: a kind the reader never gets is not in the list. */
+const TYPES: [string, "cost" | "payroll" | "advances" | null][] = [
+  ["sales_invoices", null], ["sales_returns", null], ["sales_quotes", null], ["delivery_notes", null], ["customers", null],
+  ["purchase_invoices", "cost"], ["purchase_orders", "cost"], ["purchase_returns", "cost"], ["suppliers", null], ["vouchers", null], ["journal_entries", null], ["accounts", null],
+  ["cash_accounts", null], ["exchange_rates", null], ["fiscal_periods", null], ["items", null], ["price_lists", null], ["stock_transfers", null], ["stock_counts", null],
+  ["stock_adjustments", null], ["stock_vouchers", null], ["pos_shifts", null], ["pos_terminals", null], ["sync_issues", null], ["employees", null], ["employee_advances", "advances"],
+  ["payroll_runs", "payroll"], ["company_members", null], ["company_role_overrides", null], ["import_jobs", null],
+];
+export const auditTypes = (can: { costView?: boolean; hrPayrollView?: boolean; hrAdvances?: boolean }): string[] =>
+  TYPES.filter(([, need]) => need === null || (need === "cost" ? can.costView : need === "payroll" ? can.hrPayrollView : can.hrPayrollView || can.hrAdvances)).map(([x]) => x);
 
 type Person = { email: string | null; role: string };
 
 /**
- * «سجل التدقيق»: who did what, when, on which record, newest first, 50 a page (audit_log_list). The filters are a GET form; cost-bearing
- * rows are left out by the server for a reader without inventory.cost.view.
+ * «سجل التدقيق»: one line for each operation, the latest first, 50 a page: what was done, on which document, what changed and by whom. The filters are a GET
+ * form. What the reader may not see the server left out (audit_log_list); a record he cannot read is said without its name, figures or link (operations.ts).
  */
-export async function AuditLog({ base, keep, rows, form, invalid, nextHref, firstHref, people }: {
-  base: string; keep: Record<string, string>; rows: AuditRow[]; form: AuditForm; invalid: (keyof AuditForm)[]; nextHref: string | null; firstHref: string | null;
+export async function AuditLog({ base, keep, operations, names, types, hrefOf, form, invalid, nextHref, firstHref, people }: {
+  base: string; keep: Record<string, string>; operations: Operation[]; names: AuditNames; types: string[]; hrefOf: (path: string) => string;
+  form: AuditForm; invalid: (keyof AuditForm)[]; nextHref: string | null; firstHref: string | null;
   people: { byMember: Record<string, Person>; byUser: Record<string, Person> };
 }) {
-  const [t, roles] = await Promise.all([getTranslations("settings.audit"), getTranslations("roles")]);
-  const personText = (p: Person | undefined) => (!p ? null : p.email ?? (roles.has(p.role) ? roles(p.role) : p.role));
-  // a person the reader cannot resolve is «عضو», never «النظام» (round 1, minor 7): «النظام» only when the row names nobody
-  const who = (r: AuditRow) => personText(r.memberId ? people.byMember[r.memberId] : undefined) ?? personText(r.userId ? people.byUser[r.userId] : undefined)
-    ?? (r.memberId || r.userId ? t("someMember") : t("system"));
-  const tableText = (x: string | null) => (!x ? "—" : t.has(`tables.${x}`) ? t(`tables.${x}`) : x);
-  const actionText = (a: string) => (t.has(`actions.${a}`) ? t(`actions.${a}`) : a.replaceAll("_", " "));
-  const members = Object.entries(people.byUser).map(([id, p]) => ({ value: id, label: personText(p) ?? id }));
+  const [t, w, roles, perms] = await Promise.all([getTranslations("settings.audit"), getTranslations("auditLog"), getTranslations("roles"), getTranslations("settings.inventory.mine.keys")]);
+  const words = w as unknown as Words, roleWords = roles as unknown as Words, permWords = perms as unknown as Words;
+  const permission = (code: string) => { const k = code.replaceAll(".", "_"); return permWords.has(k) ? permWords(k) : null; };
+  const roleOf = (p: Person) => (roleWords.has(p.role) ? roleWords(p.role) : "");
+  const find = (id: string | null) => (id ? people.byMember[id] ?? people.byUser[id] : undefined);
+  const personText = (id: string) => { const p = find(id); return p ? p.email ?? (roleOf(p) || null) : null; };
+  const href = (p: Part) => (p.path ? hrefOf(p.path) : undefined);
+  const parts = (xs: Part[]) => xs.map((p) => ({ text: p.text, ltr: p.ltr, href: href(p) }));
+  const rows: OperationRow[] = operations.map((o) => {
+    const line = auditLine(o, { ...names, permission }, words, roleWords, personText);
+    // a person the reader cannot resolve is «عضو», never «النظام»: «النظام» only when the operation names nobody
+    const who = find(o.memberId) ?? find(o.userId), when = fmtWhen(o.occurredAt) ?? "";
+    return {
+      id: o.id, day: when.slice(0, 10), time: when.slice(11, 16), title: parts(line.title), notes: line.notes.map(parts),
+      who: who ? roleOf(who) || t("someMember") : o.action.startsWith("support_") ? w("support") : o.memberId || o.userId ? t("someMember") : t("system"), email: who?.email ?? null,
+      facts: [...line.facts, ...(line.more > 0 ? [{ label: "", value: w("more", { count: line.more }) }] : [])],
+      documents: parts(line.documents), documentsMore: line.documentsMore > 0 ? w("docsMore", { count: line.documentsMore }) : null,
+    };
+  });
+  const members = Object.entries(people.byUser).map(([id]) => ({ value: id, label: personText(id) ?? t("someMember") }));
   return (
     <Stack gap="lg">
       <Card>
         <Form key={JSON.stringify(form)} action={base}>
           {Object.entries(keep).map(([k, v]) => <HiddenInput key={k} name={k} value={v} />)}
           <FilterBar>
-            <Select label={t("filter.table")} name="table" defaultValue={form.table}
-              options={[{ value: "", label: t("filter.all") }, ...AUDIT_TABLES.map((x) => ({ value: x, label: tableText(x) }))]} />
-            <Select label={t("filter.action")} name="action" defaultValue={form.action}
-              options={[{ value: "", label: t("filter.all") }, ...ACTIONS.map((a) => ({ value: a, label: actionText(a) }))]} />
+            <Select label={w("typeFilter")} name="table" defaultValue={form.table}
+              options={[{ value: "", label: t("filter.all") }, ...types.map((x) => ({ value: x, label: words(`type.${x}`) }))]} />
+            <TextInput label={w("numberFilter")} name="number" dir="ltr" autoComplete="off" maxLength={60} defaultValue={form.number} />
             <Select label={t("filter.user")} name="user" defaultValue={form.user} options={[{ value: "", label: t("filter.everyone") }, ...members]} />
             <DateFilter label={t("filter.from")} name="from" defaultValue={invalid.includes("from") ? "" : form.from} error={invalid.includes("from") ? t("filter.badDate") : undefined} />
             <DateFilter label={t("filter.to")} name="to" defaultValue={invalid.includes("to") ? "" : form.to} error={invalid.includes("to") ? t("filter.badDate") : undefined} />
@@ -56,16 +74,7 @@ export async function AuditLog({ base, keep, rows, form, invalid, nextHref, firs
         </Form>
       </Card>
       {invalid.length > 0 ? <Alert tone="warning">{t("filter.ignored")}</Alert> : null}
-      {rows.length === 0 ? <EmptyState>{firstHref ? t("emptyPage") : t("empty")}</EmptyState> : (
-        <DataTable label={t("title")} rows={rows} rowKey={(r) => String(r.id)} rowAttrs={(r) => ({ "data-testid": `audit-${r.id}` })} columns={[
-          { key: "when", header: t("col.when"), cell: (r) => <bdi dir="ltr">{fmtWhen(r.occurredAt)}</bdi> },
-          { key: "who", header: t("col.who"), cell: (r) => <bdi dir="ltr">{who(r)}</bdi> },
-          { key: "action", header: t("col.action"), kind: "name", cell: (r) => actionText(r.action) },
-          { key: "table", header: t("col.table"), cell: (r) => tableText(r.table) },
-          { key: "doc", header: t("col.document"), cell: (r) => (r.documentNumber ? <bdi dir="ltr">{r.documentNumber}</bdi> : "—") },
-          { key: "changed", header: t("col.changed"), cell: (r) => (r.changed.length ? <bdi dir="ltr">{r.changed.slice(0, 6).join(", ")}{r.changed.length > 6 ? " …" : ""}</bdi> : "—") },
-        ]} />
-      )}
+      {rows.length === 0 ? <EmptyState>{firstHref ? t("emptyPage") : t("empty")}</EmptyState> : <OperationList rows={rows} />}
       <Pagination label={t("pages")} firstHref={firstHref} nextHref={nextHref} firstLabel={t("first")} nextLabel={t("next")} />
     </Stack>
   );

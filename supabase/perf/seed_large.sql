@@ -26,6 +26,8 @@
 --      read of a big table that is not bound to the caller's company (fix round 1, I3).
 --   3c. Sales for later delivery through the RPCs (T012): 1,000 of 1-4 lines over the last 60 days, a third untouched, a third half
 --      delivered, a third delivered whole, and one invoice of 60 lines (perf.k later_invoice) for the form and the note.
+--   3d. The log's moments (T014-5): the template documents are written in a few long transactions, so thousands of them share one now(). In production every
+--      call is a transaction of its own; here every 12 rows become one, 25 seconds apart, going back from the day's moment.
 --   4. VACUUM ANALYZE.
 -- Defaults (the brief): 1,000 + 99,000 sales invoices = 100,000; 500 + 4,500 purchase invoices = 5,000; ~1,000,000 stock moves.
 -- The fixture's identities (company, users) are kept in perf.k for explain_checks.sql. No real e-mail address: the users are <role>@perf.invalid.
@@ -580,6 +582,14 @@ begin
 end $$;
 
 -- ======================================================================= 4. statistics
+do $$ declare n bigint; t0 timestamptz := clock_timestamp(); begin
+  update audit.log l set occurred_at = l.occurred_at - x.k * interval '25 seconds'
+    from (select id, (row_number() over (partition by company_id, occurred_at order by id desc) - 1) / 12 as k from audit.log) x
+   where x.id = l.id and x.k > 0;
+  get diagnostics n = row_count;
+  insert into perf.log (step, took) values ('spread the moments of audit.log (' || n || ' rows)', clock_timestamp() - t0);
+end $$;
+
 select format('vacuum analyze %I.%I', schemaname, tablename) from pg_tables where schemaname in ('public', 'audit', 'perf') \gexec
 select step, took from perf.log order by at;
 

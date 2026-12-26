@@ -148,10 +148,17 @@ test.describe("nav round N4b screens", () => {
     await expect(menu).not.toContainText(/[a-z]+\.[a-z]+/i);
     await menu.getByRole("link", { name: "سجل التدقيق", exact: true }).click();
     await expect(page.getByRole("heading", { name: "سجل التدقيق" })).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByRole("table", { name: "سجل التدقيق" })).toBeVisible();
-    await page.getByLabel("نوع السجل").selectOption("customers");
+    // T014-5: one line per operation, in words, with the record's page
+    const lines = page.getByTestId(/^audit-\d+$/);
+    await expect(lines.filter({ hasText: "إضافة العميل عميل التدقيق" })).toHaveCount(1);
+    await expect(lines.filter({ hasText: "إنشاء الشركة" })).toHaveCount(1);
+    await expect(page.getByRole("main")).not.toContainText(/[a-z]+_[a-z]+/);
+    await page.getByLabel("نوع العملية").selectOption("customers");
     await page.getByRole("button", { name: "اعرض" }).click();
     await expect(page).toHaveURL(/table=customers/);
-    await expect(page.getByRole("table", { name: "سجل التدقيق" }).getByText("العملاء").first()).toBeVisible();
+    await expect(lines).toHaveCount(1);
+    await lines.getByRole("link", { name: "عميل التدقيق" }).click();
+    await expect(page).toHaveURL(/\/sales\/customers\/[0-9a-f-]{36}/);
+    await expect(page.getByRole("heading", { name: /عميل التدقيق/ }).first()).toBeVisible({ timeout: 20_000 });
   });
 });
