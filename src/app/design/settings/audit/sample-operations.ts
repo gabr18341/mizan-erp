@@ -15,7 +15,7 @@ export const sampleAuditPeople = {
 };
 
 export const sampleOperations = [
-  op("26T16:42", "acc", "supplier_payment_post", "vouchers", { document_number: "PAY-MAIN-000041", data: { supplier_id: "sup", amount: 9000, surplus: 8000, currency: "SDG" }, new_data: { type: "payment", party_type: "supplier", party_id: "sup" },
+  op("26T16:42", "acc", "supplier_payment_post", "vouchers", { document_number: "PAY-MAIN-000041", data: { supplier_id: "sup", amount: 9000, surplus_confirmed: true, currency: "SDG" }, new_data: { type: "payment", party_type: "supplier", party_id: "sup" },
     notes: [{ action: "negative_cash_confirmed", data: { cash_account_name: "الخزينة الرئيسية" } }] }),
   op("26T15:18", "acc", "purchase_invoice_post", "purchase_invoices", { document_number: "PUR-MAIN-000117", data: { supplier_id: "sup", total: 1250000, balance_due: 1000000, currency: "SDG" } }),
   op("26T14:05", "own", "update", "customers", { old_data: { name: "بقالة تجريبية", credit_limit: 100000, payment_terms_days: 15 }, new_data: { name: "بقالة تجريبية", credit_limit: 250000, payment_terms_days: 30 } }),

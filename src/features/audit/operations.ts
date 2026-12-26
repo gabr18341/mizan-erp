@@ -136,10 +136,10 @@ const RULES: Record<string, EventRule> = {
   purchase_invoice_post: { tail: ["supplierFrom", "supplier_id"], facts: [["total", "total", "money"], ["balance_due", "balance_due", "money"]] },
   purchase_invoice_cancel: { facts: [REASON] },
   purchase_return_post: { tail: ["supplier", "supplier_id"], facts: [["total", "total", "money"]] },
-  supplier_payment_post: { tail: ["supplier", "supplier_id"], facts: [["amount", "amount", "money"], ["discount", "discount_earned", "money"], ["surplus", "surplus", "money"]] },
+  supplier_payment_post: { tail: ["supplier", "supplier_id"], facts: [["amount", "amount", "money"], ["discount", "discount_earned", "money"]] },
   supplier_opening_set: { tail: ["supplier", "supplier_id"], facts: [["amount", "amount", "money"]] },
   supplier_opening_undo: { tail: ["supplier", "supplier_id"], facts: [REASON] },
-  "post@vouchers": { key: "voucher_post", kind: "type", facts: [["amount", "amount", "money"], ["surplus", "surplus", "money"]] },
+  "post@vouchers": { key: "voucher_post", kind: "type", facts: [["amount", "amount", "money"]] },
   "cancel@vouchers": { key: "voucher_cancel", kind: "type", facts: [["amount", "amount", "money"], REASON] },
   "post@journal_entries": { key: "entry_post", facts: [["amount", "total", "money"]] },
   "reverse@journal_entries": { key: "entry_reverse", facts: [REASON] },
@@ -338,6 +338,8 @@ export function auditLine(o: Operation, names: AuditNames, t: Words, roles: Word
   const approver = str(o.approvedBy);
   if (approver) { const p = person(approver); if (p) notes.push([{ text: t("approved", { name: p }) }]); }
   for (const n of o.notes) if (n.action === "negative_cash_confirmed") notes.push([{ text: t("negativeCash", { box: str(n.data.cash_account_name) ?? "" }) }]);
+  // a yes to a surplus, never how much (T014-3); the database gives it only to who may know the debt
+  if (readable && o.data.surplus_confirmed === true) notes.push([{ text: t("surplusConfirmed") }]);
   const documents = [...(o.documentsCount > 0 && o.number ? [{ table: o.table, recordId: o.recordId, number: o.number }] : []), ...o.documents]
     .flatMap((d): Part[] => (d.number ? [{ text: d.number, ltr: true, ...(d.recordId && reads(d.table, d.recordId) && recordPath(d.table, d.recordId) ? { path: recordPath(d.table, d.recordId)! } : {}) }] : []));
   const over = facts.length > MAX_FACTS + (plain ? 0 : 1) ? facts.splice(plain ? MAX_FACTS : MAX_FACTS + 1).length : 0;

@@ -5,7 +5,7 @@ Owner/controller runbook for the one migration of branch `t014/audit-lines`. Mod
 
 | file | md5 of the migration | production before | production after |
 |---|---|---|---|
-| `20270128000002_audit_operations.sql` | `1900a083ffa41bf06724672f314478e5` | `20270127000001`, or `20270128000001` when T014-3 is in | `20270128000002` |
+| `20270128000002_audit_operations.sql` | `234d61606dd1e9e2f8be102ae5e954f1` | `20270127000001`, or `20270128000001` when T014-3 is in | `20270128000002` |
 
 **Ledger counts.** Production has one old row, `20261215174432`, with no file in the repository: **147 before, 148 after** (148 and 149 when T014-3 is in).
 
@@ -24,7 +24,9 @@ Never insert a ledger row by hand.
 3. The two indexes are built inside the transaction and hold back writes to the log, so every write of the application, while they are built: 3 seconds on a log of 1.2 million rows, far less on
    today's (P3 gives its size).
 4. **Between the apply and the deploy the app of today goes on working**: without `{"view": "operations"}` the answer is what it was, row for row (compared on 57 filters for an owner). One thing
-   differs, on purpose: a member whose cost view was withdrawn no longer gets purchase orders, invoices and returns, nor the payments, allocations and attachments that name them.
+   differs, on purpose: a member whose cost view was withdrawn no longer gets purchase orders, invoices and returns, nor the payments, allocations and attachments that name them, nor the suppliers' opening
+   balances and their entries; and a supplier's voucher is listed without the documents its draft named and without the mark that a yes to a surplus came with it (T014-3). So the log does not
+   tell such a member what a supplier is owed. A customer's allocations are as they were.
 5. The new app on a database without this migration shows one line per row; nothing breaks.
 
 ## 1. Before the apply (read-only)
@@ -50,8 +52,8 @@ select c.name, o.role_code from public.company_role_overrides o join public.comp
 
 | F1 functions | before | after |
 |---|---|---|
-| alone | 379 `d2f3bf432b7cf21fe8241563e504f3c2` | 379 `234b1609c57c3e016495fcc4296f2966` |
-| T014-3 is in | 379 `e33c9cc02eaecc20a116fb2695d3ac5d` | 379 `a60a68e6443d194ec57ea232e356fcb0` |
+| alone | 379 `d2f3bf432b7cf21fe8241563e504f3c2` | 379 `37d3ede5ba432546f6803d2b11e52b3a` |
+| T014-3 is in | 379 `6371320bb0c3f54a5a9655334c5ead72` | 379 `4cebea42c916a6869d966d146df60890` |
 
 F2 (1848 `91b902e0779165addc49be66bbd613b6`) and F3 (389 `4e9ddb8a61a1b2c37f60fff4ccce1792`) are the same before and after.
 
@@ -74,7 +76,7 @@ select count(*), max(version) from supabase_migrations.schema_migrations;   -- 1
 
 -- A2 the function: the new body, and the same rights
 select md5(prosrc), prosecdef, has_function_privilege('authenticated', oid, 'EXECUTE') as auth, has_function_privilege('anon', oid, 'EXECUTE') as anon
-  from pg_proc where oid = 'public.audit_log_list(uuid,jsonb)'::regprocedure;   -- d0dbb4bb1241664121c92053b40215f4  t  t  f
+  from pg_proc where oid = 'public.audit_log_list(uuid,jsonb)'::regprocedure;   -- bbc8b462fd1d5a9dba0dfce73f4184a6  t  t  f
 
 -- A3 the indexes: 2, valid
 select count(*) from pg_index i join pg_class c on c.oid = i.indexrelid where c.relname in ('log_company_user_idx', 'log_company_number_idx') and i.indisvalid;   -- 2
@@ -96,6 +98,8 @@ select count(*) from pg_index i join pg_class c on c.oid = i.indexrelid where c.
 - **Two operations of one member in the same microsecond** would be one line. Nothing more than he may read is in it.
 - **A record the reader cannot open** (another branch's, a deleted draft) keeps its line, with its number and no name, figure or link. The log lists the operations of every branch to whoever may
   read it, as it did.
+- **The log alone is closed, not the tables**: a member with `cash.vouchers.post` and no cost view can still select `voucher_allocations` (and a draft voucher's `draft_allocations`) through the
+  API, as before this migration. Their policies are not touched here.
 - **No sign-in is in the log**: the database records none.
 - **No rollback by migration** (`docs/ops/rollback.md`). The app can go back in Vercel at any time: it is then as in §0.4.
 - The apply file is built for this commit only: a migration changed afterwards is refused by its md5. Build it again, and take the values of this page again.

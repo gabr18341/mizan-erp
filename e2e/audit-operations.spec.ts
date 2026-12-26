@@ -9,7 +9,7 @@ for (const width of [1280, 390]) {
     const line = (n: number) => page.getByTestId(`audit-${n}`);
     await expect(page.getByTestId(/^audit-\d+$/)).toHaveCount(13);
     await expect(line(1)).toContainText("سداد بالسند PAY-MAIN-000041 للمورد مورد تجريبي");
-    await expect(line(1)).toContainText("منه دفعة مقدمة: 8,000 ج.س");
+    await expect(line(1)).toContainText("تأكيد أن ما زاد عما علينا للمورد دفعة مقدمة");
     await expect(line(1).getByRole("link", { name: "PAY-MAIN-000041" })).toHaveAttribute("href", /purchases\/payments\/r1$/);
     await expect(line(3)).toContainText(/حد الدين: 100,000 ج\.س\s*250,000 ج\.س/);
     await expect(line(4)).toContainText("بموافقة owner@example.test");

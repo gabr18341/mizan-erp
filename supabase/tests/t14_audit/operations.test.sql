@@ -4,6 +4,7 @@
 --   aop_03 pages: no operation cut, lost or shown twice, also when one operation is larger than a round of reading
 --   aop_04 filters: the document's type, a number, the member, the dates; what is refused; one moment of two members is two operations
 --   aop_05 what never leads: lines alone, a till's sign of life, an approval alone; the documents of one upload
+--   aop_07 who posts vouchers and reads the log, without the cost right, cannot work out from it what a supplier is owed; a customer's side is as before
 --   aop_06 the old view is what it was: every row, as the table holds it
 -- A test is one transaction, so its calls share now(): tests.aop_cut moves the rows written since the last cut to a moment of their own, as if each call had been
 -- a request. Helpers: purchases_payments/payments.test.sql (tests.ppay_*).
@@ -24,6 +25,10 @@ end $$;
 create or replace function tests.aop_names(p jsonb)
 returns text[] language sql immutable as $$
   select coalesce(array_agg(concat_ws(' ', e ->> 'action', e ->> 'table_name', e ->> 'document_number') order by n), '{}') from jsonb_array_elements(p -> 'items') with ordinality x(e, n) $$;
+-- the items without ids, hashes and instants: a figure looked for must not be found in four digits of one of those
+create or replace function tests.aop_plain(p jsonb)
+returns text language sql immutable as $$
+  select regexp_replace((p -> 'items')::text, '[0-9a-f]{8}-[0-9a-f-]{27}|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.+-]+|"(id|first_id)": [0-9]+|"[a-z_]*hash": "[0-9a-f]+"', '#', 'g') $$;
 -- a row of the log written by hand; p_min minutes ago
 create or replace function tests.aop_row(p_company uuid, p_user uuid, p_min numeric, p_action text, p_table text, p_number text default null, p_old jsonb default null, p_new jsonb default '{}'::jsonb, p_record uuid default null)
 returns void language plpgsql as $$
@@ -96,8 +101,8 @@ begin
   perform tests.as_user(a);
   w := public.audit_log_list(c, '{"limit": 200}');
   foreach x in array array['6173', '43211', '4447', '918273', '5519'] loop
-    return next ok(strpos((v -> 'items')::text, x) = 0, 'operations: no ' || x);
-    return next ok(strpos((w -> 'items')::text, x) = 0, 'rows: no ' || x);
+    return next ok(strpos(tests.aop_plain(v), x) = 0, 'operations: no ' || x);
+    return next ok(strpos(tests.aop_plain(w), x) = 0, 'rows: no ' || x);
   end loop;
   return next is((select count(*)::int from jsonb_array_elements(w -> 'items') e where e ->> 'table_name' = any (c_pur)), 0, 'rows: no purchase row');
   foreach x in array c_pur loop
@@ -115,10 +120,10 @@ begin
   return next is(tests.aop_names(v), array['purchase_invoice_post purchase_invoices PUR-MAIN-000001', 'purchase_invoice_save_draft purchase_invoices'], 'with the cost right: both operations of the invoice');
   perform tests.as_user(a);
   return next ok(jsonb_array_length(public.audit_log_list(c, '{"table_name": "purchase_invoice_lines"}') -> 'items') > 0, '... and the rows');
-  -- the surplus of a payment (T014-3) tells the debt
+  -- that a payment came with a yes to a surplus (T014-3) hints at the debt
   perform tests.as_postgres();
-  perform tests.aop_row(c, tests.tr_k(r, 'user'), 5, 'post', 'vouchers', 'PAY-X', null, '{"amount": 9000, "surplus": 8000}');
-  return next is(tests.aop(a, c, '{"number": "PAY-X"}') #> '{items,0,data}', '{"amount": 9000, "surplus": 8000}'::jsonb, 'the surplus, with the cost right');
+  perform tests.aop_row(c, tests.tr_k(r, 'user'), 5, 'post', 'vouchers', 'PAY-X', null, '{"amount": 9000, "surplus_confirmed": true}');
+  return next is(tests.aop(a, c, '{"number": "PAY-X"}') #> '{items,0,data}', '{"amount": 9000, "surplus_confirmed": true}'::jsonb, 'the yes to a surplus, with the cost right');
   perform tests.as_postgres();
   insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'external_accountant', 'inventory.cost.view', false);
   return next is(tests.aop(a, c, '{"number": "PAY-X"}') #> '{items,0,data}', '{"amount": 9000}'::jsonb, '... and without it');
@@ -217,4 +222,49 @@ begin
   select jsonb_agg(to_jsonb(l) order by l.occurred_at desc, l.id desc) into w from (select * from audit.log where company_id = c order by occurred_at desc, id desc limit 200) l;
   return next is((jsonb_array_length(v -> 'items'), (select min(n) from generate_series(0, 199) n where v -> 'items' -> n is distinct from w -> n)), (200, null::int), 'the owner''s 200 rows are the table''s own, in order');
   return next is((select array_agg(k order by k) from jsonb_object_keys(v) k), array['items', 'next_cursor'], 'the answer has the two keys it had');
+end $$;
+
+create or replace function tests.test_aop_07_the_debt()
+returns setof text language plpgsql as $$
+declare r jsonb := tests.ppay_new('aop07@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'acc_u'); s uuid := tests.ppay_sup(r, 'مورد'); s2 uuid; i jsonb; o jsonb; d uuid; v jsonb; w jsonb; x text; f jsonb; p jsonb; k int; v_seen text := '';
+begin
+  -- an opening of 7,331, an invoice of 43,211 (7 x 6,173) less 4,447; a voucher of 9,000 that names 8,123 of the invoice; an automatic payment of 40,000 that takes the rest; an opening undone
+  o := public.supplier_opening_set(c, jsonb_build_object('request_id', gen_random_uuid(), 'supplier_id', s, 'branch_id', r ->> 'main', 'lines', '[{"amount": 7331}]'::jsonb));
+  i := tests.ppay_inv(r, s, 7, 6173);
+  perform public.purchase_return_post(c, jsonb_build_object('kind', 'price_credit', 'invoice_id', i ->> 'id', 'amount', 4447), gen_random_uuid());
+  s2 := tests.ppay_sup(r, 'مورد ب');
+  v := public.supplier_opening_set(c, jsonb_build_object('request_id', gen_random_uuid(), 'supplier_id', s2, 'branch_id', r ->> 'main', 'lines', '[{"amount": 6262}]'::jsonb));
+  perform public.supplier_opening_undo(c, (v ->> 'id')::uuid, 'خطأ');
+  perform tests.ccp_fund(r, 'box', 500000);
+  perform tests.as_user(a);
+  d := (public.voucher_save_draft(c, jsonb_build_object('type', 'payment', 'cash_account_id', r ->> 'box', 'party_type', 'supplier', 'party_id', s, 'amount', 9000,
+          'allocations', jsonb_build_array(jsonb_build_object('document_type', 'purchase_invoice', 'document_id', i ->> 'id', 'amount', 8123)))) ->> 'id')::uuid;
+  perform public.voucher_post(c, d);
+  p := tests.ppay_pay(r, 'acc_u', jsonb_build_object('supplier_id', s, 'cash_account_id', r ->> 'box', 'amount', 37000));
+  -- a customer's side, written by hand
+  perform tests.aop_row(c, tests.tr_k(r, 'user'), 3, 'insert', 'voucher_allocations', null, null, '{"document_type": "sales_invoice", "amount": 7788}');
+  perform tests.aop_row(c, tests.tr_k(r, 'user'), 4, 'insert', 'vouchers', null, null, '{"party_type": "customer", "draft_allocations": [{"amount": 7799}]}');
+  -- with the cost right the figures are there: the test looks for what it would find
+  for k in 0 .. 1 loop
+    if k = 1 then
+      perform tests.as_postgres();
+      insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'accountant', 'inventory.cost.view', false), (c, 'accountant', 'audit.view', true);
+    end if;
+    perform tests.as_user(a); v_seen := '';
+    foreach f in array array['{"limit": 200}', '{"limit": 200, "view": "operations"}']::jsonb[] loop
+      loop
+        w := public.audit_log_list(c, f); v_seen := v_seen || tests.aop_plain(w);
+        exit when w -> 'next_cursor' = 'null'::jsonb;
+        f := f || jsonb_build_object('cursor', w -> 'next_cursor');
+      end loop;
+    end loop;
+    -- the opening, the invoice, its unit price, the credit note, what the draft named, what the automatic payment took, the opening undone
+    foreach x in array array['7331', '43211', '6173', '4447', '8123', ((p #>> '{allocations,0,amount}')::numeric)::text, '6262', 'draft_allocations": [{"amount": 8123'] loop
+      continue when k = 0 and x in ('draft_allocations": [{"amount": 8123');
+      return next is(strpos(v_seen, x) > 0, k = 0, case k when 0 then 'with the cost right, in the log: ' else 'without it, nowhere in either view: ' end || x);
+    end loop;
+    return next is((v_seen ~ '37000', v_seen ~ '9000', v_seen ~ '7788', v_seen ~ '7799'), (true, true, true, true), 'the payments themselves and the customers'' allocations are listed');
+  end loop;
+  return next is(jsonb_array_length(public.audit_log_list(c, jsonb_build_object('record_id', o ->> 'entry_id')) -> 'items'), 0, 'asked by the id of the opening''s entry');
+  return next is(tests.aop_names(tests.aop(a, c, '{"table_name": "supplier_openings"}')), '{}'::text[], 'asked by type');
 end $$;

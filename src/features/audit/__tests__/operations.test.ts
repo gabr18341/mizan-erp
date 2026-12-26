@@ -15,7 +15,7 @@ const line = (o: object, labels: Record<string, string> = {}, more: Partial<Audi
     (id) => ({ m1: "owner@example.test", m2: "till@example.test" })[id] ?? null);
 };
 const facts = (l: ReturnType<typeof line>) => l.facts.map((f) => `${f.label}: ${f.before === undefined ? "" : `${f.before} ← `}${f.value}`);
-const PAY = { action: "supplier_payment_post", table_name: "vouchers", record_id: "v1", document_number: "PAY-MAIN-000041", data: { supplier_id: "s1", amount: 9000, discount_earned: 0, surplus: 8000, currency: "SDG" },
+const PAY = { action: "supplier_payment_post", table_name: "vouchers", record_id: "v1", document_number: "PAY-MAIN-000041", data: { supplier_id: "s1", amount: 9000, discount_earned: 0, surplus_confirmed: true, currency: "SDG" },
   new_data: { type: "payment", party_type: "supplier", party_id: "s1", status: "posted" }, notes: [{ action: "negative_cash_confirmed", data: { cash_account_name: "الخزينة الرئيسية" } }], approved_by: "m1" };
 
 describe("a line", () => {
@@ -23,8 +23,8 @@ describe("a line", () => {
     const l = line(PAY, { "vouchers:v1": "PAY-MAIN-000041", "suppliers:s1": "مورد تجريبي" });
     expect(lineText(l)).toBe("سداد بالسند PAY-MAIN-000041 للمورد مورد تجريبي");
     expect(l.title.filter((p) => p.path).map((p) => [p.text, p.path])).toEqual([["PAY-MAIN-000041", "purchases/payments/v1"], ["مورد تجريبي", "purchases/suppliers/s1"]]);
-    expect(facts(l)).toEqual(["المبلغ: 9,000 ج.س", "منه دفعة مقدمة: 8,000 ج.س"]);
-    expect(l.notes.map((n) => n.map((p) => p.text).join(""))).toEqual(["بموافقة owner@example.test", "تأكيد نزول «الخزينة الرئيسية» تحت الصفر"]);
+    expect(facts(l)).toEqual(["المبلغ: 9,000 ج.س"]);
+    expect(l.notes.map((n) => n.map((p) => p.text).join(""))).toEqual(["بموافقة owner@example.test", "تأكيد نزول «الخزينة الرئيسية» تحت الصفر", "تأكيد أن ما زاد عما علينا للمورد دفعة مقدمة"]);
     expect(lineText(line(PAY, { "vouchers:v1": "x", "suppliers:s1": "Sample supplier" }, { locale: "en" }))).toBe("Supplier payment, voucher PAY-MAIN-000041 – supplier Sample supplier");
   });
   it("a change: before and after in words; three at most, the rest counted", () => {

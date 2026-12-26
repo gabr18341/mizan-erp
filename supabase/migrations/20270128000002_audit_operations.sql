@@ -11,7 +11,10 @@
 --     never looks at another. What leads is chosen among them: an event of the business, else the change of a main table. Rows of other tables (lines, moves,
 --     balances) never lead, so an operation whose main rows are hidden is not listed at all: no line, no count, no gap.
 --  D. Purchase orders, invoices and returns, and the payments, allocations and attachments that name them, are listed only with inventory.cost.view, in BOTH views:
---     their images carry totals and unit costs, which the tables' own policies already refuse to such a member. The surplus of a supplier payment likewise.
+--     their images carry totals and unit costs, which the tables' own policies already refuse to such a member. So a member who posts
+--     vouchers and reads the log cannot work out from it what a supplier is owed: the suppliers' opening balances and their entries are hidden by the same rule,
+--     and a supplier's voucher is listed without the documents its draft named (draft_allocations) and without surplus_confirmed (T014-3), a hint at the debt.
+--     A customer's allocations stay as they were.
 --  E. A till's sign of life (last_seen_at, last_sync_at) and an invitation's own marks are nobody's operation: the new view leaves them out.
 -- Redefined, same security and grants: public.audit_log_list (its additions between the marks T14-5, scripts/__tests__/t14-audit-bodies.test.mjs).
 -- New: two indexes, so that one member's page and the search of a number do not walk the whole log (1,640 and 1,710 ms on a year of 1.2 million rows; 19 and
@@ -43,7 +46,8 @@ declare
   v_cnid boolean;   -- M5
   v_bank boolean;   -- M6 (merged wave 2 after M5's v_cnid)
 /*T9-A>*/  v_ect boolean;/*<T9-A*/
-/*T14-5>*/  v_ops boolean := false;    -- the view of operations: one item per transaction
+/*T14-5>*/  v_sop uuid[] := '{}';      -- the entries of the suppliers' openings, and of their undoing
+  v_ops boolean := false;    -- the view of operations: one item per transaction
   v_cap int; v_type text; v_num text; v_at timestamptz[]; v_edge timestamptz; v_whole boolean; v_fold jsonb; v_out jsonb := '[]'::jsonb;
   c_events constant text[] := array['insert', 'update', 'delete'];
   -- events that never lead: a note on the operation they belong to, or a step inside it
@@ -110,11 +114,15 @@ begin
         jsonb_build_object('field', v_field, 'code', 'invalid')))::text;
   end;
 
-/*T14-5>*/  if v_ops then
+/*T14-5>*/  if not v_cost then
+    v_sop := array(select e.id from public.supplier_openings o cross join lateral (values (o.journal_entry_id), (o.undo_entry_id)) e(id)
+                    where o.company_id = p_company_id and e.id is not null);
+  end if;
+  if v_ops then
     v_cap := v_limit; v_limit := 800; v_type := v_table; v_table := null;
   end if;
   -- a type this reader never gets: answered at once (the moments of every purchase would be looked at to say the same)
-  if v_ops and not v_cost and v_type in ('purchase_orders', 'purchase_invoices', 'purchase_returns') then
+  if v_ops and not v_cost and v_type in ('purchase_orders', 'purchase_invoices', 'purchase_returns', 'supplier_openings') then
     return jsonb_build_object('view', 'operations', 'items', '[]'::jsonb, 'next_cursor', null);
   end if;
   loop
@@ -138,7 +146,10 @@ begin
                                          and not (v_cnid and private.customer_visible(p_company_id, t.record_id))
                                     then jsonb_build_object('old_data', t.old_data - 'national_id'/*T9-A>*/ - 'passport_no'/*<T9-A*/, 'new_data', t.new_data - 'national_id'/*T9-A>*/ - 'passport_no'/*<T9-A*/)
                                     else '{}'::jsonb end
-/*T14-5>*/                            || case when not v_cost and t.new_data ? 'surplus' then jsonb_build_object('new_data', t.new_data - 'surplus') else '{}'::jsonb end/*<T14-5*/
+/*T14-5>*/                            -- a supplier's payment: the documents a draft names with their amounts, and that a yes to a surplus came with it (T014-3)
+                            || case when not v_cost and t.table_name = 'vouchers' and (t.new_data ? 'surplus_confirmed' or coalesce(t.new_data, t.old_data) ->> 'party_type' = 'supplier')
+                                    then jsonb_build_object('old_data', t.old_data - 'draft_allocations', 'new_data', t.new_data - 'draft_allocations' - 'surplus_confirmed')
+                                    else '{}'::jsonb end/*<T14-5*/
                             order by t.occurred_at desc, t.id desc), '[]'::jsonb), count(*)
     into v_rows, v_count
     from (select l.* from audit.log l
@@ -197,11 +208,14 @@ begin
                                          where e.company_id = p_company_id
                                            and e.id = (coalesce(l.new_data, l.old_data) ->> 'employee_id')::uuid
                                            and private.can_access_branch(e.company_id, e.branch_id))))/*<T9-A*/
-/*T14-5>*/             -- T14-5: purchase documents say what goods cost (q8): their rows and events, and the payments and attachments that name them, only with
-             -- inventory.cost.view, as their own tables' policies have it
+/*T14-5>*/             -- T14-5: purchase documents say what goods cost and what a supplier is owed (q8): their rows and events, the payments, allocations and
+             -- attachments that name them, and the suppliers' opening balances with their entries, only with inventory.cost.view, as their own tables'
+             -- policies have it
              and (v_cost
                   or not (l.table_name in ('purchase_orders', 'purchase_order_lines', 'purchase_invoices', 'purchase_invoice_lines', 'purchase_invoice_extra_costs',
-                                           'purchase_returns', 'purchase_return_lines')
+                                           'purchase_returns', 'purchase_return_lines', 'supplier_openings', 'supplier_opening_lines')
+                          or (l.table_name = 'journal_entries' and l.record_id = any (v_sop))
+                          or (l.table_name = 'journal_lines' and (coalesce(l.new_data, l.old_data) ->> 'entry_id')::uuid = any (v_sop))
                           or l.action = 'purchase_order_from_shortages'
                           or (l.table_name in ('document_payments', 'voucher_allocations', 'document_attachments')
                               and coalesce(coalesce(l.new_data, l.old_data) ->> 'document_type', '') in ('purchase_invoice', 'purchase_return', 'supplier_credit'))))
