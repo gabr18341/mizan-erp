@@ -125,16 +125,19 @@ Take an item with 100 in the main warehouse (or read its balance and count 2 les
   2. a device clock behind with a sale made after the counting and uploaded before the post (98 for a shelf of 77). The till refuses to sell when its clock is more than 30 minutes behind the
      last server time it heard, so in practice this is a sale made within that many minutes after the line;
   3. goods already on the shelf whose document is entered after the counting and dated the *same* day (120 for a shelf of 110). The review shows them under «تحرّك بعد العدّ».
-- **A cancellation or a reversal is a correction of the record** (owner, 26 Dec 2026): it takes the moment of what it cancels. So when an invoice is cancelled, or a delivery note, a transfer or a
-  write-off is reversed, *after* its item was counted and the goods **really came back** without a return document, the count is off by them (90 for a shelf of 100; `cnt_13`). The review names
-  these items before the post («أُلغيت حركة واحدة بعد عدّ أصنافها»). Goods that come back are recorded with a **return**, which keeps its own moment.
+- **A cancellation or a reversal is a correction of the record** (owner, 26 Dec 2026): it takes the moment of what it cancels. So when a document is cancelled or reversed *after* its item was counted and
+  the goods **really moved** without a return document, the count is off by them, on either side: goods that came back (a sales invoice, a delivery note, a transfer or a write-off) give 90 for a
+  shelf of 100 (`cnt_13`), and goods that left (a purchase cancelled and really sent back) give 110 for a shelf of 100. The review names
+  these items before the post («أُلغيت حركة واحدة بعد عدّ أصنافها»). Goods that come back or go back are recorded with a **return**, which keeps its own moment.
 - **A cancellation after the POST** of a document that was wrong on paper only: the count already took the error off, and the cancellation takes it off again (90 for a shelf of 100; `cnt_13`).
   It is as it was before T014. Cancel wrong documents before the count is posted.
 - **A late till sale that is cancelled** keeps its alert until someone closes it or a new count is posted: whether its goods came back is for a person to see.
 - **A till clock a few minutes behind and the alert.** A sale made after a posted count is not reported when the till's own last uploads show how far its clock is behind (three of the last 20,
   within a minute of each other, up to 30 minutes; `cnt_14`). A till with fewer uploads, or one whose clock has just changed, can still raise a false alert; closing it is enough. The other
-  way round, a real late sale can be missed only when it was made within the till's quickest upload time before the line was counted (seconds, for a till that is ever online), or within the
-  former lag when a slow clock was put right and nothing was uploaded since.
+  way round, **a real late sale can be missed, by up to 30 minutes before the line was counted**. The proof reads only the last 20 uploads within 7 days, so a till with a *right* clock whose
+  uploads in that window were all made offline looks like a slow one when its three quickest took the same time within a minute, by coincidence (the review reproduced a sale made 11 minutes
+  before the line, with no alert). When the till sold online in that window, the quickest upload is a matter of seconds, and so is what can be missed. The same holds for the former lag when
+  a slow clock was put right and nothing was uploaded since.
 - **A till that is online and sells nothing** uploads nothing, so it can be named before a post though nothing is missing. It is a warning, never a refusal.
 - **A shift opened offline** is unknown to the server, so its till is not named before the post; the alert after the upload covers it.
 - **The balance after a post can be below zero**: 8 counted, then more than 8 sold. The post says `NEGATIVE_STOCK`; the count or a sale is wrong.
