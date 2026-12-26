@@ -32,9 +32,27 @@ test("it defines these functions and no other: five copied, four new", () => {
   assert.deepEqual(names.filter((n) => sourceOf(n)).sort(), COPIED);
   assert.deepEqual(names.filter((n) => !sourceOf(n)).sort(), NEW);
 });
-test("it changes functions only: no table, column, policy, index, trigger or row", () => {
-  const outside = names.reduce((s, n) => s.replace(definition(s, n), ""), text).replace(/--[^\n]*/g, "").replace(/\s+/g, " ").trim();
-  assert.match(outside, /^set local lock_timeout = '5s'; ((revoke|grant) execute on function (public|private)\.stock_count_(figures|late|late_sales|review)\([a-z, ]+\) (from|to) [a-z, ]+; ?)+$/);
+// what stands outside the function bodies, statement by statement. The two private readers are for the other functions only: nobody is granted them.
+const OUTSIDE = [
+  "set local lock_timeout = '5s'",
+  "revoke execute on function private.stock_count_figures(uuid, uuid) from public, anon, authenticated",
+  "revoke execute on function private.stock_count_late(uuid) from public, anon, authenticated",
+  "revoke execute on function public.stock_count_review(uuid, uuid) from public, anon",
+  "grant execute on function public.stock_count_review(uuid, uuid) to authenticated",
+  "revoke execute on function public.stock_count_late_sales(uuid) from public, anon",
+  "grant execute on function public.stock_count_late_sales(uuid) to authenticated",
+];
+const outside = (sql) => names.reduce((s, n) => s.replace(definition(s, n), () => ""), sql).replace(/--[^\n]*/g, "").replace(/\s+/g, " ").split(";").map((s) => s.trim()).filter(Boolean);
+test("it changes functions only: no table, column, policy, index, trigger or row, and exactly these rights", () => {
+  assert.deepEqual(outside(text), OUTSIDE);
+});
+test("a right that is added, widened or lost is seen", () => {
+  for (const f of ["private.stock_count_late(uuid)", "private.stock_count_figures(uuid, uuid)"]) {
+    assert.notDeepEqual(outside(`${text}\ngrant execute on function ${f} to authenticated;\n`), OUTSIDE);
+    assert.notDeepEqual(outside(text.replace(`${f} from public, anon, authenticated`, `${f} from public, anon`)), OUTSIDE);
+  }
+  assert.notDeepEqual(outside(text.replace("revoke execute on function public.stock_count_review(uuid, uuid) from public, anon;", "")), OUTSIDE);
+  assert.notDeepEqual(outside(`${text}\nalter function private.stock_count_late(uuid) security invoker;\n`), OUTSIDE);
 });
 for (const name of COPIED) {
   test(`${name} is its latest earlier body with only the marked parts added`, () => {
