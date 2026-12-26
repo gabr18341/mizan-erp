@@ -84,6 +84,9 @@ select count(*) from pg_index i join pg_class c on c.oid = i.indexrelid where c.
 -- A4 = the row «after» of P5
 ```
 
+Then, in a Run of its own, `analyze audit.log;`: one of the new indexes is on an expression, and the planner knows nothing of it before. It locks out no reader or writer. The same after a restore or
+a major upgrade of the database, which lose the statistics: until then a reader without a right waits long for the log (it is right, only slow).
+
 ## 4. Smoke test after the deploy (owner, production, the test merchant account, never a real company)
 
 1. Settings > «سجل التدقيق»: one line per operation, in words. Post a sale: one line, «اعتماد فاتورة المبيعات INV-…», with its total; its number opens the invoice.

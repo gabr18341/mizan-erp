@@ -155,6 +155,7 @@ begin
   for n in 1 .. 49 loop perform tests.as_user(o); perform public.customer_upsert(c, jsonb_build_object('name', 'بعد ' || n)); perform tests.aop_cut(c, 50 - n); end loop;
   return next ok((select max(k) from (select count(*) as k from audit.log where company_id = c group by occurred_at) x) > 12000, 'the import wrote more than 12,000 rows');
   a := tests.aud_reader(c, 'aud06r@x.test', array['inventory.cost.view']); perform tests.aop_cut(c, 0);
+  analyze audit.log;   -- as in production: a table the planner thinks empty (every test is rolled back) is read by any index, thousands of times here
   foreach who in array array[o, a] loop
     foreach lim in array array[50, 49, 200] loop
       v := array(select concat_ws(' ', e ->> 'action', e ->> 'table_name') from tests.aud_walk(who, c, jsonb_build_object('view', 'operations', 'limit', lim, 'to', now() - interval '30 seconds', 'from', now() - interval '111 minutes')) e);
@@ -181,6 +182,7 @@ begin
   insert into audit.log (company_id, user_id, occurred_at, action, table_name, record_id, document_number)
   select c, case when g % 2 = 0 then o else o2 end, now() - interval '5 min', case when g > 4 then 'stock_count_post' else 'insert' end, case when g > 4 then 'stock_counts' else 'stock_moves' end, gen_random_uuid(), case when g > 4 then 'T' || g end from generate_series(1, 6) g;
   perform tests.aop_row(c, o, 6, 'stock_count_post', 'stock_counts', 'OLD');
+  analyze audit.log;   -- as in production: a table the planner thinks empty (every test is rolled back) is read by any index, thousands of times here
   -- an upload of a till that only left documents to review
   perform tests.aop_row(c, o, 7, 'insert', 'sync_batches'); perform tests.aop_row(c, o, 7, 'insert', 'sync_issues');
   return next is((select array_agg(concat_ws(' ', e ->> 'action', e ->> 'table_name')) from tests.aud_walk(o, c, jsonb_build_object('view', 'operations', 'to', now() - interval '390 seconds')) e), array['insert sync_issues'], 'L1: an upload that only left documents to review has its line');
