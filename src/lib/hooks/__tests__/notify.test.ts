@@ -53,3 +53,14 @@ it("every way out of the account forgets the notes: each caller of the sign-out,
   for (const f of outs) expect(text.get(f === "src/components/SignOutDialog.tsx" ? "src/components/AppShell.tsx" : f), f).toMatch(/\bforget(Notes)?\(\)/);
   expect(text.get("src/components/AuthFrame.tsx")).toContain("<ForgetNotes />");
 });
+
+it("every screen that changes something and reads the page again says what it did (ruling 4)", () => {
+  const silent = src.filter(([f, s]) => f.startsWith("src/features/") && f.endsWith(".tsx") && /\brefresh\(\)/.test(s) && !/notify(\.|\[)/.test(s)).map(([f]) => f.replace("src/features/", ""));
+  expect(silent.sort()).toEqual([
+    // the auth pages and the till: their messages stay beside the button (the owner's rulings 5 and 6)
+    "platform/components/LoginForm.tsx", "platform/components/PosEntry.tsx", "platform/components/SignupForm.tsx", "platform/components/TwoStep.tsx",
+    "pos/components/PosApp.tsx", "pos/components/PosTill.tsx",
+    // the form that opened them says it, with the record chosen in it
+    "purchases/components/SupplierQuickAdd.tsx", "sales/components/CustomerQuickAdd.tsx",
+  ]);
+});

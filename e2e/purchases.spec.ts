@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
 import { clickHydrated } from "./hydration";
 import { recordAnyway } from "./negative-cash-dialog";
+import { notices } from "./notice";
 import { surplusDialog } from "./surplus-dialog";
 import { SUPABASE_URL, dbSkipReason, probeSupabase, joinByInvite } from "./support";
 
@@ -190,7 +191,7 @@ test.describe("purchases", () => {
     await page.getByRole("button", { name: "سدّد", exact: true }).click();
     await recordAnyway(page); // the box is empty
     await expect(page.getByTestId("payment-done")).toContainText("سُجّل السداد", { timeout: 20_000 });
-    await page.getByRole("link", { name: "افتح سند الصرف" }).click();
+    await notices(page, "success").getByRole("link", { name: /^PAY-/ }).click(); // the note names its document by its number (T014-2 fix 1)
     await expect(page.getByTestId("payment-amount")).toContainText("30,000");
     await expect(page.getByRole("button", { name: "افتح صورة الإيصال" })).toBeVisible();
 

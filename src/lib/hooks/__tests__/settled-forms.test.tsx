@@ -875,3 +875,21 @@ describe("the supplier's invoice date (T009)", () => {
     expect(says(pay([debt("A")]))).toBe(false);
   });
 });
+
+describe("a note never carries the only copy of what is needed later (T014-2 fix 1, ruling 3)", () => {
+  const back = "/c/sales/invoices/i1";
+  const onward = (f: ReturnType<typeof driveForm>) => f.elements().filter((e) => e.props.href === back).length;
+  it("«ارجع إلى حيث كنت» is on the page once a customer paid or a supplier was paid, beside the note with the document", async () => {
+    const f = driveForm(<CollectForm companyId="c" debtors={[{ id: "c1", label: "c1", currency: "SDG" }]} {...shown(two, A)} back={back} canOpenReceipt />);
+    const g = driveForm(<SupplierPaymentForm companyId="c" suppliers={[{ id: "s", label: "s", currency: "SDG" }]} {...shown(two, A)} back={back} />);
+    act.receipt.mockResolvedValue(ok({ id: "r1", number: "REC-1" }));
+    act.payment.mockResolvedValue(ok({ id: "p1", number: "PAY-1" }));
+    for (const [form, doc] of [[f, "REC-1"], [g, "PAY-1"]] as const) {
+      const before = onward(form);
+      form.change("amount", "500");
+      await form.submit();
+      expect(onward(form)).toBe(before + 1);
+      expect(visible(snapshot()).find((n) => n.doc?.label === doc)?.doc?.href).toContain("/c/");
+    }
+  });
+});

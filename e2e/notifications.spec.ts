@@ -148,6 +148,7 @@ test.describe("a failure is said every time it happens (ruling 1)", () => {
   ];
   for (const [what, fail, said] of table) test(`${what}: refused, closed, refused with the same sentence: said again`, async ({ page }) => {
     await page.goto(cases);
+    await hydrated(page.getByRole("button", { name: "زر عادي" })); // a file chosen before React is there would go unheard
     for (let i = 0; i < 3; i++) {
       await fail(page);
       await expectNotice(page, "error", said);

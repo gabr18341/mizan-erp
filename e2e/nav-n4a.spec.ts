@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { notices } from "./notice";
 import { pickOption, selectField } from "./search-select";
 import { SUPABASE_URL, dbSkipReason, probeSupabase, joinByInvite } from "./support";
 
@@ -84,7 +85,7 @@ test.describe("nav round N4a screens", () => {
     await page.getByLabel("المبلغ (SDG)", { exact: true }).fill("800");
     await expect(page.getByTestId("collect-reconcile")).toContainText("300");
     await page.getByRole("button", { name: "سجّل التحصيل" }).click();
-    await page.getByRole("link", { name: "افتح سند القبض" }).click({ timeout: 20_000 });
+    await notices(page, "success").getByRole("link", { name: /^RCV-/ }).click({ timeout: 20_000 }); // the note names its document by its number (T014-2 fix 1)
     await expect(page).toHaveURL(/\/sales\/receipts\/[0-9a-f-]{36}$/);
     // the collect page is kept alive but hidden (cacheComponents / Activity) and lists the same debt: the receipt's own lines are the visible ones
     await expect(page.getByText("رصيد افتتاحي — Q-17").filter({ visible: true })).toBeVisible();

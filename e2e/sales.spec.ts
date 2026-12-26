@@ -138,6 +138,7 @@ test.describe("sales", () => {
 
   test("a posted sale says so with its invoice's link, and what it warned of names that invoice and outlives the next one (T014-2 fix 1)", async ({ page }) => {
     const w = await world(page);
+    must(await w.owner.rpc("company_update_settings", { p_company_id: w.companyId, p_settings: { allow_negative_stock: true } }), "settings");
     // 150 of the 100 in stock, then 2 more: both leave the item below zero
     await fillCreditSale(page, w);
     await page.getByLabel("الكمية أرز النيل 1 كيلو", { exact: true }).fill("150");
