@@ -3,6 +3,8 @@
 import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { nativeCloseAction } from "./dialog-model";
+import { cover } from "./notify-store";
+import { InDialog } from "./Raised";
 import { Icon } from "./Icon";
 import type { IconName } from "./Icon";
 
@@ -65,6 +67,9 @@ export function Dialog({
     if (!open && el.open) el.close();
   }, [open]);
 
+  // the notes behind it wait until it closes (they could be neither read nor closed)
+  useLayoutEffect(() => (open ? cover() : undefined), [open]);
+
   // Next keeps a visited page alive but hidden (cacheComponents / Activity) and cleans up its effects: a modal left in the top layer
   // would keep the next page inert. It is closed quietly (the parent is not told) and the effect above shows it again when the page
   // is shown (open is still true). Runs on hide and unmount only, not when `open` changes.
@@ -109,7 +114,7 @@ export function Dialog({
               </button>
             ) : null}
           </div>
-          {children}
+          <InDialog.Provider value={true}>{children}</InDialog.Provider>
         </div>
       ) : null}
     </dialog>

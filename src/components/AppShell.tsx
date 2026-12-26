@@ -18,6 +18,7 @@ import { fmtRate } from "@/features/accounting/components/format-lite";
 import { LocaleToggle } from "./LocaleToggle";
 import { Banner } from "./ui/Banner";
 import { FixScope } from "@/lib/nav/fix-scope";
+import { enter, forget } from "./ui/notify-store";
 import { Icon } from "./ui/Icon";
 import { PageTrail } from "./ui/PageTrail";
 import { SideMenu } from "./ui/SideMenu";
@@ -97,6 +98,8 @@ export function AppShell({
   // the till's offline trust (nav N4b round 1, D3): a marker of another account than the one signed in here is stale
   const userId = data.userId;
   useEffect(() => checkTillSession(window.localStorage, userId), [userId]);
+  // the notes belong to this member in this company: another's are never shown (T014-2)
+  useEffect(() => enter(`${userId}:${company.id}`), [userId, company.id]);
   // the fix actions of the pages' messages (nav round N3) read the company and the member's flags from here
   const fixScope = useMemo(() => ({ companyId: company.id, can: data.can, owner: data.role === "owner" }), [company.id, data.can, data.role]);
 
@@ -300,6 +303,7 @@ export function AppShell({
           <SignOutDialog onClose={() => setLeaving(false)} onOut={() => {
             // a sale kept for the round trip belongs to this member (review N3 I-1): the next one on this tab never sees it
             dropSales(window.sessionStorage);
+            forget();
             forgetTillSession(window.localStorage);
             // a document load, not the router: its cache may hold this session's redirects for the next account (final fix wave 2)
             leaveByDocument("/login", window.location);

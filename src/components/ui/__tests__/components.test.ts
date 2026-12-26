@@ -3,6 +3,7 @@ import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup as html } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Alert, ErrorAlert } from "../Alert";
+import { InDialog } from "../Raised";
 import { ApprovalDialog } from "../ApprovalDialog";
 import { Button } from "../Button";
 import { DataTable } from "../DataTable";
@@ -75,7 +76,8 @@ describe("Link, Tag, Alert", () => {
   it("ErrorAlert renders nothing without an error", () => {
     expect(html(h(ErrorAlert, { error: null }))).toBe("");
     expect(html(h(ErrorAlert, { error: undefined }))).toBe("");
-    expect(html(h(ErrorAlert, { error: "تعذّر" }))).toContain("تعذّر");
+    // T014-2: in a dialog it is said there; on a page it is a note of the notification centre (e2e/notifications.spec.ts)
+    expect(html(h(InDialog.Provider, { value: true }, h(ErrorAlert, { error: "تعذّر" })))).toContain("تعذّر");
   });
 });
 

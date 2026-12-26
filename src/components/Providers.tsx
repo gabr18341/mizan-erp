@@ -7,8 +7,9 @@ import type { ReactNode } from "react";
 // the button, its icon and spinner, and next/link under them).
 import "@/components/ui/Button";
 import { ClosedSession } from "./ClosedSession";
+import { Notifications } from "./ui/Notifications";
 
 export function Providers({ children }: { children: ReactNode }) {
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: 2, staleTime: 30_000 } } }));
-  return <QueryClientProvider client={client}>{children}<ClosedSession /></QueryClientProvider>;
+  return <QueryClientProvider client={client}>{children}<Notifications /><ClosedSession /></QueryClientProvider>;
 }

@@ -20,6 +20,11 @@
     "balance2": "Balancing stock and sales…",
     "balance3": "Getting your figures ready…",
     "dismiss": "Dismiss",
+    "notes": {
+      "region": "Notifications",
+      "close": "Dismiss",
+      "more": "{count, plural, one {# more} other {# more}}"
+    },
     "listComma": ", "
   },
   "locale": {

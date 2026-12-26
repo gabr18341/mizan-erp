@@ -39,10 +39,21 @@ All components are RTL-correct (logical CSS properties), keep 44 px touch target
 - `Heading { level?: "page"|"feature", id? }`, `Text { variant?: "body"|"meta"|"code"|"num"|"label", as?, testId? }`, `SrOnly`.
 - `Tag` (small label next to a name), `Link { href, tap?, onClick? }` (text link; for a button-looking link use `Button href`).
 
-## Messages (`Alert.tsx`)
-- `Alert { tone?: "info"|"success"|"warning"|"error", action? }` one component for every message. Errors are announced (`role="alert"`).
-- `ErrorAlert { error }` the form-level error line: renders nothing when `error` is empty. Field-level errors are the `error` prop of the inputs.
+## Messages (the owner's table, T014-2)
+| What is said | With | Where it appears |
+|---|---|---|
+| an operation succeeded | `useNotify().success(text, { link?, key? })` | green note, goes by itself; it survives `router.push` |
+| check something after it | `useNotify().warning(text, { list? })` | orange note, stays; several warnings = one note with a list |
+| the operation was refused | `<ErrorAlert error refusal? action? testId? />` in the form | red note, stays, leaves with its page; inside a `Dialog` it is a line of the dialog |
+| a field is wrong | the `error` prop of the input, `rowError` of a table | at the field; `Form` moves to the first one after a submit |
+| a question first | `ConfirmDialog` | dialog |
+| a lasting state of the page | `Alert { tone?, action? }`, `Banner` | where it is drawn |
+
+- The app imports only `useNotify` and `ErrorAlert`; `Notifications` is mounted once in `Providers`, `notify-store` and `Raised` are its inside. The auth pages and the till's selling screen keep their messages in place.
+- `key`: the operation. A note of the same key takes the place of the one before it.
+- After an operation read the page with `useSettledRefresh()`: buttons are `pending` while `settling`, then follow the server's state. No `done` of the component's own.
 - Server error code to text: `useActionForm()` (`.error` for the form, `.fields` per field) and `useErrorMessages()`; never write error sentences in a component.
+- Tests: `e2e/notice.ts` (`expectNotice(page, kind, text)`); preview `/design/notes`.
 
 ```tsx
 const form = useActionForm(saveAction);
@@ -54,7 +65,7 @@ const form = useActionForm(saveAction);
 `Checkbox { label, error? }`, `RadioGroup { legend, name, value, options, onChange, errors? }`, `Fieldset { disabled?, gap? }`,
 `CellInput { label, invalid? }` (an input inside a table cell: the accessible name is required).
 All take `label`, `hint?`, `error?` plus the normal input attributes. `FileInput` (client): `{ label, buttonLabel, statusText, loadingHint, accept?, disabled?, onFile }`
-localized, disabled until hydrated with the hint shown. `Form { onSubmit, gap? }` (noValidate, stacked).
+localized, disabled until hydrated with the hint shown. `Form { onSubmit, gap?, native?, onChange?, formRef? }` (client; stacked, `noValidate` unless `native`; moves to the first wrong field after a submit).
 `Button` (existing; same props and look) gained `pending` and `pendingLabel`: disabled, `aria-busy`, no double submit.
 
 ## Cards, facts and waiting (`NavCard.tsx`, `FactGrid.tsx`, `KpiCard.tsx`, `Skeleton.tsx`, `BalanceLoader.tsx`, `Spinner.tsx`)
