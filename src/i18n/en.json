@@ -3136,7 +3136,7 @@
         "lineSaving": "Saving…",
         "lineSaved": "Saved",
         "movedAfter": "Moved after the count",
-        "finalQty": "Stock after posting",
+        "finalQty": "Final stock",
         "movedAfterNote": "What moved after the count keeps its effect on the stock. If it really happened before the count and was entered later, count the item again in a new count.",
         "reviewFailed": "The differences could not be read now. Refresh the page before you post.",
         "correcting": "We chose the warehouse and the items whose sales arrived after the count was posted. Count them again.",
