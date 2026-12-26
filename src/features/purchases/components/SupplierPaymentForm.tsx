@@ -14,6 +14,7 @@ import { FileInput } from "@/components/ui/FileInput";
 import { FixLink } from "@/components/ui/FixLink";
 import { Form } from "@/components/ui/Form";
 import { CellCheckbox, CellInput, RadioGroup, Select, TextInput } from "@/components/ui/inputs";
+import { lazyRetry } from "@/components/ui/lazy-retry";
 import { Actions, Stack } from "@/components/ui/layout";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
@@ -33,10 +34,15 @@ import { postSupplierPaymentAction, supplierDebtsAction } from "../actions";
 import { apItemCap, apItemKey, autoAllocations, badNumber, centsText, checkPlan, oldestFirst, typed } from "../purchase-model";
 import type { Allocation, ApItem } from "../purchase-model";
 import type { BankChange } from "../supplier-identity-model";
+import { askSurplus } from "../surplus";
+import type { Surplus } from "../surplus";
 import { NO_PURCHASE_ERRORS, purchaseErrorsOf } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
 import { day, money } from "./format";
 import { AT_PARAM, carryBranch, withoutPlace } from "@/lib/branch/current-branch";
+
+// rare: fetched when a payment first needs it (the first-load budget)
+const SurplusDialog = lazyRetry(() => import("./SurplusDialog").then((m) => m.SurplusDialog));
 
 type Mode = "auto" | "pick" | "account";
 type Upload = { state: "none" } | { state: "uploading" } | { state: "ready"; path: string; name: string } | { state: "error"; message: string };
@@ -50,6 +56,7 @@ type Upload = { state: "none" } | { state: "uploading" } | { state: "ready"; pat
  * M6: a supplier whose bank data changed in the last 30 days (`bankChange`, from the page) is warned about before paying - the day, the
  * member who changed it and the data now - so the account is confirmed with the supplier first; bank data entered for the first time in
  * those days is said calmly (an information line in its own words, no warning). The payment is never refused for either.
+ * T014-3: above what he is owed the server refuses and the form asks whether the surplus is an advance; «مقدّم على حسابه» is that yes already.
  */
 function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSupplier, initialItems, back }: {
   companyId: string; suppliers: { id: string; label: string; currency: Currency; bankChange?: BankChange }[];
@@ -88,7 +95,8 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
   const [upload, setUpload] = useState<Upload>({ state: "none" });
   const [errors, setErrors] = useState<PurchaseErrors>(NO_PURCHASE_ERRORS);
   const [expected, setExpected] = useState<string | null>(null);
-  const [done, setDone] = useState<{ id: string; number: string; again: boolean } | null>(null);
+  const [done, setDone] = useState<{ id: string; number: string; again: boolean; left: string | null } | null>(null);
+  const [surplus, setSurplus] = useState<{ asked: Surplus; again: boolean; answer: (yes: boolean) => void } | null>(null);
   const [pending, setPending] = useState(false);
   const cash = useNegativeCash();
 
@@ -163,14 +171,22 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
     busy.current = true;
     setPending(true);
     let stale = false;
-    const res = await cash.ask(postSupplierPaymentAction)({ companyId, ...body, requestId: ids.get() }).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
+    let yes = false;
+    const ask = async (asked: Surplus, again: boolean) => {
+      yes = await new Promise<boolean>((answer) => setSurplus({ asked, again, answer }));
+      setSurplus(null);
+      return yes;
+    };
+    const res = await askSurplus(cash.ask(postSupplierPaymentAction), ask)({ companyId, ...body, requestId: ids.get() }).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     busy.current = false;
     setPending(false);
     if (res?.ok) {
       ids.reset();
       created();
-      const d = res.data as { id?: string; number?: string; replayed?: boolean } | null;
-      setDone({ id: String(d?.id ?? ""), number: String(d?.number ?? ""), again: d?.replayed === true });
+      const d = res.data as { id?: string; number?: string; replayed?: boolean; unallocated?: number | string; currency?: Currency } | null;
+      // what the server left unallocated, not the figure he was asked about: the debt may have changed while the question was open
+      const left = yes && Number(d?.unallocated ?? 0) > 0 ? money(String(d!.unallocated), d!.currency ?? cur) : null;
+      setDone({ id: String(d?.id ?? ""), number: String(d?.number ?? ""), again: d?.replayed === true, left });
       boxOf.release();
       setAmount(""); setDiscount(""); setReference(""); setPicked([]); setUpload({ state: "none" });
       void load(supplierId);
@@ -198,7 +214,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
           <Alert tone="success" action={<>
             {done.id ? <Button variant="ghost" href={carryBranch(`/${companyId}/purchases/payments/${done.id}`, window.location.search)}>{t("open")}</Button> : null}
             {back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : null}
-          </>}><span data-testid="payment-done">{done.again ? te("recorded.again", { number: done.number }) : t("done", { number: done.number })}</span></Alert>
+          </>}><span data-testid="payment-done">{done.again ? te("recorded.again", { number: done.number }) : done.left ? t("doneAdvance", { number: done.number, left: done.left }) : t("done", { number: done.number })}</span></Alert>
         ) : null}
         <RecordedBefore answer={ids.earlier} list={`/${companyId}/purchases/payments`} open={(id) => `/${companyId}/purchases/payments/${id}`} />
         {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}><span data-testid="purchase-error">{errors.form}</span></Alert> : null}
@@ -268,6 +284,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
           <Button variant="primary" type="submit" block pending={pending} pendingLabel={t("posting")} disabled={!supplierId || usable.length === 0 || upload.state === "uploading"}>{t("submit")}</Button>
         </Actions>
       </Form>
+      {surplus ? <SurplusDialog asked={surplus.asked} again={surplus.again} onAnswer={surplus.answer} /> : null}
       {cash.dialog}
     </Card>
   );

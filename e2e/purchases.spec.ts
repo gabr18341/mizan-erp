@@ -2,7 +2,9 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
+import { clickHydrated } from "./hydration";
 import { recordAnyway } from "./negative-cash-dialog";
+import { surplusDialog } from "./surplus-dialog";
 import { SUPABASE_URL, dbSkipReason, probeSupabase, joinByInvite } from "./support";
 
 // Purchases (T005 Task 11) against a real database (CI: local stack, E2E_REQUIRE_SUPABASE=1; elsewhere it names why it skips). The user's
@@ -196,6 +198,36 @@ test.describe("purchases", () => {
     await page.getByRole("link", { name: "مورد النيل" }).click();
     await page.getByRole("link", { name: "كشف الحساب" }).click();
     await expect(page.getByTestId("statement-closing")).toHaveText(/^0/);
+  });
+
+  test("a payment above the debt: «ارجع» records nothing, a yes leaves the surplus on his account; «مقدّم على حسابه» is not asked (T014-3)", async ({ page }) => {
+    test.setTimeout(180_000);
+    const w = await world(page);
+    const sup = await supplier(w, "مورد الزيادة");
+    await postedInvoice(w, sup.id, [{ item_id: w.item.id, unit_id: w.unitId, qty: 1, unit_cost: 1000 }]);
+    const posted = async () => (must(await w.owner.from("vouchers").select("amount").eq("company_id", w.companyId).eq("party_id", sup.id).eq("status", "posted").order("created_at"), "vouchers") as { amount: number }[]).map((v) => Number(v.amount));
+    const closing = async () => Number((must(await w.owner.rpc("supplier_statement", { p_company_id: w.companyId, p_supplier_id: sup.id }), "statement") as { closing_balance: number }).closing_balance);
+    await page.goto(`/${w.companyId}/purchases/payments/new?supplier=${sup.id}`);
+    await page.getByLabel(/^المبلغ/).fill("9000");
+    const pay = page.getByRole("button", { name: "سدّد", exact: true });
+    await clickHydrated(pay);
+    const dialog = surplusDialog(page);
+    await expect(dialog.getByTestId("surplus-question")).toHaveText("الزيادة 8,000 ج.س دفعة مقدمة؟", { timeout: 20_000 });
+    await dialog.getByRole("button", { name: "ارجع" }).last().click();
+    await expect(page.getByText("لم يُسجَّل شيء: المبلغ أكبر مما علينا للمورد", { exact: false })).toBeVisible();
+    expect(await posted()).toEqual([]);
+    await pay.click();
+    await dialog.getByRole("button", { name: "نعم، دفعة مقدمة" }).click();
+    await recordAnyway(page); // then the box, which is empty
+    await expect(page.getByTestId("payment-done")).toContainText("ومنه 8,000 ج.س على حساب المورد دون ربطها بفاتورة", { timeout: 20_000 });
+    expect([await posted(), await closing()]).toEqual([[9000], -8000]);
+    // an advance on his account is the yes itself: only the box is asked about
+    await page.getByLabel(/^المبلغ/).fill("500");
+    await page.getByRole("radio", { name: "مقدّم على حسابه" }).check();
+    await pay.click();
+    await recordAnyway(page);
+    await expect.poll(posted, { timeout: 20_000 }).toEqual([9000, 500]);
+    expect(await closing()).toBe(-8500);
   });
 
   test("a return of a batch the sales took part of is refused with the batch's figures and the item's page (Review Focus 3)", async ({ page }) => {

@@ -164,6 +164,8 @@ export const paymentSchema = z.object({
   discountEarned: decimalText(2).optional(),
   /** absent = the server's automatic plan; [] = all on account (an advance); else the named debts */
   allocations: z.array(z.object({ documentType: z.enum(["purchase_invoice", "supplier_credit"]), documentId: z.uuid(), amount: decimalText(2) })).max(200).optional(),
+  /** his yes to paying more than is owed: the surplus he was shown (exceeds_owed) */
+  confirmSurplus: decimalText(2).optional(),
   cashConfirm: cashConfirmSchema,
 });
 export type PaymentInput = z.infer<typeof paymentSchema>;

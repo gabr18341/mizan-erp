@@ -6942,7 +6942,19 @@
       "bankEnteredNoName": "Bank details for this supplier were entered on {day}.",
       "bankConfirm": "Confirm the account with the supplier directly, on a number you know, before you transfer.",
       "bankNow": "The account now: {bank}",
-      "bankNowNone": "No account is recorded now."
+      "bankNowNone": "No account is recorded now.",
+      "doneAdvance": "Payment {number} was recorded, {left} of it on the supplier's account, not matched to an invoice.",
+      "surplus": {
+        "title": "More than we owe the supplier",
+        "question": "Is the extra {surplus} an advance?",
+        "owed": "We owe him now",
+        "paid": "Amount and discount",
+        "above": "Extra",
+        "note": "The extra stays on the supplier's account and is taken off his next invoices.",
+        "again": "What we owe the supplier changed after you confirmed. Check the new figures.",
+        "confirm": "Yes, an advance",
+        "back": "Go back"
+      }
     },
     "payments": {
       "title": "Supplier payments",
@@ -7252,7 +7264,8 @@
         "credit_not_supported": "A negative balance (an advance paid to a supplier before Mizan) is not recorded yet.",
         "not_fully_allocated": "From a pound box, dollar invoices are paid in full: the amount needed is {expected}.",
         "invalid": "Not a valid amount.",
-        "required": "Write the amount."
+        "required": "Write the amount.",
+        "exceeds_owed": "Nothing was recorded: this is {surplus} more than we owe the supplier. Lower it, or confirm that the extra is an advance."
       },
       "total": {
         "not_positive": "Nothing is owed back by the supplier: earlier credit notes took this goods' whole value. If you still hold them, write them off.",

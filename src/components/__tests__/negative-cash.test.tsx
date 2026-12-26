@@ -153,6 +153,42 @@ describe.each(Object.entries(forms))("%s", (name, c) => {
   });
 });
 
+describe("a supplier paid above what he is owed (T014-3)", () => {
+  const above = (owed: number, surplus: number) => ({ ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ field: "amount", code: "exceeds_owed", currency: "SDG", owed, surplus }] } });
+  const question = (f: Driven) => f.elements().find((e) => "onAnswer" in e.props && "asked" in e.props)?.props as { asked: { owed: string; paid: string; surplus: string }; again: boolean; onAnswer: (yes: boolean) => void } | undefined;
+  const boxAsked = (f: Driven) => f.elements().find((e) => "onAnswer" in e.props && "accounts" in e.props)?.props as { onAnswer: (yes: boolean) => void } | undefined;
+
+  it("asked about the surplus, then about the box; the last press carries both, under one request id, and the form says what the server left on his account", async () => {
+    const f = forms["a supplier paid"].open();
+    act.send.mockResolvedValueOnce(above(100, 400)).mockResolvedValueOnce(refused(-30)).mockResolvedValue({ ok: true, data: { id: "x", number: "PAY-1", unallocated: 450, currency: "SDG" }, warnings: [] });
+    const done = f.submit();
+    await tick();
+    expect(question(f)).toMatchObject({ asked: { owed: "100.00", paid: "500.00", surplus: "400.00" }, again: false });
+    question(f)!.onAnswer(true);
+    await tick();
+    expect(question(f)).toBeUndefined();
+    boxAsked(f)!.onAnswer(true);
+    await tick();
+    await done;
+    expect(sent().map((i) => [(i as { confirmSurplus?: string }).confirmSurplus, i.cashConfirm])).toEqual([[undefined, undefined], ["400.00", undefined], ["400.00", [{ cashAccountId: BOX, balanceAfter: -30 }]]]);
+    expect(new Set(sent().map(id)).size).toBe(1);
+    // the server's figure, not the 400 he was asked about
+    expect(JSON.stringify(f.elements().map((e) => e.props.children))).toContain("ومنه 450 ج.س");
+  });
+
+  it("«ارجع»: one press, and the amount says that nothing was recorded", async () => {
+    const f = forms["a supplier paid"].open();
+    act.send.mockResolvedValue(above(100, 400));
+    const done = f.submit();
+    await tick();
+    question(f)!.onAnswer(false);
+    await done;
+    await tick();
+    expect(sent()).toHaveLength(1);
+    expect(f.elements().find((e) => typeof e.props.error === "string")?.props.error).toContain("لم يُسجَّل شيء");
+  });
+});
+
 describe("the dialog", () => {
   const text = (accounts: Parameters<typeof NegativeCashDialog>[0]["accounts"], again = false) => renderToStaticMarkup(<NegativeCashDialog accounts={accounts} again={again} onAnswer={() => {}} />).replace(/<[^>]+>/g, "|").replace(/\|+/g, "|");
   it("says the balance now, the amount and what is left, in the account's currency", () => {

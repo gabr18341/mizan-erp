@@ -112,14 +112,19 @@ begin
 end $$;
 
 -- the voucher payload of a supplier receipt / payment through the accounting path (as a user); returns the voucher id after posting
-create or replace function tests.ppay_vch(r jsonb, p_user text, p_type text, p_sup uuid, p_amount numeric, p_allocs jsonb)
+-- (p_surplus: his yes to a payment above the debt, T014-3)
+create or replace function tests.ppay_vch(r jsonb, p_user text, p_type text, p_sup uuid, p_amount numeric, p_allocs jsonb, p_surplus numeric default null)
 returns uuid language plpgsql as $$
 declare v uuid;
 begin
   perform tests.as_user(tests.tr_k(r, p_user));
   v := (public.voucher_save_draft(tests.tr_k(r, 'company'), jsonb_build_object('type', p_type, 'cash_account_id', r ->> 'box', 'party_type', 'supplier',
           'party_id', p_sup, 'amount', p_amount, 'allocations', p_allocs)) ->> 'id')::uuid;
-  perform public.voucher_post(tests.tr_k(r, 'company'), v);
+  if p_surplus is null then
+    perform public.voucher_post(tests.tr_k(r, 'company'), v);
+  else
+    perform tests.vc_post_yes(tests.tr_k(r, 'company'), v, p_surplus);
+  end if;
   return v;
 end $$;
 
@@ -194,7 +199,7 @@ begin
   e := tests.ppay_err(r, 'accb_u', jsonb_build_object('supplier_id', s, 'cash_account_id', r ->> 'boxb', 'amount', 100,
          'allocations', jsonb_build_array(jsonb_build_object('document_type', 'purchase_invoice', 'document_id', i1 ->> 'id', 'amount', 100))));
   return next ok(e -> 'detail' -> 'errors' @> '[{"field":"allocations","line":1,"code":"not_found"}]', '... nor name a MAIN invoice');
-  pb := tests.ppay_pay(r, 'accb_u', jsonb_build_object('supplier_id', s, 'cash_account_id', r ->> 'boxb', 'amount', 700,
+  pb := tests.ppay_pay(r, 'accb_u', jsonb_build_object('supplier_id', s, 'cash_account_id', r ->> 'boxb', 'amount', 700, 'confirm_surplus', 200,   -- T014-3: his yes to 200 above the debt
                                                       'attachment_path', c || '/bankak-b.jpg'));
   return next is(pb -> 'allocations' -> 0 ->> 'document_id', ib ->> 'id', 'his automatic plan takes the B invoice ...');
   return next is(((pb -> 'allocations' -> 0 ->> 'amount')::numeric, (pb ->> 'unallocated')::numeric, jsonb_array_length(pb -> 'allocations')),
@@ -323,7 +328,7 @@ begin
   return next is(((a -> 'rows' -> 0 ->> 'advance')::numeric, (a -> 'rows' -> 0 ->> 'balance')::numeric), (600::numeric, -600::numeric), 'the aging shows the advance');
   i := tests.ppay_inv(r, s, 10, 100);
   return next is(tests.ppay_owed(c, s, (i ->> 'id')::uuid), 400.00, 'the later invoice: the advance absorbs 600, 400 owed');
-  p := tests.ppay_pay(r, 'acc_u', jsonb_build_object('supplier_id', s, 'cash_account_id', r ->> 'box', 'amount', 1000));
+  p := tests.ppay_pay(r, 'acc_u', jsonb_build_object('supplier_id', s, 'cash_account_id', r ->> 'box', 'amount', 1000, 'confirm_surplus', 600));   -- T014-3: his yes
   return next is(((p -> 'allocations' -> 0 ->> 'amount')::numeric, (p ->> 'unallocated')::numeric), (400::numeric, 600::numeric),
                  'an automatic payment takes only what the invoice still owes (400), the rest is a new advance');
   -- a purchase return nets against the invoice in the automatic plan
@@ -485,7 +490,7 @@ begin
   e := tests.inv_err(format($q$select tests.ppay_vch(%L::jsonb, 'acc_u', 'receipt', %L, 1, %L::jsonb)$q$, r, s,
          jsonb_build_array(jsonb_build_object('document_type', 'purchase_return', 'document_id', x ->> 'id', 'amount', 1))));
   return next ok(e -> 'detail' -> 'errors' @> '[{"field":"allocations","code":"exceeds_open"}]', 'a refunded return is not refunded twice');
-  v := tests.ppay_vch(r, 'acc_u', 'payment', s, 50, jsonb_build_array());
+  v := tests.ppay_vch(r, 'acc_u', 'payment', s, 50, jsonb_build_array(), 50);   -- T014-3: nothing is owed, his yes to 50
   return next is(tests.ppay_bal(c, s), -50.00, 'a payment voucher without allocations still posts (an advance)');
   -- m2: two returns of 300 after a paid invoice (he owes 600), then 300 refunded on account (he owes 300): one receipt naming both returns
   -- for 300 each passes line by line (each <= 300) but not together

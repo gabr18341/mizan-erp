@@ -75,6 +75,7 @@ describe("the other payloads", () => {
     const p = { requestId: "r", supplierId: "s", cashAccountId: "c", amount: "900" };
     expect(paymentPayload(p)).toEqual({ request_id: "r", supplier_id: "s", cash_account_id: "c", amount: 900 });
     expect(paymentPayload({ ...p, allocations: [] })).toMatchObject({ allocations: [] });
+    expect(paymentPayload({ ...p, confirmSurplus: "8000.00" })).toEqual({ request_id: "r", supplier_id: "s", cash_account_id: "c", amount: 900, confirm_surplus: 8000 });
     expect(paymentPayload({ ...p, discountEarned: "100", allocations: [{ documentType: "supplier_credit", documentId: "k", amount: "1000" }] }))
       .toMatchObject({ discount_earned: 100, allocations: [{ document_type: "supplier_credit", document_id: "k", amount: 1000 }] });
   });

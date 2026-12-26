@@ -402,7 +402,8 @@ begin
   -- a voucher with a party posts to the remapped ar account
   v_id := tests.vc_post(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_box, 'party_type', 'customer', 'party_id', v_cust, 'amount', 100));
   return next is(tests.vc_lines(v_id), '1111:D:100 1139:C:100', 'a customer receipt posts to the new ar account');
-  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'payment', 'cash_account_id', v_box, 'party_type', 'supplier', 'party_id', tests.party(v_c, 'supplier'), 'amount', 10));
+  v_id := tests.vc_save(v_c, jsonb_build_object('type', 'payment', 'cash_account_id', v_box, 'party_type', 'supplier', 'party_id', tests.party(v_c, 'supplier'), 'amount', 10));
+  perform tests.vc_post_yes(v_c, v_id, 10);   -- T014-3: nothing is owed, his yes to 10
   return next is(tests.vc_lines(v_id), '2113:D:10 1111:C:10', 'a supplier payment posts to the new ap account');
 
   -- a target with history is refused: a posted line, a DRAFT line, a cash box
