@@ -5,7 +5,7 @@ Owner/controller runbook for the one migration of branch `t014/audit-lines`. Mod
 
 | file | md5 of the migration | production before | production after |
 |---|---|---|---|
-| `20270128000002_audit_operations.sql` | `5357090a23d9196729cbf7b9b03eb91d` | `20270128000001` | `20270128000002` |
+| `20270128000002_audit_operations.sql` | `56197f5f3a62d87a3404d4e84867ce80` | `20270128000001` | `20270128000002` |
 
 **Ledger counts.** Production has one old row, `20261215174432`, with no file in the repository: **148 before, 149 after**.
 
@@ -54,7 +54,7 @@ select c.name, o.role_code from public.company_role_overrides o join public.comp
 | F1 functions | |
 |---|---|
 | before | 379 `6371320bb0c3f54a5a9655334c5ead72` |
-| after | 379 `e4a8ccb39e50c71f67927441d33eac4d` |
+| after | 379 `3eb3197c6b8005913ea7c2c153140010` |
 
 F2 (1848 `91b902e0779165addc49be66bbd613b6`) and F3 (389 `4e9ddb8a61a1b2c37f60fff4ccce1792`) are the same before and after.
 
@@ -77,7 +77,7 @@ select count(*), max(version) from supabase_migrations.schema_migrations;   -- 1
 
 -- A2 the function: the new body, and the same rights
 select md5(prosrc), prosecdef, has_function_privilege('authenticated', oid, 'EXECUTE') as auth, has_function_privilege('anon', oid, 'EXECUTE') as anon
-  from pg_proc where oid = 'public.audit_log_list(uuid,jsonb)'::regprocedure;   -- 6d35ac4e6d6849d26f0853994ebd8a78  t  t  f
+  from pg_proc where oid = 'public.audit_log_list(uuid,jsonb)'::regprocedure;   -- a7a3177d298c2dadde50800e43c3ccf3  t  t  f
 
 -- A3 the indexes: 3, valid
 select count(*) from pg_index i join pg_class c on c.oid = i.indexrelid where c.relname in ('log_company_user_idx', 'log_company_number_idx', 'log_company_hidden_idx') and i.indisvalid;   -- 3

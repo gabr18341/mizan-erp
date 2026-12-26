@@ -31,7 +31,7 @@ test("outside it stand the lock timeout and three indexes: no table, column, pol
   const rest = names.reduce((s, n) => s.replace(definition(s, n), () => ""), text).replace(/--[^\n]*/g, "").replace(/\s+/g, " ").split(";").map((x) => x.trim()).filter(Boolean);
   assert.deepEqual(rest, ["set local lock_timeout = '5s'", "create index log_company_user_idx on audit.log (company_id, user_id, occurred_at desc, id desc)",
     "create index log_company_number_idx on audit.log (company_id, occurred_at desc) include (document_number, table_name, action, record_id, user_id, id) where document_number is not null",
-    `create index log_company_hidden_idx on audit.log (company_id, occurred_at, table_name) include (user_id) where table_name in (${hidden().map((t) => `'${t}'`).join(", ")})`]);
+    `create index log_company_hidden_idx on audit.log (company_id, (occurred_at - timestamptz '2000-01-01 00:00:00+00'), table_name) include (user_id) where table_name in (${hidden().map((t) => `'${t}'`).join(", ")})`]);
 });
 for (const name of COPIED) {
   test(`${name} is its latest earlier body with only the marked parts added`, () => {

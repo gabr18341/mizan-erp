@@ -27,7 +27,7 @@ set local lock_timeout = '5s';
 
 create index log_company_user_idx on audit.log (company_id, user_id, occurred_at desc, id desc);
 create index log_company_number_idx on audit.log (company_id, occurred_at desc) include (document_number, table_name, action, record_id, user_id, id) where document_number is not null;
-create index log_company_hidden_idx on audit.log (company_id, occurred_at, table_name) include (user_id) where table_name in ('purchase_orders', 'purchase_order_lines', 'purchase_invoices', 'purchase_invoice_lines', 'purchase_invoice_extra_costs', 'purchase_returns', 'purchase_return_lines', 'supplier_openings', 'supplier_opening_lines', 'payroll_runs', 'payroll_lines', 'payroll_adjustments', 'payroll_payments', 'payroll_payment_lines', 'employee_advances', 'advance_installments', 'opening_import_batches');
+create index log_company_hidden_idx on audit.log (company_id, (occurred_at - timestamptz '2000-01-01 00:00:00+00'), table_name) include (user_id) where table_name in ('purchase_orders', 'purchase_order_lines', 'purchase_invoices', 'purchase_invoice_lines', 'purchase_invoice_extra_costs', 'purchase_returns', 'purchase_return_lines', 'supplier_openings', 'supplier_opening_lines', 'payroll_runs', 'payroll_lines', 'payroll_adjustments', 'payroll_payments', 'payroll_payment_lines', 'employee_advances', 'advance_installments', 'opening_import_batches');
 
 -- ================================================================ public.audit_log_list (latest earlier body: 20270123000002_customer_fields.sql)
 create or replace function public.audit_log_list(p_company_id uuid, p_filters jsonb default '{}'::jsonb)
@@ -186,7 +186,7 @@ begin
                    and (v_cur_at is null or (l.occurred_at, l.id) < (v_cur_at, v_cur_id))
                  group by l.occurred_at, l.user_id) c
          where not exists (select 1 from audit.log x
-                 where x.company_id = p_company_id and x.occurred_at = c.at and x.user_id is not distinct from c.u and x.table_name = any (v_no)
+                 where x.company_id = p_company_id and (x.occurred_at - timestamptz '2000-01-01 00:00:00+00') = (c.at - timestamptz '2000-01-01 00:00:00+00') and x.user_id is not distinct from c.u and x.table_name = any (v_no)
                    and x.table_name in ('purchase_orders', 'purchase_order_lines', 'purchase_invoices', 'purchase_invoice_lines', 'purchase_invoice_extra_costs', 'purchase_returns', 'purchase_return_lines', 'supplier_openings', 'supplier_opening_lines', 'payroll_runs', 'payroll_lines', 'payroll_adjustments', 'payroll_payments', 'payroll_payment_lines', 'employee_advances', 'advance_installments', 'opening_import_batches'))
            and (v_type is null or c.rk <= 1
                 or c.rk is not null and not exists (select 1 from audit.log b where b.company_id = p_company_id and b.occurred_at = c.at and b.user_id is not distinct from c.u
@@ -281,9 +281,11 @@ begin
                                            and e.id = (coalesce(l.new_data, l.old_data) ->> 'employee_id')::uuid
                                            and private.can_access_branch(e.company_id, e.branch_id))))/*<T9-A*/
 /*T14-5>*/             -- T14-5: nothing of an operation that holds a hidden main document (c_hidden; the names again are the condition of the index that answers it)
+             -- the moment is compared as the time since 2000, the key of that index alone: read through the index of all moments, an operation of 12,000 rows
+             -- would read itself once for each of its rows
              and (cardinality(v_no) = 0
                   or not exists (select 1 from audit.log x
-                                  where x.company_id = p_company_id and x.occurred_at = l.occurred_at and x.user_id is not distinct from l.user_id and x.table_name = any (v_no)
+                                  where x.company_id = p_company_id and (x.occurred_at - timestamptz '2000-01-01 00:00:00+00') = (l.occurred_at - timestamptz '2000-01-01 00:00:00+00') and x.user_id is not distinct from l.user_id and x.table_name = any (v_no)
                                     and x.table_name in ('purchase_orders', 'purchase_order_lines', 'purchase_invoices', 'purchase_invoice_lines', 'purchase_invoice_extra_costs', 'purchase_returns', 'purchase_return_lines', 'supplier_openings', 'supplier_opening_lines', 'payroll_runs', 'payroll_lines', 'payroll_adjustments', 'payroll_payments', 'payroll_payment_lines', 'employee_advances', 'advance_installments', 'opening_import_batches')))
              and l.occurred_at <> all (v_opened)
              -- beside a document he may read: what a payment settled, a purchase's picture, a supplier's line of an entry (a general opening names him too)
