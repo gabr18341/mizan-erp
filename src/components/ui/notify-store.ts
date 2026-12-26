@@ -9,6 +9,8 @@ export type NoteInput = Said & {
   action?: ReactNode;
   /** the operation it is about: the next note of the same key takes its place */
   key?: string;
+  /** about this very page as it stands: not kept for the document loaded again */
+  here?: boolean;
   /** it belongs to a form's state (Raised): the form takes it away, and a new failure says it again */
   bound?: boolean;
 };
@@ -43,7 +45,7 @@ function put(notes: readonly Note[]) {
 function keep() {
   clearTimeout(purge);
   try {
-    const kept = who === null ? [] : state.notes.filter((n) => Date.now() - n.at < KEEP_MS && n.kind !== "error" && !n.bound && typeof n.text === "string")
+    const kept = who === null ? [] : state.notes.filter((n) => Date.now() - n.at < KEEP_MS && n.kind !== "error" && !n.bound && !n.here && typeof n.text === "string")
       .map(({ kind, text, key, at, list, link, doc, testId }) => ({ kind, text, key, at, list, link, doc, testId }));
     if (kept.length) {
       sessionStorage.setItem(KEEP, JSON.stringify({ who, kept }));

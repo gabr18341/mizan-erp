@@ -266,5 +266,20 @@ test("a page read again that never answers: the button is given back after 15 se
   await expect(read).toHaveAttribute("aria-busy", "true");
   await expectNotice(page, "warning", "تعذّر تحديث الصفحة", { timeout: 20_000 });
   await expect(read).not.toHaveAttribute("aria-busy", "true");
-  await expect(notices(page, "warning").getByRole("button", { name: "أعد تحميل الصفحة" })).toBeVisible();
+  // its button loads the page, and the note is not said again on the fresh one
+  await page.unroute("**/design/notes/cases**");
+  await Promise.all([page.waitForEvent("load"), notices(page, "warning").getByRole("button", { name: "أعد تحميل الصفحة" }).click()]);
+  await hydrated(read);
+  await page.waitForTimeout(500);
+  await expect(notices(page)).toHaveCount(0);
+});
+
+test("a page read again that answers after the note: the note goes", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/design/notes/cases");
+  await page.waitForLoadState("networkidle");
+  await page.route("**/design/notes/cases**", async (route) => { if (route.request().headers()["rsc"]) await new Promise((r) => setTimeout(r, 18_000)); await route.continue(); });
+  await clickHydrated(page.getByRole("button", { name: "اقرأ الصفحة" }));
+  await expectNotice(page, "warning", "تعذّر تحديث الصفحة", { timeout: 20_000 });
+  await expect(notices(page)).toHaveCount(0, { timeout: 15_000 });
 });
