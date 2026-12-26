@@ -774,6 +774,18 @@ test.describe("stock documents (previews, no database)", () => {
     await expect(page.getByText(/يبقى أثره على الرصيد/)).toBeVisible();
   });
 
+  test("a cancellation after the counting is said apart from what moved, with what to do if the goods came back (T014)", async ({ page }) => {
+    await page.goto("/design/inventory/stock/count-review?corrected=1");
+    const note = page.getByText(/أُلغيت حركة واحدة بعد عدّ أصنافها/);
+    await expect(note).toBeVisible();
+    await expect(note).toContainText("أرز");
+    await expect(note).toContainText("+2");
+    await expect(note).toContainText("فأعد عدّ الصنف في جرد جديد");
+    await page.goto("/design/inventory/stock/count-review");
+    await expect(page.getByRole("columnheader", { name: "تحرّك بعد العدّ" })).toBeVisible();
+    await expect(page.getByText(/بعد عدّ أصنافها/)).toHaveCount(0);
+  });
+
   test("before a count is posted: the till that did not upload and the sales waiting are said on the page and in the dialog, and posting stays possible (T014)", async ({ page }) => {
     await page.goto("/design/inventory/stock/count-review?tills=1");
     await expect(page.getByText(/كاشير المدخل \(MAIN1\) عليه وردية مفتوحة ولم يرفع مبيعات منذ/)).toBeVisible();

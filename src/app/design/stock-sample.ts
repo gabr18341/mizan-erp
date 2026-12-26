@@ -156,13 +156,15 @@ export const sampleOpening: OpeningDetail = {
 /** The review of sampleCountSubmitted (R46, T014): two of the sugar were sold after it was counted (236 of 240), so its difference is -4 and 234 are left. */
 export const sampleCountExpectation: CountReview = {
   lines: [
-    { lineId: id(401), currentQty: "238", afterQty: "-2", diffQty: "-4", finalQty: "234" },
-    { lineId: id(402), currentQty: "3", afterQty: "0", diffQty: "-3", finalQty: "0" },
-    { lineId: id(404), currentQty: "12", afterQty: "0", diffQty: "0", finalQty: "12" },
-    { lineId: id(405), currentQty: "8", afterQty: "0", diffQty: "-0.75", finalQty: "7.25" },
+    { lineId: id(401), currentQty: "238", afterQty: "-2", correctedMoves: 0, correctedQty: "0", diffQty: "-4", finalQty: "234" },
+    { lineId: id(402), currentQty: "3", afterQty: "0", correctedMoves: 0, correctedQty: "0", diffQty: "-3", finalQty: "0" },
+    { lineId: id(404), currentQty: "12", afterQty: "0", correctedMoves: 0, correctedQty: "0", diffQty: "0", finalQty: "12" },
+    { lineId: id(405), currentQty: "8", afterQty: "0", correctedMoves: 0, correctedQty: "0", diffQty: "-0.75", finalQty: "7.25" },
   ],
   warnings: [],
 };
+/** The same review when a sale of the rice was cancelled after the rice was counted. */
+export const sampleCountCorrected: CountReview = { ...sampleCountExpectation, lines: sampleCountExpectation.lines.map((l) => (l.lineId === id(402) ? { ...l, correctedMoves: 1, correctedQty: "2" } : l)) };
 export const sampleTills: CountTillWarning[] = [
   { code: "TILL_NOT_SYNCED", tills: [{ code: "MAIN1", name: "كاشير المدخل", lastSyncAt: at("2026-12-01T17:20") }] },
   { code: "TILL_SALES_WAITING", count: 2, numbers: ["MAIN2-000118", "MAIN2-000119"] },

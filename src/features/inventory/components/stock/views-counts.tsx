@@ -16,6 +16,7 @@ import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { CategoryRow } from "@/types/inventory";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
 import type { CountDetail, CountReview, CountRow, DocNames, LateCount, WarehouseOption } from "@/types/stock";
+import { CountCorrections } from "./CountCorrections";
 import { CountSheet } from "./CountSheet";
 import { LateSales } from "./LateSales";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -121,6 +122,7 @@ export async function CountDocView({ ctx, doc, names, categories, expectation, l
             <Heading>{tc("lines")}</Heading>
             {doc.status === "submitted" ? <Text variant="meta">{t("previewNote")}</Text> : null}
             {(expectation?.lines ?? []).some((e) => e.afterQty !== "0") ? <Text variant="meta">{t("movedAfterNote")}</Text> : null}
+            {doc.status === "submitted" ? <CountCorrections review={expectation} lines={doc.lines} names={names} locale={locale} /> : null}
             <DataTable label={tc("lines")} rows={doc.lines} rowKey={(l) => l.id} rowState={(l) => (diffOf(l) && diffOf(l) !== "0" ? "bad" : undefined)} columns={[
               { key: "item", header: tc("item"), kind: "name", cell: (l) => itemLabel(names, l.itemId, locale) },
               { key: "batch", header: tc("batch"), cell: (l) => (l.batchId ? <bdi>{unbroken(names.batches[l.batchId]?.batchNo ?? "—")}</bdi> : "—") },

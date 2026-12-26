@@ -158,11 +158,11 @@ describe("stockService payloads", () => {
   });
   it("count review: the figures are the database's, as text, and the tills to check (T014)", async () => {
     const r = repoWith({ countReview: vi.fn(async () => ok({ status: "submitted", lines: [
-      { line_id: "l1", seen_qty: 0, after_qty: -21, diff_qty: -2, balance_qty: 79, final_qty: "77.000000" },
+      { line_id: "l1", seen_qty: 0, after_qty: -21, corrected_qty: "10.000000", corrected_moves: 1, diff_qty: -2, balance_qty: 79, final_qty: "77.000000" },
       { line_id: "l2", seen_qty: 0, after_qty: 0, diff_qty: -0.75, balance_qty: 8, final_qty: 7.25 },
     ], warnings: [{ code: "TILL_NOT_SYNCED", line: null, detail: { terminals: [{ id: "t", code: "MAIN1", name: "ك", last_sync_at: null }] } }, { code: "OTHER" }] })) });
     expect(await svc(r).countReview(C, T)).toMatchObject({ ok: true, data: {
-      lines: [{ lineId: "l1", currentQty: "79", afterQty: "-21", diffQty: "-2", finalQty: "77" }, { lineId: "l2", currentQty: "8", afterQty: "0", diffQty: "-0.75", finalQty: "7.25" }],
+      lines: [{ lineId: "l1", currentQty: "79", afterQty: "-21", correctedMoves: 1, correctedQty: "10", diffQty: "-2", finalQty: "77" }, { lineId: "l2", currentQty: "8", afterQty: "0", correctedMoves: 0, correctedQty: "0", diffQty: "-0.75", finalQty: "7.25" }],
       warnings: [{ code: "TILL_NOT_SYNCED", tills: [{ code: "MAIN1", name: "ك", lastSyncAt: null }] }],
     } });
   });

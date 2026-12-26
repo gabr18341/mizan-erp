@@ -3138,6 +3138,10 @@
         "movedAfter": "Moved after the count",
         "finalQty": "Final stock",
         "movedAfterNote": "What moved after the count keeps its effect on the stock. If it really happened before the count and was entered later, count the item again in a new count.",
+        "corrected": {
+          "title": "{count, plural, one {One movement was cancelled or reversed} other {# movements were cancelled or reversed}} after the item was counted:",
+          "body": "We treated this as a correction of the record, not as goods that moved, so it is not under “Moved after the count”. If the goods really came back to the shelf or left it, count the item again in a new count."
+        },
         "reviewFailed": "The differences could not be read now. Refresh the page before you post.",
         "correcting": "We chose the warehouse and the items whose sales arrived after the count was posted. Count them again.",
         "tills": {

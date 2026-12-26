@@ -29,7 +29,7 @@ import { sampleCompany, sampleLogo } from "../../../print-sample";
 import {
   ownerCtx, sampleAdjustments, sampleApprovers, sampleCountOpen, sampleCountPosted, sampleCounts, sampleCountSubmitted, sampleNames, sampleOpening, sampleOpenings,
   sampleReversal, sampleTransferDraft, sampleTransferReceived, sampleTransfers, sampleTransferSent, sampleWarehouses, sampleWriteOffDraft, sampleWriteOffPosted,
-  sampleWriteOffReversed, storeCtx, storeWarehouses, W, sampleCountExpectation, sampleLateCounts, sampleTills, sampleTransferDraftChanged, sampleWriteOffDraftChanged,
+  sampleWriteOffReversed, storeCtx, storeWarehouses, W, sampleCountCorrected, sampleCountExpectation, sampleLateCounts, sampleTills, sampleTransferDraftChanged, sampleWriteOffDraftChanged,
   sampleFractions, sampleDestinations, PREVIEW_TZ,
 } from "../../../stock-sample";
 import { branchScope } from "@/lib/branch/list-scope";
@@ -103,8 +103,8 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
       preview: sp.error ? { scope: "category", errors: { form: null, fields: { scope: "في النطاق صنف على جرد آخر مفتوح في هذا المخزن — اعتمد ذلك الجرد أو ألغِه، أو غيّر النطاق" }, lines: {}, rows: {} } } : undefined }),
     "count-sheet": () => CountDocView({ letterhead, ctx: storeCtx, doc: sampleCountOpen, names: sampleNames, categories: sampleCategories,
       preview: sp.error ? { entries: { [`${sampleCountOpen.lines[4].itemId}:`]: "7,25" }, problems: true } : { entries: { [`${sampleCountOpen.lines[4].itemId}:`]: "7.250" }, slowSave: sp.slowSave === "1" } }),
-    "count-review": () => CountDocView({ letterhead, ctx, doc: sampleCountSubmitted, names: sampleNames, categories: sampleCategories, // ?tills=1: what to check before the post; ?review=failed: the figures could not be read
-      expectation: sp.review === "failed" ? null : { ...sampleCountExpectation, warnings: sp.tills === "1" ? sampleTills : [] } }),
+    "count-review": () => CountDocView({ letterhead, ctx, doc: sampleCountSubmitted, names: sampleNames, categories: sampleCategories, // ?tills=1: what to check before the post; ?corrected=1: a cancellation after the counting; ?review=failed: the figures could not be read
+      expectation: sp.review === "failed" ? null : { ...(sp.corrected === "1" ? sampleCountCorrected : sampleCountExpectation), warnings: sp.tills === "1" ? sampleTills : [] } }),
     "count-posted": () => CountDocView({ letterhead, ctx, doc: sampleCountPosted, names: sampleNames, categories: sampleCategories, late: sp.late === "1" ? sampleLateCounts : [] }),
     "write-offs": () => WriteOffListView({ ctx, rows: sampleAdjustments.filter(here), names: sampleNames, tab: "all" }),
     "write-off-new": () => WriteOffNewView({ ctx, warehouses: sampleWarehouses, defaultWarehouseId: W.main,

@@ -28,7 +28,7 @@ export function tillWarnings(warnings: unknown): CountTillWarning[] {
 export function countReviewFromRpc(raw: unknown): CountReview {
   const r = rec(raw);
   return {
-    lines: list(r.lines).map((l): CountReviewLine => ({ lineId: str(l.line_id), currentQty: qty(l.balance_qty), afterQty: qty(l.after_qty), diffQty: qty(l.diff_qty), finalQty: qty(l.final_qty) })),
+    lines: list(r.lines).map((l): CountReviewLine => ({ lineId: str(l.line_id), currentQty: qty(l.balance_qty), afterQty: qty(l.after_qty), correctedMoves: Number(l.corrected_moves ?? 0), correctedQty: qty(l.corrected_qty ?? 0), diffQty: qty(l.diff_qty), finalQty: qty(l.final_qty) })),
     warnings: tillWarnings(r.warnings),
   };
 }
