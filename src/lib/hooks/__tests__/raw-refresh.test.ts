@@ -3,8 +3,10 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 
 // After an action the page is read again with useSettledRefresh(): the buttons that depend on the state wait until the new one is on the screen
-// (T014 defects 8 and 32; fix round 2, R6). These callers still use the plain router.refresh(): forms that empty themselves or go to another page,
-// saves whose button says the same before and after, and the auth pages. The numbers may only go down: a new caller takes the hook.
+// (T014 defects 8 and 32; fix round 2, R6). These callers still use the plain router.refresh(). Most are forms that empty themselves or go to another
+// page, saves whose button is the same before and after, and the auth pages. Some do have a button that follows the state and are the next to move:
+// closing a period, cancelling a voucher, reversing a journal entry, a customer's opening, the admin's companies and subscription requests. The
+// numbers may only go down: a new caller takes the hook.
 const PINNED: Record<string, number> = {
   "components/LocaleToggle.tsx": 1,
   "features/accounting/components/ChartOfAccounts.tsx": 4,

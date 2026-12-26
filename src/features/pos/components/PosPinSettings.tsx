@@ -12,6 +12,7 @@ import { Row } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
 import type { ActionResult } from "@/lib/actions/result";
 import { isStaleActionError } from "@/lib/actions/stale-action";
+import { useErrorState } from "@/lib/hooks/useErrorState";
 import { useNotify } from "@/lib/hooks/useNotify";
 import { setPosPinAction } from "../actions";
 import type { PosPinResult } from "../schemas";
@@ -44,7 +45,7 @@ export function posPinMessage(r: ActionResult<PosPinResult>, nowMs: number): { k
 export function PosPinSettings({ companyId, back = null }: { companyId: string; /** a validated `return` (nav round N2: «نقطة البيع» sent the member here) */ back?: string | null }) {
   const t = useTranslations("settings.posPin");
   const notify = useNotify();
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorState<string | null>(null);
   const setMsg = ({ text, ok }: { text: string; ok: boolean }) => {
     setError(ok ? null : text);
     if (ok) notify.success(text, { key: "pos-pin", link: back ? { label: t("returnBack"), href: back } : undefined });

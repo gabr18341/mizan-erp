@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import ts from "typescript";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { forget, snapshot, visible } from "@/components/ui/notify-store";
 
@@ -39,10 +40,29 @@ const sources = (dir: string): string[] => readdirSync(dir).flatMap((f) => {
 });
 const src = sources("src").map((f) => [f, readFileSync(f, "utf8")] as const);
 
-it("a warning with no document says why: tsc asks every call for one, and these alone pass null", () => {
-  // a share link, a page that did not refresh, and an answer about a member or a setting have no document
-  const nulls = src.filter(([f]) => !f.startsWith("src/app/design/")).flatMap(([f, s]) => [...s.matchAll(/notify\.(warnings?|saved)\((?:[^()]|\([^()]*(?:\([^()]*\)[^()]*)*\))*,\s*null\b/g)].map(() => f));
-  expect(nulls.sort()).toEqual(["src/features/sales/components/RevokeShareLink.tsx", "src/lib/hooks/useSettledRefresh.tsx"]);
+/** each call of `named` in a source, and the text of its nearest function that has a name or belongs to a named one */
+const parse = (f: string, code: string) => ts.createSourceFile(f, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const each = (n: ts.Node, visit: (n: ts.Node) => void) => { visit(n); ts.forEachChild(n, (c) => each(c, visit)); };
+
+/** The calls whose document is, or can be, nothing at all: null or undefined anywhere in it. */
+function withoutDocument(f: string, code: string): string[] {
+  const out: string[] = [];
+  each(parse(f, code), (n) => {
+    if (!ts.isCallExpression(n) || !ts.isPropertyAccessExpression(n.expression) || n.expression.expression.getText() !== "notify") return;
+    const at = { warning: 1, warnings: 1, saved: 2 }[n.expression.name.text];
+    if (at === undefined || !n.arguments[at]) return;
+    let nothing = false;
+    each(n.arguments[at], (x) => { if (x.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(x) && x.text === "undefined")) nothing = true; });
+    if (nothing) out.push(f.replace("src/", ""));
+  });
+  return out;
+}
+
+it("a warning with no document says why: tsc asks every call for one, and these alone may pass none", () => {
+  expect(withoutDocument("X.tsx", "notify.warnings(list, id ? doc : null, { op }); notify.warning(t('a'), (null as null)); notify.saved(t('a'), again, undefined); notify.warning(t('a'), doc);")).toHaveLength(3);
+  const none = src.filter(([f]) => !f.startsWith("src/app/design/")).flatMap(([f, s]) => withoutDocument(f, s));
+  // an item saved from its own page has its id; a share link, and a page that did not refresh, have no document
+  expect(none.sort()).toEqual(["features/inventory/components/ItemForm.tsx", "features/sales/components/RevokeShareLink.tsx", "lib/hooks/useSettledRefresh.tsx"]);
 });
 
 it("every way out of the account forgets the notes: each caller of the sign-out, and the frame of the pages for who is not signed in", () => {
@@ -54,13 +74,40 @@ it("every way out of the account forgets the notes: each caller of the sign-out,
   expect(text.get("src/components/AuthFrame.tsx")).toContain("<ForgetNotes />");
 });
 
-it("every screen that changes something and reads the page again says what it did (ruling 4)", () => {
-  const silent = src.filter(([f, s]) => f.startsWith("src/features/") && f.endsWith(".tsx") && /\brefresh\(\)/.test(s) && !/notify(\.|\[)/.test(s)).map(([f]) => f.replace("src/features/", ""));
-  expect(silent.sort()).toEqual([
-    // the auth pages and the till: their messages stay beside the button (the owner's rulings 5 and 6)
-    "platform/components/LoginForm.tsx", "platform/components/PosEntry.tsx", "platform/components/SignupForm.tsx", "platform/components/TwoStep.tsx",
-    "pos/components/PosApp.tsx", "pos/components/PosTill.tsx",
-    // the form that opened them says it, with the record chosen in it
-    "purchases/components/SupplierQuickAdd.tsx", "sales/components/CustomerQuickAdd.tsx",
+/** The functions that read the page again without a word: neither a note, nor a way to tell the screen that opened them. */
+function silent(f: string, code: string): string[] {
+  const source = parse(f, code);
+  const out = new Set<string>();
+  each(source, (n) => {
+    if (!ts.isCallExpression(n) || !/^(router\.)?refresh$/.test(n.expression.getText(source))) return;
+    let fn: ts.Node | undefined = n.parent;
+    while (fn && !ts.isFunctionLike(fn)) fn = fn.parent;
+    if (!fn || /\bnotify\b|sayWarnings\(|\bsay\(|\bapplied\(|\bon(Saved|Done|Added|Posted|Unmark)\(/.test(fn.getText(source))) return;
+    const name = ts.isFunctionDeclaration(fn) && fn.name ? fn.name.text : ts.isVariableDeclaration(fn.parent) ? fn.parent.name.getText(source) : "inline";
+    out.add(`${f.replace("src/features/", "")}: ${name}`);
+  });
+  return [...out];
+}
+
+it("every operation that reads the page again says what it did (ruling 4), function by function", () => {
+  expect(silent("X.tsx", "function A() { async function stop() { await x(); router.refresh(); } async function go() { notify.success(a); refresh(); } }")).toEqual(["X.tsx: stop"]);
+  const found = src.filter(([f]) => f.startsWith("src/features/") && f.endsWith(".tsx")).flatMap(([f, s]) => silent(f, s));
+  expect(found.sort()).toEqual([
+    "accounting/components/JournalEditor.tsx: recordedBefore",
+    "attachments/components/AttachmentsPanel.tsx: call",
+    "inventory/components/PriceListsManager.tsx: inline",
+    "inventory/components/stock/CountSheet.tsx: askPost",
+    "inventory/components/stock/TransferEditor.tsx: inline",
+    "inventory/components/stock/VoucherEditor.tsx: inline",
+    "inventory/components/stock/WriteOffEditor.tsx: inline",
+    "platform/components/ApprovalPinSettings.tsx: send",
+    "platform/components/LoginForm.tsx: onSubmit",
+    "platform/components/PosEntry.tsx: adopt",
+    "platform/components/PosEntry.tsx: approve",
+    "platform/components/PosEntry.tsx: inline",
+    "platform/components/PosEntry.tsx: onVisible",
+    "platform/components/SignupForm.tsx: onSubmit",
+    "platform/components/TwoStep.tsx: disable",
+    "platform/components/TwoStep.tsx: enrolled",
   ]);
 });
