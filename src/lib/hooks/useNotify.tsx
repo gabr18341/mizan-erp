@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useCallback, useContext, useMemo } from "react";
 import type { ReactNode } from "react";
 import { FixLink } from "@/components/ui/FixLink";
@@ -26,9 +27,15 @@ export type NotifyMore = Omit<NoteInput, "kind" | "text" | "bound"> & { /** the 
  */
 export function useNotify() {
   const inScope = useInScope();
+  const te = useTranslations("errors");
   return useMemo(() => {
     const say = (kind: NoteKind) => (text: string, { refusal, action, ...more }: NotifyMore = {}) =>
       push({ ...more, kind, text, action: inScope(action ?? (refusal ? <FixLink refusal={refusal} /> : undefined)) });
-    return { success: say("success"), warning: say("warning"), error: say("error"), dismiss: remove };
-  }, [inScope]);
+    return {
+      success: say("success"), warning: say("warning"), error: say("error"), dismiss: remove,
+      /** «حُفظ», or, when the server had this very record already (`again`), «مسجّل من قبل ولم يُسجَّل مرة أخرى», which stays. One takes the other's place. */
+      saved: (text: string, again: boolean, more: NotifyMore = {}) =>
+        (again ? say("warning")(te("recorded.before"), { key: "saved", ...more }) : say("success")(text, { key: "saved", ...more })),
+    };
+  }, [inScope, te]);
 }

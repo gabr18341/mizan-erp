@@ -5,6 +5,7 @@ import { fingerprintRows } from "../src/features/accounting/components/opening-i
 import { recordAnyway } from "./negative-cash-dialog";
 import { openOptions, pickOption, selectField } from "./search-select";
 import { dbSkipReason, probeSupabase, joinByInvite } from "./support";
+import { notices } from "./notice";
 
 // The rows the opening flow below pastes, as the screen sends them (for the saved-import fingerprint).
 const SENT = [
@@ -416,7 +417,7 @@ test.describe("accounting flows (need the database)", () => {
     await expect(page.getByRole("button", { name: "تراجع عن الأرصدة الافتتاحية" })).toHaveCount(0);
 
     // nav N3: the refusal carries its action, to the periods page and back here (principles 1 and 2)
-    const fix = page.getByRole("alert").getByRole("link", { name: "أعد فتح الفترة", exact: true });
+    const fix = notices(page, "error").getByRole("link", { name: "أعد فتح الفترة", exact: true });
     await expect(fix).toHaveAttribute("href", `/${companyId}/accounting/periods?return=${encodeURIComponent(`/${companyId}/accounting/opening`)}`);
     await fix.click();
     await page.getByRole("link", { name: "ارجع إلى حيث كنت" }).click();

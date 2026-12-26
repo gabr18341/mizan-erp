@@ -25,6 +25,7 @@ import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { deliveriesHref, deliveryLine, firstEntry, inLineUnit, noteHref } from "@/lib/inventory/deliveries";
 import type { DeliveryEntry } from "@/lib/inventory/deliveries";
 import type { DeliveryLine, DeliveryLoad } from "@/types/delivery";
+import { useNotify } from "@/lib/hooks/useNotify";
 import { postDeliveryAction } from "../../actions";
 import { fmtIsoDate, fmtNum, nameOf, unbroken } from "../stock/stock-format";
 import { NO_ERRORS } from "../stock/doc-errors";
@@ -43,9 +44,11 @@ function DeliveryFormBody({ companyId, load, today, warehouseId: asked, preview 
   const t = useTranslations("inventory.deliveries");
   const te = useTranslations("errors");
   const td = useTranslations("inventory.deliveries.errors");
+  const tc = useTranslations("inventory.stock.common");
   const locale = useLocale();
   const ui = useUiMessages();
   const router = useRouter();
+  const notify = useNotify();
   const created = useFormCreated();
   const requestIds = useDocumentRequestId();
   const inFlight = useRef(false);
@@ -89,8 +92,11 @@ function DeliveryFormBody({ companyId, load, today, warehouseId: asked, preview 
       if (res.ok) {
         requestIds.reset();
         created(); // the note exists: this invoice's delivery opens on what is left next time
-        const codes = [...new Set(res.warnings.map((w) => w.code).filter((c) => /^[A-Z_]{3,40}$/.test(c)))];
-        router.push(carryBranch(`${noteHref(companyId, res.data.id)}?saved=1${codes.length ? `&warn=${codes.join(".")}` : ""}`, window.location.search));
+        const codes = [...new Set(res.warnings.map((w) => w.code))];
+        notify.success(t("note.saved"));
+        const list = codes.map((c) => t(t.has(`warning.${c}`) ? `warning.${c}` : "warning.other"));
+        if (list.length) notify.warning(list.length > 1 ? tc("warningsHead") : list[0], list.length > 1 ? { list } : undefined);
+        router.push(carryBranch(noteHref(companyId, res.data.id), window.location.search));
         return; // the button stays blocked while the page changes
       }
       setSent(going.map((g) => g.invoiceLineId));
@@ -107,7 +113,7 @@ function DeliveryFormBody({ companyId, load, today, warehouseId: asked, preview 
       <LeaveGuard when={!pending && (Object.keys(entries).length > 0 || receiver.trim() !== "" || notes.trim() !== "")} messages={ui.leave} />
       <Text>{t("form.intro")}</Text>
       {load.unpaid ? <Alert tone="warning">{t("form.unpaid")}</Alert> : null}
-      {problem ? <Alert tone="error">{problem}</Alert> : null}
+      <ErrorAlert error={problem} />
       <RecordedBefore answer={requestIds.earlier} list={deliveriesHref(companyId)} open={(id) => noteHref(companyId, id)} />
       <ErrorAlert error={errors.form} refusal={errors.refusal ?? null} />
       <Card>

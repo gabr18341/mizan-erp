@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { dbSkipReason, probeSupabase, joinByInvite } from "./support";
+import { notices } from "./notice";
 
 // Flows that need Supabase (signup, onboarding, invites, RLS) skip themselves, with the reason named, when the instance
 // behind NEXT_PUBLIC_SUPABASE_URL is unreachable or requires email confirmation (see e2e/support.ts: a hosted project
@@ -213,7 +214,7 @@ test.describe("platform flows (need the database)", () => {
     await page.getByLabel("الرمز").fill("BH");
     await page.getByRole("button", { name: "احفظ" }).click();
     // the T005 Task 10b sentence: the plan's limit, and where to lift it (final fix wave: the old sentence was replaced then)
-    await expect(page.getByRole("alert").filter({ hasText: "وصلت إلى حد الفروع في باقتك — أوقف فرعاً أو أضف فروعاً من «الاشتراك»" })).toBeVisible();
+    await expect(notices(page, "error").filter({ hasText: "وصلت إلى حد الفروع في باقتك — أوقف فرعاً أو أضف فروعاً من «الاشتراك»" })).toBeVisible();
   });
 
   test("user A opening company B's id sees 'لا تملك صلاحية' and no data", async ({ page, browser }) => {

@@ -337,7 +337,7 @@ test.describe("purchases", () => {
     await picker.press("Enter");
     await page.getByLabel(`كمية ${short.name}`).filter({ visible: true }).fill("5");
     await page.getByRole("button", { name: "احفظ كمسودة" }).click();
-    await expect(page).toHaveURL(/\/purchases\/orders\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/purchases\/orders\/[0-9a-f-]{36}$/, { timeout: 20_000 });
     await openSection(page, "أوامر الشراء");
     await page.getByRole("link", { name: "أمر جديد" }).filter({ visible: true }).first().click();
     await expect(page.getByRole("combobox", { name: "المورد" })).toHaveValue("", { timeout: 20_000 });

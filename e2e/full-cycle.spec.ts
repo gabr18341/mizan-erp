@@ -222,7 +222,7 @@ test.describe("full cycle: purchases and payroll against the written figures (T0
     expect(poNumber).not.toBe("");
     await page.getByRole("link", { name: "عدّل الأمر" }).click();
     await page.getByRole("button", { name: "احفظ وجهّزه للإرسال" }).click();
-    await expect(page).toHaveURL(/\/purchases\/orders\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/purchases\/orders\/[0-9a-f-]{36}$/, { timeout: 20_000 });
     for (const qty of ["12", "8"]) {
       await page.getByRole("link", { name: "سجّل فاتورة المورد" }).click();
       await page.getByLabel(`كمية ${ITEM_B}`).filter({ visible: true }).fill(qty);

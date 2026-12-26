@@ -107,7 +107,7 @@ export function VoucherActions({ companyId, today, docDate, doc, lines, canDraft
   const draft = doc.status === "draft";
   const errorBox = <>
     <ErrorAlert error={error} refusal={refusal} />
-    {lineErrors.length > 0 ? <Alert tone="error"><Stack>{lineErrors.map((m) => <Text key={m} as="span">{m}</Text>)}</Stack></Alert> : null}
+    <ErrorAlert error={lineErrors.join(" · ")} />
   </>;
   return (
     <Stack>

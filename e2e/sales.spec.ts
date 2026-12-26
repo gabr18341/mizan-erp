@@ -98,7 +98,7 @@ test.describe("sales", () => {
     const w = await world(page);
     await fillCreditSale(page, w);
     await page.getByRole("button", { name: "اعتمد البيع" }).click();
-    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}/, { timeout: 20_000 });
 
     await page.goto(`/${w.companyId}`);
     // this month by default: 10,000 sold, nothing the month before → no honest percentage, so «no comparison» and no arrow
@@ -165,7 +165,7 @@ test.describe("sales", () => {
     await expect(page.getByTestId("sale-total")).toContainText("4,600");
     await expect(page.getByText(/حسب قائمة أسعار هذا العميل/)).toBeVisible();
     await page.getByRole("button", { name: "اعتمد البيع" }).click();
-    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}/, { timeout: 20_000 });
     await expect(page.getByTestId("invoice-total")).toContainText("4,600");
     // nothing left behind: one posted invoice, no draft
     const docs = must(await w.owner.from("sales_invoices").select("status").eq("company_id", w.companyId), "invoices") as { status: string }[];
@@ -176,7 +176,7 @@ test.describe("sales", () => {
     const w = await world(page);
     await fillCreditSale(page, w);
     await page.getByRole("button", { name: "اعتمد البيع" }).dblclick();
-    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}$/, { timeout: 20_000 });
     await expect(page.getByTestId("invoice-total")).toContainText("10,000");
     const invoices = must(await w.owner.from("sales_invoices").select("id,number,status").eq("company_id", w.companyId), "invoices") as { id: string; number: string; status: string }[];
     expect(invoices).toHaveLength(1);
@@ -232,7 +232,7 @@ test.describe("sales", () => {
     await page.locator("input[type=file]").setInputFiles({ name: "bankak.png", mimeType: "image/png", buffer: png });
     await expect(page.getByText("أُرفقت الصورة")).toBeVisible({ timeout: 20_000 });
     await page.getByRole("button", { name: "اعتمد البيع" }).click();
-    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}$/, { timeout: 20_000 });
     const [popup] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "افتح الصورة" }).click()]);
     await popup.waitForURL(/\/storage\/v1\/object\/sign\/payment-attachments\//, { timeout: 20_000 });
   });

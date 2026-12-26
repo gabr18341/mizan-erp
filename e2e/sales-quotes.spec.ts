@@ -70,7 +70,7 @@ async function postConvertedDraft(page: Page) {
   await page.getByRole("combobox", { name: "طريقة الدفع" }).selectOption("credit");
   await expect(page.getByTestId("sale-remaining")).toHaveText("المدفوع يساوي الإجمالي");
   await page.getByRole("button", { name: "اعتمد البيع" }).click();
-  await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+  await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}$/, { timeout: 20_000 });
 }
 
 test.describe("sales quotes", () => {
@@ -91,7 +91,7 @@ test.describe("sales quotes", () => {
     await qty.fill("2");
     await expect(page.getByTestId("sale-total")).toContainText("10,000");
     await page.getByRole("button", { name: "احفظ العرض" }).click();
-    await expect(page).toHaveURL(/\/sales\/quotes\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/quotes\/[0-9a-f-]{36}$/, { timeout: 20_000 });
     const quoteUrl = page.url().split("?")[0];
     const quoteId = quoteUrl.split("/").pop()!;
     await expect(page.getByTestId("quote-total")).toContainText("10,000");

@@ -4,6 +4,7 @@ import type { Browser, Page } from "@playwright/test";
 
 import { SUPABASE_URL, dbSkipReason, probeSupabase, readBody, joinByInvite } from "./support";
 import { openOptions, pickOption, selectField } from "./search-select";
+import { notices } from "./notice";
 
 // T003 Task 9a: the inventory catalog screens. DB-backed flows skip themselves (reason named) when Supabase is unreachable or
 // would send real emails; CI runs them against the local stack with E2E_REQUIRE_SUPABASE=1, where they must run.
@@ -244,7 +245,7 @@ test.describe("inventory catalog flows (need the database)", () => {
     await page.getByLabel("سعر قطاعي — كرتونة").fill("34000");
     await page.getByRole("button", { name: "احفظ الصنف" }).click();
     await expect(page.getByText("حُفظ الصنف")).toBeVisible({ timeout: 20_000 });
-    await expect(page).toHaveURL(/\/inventory\/items\/[0-9a-f-]{36}(\?saved=1)?$/);
+    await expect(page).toHaveURL(/\/inventory\/items\/[0-9a-f-]{36}$/);
 
     await page.goto(`${company}/inventory/items`);
     await page.getByLabel("ابحث بالاسم أو الرمز أو الباركود").fill("6221111111112");
@@ -256,7 +257,7 @@ test.describe("inventory catalog flows (need the database)", () => {
     await page.getByLabel("باركود جديد للوحدة 1").fill("6221111111112");
     await page.getByRole("button", { name: "أضف باركود للوحدة 1" }).click();
     await page.getByRole("button", { name: "احفظ الصنف" }).click();
-    await expect(page.getByRole("alert").filter({ hasText: "6221111111112" })).toBeVisible();
+    await expect(notices(page, "error").filter({ hasText: "6221111111112" })).toBeVisible();
   });
 
   test("a dollar-priced item shows a new pound price after the exchange rate changes", async ({ page }) => {

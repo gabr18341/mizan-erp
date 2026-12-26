@@ -29,6 +29,9 @@ import { afterApply, bulkReviewHref, classifyBulk } from "./bulk-model";
 import { fmtNum, nameOf } from "./format";
 import { useIntentKey } from "./stock/doc-client";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { ErrorAlert } from "@/components/ui/Alert";
+import { Form } from "@/components/ui/Form";
 
 const sessionStore = (): Storage | null => { try { return window.sessionStorage; } catch { return null; } };
 const GUARD_EVENT = "mizan-bulk-guard";
@@ -42,14 +45,13 @@ export function PriceListsManager({ companyId, lists, categories, canManage, pre
   preview?: { bulk?: { listId: string; categoryId?: string; percent: string; count: number; uncertain?: boolean } };
 }) {
   const t = useTranslations("inventory.priceLists");
-  const te = useTranslations("errors");
   const locale = useLocale();
   const router = useRouter();
+  const notify = useNotify();
   const once = useCreateOnce();
   const toggle = useActionForm(savePriceListAction);
   const [editing, setEditing] = useState<PriceListRow | "new" | null>(null);
   const [bulkOpen, setBulkOpen] = useState(!!preview?.bulk);
-  const [notice, setNotice] = useState<string | null>(null);
   // The "outcome unknown" guard of the bulk update lives here, per price list, not in the dialog: closing and reopening the dialog
   // (it is remounted each time) must not forget it. It is lifted only when the person confirms they reviewed the prices.
   const [local, setLocal] = useState<BulkGuard>(() => (preview?.bulk?.uncertain ? lock(emptyGuard, preview.bulk.listId) : emptyGuard));
@@ -64,19 +66,17 @@ export function PriceListsManager({ companyId, lists, categories, canManage, pre
   };
 
   async function patch(l: PriceListRow, body: { isDefault?: boolean; isActive?: boolean }, message: string) {
-    setNotice(null);
     const res = await toggle.submit({ companyId, id: l.id, nameAr: l.nameAr, ...body });
-    if (res?.ok) { setNotice(message); router.refresh(); }
+    if (res?.ok) { notify.success(message); router.refresh(); }
   }
 
   return (
     <div className="mz-stack mz-stack--lg">
-      {notice ? <Banner tone="info">{notice}</Banner> : null}
-      {toggle.error ? <Banner tone="error">{toggle.error}</Banner> : null}
+      <ErrorAlert error={toggle.error} />
       {canManage ? (
         <div className="mz-row">
-          <Button variant="primary" onClick={() => { setNotice(null); setEditing("new"); }}>{t("add")}</Button>
-          <Button onClick={() => { setNotice(null); setBulkOpen(true); }}>{t("bulk")}</Button>
+          <Button variant="primary" onClick={() => { setEditing("new"); }}>{t("add")}</Button>
+          <Button onClick={() => { setBulkOpen(true); }}>{t("bulk")}</Button>
         </div>
       ) : null}
       <Card>
@@ -99,7 +99,7 @@ export function PriceListsManager({ companyId, lists, categories, canManage, pre
                   {canManage ? (
                     <td className="mz-actions-cell">
                       <div className="mz-actions">
-                        <Button variant="ghost" onClick={() => { setNotice(null); setEditing(l); }}>{t("edit")}<span className="mz-sr"> {l.nameAr}</span></Button>
+                        <Button variant="ghost" onClick={() => { setEditing(l); }}>{t("edit")}<span className="mz-sr"> {l.nameAr}</span></Button>
                         {!l.isDefault && l.isActive ? <Button variant="ghost" disabled={toggle.pending} onClick={() => patch(l, { isDefault: true }, t("madeDefault"))}>{t("makeDefault")}<span className="mz-sr"> {l.nameAr}</span></Button> : null}
                         {!l.isDefault ? <Button variant="ghost" disabled={toggle.pending} onClick={() => patch(l, { isActive: !l.isActive }, l.isActive ? t("stopped") : t("restarted"))}>{l.isActive ? t("stop") : t("restart")}<span className="mz-sr"> {l.nameAr}</span></Button> : null}
                       </div>
@@ -114,10 +114,10 @@ export function PriceListsManager({ companyId, lists, categories, canManage, pre
       {canManage ? (
         <>
           <ListDialog once={once} key={editing === null ? "closed" : editing === "new" ? "new" : editing.id} companyId={companyId} editing={editing}
-            onClose={() => setEditing(null)} onSaved={(again) => { setEditing(null); setNotice(again ? te("recorded.before") : t("saved")); router.refresh(); }} />
+            onClose={() => setEditing(null)} onSaved={(again) => { setEditing(null); notify.saved(t("saved"), again); router.refresh(); }} />
           <BulkPriceDialog key={bulkOpen ? "open" : "shut"} companyId={companyId} lists={lists.filter((l) => l.isActive)} categories={categories} open={bulkOpen}
             initial={preview?.bulk} guard={guard} onLock={(id) => updateGuard((g) => lock(g, id))}
-            onReviewed={(id) => { updateGuard((g) => release(g, id)); router.refresh(); }} onClose={() => setBulkOpen(false)} onDone={(n, listId) => { updateGuard((g) => release(g, listId)); setBulkOpen(false); setNotice(t("bulkDone", { count: n })); router.refresh(); }} />
+            onReviewed={(id) => { updateGuard((g) => release(g, id)); router.refresh(); }} onClose={() => setBulkOpen(false)} onDone={(n, listId) => { updateGuard((g) => release(g, listId)); setBulkOpen(false); notify.success(t("bulkDone", { count: n })); router.refresh(); }} />
         </>
       ) : null}
     </div>
@@ -145,16 +145,16 @@ function ListDialog({ companyId, once, editing, onClose, onSaved }: { companyId:
   }
   return (
     <Dialog open={editing !== null} onClose={onClose} title={list ? t("editTitle") : t("addTitle")} closeLabel={c("cancel")}>
-      <form onSubmit={onSubmit} className="mz-stack" noValidate>
+      <Form onSubmit={onSubmit}>
         {list ? null : <RecordedBefore answer={once.earlierOf()} />}
-        {form.error && (list || !once.earlierOf()) ? <Banner tone="error">{form.error}</Banner> : null}
+        <ErrorAlert error={form.error && (list || !once.earlierOf()) ? form.error : null} />
         <Field label={t("nameAr")} value={nameAr} onChange={(e) => setNameAr(e.target.value)} required error={form.fields.nameAr} maxLength={120} />
         <Field label={t("nameEn")} value={nameEn} onChange={(e) => setNameEn(e.target.value)} dir="ltr" error={form.fields.nameEn} maxLength={120} />
         <div className="mz-row">
           <Button variant="primary" type="submit" disabled={form.pending}>{c("save")}</Button>
           <Button onClick={onClose}>{c("cancel")}</Button>
         </div>
-      </form>
+      </Form>
     </Dialog>
   );
 }
@@ -233,7 +233,7 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, guard, o
       {stalled ? <Banner tone="warn">{ui.stalled}</Banner> : null}
       {step.kind === "confirm" ? (
         <div className="mz-stack">
-          {notice === "refused" && form.error ? <Banner tone="error">{t("bulkRefused", { message: form.error })}</Banner> : null}
+          <ErrorAlert error={notice === "refused" && form.error ? t("bulkRefused", { message: form.error }) : null} />
           {locked ? (
             <Banner tone="warn">
               <span>{t(retry ? "bulkUncertainRetry" : "bulkUncertain")} </span>
@@ -258,8 +258,8 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, guard, o
           </div>
         </div>
       ) : (
-        <form onSubmit={review} className="mz-stack" noValidate>
-          {countError ? <Banner tone="error">{countError}</Banner> : null}
+        <Form onSubmit={review}>
+          <ErrorAlert error={countError} />
           <SearchSelect label={t("bulkList")} messages={ui.select} value={listId} onChange={setListId} error={form.fields.priceListId}
             options={lists.map((l) => ({ value: l.id, label: nameOf(l, locale) }))} />
           <SearchSelect label={t("bulkCategory")} messages={ui.select} value={categoryId} onChange={setCategoryId} error={form.fields.categoryId}
@@ -270,7 +270,7 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, guard, o
             <Button variant="primary" type="submit" disabled={step.kind === "counting" || !listId || percent.trim() === ""}>{step.kind === "counting" ? c("loading") : t("bulkReview")}</Button>
             <Button onClick={close}>{c("cancel")}</Button>
           </div>
-        </form>
+        </Form>
       )}
     </Dialog>
   );

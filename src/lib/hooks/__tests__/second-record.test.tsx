@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { forget, push, snapshot, visible } from "@/components/ui/notify-store";
 import { SavedBefore } from "@/components/ui/SavedBefore";
 import { recordedIn } from "@/lib/actions/recorded";
 import type { ActionResult } from "@/lib/actions/result";
@@ -151,7 +152,7 @@ const cases: Record<string, Case> = {
   "supplier from the invoice": { form: () => <HeldSupplier />, at: inDialog(""), table: "suppliers", type: field({ name: "مورد", phone: "0922" }), older: { name: "مورد", phone: "0911" }, has: { phone: "0922" }, about: "0922", edit: field({ phone: "0933" }), now: { phone: "0933" } },
   employee: { form: () => <EmployeeForm contact={null} companyId={C} employee={null} branches={[{ value: A, label: "أ" }]} departments={[]} members={[]} defaultBranchId={A} today="2026-12-22" canManage /> as ReactElement, table: "employees",
     type: field({ name: "محمد", phone: "0912345672" }), older: { full_name: "محمد", phone: "0911" }, has: { full_name: "محمد" }, edit: field({ name: "محمد علي" }), now: { full_name: "محمد علي" } },
-  item: { form: () => <ItemForm companyId={C} detail={null} categories={[]} units={[{ id: U, nameAr: "حبة", nameEn: null, isActive: true, allowsFractions: false }] as never} priceLists={[]} taxes={[]} branches={[]} canManage canPrices costVisible={false} costLabels={{} as never} justSaved={false} />,
+  item: { form: () => <ItemForm companyId={C} detail={null} categories={[]} units={[{ id: U, nameAr: "حبة", nameEn: null, isActive: true, allowsFractions: false }] as never} priceLists={[]} taxes={[]} branches={[]} canManage canPrices costVisible={false} costLabels={{} as never} />,
     table: "items", type: field({ code: "S1", nameAr: "شاي" }), older: { code: "S1", name_ar: "سكر" }, has: { name_ar: "شاي" }, about: "شاي", other: field({ code: "S2" }) },
   unit: { form: () => <UnitsManager companyId={C} units={[]} canManage />, open: click("add"), at: inDialog("UnitDialog"), table: "units", type: field({ nameAr: "كرتون" }), older: { name_ar: "كرتون" }, has: {}, other: field({ nameAr: "كرتون 12" }) },
   category: { form: () => <CategoriesManager companyId={C} categories={[]} canManage />, open: click("add"), at: inDialog("CategoryDialog"), table: "item_categories", type: field({ nameAr: "عصير" }), older: { name_ar: "عصير", parent_id: G }, has: { name_ar: "عصير" }, edit: field({ nameAr: "عصير 2" }), now: { name_ar: "عصير 2" } },
@@ -189,10 +190,12 @@ const start = (c: Case) => {
 };
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
 const older = (c: Case) => { net.tables[c.table] = [{ id: "older", company_id: C, code: "C1", currency: "SDG", ...c.older, created_by: "me", created_at: ago(3), updated_by: "me", updated_at: ago(3) }]; };
-beforeEach(() => { Object.assign(net, { mode: "ok", last: undefined, tables: {}, calls: [], said: [] }); net.kept.clear(); net.push.mockReset(); net.added.mockReset(); typed.clear(); });
+beforeEach(() => { forget(); Object.assign(net, { mode: "ok", last: undefined, tables: {}, calls: [], said: [] }); net.kept.clear(); net.push.mockReset(); net.added.mockReset(); typed.clear(); });
 
-/** «مسجّل من قبل»: on this page, on the record's own page it goes to, or by the form that opened the dialog. */
-const toldBefore = (m: Driven) => m.elements().some((e) => e.props.children === "recorded.before" || e.props.children === "recorded.addition" || e.type === SavedBefore) || net.push.mock.calls.some(([to]) => String(to).includes("saved=again")) || net.added.mock.lastCall?.[1] === true;
+/** what the notification centre says now (T014-2) */
+const notes = () => visible(snapshot()).map((n) => n.text);
+/** «مسجّل من قبل»: said by a note, in this form, or by the form that opened the dialog. */
+const toldBefore = (m: Driven) => notes().some((x) => x === "recorded.before" || x === "recorded.addition") || m.elements().some((e) => e.props.children === "recorded.before" || e.props.children === "recorded.addition" || e.type === SavedBefore) || net.push.mock.calls.some(([to]) => String(to).includes("saved=again")) || net.added.mock.lastCall?.[1] === true;
 
 // R42: the page lists the shell's branch only
 it("a box or a warehouse added to another branch than the one listed: the success says where it is", async () => {
@@ -306,18 +309,17 @@ describe("what is said of a repeated press is said of that press alone", () => {
     expect(net.tables.payroll_adjustments).toHaveLength(2);
     expect(notice()).toBeUndefined();
   });
-  it("an item: a real edit after ?saved=again says «saved», not «not recorded again»", async () => {
+  it("an item saved again says «saved», not «not recorded again»", async () => {
     const detail = { id: id(30), code: "S", nameAr: "s", nameEn: null, categoryId: null, kind: "stock", baseUnitId: U, priceCurrency: "SDG", taxId: null, trackBatches: false, isWeighed: false, scaleCode: null, expiryAlertDays: null, minStock: null, isActive: true,
       units: [{ itemUnitId: id(31), unitId: U, factor: "1", isBase: true, barcodes: [] }], prices: [], branchPrices: [] } as never;
-    const f = driveForm(<ItemForm companyId={C} detail={detail} categories={[]} units={[{ id: U, nameAr: "حبة", nameEn: null, isActive: true, allowsFractions: false }] as never} priceLists={[]} taxes={[]} branches={[]} canManage canPrices costVisible={false} costLabels={{} as never} justSaved="again" />);
-    expect(toldBefore(f)).toBe(true);
+    push({ kind: "warning", text: "recorded.before", key: "saved" }); // what the page he came from said
+    const f = driveForm(<ItemForm companyId={C} detail={detail} categories={[]} units={[{ id: U, nameAr: "حبة", nameEn: null, isActive: true, allowsFractions: false }] as never} priceLists={[]} taxes={[]} branches={[]} canManage canPrices costVisible={false} costLabels={{} as never} />);
     f.change("nameAr", "شاي");
-    expect(toldBefore(f)).toBe(false);
     net.mode = "ok";
     await f.submit(); await wait();
     expect(net.last).toMatchObject({ ok: true });
     expect(toldBefore(f)).toBe(false);
-    expect(f.elements().some((e) => e.props.children === "saved")).toBe(true);
+    expect(notes()).toEqual(["saved"]);
   });
   it("the record's page: the address forgets ?saved=again at once, so the next save there or a reload does not say it; the rest of the address stays", () => {
     const replaceState = vi.fn(), location = window.location as unknown as Row;

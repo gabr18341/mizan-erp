@@ -11,7 +11,7 @@ import { useRef, useState, useTransition } from "react";
 import { usePendingStall } from "@/components/ui/use-pending-stall";
 import type { FormEvent } from "react";
 import { FixLink } from "@/components/ui/FixLink";
-import { Alert, ErrorAlert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert, WarningAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Form } from "@/components/ui/Form";
@@ -23,6 +23,7 @@ import type { DocumentPlace } from "@/lib/branch/document-default";
 import { carryBranch } from "@/lib/branch/current-branch";
 import type { AdjustmentReason, WarehouseOption } from "@/types/stock";
 import { ADJUSTMENT_REASONS } from "@/types/stock";
+import { useNotify } from "@/lib/hooks/useNotify";
 import { saveAdjustmentAction } from "../../actions";
 import { DocDateField, useDefaultDay } from "./DocDateField";
 import { DocLinesEditor } from "./DocLinesEditor";
@@ -60,6 +61,7 @@ function WriteOffEditorBody({ companyId, today, warehouses, fractions, branchNam
   const at = usePlace(place);
   const locale = useLocale();
   const router = useRouter();
+  const notify = useNotify();
   const docErrors = useDocErrors();
   const intent = useIntentKey();
   const formCreated = useFormCreated();
@@ -117,7 +119,7 @@ function WriteOffEditorBody({ companyId, today, warehouses, fractions, branchNam
       intent.reset();
       const d = res.data as { id: string; number: string };
       if (v.id) { own.saved(t("saved", { number: d.number })); startReread(() => router.refresh()); }
-      else { setCreated(true); formCreated(); startReread(() => router.push(carryBranch(`/${companyId}/inventory/write-offs/${d.id}`, window.location.search))); }
+      else { setCreated(true); formCreated(); notify.success(t("saved", { number: d.number })); startReread(() => router.push(carryBranch(`/${companyId}/inventory/write-offs/${d.id}`, window.location.search))); }
     } finally {
       setPending(false);
     }
@@ -150,7 +152,7 @@ function WriteOffEditorBody({ companyId, today, warehouses, fractions, branchNam
         </Stack>
       </Card>
       <ErrorAlert error={errors.form} refusal={errors.refusal} />
-      {rereadStalled ? <Alert tone="warning" action={<Button variant="ghost" onClick={() => window.location.reload()}>{tc("reload")}</Button>}>{tc("rereadStalled")}</Alert> : null}
+      {rereadStalled ? <WarningAlert action={<Button variant="ghost" onClick={() => window.location.reload()}>{tc("reload")}</Button>}>{tc("rereadStalled")}</WarningAlert> : null}
       {canSave ? (
         <StickyBar>
           <Row><Button variant="primary" type="submit" pending={busy} pendingLabel={t("saving")} disabled={v.lines.length === 0}>{t("save")}</Button></Row>

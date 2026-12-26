@@ -9,7 +9,6 @@ import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
@@ -20,6 +19,9 @@ import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { categoryOptions, flattenTree, subtreeIds } from "@/lib/inventory/category-tree";
 import type { CategoryRow } from "@/types/inventory";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { ErrorAlert } from "@/components/ui/Alert";
+import { Form } from "@/components/ui/Form";
 import { saveCategoryAction } from "../actions";
 import { nameOf } from "./format";
 
@@ -30,26 +32,23 @@ export function CategoriesManager({ companyId, categories, canManage, preview }:
   companyId: string; categories: CategoryRow[]; canManage: boolean; preview?: { editing?: Editing; error?: string };
 }) {
   const t = useTranslations("inventory.categories");
-  const te = useTranslations("errors");
   const locale = useLocale();
   const router = useRouter();
+  const notify = useNotify();
   const once = useCreateOnce();
   const toggle = useActionForm(saveCategoryAction);
   const [editing, setEditing] = useState<Editing | null>(preview?.editing ?? null);
-  const [notice, setNotice] = useState<string | null>(null);
   const rows = flattenTree(categories);
 
   async function setActive(cat: CategoryRow, isActive: boolean) {
-    setNotice(null);
     const res = await toggle.submit({ companyId, id: cat.id, nameAr: cat.nameAr, isActive });
-    if (res?.ok) { setNotice(isActive ? t("restarted") : t("stopped")); router.refresh(); }
+    if (res?.ok) { notify.success(isActive ? t("restarted") : t("stopped")); router.refresh(); }
   }
 
   return (
     <div className="mz-stack mz-stack--lg">
-      {notice ? <Banner tone="info">{notice}</Banner> : null}
-      {toggle.error || preview?.error ? <Banner tone="error">{toggle.error ?? preview?.error}</Banner> : null}
-      {canManage ? <div><Button variant="primary" onClick={() => { setNotice(null); setEditing({ mode: "add", parentId: null }); }}>{t("add")}</Button></div> : null}
+      <ErrorAlert error={toggle.error || preview?.error ? toggle.error ?? preview?.error : null} />
+      {canManage ? <div><Button variant="primary" onClick={() => { setEditing({ mode: "add", parentId: null }); }}>{t("add")}</Button></div> : null}
       <Card>
         {rows.length === 0 ? <>{/* D9 (nav N3): who adds them, for a member who reads only */}<p className="mz-body">{t("empty")}</p>{canManage ? null : <Text variant="meta">{t("whoAdds")}</Text>}</> : (
           <div>
@@ -61,8 +60,8 @@ export function CategoriesManager({ companyId, categories, canManage, preview }:
                 </span>
                 {canManage ? (
                   <div className="mz-actions">
-                    <Button variant="ghost" onClick={() => { setNotice(null); setEditing({ mode: "edit", cat }); }}>{t("edit")}<span className="mz-sr"> {cat.nameAr}</span></Button>
-                    {cat.isActive ? <Button variant="ghost" onClick={() => { setNotice(null); setEditing({ mode: "add", parentId: cat.id }); }}>{t("addChild")}<span className="mz-sr"> {cat.nameAr}</span></Button> : null}
+                    <Button variant="ghost" onClick={() => { setEditing({ mode: "edit", cat }); }}>{t("edit")}<span className="mz-sr"> {cat.nameAr}</span></Button>
+                    {cat.isActive ? <Button variant="ghost" onClick={() => { setEditing({ mode: "add", parentId: cat.id }); }}>{t("addChild")}<span className="mz-sr"> {cat.nameAr}</span></Button> : null}
                     <Button variant="ghost" disabled={toggle.pending} onClick={() => setActive(cat, !cat.isActive)}>
                       {cat.isActive ? t("stop") : t("restart")}<span className="mz-sr"> {cat.nameAr}</span>
                     </Button>
@@ -76,7 +75,7 @@ export function CategoriesManager({ companyId, categories, canManage, preview }:
       {canManage ? (
         <CategoryDialog once={once} key={editing ? (editing.mode === "edit" ? editing.cat.id : `new-${editing.parentId ?? ""}`) : "closed"}
           companyId={companyId} categories={categories} editing={editing} onClose={() => setEditing(null)}
-          onSaved={(again) => { setEditing(null); setNotice(again ? te("recorded.before") : t("saved")); router.refresh(); }} />
+          onSaved={(again) => { setEditing(null); notify.saved(t("saved"), again); router.refresh(); }} />
       ) : null}
     </div>
   );
@@ -110,9 +109,9 @@ function CategoryDialog({ companyId, once, categories, editing, onClose, onSaved
 
   return (
     <Dialog open={editing !== null} onClose={onClose} title={cat ? t("editTitle") : t("addTitle")} closeLabel={c("cancel")}>
-      <form onSubmit={onSubmit} className="mz-stack" noValidate>
+      <Form onSubmit={onSubmit}>
         {cat ? null : <RecordedBefore answer={once.earlierOf()} about={categories.find((x) => x.id === recordedIn(once.earlierOf() ?? undefined)?.of)?.nameAr} />}
-        {form.error && (cat || !once.earlierOf()) ? <Banner tone="error">{form.error}</Banner> : null}
+        <ErrorAlert error={form.error && (cat || !once.earlierOf()) ? form.error : null} />
         <Field label={t("nameAr")} value={nameAr} onChange={(e) => setNameAr(e.target.value)} required error={form.fields.nameAr} maxLength={120} />
         <Field label={t("nameEn")} value={nameEn} onChange={(e) => setNameEn(e.target.value)} dir="ltr" error={form.fields.nameEn} maxLength={120} />
         {/* a category cannot move under itself or one of its own sub-categories: those are left out */}
@@ -123,7 +122,7 @@ function CategoryDialog({ companyId, once, categories, editing, onClose, onSaved
           <Button variant="primary" type="submit" disabled={form.pending}>{c("save")}</Button>
           <Button onClick={onClose}>{c("cancel")}</Button>
         </div>
-      </form>
+      </Form>
     </Dialog>
   );
 }

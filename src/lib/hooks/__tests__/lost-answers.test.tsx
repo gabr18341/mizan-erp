@@ -242,7 +242,7 @@ const settings: Record<string, Case & { first: string }> = {
   branch: { form: () => <BranchesManager companyId="c" branches={[]} />, first: "B1", type: () => { typed.set("code", "B1").set("nameAr", "x"); }, edit: () => { typed.set("code", "B2"); } },
   "cash box": { form: () => <CashAccountsManager companyId="c" boxes={[]} branches={[]} canManage defaultBranchId={A} />, first: "خزينة", type: () => { typed.set("name", "خزينة").set("kind", "cash").set("branch", A).set("currency", "SDG"); }, edit: () => { typed.set("name", "خزينة 2"); } },
   "member invite": { form: () => <MembersManager companyId="c" companyName="c" currentUserId="u" members={[]} branches={[]} />, first: "a@example.com", type: () => { typed.set("email", "A@example.com").set("role", "cashier"); }, edit: () => { typed.set("email", "b@example.com"); } },
-  item: { form: () => <ItemForm companyId="c" detail={null} categories={[]} units={[{ id: "u", nameAr: "u", nameEn: null, isActive: true, allowsFractions: false }] as never} priceLists={[]} taxes={[]} branches={[]} canManage canPrices costVisible={false} costLabels={{} as never} justSaved={false} />,
+  item: { form: () => <ItemForm companyId="c" detail={null} categories={[]} units={[{ id: "u", nameAr: "u", nameEn: null, isActive: true, allowsFractions: false }] as never} priceLists={[]} taxes={[]} branches={[]} canManage canPrices costVisible={false} costLabels={{} as never} />,
     first: "S1", type: set("code", "S1"), edit: set("code", "S2") },
 };
 describe("a setting or an item is added once too", () => {
@@ -431,7 +431,7 @@ describe("what is held, and for whom", () => {
     const unit = (id: string, factor: string) => ({ itemUnitId: `iu-${id}`, unitId: id, factor, isBase: factor === "1", barcodes: [] });
     const f = driveForm(<ItemForm companyId="c" detail={{ id: "i", code: "S", nameAr: "s", nameEn: null, categoryId: null, kind: "stock", baseUnitId: "p", priceCurrency: "SDG", taxId: null, trackBatches: false, isWeighed: false, scaleCode: null, expiryAlertDays: null, minStock: null, isActive: true,
       units: [unit("p", "1"), unit("k", "12")], prices: [], branchPrices: [] } as never} categories={[]} units={[{ id: "p", nameAr: "p", nameEn: null, isActive: true, allowsFractions: false }, { id: "k", nameAr: "k", nameEn: null, isActive: true, allowsFractions: false }] as never}
-      priceLists={[]} taxes={[]} branches={[]} canManage canPrices costVisible={false} costLabels={{} as never} justSaved={false} />);
+      priceLists={[]} taxes={[]} branches={[]} canManage canPrices costVisible={false} costLabels={{} as never} />);
     const generate = async (n: number) => { (f.elements().filter((e) => e.props["data-testid"] === "generate-barcode" || (Array.isArray(e.props.children) ? e.props.children.includes("generate") : e.props.children === "generate")).filter((e) => "onClick" in e.props)[n].props.onClick as () => void)(); await settle(); };
     act.send.mockResolvedValue(undefined);
     await generate(0);

@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { clickHydrated } from "./hydration";
 import { openOptions, pickOption, selectField } from "./search-select";
+import { notices } from "./notice";
 
 // T003 9c — previews (no database): O21 destinations for a branch-limited member, O22 per-unit decimals and the unit form switch.
 const PICKER = "أضف صنفاً بالاسم أو الرمز أو الباركود";
@@ -162,7 +163,7 @@ test.describe("settings controls: pointer, keyboard, pending, refusal (C1)", () 
     await cell.click();
     await expect(cell).toBeChecked();
     await expect(cell).toHaveAttribute("aria-busy", "true");
-    await expect(page.getByRole("alert").filter({ hasText: "سجّل دخولك ثم أعد المحاولة" })).toHaveCount(1, { timeout: 10_000 });
+    await expect(notices(page, "error").filter({ hasText: "سجّل دخولك ثم أعد المحاولة" })).toHaveCount(1, { timeout: 10_000 });
     await expect(cell).not.toBeChecked();
     await expect(cell).not.toHaveAttribute("aria-busy", "true");
   });
@@ -178,7 +179,7 @@ test.describe("settings controls: pointer, keyboard, pending, refusal (C1)", () 
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await expect(sw).not.toBeChecked();
     await expect(sw).toHaveAttribute("aria-busy", "true");
-    await expect(page.getByRole("alert").filter({ hasText: "سجّل دخولك ثم أعد المحاولة" })).toHaveCount(1, { timeout: 10_000 });
+    await expect(notices(page, "error").filter({ hasText: "سجّل دخولك ثم أعد المحاولة" })).toHaveCount(1, { timeout: 10_000 });
     await expect(sw).toBeChecked();
   });
   test("the switch and a cell work from the keyboard (Space)", async ({ page }) => {
@@ -188,7 +189,7 @@ test.describe("settings controls: pointer, keyboard, pending, refusal (C1)", () 
     await sw.focus();
     await page.keyboard.press("Space");
     await expect(sw).not.toBeChecked();
-    await expect(page.getByRole("alert").filter({ hasText: "سجّل دخولك ثم أعد المحاولة" })).toHaveCount(1, { timeout: 10_000 });
+    await expect(notices(page, "error").filter({ hasText: "سجّل دخولك ثم أعد المحاولة" })).toHaveCount(1, { timeout: 10_000 });
     const cell = page.getByRole("checkbox", { name: "رؤية التكلفة — كاشير", exact: true });
     await cell.focus();
     await page.keyboard.press("Space");

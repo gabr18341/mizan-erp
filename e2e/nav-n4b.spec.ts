@@ -109,7 +109,7 @@ test.describe("nav round N4b screens", () => {
     await picker.fill(itemCode);
     await picker.press("Enter");
     await page.getByRole("button", { name: "اعتمد البيع" }).click();
-    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}$/, { timeout: 20_000 });
     await page.getByRole("button", { name: "ألغِ الرابط" }).click();
     await expect(page.getByText(/يتوقف عن فتحه فوراً/)).toBeVisible();
     await page.getByRole("button", { name: "نعم، ألغِ الرابط" }).click();

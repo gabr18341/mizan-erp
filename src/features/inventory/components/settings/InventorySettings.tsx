@@ -10,7 +10,6 @@ import { CellCheckbox, Switch } from "@/components/ui/inputs";
 import { Row, Stack } from "@/components/ui/layout";
 import { DescriptionList } from "@/components/ui/List";
 import { Restricted } from "@/components/ui/Restricted";
-import { LiveStatus } from "@/components/ui/states";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Tag } from "@/components/ui/Tag";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
@@ -21,6 +20,7 @@ import type { Asked, ReasonAccountOption } from "./settings-model";
 import { VoucherReasons } from "./VoucherReasons";
 import type { ReasonsPreview } from "./VoucherReasons";
 import type { VoucherReason } from "@/types/voucher";
+import { useNotify } from "@/lib/hooks/useNotify";
 
 export type MatrixCell = { role: string; permission: string; granted: boolean; byDefault: boolean; overridden: boolean };
 export type SettingsData = {
@@ -52,19 +52,18 @@ const without = <T,>(o: Record<string, T>, id: string) => Object.fromEntries(Obj
 export function InventorySettings({ data, reasonsPreview }: { data: SettingsData; reasonsPreview?: ReasonsPreview }) {
   const t = useTranslations("settings.inventory");
   const router = useRouter();
+  const notify = useNotify();
   const perm = useActionForm(setInventoryPermissionAction);
   const neg = useActionForm(setNegativeStockAction);
   // each control's asked value, kept until its own answer is on the page (N-3: two changes may be in flight; another control's refresh
   // never shows this one's old value); a refusal drops it, so the server's value shows again
   const [asked, setAsked] = useState<Record<string, Asked>>({});
-  const [status, setStatus] = useState<string | null>(null);
   const label = (p: string) => t(`permissions.perms.${key(p)}.label`);
 
   async function change(id: string, value: boolean, serverWas: boolean, send: () => Promise<{ ok: boolean } | undefined>, saved: () => string) {
-    setStatus(null);
     setAsked((a) => ({ ...a, [id]: { value, serverWas, inFlight: true } }));
     const res = await send();
-    if (res?.ok) { setAsked((a) => ({ ...a, [id]: { value, serverWas, inFlight: false } })); setStatus(saved()); router.refresh(); }
+    if (res?.ok) { setAsked((a) => ({ ...a, [id]: { value, serverWas, inFlight: false } })); notify.success(saved()); router.refresh(); }
     else setAsked((a) => without(a, id));
   }
   const toggle = (c: MatrixCell, role: string, granted: boolean) =>
@@ -79,7 +78,6 @@ export function InventorySettings({ data, reasonsPreview }: { data: SettingsData
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("title")} intro={t("intro")} />
       <Alert tone="info">{t("ownerOnly")}</Alert>
-      <LiveStatus>{status}</LiveStatus>
       <ErrorAlert error={perm.error ?? neg.error} refusal={perm.error ? perm.refusal : neg.refusal} />
       <Card>
         <Stack>

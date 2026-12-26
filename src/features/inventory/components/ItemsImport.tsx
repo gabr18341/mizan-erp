@@ -23,6 +23,8 @@ import { IMPORT_MAX_ROWS, buildTemplateCsv, fileLineOfRow, readImportFile, table
 import type { TableProblem } from "./import-parser";
 import { fmtNum } from "./format";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
+import { useNotify } from "@/lib/hooks/useNotify";
+import { ErrorAlert } from "@/components/ui/Alert";
 
 type Loaded = { fileName: string; rows: ImportRow[]; lines: number[] };
 type Done = { items: number; categories: number; units: number; barcodes: number; prices: number };
@@ -40,6 +42,7 @@ const KEYS = new Set<string>(IMPORT_KEYS);
 export function ItemsImport({ companyId, canManage, preview }: { companyId: string; canManage: boolean; preview?: ImportPreview }) {
   const keepBranch = useKeepBranch();
   const t = useTranslations("inventory.import");
+  const notify = useNotify();
   const te = useTranslations("errors");
   const c = useTranslations("common");
   const locale = useLocale();
@@ -118,7 +121,7 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
   async function onApply() {
     if (!loaded || !validation?.valid) return;
     const res = await apply.submit({ companyId, rows: loaded.rows, fileName: loaded.fileName, requestId: ids.get() });
-    if (res?.ok) { setDone(res.data as Done); ids.reset(); }
+    if (res?.ok) { setDone(res.data as Done); notify.success(t("done", { items: (res.data as Done).items })); ids.reset(); }
     else ids.refused(res);
   }
 
@@ -147,7 +150,7 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
     return (
       <Card>
         <div className="mz-stack" data-testid="import-done">
-          <Banner tone="info">{t("done", { items: done.items })}</Banner>
+          <p className="mz-body">{t("done", { items: done.items })}</p>
           <p className="mz-body">{t("doneDetail", { categories: done.categories, units: done.units, barcodes: done.barcodes, prices: done.prices })}</p>
           <div className="mz-row">
             <Button variant="primary" href={keepBranch(`/${companyId}/inventory/items`)}>{t("toItems")}</Button>
@@ -191,7 +194,7 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
           {capErrors.length > 0 ? (
             <Banner tone="error"><ul className="mz-list">{capErrors.map((er, i) => <li key={i}>{fieldMessage(te, "rows", er.code, { max: IMPORT_MAX_ROWS })}</li>)}</ul></Banner>
           ) : null}
-          {validateError ? <Banner tone="error">{validateError}</Banner> : null}
+          <ErrorAlert error={validateError} />
           <RecordedBefore answer={ids.earlier} list={`/${companyId}/inventory/items`} />
         </div>
       </Card>
@@ -244,7 +247,7 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
                 </tbody>
               </table>
             </div>
-            {apply.error && !ids.earlier ? <Banner tone="error">{apply.error}</Banner> : null}
+            <ErrorAlert error={apply.error && !ids.earlier ? apply.error : null} />
             <div className="mz-row">
               <Button variant="primary" onClick={onApply} disabled={!clean || apply.pending || !canManage}>{apply.pending ? c("loading") : t("apply")}</Button>
               <Button onClick={reset} disabled={apply.pending}>{c("cancel")}</Button>

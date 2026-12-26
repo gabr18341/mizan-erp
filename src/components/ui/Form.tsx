@@ -36,14 +36,19 @@ export function Form({ onSubmit, action, gap = "md", native = false, onChange, f
   const form = useRef<HTMLFormElement>(null);
   const waiting = useRef(false);
   useImperativeHandle(formRef, () => form.current!);
-  // after every render while it waits: the marks come with the answer, in a render of the form's owner
-  useEffect(() => {
+  const look = () => {
     if (waiting.current && !form.current?.querySelector('[aria-busy="true"]') && goToWrongField(form.current)) waiting.current = false;
-  });
+  };
+  // after every render while it waits: the marks come with the answer, in a render of the form's owner
+  useEffect(look);
   return (
     <form ref={form} action={action} className={`mz-stack${gap === "lg" ? " mz-stack--lg" : ""}`} noValidate={!native} onChange={onChange}
       onInput={() => { waiting.current = false; }}
-      onSubmit={(e) => { waiting.current = true; onSubmit?.(e); }}>
+      onSubmit={(e) => {
+        waiting.current = true;
+        onSubmit?.(e);
+        window.setTimeout(look); // pressed again on what is already marked: nothing is drawn again
+      }}>
       {children}
     </form>
   );
