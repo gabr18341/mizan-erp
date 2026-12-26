@@ -55,7 +55,7 @@ export function AttendanceToday({ companyId, day, today, people, stored, leaveTy
   } satisfies Mark]));
   const [marks, setMarks] = useState<Record<string, Mark>>(initial);
   const [open, setOpen] = useState<Record<string, { late?: boolean; ot?: boolean }>>(() => Object.fromEntries(stored.map((s) => [s.employeeId, { late: s.lateMinutes > 0, ot: s.overtimeHours > 0 }])));
-  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+  const [rowErrors, setRowErrors] = useErrorState<Record<string, string>>({});
   const [banner, setBanner] = useErrorState<{ text: string; refusal?: ActionResult<unknown> } | null>(null);
   const [pending, setPending] = useState(false);
   const leaves = leaveTypes.filter((l) => l.isActive);

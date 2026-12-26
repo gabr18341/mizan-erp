@@ -218,7 +218,7 @@ function SaleFormBody({ companyId, warehouses, customers, boxes, taxes, priceLis
   /** …and it is this very sale (or could not be compared): every press is refused until he starts another */
   const [theirs, setTheirs] = useState(false);
   /** an earlier press may be an invoice already: said (what pressing does, the list) until he presses, whatever he edits meanwhile */
-  const [warned, setWarned] = useState(false);
+  const [warned, setWarned] = useErrorState(false);
   const [need, setNeed] = useState<SaleApprovalNeed | null>(null);
   /** a credit refusal's approval: the PIN dialog opens only when the user asks for it, so the banner's other ways stay reachable (N5) */
   const [creditNeed, setCreditNeed] = useState<SaleApprovalNeed | null>(null);

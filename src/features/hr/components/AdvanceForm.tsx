@@ -65,7 +65,7 @@ function AdvanceFormBody({ companyId, employees, boxes, place, month, initialEmp
   const boxId = boxOf.value;
   const [notes, setNotes] = useState("");
   const [errors, setErrors] = useErrorState<HrErrors>(NO_HR_ERRORS);
-  const [lost, setLost] = useState(false);
+  const [lost, setLost] = useErrorState(false);
   const [pending, setPending] = useState(false);
   const cash = useNegativeCash();
   const preview = installmentSchedule({ amount, startMonth: start, ...(mode === "count" ? { installments: count } : { installmentAmount: each }) });

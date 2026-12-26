@@ -152,7 +152,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   const [quickAdd, setQuickAdd] = useState(false);
   const addOnce = useCreateOnce();
   /** the supplier an earlier press of the quick add had recorded */
-  const [lost, setLost] = useState(false);
+  const [lost, setLost] = useErrorState(false);
 
   const usableBoxes = boxes.filter((b) => b.branchId === branchId && b.currency === currency);
   const sdgBoxes = boxes.filter((b) => b.branchId === branchId && b.currency === "SDG");

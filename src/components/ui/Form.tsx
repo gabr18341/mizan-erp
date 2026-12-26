@@ -2,6 +2,7 @@
 
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { FormEvent, ReactNode, Ref, RefObject } from "react";
+import { failing } from "@/lib/hooks/useErrorState";
 import { FormMoves, WRONG } from "./Raised";
 
 const CONTROL = "input:not([type=hidden]), select, textarea, button";
@@ -15,63 +16,84 @@ export function goToWrongField(root: ParentNode | null): boolean {
     const at = holder ? [...holder.querySelectorAll<HTMLElement>(CONTROL)].find(usable) : e;
     if (!usable(at)) continue;
     at.focus({ preventScroll: true });
+    if (document.activeElement !== at) return false; // a dialog still open over it
     at.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     return true;
   }
   return false;
 }
 
-/** how long after the last sign of work a mark may still come (it comes with the answer's render) */
-const LATE_MS = 1000;
-
 /**
- * After a press that saves: moves to the first wrong field inside `root`, as soon as one is marked. It stops when the person types, or when the
- * answer has come and marked nothing. `moves`: go now if one is marked; true when this press has moved (ErrorAlert asks it).
+ * After a press that saves: moves to the first wrong field inside `root` when the refusal ARRIVES (the state that holds it is set: useErrorState,
+ * useActionMutation), however slow the line is, and though the person clicked elsewhere or answered a dialog meanwhile. No clock and no look at how the
+ * button waits. It does not when he has typed in the form since. `moved`: this refusal's field has the focus now (ErrorAlert asks it).
  */
 function useWrongField(root: RefObject<HTMLElement | null>) {
-  const [{ look, wait, moves, stop }] = useState(() => {
-    let press: "none" | "waiting" | "moved" = "none";
-    let end = 0;
-    const busy = () => !!root.current?.querySelector('[aria-busy="true"]');
-    const moves = () => {
-      if (press === "waiting" && goToWrongField(root.current)) press = "moved";
-      return press === "moved";
+  const [{ look, wait, moved, typed, settle }] = useState(() => {
+    let pressed = false;
+    /** still inside the press itself: what the form refuses at once, whatever state it keeps it in */
+    let now = false;
+    let has = false;
+    /** a refusal came while its field could not take the focus (its form still off, a dialog closing over it) */
+    let due = false;
+    /** marked before the press and never cleared since: they say nothing about this answer */
+    let old = new Set<Element>();
+    const marks = () => [...(root.current?.querySelectorAll(WRONG) ?? [])];
+    const go = () => {
+      const fresh = marks().some((m) => !old.has(m));
+      has = goToWrongField(root.current) && fresh;
+      due = fresh && !has;
+      if (has) pressed = false;
     };
     const look = () => {
-      if (press !== "waiting" || busy() || moves() || end) return;
-      end = window.setTimeout(() => { end = 0; if (press === "waiting" && !busy()) press = "none"; }, LATE_MS);
+      if (!pressed) return;
+      const standing = marks();
+      old = new Set([...old].filter((m) => standing.includes(m)));
+      const arrived = failing();
+      if (arrived || due || (now && standing.some((m) => !old.has(m)))) go();
+      if (arrived && due) window.setTimeout(look); // the dialog over it closes in this very render
     };
-    const wait = () => {
-      press = "waiting";
-      window.clearTimeout(end);
-      end = 0;
-      window.setTimeout(look); // pressed again on what is already marked: nothing is drawn again
+    return {
+      look,
+      wait: () => {
+        pressed = now = true;
+        has = due = false;
+        old = new Set(marks());
+        // pressed again on what is already marked: nothing is drawn again
+        window.setTimeout(() => { now = false; if (pressed) goToWrongField(root.current); });
+      },
+      moved: () => { if (pressed && failing()) look(); return has; },
+      typed: () => { pressed = has = due = false; },
+      settle: () => { has = false; },
     };
-    return { look, wait, moves, stop: () => { press = "none"; } };
   });
-  // after every render while it waits: the marks come with the answer, in a render of the form's owner
+  // after every render: the marks come with the answer, in a render of the form's owner
   useEffect(look);
   useEffect(() => {
     const el = root.current;
-    // any other button is another matter: what it is refused is said, not taken for this press's
-    const pressed = (e: Event) => { if (el?.contains(e.target as Node) && (e.target as Element).closest("[data-saves]")) wait(); else stop(); };
-    el?.addEventListener("input", stop);
+    const pressed = (e: Event) => {
+      if (el?.contains(e.target as Node) && (e.target as Element).closest("[data-saves]")) wait();
+      else settle(); // another button's refusal is said, not taken for this press's
+    };
+    // what is typed in a dialog over the form (an approval's PIN, a reason) belongs to the same press
+    const input = (e: Event) => { if ((e.target as Element).closest("dialog") === el?.closest("dialog")) typed(); };
+    el?.addEventListener("input", input);
     document.addEventListener("click", pressed, true);
-    return () => { el?.removeEventListener("input", stop); document.removeEventListener("click", pressed, true); };
-  }, [root, wait, stop]);
-  return { wait, moves };
+    return () => { el?.removeEventListener("input", input); document.removeEventListener("click", pressed, true); };
+  }, [root, wait, typed, settle]);
+  return { wait, moved };
 }
 
 /** A page that saves by buttons, with no form around its fields (the journal, today's attendance): the buttons say `data-saves`. */
 export function SavedByButtons({ children }: { children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
-  const { moves } = useWrongField(root);
-  return <div ref={root} className="mz-contents"><FormMoves.Provider value={moves}>{children}</FormMoves.Provider></div>;
+  const { moved } = useWrongField(root);
+  return <div ref={root} className="mz-contents"><FormMoves.Provider value={moved}>{children}</FormMoves.Provider></div>;
 }
 
 /**
  * A form that is validated by the server (noValidate) and lays its children out as a stack. After a submit it moves to the first wrong field, as
- * soon as one is marked (a button that saves without a submit says so with `data-saves`): at once for what the form itself refuses, after the answer for what the server does. It stops waiting when the person types.
+ * soon as one is marked (a button that saves without a submit says so with `data-saves`): at once for what the form itself refuses, when the answer comes for what the server does.
  */
 export function Form({ onSubmit, action, gap = "md", native = false, onChange, formRef, children }: {
   onSubmit?: (e: FormEvent<HTMLFormElement>) => void;
@@ -84,7 +106,7 @@ export function Form({ onSubmit, action, gap = "md", native = false, onChange, f
   children: ReactNode;
 }) {
   const form = useRef<HTMLFormElement>(null);
-  const { wait, moves } = useWrongField(form);
+  const { wait, moved } = useWrongField(form);
   useImperativeHandle(formRef, () => form.current!);
   return (
     <form ref={form} action={action} className={`mz-stack${gap === "lg" ? " mz-stack--lg" : ""}`} noValidate={!native} onChange={onChange}
@@ -92,7 +114,7 @@ export function Form({ onSubmit, action, gap = "md", native = false, onChange, f
         wait();
         onSubmit?.(e);
       }}>
-      <FormMoves.Provider value={moves}>{children}</FormMoves.Provider>
+      <FormMoves.Provider value={moved}>{children}</FormMoves.Provider>
     </form>
   );
 }

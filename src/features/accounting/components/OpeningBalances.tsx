@@ -102,7 +102,7 @@ export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [
   // T002D: the year the undo will reverse, from a fresh read when the dialog opens (a stale page could name another)
   const [announced, setAnnounced] = useState<UndoTarget | null>(null);
   const stateRead = useActionForm(openingStateAction);
-  const [rowErrors, setRowErrors] = useState<RowError[]>([]);
+  const [rowErrors, setRowErrors] = useErrorState<RowError[]>([]);
   const [failure, setFailure] = useErrorState<BatchResult | undefined>(undefined);
   const [alreadyApplied, setAlreadyApplied] = useState(false);
   const [tooMany, setTooMany] = useErrorState(false);
