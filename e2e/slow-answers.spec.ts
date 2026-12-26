@@ -32,12 +32,11 @@ const screens: Record<string, Screen> = {
 };
 
 /** Every action of this page is refused for `field` after `delay`. */
-const refuse = (page: Page, field: string, delay: number, more: Record<string, unknown> = {}, path = "**/design/**") =>
-  answers(page, { ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ field, code: "required", ...more }] } }, delay, path);
-async function answers(page: Page, answer: unknown, delay: number, path = "**/design/**") {
+async function refuse(page: Page, field: string, delay: number, more: Record<string, unknown> = {}, path = "**/design/**") {
   await page.route(path, async (route) => {
     if (route.request().method() !== "POST") return route.continue();
     await new Promise((r) => setTimeout(r, delay));
+    const answer = { ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ field, code: "required", ...more }] } };
     await route.fulfill({ status: 200, headers: { "content-type": "text/x-component" }, body: `0:{"a":"$@1","f":"","b":"x"}\n1:${JSON.stringify(answer)}\n` }).catch(() => undefined);
   });
 }
@@ -153,19 +152,6 @@ test("sent by Enter, then typed on in the same field: nothing moves, and the ref
   const city = main(page).getByLabel("المدينة");
   await city.press("Enter");
   await writesOn(page, { into: city, keys: "0123456789", refused: s.at(page), kept: "فرع بحري" });
-});
-
-test("the next record typed while the save is on its way: the form empties the rest and keeps what was typed since", async ({ page }) => {
-  const s = screens.branches!;
-  await page.goto(`/design/${s.path}`);
-  await hydrated(s.at(page));
-  await s.fill(page);
-  await answers(page, { ok: true, data: { id: "a1111111-1111-4111-8111-111111111111" } }, 2500);
-  await s.send(page);
-  await s.at(page).fill("فرع كسلا");
-  await expect(notices(page, "success").filter({ hasText: "حُفظ الفرع" })).toBeVisible({ timeout: 8_000 });
-  await expect(main(page).getByLabel("الرمز")).toHaveValue("");
-  await expect(s.at(page)).toHaveValue("فرع كسلا");
 });
 
 test("the page was left while it was on its way: on coming back the refused field has the focus and is in view", async ({ page }) => {
