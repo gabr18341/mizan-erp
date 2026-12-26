@@ -47,9 +47,13 @@ All components are RTL-correct (logical CSS properties), keep 44 px touch target
 | the operation was refused | `<ErrorAlert error refusal? action? testId? />` in the form | red note, stays, leaves with its page; inside a `Dialog` it is a line of the dialog |
 | a field is wrong | the `error` prop of the input, `rowError` of a table | at the field; `Form` moves to the first one after a submit |
 | a question first | `ConfirmDialog` | dialog |
-| a lasting state of the page | `Alert { tone?, action? }`, `Banner` | where it is drawn |
+| a group of fields is wrong (no input of its own to say it at) | `<FieldError>` | at the group; `Form` moves to it |
+| a lasting state of the page | `Alert { tone?, action? }`, `Banner`; in red or green `PageState { tone, action? }` (a list that could not be read, a file with wrong lines) | where it is drawn |
 
 - The app imports only `useNotify` and `ErrorAlert`; `Notifications` is mounted once in `Providers`, `notify-store` and `Raised` are its inside. The auth pages and the till's selling screen keep their messages in place.
+- The lint rule `mizan/messages` (`scripts/eslint/messages.mjs`) refuses `Alert` and `Banner` in the success or error tone, and the centre's inside, outside `eslint-inline-message-files.json`; that list only shrinks (`messages-rule.test.ts`).
+- `useNotify().saved(text, again?, more?)` for a record that may be the same one sent twice; `.warnings(list, more?)` for the server's `warnings`; `.dismiss(key)`.
+- A page that saves without a `<form>` is wrapped in `SavedByButtons` (from `Form`), and a save button that is not the primary one carries `data-saves`: pressing it shows a closed refusal again.
 - `key`: the operation. A note of the same key takes the place of the one before it.
 - After an operation read the page with `useSettledRefresh()`: buttons are `pending` while `settling`, then follow the server's state. No `done` of the component's own.
 - Server error code to text: `useActionForm()` (`.error` for the form, `.fields` per field) and `useErrorMessages()`; never write error sentences in a component.

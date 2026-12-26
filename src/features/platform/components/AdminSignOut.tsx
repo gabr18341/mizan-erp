@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/Button";
-import { forget } from "@/components/ui/notify-store";
+import { forgetNotes } from "@/lib/hooks/useNotify";
 import { Stack } from "@/components/ui/layout";
 import { dropSales } from "@/features/sales/components/sale-stash-drop";
 import { leaveByDocument } from "@/lib/actions/two-step";
@@ -22,7 +22,7 @@ export function AdminSignOut() {
         const res = await logout.mutateAsync(undefined).catch(() => null);
         if (res?.ok) {
           dropSales(window.sessionStorage);
-          forget();
+          forgetNotes();
           forgetTillSession(window.localStorage);
           // a document load, not the router: its cache may hold this session's redirects for the next account
           leaveByDocument("/login", window.location);

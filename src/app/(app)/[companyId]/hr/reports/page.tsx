@@ -2,7 +2,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import type { ReactNode } from "react";
 import { RouteSkeleton } from "@/components/Loaders";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, PageState } from "@/components/ui/Alert";
 import { DataTable } from "@/components/ui/DataTable";
 import { Actions, NoPrint, Stack } from "@/components/ui/layout";
 import { PrintAction } from "@/components/ui/PrintAction";
@@ -111,7 +111,7 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   const query = (extra: Record<string, string>) => `${base}?${new URLSearchParams({ ...keep, ...(range.from ? { from: range.from } : {}), ...(range.to ? { to: range.to } : {}), ...extra })}`;
   const scope = branchScope(shell, sp, base);
   let body: ReactNode;
-  if (!res.data) body = <Alert tone="error">{res.code === "INSUFFICIENT_PERMISSION" ? t("who") : t("failed")}</Alert>;
+  if (!res.data) body = <PageState tone="error">{res.code === "INSUFFICIENT_PERMISSION" ? t("who") : t("failed")}</PageState>;
   else if (rows.length === 0) body = <BranchEmpty scope={scope}>{t("empty")}</BranchEmpty>;
   else {
     body = (

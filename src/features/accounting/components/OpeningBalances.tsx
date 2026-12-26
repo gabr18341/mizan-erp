@@ -14,7 +14,7 @@ import { useActionForm } from "@/lib/hooks/useActionForm";
 import type { ActionResult } from "@/lib/actions/result";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import { useNotify } from "@/lib/hooks/useNotify";
-import { ErrorAlert, WarningAlert } from "@/components/ui/Alert";
+import { ErrorAlert, PageState, WarningAlert } from "@/components/ui/Alert";
 import { Form } from "@/components/ui/Form";
 import { applyOpeningAction, openingStateAction, undoOpeningAction, validateOpeningAction } from "../actions";
 import { keyOfSent, sentKeys } from "./line-index";
@@ -273,19 +273,19 @@ export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [
       <p className="mz-body">{t("intro")}</p>
       <ErrorAlert error={serverError} refusal={serverRefusal} />
       {prevBlock ? (
-        <Banner tone="error" action={isOwner ? (
+        <PageState tone="error" action={isOwner ? (
           <Button variant="danger" disabled={busy} onClick={() => void openUndo()}>{t("undo")}</Button>
         ) : undefined}>
           <span data-testid="opening-previous-incomplete">
             {t(isOwner ? "previousIncompleteOwner" : "previousIncompleteMember",
               { year: prevBlock.fiscalYear.slice(0, 4), applied: prevBlock.applied, count: prevBlock.batchCount })}
           </span>
-        </Banner>
+        </PageState>
       ) : null}
       {blockedResume ? (
-        <Banner tone="error" action={<Button onClick={() => setBlockedResume(false)}>{t("resumeBlockedAck")}</Button>}>
+        <PageState tone="error" action={<Button onClick={() => setBlockedResume(false)}>{t("resumeBlockedAck")}</Button>}>
           <span data-testid="opening-resume-blocked">{t("resumeBlocked")}</span>
-        </Banner>
+        </PageState>
       ) : null}
       <ErrorAlert error={tooMany ? t("tooManyRows", { max: OPENING_MAX_BATCHES * (batchSize ?? OPENING_BATCH_SIZE) }) : null} />
       {undone !== null ? (
@@ -325,14 +325,14 @@ export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [
       {locked ? <Banner tone="info"><span data-testid="opening-locked">{t(phase.kind === "stopped" && phase.nextBatch === 1 ? "lockedHintFirst" : "lockedHint")}</span></Banner> : null}
       {rowErrors.length ? (
         // C36 (nav N3, N4): a stock control account's balance comes from the opening stock screen, the customers' from each customer's page
-        <Banner tone="error" action={controlFixes.length > 0 ? <>{controlFixes.map((id) => <FixLink key={id} fix={{ id }} />)}</> : undefined}>
+        <PageState tone="error" action={controlFixes.length > 0 ? <>{controlFixes.map((id) => <FixLink key={id} fix={{ id }} />)}</> : undefined}>
           <ul className="mz-list" style={{ gap: 0 }}>
             {rowErrors.map((e, i) => (
               <li key={i} style={{ padding: 0, border: 0 }}>{t("rowError", { n: uiRow(e.row), message: errText(e) })}</li>
             ))}
           </ul>
           {suppliersControl ? <p className="mz-body">{t("controlSuppliers")}</p> : null}
-        </Banner>
+        </PageState>
       ) : null}
 
       <Card>

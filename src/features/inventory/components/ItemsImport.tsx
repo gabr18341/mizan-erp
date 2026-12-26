@@ -24,7 +24,7 @@ import type { TableProblem } from "./import-parser";
 import { fmtNum } from "./format";
 import { useKeepBranch } from "@/lib/hooks/useKeepBranch";
 import { useNotify } from "@/lib/hooks/useNotify";
-import { ErrorAlert } from "@/components/ui/Alert";
+import { ErrorAlert, PageState } from "@/components/ui/Alert";
 
 type Loaded = { fileName: string; rows: ImportRow[]; lines: number[] };
 type Done = { items: number; categories: number; units: number; barcodes: number; prices: number };
@@ -183,16 +183,16 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
           ) : <Banner tone="info">{t("noPermission")}</Banner>}
           {reading || validate.pending ? <p className="mz-body" role="status">{t("checking")}</p> : null}
           {fileProblem ? (
-            <Banner tone="error">
+            <PageState tone="error">
               {fileProblem.code === "too_large" ? t("problem.tooLarge", { max: fileProblem.max }) : fileProblem.code === "wrong_type" ? t("problem.wrongType") : t("problem.empty")}
-            </Banner>
+            </PageState>
           ) : null}
-          {readError ? <Banner tone="error">{readError}</Banner> : null}
+          {readError ? <PageState tone="error">{readError}</PageState> : null}
           {problems.length > 0 ? (
-            <Banner tone="error"><ul className="mz-list">{problems.map((p, i) => <li key={i}>{problemText(p)}</li>)}</ul></Banner>
+            <PageState tone="error"><ul className="mz-list">{problems.map((p, i) => <li key={i}>{problemText(p)}</li>)}</ul></PageState>
           ) : null}
           {capErrors.length > 0 ? (
-            <Banner tone="error"><ul className="mz-list">{capErrors.map((er, i) => <li key={i}>{fieldMessage(te, "rows", er.code, { max: IMPORT_MAX_ROWS })}</li>)}</ul></Banner>
+            <PageState tone="error"><ul className="mz-list">{capErrors.map((er, i) => <li key={i}>{fieldMessage(te, "rows", er.code, { max: IMPORT_MAX_ROWS })}</li>)}</ul></PageState>
           ) : null}
           <ErrorAlert error={validateError} />
           <RecordedBefore answer={ids.earlier} list={`/${companyId}/inventory/items`} />
@@ -207,9 +207,9 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
               <Banner tone="info">{t("clean", { rows: validation.rows, items: validation.items })}</Banner>
             ) : (
               // C40 (nav N3): a price column with no list of that kind: «أنشئ قائمة الأسعار» for the holders
-              <Banner tone="error" action={(validation?.errors ?? []).some((er) => er.code === "no_price_list") ? <FixLink fix={{ id: "priceLists" }} /> : undefined}>
+              <PageState tone="error" action={(validation?.errors ?? []).some((er) => er.code === "no_price_list") ? <FixLink fix={{ id: "priceLists" }} /> : undefined}>
                 {t("hasErrors", { count: badCount })}
-              </Banner>
+              </PageState>
             )}
             {validation.truncated ? <Banner tone="info">{t("truncated")}</Banner> : null}
             <div className="mz-table-wrap">

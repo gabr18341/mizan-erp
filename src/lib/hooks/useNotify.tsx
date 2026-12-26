@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { useCallback, useContext, useMemo } from "react";
 import type { ReactNode } from "react";
 import { FixLink } from "@/components/ui/FixLink";
-import { push, remove } from "@/components/ui/notify-store";
+import { forget, push, remove } from "@/components/ui/notify-store";
 import type { NoteInput, NoteKind } from "@/components/ui/notify-store";
 import type { ActionResult } from "@/lib/actions/result";
 import { FixBack, FixScope } from "@/lib/nav/fix-scope";
@@ -45,3 +45,6 @@ export function useNotify() {
     };
   }, [inScope, te, tn]);
 }
+
+/** Signed out: nothing of this member is left on the screen or in the tab. */
+export const forgetNotes = forget;

@@ -6,7 +6,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Amount } from "@/components/ui/Amount";
-import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Field } from "@/components/ui/Field";
@@ -19,6 +18,7 @@ import { availableOf } from "@/lib/inventory/available";
 import { categoryOptions } from "@/lib/inventory/category-tree";
 import type { ActionResult } from "@/lib/actions/result";
 import type { CategoryRow, CostLabels, ItemListRow, LookupResult, UnitRow } from "@/types/inventory";
+import { PageState } from "@/components/ui/Alert";
 import { enterTarget } from "./enter-target";
 import { fmtNum, itemHref, nameOf } from "./format";
 import { fetchLookup } from "./lookup-client";
@@ -134,9 +134,9 @@ export function ItemsList({
               <h2 className="mz-h-feature">{l("title")}</h2>
               <Button variant="ghost" onClick={() => setQuery("")}>{l("clear")}</Button>
             </div>
-            {!answer && lookup.isError ? <Banner tone="error">{l("failed")}</Banner> : null}
+            {!answer && lookup.isError ? <PageState tone="error">{l("failed")}</PageState> : null}
             {!answer && !lookup.isError ? <p className="mz-body">{l("searching")}</p> : null}
-            {answer && !answer.ok ? <Banner tone="error">{message(answer)}</Banner> : null}
+            {answer && !answer.ok ? <PageState tone="error">{message(answer)}</PageState> : null}
             {answer?.ok ? <LookupResults companyId={companyId} result={answer.data} currentBranch={currentBranch} /> : null}
           </div>
         </Card>

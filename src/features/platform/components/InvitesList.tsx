@@ -4,7 +4,6 @@ import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { Arrival } from "@/components/ui/Arrival";
-import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Field } from "@/components/ui/Field";
@@ -14,6 +13,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { LiveStatus } from "@/components/ui/states";
 import { Heading, SrOnly, Text } from "@/components/ui/text";
 import type { InviteProgress, MemberRow } from "@/types/platform";
+import { PageState } from "@/components/ui/Alert";
 import { inviteState, stateTone } from "./invite-progress";
 
 const NONE: InviteProgress = { expiresAt: null, expired: false, emailStatus: "none", emailAt: null, openedAt: null, codeAt: null, provedAt: null, capped: false };
@@ -104,7 +104,7 @@ export function InviteLinkCard({ link, companyName, again = false, quiet = false
     <Card tone="ice">
       <Stack data-testid="invite-link">
         <Heading>{t.rich("inviteReady", { email: () => <bdi dir="ltr">{link.email}</bdi> })}</Heading>
-        {quiet ? null : <Banner tone={link.mailed ? "success" : "warn"}>{t(link.capped ? "mailCapped" : again ? (link.mailed ? "act.reissued" : "act.reissuedNoMail") : link.mailed ? "mailSent" : "mailFailed")}</Banner>}
+        {quiet ? null : <PageState tone={link.mailed ? "success" : "warning"}>{t(link.capped ? "mailCapped" : again ? (link.mailed ? "act.reissued" : "act.reissuedNoMail") : link.mailed ? "mailSent" : "mailFailed")}</PageState>}
         <Field label={t("linkLabel")} readOnly dir="ltr" value={link.url} onFocus={(e) => e.currentTarget.select()} />
         <Row>
           <Button variant={link.mailed ? "secondary" : "primary"} icon="clipboard" onClick={() => void copy()}>{t("copyLink")}</Button>

@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { forget, push, snapshot, visible } from "@/components/ui/notify-store";
-import { SavedBefore } from "@/components/ui/SavedBefore";
 import { recordedIn } from "@/lib/actions/recorded";
 import type { ActionResult } from "@/lib/actions/result";
 import { documentPlace } from "@/lib/branch/document-default";
@@ -195,7 +194,7 @@ beforeEach(() => { forget(); Object.assign(net, { mode: "ok", last: undefined, t
 /** what the notification centre says now (T014-2) */
 const notes = () => visible(snapshot()).map((n) => n.text);
 /** «مسجّل من قبل»: said by a note, in this form, or by the form that opened the dialog. */
-const toldBefore = (m: Driven) => notes().some((x) => x === "recorded.before" || x === "recorded.addition") || m.elements().some((e) => e.props.children === "recorded.before" || e.props.children === "recorded.addition" || e.type === SavedBefore) || net.push.mock.calls.some(([to]) => String(to).includes("saved=again")) || net.added.mock.lastCall?.[1] === true;
+const toldBefore = (m: Driven) => notes().some((x) => x === "recorded.before" || x === "recorded.addition") || m.elements().some((e) => e.props.children === "recorded.before" || e.props.children === "recorded.addition") || net.added.mock.lastCall?.[1] === true;
 
 // R42: the page lists the shell's branch only
 it("a box or a warehouse added to another branch than the one listed: the success says where it is", async () => {
@@ -318,16 +317,6 @@ describe("what is said of a repeated press is said of that press alone", () => {
     expect(net.last).toMatchObject({ ok: true });
     expect(toldBefore(f)).toBe(false);
     expect(notes()).toEqual(["saved"]);
-  });
-  it("the record's page: the address forgets ?saved=again at once, so the next save there or a reload does not say it; the rest of the address stays", () => {
-    const replaceState = vi.fn(), location = window.location as unknown as Row;
-    Object.assign(window.history, { replaceState }); Object.assign(location, { search: "?saved=again&similar=tax_number&branch=b", pathname: "/c/x" });
-    driveForm(<SavedBefore />, { effects: true }).elements();
-    expect(replaceState.mock.calls).toEqual([[null, "", "/c/x?branch=b"]]);
-    location.search = "?saved=1";
-    driveForm(<SavedBefore />, { effects: true }).elements();
-    expect(replaceState).toHaveBeenCalledOnce();
-    Object.assign(location, { search: "", pathname: "/c" });
   });
   it.each(["customer", "customer from the sale", "supplier"])("%s whose number another holds: the repeat says so without a name, and does not leave unseen", async (what) => {
     net.kept.clear();

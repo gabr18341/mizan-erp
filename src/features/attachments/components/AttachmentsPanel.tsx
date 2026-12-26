@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { Fragment, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Alert, ErrorAlert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert, PageState } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { FileInput } from "@/components/ui/FileInput";
 import { Actions, Row, Stack } from "@/components/ui/layout";
@@ -154,7 +154,7 @@ export function AttachmentsPanel({ companyId, docType, docId, files: given, canA
 
   const asked = files.find((f) => f.id === asking);
   const full = files.length >= DOCUMENT_FILES_MAX;
-  const wrong = (error: string, action?: ReactNode) => <Alert tone="error" action={action}><span data-testid="attachment-error">{error}</span></Alert>;
+  const wrong = (error: string, action?: ReactNode) => <PageState tone="error" action={action}><span data-testid="attachment-error">{error}</span></PageState>;
   return (
     <Stack>
       {files.length > 0 ? (

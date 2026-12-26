@@ -1,0 +1,17 @@
+[
+  "src/app/(auth)/login/page.tsx",
+  "src/app/error.tsx",
+  "src/components/AppShell.tsx",
+  "src/components/Providers.tsx",
+  "src/features/platform/components/CheckEmailPanel.tsx",
+  "src/features/platform/components/ForgotPasswordForm.tsx",
+  "src/features/platform/components/LoginForm.tsx",
+  "src/features/platform/components/OnboardingWizard.tsx",
+  "src/features/platform/components/ResetPasswordForm.tsx",
+  "src/features/platform/components/SignupForm.tsx",
+  "src/features/platform/components/TwoStep.tsx",
+  "src/features/platform/components/invite/InviteScreens.tsx",
+  "src/features/pos/components/PosApp.tsx",
+  "src/features/pos/components/PosHandOver.tsx",
+  "src/features/pos/components/PosTill.tsx"
+]

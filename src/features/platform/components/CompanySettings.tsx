@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Alert, ErrorAlert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert, PageState } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Form } from "@/components/ui/Form";
@@ -135,7 +135,7 @@ function Scale({ companyId, stored, isSet }: { companyId: string; stored: ScaleF
         <TextInput label={t("scale.test")} dir="ltr" inputMode="numeric" autoComplete="off" value={label} hint={t("scale.testHint")} onChange={(e) => setLabel(e.target.value)} />
         {test === null ? null : test === "format" ? <Alert tone="warning">{t("scale.testFormat")}</Alert>
           : test === "notScale" ? <Alert tone="warning">{t("scale.testNo")}</Alert>
-          : <Alert tone="success">{t(test.kind === "weight" ? "scale.testWeight" : "scale.testPrice", { code: test.scaleCode, value: test.value })}</Alert>}
+          : <PageState tone="success">{t(test.kind === "weight" ? "scale.testWeight" : "scale.testPrice", { code: test.scaleCode, value: test.value })}</PageState>}
         <Actions><Button variant="primary" type="submit" pending={form.pending} disabled={!local.ok}>{t("scale.save")}</Button></Actions>
       </Form>
     </Card>

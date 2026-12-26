@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { ReturnBanner } from "@/components/ReturnBanner";
 import { NoPermission } from "@/components/NoPermission";
 import { RouteSkeleton } from "@/components/Loaders";
-import { Alert } from "@/components/ui/Alert";
+import { PageState } from "@/components/ui/Alert";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { SubscriptionPanel } from "@/features/billing/components/SubscriptionPanel";
@@ -37,7 +37,7 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
       {res.ok ? (
         <SubscriptionPanel companyId={companyId} data={res.data} today={todayIso("Africa/Khartoum")} />
       ) : (
-        <Alert tone="error">{te(res.code)}</Alert>
+        <PageState tone="error">{te(res.code)}</PageState>
       )}
     </Stack>
   );

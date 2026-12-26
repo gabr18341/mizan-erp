@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
@@ -28,7 +29,7 @@ export function SignOutDialog({ onClose, onOut }: { onClose: () => void; onOut: 
   return (
     <Dialog open onClose={onClose} title={t("title")} closeLabel={c("cancel")} dismissible={!busy} tone="confirm">
       <Stack gap="lg">
-        {failed ? <Banner noPrint tone="error">{s("logoutFailed")}</Banner> : null}
+        <ErrorAlert error={failed ? s("logoutFailed") : null} />
         {over ? <Banner noPrint tone="warn">{t("allOver")}</Banner> : null}
         <Stack>
           <Button variant="primary" block pending={here.isPending} disabled={busy} data-autofocus onClick={() => void go(here)}>{t("here")}</Button>

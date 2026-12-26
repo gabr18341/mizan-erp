@@ -6,7 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useRefusalError } from "@/lib/hooks/useRefusalError";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Alert, ErrorAlert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert, PageState } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
@@ -228,7 +228,7 @@ export function OpeningEntry({ companyId, warehouseCodes, defaultWarehouseCode: 
           </Row>
           <FileInput messages={ui.file} label={t("fileLabel")} buttonLabel={t("chooseFile")} statusText={reading ? t("reading") : fileName ?? t("noFile")} loadingHint={t("fileLoading")}
             accept=".csv,.xlsx" disabled={reading || pending} onFile={(f) => void readFile(f)} />
-          {fileProblems.map((p) => <Alert key={p} tone="error">{p}</Alert>)}
+          {fileProblems.map((p) => <PageState key={p} tone="error">{p}</PageState>)}
           {fromFile ? <Alert tone="info">{t("readRows", { count: rows.length })}</Alert> : null}
         </Stack>
       </Card>
@@ -273,9 +273,9 @@ export function OpeningEntry({ companyId, warehouseCodes, defaultWarehouseCode: 
             <Row><Button onClick={addRow} disabled={rows.length >= OPENING_ROWS_CAP}>{t("addRow")}</Button></Row>
           )}
           {check?.signature === signature && check.valid ? (
-            <Alert tone="success">{t("valid", { rows: check.rows, items: check.items })} {check.entryDate ? `(${fmtIsoDate(check.entryDate)})` : ""}</Alert>
+            <PageState tone="success">{t("valid", { rows: check.rows, items: check.items })} {check.entryDate ? `(${fmtIsoDate(check.entryDate)})` : ""}</PageState>
           ) : null}
-          {check?.signature === signature && !check.valid && check.count > 0 ? <Alert tone="error">{t("invalid", { count: check.count })}</Alert> : null}
+          {check?.signature === signature && !check.valid && check.count > 0 ? <PageState tone="error">{t("invalid", { count: check.count })}</PageState> : null}
           {check?.truncated ? <Text variant="meta">{t("truncated")}</Text> : null}
           {!checked ? <Text variant="meta">{t("validateFirst")}</Text> : null}
           <RecordedBefore answer={requestId.earlier} open={(id) => `/${companyId}/inventory/opening/${id}`} />

@@ -2,7 +2,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { z } from "zod";
 import { NoPermission } from "@/components/NoPermission";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, PageState } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DownloadLink } from "@/components/ui/DownloadLink";
@@ -61,7 +61,7 @@ async function Debts({ params, searchParams }: { params: Promise<{ companyId: st
       {aging ? (
         <DebtsList scope={scope} reminderTemplate={templates.reminder} companyId={companyId} aging={aging} whole={whole} phones={new Map(customers.map((c) => [c.id, c]))} canCollect={shell.can.receiptPost}
           canManageCustomers={!!shell.can.customersManage} canLink={shell.allBranches} branch={branch} back={hrefWithBranch(`/${companyId}/sales/debts${of.city || of.categoryId ? `?city=${encodeURIComponent(of.city)}&category=${of.categoryId}` : ""}`, branch)} />
-      ) : <Alert tone="error">{t("reports.failed")}</Alert>}
+      ) : <PageState tone="error">{t("reports.failed")}</PageState>}
     </Stack>
   );
 }

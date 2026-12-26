@@ -1,7 +1,7 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { RouteSkeleton } from "@/components/Loaders";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, PageState } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
@@ -79,7 +79,7 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   let body;
   if (tab === "aging") {
     if (!agingAllowed) body = <Restricted title={t("group.aging")}>{t("agingWho")}</Restricted>;
-    else if (!aging) body = <Alert tone="error">{t("failed")}</Alert>;
+    else if (!aging) body = <PageState tone="error">{t("failed")}</PageState>;
     else if (aging.rows.length === 0) body = <BranchEmpty scope={scope}>{t("empty")}</BranchEmpty>;
     else {
       const cols = ["name", "currency", "balance", "not_due", "d0_30", "d31_60", "d61_90", "d90_plus"] as const;
@@ -96,7 +96,7 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
         </Stack>
       );
     }
-  } else if (!summary?.ok) body = <Alert tone="error">{t("failed")}</Alert>;
+  } else if (!summary?.ok) body = <PageState tone="error">{t("failed")}</PageState>;
   else if (summary.data.rows.length === 0) body = <BranchEmpty scope={scope}>{t("empty")}</BranchEmpty>;
   else {
     const s = summary.data;

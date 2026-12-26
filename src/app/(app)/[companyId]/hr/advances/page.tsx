@@ -1,7 +1,7 @@
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { RouteSkeleton } from "@/components/Loaders";
-import { Alert } from "@/components/ui/Alert";
+import { PageState } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
 import { Actions, Stack } from "@/components/ui/layout";
@@ -49,7 +49,7 @@ async function Advances({ params, searchParams }: { params: Promise<{ companyId:
       ) : undefined} />
       <BranchNote scope={scope} />
       <Tabs label={t("statusLabel")} active={status} items={STATUS.map((s) => ({ id: s, label: t(`status.${s}`), href: hrefWithBranch(`${base}?status=${s}`, branch) }))} />
-      {!res.data ? <Alert tone="error">{t("failed")}</Alert> : rows.length === 0 ? <BranchEmpty scope={scope}>{t("empty")}</BranchEmpty> : (
+      {!res.data ? <PageState tone="error">{t("failed")}</PageState> : rows.length === 0 ? <BranchEmpty scope={scope}>{t("empty")}</BranchEmpty> : (
         <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `advance-${r.number}` })} columns={[
           { key: "number", header: t("number"), rowHeader: true, cell: (r) => <Link href={hrefWithBranch(`${base}/${r.id}`, branch)}><bdi dir="ltr">{r.number}</bdi></Link> },
           { key: "employee", header: t("employee"), kind: "name", cell: (r) => <bdi>{r.employee_name ?? "—"}</bdi> },

@@ -2,7 +2,7 @@
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { BranchEmpty, BranchNote } from "@/components/BranchNote";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, PageState } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
@@ -48,7 +48,7 @@ export async function SlipListView({ ctx, scope, list, problem, filters, warehou
       <Filters ctx={ctx} w={w} state={filters} warehouses={warehouses} members={members} csvHref={csvHref} />
       {filters.errors.after ? <Alert tone="warning">{t("badAfter")}</Alert> : null}
       {list?.numberCut ? <Alert tone="info">{t("numberCut")}</Alert> : null}
-      {problem ? <Alert tone="error">{problem}</Alert> : null}
+      {problem ? <PageState tone="error">{problem}</PageState> : null}
       {list ? (
         <Card>
           <Stack>

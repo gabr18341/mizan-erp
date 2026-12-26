@@ -1,6 +1,6 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { FixLink } from "@/components/ui/FixLink";
-import { Alert } from "@/components/ui/Alert";
+import { PageState } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { correctCountPath } from "@/lib/inventory/counts";
@@ -176,12 +176,12 @@ export async function IssueView({ companyId, branch, issue, names, people, branc
       ) : null}
       <Stack>
         <Heading>{t("detail.objection")}</Heading>
-        <Alert tone={issue.kind === "rejected" ? "error" : "warning"}
+        <PageState tone={issue.kind === "rejected" ? "error" : "warning"}
           // a device sale took stock below zero (NEGATIVE_STOCK_SOLD): the stock is put right with a receipt or a count (nav N3)
           action={lateItems.length && issue.status === "open" && !allowed.missing.includes("inventory.count.post") ? <Button variant="ghost" href={hrefWithBranch(`/${companyId}/${correctCountPath({ warehouseId: str(beforeCount.warehouse_id) ?? "", items: lateItems.map((itemId) => ({ itemId })) })}`, branch)}>{t("detail.correctCount")}</Button>
             : issue.codes.includes("NEGATIVE_STOCK_SOLD") ? <><FixLink fix={{ id: "stockIn" }} /><FixLink fix={{ id: "stockCount" }} /></> : undefined}>
           {objections.join(" ")}
-        </Alert>
+        </PageState>
       </Stack>
       <Stack>
         <Heading>{t("detail.asSent")}</Heading>

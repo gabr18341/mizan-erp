@@ -1,5 +1,5 @@
 import { getLocale, getTranslations } from "next-intl/server";
-import { Alert } from "@/components/ui/Alert";
+import { PageState } from "@/components/ui/Alert";
 import { DataTable } from "@/components/ui/DataTable";
 import { Restricted } from "@/components/ui/Restricted";
 import { Tabs } from "@/components/ui/Tabs";
@@ -25,7 +25,7 @@ export async function SalesReports({ base, active, query, summary, profit, profi
   let body;
   if (active === "profit") {
     if (!profitAllowed) body = <Restricted title={t("group.profit")}>{t("profitRestricted")}</Restricted>;
-    else if (!profit) body = <Alert tone="error">{t("failed")}</Alert>;
+    else if (!profit) body = <PageState tone="error">{t("failed")}</PageState>;
     else if (profit.rows.length === 0) body = <BranchEmpty scope={scope}>{t("empty")}</BranchEmpty>;
     else body = (
       <DataTable label={t("group.profit")} rows={profit.rows} rowKey={(r) => r.key} columns={[
@@ -38,7 +38,7 @@ export async function SalesReports({ base, active, query, summary, profit, profi
       ]} footer={{ item: t("total"), sales: <bdi dir="ltr">{money(profit.totals.sales)}</bdi>, cost: <bdi dir="ltr">{money(profit.totals.cost)}</bdi>,
         margin: <bdi dir="ltr">{money(profit.totals.margin)}</bdi> }} />
     );
-  } else if (!summary) body = <Alert tone="error">{t("failed")}</Alert>;
+  } else if (!summary) body = <PageState tone="error">{t("failed")}</PageState>;
   else if (summary.rows.length === 0) body = <BranchEmpty scope={scope}>{t("empty")}</BranchEmpty>;
   else {
     const label = (r: SalesSummary["rows"][number]) =>

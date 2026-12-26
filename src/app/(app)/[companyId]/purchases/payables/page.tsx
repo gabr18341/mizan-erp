@@ -1,7 +1,7 @@
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { RouteSkeleton } from "@/components/Loaders";
-import { Alert } from "@/components/ui/Alert";
+import { Alert, PageState } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DownloadLink } from "@/components/ui/DownloadLink";
@@ -38,7 +38,7 @@ async function Payables({ params, searchParams }: { params: Promise<{ companyId:
   const branch = currentBranchId(sp, shell.branches);
   const of = supplierFilters((k) => sp[k]), ofQuery = supplierFilterQuery(of);
   const [categories, aging] = await Promise.all([partiesService.categories(companyId, "supplier"), purchasesService.apAging(companyId, { branchIds: branch ? [branch] : undefined, ...of })]);
-  if (!aging) return <Alert tone="error">{t("failed")}</Alert>;
+  if (!aging) return <PageState tone="error">{t("failed")}</PageState>;
   const per = new Map<string, { balance: number; due7: number; overdue: number }>();
   for (const r of aging.rows) {
     const x = per.get(r.currency) ?? { balance: 0, due7: 0, overdue: 0 };

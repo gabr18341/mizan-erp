@@ -3,7 +3,7 @@
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
-import { Alert, ErrorAlert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert, PageState } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { List, ListItem } from "@/components/ui/List";
 import { Card } from "@/components/ui/Card";
@@ -160,7 +160,7 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
           <FileInput messages={ui.file} label={t("file")} buttonLabel={t("choose")} accept=".xlsx,.csv" acceptHint={t("fileHint")} loadingHint={t("loading")}
             statusTestId="import-file-name" disabled={busy !== null} onFile={(f) => void onFile(f)} statusText={loaded ? loaded.fileName : ""} />
           {busy === "read" || busy === "check" ? <Text variant="meta">{t("checking")}</Text> : null}
-          {problems.length ? <Alert tone="error"><List>{problems.map((p, i) => <ListItem key={i}>{p}</ListItem>)}</List></Alert> : null}
+          {problems.length ? <PageState tone="error"><List>{problems.map((p, i) => <ListItem key={i}>{p}</ListItem>)}</List></PageState> : null}
           <RecordedBefore answer={ids.earlier} list={listHref} />
           <ErrorAlert error={error} testId="import-error" />
         </Stack>
@@ -169,7 +169,7 @@ export function PartyImport({ companyId, kind, listHref }: { companyId: string; 
         <Card>
           <Stack>
             {clean ? <Alert tone="info">{t("clean", { rows: validation.rows, openings: validation.openings })}</Alert>
-              : <Alert tone="error">{t("hasErrors", { count: errorsByRow.size })}</Alert>}
+              : <PageState tone="error">{t("hasErrors", { count: errorsByRow.size })}</PageState>}
             {validation.truncated ? <Alert tone="info">{t("truncated")}</Alert> : null}
             {warnedRows > 0 ? <Alert tone="warning"><span data-testid="import-warnings">{t("warnings", { count: warnedRows })}</span></Alert> : null}
             {unsendableRows > 0 ? <Alert tone="warning"><span data-testid="import-unsendable">{t("unsendable", { count: unsendableRows })}</span></Alert> : null}

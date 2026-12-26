@@ -3,7 +3,7 @@
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
-import { Alert, ErrorAlert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert, PageState } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
@@ -149,7 +149,7 @@ export function HrImport({ companyId, kind, listHref }: { companyId: string; kin
           <FileInput messages={ui.file} label={t("file")} buttonLabel={t("choose")} accept=".xlsx,.csv" acceptHint={t("fileHint")} loadingHint={t("loading")}
             statusTestId="import-file-name" disabled={busy !== null} onFile={(f) => void onFile(f)} statusText={loaded ? loaded.fileName : ""} />
           {busy === "read" || busy === "check" ? <Text variant="meta">{t("checking")}</Text> : null}
-          {problems.length ? <Alert tone="error"><List>{problems.map((p, i) => <ListItem key={i}>{p}</ListItem>)}</List></Alert> : null}
+          {problems.length ? <PageState tone="error"><List>{problems.map((p, i) => <ListItem key={i}>{p}</ListItem>)}</List></PageState> : null}
           <RecordedBefore answer={ids.earlier} list={listHref} />
           <ErrorAlert error={error?.text} refusal={error?.refusal} testId="import-error" />
         </Stack>
