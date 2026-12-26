@@ -324,7 +324,7 @@ begin
     o as (
       select h.at,
              -- the lowest row of the operation in the log, not of the 4,000 read: the cursor must stand below the whole of it
-             (select x.id from audit.log x where x.company_id = p_company_id and x.occurred_at = h.at and x.user_id is not distinct from h.u order by x.id limit 1) as first_id,
+             (select x.id from audit.log x where x.company_id = p_company_id and x.occurred_at = h.at and x.user_id is not distinct from h.u order by x.occurred_at, x.id limit 1) as first_id,
              jsonb_build_object('id', h.id, 'occurred_at', h.e -> 'occurred_at', 'user_id', h.e -> 'user_id', 'member_id', h.e -> 'member_id', 'approved_by', h.e -> 'approved_by',
                'branch_id', h.e -> 'branch_id', 'terminal_id', h.e -> 'terminal_id', 'action', h.a, 'table_name', h.t, 'record_id', h.rid, 'document_number', h.num,
                'data', case when h.a <> all (c_events) then h.e -> 'new_data' end,
