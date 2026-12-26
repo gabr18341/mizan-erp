@@ -1044,6 +1044,12 @@
     "security_definer": true
   },
   {
+    "name": "stock_count_late_sales",
+    "args": "p_company_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "stock_count_post",
     "args": "p_company_id uuid, p_count_id uuid",
     "returns": "jsonb",
@@ -1052,6 +1058,12 @@
   {
     "name": "stock_count_record",
     "args": "p_company_id uuid, p_count_id uuid, p_lines jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_count_review",
+    "args": "p_company_id uuid, p_count_id uuid",
     "returns": "jsonb",
     "security_definer": true
   },

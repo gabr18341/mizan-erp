@@ -4804,11 +4804,17 @@ isOneToOne: false
 "stock_count_cancel":
 { Args: { "p_company_id": string,"p_count_id": string,"p_reason"?: string }; Returns: Json
                            },
+"stock_count_late_sales":
+{ Args: { "p_company_id": string }; Returns: Json
+                           },
 "stock_count_post":
 { Args: { "p_company_id": string,"p_count_id": string }; Returns: Json
                            },
 "stock_count_record":
 { Args: { "p_company_id": string,"p_count_id": string,"p_lines": Json }; Returns: Json
+                           },
+"stock_count_review":
+{ Args: { "p_company_id": string,"p_count_id": string }; Returns: Json
                            },
 "stock_count_start":
 { Args: { "p_company_id": string,"p_scope": Json,"p_warehouse_id": string }; Returns: Json

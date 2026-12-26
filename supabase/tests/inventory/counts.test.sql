@@ -1,6 +1,7 @@
 -- T003 Task 6: stock counts (physical inventory), migration 20261218000009: stock_count_start / stock_count_record / stock_count_submit /
 -- stock_count_post / stock_count_cancel. in_progress -> submitted -> posted, cancelled from in_progress or submitted. The difference is
--- computed AT POSTING, under the item locks: counted - (book_qty_at_start + moves of the same warehouse, item and batch created after started_at).
+-- computed AT POSTING, under the item locks: counted - (book_qty_at_start + moves of the same warehouse, item and batch created after started_at and up to
+-- the moment the LINE was counted; T014, migration 20270127000001: before it, up to the posting). The clock of each kind of move: t14_count/count.test.sql.
 -- Uses tests.tr_* (transfers.test.sql: tr_new, tr_k, tr_stock, tr_stock_a, tr_bal, tr_written), tests.stk_* (stock_engine.test.sql), tests.inv_err /
 -- inv_item (catalog.test.sql), tests.ib_lines (interbranch.test.sql) and tests.make_approver; every helper is created before any test runs. The
 -- helpers here are plpgsql so the file loads before the tables exist (RED run).
@@ -553,13 +554,14 @@ begin
   return query select * from tests.stk_ties(c, 'no differences: ');
 end $$;
 
--- ------------------------------------------------------------------ 06 the formula: moves after started_at (creation time, this warehouse only), computed at posting
+-- ------------------------------------------------------------------ 06 the formula: moves after started_at up to the counting of the line (this warehouse only), computed at posting
 create or replace function tests.test_cn_06_moves_after_the_start()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.tr_new('cn06@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a'); w uuid := tests.tr_k(r, 'w'); w2 uuid := tests.tr_k(r, 'w2');
   t uuid := tests.tr_k(r, 'transit'); m uuid := tests.tr_k(r, 'main'); x uuid; res jsonb; v_r jsonb; e jsonb;
 begin
+  perform tests.dd_noon(c);
   perform tests.tr_stock_a(r);                              -- W: 12.5
   perform tests.tr_stock(r, 'w2', 'a', 3, 14.1);            -- W2: 3
   x := tests.cn_start(r, 'km_u');
@@ -573,14 +575,14 @@ begin
   return next is(tests.tr_bal(c, w, a), 13.75::numeric, 'W holds 13.75 (12.5 - 2.5 + 4 - 0.25)');
   perform tests.cn_rec(r, 'km_u', x, jsonb_build_array(tests.cn_l(a, 14.5)));
   perform tests.as_user(tests.tr_k(r, 'km_u')); perform public.stock_count_submit(c, x);
-  perform tests.cn_sale(r, 'w', a, 1);                      -- a sale AFTER the submit: the difference is computed at posting
+  perform tests.cn_sale(r, 'w', a, 1);                      -- a sale AFTER the counting: it leaves the balance, the difference does not see it (T014)
   perform tests.as_user(tests.tr_k(r, 'mgr_u'));
   res := public.stock_count_post(c, x);
   return next is(res -> 'lines' -> 0 ->> 'book_qty', '12.500000', 'the line in the result: book 12.5');
-  return next is(res -> 'lines' -> 0 ->> 'moves_after_qty', '0.250000', 'moves after the start: -2.5 + 4 - 0.25 - 1 = 0.25 (this warehouse, any move date, not the transit or W2 moves)');
+  return next is(res -> 'lines' -> 0 ->> 'moves_after_qty', '1.250000', 'moves up to the counting: -2.5 + 4 - 0.25 = 1.25, without the later sale of 1 (this warehouse, any move date, not the transit or W2 moves)');
   return next is(res -> 'lines' -> 0 ->> 'counted_qty', '14.500000', '... counted 14.5');
-  return next is(res -> 'lines' -> 0 ->> 'diff_qty', '1.750000', '... the difference 14.5 - (12.5 + 0.25) = +1.75');
-  return next is(tests.tr_bal(c, w, a), 14.5::numeric, 'the balance is the counted quantity');
+  return next is(res -> 'lines' -> 0 ->> 'diff_qty', '0.750000', '... the difference 14.5 - (12.5 + 1.25) = +0.75');
+  return next is(tests.tr_bal(c, w, a), 13.5::numeric, 'the balance is the counted quantity less what was sold after it: 14.5 - 1');
   return next is(tests.tr_bal(c, w2, a), 2::numeric, 'W2 untouched by the count');
   return query select * from tests.stk_ties(c, 'formula: ');
 
@@ -591,8 +593,8 @@ begin
   perform tests.as_user(tests.tr_k(r, 'km_u')); perform public.stock_count_submit(c, x);
   perform tests.as_user(tests.tr_k(r, 'mgr_u'));
   res := public.stock_count_post(c, x);
-  return next is(tests.tr_bal(c, w, a), 3::numeric, 'allow_negative_stock = false: the count still posts (a loss of 11.5)');
-  return next is(res -> 'lines' -> 0 ->> 'diff_qty', '-11.500000', '... difference -11.5');
+  return next is(tests.tr_bal(c, w, a), 3::numeric, 'allow_negative_stock = false: the count still posts (a loss of 10.5)');
+  return next is(res -> 'lines' -> 0 ->> 'diff_qty', '-10.500000', '... difference -10.5');
   -- ... and the sale of the whole stock during a count: the count then finds the difference against the real balance
   x := tests.cn_start(r, 'km_u');
   perform tests.cn_sale(r, 'w', a, 3);
@@ -1002,6 +1004,7 @@ declare
   r jsonb := tests.tr_new('cn13@x.test'); c uuid := tests.tr_k(r, 'company'); w uuid := tests.tr_k(r, 'w');
   v_ids uuid[]; v_first uuid[]; v_last uuid; x uuid; x2 uuid; res jsonb; m jsonb; e jsonb; v_t0 timestamptz; v_w text;
 begin
+  perform tests.dd_noon(c);
   v_ids := tests.cn_bulk(r, 'w', 'BK', 2001);
   v_first := v_ids[1:2000]; v_last := v_ids[2001];
   perform tests.as_user(tests.tr_k(r, 'km_u'));
@@ -1038,14 +1041,14 @@ begin
   return next is((m ->> 'lines')::int, 4, 'the entry has four lines');
   return next ok((m ->> 'inv_d')::numeric = (m ->> 'gains')::numeric and (m ->> 'adj_c')::numeric = (m ->> 'gains')::numeric
                  and (m ->> 'adj_d')::numeric = (m ->> 'losses')::numeric and (m ->> 'inv_c')::numeric = (m ->> 'losses')::numeric, 'the entry ties to the sum of the engine''s cost_amounts to the cent');
-  -- the other count is untouched by that post and posts its own difference: 9 - (10 - 3) = +2
+  -- the other count is untouched by that post and posts its own difference: counted 9 of 10, then 3 were sold: -1 (T014)
   return next is(tests.cn_status(x2), 'submitted', 'the other count is still submitted');
   return next ok((tests.cn_line(x2, v_last) ->> 'diff_qty') is null and (tests.cn_line(x2, v_last) ->> 'moves_after_qty') is null, '... its line is untouched (no difference stored yet)');
   return next is(tests.tr_bal(c, w, v_last), 7::numeric, '... and its item still has the sold balance 7');
   perform tests.as_user(tests.tr_k(r, 'mgr_u'));
   res := public.stock_count_post(c, x2);
-  return next is(res -> 'lines' -> 0 ->> 'diff_qty', '2.000000', 'the second count: 9 - (10 - 3) = +2 (the first post did not disturb it)');
-  return next is(tests.tr_bal(c, w, v_last), 9::numeric, '... balance = counted 9');
+  return next is(res -> 'lines' -> 0 ->> 'diff_qty', '-1.000000', 'the second count: 9 - 10 = -1, the 3 sold after the counting are not in it (the first post did not disturb it)');
+  return next is(tests.tr_bal(c, w, v_last), 6::numeric, '... balance = counted 9 - the 3 sold after');
   return next is(tests.tr_bal(c, w, v_first[3]), 0::numeric, 'item 3 of the first count (counted 0): balance 0');
   return query select * from tests.stk_ties(c, '2000 differences: ');
 end $$;
