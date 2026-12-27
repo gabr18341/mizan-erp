@@ -241,7 +241,7 @@ test("receiving: starts at what is left, two units of one line, never above it; 
 test("receiving: an emptied date is said at the field and nothing is sent; no date is taken for today in silence", async ({ page }) => {
   const sent = await lost<{ noteDate?: string }>(page);
   await page.goto(at("receive"));
-  const date = page.getByLabel("تاريخ الاستلام"), send = page.getByRole("button", { name: "استلم وأصدر الإذن" });
+  const date = page.getByRole("textbox", { name: "تاريخ الاستلام" }), send = page.getByRole("button", { name: "استلم وأصدر الإذن" });
   await hydrated(send);
   await date.fill("");
   await send.click();
