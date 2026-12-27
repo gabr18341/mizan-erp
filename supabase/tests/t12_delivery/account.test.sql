@@ -30,7 +30,7 @@ begin
   return next ok(e -> 'detail' -> 'errors' @> '[{"field":"account_id","code":"control_account"}]', 'no manual line: ' || e::text);
   e := public.opening_balances_validate(c, jsonb_build_array(jsonb_build_object('account_code', '1143', 'credit', 50)));
   return next ok(e::text like '%control_account%', 'no opening row: ' || e::text);
-  x := (public.account_upsert(c, jsonb_build_object('code', '1144', 'name_ar', 'مخزن آخر', 'type', 'asset', 'parent_id', tests.ca_code(c, '114'))) ->> 'id')::uuid;
+  x := (public.account_upsert(c, jsonb_build_object('code', '1148', 'name_ar', 'مخزن آخر', 'type', 'asset', 'parent_id', tests.ca_code(c, '114'))) ->> 'id')::uuid;
   e := tests.inv_err(format($q$select public.account_mapping_set(%L, 'inventory_undelivered', %L)$q$, c, x));
   return next is(e -> 'detail' -> 'errors', so, 'its key goes to no other account');
   e := tests.inv_err(format($q$select public.account_mapping_set(%L, 'inventory', %L)$q$, c, k));
