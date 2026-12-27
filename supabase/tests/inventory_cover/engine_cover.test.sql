@@ -344,7 +344,10 @@ begin
   p3 := tests.pos_inv(r, 't1', 3, jsonb_build_array(tests.pos_l(a, 5, 25)), 125);
   o := tests.pos_sync(r, 'cash_u', 't1', jsonb_build_object('invoices', jsonb_build_array(p3)));
   v_p3 := (p3 ->> 'client_uuid')::uuid;
+  -- a till's sale cancelled before 20270129000001 refused it: by the function without that refusal, which is put back at once
+  perform tests.as_postgres(); execute replace(pg_get_functiondef('public.sales_invoice_cancel(uuid,uuid,text)'::regprocedure), 'if v_doc.origin = ''pos'' then', 'if false then');
   perform tests.sinv_cancel(r, 'user', v_p3);
+  perform tests.as_postgres(); execute replace(pg_get_functiondef('public.sales_invoice_cancel(uuid,uuid,text)'::regprocedure), 'if false then', 'if v_doc.origin = ''pos'' then');
   return next is(tests.cov_rev(tests.cov_mv('sales_invoice', v_p3, 'sale_return')), tests.cov_mv('sales_invoice', v_p3, 'sale'),
                  'P3 cancelled: its sale_return reverses P3''s sale');
   perform tests.stk_doc(c, tests.tr_k(r, 'main'), tests.tr_k(r, 'w'), a, 10, 20);
