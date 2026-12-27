@@ -158,6 +158,8 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
 
   /** where a line may go: the warehouses of the invoice's branch */
   const places = warehouses.filter((w) => w.branchId === branchId);
+  // T013: also when one is left and a line still names another (stopped since): that line asks for a choice
+  const several = full && (places.length > 1 || lines.some((l) => l.warehouseId));
   const usableBoxes = boxes.filter((b) => b.branchId === branchId && b.currency === currency);
   const sdgBoxes = boxes.filter((b) => b.branchId === branchId && b.currency === "SDG");
   const box = (payBox === null ? usableBoxes[0] : usableBoxes.find((b) => b.id === payBox)) ?? null;
@@ -450,7 +452,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
               loadingLabel={t("searching")} emptyLabel={t("noMatch")} countLabel={ui.pickerCount} hint={t("itemSearchHint")} onPick={finder.pick} onEnter={finder.enter} disabled={!warehouseId} />
           {finder.note ? <Alert tone="warning">{finder.note}</Alert> : null}
           {lines.length === 0 ? <Text variant="meta">{t("noLinesYet")}</Text> : (
-            <DataTable label={t("items")} rows={lines} rowKey={(l) => l.key} editable gridFrom="lg" rowError={lineError} errorSummary={ui.tableErrors}
+            <DataTable label={t("items")} rows={lines} rowKey={(l) => l.key} editable gridFrom={several ? "xl" : "lg"} rowError={lineError} errorSummary={ui.tableErrors}
               rowAttrs={(l) => ({ "data-testid": `pline-${l.itemCode}` })}
               columns={[
                 { key: "item", header: t("item"), kind: "name", cell: (l) => <bdi>{l.itemName}</bdi> },
@@ -471,10 +473,9 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
                     <CellInput label={t("expiryOf", { item: l.itemName })} type="date" value={l.expiryDate} dir="ltr" onChange={(e) => patch(l.key, { expiryDate: e.target.value })} />
                   </Stack>
                 ) : "") },
-                // T013: also when one is left and a line still names another (stopped since): that line asks for a choice
-                { key: "warehouse", header: t("lineWarehouse"), size: "m", hidden: !full || (places.length < 2 && !lines.some((l) => l.warehouseId)), cell: (l) => {
+                { key: "warehouse", header: t("lineWarehouse"), size: "m", hidden: !several, cell: (l) => {
                   const own = l.warehouseId ?? warehouseId, known = places.some((w) => w.id === own);
-                  return <Select label={t("warehouseOf", { item: l.itemName })} value={known ? own : ""} onChange={(e) => patch(l.key, { warehouseId: e.target.value && e.target.value !== warehouseId ? e.target.value : undefined })}
+                  return <Select label={t("warehouseOf", { item: l.itemName })} labelHidden value={known ? own : ""} onChange={(e) => patch(l.key, { warehouseId: e.target.value && e.target.value !== warehouseId ? e.target.value : undefined })}
                     options={[...(known ? [] : [{ value: "", label: at.chooseWarehouse }]), ...places.map((w) => ({ value: w.id, label: w.name }))]} />;
                 } },
                 { key: "total", header: t("lineTotal"), kind: "num", cell: (l) => { const a = amountsOf(l); return <bdi dir="ltr">{a ? money(centsText(a.total), currency) : "—"}</bdi>; } },
