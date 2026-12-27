@@ -292,6 +292,7 @@ begin
                  'sid_04: the owner and the accountant list the bank rows');
   -- a branch manager given audit.view (no purchases.suppliers.manage, no purchases.payment.post): no bank row, the supplier rows still
   insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'branch_manager', 'audit.view', true);
+  perform tests.audit_apart(c);   -- the supplier was added by a call of its own, not in one call with the fixture's documents
   return next is(tests.sid_audit(r, 'mgr_u', 'supplier_bank'), 0, 'sid_04: audit.view without a bank right lists no bank row');
   b := (select id from public.supplier_bank where supplier_id = s);
   perform tests.as_user(tests.tr_k(r, 'mgr_u'));

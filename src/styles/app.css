@@ -1638,6 +1638,29 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
   .mz-person__acts { justify-content: flex-end; }
 }
 
+/* «سجل التدقيق»: one line per operation under its day (T014-5) */
+.mz-oplog { background: var(--paper); border: 1px solid var(--rule); }
+.mz-oplog__day { margin: 0; padding: 10px var(--space-4); background: var(--ice); border-block-end: 1px solid var(--rule); font-family: var(--font-sans); font-size: 14px; font-weight: 600; line-height: 1.5; color: var(--graphite); }
+.mz-oplog__rows { list-style: none; margin: 0; padding: 0; }
+.mz-oplog__row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px var(--space-3); padding: var(--space-3) var(--space-4); }
+.mz-oplog__row + .mz-oplog__row { border-block-start: 1px solid var(--rule); }
+.mz-oplog__what { grid-column: 1 / -1; order: -1; min-width: 0; overflow-wrap: anywhere; }
+.mz-oplog__title, .mz-oplog__facts, .mz-oplog__note { margin: 0; }
+.mz-oplog__title { font-weight: 500; }
+.mz-oplog__time, .mz-oplog__who { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.mz-oplog__mail { display: none; }
+.mz-oplog__facts { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); margin-block-start: 2px; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.mz-oplog__value { font-weight: 600; color: var(--ink); }
+/* before, then after, in the direction of reading */
+.mz-oplog__arrow::before { content: "\2192"; margin-inline: 6px; }
+[dir="rtl"] .mz-oplog__arrow::before { content: "\2190"; }
+.mz-oplog__note { display: table; margin-block-start: 6px; padding: 2px var(--space-2); background: var(--sand); color: var(--ink); font-size: 13px; }
+@media (min-width: 768px) {
+  .mz-oplog__row { grid-template-columns: 56px 200px minmax(0, 1fr); gap: var(--space-4); }
+  .mz-oplog__what { grid-column: auto; order: 0; }
+  .mz-oplog__who { color: var(--graphite); min-width: 0; }
+  .mz-oplog__mail { display: block; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+}
 /* ---- the notification centre (T014-2): what an operation did, warned of or refused. Under the phone's bar in the middle; on a desktop at the
    top of the end side, away from the menu (left in Arabic, right in English). Above every bar and list; the page beside it stays usable. ---- */
 .mz-notes { position: fixed; z-index: 70; inset-block-start: calc(56px + var(--space-3)); inset-inline: 0; margin-inline: auto; width: min(420px, calc(100vw - 24px)); pointer-events: none;

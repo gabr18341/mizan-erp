@@ -160,6 +160,7 @@ begin
     return next ok(v_err ->> 'code' is not null, l || 'dashboard is refused');
   end if;
   -- 6. audit_log_list: the rows of the hidden vouchers and of their entries / lines
+  perform tests.as_postgres(); perform tests.audit_apart(c); perform tests.as_user(tests.pay_k(r, p_role));   -- the ordinary voucher was a call of its own
   v_err := tests.pay_err(format('select public.audit_log_list(%L, %L)', c, '{"limit": 200}'));
   if v_err is null then
     v := public.audit_log_list(c, '{"limit": 200}'::jsonb);

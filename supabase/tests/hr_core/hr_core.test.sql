@@ -755,6 +755,7 @@ begin
   -- the owner removes hr.payroll.view from the accountant but keeps audit.view
   perform tests.as_postgres();
   insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'accountant', 'hr.payroll.view', false);
+  perform tests.audit_apart(c);   -- the employee was added by a call of its own
   perform tests.as_user(tests.hrc_k(r, 'acc'));
   v := public.audit_log_list(c, jsonb_build_object('limit', 200));
   return next is((select count(*)::int from jsonb_array_elements(v -> 'items') x

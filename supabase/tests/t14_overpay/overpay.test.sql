@@ -301,7 +301,7 @@ begin
     perform tests.as_user(tests.tr_k(r, 'acc_u'));
     x := public.audit_log_list(c, jsonb_build_object('record_id', d));
     return next is((select (e -> 'new_data') - 'entry_id' from jsonb_array_elements(x -> 'items') e where e ->> 'action' = 'post'),
-      '{"type": "payment", "amount": 9000, "currency": "SDG", "exchange_rate": 1, "fx_diff_base": 0, "discount_amount": 0, "surplus_confirmed": true}'::jsonb, format('owed %s: the row of the log holds no debt', v_debt));
+      '{"type": "payment", "amount": 9000, "currency": "SDG"}'::jsonb, format('owed %s: the row of the log holds no debt', v_debt));
     v_all := v_all || (x -> 'items')::text
              || (select jsonb_agg(e - 'balance')::text from jsonb_array_elements(tests.ovp_gl(r) -> 'rows') e where e ->> 'party_id' = s::text);
     perform set_config('role', 'authenticated', true);

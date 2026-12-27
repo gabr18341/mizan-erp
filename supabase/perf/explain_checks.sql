@@ -49,8 +49,38 @@ select id, number, type, voucher_date, status, amount from public.vouchers
 select id, number, type, voucher_date, status, amount from public.vouchers
  where company_id = perf.k('company') and status <> 'draft' order by voucher_date desc, created_at desc limit 100;
 
--- @check audit_log_list | as=owner | budget_ms=3000 | kind=list
+-- @check audit_log_list | as=owner | budget_ms=3000 | kind=list | calls=9
 select public.audit_log_list(perf.k('company'), '{}');
+
+-- T014-5: the log as operations, with budgets of its own (measured on two cores after nine calls: 36, 138, 262, 46 ms; the hidden number 345, the absent one 324, a hidden kind 37, entries 2,000 to 2,700, 6 ms)
+-- @check audit_operations | as=owner | budget_ms=1000 | kind=list | calls=9
+select public.audit_log_list(perf.k('company'), '{"view": "operations"}');
+
+-- @check audit_operations_restricted | as=ext | budget_ms=2000 | kind=list | calls=9
+select public.audit_log_list(perf.k('company'), '{"view": "operations"}');
+
+-- @check audit_operations_type | as=owner | budget_ms=1000 | kind=list | calls=9
+select public.audit_log_list(perf.k('company'), '{"view": "operations", "table_name": "purchase_invoices"}');
+
+-- @check audit_operations_number | as=owner | budget_ms=1500 | kind=list | calls=9
+select public.audit_log_list(perf.k('company'), jsonb_build_object('view', 'operations', 'number', (select min(number) from public.sales_invoices where company_id = perf.k('company'))));
+
+-- a reader without the cost right: a number he may not read, a prefix every hidden purchase has, a number that was never given, a kind that is hidden, one that
+-- never leads. The first three cost the same: the hiding comes before the search (review A5: 16.6 s against 0.11 s, past the 8 s limit of a request)
+-- @check audit_operations_hidden_number | as=ext | budget_ms=1500 | kind=list | calls=9
+select public.audit_log_list(perf.k('company'), '{"view": "operations", "number": "PUR-"}');
+
+-- @check audit_operations_absent_number | as=ext | budget_ms=1500 | kind=list | calls=9
+select public.audit_log_list(perf.k('company'), '{"view": "operations", "number": "ZZZ-"}');
+
+-- @check audit_operations_hidden_type | as=ext | budget_ms=200 | kind=list | calls=9
+select public.audit_log_list(perf.k('company'), '{"view": "operations", "table_name": "purchase_invoice_lines"}');
+
+-- @check audit_operations_entries_restricted | as=ext | budget_ms=3000 | kind=list | calls=9
+select public.audit_log_list(perf.k('company'), '{"view": "operations", "table_name": "journal_entries"}');
+
+-- @check audit_operations_member_without_rows | as=owner | budget_ms=500 | kind=list | calls=9
+select public.audit_log_list(perf.k('company'), '{"view": "operations", "user_id": "00000000-0000-4000-8000-000000000001"}');
 
 -- ============================================================== stock
 -- balances, valuation and negative stock have budgets of their own (T012 fix round 2): the brief's 3 s let them grow from 180, 90 and 2 ms to 1,050, 650 and 630 ms unseen.

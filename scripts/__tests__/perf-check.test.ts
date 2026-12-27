@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { assertLocalUrl, BIG_TABLES, findSeqScans, findTenantLeaks, median, parseChecks, planOfNotice, verdict } from "../perf-check";
+import { assertLocalUrl, BIG_TABLES, findSeqScans, findTenantLeaks, median, parseChecks, planOfNotice, slower, verdict } from "../perf-check";
 
 const checksFile = fs.readFileSync(path.join(__dirname, "..", "..", "supabase", "perf", "explain_checks.sql"), "utf8");
 
@@ -16,10 +16,19 @@ describe("perf-check: explain_checks.sql", () => {
       expect(names).toContain(n);
     }
     expect(checks.length).toBeGreaterThanOrEqual(25);
-    // tighter than the brief, never wider: three reports that grew many times over under 3 s (T012)
-    const tighter: Record<string, number> = { report_stock_balances: 600, report_stock_valuation: 300, report_negative_stock: 100 };
+    // tighter than the brief, never wider: three reports that grew many times over under 3 s (T012), the audit log as operations (T014-5)
+    const tighter: Record<string, number> = { report_stock_balances: 600, report_stock_valuation: 300, report_negative_stock: 100, audit_operations: 1000, audit_operations_restricted: 2000,
+      audit_operations_type: 1000, audit_operations_number: 1500, audit_operations_member_without_rows: 500,
+      audit_operations_hidden_number: 1500, audit_operations_absent_number: 1500, audit_operations_hidden_type: 200, audit_operations_entries_restricted: 3000 };
     for (const n of Object.keys(tighter)) expect(names).toContain(n);
     for (const c of checks) expect(c.budgetMs, c.name).toBe(tighter[c.name] ?? (c.kind === "payroll" ? 5000 : 3000));
+  });
+
+  it("the audit log's checks call nine times in one session (a plan kept from the sixth call on made them 9 to 40 s)", () => {
+    for (const c of checks.filter((x) => x.name.startsWith("audit_"))) expect(c.calls, c.name).toBe(9);
+    expect(slower([10, 11, 12, 11, 9000, 9100, 9050])).toBe(9050);
+    expect(slower([30, 10, 12])).toBe(12);
+    expect(() => parseChecks("-- @check x | as=owner | budget_ms=1 | kind=r | calls=5\nselect 1;")).toThrow(/bad check header/);
   });
 
   it("every check is one statement run as a fixture user", () => {
